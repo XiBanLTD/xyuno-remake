@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 176" fill="none">
+  <defs>
+    <pattern id="dots" width="12" height="12" patternUnits="userSpaceOnUse">
+      <circle cx="3" cy="3" r=".85" fill="#7cbf9e" opacity=".45"/>
+    </pattern>
+    <radialGradient id="fade" cx="88%" cy="27%" r="78%">
+      <stop offset=".08" stop-color="white"/>
+      <stop offset="1" stop-color="white" stop-opacity="0"/>
+    </radialGradient>
+    <mask id="field"><rect width="320" height="176" fill="url(#fade)"/></mask>
+    <path id="line" d="M328 30h-59l-22 22h-47l-19 19h-47"/>
+  </defs>
+  <g mask="url(#field)">
+    <path fill="url(#dots)" d="M0 0h320v176H0z"/>
+    <g stroke="#78b69a" stroke-width="1.1" stroke-linejoin="round" opacity=".64">
+      <path d="M328 13h-74l-24 24h-41l-16 16h-57"/>
+      <use href="#line"/>
+      <path d="M328 37h-55l-23 23h-46l-25 25h-18m167-41h-52l-23 23h-38l-35 35h-59"/>
+      <path d="M328 78h-39l-25 25h-31l-24 24h-28m147-41h-35l-25 25h-28l-41 41h-53"/>
+      <circle cx="116" cy="53" r="2.3"/><circle cx="121" cy="102" r="2.5"/>
+      <circle cx="181" cy="127" r="2.3"/>
+    </g>
+    <use class="pulse" href="#line" stroke="#a0eac2" stroke-width="2" stroke-linecap="round"
+      stroke-dasharray="9 285" stroke-dashoffset="-73"/>
+  </g>
+  <style>
+    @media (prefers-reduced-motion: no-preference) {
+      .pulse { animation: travel 9s linear infinite; }
+      @keyframes travel {
+        0%, 28% { stroke-dashoffset: 12; }
+        80%, 100% { stroke-dashoffset: -236; }
+      }
+    }
+  </style>
+</svg>

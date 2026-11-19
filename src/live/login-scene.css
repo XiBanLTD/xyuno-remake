@@ -1,0 +1,199 @@
+.login-scene {
+  grid-template-areas: "brand" "form" "caption";
+  grid-template-rows: auto 1fr auto;
+  background: radial-gradient(ellipse at 30% 45%, var(--accent), transparent 70%), var(--background);
+}
+
+.login-brand {
+  grid-area: brand;
+}
+
+.login-panel {
+  grid-area: form;
+  padding-top: max(2rem, calc(50svh - 19rem));
+}
+
+.login-panel > form {
+  background-image: url("./login-traces.svg"),
+    radial-gradient(ellipse at 100% 0%, color-mix(in srgb, var(--primary) 12%, transparent), transparent 53%),
+    radial-gradient(ellipse at 96% 100%, color-mix(in srgb, var(--primary) 7%, transparent), transparent 33%);
+  background-position: right top;
+  background-size: min(55%, 15rem) auto, cover, cover;
+  background-repeat: no-repeat;
+}
+
+.login-caption {
+  grid-area: caption;
+}
+
+.login-art {
+  grid-area: brand;
+  position: relative;
+  z-index: -1;
+  overflow: hidden;
+  mask-image: linear-gradient(to right, black 80%, transparent 100%),
+    linear-gradient(to bottom, transparent, black 10% 88%, transparent);
+  mask-composite: intersect;
+}
+
+.login-light-field {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.login-art::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(color-mix(in srgb, var(--primary) 24%, transparent) .8px, transparent .9px);
+  background-size: 22px 22px;
+  mask-image: radial-gradient(ellipse at 36% 37%, black, transparent 70%);
+}
+
+.login-circuit {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  mask-image: linear-gradient(90deg, transparent, black 10% 85%, transparent);
+  opacity: .3;
+}
+
+.login-circuit > svg {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  height: 115%;
+  width: auto;
+  max-width: none;
+  transform: translateY(-50%);
+}
+
+.login-signal, .login-port-light, .login-core-transfer, .login-pin-ring { opacity: 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .login-signal {
+    opacity: 1;
+    stroke: #9fffd1;
+    animation: login-transmit var(--flight) linear both;
+  }
+  .login-wave-spark { stroke-dasharray: .3 600; stroke-width: 5.8; }
+  .login-wave-beam { stroke-dasharray: 13 600; stroke-width: 2.3; }
+  .login-wave-train { stroke-dasharray: .3 3 .3 3 .3 3 .3 600; stroke-width: 3.7; }
+  .login-wave-packet { stroke-dasharray: 3.5 3 3.5 600; stroke-width: 3.2; }
+  .login-receive .login-signal {
+    stroke: #8ee7d4;
+    animation-direction: reverse;
+  }
+  .login-core-transfer {
+    stroke: #b4ffdc;
+    stroke-width: 2.3;
+    stroke-linecap: round;
+    stroke-dasharray: 30 150;
+    animation: login-chip-transfer var(--flight) linear both;
+  }
+  .login-pin-ring {
+    fill: url(#login-core-glow);
+    stroke: #9cf4bc;
+    stroke-width: 1.4;
+    animation: login-pin-wave var(--flight) linear both;
+  }
+  .login-receive :is(.login-core-transfer, .login-pin-ring) { animation-direction: reverse; }
+  .login-port-light {
+    animation: login-port-flash var(--flight) linear both;
+  }
+  .login-receive .login-port-light { animation-direction: reverse; }
+  .login-core-light { animation: login-breathe 5.8s ease-in-out infinite alternate; }
+}
+
+@keyframes login-transmit {
+  from { stroke-dashoffset: 15; }
+  to { stroke-dashoffset: var(--travel-end); }
+}
+
+@keyframes login-port-flash {
+  0%, 84%, 100% { opacity: 0; }
+  91% { opacity: .95; }
+}
+
+@keyframes login-breathe {
+  from { opacity: .28; }
+  to { opacity: .85; }
+}
+
+@keyframes login-chip-transfer {
+  0% { opacity: 0; stroke-dashoffset: 30; }
+  4% { opacity: .88; }
+  14%, 100% { opacity: 0; stroke-dashoffset: -101; }
+}
+
+@keyframes login-pin-wave {
+  0%, 6% { opacity: 0; transform: scale(.45); }
+  11% { opacity: .95; }
+  26%, 100% { opacity: 0; transform: scale(1.85); }
+}
+
+.login-glow {
+  display: none;
+}
+
+@media (any-hover: hover) and (prefers-reduced-motion: no-preference) {
+  .login-glow {
+    position: absolute;
+    display: block;
+    width: 34rem;
+    height: 34rem;
+    top: -17rem;
+    left: -17rem;
+    border-radius: 50%;
+    background: radial-gradient(closest-side, color-mix(in srgb, var(--primary) 31%, transparent), color-mix(in srgb, var(--primary) 10%, transparent) 43%, transparent);
+    opacity: 0;
+    transition: opacity .32s ease;
+  }
+
+  .login-glow[data-visible] {
+    opacity: 1;
+  }
+}
+
+@media (min-width: 64rem) {
+  .login-scene {
+    grid-template-areas: "brand form" "art form" "caption form";
+    grid-template-columns: minmax(0, 56fr) minmax(0, 44fr);
+  }
+
+  .login-panel {
+    position: relative;
+    isolation: isolate;
+    padding-top: max(2rem, calc(50svh - 15rem));
+  }
+
+  .login-art {
+    position: absolute;
+    grid-area: auto;
+    inset: 0;
+    mask-image: none;
+  }
+
+  .login-art::before {
+    mask-image: radial-gradient(ellipse at 48% 47%, black 15%, transparent 78%);
+  }
+
+  .login-circuit {
+    opacity: .77;
+    mask-image: none;
+  }
+
+  .login-circuit > svg {
+    /* The package, buses and terminals share a single scaled drawing. */
+    left: 34%;
+    right: auto;
+    top: 44%;
+    width: min(67vw, 130svh);
+    height: auto;
+    overflow: visible;
+    transform: translate(-58.95%, -38%);
+  }
+}
