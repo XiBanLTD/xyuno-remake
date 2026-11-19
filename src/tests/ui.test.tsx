@@ -1,0 +1,978 @@
+// @vitest-environment jsdom
+import { act, useState } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { GuardedDialog } from "@/components/shared/dialog";
+import { MockProvider } from "@/mock/store";
+import { BindPhone } from "@/live/bind-phone";
+import { AdminSession } from "@/live/session";
+import { ThemeProvider } from "@/context/theme-provider";
+import { DirectionProvider } from "@/context/direction-provider";
+import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
+import { router } from "@/app/router";
+import { modules } from "@/mock/schema";
+let root: Root, host: HTMLDivElement;
+beforeEach(() => {
+  const storage = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (k: string) => storage.get(k) ?? null,
+    setItem: (k: string, v: string) => storage.set(k, v),
+    removeItem: (k: string) => storage.delete(k),
+    clear: () => storage.clear(),
+  });
+  Object.assign(globalThis, {
+    IS_REACT_ACT_ENVIRONMENT: true,
+    ResizeObserver: class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+    PointerEvent: MouseEvent,
+  });
+  window.matchMedia = vi
+    .fn()
+    .mockImplementation(() => ({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+  window.scrollTo = vi.fn();
+  HTMLElement.prototype.scrollIntoView = vi.fn();
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  localStorage.clear();
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+  vi.unstubAllGlobals();
+});
+const click = async (label: string) => {
+  const button = [...document.querySelectorAll("button")].find(
+    (b) => b.textContent?.trim() === label,
+  );
+  expect(button, `button ${label}`).toBeTruthy();
+  await act(async () => button!.click());
+};
+const tick = async () => {
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 30));
+  });
+};
+function submitLogin(username: string, password: string) {
+  const form = host.querySelector("form")!;
+  form.querySelector<HTMLInputElement>('[name="username"]')!.value = username;
+  form.querySelector<HTMLInputElement>('[name="secret"]')!.value = password;
+  return act(async () => { form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+}
+test("必填错误在字段下显示中文提示，并聚焦当前登录方式的首个错误", async () => {
+  const fetcher = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  await act(async () => root.render(<AdminSession>运营首页</AdminSession>));
+  await submitLogin("   ", "");
+  const username = host.querySelector<HTMLInputElement>('[name="username"]')!;
+  expect(document.activeElement).toBe(username);
+  expect(username.getAttribute("aria-invalid")).toBe("true");
+  expect(host.querySelector("#username-error")?.textContent).toBe("请输入用户名");
+  expect(host.querySelector("#secret-error")?.textContent).toBe("请输入密码");
+  await click("Token 登录");
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  const token = host.querySelector<HTMLInputElement>('[name="secret"]')!;
+  token.value = "   ";
+  await click("登录");
+  expect(document.activeElement).toBe(token);
+  expect(token.getAttribute("aria-describedby")).toBe("secret-error");
+  expect(host.querySelector("#secret-error")?.textContent).toBe("请输入管理 Token");
+  expect(fetcher).not.toHaveBeenCalled();
+});
+test("未开放短信时展示表单并禁止发码和登录，切换后清除凭据", async () => {
+  const fetcher = vi.fn(async () => Response.json({methods: {sms: false}}));
+  vi.stubGlobal("fetch", fetcher);
+  await act(async () => root.render(<AdminSession>运营首页</AdminSession>));
+  const methods = host.querySelector('[aria-label="登录方式"]')!;
+  expect([...methods.querySelectorAll("button")].map(button => button.textContent)).toEqual(["用户名密码", "手机号验证码", "Token 登录"]);
+  expect(host.textContent).not.toContain("账号登录");
+  host.querySelector<HTMLInputElement>('[name="secret"]')!.value = "previous";
+  await click("手机号验证码");
+  expect(host.querySelector("#sms-status")?.textContent).toBe("手机号验证码登录暂未开放");
+  expect(host.querySelector("#login-phone")).toBeTruthy();
+  expect(host.querySelector("#login-code")).toBeTruthy();
+  for (const label of ["获取验证码", "登录"]) {
+    expect([...host.querySelectorAll("button")].find(b => b.textContent === label)?.disabled).toBe(true);
+    await click(label);
+  }
+  await act(async () => { host.querySelector("form")!.dispatchEvent(new Event("submit", {bubbles: true, cancelable: true})); });
+  await click("Token 登录");
+  await click("用户名密码");
+  expect(host.querySelector<HTMLInputElement>('[name="secret"]')?.value).toBe("");
+  expect(fetcher.mock.calls.map(call => (call as unknown[])[0])).toEqual(["/api/admin-auth/config"]);
+});
+test("刷新清理旧管理口令，密码原样兑换，会话仅保存在内存", async () => {
+  const key = "xinyuzhou:operations-admin-session:v1";
+  localStorage.setItem(key, "saved-token");
+  const fetcher = vi.fn(async (url: string, init: RequestInit) => {
+    if (url.endsWith("/login/password")) {
+      expect(JSON.parse(String(init.body))).toEqual({username: "alice", password: " space "});
+      return Response.json({session_token: "ams-example", expires_at: new Date(Date.now() + 60000).toISOString()});
+    }
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer ams-example");
+    return Response.json({});
+  });
+  vi.stubGlobal("fetch", fetcher);
+  await act(async () => root.render(<AdminSession>运营首页</AdminSession>));
+  expect(localStorage.getItem(key)).toBeNull();
+  expect(fetcher).not.toHaveBeenCalled();
+  await submitLogin("alice", " space ");
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual(["/api/admin-auth/login/password", "/api/admin-auth/me", "/admin/v1/product/overview"]);
+  expect(host.textContent).toBe("运营首页");
+  expect(localStorage.getItem(key)).toBeNull();
+});
+test("Token 登录遇到 403 保留退出入口，退出结果未知时支持重试", async () => {
+  let logouts = 0;
+  let finishCheck!: (response: Response) => void;
+  const check = new Promise<Response>(resolve => { finishCheck = resolve; });
+  const fetcher = vi.fn(async (url: string, init: RequestInit) => {
+    if (url.endsWith("/login/token")) {
+      expect(JSON.parse(String(init.body))).toEqual({token:"long-token"});
+      return Response.json({session_token:"ams-token-test", expires_at:new Date(Date.now()+60000).toISOString()});
+    }
+    if (url.endsWith("/overview")) return check;
+    if (url.endsWith("/logout") && ++logouts === 1) throw new TypeError("network");
+    return Response.json({});
+  });
+  vi.stubGlobal("fetch", fetcher);
+  await act(async () => root.render(<AdminSession>运营首页</AdminSession>));
+  host.querySelector<HTMLInputElement>('[name="secret"]')!.value = "draft-password";
+  await click("Token 登录");
+  const input = host.querySelector<HTMLInputElement>('[name="secret"]')!;
+  expect(input.value).toBe("");
+  input.value = "long-token";
+  await click("登录");
+  expect(host.querySelector("h1")?.textContent).toBe("正在登录…");
+  expect(host.textContent).not.toContain("重新验证运营权限");
+  expect(host.textContent).not.toContain("退出并切换账号");
+  expect(host.textContent).not.toContain("运营首页");
+  await act(async () => finishCheck(Response.json({error:{message:"无权访问"}}, {status:403})));
+  expect(host.textContent).toContain("403 · 此账号没有运营管理权限。");
+  expect(host.textContent).toContain("重新验证运营权限");
+  expect(host.textContent).not.toContain("运营首页");
+  await click("退出并切换账号");
+  expect(host.textContent).toContain("退出结果尚未确认");
+  expect(host.textContent).not.toContain("重新验证运营权限");
+  await click("退出并切换账号");
+  expect(host.querySelector<HTMLInputElement>('[name="secret"]')?.value).toBe("");
+  expect(logouts).toBe(2);
+});
+function Harness({ busy = false }: { busy?: boolean }) {
+  const [open, setOpen] = useState(true);
+  const [value, setValue] = useState("初始值");
+  return open ? (
+    <GuardedDialog
+      title="编辑测试"
+      dirty={value !== "初始值"}
+      busy={busy}
+      onClose={() => setOpen(false)}
+    >
+      <p>{value}</p>
+      <button onClick={() => setValue("修改值")}>修改</button>
+      <button onClick={() => setValue("初始值")}>还原</button>
+    </GuardedDialog>
+  ) : (
+    <button
+      onClick={() => {
+        setValue("初始值");
+        setOpen(true);
+      }}
+    >
+      重新打开
+    </button>
+  );
+}
+test("unchanged closes; dirty continue retains data; discard resets on reopening; restoring original needs no confirmation", async () => {
+  await act(async () => root.render(<Harness />));
+  await click("取消");
+  expect(document.querySelector("[role=dialog]")).toBeNull();
+  await click("重新打开");
+  await click("修改");
+  await click("取消");
+  expect(document.querySelector("[role=alertdialog]")?.textContent).toContain(
+    "有未保存的修改，关闭后将放弃这些修改。",
+  );
+  await click("继续编辑");
+  expect(document.querySelector("[role=dialog]")?.textContent).toContain(
+    "修改值",
+  );
+  await click("取消");
+  await click("放弃修改");
+  expect(document.querySelector("[role=dialog]")).toBeNull();
+  await click("重新打开");
+  expect(document.querySelector("[role=dialog]")?.textContent).toContain(
+    "初始值",
+  );
+  await click("修改");
+  await click("还原");
+  await click("取消");
+  expect(document.querySelector("[role=alertdialog]")).toBeNull();
+  expect(document.querySelector("[role=dialog]")).toBeNull();
+});
+test("Escape and outside pointer share close guard; submitting blocks all closing", async () => {
+  await act(async () => root.render(<Harness />));
+  await tick();
+  await click("修改");
+  await act(async () => {
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+  });
+  expect(document.querySelector("[role=alertdialog]")).toBeTruthy();
+  await click("继续编辑");
+  await act(async () => {
+    document
+      .querySelector("[data-slot=dialog-overlay]")!
+      .dispatchEvent(
+        new MouseEvent("pointerdown", { bubbles: true, button: 0 }),
+      );
+  });
+  expect(document.querySelector("[role=alertdialog]")).toBeTruthy();
+  await click("继续编辑");
+  await act(async () => root.render(<Harness busy />));
+  await click("取消");
+  await act(async () => {
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+  });
+  const close = document.querySelector<HTMLButtonElement>(
+    "[data-slot=dialog-close]",
+  )!;
+  await act(async () => close.click());
+  expect(document.querySelector("[role=dialog]")).toBeTruthy();
+  expect(document.querySelector("[role=alertdialog]")).toBeNull();
+});
+test("all live routes render and cursor navigation queries the server", async () => {
+  const calls: string[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => {
+      calls.push(url);
+      if (url.endsWith("/login/password")) return Response.json({
+        session_token: "ams-ui", expires_at: new Date(Date.now() + 60000).toISOString(),
+      });
+      if (url.endsWith("work-orders/order-from-old-page")) return Response.json({
+        id: "order-from-old-page", source: "report", domain: "report", case_id: "report-a", attempt_id: "1",
+        actor_id: "reviewer", assignee: "reviewer", state: "assigned", version: 1, config: { name: "举报审批", reviewers: ["reviewer"], actions: ["hide"] },
+        evidence: {reason: "举报材料快照", target_type: "post", target_id: "p"}, history: [],
+      });
+      if (url.includes("reports?")) return Response.json({items: [{id:"report-a",status:"open", work_order_id:"order-from-old-page"}]});
+      if (url.includes("model-usage?"))
+        return Response.json({items:[{id:"19",request_id:"request-pilot",tenant_id:"tenant-a",user_id:"alice",model:"qwen",charged:"32",status:"settled"}]});
+      if (url.includes("billing/request?"))
+        return Response.json({request_id:"request-pilot",status:"settled",reserved:"100",charged:"32",released:"68",ledger:[{kind:"settle",amount:"-32",held_change:"-100"}]});
+      return Response.json(
+        url.includes("accounts?")
+          ? {
+              items: [
+                {
+                  id: "account-real",
+                  display: { name: "真实接口账号" },
+                  product_status: "active",
+                },
+              ],
+              next_cursor: url.includes("cursor=") ? null : "opaque-cursor",
+              total: 2,
+              online: 1,
+            }
+          : { items: [] },
+      );
+    }),
+  );
+
+  router.update({
+    history: createMemoryHistory({ initialEntries: ["/accounts"] }),
+  });
+  await act(async () =>
+    root.render(
+      <ThemeProvider defaultTheme="dark">
+        <DirectionProvider>
+          <AdminSession>
+            <RouterProvider router={router} />
+          </AdminSession>
+        </DirectionProvider>
+      </ThemeProvider>,
+    ),
+  );
+  await tick();
+  await submitLogin("ui", "example");
+  await tick();
+  for (const module of modules) {
+    await act(async () => {
+      await router.navigate({
+        to: "/$module",
+        params: { module: module.id },
+        search: {},
+      });
+    });
+    await tick();
+    expect(document.querySelector("h1")?.textContent).toBe(module.id === "accounts" ? "账号管理" : module.title);
+    expect(document.body.textContent).toContain("芯宇宙");
+    expect(document.body.textContent).not.toContain("\u5fc3宇宙");
+  }
+  await act(async () => { await router.navigate({to:"/$module",params:{module:"workflows"},search:{}}); });
+  await tick(); expect(document.querySelector("h1")?.textContent).toBe("流程配置");
+  await act(async () => { await router.navigate({to:"/$module",params:{module:"reports"},search:{}}); });
+  await tick();
+  const link = [...document.querySelectorAll<HTMLAnchorElement>("a")].find(el => el.textContent === "打开审核工单");
+  expect(link?.href).toContain("order-from-old-page");
+  expect([...document.querySelectorAll("td button")].some(el => el.textContent === "处理举报")).toBe(false);
+  await act(async () => link!.click()); await tick();
+  expect(document.body.textContent).toContain("举报材料快照");
+  expect(document.body.textContent).toContain("审核处理");
+  expect(document.body.textContent).not.toMatch(
+    /本页功能|演示模式|Business workspace|重置演示数据|Prototype v/,
+  );
+  await act(async () => {
+    await router.navigate({
+      to: "/$module",
+      params: { module: "accounts" },
+      search: {},
+    });
+  });
+  await tick();
+  expect(document.querySelector("[data-slot=table]")).toBeTruthy();
+  expect(document.querySelectorAll("[data-slot=table-body] tr")).toHaveLength(
+    1,
+  );
+  expect(document.body.textContent).toContain("真实接口账号");
+  const next = [...document.querySelectorAll("button")].find(
+    (b) => b.textContent?.trim() === "下一页",
+  )!;
+  await act(async () => next.click());
+  await tick();
+  expect(calls.some((url) => url.includes("cursor=opaque-cursor"))).toBe(true);
+  await act(async () => {
+    await router.navigate({ to: "/$module", params: { module: "model-usage" },
+      search: { tenant_id: "tenant-a", user_id: "alice", model: "qwen" } });
+  });
+  await tick();
+  expect(calls.at(-1)).toContain("tenant_id=tenant-a&user_id=alice&model=qwen");
+  const request = [...document.querySelectorAll("a")].find(a => a.textContent === "request-pilot");
+  expect(request).toBeTruthy();
+  await act(async () => request!.click());
+  await tick();
+  expect(document.querySelector("h1")?.textContent).toBe("单次调用账单");
+  expect(document.body.textContent).toContain("已退回可用积分 0.000068");
+  expect(calls.at(-1)).toContain("usage_id=19");
+}, 20000);
+
+test.each(modules.filter((m) => m.fields || m.create || m.actions))(
+  "$title dialog uses upstream inputs and shared footer",
+  async (module) => {
+    if (module.id === "cdk") return;
+    const { RecordDialog } = await import("@/features/record-dialog");
+    const { seed } = await import("@/mock/data");
+    const row = seed()[module.id]?.[0];
+    const action = module.fields ? "编辑" : module.create || module.actions![0];
+    await act(async () =>
+      root.render(
+        <MockProvider>
+          <RecordDialog
+            module={module}
+            row={module.create && !module.fields ? undefined : row}
+            action={action}
+            onClose={() => {}}
+          />
+        </MockProvider>,
+      ),
+    );
+    expect(document.querySelector("[data-slot=dialog-content]")).toBeTruthy();
+    expect(
+      document.querySelector("[data-slot=dialog-footer]")?.textContent,
+    ).toContain("取消");
+    for (const element of document.querySelectorAll(
+      "input:not([type=hidden]),textarea",
+    ))
+      expect(["input", "textarea"]).toContain(
+        element.getAttribute("data-slot"),
+      );
+    expect(document.querySelector("select:not([aria-hidden=true])")).toBeNull();
+    expect(
+      document.querySelector("[data-slot=dialog-footer] button[type=submit]"),
+    ).toBeTruthy();
+  },
+);
+
+test("existing local records retain changes while tenant branding migrates", async () => {
+  const { seed } = await import("@/mock/data");
+  const { useMock } = await import("@/mock/store");
+  const previous = seed();
+  previous.accounts[0] = {
+    ...previous.accounts[0],
+    tenant: "\u5fc3宇宙",
+    status: "已停用",
+    xhs: "saved-account",
+  };
+  localStorage.setItem("xyuno-business-demo-v1", JSON.stringify(previous));
+  function ReadAccount() {
+    const { db } = useMock();
+    return <p>{JSON.stringify(db.accounts[0])}</p>;
+  }
+  await act(async () =>
+    root.render(
+      <MockProvider>
+        <ReadAccount />
+      </MockProvider>,
+    ),
+  );
+  expect(host.textContent).toContain("芯宇宙");
+  expect(host.textContent).not.toContain("\u5fc3宇宙");
+  expect(host.textContent).toContain("已停用");
+  expect(host.textContent).toContain("saved-account");
+});
+
+test.each([0, 502, 504])("replay after %i keeps the original request and protects the dialog", async (status) => {
+  const { createRootRoute, createRouter } =
+    await import("@tanstack/react-router");
+  const { ActionDialog } = await import("@/live/components");
+  const { formSpec } = await import("@/live/forms");
+  let count = 0;
+  const requests: RequestInit[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (_url, init) => {
+      requests.push(init);
+      if (++count === 1) {
+        if (!status) throw new Error("lost response");
+        return status === 502 ? new Response("<html>Bad Gateway</html>", { status })
+          : Response.json({code: "admin_result_unknown", message: "结果未知", data: null}, { status });
+      }
+      return Response.json({ code: "real-result" });
+    }),
+  );
+  function Page() {
+    const [open, setOpen] = useState(true);
+    return open ? (
+      <ActionDialog
+        spec={formSpec("cdk", "生成兑换码")}
+        onClose={() => setOpen(false)}
+        onSaved={() => setOpen(false)}
+      />
+    ) : (
+      <p>已完成</p>
+    );
+  }
+  const route = createRootRoute({ component: Page });
+  const testRouter = createRouter({
+    routeTree: route,
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  await act(async () => root.render(<RouterProvider router={testRouter} />));
+  await tick();
+  await click("提交");
+  await tick();
+  expect(document.querySelector("[role=dialog]")?.textContent).toContain(
+    "请求结果尚未确认",
+  );
+  await click("取消");
+  await act(async () =>
+    document.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    ),
+  );
+  expect(document.querySelector("[role=dialog]")).toBeTruthy();
+  await click("重试原请求");
+  await tick();
+  expect(document.querySelector("[role=dialog]")).toBeNull();
+  expect(requests).toHaveLength(2);
+  expect(requests[0].headers).toHaveProperty("Idempotency-Key", expect.any(String));
+  expect(requests[1].headers).toEqual(requests[0].headers);
+  expect(requests[1].body).toBe(requests[0].body);
+  expect(host.textContent).toContain("已完成");
+});
+
+test.each([502, 504])("unclassified write after %i requires a successful status lookup and manual confirmation", async (status) => {
+  const { createRootRoute, createRouter } = await import("@tanstack/react-router");
+  const { ActionDialog } = await import("@/live/components");
+  const { formSpec } = await import("@/live/forms");
+  const saved = vi.fn();
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(Response.json({code: "invalid_admin_response", message: "响应异常", data: null}, {status}))
+    .mockResolvedValueOnce(new Response("", {status: 503}))
+    .mockResolvedValueOnce(Response.json({code: "ok", message: "成功", data: {status: "pending"}}));
+  vi.stubGlobal("fetch", fetch);
+  function Page() {
+    const [open, setOpen] = useState(true);
+    return open && <ActionDialog spec={{ ...formSpec("catalog", "新建"), path: "product/catalog/custom", fields: [], body: () => ({ id: "item" }), statusPath: "product/catalog?q=item" }}
+      onClose={() => setOpen(false)} onSaved={saved} />;
+  }
+  const testRouter = createRouter({routeTree: createRootRoute({component: Page}), history: createMemoryHistory()});
+  await act(async () => root.render(<RouterProvider router={testRouter} />));
+  await tick();
+  await click("提交");
+  expect(fetch).toHaveBeenCalledTimes(1);
+  await click("查询业务状态");
+  await click("取消");
+  expect(document.querySelector("[role=dialog]")).toBeTruthy();
+  expect(document.body.textContent).not.toContain("已核对状态，关闭");
+  await click("查询业务状态");
+  expect(document.body.textContent).toContain("当前业务状态");
+  await click("已核对状态，关闭");
+  expect(document.querySelector("[role=dialog]")).toBeNull();
+  expect(fetch.mock.calls.map(([url, init]) => [url, init.method])).toEqual([
+    ["/admin/v1/product/catalog/custom", "POST"],
+    ["/admin/v1/product/catalog?q=item", "GET"],
+    ["/admin/v1/product/catalog?q=item", "GET"],
+  ]);
+  expect(saved).not.toHaveBeenCalled();
+});
+
+test("live form compares submitted values: amount formatting alone is not dirty", async () => {
+  const { createRootRoute, createRouter } =
+    await import("@tanstack/react-router");
+  const { ActionDialog } = await import("@/live/components");
+  const { formSpec } = await import("@/live/forms");
+  function Page() {
+    const [open, setOpen] = useState(true);
+    return open ? (
+      <ActionDialog
+        spec={formSpec("cdk", "生成兑换码")}
+        onClose={() => setOpen(false)}
+        onSaved={() => setOpen(false)}
+      />
+    ) : (
+      <p>已关闭</p>
+    );
+  }
+  const route = createRootRoute({ component: Page });
+  const testRouter = createRouter({
+    routeTree: route,
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  await act(async () => root.render(<RouterProvider router={testRouter} />));
+  await tick();
+  const input = document.querySelector("input")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )!.set!.call(input, "100.000000");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await click("取消");
+  expect(document.querySelector("[role=alertdialog]")).toBeNull();
+  expect(host.textContent).toContain("已关闭");
+});
+
+test("邀请码权限读取失败时用通知提示并禁用发码，刷新成功后恢复", async () => {
+  const { toast } = await import("sonner");
+  const notification = vi.spyOn(toast, "error").mockImplementation(() => "invite-error");
+  const { createRootRoute, createRouter } = await import("@tanstack/react-router");
+  const { OperationsPage } = await import("@/live/pages");
+  const message = "管理授权服务暂不可用，请稍后刷新。";
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(Response.json({ code: "management_unavailable", message, data: null }, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ items: [], policies: [{tenant_id:"t1"}] }));
+  vi.stubGlobal("fetch", fetcher);
+  const testRouter = createRouter({
+    routeTree: createRootRoute({ component: () => <OperationsPage module="registration-invites" /> }),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  try {
+    await act(async () => root.render(<RouterProvider router={testRouter} />));
+    await tick();
+    expect(notification).toHaveBeenCalledWith(message);
+    expect(host.textContent).not.toContain(message);
+    const generate = [...host.querySelectorAll("button")].find(b => b.textContent === "批量生成")!;
+    expect(generate.disabled).toBe(true);
+    const refresh = host.querySelector<HTMLButtonElement>('button[aria-label="刷新"]')!;
+    await act(async () => refresh.click());
+    await tick();
+    expect(generate.disabled).toBe(false);
+  } finally {
+    notification.mockRestore();
+  }
+});
+
+test("内测邀请码复制当前文案与原码，编辑内容后重新读取列表", async () => {
+  const { createRootRoute, createRouter } = await import("@tanstack/react-router");
+  const { OperationsPage } = await import("@/live/pages");
+  const code = "ABCD-2345-EFGH-6789-JKLM";
+  let row = { id: "1", code, state: "active", share_text: "欢迎 🎉", policy_tenant_id: "t1", revision: 0 };
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+  const writes: unknown[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (_url, init) => {
+    if (init?.method === "PATCH") {
+      const body = JSON.parse(init.body);
+      writes.push(body);
+      row = { ...row, share_text: body.share_text, revision: row.revision + 1 };
+      return Response.json(row);
+    }
+    return Response.json({ items: [row], policies: [{ tenant_id: "t1" }], next_cursor: "" });
+  }));
+  const testRouter = createRouter({
+    routeTree: createRootRoute({ component: () => <OperationsPage module="registration-invites" /> }),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  try {
+    await act(async () => root.render(<RouterProvider router={testRouter} />));
+    await tick();
+    const changeCount = async (value: string) => {
+      const input = document.querySelector('input[type="number"]')!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    };
+    await click("批量生成");
+    await click("提交");
+    expect(document.querySelector("[role=alert]")?.textContent).toContain("请选择邀请规则");
+    await click("取消");
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    await click("批量生成");
+    await changeCount("15");
+    await click("取消");
+    await click("继续编辑");
+    expect(document.querySelector<HTMLInputElement>('input[type="number"]')?.value).toBe("15");
+    await changeCount("10");
+    await click("取消");
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    await click("批量生成");
+    await changeCount("17");
+    await click("取消");
+    await click("放弃修改");
+    await click("批量生成");
+    expect(document.querySelector<HTMLInputElement>('input[type="number"]')?.value).toBe("10");
+    await click("取消");
+    await click("一键复制");
+    expect(writeText).toHaveBeenLastCalledWith("欢迎 🎉\n" + code);
+    await click(code);
+    await click("编辑内容");
+    const content = document.querySelector("textarea")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(content, "专属邀请 💌");
+      content.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click("提交");
+    await tick();
+    expect(writes).toEqual([{ revision: 0, share_text: "专属邀请 💌" }]);
+    await click("一键复制");
+    expect(writeText).toHaveBeenLastCalledWith("专属邀请 💌\n" + code);
+  } finally {
+    if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  }
+});
+
+test("短信登录复用未确认的请求，换号清除验证码，登录后验证运营权限", async () => {
+  const sent: {phone: string; request_id: string}[] = [];
+  const fetcher = vi.fn(async (url: string, init: RequestInit) => {
+    if (url.endsWith("/config")) return Response.json({methods: {sms: true}});
+    if (url.endsWith("/sms/challenges")) {
+      sent.push(JSON.parse(String(init.body)));
+      if (sent.length === 1) throw new Error("response lost");
+      return Response.json({challenge_id: "challenge-" + sent.length, retry_after: 60});
+    }
+    if (url.endsWith("/login/sms")) {
+      expect(JSON.parse(String(init.body))).toEqual({challenge_id: "challenge-3", code: "001234"});
+      return Response.json({session_token: "ams-example", expires_at: new Date(Date.now() + 60000).toISOString()});
+    }
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer ams-example");
+    return Response.json({});
+  });
+  const input = async (id: string, value: string) => {
+    const element = host.querySelector<HTMLInputElement>(id)!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(element, value);
+      element.dispatchEvent(new Event("input", {bubbles: true}));
+    });
+  };
+  vi.stubGlobal("fetch", fetcher);
+  await act(async () => root.render(<AdminSession>运营首页</AdminSession>));
+  await click("手机号验证码");
+  await input("#login-phone", "13800000000");
+  await click("获取验证码");
+  await click("获取验证码");
+  expect(sent[1]).toEqual(sent[0]);
+  expect(host.textContent).toContain("60 秒后重发");
+  await input("#login-code", "001234");
+  await input("#login-phone", "13900000000");
+  expect(host.querySelector<HTMLInputElement>("#login-code")!.value).toBe("");
+  expect([...host.querySelectorAll("button")].find(b => b.textContent === "登录")!.disabled).toBe(true);
+  await click("获取验证码");
+  expect(sent[2].phone).toBe("+8613900000000");
+  expect(sent[2].request_id).not.toBe(sent[1].request_id);
+  await input("#login-code", "001234");
+  await click("登录");
+  expect(host.textContent).toBe("运营首页");
+  expect(fetcher.mock.calls.slice(-3).map(([url]) => url)).toEqual([
+    "/api/admin-auth/login/sms", "/api/admin-auth/me", "/admin/v1/product/overview",
+  ]);
+});
+
+async function fillBoundInput(selector: string, value: string) {
+  const input = document.querySelector<HTMLInputElement>(selector)!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", {bubbles: true}));
+  });
+}
+test("绑定手机号弹窗统一处理取消、关闭、Esc 和还原后的遮罩关闭", async () => {
+  function Binding() {
+    const [open, setOpen] = useState(true);
+    return open ? <BindPhone token="ams-test" user={{id: "dealer", revision: 2}}
+      close={() => setOpen(false)} saved={() => setOpen(false)} /> : <button onClick={() => setOpen(true)}>打开绑定</button>;
+  }
+  await act(async () => root.render(<Binding />));
+  await click("取消");
+  expect(document.querySelector("[role=dialog]")).toBeNull();
+  await click("打开绑定");
+  await fillBoundInput('input[type="tel"]', "13800000000");
+  await act(async () => document.querySelector<HTMLButtonElement>("[data-slot=dialog-close]")!.click());
+  expect(document.querySelector("[role=alertdialog]")!.textContent).toContain("有未保存的修改");
+  await click("继续编辑");
+  expect(document.querySelector<HTMLInputElement>('input[type="tel"]')!.value).toBe("13800000000");
+  await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true})); });
+  await click("放弃修改");
+  await click("打开绑定");
+  expect(document.querySelector<HTMLInputElement>('input[type="tel"]')!.value).toBe("");
+  await fillBoundInput('input[type="tel"]', "13900000000");
+  await fillBoundInput('input[type="tel"]', "");
+  await tick();
+  await act(async () => {
+    document.querySelector("[data-slot=dialog-overlay]")!.dispatchEvent(new MouseEvent("pointerdown", {bubbles: true, button: 0}));
+  });
+  expect(document.querySelector("[role=dialog]")).toBeNull();
+});
+
+test("绑定手机号发送和提交期间限制关闭，发码响应丢失后只核实原请求", async () => {
+  const user = {id: "dealer", revision: 2};
+  const close = vi.fn(), saved = vi.fn();
+  const sent: Record<string, unknown>[] = [];
+  let finish!: (reply: Response) => void;
+  const fetcher = vi.fn(async (url: string, init: RequestInit) => {
+    if (url.endsWith("/phone/challenges")) {
+      sent.push(JSON.parse(String(init.body)));
+      if (sent.length === 1) throw new Error("response lost");
+      return Response.json({challenge_id: "challenge", retry_after: 60, delivery: "sent"});
+    }
+    if (url.endsWith("/phone/confirm/challenge")) {
+      expect(init.method).toBe("GET");
+      return Response.json({bound: true});
+    }
+    expect(url.endsWith("/phone/confirm")).toBe(true);
+    expect(JSON.parse(String(init.body))).toEqual({revision: 2, challenge_id: "challenge", code: "001234"});
+    return new Promise<Response>(resolve => { finish = resolve; });
+  });
+  vi.stubGlobal("fetch", fetcher);
+  await act(async () => root.render(<BindPhone token="ams-test" user={user} close={close} saved={saved}/>));
+  await fillBoundInput('input[type="tel"]', "13900000000");
+  await click("获取验证码");
+  await click("取消");
+  expect(document.querySelector("[role=alertdialog]")).toBeNull();
+  expect(close).not.toHaveBeenCalled();
+  await click("核实同一发送请求");
+  expect(sent).toHaveLength(2);
+  expect(sent[0]).toMatchObject({purpose: "bind-new", phone: "+8613900000000", revision: 2});
+  expect(sent[1]).toEqual(sent[0]);
+  await fillBoundInput('input[autocomplete="one-time-code"]', "001234");
+  await click("确认绑定");
+  await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true})); });
+  expect(document.querySelector("[role=alertdialog]")).toBeNull();
+  expect(close).not.toHaveBeenCalled();
+  await act(async () => finish(new Response("response lost", {status: 502})));
+  await click("取消");
+  expect(close).not.toHaveBeenCalled();
+  expect(saved).not.toHaveBeenCalled();
+  await click("核实绑定结果");
+  expect(saved).toHaveBeenCalledTimes(1);
+  expect(fetcher).toHaveBeenCalledTimes(4);
+});
+
+test("邀请码搜索回到首页，翻页保留组合条件，重置清空查询", async () => {
+  const { createRootRoute, createRouter } = await import("@tanstack/react-router");
+  const { OperationsPage } = await import("@/live/pages");
+  const requests: URLSearchParams[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    requests.push(new URL(url, "http://local").searchParams);
+    return Response.json({ items: [], policies: [{ tenant_id: "t1" }], next_cursor: "12" });
+  }));
+  const testRouter = createRouter({
+    routeTree: createRootRoute({ component: () => <OperationsPage module="registration-invites" /> }),
+    history: createMemoryHistory({ initialEntries: ["/?policy_tenant_id=t1&status=used&cursor=old"] }),
+  });
+  await act(async () => root.render(<RouterProvider router={testRouter} />));
+  await tick();
+  const search = host.querySelector<HTMLInputElement>('input[aria-label="搜索"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "  abcd  ");
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="查询"]')!.click());
+  await tick();
+  expect(Object.fromEntries(requests.at(-1)!)).toEqual({ policy_tenant_id: "t1", q: "abcd", status: "used" });
+  await click("下一页");
+  await tick();
+  expect(Object.fromEntries(requests.at(-1)!)).toEqual({ policy_tenant_id: "t1", q: "abcd", status: "used", cursor: "12" });
+  await click("重置筛选");
+  await tick();
+  expect(requests.at(-1)!.size).toBe(0);
+  expect(search.value).toBe("");
+});
+
+test("客户账号：姓名只读详情、抽屉保存保护、停用开关仅操作当前行", async () => {
+  const { createRootRoute, createRouter } = await import("@tanstack/react-router");
+  const { OperationsPage } = await import("@/live/pages");
+  const account = {id:"current",revision:3,display:{name:"测试客户",bio:"原简介",avatar:"/fixture.png"},is_beta:false,product_status:"active",online_ms:60000,xiaohongshu_id:null};
+  let detailEmail = "customer@example.test", detailPhone = "13800138000", failDetail = false;
+  const other = {...account,id:"other",display:{name:"其他客户"}};
+  const writes: {url:string,body: Record<string, unknown>,key:string}[] = [];
+  let finish: (() => void) | undefined, unknown = false, deleted = false, deleteAttempts = 0;
+  vi.stubGlobal("fetch", vi.fn(async (url, init) => {
+    if (init.method === "DELETE") {
+      writes.push({url:String(url),body:JSON.parse(init.body),key:init.headers["Idempotency-Key"]});
+      if (++deleteAttempts === 1) throw Error("response lost");
+      deleted = true;
+      return Response.json({id:account.id, product_status:"deleted"});
+    }
+    if (init.method === "PATCH") {
+      const body = JSON.parse(init.body);
+      writes.push({url:String(url),body,key:init.headers["Idempotency-Key"]});
+      if (body.xiaohongshu_id && !unknown) {
+        await new Promise<void>(resolve => {finish=resolve;});
+        unknown=true;
+        throw Error("response lost");
+      }
+      if ("display_bio" in body) account.display.bio = body.display_bio;
+      if ("display_avatar" in body) account.display.avatar = body.display_avatar;
+      if (body.email) detailEmail = body.email;
+      if ("phone" in body) detailPhone = body.phone;
+      if (body.is_beta != null) account.is_beta = body.is_beta;
+      if (body.status) account.product_status = body.status;
+      if ("xiaohongshu_id" in body) account.xiaohongshu_id = body.xiaohongshu_id;
+      if (body.display_name) { account.display.name = body.display_name; account.revision++; }
+      return Response.json({id:account.id});
+    }
+    if (failDetail && String(url).endsWith("/current")) return Response.json({error:{message:"详情暂不可用"}}, {status:503});
+    return Response.json(String(url).endsWith("/current")
+      ? {...account,revision:account.revision+1,email:detailEmail,phone:detailPhone,upstream_user_id:"upstream-current",sort_time:"private-sort-marker",days:[{day:"2026-11-18",active_ms:60000}],actions:[{action:"account_create",actor_id:"fixture-admin"}]}
+      : {items:deleted ? [other] : [account,other],total:deleted ? 1 : 2});
+  }));
+  const testRouter = createRouter({
+    routeTree:createRootRoute({validateSearch: s => s, component:()=> <OperationsPage module="accounts"/>}),
+    history:createMemoryHistory({initialEntries:["/"]}),
+  });
+  await act(async()=>root.render(<RouterProvider router={testRouter}/>));
+  await tick();
+  const dialog=()=>document.querySelector<HTMLElement>('[role="dialog"]')!;
+  const button=(name:string,scope:Element=document.body)=>[...scope.querySelectorAll("button")].find(el=>el.textContent?.trim()===name)!;
+  const firstRow=()=>host.querySelector("tbody tr")!;
+  const edit=()=>act(async()=>button("编辑",firstRow()).click());
+  const xhs=()=>dialog().querySelector<HTMLInputElement>('input[maxlength="15"]')!;
+  const name=()=>dialog().querySelector<HTMLInputElement>('input[maxlength="200"]')!;
+  const textValue=async(input: HTMLInputElement|HTMLTextAreaElement, value: string)=>{
+    await act(async()=>{
+      Object.getOwnPropertyDescriptor(input instanceof HTMLInputElement?HTMLInputElement.prototype:HTMLTextAreaElement.prototype,"value")!.set!.call(input,value);
+      input.dispatchEvent(new Event("input",{bubbles:true}));
+    });
+  };
+  await act(async()=>button("删除",firstRow()).click());
+  expect(dialog().textContent).toContain("历史记录将保留");
+  await click("取消");
+  expect(writes).toHaveLength(0);
+  await click("测试客户");
+  await tick();
+  expect(dialog().querySelector("dl dt")?.nextElementSibling?.tagName).toBe("DD");
+  expect(dialog().textContent).toContain("customer@example.test");
+  expect(dialog().textContent).not.toContain("private-sort-marker");
+  await click("取消");
+  await tick();
+  failDetail = true;
+  await edit();
+  expect(dialog().textContent).toContain("详情暂不可用");
+  expect(dialog().querySelector("form")).toBeNull();
+  failDetail = false;
+  await click("重试");
+  expect(button("保存修改",dialog()).disabled).toBe(true);
+  const email=()=>dialog().querySelector<HTMLInputElement>('input[type="email"]')!;
+  const phone=()=>dialog().querySelector<HTMLInputElement>('input[maxlength="16"]')!;
+  expect(email().value).toBe("customer@example.test");
+  expect(phone().value).toBe("13800138000");
+  expect(dialog().textContent).toContain("upstream-current");
+  expect(dialog().textContent).toContain("2026-11-18");
+  expect(dialog().textContent).toContain("fixture-admin");
+  expect(dialog().textContent).not.toContain("private-sort-marker");
+  const beta=()=>dialog().querySelector<HTMLButtonElement>('[role="checkbox"]')!;
+  await act(async()=>beta().click());
+  expect(xhs().disabled).toBe(false);
+  expect(dialog().querySelector('[role="switch"]')).toBeNull();
+  await click("关闭");
+  await click("继续编辑");
+  expect(beta().getAttribute("aria-checked")).toBe("true");
+  await act(async()=>beta().click());
+  expect(button("保存修改",dialog()).disabled).toBe(true);
+  await click("关闭");
+  expect(dialog()).toBeNull();
+  await edit();
+  await textValue(xhs(),"  first  ");
+  await click("关闭");
+  await click("放弃修改");
+  await edit();
+  expect(xhs().value).toBe("");
+  await textValue(xhs(),"  xhs_once  ");
+  await textValue(name(),"新显示名");
+  await act(async()=>beta().click());
+  await click("保存修改");
+  expect(button("关闭",dialog()).disabled).toBe(true);
+  await act(async()=>finish!());
+  expect(button("关闭",dialog()).disabled).toBe(true);
+  await click("重试原请求");
+  const combined = {display_name:"新显示名",revision:4,is_beta:true,expected_beta:false,xiaohongshu_id:"xhs_once"};
+  expect(writes.map(w=>w.body)).toEqual([combined,combined]);
+  expect(writes[0].key).toBe(writes[1].key);
+  await tick();
+  await edit();
+  expect(name().value).toBe("新显示名");
+  expect(xhs().value).toBe("xhs_once");
+  const bio = () => dialog().querySelector<HTMLTextAreaElement>('textarea[maxlength="2000"]')!;
+  expect(bio().value).toBe("原简介");
+  expect(dialog().querySelector("img")?.getAttribute("src")).toBe("/fixture.png");
+  await textValue(bio(),"更新的简介");
+  await click("移除头像");
+  await textValue(xhs(),"new_binding");
+  await textValue(phone(),"");
+  await textValue(email(),"new@example.test");
+  await act(async()=>beta().click());
+  await click("保存修改");
+  expect(writes.at(-1)?.body).toEqual({is_beta:false,expected_beta:true,revision:5,display_bio:"更新的简介",display_avatar:"",email:"new@example.test",phone:null,xiaohongshu_id:"new_binding"});
+  await tick();
+  await act(async()=>host.querySelector<HTMLInputElement>('[aria-label="选择 其他客户"]')!.click());
+  await edit();
+  expect(bio().value).toBe("更新的简介");
+  expect(dialog().querySelector("img")).toBeNull();
+  expect(email().value).toBe("new@example.test");
+  expect(phone().value).toBe("");
+  expect(xhs().value).toBe("new_binding");
+  await click("关闭");
+  await act(async()=>firstRow().querySelector<HTMLButtonElement>('[role="switch"]')!.click());
+  await textValue(dialog().querySelector("textarea")!,"运营核查");
+  await click("提交");
+  expect(writes.at(-1)).toMatchObject({url:"/admin/v1/product/accounts/current",body:{status:"suspended",expected_status:"active",reason:"运营核查"}});
+  await tick();
+  expect(firstRow().querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe("true");
+  await act(async()=>firstRow().querySelector<HTMLButtonElement>('[role="switch"]')!.click());
+  await click("提交");
+  await click("确认执行");
+  expect(writes.at(-1)).toMatchObject({url:"/admin/v1/product/accounts/current",body:{status:"active",expected_status:"suspended"}});
+  await tick();
+  await act(async()=>button("删除",firstRow()).click());
+  await click("确认删除");
+  expect(button("取消",dialog()).disabled).toBe(true);
+  await click("重试原请求");
+  await tick();
+  expect(writes.at(-1)).toMatchObject({url:"/admin/v1/product/accounts/current",body:{expected_status:"active"}});
+  expect(writes.at(-1)?.key).toBe(writes.at(-2)?.key);
+  expect(host.textContent).not.toContain("新显示名");
+  expect(host.textContent).toContain("其他客户");
+});
