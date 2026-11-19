@@ -1,93 +1,60 @@
-# xyuno
+# 芯宇宙业务管理台
 
+2026-11-17：18 个业务入口已从本地原型切换到真实 `business-admin-server`。使用原运营管理令牌，所有业务读取、写入、租户授权及状态流转由服务端处理。旧 `xyuno` 保持只读；本次没有部署。
 
+## 一键启动
 
-## Getting started
+在工作区根目录首次复制 `scripts/business.env.example` 为 `.env.business.local`，填写独立开发数据库连接和现有开发服务密钥文件路径，然后运行：
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
-
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
-
-## Add your files
-
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/topics/git/add_files/#add-files-to-a-git-repository) or push an existing Git repository with the following command:
-
-```
-cd existing_repo
-git remote add origin http://10.1.20.10/development/backend/xyuno.git
-git branch -M main
-git push -uf origin main
+```sh
+cd /Users/markqin/xb-project/xyuno-remake
+./scripts/start-business.sh --migrate
 ```
 
-## Integrate with your tools
+以后运行 `./scripts/start-business.sh`。脚本启动运营前端（5173）、business-admin-server（18087）、client-server（18085）以及唯一 worker；Ctrl-C 停止本次进程。端口占用会报错，不自动改端口或停已有服务。
 
-- [ ] [Set up project integrations](http://10.1.20.10/development/backend/xyuno/-/settings/integrations)
+配置、外部依赖及可选参数见 [启动说明](../docs/BUSINESS_STARTUP.md)。默认登录需要运行已完成认证迁移的 Node 管理服务。首次在目标开发环境的 `xyuno-backend/services/service-admin-server` 目录显式执行 `SERVICE_ADMIN_CONFIG=<管理配置路径> bun run admin-auth migrate`。用户名密码和原管理 Token 都兑换为仅存页面内存的短期会话，刷新后需重新登录。若上游仍使用旧管理服务，在启动或构建前显式设置 `VITE_ADMIN_AUTH_MODE=legacy` 可使用旧管理令牌直接登录。
 
-## Collaborate with your team
+## 对照与验收
 
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Set auto-merge](https://docs.gitlab.com/user/project/merge_requests/auto_merge/)
+[功能逐项对照、遗漏闭环及验收记录](docs/FUNCTIONAL_PARITY.md) 包含旧源码、真实接口和测试范围。18 个入口包括工作台、六视图看板、审核、已发布、创作者、举报、账号、工单、商品、活动、参与审核、结算、沙箱提现、计价、账单、邀请规则、邀请码、CDK。
 
-## Test and Deploy
+业务字段以旧实现与后端协议为准；已移除运行时演示数据和不存在的工单手工状态修改、活动资格/分成字段、邀请码每日上限、演示 CDK 历史等原型功能。UI 使用 shadcn 布局，详情采用弹窗；不是旧 Vue 页面布局的像素复制。
 
-Use the built-in continuous integration in GitLab.
+## 开发与测试
 
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+```sh
+cd /Users/markqin/xb-project/xyuno-remake/xyuno-business-admin
+npm ci
+npm test
+npm run build
+```
 
-***
+单独启动前端：`BUSINESS_ADMIN_API_TARGET=http://127.0.0.1:18087 npm run dev`。业务接口转发到 `BUSINESS_ADMIN_API_TARGET`；登录、身份查询与退出接口转发到 `BUSINESS_ADMIN_AUTH_TARGET`（默认 `http://127.0.0.1:18086`）。发布部署时需提供等价同源反代，Vite 开发代理不会进入构建产物。
 
-# Editing this README
+真实接口验收先在 `xyuno-backend/services/xinyuzhou-api` 执行 `npm run build`，再在本目录运行：
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+```sh
+XINYUZHOU_TEST_PG_BIN=/opt/homebrew/opt/postgresql/bin bun test --timeout 30000 ./scripts/live-api.integration.ts
+```
 
-## Suggestions for a good README
+测试自建并清理临时 PostgreSQL；该路径可替换为本机 `initdb`/`pg_ctl` 所在目录。真实数据库及拆分管理服务，管理上游、邮件、OSS 使用受控测试依赖，不访问生产。
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+## 代码入口
 
-## Name
-Choose a self-explaining name for your project.
+- `src/live/session.tsx`：验证后保存管理员会话，与用户 SK 分离。
+- `src/live/api.ts`：真实 HTTP、精确金额、幂等键、错误与结果未知处理。
+- `src/live/forms.ts`：旧字段到请求体的显式映射。
+- `src/live/pages.tsx`、`dashboard.tsx`、`preview.tsx`：业务页面、六看板、共享角色卡渲染与授权图片。
+- `src/live/components.tsx`：字段展示、统一操作弹窗及未保存/进行中保护。
+- `src/app/`：路由、真实导航、布局；退出也经过导航关闭保护。
+- `src/mock/` 和旧 `src/features/`：保留历史原型与原有组件回归测试，不被当前应用入口引用。
+- `scripts/live-api.integration.ts`：18 模块真实 API 联调；`scripts/preview-fixture.ts`：可复现的隔离浏览器验收环境，普通启动脚本不会调用它。
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+## 参考与来源
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+参考 [satnaing/shadcn-admin](https://github.com/satnaing/shadcn-admin)，核验提交 `e16c87f213a5ba5e45964e9b67c792105ec74d26`。直接复制其 Sidebar、Header、Main、主题、布局设置、DataTable 和底层 UI 依赖，共 46 个源码文件（清单见 `licenses/template-files.json`）；保留原版主题变量、字号和间距，并将文案与数据适配为业务模块。Users 的表格结构用于业务列表，Apps 的卡片结构用于商品与活动，Dashboard 的统计卡片与柱状图结构用于工作台。没有复制 Clerk 或 fake 登录。依赖版本固定在 `package.json`，独立 `package-lock.json` 锁定实际安装树，未改后端依赖。
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+Sat Naing MIT 版权声明保留于 `licenses/shadcn-admin-MIT.txt`。
+业务导航图标通过 IconMCP 按语义搜索后获取，保存为 `src/assets/icons/*.svg`，见 `licenses/icon-sources.md`。模板组件保留原有 lucide / Radix 图标，未批量替换。产品运行不依赖 MCP。
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
-
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
-
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
-
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
-
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
-
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.

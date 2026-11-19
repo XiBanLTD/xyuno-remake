@@ -1,0 +1,31 @@
+{
+  "commit": "e16c87f213a5ba5e45964e9b67c792105ec74d26",
+  "identical": [
+    "components/ui/alert-dialog.tsx",
+    "components/ui/tabs.tsx",
+    "components/ui/card.tsx",
+    "components/ui/popover.tsx",
+    "components/ui/sheet.tsx",
+    "components/ui/scroll-area.tsx",
+    "components/ui/tooltip.tsx",
+    "components/ui/command.tsx",
+    "components/ui/avatar.tsx",
+    "components/ui/dialog.tsx",
+    "components/ui/badge.tsx",
+    "components/ui/sidebar.tsx",
+    "components/ui/table.tsx",
+    "components/ui/separator.tsx",
+    "components/ui/button.tsx",
+    "components/ui/checkbox.tsx",
+    "components/ui/dropdown-menu.tsx",
+    "components/ui/select.tsx",
+    "components/ui/textarea.tsx",
+    "components/ui/input.tsx",
+    "components/ui/skeleton.tsx",
+    "components/layout/main.tsx",
+    "components/layout/header.tsx",
+    "styles/theme.css",
+    "styles/index.css"
+  ],
+  "different": []
+}
