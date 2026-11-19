@@ -1,0 +1,12 @@
+import { useState } from 'react'
+import type { Module,RecordData } from '@/mock/schema'
+import { Input } from '@/components/ui/input'
+import { Select,SelectTrigger,SelectValue,SelectContent,SelectItem } from '@/components/ui/select'
+import { Separator } from '@/components/ui/separator'
+import { Button } from '@/components/ui/button'
+import { Badge,Icon } from '@/components/shared/ui'
+export function CatalogCards({module,rows,onOpen}:{module:Module;rows:RecordData[];onOpen:(action:string,row:RecordData)=>void}){
+ const [q,setQ]=useState('');const [status,setStatus]=useState('all');const [sort,setSort]=useState('asc')
+ const filtered=rows.filter(r=>r.name.includes(q)&&(status==='all'||r.status===status)).sort((a,b)=>sort==='asc'?a.name.localeCompare(b.name,'zh'):b.name.localeCompare(a.name,'zh'))
+ return <div><div className="my-4 flex flex-wrap items-center justify-between gap-3"><div className="flex gap-3"><Input placeholder={module.id==='catalog'?'筛选商品…':'筛选活动…'} className="h-9 w-40 lg:w-62.5" value={q} onChange={e=>setQ(e.target.value)}/><Select value={status} onValueChange={setStatus}><SelectTrigger className="w-36"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="all">全部状态</SelectItem>{[...new Set(rows.map(r=>r.status))].map(s=><SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent></Select></div><Select value={sort} onValueChange={setSort}><SelectTrigger className="w-28"><SelectValue/></SelectTrigger><SelectContent><SelectItem value="asc">名称升序</SelectItem><SelectItem value="desc">名称降序</SelectItem></SelectContent></Select></div><Separator className="shadow-sm"/><ul className="grid gap-4 pt-4 md:grid-cols-2 lg:grid-cols-3">{filtered.map(r=><li key={r.id} className="rounded-lg border p-4 hover:shadow-md"><div className="mb-8 flex items-center justify-between"><div className="flex size-10 items-center justify-center rounded-lg bg-muted p-2"><Icon name="gift"/></div><Button variant="outline" size="sm" onClick={()=>onOpen('编辑',r)}>编辑</Button></div><h2 className="mb-1 font-semibold"><button onClick={()=>onOpen('查看详情',r)}>{r.name}</button></h2><p className="line-clamp-2 text-muted-foreground">{module.id==='catalog'?r.benefit:r.reward}</p><div className="mt-4 flex items-center justify-between gap-2"><span className="text-sm">{module.id==='catalog'?`¥ ${r.price}`:`${r.starts} — ${r.ends}`}</span><Badge>{r.status}</Badge></div></li>)}</ul>{!filtered.length&&<p className="py-16 text-center text-muted-foreground">没有找到相关记录。</p>}</div>
+}
