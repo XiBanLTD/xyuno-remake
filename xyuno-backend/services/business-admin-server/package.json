@@ -1,0 +1,27 @@
+{
+  "name": "@xyuno/business-admin-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.4.4",
+  "scripts": {
+    "start": "bun run src/main.ts",
+    "migrate": "bun run ../xinyuzhou-api/src/runtime/business-case-migration.ts",
+    "check": "tsc -p tsconfig.json --noEmit",
+    "test": "bun test ../xinyuzhou-api/tests/split",
+    "package": "bun run ../../scripts/package-server.ts business-admin-server"
+  },
+  "dependencies": {
+    "xinyuzhou-api": "file:../xinyuzhou-api",
+    "@xinyuzhou/contracts": "file:../../packages/xinyuzhou-contracts"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "@types/node": "22.20.5"
+  },
+  "overrides": {
+    "formstream": "1.5.2",
+    "semver": "7.8.5",
+    "ws": "8.22.1"
+  }
+}

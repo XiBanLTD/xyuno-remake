@@ -1,0 +1,2 @@
+import { main } from 'xinyuzhou-api/runtime/server';
+main('client');
