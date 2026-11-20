@@ -1,3 +1,4 @@
+import { MetricHelp } from "./metric-help";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { useBlocker } from "@tanstack/react-router";
@@ -302,7 +303,7 @@ export const title = (r: Row) =>
       r.code ||
       r.id,
   );
-export function DataView({ data }: { data: unknown }) {
+export function DataView({ data, metricHelp }: { data: unknown; metricHelp?: Record<string, string> }) {
   if (Array.isArray(data))
     return (
       <div className="grid gap-3">
@@ -324,14 +325,14 @@ export function DataView({ data }: { data: unknown }) {
       </span>
     );
   return (
-    <dl className="grid gap-3">
+    <dl className="dialog-fields grid gap-3">
       {Object.entries(object(data))
         .filter(
           ([k]) => !["next_cursor", "next_day", "review_assets"].includes(k),
         )
         .map(([k, v]) => (
           <div key={k} className="min-w-0">
-            <dt className="text-sm text-muted-foreground">{label(k)}</dt>
+            <dt className="text-sm text-muted-foreground">{label(k)}{metricHelp?.[k] && <MetricHelp label={label(k)} description={metricHelp[k]} />}</dt>
             <dd className="whitespace-pre-wrap break-words">
               {v && typeof v === "object" ? (
                 <details>

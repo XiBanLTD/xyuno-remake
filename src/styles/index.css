@@ -1,6 +1,8 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import './theme.css';
+@import '../../../packages/admin-ui/src/dialog.css';
+@source '../../../packages/admin-ui/src';
 
 @custom-variant dark (&:is(.dark *));
 

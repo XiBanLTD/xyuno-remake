@@ -11,26 +11,7 @@ export function ListIcon({ name, large }: { name: keyof typeof icons; large?: bo
     style={{ mask: `url("${icons[name]}") center / contain no-repeat` }} />;
 }
 
-export function ListPageHeader({ title, description, actions, tabs }: {
-  title: string; description?: string; actions?: ReactNode; tabs?: ReactNode;
-}) {
-  return <header className="grid min-w-0 gap-5">
-    <div className="flex flex-wrap items-center justify-between gap-4">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1>
-        {description && <p className="mt-1.5 text-sm text-muted-foreground">{description}</p>}
-      </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
-    </div>
-    {tabs}
-  </header>;
-}
-
-export function ListPanel({ children }: { children: ReactNode }) {
-  return <section aria-label="列表结果与操作" className="grid min-w-0 content-start gap-4 rounded-xl border bg-card p-3 text-card-foreground sm:p-5">
-    {children}
-  </section>;
-}
+export { ListPageHeader, ListPanel, listTable } from "@xinyuzhou/admin-ui";
 
 export function ListFooter({ summary, children }: { summary?: ReactNode; children?: ReactNode }) {
   return <footer className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -38,8 +19,6 @@ export function ListFooter({ summary, children }: { summary?: ReactNode; childre
     {children && <div className="ms-auto flex items-center gap-2">{children}</div>}
   </footer>;
 }
-
-export const listTable = "min-w-0 overflow-hidden rounded-lg border-y [&_thead]:bg-muted/65 [&_th]:h-10 [&_th]:text-muted-foreground [&_td]:h-12";
 
 export function ListEmpty({ title, description, action, icon }: {
   title: string; description?: string; action?: ReactNode; icon?: ReactNode;

@@ -22,3 +22,5 @@ layout-dashboard, bar-chart, file-check, book-open, fountain-pen, flag, user-cir
 2026-11-19 流程配置和审核工单使用 IconMCP 的 flow-branch（ai）和 clipboard-list（files）。按语义 search_icons 后通过 get_icon 获取 18 px outline、1.5 px 笔画的本地 SVG。
 
 2026-11-19 数据看板的日期选择器使用 IconMCP 的 calendar（generic，outline），通过 search_icons 和 get_icon 获取并保存在本地。
+
+2026-11-20：工作台铃铛使用 IconMCP 的 bell（generic / status，outline），本地文件 bell.svg。

@@ -1,6 +1,7 @@
-import { type SVGProps } from 'react'
+import { DashboardSettings } from '@/live/dashboard-settings'
+import { useState, type SVGProps } from 'react'
 import { Root as Radio, Item } from '@radix-ui/react-radio-group'
-import { CircleCheck, RotateCcw, Settings } from 'lucide-react'
+import { CircleCheck, RotateCcw } from 'lucide-react'
 import { IconDir } from '@/assets/custom/icon-dir'
 import { IconLayoutCompact } from '@/assets/custom/icon-layout-compact'
 import { IconLayoutDefault } from '@/assets/custom/icon-layout-default'
@@ -23,11 +24,15 @@ import {
   SheetFooter,
   SheetHeader,
   SheetTitle,
-  SheetTrigger,
 } from '@/components/ui/sheet'
 import { useSidebar } from './ui/sidebar'
 
-export function ConfigDrawer() {
+export function ConfigDrawer({ open, onClose, onCloseAutoFocus }: {
+  open: boolean
+  onClose: () => void
+  onCloseAutoFocus: (event: Event) => void
+}) {
+  const [saving, setSaving] = useState(false)
   const { setOpen } = useSidebar()
   const { resetDir } = useDirection()
   const { resetTheme } = useTheme()
@@ -41,25 +46,16 @@ export function ConfigDrawer() {
   }
 
   return (
-    <Sheet>
-      <SheetTrigger asChild>
-        <Button
-          size='icon'
-          variant='ghost'
-          aria-label='Open theme settings'
-          className='rounded-full'
-        >
-          <Settings aria-hidden='true' />
-        </Button>
-      </SheetTrigger>
-      <SheetContent className='flex flex-col'>
+    <Sheet open={open} onOpenChange={next => { if (!next && !saving) onClose() }}>
+      <SheetContent className='flex flex-col' onCloseAutoFocus={onCloseAutoFocus}>
         <SheetHeader className='pb-0 text-start'>
-          <SheetTitle>界面设置</SheetTitle>
+          <SheetTitle>设置</SheetTitle>
           <SheetDescription>
-            外观与布局
+            数据看板、外观与布局
           </SheetDescription>
         </SheetHeader>
         <div className='space-y-6 overflow-y-auto px-4'>
+          <DashboardSettings lock={setSaving} />
           <ThemeConfig />
           <SidebarConfig />
           <LayoutConfig />
@@ -71,7 +67,7 @@ export function ConfigDrawer() {
             onClick={handleReset}
             aria-label='Reset all settings to default values'
           >
-            恢复默认
+            恢复默认外观
           </Button>
         </SheetFooter>
       </SheetContent>

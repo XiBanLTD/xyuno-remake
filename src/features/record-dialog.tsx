@@ -47,9 +47,9 @@ export function RecordDialog({module,row,action,onClose,onDone}:{module:Module;r
  }
  return <GuardedDialog title={detail?`${module.title}详情`:action} description={row?`${row.name} · ${row.id}`:undefined} onClose={onClose} dirty={dirty} busy={busy} wide={module.id==='tickets'||detail} footer={!detail?<Button type="submit" form={formId} disabled={busy} variant={/驳回|删除|下架|停用/.test(action)?'destructive':'default'}>{busy?'正在保存…':editing?'保存修改':`确认${action}`}</Button>:undefined}>
  {row&&<div className="flex items-center justify-between gap-4 text-sm"><span>{row.name}</span><Badge>{row.status}</Badge></div>}
- {module.id==='tickets'&&row&&<div className="flex max-h-72 flex-col gap-4 overflow-y-auto py-2">{(JSON.parse(row.messages||'[]') as {role:string;text:string;time:string}[]).map((m,i)=><div key={i} className={`max-w-72 px-3 py-2 wrap-break-word shadow-lg ${m.role==='agent'?'self-end rounded-[16px_16px_0_16px] bg-primary/90 text-primary-foreground/75':'self-start rounded-[16px_16px_16px_0] bg-muted'}`}>{m.text}<span className="mt-1 block text-end text-xs font-light italic">{m.time}</span></div>)}</div>}
+ {module.id==='tickets'&&row&&<div className="flex max-h-72 flex-col gap-2 overflow-y-auto">{(JSON.parse(row.messages||'[]') as {role:string;text:string;time:string}[]).map((m,i)=><div key={i} className={`max-w-72 px-3 py-2 wrap-break-word shadow-lg ${m.role==='agent'?'self-end rounded-[16px_16px_0_16px] bg-primary/90 text-primary-foreground/75':'self-start rounded-[16px_16px_16px_0] bg-muted'}`}>{m.text}<span className="mt-1 block text-end text-xs font-light italic">{m.time}</span></div>)}</div>}
  {module.id==='tickets'&&<div><Button variant="outline" size="sm" onClick={()=>setAttachment(true)}>查看附件</Button>{attachment&&<GuardedDialog title="工单附件" onClose={()=>setAttachment(false)}><p className="text-sm text-muted-foreground">用户描述：页面提示「加载失败，请重试」。</p></GuardedDialog>}</div>}
- {detail?<><dl className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2">{[...module.columns.filter(([key])=>key!=='name'&&key!=='status'),['id','记录编号'],['tenant','所属租户'],...(module.id==='accounts'?[['lastSeen','最近活跃']]:[]),...(module.id==='publications'?[['likes','点赞'],['collections','收藏'],['turns','对话轮次']]:[])].map(([key,label])=><div key={key} className="space-y-1"><dt className="text-muted-foreground">{label}</dt><dd className="break-words">{row?.[key]||'—'}</dd></div>)}</dl>{[...['summary','bio','description','reason']].filter(key=>row?.[key]).map(key=><section key={key} className="space-y-2 text-sm"><Separator/><h3 className="font-medium">{{summary:'作品介绍',bio:'创作者简介',description:'情况说明',reason:'处理备注'}[key]}</h3><p className="leading-relaxed text-muted-foreground">{row?.[key]}</p></section>)}</>:<form id={formId} onSubmit={submit} className="space-y-4 py-1">
+ {detail?<><dl className="dialog-fields grid text-sm sm:grid-cols-2">{[...module.columns.filter(([key])=>key!=='name'&&key!=='status'),['id','记录编号'],['tenant','所属租户'],...(module.id==='accounts'?[['lastSeen','最近活跃']]:[]),...(module.id==='publications'?[['likes','点赞'],['collections','收藏'],['turns','对话轮次']]:[])].map(([key,label])=><div key={key} className="space-y-1"><dt className="text-muted-foreground">{label}</dt><dd className="break-words">{row?.[key]||'—'}</dd></div>)}</dl>{[...['summary','bio','description','reason']].filter(key=>row?.[key]).map(key=><section key={key} className="space-y-2 text-sm"><Separator/><h3 className="font-medium">{{summary:'作品介绍',bio:'创作者简介',description:'情况说明',reason:'处理备注'}[key]}</h3><p className="leading-relaxed text-muted-foreground">{row?.[key]}</p></section>)}</>:<form id={formId} onSubmit={submit} className="space-y-3">
  {(!fields.length||action==='确认结算'||action==='沙箱审核通过')&&<p className="text-sm text-muted-foreground">{action==='确认结算'?`本次结算 ¥${row?.amount}，结算后该记录不可重复操作。`:action==='沙箱审核通过'?'该提现申请将通过沙箱审核。':`确认对「${row?.name}」执行${action}？`}</p>}
  {action==='启用账号'&&<p className="text-sm text-muted-foreground">启用后，用户需要重新登录。</p>}
  <FormFields fields={fields} value={form} onChange={setForm} disabled={busy}/>
@@ -58,7 +58,7 @@ export function RecordDialog({module,row,action,onClose,onDone}:{module:Module;r
  </GuardedDialog>
 }
 
-export function availableActions(module:Module,row:RecordData){return (module.actions||[]).filter(a=>{
+export function canRunAction(a: string, row: RecordData) {
  if(['通过审核','驳回','沙箱审核通过'].includes(a))return row.status==='待审核'
  if(a==='下架作品')return row.status==='已发布'
  if(a==='停用账号')return row.status==='正常'
@@ -69,4 +69,4 @@ export function availableActions(module:Module,row:RecordData){return (module.ac
  if(a==='恢复邀请码')return row.status==='已暂停'
  if(a==='删除邀请码')return row.status!=='已使用'
  return true
-})}
+}

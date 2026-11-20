@@ -1,14 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { type ColumnDef, type ColumnFiltersState, type SortingState, type VisibilityState, flexRender, getCoreRowModel, getFacetedRowModel, getFacetedUniqueValues, getFilteredRowModel, getPaginationRowModel, getSortedRowModel, useReactTable } from '@tanstack/react-table'
-import { DotsHorizontalIcon } from '@radix-ui/react-icons'
 import { Plus, Download } from 'lucide-react'
 import { toast } from 'sonner'
 import type { Module, RecordData } from '@/mock/schema'
 import { useMock, exportCsv } from '@/mock/store'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
+import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell, TableText, TableActions } from '@/components/ui/table'
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
 import { DataTableToolbar } from '@/components/data-table/toolbar'
 import { DataTablePagination } from '@/components/data-table/pagination'
@@ -16,7 +15,7 @@ import { DataTableColumnHeader } from '@/components/data-table/column-header'
 import { Badge, PageHeading } from '@/components/shared/ui'
 import { GuardedDialog } from '@/components/shared/dialog'
 import { FormFields } from '@/components/shared/form-fields'
-import { RecordDialog, availableActions } from './record-dialog'
+import { RecordDialog, canRunAction } from './record-dialog'
 import { ReviewWorkspace } from './review-workspace'
 import { CatalogCards } from './catalog-cards'
 
@@ -29,9 +28,9 @@ export function Records({module}:{module:Module}){
  const open=(action:string,row?:RecordData)=>setDialog({action,row})
  const columns=useMemo<ColumnDef<RecordData>[]>(()=>[
   {id:'select',header:({table})=><Checkbox checked={table.getIsAllPageRowsSelected()||(table.getIsSomePageRowsSelected()&&'indeterminate')} onCheckedChange={v=>table.toggleAllPageRowsSelected(!!v)} aria-label="选择当前页"/>,cell:({row})=><Checkbox checked={row.getIsSelected()} onCheckedChange={v=>row.toggleSelected(!!v)} aria-label={`选择 ${row.original.name}`}/>,enableSorting:false,enableHiding:false},
-  ...module.columns.map(([key,label]):ColumnDef<RecordData>=>({accessorKey:key,meta:{label},header:({column})=><DataTableColumnHeader column={column} title={label}/>,cell:({row})=>key==='status'?<Badge>{row.original.status}</Badge>:key==='name'?<button className="max-w-52 truncate ps-3 text-left font-medium hover:underline" onClick={()=>open('查看详情',row.original)}>{row.original.name}</button>:<div className="max-w-64 truncate ps-3">{row.original[key]||'—'}</div>,filterFn:key==='status'?(row,id,value)=>value.includes(row.getValue(id)):undefined,enableSorting:key!=='status',enableHiding:key!=='name'&&key!=='status'})),
-  {accessorKey:'tenant',meta:{label:'租户'},header:({column})=><DataTableColumnHeader column={column} title="租户"/>,filterFn:(row,id,value)=>value.includes(row.getValue(id))},
-  {id:'actions',enableHiding:false,cell:({row})=><DropdownMenu modal={false}><DropdownMenuTrigger asChild><Button variant="ghost" className="flex size-8 p-0 data-[state=open]:bg-muted" aria-label={`${row.original.name} 操作`}><DotsHorizontalIcon className="size-4"/></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="w-40"><DropdownMenuItem onSelect={()=>open('查看详情',row.original)}>查看详情</DropdownMenuItem>{module.fields&&<DropdownMenuItem onSelect={()=>open('编辑',row.original)}>编辑</DropdownMenuItem>}{availableActions(module,row.original).length>0&&<DropdownMenuSeparator/>}{availableActions(module,row.original).map(a=><DropdownMenuItem key={a} className={/删除|停用|下架|驳回/.test(a)?'text-destructive!':''} onSelect={()=>open(a,row.original)}>{a}</DropdownMenuItem>)}</DropdownMenuContent></DropdownMenu>}
+  ...module.columns.map(([key,label]):ColumnDef<RecordData>=>({accessorKey:key,meta:{label},header:({column})=><DataTableColumnHeader column={column} title={label}/>,cell:({row})=>key==='status'?<Badge>{row.original.status}</Badge>:key==='name'?<button className="ps-3 text-left font-medium hover:underline" onClick={()=>open('查看详情',row.original)}><TableText interactive>{row.original.name}</TableText></button>:<TableText className="ps-3">{row.original[key]||'—'}</TableText>,filterFn:key==='status'?(row,id,value)=>value.includes(row.getValue(id)):undefined,enableSorting:key!=='status',enableHiding:key!=='name'&&key!=='status'})),
+  {accessorKey:'tenant',meta:{label:'租户'},header:({column})=><DataTableColumnHeader column={column} title="租户"/>,cell:({row})=><TableText>{row.original.tenant}</TableText>,filterFn:(row,id,value)=>value.includes(row.getValue(id))},
+  {id:'actions',header:'操作',enableHiding:false,cell:({row})=><TableActions><DropdownMenu modal={false}><DropdownMenuTrigger asChild><Button variant="link" className="px-0" aria-label={`${row.original.name} 操作`}>操作</Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="w-40"><DropdownMenuItem onSelect={()=>open('查看详情',row.original)}>查看详情</DropdownMenuItem>{module.fields&&<DropdownMenuItem onSelect={()=>open('编辑',row.original)}>编辑</DropdownMenuItem>}{!!module.actions?.length&&<DropdownMenuSeparator/>}{module.actions?.map(a=><DropdownMenuItem key={a} disabled={!canRunAction(a,row.original)} className={/删除|停用|下架|驳回/.test(a)?'text-destructive!':''} onSelect={()=>open(a,row.original)}>{a}</DropdownMenuItem>)}</DropdownMenuContent></DropdownMenu></TableActions>}
  ],[module])
  const table=useReactTable({data:rows,columns,state:{sorting,rowSelection,columnVisibility,columnFilters,globalFilter,pagination},getRowId:r=>r.id,enableRowSelection:true,onRowSelectionChange:setRowSelection,onColumnVisibilityChange:setColumnVisibility,onSortingChange:setSorting,onColumnFiltersChange:setColumnFilters,onGlobalFilterChange:setGlobalFilter,onPaginationChange:setPagination,globalFilterFn:(row,_id,value)=>Object.values(row.original).some(v=>v.toLowerCase().includes(String(value).toLowerCase())),getCoreRowModel:getCoreRowModel(),getFilteredRowModel:getFilteredRowModel(),getSortedRowModel:getSortedRowModel(),getPaginationRowModel:getPaginationRowModel(),getFacetedRowModel:getFacetedRowModel(),getFacetedUniqueValues:getFacetedUniqueValues()})
  const previousFilter=useRef(JSON.stringify([globalFilter,columnFilters]))

@@ -11,13 +11,14 @@ type RightDrawerProps = {
   description?: string
   children: ReactNode
   footer?: ReactNode
+  footerStart?: ReactNode
   themeClassName?: string
   dirty?: boolean
   busy?: boolean
 }
 
 export function RightDrawer({
-  open = true, onClose, title, description, children, footer, themeClassName, dirty = false, busy = false,
+  open = true, onClose, title, description, children, footer, footerStart, themeClassName, dirty = false, busy = false,
 }: RightDrawerProps) {
   const { requestClose, contentProps, confirmation } = useCloseGuard(onClose, dirty, busy, themeClassName)
 
@@ -30,12 +31,13 @@ export function RightDrawer({
           'motion-reduce:animate-none',
           themeClassName,
         )}>
-        <SheetHeader className="border-b px-6 py-5 pe-12">
+        <SheetHeader className="gap-1 border-b p-4 pe-12 [overflow-wrap:anywhere]">
           <SheetTitle className="text-lg">{title}</SheetTitle>
           <SheetDescription className={description ? undefined : 'sr-only'}>{description || title}</SheetDescription>
         </SheetHeader>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-6">{children}</div>
-        <SheetFooter className="flex-row flex-wrap justify-end border-t px-6">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">{children}</div>
+        <SheetFooter className={cn("flex-row flex-wrap justify-end border-t px-4 py-3", footerStart && "max-[479px]:grid max-[479px]:grid-cols-2")}>
+          {footerStart}
           <Button variant="outline" disabled={busy} onClick={requestClose}>关闭</Button>
           {footer}
         </SheetFooter>
