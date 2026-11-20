@@ -1,0 +1,13 @@
+import { useState, useId } from 'react'
+import { toast } from 'sonner'
+import { Plus, Copy, Download } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Card,CardHeader,CardTitle,CardDescription,CardContent } from '@/components/ui/card'
+import { PageHeading } from '@/components/shared/ui'
+import { GuardedDialog } from '@/components/shared/dialog'
+import { FormFields } from '@/components/shared/form-fields'
+import { downloadFile } from '@/mock/store'
+export function Cdk(){
+ const formId=useId();const [codes,setCodes]=useState<string[]>([]);const [open,setOpen]=useState(false);const [form,setForm]=useState({name:'冬日权益发放',benefit:'100 积分',count:'10',expires:'2026-12-31'});const [initial,setInitial]=useState(form);const [busy,setBusy]=useState(false)
+ return <><PageHeading title="兑换码" description="生成并发放积分、会员和专属权益。"><Button onClick={()=>{setInitial(form);setOpen(true)}}>生成兑换码<Plus/></Button></PageHeading><Card><CardHeader><CardTitle>生成结果</CardTitle><CardDescription>{codes.length?`${form.name} · ${form.benefit} · ${codes.length} 个`:'暂无兑换码'}</CardDescription></CardHeader><CardContent>{codes.length?<><div className="grid max-h-96 gap-3 overflow-auto md:grid-cols-2 lg:grid-cols-3">{codes.map(c=><code className="rounded-md border px-4 py-3 text-sm" key={c}>{c}</code>)}</div><div className="mt-6 flex justify-end gap-2"><Button variant="outline" onClick={()=>downloadFile('兑换码.txt',codes.join('\n'))}><Download/>下载</Button><Button onClick={async()=>{try{await navigator.clipboard.writeText(codes.join('\n'));toast.success('已复制全部兑换码')}catch{toast.error('复制失败，请下载文件')}}}><Copy/>复制全部</Button></div></>:<div className="flex min-h-48 items-center justify-center text-sm text-muted-foreground">点击「生成兑换码」创建新的兑换码。</div>}</CardContent></Card>{open&&<GuardedDialog title="生成兑换码" dirty={JSON.stringify(form)!==JSON.stringify(initial)} busy={busy} onClose={()=>{setForm(initial);setOpen(false)}} footer={<Button type="submit" form={formId} disabled={busy}>{busy?'正在生成…':'确认生成'}</Button>}><form id={formId} onSubmit={async e=>{e.preventDefault();const count=Number(form.count);if(!Number.isInteger(count)||count<1||count>100||!form.name.trim()||!form.benefit.trim()){toast.error('请填写权益信息，数量为 1–100 的整数');return}setBusy(true);await new Promise(r=>setTimeout(r,650));setCodes(Array.from({length:count},()=>`DEMO-CDK-${crypto.randomUUID().slice(0,8).toUpperCase()}`));setBusy(false);setOpen(false);toast.success('兑换码已生成')}}><FormFields fields={[{key:'name',label:'批次名称',required:true},{key:'benefit',label:'兑换权益',required:true},{key:'count',label:'数量（1–100）',type:'number',required:true},{key:'expires',label:'有效期',type:'date',required:true}]} value={form} onChange={v=>setForm(v as typeof form)} disabled={busy}/></form></GuardedDialog>}</>
+}

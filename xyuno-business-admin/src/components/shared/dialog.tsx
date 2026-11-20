@@ -1,0 +1,9 @@
+import { useState, useRef, type ReactNode } from 'react'
+import { Dialog,DialogContent,DialogHeader,DialogTitle,DialogDescription,DialogFooter } from '@/components/ui/dialog'
+import { AlertDialog,AlertDialogContent,AlertDialogHeader,AlertDialogTitle,AlertDialogDescription,AlertDialogFooter,AlertDialogCancel,AlertDialogAction } from '@/components/ui/alert-dialog'
+import { Button } from '../ui/button'
+export function GuardedDialog({title,description,children,onClose,dirty=false,busy=false,wide=false,footer}:{title:string;description?:string;children:ReactNode;onClose:()=>void;dirty?:boolean;busy?:boolean;wide?:boolean;footer?:ReactNode}){
+ const [confirm,setConfirm]=useState(false);const returnFocus=useRef(document.activeElement as HTMLElement|null)
+ const requestClose=()=>{if(busy)return;if(dirty)setConfirm(true);else onClose()}
+ return <Dialog open onOpenChange={open=>{if(!open)requestClose()}}><DialogContent className={`max-h-[90dvh] overflow-y-auto ${wide?'sm:max-w-2xl':''}`} onCloseAutoFocus={e=>{e.preventDefault();returnFocus.current?.focus()}} onEscapeKeyDown={e=>{if(busy||confirm)e.preventDefault()}} onPointerDownOutside={e=>{if(busy||confirm)e.preventDefault()}}><DialogHeader className="pe-6"><DialogTitle>{title}</DialogTitle><DialogDescription className={description?'':'sr-only'}>{description||title}</DialogDescription></DialogHeader>{children}<DialogFooter><Button variant="outline" disabled={busy} onClick={requestClose}>取消</Button>{footer}</DialogFooter><AlertDialog open={confirm} onOpenChange={setConfirm}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>放弃未保存的修改？</AlertDialogTitle><AlertDialogDescription>有未保存的修改，关闭后将放弃这些修改。</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>继续编辑</AlertDialogCancel><AlertDialogAction onClick={onClose}>放弃修改</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog></DialogContent></Dialog>
+}

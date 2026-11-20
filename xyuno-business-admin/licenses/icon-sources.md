@@ -1,0 +1,26 @@
+# 图标来源
+
+2026-11-16，通过 IconMCP（https://iconmcp.com/，MCP 端点 https://iconmcp.com/mcp）调用 search_icons 后调用 get_icon 获得下列本地 SVG。均使用 outline、20 px、currentColor。同一来源保持一致风格。
+
+| 文件 / name | 搜索语义 | set |
+| --- | --- | --- |
+| dashboard.svg | dashboard | charts |
+| users.svg | users | generic |
+| file-text.svg | document | files |
+| credit-card.svg | credit card | commerce |
+| gift.svg | gift | commerce |
+| file-chart.svg | chart | files |
+
+保留 IconMCP 来源说明。工具返回 SVG 与元数据，未附独立许可证文本；本文件不代其声明 MIT 等许可证。模板复制代码的 MIT 许可另见 shadcn-admin-MIT.txt。
+
+2026-11-18 业务导航使用 IconMCP 的 18 px outline SVG，笔画 1.5 px，继承 currentColor。通过 search_icons 按菜单语义选取后由 get_icon 导出：
+
+layout-dashboard, bar-chart, file-check, book-open, fountain-pen, flag, user-circle, call-headset, bag, megaphone, clipboard-check, coins, wallet, tag-dollar, receipt, network-node, mail-plus, ticket。
+
+2026-11-19 列表布局使用 IconMCP 的 user、search、refresh、plus 本地 SVG，均为 generic 集合、outline、20 px，搜索后按名称导出。
+
+2026-11-19 流程配置和审核工单使用 IconMCP 的 flow-branch（ai）和 clipboard-list（files）。按语义 search_icons 后通过 get_icon 获取 18 px outline、1.5 px 笔画的本地 SVG。
+
+2026-11-19 数据看板的日期选择器使用 IconMCP 的 calendar（generic，outline），通过 search_icons 和 get_icon 获取并保存在本地。
+
+2026-11-20：工作台铃铛使用 IconMCP 的 bell（generic / status，outline），本地文件 bell.svg。
