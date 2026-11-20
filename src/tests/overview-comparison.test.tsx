@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
-import { DashboardIndicators } from "@/live/dashboard-details";
+import { DashboardIndicators, FailureReasons } from "@/live/dashboard-details";
 import { comparisonWindow } from "@/live/overview-comparison";
 import type { Row } from "@/live/api";
 
@@ -27,13 +27,25 @@ function cardValues(data: Row, previous: Row, view = "overview") {
 }
 
 test("rates use percentage points, zero baselines report counts, live snapshots compare adjacent samples", () => {
-  const data = {kpis:{new_users:3,d1_retention:.2,api_success_rate:1,online_peak:0},kpi_samples:{d1_retention:10,api_success_rate:0},
+  const data = {kpis:{new_users:3,d1_retention:.2,feature_calls:7,online_peak:0},kpi_samples:{d1_retention:10,api_success_rate:0},
     online_series:[{captured_at:period.from,logged_in_count:2},{captured_at:period.to,logged_in_count:3}]};
   const cards = cardValues(data,{kpis:{new_users:0,d1_retention:.125,online_peak:0},kpi_samples:{d1_retention:8},online_series:[]});
   expect(cards["实时在线"]).toContain("较上次快照 +50%");
   expect(cards["新增用户"]).toContain("+3人（基期为 0）");
   expect(cards["次日留存"]).toContain("+7.5 个百分点");
-  expect(cards["接口成功率"]).toContain("—本期无可比样本");
+  expect(cards["功能使用次数"]).toContain("7前一期无可比样本");
   expect(cards["区间在线峰值"]).toContain("前一期无可比样本");
   expect(cardValues({online:{logged_in_count:0},series:[]}, {}, "realtime")["登录在线"]).toContain("—暂无快照");
+});
+
+test("business failure summaries show a translated reason and disclose the code only in details", () => {
+  const host = document.createElement("div");
+  host.innerHTML = renderToStaticMarkup(<FailureReasons items={[
+    { label: "会话存档数量已达上限", error_code: "save_limit_reached", count: 2 },
+    { error_code: "demo_timeout", count: 20 },
+  ]} />);
+  expect(host.querySelector("tbody tr")?.textContent).toContain("会话存档数量已达上限");
+  expect(host.querySelector("details")?.open).toBe(false);
+  expect(host.querySelector("details code")?.textContent).toBe("save_limit_reached");
+  expect(host.textContent).not.toContain("demo_timeout");
 });

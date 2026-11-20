@@ -1,3 +1,4 @@
+import { MetricHelp } from "./metric-help";
 import { useState } from "react";
 import { Area, AreaChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { PeriodTargets } from "./dashboard-trend";
@@ -36,7 +37,7 @@ export function SnapshotTrend({points, label, unit, hourly, linked, compare, com
   }
   const selected = byTime.get(pinned);
   return <section className="board-panel">
-    <header><h2>{label}趋势</h2><small>按{hourly ? "小时" : "日"}显示快照峰值</small></header>
+    <header><h2>{label}趋势<MetricHelp label={label + "趋势"} description={`每个点取对应${hourly ? "小时" : "日期"}内“${label}”的最高快照值。前一期是紧邻本期的同等时长区间；缺少采样的时段显示为空缺。`} /></h2><small>按{hourly ? "小时" : "日"}显示快照峰值</small></header>
     {currentData || priorData ? <>
       <div className="board-key">
         <button type="button" aria-pressed={showCurrent} disabled={!currentData || !showPrior}
@@ -72,7 +73,7 @@ export function SnapshotTrend({points, label, unit, hourly, linked, compare, com
         </select>
       </label>
       {selected && <div className="board-trend-tip mt-2" aria-live="polite">{explain(selected)}</div>}
-      <p>空白位置表示缺少快照 · 上海时间</p>
+      <p>空白位置表示缺少快照</p>
     </> : <p className="board-no-data">{compare && comparing ? "正在读取前期快照…" : "所选时段暂无在线快照"}</p>}
   </section>;
 }

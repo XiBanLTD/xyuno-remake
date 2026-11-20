@@ -34,7 +34,10 @@ export function comparisonWindow(data: Row, range: string, filters: Record<strin
 }
 
 export function useOverviewComparison(token: string, data: Row, range: string, filters: Record<string, string> = {}): OverviewComparison {
-  const {start, end, request} = comparisonWindow(data, range, filters);
+  const window = comparisonWindow(data, range, filters);
+  const {start, end} = window;
+  const embedded = data.previous_period ? object(data.previous_period) : null;
+  const request = embedded ? "" : window.request;
   const [result, setResult] = useState<{token: string; request: string; snapshot: Row; data: Row | null; error: string}>();
   useEffect(() => {
     if (!request) return;
@@ -48,8 +51,8 @@ export function useOverviewComparison(token: string, data: Row, range: string, f
   const current = result?.token === token && result.request === request && result.snapshot === data ? result : undefined;
   return {
     start, end,
-    data: current?.data ?? null,
-    error: current?.error ?? (data.kpis && !request ? "缺少统计区间，无法比较前期。" : ""),
+    data: embedded ?? current?.data ?? null,
+    error: current?.error ?? (data.kpis && !embedded && !request ? "缺少统计区间，无法比较前期。" : ""),
     loading: Boolean(request && !current),
   };
 }

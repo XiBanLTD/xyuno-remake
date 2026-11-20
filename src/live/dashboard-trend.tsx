@@ -1,3 +1,4 @@
+import { MetricHelp } from "./metric-help";
 import { useState } from "react";
 import { Bar, BarChart, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis, ZIndexLayer, DefaultZIndexes, usePlotArea, useXAxisScale } from "recharts";
 import { str, type Row } from "./api";
@@ -59,11 +60,14 @@ export function DashboardTrend({ items, fields, periodField, seriesLabels, units
     <p className="text-sm text-muted-foreground">{description}</p>
     <div className="flex flex-wrap gap-1.5" aria-label="显示的指标">{fields.map((field, i) => {
       const enabled = !hiddenFields.includes(field);
-      return <button type="button" key={field} aria-pressed={enabled} disabled={enabled && visible.length === 1}
+      const name = seriesLabels[field] || field;
+      const description = periodField === "bucket" ? `这个时间段内“${name}”记录的调用次数，重复使用分别计数。`
+        : field === "dau" ? "每一天有活跃时长的去重账号数，同一账号当天使用多次只计一人。" : undefined;
+      return <span key={field} className="inline-flex items-center"><button type="button" aria-pressed={enabled} disabled={enabled && visible.length === 1}
         className="inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs aria-[pressed=false]:opacity-50"
         onClick={() => setHidden(enabled ? [...hiddenFields, field] : hiddenFields.filter(f => f !== field))}>
         <span aria-hidden="true" className="size-2 rounded-full" style={{background: seriesColor(i)}} />{seriesLabels[field] || field}
-      </button>;
+      </button><MetricHelp label={name} description={description} /></span>;
     })}</div>
     <div className="h-60 min-w-0" aria-hidden="true">
       <ResponsiveContainer minWidth={0} initialDimension={{width:400,height:240}}>
