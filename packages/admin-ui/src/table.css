@@ -1,0 +1,75 @@
+.admin-table-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: .75rem;
+  white-space: nowrap;
+}
+
+.admin-table-actions > div {
+  flex-wrap: nowrap;
+}
+
+.admin-table-actions :is(button, a[href]) {
+  height: auto;
+  min-height: 2rem;
+  width: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--primary);
+  text-underline-offset: .25em;
+}
+
+.admin-table-actions :is(.text-destructive, .bg-destructive) {
+  color: var(--destructive);
+}
+
+.admin-table-actions button:disabled {
+  color: var(--muted-foreground);
+  opacity: .65;
+}
+
+.admin-table-actions :is(button:enabled, a[href]):hover {
+  text-decoration: underline;
+}
+
+.admin-table-actions :is(button, a[href]):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.admin-column-resizer {
+  position: absolute;
+  z-index: 1;
+  inset-block: 0;
+  inset-inline-end: 0;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.admin-column-resizer::after {
+  content: "";
+  position: absolute;
+  inset-block: 20%;
+  inset-inline-end: 1px;
+  width: 1px;
+  background: var(--border);
+}
+
+.admin-column-resizer:is(:hover, :focus-visible, :active)::after {
+  inset-block: 0;
+  width: 2px;
+  background: var(--primary);
+}
+
+table[data-sized] :is(th, td) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+table[data-sized] td > span {
+  max-width: 100%;
+}

@@ -1,0 +1,39 @@
+/* Record fields and cards inside modal surfaces share the same reading rhythm. */
+[role="dialog"] .dialog-fields {
+  display: grid;
+  gap: 0 1rem;
+  font-size: .875rem;
+  line-height: 1.25rem;
+}
+
+[role="dialog"] .dialog-fields > div {
+  display: grid;
+  grid-template-columns: min(34%, 8rem) minmax(0, 1fr);
+  align-items: baseline;
+  gap: .125rem .625rem;
+  padding-block: .375rem;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+[role="dialog"] .dialog-fields > div > dt {
+  color: var(--muted-foreground);
+}
+
+[role="dialog"] .dialog-fields > div > dd {
+  min-width: 0;
+  margin: 0;
+}
+
+[role="dialog"] .dialog-fields > div > dd:has(> details[open]) {
+  grid-column: 1 / -1;
+}
+
+[role="dialog"] [data-slot="card"] {
+  gap: .625rem;
+  padding-block: .75rem;
+}
+
+[role="dialog"] :is([data-slot="card-header"], [data-slot="card-content"], [data-slot="card-footer"]) {
+  padding-inline: .875rem;
+}
