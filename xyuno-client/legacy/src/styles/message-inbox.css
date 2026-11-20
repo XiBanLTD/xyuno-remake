@@ -1,0 +1,173 @@
+.message-inbox .notification-shortcuts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+/* The message preview uses one material per card. Keep the shared glass
+   formula; size, hierarchy and whitespace are local to this page. */
+.universe-shell .page-outlet .message-inbox.stack { gap: 0; }
+.message-inbox > .page-heading { min-height: 44px; margin-bottom: 16px; }
+.message-inbox > .page-heading h1 { margin: 0; }
+.message-inbox > .compact-search { margin-bottom: 16px; }
+.universe-shell .message-inbox .notification-shortcuts { padding: 0; margin-bottom: 26px; gap: 12px; }
+.message-inbox .message-entry-copy { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.message-inbox .message-entry-copy small { font-size: var(--text-12); line-height: 1.5; color: var(--muted); font-weight: 400; }
+.universe-shell .message-inbox .message-entry--hero { gap: 13px; }
+.message-inbox .message-entry-label { font-weight: 500; }
+.message-inbox .message-section-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 2px 2px 8px; font-size: var(--text-17); color: var(--ink); font-weight: 500; }
+.message-inbox .message-section-heading small { font-size: var(--text-12); color: var(--muted); font-weight: 400; }
+.message-inbox .session-list { gap: 8px; }
+.message-inbox .session-row { gap: 11px; padding: 10px 13px; min-height: 72px; }
+.message-inbox .session-cover { width: 44px; height: 44px; border-radius: 13px; }
+.message-inbox .session-copy strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.message-inbox .session-copy small { margin-top: 1px; font-size: var(--text-13); }
+.message-inbox .session-aside { gap: 6px; align-self: flex-start; padding-top: 2px; }
+/* Keep the full labels at narrow widths and 120% text. These arrows are
+   decorative; the whole entrance card remains the same accessible button. */
+@media (max-width: 360px) {
+  .message-inbox .message-entry:not(.message-entry--hero) .message-entry-arrow { display: none; }
+}
+.message-inbox .notification-shortcuts > button {
+  min-width: 0;
+  font-size: var(--text-12);
+}
+.message-inbox .shortcut-symbol {
+  position: relative;
+}
+.message-inbox .shortcut-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  background: var(--accent);
+  border-radius: 50%;
+}
+.message-inbox .session-list {
+  padding-bottom: 12px;
+}
+.message-inbox .inbox-session {
+  position: relative;
+  min-width: 0;
+}
+.message-inbox .inbox-session.menu-open {
+  z-index: 6;
+}
+.message-inbox .inbox-session > .session-row {
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  padding-right: 48px;
+}
+.message-inbox .inbox-session.pinned > .session-row {
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--border));
+}
+.message-inbox .inbox-session-flags {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 12px;
+  color: var(--accent);
+}
+.message-inbox .inbox-session-more {
+  position: absolute;
+  right: 3px;
+  top: calc(50% - 22px);
+  width: 44px;
+  height: 44px;
+}
+.message-inbox .inbox-row-menu {
+  position: absolute;
+  z-index: 8;
+  right: 8px;
+  top: calc(100% + 8px);
+  width: min(280px, calc(100% - 16px));
+  padding: 10px;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--paper) 94%, transparent);
+  box-shadow: 0 12px 40px -12px color-mix(in srgb, var(--ink) 30%, transparent);
+}
+.message-inbox .inbox-row-menu::before {
+  content: '';
+  position: absolute;
+  right: 18px;
+  top: -5px;
+  width: 10px;
+  height: 10px;
+  transform: rotate(45deg);
+  background: var(--paper);
+  border-left: 1px solid var(--border);
+  border-top: 1px solid var(--border);
+}
+.message-inbox .inbox-row-menu.above {
+  top: auto;
+  bottom: calc(100% + 8px);
+}
+.message-inbox .inbox-row-menu.above::before {
+  top: auto;
+  bottom: -5px;
+  transform: rotate(225deg);
+}
+.message-inbox .inbox-row-action {
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  font-size: var(--text-13);
+}
+.message-inbox .inbox-row-action:hover {
+  background: var(--soft);
+}
+.message-inbox .inbox-row-menu strong {
+  display: block;
+  margin: 4px 6px;
+  font-size: var(--text-13);
+}
+.message-inbox .inbox-row-menu p {
+  margin: 8px 6px;
+  color: var(--muted);
+  font-size: var(--text-12);
+  overflow-wrap: anywhere;
+}
+.message-inbox .inbox-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.message-inbox .inbox-remark-form label { display: grid; gap: 6px; font-size: var(--text-13); font-weight: 500; }
+.message-inbox .inbox-remark-form input { width: 100%; min-height: 44px; font: 400 var(--text-13)/1.6 var(--sans); border-radius: 13px; }
+.message-inbox .inbox-confirm-actions button {
+  min-height: 44px;
+  font-size: var(--text-12);
+}
+.message-inbox .inbox-row-menu .danger {
+  color: var(--accent);
+}
+.message-inbox .inbox-confirm-actions .button.danger {
+  background: var(--accent);
+  color: var(--paper);
+}
+.message-inbox .inbox-bubble-enter-active,
+.message-inbox .inbox-bubble-leave-active {
+  transition:
+    opacity 0.15s,
+    transform 0.15s;
+}
+.message-inbox .inbox-bubble-enter-from,
+.message-inbox .inbox-bubble-leave-to {
+  opacity: 0;
+  transform: translateY(4px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .message-inbox .inbox-bubble-enter-active,
+  .message-inbox .inbox-bubble-leave-active {
+    transition: none;
+  }
+}
+:root[data-motion='reduced'] .message-inbox .inbox-bubble-enter-active,
+:root[data-motion='reduced'] .message-inbox .inbox-bubble-leave-active {
+  transition: none;
+}

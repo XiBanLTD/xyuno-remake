@@ -1,0 +1,25 @@
+/* Shared crop dialog; independent of the authoring page and its navigation. */
+.avatar-crop-dialog .button {
+  height: 3.4em;
+  min-height: 3.4em;
+  width: auto;
+  flex: 0 0 auto;
+  padding: 0 1em;
+  border-radius: 14px;
+  font-size: var(--text-13);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.avatar-crop-dialog { width: min(92%, 36em); max-height: 90dvh; padding: 3.3%; border: 1px solid var(--line); border-radius: 23px; background: var(--paper); color: var(--ink); overscroll-behavior: contain; }
+.avatar-crop-dialog::backdrop { background: color-mix(in srgb, var(--ink) 50%, transparent); backdrop-filter: blur(12px); }
+.avatar-crop-dialog form { display: grid; gap: 1em; }
+.avatar-crop-dialog h2 { margin: 0; font-size: var(--text-15); font-weight: 500; }
+.avatar-crop-dialog p { margin: 0; font-size: var(--text-12); color: var(--muted); }
+.avatar-crop-stage { position: relative; width: fit-content; max-width: 100%; margin-inline: auto; overflow: hidden; touch-action: none; user-select: none; }
+.avatar-crop-stage > img { display: block; max-width: 100%; max-height: 40dvh; width: auto; height: auto; }
+.avatar-crop-frame { position: absolute; border: 1px solid #fff; outline: 1px solid var(--accent); cursor: move; box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--ink) 50%, transparent); }
+.avatar-crop-frame span { position: absolute; inset: 0; border: 1px dashed #fff; border-radius: 999px; pointer-events: none; }
+.avatar-crop-frame:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+.avatar-crop-dialog label { min-height: 3.4em; display: flex; align-items: center; gap: 3%; font-size: var(--text-13); }
+.avatar-crop-dialog input { flex: 1; min-width: 0; accent-color: var(--accent); }
+.avatar-crop-dialog footer { display: flex; justify-content: flex-end; gap: 3%; }

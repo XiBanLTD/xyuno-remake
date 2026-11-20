@@ -1,0 +1,368 @@
+.conversation-panel.composer-panel {
+  position: relative;
+  isolation: isolate;
+}
+.composer-panel .conversation-dock {
+  position: relative;
+  z-index: var(--xyuno-z-composer, 30);
+  flex: none;
+  min-width: 0;
+}
+.composer-panel .composer-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 29;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: default;
+}
+.composer-panel button.composer-backdrop:not(:disabled):active { transform: none; }
+.composer-panel .conversation-composer {
+  gap: 8px;
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.composer-panel .conversation-composer:focus-within {
+  box-shadow: none;
+}
+.composer-panel .conversation-composer .composer-input-wrap {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.composer-panel .conversation-composer .composer-input-wrap > textarea {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 14px;
+  min-height: 43px;
+  max-height: 120px;
+  background: transparent;
+  border: 0;
+  border-radius: 14px;
+  resize: none;
+  font-size: var(--text-13);
+  color: var(--ink);
+  line-height: 1.55;
+}
+.composer-panel .conversation-composer .composer-input-wrap:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 9%, transparent);
+}
+.composer-panel .composer-input-wrap > textarea:focus-visible { outline-offset: -3px; }
+.composer-panel .composer-polish { flex: none; min-width: 44px; min-height: 44px; color: var(--accent); font-size: var(--text-12); font-weight: 500; border-radius: 11px; }
+.conversation-ai-disclosure { display: flex; align-items: center; justify-content: center; gap: 5px; margin: 0 auto 5px; width: fit-content; padding: 3px 9px; border: 1px solid var(--line); border-radius: 11px; background: color-mix(in srgb, var(--paper) 82%, transparent); color: var(--muted); font-size: var(--text-12); }
+.composer-panel .composer-leading,
+.composer-panel .composer-emoji,
+.composer-panel .composer-tools,
+.composer-panel .inspiration-trigger {
+  flex: none;
+}
+.composer-panel .composer-leading {
+  display: flex;
+  align-items: center;
+}
+.composer-panel .inspiration-trigger {
+  width: 39px;
+  height: 43px;
+  color: var(--accent);
+  border-radius: 14px;
+}
+.composer-panel .inspiration-trigger.selected {
+  background: var(--soft);
+}
+.composer-panel .conversation-composer .send-action {
+  width: 37px;
+  height: 37px;
+  border-radius: 50%;
+}
+.composer-panel .inspiration-sheet,
+.composer-panel .composer-quick-sheet {
+  border-radius: 23px 23px 14px 14px;
+  padding: 15px 17px 13px;
+  margin-top: 4px;
+  max-height: min(38dvh, 310px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  box-shadow: 0 -9px 30px -22px
+    color-mix(in srgb, var(--accent) 50%, transparent);
+  transform-origin: bottom;
+}
+.composer-panel .inspiration-heading {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 8px;
+}
+/* Reserve the three suggestions before the request completes. Opening and
+   loading must not resize the dock or translate it a second time. */
+.composer-panel .inspiration-sheet { height: min(38dvh, 248px); padding: 12px 13px; }
+.composer-panel .inspiration-sheet.composer-sheet-enter-active,
+.composer-panel .inspiration-sheet.composer-sheet-leave-active,
+.composer-panel .inspiration-sheet.composer-sheet-enter-from,
+.composer-panel .inspiration-sheet.composer-sheet-leave-to {
+  /* Fading a backdrop-filter surface changes its compositing group. Keep
+     the glass stable; loading dots communicate the pending request. */
+  opacity: 1; transform: none; transition: none;
+}
+.composer-panel .inspiration-heading > strong {
+  margin-right: auto;
+  font-size: var(--text-13);
+  font-weight: 500;
+}
+.composer-panel .inspiration-heading .icon-button,
+.composer-panel .inspiration-option .icon-button {
+  width: 32px;
+  height: 32px;
+  padding: 6px;
+  flex: none;
+  border-radius: 11px;
+  color: var(--accent);
+}
+.composer-panel .inspiration-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+  min-height: 47px;
+}
+.composer-panel .inspiration-send {
+  flex: 1;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  text-align: left;
+  justify-content: flex-start;
+  font-size: var(--text-13);
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+}
+.composer-panel .inspiration-send:hover {
+  color: var(--accent);
+  background: var(--soft);
+}
+.composer-panel .inspiration-option .inspiration-edit,
+.composer-panel .inspiration-heading .icon-button[aria-label='换一批回复灵感'] {
+  width: 35px;
+  height: 35px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.composer-panel .inspiration-editor {
+  flex: 1;
+  min-width: 0;
+  resize: vertical;
+  padding: 8px 10px;
+  margin: 7px 0;
+  border-radius: 11px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-13);
+  line-height: 1.6;
+}
+.composer-panel .inspiration-feedback {
+  min-height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 12px;
+  color: var(--muted);
+  font-size: var(--text-12);
+  line-height: 1.65;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.composer-panel .inspiration-error {
+  color: var(--ink);
+}
+.composer-panel .composer-quick-sheet .quick-input {
+  margin: 0;
+  padding: 0;
+  max-height: none;
+  background: transparent;
+  border: 0;
+}
+.composer-panel .composer-sheet-enter-active,
+.composer-panel .composer-sheet-leave-active {
+  transition:
+    opacity 0.18s ease,
+    transform 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.composer-panel .composer-sheet-enter-from,
+.composer-panel .composer-sheet-leave-to {
+  opacity: 0;
+  transform: translateY(24px);
+}
+.composer-panel.embedded .message-meta > span {
+  display: none;
+}
+.composer-panel.embedded .message-meta {
+  justify-content: flex-end;
+  margin-bottom: 2px;
+}
+@layer xin-message-legacy {
+:where(.composer-panel.embedded .message.user) {
+  max-width: 82%;
+}
+}
+@layer xin-message-legacy {
+:where(.composer-panel.embedded .message.user > .xyuno-prose) {
+  padding: 10px 14px;
+  border-radius: 18px 11px 18px 18px;
+}
+}
+@layer xin-message-legacy {
+:where(.composer-panel.embedded .xyuno-message) {
+  max-width: 92%;
+  padding: 10px 14px;
+  border-radius: 11px 18px 18px 18px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  backdrop-filter: blur(12px);
+}
+}
+@layer xin-message-legacy {
+:where(.composer-panel.embedded .xyuno-narration) {
+  margin: 12px 0;
+  padding: 9px 12px;
+  background: color-mix(in srgb, var(--surface) 65%, transparent);
+  border-radius: 11px;
+  color: var(--muted);
+  font-size: var(--text-12);
+  line-height: 1.8;
+}
+}
+.composer-panel .inner-os-toggle {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0 5px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  vertical-align: middle;
+  cursor: pointer;
+}
+.composer-panel .inner-os-toggle:hover,
+.composer-panel .inner-os-toggle:focus-visible {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.composer-panel .inner-os-dot {
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  transition: background-color .18s ease, transform .18s ease;
+}
+.composer-panel .inner-os-dot.open {
+  background: currentColor;
+  transform: scale(.9);
+}
+.composer-panel .inner-os-panel {
+  display: grid;
+  gap: 5px;
+  max-width: min(560px, 92%);
+  margin: 7px 0 2px 13px;
+  padding: 9px 12px;
+  border-left: 2px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 0 11px 11px 0;
+  background: color-mix(in srgb, var(--surface) 82%, var(--accent) 8%);
+  color: var(--muted);
+  font-size: var(--text-13);
+  font-style: italic;
+  line-height: 1.7;
+  animation: inner-os-reveal .18s ease both;
+}
+.composer-panel .inner-os-panel strong {
+  color: var(--accent);
+  font-size: var(--text-12);
+  font-style: normal;
+  letter-spacing: .04em;
+}
+@keyframes inner-os-reveal {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (max-width: 430px) {
+  .composer-panel .conversation-composer {
+    gap: 5px;
+  }
+  .composer-panel .inspiration-sheet,
+  .composer-panel .composer-quick-sheet {
+    padding: 12px 13px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .composer-panel .composer-sheet-enter-active,
+  .composer-panel .composer-sheet-leave-active {
+    transition: none;
+  }
+  .composer-panel .inner-os-panel {
+    animation: none;
+  }
+}
+:root[data-motion='reduced'] .composer-panel .composer-sheet-enter-active,
+:root[data-motion='reduced'] .composer-panel .composer-sheet-leave-active {
+  transition: none;
+}
+.compact-history-more {
+  display: block;
+  margin: 0 auto 10px;
+  font-size: var(--text-12);
+  opacity: .78;
+}
+.composer-panel .conversation-composer > .icon-button,
+.composer-panel .conversation-composer > .send-action {
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  flex: none;
+}
+.composer-panel .composer-emoji { border: 1px solid var(--border); background: var(--surface); }
+.composer-panel .composer-ai-label { flex: none; font-size: var(--text-12); font-weight: 400; color: var(--accent); padding: 3px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface); }
+.composer-panel .emoji-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px; }
+.composer-panel .emoji-grid button { min-height: 44px; padding: 5px; font-size: var(--text-22); border-radius: 11px; }
+.composer-panel .emoji-grid button:hover, .composer-panel .composer-tool-grid button:not(:disabled):hover { background: var(--soft); }
+.composer-panel .composer-tool-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.composer-panel .conversation-tool-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.composer-panel .composer-tool-grid button { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 78px; gap: 6px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); font-size: var(--text-12); }
+.composer-panel .composer-tool-grid svg { color: var(--accent); }
+.composer-panel .composer-tool-grid small { font-size: var(--text-12); color: var(--muted); }
+.composer-panel .command-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+.composer-panel .command-grid button { min-height: 44px; }
+.composer-panel .inspiration-options { display: grid; grid-auto-rows: 1fr; gap: 6px; }
+.composer-panel .inspiration-option { display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: stretch; gap: 8px; margin: 0; }
+.composer-panel .inspiration-send, .composer-panel .inspiration-editor { min-height: 48px; width: 100%; margin: 0; padding: 6px 12px; border-radius: 14px; font-size: var(--text-13); line-height: 1.65; }
+.composer-panel .inspiration-editor { resize: none; }
+.composer-panel .inspiration-sheet .icon-button,
+.composer-panel .inspiration-option .inspiration-edit,
+.composer-panel .inspiration-heading .icon-button[aria-label='换一批回复灵感'] { width: 44px; height: 44px; align-self: center; padding: 8px; background: transparent; border: 0; box-shadow: none; border-radius: 11px; }
+.composer-panel .inspiration-sheet .inspiration-heading > strong { font-size: var(--text-13); font-weight: 400; }
+/* An auxiliary request disables AI briefly. Do not paint a new gray patch or
+   scale this control inside the composer's transparent inset while it runs. */
+.universe-shell .composer-panel .composer-polish,
+.universe-shell .composer-panel .composer-polish:is(:hover,:active,:disabled) {
+  background: transparent; box-shadow: none; transform: none;
+  transition-property: color;
+}

@@ -1,0 +1,94 @@
+.universe-shell {
+  --bottom-nav-space: 0px;
+}
+.navigation-rail nav > button.active {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+.home-feed-shell {
+  height: var(--app-viewport-height, 100dvh);
+  min-height: 0;
+}
+.home-feed-shell .main-shell {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.home-feed-shell .home-feed-main {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: none;
+  padding: 0;
+  margin: 0;
+}
+.home-feed-shell .home-feed-frame {
+  height: 100%;
+  min-height: 0;
+}
+
+@media (max-width: 760px) {
+  .universe-shell {
+    --bottom-nav-space: calc(86px + max(0px, env(safe-area-inset-bottom) - 14px));
+  }
+  .reading-shell {
+    --bottom-nav-space: 0px;
+  }
+  .home-feed-shell .main-shell {
+    padding: 0 12px;
+  }
+  .mobile-navigation {
+    height: 62px;
+    border-radius: 999px;
+    overflow: visible;
+  }
+  .mobile-navigation > button {
+    min-width: 0;
+    border-radius: 999px;
+  }
+  .mobile-navigation > button.creation {
+    margin-top: 0;
+    justify-content: flex-end;
+    padding: 0 0 3px;
+    gap: 4px;
+    color: var(--accent);
+  }
+  .universe-shell .mobile-navigation > button.creation > .mobile-icon {
+    position: absolute;
+    /* Account for the bar's 5px padding and 1px border. */
+    top: calc(-18px - 5px - 1px);
+    width: 46px;
+    height: 46px;
+    flex: 0 0 46px;
+    border: .75px solid var(--border);
+    border-radius: 50%;
+    /* Four optical layers. Theme hue and saturation apply to every layer;
+       the tiny highlight is light, never an opaque white panel or outer glow. */
+    background:
+      radial-gradient(ellipse 15% 12% at 30% 23%, hsl(var(--hue) calc(var(--saturation) * .04) 99% / .92), transparent 100%),
+      radial-gradient(ellipse 62% 54% at 36% 29%, hsl(var(--hue) calc(var(--saturation) * .20) 96% / .80), transparent 75%),
+      conic-gradient(from 30deg,hsl(var(--hue) calc(var(--saturation) * .50) 82%),hsl(var(--hue) calc(var(--saturation) * .18) 94%),hsl(var(--hue) calc(var(--saturation) * .64) 70%),hsl(var(--hue) calc(var(--saturation) * .30) 92%),hsl(var(--hue) calc(var(--saturation) * .50) 82%)),
+      radial-gradient(circle at 38% 30%,hsl(var(--hue) calc(var(--saturation) * .28) 92%),hsl(var(--hue) calc(var(--saturation) * .60) 62%));
+    box-shadow: inset 0 .5px 1px hsl(var(--hue) calc(var(--saturation) * .12) 99% / .72),inset -2px -3px 6px hsl(var(--hue) calc(var(--saturation) * .42) 40% / .22), 0 3px 5px rgb(0 0 0 / .16);
+    color: hsl(var(--hue) calc(var(--saturation) * .64) 24%);
+    transition: transform var(--dur-fast) var(--ease-out);
+  }
+  .mobile-navigation > button.creation.active > .mobile-icon {
+    transform: translateY(3px);
+  }
+  .mobile-navigation > button.creation:active > .mobile-icon {
+    transform: translateY(3px);
+  }
+  :global(:root[data-keyboard-open='true'] .mobile-navigation) {
+    display: none;
+  }
+  :global(:root[data-keyboard-open='true'] .universe-shell) {
+    --bottom-nav-space: 0px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-navigation > button.creation > .mobile-icon {
+    transition: none;
+  }
+}

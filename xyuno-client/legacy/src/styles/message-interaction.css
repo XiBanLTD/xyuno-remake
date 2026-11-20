@@ -1,0 +1,45 @@
+.xyuno-prose .xyuno-sentence-controls { display: inline-flex; vertical-align: middle; align-items: center; white-space: nowrap; margin-inline-start: .15em; }
+.xyuno-prose .xyuno-speech-start { margin-inline-start: 0; margin-inline-end: .15em; }
+.xyuno-prose .xyuno-os-panel { display: block; margin: 8px 0 0; padding: 0 0 0 9px; border-left: 1px solid var(--xyuno-line, var(--line)); color: var(--xyuno-muted, var(--muted)); font-size: .85em; font-weight: 400; font-style: normal; line-height: 1.5; letter-spacing: 0; white-space: normal; overflow-wrap: anywhere; }
+.xyuno-prose .xyuno-sentence[hidden], .xyuno-prose .xyuno-os-panel[hidden] { display: none !important; }
+.xyuno-prose .xyuno-os-toggle, .xyuno-prose .xyuno-speech-toggle {
+  display: inline-flex; vertical-align: middle; align-items: center; justify-content: center;
+  position: relative; width: 32px; height: 28px; margin: 0; padding: 0; border: 0;
+  border-radius: 50%; color: var(--xyuno-accent, var(--accent, currentColor));
+  background: transparent; cursor: pointer;
+}
+.xyuno-prose .xyuno-os-toggle::after, .xyuno-prose .xyuno-speech-toggle::after { content: ''; position: absolute; inset: -8px 0; }
+/* OS occupies only an inline dot slot. Its 44px touch target is out of flow,
+   so adding the control cannot force a taller dialogue line in hosts/frames. */
+.xyuno-prose .xyuno-os-area { position: relative; width: 18px; height: 1em; vertical-align: -.1em; }
+.xyuno-prose .xyuno-os-toggle { position: absolute; width: 44px; height: 44px; min-width: 0; min-height: 0; left: calc(50% - 22px); top: calc(50% - 22px); }
+.xyuno-prose .xyuno-os-toggle::after { content: none; }
+.xyuno-prose .xyuno-speech-toggle svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+/* Visual icon starts at the text edge; its 44px hit area is out of flow. */
+.xyuno-prose .xyuno-speech-start { position: relative; width: var(--speech-icon-size,16px); height: 1em; vertical-align: -.1em; }
+.xyuno-prose .xyuno-speech-toggle { position: absolute; width: 44px; height: 44px; min-width: 0; min-height: 0; left: calc((var(--speech-icon-size,16px) - 44px) / 2); top: calc(50% - 22px); background: transparent; box-shadow: none; }
+.xyuno-prose .xyuno-speech-toggle::after { content: none; }
+.xyuno-prose .xyuno-speech-toggle[data-state='playing'] .xyuno-speech-wave { animation: xyuno-speaking-wave .9s ease-in-out infinite; }
+@keyframes xyuno-speaking-wave { 0%,100% { opacity: .25; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .xyuno-prose .xyuno-speech-toggle[data-state='playing'] .xyuno-speech-wave { animation: none; } }
+:root[data-motion='reduced'] .xyuno-prose .xyuno-speech-toggle[data-state='playing'] .xyuno-speech-wave { animation: none; }
+.xyuno-prose .xyuno-speech-toggle:disabled { opacity: .5; cursor: wait; }
+.xyuno-prose .xyuno-speech-toggle:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.xyuno-prose .xyuno-os-dot { width: 7px; height: 7px; border: 1px solid currentColor; border-radius: 50%; }
+.xyuno-prose .xyuno-os-toggle[aria-expanded='true'] .xyuno-os-dot { background: currentColor; }
+.xyuno-prose .xyuno-os-toggle:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.conversation-entries .message-inline-actions {
+  display: flex; align-items: center; gap: 2px; width: fit-content; max-width: 100%;
+  margin: 8px 0 4px; padding: 3px; border: 1px solid var(--line); border-radius: 14px;
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+}
+.conversation-entries .message.user .message-inline-actions { margin-left: auto; }
+.message-inline-actions button { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 11px; background: transparent; color: var(--ink); }
+.message-inline-actions button:hover { background: var(--soft); }
+.message-inline-actions button:disabled { opacity: .35; cursor: default; }
+.message-inline-actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.conversation-entries .message[data-message-id]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+/* Appending the note must not activate the dialogue's inter-paragraph gap. */
+.xyuno-prose .xyuno-message > p:has(+ .xyuno-os-panel) { margin-bottom: 0; }

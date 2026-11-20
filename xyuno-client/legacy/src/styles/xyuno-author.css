@@ -1,0 +1,63 @@
+/* Platform protections are intentionally outside author CSS compilation. */
+[data-xyuno-slot='skin'] {
+  display: flex !important;
+  flex-direction: column !important;
+  position: relative !important;
+  overflow: clip !important;
+  isolation: isolate;
+  --xyuno-ink: var(--ink);
+  --xyuno-muted: var(--muted);
+  --xyuno-accent: var(--accent);
+  --xyuno-soft: var(--soft);
+  --xyuno-surface: var(--surface);
+  --xyuno-line: var(--line);
+  --xyuno-z-bg: 0;
+  --xyuno-z-content: 1;
+  --xyuno-z-author-max: 5;
+  --xyuno-z-composer: 30;
+  --xyuno-z-panel: 40;
+  --xyuno-z-toast: 50;
+}
+[data-xyuno-slot='skin'], [data-xyuno-slot='header'],
+[data-xyuno-slot='composer'], [data-xyuno-slot='panel'],
+[data-xyuno-slot='skin'] .conversation-composer,
+[data-xyuno-slot='skin'] .composer-input-wrap {
+  pointer-events: auto !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  transform: none !important;
+  filter: none !important;
+  clip-path: none !important;
+  mask: none !important;
+}
+[data-xyuno-slot='header'], [data-xyuno-slot='skin'] .conversation-composer,
+[data-xyuno-slot='skin'] .composer-input-wrap { display: flex !important; }
+[data-xyuno-slot='composer'], [data-xyuno-slot='panel'] { display: block !important; }
+[data-xyuno-slot='skin'][data-xyuno-work]::before,
+[data-xyuno-slot='skin'][data-xyuno-work]::after,
+[data-xyuno-work] ::before,
+[data-xyuno-work] ::after { pointer-events: none !important; }
+[data-xyuno-slot='composer'] {
+  position: relative !important;
+  z-index: var(--xyuno-z-composer, 30) !important;
+  isolation: isolate;
+}
+[data-xyuno-slot='panel'] {
+  position: relative !important;
+  z-index: var(--xyuno-z-panel, 40) !important;
+}
+[data-xyuno-slot='list'] { position: relative; isolation: isolate; z-index: 1; }
+[data-xyuno-slot='bg-panel'] { z-index: var(--xyuno-z-panel, 40) !important; }
+[data-xyuno-slot='input'], [data-xyuno-slot='send'], [data-xyuno-slot='tools'],
+[data-xyuno-slot='back'], [data-xyuno-slot='actions'] {
+  pointer-events: auto !important;
+  visibility: visible !important;
+  opacity: 1 !important;
+  transform: none !important;
+  clip-path: none !important;
+  filter: none !important;
+}
+[data-xyuno-slot='send'], [data-xyuno-slot='tools'], [data-xyuno-slot='back'] { display: inline-flex !important; min-width: 44px !important; min-height: 44px !important; position: relative !important; z-index: 6 !important; }
+[data-xyuno-slot='input'] { display: block !important; position: relative !important; z-index: 6 !important; min-width: 2em !important; min-height: 44px !important; }
+[data-xyuno-slot='skin'] .conversation-settings-drawer,
+[data-xyuno-slot='skin'] .conversation-drawer-scrim { z-index: 50 !important; }

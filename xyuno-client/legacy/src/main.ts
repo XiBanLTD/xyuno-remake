@@ -1,0 +1,10 @@
+import { createApp } from 'vue';
+import App from './App.vue';
+import './styles/base.css';
+import './styles/personal.css';
+import './styles/prototype-alignment.css';
+import './styles/ui-consistency.css';
+import './styles/conversation-host.css';
+import './styles/feedback.css';
+import { formValidation } from './services/form-validation';
+createApp(App).directive('validate', formValidation).mount('#app');

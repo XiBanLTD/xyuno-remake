@@ -1,0 +1,237 @@
+/* One edge-to-edge surface for the live conversation and authoring preview. */
+.reading-shell:has(.conversation-surface) .main-shell { padding: 0; }
+.reading-shell:has(.conversation-surface) .global-header { display: none; }
+.reading-shell:has(.conversation-surface) .page-outlet { padding: 0; max-width: none; }
+.reading-layout.conversation-surface {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  height: 100dvh;
+  min-height: 0;
+  width: 100%;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 0;
+  background: var(--paper);
+  color: var(--ink);
+}
+.conversation-surface[data-scene-mode='dark'] {
+  --ink: hsl(var(--hue) calc(var(--saturation) * 0.36) 89%); --muted: hsl(var(--hue) calc(var(--saturation) * 0.26) 67%);
+  --accent: hsl(var(--hue) calc(var(--saturation) * .8) 73%); --soft: hsl(var(--hue) calc(var(--saturation) * .3) 25%);
+  --paper: hsl(var(--hue) calc(var(--saturation) * 0.26) 11%); --border: hsl(var(--hue) calc(var(--saturation) * 0.24) 70% / .14); --line: hsl(var(--hue) calc(var(--saturation) * 0.32) 70% / .13); --surface: hsl(var(--hue) calc(var(--saturation) * 0.24) 18% / var(--surface-alpha));
+}
+.conversation-surface[data-scene-mode='light'] {
+  --ink: hsl(var(--hue) calc(var(--saturation) * 0.28) 25%); --muted: hsl(var(--hue) calc(var(--saturation) * 0.20) 46%);
+  --accent: hsl(var(--hue) calc(var(--saturation) * .64) 43%); --soft: hsl(var(--hue) calc(var(--saturation) * .7) 89%);
+  --paper: hsl(var(--hue) calc(var(--saturation) * 0.50) 94%); --border: rgb(255 255 255 / .72); --line: hsl(var(--hue) calc(var(--saturation) * 0.36) 55% / .14); --surface: rgb(255 255 255 / var(--surface-alpha));
+}
+.conversation-gradient-background { position: absolute; inset: 0; z-index: -3; background: radial-gradient(ellipse at 5% 0, hsl(var(--hue) calc(var(--saturation) * 0.88) 82% / .4), transparent 44%), radial-gradient(ellipse at 100% 50%, hsl(var(--hue) calc(var(--saturation) * 0.84) 87% / .4), transparent 60%), var(--paper); filter: brightness(var(--scene-brightness, 1)); backdrop-filter: blur(var(--scene-blur, 0px)); -webkit-backdrop-filter: blur(var(--scene-blur, 0px)); pointer-events: none; }
+.conversation-surface[data-scene-mode='dark'] .conversation-gradient-background { background: radial-gradient(ellipse at 5% 0, hsl(var(--hue) calc(var(--saturation) * 0.60) 25% / .4), transparent 44%), radial-gradient(ellipse at 100% 50%, hsl(var(--hue) calc(var(--saturation) * 0.60) 25% / .4), transparent 60%), var(--paper); }
+/* Day/night tint the work rather than replacing it with an opaque sheet. */
+.conversation-surface.has-scene-background .conversation-gradient-background { z-index: -1; background: linear-gradient(145deg, color-mix(in srgb, var(--paper) 48%, transparent), color-mix(in srgb, var(--soft) 24%, transparent)); }
+.conversation-surface.has-scene-background[data-scene-source='work'] .conversation-gradient-background { visibility: hidden; }
+/* Platform edge treatment, above scenery but below all conversation content.
+   The shared, viewport-aligned backdrop keeps both sides in the app palette;
+   scene brightness, blur and day/night preferences cannot alter this layer. */
+.conversation-surface > .conversation-edge-blend {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--app-backdrop);
+  background-attachment: fixed;
+  -webkit-mask-image: linear-gradient(to right, black, rgb(0 0 0 / .65) 2%, rgb(0 0 0 / .2) 5%, transparent 9%, transparent 91%, rgb(0 0 0 / .2) 95%, rgb(0 0 0 / .65) 98%, black);
+  mask-image: linear-gradient(to right, black, rgb(0 0 0 / .65) 2%, rgb(0 0 0 / .2) 5%, transparent 9%, transparent 91%, rgb(0 0 0 / .2) 95%, rgb(0 0 0 / .65) 98%, black);
+}
+@media (max-width: 760px) {
+  /* Mobile conversations are immersive; platform side blending is desktop-only. */
+  .conversation-surface > .conversation-edge-blend {
+    display: none;
+  }
+  .universe-shell.reading-shell:has(.conversation-surface) .main-shell {
+    padding-inline: 0;
+  }
+}
+.conversation-surface .reading-avatar { width: 42px; height: 42px; border-radius: 999px; flex: none; }
+.conversation-surface .reading-conversation { flex: 1; min-height: 0; padding: 0; }
+.reading-layout.conversation-surface .reading-header {
+  position: relative;
+  z-index: 10;
+  flex: none;
+  padding: calc(8px + env(safe-area-inset-top, 0px)) 3.3% 8px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  isolation: isolate;
+}
+/* Fade only the glass, never the text, buttons or their focus outlines. */
+.reading-layout.conversation-surface .reading-header::before,
+.conversation-surface .conversation-dock::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--paper) 48%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+.reading-layout.conversation-surface .reading-header::before {
+  inset: 0 0 -32px;
+  -webkit-mask-image: linear-gradient(to bottom, black 0%, black 55%, transparent 100%);
+  mask-image: linear-gradient(to bottom, black 0%, black 55%, transparent 100%);
+}
+.conversation-surface .conversation-dock::before {
+  inset: -32px 0 0;
+  -webkit-mask-image: linear-gradient(to top, black 0%, black 55%, transparent 100%);
+  mask-image: linear-gradient(to top, black 0%, black 55%, transparent 100%);
+}
+.conversation-surface .conversation-panel,
+.conversation-surface .conversation-history { background: transparent; }
+.conversation-surface .conversation-history { padding: 3.3%; scroll-padding-block: 3.3%; }
+.conversation-surface .conversation-entries { max-width: 900px; margin-inline: auto; }
+.conversation-surface .conversation-dock {
+  margin: 0;
+  padding: 5px 3.3% max(5px, env(safe-area-inset-bottom, 0px));
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  isolation: isolate;
+}
+.reading-layout.conversation-surface .conversation-composer { max-width: 900px; margin: 0 auto; padding: 0; border-radius: 0; background: transparent; }
+.conversation-surface .conversation-composer .composer-input-wrap { background: color-mix(in srgb, var(--paper) 24%, transparent); }
+.conversation-surface .conversation-ai-disclosure { background: color-mix(in srgb, var(--paper) 24%, transparent); }
+.conversation-surface .reading-header .icon-button,
+.conversation-surface .composer-panel .composer-emoji { background: color-mix(in srgb, var(--paper) 24%, transparent); }
+.conversation-surface .conversation-dock > section { max-width: 900px; margin-inline: auto; }
+.conversation-surface .conversation-dock > .glass:not(.conversation-composer) { background: color-mix(in srgb, var(--paper) 48%, transparent); }
+@media (max-width: 760px) {
+  .reading-layout.conversation-surface { height: var(--conversation-viewport-height, 100dvh); }
+  .conversation-surface .reading-header { gap: 5px; }
+  .conversation-surface .reading-header .icon-button { width: 44px; height: 44px; flex: none; }
+  .conversation-surface .reading-name small { display: none; }
+  .conversation-surface .conversation-dock { padding-inline: 2%; }
+}
+.conversation-drawer-enter-active, .conversation-drawer-leave-active { transition: opacity .18s ease; }
+.conversation-drawer-enter-active .conversation-settings-drawer, .conversation-drawer-leave-active .conversation-settings-drawer { transition: transform .24s ease; }
+.conversation-drawer-enter-from, .conversation-drawer-leave-to { opacity: 0; }
+.conversation-drawer-enter-from .conversation-settings-drawer, .conversation-drawer-leave-to .conversation-settings-drawer { transform: translateX(100%); }
+@media (prefers-reduced-motion: reduce) { .conversation-drawer-enter-active, .conversation-drawer-leave-active, .conversation-drawer-enter-active .conversation-settings-drawer, .conversation-drawer-leave-active .conversation-settings-drawer { transition: none; } }
+:root[data-motion='reduced'] .conversation-drawer-enter-active, :root[data-motion='reduced'] .conversation-drawer-leave-active, :root[data-motion='reduced'] .conversation-drawer-enter-active .conversation-settings-drawer, :root[data-motion='reduced'] .conversation-drawer-leave-active .conversation-settings-drawer { transition: none; }
+
+/* §15: shared host chrome for live and preview, never the author's document. */
+.conversation-surface {
+  --chat-say-ink: hsl(var(--hue) calc(var(--saturation) * .28) 8%);
+  --chat-say-lit: 99%;
+  --chat-user-ink: hsl(var(--hue) calc(var(--saturation) * 1.24) 8%);
+  --chat-user-lit: 62%; --chat-user-alpha: .34; --chat-user-sheen: .22;
+}
+.conversation-surface[data-tone='dark'] {
+  --chat-user-ink: hsl(var(--hue) calc(var(--saturation) * .12) 99%);
+  --chat-user-lit: 10%; --chat-user-alpha: .62; --chat-user-sheen: .14;
+}
+/* Background-only controls must not dim an image-less conversation. Reuse
+   the existing readable scene text tokens over the displayed background. */
+.conversation-surface:not(.has-scene-background) .conversation-gradient-background { filter: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.conversation-surface.has-scene-background[data-tone='dark'] .conversation-entries { --ink: var(--scene-dark-ink); --muted: var(--scene-dark-muted); }
+.conversation-surface.has-scene-background[data-tone='light'] .conversation-entries { --ink: var(--scene-light-ink); --muted: var(--scene-light-muted); }
+.reading-layout.conversation-surface .reading-header { padding-inline: 14px; background: transparent; }
+.reading-layout.conversation-surface .reading-header::before { background: linear-gradient(to bottom,color-mix(in srgb,var(--paper) 92%,transparent),color-mix(in srgb,var(--paper) 55%,transparent) 45%,transparent); backdrop-filter: none; -webkit-backdrop-filter: none; }
+.conversation-surface .reading-header .icon-button { background: transparent; box-shadow: none; }
+.conversation-surface .conversation-history { padding: 14px; scroll-padding-block: 14px; }
+.conversation-surface .conversation-dock { padding: 5px 14px max(10px,env(safe-area-inset-bottom)); }
+.conversation-surface .conversation-dock::before { background: linear-gradient(to top,color-mix(in srgb,var(--paper) 92%,transparent),color-mix(in srgb,var(--paper) 55%,transparent) 45%,transparent 78%); backdrop-filter: none; -webkit-backdrop-filter: none; }
+.reading-layout.conversation-surface .conversation-composer {
+  min-height: 52px; padding: 4px 8px; gap: 3px; border-radius: 23px;
+  background: transparent;
+  border: .5px solid var(--border);
+  box-shadow: -3px -3px 10px hsl(var(--hue) calc(var(--saturation) * .16) var(--light-lit) / .32),4px 8px 18px hsl(var(--hue) calc(var(--saturation) * .26) 30% / .14);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+/* Keep the sampled glass behind, rather than around, hover/focus/typing
+   content. A stable non-interactive layer avoids partial backdrop repaints.
+   The positioned composer already establishes the local stacking context. */
+.reading-layout.conversation-surface .conversation-composer::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: hsl(var(--hue) calc(var(--saturation) * .16) var(--glass-lit) / var(--glass-a-nav));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+}
+/* The global icon-button hover paints an opaque patch inside this glass.
+   Use ink feedback here; keep keyboard focus outlines intact. */
+.conversation-surface .composer-panel .conversation-composer > :is(.composer-emoji,.composer-tools),
+.conversation-surface .composer-panel .conversation-composer > :is(.composer-emoji,.composer-tools):is(:hover,:active) {
+  background: transparent;
+  box-shadow: none;
+  transform: none;
+  transition-property: color;
+}
+.conversation-surface .composer-panel .conversation-composer > :is(.composer-emoji,.composer-tools):is(:hover,:active) { color: var(--accent); }
+@media (prefers-reduced-transparency: reduce) {
+  .reading-layout.conversation-surface .conversation-composer::before {
+    background: var(--surface-solid);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+.conversation-surface .composer-panel .conversation-composer .composer-input-wrap {
+  min-height: 36px; border: 0; border-radius: 18px; background: transparent;
+  box-shadow: inset 1px 2px 4px hsl(var(--hue) calc(var(--saturation) * .30) 40% / .26),inset -1px -1px 2px hsl(var(--hue) calc(var(--saturation) * .16) var(--light-lit) / .75);
+}
+.conversation-surface .composer-panel .conversation-composer .composer-input-wrap > textarea { padding: 8px 9px; font-size: var(--text-15); border-radius: 18px; }
+.conversation-surface .composer-panel .conversation-composer .send-action { width: 44px; height: 44px; flex: none; border-radius: 50%; background-color: transparent; background-image: radial-gradient(circle,var(--btn) 0 57%,transparent 59%); color: white; box-shadow: none; }
+.conversation-surface .composer-panel .conversation-composer .send-action:disabled { color: var(--muted); background-image: radial-gradient(circle,color-mix(in srgb,var(--muted) 8%,transparent) 0 57%,transparent 59%); }
+.conversation-surface .composer-panel .composer-emoji { border: 0; background: transparent; }
+.conversation-surface .conversation-ai-disclosure { font-size: var(--text-12); font-weight: 400; line-height: 1.6; color: var(--muted); background: transparent; border: 0; padding: 0; }
+.universe-shell .conversation-surface .conversation-ai-disclosure svg { width: 13px; height: 13px; }
+.conversation-surface .conversation-dock > .glass:not(.conversation-composer) { background: hsl(var(--hue) calc(var(--saturation) * .42) var(--overlay-lit) / var(--overlay-drawer)); }
+
+/* Batch 2: only the input capsule floats; no full-width dock material. */
+.conversation-surface .composer-panel > .conversation-history { padding-bottom: 14px; }
+.conversation-surface .composer-panel > .conversation-dock {
+  position: absolute !important; left: 0; right: 0; bottom: 0;
+  background: none !important; background-image: none !important;
+  border: 0 !important; box-shadow: none !important; backdrop-filter: none !important;
+  pointer-events: none;
+}
+.conversation-surface .composer-panel > .conversation-dock::before,
+.conversation-surface .composer-panel > .conversation-dock::after { content: none !important; }
+.conversation-surface .conversation-dock > * { pointer-events: auto; }
+.conversation-surface[data-scene-mode='dark'] .conversation-author-note.glass {
+  color: var(--ink); --ink: var(--scene-dark-ink); --muted: var(--scene-dark-muted);
+  background: linear-gradient(152deg,hsl(0 0% var(--glass-fill-top) / .10),hsl(0 0% var(--glass-fill-top) / .06));
+}
+.conversation-surface[data-scene-mode='dark'] .conversation-composer::before {
+  background: hsl(0 0% var(--glass-fill-top) / .08);
+}
+.conversation-surface[data-scene-mode='dark'] .conversation-entries :is(.xyuno-message,p.xyuno-dialogue):not([data-custom-bubble]),
+.conversation-surface[data-scene-mode='dark'] .conversation-entries .message.user > .xyuno-prose {
+  color: var(--ink); background: hsl(0 0% var(--glass-fill-top) / .07);
+}
+/* Conversation-specific notice, independent of global glass/button rules. */
+.conversation-surface .conversation-dock > .conversation-update-notice {
+  min-height: 70px; margin: 0 2px 5px; padding: 7px 10px; border-radius: 12px;
+  color: var(--ink); background: linear-gradient(152deg,hsl(0 0% var(--glass-fill-top) / .34),hsl(0 0% var(--glass-fill-top) / .30) 46%,hsl(0 0% var(--glass-fill-top) / .36));
+  border: .75px solid var(--border); backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+}
+.conversation-update-notice p { margin: 0; font-size: 12px; line-height: 1.5; }
+.conversation-update-notice .update-actions { display: flex; align-items: baseline; gap: 6px; margin-top: 4px; }
+.conversation-update-notice .update-actions button {
+  height: 24px; min-height: 24px; padding: 0 11px; border-radius: 8px;
+  font: 500 11px/1.5 var(--sans); color: var(--ink); background: var(--surface);
+  border: .75px solid var(--line); box-shadow: none;
+}
+.conversation-update-notice .update-actions .update-never { margin-right: auto; padding: 0; color: var(--muted); font-size: 10.5px; border: 0; background: none; }
+.conversation-update-notice .update-actions .update-yes { background: var(--btn); color: hsl(0 0% var(--glass-fill-top)); }

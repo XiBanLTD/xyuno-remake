@@ -1,0 +1,710 @@
+/* ============================================================
+   T3 琉璃 · xyuno「样式代码」通道
+   粘贴位置：复杂创建 → 故事设定 → 样式代码
+   规则：纯 CSS，不写 <style>；每条选择器以 #xyuno-* / .xyuno-* /
+        [data-xyuno-slot] / [data-xyuno-role] 开头。
+   本通道分两路：页面外壳（静态）与卡片内（正文/卡片）。
+   ============================================================ */
+
+/* ---------- 1. 颜色与字体变量（两路共用） ---------- */
+#xyuno-skin{
+  --h:212;
+  /* 正文尺度：一处改，全站跟 */
+  --t3-fs:15px;
+  --t3-lh:1.85;
+  --t3-w:400;
+  --t3-ink:var(--ink,#3a3a3a);
+  --t3-ink2:var(--ink,#4a4a4a);
+  --t3-ink3:#8f8f8f;
+  --t3-glass:rgba(255,255,255,.10);
+  --t3-glass2:rgba(255,255,255,.20);
+  --t3-glass3:rgba(255,255,255,.30);
+  --t3-rim:rgba(255,255,255,.62);
+  --t3-ght:rgba(255,255,255,.40);
+  --t3-line:rgba(255,255,255,.42);
+  --t3-gold:#B08A46;
+  --t3-gold2:#E9D09A;
+  --t3-gold3:#8C6A2B;
+  --t3-foil:linear-gradient(96deg,#4A3410,#6B4E1C 20%,#96702E 40%,#5E441A 56%,#4A3410 70%,#7A5A22 88%,#4A3410);
+  --t3-foilshadow:0 1px 0 rgba(255,250,232,.55);
+  --t3-song:"Noto Serif SC","XinSerif","Noto Serif CJK SC","Source Han Serif SC","Source Han Serif CN","Songti SC",STSong,SimSun,"宋体",serif;
+  /* ---- 气泡小头像 ----
+     走平台注入的 --xyuno-avatar（新框架），不用填地址。
+     没注入时退回 none，气泡左边就是一个空玻璃圆。 */
+  --t3-avatar:var(--xyuno-avatar,none);
+  font-family:var(--t3-song);
+  color:var(--t3-ink2);
+}
+
+/* ---------- 2. 页面底色：机身渐变 + 四团光（同一层 background 叠出） ----------
+   [data-xyuno-style-owner] 只挂在会话页外壳上，卡片 iframe 里没有，
+   所以这一层不会被复制进每条消息，机身底色保持连续。 */
+#xyuno-skin[data-xyuno-style-owner]{
+  background:
+    radial-gradient(230px 230px at 2% 17%,hsla(var(--h),82%,74%,.95),transparent 72%),
+    radial-gradient(250px 250px at 100% 38%,hsla(var(--h),72%,70%,.85),transparent 74%),
+    radial-gradient(260px 260px at 68% 72%,hsla(var(--h),66%,76%,.7),transparent 76%),
+    radial-gradient(280px 280px at 14% 94%,hsla(var(--h),78%,78%,.8),transparent 76%),
+    radial-gradient(62% 40% at 78% -8%,hsl(var(--h),52%,88%),transparent 66%),
+    radial-gradient(52% 32% at 4% 12%,hsl(var(--h),44%,90%),transparent 64%),
+    radial-gradient(74% 46% at 50% 106%,hsl(var(--h),40%,92%),transparent 70%),
+    linear-gradient(172deg,hsl(var(--h),30%,85%),hsl(var(--h),25%,89%) 48%,hsl(var(--h),23%,86%));
+}
+
+/* ---------- 3. 顶栏：配色与字体走琉璃，版式沿用平台 ---------- */
+#xyuno-header{
+  color:var(--t3-ink2);
+  border-bottom:1px solid var(--t3-ght);
+  background:transparent;
+}
+#xyuno-title{
+  font-family:var(--t3-song);
+  font-size:16px;
+  font-weight:400;
+  letter-spacing:.24em;
+  color:var(--t3-ink2);
+}
+#xyuno-back{
+  color:var(--t3-ink3);
+  background:transparent;
+  border:0;
+}
+#xyuno-avatar{
+  border:1px solid var(--t3-rim);
+  background:var(--t3-glass2);
+  box-shadow:0 3px 8px -5px rgba(20,30,50,.5);
+}
+#xyuno-actions{
+  color:var(--t3-ink3);
+}
+
+/* ---------- 4. 输入区：一块玻璃 ---------- */
+#xyuno-composer{
+  margin:0 12px 10px;
+  border-radius:22px;
+  border:1px solid var(--t3-rim);
+  background:var(--t3-glass2);
+  backdrop-filter:blur(18px) saturate(1.2);
+  -webkit-backdrop-filter:blur(18px) saturate(1.2);
+  box-shadow:0 10px 22px -16px rgba(20,30,50,.7),inset 0 1px 0 rgba(255,255,255,.5);
+}
+#xyuno-input{
+  font-family:var(--t3-song);
+  font-size:var(--t3-fs);
+  line-height:1.6;
+  font-weight:var(--t3-w);
+  letter-spacing:.015em;
+  color:var(--t3-ink);
+}
+#xyuno-input::placeholder{
+  color:var(--t3-ink3);
+}
+#xyuno-send{
+  border:1px solid rgba(176,138,70,.5);
+  background:transparent;
+  color:var(--t3-gold);
+}
+#xyuno-tools{
+  color:var(--t3-ink3);
+}
+
+/* ---------- 5. 卡片内：正文根 ---------- */
+.xyuno-card > .xyuno-prose{
+  font-family:var(--t3-song);
+  font-size:var(--t3-fs);
+  line-height:var(--t3-lh);
+  font-weight:var(--t3-w);
+  letter-spacing:.015em;
+  color:var(--t3-ink2);
+  padding:0 6px;
+  text-shadow:0 0 7px rgba(60,60,60,.3),0 0 18px rgba(60,60,60,.16);
+}
+
+/* ---------- 6. 旁白：左侧金菱形，无框 ---------- */
+.xyuno-prose .xyuno-narration{
+  position:relative;
+  margin:11px 0 0;
+  padding:0;
+  border:0;
+  background:transparent;
+  font-family:var(--t3-song);
+  font-size:14px;
+  line-height:1.75;
+  font-weight:var(--t3-w);
+  letter-spacing:.015em;
+  color:var(--t3-ink2);
+}
+.xyuno-prose .xyuno-narration p{
+  margin:0;
+}
+
+/* ---------- 7. 角色台词：左头像 + 玻璃气泡 ---------- */
+.xyuno-prose .xyuno-with-avatar{
+  position:relative;
+  margin:11px 0 0 44px;
+  display:block;
+  width:auto;
+  max-width:none;
+  padding:0;
+  border:0;
+  background:transparent;
+  box-shadow:none;
+}
+.xyuno-prose .xyuno-default-avatar{
+  position:absolute;
+  left:-44px;
+  top:0;
+  width:36px;
+  height:36px;
+  padding:1.5px;
+  border-radius:50%;
+  overflow:hidden;
+  background:var(--t3-glass2);
+  border:1px solid var(--t3-rim);
+  box-shadow:0 3px 8px -5px rgba(20,30,50,.6);
+  color:var(--t3-ink2);
+  font-size:13px;
+}
+.xyuno-prose .xyuno-default-avatar img{
+  width:100%;
+  height:100%;
+  border-radius:50%;
+  object-fit:cover;
+  object-position:center 12%;
+}
+.xyuno-prose .xyuno-message{
+  position:relative;
+  display:block;
+  width:fit-content;
+  max-width:76%;
+  margin:9px 0 0 44px;
+  padding:5px 14px;
+  font-family:var(--t3-song);
+  font-size:var(--t3-fs);
+  line-height:1.85;
+  font-weight:var(--t3-w);
+  letter-spacing:.015em;
+  color:var(--t3-ink);
+  text-shadow:0 0 7px rgba(60,60,60,.3),0 0 18px rgba(60,60,60,.16);
+  background:var(--t3-glass2);
+  border:0;
+  border-radius:15px 15px 15px 4px;
+  backdrop-filter:blur(16px) saturate(1.2);
+  -webkit-backdrop-filter:blur(16px) saturate(1.2);
+  box-shadow:0 8px 18px -14px rgba(20,30,50,.7),inset 0 1px 0 rgba(255,255,255,.45);
+}
+.xyuno-prose .xyuno-message p{
+  margin:0;
+}
+.xyuno-prose .xyuno-message p + p{
+  margin-top:0;
+}
+/* 名字浮在气泡上方（T3 的 .who） */
+.xyuno-prose .xyuno-speaker{
+  display:none;
+}
+/* 气泡左侧的小头像。
+   isolated 通道不会自动注入头像（平台没把主角信息传进来），
+   所以这里用 CSS 背景图画一个，尺寸位置和平台原生一致（36px、左移 44px）。
+   不想用头像：把下面这条规则整段删掉，气泡会自动靠左。 */
+.xyuno-prose .xyuno-message::before{
+  content:"";
+  position:absolute;
+  left:-44px;
+  top:0;
+  width:36px;
+  height:36px;
+  border-radius:50%;
+  overflow:hidden;
+  background-color:var(--t3-glass2);
+  background-image:var(--t3-avatar,none),
+    radial-gradient(circle at 50% 28%,rgba(255,255,255,.9),rgba(186,198,214,.95) 70%);
+  background-size:cover,cover;
+  background-position:center 12%;
+  background-repeat:no-repeat;
+  border:1px solid var(--t3-rim);
+  box-shadow:0 3px 8px -5px rgba(20,30,50,.6);
+  pointer-events:none;
+}
+
+/* 手作感：同一条回复里的气泡给 ±0.4° 微旋 */
+.xyuno-prose .xyuno-message:nth-of-type(3n+2){
+  transform:rotate(.3deg);
+}
+.xyuno-prose .xyuno-message:nth-of-type(3n){
+  transform:rotate(-.4deg);
+}
+
+/* ---------- 8. 强调：上下金线夹烫金字 ---------- */
+.xyuno-prose .xyuno-emphasize{
+  margin:16px 0 0;
+  padding:0;
+  border:0;
+  background:transparent;
+  text-align:center;
+}
+.xyuno-prose .xyuno-emphasize::before,
+.xyuno-prose .xyuno-emphasize::after{
+  content:"";
+  display:block;
+  height:1px;
+  width:38%;
+  margin:0 auto 8px;
+  background:linear-gradient(90deg,transparent,var(--t3-gold),transparent);
+  opacity:.4;
+}
+.xyuno-prose .xyuno-emphasize::after{
+  margin:8px auto 0;
+}
+.xyuno-prose .xyuno-emphasize p{
+  display:inline-block;
+  margin:0;
+  font-family:var(--t3-song);
+  font-size:var(--t3-fs);
+  line-height:1.7;
+  letter-spacing:.12em;
+  font-weight:400;
+  /* 纯色深金：渐变裁切 + drop-shadow 在细字上会把颜色洗淡，读不清 */
+  color:var(--t3-gold3);
+}
+
+/* ---------- 9. 前置状态栏：三格玻璃带 ---------- */
+.xyuno-scene-bar{
+  position:relative;
+  margin:18px 0 0;
+  padding:0 0 22px;
+}
+/* 前置栏与正文之间的分割装饰线（中间实、两端渐隐） */
+.xyuno-scene-bar::after{
+  content:"";
+  position:absolute;
+  left:6px;
+  right:6px;
+  bottom:0;
+  height:1px;
+  background:linear-gradient(90deg,transparent,var(--t3-gold) 22%,var(--t3-gold2) 50%,var(--t3-gold) 78%,transparent);
+  opacity:.42;
+}
+.xyuno-scene-bar .t3-pre{
+  display:flex;
+  align-items:stretch;
+  border-radius:11px;
+  overflow:hidden;
+  background:var(--t3-glass);
+  border:1px solid var(--t3-ght);
+  backdrop-filter:blur(14px);
+  -webkit-backdrop-filter:blur(14px);
+}
+.xyuno-scene-bar .t3-pre > div{
+  flex:1;
+  padding:6px 9px;
+  border-left:1px solid var(--t3-ght);
+}
+.xyuno-scene-bar .t3-pre > div:first-child{
+  border-left:0;
+}
+.xyuno-scene-bar .t3-pre b{
+  display:block;
+  font-family:var(--t3-song);
+  font-size:6.4px;
+  font-weight:400;
+  letter-spacing:.2em;
+  line-height:1;
+  color:var(--t3-ink3);
+}
+.xyuno-scene-bar .t3-pre em{
+  display:block;
+  margin-top:4px;
+  font-family:var(--t3-song);
+  font-style:normal;
+  font-size:9.5px;
+  letter-spacing:.08em;
+  line-height:1.2;
+  color:var(--t3-ink);
+}
+
+/* ---------- 10. 后置状态栏：无框细行 ---------- */
+.xyuno-state-bar{
+  margin:12px 0 0;
+  padding:0 4px;
+}
+.xyuno-state-bar .t3-post .t3-pt{
+  display:flex;
+  align-items:center;
+  gap:7px;
+  font-family:var(--t3-song);
+  font-size:7.2px;
+  letter-spacing:.28em;
+  line-height:1;
+  color:var(--t3-ink3);
+  text-transform:uppercase;
+}
+.xyuno-state-bar .t3-pt u{
+  flex:1;
+  height:1px;
+  text-decoration:none;
+  background:linear-gradient(90deg,var(--t3-ght),transparent);
+}
+.xyuno-state-bar .t3-pt i{
+  font-style:normal;
+  font-size:8px;
+  line-height:1;
+  color:var(--t3-gold);
+  margin-left:5px;
+  display:inline-block;
+  transform:rotate(180deg);
+  transition:transform .45s cubic-bezier(.25,1,.5,1);
+}
+.xyuno-state-bar .t3-post.is-folded .t3-pt i{
+  transform:rotate(0deg);
+}
+.xyuno-state-bar .t3-item + .t3-item{
+  border-top:1px solid var(--t3-ght);
+}
+.xyuno-state-bar .t3-r{
+  display:flex;
+  align-items:baseline;
+  gap:8px;
+  width:100%;
+  padding:6px 0;
+  border:0;
+  background:transparent;
+  color:var(--t3-ink2);
+  font-family:var(--t3-song);
+  font-size:10px;
+  letter-spacing:.16em;
+  line-height:1.5;
+  text-align:left;
+}
+.xyuno-state-bar .t3-r i{
+  font-style:normal;
+  font-size:6.4px;
+  letter-spacing:.14em;
+  color:var(--t3-ink3);
+}
+.xyuno-state-bar .t3-r b{
+  font-weight:400;
+  font-size:10px;
+  letter-spacing:.16em;
+  color:var(--t3-ink2);
+}
+.xyuno-state-bar .t3-r u{
+  flex:1;
+  height:1px;
+  text-decoration:none;
+  transform:translateY(-2px);
+  background:repeating-linear-gradient(90deg,var(--t3-ght) 0 1px,transparent 1px 4px);
+}
+.xyuno-state-bar .t3-r em{
+  font-style:normal;
+  font-size:10.5px;
+  letter-spacing:.08em;
+  color:var(--t3-ink);
+}
+.xyuno-state-bar .t3-rv{
+  font-style:normal;
+  font-size:7px;
+  line-height:1;
+  color:var(--t3-gold);
+  opacity:.85;
+  display:inline-block;
+  transform:rotate(0deg);
+  transition:transform .45s cubic-bezier(.25,1,.5,1);
+}
+.xyuno-state-bar .t3-item.is-on .t3-rv{
+  transform:rotate(180deg);
+}
+.xyuno-state-bar .t3-gauge{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  margin:-2px 0 7px;
+  padding:0 15px 0 21px;
+}
+.xyuno-state-bar .t3-track{
+  position:relative;
+  flex:1;
+  height:1.5px;
+  border-radius:2px;
+  overflow:hidden;
+  background:rgba(120,140,170,.2);
+}
+.xyuno-state-bar .t3-track i{
+  position:absolute;
+  left:0;
+  top:0;
+  bottom:0;
+  width:var(--v,0%);
+  border-radius:2px;
+  background:linear-gradient(90deg,var(--t3-gold3),var(--t3-gold2));
+  box-shadow:0 0 6px rgba(233,208,154,.5);
+}
+.xyuno-state-bar .t3-gauge em{
+  flex:none;
+  min-width:22px;
+  text-align:right;
+  font-style:normal;
+  font-size:10px;
+  letter-spacing:.06em;
+  color:var(--t3-ink3);
+}
+.xyuno-state-bar .t3-note{
+  margin:0 0 8px;
+  padding:0 0 0 21px;
+  font-family:var(--t3-song);
+  font-size:9.6px;
+  line-height:1.9;
+  letter-spacing:.02em;
+  color:var(--t3-ink3);
+}
+.xyuno-state-bar .t3-lg{
+  position:relative;
+  margin:6px 0;
+  padding:0 0 0 12px;
+  font-family:var(--t3-song);
+  font-size:9.6px;
+  line-height:1.7;
+  letter-spacing:.02em;
+  color:var(--t3-ink2);
+}
+.xyuno-state-bar .t3-logtoggle{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  width:100%;
+  margin-top:8px;
+  padding:8px 0 2px;
+  border:0;
+  border-top:1px solid var(--t3-ght);
+  background:transparent;
+  color:var(--t3-ink3);
+  font-family:var(--t3-song);
+  font-size:7px;
+  letter-spacing:.28em;
+  line-height:1;
+  text-transform:uppercase;
+  text-align:left;
+}
+.xyuno-state-bar .t3-logtoggle u{
+  flex:1;
+  height:1px;
+  text-decoration:none;
+  background:linear-gradient(90deg,var(--t3-ght),transparent);
+}
+.xyuno-state-bar .t3-logtoggle i{
+  font-style:normal;
+  font-size:8px;
+  line-height:1;
+  color:var(--t3-gold);
+  display:inline-block;
+  transition:transform .5s cubic-bezier(.25,1,.5,1);
+}
+.xyuno-state-bar .t3-logtoggle.t3-open i{
+  transform:rotate(180deg);
+}
+.xyuno-state-bar .t3-log{
+  margin-top:5px;
+  padding-top:7px;
+  border-top:1px solid var(--t3-ght);
+}
+
+/* 折叠体：grid 1fr 过渡（与 T3 同款，比 max-height 精确） */
+.xyuno-state-bar .t3-fold{
+  display:grid;
+  grid-template-rows:0fr;
+  transition:grid-template-rows .66s cubic-bezier(.25,1,.5,1);
+}
+.xyuno-state-bar .t3-fold.t3-open{
+  grid-template-rows:1fr;
+}
+.xyuno-state-bar .t3-fold > .t3-foldin{
+  overflow:hidden;
+  min-height:0;
+  opacity:0;
+  transform:translateY(-6px);
+  transition:opacity .38s ease .06s,transform .55s cubic-bezier(.22,1,.36,1) .06s;
+}
+.xyuno-state-bar .t3-fold.t3-open > .t3-foldin{
+  opacity:1;
+  transform:none;
+}
+
+.xyuno-state-bar .t3-lg::before{
+  content:"";
+  position:absolute;
+  left:2px;
+  top:.66em;
+  width:3px;
+  height:3px;
+  border-radius:50%;
+  background:var(--t3-gold);
+  opacity:.75;
+}
+.xyuno-state-bar .t3-lg span{
+  margin-right:6px;
+  font-size:7px;
+  letter-spacing:.16em;
+  color:var(--t3-ink3);
+}
+
+/* ---------- 11. 开场卡片容器（外观主体在卡片的沙盒样式里） ---------- */
+.xyuno-showcase{
+  margin:0;
+  padding:0;
+}
+
+/* ---------- 12. 玩家气泡（页面通道，右侧玻璃） ---------- */
+.xyuno-prose[data-xyuno-role="user"],
+[data-xyuno-role="user"] > .xyuno-prose{
+  width:fit-content;
+  max-width:76%;
+  margin:10px 0 10px auto;
+  padding:5px 14px;
+  font-family:var(--t3-song);
+  font-size:var(--t3-fs);
+  line-height:1.85;
+  font-weight:var(--t3-w);
+  letter-spacing:.015em;
+  color:var(--t3-ink);
+  text-align:left;
+  background:linear-gradient(158deg,var(--t3-glass3),var(--t3-glass2));
+  border:0;
+  border-radius:15px 15px 4px 15px;
+  backdrop-filter:blur(16px) saturate(1.2);
+  -webkit-backdrop-filter:blur(16px) saturate(1.2);
+  box-shadow:0 8px 18px -14px rgba(20,30,50,.65),inset 0 1px 0 rgba(255,255,255,.55);
+  transform:rotate(-.45deg);
+}
+.xyuno-prose[data-xyuno-role="user"] p,
+[data-xyuno-role="user"] > .xyuno-prose p{
+  margin:0;
+}
+[data-xyuno-role="user"] .message-player-avatar{
+  width:36px;
+  height:36px;
+  border-radius:50%;
+  border:1px solid var(--t3-rim);
+  background:var(--t3-glass2);
+  box-shadow:0 3px 8px -5px rgba(20,30,50,.6);
+}
+
+/* ---------- 13. 后置状态栏：极简骨架 .t3-e ----------
+   骨架在「后置状态栏」字段里（约 700 字），样式全在这里（不计字）。
+   数值条宽度由字段里的 style="--v:72%" 给，这里只管画。 */
+.xyuno-state-bar .t3-e{
+  margin:12px 0 0;
+  padding:0 4px;
+}
+.xyuno-state-bar .t3-e-h{
+  display:flex;
+  align-items:baseline;
+  gap:10px;
+  padding:0 0 7px;
+  margin:0 0 2px;
+  border-bottom:1px solid var(--t3-ght);
+  font-size:9px;
+  letter-spacing:.3em;
+  color:var(--t3-ink3);
+}
+.xyuno-state-bar .t3-e-h u{
+  flex:1;
+  height:0;
+  border-top:1px solid var(--t3-ght);
+  text-decoration:none;
+}
+.xyuno-state-bar .t3-e-r{
+  display:flex;
+  align-items:center;
+  gap:9px;
+  padding:6px 0;
+  font-size:10px;
+  line-height:1.2;
+}
+.xyuno-state-bar .t3-e-r i{
+  flex:none;
+  width:22px;
+  font-style:normal;
+  font-size:8px;
+  letter-spacing:.06em;
+  color:var(--t3-ink3);
+}
+.xyuno-state-bar .t3-e-r b{
+  flex:none;
+  width:38px;
+  font-weight:400;
+  color:var(--t3-ink);
+}
+.xyuno-state-bar .t3-e-r s{
+  position:relative;
+  flex:1;
+  height:1px;
+  background:var(--t3-ght);
+  text-decoration:none;
+}
+.xyuno-state-bar .t3-e-r s::after{
+  content:"";
+  position:absolute;
+  left:0;
+  top:0;
+  height:1px;
+  width:var(--v,0%);
+  background:linear-gradient(90deg,var(--t3-gold3),var(--t3-gold2));
+  box-shadow:0 0 6px rgba(233,208,154,.45);
+}
+.xyuno-state-bar .t3-e-r em{
+  flex:none;
+  width:54px;
+  text-align:right;
+  font-style:normal;
+  font-size:10.5px;
+  color:var(--t3-gold);
+}
+
+/* ---------- 14. 夜间：整体转浅灰，不刺眼 ----------
+   日间：灰黑细字 + 浅蓝灰底
+   夜间：浅灰细字 + 深蓝灰底，金色压暗一档
+   写在 #xyuno-skin 上，页面层与卡片层都能命中（#xyuno-* 会被改写成 slot 选择器）。 */
+#xyuno-skin[data-theme="dark"]{
+  --t3-ink:#d2d2d2;
+  --t3-ink2:#c2c2c2;
+  --t3-ink3:#8d9299;
+  --t3-glass:rgba(255,255,255,.05);
+  --t3-glass2:rgba(255,255,255,.085);
+  --t3-glass3:rgba(255,255,255,.13);
+  --t3-rim:rgba(255,255,255,.14);
+  --t3-ght:rgba(255,255,255,.12);
+  --t3-line:rgba(255,255,255,.15);
+  --t3-gold:#A98B57;
+  --t3-gold2:#D2B87F;
+  --t3-gold3:#7E6437;
+  --t3-foilshadow:0 1px 0 rgba(0,0,0,.35);
+  --t3-foil:linear-gradient(96deg,#7A5F32,#A98B57 20%,#D8C08C 40%,#8A6E3C 56%,#7A5F32 70%,#C9AE74 88%,#7A5F32);
+}
+#xyuno-skin[data-xyuno-style-owner][data-theme="dark"]{
+  background:
+    radial-gradient(230px 230px at 2% 17%,hsla(var(--h),42%,34%,.5),transparent 72%),
+    radial-gradient(250px 250px at 100% 38%,hsla(var(--h),38%,30%,.45),transparent 74%),
+    radial-gradient(260px 260px at 68% 72%,hsla(var(--h),34%,36%,.38),transparent 76%),
+    radial-gradient(280px 280px at 14% 94%,hsla(var(--h),40%,32%,.42),transparent 76%),
+    linear-gradient(172deg,hsl(var(--h),14%,12%),hsl(var(--h),12%,15%) 48%,hsl(var(--h),13%,11%));
+}
+/* 夜间去掉白晕，改成极淡的自体辉光 */
+[data-xyuno-slot="skin"][data-theme="dark"] .xyuno-prose,
+[data-xyuno-slot="skin"][data-theme="dark"] .xyuno-message,
+[data-xyuno-slot="skin"][data-theme="dark"] .xyuno-narration{
+  text-shadow:0 0 10px rgba(220,220,220,.22),0 0 22px rgba(220,220,220,.12);
+}
+[data-xyuno-slot="skin"][data-theme="dark"] .xyuno-message{
+  box-shadow:0 8px 20px -16px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,255,255,.08);
+}
+[data-xyuno-slot="skin"][data-theme="dark"] .xyuno-prose .xyuno-emphasize p{
+  color:var(--t3-gold2);
+}
+#xyuno-skin[data-theme="dark"] #xyuno-composer{
+  box-shadow:0 10px 22px -16px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,255,255,.1);
+}
+
+/* AI 有时会在正文前再写一行时间地点（scene），和前置栏重复，直接藏掉 */
+.xyuno-prose .xyuno-scene{
+  display:none;
+}

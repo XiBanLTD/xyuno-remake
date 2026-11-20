@@ -1,0 +1,85 @@
+/* Shared by live messages, authoring preview and reply iframes. */
+.conversation-entries .message {
+  max-width: 100%;
+  margin: 0 0 3.3%;
+}
+.conversation-entries .message.user {
+  width: fit-content;
+  max-width: calc(82% - 44px);
+  margin-left: auto;
+  margin-right: calc(44px + .5em);
+}
+.message-player-avatar { position: absolute; top: 0; left: calc(100% + .5em); width: 36px; height: 36px; transform: scale(1); transform-origin: right top; }
+.conversation-entries .message:not(.pending) .message-meta > span { display: none; }
+.conversation-entries .message:not(.pending) .message-meta {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 1;
+  justify-content: flex-end;
+  margin: 0;
+  padding: 0;
+}
+.conversation-entries .message.user .message-meta {
+  right: 100%;
+  flex-direction: row;
+}
+.conversation-entries .message-meta > .icon-button { width: 44px; height: 44px; }
+.conversation-entries .message > .xyuno-prose,
+.xyuno-card > .xyuno-prose {
+  font-family: var(--sans, system-ui, -apple-system, "Segoe UI", sans-serif);
+  font-size: var(--reading-size, inherit);
+  font-weight: 400;
+  line-height: 1.8;
+  letter-spacing: normal;
+  text-align: left;
+}
+.conversation-entries .message.user > .xyuno-prose {
+  width: fit-content;
+  padding: .65em .9em;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  backdrop-filter: blur(12px);
+}
+.xyuno-prose .xyuno-message {
+  display: table;
+  width: auto;
+  max-width: 82%;
+  margin: 0 0 .65em;
+  padding: .65em .9em;
+  border: 1px solid var(--border, var(--line));
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  backdrop-filter: blur(12px);
+}
+.conversation-entries .xyuno-narration,
+.xyuno-prose .xyuno-narration {
+  display: block;
+  margin: .65em 0;
+  padding: .65em .9em;
+  border-left: 1px solid var(--line);
+  border-radius: 0 14px 14px 0;
+  background: color-mix(in srgb, var(--surface) 85%, transparent);
+  color: var(--ink);
+  font: inherit;
+  opacity: 1;
+}
+.conversation-entries .xyuno-speaker,
+.xyuno-prose .xyuno-speaker { display: none; }
+.new-reply-notice {
+  align-self: center;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: .5em;
+  min-height: 44px;
+  margin-block: .3em;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(12px);
+}

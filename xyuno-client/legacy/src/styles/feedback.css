@@ -1,0 +1,38 @@
+/* Feedback v3: one shared material for every page status banner. */
+body .status-banner {
+  display: flex; align-items: center; gap: 8px; min-width: 0; margin: 12px 0;
+  padding: 9px 12px; border: .5px solid hsl(var(--hue) 0% var(--light-lit) / .40);
+  border-radius: 14px; background: hsl(var(--hue) calc(var(--saturation) * .42) var(--overlay-lit) / .5);
+  color: var(--ink); font: 400 var(--text-13)/1.7 var(--sans);
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+  box-shadow: inset 0 0 0 1px hsl(var(--hue) 0% var(--light-lit) / .34),inset 0 .5px 0 hsl(var(--hue) 0% var(--light-lit) / .72),4px 8px 18px hsl(var(--hue) calc(var(--saturation) * .52) 34% / .10);
+}
+/* Flex/grid gaps must not double the prescribed 12px banner spacing. */
+body .universe-shell .stack:has(> .status-banner) { row-gap: 12px; }
+body .stack > .status-banner { margin-block: 0; }
+body .status-banner::before { content: ''; width: 6px; height: 6px; flex: none; border-radius: 999px; background: var(--danger); }
+body .status-banner > p { margin: 0; }
+body .status-banner button { position: relative; flex: none; margin-left: auto; min-height: 26px; padding: 0 11px; border-radius: 999px; border: .5px solid hsl(var(--hue) 0% var(--light-lit) / .62); background: hsl(var(--hue) 0% var(--overlay-lit) / .74); color: var(--ink); font: 500 var(--text-12)/1.5 var(--sans); white-space: nowrap; box-shadow: inset 0 .5px 0 hsl(var(--hue) 0% var(--light-lit) / .80); }
+/* Keep the 26px visual chip while providing the required 44px touch height. */
+body .status-banner button::after { content: ''; position: absolute; inset: -9px 0; }
+/* Native and custom validation use the same error boundary. */
+body :is(input,textarea,select)[aria-invalid='true'] { border-color: var(--danger-text); outline: 1px solid var(--danger-text); outline-offset: 0; }
+.field-error { display: block; color: var(--danger-text); font-size: var(--text-13); font-weight: 400; }
+/* The footer owns its exact reserved height; ancestors must not reserve it again. */
+body .page-outlet:has(.authoring-footer-spacer), body .studio-view:has(.authoring-footer-spacer), body .advanced-form:has(.authoring-footer-spacer) { padding-bottom: 0; }
+body .page-outlet:has(.authoring-footer-spacer) { margin-bottom: 0; }
+@media (prefers-reduced-transparency: reduce) { body .status-banner { background: var(--surface-solid); backdrop-filter: none; } }
+
+body #quick-role-form { padding-bottom: 0; }
+/* Its 26px field grid contributes two 13px spaces; reserve only one at the dock. */
+.stack > .authoring-footer-spacer { margin-top: -13px; }
+
+.save-warning { max-width: 960px; margin-inline: auto; }
+.auth-test-banner { flex-wrap: wrap; }
+
+/* Normal pages reserve only the navigation that is actually mounted. Dedicated
+   conversation/detail docks and the authoring spacer own their own clearance. */
+body .universe-shell .page-outlet:not(.wide) { padding-bottom: var(--navigation-clearance, 0px); }
+body .universe-shell :is(.personal-page,.collection-view,.studio-view,.product-page):not(.admin-product-page) { padding-bottom: 0; }
+body .universe-shell .product-page:not(.admin-product-page) { padding-inline: 0; }

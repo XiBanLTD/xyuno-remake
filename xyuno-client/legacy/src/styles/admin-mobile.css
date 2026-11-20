@@ -1,0 +1,196 @@
+/* Mobile operations only. Financial sections keep their existing layout. */
+.admin-mobile-dock { display: none; }
+/* Outside glass cards: backdrop-filter creates a containing block for fixed children. */
+.admin-ticket-reply {
+  position: fixed;
+  inset-inline: 0;
+  bottom: var(--admin-keyboard-inset, 0px);
+  z-index: 15;
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 4% max(10px, env(safe-area-inset-bottom));
+  background: var(--paper);
+  border-top: 1px solid var(--line);
+  box-shadow: var(--shadow);
+}
+.admin-ticket-reply input { flex: 1; min-width: 0; width: 0; font-size: var(--text-15); min-height: 44px; }
+.admin-ticket-reply button { flex: 0 0 auto; min-height: 44px; white-space: nowrap; }
+@media (max-width: 767px) {
+  .admin-shell .page-outlet:has(.admin-mobile-layout) {
+    padding: 0;
+  }
+  .admin-product-page.admin-mobile-layout {
+    display: block;
+    padding: 0 4% calc(20px + env(safe-area-inset-bottom));
+    min-height: 100dvh;
+  }
+  .admin-mobile-layout .admin-mobile-header {
+    position: sticky;
+    top: 0;
+    z-index: 12;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    padding: max(8px, env(safe-area-inset-top)) 0 8px;
+    margin-bottom: 12px;
+    background: var(--paper);
+    border-bottom: 1px solid var(--line);
+  }
+  .admin-mobile-header h1 {
+    font-size: var(--text-17);
+    line-height: 1.4;
+    margin: 0;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  .admin-mobile-layout :is(button, summary, select) {
+    min-height: 44px;
+  }
+  .admin-mobile-layout button { white-space: nowrap; }
+  .admin-mobile-layout :is(input, textarea, select) {
+    font-size: var(--text-15);
+    scroll-margin-block: 80px 110px;
+  }
+  .admin-mobile-layout .admin-section-content[hidden] { display: none; }
+  .admin-mobile-layout .admin-navigation { display: none; }
+  .admin-mobile-layout .admin-navigation.is-open {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 16px;
+    padding: 0 0 16px;
+    overflow: visible;
+  }
+  .admin-mobile-layout .admin-navigation section {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .admin-mobile-layout .admin-navigation h2 { grid-column: 1/-1; margin: 0; }
+  .admin-mobile-layout .admin-navigation button {
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    background: var(--surface);
+  }
+  .admin-mobile-layout .admin-navigation button[aria-current='page'] { background: var(--soft); }
+  .admin-mobile-layout .product-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .admin-mobile-layout .product-card {
+    padding: 14px;
+    border-radius: 11px;
+    margin-block: 10px;
+    overflow-wrap: anywhere;
+  }
+  .admin-mobile-layout .product-card h3 { font-size: var(--text-17); }
+  .admin-mobile-layout .product-card small { opacity: 1; }
+  .admin-mobile-layout .admin-record-open { width: 100%; margin-top: 12px; }
+  .admin-mobile-layout .product-row-detail { padding: 12px; }
+  .admin-mobile-layout .product-row-detail p { overflow-wrap: anywhere; }
+  .admin-mobile-layout .admin-reviews {
+    display: block;
+    border: 0;
+    overflow: visible;
+    background: transparent;
+  }
+  .admin-mobile-layout .admin-review-queue {
+    max-height: none;
+    overflow: visible;
+    padding: 0;
+    background: transparent;
+  }
+  .admin-mobile-layout .admin-review-queue > header { margin-bottom: 12px; }
+  .admin-mobile-layout .admin-review-queue > header h2 { margin: 0; }
+  .admin-mobile-layout .admin-review-statuses {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .admin-mobile-layout .admin-review-statuses button { padding-inline: 4px; }
+  .admin-mobile-layout .admin-review-row {
+    margin-top: 10px;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    background: var(--surface);
+    white-space: normal;
+  }
+  .admin-mobile-layout .admin-review-row strong { font-size: var(--text-15); }
+  .admin-mobile-layout .admin-review-row[aria-pressed='true'] { background: var(--soft); }
+  .admin-mobile-layout .admin-review-content,
+  .admin-mobile-layout .admin-review-decision {
+    max-height: none;
+    overflow: visible;
+    padding: 0 0 calc(100px + env(safe-area-inset-bottom));
+    border: 0;
+  }
+  .admin-mobile-layout .admin-reviews[data-mobile-detail='false'] :is(.admin-review-content, .admin-review-decision) { display: none; }
+  .admin-mobile-layout .admin-reviews[data-mobile-detail='true'] .admin-review-queue { display: none; }
+  .admin-mobile-layout .admin-reviews[data-mobile-detail='true'] .admin-review-content { display: block; }
+  .admin-mobile-layout .admin-reviews .admin-review-decision { display: none; }
+  .admin-mobile-layout .admin-reviews[data-decision-open='true'] .admin-review-decision { display: block; }
+  .admin-mobile-layout .admin-reviews[data-decision-open='true'] .admin-review-content { display: none; }
+  .admin-mobile-layout .mobile-back { display: inline-flex; margin-bottom: 12px; }
+  .admin-mobile-layout .admin-review-title h2 { font-size: var(--text-22); line-height: 1.4; margin-bottom: 8px; }
+  .admin-mobile-layout .admin-review-title p { margin-block: 8px; }
+  .admin-mobile-layout .admin-work-cover { width: min(62%, 220px); }
+  .admin-mobile-layout .admin-work-preview > section {
+    margin-top: 12px;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    background: var(--surface);
+  }
+  .admin-mobile-layout .admin-work-preview > section h3 { margin: 0 0 10px; }
+  .admin-mobile-layout .admin-cast-member { grid-template-columns: minmax(0, 1fr); }
+  .admin-mobile-layout .admin-cast-member .role-card { width: 62%; margin-inline: auto; }
+  .admin-mobile-layout .admin-review-message { margin: 10px 0; overflow-wrap: anywhere; }
+  .admin-mobile-layout .admin-mobile-dock,
+  .admin-mobile-layout .admin-decision-actions {
+    position: fixed;
+    inset-inline: 0;
+    bottom: var(--admin-keyboard-inset, 0px);
+    z-index: 15;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 10px 4% max(10px, env(safe-area-inset-bottom));
+    background: var(--paper);
+    border-top: 1px solid var(--line);
+    box-shadow: var(--shadow);
+  }
+  .admin-mobile-layout .admin-mobile-dock button { padding-inline: 12px; }
+  .admin-mobile-layout .admin-mobile-dock .primary { margin-left: auto; }
+  .admin-mobile-layout .admin-decision-actions button { flex: 1; }
+  .admin-mobile-layout .admin-reviews[data-decision-open='true'] .admin-mobile-dock { display: none; }
+  .admin-mobile-layout .admin-review-decision { scroll-margin-top: 80px; }
+  .admin-mobile-layout .admin-review-decision textarea { min-height: 140px; }
+  .admin-mobile-layout .admin-review-paging { margin-top: 16px; padding-top: 12px; }
+  .admin-mobile-layout .admin-review-paging button { flex: 1; }
+  .admin-mobile-record .product-inline { flex-wrap: wrap; }
+  .admin-mobile-record .product-inline input { min-width: 0; flex-basis: 100%; }
+  .admin-mobile-layout.admin-mobile-record { padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
+  .admin-mobile-record .admin-section-content > .product-card { display: flex; flex-direction: column; gap: 8px; }
+  .admin-mobile-record .product-card > .product-row-detail { order: 1; }
+  .admin-mobile-record .product-card > .row-action-form { order: 2; }
+  .admin-mobile-record .product-card > :is(.product-actions, .admin-row-submit, .product-inline) {
+    position: fixed;
+    bottom: var(--admin-keyboard-inset, 0px);
+    inset-inline: 0;
+    z-index: 15;
+    margin: 0;
+    padding: 10px 4% max(10px, env(safe-area-inset-bottom));
+    background: var(--paper);
+    border-top: 1px solid var(--line);
+    box-shadow: var(--shadow);
+    border-radius: 0;
+  }
+  .admin-mobile-record .product-actions button { flex: 1; }
+  .admin-mobile-record .product-inline { display: flex; flex-wrap: nowrap; gap: 8px; }
+  .admin-mobile-record .product-inline input { flex: 1; width: 0; }
+  .admin-mobile-record .product-inline button { flex: 0 0 auto; }
+  .admin-mobile-record .admin-row-submit { min-height: 64px; color: var(--accent); }
+}

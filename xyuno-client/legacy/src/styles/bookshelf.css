@@ -1,0 +1,80 @@
+/* Grouped display rails, matching the reference: no surrounding house.
+   All materials use the existing theme; upper-left highlights define depth. */
+.book-library { max-width: 860px; margin-inline: auto; width: 100%; }
+.book-library .page-heading > .shelf-header-actions { display: flex; align-items: center; flex: none; gap: 0; }
+.book-library .page-heading { gap: 6px; }
+.book-library .page-heading > div:first-child { min-width: 0; }
+.shelf-header-actions .icon-button { min-width: 44px; min-height: 44px; }
+.book-library.stack { gap: 13px; }
+.shelf-section { margin: 0; min-width: 0; }
+.shelf-section + .shelf-section { margin-top: 13px; }
+.shelf-section-heading { display: flex; align-items: center; gap: 9px; margin-bottom: 13px; }
+.shelf-section-heading h2 { min-width: 0; overflow-wrap: anywhere; margin: 0 auto 0 0; font-size: var(--text-17); font-weight: 500; }
+.shelf-section-heading > span { font-size: var(--text-12); white-space: nowrap; }
+.shelf-row + .shelf-row { margin-top: 17px; }
+.shelf-stage { position: relative; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 9px; padding: 0 9px 13px; isolation: isolate; }
+.shelf-stage::after { content: ''; position: absolute; inset: auto 0 -5px; height: 13px; border-radius: 0 0 7px 7px;
+  /* Flat metal reflects in continuous bands, never a spherical light spot. */
+  background:
+    linear-gradient(105deg,hsl(var(--hue) calc(var(--saturation) * .04) 99% / .38),transparent 42%,hsl(var(--hue) calc(var(--saturation) * .20) 96% / .16) 74%,transparent),
+    linear-gradient(180deg,hsl(var(--hue) calc(var(--saturation) * .18) 94%) 0%,hsl(var(--hue) calc(var(--saturation) * .28) 92%) 18%,hsl(var(--hue) calc(var(--saturation) * .64) 70%) 46%,hsl(var(--hue) calc(var(--saturation) * .50) 82%) 67%,hsl(var(--hue) calc(var(--saturation) * .18) 94%) 76%,hsl(var(--hue) calc(var(--saturation) * .60) 62%) 100%);
+  box-shadow: inset 0 .5px 1px hsl(var(--hue) calc(var(--saturation) * .12) 99% / .72),inset -2px -3px 6px hsl(var(--hue) calc(var(--saturation) * .42) 40% / .22),0 3px 5px rgb(0 0 0 / .16); z-index: -1;
+}
+.shelf-book { position: relative; min-width: 0; aspect-ratio: 3 / 4; }
+/* Fit a complete discovery card uniformly, including its original overlay.
+   Its 210px layout and 3:4 crop never reflow into a narrow, stretched strip. */
+.book-library .shelf-book > .role-card { position: absolute; inset: 0 auto auto 0; width: 210px; margin: 0; border: 0; border-radius: 7px; transform: scale(var(--shelf-card-scale, 1)); transform-origin: top left; box-shadow: 2px 3px 6px color-mix(in srgb,var(--ink) 18%,transparent); }
+.book-library .shelf-book .publication-like { position: relative; }
+.book-library .shelf-book .publication-like::after { content: ''; position: absolute; right: 0; bottom: 0; width: max(100%,calc(44px / var(--shelf-card-scale,1))); height: max(100%,calc(44px / var(--shelf-card-scale,1))); }
+/* Tinted glass covers the lower 40% of the card, plus the shelf's 13px gap.
+   It transmits cover details without blurring the text or intercepting taps. */
+.shelf-rail { position: absolute; bottom: 0; left: 0; right: 0; height: calc(40% + 7.8px); min-height: 30px; z-index: 5; pointer-events: none; border-radius: 7px; background: linear-gradient(120deg,hsl(var(--hue) calc(var(--saturation) * .85) 70% / .30),hsl(var(--hue) var(--saturation) 52% / .42)); box-shadow: inset 0 1px 0 hsl(var(--hue) calc(var(--saturation) * .12) 99% / .42),inset 1px 0 0 color-mix(in srgb,var(--surface-solid) 45%,transparent),inset -1px -1px 0 color-mix(in srgb,var(--accent) 28%,transparent); }
+.shelf-management { display: flex; align-items: center; justify-content: space-between; gap: 13px; padding-block: 9px; border-bottom: 1px solid var(--line); font-size: var(--text-13); }
+.book-library .shelf-add-group { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 8px 13px; border-radius: var(--r-btn); font-size: var(--text-13); }
+.book-library .shelf-section-heading .shelf-edit-group { flex: none; background: transparent; box-shadow: none; }
+.shelf-organize-list { margin: 9px 9px 0; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 9px; }
+.universe-shell .book-library .shelf-organize-card { display: inline-flex; align-items: center; justify-content: center; justify-self: center; flex-wrap: wrap; gap: 4px; min-width: 0; max-width: 100%; min-height: 28px; padding: 5px 6px; border-radius: var(--r-btn); color: var(--ink); font-size: var(--text-12); line-height: 1.3; white-space: normal; }
+.book-library .shelf-organize-card::after { inset: -8px 0; }
+.shelf-organize-card svg { flex: none; }
+:root dialog.glass.shelf-dialog { width: min(90%,360px); max-height: calc(100dvh - 52px); margin: auto; padding: 12px; padding-bottom: max(12px,env(safe-area-inset-bottom)); border: 1px solid var(--border); border-radius: var(--r-l); color: var(--ink); font-family: var(--serif); overflow: auto; overscroll-behavior: contain;
+  opacity: 0; transform: scale(.94); transition: opacity 140ms var(--ease-out),transform 140ms var(--ease-out),display 140ms allow-discrete,overlay 140ms allow-discrete;
+}
+:root dialog.glass.shelf-dialog[open] { opacity: 1; transform: scale(1); transition-duration: 200ms; transition-timing-function: var(--ease-emphasis); }
+.shelf-dialog::backdrop { background: rgb(0 0 0 / .42); opacity: 0; transition: opacity 140ms var(--ease-out),display 140ms allow-discrete,overlay 140ms allow-discrete; }
+.shelf-dialog[open]::backdrop { opacity: 1; }
+@starting-style { :root dialog.glass.shelf-dialog[open] { opacity: 0; transform: scale(.94); } .shelf-dialog[open]::backdrop { opacity: 0; } }
+.shelf-dialog-heading { position: relative; display: grid; justify-items: center; gap: 9px; margin-bottom: 13px; padding-top: 4px; }
+.shelf-dialog-symbol { display: grid; place-items: center; width: 36px; height: 36px; border: 1.5px solid var(--accent); border-radius: 50%; color: var(--accent); }
+.shelf-dialog-heading h2 { margin: 0; text-align: center; font-size: var(--text-17); font-weight: 500; }
+.shelf-dialog .icon-button { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--r-m); color: var(--muted); background: transparent; box-shadow: none; }
+.shelf-dialog-heading > .icon-button { position: absolute; right: -8px; top: -8px; }
+.shelf-dialog-form { display: grid; gap: 13px; }
+.shelf-dialog .field { display: grid; gap: 6px; font-size: var(--text-13); }
+.shelf-dialog input:not([type='radio']) { width: 100%; min-width: 0; padding: 9px 11px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--surface-solid); color: var(--ink); font: 400 var(--ui-control-size)/1.6 var(--serif); }
+.shelf-dialog input:not([type='radio']):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; box-shadow: 0 0 0 3px color-mix(in srgb,var(--accent) 14%,transparent); }
+.shelf-dialog-description { margin: 0 0 13px; color: var(--muted); font-size: var(--text-13); line-height: 1.7; overflow-wrap: anywhere; }
+.shelf-dialog .shelf-selected-book { margin: 0; color: var(--ink); }
+.shelf-group-options { display: grid; gap: 9px; max-height: 38dvh; overflow: auto; margin: 0; padding: 4px; border: 0; }
+.shelf-group-options legend { margin-bottom: 9px; color: var(--muted); font-size: var(--text-12); }
+.shelf-dialog .shelf-group-option { display: flex; position: relative; align-items: center; gap: 9px; min-height: 36px; padding: 8px 13px; font-size: var(--text-13); cursor: pointer; white-space: normal; }
+.shelf-group-option.selected { outline: 1.5px solid var(--accent); outline-offset: -1.5px; color: var(--accent); }
+.shelf-group-option input { position: absolute; inset: -4px 0; z-index: 1; width: 100%; height: calc(100% + 8px); margin: 0; opacity: 0; cursor: pointer; }
+.shelf-group-option:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
+.shelf-group-option span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.shelf-group-option svg { flex: none; }
+.shelf-dialog .button { min-height: 36px; width: 100%; border-radius: var(--r-btn); font-size: var(--text-13); }
+.shelf-dialog-actions { display: grid; gap: 9px; }
+.shelf-dialog .shelf-remove-action, .shelf-dialog .shelf-keep-action { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 44px; margin: 0; padding: 9px; border: 0; border-radius: 0; color: var(--muted); background: transparent; box-shadow: none; font-size: var(--text-13); }
+.shelf-dialog-error { margin: 0 0 13px; color: var(--danger-text); font-size: var(--text-13); line-height: 1.7; }
+@media (min-width: 600px) { .shelf-organize-list { margin-inline: 17px; gap: 26px; } }
+.shelf-empty { text-align: center; padding: 39px 0 65px; color: var(--ink); }
+.shelf-empty h2 { font-size: var(--text-15); font-weight: 500; margin: 13px 0 26px; }
+@media (min-width: 600px) { .shelf-stage { gap: 26px; padding-inline: 17px; } }
+.book-library .shelf-book .card-info > * { pointer-events: none; }
+.book-library .shelf-book .publication-like { pointer-events: auto; }
+.shelf-header-actions .icon-button { background: transparent; box-shadow: none; }
+
+@media (prefers-reduced-motion: reduce) { :root dialog.glass.shelf-dialog, :root dialog.glass.shelf-dialog[open], .shelf-dialog::backdrop { transition: none; transform: none; } }
+:root[data-motion="reduced"] dialog.shelf-dialog { transition: none; transform: none; }
+
+:root dialog.shelf-dialog .shelf-dialog-symbol .lucide { width: 17px; height: 17px; }

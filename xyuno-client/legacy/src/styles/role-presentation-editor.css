@@ -1,0 +1,269 @@
+.presentation-editor {
+  display: block;
+  scroll-margin-top: 24px;
+}
+.presentation-editor > summary,
+.presentation-editor > summary > span {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.presentation-editor > summary {
+  justify-content: space-between;
+  cursor: pointer;
+  list-style: none;
+  font-size: var(--text-13);
+  font-weight: 600;
+}
+.presentation-editor > summary::-webkit-details-marker {
+  display: none;
+}
+.presentation-editor > summary small {
+  color: var(--muted);
+  font-size: var(--text-12);
+  font-weight: 400;
+}
+.presentation-editor[open] > summary > span:last-child > svg {
+  transform: rotate(180deg);
+}
+.presentation-editor-body,
+.presentation-preview-workspace {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.presentation-editor-body {
+  padding-top: 22px;
+}
+.presentation-field-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  padding: 5px;
+  background: var(--advanced-tint);
+  border-radius: 13px;
+}
+.presentation-field-tabs button {
+  padding: 10px 5px;
+  font-size: var(--text-12);
+  border-radius: 11px;
+  gap: 4px;
+  color: var(--muted);
+}
+.presentation-field-tabs button.active {
+  color: var(--accent);
+  background: var(--surface);
+}
+.presentation-field-description strong {
+  font-size: var(--text-13);
+  font-weight: 600;
+}
+.presentation-field-description p {
+  margin-top: 5px;
+}
+.presentation-source {
+  width: 100%;
+  min-width: 0;
+  tab-size: 2;
+  resize: vertical;
+  line-height: 1.7;
+}
+.presentation-source-actions,
+.presentation-state-heading,
+.presentation-preview-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.presentation-source-actions {
+  margin-top: -9px;
+}
+.presentation-source-actions .button,
+.presentation-state-heading .button {
+  font-size: var(--text-12);
+  min-height: 30px;
+  padding: 5px 8px;
+}
+.presentation-tokens {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.presentation-tokens .advanced-chip {
+  font-size: var(--text-12);
+}
+.presentation-generation {
+  padding: 15px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.presentation-generation strong {
+  font-size: var(--text-12);
+  font-weight: 600;
+}
+.presentation-generation .advanced-help {
+  margin-top: 5px;
+}
+.presentation-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.presentation-actions .button {
+  font-size: var(--text-12);
+  padding: 8px 11px;
+}
+.presentation-replace {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  font-size: var(--text-12);
+  line-height: 1.7;
+  color: var(--accent);
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.presentation-diagnostics {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.presentation-diagnostics li {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 11px 13px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  font-size: var(--text-12);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.presentation-diagnostics li.error,
+.presentation-editor > summary .presentation-error-count {
+  color: var(--danger-text);
+}
+.presentation-diagnostics li.warning {
+  color: var(--accent);
+}
+.presentation-diagnostics strong {
+  font-weight: 600;
+}
+.presentation-preview-toolbar {
+  justify-content: flex-start;
+}
+.presentation-preview-toolbar .button {
+  font-size: var(--text-12);
+}
+.presentation-preview-workspace {
+  border-top: 1px solid var(--line);
+  padding-top: 20px;
+}
+.presentation-state-heading > label {
+  font-size: var(--text-12);
+  font-weight: 500;
+}
+.presentation-visibility {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.presentation-visibility legend {
+  color: var(--muted);
+  font-size: var(--text-12);
+  padding: 0 0 10px;
+}
+.presentation-visibility label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-12);
+}
+.presentation-visibility input {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--accent);
+}
+.presentation-viewport {
+  display: flex;
+  gap: 5px;
+  align-self: flex-end;
+}
+.presentation-viewport button {
+  font-size: var(--text-12);
+  padding: 6px 10px;
+  border-radius: 11px;
+  color: var(--muted);
+}
+.presentation-viewport button.active {
+  background: var(--advanced-tint);
+  color: var(--accent);
+}
+.presentation-preview-canvas {
+  width: 100%;
+  min-width: 0;
+  align-self: center;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--surface);
+}
+.presentation-preview-canvas.narrow {
+  max-width: 375px;
+}
+.presentation-preview-canvas {
+  background: hsl(var(--hue) calc(var(--saturation) * 0.50) 94%);
+  color-scheme: light;
+}
+.presentation-preview-canvas.dark {
+  background: hsl(var(--hue) calc(var(--saturation) * 0.26) 11%);
+  color-scheme: dark;
+}
+.presentation-preview-canvas.dark .presentation-frame-caption {
+  color: hsl(var(--hue) calc(var(--saturation) * 0.26) 67%);
+  border-color: hsl(var(--hue) calc(var(--saturation) * 0.32) 70% / 0.13);
+}
+.presentation-preview-canvas:not(.dark) .presentation-frame-caption {
+  color: hsl(var(--hue) calc(var(--saturation) * 0.20) 46%);
+}
+.presentation-frame-caption {
+  margin: 0;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font-size: var(--text-12);
+}
+.advanced-presentation-entry {
+  width: 100%;
+  margin-top: 18px;
+  font-size: var(--text-12);
+}
+@media (max-width: 600px) {
+  .presentation-field-tabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .presentation-editor > summary {
+    align-items: flex-start;
+  }
+  .presentation-editor > summary > span {
+    flex-wrap: wrap;
+  }
+  .presentation-generation {
+    padding: 12px;
+  }
+  .presentation-actions > button {
+    flex: 1 1 auto;
+  }
+}

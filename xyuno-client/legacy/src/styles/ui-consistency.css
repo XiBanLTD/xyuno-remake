@@ -1,0 +1,366 @@
+/* Platform UI only. Authored card content and adjustable reading text retain
+   their own typography; use the product's established type and color scale. */
+:root {
+  --ui-title-size: var(--text-26);
+  --ui-page-size: var(--text-22);
+  --ui-tab-size: var(--text-19);
+  --ui-section-size: var(--text-17);
+  --ui-body-size: var(--text-15);
+  --ui-control-size: var(--text-15);
+  --ui-caption-size: var(--text-13);
+  --ui-meta-size: var(--text-12);
+}
+.universe-shell .development-button,
+.universe-shell .development-button:is(:hover, :active, .primary, .active) {
+  color: var(--muted);
+  background: color-mix(in srgb, var(--muted) 8%, transparent);
+  border-color: var(--line);
+  box-shadow: none;
+  filter: grayscale(1);
+  cursor: pointer;
+}
+.universe-shell .development-button:not(:disabled):active { transform: none; }
+.universe-shell .development-button :is(svg, .mobile-icon) { color: inherit; }
+.universe-shell .drawer-row.development-button { background: transparent; }
+.universe-shell .development-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.universe-shell .toast-message.development-notice {
+  font: 400 var(--ui-caption-size)/1.6 var(--sans);
+  color: var(--ink);
+  background: color-mix(in srgb, var(--paper) 65%, transparent);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  padding: 9px 13px;
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  pointer-events: none;
+}
+/* A single type scale for application chrome, independent of route loading
+   order. Authored HTML lives in its own frame; reading-size remains adjustable. */
+.universe-shell :is(.page-heading, .personal-heading, .product-heading, .content-hero, .author-profile, .welcome-screen, .auth-dialog) h1,
+.universe-shell .page-outlet h1 { font-size: var(--ui-title-size); font-weight: 500; line-height: 1.5; }
+.universe-shell :is(.empty-state, .studio-ai, .profile-card, .appearance-preview) h2 { font-size: var(--ui-title-size); font-weight: 500; }
+.universe-shell :is(.collection-album-row, .profile-card, .menu-card-grid) h3,
+.universe-shell .menu-card-grid h2 { font-size: var(--ui-section-size); font-weight: 500; }
+.universe-shell small:not(.xyuno-prose *, .xyuno-message *, .xyuno-narration *) { font-size: var(--ui-caption-size); font-weight: 400; }
+.universe-shell .profile-metrics strong { font-size: var(--ui-section-size); font-weight: 500; }
+.universe-shell .conversation-surface .reading-name h1,
+.universe-shell .support-chat-page .reading-name h1 { font: 500 var(--ui-section-size)/1.5 var(--sans); letter-spacing: 0; }
+.universe-shell .support-chat-page .support-chat-empty h2 { font-size: var(--ui-title-size); font-weight: 500; }
+.universe-shell .support-chat-page .support-ticket-header h2 { font-size: var(--ui-section-size); font-weight: 500; }
+.universe-shell .composer-panel .inspiration-heading > strong { font-size: var(--ui-control-size); font-weight: 500; }
+.universe-shell :is(h1, h2, h3) { text-wrap: balance; }
+.universe-shell .studio-section-title h2,
+.universe-shell .theme-card h2 { font-size: var(--ui-title-size); font-weight: 500; }
+.universe-shell .shortcut-card h2,
+.universe-shell .profile-work h3,
+.universe-shell .personal-work h3 { font-size: var(--ui-section-size); font-weight: 500; }
+.universe-shell .message-notifications .message-notification-heading h1 { font-size: var(--ui-title-size); }
+.dialog.auth-dialog h1 { font-size: var(--ui-title-size); font-weight: 500; }
+.universe-shell .studio-preview-portrait { font-size: var(--ui-title-size); }
+.universe-shell .personal-page .panel > h2 { font-size: var(--ui-section-size); font-weight: 500; }
+.universe-shell .personal-page .panel .toolbar h2 { font-size: var(--ui-section-size); font-weight: 500; }
+.universe-shell .support-chat-page .support-chat-drawer :is(input, textarea) { font-size: var(--ui-control-size); }
+.universe-shell .support-chat-page .support-chat-drawer :is(h2, h3) { font-size: var(--ui-section-size); font-weight: 500; }
+.universe-shell .support-chat-page .support-ticket-row-title { font-size: var(--ui-control-size); font-weight: 500; }
+.universe-shell .support-chat-page .support-ticket-compose-heading label { font-weight: 500; }
+.universe-shell .message-notifications .message-notification-content h2 { font-size: var(--ui-control-size); font-weight: 500; }
+.universe-shell .button { font-size: var(--ui-control-size); font-weight: 500; border-radius: 14px; white-space: nowrap; }
+.universe-shell .button.quiet { font-size: var(--ui-caption-size); font-weight: 500; }
+.dialog.glass { border-radius: 23px; }
+.universe-shell .message-menu-popover { border-radius: 14px; }
+.universe-shell :is(button, a, summary) { touch-action: manipulation; }
+.universe-shell .button > svg { width: 17px; height: 17px; flex: none; }
+.universe-shell.admin-shell .admin-product-page :is(input, textarea, select) { font-size: var(--ui-control-size); border-radius: 13px; }
+.universe-shell.admin-shell .admin-product-page .product-card h3 { font-size: var(--ui-section-size); font-weight: 500; }
+.universe-shell.admin-shell .admin-product-page .admin-review-row strong { font-size: var(--ui-control-size); font-weight: 500; }
+.universe-shell.admin-shell .admin-product-page .admin-navigation button { font-size: var(--ui-control-size); font-weight: 500; border-radius: 11px; }
+.universe-shell.admin-shell .admin-product-page :is(.product-card, .admin-review-row, .admin-work-preview > section) { border-radius: 14px; }
+
+/* xin-ui-spec §0 wins over conflicting local examples: seven radii, one
+   theme, platform selectors only. No author iframe document is restyled. */
+.universe-shell :is(h1,h2,h3,button,label,summary,input,textarea,select) { font-family: var(--serif); letter-spacing: 0; }
+.universe-shell .title-xl { font: 500 var(--text-26)/1.45 var(--serif); letter-spacing: -.005em; }
+.universe-shell .eyebrow { font: 500 var(--text-12)/1.7 var(--serif); letter-spacing: .22em; text-transform: uppercase; }
+/* §11 editorial ornament: one English eyebrow per page heading. Explicit
+   opt-in keeps these rules outside authored prose, cards and iframe content. */
+.universe-shell .eyebrow.page-ornament {
+  display: flex; align-items: center; gap: 12px; min-width: 0; max-width: 100%;
+  color: var(--accent); overflow-wrap: anywhere; pointer-events: none;
+}
+.universe-shell .page-ornament::after {
+  content: ''; flex: 1; min-width: 8%; height: 1px;
+  background: linear-gradient(90deg,
+    color-mix(in srgb, var(--accent) 42%, transparent),
+    color-mix(in srgb, var(--accent) 8%, transparent) 42%, transparent);
+}
+.universe-shell .page-heading:has(.page-ornament) h1 { margin-block: 4px 0; }
+/* Main-tab actions share the Chinese title row, below the English ornament. */
+.universe-shell :is(.book-library,.discovery-page,.message-inbox) > .page-heading {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  row-gap: 4px;
+  align-items: center;
+}
+.universe-shell :is(.book-library,.discovery-page,.message-inbox) > .page-heading > div:first-child { display: contents; }
+.universe-shell :is(.book-library,.discovery-page,.message-inbox) > .page-heading .page-ornament { grid-area: 1 / 1; }
+.universe-shell :is(.book-library,.discovery-page,.message-inbox) > .page-heading h1 { grid-area: 2 / 1; margin: 0; }
+.universe-shell :is(.book-library,.discovery-page,.message-inbox) > .page-heading > :is(.shelf-header-actions,.search-trigger-slot,.icon-button) { grid-row: 2; }
+.universe-shell :is(.book-library,.discovery-page,.message-inbox) > .page-heading > .search-trigger-slot { display: flex; }
+.universe-shell .page-heading-copy { flex: 1; min-width: 0; }
+.universe-shell .auth-intro .page-ornament { justify-content: center; gap: 8px; }
+.universe-shell .auth-intro .page-ornament::before {
+  content: ''; flex: 1; min-width: 8%; height: 1px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 42%, transparent));
+}
+.universe-shell .splash-ornament { width: 80%; max-width: 420px; margin: 8px auto; }
+.universe-shell .splash-ornament::before {
+  content: ''; flex: 1; min-width: 8%; height: 1px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 42%, transparent));
+}
+.universe-shell :is(.conversation-surface, .support-chat-page) .reading-header {
+  border-bottom: 1px solid var(--line);
+}
+.universe-shell .field { font: 500 var(--ui-control-size)/1.6 var(--serif); }
+.universe-shell :is(input,select) { font-weight: 400; line-height: 1.6; }
+.universe-shell textarea { font-weight: 400; line-height: 1.85; }
+.universe-shell :is(input,textarea)::placeholder { color: var(--muted); opacity: 1; }
+.universe-shell :is(.fine-print,.empty-state>p,.small-note) { font-size: var(--ui-caption-size); line-height: 1.7; }
+.universe-shell :is(.navigation-rail nav>button,.notification-shortcuts>button,.service-links small,.reading-name small,.tag-row) { font-size: var(--ui-meta-size); }
+.universe-shell .icon-button, .universe-shell .icon-button.tiny,
+.universe-shell .reading-tools .icon-button, .universe-shell .page-heading>.icon-button {
+  width: 44px; height: 44px; min-width: 44px; min-height: 44px; border-radius: var(--r-m);
+}
+.universe-shell .icon-button svg { width: 18px; height: 18px; }
+.universe-shell :is(.main-shell,.reading-shell .main-shell) { padding-inline: 14px; }
+.universe-shell .page-outlet:not(.wide) { padding-inline: 0; min-width: 0; width: 100%; }
+.universe-shell :is(.panel,.empty-state,.feed-card,.discovery-card) { border-radius: var(--r-l); }
+.universe-shell :is(.panel,.advanced-section,.creation-tools).glass {
+  --surface-alpha: var(--glass-a-sheet);
+  --ink: var(--sheet-ink); --muted: var(--sheet-muted); --accent: var(--sheet-accent);
+  --danger-text: var(--sheet-danger-text); --button-ink: var(--sheet-button-ink);
+  --secondary-lit: var(--sheet-button-lit);
+  text-shadow: var(--sheet-text-shadow);
+}
+.universe-shell :is(.navigation-rail,.mobile-navigation,.global-header,.reading-header,.advanced-footer).glass {
+  --surface-alpha: var(--glass-a-nav);
+  --ink: var(--nav-ink); --muted: var(--nav-muted); --accent: var(--nav-accent);
+  --danger-text: var(--nav-danger-text); --button-ink: var(--nav-button-ink);
+  --secondary-lit: var(--nav-button-lit);
+  text-shadow: var(--nav-text-shadow);
+}
+.universe-shell :is(.filter-drawer,.reader-menu-dialog,.conversation-settings-drawer,.support-chat-drawer,.notification-drawer).glass,
+.dialog.glass {
+  --surface-alpha: var(--glass-a-modal);
+  --ink: var(--modal-ink); --muted: var(--modal-muted); --accent: var(--modal-accent);
+  --danger-text: var(--modal-danger-text); --button-ink: var(--modal-button-ink);
+  --secondary-lit: var(--modal-button-lit);
+  text-shadow: var(--modal-text-shadow);
+}
+.universe-shell .button:not(.primary,.danger) { color: var(--button-ink,var(--ink)); }
+.universe-shell .personal-page { --personal-accent: var(--accent); }
+.universe-shell.admin-shell .admin-product-page { --admin-accent: var(--accent); }
+.universe-shell .personal-page :is(.profile-card,.appearance-preview,.shortcut-card,.feature-entry,.personal-work) { border-radius: var(--r-l); }
+.universe-shell .personal-page .preview-bubble { border-radius: var(--r-btn); }
+.universe-shell .personal-page .appearance-preview { background-image: none; }
+.universe-shell .personal-page .appearance-preview>p { opacity: 1; }
+.universe-shell .personal-page .appearance-preview { padding: 25px; }
+.universe-shell .personal-page .appearance-preview .toolbar { flex-wrap: wrap; }
+.universe-shell .personal-page .color-wheel { max-width: 100%; height: auto; aspect-ratio: 1; }
+.universe-shell .personal-page .range-field output { opacity: 1; color: var(--muted); }
+.universe-shell .personal-page .range-field input { width: 100%; }
+.universe-shell .personal-page .membership-card { background-image: none; }
+/* Only host chrome: follow the global theme without injecting
+   these overrides into the author's document or its preview sandbox. */
+.universe-shell .conversation-surface[data-scene-mode='light'] {
+  --ink: var(--scene-light-ink); --muted: var(--scene-light-muted); --accent: var(--scene-light-accent); --danger-text: var(--scene-light-danger-text);
+  --paper: hsl(var(--hue) calc(var(--saturation) * .50) 94%);
+  --line: hsl(var(--hue) calc(var(--saturation) * .36) 55% / .14);
+  --border: hsl(var(--hue) calc(var(--saturation) * .60) 100% / .55);
+  --surface: hsl(var(--hue) calc(var(--saturation) * .42) 99% / var(--surface-alpha));
+}
+.universe-shell .conversation-surface[data-scene-mode='dark'] {
+  --ink: var(--scene-dark-ink); --muted: var(--scene-dark-muted); --accent: var(--scene-dark-accent); --danger-text: var(--scene-dark-danger-text);
+  --paper: hsl(var(--hue) calc(var(--saturation) * .26) 11%);
+  --line: hsl(var(--hue) calc(var(--saturation) * .32) 70% / .13);
+  --border: hsl(var(--hue) calc(var(--saturation) * .24) 70% / .14);
+  --surface: hsl(var(--hue) calc(var(--saturation) * .42) 99% / calc(var(--surface-alpha) * .12));
+}
+.universe-shell .conversation-surface:not(.has-scene-background) .conversation-gradient-background { background: radial-gradient(ellipse at 5% 0, color-mix(in srgb,var(--soft) 40%,transparent),transparent 44%),var(--paper); }
+.universe-shell .scene-popover.glass { background: var(--surface); backdrop-filter: blur(var(--glass-blur)); -webkit-backdrop-filter: blur(var(--glass-blur)); z-index: var(--z-menu); }
+.universe-shell .presentation-preview-canvas { background: hsl(var(--hue) calc(var(--saturation) * .50) 94%); }
+.universe-shell .presentation-preview-canvas.dark { background: hsl(var(--hue) calc(var(--saturation) * .26) 11%); }
+.universe-shell .presentation-preview-canvas:not(.dark) .presentation-frame-caption { color: var(--scene-light-muted); }
+.universe-shell .presentation-preview-canvas.dark .presentation-frame-caption { color: var(--scene-dark-muted); border-color: var(--line); }
+.universe-shell .personal-page .theme-swatches>button>span { border-radius: var(--r-m); color: hsl(var(--hue) calc(var(--saturation) * .28) 22%); }
+.universe-shell .personal-work-cover .badge { color: var(--ink); background: var(--surface-solid); }
+.universe-shell :is(.wordmark,.section-label,.feed-title h2,.artwork-fallback>small) { letter-spacing: 0; }
+.universe-shell .support-chat-page .support-ticket-row-title { font-weight: 500; }
+.universe-shell.admin-shell .admin-product-page .glass:not(.beta-account-dialog) { background: var(--surface); }
+.universe-shell .mobile-navigation { z-index: var(--z-bottom-bar); }
+.universe-shell :is(.filter-drawer-scrim,.conversation-drawer-scrim) { z-index: var(--z-drawer); background: rgb(0 0 0 / .22); }
+.universe-shell :is(.message-menu-popover,.popover,.discovery-sort-menu) { z-index: var(--z-menu); }
+.modal-scrim { z-index: var(--z-modal); background: rgb(0 0 0 / .42); }
+.dialog.glass { width: min(90%,420px); padding: 17px 15px 13px; border-radius: var(--r-btn); }
+.universe-shell .toast-message {
+  z-index: var(--z-toast); max-width: 90%; border-radius: var(--r-btn);
+  padding: 9px 13px; font: 400 var(--ui-control-size)/1.6 var(--serif);
+  background: hsl(var(--hue) calc(var(--saturation) * .30) 15% / calc(.88 + var(--glass-a-toast) * .12));
+  color: white; backdrop-filter: blur(var(--glass-blur));
+}
+.universe-shell button:disabled { opacity: 1; filter: none; pointer-events: none; color: var(--muted); background-color: color-mix(in srgb,var(--muted) 8%,transparent); background-image: none; box-shadow: none; text-shadow: none; }
+.universe-shell :is(button,a,summary,input,textarea,select):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.universe-shell :is(.home-tabs,.collection-tabs) { gap: 24px; border-bottom: 1px solid var(--line); }
+.universe-shell :is(.home-tabs,.collection-tabs)>button:not(.icon-button) {
+  position: relative; flex: 0 0 auto; border: 0; border-radius: 0; padding: 11px 0 12px;
+  font: 400 var(--ui-body-size)/1.5 var(--serif); background: transparent; color: var(--muted); box-shadow: none;
+}
+.universe-shell :is(.home-tabs,.collection-tabs)>button:is(.active,[aria-selected='true']) { font-weight: 500; color: var(--ink); }
+.universe-shell :is(.home-tabs,.collection-tabs)>button:is(.active,[aria-selected='true'])::after {
+  content: ''; position: absolute; inset-inline: 0; bottom: -1px; height: 2px; border: 0; border-radius: 0; background: var(--accent);
+}
+.universe-shell .home-tabs>button:not(.icon-button) { font-size: var(--ui-tab-size); }
+.universe-shell :is(.send-action,.primary-action) { background: var(--btn); color: white; }
+@media (prefers-reduced-transparency: reduce) {
+  :root .universe-shell .glass, :root .dialog.glass { background: var(--surface-solid); backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
+@media (prefers-contrast: more) {
+  :root .glass { border: 1.5px solid currentColor; box-shadow: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body::before { display: none; }
+  .universe-shell *, .universe-shell *::before, .universe-shell *::after {
+    animation: none !important; transition-duration: 120ms !important;
+    transition-property: opacity,color,background-color,border-color,box-shadow !important;
+  }
+  .universe-shell :is(.page-enter-from,.page-leave-to,button:active) { transform: none !important; }
+}
+:root[data-motion='reduced'] body::before { display: none; }
+:root[data-motion='reduced'] .universe-shell * { transition-duration: 120ms !important; transition-property: opacity,color,background-color,border-color,box-shadow !important; }
+
+/* v2.2 platform chrome. These rules never enter an authored iframe. */
+.universe-shell .page-outlet h1 { font-size: var(--ui-page-size); }
+.universe-shell .page-outlet :is(.studio-index,.message-inbox,.discovery-page,.personal-page) > .page-heading:not(:has(> .page-back)) h1 {
+  font-size: var(--ui-page-size);
+  font-weight: 500;
+  line-height: 1.45;
+}
+.universe-shell .title-xl { font-size: var(--text-26); }
+.universe-shell .eyebrow { font-size: var(--text-12); }
+.universe-shell :is(.display-label,.display-options legend,.field,.settings-row,.drawer-row) { font-size: var(--ui-control-size); }
+.universe-shell :is(.advanced-section,.display-work,.display-settings) :is(h3,legend) { font-size: var(--ui-section-size); font-weight: 500; }
+.universe-shell .page-outlet :is(.stack,.studio-index) { gap: 26px; }
+.universe-shell .page-outlet .role-content-view { gap: 8px; }
+.universe-shell .page-outlet .role-detail h1 { font-size: var(--text-22); }
+.universe-shell :is(.page-outlet,.main-shell):not(.conversation-surface *) { min-width: 0; }
+.universe-shell .page-outlet:has(.studio-index) { padding-inline: 0; }
+.universe-shell .main-shell:has(.studio-index) { padding-inline: 14px; }
+.universe-shell :is(button,small,.badge,.chip) { min-width: 0; text-overflow: ellipsis; }
+.universe-shell svg.lucide { width: 18px; height: 18px; stroke-width: 1.6; }
+.universe-shell .icon-button { width: 44px; height: 44px; min-height: 44px; min-width: 44px; }
+.universe-shell :is(.page-heading,.reading-header) .icon-button svg { width: 21px; height: 21px; }
+.universe-shell .page-heading > .page-back { order: -1; }
+.universe-shell .page-heading:has(> .page-back) h1 { font-size: var(--text-17); font-weight: 500; }
+.universe-shell :is(.drawer-row,.settings-row) > svg { width: 18px; height: 18px; }
+.universe-shell .mobile-navigation svg { width: 22px; height: 22px; }
+.universe-shell .mobile-navigation > button { background: transparent; box-shadow: none; border: 0; color: var(--nav-muted); font-size: var(--text-12); }
+.universe-shell .mobile-navigation > button.active { color: var(--nav-accent); font-weight: 600; background: transparent; }
+.universe-shell .mobile-navigation > button.active svg { stroke-width: 2; }
+/* Retired navigation remains text-only in every pointer state. The generic
+   development-button hover previously reintroduced a gray panel here. */
+.universe-shell :is(.mobile-navigation,.navigation-rail nav) > button.development-button,
+.universe-shell :is(.mobile-navigation,.navigation-rail nav) > button.development-button:is(:hover,:active) {
+  background: transparent; box-shadow: none; filter: none; transform: none;
+  color: var(--muted); transition-property: color;
+}
+.universe-shell :is(.button,.chip,.badge) { line-height: 1.5; }
+.universe-shell .chip { min-height: 30px; padding: 3px 14px; position: relative; }
+.universe-shell button.chip::after { content: ''; position: absolute; inset: -7px 0; }
+.universe-shell .button.danger:not(.dialog *,[role='alertdialog'] *,.studio-delete-confirm *) {
+  background-color: color-mix(in srgb,var(--muted) 8%,transparent);
+  background-image: none; color: var(--danger-text); box-shadow: none; text-shadow: none;
+}
+.universe-shell :is(.glass,.panel) { border-width: .75px; }
+/* Overlay alpha has a fixed floor. Only blur and saturation respond to g. */
+:root .universe-shell :is(.filter-drawer,.reader-menu-dialog,.conversation-settings-drawer,.support-chat-drawer,.notification-drawer).glass {
+  --surface-alpha: var(--overlay-drawer);
+  background: hsl(var(--hue) calc(var(--saturation) * .42) var(--overlay-lit) / var(--overlay-drawer));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+}
+:root :is(.dialog.glass,dialog.glass,.support-chat-dialog.glass,.crop-dialog) {
+  --ink: var(--modal-ink); --muted: var(--modal-muted); --accent: var(--modal-accent);
+  color: var(--ink); border-radius: 23px; padding: 28px;
+  background: hsl(var(--hue) calc(var(--saturation) * .42) var(--overlay-lit) / var(--overlay-dialog));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+}
+.dialog > p { margin-block-end: 12px; }
+:root .universe-shell :is(.message-menu-popover,.popover,.discovery-sort-menu,.scene-popover,.studio-delete-confirm,.composer-quick-sheet,.inspiration-sheet) {
+  --ink: var(--modal-ink); --muted: var(--modal-muted); --accent: var(--modal-accent);
+  color: var(--ink);
+  background: hsl(var(--hue) calc(var(--saturation) * .42) var(--overlay-lit) / var(--overlay-popover));
+  border-radius: 14px; backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-sat));
+}
+:root .universe-shell .toast-message {
+  color: var(--toast-ink); background: hsl(var(--hue) calc(var(--saturation) * .42) var(--overlay-lit) / var(--overlay-toast));
+  backdrop-filter: blur(var(--glass-blur)); border-radius: 14px;
+}
+body:has([aria-modal='true'],dialog[open]) { overflow: hidden; overscroll-behavior: none; }
+[data-overlay-suspended] { visibility: hidden; pointer-events: none; }
+.universe-shell :is(.filter-drawer,.conversation-settings-drawer) .glass { background: transparent; backdrop-filter: none; box-shadow: none; }
+/* Single neutral material for physical controls, never the entry pearl. */
+:is(.universe-shell,dialog[open],.crop-overlay) input[type='range'] { appearance: none; width: 100%; height: 44px; min-height: 44px; padding: 0; border: 0; background: transparent; cursor: pointer; }
+:is(.universe-shell,dialog[open],.crop-overlay) input[type='range']::-webkit-slider-runnable-track { height: 8px; border-radius: 999px; background: color-mix(in srgb,var(--muted) 12%,transparent); box-shadow: inset 1px 2px 4px hsl(var(--hue) calc(var(--saturation) * .3) 30% / .18),inset -1px -1px 2px hsl(var(--hue) calc(var(--saturation) * .12) var(--light-lit) / .75); }
+:is(.universe-shell,dialog[open],.crop-overlay) input[type='range']::-webkit-slider-thumb { appearance: none; width: 18px; height: 18px; margin-top: -5px; border: .5px solid var(--line); border-radius: 50%; background: radial-gradient(circle at 32% 25%,hsl(var(--hue) calc(var(--saturation) * .08) 97%),hsl(var(--hue) calc(var(--saturation) * .12) 89%) 58%,hsl(var(--hue) calc(var(--saturation) * .18) 76%)); box-shadow: 1px 2px 4px rgb(0 0 0 / .16); }
+:is(.universe-shell,dialog[open],.crop-overlay) input[type='range']::-moz-range-track { height: 8px; border-radius: 999px; background: color-mix(in srgb,var(--muted) 12%,transparent); box-shadow: inset 1px 2px 4px rgb(0 0 0 / .18); }
+:is(.universe-shell,dialog[open],.crop-overlay) input[type='range']::-moz-range-thumb { width: 18px; height: 18px; border: .5px solid var(--line); border-radius: 50%; background: radial-gradient(circle at 32% 25%,hsl(var(--hue) calc(var(--saturation) * .08) 97%),hsl(var(--hue) calc(var(--saturation) * .12) 89%) 58%,hsl(var(--hue) calc(var(--saturation) * .18) 76%)); }
+.universe-shell .segmented { min-height: 36px; padding: 3px; gap: 3px; border-radius: 999px; }
+.universe-shell .segmented > button { min-height: 30px; padding: 3px 14px; border-radius: 999px; font-size: var(--text-13); }
+.universe-shell :is(.studio-index .card-grid,.discovery-grid) { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; width: 100%; max-width: 760px; margin-inline: auto; }
+@media(min-width:720px) { .universe-shell :is(.studio-index .card-grid,.discovery-grid) { grid-template-columns: repeat(4,minmax(0,1fr)); } }
+.universe-shell .studio-index .creation-tools { width: 100%; max-width: 760px; padding: 0; margin-inline: auto; gap: 12px; min-height: 0; aspect-ratio: auto; background: transparent; border: 0; box-shadow: none; }
+.universe-shell .studio-index .creation-tools .studio-create-card { min-height: 104px; padding: 16px; border-radius: 23px; gap: 9px; border: .75px solid var(--border); background: var(--surface); box-shadow: -3px -3px 10px hsl(var(--hue) calc(var(--saturation) * .16) var(--light-lit) / .5),4px 8px 18px hsl(var(--hue) calc(var(--saturation) * .26) 30% / .14); }
+.universe-shell .studio-index .creation-tools .tool__head { gap: 8px; }
+.universe-shell .studio-index .creation-tools .tool__icon { width: 40px; height: 40px; flex: none; border-radius: 11px; }
+.universe-shell .studio-index .creation-tools .tool__icon svg { width: 24px; height: 24px; }
+.universe-shell .studio-index .creation-tools .tool__name { font-size: var(--text-15); font-weight: 500; }
+.universe-shell .studio-index .creation-tools .tool__desc { font-size: var(--text-12); height: auto; min-height: 3em; line-height: 1.5; }
+.universe-shell .studio-index .creation-tools .tool--story { opacity: 1; box-shadow: none; background: color-mix(in srgb,var(--muted) 5%,transparent); }
+@media(max-width:359px) { .universe-shell .studio-index .creation-tools .tool__head { flex-wrap: wrap; } }
+.universe-shell :is(.personal-page,.artwork-holo) .switch { width: 52px; min-width: 52px; height: 20px; border-radius: 999px; margin-block: 12px; overflow: visible; box-shadow: inset 1px 2px 4px rgb(0 0 0 / .14); }
+.universe-shell :is(.personal-page,.artwork-holo) .switch::after { content: ''; position: absolute; inset: -12px 0; }
+.universe-shell :is(.personal-page,.artwork-holo) .switch > span { width: 26px; height: 26px; top: -3px; left: 3px; background: radial-gradient(circle at 32% 25%,hsl(var(--hue) calc(var(--saturation) * .08) 97%),hsl(var(--hue) calc(var(--saturation) * .12) 89%) 58%,hsl(var(--hue) calc(var(--saturation) * .18) 76%)); }
+.universe-shell :is(.personal-page,.artwork-holo) .switch[aria-checked='true'] > span { transform: translateX(20px); }
+.universe-shell :is(.personal-work-cover .badge,.preview-bubble) { color: var(--ink); background: var(--surface-solid); }
+.universe-shell .personal-page .theme-swatches { min-width: 0; }
+.universe-shell .notification-shortcuts { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; padding: 16px 0 26px; }
+.universe-shell .notification-shortcuts .message-entry { flex-direction: row; text-align: left; min-height: 64px; padding: 0 13px; border-radius: 18px; gap: 9px; font-size: var(--text-13); color: var(--ink); }
+.universe-shell .notification-shortcuts .message-entry--hero { grid-column: 1 / -1; min-height: 84px; padding: 14px 15px; border-radius: 23px; font-size: var(--text-15); }
+.universe-shell .message-entry .shortcut-symbol { width: 18px; height: 28px; background: none; border: 0; border-radius: 0; }
+.universe-shell .message-entry--hero .shortcut-symbol { width: 26px; height: 26px; }
+.universe-shell .message-entry--hero .shortcut-symbol svg { width: 26px; height: 26px; }
+.universe-shell .message-entry-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.universe-shell .message-entry-arrow { margin-left: auto; display: grid; place-items: center; color: var(--muted); flex: none; }
+.universe-shell .message-entry--hero .message-entry-arrow { width: 30px; height: 30px; border-radius: 50%; background: var(--btn); color: white; }
+
+/* Native dialogs are teleported outside the app shell but use the same tokens. */
+:root dialog.glass .lucide { width: 18px; height: 18px; stroke-width: 1.6; }
+:root dialog.glass .button .lucide { width: 17px; height: 17px; }
+:root :is(dialog[open],.crop-overlay) button:disabled { opacity: 1; background-color: color-mix(in srgb,var(--muted) 8%,transparent); background-image: none; color: var(--muted); box-shadow: none; text-shadow: none; }
+:root dialog.glass .glass { background: transparent; backdrop-filter: none; box-shadow: none; }
+:root .support-delete-confirm { background: hsl(var(--hue) calc(var(--saturation) * .42) var(--overlay-lit) / var(--overlay-popover)); color: var(--modal-ink); backdrop-filter: blur(var(--glass-blur)); }
+:root .crop-overlay { z-index: var(--z-modal); background: rgb(0 0 0 / .42); backdrop-filter: none; }
+.support-chat-page :is(.reading-avatar,.support-chat-logo) img { filter: none; mix-blend-mode: normal; }
+:root[data-theme='dark'] :is(.universe-shell,dialog[open],.crop-overlay) input[type='range']::-webkit-slider-runnable-track { background: hsl(var(--hue) calc(var(--saturation) * .14) 17%); }
+:root[data-theme='dark'] :is(.universe-shell,dialog[open],.crop-overlay) input[type='range']::-moz-range-track { background: hsl(var(--hue) calc(var(--saturation) * .14) 17%); }
+:root[data-theme='dark'] :is(.universe-shell,dialog[open],.crop-overlay) input[type='range']::-webkit-slider-thumb { background: radial-gradient(circle at 36% 30%,hsl(var(--hue) calc(var(--saturation) * .08) 48%),hsl(var(--hue) calc(var(--saturation) * .26) 40%) 52%,hsl(var(--hue) calc(var(--saturation) * .40) 30%)); }
+:root[data-theme='dark'] :is(.universe-shell,dialog[open],.crop-overlay) input[type='range']::-moz-range-thumb { background: radial-gradient(circle at 36% 30%,hsl(var(--hue) calc(var(--saturation) * .08) 48%),hsl(var(--hue) calc(var(--saturation) * .26) 40%) 52%,hsl(var(--hue) calc(var(--saturation) * .40) 30%)); }
+@media(prefers-reduced-transparency:reduce) {
+  :root :is(dialog.glass,.dialog.glass,.crop-dialog,.support-chat-dialog.glass),:root .universe-shell :is(.filter-drawer,.conversation-settings-drawer,.scene-popover,.toast-message) { background: var(--surface-solid); backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
+@media(prefers-reduced-motion:reduce) {
+  :root dialog[open] * { animation: none !important; transition-property: opacity !important; transition-duration: 120ms !important; }
+}
+.universe-shell .message-inbox:has(.message-entry--hero) .empty-state .button.primary { color: var(--accent); background: var(--surface); box-shadow: none; }
+.universe-shell .empty-state > svg { width: 32px; height: 32px; }

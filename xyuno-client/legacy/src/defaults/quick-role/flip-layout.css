@@ -1,0 +1,14 @@
+/* The hidden face must not enlarge the iframe's scrollHeight. Keep the active
+   face in normal flow so opening/closing its dossier can also shrink the card.
+   This overrides the original template's cached inline height without editing
+   already-saved cards or relying on transformed animation measurements. */
+.t3-hero > .t3-flip {
+  height: auto !important;
+}
+.t3-hero > .t3-flip > .t3-face {
+  position: relative;
+}
+.t3-hero > .t3-flip:not(.t3-on) > .t3-back,
+.t3-hero > .t3-flip.t3-on > .t3-front {
+  display: none;
+}
