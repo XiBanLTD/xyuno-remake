@@ -11,7 +11,7 @@ import { orderChecks } from "./checklist";
 
 export type Operation = "claim" | "assign" | "decide" | "reconcile";
 const operationNames: Record<Operation, string> = { claim: "领取工单", assign: "转派工单", decide: "提交审核决定", reconcile: "核实执行结果" };
-export function OrderAction({ order, operation, close, saved }: { order: Row; operation: Operation; close: () => void; saved: () => void }) {
+export function OrderAction({ order, operation, initialConclusion = "", close, saved }: { order: Row; operation: Operation; initialConclusion?: string; close: () => void; saved: () => void }) {
   const config = object(order.config), isReport = order.domain === "report", evidence = object(order.evidence);
   const targetType = str(evidence.target_type);
   const choices = strings(config.actions).filter(value => {
@@ -20,18 +20,24 @@ export function OrderAction({ order, operation, close, saved }: { order: Row; op
     if (value === "reject_review") return targetType === "publication" && !!evidence.target_review_id;
     return true;
   });
-  const incomplete = orderChecks(order).some(check => check.required && !check.confirmation);
+  const checks = orderChecks(order), issues = checks.filter(check => check.issue);
+  const incomplete = checks.some(check => check.required && !check.confirmation && !check.issue);
+  const positiveBlocked = incomplete || issues.length > 0;
+  const summary = issues.map(check => check.title + "：" + str(check.issue?.reason)).join("\n");
   const hasOutput = !!str(evidence.generated_text).trim() || (Array.isArray(evidence.generated_images) && evidence.generated_images.length > 0);
-  const [conclusion, setConclusion] = useState(""), [reason, setReason] = useState(""), [assignee, setAssignee] = useState(""),
+  const [conclusion, setConclusion] = useState(initialConclusion), [editedReason, setReason] = useState<string>(), [assignee, setAssignee] = useState(""),
     [action, setAction] = useState(""), [rating, setRating] = useState("unrated");
+  const defaultReason = operation === "decide" && ["rejected", "dismissed"].includes(conclusion) ? summary : "";
+  const reason = editedReason ?? defaultReason;
   const reportAction = isReport && conclusion === "upheld" ? (choices.length === 1 ? choices[0] : action) : "";
   const publish = order.source === "publication" && conclusion === "approved";
   const base = { revision: order.revision };
   const body: Row = operation === "decide" ? { ...base, conclusion, reason: reason.trim(), ...(reportAction ? { action: reportAction } : {}), ...(publish ? { age_rating: rating } : {}) }
     : operation === "assign" ? { ...base, assignee, reason: reason.trim() } : base;
-  const dirty = operation === "decide" ? Boolean(conclusion || reason.trim()) : operation === "assign" && !!(assignee || reason.trim());
-  const requireReason = operation === "assign" || conclusion === "rejected" || isReport;
-  const allowed = operation === "decide" ? !!conclusion && !(incomplete && ["approved", "upheld"].includes(conclusion)) && !(conclusion === "approved" && order.source === "generation" && !hasOutput) && (!isReport || conclusion !== "upheld" || !!reportAction)
+  const dirty = operation === "decide" ? Boolean(conclusion !== initialConclusion || reason.trim() !== defaultReason.trim() || rating !== "unrated" || action) : operation === "assign" && !!(assignee || reason.trim());
+  const support = order.source === "support";
+  const requireReason = operation === "assign" || (operation === "decide" && (conclusion === "rejected" || isReport || support));
+  const allowed = operation === "decide" ? !!conclusion && reason.trim().length <= 2000 && !(positiveBlocked && ["approved", "upheld"].includes(conclusion)) && !(conclusion === "approved" && order.source === "generation" && !hasOutput) && (!isReport || conclusion !== "upheld" || !!reportAction)
     : operation === "assign" ? !!assignee && assignee !== order.assignee : true;
   const { token } = useAdmin();
   const [awaiting, setAwaiting] = useState<Row>(), [checking, setChecking] = useState(false), [checkError, setCheckError] = useState("");
@@ -65,19 +71,22 @@ export function OrderAction({ order, operation, close, saved }: { order: Row; op
         {operation === "assign" && <section className="grid gap-1"><h3>新审核人员</h3><ReviewerPicker single actor={str(order.actor_id)} tenant={str(order.tenant_id)}
           selected={assignee ? [assignee] : []} set={ids => setAssignee(ids[0] || "")} /></section>}
         {operation === "decide" && <><label className="grid gap-1">审核结论<select className={selectClass} required value={conclusion} onChange={e => setConclusion(e.target.value)}>
-          <option value="">选择审核结论</option>{(isReport ? ["upheld", "dismissed"] : ["approved", "rejected"]).map(k => <option key={k} value={k} disabled={(incomplete && ["approved", "upheld"].includes(k)) || (k === "approved" && order.source === "generation" && !hasOutput)}>{conclusionNames[k]}</option>)}</select></label>
+          <option value="">选择审核结论</option>{(isReport ? ["upheld", "dismissed"] : ["approved", "rejected"]).map(k => <option key={k} value={k} disabled={(positiveBlocked && ["approved", "upheld"].includes(k)) || (k === "approved" && order.source === "generation" && !hasOutput)}>{conclusionNames[k]}</option>)}</select></label>
+          {issues.length > 0 && <section className="rounded-md border border-destructive/40 p-3"><h3 className="font-semibold">未解决问题（{issues.length}）</h3><ul className="mt-1 list-disc ps-5">{issues.map(check => <li key={check.id} className="whitespace-pre-wrap break-words">{check.title}：{str(check.issue?.reason)}</li>)}</ul></section>}
           {incomplete && <p role="status">请先确认全部必填检查项，才能提交{isReport ? "举报成立" : "审核通过"}。</p>}
           {order.source === "generation" && !hasOutput && <p>本轮没有可发放的生成结果。</p>}
           {isReport && conclusion === "upheld" && <label className="grid gap-1">处置方案<select className={selectClass} required value={reportAction} onChange={e => setAction(e.target.value)}>
             <option value="">选择处置方案</option>{choices.map(k => <option key={k} value={k}>{actionNames[k]}</option>)}</select>{!choices.length && <span role="status">没有可执行的处置方案。</span>}</label>}
           {publish && <label className="grid gap-1">年龄分级<select className={selectClass} value={rating} onChange={e => setRating(e.target.value)}>
             <option value="unrated">未分级</option><option value="general">全年龄</option><option value="adult">成人</option></select></label>}</>}
-        {(operation === "decide" || operation === "assign") && <><label className="grid gap-1">{operation === "assign" ? "转派原因" : "审核原因"}{requireReason && "（必填）"}
+        {(operation === "decide" || operation === "assign") && <><label className="grid gap-1">{operation === "assign" ? "转派原因" : support ? "处理意见" : "审核原因"}{requireReason && "（必填）"}
           <Textarea required={requireReason} value={reason} onChange={e => setReason(e.target.value)} /></label>
+          {reason.trim().length > 2000 && <p role="alert">请将原因精简至 2000 字以内。</p>}
           {operation === "decide" && <div className="flex flex-wrap gap-2">{strings(config.reasons).map(r => <Button type="button" size="sm" variant="outline" key={r} onClick={() => setReason(r)}>{r}</Button>)}</div>}</>}
         {operation === "decide" && conclusion && <section className="rounded-md bg-muted p-3"><strong>执行预览</strong>
-          {conclusion === "approved" && <p>{publish ? "发布作品 " + str(evidence.work_id || order.case_id) : "向用户 " + str(order.account_id) + " 发放本轮生成结果"}。</p>}
-          {conclusion === "rejected" && <p>驳回本轮内容，并记录原因。</p>}{conclusion === "dismissed" && <p>记录举报不成立并结束处理。</p>}
+          {support && <p>处理意见将发送给用户，并更新原客服工单状态。</p>}
+          {!support && conclusion === "approved" && <p>{publish ? "发布作品 " + str(evidence.work_id || order.case_id) : order.source === "creator" ? "授予账号 " + str(order.account_id) + " 创作者资格" : "向用户 " + str(order.account_id) + " 发放本轮生成结果"}。</p>}
+          {!support && conclusion === "rejected" && <p>{order.source === "creator" ? "驳回本轮创作者申请" : "驳回本轮内容"}，并记录原因。</p>}{conclusion === "dismissed" && <p>记录举报不成立并结束处理。</p>}
           {reportAction && <p>{actionNames[reportAction]}{reportAction !== "none" && reportAction !== "suspend" && " · 对象 " + str(evidence.target_id)}{target && " · 账号 " + target}</p>}</section>}
       </fieldset>
     </form>{awaiting && <p role="status" className="text-sm">审核决定已保存，执行结果待核实。{str(awaiting.error)}</p>}

@@ -1,17 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { ListFooter } from "../list-layout";
 import { adminRequest, ApiError, str, type Row } from "../api";
 import { useAdmin } from "../session";
 
-export const sourceNames: Record<string, string> = { generation: "生成内容审核", publication: "作品发布审核", report: "举报处理" };
+export const sourceNames: Record<string, string> = { generation: "生成内容审核", publication: "作品发布审核", creator: "创作者申请", report: "举报处理", support: "客服工单审核" };
+export const domainNames: Record<string, string> = { review: "内容审核", creator: "创作者申请", report: "举报处理", support: "客服工单审核" };
+export function sourceMatchesDomain(source: string, domain: string) {
+  return !domain || (domain === "review" ? source === "generation" || source === "publication" : source === domain);
+}
 export { actionNames, conclusionNames } from "./labels";
 export const stateNames: Record<string, string> = {
   unconfigured: "待配置流程", available: "待领取", assigned: "待审核", executing: "执行中", unknown: "结果待核实",
   failed: "执行失败", completed: "已完成", superseded: "已失效", insufficient: "材料不足",
 };
 const finalConflicts = new Set(["revision_conflict", "idempotency_conflict", "workflow_exists", "workflow_inactive",
-  "order_unavailable", "invalid_state", "case_superseded"]);
+  "order_unavailable", "invalid_state", "case_superseded", "ticket_closed"]);
 export const strings = (value: unknown): string[] => Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
 export const canonicalSet = (values: string[]) => [...new Set(values)].sort();
 export const date = (value: unknown) => value ? new Date(str(value)).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }) : "—";
@@ -29,7 +32,8 @@ export function useResource(path: string) {
     return () => { active = false; };
   }, [token, path, version]);
   const current = result?.path === path && result.version === version ? result : undefined;
-  return { page: current?.page, error: current?.error, refresh };
+  const replace = (page: Row) => setResult({ path, version, page });
+  return { page: current?.page, error: current?.error, refresh, replace };
 }
 
 type Command = { path: string; body: Row; key: string };
@@ -44,7 +48,7 @@ export function useCommand(onSuccess: (result: Row) => void) {
     active.current = true; setBusy(true); setError("");
     try {
       const result = await adminRequest(token, command.path, "POST", command.body, command.key);
-      setPending(undefined); onSuccess(result);
+      setPending(undefined); await onSuccess(result);
     } catch (cause) {
       const err = cause as ApiError;
       // A stale revision or rejected claim has a known outcome. Retain the request identity for ambiguous conflicts.
@@ -66,10 +70,4 @@ export function WriteFeedback({ command }: { command: ReturnType<typeof useComma
 export function ReadFeedback({ error, refresh }: { error?: string; refresh: () => void }) {
   return error ? <div role="alert" className="flex items-center gap-3 text-sm text-destructive">{error}<Button variant="outline" onClick={refresh}>重新读取</Button></div>
     : <p role="status" className="text-sm text-muted-foreground">读取中…</p>;
-}
-export function Paging({ count, cursors, next, set }: { count: number; cursors: string[]; next: unknown; set: (pages: string[]) => void }) {
-  return <ListFooter summary={'本页 ' + count + ' 项'}>{(cursors.length > 1 || !!next) && <>
-    <Button variant="outline" disabled={cursors.length < 2} onClick={() => set(cursors.slice(0, -1))}>上一页</Button>
-    <Button variant="outline" disabled={!next} onClick={() => set([...cursors, str(next)])}>下一页</Button>
-  </>}</ListFooter>;
 }
