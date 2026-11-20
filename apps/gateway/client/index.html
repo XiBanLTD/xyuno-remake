@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>芯伴 · 对话测试</title><link rel="stylesheet" href="/client/client.css">
+  <script src="/client/vendor/recorder.min.js" defer></script><script src="/client/client.js" defer></script>
+</head>
+<body>
+<main>
+  <header><div><span class="eyebrow">XINBAN / PLAYGROUND</span><h1>对话测试</h1></div><span id="status" role="status">未连接</span></header>
+  <section class="connection" aria-label="连接设置">
+    <form id="connect-form"><label for="sk">设备 SK</label><div class="row"><input id="sk" type="password" autocomplete="off" placeholder="sk-…" required><button id="connect" type="submit">连接</button><button id="disconnect" type="button" class="secondary" disabled>断开</button></div></form>
+    <p class="hint">使用设备 SK，无需管理账号。密钥只保留在本页内存中，刷新后需重新输入。</p>
+  </section>
+  <section class="workspace">
+    <aside>
+      <h2>会话设置</h2>
+      <label for="config">应用内可用音色</label><select id="config" disabled><option value="">应用默认</option></select>
+      <label for="prompt">本次会话提示词</label><textarea id="prompt" rows="4" maxlength="4000" placeholder="可选，例如：请用简短自然的中文和我聊天。"></textarea>
+      <button id="new-session" class="secondary" disabled>新建会话</button>
+      <p class="hint">音色和提示词在新建会话时生效。不同会话的聊天记录独立。</p>
+      <label class="check"><input id="speak" type="checkbox" checked> 语音回复</label>
+      <button id="stop-audio" class="secondary" disabled>停止播放</button>
+      <p id="voice-hint" class="hint">连接后检查语音能力。</p>
+      <label for="audio-file">或上传录音（最多 30 秒）</label><input id="audio-file" type="file" accept="audio/*" disabled>
+      <h2>本页会话</h2><div id="sessions" class="sessions"></div>
+      <details><summary>连接信息</summary><p id="session-info" class="hint mono">尚未建立会话</p><p id="timing" class="hint"></p></details>
+    </aside>
+    <section class="chat" aria-label="聊天区域">
+      <div id="messages" role="log" aria-live="polite"><p class="empty">输入 SK 连接，开始一段对话。</p></div>
+      <p id="error" role="alert" hidden></p>
+      <form id="send-form" class="composer"><label class="sr-only" for="message">消息</label><textarea id="message" rows="3" placeholder="输入消息，Enter 发送，Shift + Enter 换行" disabled></textarea><div class="row"><button id="record" type="button" class="secondary" disabled>开始说话</button><span id="record-status" class="hint"></span><button id="cancel" type="button" class="secondary" disabled>停止回复</button><button id="send" type="submit" disabled>发送</button></div></form>
+    </section>
+  </section>
+</main>
+</body></html>
