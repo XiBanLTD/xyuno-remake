@@ -42,7 +42,7 @@ export function supportsReplay(method: string, path: string) {
     case "POST":
       return /^(catalog|activities|cdk|prices|invite-policy(?:\/records)?|registration-invites|dashboard\/push-weights|accounts\/(?:create|batch-suspend))$/.test(resource)
         || /^(reviews|creators|withdrawals|participations)\/[^/]+\/decision$/.test(resource)
-        || /^(publications\/[^/]+\/takedown|reports\/[^/]+\/resolve|tickets\/[^/]+\/messages|earnings\/[^/]+\/settle)$/.test(resource);
+        || /^(publications\/[^/]+\/takedown|reports\/[^/]+\/resolve|earnings\/[^/]+\/settle)$/.test(resource);
     case "PATCH":
       return /^(accounts|activities|catalog)\/[^/]+$/.test(resource)
         || /^registration-invites\/[1-9]\d{0,17}$/.test(resource);
@@ -190,7 +190,7 @@ export function formSpec(
         field("mode", "计价模式", "select", [
           ["per_success", "每次成功"],
           ["characters", "按字符"],
-          ["tokens", "按 token"],
+          ["tokens", "按 Token"],
           ["free", "免费"],
         ]),
         field("unit", "单次价格（积分）"),
@@ -212,9 +212,9 @@ export function formSpec(
         model: v.model,
         mode: v.mode,
         unit_price: v.mode === "per_success" ? decimalUnits(v.unit) : 0,
-        input_price: v.mode === "per_success" ? 0 : decimalUnits(v.input),
-        output_price: v.mode === "per_success" ? 0 : decimalUnits(v.output),
-        max_charge: decimalUnits(v.maximum),
+        input_price: ["tokens","characters"].includes(v.mode) ? decimalUnits(v.input) : 0,
+        output_price: ["tokens","characters"].includes(v.mode) ? decimalUnits(v.output) : 0,
+        max_charge: v.mode === "free" ? 0 : decimalUnits(v.maximum),
         enabled: v.enabled === "true",
         revision: Number(row.revision || 0),
       });
@@ -284,11 +284,6 @@ export function formSpec(
     ];
     spec.initial = { resolution: "", action: "none" };
     spec.body = (v) => ({ resolution: v.resolution, action: v.action });
-  } else if (action === "回复工单") {
-    spec.path += "/messages";
-    spec.fields = [field("text", "回复内容", "textarea", undefined, true)];
-    spec.initial = { text: "" };
-    spec.body = (v) => ({ text: v.text });
   } else if (action === "确认结算") {
     spec.path += "/settle";
     spec.confirm = true;
@@ -454,8 +449,18 @@ export function visibleFields(
     }
     if ("mode" in v) {
       if (f.key === "unit") return v.mode === "per_success";
-      if (["input", "output"].includes(f.key)) return v.mode !== "per_success";
+      if (["input", "output"].includes(f.key)) return ["tokens", "characters"].includes(v.mode);
+      if (f.key === "maximum") return v.mode !== "free";
     }
     return true;
+  }).map(f => {
+    if (spec.path !== "product/prices") return f;
+    if (f.key === "mode" && v.model === "qwen3.7-plus")
+      return { ...f, options: f.options?.filter(([mode]) => mode !== "tokens") };
+    if (f.key === "input" || f.key === "output") {
+      const unit = v.mode === "tokens" ? "Token" : "字符";
+      return { ...f, label: "每千" + (f.key === "input" ? "输入" : "输出") + unit + "（积分）" };
+    }
+    return f;
   });
 }

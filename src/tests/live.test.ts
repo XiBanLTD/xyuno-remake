@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { adminRequest, ApiError, decimal, decimalUnits } from "@/live/api";
 import { inviteMessage } from "@/live/invite-content";
-import { formSpec } from "@/live/forms";
+import { formSpec, visibleFields } from "@/live/forms";
 afterEach(() => vi.unstubAllGlobals());
 test("decimal amounts preserve six digits and reject unsafe or imprecise input", () => {
   expect(decimalUnits("9007199254.740991")).toBe(Number.MAX_SAFE_INTEGER);
@@ -108,8 +108,6 @@ test("actual form bodies match legacy business contracts", () => {
   });
   expect(s.body({ reason: " 下架 " })).toEqual({ revision: 9, reason: "下架" });
   expect(s.confirm).toBe(true);
-  s = formSpec("tickets", "回复工单", { id: "t" });
-  expect(s.body({ text: "答复" })).toEqual({ text: "答复" });
   s = formSpec("cdk", "生成兑换码");
   expect(s.body(s.initial)).toEqual({ amount: 100000000, max_uses: 1 });
 });
@@ -170,4 +168,12 @@ test("invite messages keep the individual code and require a selected rule for e
     .toEqual({ revision: 3, share_text: "新邀请 👋" });
   expect(inviteMessage(row)).toBe("加入内测 🥳\nABCD-2345-EFGH-6789-JKLM");
   expect(inviteMessage({ code: "HISTORICAL" })).toBe("欢迎参加内测 🎉\nHISTORICAL");
+});
+
+test("免费售价清除隐藏费率，灵芯无需输入 Token 费率", () => {
+  const spec = formSpec("prices","编辑",{model:"qwen3.7-plus",mode:"per_success",unit_price:"3500000",max_charge:"4000000",revision:8,enabled:true});
+  const free = {...spec.initial, mode:"free"};
+  expect(visibleFields(spec, free).map(f=>f.key)).toEqual(["model","mode","enabled"]);
+  expect(visibleFields(spec,free).find(f=>f.key==="mode")?.options?.map(([m])=>m)).not.toContain("tokens");
+  expect(spec.body(free)).toEqual({model:"qwen3.7-plus",mode:"free",unit_price:0,input_price:0,output_price:0,max_charge:0,revision:8,enabled:true});
 });
