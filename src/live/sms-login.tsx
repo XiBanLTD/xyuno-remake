@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { LoginField } from "./login-field";
 import { authRequest } from "./admin-auth";
 import { object } from "./api";
+import { demoMode } from "../demo/mode";
 
 export function useSmsLogin(active: boolean) {
   const [enabled, setEnabled] = useState(false);
@@ -59,7 +60,7 @@ export function useSmsLogin(active: boolean) {
       setChallenge(result.challenge_id);
       setDeadline(Date.now() + result.retry_after * 1000);
       requests.current.delete(normalized);
-      setStatus("如该手机号已绑定管理员，请查看短信。");
+      setStatus(demoMode ? "本机演示验证码 246810，五分钟内有效。" : "如该手机号已绑定管理员，请查看短信。");
     } catch (error) {
       setStatus((error as Error).message);
     } finally { setSending(false); }
@@ -70,19 +71,14 @@ export function useSmsLogin(active: boolean) {
 
 export function SmsLoginFields({ sms, busy }: { sms: ReturnType<typeof useSmsLogin>; busy: boolean }) {
   return <fieldset disabled={!sms.enabled || busy || sms.sending} aria-describedby="sms-status" className="grid gap-4 text-sm">
-    <div className="grid gap-2">
-      <label htmlFor="login-phone">手机号</label>
-      <Input id="login-phone" type="tel" autoComplete="tel" value={sms.phone} onChange={e => sms.changePhone(e.target.value)} />
-    </div>
-    <div className="grid gap-2">
-      <label htmlFor="login-code">验证码</label>
-      <div className="flex gap-2">
-        <Input id="login-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={sms.code} onChange={e => sms.setCode(e.target.value)} />
-        <Button type="button" variant="outline" disabled={!sms.enabled || sms.sending || sms.seconds > 0} onClick={sms.send}>
-          {sms.sending ? "发送中…" : sms.seconds ? sms.seconds + " 秒后重发" : "获取验证码"}
-        </Button>
-      </div>
-    </div>
-    <p id="sms-status" role="status" className="text-muted-foreground">{sms.status}</p>
+    <LoginField id="login-phone" label="手机号" icon="smartphone" type="tel" autoComplete="tel"
+      value={sms.phone} onChange={e => sms.changePhone(e.target.value)} />
+    <LoginField id="login-code" label="验证码" icon="otp" inputMode="numeric" autoComplete="one-time-code"
+      maxLength={6} value={sms.code} onChange={e => sms.setCode(e.target.value)} className="pe-28"
+      action={<Button type="button" variant="ghost" size="sm" className="absolute end-1.5 top-1/2 -translate-y-1/2 text-primary"
+        disabled={!sms.enabled || sms.sending || sms.seconds > 0} onClick={sms.send}>
+        {sms.sending ? "发送中…" : sms.seconds ? sms.seconds + " 秒后重发" : "获取验证码"}
+      </Button>} />
+    <p id="sms-status" role="status" className="text-muted-foreground empty:hidden">{sms.status}</p>
   </fieldset>;
 }

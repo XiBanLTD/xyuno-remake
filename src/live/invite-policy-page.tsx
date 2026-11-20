@@ -1,3 +1,5 @@
+import { Badge as StatusBadge } from "@/components/shared/ui";
+import { TableText } from "@/components/ui/table";
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
@@ -8,15 +10,19 @@ import { adminRequest, decimal, rows, str, type Row } from "./api";
 import { ActionDialog, display } from "./components";
 import { formSpec, type FormSpec } from "./forms";
 import { inviteRuleName } from "./invite-content";
+import { ListPagination, useListPaging } from "./list-pagination";
+import { DataTable, ListPage, useTableColumns } from "@xinyuzhou/admin-ui";
+import { ListToolbar } from "./list-toolbar";
 import { useAdmin } from "./session";
 
 function useRecordPage(resource: string, filters: Record<string, string>) {
   const { token } = useAdmin();
-  const [history, setHistory] = useState([""]);
+  const paging = useListPaging(resource + "?" + new URLSearchParams(filters), resource === "product/registration-invites" ? 50 : 30);
   const [version, setVersion] = useState(0);
   const [result, setResult] = useState<{ path: string; version: number; data?: Row; error?: string }>();
   const params = new URLSearchParams(filters);
-  const cursor = history.at(-1);
+  params.set("limit", String(paging.pageSize));
+  const cursor = paging.cursor;
   if (cursor) params.set("cursor", cursor);
   const path = resource + (params.size ? "?" + params : "");
   useEffect(() => {
@@ -35,17 +41,17 @@ function useRecordPage(resource: string, filters: Record<string, string>) {
   const next = str(current?.data?.next_cursor);
   const refresh = () => setVersion(value => value + 1);
   return {
+    rowOffset: (paging.page - 1) * paging.pageSize,
     data: current?.data,
     items: rows(current?.data?.items),
     error: current?.error,
     loading: !current,
     refresh,
-    first: () => { setHistory([""]); refresh(); },
-    pagination: (history.length > 1 || next) && <nav aria-label="分页" className="flex items-center justify-end gap-3 py-3 text-sm">
-      <Button variant="outline" size="sm" disabled={history.length < 2} onClick={() => setHistory(h => h.slice(0, -1))}>上一页</Button>
-      <span>第 {history.length} 页</span>
-      <Button variant="outline" size="sm" disabled={!next} onClick={() => setHistory(h => [...h, next])}>下一页</Button>
-    </nav>,
+    first: () => { paging.first(); refresh(); },
+    pagination: <ListPagination page={paging.page} pageSize={paging.pageSize} onPageSizeChange={paging.setPageSize}
+      hasPrevious={paging.hasPrevious} onPrevious={paging.previous} hasNext={!!next} onNext={() => paging.next(next)}
+      count={current?.data && rows(current.data.items).length} total={current?.data?.total != null ? Number(current.data.total) : undefined}
+      loading={!current} />,
   };
 }
 
@@ -82,46 +88,42 @@ export function InvitePolicyPage({ tenant }: { tenant: string }) {
   const [codes, setCodes] = useState("");
   const managed = str(page.data?.managed_tenant);
   const hasOwnRule = !!managed && page.items.some(rule => rule.tenant_id === managed);
+  const inherited = (rule: Row) => !!managed && managed !== rule.tenant_id;
+  const columnPrefs = useTableColumns<Row>("business", "invite-policy", [
+          { id: "rule", header: "规则", cell: rule => <>
+            <button className="font-medium hover:underline" type="button" onClick={e => {
+              e.stopPropagation(); setCodes(str(rule.tenant_id));
+            }}><TableText interactive>{inviteRuleName(str(rule.tenant_id))}</TableText></button>
+            {inherited(rule) && <span className="ms-2 text-xs text-muted-foreground">继承</span>}
+          </> },
+          { id: "status", header: "状态", cell: rule => <StatusBadge>{rule.enabled ? "已启用" : "已停用"}</StatusBadge> },
+          { id: "bind_reward", header: "绑定奖励（积分）", headerClassName: "text-end", cellClassName: "text-end tabular-nums", cell: rule => points(rule.bind_reward) },
+          { id: "conversation_reward", header: "对话奖励（积分）", headerClassName: "text-end", cellClassName: "text-end tabular-nums", cell: rule => points(rule.conversation_reward) },
+          { id: "updated_at", header: "更新时间", cell: rule => display(rule.updated_at, "updated_at") },
+          { id: "actions", fixed: true, header: "操作", headerClassName: "text-end", cellClassName: "text-end", cell: rule => inherited(rule)
+            ? <span className="text-xs text-muted-foreground">只读</span>
+            : <Button size="sm" variant="outline" onClick={e => {
+                e.stopPropagation(); setEditor(formSpec("invite-policy", "编辑", rule));
+              }}>编辑</Button> },
+        ]);
   return <>
-    <header className="flex flex-wrap items-center justify-between gap-4">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">邀请规则</h1>
-        <p className="mt-1 text-sm text-muted-foreground">点击规则查看对应的邀请码。</p>
-      </div>
-      <div className="flex flex-wrap gap-2">
-        <Button variant="outline" disabled={page.loading} onClick={page.refresh}>刷新</Button>
+    <ListPage label="邀请规则列表" description="点击规则查看对应的邀请码。"
+      actions={<>
+        <Button variant="outline" asChild><Link to="/$module" params={{ module: "registration-invites" }} search={{}}>管理内测邀请码</Link></Button>
         <Button disabled={!page.data || hasOwnRule} onClick={() => setEditor(formSpec("invite-policy", "新建", { managed_tenant: managed, tenant_id: tenant }))}>创建规则</Button>
-      </div>
-    </header>
-    {tenant && <div className="flex items-center gap-3 text-sm">查看范围：{inviteRuleName(tenant)}
-      <Link to="/$module" params={{ module: "invite-policy" }} search={{}} className="underline">返回规则列表</Link>
-    </div>}
-    <section aria-label="邀请规则列表" className="min-w-0 rounded-xl border bg-card">
-      <Table>
-        <TableHeader><TableRow>
-          <TableHead className="ps-5">规则</TableHead><TableHead>状态</TableHead>
-          <TableHead className="text-end">绑定奖励（积分）</TableHead><TableHead className="text-end">对话奖励（积分）</TableHead>
-          <TableHead>更新时间</TableHead><TableHead className="pe-5 text-end">操作</TableHead>
-        </TableRow></TableHeader>
-        <TableBody>{page.items.map(rule => {
-          const id = str(rule.tenant_id);
-          const inherited = !!managed && managed !== id;
-          return <TableRow key={id} className="cursor-pointer" onClick={() => setCodes(id)}>
-            <TableCell className="ps-5"><button className="font-medium hover:underline" type="button" onClick={e => { e.stopPropagation(); setCodes(id); }}>{inviteRuleName(id)}</button>
-              {inherited && <span className="ms-2 text-xs text-muted-foreground">继承</span>}</TableCell>
-            <TableCell><span className={rule.enabled ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground"}>{rule.enabled ? "已启用" : "已停用"}</span></TableCell>
-            <TableCell className="text-end tabular-nums">{points(rule.bind_reward)}</TableCell>
-            <TableCell className="text-end tabular-nums">{points(rule.conversation_reward)}</TableCell>
-            <TableCell>{display(rule.updated_at, "updated_at")}</TableCell>
-            <TableCell className="pe-5 text-end">{inherited ? <span className="text-xs text-muted-foreground">只读</span>
-              : <Button size="sm" variant="outline" onClick={e => { e.stopPropagation(); setEditor(formSpec("invite-policy", "编辑", rule)); }}>编辑</Button>}</TableCell>
-          </TableRow>;
-        })}</TableBody>
-      </Table>
-      {!page.items.length && <RecordState page={page} empty="暂无邀请规则" />}
-      {page.pagination && <div className="border-t px-4">{page.pagination}</div>}
-    </section>
-    <Link to="/$module" params={{ module: "registration-invites" }} search={{}} className="w-fit text-sm text-muted-foreground underline underline-offset-4">管理内测邀请码</Link>
+      </>}
+      filters={<ListToolbar columnEditor={columnPrefs.editor} embedded refresh={page.refresh} loading={page.loading}>
+        {tenant && <div className="flex items-center gap-3 text-sm">查看范围：{inviteRuleName(tenant)}
+          <Link to="/$module" params={{ module: "invite-policy" }} search={{}} className="underline">返回规则列表</Link>
+        </div>}
+      </ListToolbar>}
+      pagination={page.pagination}>
+      <DataTable rowOffset={page.rowOffset} rows={page.items} rowKey={rule => str(rule.tenant_id)}
+        rowProps={rule => ({ className: "cursor-pointer", onClick: () => setCodes(str(rule.tenant_id)) })}
+        loading={page.loading && <RecordState page={page} empty="暂无邀请规则" />}
+        empty={<RecordState page={page} empty="暂无邀请规则" />}
+        columns={columnPrefs.visibleColumns} sizing={columnPrefs.sizing} />
+    </ListPage>
     {codes && <PolicyCodes key={codes} tenant={codes} close={() => setCodes("")} />}
     {editor && <ActionDialog drawer spec={editor} onClose={() => setEditor(undefined)} onSaved={() => {
       setEditor(undefined);

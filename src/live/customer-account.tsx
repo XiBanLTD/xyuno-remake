@@ -1,8 +1,12 @@
+import { MetricLabel } from "./metric-help";
 import { useEffect, useState } from "react";
 import { RightDrawer } from "@/components/shared/right-drawer";
 import { useAdmin } from "./session";
 import { Button } from "@/components/ui/button";
 import { adminRequest, rows, object, str, type Row } from "./api";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { AccountStatistics } from "./data-statistics";
+import { useQuery } from "./pages";
 import { ActionDialog, display, title } from "./components";
 import { formSpec } from "./forms";
 
@@ -18,7 +22,7 @@ function FieldGroup({ heading, fields }: { heading: string; fields: [string, str
     <h3 className="mb-2 text-sm font-semibold">{heading}</h3>
     <dl className="divide-y rounded-lg border px-3">
       {fields.map(([name, value]) => <div key={name} className="grid grid-cols-[6em_minmax(0,1fr)] items-baseline gap-3 py-2 text-sm">
-        <dt className="text-muted-foreground">{name}</dt>
+        <dt className="text-muted-foreground"><MetricLabel label={name} /></dt>
         <dd className="break-words text-end [overflow-wrap:anywhere]">{value || "—"}</dd>
       </div>)}
     </dl>
@@ -41,6 +45,18 @@ const operationNames: Record<string, string> = {
 };
 
 export function CustomerAccountDetails({ row, editing = false }: { row: Row; editing?: boolean }) {
+  if (editing) return <CustomerProfile row={row} editing />;
+  return <CustomerDetailTabs key={str(row.id)} row={row} />;
+}
+function CustomerDetailTabs({ row }: { row: Row }) {
+  const [query] = useQuery();
+  return <Tabs defaultValue={query.view === "statistics" ? "statistics" : "profile"}>
+    <TabsList aria-label="客户详情"><TabsTrigger value="profile">账号资料</TabsTrigger><TabsTrigger value="statistics">数据与用量</TabsTrigger></TabsList>
+    <TabsContent value="profile" className="pt-3"><CustomerProfile row={row} /></TabsContent>
+    <TabsContent value="statistics" className="pt-3"><AccountStatistics row={row} /></TabsContent>
+  </Tabs>;
+}
+function CustomerProfile({row, editing = false}: {row: Row; editing?: boolean}) {
   const days = rows(row.days), operations = rows(row.actions);
   return <div className="grid min-w-0 gap-5">
     <Identity row={row} editing={editing} />

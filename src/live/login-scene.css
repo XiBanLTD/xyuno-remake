@@ -1,6 +1,6 @@
 .login-scene {
-  grid-template-areas: "brand" "form" "caption";
-  grid-template-rows: auto 1fr auto;
+  grid-template-areas: "brand" "art" "form" "caption";
+  grid-template-rows: auto clamp(5rem, 18svh, 12rem) 1fr auto;
   background: radial-gradient(ellipse at 30% 45%, var(--accent), transparent 70%), var(--background);
 }
 
@@ -10,7 +10,7 @@
 
 .login-panel {
   grid-area: form;
-  padding-top: max(2rem, calc(50svh - 19rem));
+  align-items: flex-start;
 }
 
 .login-panel > form {
@@ -27,7 +27,7 @@
 }
 
 .login-art {
-  grid-area: brand;
+  grid-area: art;
   position: relative;
   z-index: -1;
   overflow: hidden;
@@ -63,12 +63,12 @@
 
 .login-circuit > svg {
   position: absolute;
-  right: 0;
+  left: 50%;
   top: 50%;
-  height: 115%;
-  width: auto;
+  width: min(100%, 20rem);
+  height: auto;
   max-width: none;
-  transform: translateY(-50%);
+  transform: translate(-58.95%, -38%);
 }
 
 .login-signal, .login-port-light, .login-core-transfer, .login-pin-ring { opacity: 0; }
@@ -161,20 +161,16 @@
 @media (min-width: 64rem) {
   .login-scene {
     grid-template-areas: "brand form" "art form" "caption form";
-    grid-template-columns: minmax(0, 56fr) minmax(0, 44fr);
+    grid-template-rows: auto 1fr auto;
+    grid-template-columns: minmax(0, 55fr) minmax(0, 45fr);
   }
 
   .login-panel {
-    position: relative;
-    isolation: isolate;
-    padding-top: max(2rem, calc(50svh - 15rem));
+    align-items: center;
   }
 
   .login-art {
-    position: absolute;
-    grid-area: auto;
-    inset: 0;
-    mask-image: none;
+    mask-image: linear-gradient(90deg, transparent, black 7% 86%, transparent);
   }
 
   .login-art::before {
@@ -188,12 +184,7 @@
 
   .login-circuit > svg {
     /* The package, buses and terminals share a single scaled drawing. */
-    left: 34%;
-    right: auto;
-    top: 44%;
-    width: min(67vw, 130svh);
-    height: auto;
+    width: min(94%, 105svh);
     overflow: visible;
-    transform: translate(-58.95%, -38%);
   }
 }

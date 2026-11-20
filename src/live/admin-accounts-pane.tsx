@@ -1,8 +1,10 @@
-import { ListFooter, ListEmpty, ListIcon, ListPanel, ListSearch, listTable } from "./list-layout";
-import { AccountHeader } from "./account-layout";
+import { Badge as StatusBadge } from "@/components/shared/ui";
+import { TableText } from "@/components/ui/table";
+import { ListPagination, useListPaging } from "./list-pagination";
+import { ListEmpty, ListIcon, ListSearch } from "./list-layout";
+import { DataTable, ListPage, useTableColumns } from "@xinyuzhou/admin-ui";
 import { ListToolbar } from "./list-toolbar";
 import { Choice } from "./components";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { GuardedDialog } from "@/components/shared/dialog";
 import { Button } from "@/components/ui/button";
@@ -99,7 +101,7 @@ function CreateAdministrator({token, close, saved}: { token: string; close: () =
 }
 
 function adminLoginMethods(user: Row) {
-  return [user.password_enabled && "密码", user.token_enabled && "Token", user.phone_masked && "短信"].filter(Boolean).join("、") || "未设置";
+  return [user.password_enabled && "密码", user.token_enabled && "Token", user.phone_verified && "短信"].filter(Boolean).join("、") || "未设置";
 }
 
 function adminScope(user: Row) {
@@ -129,7 +131,7 @@ export function AdminAccountsPane({token, tabs}: {token: string; tabs?: ReactNod
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
-  const [cursors, setCursors] = useState([""]);
+  const paging = useListPaging(JSON.stringify([token, query, status]), 30);
   const [version, setVersion] = useState(0);
   const [create, setCreate] = useState(false);
   const [binding, setBinding] = useState<Row>();
@@ -141,13 +143,13 @@ export function AdminAccountsPane({token, tabs}: {token: string; tabs?: ReactNod
   }, [token]);
   const [detail, setDetail] = useState<Row>();
   const [error, setError] = useState("");
-  const cursor = cursors[cursors.length - 1];
+  const { cursor, pageSize } = paging;
   const items = rows(page?.items);
   useEffect(() => {
     const controller = new AbortController();
     setPage(undefined);
     setError("");
-    const params = new URLSearchParams({ q: query, status, cursor, limit: "30" });
+    const params = new URLSearchParams({ q: query, status, cursor, limit: String(pageSize) });
     accountsRequest(token, "?" + params, undefined, controller.signal).then(result => {
       if (!controller.signal.aborted) {
         if (Array.isArray(result.items)) setPage(result);
@@ -157,55 +159,46 @@ export function AdminAccountsPane({token, tabs}: {token: string; tabs?: ReactNod
       if (!controller.signal.aborted) setError(problem.status === 401 ? "请使用管理员会话登录。" : problem.message);
     });
     return () => controller.abort();
-  }, [token, query, status, cursor, version]);
+  }, [token, query, status, cursor, pageSize, version]);
 
+  const columnPrefs = useTableColumns<Row>("business", "accounts.admins", [
+      { id: "name", header: "名称", cell: u => <Button variant="link" className="px-0" onClick={() => setDetail(u)}><TableText interactive>{str(u.name)}</TableText></Button> },
+      { id: "username", header: "登录用户名", cell: u => str(u.username) || "未设置" },
+      { id: "scope", header: "管理范围", cell: adminScope },
+      { id: "login", header: "登录方式", cell: adminLoginMethods },
+      { id: "status", header: "状态", cell: u => <StatusBadge>{u.disabled ? "已停用" : "正常"}</StatusBadge> },
+      { id: "lastLogin", header: "最近登录", cell: lastLogin },
+      { id: "actions", fixed: true, header: "操作", cell: u => <Button variant="outline" size="sm" onClick={() => setDetail(u)}>查看详情</Button> },
+    ]);
   return <>
-    <AccountHeader administrators tabs={tabs} actions={<>
-      <Button variant="outline" title="导出当前页的管理员账号" disabled={!items.length} onClick={() => exportAdminPage(items)}>导出本页 CSV</Button>
+    <ListPage description="管理管理员账号、登录方式与访问范围" tabs={tabs} actions={<>
+      <Button variant="outline" title="导出当前页的管理员账号" disabled={!items.length} onClick={() => exportAdminPage(items)}>导出 CSV</Button>
       {page?.can_create === true && <Button onClick={() => setCreate(true)}><ListIcon name="plus" />创建账号</Button>}
-    </>} />
-    <ListPanel>
-    <ListToolbar embedded loading={!page && !error} refresh={() => setVersion(v => v + 1)}>
+    </>}
+      filters={<ListToolbar columnEditor={columnPrefs.editor} embedded loading={!page && !error} refresh={() => setVersion(v => v + 1)}>
       <form className="flex min-w-0 max-w-xl flex-[1_1_20rem] flex-wrap gap-2.5" onSubmit={event => {
         event.preventDefault();
-        setCursors([""]);
+        paging.first();
         setQuery(search.trim());
       }}>
         <ListSearch value={search} onChange={setSearch} placeholder="搜索名称、用户名或账号 ID…" />
         <Choice inline label="账号状态" options={[[ "", "全部" ], [ "enabled", "正常" ], [ "disabled", "已停用" ]]} value={status}
-          onChange={value => { setStatus(value); setCursors([""]); }} />
+          onChange={value => { setStatus(value); paging.first(); }} />
       </form>
-    </ListToolbar>
+    </ListToolbar>}
+      pagination={page && <ListPagination page={paging.page} pageSize={paging.pageSize} onPageSizeChange={paging.setPageSize}
+        hasPrevious={paging.hasPrevious} onPrevious={paging.previous}
+        hasNext={!!page.next_cursor} onNext={() => paging.next(str(page.next_cursor))}
+        count={items.length} total={typeof page.total === "number" ? page.total : undefined} />}>
     {error ? <p role="alert" className="text-sm text-destructive">{error}</p>
       : !page && <p role="status">正在读取管理员账号…</p>}
-    <div className={listTable}>
-      <Table>
-        <TableHeader><TableRow>{["名称", "登录用户名", "管理范围", "登录方式", "状态", "最近登录", "操作"].map(h => <TableHead key={h}>{h}</TableHead>)}</TableRow></TableHeader>
-        <TableBody>{items.map(u => <TableRow key={str(u.id)}>
-          <TableCell><Button variant="link" onClick={() => setDetail(u)}>{str(u.name)}</Button></TableCell>
-          <TableCell>{str(u.username) || "未设置"}</TableCell>
-          <TableCell>{adminScope(u)}</TableCell>
-          <TableCell>{adminLoginMethods(u)}</TableCell>
-          <TableCell>{u.disabled ? "已停用" : "正常"}</TableCell>
-          <TableCell>{lastLogin(u)}</TableCell>
-          <TableCell><Button variant="outline" size="sm" onClick={() => setDetail(u)}>查看详情</Button></TableCell>
-        </TableRow>)}
-        </TableBody>
-      </Table>
-      {page && !items.length && <ListEmpty icon={<ListIcon name={query || status ? "search" : "user"} large />}
+    <DataTable rows={items} rowKey={u => str(u.id)} rowOffset={(paging.page - 1) * paging.pageSize} columns={columnPrefs.visibleColumns} sizing={columnPrefs.sizing} empty={page && <ListEmpty icon={<ListIcon name={query || status ? "search" : "user"} large />}
         title={query || status ? "没有符合条件的账号" : "暂无管理员账号"}
         description={query || status ? "试试其他名称或调整筛选条件。" : "管理员账号会显示在这里。"}
         action={query || status ? <Button variant="outline" onClick={() => {
-          setCursors([""]); setQuery(""); setSearch(""); setStatus("");
-        }}>重置筛选</Button> : page.can_create === true && <Button variant="outline" onClick={() => setCreate(true)}><ListIcon name="plus" />创建账号</Button>} />}
-    </div>
-    {page && <ListFooter summary={`本页 ${items.length} 个账号`}>
-      {(cursors.length > 1 || !!page.next_cursor) && <>
-      <Button variant="outline" disabled={cursors.length === 1} onClick={() => setCursors(old => old.slice(0, -1))}>上一页</Button>
-      <Button variant="outline" disabled={!page.next_cursor} onClick={() => setCursors(old => [...old, str(page.next_cursor)])}>下一页</Button>
-      </>}
-    </ListFooter>}
-    </ListPanel>
+          paging.first(); setQuery(""); setSearch(""); setStatus("");
+        }}>重置筛选</Button> : page.can_create === true && <Button variant="outline" onClick={() => setCreate(true)}><ListIcon name="plus" />创建账号</Button>} />} />
+    </ListPage>
     {detail && <GuardedDialog title={str(detail.name)} onClose={() => setDetail(undefined)}>
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-3 text-sm">
         <dt>账号 ID</dt><dd className="break-all">{str(detail.id)}</dd>
@@ -216,14 +209,14 @@ export function AdminAccountsPane({token, tabs}: {token: string; tabs?: ReactNod
         <dt>状态</dt><dd>{detail.disabled ? "已停用" : "正常"}</dd>
         <dt>最近登录</dt><dd>{lastLogin(detail)}</dd>
       </dl>
-      {sms && !detail.disabled && <Button variant="outline" onClick={() => { setBinding(detail); setDetail(undefined); }}>
-        {detail.phone_masked ? "更换手机号" : "绑定手机号"}</Button>}
+      {sms && <Button variant="outline" disabled={!!detail.disabled} onClick={() => { setBinding(detail); setDetail(undefined); }}>
+        {detail.phone_verified ? "更换手机号" : detail.phone_masked ? "验证手机号" : "绑定手机号"}</Button>}
     </GuardedDialog>}
     {binding && <BindPhone token={token} user={binding} close={() => setBinding(undefined)} saved={() => {
       setBinding(undefined); setVersion(v => v + 1);
     }} />}
     {create && <CreateAdministrator token={token} close={() => setCreate(false)} saved={() => {
-      setCreate(false); setCursors([""]); setQuery(""); setSearch(""); setStatus(""); setVersion(v => v + 1);
+      setCreate(false); paging.first(); setQuery(""); setSearch(""); setStatus(""); setVersion(v => v + 1);
     }} />}
   </>;
 }

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { GuardedDialog } from "@/components/shared/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { demoMode } from "../demo/mode";
 import { accountsRequest } from "./admin-accounts-api";
 import { ApiError, str, type Row } from "./api";
 
@@ -16,7 +17,7 @@ export function BindPhone({ token, user, close, saved }: {token: string; user: R
   const [message, setMessage] = useState("");
   const [now, setNow] = useState(Date.now);
   const path = "/" + encodeURIComponent(str(user.id));
-  const sides: Side[] = user.phone_masked ? ["old", "next"] : ["next"];
+  const sides: Side[] = user.phone_verified ? ["old", "next"] : ["next"];
   const update = (side: Side, values: Partial<Part>) =>
     setParts(prev => ({...prev, [side]: {...prev[side], ...values}}));
   useEffect(() => {
@@ -36,6 +37,7 @@ export function BindPhone({ token, user, close, saved }: {token: string; user: R
         until: Date.now() + Number(reply.retry_after) * 1000, code: ""});
       if (reply.delivery === "failed") setMessage("短信发送失败，请在倒计时结束后重试。");
       else if (reply.delivery !== "sent") setMessage("发送结果待确认，收到验证码后即可填写。");
+      else if (demoMode) setMessage("本机演示验证码 246810，五分钟内有效。");
     } catch (error) {
       const err = error as ApiError;
       update(side, {request: err.uncertain ? request : "", unknown: err.uncertain});
@@ -45,8 +47,8 @@ export function BindPhone({ token, user, close, saved }: {token: string; user: R
   async function confirm() {
     setBusy(true); setRetry(false); setMessage("");
     try {
-      await accountsRequest(token, path + "/phone/confirm", { challenge_id: parts.next.id, code: parts.next.code,
-        ...(user.phone_masked ? {old_challenge_id: parts.old.id, old_code: parts.old.code} : {}), revision: user.revision });
+      await accountsRequest(token, path + "/phone/confirm", { phone: "+86" + parts.next.phone, challenge_id: parts.next.id, code: parts.next.code,
+        ...(user.phone_verified ? {old_challenge_id: parts.old.id, old_code: parts.old.code} : {}), revision: user.revision });
       saved();
     } catch (error) {
       const err = error as ApiError;
@@ -65,7 +67,7 @@ export function BindPhone({ token, user, close, saved }: {token: string; user: R
     finally { setBusy(false); }
   }
   const pending = sides.some(side => parts[side].unknown);
-  return <GuardedDialog title={user.phone_masked ? "更换手机号" : "绑定手机号"} onClose={close}
+  return <GuardedDialog title={user.phone_verified ? "更换手机号" : user.phone_masked ? "验证手机号" : "绑定手机号"} onClose={close}
     description="请使用最近五分钟内验证过的管理会话。绑定成功后，该账号需要重新登录。"
     dirty={sides.some(side => Boolean(parts[side].phone || parts[side].code))} busy={busy || pending || unknown}
     footer={<>{unknown && retry && <Button disabled={busy} onClick={confirm}>继续同一绑定请求</Button>}<Button onClick={unknown ? reconcile : confirm}

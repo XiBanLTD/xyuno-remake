@@ -1,6 +1,17 @@
 import { ApiError, object, str, type Row } from "./api";
 
 export async function accountsRequest(token: string, path: string, body?: Row, signal?: AbortSignal) {
+  if (import.meta.env.VITE_BUSINESS_DEMO === '1') {
+    signal?.throwIfAborted();
+    const { demoDirectory } = await import("../demo/admin-identity");
+    const { DemoFailure } = await import("../demo/state");
+    try { return await demoDirectory(token, path, body); }
+    catch (error) {
+      if (!(error instanceof DemoFailure)) throw error;
+      if (error.status === 401) window.dispatchEvent(new CustomEvent("business-admin-unauthorized", { detail: token }));
+      throw new ApiError(error.message, error.status, error.code);
+    }
+  }
   const deadline = AbortSignal.timeout(30000);
   let response: Response;
   let result: Row;

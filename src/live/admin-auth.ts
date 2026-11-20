@@ -1,6 +1,17 @@
 import { ApiError, object, str, type Row } from "./api";
 
 export async function authRequest(path: string, method: "GET" | "POST", token?: string, body?: Row): Promise<Row> {
+  if (import.meta.env.VITE_BUSINESS_DEMO === '1') {
+    const { demoAuth } = await import("../demo/admin-identity");
+    const { DemoFailure } = await import("../demo/state");
+    try { return await demoAuth(path, method, token, body); }
+    catch (error) {
+      if (!(error instanceof DemoFailure)) throw error;
+      if (error.status === 401 && token && path === "profile")
+        window.dispatchEvent(new CustomEvent("business-admin-unauthorized", { detail: token }));
+      throw new ApiError(error.message, error.status, error.code);
+    }
+  }
   let response: Response;
   try {
     response = await fetch("/api/admin-auth/" + path, {
@@ -14,18 +25,27 @@ export async function authRequest(path: string, method: "GET" | "POST", token?: 
       signal: AbortSignal.timeout(30000),
     });
   } catch {
-    throw new ApiError("未收到认证服务响应，请检查连接后重试。");
+    throw new ApiError("未收到认证服务响应。", 0, "", {}, method !== "GET");
   }
+  if (response.status === 401 && token && path === "profile")
+    window.dispatchEvent(new CustomEvent("business-admin-unauthorized", { detail: token }));
   if (!response.ok) {
     const retry = response.headers.get("Retry-After");
     const message = response.status === 401 ? "凭据无效或已过期。"
       : response.status === 403 ? "此账号没有运营管理权限。"
       : response.status === 429 ? (retry ? `请求过于频繁，请在 ${retry} 秒后重试。` : "请求过于频繁，请稍后重试。")
       : "认证服务暂不可用，请稍后重试。";
-    throw new ApiError(message, response.status);
+    const details = path === "profile" ? object(await response.json().catch(() => null)) : {};
+    throw new ApiError(str(object(details.error).message) || message, response.status, "", {},
+      method !== "GET" && (response.status >= 500 || response.status === 408));
   }
   if (response.status === 204) return {};
-  const result = object(await response.json());
+  let result: Row;
+  try {
+    result = object(await response.json());
+  } catch {
+    throw new ApiError("无法读取认证服务响应。", response.status, "", {}, method !== "GET");
+  }
   return typeof result.code === "string" && "data" in result ? object(result.data) : result;
 }
 
