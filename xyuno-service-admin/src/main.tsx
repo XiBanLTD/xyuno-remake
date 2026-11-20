@@ -1,0 +1,10 @@
+import {StrictMode} from 'react'
+import {createRoot} from 'react-dom/client'
+import {RouterProvider} from '@tanstack/react-router'
+import {Toaster} from 'sonner'
+import {router} from './app/router'
+import {SessionProvider} from './api/session'
+import {ThemeProvider} from './context/theme-provider'
+import {DirectionProvider} from './context/direction-provider'
+import './styles/index.css'
+createRoot(document.getElementById('root')!).render(<StrictMode><ThemeProvider defaultTheme="light" storageKey="xyuno-service-theme"><DirectionProvider><SessionProvider><RouterProvider router={router}/><Toaster richColors position="bottom-right"/></SessionProvider></DirectionProvider></ThemeProvider></StrictMode>)
