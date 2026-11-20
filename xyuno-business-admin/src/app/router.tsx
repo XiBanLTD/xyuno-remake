@@ -1,0 +1,152 @@
+import { useEffect } from "react";
+import { useAdmin } from "@/live/session";
+import {
+  createRootRoute,
+  createRoute,
+  createRouter,
+  redirect,
+  Outlet,
+  Link,
+  useParams,
+  useNavigate,
+} from "@tanstack/react-router";
+import { Shell } from "./shell";
+import { OperationsPage } from "@/live/pages";
+import { InvitePolicyPage } from "@/live/invite-policy-page";
+import { WorkflowPage } from "@/live/workflows/editor";
+import { MessageCenter } from "@/live/workbench-messages";
+import { Workbench } from "@/live/workbench";
+import { WorkOrdersPage } from "@/live/workflows/orders";
+import { AccountsPage } from "@/live/accounts-page";
+import { BillingWalletPage } from "@/live/billing-wallet";
+import { ModelPricesPage } from "@/live/model-prices";
+import { DataStatisticsPage } from "@/live/data-statistics";
+import { ModelUsagePage } from "@/live/model-usage";
+import { SystemInfo } from "@/live/system-info";
+import { Analytics } from "@/live/dashboard";
+import { getModule, systemInfo } from "@/app/navigation";
+export type Search = {
+  q?: string;
+  status?: string | string[];
+  tenant?: string[];
+  page?: number;
+  [key: string]: string | string[] | number | undefined;
+};
+const keys = [
+  "q",
+  "status",
+  "tenant_id",
+  "policy_tenant_id",
+  "account_id",
+  "user_id",
+  "model",
+  "usage_id",
+  "channel",
+  "request_id",
+  "date_from",
+  "date_to",
+  "cursor",
+  "limit",
+  "record",
+  "missing",
+  "beta",
+  "account_type",
+  "view",
+  "feature",
+  "range",
+  "sort",
+  "kind",
+  "domain",
+  "source",
+  "queue",
+  "moderation_status",
+  "tag",
+  "author",
+  "from",
+  "to",
+  "push_page",
+  "push_q",
+];
+const root = createRootRoute({
+  component: () => (
+    <Shell>
+      <Outlet />
+    </Shell>
+  ),
+  validateSearch: (s: Record<string, unknown>): Search =>
+    Object.fromEntries(
+      keys
+        .filter((k) => typeof s[k] === "string" || (k === "limit" && Number.isInteger(s[k])))
+        .map((k) => [k, String(s[k])]),
+    ),
+  notFoundComponent: () => (
+    <div>
+      <h1>页面不存在</h1>
+      <Link to="/" search={{}}>
+        返回工作台
+      </Link>
+    </div>
+  ),
+});
+const index = createRoute({
+  getParentRoute: () => root,
+  path: "/",
+  component: Workbench,
+});
+const moduleRoute = createRoute({
+  getParentRoute: () => root,
+  path: "$module",
+  beforeLoad: ({ params }) => {
+    if (params.module === "business-capabilities")
+      throw redirect({ to: "/$module", params: { module: systemInfo.id }, search: {}, replace: true });
+  },
+  component: ModulePage,
+});
+function ModulePage() {
+  const { module: id } = useParams({ from: "/$module" });
+  const search = root.useSearch();
+  if (id === "prices") return <ModelPricesPage />;
+  if (id === "billing" && !search.usage_id && (search.view === "wallet" || search.account_id))
+    return <BillingWalletPage />;
+  if (id === "model-usage" || id === "billing")
+    return <ModelUsagePage key={id} billing={id === "billing"} />;
+  if (!getModule(id)) return <h1>页面不存在</h1>;
+  if (id === "invite-policy") {
+    const tenant = typeof search.tenant_id === "string" ? search.tenant_id : "";
+    return <InvitePolicyPage key={tenant} tenant={tenant} />;
+  }
+  if (id === "overview") return <Workbench />;
+  if (id === "workflows") return <WorkflowPage key={JSON.stringify([search.domain, search.source])} initialDomain={typeof search.domain === "string" ? search.domain : ""} initialSource={typeof search.source === "string" ? search.source : ""} />;
+  if (id === "work-orders") return <WorkOrdersPage />;
+  if (id === "data-statistics") return <DataStatisticsPage />;
+  if (id === "accounts") return <AccountsPage />;
+  if (id === systemInfo.id) return <SystemInfo />;
+  return id === "dashboard" ? (
+    <Analytics />
+  ) : (
+    <OperationsPage key={id} module={id} />
+  );
+}
+function SignOut() {
+  const { logout } = useAdmin();
+  const navigate = useNavigate();
+  useEffect(() => {
+    void navigate({ to: "/", search: {}, replace: true }).then(logout);
+  }, [navigate, logout]);
+  return null;
+}
+const messages = createRoute({ getParentRoute: () => root, path: "messages", component: MessageCenter });
+const signOut = createRoute({
+  getParentRoute: () => root,
+  path: "sign-out",
+  component: SignOut,
+});
+export const router = createRouter({
+  routeTree: root.addChildren([index, moduleRoute, messages, signOut]),
+  defaultPreload: "intent",
+});
+declare module "@tanstack/react-router" {
+  interface Register {
+    router: typeof router;
+  }
+}

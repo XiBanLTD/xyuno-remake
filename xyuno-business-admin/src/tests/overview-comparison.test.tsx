@@ -1,0 +1,51 @@
+// @vitest-environment jsdom
+import { renderToStaticMarkup } from "react-dom/server";
+import { expect, test } from "vitest";
+import { DashboardIndicators, FailureReasons } from "@/live/dashboard-details";
+import { comparisonWindow } from "@/live/overview-comparison";
+import type { Row } from "@/live/api";
+
+const period = { from: "2026-11-01T00:00:00.000Z", to: "2026-11-07T23:59:59.999Z" };
+const start = Date.parse(period.from), end = Date.parse(period.to);
+
+test("preceding window respects inclusive server bounds and all metric filters", () => {
+  const filters = {tenant_id:"t",kind:"story",tag:"tag",author:"a",moderation_status:"approved",push_q:"q",view:"works"};
+  const result = comparisonWindow({period,kpis:{},refreshed_at:"2026-11-08T01:00:00Z"}, "7d", filters);
+  const q = new URLSearchParams(result.request.split("?")[1]);
+  expect(q.get("from")).toBe("2026-10-25T00:00:00.000Z");
+  expect(q.get("to")).toBe("2026-10-31T23:59:59.999Z");
+  expect(Object.fromEntries(q)).toMatchObject({...filters,view:"overview",range:"custom"});
+  expect(comparisonWindow({kpis:{},refreshed_at:period.to}, "7d", {}).request).toBe("");
+  expect(comparisonWindow({kpis:{}}, "custom", period).request).toContain("range=custom");
+});
+
+function cardValues(data: Row, previous: Row, view = "overview") {
+  const host = document.createElement("div");
+  host.innerHTML = renderToStaticMarkup(<DashboardIndicators view={view} data={data}
+    comparison={{data:previous,start,end,error:"",loading:false}} />);
+  return Object.fromEntries(Array.from(host.querySelectorAll("dt"), dt => [dt.textContent, dt.parentElement!.textContent]));
+}
+
+test("rates use percentage points, zero baselines report counts, live snapshots compare adjacent samples", () => {
+  const data = {kpis:{new_users:3,d1_retention:.2,feature_calls:7,online_peak:0},kpi_samples:{d1_retention:10,api_success_rate:0},
+    online_series:[{captured_at:period.from,logged_in_count:2},{captured_at:period.to,logged_in_count:3}]};
+  const cards = cardValues(data,{kpis:{new_users:0,d1_retention:.125,online_peak:0},kpi_samples:{d1_retention:8},online_series:[]});
+  expect(cards["实时在线"]).toContain("较上次快照 +50%");
+  expect(cards["新增用户"]).toContain("+3人（基期为 0）");
+  expect(cards["次日留存"]).toContain("+7.5 个百分点");
+  expect(cards["功能使用次数"]).toContain("7前一期无可比样本");
+  expect(cards["区间在线峰值"]).toContain("前一期无可比样本");
+  expect(cardValues({online:{logged_in_count:0},series:[]}, {}, "realtime")["登录在线"]).toContain("—暂无快照");
+});
+
+test("business failure summaries show a translated reason and disclose the code only in details", () => {
+  const host = document.createElement("div");
+  host.innerHTML = renderToStaticMarkup(<FailureReasons items={[
+    { label: "会话存档数量已达上限", error_code: "save_limit_reached", count: 2 },
+    { error_code: "demo_timeout", count: 20 },
+  ]} />);
+  expect(host.querySelector("tbody tr")?.textContent).toContain("会话存档数量已达上限");
+  expect(host.querySelector("details")?.open).toBe(false);
+  expect(host.querySelector("details code")?.textContent).toBe("save_limit_reached");
+  expect(host.textContent).not.toContain("demo_timeout");
+});

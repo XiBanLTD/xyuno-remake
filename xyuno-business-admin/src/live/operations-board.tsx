@@ -1,0 +1,400 @@
+import { cardScroll } from "@/components/ui/table";
+import { MetricLabel, MetricHelp } from "./metric-help";
+import { useEffect, useRef, useState } from "react";
+import { Link } from "@tanstack/react-router";
+import { MetricSparkline } from "./metric-sparkline";
+import { object, rows, str, type Row } from "./api";
+import "./operations-board.css";
+import { SnapshotTrend } from "./snapshot-trend";
+import { DurationDistribution } from "./duration-distribution";
+import type { OverviewComparison } from "./overview-comparison";
+
+const periods = [
+  ["24h", "24 小时"],
+  ["7d", "7 天"],
+  ["30d", "30 天"],
+  ["90d", "90 天"],
+];
+const reviewQueues = [
+  ["publication", "作品发布审核"], ["creator", "创作者申请"], ["report", "举报处理"], ["generation", "生成内容审核"], ["support", "客服工单审核"],
+];
+const otherQueues = [
+  ["tickets", "客服待处理", "open"], ["participations", "活动申请", "pending"],
+  ["withdrawals", "沙箱提现", "pending"], ["earnings", "收益结算", "ready"],
+];
+const workflowQueues = [["available", "我可领取"], ["unassigned", "待配置"], ["exception", "执行异常"]];
+const todoGrid = "grid grid-cols-1 gap-2 @min-[19rem]:grid-cols-2 @min-[49rem]:grid-cols-4";
+function TodoLink({ module, label, count, search }: { module: string; label: string; count: number; search: Record<string, string> }) {
+  const description = module === "work-orders" && search.source
+    ? `${search.queue === "mine" ? "当前分配给我" : "当前团队队列中"}待处理的${label}工单数，包含以往尚未处理的工单。`
+    : undefined;
+  return <div className="flex min-w-0 items-center"><Link to="/$module" params={{ module }} search={search}
+    className={"flex min-w-0 flex-1 items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm hover:bg-muted focus-visible:outline-primary " +
+      (count ? "bg-muted/35 text-foreground" : "text-muted-foreground")}>
+    <span>{label}</span><span className="whitespace-nowrap"><strong className="tabular-nums">{count}</strong> <span aria-hidden="true">›</span></span>
+  </Link><MetricHelp label={label} description={description} /></div>;
+}
+
+export function TodoOverview({ summary, pending, loading, error }: { summary?: Row; pending: Row; loading: boolean; error: string }) {
+  const [scope, setScope] = useState<"mine" | "team">("mine");
+  const mine = object(summary?.mine), team = object(summary?.team);
+  const canMine = reviewQueues.some(([key]) => typeof mine[key] === "number") || typeof summary?.available === "number";
+  const canTeam = reviewQueues.some(([key]) => typeof team[key] === "number") || otherQueues.some(([key]) => typeof pending[key] === "number")
+    || typeof summary?.unassigned === "number" || typeof summary?.exception === "number";
+  const selected = scope === "mine" && canMine || !canTeam ? "mine" : "team";
+  const counts = selected === "mine" ? mine : team;
+  if (!loading && !error && !canMine && !canTeam) return null;
+  return <section className={card + " @container sm:p-5"} aria-label="今日待办">
+    <header className="mb-3 flex flex-wrap items-start justify-between gap-2"><div><h2 className="text-lg font-semibold">今日待办</h2><p className="mt-1 text-xs text-muted-foreground">当前待处理事项，包含此前尚未处理的工单。</p></div>
+      <div className="board-periods" aria-label="待办范围">
+        {canMine && <button type="button" aria-pressed={selected === "mine"} onClick={() => setScope("mine")}>我的待办</button>}
+        {canTeam && <button type="button" aria-pressed={selected === "team"} onClick={() => setScope("team")}>团队待办</button>}
+      </div></header>
+    {loading && <p role="status" className="text-sm text-muted-foreground">正在读取待办数量…</p>}
+    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    <div className={todoGrid}>
+      {reviewQueues.map(([source, label]) => typeof counts[source] === "number" &&
+        <TodoLink key={source} module="work-orders" label={label} count={counts[source]} search={{ queue: selected, source }} />)}
+      {selected === "team" && otherQueues.map(([module, label, status]) => typeof pending[module] === "number" &&
+        <TodoLink key={module} module={module} label={label} count={pending[module]} search={{ status }} />)}
+    </div>
+    <div className={todoGrid + " mt-2 empty:hidden"}>
+      {workflowQueues.filter(([key]) => selected === "mine" ? key === "available" : key !== "available").map(([queue, label]) => typeof summary?.[queue] === "number" &&
+        <TodoLink key={queue} module="work-orders" label={label} count={summary[queue]} search={{ queue }} />)}
+    </div>
+  </section>;
+}
+const dateText = (value: unknown, time = false) =>
+  new Date(str(value)).toLocaleString("zh-CN", {
+    timeZone: "Asia/Shanghai",
+    month: "2-digit",
+    day: "2-digit",
+    ...(time ? { hour: "2-digit", minute: "2-digit", hour12: false } : {}),
+  });
+const card = "min-w-0 rounded-xl border bg-card p-4";
+const more =
+  "text-xs font-medium text-foreground underline-offset-4 hover:underline";
+
+const indicators = [
+  ["logged_in_count", "登录在线", "人"],
+  ["guest_count", "游客在线", "人"],
+  ["active_sessions", "活跃会话", "个"],
+  ["voice_playing", "语音播放中", "个"],
+];
+const shanghaiDate = (time: number) =>
+  new Date(time + 8 * 3600000).toISOString().slice(0, 10);
+function inputDate(time: number) {
+  const date = new Date(time);
+  return new Date(time - date.getTimezoneOffset() * 60000)
+    .toISOString()
+    .slice(0, 23);
+}
+const dayMs = 86400000;
+export function PeriodSelector({
+  range,
+  onChange,
+}: {
+  range: string;
+  onChange: (r: string) => void;
+}) {
+  return (
+    <div className="board-periods" aria-label="统计周期">
+      {periods.map(([id, title]) => (
+        <button
+          key={id}
+          aria-pressed={id === range}
+          onClick={() => onChange(id)}
+        >
+          {title}
+        </button>
+      ))}
+    </div>
+  );
+}
+function dayPeaks(samples: Row[], field: string) {
+  const peaks = new Map<string, number>();
+  for (const sample of samples) {
+    const day = shanghaiDate(Date.parse(str(sample.captured_at)));
+    peaks.set(day, Math.max(peaks.get(day) ?? 0, Number(sample[field])));
+  }
+  return peaks;
+}
+function DailyDistribution({ start, end, peaks, title, filters }: {
+  start: number;
+  end: number;
+  peaks: Map<string, number>;
+  title: string;
+  filters: Record<string, string>;
+}) {
+  const scroll = useRef<HTMLDivElement>(null);
+  const [detail, setDetail] = useState("");
+  const firstDay = Date.parse(shanghaiDate(start) + "T00:00:00+08:00");
+  const offset = new Date(firstDay + 8 * 3600000).getUTCDay();
+  const days = Math.floor((end - firstDay) / dayMs) + 1;
+  const maxPeak = Math.max(1, ...peaks.values());
+  const months: { column: number; label: string }[] = [];
+  const cells = Array.from({ length: days }, (_, i) => {
+    const time = firstDay + i * dayMs;
+    const day = shanghaiDate(time);
+    const week = Math.floor((offset + i) / 7) + 1;
+    if (!i || day.endsWith("-01")) {
+      if (months.length && week - months[months.length - 1].column < 2) months.pop();
+      months.push({ column: week, label: Number(day.slice(5, 7)) + "月" });
+    }
+    const peak = peaks.get(day);
+    const level = peak == null ? -1 : peak === 0 ? 0 : Math.ceil(peak / maxPeak * 4);
+    const label = day + " · " + (peak == null ? "无快照" : title + "峰值 " + peak);
+    const lower = Math.max(time, start);
+    const upper = Math.min(time + dayMs - 1, end);
+    if (lower === upper) {
+      // A window ending at midnight can contain just that instant in its final day.
+      return <span key={day} data-level={level} tabIndex={0} aria-label={label} title={label}
+        onFocus={() => setDetail(label)} onBlur={() => setDetail("")}
+        onMouseEnter={() => setDetail(label)} onMouseLeave={() => setDetail("")} />;
+    }
+    return <Link key={day} data-level={level} title={label} aria-label={label}
+      onFocus={() => setDetail(label)} onBlur={() => setDetail("")}
+      onMouseEnter={() => setDetail(label)} onMouseLeave={() => setDetail("")}
+      to="/$module" params={{ module: "dashboard" }}
+      search={{ ...filters, view: "overview", range: "custom",
+        from: inputDate(lower), to: inputDate(upper) }}
+    />;
+  });
+  useEffect(() => {
+    if (scroll.current) scroll.current.scrollLeft = scroll.current.scrollWidth;
+    setDetail("");
+  }, [start, end, title]);
+  return <>
+    <p>按周与星期查看每日快照峰值</p>
+    <div className="board-calendar-layout">
+      <div className="board-weekdays" aria-hidden>{["日","一","二","三","四","五","六"].map(d => <span key={d}>{d}</span>)}</div>
+      <div className="board-calendar-scroll" ref={scroll}>
+        <div className="board-months" aria-hidden>{months.map(m => <span key={m.column} style={{ gridColumn: m.column }}>{m.label}</span>)}</div>
+        <div className="board-calendar">
+          {Array.from({ length: offset }, (_, i) => <span key={i} />)}
+          {cells}
+        </div>
+      </div>
+    </div>
+    <footer><small>{shanghaiDate(start)} — {shanghaiDate(end)}</small>
+      <small className="board-heat-key">低 {[0,1,2,3,4].map(level => <i key={level} data-level={level} />)} 高 <i data-level={-1} /> 无快照</small>
+    </footer>
+    <p className="board-calendar-detail">{detail || (peaks.size ? "悬停或聚焦查看峰值，选择日期查看当日快照。" : "所选时段暂无快照，在线峰值未知。")}</p>
+  </>;
+}
+export function BoardCharts({
+  data,
+  range,
+  filters = {},
+  comparison,
+}: {
+  data: Row;
+  range: string;
+  filters?: Record<string, string>;
+  comparison: OverviewComparison;
+}) {
+  const [linked, setLinked] = useState(false);
+  const [ascending, setAscending] = useState(false);
+  const [compare, setCompare] = useState(true);
+  const { start, end, loading: comparing, error: issue } = comparison;
+  const samples = rows(data.online_series);
+  const prior = rows(comparison.data?.online_series);
+  const span = end - start;
+  const priorOffset = span + 1;
+  const peaks = dayPeaks(samples, "logged_in_count");
+  const hourly = span <= dayMs;
+  const bucketMs = hourly ? 3600000 : dayMs;
+  const bucket = (time: number) => Math.floor((time + 8 * 3600000) / bucketMs);
+  const values = (list: Row[], offset: number, metric: string) => {
+    const map = new Map<number, number>();
+    for (const r of list) {
+      const k = bucket(Date.parse(str(r.captured_at)) + offset);
+      map.set(k, Math.max(map.get(k) ?? 0, Number(r[metric])));
+    }
+    return map;
+  };
+  function trend(metric: string) {
+    const current = values(samples, 0, metric),
+      previous = values(prior, priorOffset, metric);
+    return Array.from(
+      { length: Math.max(0, bucket(end) - bucket(start) + 1) },
+      (_, i) => {
+        const k = bucket(start) + i;
+        return {
+          time: new Date(k * bucketMs - 8 * 3600000).toISOString(),
+          current: current.get(k),
+          previous: previous.get(k),
+        };
+      },
+    );
+  }
+  const top = rows(data.feature_top).sort(
+      (a, b) => (Number(a.calls) - Number(b.calls)) * (ascending ? 1 : -1),
+    ),
+    totalCalls = top.reduce((s, r) => s + Number(r.calls), 0);
+  return (
+    <div className="xb-board">
+      <section className="board-section" aria-labelledby="snapshot-metrics">
+        <header className="board-section-heading">
+          <h2 id="snapshot-metrics">在线快照</h2>
+        </header>
+        <div className="board-strip">
+          {indicators.map(([key, label, unit]) => {
+            const last = samples.at(-1),
+              lastPrior = prior.at(-1);
+            const delta =
+              last && lastPrior
+                ? Number(last[key]) - Number(lastPrior[key])
+                : null;
+            return (
+              <div key={key} className="board-snapshot-card">
+                <span><MetricLabel label={label} /></span>
+                <strong>
+                  {last ? Number(last[key]).toLocaleString() : "—"}{" "}
+                  <small>{unit}</small>
+                </strong>
+                <div className="grid gap-0.5">
+                <small>{last ? "最近快照 · " + dateText(last.captured_at, true) : "本期暂无快照"}</small>
+                {compare && <small>
+                  {comparing ? "正在读取前期…" : issue ? "前期读取失败"
+                    : !lastPrior ? "前期暂无快照"
+                    : <>前期 {Number(lastPrior[key]).toLocaleString()} {unit} · {dateText(lastPrior.captured_at, true)}
+                      {delta !== null && <><br />环比 {delta === 0 ? "持平"
+                        : Number(lastPrior[key]) === 0 ? "新增 " + delta + " " + unit
+                        : (delta > 0 ? "+" : "") + (100 * delta / Number(lastPrior[key])).toLocaleString("zh-CN", {maximumFractionDigits: 1}) + "%"}
+                      </>}</>}
+                </small>}
+                </div>
+                <MetricSparkline label={label} series={{kind:"snapshots", rows:samples, field:key}} />
+              </div>
+            );
+          })}
+        </div>
+        <div className="board-toolbar board-comparison">
+          <div className="flex flex-wrap gap-4">
+            <label>
+              <input
+                type="checkbox"
+                checked={compare}
+                onChange={(e) => setCompare(e.target.checked)}
+              />{" "}
+              对比前一周期
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={linked}
+                onChange={(e) => setLinked(e.target.checked)}
+              />{" "}
+              联动悬停
+            </label>
+          </div>
+        </div>
+        {compare && issue && <p role="alert">{issue}</p>}
+        <div className="board-trends">
+          {indicators.map(([metric, label, unit]) => (
+            <SnapshotTrend key={metric} points={trend(metric)} {...{ label, unit, hourly, linked,
+              compare, comparing, issue, start, end, bucketMs }} />
+          ))}
+        </div>
+      </section>
+      <section className="board-section" aria-labelledby="business-charts">
+        <header className="board-section-heading"><h2 id="business-charts">运营图表</h2></header>
+        <div className="board-fixed">
+          <section className="board-panel">
+            <header>
+              <h2><MetricLabel label="功能调用排行" /></h2>
+              <Link
+                className={more}
+                to="/$module"
+                params={{ module: "dashboard" }}
+                search={{ ...filters, view: "features", range }}
+              >
+                功能明细
+              </Link>
+            </header>
+            <div className="board-rank-tools">
+              <p>调用次数 · TOP 5</p>
+              <select
+                aria-label="功能排行排序"
+                value={ascending ? "asc" : "desc"}
+                onChange={(e) => setAscending(e.target.value === "asc")}
+              >
+                <option value="desc">降序</option>
+                <option value="asc">升序</option>
+              </select>
+            </div>
+            <ol className={cardScroll + " board-rank"}>
+              {top.map((r, i) => (
+                <li key={str(r.feature)}>
+                  <Link to="/$module" params={{ module: "dashboard" }}
+                    search={{ ...filters, view: "features", range, feature: str(r.feature) }}>
+                  <div>
+                    <span>
+                      {String(i + 1).padStart(2, "0")}　
+                      {str(r.label || r.feature)}
+                    </span>
+                    <strong>{Number(r.calls).toLocaleString()} 次</strong>
+                  </div>
+                  <small>
+                    占榜内调用{" "}
+                    {totalCalls
+                      ? ((Number(r.calls) / totalCalls) * 100).toFixed(1)
+                      : 0}
+                    %
+                  </small>
+                  <div className="board-track">
+                    <i
+                      style={{
+                        width:
+                          (Number(r.calls) / Math.max(1, totalCalls)) * 100 + "%",
+                      }}
+                    />
+                  </div>
+                  </Link>
+                </li>
+              ))}
+            </ol>
+            {!top.length && <p className="board-no-data">所选时段暂无调用</p>}
+          </section>
+          <section className="board-panel">
+            <header>
+              <h2><MetricLabel label="每日登录在线峰值" /></h2>
+              <small>{peaks.size} 天有记录</small>
+            </header>
+            <DailyDistribution {...{start, end, peaks}} title="登录在线" filters={filters} />
+          </section>
+          <section className="board-panel">
+            <header>
+              <h2><MetricLabel label="用户在线时长分布" /></h2>
+              <Link
+                className={more}
+                to="/$module"
+                params={{ module: "dashboard" }}
+                search={{ ...filters, view: "users", range }}
+              >
+                用户分析
+              </Link>
+            </header>
+            <DurationDistribution groups={rows(data.duration_buckets)} />
+          </section>
+          <section className="board-panel">
+            <header><h2><MetricLabel label="转化漏斗" /></h2></header>
+            <FunnelChart items={rows(data.funnel)} />
+          </section>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function FunnelChart({ items }: { items: Row[] }) {
+  if (!items.length) return <p className="board-no-data">所选时段暂无转化记录</p>;
+  const peak = Math.max(1, ...items.map(row => Number(row.value)));
+  return <ol className={cardScroll + " grid gap-3 pt-3"}>
+    {items.map(row => <li key={str(row.label)}>
+      <div className="flex justify-between gap-3 text-sm"><span><MetricLabel label={str(row.label)} /></span><strong>{str(row.value)}</strong></div>
+      <div className="board-track"><i style={{width: Number(row.value) / peak * 100 + "%"}} /></div>
+    </li>)}
+  </ol>;
+}

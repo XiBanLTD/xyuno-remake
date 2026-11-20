@@ -1,0 +1,78 @@
+# 芯宇宙业务管理台
+
+当前工作计划：[业务管理前端完善](PLAN.md)。本轮仅完善业务管理，复用当前真实页面的组件与路由，显式接入本地演示数据；用户端方向已暂停，后端新增字段与过滤后置。
+
+## 无后端演示
+
+```sh
+cd /Users/markqin/xb-project/xyuno-remake/xyuno-business-admin
+npm ci
+npm run dev:demo
+```
+
+访问 `http://127.0.0.1:5186/`。`dev:demo` 显式设置 `VITE_BUSINESS_DEMO=1`，不需要数据库、网关或认证服务。演示账号：用户名 `demo`、密码 `DemoAdmin123!`；Token 为 `demo-root-token`；手机 `13900000000`，演示验证码 `246810`。这些仅用于本地演示，不会真实发送短信。
+
+当前演示仅覆盖 root 业务视角，不代表多角色／跨租户授权验收。管理员资料、客户账号、邀请码和业务记录可在本浏览器持久化；短期管理会话只保存在内存，刷新后重新登录，业务数据保留。现有登录、列表、详情、Dialog／Drawer 和操作页面通过三个 API 边界调用演示实现，不另建一套用户端页面。正式模式请求失败不会回落假数据。
+
+演示构建执行 `npm run build:demo`，输出工作区根目录 `.runtime/business-admin-demo/dist/`（与正式 `dist/` 分离）；正式构建仍用 `npm run build`。热门卡片 Top 10 的 `cards_top` 和工单租户筛选当前仅由演示数据支持，真实后端字段／过滤尚未补齐。工单成功后定位下一条本人待办复用已有查询接口。实际检查和未覆盖范围见 [PLAN.md](PLAN.md)。
+
+## 既有真实服务模式
+
+2026-11-17：18 个业务入口已从本地原型切换到真实 `business-admin-server`。使用原运营管理令牌，所有业务读取、写入、租户授权及状态流转由服务端处理。旧 `xyuno` 保持只读；本次没有部署。
+
+## 一键启动
+
+在工作区根目录首次复制 `scripts/business.env.example` 为 `.env.business.local`，填写独立开发数据库连接和现有开发服务密钥文件路径，然后运行：
+
+```sh
+cd /Users/markqin/xb-project/xyuno-remake
+./scripts/start-business.sh --migrate
+```
+
+以后运行 `./scripts/start-business.sh`。脚本启动运营前端（5173）、business-admin-server（18087）、client-server（18085）以及唯一 worker；Ctrl-C 停止本次进程。端口占用会报错，不自动改端口或停已有服务。
+
+配置、外部依赖及可选参数见 [启动说明](../docs/BUSINESS_STARTUP.md)。默认登录需要运行已完成认证迁移的 Node 管理服务。首次在目标开发环境的 `xyuno-backend/services/service-admin-server` 目录显式执行 `SERVICE_ADMIN_CONFIG=<管理配置路径> bun run admin-auth migrate`。用户名密码和原管理 Token 都兑换为仅存页面内存的短期会话，刷新后需重新登录。若上游仍使用旧管理服务，在启动或构建前显式设置 `VITE_ADMIN_AUTH_MODE=legacy` 可使用旧管理令牌直接登录。
+
+## 对照与验收
+
+[功能逐项对照、遗漏闭环及验收记录](docs/FUNCTIONAL_PARITY.md) 包含旧源码、真实接口和测试范围。18 个入口包括工作台、六视图看板、审核、已发布、创作者、举报、账号、工单、商品、活动、参与审核、结算、沙箱提现、计价、账单、邀请规则、邀请码、CDK。
+
+业务字段以旧实现与后端协议为准；真实模式已移除早期运行时演示数据和不存在的工单手工状态修改、活动资格/分成字段、邀请码每日上限、演示 CDK 历史等原型功能。UI 使用 shadcn 布局，详情采用弹窗；不是旧 Vue 页面布局的像素复制。
+
+## 开发与测试
+
+```sh
+cd /Users/markqin/xb-project/xyuno-remake/xyuno-business-admin
+npm ci
+npm test
+npm run build
+```
+
+单独启动前端：`BUSINESS_ADMIN_API_TARGET=http://127.0.0.1:18087 npm run dev`。业务接口转发到 `BUSINESS_ADMIN_API_TARGET`；登录、身份查询与退出接口转发到 `BUSINESS_ADMIN_AUTH_TARGET`（默认 `http://127.0.0.1:18086`）。发布部署时需提供等价同源反代，Vite 开发代理不会进入构建产物。
+
+真实接口验收先在 `xyuno-backend/services/xinyuzhou-api` 执行 `npm run build`，再在本目录运行：
+
+```sh
+XINYUZHOU_TEST_PG_BIN=/opt/homebrew/opt/postgresql/bin bun test --timeout 30000 ./scripts/live-api.integration.ts
+```
+
+测试自建并清理临时 PostgreSQL；该路径可替换为本机 `initdb`/`pg_ctl` 所在目录。真实数据库及拆分管理服务，管理上游、邮件、OSS 使用受控测试依赖，不访问生产。
+
+## 代码入口
+
+- `src/live/session.tsx`：验证后保存管理员会话，与用户 SK 分离。
+- `src/live/api.ts`：真实 HTTP、精确金额、幂等键、错误与结果未知处理。
+- `src/live/forms.ts`：旧字段到请求体的显式映射。
+- `src/live/pages.tsx`、`dashboard.tsx`、`preview.tsx`：业务页面、六看板、共享角色卡渲染与授权图片。
+- `src/live/components.tsx`：字段展示、统一操作弹窗及未保存/进行中保护。
+- `src/app/`：路由、真实导航、布局；退出也经过导航关闭保护。
+- `src/demo/`：本轮显式演示模式，适配当前 API 边界和真实页面；`src/mock/` 和旧 `src/features/` 仍是早期原型，不是本轮演示入口。
+- `scripts/live-api.integration.ts`：18 模块真实 API 联调；`scripts/preview-fixture.ts`：可复现的隔离浏览器验收环境，普通启动脚本不会调用它。
+
+## 参考与来源
+
+参考 [satnaing/shadcn-admin](https://github.com/satnaing/shadcn-admin)，核验提交 `e16c87f213a5ba5e45964e9b67c792105ec74d26`。直接复制其 Sidebar、Header、Main、主题、布局设置、DataTable 和底层 UI 依赖，共 46 个源码文件（清单见 `licenses/template-files.json`）；保留原版主题变量、字号和间距，并将文案与数据适配为业务模块。Users 的表格结构用于业务列表，Apps 的卡片结构用于商品与活动，Dashboard 的统计卡片与柱状图结构用于工作台。没有复制 Clerk 或 fake 登录。依赖版本固定在 `package.json`，独立 `package-lock.json` 锁定实际安装树，未改后端依赖。
+
+Sat Naing MIT 版权声明保留于 `licenses/shadcn-admin-MIT.txt`。
+业务导航图标通过 IconMCP 按语义搜索后获取，保存为 `src/assets/icons/*.svg`，见 `licenses/icon-sources.md`。模板组件保留原有 lucide / Radix 图标，未批量替换。产品运行不依赖 MCP。
+
