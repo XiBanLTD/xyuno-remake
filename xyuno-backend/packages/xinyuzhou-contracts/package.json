@@ -1,0 +1,27 @@
+{
+  "name": "@xinyuzhou/contracts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "parse5": "^8.0.1",
+    "css-tree": "^3.2.1"
+  },
+  "exports": {
+    ".": "./index.mjs",
+    "./status-bar-rules": "./runtime/status-bar-rules.mjs",
+    "./budget": "./runtime/work-budget.mjs",
+    "./inner-os": "./runtime/inner-os.mjs",
+    "./thinking-phrases": "./runtime/thinking-phrases.mjs",
+    "./creator-content": "./runtime/creator-content.mjs",
+    "./creator-ai": "./runtime/creator-ai.mjs",
+    "./context-policy": "./runtime/context-policy.mjs",
+    "./semantic-prose": "./runtime/semantic-prose.mjs",
+    "./xyuno-prose-contract": "./runtime/xyuno-prose-contract.mjs",
+    "./role-presentation": "./runtime/role-presentation.mjs",
+    "./character-contract": "./runtime/character-contract.mjs",
+    "./pure-chat": "./runtime/pure-chat.mjs",
+    "./artwork-crop": "./runtime/artwork-crop.mjs",
+    "./beta-account": "./runtime/beta-account.mjs"
+  }
+}
