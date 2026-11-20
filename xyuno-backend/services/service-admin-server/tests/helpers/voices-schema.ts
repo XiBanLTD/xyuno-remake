@@ -1,0 +1,15 @@
+export const voicesSchema=`CREATE SCHEMA platform;
+CREATE TABLE platform.accounts(id text primary key,name text,role text);
+INSERT INTO platform.accounts VALUES('root','root','superadmin'),('dealer','dealer','dealer'),('other','other','dealer');
+CREATE TABLE platform.voice_registrations(id text primary key,creator_id text NOT NULL REFERENCES platform.accounts(id),name text NOT NULL,model text NOT NULL,fingerprint text NOT NULL,state text NOT NULL,voice_code text UNIQUE,request_id text,message text NOT NULL DEFAULT '',created_at text NOT NULL DEFAULT to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"'));
+CREATE TABLE platform.voice_deletions(id text primary key,creator_id text NOT NULL REFERENCES platform.accounts(id),registration_id text NOT NULL REFERENCES platform.voice_registrations(id),voice_code text NOT NULL,state text NOT NULL,request_id text,message text NOT NULL DEFAULT '',created_at text NOT NULL DEFAULT to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"'));
+CREATE TABLE platform.voice_uploads(job_id text primary key REFERENCES platform.voice_registrations(id),object_key text NOT NULL,cleanup_state text NOT NULL DEFAULT 'pending',cleanup_after double precision NOT NULL,attempts bigint NOT NULL DEFAULT 0);
+CREATE TABLE platform.managed_apps(id text primary key,config text NOT NULL);
+CREATE TABLE platform.devices(id text primary key,overrides text NOT NULL);
+CREATE TABLE platform.app_owners(code text primary key,config text NOT NULL);
+CREATE TABLE platform.business_voice_jobs(id text primary key,remote_id text,kind text);
+CREATE TABLE platform.business_voice_bindings(id text primary key,voice_code text,state text);
+CREATE TABLE platform.application_voice_routes(id text primary key,voice_code text);
+CREATE TABLE platform.voice_previews(id text primary key,voice_code text,state text);
+CREATE TABLE platform.app_drafts(id text primary key,fields text);
+CREATE TABLE platform.sync_jobs(id text primary key,target text,state text);`;

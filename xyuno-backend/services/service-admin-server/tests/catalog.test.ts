@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import pg from 'pg';
+import { temporaryPostgres } from './helpers/postgres.js';
+import { CatalogService } from '../src/business/catalog.js';
+import { PgCatalogRepository } from '../src/data/catalog-repository.js';
+import { SqliteSnapshotRepository, type SnapshotDatabase } from '../src/data/snapshot-repository.js';
+interface TestDatabase extends SnapshotDatabase {
+    exec(sql: string): void;
+    close(): void;
+    query(sql: string): {
+        get(...bindings: string[]): unknown;
+        run(...bindings: string[]): unknown;
+    };
+}
+const { Database } = createRequire(import.meta.url)('bun:sqlite') as {
+    Database: new (path: string) => TestDatabase;
+};
+const root = { id: 'root', name: 'root', role: 'superadmin' } as const, dealer = { id: 'dealer', name: 'dealer', role: 'dealer' } as const;
+test('catalog reads real PG ownership/drafts and isolated Bun SQLite snapshots without cloud traffic', async (t) => {
+    const temporary = temporaryPostgres(), pool = new pg.Pool(temporary.config), sqlite = new Database(':memory:');
+    t.after(async () => { sqlite.close(); await pool.end(); temporary.close(); });
+    await pool.query(`CREATE SCHEMA platform; CREATE TABLE platform.app_owners(sn text,code text,creator_id text,config text);
+ CREATE TABLE platform.app_drafts(namespace text,sn text,code text,revision bigint,fields text,state text,message text);`);
+    await pool.query(`INSERT INTO platform.app_owners VALUES('sn-b','app_u_shared','dealer','{}'),('sn-a','app_u_shared','dealer','{}'),('removed','app_u_removed','dealer','{}'),('sn-c','app_u_other','other','{}');
+ INSERT INTO platform.app_drafts VALUES('fixture','sn-a','app_u_shared',7,'{"name":"draft name"}','uncertain','核实中');`);
+    sqlite.exec('CREATE TABLE cloud_snapshots(namespace TEXT,kind TEXT,identity TEXT,data TEXT,checked_at TEXT)');
+    const snapshot = (kind: string, id: string, data: unknown, time = '2026-01-02') => sqlite.query('INSERT INTO cloud_snapshots VALUES(?,?,?,?,?)').run('fixture', kind, id, JSON.stringify(data), time);
+    snapshot('license', 'sn-a', { sn: 'sn-a', status: 'active' });
+    snapshot('app', 'sn-a:app_u_shared', { ai_app_code: 'app_u_shared', name: 'cloud name', cloud_only: 'kept' });
+    snapshot('catalog', 'all', { items: [{ ai_app_code: 'app_u_shared', accessible_sns: ['sn-a', 'removed'] }], complete: true, queried_sn_count: 3 });
+    const repository = new PgCatalogRepository(pool, 'fixture'), snapshots = new SqliteSnapshotRepository(sqlite, 'fixture');
+    const service = new CatalogService(repository, snapshots, { configuredSns: ['sn-b', 'sn-a', 'sn-c'], defaultAppCode: 'parent' });
+    const licenses = await service.licenses(dealer);
+    assert.deepEqual(licenses, { items: [{ sn: 'sn-a', status: 'active', checked_at: '2026-01-02' }, { sn: 'sn-b', status: 'unknown', biz_status: 'unknown', binding_matches: null }], checked_at: '2026-01-02', source: 'database', complete: false });
+    const app = await service.app(dealer, 'sn-a', 'app_u_shared');
+    assert.deepEqual(app.data, { ai_app_code: 'app_u_shared', name: 'draft name', cloud_only: 'kept' });
+    assert.equal(app.draft?.revision, 7);
+    assert.equal(app.draft?.state, 'uncertain');
+    await assert.rejects(service.app(dealer, 'sn-c', 'app_u_other'), { kind: 'not_found', message: '应用不存在或不属于当前账号。' });
+    await assert.rejects(service.app(root, 'removed', 'app_u_removed'), { kind: 'not_found', message: '该 SN 不在当前 keys 的管理范围内。' });
+    await assert.rejects(service.app(root, 'sn-a', 'unknown'), { kind: 'not_found', message: '数据库中没有此应用，请先同步上游。' });
+    const parent = await service.app(root, 'sn-b', 'parent');
+    assert.deepEqual(parent.data, { ai_app_code: 'parent', name: '尚未从上游同步' });
+    const catalog = await service.apps(dealer, 'sn-c');
+    assert.equal(catalog.items.length, 1);
+    assert.deepEqual(catalog.items[0]?.configured_sns, ['sn-a']);
+    assert.equal(catalog.items[0]?.name, 'draft name');
+    assert.equal(catalog.queried_sn_count, 3);
+    assert.equal(catalog.configured_sn_count, 2);
+    const all = await service.apps(root);
+    assert.equal(all.items.length, 4);
+    assert.equal(all.queried_sn_count, 3);
+    assert.equal(all.configured_sn_count, 3);
+    assert.deepEqual(all.items[0]?.accessible_sns, ['sn-a']);
+    assert.equal(await new SqliteSnapshotRepository(sqlite, 'other namespace').get('license', 'sn-a'), null);
+    await pool.query("UPDATE platform.app_owners SET config='invalid' WHERE creator_id='dealer'");
+    await assert.rejects(service.apps(dealer), { kind: 'invalid' });
+});

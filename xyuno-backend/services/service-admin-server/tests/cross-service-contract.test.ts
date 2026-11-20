@@ -1,0 +1,30 @@
+import test from 'node:test';import assert from 'node:assert/strict';import http from 'node:http';import {writeFileSync} from 'node:fs';import {join} from 'node:path';import {randomUUID} from 'node:crypto';import {networkInterfaces} from 'node:os';
+import {fixture} from './business-voices-fixture.js';
+import {createManagementApp} from '../src/api/app.js';import {BootstrapService} from '../src/business/bootstrap.js';import {PgBootstrapRepository} from '../src/data/bootstrap-repository.js';import {RootAndDigestCredentials,LegacyResponseCleaner} from '../src/infrastructure/credentials.js';import {InternalRegistrationService} from '../src/business/internal-registration.js';import {PgInternalRegistrationRepository} from '../src/data/internal-registration-repository.js';import {AesDeviceSecrets} from '../src/infrastructure/device-secrets.js';
+// Runtime import keeps the sibling project's source outside this package's compiler root.
+const emailModule = new URL('../../xinyuzhou-api/src/infrastructure/auth/email-provider.ts', import.meta.url).href;
+const voiceModule = new URL('../../xinyuzhou-api/src/infrastructure/voices/gateway.ts', import.meta.url).href;
+const {platformProvisioner}=await import(emailModule) as {platformProvisioner(config:Record<string,unknown>):(subject:string)=>Promise<Record<string,unknown>>};
+interface TransportFailure extends Error {status:number;code:string;}
+const {VoiceGateway,VoiceTransportError}=await import(voiceModule) as {VoiceGateway:new(upstream:undefined,base:string,file:string)=>{call(account:{id:string;credential:string},request:Record<string,unknown>):Promise<Record<string,unknown>>};VoiceTransportError:new(...args:never[])=>TransportFailure};
+test('actual client providers cross HTTP into new admin registration and every internal voice action',{timeout:60000},async t=>{
+ const f=await fixture(t),token='fixture-root-'+ 'a'.repeat(40),next='fixture-root-'+ 'b'.repeat(40),tokenFile=join(f.directory,'management-token');writeFileSync(tokenFile,token+'\n',{mode:0o600});
+ const bootstrap=new BootstrapService(new PgBootstrapRepository(f.pool),new RootAndDigestCredentials(token),{settings:{},voices:[],clientUrl:'',promptVariable:'',configuredSnCount:0});
+ const registration=new InternalRegistrationService(new PgInternalRegistrationRepository(f.pool),new AesDeviceSecrets(f.old.secret),()=> 'dev_'+randomUUID().replaceAll('-',''));
+ const server=http.createServer(createManagementApp(bootstrap,new LegacyResponseCleaner([token]),{businessVoices:f.service,registration:{appId:f.appId,provision:(app,subject)=>registration.provision(app,subject)}}));
+ await new Promise<void>(resolve=>server.listen(0,'0.0.0.0',resolve));t.after(async()=>{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));});const address=server.address();assert(address&&typeof address==='object');const base='http://127.0.0.1:'+address.port;
+ const config={management:base,managementTokenFile:tokenFile,appId:f.appId,legalVersion:'fixture',publicOrigin:'https://fixture.invalid'},provision=platformProvisioner(config),subject='xyr_'+'1'.repeat(64);
+ const allocated=await Promise.all(Array.from({length:16},()=>provision(subject)));for(const item of allocated)assert.deepEqual(item,allocated[0]);assert.equal((await f.pool.query('SELECT count(*)::int n FROM platform.web_registrations WHERE subject=$1',[subject])).rows[0].n,1);
+ await assert.rejects(provision('bad'),{code:'registration_pending'});
+ const gateway=new VoiceGateway(undefined,base,tokenFile),account={id:'fixture',credential:String(f.device.issued_sk)},call=(request:{action:string;[key:string]:unknown})=>gateway.call(account,request);
+ assert.equal((await call({action:'list'})).cloning_enabled,true);
+ const op=randomUUID();await call({action:'registration',operation_id:op,name:'HTTP voice',model:'cosyvoice-v2',mime:'audio/wav',data:Buffer.from('fixture-audio').toString('base64')});await f.registry.idle();assert.equal((await call({action:'status',id:op})).status,'completed');
+ assert.equal((await call({action:'prepare',voice_id:op})).status,'disabled');
+ await call({action:'binding_status',voice_id:op});await call({action:'binding',voice_id:op,operation_id:randomUUID()});await f.service.close();
+ for(const action of ['preview','tts']){const id=randomUUID();await call({action,operation_id:id,voice_id:op,...(action==='tts'?{text:'朗读文本'}:{})});assert.equal((await call({action:'status',id})).status,'completed');await call({action:'stream',id,offset:0});assert.equal((await call({action:'audio',id})).mime,'audio/wav');await call({action:'cancel',id});}
+ await call({action:'unbinding',voice_id:op,operation_id:randomUUID()});await f.service.close();await call({action:'deletion',voice_id:op,operation_id:randomUUID()});await f.registry.idle();
+ await assert.rejects(call({action:'unknown'}),(e:unknown)=>e instanceof VoiceTransportError&&e.status===400&&e.code==='voice_operation_failed');
+ const probe=await fetch(base+'/api/internal/web-registration',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','X-Forwarded-For':'203.0.113.20'},body:JSON.stringify({subject})});assert.equal(probe.status,200);assert.match(probe.headers.get('cache-control')??'',/no-store/);assert.equal((await probe.json()).issued_sk,allocated[0]!.issued_sk);
+ const ip=Object.values(networkInterfaces()).flat().find(i=>i?.family==='IPv4'&&!i.internal)?.address;assert(ip,'non-loopback interface required');const denied=await fetch('http://'+ip+':'+address.port+'/api/internal/web-registration',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json','X-Forwarded-For':'127.0.0.1'},body:JSON.stringify({subject})});assert.equal(denied.status,403);
+ writeFileSync(tokenFile,next+'\n',{mode:0o600});await assert.rejects(call({action:'list'}),(e:unknown)=>e instanceof VoiceTransportError&&e.status===401);assert.deepEqual(await provision(subject),allocated[0]);await assert.rejects(platformProvisioner(config)(subject),{code:'registration_pending'});writeFileSync(tokenFile,token+'\n');assert.equal((await call({action:'list'})).cloning_enabled,true);
+});

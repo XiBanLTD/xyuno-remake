@@ -1,0 +1,47 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { randomUUID, createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
+import pg from 'pg';
+import { temporaryPostgres } from './helpers/postgres.js';
+import { voicesSchema } from './helpers/voices-schema.js';
+import { createManagementApp } from '../src/api/app.js';
+import { BootstrapService } from '../src/business/bootstrap.js';
+import { PgBootstrapRepository } from '../src/data/bootstrap-repository.js';
+import { RootAndDigestCredentials, LegacyResponseCleaner } from '../src/infrastructure/credentials.js';
+import { VoicesService } from '../src/business/voices.js';
+import { PgVoicesRepository } from '../src/data/voices-repository.js';
+import { SqliteVoiceUpstreamReferences } from '../src/data/voice-upstream-references.js';
+import { FfprobeVoiceAudioValidator } from '../src/infrastructure/voice-audio.js';
+import { HttpResourceManager } from '../src/infrastructure/resource-manager.js';
+
+function wav(){const size=320000,b=Buffer.alloc(44+size);b.write('RIFF');b.writeUInt32LE(36+size,4);b.write('WAVEfmt ',8);b.writeUInt32LE(16,16);b.writeUInt16LE(1,20);b.writeUInt16LE(1,22);b.writeUInt32LE(16000,24);b.writeUInt32LE(32000,28);b.writeUInt16LE(2,32);b.writeUInt16LE(16,34);b.write('data',36);b.writeUInt32LE(size,40);return b;}
+test('real management HTTP uploads, polls and deletes with PG auth, SQL/SQLite stores, real ffprobe and provider HTTP', {timeout:60000},async t=>{
+ const temporary=temporaryPostgres(),pool=new pg.Pool(temporary.config);await pool.query(voicesSchema);await pool.query('ALTER TABLE platform.accounts ADD COLUMN disabled bigint NOT NULL DEFAULT 0;CREATE TABLE platform.access_keys(id text primary key,account_id text,digest text,revoked bigint,expires_at bigint)');
+ const keys={dealer:'mk-'+ 'a'.repeat(48),other:'mk-'+ 'b'.repeat(48),device:'sk-'+ 'c'.repeat(48)};
+ for(const id of ['dealer','other'] as const)await pool.query('INSERT INTO platform.access_keys VALUES($1,$1,$2,0,4102444800)',[id,createHash('sha256').update(keys[id]).digest('hex')]);
+ const {Database}=createRequire(import.meta.url)('bun:sqlite'),sqlite=new Database(':memory:');
+ const providerCalls:string[]=[],putKeys:string[]=[],deletedKeys:string[]=[];
+ const provider=http.createServer(async(req,res)=>{for await(const _part of req){}providerCalls.push(req.url!);res.setHeader('Content-Type','application/json');res.end(JSON.stringify({success:true,code:'20000001',data:req.url!.endsWith('/delete')?true:'cosyvoice-v2-http-fixture',request_id:'provider-fixture'}));});
+ await new Promise<void>(resolve=>provider.listen(0,'127.0.0.1',resolve));
+ const repository=new PgVoicesRepository(pool);await pool.query('DROP TABLE platform.voice_uploads,platform.voice_deletions');await repository.initialize();await repository.initialize();
+ const voices=new VoicesService(repository,{systemCodes:['system'],upstreamReferences:new SqliteVoiceUpstreamReferences(sqlite),manager:new HttpResourceManager('fixture','fixture-key','http://127.0.0.1:'+(provider.address() as any).port),audio:new FfprobeVoiceAudioValidator(process.env.XYUNO_TEST_FFPROBE||'ffprobe'),uploads:{urlTtl:3600,objectKey:(id,suffix)=>'voice-enrollment/'+id+suffix,putAndSign:async(key,bytes)=>{assert.equal(bytes.length,wav().length);putKeys.push(key);return 'https://fixture.invalid/audio.wav';},delete:async key=>{deletedKeys.push(key);}}});
+ const rootToken='root-http-voice-fixture',bootstrap=new BootstrapService(new PgBootstrapRepository(pool),new RootAndDigestCredentials(rootToken),{settings:{},voices:[],clientUrl:'',promptVariable:'',configuredSnCount:0});
+ const server=http.createServer(createManagementApp(bootstrap,new LegacyResponseCleaner([rootToken]),{voices}));await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const base='http://127.0.0.1:'+(server.address() as any).port;
+ t.after(async()=>{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));await voices.close();provider.closeAllConnections();await new Promise<void>(resolve=>provider.close(()=>resolve()));sqlite.close();await pool.end();temporary.close();});
+ const call=async(path:string,options:RequestInit={},token=keys.dealer)=>{const res=await fetch(base+path,{...options,headers:{Authorization:'Bearer '+token,...options.headers}});assert.equal(res.headers.get('cache-control'),'no-store');assert.equal(res.headers.get('x-content-type-options'),'nosniff');assert.equal(res.headers.get('referrer-policy'),'no-referrer');assert.match(res.headers.get('content-security-policy')!,/frame-ancestors 'none'/);return {status:res.status,body:await res.json() as any};};
+ const id=randomUUID(),metadata=new URLSearchParams({operation_id:id,name:'HTTP上传',model:'cosyvoice-v2',filename:'recording.wav'}),path='/api/voices/upload?'+metadata,upload={method:'POST',headers:{'Content-Type':'application/octet-stream'},body:wav()};
+ assert.equal((await call(path,upload,keys.device)).status,401);
+ const created=await call(path,upload);assert.equal(created.status,202);assert.equal(created.body.job.id,id);await voices.idle();
+ const own=await call('/api/voices?job_id='+id);assert.equal(own.status,200);assert.equal(own.body.job.state,'completed');assert.equal(own.body.job.audio_cleanup,'deleted');assert.equal(putKeys.length,1);assert.deepEqual(deletedKeys,putKeys);
+ assert.equal((await call('/api/voices?job_id='+id,{},keys.other)).status,404);
+ const list=await call('/api/voices');assert(list.body.voices.some((v:any)=>v.code==='cosyvoice-v2-http-fixture'&&v.can_delete));
+ assert.equal((await call(path,upload)).status,202);await voices.idle();assert.equal(putKeys.length,1);assert.equal(providerCalls.filter(p=>p.endsWith('/create')).length,1);
+ const deletion={operation_id:randomUUID(),voice_code:'cosyvoice-v2-http-fixture',confirm:'cosyvoice-v2-http-fixture'},remove={method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(deletion)};
+ assert.equal((await call('/api/voices/delete',remove,keys.other)).status,403);
+ assert.equal((await call('/api/voices/delete',remove)).status,202);await voices.idle();
+ assert.equal((await call('/api/voices/delete?job_id='+deletion.operation_id)).body.job.state,'completed');assert.equal((await call('/api/voices/delete?job_id='+deletion.operation_id,{},keys.other)).status,404);
+ assert.equal((await call('/api/voices/delete',remove)).status,202);await voices.idle();assert.equal(providerCalls.filter(p=>p.endsWith('/delete')).length,1);
+ assert.equal((await pool.query('SELECT state FROM platform.voice_registrations WHERE id=$1',[id])).rows[0].state,'deleted');
+});

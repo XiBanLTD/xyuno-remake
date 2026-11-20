@@ -1,0 +1,27 @@
+import test from 'node:test';import assert from 'node:assert/strict';import pg from 'pg';
+import {temporaryPostgres} from './helpers/postgres.js';import {AccountsService} from '../src/business/accounts.js';import {PgAccountsRepository} from '../src/data/accounts-repository.js';import {AccountsCredentials} from '../src/infrastructure/accounts-credentials.js';
+test('accounts actions preserve PG atomic writes, rotation, self-service audit behavior and rollback',async t=>{
+ const temp=temporaryPostgres(),pool=new pg.Pool(temp.config);t.after(async()=>{await pool.end();temp.close();});
+ await pool.query(`CREATE SCHEMA platform;CREATE TABLE platform.accounts(id text primary key,name text,role text,parent_id text,disabled bigint default 0);
+ CREATE TABLE platform.dealer_plans(dealer_id text primary key,expires_at bigint,max_apps bigint default 10,max_devices bigint default 0,concurrency bigint default 10,request_quota bigint default 0,concurrency_max bigint default 10,concurrency_editable bigint default 0);
+ CREATE TABLE platform.access_keys(id text primary key,account_id text,digest text,expires_at bigint,revoked bigint default 0);
+ CREATE TABLE platform.access_audit(actor_id text,action text,target text);`);
+ const service=new AccountsService(new PgAccountsRepository(pool),new AccountsCredentials()),root={id:'root',role:'superadmin',name:'root'} as const;
+ const created=await service.mutate(root,{action:'create_dealer',name:' 测试 '});const id=String(created.dealer_id),dealer={id,role:'dealer',name:'test'} as const;
+ assert.match(String(created.issued_login),/^mk-[a-f0-9]{24}\.[a-f0-9]{64}$/);
+ await assert.rejects(service.mutate(dealer,{action:'set_plan',dealer_id:id,concurrency:3}),{kind:'forbidden'});
+ await service.mutate(root,{action:'set_plan',dealer_id:id,concurrency:30,concurrency_editable:true});
+ let plan=(await pool.query('SELECT * FROM platform.dealer_plans')).rows[0];assert.equal(plan.concurrency_max,'30');
+ const audit=(await pool.query('SELECT count(*) FROM platform.access_audit')).rows[0].count;
+ await service.mutate(dealer,{action:'set_plan',dealer_id:id,concurrency:7});
+ assert.equal((await pool.query('SELECT count(*) FROM platform.access_audit')).rows[0].count,audit);
+ await assert.rejects(service.mutate(root,{action:'set_plan',dealer_id:id,concurrency_max:99,concurrency_editable:'bad'}),{kind:'invalid'});
+ plan=(await pool.query('SELECT * FROM platform.dealer_plans')).rows[0];assert.equal(plan.concurrency_max,'30');
+ await assert.rejects(service.mutate(dealer,{action:'set_plan',dealer_id:id,concurrency:31}),{kind:'invalid'});
+ const rotated=await service.mutate(root,{action:'rotate_login',dealer_id:id});assert.notEqual(rotated.issued_login,created.issued_login);
+ assert.equal((await pool.query('SELECT revoked FROM platform.access_keys WHERE id=$1',[created.key_id])).rows[0].revoked,'1');
+ await service.mutate(root,{action:'disable_dealer',dealer_id:id,disabled:true});assert.equal((await pool.query('SELECT disabled FROM platform.accounts')).rows[0].disabled,'1');
+ await assert.rejects(service.mutate(dealer,{action:'create_dealer',name:'x'}),{kind:'forbidden'});
+ await assert.rejects(service.mutate(root,{action:'set_plan',dealer_id:id,max_devices:1}),{kind:'invalid'});
+ await service.mutate(root,{action:'create_account',role:'admin',name:'兼容'});assert.equal((await pool.query('SELECT count(*) FROM platform.accounts')).rows[0].count,'2');
+});

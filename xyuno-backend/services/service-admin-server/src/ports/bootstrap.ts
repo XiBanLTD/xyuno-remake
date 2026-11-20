@@ -1,0 +1,27 @@
+export interface Principal {
+    id: string;
+    name: string;
+    role: 'superadmin' | 'dealer';
+}
+export interface OwnedApplication {
+    sn: string;
+    config: string;
+}
+export interface BootstrapRepository {
+    findActiveManagementPrincipal(digest: string, nowSeconds: number): Promise<Principal | undefined>;
+    listDealerApplications(dealerId: string): Promise<OwnedApplication[]>;
+}
+export interface ManagementCredentials {
+    matchesRootAuthorization(authorization: string): boolean;
+    digest(token: string): string;
+}
+export interface BootstrapConfiguration {
+    settings: Record<string, unknown>;
+    voices: string[];
+    clientUrl: string;
+    promptVariable: string;
+    configuredSnCount: number;
+}
+export interface PublicResponseCleaner {
+    clean(value: unknown): unknown;
+}

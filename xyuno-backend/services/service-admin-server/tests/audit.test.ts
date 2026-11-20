@@ -1,0 +1,47 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import pg from 'pg';
+import { temporaryPostgres } from './helpers/postgres.js';
+import { bootstrapLegacyPlatform } from './helpers/legacy-platform.js';
+import { AuditService } from '../src/business/audit.js';
+import { PgAndSqliteAuditRepository } from '../src/data/audit-repository.js';
+test('audit and detail match original Python on shared isolated PG/SQLite, including root actions visible to resource owner', async t => {
+    const temp = temporaryPostgres(), pool = new pg.Pool(temp.config), dir = mkdtempSync(join(tmpdir(), 'xyuno-audit-'));
+    const { Database } = createRequire(import.meta.url)('bun:sqlite');
+    const legacy = await bootstrapLegacyPlatform(pool, dir, temp.config), sqlite = new Database(legacy.path);
+    t.after(async () => { sqlite.close(); await pool.end(); temp.close(); rmSync(dir, { recursive: true, force: true }); });
+    sqlite.exec(`CREATE TABLE operations(id TEXT,action TEXT,app_code TEXT,sn TEXT,status TEXT,created_at TEXT,result TEXT,actor_id TEXT);`);
+    sqlite.query('INSERT INTO operations VALUES(?,?,?,?,?,?,?,?)').run('operation', 'update', 'app_u_a', 'sn', 'uncertain', '2026-01-01T00:00:00Z', '{"message":"unknown","license":"never"}', 'root');
+    await pool.query(`CREATE TABLE IF NOT EXISTS platform.sync_jobs(id TEXT,actor_id TEXT,target TEXT,state TEXT,message TEXT,created_at TEXT);
+        CREATE TABLE IF NOT EXISTS platform.voice_registrations(id TEXT,creator_id TEXT,name TEXT,voice_code TEXT,state TEXT,message TEXT,request_id TEXT,created_at TEXT);
+        CREATE TABLE IF NOT EXISTS platform.voice_uploads(job_id TEXT,cleanup_state TEXT);
+        CREATE TABLE IF NOT EXISTS platform.voice_deletions(id TEXT,creator_id TEXT,voice_code TEXT,state TEXT,message TEXT,request_id TEXT,created_at TEXT);
+        CREATE TABLE IF NOT EXISTS platform.voice_previews(id TEXT,creator_id TEXT,device_id TEXT,voice_code TEXT,state TEXT,message TEXT,request_id TEXT,created_at TEXT);`);
+    const root = { id: 'root', name: '超级管理员', role: 'superadmin' } as const;
+    const dealer = legacy.run('mutate', { body: { action: 'create_dealer', name: 'audit dealer' } }).ok.dealer_id;
+    await pool.query("UPDATE platform.access_audit SET created_at='2026-01-01T00:00:00Z'");
+    for (let i = 0; i < 55; i++) await pool.query("INSERT INTO platform.access_audit(actor_id,action,target,created_at) VALUES('root','change',$1,'2026-01-01T00:00:00Z')", [dealer]);
+    const service = new AuditService(new PgAndSqliteAuditRepository(pool, sqlite));
+    const oracle = (actor: unknown, kind: string, query = {}) => JSON.parse(execFileSync(legacy.python, ['-B', '-c', `import sys,json
+sys.path.insert(0,sys.argv[1])
+from webui.tenancy import Tenancy
+from webui.audit import read_audit
+from webui.inspector import read_detail
+access=Tenancy.__new__(Tenancy); access.path=sys.argv[2]; access.dsn=sys.argv[3]
+body=json.load(sys.stdin)
+result=read_audit(access,body['actor']) if body['kind']=='audit' else read_detail(access,body['actor'],{k:[v] for k,v in body['query'].items()})
+print(json.dumps(result,ensure_ascii=False))`, process.env.XYUNO_LEGACY_APPS || '/Users/markqin/xb-project/xyuno/apps', legacy.path, `host=${temp.config.host} port=${temp.config.port} user=postgres dbname=postgres`], { input: JSON.stringify({ actor, kind, query }), encoding: 'utf8' }));
+    assert.deepEqual(await service.read(root), oracle(root, 'audit'));
+    const owner = { id: dealer, name: 'audit dealer', role: 'dealer' } as const;
+    assert.deepEqual(await service.read(owner), oracle(owner, 'audit'));
+    for (const offset of ['0', '50']) {
+        const query = { kind: 'account', id: dealer, offset };
+        assert.deepEqual(await service.detail(owner, new Map(Object.entries(query))), oracle(owner, 'detail', query));
+    }
+    await assert.rejects(service.detail(owner, new Map([['kind', 'account'], ['id', 'root']])), { kind: 'not_found' });
+});
