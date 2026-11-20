@@ -1,5 +1,23 @@
 # 芯宇宙业务管理台
 
+当前工作计划：[业务管理前端完善](PLAN.md)。本轮仅完善业务管理，复用当前真实页面的组件与路由，显式接入本地演示数据；用户端方向已暂停，后端新增字段与过滤后置。
+
+## 无后端演示
+
+```sh
+cd /Users/markqin/xb-project/xyuno-remake/xyuno-business-admin
+npm ci
+npm run dev:demo
+```
+
+访问 `http://127.0.0.1:5186/`。`dev:demo` 显式设置 `VITE_BUSINESS_DEMO=1`，不需要数据库、网关或认证服务。演示账号：用户名 `demo`、密码 `DemoAdmin123!`；Token 为 `demo-root-token`；手机 `13900000000`，演示验证码 `246810`。这些仅用于本地演示，不会真实发送短信。
+
+当前演示仅覆盖 root 业务视角，不代表多角色／跨租户授权验收。管理员资料、客户账号、邀请码和业务记录可在本浏览器持久化；短期管理会话只保存在内存，刷新后重新登录，业务数据保留。现有登录、列表、详情、Dialog／Drawer 和操作页面通过三个 API 边界调用演示实现，不另建一套用户端页面。正式模式请求失败不会回落假数据。
+
+演示构建执行 `npm run build:demo`，输出工作区根目录 `.runtime/business-admin-demo/dist/`（与正式 `dist/` 分离）；正式构建仍用 `npm run build`。热门卡片 Top 10 的 `cards_top` 和工单租户筛选当前仅由演示数据支持，真实后端字段／过滤尚未补齐。工单成功后定位下一条本人待办复用已有查询接口。实际检查和未覆盖范围见 [PLAN.md](PLAN.md)。
+
+## 既有真实服务模式
+
 2026-11-17：18 个业务入口已从本地原型切换到真实 `business-admin-server`。使用原运营管理令牌，所有业务读取、写入、租户授权及状态流转由服务端处理。旧 `xyuno` 保持只读；本次没有部署。
 
 ## 一键启动
@@ -19,7 +37,7 @@ cd /Users/markqin/xb-project/xyuno-remake
 
 [功能逐项对照、遗漏闭环及验收记录](docs/FUNCTIONAL_PARITY.md) 包含旧源码、真实接口和测试范围。18 个入口包括工作台、六视图看板、审核、已发布、创作者、举报、账号、工单、商品、活动、参与审核、结算、沙箱提现、计价、账单、邀请规则、邀请码、CDK。
 
-业务字段以旧实现与后端协议为准；已移除运行时演示数据和不存在的工单手工状态修改、活动资格/分成字段、邀请码每日上限、演示 CDK 历史等原型功能。UI 使用 shadcn 布局，详情采用弹窗；不是旧 Vue 页面布局的像素复制。
+业务字段以旧实现与后端协议为准；真实模式已移除早期运行时演示数据和不存在的工单手工状态修改、活动资格/分成字段、邀请码每日上限、演示 CDK 历史等原型功能。UI 使用 shadcn 布局，详情采用弹窗；不是旧 Vue 页面布局的像素复制。
 
 ## 开发与测试
 
@@ -48,7 +66,7 @@ XINYUZHOU_TEST_PG_BIN=/opt/homebrew/opt/postgresql/bin bun test --timeout 30000 
 - `src/live/pages.tsx`、`dashboard.tsx`、`preview.tsx`：业务页面、六看板、共享角色卡渲染与授权图片。
 - `src/live/components.tsx`：字段展示、统一操作弹窗及未保存/进行中保护。
 - `src/app/`：路由、真实导航、布局；退出也经过导航关闭保护。
-- `src/mock/` 和旧 `src/features/`：保留历史原型与原有组件回归测试，不被当前应用入口引用。
+- `src/demo/`：本轮显式演示模式，适配当前 API 边界和真实页面；`src/mock/` 和旧 `src/features/` 仍是早期原型，不是本轮演示入口。
 - `scripts/live-api.integration.ts`：18 模块真实 API 联调；`scripts/preview-fixture.ts`：可复现的隔离浏览器验收环境，普通启动脚本不会调用它。
 
 ## 参考与来源

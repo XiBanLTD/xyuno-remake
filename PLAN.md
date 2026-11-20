@@ -1,117 +1,109 @@
-# 业务管理端实施计划与旧功能映射
+# 业务管理端前端完善计划
 
-2026-11-17 当前状态：18 个入口已接入真实 business-admin-server，旧字段/流程对照和本地验收已完成，详见 [功能对照与验收](docs/FUNCTIONAL_PARITY.md)。2026-11-16 的假数据原型仅为历史阶段。下文保留规划背景；与实际核验不符的“工单状态修改、活动资格/分成”等条目，以对照清单的修正为准。原项目保持只读，未部署。
+更新：2026-11-20。用户已明确纠正：**本轮做业务管理，只在 `xyuno-business-admin/` 完善前端功能，以假数据交互先验收，后端接入／变更后置。** 使用现有 React 工程和共享 Table、Dialog、Drawer，统一样式与交互。
 
-## 职责边界
+此前将范围扩展到 `xyuno-client` 的用户发现、用户创作、用户注册／画像／面具，是本轮范围误判，已暂停；保留文件供追溯，不继续实施或用其验收结果替代本计划。
 
-`xyuno-business-admin` 承载作品、用户、社交内容、客服、经营和财务运营。通过 `xyuno-backend/services/business-admin-server` 暴露共享业务实现 `xinyuzhou-api` 的 `/admin/v1/product/*`。
+## 1. 正确范围
 
-`xyuno-service-admin` 承载服务平台治理，同时承接原业务站内的供应商/模型路由、能力开关、任务与动作台账技术页面。后者依然调用 Node TS 业务后端的 `/admin/v1/providers`、`/admin/v1/models`、`/admin/v1/capabilities`、`/admin/v1/tasks`、`/admin/v1/actions`。页面归属服务管理端不等于接口已转移到原服务平台后端，更不能认为服务管理端只对接一种后端。服务管理端应有按服务边界划分的 API 客户端。
+- 「登录与个人中心」指**管理员登录和管理员自身资料／安全信息**。当前有密码、手机号验证码、Token 三种入口，头像菜单打开个人信息；没有业务用户公开注册。
+- 「创作与内容」指**作品审核、已发布作品、创作者申请、用户数据统计**，并与现有审核工单、流程配置和举报处理联动。管理员查看、审核和处置内容，不在这里创作角色或浏览发现广场。
+- 「账号」保留现有**客户／管理员**两个页签；客户账号是业务管理对象，管理员账号是管理身份，两者不合并。
+- 「管理联动」指工作台待办到列表／详情／工单、内容到关联工单、统计到记录等管理内导航。现有打开用户端作品链接可以保留，但本轮不开发用户端接收页。
+- 原有经营、财务、客服、邀请码与系统页面继续保留；按现有业务动作补齐演示交互，不添加无依据的新功能。不修改 `xyuno-service-admin` 或后端业务语义。
 
-模型计价与账单属于经营能力，保留在业务管理端；模型供应商凭据、模型路由和技术额度属于服务管理端。业务管理端可以提供权限化跳转，不复制技术配置的另一套写入口。
+## 2. 已有实现与本轮缺口
 
-## 页面与接口清单
+本轮是现有管理端的前端完善，不是从零创建后台。代码事实与历史验收应分开看：
 
-原主导航证据：`/Users/markqin/xb-project/xyuno/webapp2/src/views/ProductAdmin.vue:128`，17个导航项；审核工作区另外包含已发布作品管理。下表接口统一以 `/admin/v1` 为前缀，方括号表示列表与详情两个路径，不是实际URL。
-
-| 页面/功能 | 现有接口 | 必须保留 |
+| 范围 | 已有证据 | 本轮需要完善／核对 |
 | --- | --- | --- |
-| 工作台概览 | GET `/product/overview` | 待办统计、租户范围 |
-| 数据看板 | GET `/product/dashboard?view=overview/realtime/features/works/users/push` | 六视图、24h/7d/30d/90d/custom、租户/类型/审核/标签/作者过滤、实时刷新与过期响应隔离 |
-| 推流调节 | POST `/product/dashboard/push-weights` | boost/revoke、倍率、到期时间、原因与特殊权限 |
-| 作品审核 | GET `/product/reviews[/:id]`；POST `/product/reviews/:id/decision` | 审核快照、内容/图片预览、年龄分级、驳回原因与二次确认、审核后下一条 |
-| 已发布作品 | GET `/product/publications[/:id]`；GET `/product/publications/:id/stats`；POST `/product/publications/:id/takedown` | 当前审核工作区的发布列表、作品统计、下架原因和revision |
-| 创作者 | GET `/product/creators[/:id]`；POST `/product/creators/:id/decision` | 原申请审核与状态流 |
-| 举报 | GET `/product/reports[/:id]`；POST `/product/reports/:id/resolve` | 处理结论及原联动动作 |
-| 客服工单 | GET `/product/tickets[/:id]`；POST `/product/tickets/:id/messages`；GET `/product/tickets/:id/assets/:asset` | 对话、回复后服务端更新状态、授权附件链接，不公开OSS对象 |
-| 商品与会员 | GET/POST `/product/catalog`；GET/PATCH `/product/catalog/:id` | 商品类型、价格、配置、受益账号/分成、启用状态 |
-| 推广活动 | GET/POST `/product/activities`；GET/PATCH `/product/activities/:id` | 标题/说明、时间、两阶段奖励、启停 |
-| 参与审核 | GET `/product/participations[/:id]`；POST `/product/participations/:id/decision` | 活动与收益链 |
-| 收益结算 | GET `/product/earnings[/:id]`；POST `/product/earnings/:id/settle` | 精确金额、重复结算幂等 |
-| 沙箱提现 | GET `/product/withdrawals[/:id]`；POST `/product/withdrawals/:id/decision` | 保留沙箱语义，不包装成真实打款 |
-| 模型计价 | GET/POST/PATCH `/product/prices` | 业务经营价格、当前admin/dealer允许写的旧行为 |
-| 账单查询 | GET `/product/billing` | 租户/账号过滤、microcredits精确展示，不用浮点计算账本 |
-| 邀请规则 | GET/POST/PATCH `/product/invite-policy` | 租户规则与奖励参数 |
-| 内测邀请码 | GET/POST `/product/registration-invites`；PATCH/DELETE `/product/registration-invites/:id` | 批量生成、游标分页、已用/暂停/删除状态、revision；区别CDK |
-| 兑换码 | POST `/product/cdk` | 生成参数和结果，不虚构当前不存在的完整CRUD列表 |
-| 内测账号 | GET `/product/accounts[/:id]`；GET `/product/accounts/export`；PATCH `/product/accounts/:id`；POST `/product/accounts/batch-suspend` | 搜索、CSV、小红书号补录不改注册来源、批量停用逐项结果、启用后重新登录 |
+| 页面与路由 | `src/app/navigation.ts` 有 22 个业务入口，另有系统信息；`router.tsx` 已挂工作台、账号、流程、工单、统计等页面 | 逐入口检查页面、列表、详情和动作是否完整；统一交互和演示数据覆盖，不以菜单数代替闭环 |
+| 原业务模块 | [FUNCTIONAL_PARITY](docs/FUNCTIONAL_PARITY.md) 记录原 18 入口真实 API 接入及隔离验收 | 保留已存在接口和状态流。旧成功结果不等于当前 mock 及新 UI 已验收 |
+| 管理认证与本人资料 | `src/live/session.tsx`、`personal-profile.tsx`、`bind-phone.tsx`；[认证设计](../docs/ADMIN_AUTH_USERS_DESIGN.md)已有交付说明 | 演示模式覆盖登录切换、错误、资料头像编辑、保存反馈、关闭保护；不得新增用户注册或假装真实短信已发送 |
+| 客户／管理员账号 | `accounts-page.tsx` 分别挂 `OperationsPage` 与 `AdminAccountsPane` | 筛选分页、详情、现有编辑／启停／批量动作的演示数据和反馈；各自权限语义保留 |
+| 内容和审核 | 作品／创作者／举报有管理列表；`live/workflows/` 已有流程、工单、检查项、决定和结果 | 使用当前工单入口完成决策，不复活已被禁止的旧直接审批路径 |
+| 统计与工作台 | 工作台、数据看板、用户数据统计、模型用量均有实现 | 补热门卡片 Top 10；图表、筛选、计数和下钻一致；空值／无数据与 0 区分 |
+| 共享样式 | `packages/admin-ui/` 列表／表格；本应用 `components/shared/` Dialog／Drawer／close guard | 在现有组件上补齐使用方式和状态，避免每页另造弹窗／表格 |
+| 假数据 | 旧 `src/mock/` 是早期原型；README 明确其未被当前入口引用 | 不能直接启用旧原型就称完成。按当前实体字段、路由和工单规则整理显式演示入口，数据可持久化、可复核 |
 
-路径方法按当前实际业务采用；不得根据通用CRUD约定改成错误的方法，例如下架是POST、账号修改是PATCH、批量停用是POST。
+已确认需补齐的前端缺口：数据看板热门卡片 Top 10 目前存在占位；审核工单列表需补租户筛选，以及成功处理后定位下一条待办。上述列为本轮具体任务。其余页面仍按逐项盘点确认，不把旧后端未部署误列为前端缺功能。
 
-## 角色与权限
+## 3. 先做什么
 
-以下后端证据路径相对于 `xyuno-backend/services/xinyuzhou-api`。迁移前同一文件位于原 `xyuno-remake/services/xinyuzhou-api`。
+| 阶段 | 任务 | 验收门槛 | 状态 |
+| --- | --- | --- | --- |
+| B0 对齐当前后台 | 按 navigation/router 建立页面—动作清单，整理当前 mock 实体与关系、统一组件 | 所有入口有归属；没有用户发现／创作功能混入；明确真实与演示模式 | 已接入显式演示模式与当前页面 |
+| B1 管理员登录和本人资料 | 现有三种登录表单、退出、个人信息、头像和安全操作的演示反馈 | 三方式有校验与错误；切换清理敏感输入；资料修改刷新保持；不新增公开注册 | 已实现并通过定向检查，完整失败分支未全验 |
+| B2 内容管理 | 作品审核、已发布作品、创作者、用户数据统计 | 搜索／筛选／分页／详情、内容快照、统计、下架及进入关联工单形成闭环 | 已接入演示数据，核心列表／详情／动作已检查 |
+| B3 审核工单与流程 | 工作台待办、领取／转派、检查项、决定、结果、流程配置 | 列表与汇总同口径；必填检查门禁、问题处理、已完成与未知结果正确展示；不绕过权限和流程 | 演示租户筛选与成功后下一待办已实现；真实过滤后置 |
+| B4 其余既有运营页面 | 客户／管理员账号、客服、举报、商品活动、财务、计价账单、邀请和系统 | 只补已有动作；所有可点操作有数据变化或明确反馈；金额和沙箱语义保持 | 22 菜单已适配，经营核心操作已验，非全部分支全验 |
+| B5 统一视觉与交互验收 | 表格、搜索、抽屉、弹窗、窄屏、主题、错误和空态 | 验证每种关闭路径及 busy；截图和检查记录可复核；不存在死按钮 | 定向组件与桌面／390px 浏览器检查通过，完整矩阵仍需逐项补齐 |
+| B6 后端接入及目标环境 | 按既有接口契约对接本轮调整，真实权限、幂等、revision、外部服务验证 | 本地演示和真实结果分别记录；不改原流程；另行验证迁移与发布 | 后置，本轮不实施 |
 
-- `src/business/auth/admin-authorization.ts`：运营角色允许 `superadmin`、`dealer`、`admin`；superadmin不限租户，其余绑定tenant，后端最终裁决。前端菜单隐藏不是授权机制。
-- `src/business/product/dashboard.ts` 的推流权重逻辑：`dealer`、`superadmin`，或明确持有 `product.push_weight.write` 才能写；普通admin不默认允许。
-- `src/business/auth/admin-authorization.ts` 的 `registration()`：邀请码仅superadmin，或注册APP所属且有效的dealer/admin。
-- `src/business/product/operations-admin.ts`：模型计价当前代码允许以上三类角色，错误提示文字仍写“仅超级管理员”。这是已记录的旧差异，本轮不得通过前端自行收紧，也不得以模板权限替代真实规则。
-- `src/business/inference/models.ts`：供应商与模型路由配置仅superadmin，建议归服务管理端。
-- `src/business/admin/control.ts`：非superadmin只能管理本tenant能力配置；任务与动作列表也按既有范围读取。
+## 4. 页面动作清单
 
-## shadcn-admin 应用方式
-
-使用上游模板的布局、侧边栏、面包屑、主题、DataTable、Form、Dialog作为界面基础。业务实体、字段、规则、API与权限根据本计划重建，不把示例用户/任务页当作已实现功能。
-
-建议模块结构：
-
-```text
-src/
-  app/                 # 初始化、路由、Provider
-  components/          # 通用UI与布局
-  features/
-    dashboard/
-    reviews/
-    publications/
-    creators/
-    reports/
-    tickets/
-    catalog/
-    activities/
-    earnings/
-    withdrawals/
-    billing/
-    accounts/
-    registration-invites/
-  lib/
-    api/               # 类型化业务管理客户端、错误和幂等
-    auth/              # 独立管理员会话与权限
-```
-
-每个feature按需要拆 `api`、`queries`、`schemas`、`components`、`pages`。审核工作区、工单对话、精确金额和推流批量动作使用业务组件，不机械复用模板通用用户CRUD。
-
-## 公共行为约束
-
-1. 管理令牌独立于用户SK。旧 `webapp2/src/services/admin-session.ts` 只保存验证成功的token；更换身份必须清空旧数据、屏蔽迟到响应；URL禁止带token。持久化方案若要升级，应另列安全设计，不在界面替换中悄悄更改登录协议。
-2. 旧 `webapp2/src/services/product.ts:20` 对结果未知的写操作保留同一Idempotency-Key。网络错、超时、408/409/429不得自动更换请求身份。不要用默认写重试策略造成重复动作。
-3. 保留revision、expected_status、409刷新/冲突反馈；修改后才生成新请求身份，显式重试原请求沿用旧身份。
-4. 后端多数列表使用cursor，不假造总页数，也不把已分页数据的客户端过滤当全量搜索。过滤条件、详情定位和分页状态需要进入可分享的无秘密URL。
-5. 账号/租户切换、过滤改变、列表刷新后清理不再有效的批量选择。不可跨租户残留选中项。
-6. 保留审核桌面队列+详情、移动端详情路由、返回列表位置/焦点恢复、处理后自动定位下一条。证据：`webapp2/src/components/admin/AdminReviewWorkspace.vue:210`、`useAdminNavigation.ts`。
-7. Dialog遵从仓库约定：比较实际待提交数据判断dirty；遮罩/Esc/关闭/取消共享检查；未修改关闭，有修改先确认；正在上传/提交或结果未知保留关闭限制；保存成功由业务主动关闭。
-8. 新增图标优先IconMCP并本地保存；模板既有体系不主动批量替换，最终保持风格一致。
-
-## 分阶段实施与验收
-
-| 阶段 | 任务 | 验收 |
+| 管理页面 | 必须保持的动作与反馈 | 演示约束 |
 | --- | --- | --- |
-| A 壳与请求边界（仅原型壳完成，真实请求/认证待接） | 确定上游模板版本/许可，React TS构建、路由、布局、管理会话、权限和API客户端 | 独立启动/构建；无mock登录冒充真实鉴权；401/403清晰；身份切换不串数据；token不进URL/日志 |
-| B 只读工作台 | 概览、六看板、各列表和详情、URL筛选/cursor分页 | 数据逐字段对应旧API；租户范围正确；空/错误/加载状态可见；不能看到其他租户记录 |
-| C 审核与客服 | 审核/发布/创作者/举报/工单/附件 | 真实状态流一致；原因与年龄分级保留；不泄露附件；失败与重试不重复动作；移动端返回/焦点正确 |
-| D 经营与财务 | 商品、会员、活动、参与、收益、提现、价格、账单、邀请规则、CDK | 精确金额与幂等；支付/提现仍沙箱；revision冲突不覆盖新数据；既有角色权限不擅改 |
-| E 账号与邀请码 | 筛选/CSV、详情/补录/停用/启用、邀请码生成与生命周期 | 批量逐项成功/跳过展示；补录不改来源；启用需重登；APP归属与已用邀请码限制正确 |
-| F 回归交付 | 全模块迁移清单、真实HTTP与浏览器验收、移动端和键盘操作 | 正常/失败/越权/幂等/版本冲突/结果未知；Dialog所有关闭路径；无敏感信息泄露；每旧功能有映射，不以模板示例页充数 |
+| 管理员登录／本人资料 | 密码／手机号验证码／Token Tab；提交、错误、退出；资料查看、昵称／登录资料／头像及现有密码操作 | 仅演示管理身份，不使用真实口令；短信／再认证可用受控结果，但明确不是实际发送或鉴权 |
+| 账号：客户 | 搜索、状态筛选、分页、详情、导出、现有补录／编辑、单个启停、批量逐项结果 | 只补录／修改当前界面允许字段；启用后重登提示保留；选中项随筛选／身份改变清理 |
+| 账号：管理员 | 列表、详情、当前已有创建／登录资料／手机号及会话动作 | 不能从客户自动赋予管理权限；展示与动作按现有授权字段 |
+| 作品审核 | 搜索、状态／类型筛选、分页、送审快照／图片／年龄分级、关联工单入口 | 只审核提交时快照，不编辑用户创作；决定走工单，不直接调用旧批准入口 |
+| 已发布作品 | 搜索、状态筛选、详情、统计、下架原因／确认、现有用户端作品链接 | 下架更新对应记录和统计；保留 revision；不在后台加发现、收藏或复制创作 |
+| 创作者 | 申请列表、详情、说明、状态、审核历史、关联工单 | 通过／驳回由关联工单决定，不新造用户创作者申请页面 |
+| 用户数据统计／模型用量 | 原维度筛选、统计表／图表、排序分页与已有下钻 | 本地完整集合先筛选再分页；总数、图表和下钻使用同一数据来源 |
+| 审核工单 | 我的／团队／可领取／待配置／异常队列及租户筛选；详情、领取／转派、检查项、决定、结果；成功后定位下一待办 | 必填通过且所有问题解决后才可正向决定；负向可提前提交；未知状态不显示成功 |
+| 流程配置 | 列表、草稿编辑、来源／租户／人员／检查项设置、保存、发布／停用 | 只复用现有版本和字段；新版本不改已绑定工单；不增加多级审批或任意脚本 |
+| 工作台／看板 | 我的／团队待办切换、待办卡片、消息／最近记录、现有图表和跳转 | 审核数来自工单；客服、活动、提现、结算各按原队列，不混作本人审核任务 |
+| 客服工单 | 队列、详情、消息／附件、回复 | 回复按原业务变化状态；不添加任意手工改状态 |
+| 举报 | 列表、原因、目标证据、关联工单、成立／不成立及既有处置结果 | 不把成立写作作品通过；处罚对象与举报人区分；处置由工单内既有动作决定 |
+| 商品／活动／参与 | 现有新建、编辑、上下架、参与材料与审核 | 不增加旧协议不存在的活动资格／每日上限／分成字段 |
+| 财务／计价／账单 | 结算、沙箱提现决定、模型价格编辑、钱包／流水／执行详情 | 精确金额；提现始终标沙箱；不能将演示动作称真实付款 |
+| 邀请／兑换 | 邀请规则编辑启停、邀请码批量生成／暂停／恢复／删除、兑换码生成和下载 | 已用邀请码保护；CDK 仅保留已有生成能力，不凭空加历史 CRUD |
 
-## 原文件证据索引
+## 5. 审核联动按最新计划执行
 
-- `webapp2/src/views/ProductAdmin.vue`：原运营主导航与编辑动作。
-- `webapp2/src/components/admin/AdminDashboard.vue`：六视图、筛选与推流动作。
-- `webapp2/src/components/admin/AdminReviewWorkspace.vue`、`AdminWorkPreview.vue`：审查与发布工作区。
-- `webapp2/src/components/admin/AdminBetaAccounts.vue`：账号CSV、补录、批量停用、启用。
-- `webapp2/src/components/admin/AdminRegistrationInvites.vue`：邀请码生命周期。
-- `webapp2/src/components/admin/useAdminNavigation.ts`：原路由/返回/移动端行为。
-- `webapp2/src/services/admin-session.ts`、`product.ts`：会话隔离与写请求幂等。
-- `webapp2/src/views/ProviderAdmin.vue`：供应商/模型技术配置，移至服务管理端UI但仍调用Node后端。
-- `webapp2/src/views/ControlAdmin.vue`：能力/任务/动作技术页，同上。
+[WORK_ORDER_WORKFLOW_PLAN 第 13 节](../docs/WORK_ORDER_WORKFLOW_PLAN.md#13-统一工单接入与待办概览2026-11-20)已明确作品发布、创作者申请和举报统一进入工单，生成内容审核继续走工单。管理列表保留浏览入口；待处理项进入关联工单。mock 必须演示这条已确定链路，不以旧 2026-11-17 直接审核方式替代。
 
-上述旧文件路径均相对于 `/Users/markqin/xb-project/xyuno`。
+- 工作台「我的待办」对应当前管理员受派工单；「团队待办」按权限可见域，不是全站任意数据。
+- 作品发布、生成私有发放、创作者申请、举报四类分开显示。待配置、可领取是队列子集，不能重复相加；执行异常独立。
+- 流程有草稿与已发布版本；工单绑定版本后不随新版改变。未配置不默认通过。
+- 原通过／驳回、举报成立／不成立、检查项问题及解决、年龄分级、处置原因继续保留。
+- 本地演示只改变演示记录，不向真实 Client 发放、发布、下架或停用。既有两库及回执实现不在本轮重写。
+
+## 6. 统一组件和假数据边界
+
+`ListPage`、`ListPageHeader`、`ListPanel`、`FilterField`、`DataTable`、`TableText`、`TableActions` 和列设置直接使用 `@xinyuzhou/admin-ui`。分页沿用现 `ListPagination`。Dialog、RightDrawer、useCloseGuard 使用本应用 `components/shared/`，目前不属于共享包导出。复用现主题 token、字号、留白、按钮与字段布局；不另造用户端卡片广场。
+
+演示模式须显式选择，与真实模式的数据／凭据隔离。真实请求失败不得自动回落 mock。演示记录可以 localStorage 持久化，首次初始化后刷新不覆盖；同一对象在列表、详情、汇总、工单共用状态。提供重置时明确只重置演示数据并确认。mock 里的账号和口令是测试资料，不存真实管理凭据。
+
+本地全集可精确计算总条数与页数；真实接口仍用原 cursor 和返回字段，不能把演示分页方式带入真实接口。模拟保存、提交、错误、未知结果用于交互验证，不改变既有后端约束。
+
+所有新建或修改的 Dialog／Drawer：遮罩、X、Esc、取消共用关闭检查；只读／未改直接关闭；改回原值不提示；有修改提示「有未保存的修改，关闭后将放弃这些修改。」，按钮「继续编辑」「放弃修改」。继续编辑保留输入；放弃才重置。提交、上传、结果未知时限制关闭，保存成功主动关闭不提示。筛选分页、初始化不算修改。每批验证重新打开和焦点恢复。
+
+## 7. 验收记录与后续接口依据
+
+本轮已实现当前 22 个业务菜单的显式 mock 适配及核心交互，复用现有 `live` 页面，入口为 `npm run dev:demo`（5186），开关为 `VITE_BUSINESS_DEMO=1`。管理认证、管理账号目录、业务请求三个 API 边界显式选择演示实现；正式失败不回落 mock。仅演示 root 视角，不能据此声称真实多租户授权通过。
+
+| 验证 | 本轮结果 | 边界 |
+| --- | --- | --- |
+| Chromium 导航巡检 | 22 个业务模块＋系统信息，共 23 个导航入口，另检查消息中心；无页面异常、无三个业务 API 边界的后端请求 | 页面可访问不代表每个业务分支已完整验收 |
+| 经营操作浏览器 | 商品新增、关闭时继续编辑、保存读回通过 | 不是全部经营／财务状态流全验 |
+| 构建 | `npm run build:demo` 和 `npm run build` 均通过；正式产物未包含演示认证／产品适配 chunk | 演示输出 `.runtime/business-admin-demo/dist/`，正式输出应用 `dist/` |
+| 管理账号浏览器 | 密码登录、客户列表、个人资料继续编辑／保存／刷新重登后保留、创建管理员通过 | 短信和 Token 浏览器自动化加载超时，未记通过；其逻辑已有定向测试 |
+| 经营定向测试 | 2/2 通过 | 局部场景 |
+| 管理账号测试 | 新增 3 项＋既有 10 项通过 | 演示账号与既有回归，非真实短信／鉴权 |
+| 工单与统计 | 3 个测试文件 16 项及类型检查通过；390px 浏览器检查通过 | 演示数据与相关页面行为 |
+| 视觉检查 | 桌面／移动截图已复核，无整页横向溢出；Table／列宽、只读快照 Esc 关闭与焦点恢复已在 Chrome 检查 | 不能代替所有弹窗的完整关闭矩阵 |
+
+业务记录可在本浏览器持久化；短会话仅内存，刷新须重新登录。审核通过会更新演示发布状态，成功后可定位下一条本人待办；该下一条查询正式模式复用已有 API。热门卡片 Top 10 的 `cards_top`、工单租户过滤目前仅演示数据支持，真实后端字段／过滤继续后置。
+
+截图：[审核桌面](../docs/records/business-admin-demo-20261120/reviews-desktop.png)、[审核窄屏](../docs/records/business-admin-demo-20261120/reviews-mobile.png)。剩余范围是未覆盖失败分支、完整 Dialog／Drawer 关闭矩阵、多角色及真实后端环境，不宣称所有功能或交互全验。用户端误扩范围的代码、图和测试不计入交付。
+
+保留的既有依据：
+
+- [旧功能对照与已执行验收](docs/FUNCTIONAL_PARITY.md)：原 18 模块，不覆盖之后所有扩展。
+- [管理员认证与用户模块设计](../docs/ADMIN_AUTH_USERS_DESIGN.md)：账号来源、登录、凭据及安全边界；当前源码已增加业务端管理员账号页签，以实际入口与最新交付为准。
+- [审核工单与流程计划](../docs/WORK_ORDER_WORKFLOW_PLAN.md)：以第 13 节最新工单联动覆盖早期直审描述。
+- [原计划基线](docs/PLAN_BASELINE_20261120.md)：保留原接口映射和历史背景，不作为本轮当前阶段状态。
+- 当前源码入口：`src/app/navigation.ts`、`src/app/router.tsx`、`src/live/`。旧 xyuno 仅只读对照；不自动部署、提交、推送或合并。
