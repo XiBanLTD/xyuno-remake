@@ -74,8 +74,10 @@ export function WorkPreview({ row, module }: { row: Row; module: string }) {
   const cover = str(content.cover) || urls[str(content.imageId)];
   const publicationId =
     row.publication_id || (module === "publications" ? row.id : null);
+  const clientAddress = import.meta.env.VITE_CLIENT_APP_URL ??
+    (import.meta.env.DEV ? "http://127.0.0.1:18083/webapp2/" : "");
   const clientUrl = new URL(
-    import.meta.env.VITE_CLIENT_APP_URL || "/webapp2/",
+    clientAddress || "/webapp2/",
     window.location.origin,
   );
   clientUrl.hash =
@@ -88,7 +90,7 @@ export function WorkPreview({ row, module }: { row: Row; module: string }) {
   return (
     <div className="grid gap-5">
       {publicationId &&
-        import.meta.env.VITE_CLIENT_APP_URL &&
+        clientAddress &&
         ["http:", "https:"].includes(clientUrl.protocol) && (
           <a
             className="text-primary underline"
