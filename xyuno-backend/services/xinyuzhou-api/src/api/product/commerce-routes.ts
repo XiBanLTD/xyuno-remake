@@ -1,0 +1,22 @@
+const route = (methods: string, pattern: RegExp, method: string) => ({ methods: methods.split('|'), pattern, method });
+export const commerceRoutes = [
+    route('GET', /^\/commerce\/catalog$/, 'commerceCatalog'),
+    route('GET', /^\/commerce\/wallet$/, 'wallet'),
+    route('GET', /^\/commerce\/ledger$/, 'ledger'),
+    route('GET|POST', /^\/commerce\/orders$/, 'orders'),
+    route('POST', /^\/commerce\/orders\/([^/]+)\/pay-sandbox$/, 'orderPay'),
+    route('POST', /^\/commerce\/orders\/([^/]+)\/refund$/, 'orderRefund'),
+    route('GET', /^\/commerce\/memberships$/, 'memberships'),
+    route('GET|POST', /^\/commerce\/checkins$/, 'checkins'),
+    route('POST', /^\/commerce\/cdk\/redeem$/, 'cdkRedeem'),
+    route('GET', /^\/commerce\/inventory$/, 'inventory'),
+    route('POST', /^\/commerce\/inventory\/([^/]+)\/equip$/, 'equip'),
+    route('GET|POST', /^\/commerce\/withdrawals$/, 'withdrawals'),
+    route('GET', /^\/commerce\/earnings$/, 'earnings'),
+    route('GET', /^\/growth\/invite$/, 'invite'),
+    route('POST', /^\/growth\/invite\/bind$/, 'inviteBind'),
+    route('POST', /^\/growth\/invite\/claim$/, 'inviteClaim'),
+    route('GET', /^\/growth\/activities$/, 'activities'),
+    route('POST', /^\/growth\/activities\/([^/]+)\/join$/, 'activityJoin'),
+    route('POST', /^\/growth\/activities\/([^/]+)\/claim$/, 'activityClaim'),
+];

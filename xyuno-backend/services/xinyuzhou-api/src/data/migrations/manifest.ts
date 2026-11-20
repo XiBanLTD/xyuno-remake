@@ -1,0 +1,28 @@
+import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {controlSchema} from '../repositories/admin-control-schema.js';
+import type {Catalog} from './catalog.js';
+export type Component='core'|'email'|'billing'|'product'|'sessions'|'control';
+export interface Migration { component:string; version:number; checksum:string; statements:readonly string[]; baseline?:{catalog:Catalog;sourceSchema:string;tables:readonly string[]} }
+const read=(file:string)=>readFileSync(new URL('../../../backend/'+file,import.meta.url),'utf8');
+// Intentionally frozen legacy DDL and catalog. Add a new migration; never edit an applied version.
+const catalog=JSON.parse(read('migrations/0001-catalog.json')) as Catalog;
+export const components:readonly Component[]=['core','email','billing','product','sessions','control'];
+const source:Record<Component,string>={core:read('db/schema.sql'),email:read('auth/email-schema.sql'),billing:read('billing/002_billing.sql'),product:read('product/schema.sql'),sessions:read('migrations/0001-browser-sessions.sql'),control:controlSchema.join(';\n')};
+// Register real future SQL files here in version order; no schema push or implicit DDL diff.
+const increments:Partial<Record<Component,readonly {version:number;file:string}[]>>={email:[{version:2,file:'migrations/0002-local-email-accounts.sql'},{version:3,file:'migrations/0003-registration-invite-content.sql'}],sessions:[{version:2,file:'migrations/0002-local-browser-sessions.sql'}],product:[{version:2,file:'migrations/0002-local-account-ownership.sql'},{version:3,file:'migrations/0003-case-archive.sql'},{version:4,file:'migrations/0004-workflow-actions.sql'},{version:5,file:'migrations/0005-dashboard-snapshots.sql'},{version:6,file:'migrations/0006-content-measurements.sql'},{version:7,file:'migrations/0007-content-measurement-dimensions.sql'},{version:8,file:'migrations/0008-support-reviews.sql'}],core:[{version:2,file:'migrations/0002-account-contact-phones.sql'},{version:3,file:'migrations/0003-provider-observed-usage.sql'},{version:4,file:'migrations/0004-procurement.sql'},{version:5,file:'migrations/0005-account-beta.sql'},{version:6,file:'migrations/0006-gateway-token-observations.sql'}]};
+const expected=(component:Component):Catalog=>{
+ const schema=component==='billing'?'billing':'inventory',ddl=source[component];
+ const names=new Set([...ddl.matchAll(/(?:CREATE TABLE IF NOT EXISTS|ALTER TABLE)\s+(?:billing\.)?([a-z_][a-z0-9_]*)/g)].map(m=>m[1]));
+ const tables=catalog.tables.filter(t=>t.schema===schema&&names.has(t.name));
+ const fn=new Set([...ddl.matchAll(/CREATE(?: OR REPLACE)? FUNCTION\s+(?:billing\.)?([a-z_][a-z0-9_]*)/g)].map(m=>m[1]));
+ const sequences=catalog.sequences.filter(s=>s.schema===schema&&tables.some(t=>t.columns.some(c=>typeof c.default==='string'&&c.default.includes(String(s.name)))));
+ return {tables,functions:catalog.functions.filter(f=>f.schema===schema&&fn.has(String(f.name))),sequences};
+};
+export function componentMigrations(component:Component,schema:string):readonly Migration[]{
+ const baseline=expected(component),sourceSchema=component==='billing'?'billing':'inventory';
+ const text=source[component];
+ const statements=component==='control'?controlSchema: [component==='billing'&&schema!=='billing'?text.replace(/\bbilling(?=\.|;)/g,schema):text];
+ const first:Migration={component,version:1,checksum:createHash('sha256').update(text).update('\0').update(JSON.stringify(baseline)).digest('hex'),statements,baseline:{catalog:baseline,sourceSchema,tables:[...new Set([...text.matchAll(/CREATE TABLE IF NOT EXISTS\s+(?:billing\.)?([a-z_][a-z0-9_]*)/g)].map(m=>m[1]))]}};
+ return [first,...(increments[component]??[]).map(step=>{const text=read(step.file);return {component,version:step.version,checksum:createHash('sha256').update(text).digest('hex'),statements:[component==='billing'&&schema!=='billing'?text.replace(/\bbilling(?=\.|;)/g,schema):text]};})];
+}

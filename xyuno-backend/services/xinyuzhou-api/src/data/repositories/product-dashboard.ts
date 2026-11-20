@@ -1,0 +1,269 @@
+// Bind unvalidated legacy inputs and pre-serialized JSON without a column encoder.
+// Keep undefined as PostgreSQL NULL; typed values below are validated primitives only.
+import * as tables from '../schema/tables.js';
+import { withOrm, rowsResult } from '../orm.js';
+import { asc, desc, getTableColumns } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { sql, type SQL } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import type { PoolClient } from 'pg';
+import { Database, databaseError } from '../database.js';
+import { pgResult } from '../pg-results.js';
+import type { DashboardRepository, DashboardFilters, RangeArgs, OnlineRow, WorkMetricRow, WorkSource, WeightAudit, WorkTrend, FeatureStat, ActivityMetric, Cohort } from '../../business/ports/product-dashboard.js';
+function statement(source: string, values: readonly unknown[]): SQL { return sql.join(source.split(/(\$\d+)/g).map(part => /^\$\d+$/.test(part) ? sql `${sql.param(values[Number(part.slice(1)) - 1])}` : sql.raw(part)), sql.raw('')); }
+// Historical local board fixtures have their own tenant. Their synthetic global
+// snapshots have no tenant, but carry the seed's reserved record prefix.
+const demoTenant = 'local-board-demo';
+const dashboardTenant = (column: string) => `(${column} IS DISTINCT FROM '${demoTenant}' AND ($1::text IS NULL OR ${column}=$1))`;
+const realSnapshot = sql`${tables.dashboardOnlineSnapshots.id} NOT LIKE 'local-board-%' AND ${tables.dashboardOnlineSnapshots.tenant_id} IS DISTINCT FROM ${demoTenant}`;
+function filters(input: DashboardFilters) { const values: unknown[] = [input.scope], clauses = [dashboardTenant('a.tenant_id')]; const add = (clause: string, value: string) => { values.push(value); clauses.push(clause.replace('$N', '$' + values.length)); }; if (input.tenant)
+    add('a.tenant_id=$N', input.tenant); if (input.kind)
+    add('p.kind=$N', input.kind); if (input.moderation)
+    add('p.moderation_status=$N', input.moderation); if (input.tag)
+    add(`EXISTS (SELECT 1 FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(p.content->'tags')='array' THEN p.content->'tags' ELSE '[]'::jsonb END) t(value) WHERE t.value=$N)`, input.tag); if (input.author)
+    add(`strpos(lower(concat_ws(' ',p.account_id,p.author_name,a.display->>'name')),lower($N))>0`, input.author); if (input.workName)
+    add(`p.name ILIKE '%' || $N || '%'`, input.workName); return { values, where: clauses.join(' AND ') }; }
+export class PgDashboardRepository implements DashboardRepository {
+    constructor(private readonly connection: Database | PoolClient) { }
+    private query<T>(run: (orm: NodePgDatabase) => Promise<T>): Promise<T> { return withOrm(this.connection, run); }
+    private async run<T extends Record<string, unknown>>(query: SQL) { if (this.connection instanceof Database) {
+        const client = await this.connection.connect();
+        try {
+            return pgResult(await drizzle({ client }).execute<T>(query));
+        }
+        catch (error) {
+            throw databaseError(error, 'query');
+        }
+        finally {
+            client.release();
+        }
+    } return pgResult(await drizzle({ client: this.connection }).execute<T>(query)); }
+    recordUsage(values: [
+        id: string,
+        accountId: string | null,
+        tenant: string | null,
+        feature: string,
+        source: string,
+        result: string,
+        duration: number,
+        errorCode: string,
+        publicationId: unknown
+    ]) {
+        return this.query(async orm => orm.insert(tables.productUsageEvents).values({ id: values[0], account_id: values[1], tenant_id: values[2], feature: values[3], source: values[4], result: values[5], duration_ms: values[6], error_code: values[7], publication_id: sql`${sql.param(values[8])}` }).execute());
+    }
+    onlineSeries(values: RangeArgs) {
+        return this.query(async orm => rowsResult(await orm.select({ captured_at: tables.dashboardOnlineSnapshots.captured_at, logged_in_count: tables.dashboardOnlineSnapshots.logged_in_count, guest_count: tables.dashboardOnlineSnapshots.guest_count, active_sessions: tables.dashboardOnlineSnapshots.active_sessions, running_tasks: tables.dashboardOnlineSnapshots.running_tasks, voice_playing: tables.dashboardOnlineSnapshots.voice_playing }).from(tables.dashboardOnlineSnapshots).where(sql`${realSnapshot} AND ((${sql.param(values[0])}::text IS NULL AND ${tables.dashboardOnlineSnapshots.tenant_id} IS NULL) OR ${tables.dashboardOnlineSnapshots.tenant_id}=${sql.param(values[0])}) AND ${tables.dashboardOnlineSnapshots.captured_at} BETWEEN ${sql.param(values[1])} AND ${sql.param(values[2])}`).orderBy(asc(tables.dashboardOnlineSnapshots.captured_at))));
+    }
+    workRows(input: DashboardFilters, status: string, from: Date, to: Date) {
+        const f = filters(input);
+        f.values.push(status);
+        const statusParam = f.values.length;
+        return this.run<WorkMetricRow>(statement(`
+    SELECT p.id,p.name,p.kind,p.published_at,p.read_count,p.account_id AS author_id,
+      COALESCE(NULLIF(btrim(a.display->>'name'),''),NULLIF(btrim(p.author_name),''),p.account_id) AS author_label,
+      ARRAY(SELECT DISTINCT btrim(category #>> '{}')
+        FROM jsonb_array_elements(CASE WHEN jsonb_typeof(p.content->'categories')='array' THEN p.content->'categories' ELSE '[]'::jsonb END) category
+        WHERE jsonb_typeof(category)='string' AND btrim(category #>> '{}')<>'') AS categories,
+      COALESCE(w.turns,0)::integer AS conversation_turns,
+      COALESCE(l.likes,0)::integer AS likes,
+      COALESCE(k.collections,0)::integer AS collections,
+      COALESCE(x.multiplier_bps,10000)::integer AS multiplier_bps,
+      x.expires_at AS weight_expires_at
+    FROM shared_works p JOIN accounts a ON a.id=p.account_id
+    LEFT JOIN LATERAL (SELECT count(*)::integer AS turns FROM messages m JOIN conversations v ON v.id=m.conversation_id
+      WHERE m.active AND m.role='user' AND (v.work_id=p.source_work_id OR v.work_snapshot->>'publication_id'=p.id) AND m.created_at BETWEEN $${f.values.length + 1} AND $${f.values.length + 2}) w ON true
+    LEFT JOIN LATERAL (SELECT COALESCE(sum(like_count),0)::integer AS likes FROM product_likes WHERE target_type='publication' AND target_id=p.id) l ON true
+    LEFT JOIN LATERAL (SELECT count(*)::integer AS collections FROM product_collections WHERE publication_id=p.id) k ON true
+    LEFT JOIN publication_push_weights x ON x.publication_id=p.id AND (x.expires_at IS NULL OR x.expires_at>now())
+    WHERE ${f.where} AND (p.visibility IN ('public','unlisted') OR p.moderation_status='taken_down') AND p.moderation_status=$${statusParam}
+    ORDER BY p.id LIMIT 500`, [...f.values, from, to]));
+    }
+    workSources(values: [
+        ids: string[],
+        scope: string | null
+    ]) { return this.run<WorkSource>(statement(`SELECT publication_id,source,count(*)::integer AS count FROM product_usage_events WHERE tenant_id IS DISTINCT FROM '${demoTenant}' AND publication_id=ANY($1::text[]) AND ($2::text IS NULL OR tenant_id=$2) GROUP BY publication_id,source`, values)); }
+    weightAuditsForWorks(values: [
+        ids: string[]
+    ]) { return this.query(async orm => rowsResult(await orm.select({ publication_id: tables.dashboardWeightAudits.publication_id, action: tables.dashboardWeightAudits.action, old_multiplier_bps: tables.dashboardWeightAudits.old_multiplier_bps, new_multiplier_bps: tables.dashboardWeightAudits.new_multiplier_bps, reason: tables.dashboardWeightAudits.reason, created_at: tables.dashboardWeightAudits.created_at, actor_id: tables.dashboardWeightAudits.actor_id }).from(tables.dashboardWeightAudits).where(sql`${tables.dashboardWeightAudits.publication_id}=ANY(${sql.param(values[0])}::text[])`).orderBy(desc(tables.dashboardWeightAudits.created_at)))); }
+    workTrends(values: [
+        ids: string[]
+    ]) { return this.run<WorkTrend>(statement(`SELECT publication_id,date_trunc('day',created_at)::date::text AS day,count(*) FILTER (WHERE feature='conversation_turn')::integer AS conversation_turns,count(*) FILTER (WHERE feature='work_like')::integer AS likes,count(*) FILTER (WHERE feature='work_collection')::integer AS collections FROM product_usage_events WHERE tenant_id IS DISTINCT FROM '${demoTenant}' AND publication_id=ANY($1::text[]) AND created_at>now()-interval '7 days' GROUP BY publication_id,day ORDER BY day`, values)); }
+    onlineAggregates(values: RangeArgs) {
+        return this.query(async orm => rowsResult(await orm.select({ online_peak: sql<number>`COALESCE(max(${tables.dashboardOnlineSnapshots.logged_in_count}),0)::integer`.as("online_peak"), online_average: sql<string>`COALESCE(avg(${tables.dashboardOnlineSnapshots.logged_in_count}),0)::numeric`.as("online_average"), active_sessions: sql<string>`COALESCE(avg(${tables.dashboardOnlineSnapshots.active_sessions}),0)::numeric`.as("active_sessions") }).from(tables.dashboardOnlineSnapshots).where(sql`${realSnapshot} AND ((${sql.param(values[0])}::text IS NULL AND ${tables.dashboardOnlineSnapshots.tenant_id} IS NULL) OR ${tables.dashboardOnlineSnapshots.tenant_id}=${sql.param(values[0])}) AND ${tables.dashboardOnlineSnapshots.captured_at} BETWEEN ${sql.param(values[1])} AND ${sql.param(values[2])}`)));
+    }
+    userAggregates(values: RangeArgs) {
+        return this.run<{
+            new_users: number;
+            dau: number;
+            active_accounts: number;
+        }>(statement(`SELECT (SELECT count(*) FROM accounts WHERE ${dashboardTenant('tenant_id')} AND created_at BETWEEN $2 AND $3)::integer AS new_users,
+      (SELECT count(DISTINCT d.account_id) FROM account_activity_days d JOIN accounts aa ON aa.id=d.account_id WHERE ${dashboardTenant('aa.tenant_id')} AND d.day BETWEEN $2::date AND $3::date)::integer AS dau,
+      (SELECT count(*) FROM accounts WHERE ${dashboardTenant('tenant_id')} AND product_status='active')::integer AS active_accounts`, values));
+    }
+    usageAggregates(values: RangeArgs) {
+        return this.query(async orm => rowsResult(await orm.select({ calls: sql<number>`count(*)::integer`.as("calls"), successes: sql<number>`count(*) FILTER (WHERE ${tables.productUsageEvents.result}='success')::integer`.as("successes") }).from(tables.productUsageEvents).where(sql`${tables.productUsageEvents.tenant_id} IS DISTINCT FROM ${demoTenant} AND (${sql.param(values[0])}::text IS NULL OR ${tables.productUsageEvents.tenant_id}=${sql.param(values[0])}) AND ${tables.productUsageEvents.created_at} BETWEEN ${sql.param(values[1])} AND ${sql.param(values[2])}`)));
+    }
+    durationAggregates(values: RangeArgs) {
+        return this.query(async orm => rowsResult(await orm.select({ zero_one: sql<number>`count(*) FILTER (WHERE COALESCE(${alias(tables.accountActivity,"u").total_ms},0)<60000)::integer`.as("zero_one"), one_five: sql<number>`count(*) FILTER (WHERE ${alias(tables.accountActivity,"u").total_ms}>=60000 AND ${alias(tables.accountActivity,"u").total_ms}<300000)::integer`.as("one_five"), five_fifteen: sql<number>`count(*) FILTER (WHERE ${alias(tables.accountActivity,"u").total_ms}>=300000 AND ${alias(tables.accountActivity,"u").total_ms}<900000)::integer`.as("five_fifteen"), over_fifteen: sql<number>`count(*) FILTER (WHERE ${alias(tables.accountActivity,"u").total_ms}>=900000)::integer`.as("over_fifteen"), users: sql<number>`count(*)::integer`.as("users"), total_ms: sql<string>`COALESCE(avg(${alias(tables.accountActivity,"u").total_ms}),0)::numeric`.as("total_ms") }).from(alias(tables.accountActivity,"u")).innerJoin(alias(tables.accounts,"a"), sql`${alias(tables.accounts,"a").id}=${alias(tables.accountActivity,"u").account_id}`).where(sql`${alias(tables.accounts,"a").tenant_id} IS DISTINCT FROM ${demoTenant} AND (${sql.param(values[0])}::text IS NULL OR ${alias(tables.accounts,"a").tenant_id}=${sql.param(values[0])}) AND ${alias(tables.accountActivity,"u").last_active_at} BETWEEN ${sql.param(values[1])} AND ${sql.param(values[2])}`)));
+    }
+    topFeatures(values: RangeArgs) {
+        return this.run<{
+            feature: string;
+            calls: number;
+            users: number;
+        }>(statement(`SELECT feature,count(*)::integer AS calls,count(DISTINCT account_id)::integer AS users FROM product_usage_events
+      WHERE ${dashboardTenant('tenant_id')} AND created_at BETWEEN $2 AND $3 GROUP BY feature ORDER BY calls DESC LIMIT 5`, values));
+    }
+    funnelAccounts(values: RangeArgs) {
+        return this.query(async orm => rowsResult(await orm.select({ registered: sql<number>`count(*) FILTER (WHERE ${tables.accounts.created_at} BETWEEN ${sql.param(values[1])} AND ${sql.param(values[2])})::integer`.as("registered"), active: sql<number>`count(*) FILTER (WHERE ${tables.accounts.product_status}='active')::integer`.as("active") }).from(tables.accounts).where(sql`${tables.accounts.tenant_id} IS DISTINCT FROM ${demoTenant} AND (${sql.param(values[0])}::text IS NULL OR ${tables.accounts.tenant_id}=${sql.param(values[0])})`)));
+    }
+    topErrors(values: RangeArgs, codes: string[]) {
+        return this.run<{
+            error_code: string;
+            count: number;
+        }>(statement(`SELECT error_code,count(*)::integer AS count FROM product_usage_events WHERE ${dashboardTenant('tenant_id')}
+      AND result='failure' AND error_code=ANY($4::text[]) AND created_at BETWEEN $2 AND $3 GROUP BY error_code ORDER BY count DESC LIMIT 5`, [...values, codes]));
+    }
+    retention(values: RangeArgs) {
+        return this.run<{
+            registered: number;
+            retained: number;
+        }>(statement(`WITH cohort AS (SELECT a.id,date_trunc('day',a.created_at)::date AS day FROM accounts a WHERE ${dashboardTenant('a.tenant_id')} AND a.created_at BETWEEN $2 AND ($3::timestamptz - interval '1 day'))
+      SELECT count(*)::integer AS registered,count(*) FILTER (WHERE EXISTS (SELECT 1 FROM account_activity_days d WHERE d.account_id=cohort.id AND d.day=cohort.day+1))::integer AS retained FROM cohort`, values));
+    }
+    startedConversations(values: RangeArgs) { return this.query(async orm => rowsResult(await orm.select({ n: sql<number>`count(DISTINCT ${tables.productUsageEvents.account_id})::integer`.as("n") }).from(tables.productUsageEvents).where(sql`${tables.productUsageEvents.feature}='conversation_turn' AND ${tables.productUsageEvents.tenant_id} IS DISTINCT FROM ${demoTenant} AND (${sql.param(values[0])}::text IS NULL OR ${tables.productUsageEvents.tenant_id}=${sql.param(values[0])}) AND ${tables.productUsageEvents.created_at} BETWEEN ${sql.param(values[1])} AND ${sql.param(values[2])}`))); }
+    finishedConversations(values: RangeArgs) { return this.query(async orm => rowsResult(await orm.select({ n: sql<number>`count(DISTINCT ${tables.productUsageEvents.account_id})::integer`.as("n") }).from(tables.productUsageEvents).where(sql`${tables.productUsageEvents.feature}='conversation_turn' AND ${tables.productUsageEvents.result}='success' AND ${tables.productUsageEvents.tenant_id} IS DISTINCT FROM ${demoTenant} AND (${sql.param(values[0])}::text IS NULL OR ${tables.productUsageEvents.tenant_id}=${sql.param(values[0])}) AND ${tables.productUsageEvents.created_at} BETWEEN ${sql.param(values[1])} AND ${sql.param(values[2])}`))); }
+    taskStatuses(values: RangeArgs) {
+        return this.run<{
+            status: string;
+            count: number;
+        }>(statement(`SELECT j.status,count(*)::integer AS count FROM generation_jobs j JOIN accounts a ON a.id=j.account_id
+      WHERE ${dashboardTenant('a.tenant_id')} AND (j.status IN ('pending','running')
+        OR (j.status IN ('completed','failed','cancelled') AND j.updated_at BETWEEN $2 AND $3))
+      GROUP BY j.status`, values));
+    }
+    latencies(values: RangeArgs) {
+        return this.run<{
+            feature: string;
+            average_ms: number;
+            p95_ms: number;
+        }>(statement(`SELECT feature,round(avg(duration_ms))::integer AS average_ms,round(percentile_cont(.95) within group(order by duration_ms))::integer AS p95_ms
+      FROM product_usage_events WHERE ${dashboardTenant('tenant_id')} AND created_at BETWEEN $2 AND $3 GROUP BY feature ORDER BY p95_ms DESC LIMIT 20`, values));
+    }
+    errors(values: RangeArgs, codes: string[]) { return this.run<{
+        error_code: string;
+        count: number;
+    }>(statement(`SELECT error_code,count(*)::integer AS count FROM product_usage_events WHERE ${dashboardTenant('tenant_id')} AND result='failure' AND error_code=ANY($4::text[]) AND created_at BETWEEN $2 AND $3 GROUP BY error_code ORDER BY count DESC LIMIT 20`, [...values, codes])); }
+    featureStats(values: RangeArgs) {
+        return this.run<FeatureStat>(statement(`SELECT feature,count(*)::integer AS calls,count(DISTINCT account_id)::integer AS users,
+      count(*) FILTER (WHERE result='success')::integer AS successes,count(*) FILTER (WHERE result='failure')::integer AS failures,
+      count(*) FILTER (WHERE result='cancelled')::integer AS cancelled,round(avg(duration_ms))::integer AS average_ms
+      FROM product_usage_events WHERE ${dashboardTenant('tenant_id')} AND created_at BETWEEN $2 AND $3 GROUP BY feature`, values));
+    }
+    featureTrends(values: RangeArgs, bucket: 'hour' | 'day' | 'week') {
+        return this.run<{
+            bucket: Date;
+            feature: string;
+            calls: number;
+        }>(statement(`SELECT date_trunc('${bucket}',created_at) AS bucket,feature,count(*)::integer AS calls FROM product_usage_events
+      WHERE ${dashboardTenant('tenant_id')} AND created_at BETWEEN $2 AND $3 GROUP BY bucket,feature ORDER BY bucket`, values));
+    }
+    featureHeat(values: RangeArgs) {
+        return this.run<{
+            hour: number;
+            feature: string;
+            calls: number;
+        }>(statement(`SELECT extract(hour from created_at)::integer AS hour,feature,count(*)::integer AS calls FROM product_usage_events
+      WHERE ${dashboardTenant('tenant_id')} AND created_at BETWEEN $2 AND $3 GROUP BY hour,feature ORDER BY hour`, values));
+    }
+    featureErrors(values: RangeArgs, codes: string[]) { return this.run<{
+        feature: string;
+        error_code: string;
+        count: number;
+    }>(statement(`SELECT feature,error_code,count(*)::integer AS count FROM product_usage_events WHERE ${dashboardTenant('tenant_id')} AND result='failure' AND error_code=ANY($4::text[]) AND created_at BETWEEN $2 AND $3 GROUP BY feature,error_code ORDER BY count DESC`, [...values, codes])); }
+    activitySeries(values: RangeArgs, metric: 'dau' | 'wau' | 'mau', days: number) {
+        return this.run<ActivityMetric>(statement(`
+      WITH dates AS (SELECT generate_series(($2::timestamptz AT TIME ZONE 'Asia/Shanghai')::date,
+        ($3::timestamptz AT TIME ZONE 'Asia/Shanghai')::date, interval '1 day')::date AS day)
+      SELECT dates.day::text, count(DISTINCT a.id)::integer AS ${metric}
+      FROM dates LEFT JOIN account_activity_days d ON d.day BETWEEN dates.day-${days} AND dates.day AND d.active_ms>0
+      LEFT JOIN accounts a ON a.id=d.account_id AND ${dashboardTenant('a.tenant_id')}
+      GROUP BY dates.day ORDER BY dates.day`, values));
+    }
+    registrationSources(values: RangeArgs) { return this.run<{
+        source: string;
+        count: number;
+    }>(statement(`SELECT CASE WHEN m.created_by_admin THEN 'admin' ELSE COALESCE(a.registration_source,'unknown') END AS source,count(*)::integer AS count FROM accounts a LEFT JOIN account_management m ON m.account_id=a.id WHERE ${dashboardTenant('tenant_id')} AND created_at BETWEEN $2 AND $3 GROUP BY source ORDER BY count DESC`, values)); }
+    cohorts(values: RangeArgs) {
+        return this.run<Cohort>(statement(`WITH cohorts AS (SELECT a.id,(a.created_at AT TIME ZONE 'Asia/Shanghai')::date AS cohort FROM accounts a WHERE ${dashboardTenant('a.tenant_id')} AND a.created_at BETWEEN $2 AND $3)
+      SELECT c.cohort::text,count(*)::integer AS registered,
+        count(*) FILTER (WHERE EXISTS (SELECT 1 FROM account_activity_days d WHERE d.account_id=c.id AND d.day=c.cohort+1))::integer AS d1,
+        count(*) FILTER (WHERE EXISTS (SELECT 1 FROM account_activity_days d WHERE d.account_id=c.id AND d.day BETWEEN c.cohort+3 AND c.cohort+3))::integer AS d3,
+        count(*) FILTER (WHERE EXISTS (SELECT 1 FROM account_activity_days d WHERE d.account_id=c.id AND d.day=c.cohort+7))::integer AS d7,
+        count(*) FILTER (WHERE EXISTS (SELECT 1 FROM account_activity_days d WHERE d.account_id=c.id AND d.day=c.cohort+14))::integer AS d14,
+        count(*) FILTER (WHERE EXISTS (SELECT 1 FROM account_activity_days d WHERE d.account_id=c.id AND d.day=c.cohort+30))::integer AS d30
+      FROM cohorts c GROUP BY c.cohort ORDER BY c.cohort`, values));
+    }
+    segments(values: [
+        scope: string | null
+    ]) {
+        return this.run<{
+            segment: string;
+            count: number;
+        }>(statement(`SELECT CASE
+        WHEN COALESCE(u.total_ms,0)=0 THEN '未活跃'
+        WHEN u.total_ms<300000 THEN '尝鲜用户'
+        WHEN u.total_ms<1800000 THEN '轻度活跃'
+        WHEN u.total_ms<3600000 THEN '稳定活跃'
+        WHEN u.total_ms<7200000 THEN '高频活跃'
+        WHEN u.total_ms<18000000 THEN '重度活跃'
+        ELSE '核心用户' END AS segment,count(*)::integer AS count
+      FROM accounts a LEFT JOIN account_activity u ON u.account_id=a.id WHERE ${dashboardTenant('a.tenant_id')}
+      GROUP BY segment ORDER BY segment`, values));
+    }
+    recentWeightAudits(values: [
+        scope: string | null
+    ]) {
+        return this.query(async orm => rowsResult(await orm.select({ publication_id: tables.dashboardWeightAudits.publication_id, action: tables.dashboardWeightAudits.action, old_multiplier_bps: tables.dashboardWeightAudits.old_multiplier_bps, new_multiplier_bps: tables.dashboardWeightAudits.new_multiplier_bps, reason: tables.dashboardWeightAudits.reason, created_at: tables.dashboardWeightAudits.created_at, actor_id: tables.dashboardWeightAudits.actor_id }).from(tables.dashboardWeightAudits).where(sql`${tables.dashboardWeightAudits.tenant_id} IS DISTINCT FROM ${demoTenant} AND (${sql.param(values[0])}::text IS NULL OR ${tables.dashboardWeightAudits.tenant_id}=${sql.param(values[0])})`).orderBy(desc(tables.dashboardWeightAudits.created_at)).limit(100)));
+    }
+    lockPublication(values: [
+        id: string,
+        tenant: string | null
+    ]) {
+        return this.run<{
+            id: string;
+            account_id: string;
+            tenant_id: string;
+        }>(statement(`SELECT p.id,p.account_id,a.tenant_id FROM shared_works p JOIN accounts a ON a.id=p.account_id
+      WHERE p.id=$1 AND ($2::text IS NULL OR a.tenant_id=$2) FOR UPDATE OF p`, values));
+    }
+    recentBoost(values: [
+        id: string
+    ]) { return this.query(async orm => rowsResult(await orm.select({ "?column?": sql<number>`1` }).from(tables.dashboardWeightAudits).where(sql`${tables.dashboardWeightAudits.publication_id}=${sql.param(values[0])} AND ${tables.dashboardWeightAudits.action}='boost' AND ${tables.dashboardWeightAudits.created_at}>now()-interval '24 hours'`).limit(1))); }
+    lockWeight(values: [
+        id: string
+    ]) { return this.query(async orm => rowsResult(await orm.select({ multiplier_bps: sql<number>`CASE WHEN ${tables.publicationPushWeights.expires_at} IS NULL OR ${tables.publicationPushWeights.expires_at}>now() THEN ${tables.publicationPushWeights.multiplier_bps} ELSE 10000 END`.as("multiplier_bps") }).from(tables.publicationPushWeights).where(sql`${tables.publicationPushWeights.publication_id}=${sql.param(values[0])}`).for("update"))); }
+    saveWeight(values: [
+        id: string,
+        tenant: string,
+        multiplier: number,
+        expiresAt: Date | null,
+        reason: string,
+        actor: string
+    ]) {
+        return this.query(async orm => orm.insert(tables.publicationPushWeights).values({ publication_id: values[0], tenant_id: values[1], multiplier_bps: sql<number>`${sql.param(values[2])}`, expires_at: sql`${sql.param(values[3])}`, reason: values[4], updated_by: values[5] }).onConflictDoUpdate({ target: [tables.publicationPushWeights.publication_id], set: { multiplier_bps: sql<number>`${sql.param(values[2])}`, expires_at: sql`${sql.param(values[3])}`, reason: values[4], updated_by: values[5], updated_at: sql`now()` } }).execute());
+    }
+    auditWeight(values: [
+        id: string,
+        actor: string,
+        tenant: string,
+        publication: string,
+        action: string,
+        old: number,
+        multiplier: number,
+        reason: string
+    ]) {
+        return this.query(async orm => orm.insert(tables.dashboardWeightAudits).values({ id: values[0], actor_id: values[1], tenant_id: values[2], publication_id: values[3], action: values[4], old_multiplier_bps: sql<number>`${sql.param(values[5])}`, new_multiplier_bps: sql<number>`${sql.param(values[6])}`, reason: values[7] }).execute());
+    }
+}

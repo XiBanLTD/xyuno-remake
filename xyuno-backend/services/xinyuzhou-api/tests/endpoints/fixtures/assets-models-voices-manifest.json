@@ -1,0 +1,127 @@
+[
+  {
+    "method": "POST",
+    "path": "/api/v1/assets",
+    "domain": "assets"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/assets/:id",
+    "domain": "assets"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/assets/:id/content",
+    "domain": "assets"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/assets/:id",
+    "domain": "assets"
+  },
+  {
+    "method": "GET",
+    "path": "/admin/v1/providers",
+    "domain": "models"
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/providers",
+    "domain": "models"
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/v1/providers/:id",
+    "domain": "models"
+  },
+  {
+    "method": "GET",
+    "path": "/admin/v1/models",
+    "domain": "models"
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/models",
+    "domain": "models"
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/v1/models/:id",
+    "domain": "models"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/voices",
+    "domain": "voices"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/voices/capabilities",
+    "domain": "voices"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/voices/registrations",
+    "domain": "voices"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/voices/jobs/:id",
+    "domain": "voices"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/voices/registrations/:id",
+    "domain": "voices"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/voices/jobs/:id/cancel",
+    "domain": "voices"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/voices/jobs/:id/audio",
+    "domain": "voices"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/voices/jobs/:id/stream",
+    "domain": "voices"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/voices/:id/binding",
+    "domain": "voices"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/voices/:id/binding",
+    "domain": "voices"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/voices/:id/binding",
+    "domain": "voices"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/voices/:id/prepare",
+    "domain": "voices"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/voices/:id/preview",
+    "domain": "voices"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/voices/:id",
+    "domain": "voices"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/voices/tts",
+    "domain": "voices"
+  }
+]

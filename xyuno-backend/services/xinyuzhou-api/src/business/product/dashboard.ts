@@ -1,0 +1,318 @@
+import type { DashboardSpec } from '../ports/dashboard-snapshots.js';
+import { id } from './values.js';
+import { requireValue, text } from '../rules.js';
+import type { DashboardRepository, DashboardActor, DashboardQuery, DashboardRange, DashboardFilters, WorkMetricRow, WorkSource, WorkTrend, WeightAudit, UsageEvent } from '../ports/product-dashboard.js';
+export const DASHBOARD_FEATURES = [
+    ['session_progress', '会话进度'],
+    ['session_memory', '会话记忆'],
+    ['session_save', '会话存档'],
+    ['identity_mask', '身份面具'],
+    ['speaker_click', '声音小喇叭'],
+    ['conversation_turn', '对话轮次'],
+    ['regenerate', '重新生成'],
+    ['background_setting', '会话背景'],
+    ['inner_os', '内心 OS'],
+    ['work_view', '作品查看'],
+    ['work_like', '作品点赞'],
+    ['work_collection', '作品收藏'],
+    ['work_share', '作品分享'],
+];
+const featureNames: Record<string, string> = Object.fromEntries(DASHBOARD_FEATURES);
+// Only explicit product rules belong in the business dashboard.
+const businessFailureNames: Record<string, string> = {
+    insufficient_balance: '可用积分不足',
+    work_unavailable: '角色暂时无法对话',
+    youth_restricted: '内容受青少年模式限制',
+    save_limit_reached: '会话存档数量已达上限',
+    author_background_locked: '作者已锁定会话背景',
+    character_card_too_large: '角色卡内容超出字数限制',
+    share_too_large: '分享内容过长',
+    candidate_stale: '候选回复已失效',
+    conversation_busy: '当前会话正在生成或整理',
+    work_preview_changed: '作品设定已更新',
+    cast_unavailable: '角色未开放参演',
+    chapter_mapping_required: '当前章节需要重新选择',
+};
+const businessFailureCodes = Object.keys(businessFailureNames);
+const nameFailures = <T extends {error_code: string}>(items: T[]) =>
+    items.map(item => ({ ...item, label: businessFailureNames[item.error_code] }));
+type HeatedWork = WorkMetricRow & {
+    heat: number;
+    multiplier: number;
+};
+type HeatRank = { id: string; name: string; heat: number; work_count: number };
+function relatedRankings(works: HeatedWork[]) {
+    const authors = new Map<string, HeatRank>();
+    const genres = new Map<string, HeatRank>();
+    function add(group: Map<string, HeatRank>, id: string, name: string, heat: number) {
+        const entry = group.get(id);
+        if (entry) {
+            entry.heat += heat;
+            entry.work_count++;
+        } else {
+            group.set(id, { id, name, heat, work_count: 1 });
+        }
+    }
+    for (const work of works) {
+        add(authors, work.author_id, work.author_label, work.heat);
+        for (const category of work.categories) add(genres, category, category, work.heat);
+    }
+    const top = (group: Map<string, HeatRank>) => [...group.values()].sort((a, b) =>
+        b.heat - a.heat || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)).slice(0, 10);
+    return { authors_top: top(authors), genres_top: top(genres) };
+}
+const sourceNames = new Set(['conversation', 'discovery', 'studio', 'library', 'profile', 'system', 'unknown']);
+const featureNamesSet = new Set(Object.keys(featureNames));
+export async function recordUsage(repository: DashboardRepository, event: UsageEvent | undefined) {
+    if (!event?.feature || !featureNamesSet.has(event.feature))
+        return;
+    const duration = Math.max(0, Math.min(300000, Math.round(Number(event.duration_ms) || 0)));
+    const result = typeof event.result === 'string' && ['success', 'failure', 'cancelled'].includes(event.result) ? event.result : 'success';
+    const source = typeof event.source === 'string' && sourceNames.has(event.source) ? event.source : 'unknown';
+    const errorCode = typeof event.error_code === 'string' ? event.error_code.slice(0, 120) : '';
+    const account = event.account || {};
+    try {
+        await repository.recordUsage([id('usage'), account.id || null, account.tenant_id || null, event.feature, source, result, duration, errorCode, event.publication_id || null]);
+    }
+    catch {
+        // Telemetry must never change the business response or make a request fail.
+    }
+}
+function range(query: DashboardQuery): DashboardRange {
+    const value = query['range'] || '24h';
+    const now = Date.now();
+    if (['24h', '7d', '30d', '90d'].includes(value)) {
+        const hours = new Map([['24h', 24], ['7d', 168], ['30d', 720], ['90d', 2160]]).get(value)!;
+        return { value, from: new Date(now - hours * 3600000), to: new Date(now) };
+    }
+    requireValue(value === 'custom', 'invalid_range', '时间范围无效。');
+    const from = new Date(query['from'] || '');
+    const to = new Date(query['to'] || '');
+    requireValue(Number.isFinite(from.getTime()) && Number.isFinite(to.getTime()) && to > from, 'invalid_range', '自定义时间范围无效。');
+    return { value, from, to };
+}
+function dashboardFilters(query: DashboardQuery, scope: string | null): DashboardFilters {
+    const tenant = query['tenant_id'] || '';
+    const result: DashboardFilters = { scope };
+    if (scope === null && tenant)
+        result.tenant = text(tenant, 'tenant_id', 120, true);
+    const kind = query['kind'] || '';
+    if (kind)
+        result.kind = ['character', 'story'].includes(kind) ? kind : text(kind, '作品类型', 40, true);
+    const moderation = query['moderation_status'] || '';
+    if (moderation)
+        result.moderation = text(moderation, '审核状态', 40, true);
+    const tag = query['tag'] || '';
+    if (tag)
+        result.tag = text(tag, '标签', 80, true);
+    const author = query['author'] || '';
+    if (author)
+        result.author = text(author, '作者', 200, true);
+    const workName = query['push_q'] || '';
+    if (workName)
+        result.workName = text(workName, '作品名称', 200, true);
+    return result;
+}
+function tableRange(rangeValue: string) {
+    if (rangeValue === '24h')
+        return 'hour';
+    if (rangeValue === '7d')
+        return 'day';
+    if (rangeValue === '30d')
+        return 'day';
+    return 'week';
+}
+async function onlineSeries(repository: DashboardRepository, scope: string | null, r: DashboardRange, minutes: number | null = null) {
+    const from = minutes ? new Date(Math.max(+r.from, +r.to - minutes * 60000)) : r.from;
+    return (await repository.onlineSeries([scope, from, r.to])).rows;
+}
+async function workRows(repository: DashboardRepository, scope: string | null, r: DashboardRange, query: DashboardQuery) {
+    const f = dashboardFilters(query, scope);
+    const status = query['moderation_status'] || 'approved';
+    const rows = (await repository.workRows(f, status, r.from, r.to)).rows;
+    const normalize = (key: 'conversation_turns' | 'likes' | 'collections', row: WorkMetricRow) => {
+        const values = rows.map(x => Number(x[key] || 0)).sort((a, b) => a - b);
+        if (values.length <= 1)
+            return values.length ? 1 : 0;
+        const value = Number(row[key] || 0);
+        let index = 0;
+        while (index < values.length && values[index] <= value)
+            index++;
+        return index / values.length;
+    };
+    return rows.map(row => {
+        const age = Math.max(0, (Date.now() - new Date(row.published_at || Date.now()).getTime()) / 86400000);
+        const decay = Math.pow(0.5, age / 14);
+        const heat = Math.round((normalize('conversation_turns', row) * .45 + normalize('likes', row) * .3 + normalize('collections', row) * .25) * 100 * decay * Number(row.multiplier_bps || 10000) / 10000);
+        return { ...row, heat, multiplier: Number(row.multiplier_bps || 10000) / 10000 };
+    });
+}
+async function enrichWorkRows(repository: DashboardRepository, rows: HeatedWork[], scope: string | null) {
+    if (!rows.length)
+        return rows;
+    const ids = rows.map(x => x.id);
+    const [sources, audits, trends] = await Promise.all([
+        repository.workSources([ids, scope]),
+        repository.weightAuditsForWorks([ids]),
+        repository.workTrends([ids]),
+    ]);
+    return rows.map(({author_id, author_label, categories, ...row}) => ({ ...row,
+        interaction_sources: sources.rows.filter(x => x.publication_id === row.id),
+        weight_audits: audits.rows.filter(x => x.publication_id === row.id).slice(0, 3),
+        trend_7d: trends.rows.filter(x => x.publication_id === row.id),
+    }));
+}
+async function overview(repository: DashboardRepository, scope: string | null, r: DashboardRange, query: DashboardQuery) {
+    const online = await onlineSeries(repository, scope, r);
+    const [active, users, usage, durations, features, works, funnel, alerts, retention] = await Promise.all([
+        repository.onlineAggregates([scope, r.from, r.to]),
+        repository.userAggregates([scope, r.from, r.to]),
+        repository.usageAggregates([scope, r.from, r.to]),
+        repository.durationAggregates([scope, r.from, r.to]),
+        repository.topFeatures([scope, r.from, r.to]),
+        workRows(repository, scope, r, query),
+        repository.funnelAccounts([scope, r.from, r.to]),
+        repository.topErrors([scope, r.from, r.to], businessFailureCodes),
+        repository.retention([scope, r.from, r.to]),
+    ]);
+    const a = active.rows[0] || {}, u = users.rows[0] || {}, q = usage.rows[0] || {}, d = durations.rows[0] || {}, fn = funnel.rows[0] || {}, rt = retention.rows[0] || {};
+    const enrichedWorks = await enrichWorkRows(repository, works, scope);
+    const topWorks = enrichedWorks.sort((x, y) => y.heat - x.heat).slice(0, 10);
+    return {
+        range: r.value, refreshed_at: new Date().toISOString(), freshness: 'near_realtime',
+        period: { from: r.from.toISOString(), to: r.to.toISOString() },
+        kpi_samples: { d1_retention: Number(rt.registered || 0), api_success_rate: Number(q.calls || 0) },
+        kpis: { feature_calls: Number(q.calls || 0), online: online.at(-1)?.logged_in_count || 0, online_peak: Number(a.online_peak || 0), average_online_minutes: Number(d.total_ms || 0) / 60000, dau: Number(u.dau || 0), new_users: Number(u.new_users || 0), d1_retention: Number(rt.registered || 0) ? Number(rt.retained || 0) / Number(rt.registered) : 0, active_works: enrichedWorks.filter(x => x.conversation_turns > 0).length, api_success_rate: q.calls ? Number(q.successes || 0) / Number(q.calls) : 1 },
+        online_series: online, duration_buckets: [{ label: '0–1分钟', value: Number(d.zero_one || 0) }, { label: '1–5分钟', value: Number(d.one_five || 0) }, { label: '5–15分钟', value: Number(d.five_fifteen || 0) }, { label: '15分钟以上', value: Number(d.over_fifteen || 0) }],
+        feature_top: features.rows.map(x => ({ ...x, label: featureNames[x.feature] || x.feature })), works_top: topWorks,
+        ...relatedRankings(works),
+        funnel: [{ label: '注册', value: Number(fn.registered || 0) }, { label: '活跃', value: Number(fn.active || 0) }, { label: '开始会话', value: Number((await repository.startedConversations([scope, r.from, r.to])).rows[0]?.n || 0) }, { label: '完成对话', value: Number((await repository.finishedConversations([scope, r.from, r.to])).rows[0]?.n || 0) }],
+        alerts: nameFailures(alerts.rows),
+    };
+}
+async function realtime(repository: DashboardRepository, scope: string | null, r: DashboardRange) {
+    const [series, statuses, latency, failures] = await Promise.all([
+        onlineSeries(repository, scope, r, 60),
+        repository.taskStatuses([scope, r.from, r.to]),
+        repository.latencies([scope, r.from, r.to]),
+        repository.errors([scope, r.from, r.to], businessFailureCodes),
+    ]);
+    const latest = series.at(-1) || { logged_in_count: 0, guest_count: 0, active_sessions: 0, running_tasks: 0, voice_playing: 0 };
+    return { range: r.value, refreshed_at: new Date().toISOString(), online: latest, series, task_status: statuses.rows, latency: latency.rows.map(x => ({ ...x, label: featureNames[x.feature] || x.feature })), errors: nameFailures(failures.rows) };
+}
+async function features(repository: DashboardRepository, scope: string | null, r: DashboardRange) {
+    const [stats, trends, heat, errors] = await Promise.all([
+        repository.featureStats([scope, r.from, r.to]),
+        repository.featureTrends([scope, r.from, r.to], tableRange(r.value)),
+        repository.featureHeat([scope, r.from, r.to]),
+        repository.featureErrors([scope, r.from, r.to], businessFailureCodes),
+    ]);
+    return { range: r.value, refreshed_at: new Date().toISOString(), features: stats.rows.map(x => ({ ...x, label: featureNames[x.feature] || x.feature, success_rate: x.calls ? Number(x.successes) / Number(x.calls) : 1, failure_reasons: nameFailures(errors.rows.filter(e => e.feature === x.feature).slice(0, 5)) })), trends: trends.rows, heatmap: heat.rows };
+}
+async function users(repository: DashboardRepository, scope: string | null, r: DashboardRange) {
+    const [daily, wau, mau, sources, cohorts, segments] = await Promise.all([
+        repository.activitySeries([scope, r.from, r.to], 'dau', 0),
+        repository.activitySeries([scope, r.from, r.to], 'wau', 6),
+        repository.activitySeries([scope, r.from, r.to], 'mau', 29),
+        repository.registrationSources([scope, r.from, r.to]),
+        repository.cohorts([scope, r.from, r.to]),
+        repository.segments([scope]),
+    ]);
+    const last = daily.rows.at(-1)?.dau || 0;
+    const lastW = wau.rows.at(-1)?.wau || 0;
+    const lastM = mau.rows.at(-1)?.mau || 0;
+    return { range: r.value, refreshed_at: new Date().toISOString(), dau: daily.rows, wau: wau.rows, mau: mau.rows,
+        stickiness: lastM ? Number(last) / Number(lastM) : 0, sources: sources.rows,
+        cohorts: cohorts.rows.map(x => ({ ...x, ...Object.fromEntries([1, 3, 7, 14, 30].map(day => ['d' + day + '_rate', Date.now() < Date.parse(x.cohort + 'T00:00:00+08:00') + (day + 1) * 86400000 ? null : x.registered ? Number(x['d' + day]) / Number(x.registered) : null])) })),
+        segments: segments.rows, wau_latest: lastW, mau_latest: lastM };
+}
+export function dashboardSpec(actor: DashboardActor, tenant: string | null, input: DashboardQuery) {
+    requireValue(actor.role === 'superadmin' || (tenant && (!input.tenant_id || input.tenant_id === tenant)), 'permission_denied', '只能查看当前租户的数据。', 'forbidden');
+    const scope = actor.role === 'superadmin' && input.tenant_id ? text(input.tenant_id, 'tenant_id', 120, true) : tenant;
+    const window = range(input);
+    const view = input.view || 'overview';
+    requireValue(['overview', 'realtime', 'features', 'users', 'works', 'push'].includes(view), 'invalid_view', '数据看板页面不存在。', 'missing');
+    const query: DashboardQuery = { view, range: window.value };
+    if (window.value === 'custom') {
+        query.from = window.from.toISOString();
+        query.to = window.to.toISOString();
+    }
+    if (['overview', 'works', 'push'].includes(view)) {
+        dashboardFilters(input, scope);
+        for (const key of ['kind', 'moderation_status', 'tag', 'author', 'push_q']) {
+            if (input[key]) query[key] = input[key];
+        }
+    }
+    if (view === 'push' && input.push_page) query.push_page = input.push_page;
+    return {scope, query};
+}
+
+export async function dashboardRead(repository: DashboardRepository, { actor, query, tenant }: {
+    actor: DashboardActor; query: DashboardQuery; tenant: string | null;
+}) {
+    return calculateDashboard(repository, dashboardSpec(actor, tenant, query));
+}
+
+export async function calculateDashboard(repository: DashboardRepository, {scope, query}: DashboardSpec) {
+    const r = range(query);
+    const view = query.view;
+    if (view === 'overview')
+        return overview(repository, scope, r, query);
+    if (view === 'realtime')
+        return realtime(repository, scope, r);
+    if (view === 'features')
+        return features(repository, scope, r);
+    if (view === 'users')
+        return users(repository, scope, r);
+    if (view === 'works' || view === 'push') {
+        const rows = await enrichWorkRows(repository, await workRows(repository, scope, r, query), scope);
+        if (view === 'push') {
+            const audits = (await repository.recentWeightAudits([scope])).rows;
+            const sorted = rows.sort((a, b) => b.heat - a.heat);
+            const page = Math.max(1, Math.min(100000, Number.parseInt(query['push_page'] || '1', 10) || 1));
+            const pageSize = 20;
+            const start = (page - 1) * pageSize;
+            return { range: r.value, refreshed_at: new Date().toISOString(), works: sorted.slice(start, start + pageSize), push_page: page, push_page_size: pageSize, push_total: sorted.length, push_has_more: start + pageSize < sorted.length, can_write: true, audits };
+        }
+        return { range: r.value, refreshed_at: new Date().toISOString(), works: rows.sort((a, b) => b.heat - a.heat) };
+    }
+    requireValue(false, 'invalid_view', '数据看板页面不存在。', 'missing');
+}
+function writable(actor: DashboardActor) {
+    const permissions = new Set([...(Array.isArray(actor.permissions) ? actor.permissions : []), ...(Array.isArray(actor.capabilities) ? actor.capabilities : [])]);
+    requireValue(actor.role === 'dealer' || actor.role === 'superadmin' || permissions.has('product.push_weight.write'), 'permission_denied', '当前运营身份没有调节推流权重权限。', 'forbidden');
+}
+export async function dashboardWrite(repository: DashboardRepository, { actor, tenant, body }: {
+    actor: DashboardActor;
+    tenant: string | null;
+    body: Record<string, unknown>;
+}) {
+    writable(actor);
+    const ids = Array.isArray(body.publication_ids) ? [...new Set(body.publication_ids)] : [body.publication_id];
+    requireValue(ids.length >= 1 && ids.length <= 200 && ids.every(x => typeof x === 'string' && x.length > 0 && x.length <= 120), 'invalid_publications', '一次最多调整200个作品。');
+    const action = body.action || 'boost';
+    requireValue(typeof action === 'string' && ['boost', 'revoke'].includes(action), 'invalid_action', '权重操作无效。');
+    const reason = text(body.reason, 'reason', 2000, true).trim();
+    requireValue(reason.length > 0, 'reason_required', '请填写调整理由。');
+    const multiplier = action === 'revoke' ? 10000 : Number(body.multiplier_bps);
+    requireValue((action === 'revoke' ? [10000] : [15000, 20000, 25000, 30000]).includes(multiplier), 'invalid_multiplier', '倍率只能是1.5、2.0、2.5或3.0。');
+    let expiresAt = null;
+    if (action === 'boost') {
+        const expiry = body.expires_in || 'permanent';
+        requireValue(typeof expiry === 'string' && ['7d', '30d', 'permanent'].includes(expiry), 'invalid_expiry', '有效期只能是7日、30日或永久。');
+        if (expiry !== 'permanent')
+            expiresAt = new Date(Date.now() + (expiry === '7d' ? 7 : 30) * 86400000);
+    }
+    const result = [];
+    for (const publicationId of ids) {
+        const publication = (await repository.lockPublication([publicationId, tenant])).rows[0];
+        requireValue(publication, 'not_found', '作品不存在或不在当前运营范围内。', 'missing');
+        const recent = (await repository.recentBoost([publicationId])).rows.length;
+        requireValue(!recent || action === 'revoke', 'weight_cooldown', '同一作品加精后24小时内不能再次加精。', 'conflict');
+        const old = (await repository.lockWeight([publicationId])).rows[0]?.multiplier_bps || 10000;
+        await repository.saveWeight([publicationId, publication.tenant_id || tenant || '*', multiplier, expiresAt, reason, actor.id]);
+        await repository.auditWeight([id('weight'), actor.id, publication.tenant_id || tenant || '*', publicationId, action, old, multiplier, reason]);
+        result.push({ publication_id: publicationId, old_multiplier_bps: old, new_multiplier_bps: multiplier, expires_at: expiresAt });
+    }
+    return { items: result };
+}

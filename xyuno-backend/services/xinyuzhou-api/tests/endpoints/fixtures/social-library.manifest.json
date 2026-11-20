@@ -1,0 +1,217 @@
+[
+  {
+    "method": "GET",
+    "path": "/api/v1/social/users",
+    "domain": "social"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/social/relations",
+    "domain": "social"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/social/relations",
+    "domain": "social"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/social/relations/:id",
+    "domain": "social"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/social/friends/:id/accept",
+    "domain": "social"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/social/posts",
+    "domain": "social"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/social/posts",
+    "domain": "social"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/social/posts/:id",
+    "domain": "social"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/social/posts/:id/comments",
+    "domain": "social"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/social/posts/:id/comments",
+    "domain": "social"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/social/posts/:id/like",
+    "domain": "social"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/social/comments/:id",
+    "domain": "social"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/social/threads",
+    "domain": "social"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/social/threads",
+    "domain": "social"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/social/inbox",
+    "domain": "social"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/social/threads/:id",
+    "domain": "social"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/social/threads/:id",
+    "domain": "social"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/social/threads/:id/messages",
+    "domain": "social"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/social/threads/:id/messages",
+    "domain": "social"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/social/threads/:id/read",
+    "domain": "social"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/social/threads/:id/members",
+    "domain": "social"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/social/events",
+    "domain": "social"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/social/events/read",
+    "domain": "social"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/library/albums",
+    "domain": "library-catalog"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/library/albums",
+    "domain": "library-catalog"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/library/albums/:id",
+    "domain": "library-catalog"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/library/albums/:id",
+    "domain": "library-catalog"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/library/collections",
+    "domain": "library-catalog"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/library/collections",
+    "domain": "library-catalog"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/v1/library/collections/:id",
+    "domain": "library-catalog"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/v1/library/collections/:id",
+    "domain": "library-catalog"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/library/history",
+    "domain": "library-catalog"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/library/history",
+    "domain": "library-catalog"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/library/likes",
+    "domain": "library-catalog"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/catalog/works",
+    "domain": "library-catalog"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/catalog/tags",
+    "domain": "library-catalog"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/catalog/works/status",
+    "domain": "library-catalog"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/catalog/works/:id/view",
+    "domain": "library-catalog"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/catalog/works/:id/interaction",
+    "domain": "library-catalog"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/catalog/works/:id/like",
+    "domain": "library-catalog"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/catalog/works/:id/comments",
+    "domain": "library-catalog"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/catalog/works/:id/comments",
+    "domain": "library-catalog"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/authors/:id",
+    "domain": "library-catalog"
+  }
+]

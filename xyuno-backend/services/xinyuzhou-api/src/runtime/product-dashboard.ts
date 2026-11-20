@@ -1,0 +1,12 @@
+import type { PoolClient } from 'pg';
+import type { Database } from '../data/database.js';
+import { PgDashboardRepository } from '../data/repositories/product-dashboard.js';
+import { recordUsage as usage } from '../business/product/dashboard.js';
+import type { UsageEvent } from '../business/ports/product-dashboard.js';
+import { DashboardController, type DashboardReadRequest, type DashboardWriteRequest } from '../api/product/dashboard.js';
+import { legacyAsync } from '../api/failures.js';
+export { DASHBOARD_FEATURES } from '../business/product/dashboard.js';
+export { featureForPath, usageSource } from '../api/product/usage.js';
+export const recordUsage = (connection: Database | PoolClient, event: UsageEvent | undefined) => usage(new PgDashboardRepository(connection), event);
+export const dashboardRead = (connection: Database | PoolClient, input: DashboardReadRequest) => legacyAsync(() => new DashboardController(new PgDashboardRepository(connection)).read(input));
+export const dashboardWrite = (connection: Database | PoolClient, input: DashboardWriteRequest) => legacyAsync(() => new DashboardController(new PgDashboardRepository(connection)).write(input));

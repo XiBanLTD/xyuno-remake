@@ -1,0 +1,41 @@
+import express from 'express';
+import { accessLog } from './middleware/access-log.js';
+import { json, prepareHttpRequest, sendFailure, type PreparedRequest } from './middleware/http-request.js';
+import type { Response } from 'express';
+import type { BusinessHttpPort, IdentifyHttpFailure } from './business-http-port.js';
+import type { HttpRole } from './route-policy.js';
+
+function accepted(result: unknown): boolean {
+  return typeof result === 'object' && result !== null && 'task_id' in result && !!result.task_id &&
+    'status' in result && (result.status === 'pending' || result.status === 'running');
+}
+export function createHttpApp(business: Pick<BusinessHttpPort, 'health' | 'route'>, identifyFailure: IdentifyHttpFailure, role: HttpRole = 'legacy', isDraining: () => boolean = () => false) {
+  const app = express();
+  app.disable('x-powered-by');
+  app.disable('etag');
+  app.set('trust proxy', false);
+  app.set('query parser', false);
+  if (role === 'client' || role === 'business-admin') app.use(accessLog(role));
+  app.use(prepareHttpRequest(role, business, isDraining, identifyFailure));
+  // A terminal middleware preserves exact method/path routing during the domain
+  // migration: Express must not auto-answer HEAD/OPTIONS or normalize paths.
+  app.use(async (req, res: Response<unknown, PreparedRequest>) => {
+    try {
+      const result = await business.route(req, res.locals.url, res.locals.body, res);
+      if (res.writableEnded || res.destroyed) return;
+      if (Buffer.isBuffer(result)) {
+        res.writeHead(200, { 'Content-Type': 'image/webp', 'Content-Length': result.length,
+          'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
+          'Cross-Origin-Resource-Policy': 'same-origin' });
+        res.end(result); return;
+      }
+      const status = req.method === 'POST' && accepted(result) ? 202 : 200;
+      return json(res, status, role === 'business-admin'
+        ? { code: 'ok', data: result ?? null, message: status === 202 ? '已受理' : '成功' }
+        : result);
+    } catch (error) {
+      return sendFailure(res, error, identifyFailure, role);
+    }
+  });
+  return app;
+}

@@ -1,0 +1,488 @@
+import type { Snapshot, WorkContent } from './works.js';
+export interface AdminActor {
+    id: string;
+    role: string;
+    tenant_id?: string | null;
+    permissions?: unknown;
+    capabilities?: unknown;
+}
+export type AdminQuery = Readonly<Record<string, string | null>>;
+export type AdminResult = Record<string, unknown>;
+export interface AdminId extends Record<string, unknown> {
+    id: string;
+}
+export interface AdminBillingAccount extends AdminId {
+    tenant_id: string;
+    upstream_user_id: string | null;
+    display: unknown;
+}
+export interface AdminAsset extends AdminId {
+    object_key: string;
+    width: number;
+    height: number;
+}
+export interface AdminPublication extends AdminId {
+    account_id: string;
+    kind: string;
+    name: string;
+    content: WorkContent;
+    visibility: string;
+    moderation_status: string;
+    revision: number;
+}
+export interface AdminPreview {
+    id?: string;
+    account_id?: string;
+    snapshot?: {
+        content?: WorkContent;
+    };
+}
+export interface AdminBase extends AdminId {
+    account_id: string;
+    tenant_id: string;
+    upstream_user_id: string | null;
+    status: string;
+}
+export interface AdminReview extends AdminBase {
+    publication_id: string;
+    snapshot: Snapshot;
+    requested_visibility: string;
+}
+export interface AdminCreator extends AdminBase {
+}
+export interface AdminReport extends AdminBase {
+    target_revision: number|null;
+    target_review_id: string|null;
+    target_account_id: string;
+    target_type: string;
+    target_id: string;
+}
+export interface AdminTicket extends AdminId {
+    account_id: string; tenant_id: string; status: string;
+    operator_read_at: Date | string | null;
+    is_read: boolean;
+    cursor_created_at: string;
+}
+export interface AdminWithdrawal extends AdminBase {
+    amount: string | number;
+}
+export interface AdminEarning extends AdminWithdrawal {
+    available_at: Date | string;
+    order_id: string;
+}
+export interface AdminParticipation extends AdminBase {
+    review_status: string;
+}
+export interface AdminResources {
+    reviews: AdminReview;
+    creators: AdminCreator;
+    reports: AdminReport;
+    tickets: AdminTicket;
+    withdrawals: AdminWithdrawal;
+    participations: AdminParticipation;
+    earnings: AdminEarning;
+}
+export type AdminResource = keyof AdminResources;
+export type AdminOwned<R extends AdminResource> = AdminResources[R];
+// List queries select x.*, account name and tenant; they do not select upstream identity.
+export interface AdminResourceRow extends AdminId { account_name: string | null; tenant_id: string; account_id?: string; snapshot?: {content?: WorkContent}; }
+export interface AdminHandleRequest {
+    replayOnly?: boolean;
+    expectedCaseAttempt?: string;
+    actor: AdminActor;
+    method: string;
+    path: string;
+    query: AdminQuery;
+    body?: unknown;
+    requestId?: unknown;
+}
+export interface AdminReadRequest {
+    actor: AdminActor;
+    path: string;
+    query: AdminQuery;
+    tenant: string | null;
+}
+export interface AdminWriteRequest {
+    expectedCaseAttempt?: string;
+    actor: AdminActor;
+    path: string;
+    body: unknown;
+    tenant: string | null;
+    method: string;
+}
+export interface AdminBilling {
+    wallet(account: AdminBillingAccount, options: Record<string, never>): Promise<unknown>;
+    entries(account: AdminBillingAccount, options: {
+        limit: number;
+        cursor?: string;
+    }): Promise<unknown>;
+    prices(options: Record<string, never>): Promise<AdminResult>;
+    setPrice(model: unknown, price: Record<string, unknown>, actor: AdminActor, options: Record<string, never>): Promise<AdminResult>;
+    credit(account: {
+        id: string;
+        tenant_id: string;
+        upstream_user_id: string | null;
+    }, options: {
+        operationId: string;
+        amount: number;
+        reason: string;
+    }): Promise<unknown>;
+}
+export interface AdminScope {
+    repository: AdminOperationsRepository;
+    requireBilling(): Promise<AdminBilling>;
+    event(account: string, type: string, resource: string, payload: Record<string, unknown>): Promise<unknown>;
+    assets?: {
+        storage?: {
+            sign(key: string): Promise<string>;
+        };
+        references(account: {
+            id: string;
+            tenant_id: string;
+            upstream_user_id: string | null;
+        }, kind: string, id: string, content: WorkContent, options: {
+            publication: boolean;
+        }): Promise<unknown>;
+    };
+    related: {
+        dashboardSettings(actor: AdminActor): Promise<AdminResult>;
+        changeDashboardSettings(actor: AdminActor, body: Record<string, unknown>): Promise<AdminResult>;
+        dashboardRead(input: Omit<AdminReadRequest, 'path'>): Promise<AdminResult>;
+        dashboardWrite(input: Omit<AdminWriteRequest, 'method'>): Promise<AdminResult>;
+        accountsRead(input: {
+            parts: string[];
+            query: AdminQuery;
+            tenant: string | null;
+        }): Promise<AdminResult>;
+        accountsWrite(input: Omit<AdminWriteRequest, 'path'> & {
+            parts: string[];
+        }): Promise<AdminResult>;
+        changeAccountStatus(actor: AdminActor, target: {
+            id: string;
+            tenant_id: string;
+            product_status: string;
+        }, status: string, reason: unknown): Promise<unknown>;
+        invitePolicy(tenant: string): Promise<AdminResult>;
+        capabilities(): AdminResult;
+        adminCatalog(input: Omit<AdminWriteRequest, 'path'> & {
+            resource: string;
+        }): Promise<AdminResult>;
+        adminActivity(input: Omit<AdminWriteRequest, 'path'> & {
+            resource: string;
+        }): Promise<AdminResult>;
+    };
+}
+export interface AdminUnitOfWork {
+    transaction<T>(run: (scope: AdminScope) => Promise<T>, options?: {readOnlySnapshot: boolean}): Promise<T>;
+    fingerprint(input: unknown): string;
+}
+export interface AdminOperationsRepository {
+    statistics: import('./data-statistics.js').StatisticsRepository;
+    lockGeneration(id:string,tenant:string|null):Promise<{id:string;account_id:string;status:string;product_status:string;has_output:boolean}|undefined>;
+    decideGeneration(id:string,status:string,reason:string,actor:string):Promise<AdminId>;
+    creatorAttempt(id: string): Promise<string>;
+    auditDetailed(values: [
+        id: string,
+        actor: string,
+        tenant: string | null,
+        action: string,
+        resource: string | null,
+        details: string
+    ]): Promise<{
+        rows: Record<string, unknown>[];
+    }>;
+    lockOperator(values: [
+        key: string
+    ]): Promise<{
+        rows: Record<string, unknown>[];
+    }>;
+    replay(values: [
+        actor: string,
+        request: string
+    ]): Promise<{
+        rows: {
+            fingerprint: string;
+            result: AdminResult;
+        }[];
+    }>;
+    audit(values: [
+        id: string,
+        actor: string,
+        tenant: string,
+        action: string,
+        resource: unknown
+    ]): Promise<{
+        rows: Record<string, unknown>[];
+    }>;
+    saveReplay(values: [
+        actor: string,
+        request: string,
+        hash: string,
+        result: string
+    ]): Promise<{
+        rows: Record<string, unknown>[];
+    }>;
+    owned<R extends AdminResource>(values: [
+        resource: string,
+        tenant: string | null
+    ], resourceKind: R): Promise<{
+        rows: AdminOwned<R>[];
+    }>;
+    contentAssets(records: {id:string;account_id:string}[]): Promise<(AdminAsset & {resource_id:string;bytes:number})[]>;
+    reviewAssets(values: [
+        ids: string[],
+        account: string,
+        id: string
+    ]): Promise<{
+        rows: AdminAsset[];
+    }>;
+    publications(values: [
+        tenant: string | null,
+        id: string,
+        cursor: string,
+        status: string,
+        search: string,
+        limit: number
+    ]): Promise<{
+        rows: AdminPublication[];
+    }>;
+    billingRoutes(tenant: string | null): Promise<{rows: {model: string; channel: string; enabled: boolean}[]}>;
+    modelUsage(filter: {
+        tenant: string | null; user: string; model: string; cursor: string; entry: string; limit: number;
+        request: string; channel: string; status: string; dateFrom: string; dateTo: string;
+    }): Promise<{ rows: AdminId[] }>;
+    billingAccount(values: [
+        id: string,
+        tenant: string | null
+    ]): Promise<{
+        rows: AdminBillingAccount[];
+    }>;
+    executions(values: [
+        tenant: string,
+        user: string,
+        cursor: string,
+        limit: number
+    ]): Promise<{
+        rows: AdminId[];
+    }>;
+    tickets(values: [
+        tenant: string | null,
+        limit: number,
+        read: boolean | null,
+        created: string | null,
+        id: string | null,
+        status: string
+    ]): Promise<{
+        rows: AdminTicket[];
+    }>;
+    ticketAsset(values: [
+        id: string,
+        ticket: string
+    ]): Promise<{
+        rows: AdminAsset[];
+    }>;
+    pendingOperations(tenant:string|null):Promise<{tickets:number;earnings:number;withdrawals:number;participations:number}>;
+    countResources(values: [
+        tenant: string | null
+    ], resourceKind: AdminResource): Promise<{
+        rows: {
+            n: number;
+        }[];
+    }>;
+    markTicketRead(values: [
+        id: string
+    ]): Promise<{
+        rows: Record<string, unknown>[];
+    }>;
+    ticketMessages(values: [
+        id: string
+    ]): Promise<{
+        rows: AdminId[];
+    }>;
+    listResources(values: [
+        tenant: string | null,
+        cursor: string,
+        status: string,
+        limit: number,
+        ...search: string[]
+    ], resourceKind: AdminResource): Promise<{
+        rows: AdminResourceRow[];
+    }>;
+    activitiesOrCatalog(values: [
+        tenant: string | null,
+        cursor: string,
+        limit: number
+    ], resourceKind: 'activities' | 'catalog'): Promise<{
+        rows: AdminId[];
+    }>;
+    publicationStats(values: [
+        id: string,
+        tenant: string | null
+    ]): Promise<{
+        rows: {
+            id: string;
+            likes: string;
+            conversation_turns: number;
+            collections: number;
+            heat: number;
+        }[];
+    }>;
+    invitePolicyRecords(tenant: string | null, filter: string, cursor: string, limit: number): Promise<{ total: number; rows: { tenant_id: string; bind_reward: string; conversation_reward: string; enabled: boolean; revision: number; updated_at: Date }[] }>;
+    saveInvitePolicy(values: [
+        tenant: string,
+        bind: number,
+        conversation: number,
+        enabled: boolean,
+        actor: string
+    ], createOnly?: boolean): Promise<{ rows: {tenant_id:string;revision:number;bind_reward:string;conversation_reward:string;enabled:boolean;updated_by:string;updated_at:Date}[] }>;
+    decideParticipation(values: [
+        id: string,
+        status: unknown,
+        reason: unknown,
+        actor: string
+    ]): Promise<{ rows: Pick<AdminParticipation,'id'|'account_id'|'review_status'>[] }>;
+    earningOrder(values: [
+        id: string,
+        tenant: string | null
+    ]): Promise<{
+        rows: {
+            order_id: string;
+        }[];
+    }>;
+    lockOrder(values: [
+        id: string
+    ]): Promise<{
+        rows: {
+            status: string;
+        }[];
+    }>;
+    settleEarning(values: [
+        id: string
+    ]): Promise<{ rows: Pick<AdminEarning,'id'|'account_id'|'status'|'amount'|'available_at'|'order_id'>[] }>;
+    decideCreator(values: [
+        id: string,
+        status: unknown,
+        reason: unknown,
+        actor: string
+    ]): Promise<{ rows: Pick<AdminCreator,'id'|'account_id'|'status'>[] }>;
+    lockAccount(values: [
+        id: string
+    ]): Promise<{
+        rows: {
+            id: string;
+            tenant_id: string;
+            product_status: string;
+        }[];
+    }>;
+    hideReportedVersion(reportId:string, targetId:string, targetType:'post'|'comment'):Promise<boolean>;
+    pendingPublicationReview(publicationId:string):Promise<string|null>;
+    hideReported(values: [
+        id: string
+    ], targetType: string): Promise<{
+        rows: Record<string, unknown>[];
+    }>;
+    resolveReport(values: [
+        id: string,
+        resolution: unknown,
+        actor: string,
+        conclusion?:unknown,
+        disposition?:unknown
+    ]): Promise<{ rows: Pick<AdminReport,'id'|'account_id'|'status'|'target_account_id'|'target_type'|'target_id'>[] }>;
+    replyTicket(values: [
+        id: string,
+        ticket: string,
+        actor: string,
+        text: unknown
+    ]): Promise<{
+        rows: AdminId[];
+    }>;
+    archiveTicket(id:string, conclusion?:string):Promise<string|null>;
+    closeReviewedTicket(id:string):Promise<void>;
+    answerTicket(values: [
+        id: string
+    ]): Promise<{
+        rows: Record<string, unknown>[];
+    }>;
+    decideWithdrawal(values: [
+        id: string,
+        status: string,
+        reason: unknown,
+        actor: string
+    ]): Promise<{ rows: Pick<AdminWithdrawal,'id'|'account_id'|'status'|'amount'>[] }>;
+    createCdk(values: [
+        id: string,
+        tenant: string,
+        hash: string,
+        amount: unknown,
+        uses: unknown,
+        expires: Date | null
+    ]): Promise<{
+        rows: AdminId[];
+    }>;
+    lockPublication(values: [
+        id: string,
+        tenant: string | null
+    ]): Promise<{
+        rows: AdminPublication[];
+    }>;
+    cancelReviews(values: [
+        id: string,
+        reason: string,
+        actor: string
+    ]): Promise<{
+        rows: AdminId[];
+    }>;
+    deleteReviewReferences(values: [
+        account: string,
+        ids: string[]
+    ]): Promise<{
+        rows: Record<string, unknown>[];
+    }>;
+    withdrawPublication(values: [
+        id: string
+    ]): Promise<{
+        rows: AdminPublication[];
+    }>;
+    locateReview(values: [
+        id: string,
+        tenant: string | null
+    ]): Promise<{
+        rows: {
+            publication_id: string;
+            account_id: string;
+        }[];
+    }>;
+    lockReviewPublication(values: [
+        id: string,
+        account: string
+    ]): Promise<{
+        rows: AdminId[];
+    }>;
+    approvePublication(values: [
+        id: string,
+        kind: string | undefined,
+        name: string | undefined,
+        content: string,
+        visibility: string,
+        rating: string
+    ]): Promise<{
+        rows: Record<string, unknown>[];
+    }>;
+    rejectPublication(values: [
+        id: string
+    ]): Promise<{
+        rows: Record<string, unknown>[];
+    }>;
+    deleteReviewReference(values: [
+        account: string,
+        id: string
+    ]): Promise<{
+        rows: Record<string, unknown>[];
+    }>;
+    decideReview(values: [
+        id: string,
+        status: unknown,
+        reason: unknown,
+        actor: string
+    ]): Promise<{ rows: Pick<AdminReview,'id'|'account_id'|'status'|'publication_id'|'snapshot'|'requested_visibility'>[] }>;
+}

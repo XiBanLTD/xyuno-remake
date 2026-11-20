@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {Database} from '../../src/data/database.js';
+import {importWorkspace,exportWorkspace} from '../../src/runtime/workspace.js';
+import {temporaryPostgres} from '../helpers/postgres.mjs';
+
+test('workspace import preserves immutable source, token scope, snapshots, pending messages and export isolation',async t=>{
+ const postgres=temporaryPostgres(),db=new Database(postgres.config,'workspace_migration');
+ t.after(async()=>{await db.close();postgres.close();});await db.migrate();
+ await db.query("INSERT INTO accounts(id,tenant_id,upstream_user_id) VALUES('alice','tenant','alice'),('bob','tenant','bob')");
+ const account={id:'alice',tokenHash:'a'.repeat(64)};
+ const state={version:2,roles:[{id:'role',name:'角色',identity:'现在的设定',opening:'开场',variables:{trust:{type:'integer',default:1,min:0,max:10}}},{id:4,name:null}],stories:[{id:'story',name:'故事',castIds:['role','missing']}],masks:[{id:'mask',name:'自设',description:'描述'}],sessions:[{id:'session',kind:'character',contentId:'role',maskId:'mask',title:'历史标题',prompt:'会话冻结设定',pending:'request-pending',summary:'覆盖第一条',checkpoint:1,messages:[{id:'m1',role:'user',text:'旧消息',stateSnapshot:{variables:{trust:3}}},{id:'m2',role:'assistant',text:'未确认内容',requestId:'request-pending'},{id:'invalid',role:'system',text:'不导入'}]},{id:'orphan',contentId:'missing',messages:[]}],memories:[{id:'mem',roleId:'role',text:'记忆',sourceMessageIds:['m1','unknown']},{id:'orphan-memory',roleId:'absent',text:'孤儿'}],profile:{name:'原资料'},preferences:{theme:'dark'},collections:[{contentId:'role'}]};
+ const source={state,revision:7};
+ const report=await db.transaction(c=>importWorkspace(c,account,source));
+ assert.deepEqual(report.counts,{works:2,personas:1,conversations:2,messages:2,memories:1,summaries:1});
+ assert.equal(report.source_revision,7);
+ assert.deepEqual(report.unresolved.map(x=>x.reason),['invalid_work','missing_cast','unconfirmed_legacy_request','invalid_message','missing_work_preserved_snapshot','no_matching_conversation']);
+ assert.deepEqual(await db.transaction(c=>importWorkspace(c,account,source)),report);
+ await assert.rejects(db.transaction(c=>importWorkspace(c,account,{state:{...state,profile:{name:'changed'}},revision:8})),{code:'migration_source_changed',status:409});
+ const snapshot=(await db.query('SELECT snapshot FROM migration_snapshots WHERE account_id=$1',[account.id])).rows[0].snapshot;
+ assert.deepEqual(snapshot,state);
+ const conversationId=report.mapping.sessions.session;
+ const stored=(await db.query('SELECT work_snapshot FROM conversations WHERE id=$1',[conversationId])).rows[0].work_snapshot;
+ assert.equal(stored.content.identity,'会话冻结设定');
+ assert.deepEqual((await db.query('SELECT data FROM conversation_states WHERE conversation_id=$1',[conversationId])).rows[0].data,{variables:{trust:3}});
+ const exported=await exportWorkspace(db,account.id);
+ assert.deepEqual(Object.keys(exported.account).sort(),['account_id','display','preferences','revision']);
+ assert.equal(exported.works.length,2);assert.equal(exported.personas.length,1);
+ const session=exported.conversations.find(c=>c.id===conversationId);
+ assert.equal(session.recent_messages.length,1);assert.equal(session.recent_messages[0].content,'旧消息');
+ assert.deepEqual(session.memories[0].source_message_ids,[report.mapping.messages.session.m1]);
+ assert.equal(session.summary.covered_through_seq,1);
+ assert.equal((await exportWorkspace(db,'bob')).works.length,0);
+ const second=await db.transaction(c=>importWorkspace(c,{...account,tokenHash:'b'.repeat(64)},{state:{version:2,profile:{name:'不能覆盖'},preferences:{theme:'light'}},revision:1}));
+ assert.notEqual(second.source_digest,report.source_digest);
+ assert.equal((await exportWorkspace(db,account.id)).account.display.name,'原资料');
+ assert.equal((await db.query('SELECT count(*)::int n FROM migration_imports')).rows[0].n,2);
+ assert.equal((await db.query('SELECT client_ref FROM personal_works WHERE id=$1',[report.mapping.roles.role])).rows[0].client_ref,'role');
+});
+
+test('workspace failures roll back source snapshot and rows together; explicit absent source remains replayable',async t=>{
+ const postgres=temporaryPostgres(),db=new Database(postgres.config,'workspace_rollback');t.after(async()=>{await db.close();postgres.close();});await db.migrate();
+ await db.query("INSERT INTO accounts(id,tenant_id,upstream_user_id) VALUES('alice','tenant','alice')");const account={id:'alice',tokenHash:'c'.repeat(64)};
+ await assert.rejects(db.transaction(c=>importWorkspace(c,account,{state:{version:1}})),{code:'migration_unsupported',status:409});
+ await assert.rejects(db.transaction(async c=>{await importWorkspace(c,account,{state:{version:2,roles:[{id:'r',name:'角色'}]}});throw new Error('after-import rollback');}),/after-import rollback/);
+ for(const table of ['migration_snapshots','migration_imports','personal_works'])assert.equal((await db.query(`SELECT count(*)::int n FROM ${table}`)).rows[0].n,0);
+ const absent=await db.transaction(c=>importWorkspace(c,account,null));assert.equal(absent.counts.works,0);
+ assert.deepEqual(await db.transaction(c=>importWorkspace(c,account,null)),absent);
+ assert.equal((await db.query('SELECT count(*)::int n FROM migration_snapshots')).rows[0].n,0);
+});

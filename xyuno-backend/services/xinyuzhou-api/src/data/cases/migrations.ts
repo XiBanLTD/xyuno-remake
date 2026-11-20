@@ -1,0 +1,40 @@
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import type { Database } from '../database.js';
+
+const migrations = ['0001-case-files.sql','0002-workflows.sql','0003-required-review-orders.sql','0004-support-review-orders.sql'].map(name => {
+    const source=readFileSync(new URL('../../../backend/migrations/business/'+name,import.meta.url),'utf8');
+    return {source,checksum:createHash('sha256').update(source).digest('hex')};
+});
+const list = 'SELECT version,checksum FROM business_archive.migrations ORDER BY version';
+
+function check(rows: {version: number; checksum: string}[], partial=false) {
+    if ((!partial && rows.length!==migrations.length) || rows.some((r,i)=>r.version!==i+1 || r.checksum!==migrations[i]?.checksum))
+        throw Error('Business case schema version or checksum mismatch; run the business migration');
+}
+export async function assertCaseSchema(db: Database) {
+    check((await db.query<{version: number; checksum: string}>(list)).rows);
+}
+export function migrateCaseSchema(db: Database) {
+    return db.transaction(async client => {
+        await client.query("SELECT pg_advisory_xact_lock(hashtextextended('xyuno:business-case-migrations',0))");
+        await client.query('CREATE SCHEMA IF NOT EXISTS business_archive');
+        await client.query('CREATE TABLE IF NOT EXISTS business_archive.migrations(version integer PRIMARY KEY,checksum text NOT NULL,applied_at timestamptz NOT NULL DEFAULT now())');
+        const current = await client.query(list);
+        check(current.rows,true);
+        for(let i=current.rows.length;i<migrations.length;i++){
+            await client.query(migrations[i].source);
+            await client.query('INSERT INTO business_archive.migrations(version,checksum) VALUES($1,$2)',[i+1,migrations[i].checksum]);
+        }
+    });
+}
+
+export function checkCaseRollback(db:Database) {
+    return db.transaction(async client=>{
+        check((await client.query(list)).rows);
+        const {rows:[counts]}=await client.query<{pending:number}>(`SELECT ((SELECT count(*) FROM business_archive.case_decisions WHERE state IN ('sending','unknown')) +
+            (SELECT count(*) FROM business_archive.work_orders WHERE state IN ('executing','unknown')))::integer AS pending`);
+        if(counts.pending) throw Error(`Rollback blocked: ${counts.pending} Business case decision(s) without a confirmed result`);
+        return counts;
+    },{readOnlySnapshot:true});
+}

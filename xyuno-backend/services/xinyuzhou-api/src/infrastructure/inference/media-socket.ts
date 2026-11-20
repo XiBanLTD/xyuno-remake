@@ -1,0 +1,3 @@
+import WebSocket from 'ws';
+import type { MediaConnection, InferenceCredential } from '../../business/ports/inference.js';
+export function mediaConnection(upstream: string, credential: InferenceCredential, timeout: number): MediaConnection { const target = new URL('/internal/v1/media', upstream); target.protocol = target.protocol === 'https:' ? 'wss:' : 'ws:'; return { timeout, connect: (billingPurpose, parentRequestId) => new WebSocket(target, 'lingxin.gateway.v1', { headers: { 'X-Xinban-Service-Token': credential.token, 'X-Xinban-Billing-Purpose': billingPurpose, ...(parentRequestId ? { 'X-Xinban-Parent-Request-ID': parentRequestId } : {}) }, maxPayload: 1024 * 1024, handshakeTimeout: 10000, perMessageDeflate: false }) }; }

@@ -1,0 +1,55 @@
+ALTER TABLE business_archive.workflows DROP CONSTRAINT workflows_domain_check,
+    DROP CONSTRAINT workflows_source_check,
+    ADD CHECK ((domain='review' AND source IN ('publication','generation')) OR
+               (domain='creator' AND source='creator') OR (domain='report' AND source='report'));
+
+-- Work-order metadata only. Preserve the Client's decision and the material of each round.
+CREATE FUNCTION business_archive.ensure_review_order(c business_archive.case_files) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE
+    src text; flow record; reviewer text; next_state text;
+BEGIN
+    IF c.domain NOT IN ('review','creator','report') OR c.status <> (CASE WHEN c.domain='report' THEN 'open' ELSE 'pending' END) THEN RETURN; END IF;
+    IF EXISTS (SELECT FROM business_archive.case_files newer WHERE newer.domain=c.domain AND newer.case_id=c.case_id AND newer.source_version>c.source_version) THEN RETURN; END IF;
+    src := CASE WHEN c.domain<>'review' THEN c.domain WHEN c.evidence->>'source'='generation' THEN 'generation' ELSE 'publication' END;
+    PERFORM pg_advisory_xact_lock(hashtextextended('workflow-scope:' || c.tenant_id,0));
+    SELECT f.id,v.version,v.config INTO flow FROM business_archive.workflows f JOIN business_archive.workflow_versions v ON v.workflow_id=f.id
+      WHERE f.tenant_id=c.tenant_id AND f.domain=c.domain AND f.source=src
+      AND v.started_at<=c.submitted_at AND (v.ended_at IS NULL OR c.submitted_at<v.ended_at)
+      ORDER BY v.version DESC LIMIT 1;
+    -- An outstanding round predating its first template can join the currently published version.
+    IF flow.id IS NULL THEN
+        SELECT id,version,published AS config INTO flow FROM business_archive.workflows
+        WHERE tenant_id=c.tenant_id AND domain=c.domain AND source=src AND enabled;
+    END IF;
+    reviewer := CASE WHEN jsonb_array_length(flow.config->'reviewers')=1 THEN flow.config->'reviewers'->>0 END;
+    next_state := CASE WHEN flow.id IS NULL THEN 'unconfigured'
+        WHEN src='generation' AND coalesce(trim(c.evidence->>'generated_text'),'')='' AND
+            jsonb_array_length(coalesce(c.evidence->'generated_images','[]'))=0 AND coalesce(trim(c.evidence->>'input_text'),'')='' AND
+            jsonb_array_length(coalesce(c.evidence->'input_images','[]'))=0 THEN 'insufficient'
+        WHEN reviewer IS NULL THEN 'available' ELSE 'assigned' END;
+    INSERT INTO business_archive.work_orders(id,domain,case_id,attempt_id,tenant_id,source,workflow_id,version,config,assignee,state,history)
+      VALUES(gen_random_uuid()::text,c.domain,c.case_id,c.attempt_id,c.tenant_id,src,flow.id,flow.version,flow.config,reviewer,next_state,
+        jsonb_build_array(jsonb_build_object('event','received','at',clock_timestamp(),'assignee',reviewer,'version',flow.version)))
+      ON CONFLICT (domain,case_id,attempt_id) DO NOTHING;
+END $$;
+
+CREATE OR REPLACE FUNCTION business_archive.attach_work_order() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.domain NOT IN ('review','creator','report') THEN RETURN NEW; END IF;
+    UPDATE business_archive.work_orders o SET state='superseded', revision=revision+1,
+        history=history || jsonb_build_array(jsonb_build_object('event','superseded','at',clock_timestamp()))
+    FROM business_archive.case_files f WHERE o.domain=NEW.domain AND o.case_id=NEW.case_id
+        AND (f.domain,f.case_id,f.attempt_id)=(o.domain,o.case_id,o.attempt_id)
+        AND o.state IN ('available','assigned','unconfigured','insufficient')
+        AND (f.source_version<NEW.source_version OR (o.attempt_id=NEW.attempt_id AND NEW.status NOT IN ('pending','open')));
+    IF TG_OP='INSERT' THEN PERFORM business_archive.ensure_review_order(NEW); END IF;
+    RETURN NEW;
+END $$;
+
+-- Serialize the cutover with concurrent case deliveries; never revive an earlier resubmission.
+LOCK TABLE business_archive.case_files IN SHARE ROW EXCLUSIVE MODE;
+SELECT business_archive.ensure_review_order(latest.f) FROM (
+    SELECT DISTINCT ON (domain,case_id) f AS f FROM business_archive.case_files f
+    WHERE domain IN ('review','creator','report') ORDER BY domain,case_id,source_version DESC
+) latest WHERE (latest.f).status IN ('pending','open') AND NOT EXISTS (
+    SELECT FROM business_archive.work_orders o WHERE (o.domain,o.case_id,o.attempt_id)=((latest.f).domain,(latest.f).case_id,(latest.f).attempt_id));

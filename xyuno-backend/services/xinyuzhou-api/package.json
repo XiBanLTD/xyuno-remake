@@ -1,0 +1,45 @@
+{
+  "name": "xinyuzhou-api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "start:worker": "bun run src/runtime/worker-main.ts",
+    "migrate": "bun run src/runtime/migration-main.ts",
+    "start": "node dist/src/runtime/server.js",
+    "check": "tsc -p tsconfig.production.json --noEmit",
+    "test": "npm run build && node --test dist/tests/config.test.mjs dist/tests/legacy-workspace.test.mjs dist/backend/billing/service.test.mjs dist/backend/voices/service.test.mjs dist/tests/migration/*.test.mjs",
+    "build": "node scripts/build.mjs",
+    "prestart": "npm run build",
+    "test:migration": "npm run build && node --test dist/tests/migration/*.test.mjs dist/tests/migration/*.integration.mjs",
+    "test:all": "npm run build && node --test dist/tests/config.test.mjs dist/tests/legacy-workspace.test.mjs dist/backend/billing/service.test.mjs dist/backend/voices/service.test.mjs dist/tests/migration/*.test.mjs dist/tests/migration/*.integration.mjs",
+    "test:endpoints": "npm run build && node scripts/test-endpoints.mjs",
+    "test:concurrency": "npm run build && node --test dist/tests/migration/pg-query-serialization.integration.mjs dist/tests/endpoints/pg-concurrency.test.mjs",
+    "statistics-backfill": "bun run src/runtime/statistics-backfill.ts",
+    "case-archive": "bun run src/runtime/case-archive-maintenance.ts"
+  },
+  "dependencies": {
+    "@xinyuzhou/contracts": "file:../../packages/xinyuzhou-contracts",
+    "ali-oss": "^6.23.0",
+    "drizzle-orm": "0.45.4",
+    "express": "5.3.0",
+    "pg": "^8.23.1",
+    "sharp": "^0.35.5",
+    "ws": "^8.22.0"
+  },
+  "devDependencies": {
+    "@types/express": "5.0.6",
+    "@types/node": "22.20.5",
+    "@types/pg": "8.23.1",
+    "@types/ws": "8.18.2",
+    "drizzle-kit": "0.31.11",
+    "typescript": "5.9.3"
+  },
+  "exports": {
+    "./runtime/server": "./src/runtime/server.ts",
+    "./api/route-policy": "./src/api/route-policy.ts"
+  }
+}

@@ -1,0 +1,22 @@
+/** Entry ownership only. Original dispatchers retain method/path validation,
+ * authorization, normalization and failure ordering within their own surface. */
+export type HttpRole = 'legacy' | 'client' | 'business-admin' | 'service-admin';
+
+export function ownsHttpPath(role: HttpRole, path: string): boolean {
+    const client = path.startsWith('/api/v1/') || path === '/v1/models' || path === '/v1/chat/completions';
+    const admin = path.startsWith('/admin/v1/');
+    if (role === 'legacy') return client || admin;
+    if (role === 'client') return client;
+    // Registry dispatch splits/filter-empty path segments; preserve its existing
+    // redundant slash aliases instead of narrowing valid historical requests.
+    const first = admin ? path.slice('/admin/v1'.length).split('/').filter(Boolean)[0] : undefined;
+    const technical = first === 'providers' || first === 'models' || first === 'procurement' || first === 'supplier-costs';
+    if (role === 'service-admin') return admin && technical;
+    return admin && (path.startsWith('/admin/v1/product') ||
+        /^\/admin\/v1\/(capabilities|tasks|actions)(?:\/|$)/.test(path));
+}
+
+export function ownsWebSocketPath(role: HttpRole, path: string): boolean {
+    return (role === 'legacy' || role === 'client') &&
+        (path === '/api/v1/ws' || path === '/api/v1/social/ws');
+}

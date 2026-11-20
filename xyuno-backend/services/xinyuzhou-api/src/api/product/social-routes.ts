@@ -1,0 +1,20 @@
+const route = (methods: string, pattern: RegExp, method: string) => ({ methods: methods.split('|'), pattern, method });
+export const socialRoutes = [
+    route('GET', /^\/social\/users$/, 'socialUsers'),
+    route('GET|POST', /^\/social\/relations$/, 'relations'),
+    route('DELETE', /^\/social\/relations\/([^/]+)$/, 'relationDelete'),
+    route('POST', /^\/social\/friends\/([^/]+)\/accept$/, 'friendAccept'),
+    route('GET|POST', /^\/social\/posts$/, 'posts'),
+    route('DELETE', /^\/social\/posts\/([^/]+)$/, 'postDelete'),
+    route('GET|POST', /^\/social\/posts\/([^/]+)\/comments$/, 'postComments'),
+    route('POST', /^\/social\/posts\/([^/]+)\/like$/, 'postLike'),
+    route('DELETE', /^\/social\/comments\/([^/]+)$/, 'commentDelete'),
+    route('GET|POST', /^\/social\/threads$/, 'threads'),
+    route('GET', /^\/social\/inbox$/, 'inbox'),
+    route('GET|PATCH', /^\/social\/threads\/([^/]+)$/, 'threadDetail'),
+    route('GET|POST', /^\/social\/threads\/([^/]+)\/messages$/, 'threadMessages'),
+    route('POST', /^\/social\/threads\/([^/]+)\/read$/, 'threadRead'),
+    route('PATCH', /^\/social\/threads\/([^/]+)\/members$/, 'threadMembers'),
+    route('GET', /^\/social\/events$/, 'socialEvents'),
+    route('POST', /^\/social\/events\/read$/, 'eventRead'),
+];

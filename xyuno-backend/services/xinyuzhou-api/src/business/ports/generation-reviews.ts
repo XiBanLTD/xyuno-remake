@@ -1,0 +1,27 @@
+export interface GenerationMaterial {
+    input_text: string|null;
+    input_images: string[];
+    generated_text: string|null;
+    generated_images: string[];
+}
+export interface GenerationSubmission extends GenerationMaterial {
+    tenant_id: string; account_id: string; source_id: string; source_version: number;
+}
+export interface GenerationRow { id:string;status:string;source_version:number;material:GenerationMaterial }
+interface Delivery {
+    id:string;source_id:string;source_version:number;generated_text:string|null;generated_images:string[];decided_at:Date;
+    assets: {id:string;object_key:string;width:number;height:number}[];
+}
+interface GenerationTransaction {
+    lockOwner(tenant:string,owner:string):Promise<boolean>;
+    enabled():Promise<boolean>;
+    latest(owner:string,source:string):Promise<number|undefined>;
+    find(owner:string,source:string,version:number):Promise<GenerationRow|undefined>;
+    retain(id:string,owner:string,assets:string[],generated:string[]):Promise<number>;
+    supersede(owner:string,source:string):Promise<void>;
+    create(id:string,input:GenerationSubmission):Promise<void>;
+}
+export interface GenerationStore {
+    transaction<T>(run:(tx:GenerationTransaction)=>Promise<T>):Promise<T>;
+    delivered(owner:string,cursor:string,limit:number):Promise<Delivery[]>;
+}

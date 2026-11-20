@@ -1,0 +1,36 @@
+import { existsSync } from 'node:fs';
+import { isAbsolute } from 'node:path';
+import { emailAuthConfig } from '../infrastructure/auth/email-config.js';
+/** Production service configuration is explicit; gateway env files are never read implicitly. */
+export function serviceConfig(env: NodeJS.ProcessEnv = process.env, businessAdmin = false) {
+    const postgres = businessAdmin ? env.BUSINESS_ADMIN_DATABASE_URL : env.WEBAPP2_DATABASE_URL;
+    if (!postgres) {
+        throw new Error(businessAdmin ? 'BUSINESS_ADMIN_DATABASE_URL is required by business-admin' : 'WEBAPP2_DATABASE_URL is required by xinyuzhou-api');
+    }
+    const tokenFile = env.WEBAPP2_SERVICE_TOKEN_FILE;
+    if (!businessAdmin && (!tokenFile || !isAbsolute(tokenFile)))
+        throw new Error('WEBAPP2_SERVICE_TOKEN_FILE must be an explicit absolute path to the existing key');
+    if (!businessAdmin && tokenFile && !existsSync(tokenFile))
+        throw new Error(`WEBAPP2_SERVICE_TOKEN_FILE does not exist: ${tokenFile}`);
+    if (env.XINYUZHOU_LEGACY_MODE && env.XINYUZHOU_LEGACY_MODE !== 'none')
+        throw new Error('XINYUZHOU_LEGACY_MODE must be none or unset');
+    if (env.XINYUZHOU_LEGACY_DATABASE && env.XINYUZHOU_LEGACY_MODE === 'none')
+        throw new Error('Choose a legacy database or legacy mode none, not both');
+    const registrationAppId = env.BUSINESS_ADMIN_REGISTRATION_APP_ID || undefined;
+    if (registrationAppId && !/^pa_[a-zA-Z0-9_-]+$/.test(registrationAppId))
+        throw new Error('BUSINESS_ADMIN_REGISTRATION_APP_ID must be a registration application ID');
+    return {
+        postgres,
+        emailAuth: businessAdmin ? null : emailAuthConfig(env),
+        registrationAppId,
+        browserSession: env.WEBAPP2_PUBLIC_ORIGIN ? { publicOrigin: env.WEBAPP2_PUBLIC_ORIGIN } : undefined,
+        upstream: env.WEBAPP2_UPSTREAM || 'http://127.0.0.1:18081',
+        adminAuthOrigin: env.ADMIN_AUTH_ORIGIN,
+        management: env.WEBAPP2_MANAGEMENT_URL || 'http://127.0.0.1:19090',
+        credentialFile: tokenFile || '',
+        legacyDatabase: env.XINYUZHOU_LEGACY_DATABASE || undefined,
+        legacyMode: env.XINYUZHOU_LEGACY_MODE || undefined,
+        host: env.XINYUZHOU_API_HOST || '127.0.0.1',
+        port: Number(env.XINYUZHOU_API_PORT || 18085),
+    };
+}

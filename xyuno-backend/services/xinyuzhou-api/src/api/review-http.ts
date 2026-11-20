@@ -1,0 +1,173 @@
+import express from 'express';
+import { createServer } from 'node:http';
+import { timingSafeEqual } from 'node:crypto';
+import { accessLog } from './middleware/access-log.js';
+import { BusinessError } from './errors.js';
+import { ownsHttpPath } from './route-policy.js';
+import type { AdminRequest } from './router.js';
+
+const publicPrefix = '/admin/v1';
+const reviewPrefix = publicPrefix + '/product/reviews';
+const internalReviews = '/internal/v1/publication-reviews';
+const internalOperations = '/internal/v1/business-admin';
+const registrationPath = /^\/admin\/v1\/product\/registration-invites(?:\/|$)/;
+
+export function reviewRoute(method: string, path: string): boolean {
+    const match = /^\/admin\/v1\/product\/reviews(?:\/[a-zA-Z0-9_-]+(\/decision)?)?\/?$/.exec(path);
+    return !!match && (match[1] ? method === 'POST' || method === 'PATCH' : method === 'GET');
+}
+
+export interface AdminPeer { origin: string; token: string; timeoutMs?: number }
+export type ReviewPeer = AdminPeer;
+
+type Actor = AdminRequest['actor'] & { permissions?: unknown; capabilities?: unknown };
+
+// Forward only grants enforced by Client actions.
+function delegatedGrants(value:unknown):string[]|undefined {
+    if(!Array.isArray(value)) return;
+    const grants=['product.push_weight.write','product.account.suspend'].filter(grant=>value.includes(grant));
+    return grants.length?grants:undefined;
+}
+function delegate(actor: Actor, path: string) {
+    return {
+        id: actor.id, role: actor.role, tenant_id: actor.tenant_id,
+        permissions: delegatedGrants(actor.permissions), capabilities: delegatedGrants(actor.capabilities),
+        registration_app_id: registrationPath.test(path) ? actor.registration_app_id : undefined,
+    };
+}
+
+function externalPath(internal: string, method: string): string {
+    if (internal === internalReviews || internal.startsWith(internalReviews + '/')) {
+        const path = reviewPrefix + internal.slice(internalReviews.length);
+        if (reviewRoute(method, path)) return path;
+    } else if (internal.startsWith(internalOperations + '/')) {
+        const path = publicPrefix + internal.slice(internalOperations.length);
+        if (ownsHttpPath('business-admin', path)) return path;
+    }
+    throw new BusinessError(404, 'not_found', '接口不存在。');
+}
+
+export function delegatedActor(encoded: string | undefined, path: string): Actor {
+    let actor;
+    try { actor = JSON.parse(Buffer.from(encoded ?? '', 'base64url').toString()); } catch { /* invalid principal */ }
+    if (!actor || typeof actor.id !== 'string' || !actor.id || !['superadmin','dealer','admin'].includes(actor.role) ||
+        (actor.role === 'superadmin' ? actor.tenant_id !== null : typeof actor.tenant_id !== 'string' || !actor.tenant_id))
+        throw new BusinessError(403, 'invalid_principal', '内部委托身份无效。');
+    if (registrationPath.test(path) && actor.role !== 'superadmin' &&
+        (typeof actor.registration_app_id !== 'string' || !actor.registration_app_id))
+        throw new BusinessError(403, 'permission_denied', '缺少注册应用管理授权。');
+    return delegate(actor, path);
+}
+
+export const caseDecisionPath = /^\/admin\/v1\/product\/(?:(?:reviews|creators|participations|withdrawals|tickets)\/[^/]+\/decision|reports\/[^/]+\/resolve)\/?$/;
+
+export async function forwardAdmin(peer: AdminPeer | undefined, input: AdminRequest) {
+    const { actor, method, path, body, requestId, url } = input;
+    if (!ownsHttpPath('business-admin', path)) throw new BusinessError(404, 'not_found', '接口不存在。');
+    const review = reviewRoute(method, path);
+    if (!peer) throw new BusinessError(503, review ? 'review_service_unavailable' : 'admin_service_unavailable', '运营服务尚未配置。');
+    const target = new URL(review ? internalReviews + path.slice(reviewPrefix.length) : internalOperations + path.slice(publicPrefix.length), peer.origin);
+    target.search = url.search;
+    const principal = Buffer.from(JSON.stringify(delegate(actor, path))).toString('base64url');
+    let response: Response;
+    let payload: string;
+    try {
+        response = await fetch(target, {
+            method, redirect: 'error', signal: AbortSignal.timeout(peer.timeoutMs ?? 5000),
+            headers: {
+                Authorization: 'Bearer ' + peer.token, 'X-Review-Actor': principal,
+                ...(input.replayOnly ? {'X-Case-Replay-Only':'1'} : {}),
+                ...(input.expectedCaseAttempt ? {'X-Case-Attempt':input.expectedCaseAttempt} : {}), 'Content-Type': 'application/json',
+                ...(input.parentRequestId ? {'X-Parent-Request-Id': input.parentRequestId} : {}),
+                ...(typeof requestId === 'string' ? {'Idempotency-Key': requestId} : {}),
+            },
+            body: method === 'GET' || method === 'HEAD' ? undefined : JSON.stringify(body),
+        });
+        payload = await response.text();
+    } catch {
+        throw new BusinessError(504, review ? 'review_result_unknown' : 'admin_result_unknown', '服务响应未确认，请使用原请求重试。');
+    }
+    const details: Record<string, number> = {};
+    for (const [header, key] of [['Retry-After','retry_after'],['X-Current-Revision','revision']]) {
+        const value = response.headers.get(header);
+        if (value && /^\d+$/.test(value) && Number.isSafeInteger(Number(value))) details[key] = Number(value);
+    }
+    if (method === 'HEAD') {
+        if (!response.ok) throw new BusinessError(response.status, 'request_failed', '请求失败。', details);
+        return null;
+    }
+    let result;
+    try { result = JSON.parse(payload); } catch { /* malformed upstream response */ }
+    if (!result || typeof result.code !== 'string' || typeof result.message !== 'string' || !('data' in result) ||
+        (response.ok ? result.code !== 'ok' : result.data !== null))
+        throw new BusinessError(502, review ? 'invalid_review_response' : 'invalid_admin_response', '运营服务响应异常。');
+    if (!response.ok) throw new BusinessError(response.status, result.code, result.message, details);
+    return result.data;
+}
+
+export async function lookupAdminReplay(peer: AdminPeer|undefined,input: AdminRequest): Promise<{found:false}|{found:true;result:unknown}> {
+    const result = await forwardAdmin(peer,{...input,replayOnly:true});
+    if (!result || typeof result.found !== 'boolean' || (result.found && !('result' in result)))
+        throw new BusinessError(502,'invalid_admin_response','无法确认原审批结果。');
+    return result;
+}
+
+export function adminListener(token: string, handle: (input: AdminRequest) => Promise<unknown>,
+    archiveEnabled = false, attach?: (app: express.Express) => void, generationIngress?: (app:express.Express)=>void) {
+    if (Buffer.byteLength(token) < 32) throw Error('Internal service token must contain at least 32 bytes');
+    const expected = Buffer.from('Bearer ' + token);
+    const app = express();
+    app.disable('x-powered-by');
+    app.disable('etag');
+    app.use(accessLog('client'));
+    generationIngress?.(app);
+    app.use((req, res, next) => {
+        const actual = Buffer.from(req.headers.authorization ?? '');
+        if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
+            res.status(401).json({code:'unauthorized',data:null,message:'内部服务身份无效。'}); return;
+        }
+        const parent = req.get('X-Parent-Request-Id');
+        if (parent && /^[0-9a-f-]{36}$/i.test(parent)) res.locals.parentRequestId = parent;
+        next();
+    });
+    app.use(express.json({limit:'15mb',strict:false}));
+    attach?.(app);
+    app.use(async (req, res) => {
+        try {
+            const url = new URL(req.url, 'http://internal');
+            const path = externalPath(url.pathname, req.method);
+            url.pathname = path;
+            const actor = delegatedActor(req.get('X-Review-Actor'), path);
+            const replayOnly = req.get('X-Case-Replay-Only')==='1';
+            const expectedCaseAttempt = req.get('X-Case-Attempt');
+            const decision = caseDecisionPath.test(path) && ['POST','PATCH'].includes(req.method);
+            if ((replayOnly || expectedCaseAttempt) && !decision)
+                throw new BusinessError(400,'invalid_case_command','案卷命令无效。');
+            if (archiveEnabled && decision && !replayOnly && !expectedCaseAttempt)
+                throw new BusinessError(409,'case_intent_required','该审核须由业务案卷发起。');
+            if (expectedCaseAttempt && !path.startsWith('/admin/v1/product/creators/') && !path.startsWith('/admin/v1/product/tickets/') &&
+                expectedCaseAttempt!==path.replace(/\/$/,'').split('/').at(-2))
+                throw new BusinessError(409,'case_superseded','审批的案卷与执行对象不一致。');
+            const data = await handle({
+                replayOnly, expectedCaseAttempt,
+                actor, method: req.method, path, url, body: req.method === 'GET' || req.method === 'HEAD' ? {} : req.body,
+                requestId: req.get('Idempotency-Key'),
+            });
+            if (data === undefined) throw new BusinessError(404,'not_found','运营接口不存在。');
+            res.json({code:'ok',data,message:'成功'});
+        } catch (error) {
+            const failure = error instanceof BusinessError ? error : new BusinessError(500,'internal_error','操作未完成，请稍后重试。');
+            const details = failure.extra ?? failure.details;
+            if (Number.isSafeInteger(details.retry_after)) res.setHeader('Retry-After',String(details.retry_after));
+            if (Number.isSafeInteger(details.revision)) res.setHeader('X-Current-Revision',String(details.revision));
+            res.status(failure.status).json({code:failure.code,data:null,message:failure.message});
+        }
+    });
+    const parseError: express.ErrorRequestHandler = (error, _req, res, _next) => {
+        res.status(error.status === 413 ? 413 : 400).json({code:'invalid_request',data:null,message:'请求内容无效。'});
+    };
+    app.use(parseError);
+    return createServer(app);
+}
+
+export { forwardAdmin as forwardReview, adminListener as reviewListener };

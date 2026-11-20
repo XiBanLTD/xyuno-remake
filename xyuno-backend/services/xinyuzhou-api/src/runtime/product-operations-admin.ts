@@ -1,0 +1,101 @@
+import type { PoolClient } from 'pg';
+import type { Database } from '../data/database.js';
+import { ProductAdminOperations } from '../business/product/operations-admin.js';
+import { PgAdminOperationsRepository } from '../data/repositories/product-operations-admin.js';
+import type { AdminScope, AdminActor, AdminResource, AdminBilling, AdminResult, AdminReadRequest, AdminWriteRequest, AdminPreview } from '../business/ports/product-operations-admin.js';
+import { adminRequest, adminQuery, adminSearch, type LegacyAdminRequest } from '../api/product/operations-admin.js';
+import { requireValue } from '../business/rules.js';
+import { legacyAsync } from '../api/failures.js';
+import { ruleAsync } from '../api/conversations/legacy-errors.js';
+import { fingerprint } from './transactions.js';
+import { PgDashboardSnapshots } from '../data/repositories/dashboard-snapshots.js';
+import { PgDashboardRepository } from '../data/repositories/product-dashboard.js';
+import { readDashboardSnapshot, changeDashboardSettings } from '../business/product/dashboard-snapshots.js';
+import { dashboardWrite } from './product-dashboard.js';
+import { betaAccountsRead, betaAccountsWrite, changeAccountStatus } from './product-accounts.js';
+type BillingAccount = {
+    id: string;
+    tenant_id: string;
+    upstream_user_id: string | null;
+};
+interface LegacyBilling {
+    schema: string;
+    wallet(account: BillingAccount, options: {
+        client: PoolClient;
+    }): Promise<unknown>;
+    entries(account: BillingAccount, options: {
+        client: PoolClient;
+        limit: number;
+        cursor?: string;
+    }): Promise<unknown>;
+    prices(options: {
+        client: PoolClient;
+    }): Promise<AdminResult>;
+    setPrice(model: unknown, price: Record<string, unknown>, actor: AdminActor, options: {
+        client: PoolClient;
+    }): Promise<AdminResult>;
+    credit(account: BillingAccount, options: {
+        client: PoolClient;
+        operationId: string;
+        amount: number;
+        reason: string;
+    }): Promise<unknown>;
+}
+interface LegacyAdminHost {
+    db: Database;
+    requireBilling(): Promise<LegacyBilling>;
+    event(client: PoolClient, ...args: Parameters<AdminScope['event']>): Promise<unknown>;
+    invitePolicy(client: PoolClient, tenant: string): Promise<AdminResult>;
+    capabilities(): AdminResult;
+    adminCatalog(client: PoolClient, input: Parameters<AdminScope['related']['adminCatalog']>[0]): Promise<AdminResult>;
+    adminActivity(client: PoolClient, input: Parameters<AdminScope['related']['adminActivity']>[0]): Promise<AdminResult>;
+    works?: {
+        assets?: {
+            storage?: {
+                sign(key: string): Promise<string>;
+            };
+            references(client: PoolClient, ...args: Parameters<NonNullable<AdminScope['assets']>['references']>): Promise<unknown>;
+        };
+    };
+}
+function scope(host: LegacyAdminHost, client: PoolClient): AdminScope {
+    let currentBilling: LegacyBilling | undefined;
+    const assets = host.works?.assets;
+    return {
+        repository: new PgAdminOperationsRepository(client, () => currentBilling!.schema),
+        requireBilling: () => ruleAsync(async () => {
+            const billing = await host.requireBilling();
+            currentBilling = billing;
+            return {
+                wallet: (account, options) => billing.wallet(account, { ...options, client }), entries: (account, options) => billing.entries(account, { ...options, client }), prices: options => billing.prices({ ...options, client }), setPrice: (model, price, actor, options) => billing.setPrice(model, price, actor, { ...options, client }), credit: (account, options) => billing.credit(account, { ...options, client }),
+            } satisfies AdminBilling;
+        }),
+        event: (...args) => ruleAsync(() => host.event(client, ...args)),
+        assets: assets ? { storage: assets.storage, references: (...args) => ruleAsync(() => assets.references(client, ...args)) } : undefined,
+        related: {
+            dashboardRead: input => readDashboardSnapshot(new PgDashboardRepository(client), new PgDashboardSnapshots(client), input.actor, input.tenant, input.query),
+            dashboardSettings: async actor => ({...await new PgDashboardSnapshots(client).settings(), can_edit: actor.role === 'superadmin'}),
+            changeDashboardSettings: async (actor, body) => ({...await changeDashboardSettings(new PgDashboardSnapshots(client), actor, body)}),
+            dashboardWrite: input => ruleAsync(() => dashboardWrite(client, { ...input, body: input.body as Record<string, unknown> })) as Promise<AdminResult>,
+            accountsRead: input => ruleAsync(() => betaAccountsRead(client, { ...input, query: adminSearch(input.query) })) as Promise<AdminResult>,
+            accountsWrite: input => ruleAsync(() => betaAccountsWrite(client, input)) as Promise<AdminResult>,
+            changeAccountStatus: (actor, target, status, reason) => ruleAsync(() => changeAccountStatus(client, actor, target, status, reason as string)),
+            invitePolicy: tenant => ruleAsync(() => host.invitePolicy(client, tenant)), capabilities: () => host.capabilities(),
+            adminCatalog: input => ruleAsync(() => host.adminCatalog(client, input)), adminActivity: input => ruleAsync(() => host.adminActivity(client, input)),
+        },
+    };
+}
+function service(host: LegacyAdminHost) { return new ProductAdminOperations({ transaction: (run,options) => host.db.transaction(client => run(scope(host, client)),options), fingerprint }); }
+const resources: Record<string, AdminResource> = { product_reviews: 'reviews', product_creators: 'creators', product_reports: 'reports', product_tickets: 'tickets', product_withdrawals: 'withdrawals', product_participations: 'participations', product_earnings: 'earnings' };
+export const adminOperationMethods = {
+    async adminHandle(this: LegacyAdminHost, input: LegacyAdminRequest) { const request = adminRequest(input); return request ? legacyAsync(() => service(this).adminHandle(request)) : undefined; },
+    adminRead(this: LegacyAdminHost, client: PoolClient, input: Omit<AdminReadRequest, 'query'> & {
+        query: URLSearchParams;
+    }) { return legacyAsync(() => service(this).adminRead(scope(this, client), { ...input, query: adminQuery(input.query) })); },
+    adminWrite(this: LegacyAdminHost, client: PoolClient, input: AdminWriteRequest) { return legacyAsync(() => service(this).adminWrite(scope(this, client), input)); },
+    adminOwned(this: LegacyAdminHost, client: PoolClient, actor: AdminActor, table: string, id: string, accountColumn = 'account_id') { return legacyAsync(async () => { requireValue(Object.hasOwn(resources, table), 'invalid_resource', '不支持的运营资源。'); requireValue(['account_id', 'target_account_id'].includes(accountColumn), 'invalid_resource', '不支持的归属字段。'); return service(this).adminOwned(scope(this, client), actor, resources[table], id); }); },
+    reviewAssets(this: LegacyAdminHost, client: PoolClient, review: AdminPreview) { return legacyAsync(() => service(this).reviewAssets(scope(this, client), review)); },
+    publicationStats(this: LegacyAdminHost, client: PoolClient, actor: AdminActor, id: string) { return legacyAsync(() => service(this).publicationStats(scope(this, client), actor, id)); },
+    takedownPublication(this: LegacyAdminHost, client: PoolClient, actor: AdminActor, id: string, reason: unknown, revision?: unknown) { return legacyAsync(() => service(this).takedownPublication(scope(this, client), actor, id, reason, revision)); },
+    decideReview(this: LegacyAdminHost, client: PoolClient, actor: AdminActor, id: string, body: unknown) { return legacyAsync(() => service(this).decideReview(scope(this, client), actor, id, body)); },
+};

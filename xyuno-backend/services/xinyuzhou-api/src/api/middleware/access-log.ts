@@ -1,0 +1,43 @@
+import { randomUUID } from 'node:crypto';
+import type { RequestHandler } from 'express';
+import { accessLogPaths } from './access-log-paths.js';
+
+const exactPaths = new Set(accessLogPaths.filter(path => !path.includes(':')));
+const dynamicPaths = accessLogPaths.filter(path => path.includes(':')).map(label => ({
+  label,
+  pattern: new RegExp('^' + label.split('/').map(part => part.startsWith(':') ? '[^/]+' : part).join('/') + '$'),
+}));
+
+function routeLabel(path: string): string {
+  if (exactPaths.has(path)) return path;
+  return dynamicPaths.find(route => route.pattern.test(path))?.label ?? 'unmatched';
+}
+
+export function accessLog(role: 'client' | 'business-admin'): RequestHandler {
+  return (req, res, next) => {
+    const requestId = randomUUID();
+    const started = performance.now();
+    const timestamp = new Date().toISOString();
+    const method = req.method;
+    const apiId = method + ' ' + routeLabel(req.path);
+    res.setHeader('X-Request-Id', requestId);
+
+    function record() {
+      res.off('finish', record);
+      res.off('close', record);
+      const status = res.headersSent ? res.statusCode : null;
+      const outcome = !res.writableFinished ? 'aborted' :
+        status !== null && status >= 500 ? 'server_error' :
+        status !== null && status >= 400 ? 'client_error' : 'completed';
+      console.log(JSON.stringify({
+        event: 'api_access', service: role + '-server', timestamp,
+        ...(res.locals.parentRequestId ? { parent_request_id: res.locals.parentRequestId } : {}),
+        request_id: requestId, api_id: apiId, method, status, outcome,
+        duration_ms: Math.round((performance.now() - started) * 100) / 100,
+      }));
+    }
+    res.once('finish', record);
+    res.once('close', record);
+    next();
+  };
+}

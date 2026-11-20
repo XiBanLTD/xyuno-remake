@@ -1,0 +1,298 @@
+import { managesWorkflows as manage, maySuspendAccounts as suspend } from './workflow-access.js';
+import { randomUUID } from 'node:crypto';
+import { caseCommandOperation } from '../../shared/case-archive.js';
+import { fields, requireValue, revision, text } from '../rules.js';
+import { enumValue, list } from '../product/values.js';
+import type { EnrichCases, JsonObject, Scope } from '../ports/case-archive.js';
+import type { WorkflowConfig, WorkflowSource, WorkOrder, WorkflowStore, WorkflowTransaction, WorkCommand } from '../ports/workflows.js';
+import type { ProductQuery } from '../ports/product-query.js';
+import { pagination } from '../product/query.js';
+import { digest } from './service.js';
+
+type Principal=Scope & {permissions?:unknown;capabilities?:unknown};
+export interface WorkflowRequest {actor:Principal;query:Pick<ProductQuery, 'limit'|'cursor'> & {domain?:string;queue?:string;source?:string};body:unknown;key:unknown;path:string}
+export type ReviewerDirectory=(tenant:string,ids:string[])=>Promise<void>;
+export interface Dispatch {execute:(order:WorkOrder)=>Promise<unknown>;lookup:(order:WorkOrder)=>Promise<{found:false}|{found:true;result:unknown}>;definite:(error:unknown)=>boolean;message:(error:unknown)=>string}
+const actions={creator:['approve'],publication:['publish'],generation:['release'],report:['none','hide','suspend','hide_suspend','reject_review'],support:['resolve']};
+const scope=(a:Principal)=>{
+    if(a.role==='superadmin') return null;
+    requireValue(a.tenant_id && ['dealer','admin'].includes(a.role),'tenant_required','审核人员缺少租户范围。','forbidden');
+    return a.tenant_id;
+};
+const permissions=(a:Principal)=>({actor_id:a.id,actor_tenant_id:scope(a),can_manage:manage(a),can_suspend:suspend(a)});
+const audit=(actor:string,event:string,extra:JsonObject={})=>({actor,event,at:new Date().toISOString(),...extra});
+function strings(value:unknown,max:number,length:number,field:string):string[]{
+    requireValue(Array.isArray(value)&&value.length<=max,'invalid_field',field+'数量无效。');
+    const items=value.map(x=>text(x,field,length,true).trim());
+    requireValue(new Set(items).size===items.length,'invalid_field',field+'不可重复。');
+    return items;
+}
+function config(value:unknown,source:WorkflowSource):WorkflowConfig {
+    fields(value,['name','reviewers','actions','reasons','checks']);
+    const rawChecks=value.checks===undefined?[]:value.checks;
+    requireValue(Array.isArray(rawChecks)&&rawChecks.length<=30,'invalid_checks','最多可配置 30 个检查项。');
+    const checks=rawChecks.map(check=>{
+        fields(check,['id','title','description','required']);
+        const id=text(check.id,'id',64,true);
+        requireValue(/^[a-zA-Z0-9_-]+$/.test(id)&&typeof check.required==='boolean','invalid_check','检查项标识或必填设置无效。');
+        return {id,title:text(check.title,'title',80,true).trim(),description:text(check.description??'','description',500).trim(),required:check.required};
+    });
+    requireValue(new Set(checks.map(c=>c.id)).size===checks.length,'invalid_check','检查项标识不可重复。');
+    const choices=strings(value.actions,8,25,'actions');
+    requireValue(choices.every(a=>actions[source].includes(a)),'invalid_action','动作与来源不匹配。');
+    return {name:text(value.name,'name',100,true).trim(),reviewers:strings(value.reviewers,30,160,'reviewers'),
+        actions:choices,reasons:strings(value.reasons,30,200,'reasons'),checks};
+}
+function mayRead(a:Principal,o:WorkOrder){
+    requireValue(manage(a)||o.assignee===a.id||o.config?.reviewers.includes(a.id),'not_found','工单不存在或无权查看。','missing');
+}
+function orderView(o:WorkOrder) {
+    const {command:_command,operation:_operation,evidence:_evidence,...visible}=o;
+    return visible;
+}
+function commandFor(order:WorkOrder,a:Principal,b:JsonObject){
+    const report=order.domain==='report';
+    const conclusion=enumValue(b.conclusion,report?['upheld','dismissed']:['approved','rejected'],'conclusion');
+    const reason=text(b.reason??'','reason',2000,report||order.source==='support'||conclusion==='rejected').trim();
+    let action:string,body:JsonObject;
+    if(report) {
+        action=conclusion==='upheld'?enumValue(b.action,order.config!.actions,'action'):'none';
+        requireValue(conclusion==='upheld'||b.action==null||b.action==='none','invalid_action','举报不成立不能执行处罚。');
+        const target=order.evidence.target_type;
+        if(action==='hide'||action==='hide_suspend') requireValue(['publication','post','comment'].includes(String(target)),
+            'invalid_target','该类举报目标不支持下架。');
+        if(action==='reject_review') requireValue(target==='publication' && order.evidence.target_review_id,
+            'invalid_target','只有关联待审核作品才能执行驳回。');
+        if(action.includes('suspend')) requireValue(suspend(a),'permission_denied','无权停用帐号。','forbidden');
+        body={resolution:reason,action,conclusion};
+    } else {
+        action=conclusion==='rejected'?'reject':order.source==='generation'?'release':order.source==='creator'?'approve':order.source==='support'?'resolve':'publish';
+        requireValue(conclusion==='rejected'||order.config!.actions.includes(action),'invalid_action','流程未启用该动作。');
+        if(action==='release') requireValue(typeof order.evidence.generated_text==='string' && order.evidence.generated_text.trim() ||
+            Array.isArray(order.evidence.generated_images) && order.evidence.generated_images.length,'missing_output','该轮没有可发放的生成结果。');
+        body={status:conclusion,reason};
+        if(order.source==='publication') body.age_rating=enumValue(b.age_rating??'unrated',['unrated','general','adult'],'age_rating');
+        if(action==='release') body.action='release';
+    }
+    const path='/admin/v1/product/'+(report?'reports/':order.domain==='creator'?'creators/':order.domain==='support'?'tickets/':'reviews/')+encodeURIComponent(order.case_id)+(report?'/resolve':'/decision');
+    const command:WorkCommand={actor:{id:a.id,role:a.role,tenant_id:a.tenant_id},path,key:'work-order:'+order.id,body};
+    return {conclusion,action,reason,command,operation:caseCommandOperation(command.actor,command.key,'POST',path,body)};
+}
+export class WorkflowService {
+    constructor(private readonly store:WorkflowStore,private readonly enrich:EnrichCases){}
+    async flows(r:WorkflowRequest) {
+        const {limit,cursor}=pagination(r.query);
+        const access=permissions(r.actor);
+        const createTenant=access.actor_tenant_id ?? (access.can_manage ? await this.store.transaction(tx=>tx.configuredTenant()) : null);
+        return {...list(await this.store.flows(access.actor_tenant_id,cursor,limit+1),limit),...access,create_tenant_id:createTenant};
+    }
+    async orders(r:WorkflowRequest) {
+        const {limit,cursor}=pagination(r.query);
+        const domain=enumValue(r.query.domain||'',['','review','creator','report','support'],'domain');
+        const queue=enumValue(r.query.queue||'',['','team','available','mine','exception','completed','unassigned'],'queue');
+        const source=enumValue(r.query.source||'',['','publication','generation','creator','report','support'],'source');
+        const rows=await this.store.orders(scope(r.actor),manage(r.actor)?null:r.actor.id,domain,source,queue,r.actor.id,cursor,limit+1);
+        return {...list(rows.map(orderView),limit),...permissions(r.actor)};
+    }
+    async supportTickets(a:Principal,rows:JsonObject[]):Promise<JsonObject[]> {
+        if(!rows.length) return [];
+        const tenant=scope(a),manager=manage(a);
+        const links=await this.store.supportLinks(rows.map(row=>String(row.id)),tenant,manager?null:a.id);
+        const byTicket=new Map(links.map(link=>[link.case_id,link]));
+        const currentLink=(row:JsonObject)=>{
+            const link=byTicket.get(String(row.id));
+            return link && link.tenant_id===row.tenant_id && (!row.review_attempt_id || link.attempt_id===row.review_attempt_id)
+                ? link : undefined;
+        };
+        const missing=rows.filter(row=>!currentLink(row) && row.status!=='closed');
+        const candidates=new Set(!manager && missing.length
+            ? await this.store.supportCandidateTenants([...new Set(missing.map(row=>String(row.tenant_id)))],a.id) : []);
+        return rows.map(row=>{
+            const link=currentLink(row);
+            if(link) {
+                const {case_id:_id,tenant_id:_tenant,attempt_id:_attempt,...fields}=link;
+                return {...row,...fields,can_create_work_order:false};
+            }
+            return {...row,can_create_work_order:row.status!=='closed' && (manager || candidates.has(String(row.tenant_id)))};
+        });
+    }
+    async ensureSupport(r:WorkflowRequest,ticket:JsonObject,deliver:()=>Promise<{attempt_id:string}>) {
+        const a=r.actor;
+        const [current]=await this.supportTickets(a,[ticket]);
+        if(!current.work_order_id) {
+            requireValue(ticket.status!=='closed','ticket_closed','工单已关闭。','conflict');
+            requireValue(current.can_create_work_order,'permission_denied','无权处理此客服审核。','forbidden');
+        }
+        // Bind the key to the round before dispatch. A replay after the customer reopens
+        // the ticket must not create or return a review for the new request.
+        const attempt=String(ticket.review_attempt_id || ticket.id);
+        const original=await this.write(r,async()=>attempt);
+        if(original!==attempt) {
+            const [previous]=await this.store.supportLinks([String(ticket.id)],scope(a),manage(a)?null:a.id,original);
+            requireValue(previous && previous.tenant_id===ticket.tenant_id,'case_superseded','原客服审核轮次已失效。','conflict');
+            return {work_order_id:previous.work_order_id,work_order_state:previous.work_order_state,
+                work_order_conclusion:previous.work_order_conclusion,work_order_reason:previous.work_order_reason,
+                can_open_work_order:previous.can_open_work_order,can_create_work_order:false};
+        }
+        if(current.work_order_id) return current;
+        const receipt=await deliver();
+        requireValue(receipt.attempt_id===original,'case_superseded','客服工单已进入新一轮，请刷新。','conflict');
+        const [result]=await this.supportTickets(a,[{...ticket,review_attempt_id:receipt.attempt_id}]);
+        requireValue(result.work_order_id,'support_review_pending','审核工单等待归档确认，请使用原请求重试。','unavailable');
+        return result;
+    }
+    async summary(a:Principal) {
+        const rows=await this.store.summary(scope(a),manage(a)?null:a.id,a.id);
+        const empty=()=>({publication:0,generation:0,creator:0,report:0,support:0});
+        const team=empty(),mine=empty();
+        let available=0,unassigned=0,exception=0;
+        for(const row of rows){
+            team[row.source]=row.team;mine[row.source]=row.mine;
+            available+=row.available;unassigned+=row.unassigned;exception+=row.exception;
+        }
+        return {team,mine,available,...(manage(a)?{unassigned}:{}),exception,...permissions(a)};
+    }
+    async workbench(a:Principal) {
+        return this.store.workbench(scope(a),manage(a)?null:a.id,a.id);
+    }
+    private async load(id:string,a:Principal) {
+        const o=await this.store.order(id,scope(a));
+        requireValue(o,'not_found','工单不存在。','missing');mayRead(a,o);return o;
+    }
+    async detail(id:string,a:Principal) {
+        const o=await this.load(id,a);
+        const evidence={...o.evidence};
+        if(Array.isArray(evidence.assets)) evidence.assets=evidence.assets.map(({id,width,height,bytes})=>({id,width,height,bytes}));
+        // Sign only the material the Client still authorizes for the current operator.
+        const needsImages=(Array.isArray(evidence.assets)&&evidence.assets.length)||(Array.isArray(evidence.input_images)&&evidence.input_images.length)||
+            (Array.isArray(evidence.generated_images)&&evidence.generated_images.length);
+        const live=o.domain==='review' && needsImages?(await this.enrich(a,o.domain,[o.case_id]))[0]:undefined;
+        return {...orderView(o),evidence,review_assets:live?.review_assets??{},...permissions(a)};
+    }
+    private async write(r:WorkflowRequest,fn:(tx:WorkflowTransaction)=>Promise<string>) {
+        requireValue(typeof r.key==='string'&&/^[a-zA-Z0-9_.:-]{8,160}$/.test(r.key),'idempotency_key_required','写操作需要 Idempotency-Key。');
+        const key=r.key,owner=r.actor.id,fp=digest([r.path,r.body,scope(r.actor),r.actor.role]);
+        return this.store.transaction(async tx=>{
+            const prior=await tx.prior(owner,key,fp);
+            if(prior) return prior;
+            const id=await fn(tx);await tx.receipt(owner,key,fp,id);return id;
+        });
+    }
+    async changeFlow(r:WorkflowRequest,id:string|undefined,operation:string,directory:ReviewerDirectory) {
+        requireValue(manage(r.actor),'permission_denied','没有流程管理权限。','forbidden');
+        const b=r.body,tenant=scope(r.actor);
+        // Directory validation takes place outside the write transaction, against the exact draft revision.
+        if(operation==='publish'&&id) {
+            fields(b,['revision']);
+            const f=await this.store.transaction(tx=>tx.flow(id,tenant));
+            requireValue(f,'not_found','流程不存在。','missing');
+            if(f.revision===b.revision) {
+                requireValue(f.draft.reviewers.length && f.draft.actions.length,'incomplete_workflow','请选择审核人员和分支动作。');
+                if(f.draft.actions.some(a=>a.includes('suspend'))) requireValue(suspend(r.actor),'permission_denied','无权配置停用帐号。','forbidden');
+                await directory(f.tenant_id,f.draft.reviewers);
+            }
+        }
+        const saved=await this.write(r,async tx=>{
+            if(!id){
+                fields(b,['tenant_id','domain','source','config']);
+                const target=b.tenant_id===undefined ? tenant ?? await tx.configuredTenant() : text(b.tenant_id,'tenant_id',160,true).trim();
+                requireValue(target,'workflow_scope_required','无法确定新流程的归属。请使用有明确归属的管理账号创建流程。');
+                const domain=enumValue(b.domain,['review','creator','report','support'] as const,'domain');
+                requireValue(tenant===null||tenant===target,'permission_denied','无法为其他租户配置流程。','forbidden');
+                const source=enumValue(b.source,domain==='report'?['report'] as const:domain==='creator'?['creator'] as const:domain==='support'?['support'] as const:['publication','generation'] as const,'source');
+                const next=randomUUID();
+                requireValue(await tx.create(next,target,domain,source,config(b.config,source)),'workflow_exists','该租户与来源已有流程。','conflict');
+                return next;
+            }
+            const f=await tx.flow(id,tenant);
+            requireValue(f,'not_found','流程不存在。','missing');
+            fields(b,operation==='draft'?['revision','config']:['revision']);revision(b,f.revision);
+            if(operation==='draft') await tx.draft(id,config(b.config,f.source));
+            else if(operation==='publish') await tx.publish(f,r.actor.id);
+            else {
+                requireValue(operation==='disable'&&f.enabled,'workflow_inactive','当前流程未启用。','conflict');
+                await tx.disable(f);
+            }
+            return id;
+        });
+        return this.store.transaction(tx=>tx.flow(saved,tenant));
+    }
+    async changeOrder(r:WorkflowRequest,id:string,operation:string,dispatch:Dispatch,directory:ReviewerDirectory) {
+        const b=r.body,a=r.actor,tenant=scope(a);
+        if(operation==='assign'){
+            requireValue(manage(a),'permission_denied','没有转派权限。','forbidden');
+            fields(b,['revision','assignee','reason']);
+            const current=await this.load(id,a);
+            if(current.revision===b.revision) await directory(current.tenant_id,[text(b.assignee,'assignee',160,true)]);
+        }
+        await this.write(r,async tx=>{
+            const o=await tx.order(id,tenant);
+            requireValue(o,'not_found','工单不存在。','missing');mayRead(a,o);
+            if(operation==='reconcile'){
+                fields(b,['revision']);revision(b,o.revision);
+                requireValue(manage(a) || o.assignee===a.id && o.command?.actor.id===a.id,'permission_denied','没有核实该决定的权限。','forbidden');
+                requireValue(['failed','executing','unknown'].includes(o.state),'invalid_state','当前没有待核实的动作。','conflict');
+                return id;
+            }
+            if(operation==='claim'||operation==='assign'){
+                fields(b,operation==='claim'?['revision']:['revision','assignee','reason']);revision(b,o.revision);
+                const claiming=operation==='claim',assignee=claiming?a.id:text(b.assignee,'assignee',160,true);
+                requireValue(o.state==='available'||(!claiming&&o.state==='assigned'),'order_unavailable','工单当前不可领取或转派。','conflict');
+                requireValue(!claiming||o.config?.reviewers.includes(a.id),'permission_denied','您不在该工单的候选人中。','forbidden');
+                await tx.assign(id,assignee,audit(a.id,operation,{assignee,previous:o.assignee,reason:claiming?null:text(b.reason,'reason',2000,true)}));
+                return id;
+            }
+            fields(b,operation==='check'?['revision','check_id','outcome','reason']:['revision','conclusion','action','reason','age_rating']);
+            revision(b,o.revision);
+            requireValue(o.state==='assigned'&&o.assignee===a.id,'permission_denied','仅当前审核人可处理待审工单。','forbidden');
+            requireValue(o.status===(o.domain==='report'?'open':'pending'),'case_superseded','该轮已失效。','conflict');
+            const checks=o.config?.checks??[];
+            const results=new Map(o.history.filter(e=>e.event==='check'||e.event==='check_issue'||e.event==='check_resolved').map(e=>[e.check_id,e]));
+            if(operation==='check'){
+                const item=checks.find(check=>check.id===b.check_id);
+                requireValue(item,'invalid_check','此工单没有该检查项。');
+                const outcome=enumValue(b.outcome===undefined?'passed':b.outcome,['passed','issue'],'outcome');
+                const previous=results.get(item.id);
+                const entry={check_id:item.id,title:item.title};
+                if(outcome==='issue'){
+                    const reason=text(b.reason,'reason',500,true).trim();
+                    if(previous?.event!=='check_issue'||previous.reason!==reason)
+                        await tx.confirmCheck(id,audit(a.id,'check_issue',{...entry,reason}));
+                } else {
+                    requireValue(b.reason===undefined,'invalid_field','确认通过时无需问题说明。');
+                    if(!previous||previous.event==='check_issue')
+                        await tx.confirmCheck(id,audit(a.id,previous?'check_resolved':'check',entry));
+                }
+                return id;
+            }
+            const d=commandFor(o,a,b);
+            if(d.conclusion==='approved'||d.conclusion==='upheld'){
+                const issue=checks.find(check=>results.get(check.id)?.event==='check_issue');
+                requireValue(!issue,'checks_have_issues','请先处理检查项中的问题：'+issue?.title+'。');
+                const missing=checks.find(check=>check.required&&!results.has(check.id));
+                requireValue(!missing,'checks_incomplete','请先确认必填检查项：'+missing?.title+'。');
+            }
+            await tx.decide(id,d.conclusion,d.action,d.reason,d.command,d.operation,audit(a.id,'decide',{conclusion:d.conclusion,action:d.action,reason:d.reason}));
+            return id;
+        });
+        if(operation==='decide'||operation==='reconcile'){
+            const o=await this.load(id,a);
+            if(['executing','unknown','failed'].includes(o.state) && o.command) {
+                if(o.command.actor.id!==a.id && operation==='reconcile' && manage(a)){
+                    // A manager can verify the original receipt, but cannot reissue another operator's command.
+                    const replay=await dispatch.lookup(o);
+                    if(replay.found) await this.store.finish(id,'completed',null,replay.result);
+                    return this.detail(id,a);
+                }
+                requireValue(o.command.actor.id===a.id&&o.command.actor.role===a.role&&o.command.actor.tenant_id===a.tenant_id,'permission_denied','审核身份已变更。','forbidden');
+                if(o.action?.includes('suspend')) requireValue(suspend(a),'permission_denied','无权执行帐号停用。','forbidden');
+                try { const result=await dispatch.execute(o);await this.store.finish(id,'completed',null,result); }
+                catch(error) {
+                    const state=dispatch.definite(error)?'failed':'unknown';
+                    await this.store.finish(id,state,dispatch.message(error),null);
+                }
+            }
+        }
+        return this.detail(id,a);
+    }
+}

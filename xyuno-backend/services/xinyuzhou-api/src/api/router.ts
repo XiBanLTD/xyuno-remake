@@ -1,0 +1,335 @@
+import { productQuery } from './product/query.js';
+import type { ProductQuery } from '../business/ports/product-query.js';
+import { ownsHttpPath } from './route-policy.js';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { ApplicationAccount } from '../business/ports/application.js';
+import type { ApplicationController } from './application/controller.js';
+import type { ResourceController } from './resources/controller.js';
+import type { EmailController } from './auth/email.js';
+import type { BrowserSessionsController } from './auth/browser-sessions.js';
+import { BusinessError, fields, requireValue } from './errors.js';
+import type { AdminAuthorizationController } from './auth/admin-authorization.js';
+import { featureForPath, usageSource } from './product/usage.js';
+interface ApiRequest extends IncomingMessage {
+    __dashboardAccount?: ApplicationAccount;
+}
+interface Actor {
+    id: string;
+    role: string;
+    tenant_id?: string | null;
+    registration_app_id?: string;
+    permissions?: unknown;
+    capabilities?: unknown;
+}
+interface DomainRequest {
+    account: ApplicationAccount;
+    method: string;
+    path: string;
+    url?: URL;
+    body: unknown;
+    requestId: unknown;
+}
+export interface AdminRequest {
+    operatorAuthorization?: string;
+    replayOnly?: boolean;
+    expectedCaseAttempt?: string;
+    parentRequestId?:string;
+    actor: Actor;
+    method: string;
+    path: string;
+    url: URL;
+    body: unknown;
+    requestId: unknown;
+}
+export interface ApiDependencies {
+    adminAuthorization: AdminAuthorizationController;
+    ready: Promise<void>;
+    management?: string;
+    upstream: string;
+    application: ApplicationController;
+    resources: ResourceController;
+    sessions: BrowserSessionsController;
+    email: EmailController | null;
+    identity: {
+        authenticate(request: IncomingMessage): Promise<ApplicationAccount>;
+    };
+    product: {
+        adminHandle(input: AdminRequest): Promise<unknown>;
+        handle(input: DomainRequest): Promise<unknown>;
+        enforcesRequestAccess(method: string, path: string): boolean;
+        enforce(account: ApplicationAccount, options?: {
+            kind: string;
+        }): Promise<unknown>;
+        routes: {
+            methods: string[];
+            pattern: RegExp;
+        }[];
+    };
+    control: {
+        adminHandle(input: AdminRequest): Promise<unknown>;
+        require(account: ApplicationAccount, capability: string, configuration: unknown): Promise<unknown>;
+    };
+    registry: {
+        manage(request: IncomingMessage, path: string, body: unknown): Promise<unknown>;
+    };
+    voices: {
+        stream(account: ApplicationAccount, id: string, response: ServerResponse): Promise<unknown>;
+        handle(input: DomainRequest): Promise<unknown>;
+    };
+    works: {
+        preview(account: ApplicationAccount, body: unknown, id?: string): Promise<unknown>;
+    };
+    assets: {
+        upload(account: ApplicationAccount, key: unknown, body: unknown): Promise<unknown>;
+        resolve(account: ApplicationAccount, id: string): Promise<unknown>;
+        content(account: ApplicationAccount, id: string): Promise<unknown>;
+    };
+    jobs: {
+        assist(account: ApplicationAccount, kind: string, body: unknown, key: unknown): Promise<unknown>;
+        cancel(account: ApplicationAccount, id: string, key: unknown): Promise<unknown>;
+        get(account: ApplicationAccount, id: string): Promise<unknown>;
+    };
+    generationInbox(accountId:string,query:ProductQuery):Promise<unknown>;
+    exportAccount(id: string): Promise<unknown>;
+    conversationExtraRoute(input: DomainRequest): Promise<unknown>;
+    recordRequestUsage(input: {
+        account?: ApplicationAccount;
+        feature: string;
+        source: string;
+        result: string;
+        duration_ms: number;
+        error_code: unknown;
+        publication_id: string | null;
+    }): Promise<unknown>;
+}
+// A local password identity owns its business workspace, but has no gateway resource grant.
+const localClientReads = new Set([
+    '/api/v1/me/generated-results', '/api/v1/me', '/api/v1/capabilities', '/api/v1/works', '/api/v1/personas', '/api/v1/conversations',
+    '/api/v1/catalog/works', '/api/v1/catalog/works/status', '/api/v1/catalog/tags', '/api/v1/library/collections',
+    '/api/v1/social/relations', '/api/v1/social/threads', '/api/v1/social/inbox',
+]);
+const localClientWrites = new Set(['/api/v1/migration/workspace', '/api/v1/account/activity']);
+const localTicketRead = /^\/api\/v1\/support\/tickets(?:\/[^/]+)?$/;
+const localTicketWrite = /^\/api\/v1\/support\/tickets(?:\/[^/]+\/messages)?$/;
+const localPlatformCapabilities = { text: false, audio_input: false, audio_output: false, models: [] };
+// Version of the terms and privacy documents served by the web client at /app2-api/legal.
+const defaultWebappLegalVersion = '2026-11-01-internal-test-1';
+const customerCreatePath = '/admin/v1/product/accounts/create';
+const invitePath = /^\/admin\/v1\/product\/registration-invites(?:\/|$)/;
+
+export function createAdminIngress(
+    authorization: AdminAuthorizationController, registrationAppId: string | undefined,
+    handle: (request: AdminRequest) => Promise<unknown>,
+) {
+    return async (req: IncomingMessage, url: URL, body: unknown, res: ServerResponse) => {
+        let actor = await authorization.administrator(req);
+        if (invitePath.test(url.pathname)) {
+            requireValue(registrationAppId, 'registration_invites_disabled', '当前尚未开放内测邀请码。', 422);
+            actor = { ...await authorization.registration(req, actor, registrationAppId), registration_app_id: registrationAppId };
+        }
+        const result = await handle({
+            actor, operatorAuthorization:req.headers.authorization, method: req.method!, path: url.pathname, url, body,
+            requestId: req.headers['idempotency-key'],
+            parentRequestId: String(res.getHeader('X-Request-Id') ?? ''),
+        });
+        return result;
+    };
+}
+
+export function createAdminDispatcher(
+    product: Pick<ApiDependencies['product'], 'adminHandle'>,
+    control: Pick<ApiDependencies['control'], 'adminHandle'>,
+    email: EmailController | null,
+) {
+    return async (input: AdminRequest) => {
+        if (input.path === customerCreatePath) {
+            requireValue(input.method === 'POST', 'method_not_allowed', '创建账号需要 POST。', 405);
+            requireValue(email, 'account_service_unavailable', '账号服务暂时不可用。', 503);
+            return email.createCustomer(input);
+        }
+        if (invitePath.test(input.path)) {
+            requireValue(email && email.config.appId, 'registration_invites_disabled', '当前尚未开放内测邀请码。', 422);
+            requireValue(input.actor.registration_app_id === email.config.appId, 'permission_denied', '运营账号未获得当前注册应用授权。', 403);
+            return email.adminHandle(input);
+        }
+        const handler = input.path.startsWith('/admin/v1/product') ? product : control;
+        const result = await handler.adminHandle(input);
+        if (result !== undefined) return result;
+        throw new BusinessError(404, 'not_found', '运营接口不存在。');
+    };
+}
+export function createApiRouter(dependencies: ApiDependencies, dispatchAdmin = createAdminDispatcher(dependencies.product, dependencies.control, dependencies.email)) {
+    const { adminAuthorization, ready, management, upstream, application, resources, sessions, email, identity, product, control, registry, voices, works, assets, jobs, exportAccount, conversationExtraRoute, recordRequestUsage } = dependencies;
+    const adminRoute = createAdminIngress(adminAuthorization, email?.config.appId, dispatchAdmin);
+    async function routeInner(req: ApiRequest, url: URL, body: Record<string, unknown>, res: ServerResponse): Promise<unknown> {
+        try {
+            await ready;
+        }
+        catch {
+            throw new BusinessError(503, 'database_unavailable', '服务暂时无法处理请求，请稍后重试。');
+        }
+        if (url.pathname.startsWith('/api/v1/auth/')) {
+            const session = await sessions.handle(req, url, body, res);
+            if (session !== undefined)
+                return session;
+            if (email) {
+                const result = await email.handle(req, url, body);
+                if (result && 'issued_sk' in result)
+                    return sessions.issue(req, res, result.issued_sk, result.account_id, 'support_only' in result && result.support_only === true);
+                return result;
+            }
+            if (req.method! === 'GET' && url.pathname === '/api/v1/auth/capabilities')
+                return { email: false, registration: false, password_reset: false };
+            throw new BusinessError(503, 'email_auth_unavailable', '暂时无法登录，请稍后重试。');
+        }
+        if (ownsHttpPath('business-admin', url.pathname))
+            return adminRoute(req, url, body, res);
+        if (url.pathname.startsWith('/admin/v1/'))
+            return registry.manage(req, url.pathname.slice('/admin/v1'.length) + url.search, body);
+        if (url.pathname === '/api/v1/presence' && req.method! === 'POST')
+            return application.presence(body);
+        const account = await identity.authenticate(req);
+        req.__dashboardAccount = account;
+        const local = account.identityKind === 'local';
+        if (url.pathname.startsWith('/api/v1/platform/')) {
+            const path = url.pathname.slice('/api/v1/platform/'.length);
+            const allowed = (req.method! === 'GET' && ['capabilities', 'configurations', 'webapp/consent'].includes(path)) ||
+                (req.method! === 'POST' && path === 'webapp/consent');
+            requireValue(allowed && !url.search, 'not_found', '接口不存在。', 404);
+            await product.enforce(account);
+            if (local) {
+                if (path === 'webapp/consent')
+                    return application.localConsent(account, req.method!, body, email?.config.legalVersion || defaultWebappLegalVersion);
+                if (path === 'configurations') return { data: [], default: '' };
+                return localPlatformCapabilities;
+            }
+            const response = await fetch(upstream + '/gateway/v1/' + path, {
+                method: req.method!, redirect: 'error', signal: AbortSignal.timeout(10000),
+                headers: { Authorization: 'Bearer ' + account.credential, 'Content-Type': 'application/json' },
+                ...(req.method! === 'POST' ? { body: JSON.stringify(body) } : {}),
+            });
+            if (!response.ok) {
+                await response.body?.cancel();
+                throw new BusinessError(response.status < 500 ? response.status : 503, 'platform_unavailable', '暂时无法读取账号配置，请稍后重试。');
+            }
+            return response.json();
+        }
+        if (local) {
+            const permitted = req.method === 'GET' ? localClientReads.has(url.pathname) || localTicketRead.test(url.pathname)
+                : req.method === 'POST' && (localClientWrites.has(url.pathname) || localTicketWrite.test(url.pathname));
+            requireValue(permitted, 'resource_not_granted', '当前账号未获授权使用此功能。', 403);
+        }
+        // A successful deactivation must still be replayable with its original key.
+        // ProductService enforces account status inside the mutation for new writes.
+        if (!product.enforcesRequestAccess(req.method!, url.pathname))
+            await product.enforce(account, { kind: url.pathname.startsWith('/api/v1/support/') ? 'support' : 'read' });
+        if (url.pathname === '/v1/models' && req.method! === 'GET')
+            return application.standardModels(account, (req.headers['x-xinban-configuration'] as string) || '');
+        if (url.pathname === '/v1/chat/completions' && req.method! === 'POST')
+            return application.synchronousChat(account, body, { conversation: req.headers['x-conversation-id'] as string | undefined, requestId: req.headers['idempotency-key'] as string | undefined, configuration: req.headers['x-xinban-configuration'] as string | undefined });
+        const method = req.method!, path = url.pathname.slice('/api/v1'.length);
+        const parts = path.split('/').filter(Boolean);
+        if (!['GET', 'POST', 'PATCH', 'DELETE'].includes(method))
+            throw new BusinessError(405, 'method_not_allowed', '不支持此请求方法。');
+        if (path === '/me/export' && method === 'GET')
+            return exportAccount(account.id);
+        if (path === '/me' && method === 'GET')
+            return resources.me(account);
+        if (path === '/models' && method === 'GET')
+            return application.models(account, url.searchParams.get('configuration_id') || '');
+        if (path === '/capabilities' && method === 'GET')
+            return local
+                ? { ...localPlatformCapabilities, business: { accounts: true, server_generation: false } }
+                : application.capabilities(account, url.searchParams.get('configuration_id') || '');
+        const presentationPreview = method === 'POST' && parts[0] === 'works' &&
+            ((parts.length === 2 && parts[1] === 'preview') ||
+                (parts.length === 3 && parts[2] === 'preview'));
+        const required = method === 'GET' || presentationPreview ? 'history:read' : 'history:write';
+        requireValue(local || account.grants.includes(required), 'permission_denied', '当前令牌没有此操作权限。', 403);
+        if(method==='GET' && path==='/me/generated-results')
+            return dependencies.generationInbox(account.id,productQuery(url.searchParams));
+        const productResult = await product.handle({ account, method, path, url, body, requestId: req.headers['idempotency-key'] });
+        if (productResult !== undefined)
+            return productResult;
+        const voiceStream = /^\/voices\/jobs\/([^/]+)\/stream$/.exec(path);
+        if (method === 'GET' && voiceStream) {
+            await application.voicePresence(account, true);
+            try {
+                await voices.stream(account, voiceStream[1], res);
+            }
+            finally {
+                await application.voicePresence(account, false);
+            }
+            return;
+        }
+        const voiceResult = await voices.handle({ account, method, path, body, requestId: req.headers['idempotency-key'] });
+        if (voiceResult !== undefined)
+            return voiceResult;
+        const conversationExtra = await conversationExtraRoute({ account, method, path, body, requestId: req.headers['idempotency-key'] });
+        if (conversationExtra !== undefined)
+            return conversationExtra;
+        // Rendering is a read operation despite the POST body: no mutation,
+        // idempotency record, task, conversation or model invocation is created.
+        if (presentationPreview)
+            return works.preview(account, body, parts.length === 3 ? parts[1] : undefined);
+        if (path === '/assets' && method === 'POST')
+            return assets.upload(account, req.headers['idempotency-key'], body);
+        if (parts[0] === 'assets' && parts.length === 2 && method === 'GET')
+            return assets.resolve(account, parts[1]);
+        if (parts[0] === 'assets' && parts.length === 3 && parts[2] === 'content' && method === 'GET') {
+            requireValue([...url.searchParams].length === 0, 'invalid_field', '图片读取只接受素材标识。', 400);
+            return assets.content(account, parts[1]);
+        }
+        if (method === 'POST' &&
+            parts[0] === 'conversations' &&
+            parts.length === 3 &&
+            ['turns', 'summaries', 'close', 'candidates', 'inner-os'].includes(parts[2])) {
+            return application.enqueue(account, parts[1], ({
+                turns: 'turn', summaries: 'summary', close: 'close', candidates: 'candidate', 'inner-os': 'inner_os',
+            } as Record<string, string>)[parts[2]], body, req.headers['idempotency-key']);
+        }
+        if (method === 'POST' &&
+            parts[0] === 'assist' &&
+            parts.length === 2 &&
+            ['polish', 'character-draft', 'reply-hints', 'status-preview'].includes(parts[1])) {
+            await control.require(account, `assist.${parts[1]}`, body.configuration_id || '');
+            return jobs.assist(account, parts[1], body, req.headers['idempotency-key']);
+        }
+        if (method === 'POST' &&
+            parts[0] === 'tasks' &&
+            parts.length === 3 &&
+            parts[2] === 'cancel') {
+            fields(body, []);
+            return jobs.cancel(account, parts[1], req.headers['idempotency-key']);
+        }
+        if (method === 'GET' && parts[0] === 'tasks' && parts.length === 2)
+            return jobs.get(account, parts[1]);
+        if (method === 'GET' && parts[0] === 'requests' && parts.length === 2)
+            return application.requestTask(account, parts[1]);
+        return resources.route(account, method, path, url.searchParams, body, req.headers['idempotency-key']);
+    }
+    async function route(req: ApiRequest, url: URL, body: unknown, res: ServerResponse): Promise<unknown> {
+        const path = url.pathname.replace(/^\/api\/v1(?=\/)/, '').replace(/\/$/, '') || '/';
+        const feature = featureForPath(path, req.method!);
+        const productOwned = feature && (path === '/account/activity' || product.routes.some(r => r.methods.includes(req.method!) && r.pattern.test(path)));
+        if (!feature || productOwned)
+            return routeInner(req, url, body as Record<string, unknown>, res);
+        const started = performance.now();
+        let failure;
+        try {
+            return await routeInner(req, url, body as Record<string, unknown>, res);
+        }
+        catch (error) {
+            failure = error;
+            throw error;
+        }
+        finally {
+            await recordRequestUsage({ account: req.__dashboardAccount, feature, source: usageSource(path), result: failure ? ((failure as {
+                    code?: unknown;
+                }).code === 'cancelled' ? 'cancelled' : 'failure') : 'success', duration_ms: performance.now() - started, error_code: (failure as {
+                    code?: unknown;
+                } | undefined)?.code || '', publication_id: /^\/catalog\/works\/([^/]+)/.exec(path)?.[1] || null });
+        }
+    }
+    return route;
+}

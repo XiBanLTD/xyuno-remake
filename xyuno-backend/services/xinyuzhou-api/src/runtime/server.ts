@@ -1,0 +1,167 @@
+import {generationIngress} from '../api/cases/generation.js';
+import {createCaseEnrichment} from './case-enrichment.js';
+import type {CasePeer} from '../infrastructure/case-delivery/http.js';
+import { readFileSync } from 'node:fs';
+import { adminListener, type AdminPeer } from '../api/review-http.js';
+import http from 'node:http';
+import { pathToFileURL } from 'node:url';
+import { createBusinessAdmin } from './business-admin.js';
+import { createBusinessApi } from './application.js';
+import { BusinessError } from '../api/errors.js';
+import { assetStorageFromConfig } from './asset-storage.js';
+import { serviceConfig } from './config.js';
+import { legacyWorkspaceSource } from './legacy-workspace.js';
+import { createHttpApp } from '../api/http-app.js';
+import { ownsWebSocketPath, type HttpRole } from '../api/route-policy.js';
+type RuntimeConfig = ReturnType<typeof serviceConfig>;
+type Config = Omit<RuntimeConfig, 'registrationAppId' | 'adminAuthOrigin'> & { registrationAppId?: string; adminAuthOrigin?: string };
+type BusinessOptions = Parameters<typeof createBusinessApi>[0];
+export interface ServerOptions {
+    caseArchivePeer?: CasePeer;
+    caseArchiveToken?: string;
+    generationSubmissionTokens?:Record<string,string>;
+    role?: HttpRole;
+    drainTimeoutMs?: number;
+    adminPeer?: AdminPeer;
+    adminToken?: string;
+    reviewPeer?: AdminPeer;
+    reviewToken?: string;
+    config?: Config;
+    schema?: string;
+    inference?: BusinessOptions['inference'];
+    assetStorage?: BusinessOptions['assetStorage'];
+}
+export function createXinyuzhouServer(options: ServerOptions = {}) {
+    const role = options.role ?? 'legacy';
+    const config = options.config || serviceConfig(process.env, role === 'business-admin');
+    if (role !== 'legacy' && config.legacyDatabase) {
+        throw Error('Split servers require completed offline workspace import; XINYUZHOU_LEGACY_DATABASE is not allowed');
+    }
+    const drainTimeoutMs = options.drainTimeoutMs ?? 30000;
+    if (!Number.isSafeInteger(drainTimeoutMs) || drainTimeoutMs < 1) throw Error('Invalid HTTP drain timeout');
+    const archiveToken = options.caseArchivePeer?.token ?? options.caseArchiveToken;
+    if (archiveToken && (archiveToken===options.adminToken || archiveToken===options.adminPeer?.token || archiveToken===options.reviewPeer?.token))
+        throw Error('Case archive and admin delegation require separate credentials');
+    const legacy = legacyWorkspaceSource(config);
+    let clientRuntime: ReturnType<typeof createBusinessApi> | undefined;
+    let business: ReturnType<typeof createBusinessApi> | ReturnType<typeof createBusinessAdmin>;
+    try {
+        if (role === 'business-admin') {
+            business = createBusinessAdmin(config.postgres, config.adminAuthOrigin || config.management, options.adminPeer ?? options.reviewPeer,
+                config.registrationAppId ?? config.emailAuth?.appId, options.caseArchiveToken);
+        } else {
+            clientRuntime = createBusinessApi({
+                role, caseArchivePeer:options.caseArchivePeer, postgres: config.postgres, upstream: config.upstream,
+                schema: options.schema || process.env.XINYUZHOU_SCHEMA || 'webapp2',
+                credentialFile: config.credentialFile, management: config.management, adminAuthOrigin: config.adminAuthOrigin, emailAuth: config.emailAuth, registrationAppId: config.registrationAppId,
+                browserSession: config.browserSession, inference: options.inference,
+                readLegacy: legacy.read ? async hash => legacy.read!(hash) : undefined, legacyAbsent: legacy.absent,
+                assetStorage: options.assetStorage === undefined ? assetStorageFromConfig({ allowLegacyFiles: false }) : options.assetStorage,
+            });
+            business = clientRuntime;
+        }
+    }
+    catch (error) {
+        legacy.close();
+        throw error;
+    }
+    let draining = false;
+    const app = createHttpApp(business, error => error instanceof BusinessError
+        ? { status: error.status, code: error.code, message: error.message, details: error.extra || error.details }
+        : undefined, role, () => draining);
+    const token = options.adminToken ?? options.reviewToken;
+    const dispatcher = clientRuntime;
+    const intake = dispatcher && options.caseArchivePeer && options.generationSubmissionTokens
+        ? generationIngress(options.generationSubmissionTokens,[token,archiveToken],async (tenant,body)=>{
+            await dispatcher.ready;
+            return dispatcher.submitGeneration(tenant,body);
+        },async(tenant,account,key,data)=>{
+            await dispatcher.ready;
+            return dispatcher.assets.stageGeneration(tenant,account,key,data);
+        }) : undefined;
+    const internal = role === 'client' && token && dispatcher ? adminListener(token, async input => {
+        await dispatcher.ready;
+        return dispatcher.dispatchAdmin(input);
+    }, Boolean(options.caseArchivePeer), options.caseArchivePeer ? createCaseEnrichment(dispatcher) : undefined,intake)
+      : options.caseArchiveToken && 'caseListener' in business ? business.caseListener(options.caseArchiveToken) : undefined;
+    let closing: Promise<void> | undefined;
+    async function drain(listener: http.Server) {
+        if (!listener.listening) return;
+        await new Promise<void>((resolve, reject) => {
+            const timer = setTimeout(() => listener.closeAllConnections(), drainTimeoutMs);
+            timer.unref();
+            listener.close(error => { clearTimeout(timer); error ? reject(error) : resolve(); });
+            listener.closeIdleConnections();
+        });
+    }
+    const closeRuntime = () => closing ??= (async () => {
+        try { if (internal) await drain(internal); }
+        finally { await business.close().finally(() => legacy.close()); }
+    })();
+    let shutdownPromise: Promise<void> | undefined;
+    const shutdown = () => shutdownPromise ??= (async () => {
+        draining = true;
+        clientRuntime?.closeSockets();
+        await drain(server);
+        await closeRuntime();
+    })();
+    const server = Object.assign(http.createServer(app), { app, internal, business, closeRuntime, shutdown, businessClosed: undefined as Promise<void> | undefined });
+    server.on('upgrade', (req, socket, head) => {
+        const path = new URL(req.url || '/', 'http://127.0.0.1').pathname;
+        if (!ownsWebSocketPath(role, path)) {
+            socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+            return;
+        }
+        if (path === '/api/v1/ws') {
+            clientRuntime?.upgrade(req, socket, head);
+            return;
+        }
+        if (path === '/api/v1/social/ws') {
+            clientRuntime?.upgradeSocial(req, socket, head);
+            return;
+        }
+        socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+    });
+    server.on('close', () => {
+        clientRuntime?.closeSockets();
+        server.businessClosed = closeRuntime().catch(() => { });
+    });
+    return server;
+}
+export function main(role: HttpRole = 'legacy'): void {
+    const databaseUrl=role==='client'?process.env.CLIENT_DATABASE_URL:
+        role==='business-admin'?process.env.BUSINESS_ADMIN_DATABASE_URL:undefined;
+    const config = serviceConfig(databaseUrl?{...process.env, WEBAPP2_DATABASE_URL:databaseUrl}:process.env, role === 'business-admin');
+    if (role !== 'legacy') {
+        const prefix = role.replace(/-/g, '_').toUpperCase();
+        config.port = Number(process.env[prefix + '_SERVER_PORT'] || (role === 'business-admin' ? 18087 : 18085));
+        config.host = process.env[prefix + '_SERVER_HOST'] || config.host;
+    }
+    if (!Number.isSafeInteger(config.port) || config.port < 1 || config.port > 65535) throw Error('Invalid server port');
+    const tokenFile=process.env.ADMIN_SERVICE_TOKEN_FILE || process.env.REVIEW_SERVICE_TOKEN_FILE;
+    const token=tokenFile?readFileSync(tokenFile,'utf8').trim():undefined;
+    const origin=process.env.ADMIN_CLIENT_ORIGIN || process.env.REVIEW_CLIENT_ORIGIN;
+    if(tokenFile && (!token || Buffer.byteLength(token)<32))throw Error('Invalid operations service token');
+    if(role==='business-admin' && origin){
+        const url=new URL(origin);
+        if(!token || (url.protocol!=='https:' && !(url.protocol==='http:' && ['127.0.0.1','localhost','[::1]'].includes(url.hostname))))throw Error('Operations peer requires credentials and HTTPS or loopback');
+    }
+    const caseTokenFile=process.env.CASE_ARCHIVE_TOKEN_FILE;
+    const caseToken=caseTokenFile?readFileSync(caseTokenFile,'utf8').trim():undefined;
+    const caseOrigin=process.env.CASE_ARCHIVE_BUSINESS_ORIGIN;
+    if (role==='client' && Boolean(caseOrigin)!==Boolean(caseToken)) throw Error('Incomplete case archive peer configuration');
+    const generationFile=role==='client'?process.env.GENERATION_SUBMISSION_TOKENS_FILE:undefined;
+    const generationSubmissionTokens=generationFile?JSON.parse(readFileSync(generationFile,'utf8')):undefined;
+    if(generationFile && (!generationSubmissionTokens || Array.isArray(generationSubmissionTokens) || typeof generationSubmissionTokens!=='object'
+        || !Object.keys(generationSubmissionTokens).length || !token || !caseOrigin)) throw Error('Incomplete generation submission configuration');
+    const server = createXinyuzhouServer({ role, config, generationSubmissionTokens, adminToken:token, adminPeer:origin&&token?{origin,token}:undefined,
+        caseArchiveToken:role==='business-admin'?caseToken:undefined,
+        caseArchivePeer:role==='client'&&caseOrigin&&caseToken?{origin:caseOrigin,token:caseToken}:undefined });
+    if(server.internal && role==='business-admin')server.internal.listen(Number(process.env.CASE_ARCHIVE_INTERNAL_PORT||18090),process.env.CASE_ARCHIVE_INTERNAL_HOST||'127.0.0.1');
+    else if(server.internal)server.internal.listen(Number(process.env.ADMIN_INTERNAL_PORT||process.env.REVIEW_INTERNAL_PORT||18089),process.env.ADMIN_INTERNAL_HOST||process.env.REVIEW_INTERNAL_HOST||'127.0.0.1');
+    server.listen(config.port, config.host, () => console.log(`${role === 'legacy' ? 'xinyuzhou-api' : role + '-server'} listening on ${config.host}:${config.port}`));
+    for (const signal of ['SIGINT', 'SIGTERM'])
+        process.once(signal, () => { void server.shutdown().catch(() => { console.error('Server shutdown failed'); process.exitCode = 1; }); });
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
+    main();

@@ -1,0 +1,312 @@
+import {legacyAsync as generationHttpResult} from '../api/failures.js';
+import {GenerationReviews} from '../business/product/generation-reviews.js';
+import {PgGenerationStore} from '../data/repositories/generation-reviews.js';
+import {caseCommandOperation} from '../shared/case-archive.js';
+import {ClientCaseDelivery,archiveRequestId} from './case-delivery.js';
+import type {CasePeer} from '../infrastructure/case-delivery/http.js';
+import { assertMigrations, withMigrationLock } from '../data/migrations/runner.js';
+import type { PoolConfig, PoolClient } from 'pg';
+import type { IncomingMessage } from 'node:http';
+import type { ApplicationAccount } from '../business/ports/application.js';
+import type { JobAccount, Budget, ModelResult } from '../business/ports/jobs.js';
+import type { BrowserAccount } from '../business/ports/browser-sessions.js';
+type RuntimeAccount = ApplicationAccount & JobAccount & BrowserAccount;
+interface RuntimeInference {
+    budget(account: {
+        id: string;
+        credential?: string;
+    }, configuration: string, signal: AbortSignal, model: string): Promise<Budget & Record<string, unknown>>;
+    generate(account: {
+        id: string;
+        credential?: string;
+    } | null, request: unknown, options: {
+        requestId: string;
+        configuration: string;
+        signal: AbortSignal;
+        parentRequestId?: string;
+        billingPurpose?: string;
+        onEvent?: (event: unknown) => Promise<void>;
+    }): Promise<ModelResult>;
+    cancel(account: {
+        id: string;
+        credential?: string;
+    } | null, requestId: string): Promise<unknown>;
+}
+import { createAdminAuthorization } from './admin-authorization.js';
+import { createAdminDispatcher, createApiRouter, type AdminRequest } from '../api/router.js';
+import { createApplicationController } from './application-services.js';
+import { createResourceController } from './resources.js';
+import { Database } from '../data/database.js';
+import { createIdentity } from './identity.js';
+import { createEmail } from './email.js';
+import { createBrowserSessions } from './browser-sessions.js';
+import { WorksFacade as WorksService } from './works.js';
+import { ConversationsFacade as ConversationsService } from './conversations.js';
+import { BusinessError } from '../api/errors.js';
+import { serviceCredential } from '../infrastructure/inference/credentials.js';
+import { LingxinInference } from './inference-gateway.js';
+import { ModelRegistry } from './inference-models.js';
+import { HttpProviderInference, InferenceService } from './inference-provider.js';
+import { JobsFacade as JobsService } from './jobs.js';
+import { exportWorkspace } from './workspace.js';
+import { AssetsService } from './assets.js';
+import { businessSockets } from './conversations-live.js';
+import { BillingService } from './billing.js';
+import { ProductService } from './product.js';
+import { productSockets } from '../api/product/socket.js';
+import { conversationProduct } from './conversations-product.js';
+import { VoicesService } from './voices.js';
+import { ControlService } from './admin-control.js';
+import { startDashboardRefresh } from './dashboard-refresh.js';
+import { recordUsage } from './product-dashboard.js';
+import type { RuntimeRole } from './role.js';
+import { WorkerLease } from './worker-lease.js';
+export interface BusinessApiOptions {
+    caseArchivePeer?:CasePeer;
+    role?: RuntimeRole;
+    postgres: string | PoolConfig;
+    schema?: string;
+    upstream: string;
+    credentialFile: string;
+    inference?: RuntimeInference;
+    readLegacy?: Parameters<typeof createResourceController>[0]['readLegacy'];
+    legacyAbsent?: boolean;
+    assetStorage: ConstructorParameters<typeof AssetsService>[1];
+    management?: string;
+    adminAuthOrigin?: string;
+    registrationAppId?: string;
+    emailAuth?: Parameters<typeof createEmail>[2] | null;
+    browserSession?: Parameters<typeof createBrowserSessions>[3];
+}
+export function createBusinessApi({ postgres, schema = 'webapp2', upstream, credentialFile, inference, readLegacy, legacyAbsent = false, assetStorage, management, adminAuthOrigin = management, registrationAppId, emailAuth, browserSession, caseArchivePeer, role = 'legacy', }: BusinessApiOptions) {
+    const maxRunning = Number(process.env.XINYUZHOU_JOB_CONCURRENCY || 16);
+    if (!Number.isSafeInteger(maxRunning) || maxRunning < 1 || maxRunning > 100)
+        throw new Error('Job execution concurrency must be between 1 and 100');
+    // Validate local credentials before constructing any pool or periodic owner.
+    const credential = serviceCredential(credentialFile);
+    const db = new Database(postgres, schema), identitySource = createIdentity(db, upstream);
+    // Authentication enriches the same durable account row for HTTP, jobs and WS.
+    // Existing header-only internal requests deliberately keep their shape.
+    const identity = {
+        get browserSessions() { return identitySource.browserSessions; },
+        set browserSessions(value: typeof identitySource.browserSessions) { identitySource.browserSessions = value; },
+        authenticate: (request: Pick<IncomingMessage, 'headers'>) => identitySource.authenticate(request as IncomingMessage) as Promise<RuntimeAccount>,
+    };
+    const assets = new AssetsService(db, assetStorage, upstream);
+    const generation=new GenerationReviews(new PgGenerationStore(db),assetStorage?key=>assetStorage.sign(key):undefined);
+    const references = assets.references.bind(assets);
+    const assetPorts = { references, privateAccess: assets.privateAccess.bind(assets), grant: assets.grant.bind(assets), remove: assets.remove.bind(assets) };
+    const works = new WorksService(db, assets), conversations = new ConversationsService(db, { scope: works.scope.bind(works), publicGet: works.publicGet.bind(works), assets: assetPorts });
+    const billing = new BillingService(db, { schema: schema === 'webapp2' ? 'billing' : `${schema.slice(0, 54)}_billing` });
+    const product = new ProductService(db, { billing, works, background: role === 'legacy' });
+    const control = new ControlService(db, { onlineMigration: role === 'legacy' });
+    works.product = {
+        // These facade result types describe selected columns; SELECT * preserves
+        // the full publication row consumed by Works. No data conversion occurs.
+        submitPublication: (connection, account, input) => product.submitPublication(connection as PoolClient, account, input) as unknown as ReturnType<NonNullable<typeof works.product>['submitPublication']>,
+        publication: (connection, account, id, options) => product.publication(connection, account, id, options as Parameters<typeof product.publication>[3]) as unknown as ReturnType<NonNullable<typeof works.product>['publication']>,
+        enforce: (account, options) => product.enforce(account, options as Parameters<typeof product.enforce>[1]),
+    };
+    Object.assign(assets, { product });
+    const voices = new VoicesService(db, { ...{ upstream, management } });
+    const sessions = createBrowserSessions(db, credential, identity, browserSession || emailAuth);
+    identity.browserSessions = sessions;
+    // Slow mail/control-plane requests must not exhaust the business query pool.
+    // This bounded pool uses the same durable schema and shared rate counters.
+    const email = createEmail(new Database(postgres, schema), credential, emailAuth ?? {
+        appId: registrationAppId || '', legalVersion: '', loginOnly: true, publicOrigin: browserSession?.publicOrigin ?? '',
+    });
+    const registry = new ModelRegistry(db, credential, adminAuthOrigin);
+    const gateway = new LingxinInference({ upstream, credential });
+    const executor: RuntimeInference = inference ||
+        new InferenceService(gateway, new HttpProviderInference({ db, registry, gateway, credential }));
+    conversations.inference = executor;
+    const jobs = new JobsService({
+        executionEnabled: role === 'legacy',
+        db,
+        assets: assetPorts,
+        identity,
+        credential,
+        inference: executor,
+        product,
+        control: { require: (account, capability, configuration) => control.require(account as JobAccount, capability, configuration) },
+        maxRunning,
+    });
+    const archive = role === 'client' ? new ClientCaseDelivery(db,caseArchivePeer) : undefined;
+    let readiness = 'starting';
+    let stopDashboardRefresh: (() => Promise<void>) | undefined;
+    let assetTimer: NodeJS.Timeout | undefined, likeTimer: NodeJS.Timeout | undefined;
+    let assetSweep: Promise<unknown> = Promise.resolve(), likeSweep: Promise<unknown> | undefined;
+    let closing: Promise<void> | undefined;
+    const workerLease = role === 'worker' ? new WorkerLease(postgres, schema, () => {
+        readiness = 'failed';
+        jobs.executionEnabled = false;
+        jobs.stopped = true;
+        clearInterval(assetTimer);
+        clearInterval(likeTimer);
+        void product.stopBackground();
+        void close().catch(() => { });
+    }) : undefined;
+    const migrate = async (checkOwnership: () => Promise<void>) => {
+        await checkOwnership();
+        await db.migrate();
+        if (email) {
+            await checkOwnership();
+            await email.migrate();
+        }
+        await checkOwnership();
+        await billing.migrate();
+        await checkOwnership();
+        await product.migrate();
+        await checkOwnership();
+        await sessions.migrate();
+        await checkOwnership();
+        await control.migrate();
+    };
+    const ready = (async () => {
+        if (role === 'legacy' || role === 'migration') await withMigrationLock(db, migrate);
+        else {
+            await assertMigrations(db, { email: !!email, billing: billing.schema });
+        }
+        if (readiness === 'closing') return;
+        if (workerLease) {
+            await workerLease.acquire();
+            if (readiness === 'closing' || !workerLease.held) return;
+            jobs.executionEnabled = true;
+            product.startBackground();
+            likeTimer = setInterval(() => {
+                if (likeSweep) return;
+                likeSweep = product.flushLikeNotifications().catch(() => { }).finally(() => { likeSweep = undefined; });
+            }, 1500);
+            likeTimer.unref();
+        }
+        if (role === 'legacy' || role === 'worker') {
+        stopDashboardRefresh = startDashboardRefresh(db);
+        jobs.start();
+        assetTimer = setInterval(() => {
+            if (!assets.collecting)
+                assetSweep = Promise.allSettled([
+                    assetSweep,
+                    assets.collect(),
+                    jobs.collectMedia(),
+                    billing.reconcile(),
+                    registry.procurement?.syncDue(),
+                    email?.collect(),
+                    sessions.collect(),
+                ]);
+        }, 60000);
+        assetTimer.unref();
+        }
+        await archive?.start();
+        if (readiness === 'starting')
+            readiness = 'ready';
+    })();
+    ready.catch(() => {
+        if (readiness !== 'closing')
+            readiness = 'failed';
+        void close().catch(() => { });
+    });
+    const sockets = businessSockets({ db, identity: { authenticate: identity.authenticate, browserSessions: sessions }, jobs, ready, product });
+    const socialSockets = productSockets({ identity: { authenticate: identity.authenticate, browserSessions: sessions }, product, ready, background: role === 'legacy' });
+    async function upstreamJson(account: {
+        credential?: string;
+    }, path: string) {
+        let response;
+        try {
+            response = await fetch(upstream + path, {
+                headers: { Authorization: `Bearer ${account.credential}` },
+                signal: AbortSignal.timeout(10000),
+                redirect: 'error',
+            });
+        }
+        catch {
+            throw new BusinessError(503, 'gateway_unavailable', '暂时无法连接服务，请稍后重试。');
+        }
+        if (!response.ok) {
+            await response.body?.cancel();
+            throw new BusinessError(503, 'gateway_unavailable', '暂时无法连接服务，请稍后重试。');
+        }
+        return response.json();
+    }
+    const application = createApplicationController(db, billing.schema, {
+        require: (account, capability, configuration) => control.require(account, capability, configuration),
+        enforce: (account, options) => product.enforce(account, options),
+        policy: (account, configuration) => gateway.json('/internal/v1/execution-policy', account, { ...{ configuration, signal: AbortSignal.timeout(10000) } }),
+        models: (account, configuration) => registry.available(account, configuration),
+        upstreamCapabilities: account => upstreamJson(account, '/gateway/v1/capabilities'),
+        productCapabilities: () => product.capabilities(),
+        accountCapabilities: (account, configuration) => control.forAccount(account, configuration),
+        generate: (account, body, options) => executor.generate(account, body, options),
+        enqueue: (account, id, kind, body, key) => jobs.enqueue(account as RuntimeAccount, id, kind, body, key),
+        task: (account, id) => jobs.get(account as RuntimeAccount, id),
+        assetsEnabled: !!assetStorage, emailEnabled: !!email,
+    });
+    const resources = createResourceController({ db, works, conversations, control, product, assets: assetPorts, executor, readLegacy, legacyAbsent });
+    const adminProduct = { adminHandle: (input: AdminRequest) => product.adminHandle(input as Parameters<typeof product.adminHandle>[0]) };
+    const adminControl = { adminHandle: (input: AdminRequest) => control.adminHandle(input as Parameters<typeof control.adminHandle>[0]) };
+    const executeAdmin = createAdminDispatcher(adminProduct, adminControl, email);
+    const dispatchAdmin = (input:AdminRequest) => archive && input.method !== 'GET'
+        ? archive.request(()=>typeof input.requestId==='string' ? caseCommandOperation(input.actor,input.requestId,input.method,input.path,input.body) : undefined,()=>executeAdmin(input))
+        : executeAdmin(input);
+    const publicRoute = createApiRouter({ adminAuthorization: createAdminAuthorization(adminAuthOrigin || 'http://127.0.0.1:19090'), ready, management, upstream, application, resources, sessions, email, identity,
+        product: { ...adminProduct, handle: input => product.handle(input as Parameters<typeof product.handle>[0]), enforcesRequestAccess: product.enforcesRequestAccess.bind(product), enforce: product.enforce.bind(product), routes: product.routes },
+        control: { ...adminControl, require: (account, capability, configuration) => control.require(account, capability, configuration as string) },
+        registry, voices: { stream: voices.stream.bind(voices), handle: input => voices.handle(input as Parameters<typeof voices.handle>[0]) }, works, assets,
+        jobs: { assist: (account, kind, body, key) => jobs.assist(account as RuntimeAccount, kind, body, key), cancel: (account, id, key) => jobs.cancel(account as RuntimeAccount, id, key), get: (account, id) => jobs.get(account as RuntimeAccount, id) },
+        generationInbox:(account,query)=>generationHttpResult(()=>generation.inbox(account,query)),
+        exportAccount: id => exportWorkspace(db, id),
+        conversationExtraRoute: async (input) => conversationProduct({ db, product, ...input }),
+        recordRequestUsage: input => recordUsage(db, input),
+    }, dispatchAdmin);
+    const route = (...args:Parameters<typeof publicRoute>) => {
+        const [req,url] = args;
+        const affected = /^(?:\/api\/v1\/(?:publications|works|creator|reports|support\/tickets|growth\/activities|commerce\/withdrawals|account\/deactivation))(?:\/|$)/.test(url.pathname);
+        return archive && affected && req.method!=='GET'
+            ? archive.request(()=>archiveRequestId('user',req.__dashboardAccount?.id,req.headers['idempotency-key']),()=>publicRoute(...args))
+            : publicRoute(...args);
+    };
+    function close(): Promise<void> {
+        if (closing) return closing;
+        readiness = 'closing';
+        jobs.executionEnabled = false;
+        jobs.stopped = true;
+        clearInterval(assetTimer);
+        clearInterval(likeTimer);
+        sockets.close();
+        socialSockets.close();
+        closing = (async () => {
+            await ready.catch(() => { });
+            await Promise.allSettled([assetSweep, likeSweep, stopDashboardRefresh?.(), product.stopBackground(), socialSockets.drain()]);
+            const failures: unknown[] = [];
+            const release = async (operation: () => Promise<unknown>) => {
+                try { await operation(); } catch (error) { failures.push(error); }
+            };
+            await release(async () => archive?.close());
+            await release(() => jobs.close());
+            await release(() => product.events.close());
+            await release(() => sessions.close());
+            await release(async () => workerLease?.close());
+            await release(async () => email?.db.close());
+            await release(() => db.close());
+            if (failures.length) throw new AggregateError(failures, 'Runtime cleanup failed');
+        })();
+        return closing;
+    }
+    return {
+        db,
+        submitGeneration:(tenant:string,body:unknown)=>generation.submit(tenant,body,
+            archive?(id,run)=>archive.request(()=>archiveRequestId('generation',tenant,id),run):undefined),
+        assets,
+        product,
+        billing,
+        ready,
+        health: async () => readiness === 'ready' &&
+            (!(role === 'legacy' || role === 'worker') || (!jobs.stopped && !!jobs.timer && (!workerLease || workerLease.held))) &&
+            await db.ping() && readiness === 'ready',
+        route, dispatchAdmin,
+        upgrade: sockets.upgrade,
+        upgradeSocial: socialSockets.upgrade,
+        closeSockets: () => { sockets.close(); socialSockets.close(); },
+        close,
+    };
+}

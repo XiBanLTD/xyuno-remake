@@ -1,0 +1,54 @@
+import type { JsonObject, Scope } from './case-archive.js';
+export type WorkflowDomain='review'|'creator'|'report'|'support';
+export type WorkflowSource='generation'|'publication'|'creator'|'report'|'support';
+export type WorkflowCheck={id:string;title:string;description:string;required:boolean};
+export type WorkflowConfig={name:string;reviewers:string[];actions:string[];reasons:string[];checks?:WorkflowCheck[]};
+export interface Workflow {
+    id:string; tenant_id:string; domain:WorkflowDomain; source:WorkflowSource;
+    revision:number; version:number; enabled:boolean; draft:WorkflowConfig; published:WorkflowConfig|null;
+}
+export type WorkState='unconfigured'|'insufficient'|'available'|'assigned'|'executing'|'unknown'|'failed'|'completed'|'superseded';
+export type WorkCommand={actor:Scope;path:string;key:string;body:JsonObject};
+export interface WorkOrder {
+    id:string; domain:WorkflowDomain; source:WorkflowSource; tenant_id:string; case_id:string; attempt_id:string;
+    workflow_id:string|null; version:number|null; config:WorkflowConfig|null; assignee:string|null;
+    display_title:string|null; account_id:string; status:string; source_version:string; revision:number; state:WorkState; conclusion:string|null;
+    action:string|null; reason:string|null; command:WorkCommand|null; operation:string|null; result:unknown;
+    error:string|null; evidence:JsonObject; history:JsonObject[]; created_at:string;
+}
+export interface SupportOrderLink {
+    case_id:string; attempt_id:string; tenant_id:string; work_order_id:string; work_order_state:WorkState;
+    work_order_conclusion:string|null; work_order_reason:string|null; can_open_work_order:boolean;
+}
+export interface WorkflowTransaction {
+    configuredTenant():Promise<string|null>;
+    prior(actor:string,key:string,fingerprint:string):Promise<string|undefined>;
+    receipt(actor:string,key:string,fingerprint:string,target:string):Promise<void>;
+    flow(id:string,tenant:string|null):Promise<Workflow|undefined>;
+    create(id:string,tenant:string,domain:WorkflowDomain,source:WorkflowSource,config:WorkflowConfig):Promise<boolean>;
+    draft(id:string,config:WorkflowConfig):Promise<void>;
+    publish(flow:Workflow,actor:string):Promise<void>;
+    disable(flow:Workflow):Promise<void>;
+    order(id:string,tenant:string|null):Promise<WorkOrder|undefined>;
+    confirmCheck(id:string,event:JsonObject):Promise<void>;
+    assign(id:string,assignee:string,event:JsonObject):Promise<void>;
+    decide(id:string,conclusion:string,action:string,reason:string,command:WorkCommand,operation:string,event:JsonObject):Promise<void>;
+}
+export type WorkbenchOrder=Pick<WorkOrder,'id'|'source'|'display_title'|'created_at'>;
+export type WorkbenchActivity={order_id:string; title:string|null; event:string; at:string; conclusion?:string|null};
+export interface PersonalWorkbench {
+    mine:WorkbenchOrder[]; available:WorkbenchOrder[]; mine_count:number; available_count:number;
+    messages:WorkbenchActivity[]; recent:WorkbenchActivity[];
+    yesterday:{date:string;claimed:number;assigned:number;handled:number;reviewed:number;approved:number;rejected:number;upheld:number;dismissed:number};
+}
+export interface WorkflowStore {
+    transaction<T>(fn:(tx:WorkflowTransaction)=>Promise<T>):Promise<T>;
+    supportCandidateTenants(tenants:string[],actor:string):Promise<string[]>;
+    supportLinks(ids:string[],tenant:string|null,viewer:string|null,attempt?:string):Promise<SupportOrderLink[]>;
+    flows(tenant:string|null,cursor:string,limit:number):Promise<Workflow[]>;
+    orders(scope:string|null,viewer:string|null,domain:string,source:string,queue:string,actor:string,cursor:string,limit:number):Promise<WorkOrder[]>;
+    workbench(tenant:string|null,viewer:string|null,actor:string):Promise<PersonalWorkbench>;
+    summary(tenant:string|null,viewer:string|null,actor:string):Promise<{source:WorkflowSource;team:number;mine:number;available:number;unassigned:number;exception:number}[]>;
+    order(id:string,tenant:string|null):Promise<WorkOrder|undefined>;
+    finish(id:string,state:'failed'|'unknown'|'completed',message:string|null,result:unknown):Promise<void>;
+}

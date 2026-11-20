@@ -1,0 +1,52 @@
+export type { ImageContent } from '../assets/images.js';
+import type { CaseArchiveEvent } from '../../shared/case-archive.js';
+export type CaseDomain = CaseArchiveEvent['domain'];
+export type JsonObject = Record<string, unknown>;
+export type Scope = { id: string; role: string; tenant_id?: string | null };
+export interface ArchivedCase {
+    structured_bytes?:string|null;
+    work_order_id?:string|null;
+    domain: CaseDomain;
+    case_id: string;
+    attempt_id: string;
+    tenant_id: string;
+    account_id: string;
+    status: string;
+    evidence: JsonObject;
+    outcome: JsonObject;
+    source_version: string;
+}
+export interface CaseCommand {
+    workflowOrderId?:string;
+    actor: Scope;
+    method: string;
+    path: string;
+    body: unknown;
+    key: string;
+    fingerprint: string;
+    operation:string;
+}
+export interface Decision {
+    id: string;
+    attempt_id: string;
+    state: 'sending' | 'applied' | 'unknown' | 'refused';
+}
+export interface CaseStore {
+    publishedOrders(reviewIds:string[],tenant:string|null,viewer?:string):Promise<{review_id:string;work_order_id:string}[]>;
+    history(domain:CaseDomain, id:string, tenant:string|null, cursor:string, limit:number,viewer?:string):Promise<ArchivedCase[]>;
+    decisions(domain:CaseDomain,id:string,attempts:string[],tenant:string|null):Promise<JsonObject[]>;
+    receive(event: CaseArchiveEvent, digest: string): Promise<void>;
+    current(domain: CaseDomain, id: string, tenant: string | null,viewer?:string): Promise<ArchivedCase | undefined>;
+    list(domain: CaseDomain, tenant: string | null, cursor: string, status: string, limit: number,viewer?:string): Promise<ArchivedCase[]>;
+    reserve(item: ArchivedCase, command: CaseCommand): Promise<Decision>;
+    finish(id: string, state: 'applied' | 'refused' | 'unknown', result: unknown): Promise<void>;
+    refuseConflictingReplay(command: CaseCommand): Promise<void>;
+    confirmReplay(command: CaseCommand, result: unknown): Promise<void>;
+}
+export interface LiveCaseFields {
+    id: string;
+    account_name: string | null;
+    upstream_user_id: string | null;
+    review_assets?: JsonObject;
+}
+export type EnrichCases = (actor: Scope, domain: CaseDomain, ids: string[]) => Promise<LiveCaseFields[]>;

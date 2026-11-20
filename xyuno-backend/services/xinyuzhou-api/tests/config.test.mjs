@@ -1,0 +1,75 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { serviceConfig } from '../src/runtime/config.js';
+
+test('independent service requires explicit database and preserves the configured key path', async () => {
+  assert.throws(() => serviceConfig({}), /WEBAPP2_DATABASE_URL/);
+  assert.throws(() => serviceConfig({ WEBAPP2_DATABASE_URL: 'postgres://localhost/test' }), /WEBAPP2_SERVICE_TOKEN_FILE/);
+  assert.throws(() => serviceConfig({ WEBAPP2_DATABASE_URL: 'postgres://localhost/test', WEBAPP2_SERVICE_TOKEN_FILE: 'relative.token' }), /absolute path/);
+  const dir = await mkdtemp(join(tmpdir(), 'xinyuzhou-config-'));
+  const key = join(dir, 'service.token');
+  await writeFile(key, 'a'.repeat(64) + '\n', { mode: 0o600 });
+  try {
+    const config = serviceConfig({ WEBAPP2_DATABASE_URL: 'postgres://localhost/test', WEBAPP2_SERVICE_TOKEN_FILE: key, XINYUZHOU_API_PORT: '18085' });
+    assert.equal(config.credentialFile, key);
+    assert.equal(config.port, 18085);
+    const base = { WEBAPP2_DATABASE_URL: 'postgres://localhost/test', WEBAPP2_SERVICE_TOKEN_FILE: key };
+    assert.equal(serviceConfig(base).registrationAppId, undefined);
+    const invitesOnly = serviceConfig({ ...base, BUSINESS_ADMIN_REGISTRATION_APP_ID: 'pa_local' });
+    assert.equal(invitesOnly.registrationAppId, 'pa_local');
+    assert.equal(invitesOnly.emailAuth, null);
+    assert.throws(() => serviceConfig({ ...base, BUSINESS_ADMIN_REGISTRATION_APP_ID: 'invalid' }), /registration application ID/);
+    assert.equal(serviceConfig({ ...base, XINYUZHOU_LEGACY_MODE: 'none' }).legacyMode, 'none');
+    assert.equal(serviceConfig({ ...base, XINYUZHOU_LEGACY_DATABASE: '/explicit/legacy.sqlite' }).legacyDatabase, '/explicit/legacy.sqlite');
+    assert.throws(() => serviceConfig({ ...base, XINYUZHOU_LEGACY_MODE: 'guess' }));
+    assert.throws(() => serviceConfig({ ...base, XINYUZHOU_LEGACY_MODE: 'none', XINYUZHOU_LEGACY_DATABASE: '/explicit/legacy.sqlite' }));
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('operations runtime requires its own database URL and only the public registration application ID', () => {
+  const env = {
+    WEBAPP2_DATABASE_URL: 'postgres://localhost/client',
+    WEBAPP2_EMAIL_AUTH_CONFIG_FILE: '/unused/client-only-mail-secret',
+    BUSINESS_ADMIN_REGISTRATION_APP_ID: 'pa_operations',
+  };
+  assert.throws(() => serviceConfig(env, true), /BUSINESS_ADMIN_DATABASE_URL/);
+  const config = serviceConfig({ ...env, BUSINESS_ADMIN_DATABASE_URL: 'postgres://localhost/admin' }, true);
+  assert.equal(config.postgres, 'postgres://localhost/admin');
+  assert.equal(config.emailAuth, null);
+  assert.equal(config.registrationAppId, 'pa_operations');
+});
+
+test('management sessions reach the same bootstrap and tenant ownership checks for business and technical APIs', async t => {
+  const { AdminAuthorization } = await import('../src/business/auth/admin-authorization.js');
+  const { HttpManagementAuthorization } = await import('../src/infrastructure/auth/management-authorization.js');
+  const { ModelAuthorization } = await import('../src/infrastructure/inference/model-authorization.js');
+  const auth = new AdminAuthorization(new HttpManagementAuthorization('http://management.invalid'));
+  const models = new ModelAuthorization('http://management.invalid');
+  const bearer = 'Bearer ams-fixture';
+  const principal = { id: 'dealer-a', role: 'dealer' };
+  let status = 200;
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(options.headers.Authorization, bearer);
+    const {pathname: path, searchParams} = new URL(url);
+    if (path === '/api/access') assert.ok(['app-a','app-b'].includes(searchParams.get('application_id')));
+    assert.ok(['/api/bootstrap', '/api/access'].includes(path));
+    return Response.json(path === '/api/bootstrap' ? {principal} : {applications: [
+      {id:'app-a',dealer_id:'dealer-a',disabled:0}, {id:'app-b',dealer_id:'dealer-b',disabled:0}
+    ]}, {status});
+  });
+  const actor = await auth.administrator(bearer);
+  assert.equal(actor.tenant_id, 'dealer-a');
+  assert.equal((await auth.registration(bearer, actor, 'app-a')).registration_app_id, 'app-a');
+  await assert.rejects(auth.registration(bearer, actor, 'app-b'), {kind:'forbidden'});
+  assert.deepEqual(await models.authorize(bearer), principal);
+  for (const [upstream, kind] of [[401,'unauthorized'], [403,'forbidden'], [503,'unavailable']]) {
+    status = upstream;
+    const code = {401:'unauthorized',403:'permission_denied',503:'management_unavailable'}[upstream];
+    await assert.rejects(auth.registration(bearer, actor, 'app-a'), {kind, code});
+    await assert.rejects(auth.administrator(bearer), {kind});
+    await assert.rejects(models.authorize(bearer), {kind});
+  }
+});

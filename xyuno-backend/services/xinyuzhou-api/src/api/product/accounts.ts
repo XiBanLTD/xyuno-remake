@@ -1,0 +1,28 @@
+import { ProductAccountsService } from '../../business/product/accounts.js';
+import { requireValue } from '../../business/rules.js';
+export interface AccountsReadRequest {
+    parts: string[];
+    query: URLSearchParams;
+    tenant: unknown;
+}
+export interface AccountsWriteRequest {
+    actor: {
+        id: string;
+    };
+    parts: string[];
+    body: unknown;
+    tenant: unknown;
+    method: string;
+}
+export class ProductAccountsController {
+    constructor(private readonly service: ProductAccountsService) { }
+    read({ parts, query, tenant }: AccountsReadRequest) { return this.service.read({ operation: parts[1] === 'export' ? 'export' : parts[1] ? 'detail' : 'list', accountId: parts[1], tenant, query: { status: query.get('status'), q: query.get('q'), missing: query.get('missing'), beta: query.get('beta'), before: query.get('before'), limit: query.get('limit'), cursor: query.get('cursor') } }); }
+    write({ actor, parts, body, tenant, method }: AccountsWriteRequest) {
+        const operation = parts[1] === 'batch-suspend' ? 'batch-suspend' : method === 'DELETE' ? 'delete' : 'patch';
+        if (operation === 'batch-suspend')
+            requireValue(method === 'POST', 'invalid_method', '批量停用需要 POST。');
+        else if (operation === 'patch')
+            requireValue(method === 'PATCH', 'invalid_method', '账号更新需要 PATCH。');
+        return this.service.write({ operation, accountId: parts[1], actor, body, tenant });
+    }
+}

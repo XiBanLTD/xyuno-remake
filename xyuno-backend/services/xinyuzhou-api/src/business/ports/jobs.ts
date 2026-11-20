@@ -1,0 +1,746 @@
+import type { JobsAlgorithms } from './jobs-algorithms.js';
+import type { WorkContent } from './works.js';
+export type State = Record<string, unknown>;
+export type Empty = Record<string, unknown>;
+export interface JobAccount extends Record<string, unknown> {
+    id: string;
+    tenant_id: string;
+    credential: string;
+    grants: string[];
+    profile_settings: {
+        injection_enabled: boolean;
+        extraction_enabled: boolean;
+    };
+    display?: {
+        name?: string;
+    };
+}
+export interface JobConversation extends Record<string, unknown> {
+    id: string;
+    account_id: string;
+    kind: string;
+    configuration_id: string;
+    model: string;
+    revision: number;
+    next_seq: number;
+    work_snapshot: {
+        kind: string;
+        name: string;
+        content: WorkContent & {
+            contextPolicy?: unknown;
+        };
+    };
+    persona_snapshot?: {
+        name?: string;
+        avatar_asset_id?: string;
+    };
+    player_defaults?: {
+        name?: string;
+    };
+    chat_options?: Record<string, unknown>;
+}
+export interface Message extends Record<string, unknown> {
+    id: string;
+    conversation_id: string;
+    seq: number;
+    role: string;
+    content: string;
+    state_snapshot: State;
+    generation_request_id?: string | null;
+    request_id: string | null;
+}
+export interface ModelMessage {
+    role: string;
+    content: string;
+}
+export interface ModelRequest extends Record<string, unknown> {
+    model: string;
+    messages: ModelMessage[];
+    audio?: {
+        input?: string;
+        output?: boolean;
+    };
+}
+export interface ModelResult extends Record<string, unknown> {
+    text: string;
+    transcript?: string;
+    usage?: unknown;
+    summary_discarded?: boolean;
+    summary_discard_reason?: string;
+    skipped?: string;
+    creator_fallback?: boolean;
+}
+export interface JobInput {
+    text: string;
+    conversation: JobConversation;
+    target?: Message;
+    anchor?: Message;
+    state_snapshot?: State;
+    instruction?: string;
+    audio_input?: string;
+    audio_output?: boolean;
+    automatic?: boolean;
+    summary_triggered?: boolean;
+    creator_mode?: string;
+}
+export interface JobProblem {
+    code: string;
+    message: string;
+    details?: Record<string, unknown>;
+}
+export interface JobResult extends Record<string, unknown> {
+    candidate_summary?: Summary;
+    conversation_id?: string;
+    revision?: number;
+    message?: {
+        id: string;
+        role: string;
+        text: string;
+        request_id: string;
+        inner_os?: string;
+    };
+    user_message?: {
+        id: string;
+        role: string;
+        text: string;
+        request_id: string;
+    };
+    inner_os?: string;
+}
+export interface Job extends Record<string, unknown> {
+    id: string;
+    account_id: string;
+    conversation_id: string | null;
+    request_id: string;
+    kind: string;
+    status: string;
+    source_revision: number | null;
+    attempts: number;
+    credential: string | null;
+    input: JobInput;
+    result: JobResult | null;
+    error: JobProblem | null;
+    lease_owner: string | null;
+    action?: string | null;
+    phase?: string | null;
+    action_id?: string | null;
+}
+export interface Step extends Record<string, unknown> {
+    job_id: string;
+    name: string;
+    request_id: string;
+    request: ModelRequest;
+    result: ModelResult | null;
+    metadata: Record<string, unknown>;
+}
+export interface Summary extends Record<string, unknown> {
+    text: string;
+    covered_through_seq: number;
+    source_revision?: number | null;
+    memory_notice_id?: string | null;
+    memory_notice_reason?: string | null;
+    compression_notice_id?: string | null;
+}
+export interface Budget {
+    budget: number;
+    applicationCharacters: number;
+    promptBudget: number;
+    inputBudget: number;
+    measure?: (value: string) => number;
+    unit?: string;
+    contextVersion?: unknown;
+}
+export interface ContextData {
+    conversation: JobConversation;
+    historyBefore: number;
+    historyHasMore: boolean;
+    availableAssetIds: string[];
+    input: string;
+    applicationCharacters: number;
+    measure?: (value: string) => number;
+    unit?: string;
+    contextBudget: number;
+    promptBudget: number;
+    inputBudget: number;
+    profileInput: string;
+    memories: Record<string, unknown>[];
+    profile: Record<string, unknown>[];
+    messages: Message[];
+    state: State;
+    summary: Summary | null;
+    variableOutput?: {
+        state: State;
+        changed: boolean;
+        text: string;
+        error?: string;
+    };
+    innerOs?: string;
+}
+export interface RunningEntry {
+    controller: AbortController;
+    promise: Promise<void> | null;
+    requestId: string | null;
+    account: JobAccount | null;
+    accountId: string;
+    stage?: string;
+}
+export interface StepOptions {
+    optional?: boolean;
+    timeoutMs?: number;
+    metadata?: Record<string, unknown>;
+    reuseKey?: string | null;
+    validateResult?: (result: ModelResult) => void;
+    discardRejectedSummary?: boolean;
+}
+export interface ProfileFact {
+    category: string;
+    fact: string;
+    source_message_id: string;
+    quote: string;
+}
+export interface JobsScope {
+    jobs: JobsRepository;
+    conversations: {
+        idle(account: JobAccount, id: string, options: {
+            queueBehindAutomatic: boolean;
+        }): Promise<JobConversation>;
+        touch(id: string): Promise<{
+            revision: number;
+        }>;
+        history(conversation: JobConversation, summary: Summary | null, before?: number): Promise<{
+            messages: Message[];
+            hasMore: boolean;
+        }>;
+    };
+    assets: {
+        references(account: JobAccount, kind: string, id: string, content: Record<string, unknown>, options: {
+            additionalIds: string[];
+        }): Promise<unknown>;
+    };
+    actions: {
+        record(data: Record<string, unknown>): Promise<unknown>;
+        update(jobId: string, status: string, result: JobResult | null, error: JobProblem | null): Promise<unknown>;
+    };
+}
+export interface JobsUnitOfWork extends JobsScope {
+    transaction<T>(run: (scope: JobsScope) => Promise<T>): Promise<T>;
+    mutation<T>(account: JobAccount, key: unknown, request: unknown, run: (scope: JobsScope) => Promise<T>): Promise<T>;
+}
+export interface JobsOptions {
+    signals?: { watch(key: string, wake: () => void): () => void; publish(key: string): Promise<void>; close(): Promise<void> };
+    executionEnabled?: boolean;
+    algorithms: JobsAlgorithms;
+    unit: JobsUnitOfWork;
+    identity: {
+        authenticateCredential(credential: string): Promise<JobAccount>;
+    };
+    credential: {
+        seal(value: string): string;
+        open(value: string | null): string;
+    };
+    inference: {
+        budget(account: JobAccount, configuration: string, signal: AbortSignal, model: string): Promise<Budget>;
+        cancel(account: JobAccount | null, requestId: string): Promise<unknown>;
+        generate(account: JobAccount | null, request: ModelRequest, options: {
+            requestId: string;
+            parentRequestId: string;
+            billingPurpose: string;
+            configuration: string;
+            signal: AbortSignal;
+            onEvent?: (event: unknown) => Promise<void>;
+        }): Promise<ModelResult>;
+    };
+    product?: {
+        enforce(account: JobAccount, options: {
+            kind: string;
+            work?: JobConversation['work_snapshot'];
+        }): Promise<unknown>;
+    };
+    control?: {
+        require(account: JobAccount | null, capability: string, configuration: string): Promise<unknown>;
+    };
+    pollMs?: number;
+    idleMs?: number;
+    maxRunning?: number;
+}
+export interface JobsRepository {
+    claimCandidate(values: [
+        runningAccountIds: unknown
+    ]): Promise<{
+        rows: Job[];
+    }>;
+    checkOtherRunning(values: [
+        accountId: unknown,
+        jobId: unknown,
+        pending: unknown
+    ]): Promise<{
+        rows: {
+            "?column?": number;
+        }[];
+    }>;
+    claimLease(values: [
+        jobId: unknown,
+        owner: string | null
+    ]): Promise<{
+        rows: Job[];
+    }>;
+    conversationConfiguration(values: [
+        conversationId: unknown,
+        accountId: unknown
+    ]): Promise<{
+        rows: {
+            configuration_id: string;
+        }[];
+    }>;
+    cancelAutomaticCloses(values: [
+        conversationId: unknown
+    ]): Promise<{
+        rows: Empty[];
+    }>;
+    recentMessages(values: [
+        conversationId: unknown
+    ]): Promise<{
+        rows: Message[];
+    }>;
+    preserveCandidate(values: [
+        candidateId: unknown,
+        conversationId: unknown,
+        anchorMessageId: unknown,
+        content: unknown,
+        sourceRevision: unknown,
+        encodedState: string | null | undefined
+    ]): Promise<{
+        rows: Empty[];
+    }>;
+    insertConversationJob(values: [
+        jobId: string,
+        accountId: string,
+        conversationId: string | null,
+        requestId: unknown,
+        kind: string,
+        fingerprint: string,
+        encodedInput: string | null | undefined,
+        sourceRevision: number | null,
+        credential: string | null,
+        actionId: string | null
+    ]): Promise<{
+        rows: Job[];
+    }>;
+    deleteExpiredEvents(values: [
+    ]): Promise<{
+        rows: Empty[];
+    }>;
+    removeAudioInputs(values: [
+    ]): Promise<{
+        rows: Empty[];
+    }>;
+    removeStepAudio(values: [
+    ]): Promise<{
+        rows: Empty[];
+    }>;
+    insertAssistJob(values: [
+        jobId: string,
+        accountId: string,
+        requestId: unknown,
+        kind: string,
+        fingerprint: string,
+        encodedInput: string | null | undefined,
+        credential: string | null,
+        actionId: string | null
+    ]): Promise<{
+        rows: Job[];
+    }>;
+    cancelJob(values: [
+        jobId: unknown
+    ]): Promise<{
+        rows: Job[];
+    }>;
+    unfinishedSteps(values: [
+        jobId: unknown
+    ]): Promise<{
+        rows: {
+            request_id: string;
+        }[];
+    }>;
+    summary(values: [
+        conversationId: unknown
+    ]): Promise<{
+        rows: Summary[];
+    }>;
+    conversationAssets(values: [
+        accountId: unknown,
+        conversationId: unknown
+    ]): Promise<{
+        rows: {
+            asset_id: string;
+        }[];
+    }>;
+    memories(values: [
+        conversationId: unknown
+    ]): Promise<{
+        rows: Record<string, unknown>[];
+    }>;
+    profiles(values: [
+        accountId: unknown
+    ]): Promise<{
+        rows: Record<string, unknown>[];
+    }>;
+    conversationState(values: [
+        conversationId: unknown
+    ]): Promise<{
+        rows: {
+            data: State;
+            invalidated: boolean;
+        }[];
+    }>;
+    anchorState(values: [
+        conversationId: unknown,
+        messageId: unknown
+    ]): Promise<{
+        rows: {
+            state_snapshot: State;
+        }[];
+    }>;
+    lockLease(values: [
+        jobId: unknown
+    ]): Promise<{
+        rows: {
+            status: string;
+            lease_owner: string | null;
+        }[];
+    }>;
+    reusableStep(values: [
+        reuseKey: unknown,
+        accountId: unknown,
+        conversationId: unknown,
+        sourceRevision: unknown
+    ]): Promise<{
+        rows: {
+            result: ModelResult;
+            request_id: string;
+        }[];
+    }>;
+    insertStep(values: [
+        jobId: string,
+        name: string,
+        requestId: string,
+        encodedRequest: string | null | undefined,
+        encodedMetadata: string | null | undefined,
+        reuseKey: string | null,
+        encodedResult: string | null | undefined
+    ]): Promise<{
+        rows: Empty[];
+    }>;
+    step(values: [
+        jobId: unknown,
+        name: unknown
+    ]): Promise<{
+        rows: Step[];
+    }>;
+    resetAudio(values: [
+        jobId: unknown,
+        owner: unknown
+    ]): Promise<{
+        rows: Empty[];
+    }>;
+    appendEvent(values: [
+        jobId: unknown,
+        owner: unknown,
+        encodedEvent: string | null | undefined
+    ]): Promise<{
+        rows: {
+            seq: string;
+        }[];
+    }>;
+    lockLeaseForRenewal(values: [
+        jobId: unknown
+    ]): Promise<{
+        rows: {
+            status: string;
+            lease_owner: string | null;
+        }[];
+    }>;
+    archiveCapacityRejection(values: [
+        jobId: unknown,
+        name: unknown,
+        requestId: unknown
+    ]): Promise<{
+        rows: Empty[];
+    }>;
+    rotateRejectedRequest(values: [
+        jobId: unknown,
+        name: unknown,
+        requestId: unknown,
+        replacementId: string
+    ]): Promise<{
+        rows: Empty[];
+    }>;
+    saveStep(values: [
+        jobId: unknown,
+        name: unknown,
+        encodedResult: string | null | undefined,
+        owner: unknown
+    ]): Promise<{
+        rows: {
+            job_id: string;
+        }[];
+    }>;
+    profileWatermark(values: [
+        conversationId: unknown
+    ]): Promise<{
+        rows: {
+            covered_through_seq: number;
+        }[];
+    }>;
+    profileSource(values: [
+        conversationId: unknown,
+        afterSequence: unknown
+    ]): Promise<{
+        rows: {
+            id: string;
+            seq: number;
+            text: string;
+        }[];
+    }>;
+    renewLease(values: [
+        jobId: unknown,
+        owner: unknown
+    ]): Promise<{
+        rows: {
+            id: string;
+        }[];
+    }>;
+    refreshAutomaticInput(values: [
+        jobId: unknown,
+        sourceRevision: number | null,
+        encodedInput: string | null | undefined,
+        owner: unknown
+    ]): Promise<{
+        rows: Empty[];
+    }>;
+    completeAssist(values: [
+        jobId: unknown,
+        owner: unknown,
+        encodedResult: string | null | undefined
+    ]): Promise<{
+        rows: Empty[];
+    }>;
+    lockJob(values: [
+        jobId: unknown
+    ]): Promise<{
+        rows: Job[];
+    }>;
+    saveSummary(values: [
+        conversationId: string,
+        text: unknown,
+        throughSequence: number,
+        sourceRevision: number | null,
+        memoryNoticeId: string | null,
+        compressionNoticeId: string | null,
+        memoryNoticeReason: string | null
+    ]): Promise<{
+        rows: Empty[];
+    }>;
+    advanceDiscardedWatermark(values: [
+        conversationId: string,
+        throughSequence: number
+    ]): Promise<{
+        rows: Empty[];
+    }>;
+    saveState(values: [
+        conversationId: unknown,
+        encodedState: string | null | undefined
+    ]): Promise<{
+        rows: Empty[];
+    }>;
+    insertCandidate(values: [
+        candidateId: string,
+        conversationId: string,
+        anchorMessageId: string,
+        content: string,
+        sourceRevision: number,
+        jobId: string | null,
+        encodedState: string | null | undefined
+    ]): Promise<{
+        rows: Record<string, unknown>[];
+    }>;
+    insertTurnMessages(values: [
+        userMessageId: unknown,
+        conversationId: unknown,
+        userSequence: unknown,
+        userText: unknown,
+        requestId: unknown,
+        encodedUserState: string | null | undefined,
+        assistantMessageId: unknown,
+        assistantSequence: unknown,
+        assistantText: unknown,
+        encodedAssistantState: string | null | undefined
+    ]): Promise<{
+        rows: Empty[];
+    }>;
+    advanceSequence(values: [
+        conversationId: unknown
+    ]): Promise<{
+        rows: Empty[];
+    }>;
+    lockProfileSettings(values: [
+        accountId: unknown
+    ]): Promise<{
+        rows: {
+            profile_settings: {
+                extraction_enabled: boolean;
+            };
+        }[];
+    }>;
+    insertProfile(values: [
+        factId: unknown,
+        accountId: unknown,
+        category: unknown,
+        fact: unknown,
+        encodedSourceIds: string | null | undefined,
+        sourceId: unknown
+    ]): Promise<{
+        rows: Empty[];
+    }>;
+    saveProfileWatermark(values: [
+        conversationId: string,
+        throughSequence: number
+    ]): Promise<{
+        rows: Empty[];
+    }>;
+    completeJob(values: [
+        jobId: unknown,
+        encodedResult: string | null | undefined
+    ]): Promise<{
+        rows: Empty[];
+    }>;
+    scheduleClose(values: [
+        jobId: string,
+        accountId: string,
+        conversationId: string | null,
+        requestId: string,
+        fingerprint: string,
+        encodedInput: string | null | undefined,
+        sourceRevision: number | null | undefined,
+        credential: string | null,
+        delayMs: unknown
+    ]): Promise<{
+        rows: Empty[];
+    }>;
+    awaitConfiguration(values: [
+        jobId: unknown,
+        owner: unknown,
+        encodedError: string | null | undefined
+    ]): Promise<{
+        rows: Empty[];
+    }>;
+    awaitCapacity(values: [
+        jobId: unknown,
+        owner: unknown,
+        delayMs: unknown,
+        encodedError: string | null | undefined
+    ]): Promise<{
+        rows: Empty[];
+    }>;
+    awaitUpstream(values: [
+        jobId: unknown,
+        owner: unknown,
+        encodedError: string | null | undefined
+    ]): Promise<{
+        rows: Empty[];
+    }>;
+    failJob(values: [
+        jobId: unknown,
+        owner: unknown,
+        encodedError: string | null | undefined
+    ]): Promise<{
+        rows: Empty[];
+    }>;
+    jobOutcome(values: [
+        jobId: unknown
+    ]): Promise<{
+        rows: {
+            status: string;
+            result: JobResult | null;
+            error: JobProblem | null;
+        }[];
+    }>;
+    expireOwnedLeases(values: [
+        owner: unknown
+    ]): Promise<{
+        rows: Empty[];
+    }>;
+    innerOsTarget(values: [
+        conversationId: unknown,
+        messageId: unknown
+    ]): Promise<{
+        rows: Message[];
+    }>;
+    innerOsPreviousUser(values: [
+        conversationId: unknown,
+        beforeSequence: unknown
+    ]): Promise<{
+        rows: {
+            "?column?": number;
+        }[];
+    }>;
+    innerOsCached(values: [
+        accountId: unknown,
+        conversationId: unknown,
+        messageId: unknown,
+        content: unknown
+    ]): Promise<{
+        rows: Job[];
+    }>;
+    restoreInnerOs(values: [
+        messageId: unknown,
+        text: unknown
+    ]): Promise<{
+        rows: Empty[];
+    }>;
+    innerOsCurrent(values: [
+        conversationId: unknown,
+        messageId: unknown
+    ]): Promise<{
+        rows: Message[];
+    }>;
+    innerOsOriginal(values: [
+        accountId: unknown,
+        conversationId: unknown,
+        requestId: unknown
+    ]): Promise<{
+        rows: {
+            request: ModelRequest;
+            result: ModelResult | null;
+            metadata: Record<string, unknown>;
+            job_result: JobResult | null;
+        }[];
+    }>;
+    innerOsHistory(values: [
+        conversationId: unknown,
+        beforeSequence: unknown
+    ]): Promise<{
+        rows: {
+            role: string;
+            content: string;
+        }[];
+    }>;
+    applyInnerOs(values: [
+        conversationId: unknown,
+        messageId: unknown,
+        text: unknown,
+        expectedContent: unknown
+    ]): Promise<{
+        rows: {
+            id: string;
+        }[];
+    }>;
+    completeInnerOs(values: [
+        jobId: unknown,
+        encodedResult: string | null | undefined
+    ]): Promise<{
+        rows: Empty[];
+    }>;
+    findOwnedJob(accountId: string, id: unknown, lock: boolean): Promise<Job | undefined>;
+    findOwnedConversation(accountId: string, id: unknown, lock: boolean): Promise<JobConversation | undefined>;
+}

@@ -1,0 +1,45 @@
+import { and, asc, desc, eq, getTableColumns, isNull, or, sql } from 'drizzle-orm';
+import type { PoolClient } from 'pg';
+import type { Database } from '../database.js';
+import { withOrm } from '../orm.js';
+import { capabilityPolicies as policies, businessActionLedger as ledger, generationJobs as jobs, accounts } from '../schema/tables.js';
+import type { ControlRepository, ControlUnitOfWork, NewAction, PolicyValues } from '../../business/ports/admin-control.js';
+import { migrateConnection } from '../migrations/runner.js';
+export class PgControlRepository implements ControlRepository {
+    constructor(private readonly connection: Database | PoolClient) { }
+    async migrate() { await migrateConnection(this.connection, 'control'); }
+    effective(capability: string, tenant: string, app: string, configuration: string) {
+        return withOrm(this.connection, async orm => orm.select().from(policies).where(and(eq(policies.capability_id, capability), or(isNull(policies.tenant_id), eq(policies.tenant_id, tenant)), or(isNull(policies.app_id), eq(policies.app_id, app)), or(isNull(policies.configuration_id), eq(policies.configuration_id, configuration))))
+            .orderBy(desc(sql`(${policies.tenant_id} IS NOT NULL)::int+(${policies.app_id} IS NOT NULL)::int+(${policies.configuration_id} IS NOT NULL)::int`), desc(policies.updated_at)));
+    }
+    listPolicies(tenant: string | null) { return withOrm(this.connection, async orm => orm.select().from(policies).where(sql`(${tenant}::text IS NULL OR ${policies.tenant_id}=${tenant})`).orderBy(asc(policies.capability_id), asc(policies.scope_key))); }
+    async lockPolicyWrites() { await withOrm(this.connection, async orm => orm.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${'capability-policies'},0))`)); }
+    findReplay(actionId: string) { return withOrm(this.connection, async orm => (await orm.select({ result: ledger.result, metadata: ledger.metadata }).from(ledger).where(eq(ledger.action_id, actionId)).for('update'))[0]); }
+    lockPolicy(id: string) { return withOrm(this.connection, async orm => (await orm.select().from(policies).where(eq(policies.id, id)).for('update'))[0]); }
+    findScope(key: string) { return withOrm(this.connection, async orm => (await orm.select({ id: policies.id }).from(policies).where(eq(policies.scope_key, key)))[0]); }
+    savePolicy(v: PolicyValues, update: boolean) {
+        const values = { capability_id: sql`${v.capability}`, scope_key: sql`${v.scopeKey}`, tenant_id: sql`${v.tenant}`, app_id: sql`${v.app}`, configuration_id: sql`${v.configuration}`, state: sql`${v.state}`, enabled: sql`${v.enabled}`, updated_by: sql`${v.actor}` };
+        return withOrm(this.connection, async orm => (await (update
+            ? orm.update(policies).set({ ...values, revision: sql`${policies.revision}+1`, updated_at: sql`now()` }).where(eq(policies.id, sql`${v.id}`)).returning()
+            : orm.insert(policies).values({ id: sql`${v.id}`, ...values, revision: 0 }).returning()))[0]);
+    }
+    recordAction(v: NewAction) {
+        return withOrm(this.connection, async orm => (await orm.insert(ledger).values({ id: v.id, action_id: v.action_id, action: v.action, capability_id: v.capability_id, actor_id: v.actor_id, actor_role: v.actor_role, account_id: v.account_id, tenant_id: v.tenant_id, app_id: v.app_id, api_path: v.api_path, source: v.source, task_id: v.task_id, request_id: v.request_id, provider: v.provider, status: v.status, result: sql`${v.result}`, metadata: sql`${v.metadata}` })
+            .onConflictDoUpdate({ target: ledger.action_id, set: { status: sql`EXCLUDED.status`, result: sql`EXCLUDED.result`, metadata: sql`EXCLUDED.metadata`, updated_at: sql`now()` } }).returning())[0]);
+    }
+    async updateTaskActions(id: string, status: string, result: string | undefined, metadata: string) { await withOrm(this.connection, async orm => orm.update(ledger).set({ status, result: sql`${result}`, metadata: sql`${ledger.metadata}||${metadata}`, updated_at: sql`now()` }).where(eq(ledger.task_id, id))); }
+    async updateNamedAction(id: string, status: string, result: string | undefined, metadata: string) { await withOrm(this.connection, async orm => orm.update(ledger).set({ status, result: sql`${result}`, metadata: sql`${ledger.metadata}||${metadata}`, updated_at: sql`now()` }).where(eq(ledger.action_id, id))); }
+    listTasks(tenant: string | null, status: string, limit: number, offset?: number) {
+        return withOrm(this.connection, async orm => orm.select({ ...getTableColumns(jobs), action_id: ledger.action_id, total: (offset === undefined ? sql`null` : sql`count(*) over()`).mapWith(Number) }).from(jobs).leftJoin(ledger, eq(ledger.task_id, jobs.id)).innerJoin(accounts, eq(accounts.id, jobs.account_id))
+            .where(sql`(${tenant}::text IS NULL OR ${accounts.tenant_id}=${tenant}) AND (${status}='' OR ${jobs.status}=${status} OR ${ledger.status}=${status})`).orderBy(desc(jobs.created_at), desc(jobs.id), desc(ledger.id)).limit(limit).offset(offset ?? 0));
+    }
+    listActions(tenant: string | null, action: string, limit: number, offset?: number) {
+        return withOrm(this.connection, async orm => orm.select({ ...getTableColumns(ledger), total: (offset === undefined ? sql`null` : sql`count(*) over()`).mapWith(Number) }).from(ledger).where(sql`(${tenant}::text IS NULL OR ${ledger.tenant_id}=${tenant}) AND (${action}='' OR ${ledger.action}=${action} OR ${ledger.capability_id}=${action})`).orderBy(desc(ledger.created_at), desc(ledger.id)).limit(limit).offset(offset ?? 0));
+    }
+}
+export class PgControlUnitOfWork implements ControlUnitOfWork {
+    readonly repository: PgControlRepository;
+    constructor(private readonly database: Database) { this.repository = new PgControlRepository(database); }
+    transaction<T>(operation: (repository: ControlRepository) => Promise<T>) { return this.database.transaction(client => operation(new PgControlRepository(client))); }
+    migrate() { return this.database.transaction(client => new PgControlRepository(client).migrate()); }
+}

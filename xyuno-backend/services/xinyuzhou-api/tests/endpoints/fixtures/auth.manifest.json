@@ -1,0 +1,62 @@
+[
+  {
+    "method": "GET",
+    "path": "/api/v1/auth/capabilities",
+    "domain": "authentication"
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/auth/session",
+    "domain": "authentication"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/auth/exchange",
+    "domain": "authentication"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/auth/logout",
+    "domain": "authentication"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/auth/email-code",
+    "domain": "authentication"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/auth/register",
+    "domain": "authentication"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/auth/login",
+    "domain": "authentication"
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/auth/appeal",
+    "domain": "authentication"
+  },
+  {
+    "method": "GET",
+    "path": "/admin/v1/product/registration-invites",
+    "domain": "authentication"
+  },
+  {
+    "method": "POST",
+    "path": "/admin/v1/product/registration-invites",
+    "domain": "authentication"
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/v1/product/registration-invites/:id",
+    "domain": "authentication"
+  },
+  {
+    "method": "DELETE",
+    "path": "/admin/v1/product/registration-invites/:id",
+    "domain": "authentication"
+  }
+]
