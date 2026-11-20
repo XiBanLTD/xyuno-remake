@@ -1,1 +1,56 @@
-# xyuno-remake
+# xyuno remake
+
+`xyuno-remake` 是芯宇宙（xyuno）的重写与迁移工作区，集中维护业务后端、业务运营管理端和服务资源管理端。项目围绕作品与内容、用户与创作者、会话与任务、交易结算及模型和语音资源等能力，在保留旧业务流程的基础上逐步重整实现与工程结构。
+
+重写以现有系统为功能和协议基准：保留权限、租户隔离、幂等、revision、分页、异步任务以及请求结果未知时的处理语义。管理凭据与用户 SK 分离，前端交互不替代后端业务校验。各模块按接口与业务流程逐项迁移、验证，当前仍有未迁移和未验收范围，具体状态见下方目录与实施记录。
+
+## 项目组成
+
+开发根目录：`/Users/markqin/xb-project/xyuno-remake`。原项目 `/Users/markqin/xb-project/xyuno` 保持不变，作为旧功能和流程对照。
+
+| 目录 | 职责 | 当前状态 |
+| --- | --- | --- |
+| [xyuno-client](xyuno-client/README.md) | 用户端探索代码与历史迁入记录 | 本轮误扩范围，已暂停实施和验收，保留文件追溯 |
+| [xyuno-backend](xyuno-backend/README.md) | Express + TypeScript + Drizzle 业务后端、共享协议及迁移记录 | 已有实现整体迁入，保持内部目录关系 |
+| [xyuno-business-admin](xyuno-business-admin/README.md) | 内容、用户、交易与运营管理前端 | 已有真实业务实现；新增显式本地演示模式（`npm run dev:demo`，5186），复用现有管理页面，后端扩展后置，见[当前计划](xyuno-business-admin/PLAN.md) |
+| [xyuno-service-admin](xyuno-service-admin/README.md) | 服务配置、APP/SK、设备、音色与技术控制前端 | 目录与双后端适配计划已建立，页面尚未实现 |
+
+两个管理端以 [shadcn-admin](https://github.com/satnaing/shadcn-admin) 为UI和工程结构参考，采用 React + TypeScript + Vite + shadcn/ui。复用主题、布局、表格、表单与路由组织方式；保持各自菜单和业务职责。参考项目包含演示认证，不能直接充当现有系统的权限实现。
+
+业务后端采用 Express + TypeScript + Drizzle，按 API、业务层和数据层组织，共享协议位于 `xyuno-backend/packages/xinyuzhou-contracts`。拆分后的服务使用独立 Bun 入口，分别承接用户业务、业务运营和技术管理；服务拆分与 Python 控制面迁移的边界见下文。
+
+## 从哪里开始
+
+- **了解业务管理页面**：阅读[业务管理端说明](xyuno-business-admin/README.md)，可按其中的无后端演示步骤预览现有页面；演示模式与真实服务模式显式区分。
+- **本地联调真实服务**：从[业务系统启动说明](docs/BUSINESS_STARTUP.md)开始，准备开发数据库与配置；首次启用管理认证时查看[管理认证首用指南](docs/ADMIN_AUTH_STARTUP.md)。
+- **开发后端或核对迁移范围**：阅读[后端说明](xyuno-backend/README.md)及[三服务运行与验收入口](xyuno-backend/docs/records/server-split/ENTRIES.md)。
+- **了解服务管理端规划**：查看[服务管理端计划](xyuno-service-admin/PLAN.md)，并结合 [Python 管理后端重写进度](#python-管理后端重写进度)区分前端规划和后端已实现接口。
+
+各应用依赖与命令以对应目录的 `package.json`、锁文件和 README 为准。
+
+## 当前工作与验证入口
+
+**当前实施入口：[业务管理端前端完善计划](xyuno-business-admin/PLAN.md)。** 本轮仅完善业务管理，不开发用户发现／创作。
+
+[两个管理端的共同实施方向](docs/ADMIN_REWRITE.md) · [已暂停的用户端历史方案](docs/CLIENT_MIGRATION_PLAN.md)
+
+统计运维规划：[数据保留、压缩归档与备份恢复方案](docs/STATISTICS_RETENTION_BACKUP_DESIGN.md)及[实施计划](docs/STATISTICS_RETENTION_BACKUP_PLAN.md)。先验证备份与恢复，再做统计汇总和归档；新增自动删除保持关闭，不引入 Redis。当前仅完成方案整理。
+
+后端常用入口：
+
+```sh
+cd xyuno-backend/services/xinyuzhou-api
+npm run check
+npm run build
+XINYUZHOU_TEST_PG_BIN=/opt/homebrew/opt/postgresql/bin npm run test:concurrency
+```
+
+Git仓库仍位于本根目录，不建立嵌套Git仓库。本次目录整理不修改后端业务逻辑；历史测试记录中的旧绝对路径作为执行时证据保留，新命令使用上述路径。
+
+## Python 管理后端重写进度
+
+已按追加授权启动 [service-admin-server](xyuno-backend/services/service-admin-server/README.md)：Bun + Express + TypeScript + Drizzle，保留旧控制面接口和数据归属。当前仅完成部分只读接口，不能替换旧服务。完整任务、验收及未迁范围见服务目录记录；C++ 和独立资源适配器未改。现有业务后端整体切换 Bun 仍需单独验证，不能把新服务验证当作所有后端已切换。
+
+## 三服务拆分
+
+现有业务实现由独立 Bun 入口复用：`xyuno-backend/services/client-server`、`business-admin-server`，以及组合技术API的`service-admin-server`。迁移/后台执行已分离，不能将旧legacy入口与worker同时接入同库。详见 [运行与验收](xyuno-backend/docs/records/server-split/ENTRIES.md) 和 [测试记录及未完成边界](xyuno-backend/docs/records/server-split/README.md)。client隔离多实例功能验证已通过，真实Nginx、多机器与容量验收尚未完成；Python管理面仍部分迁移。

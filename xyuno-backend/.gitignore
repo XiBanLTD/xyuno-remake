@@ -1,0 +1,61 @@
+# Local credentials and smoke-test output
+/alikey
+key
+keydata
+keyready
+keys
+oss.env
+osskey
+artifacts/
+.runtime/
+.agent-skills/
+.vite/
+.venv/
+build/
+__pycache__/
+**/__pycache__/
+**/node_modules/
+*.pyc
+cpp_bridge/build*/
+cpp_bridge/artifacts/
+libs/cpp_bridge/build*/
+apps/gateway/build*/
+vendor/gateway-deps/
+archive/reorg-build-old-*/
+gateway/build*/
+gateway/.deps/
+gateway/.env
+gateway/.venv/
+.runtime/gateway-venv/
+*.sqlite3-shm
+*.sqlite3-wal
+*.log
+
+# Machine-specific secrets and databases
+.env
+.env.*
+!.env.example
+!.env.sample
+*.sqlite
+*.sqlite3
+*.db
+*.db-wal
+*.db-shm
+*.pem
+*.key
+*.p12
+*.pfx
+/*_nginx.zip
+*.token
+
+# Historical runtime/debug archives and original large artwork delivery.
+# Source packages live in archive/source-packages/; keep legacy names ignored too.
+# Version docs/references/ originals and webapp/public/ prepared assets instead.
+/archive/
+/尸变列车资产.zip
+/逃生：雪夜列车.7z
+/霍格沃兹模拟器.7z
+
+# Remake local build output
+.DS_Store
+**/dist/

@@ -1,0 +1,14 @@
+**/node_modules
+**/dist
+**/.git
+**/.runtime
+**/.env
+**/.env.*
+**/*.token
+**/*.key
+**/*.pem
+**/*.sqlite*
+**/*.db*
+releases
+docs
+**/tests
