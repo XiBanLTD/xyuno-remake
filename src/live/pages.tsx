@@ -1,25 +1,25 @@
+import { PageSelectionCheckbox } from "./page-selection-checkbox";
+import { TableText } from "@/components/ui/table";
+import { MetricLabel } from "./metric-help";
+import { metricDescriptions } from "./metric-descriptions";
+import { ContentSize, formatBytes } from "./content-size";
+import { OperationsToolbar, operationListName, operationPrimaryColumn, isOperationNumber } from "./operations-list";
 import { ListToolbar, filterFields } from "./list-toolbar";
-import { ListFooter, ListEmpty, ListIcon, ListPageHeader, ListPanel, ListSearch, listTable } from "./list-layout";
+import { ListPagination, useUrlListPaging } from "./list-pagination";
+import { ListEmpty, ListIcon, ListSearch } from "./list-layout";
 import { CustomerAccountDetails, CustomerAccountEditor, SuspensionSwitch, formatOnlineDuration } from "./customer-account";
-import { AccountHeader } from "./account-layout";
+import { FilterField, DataTable, ListPage, useTableColumns, type DataColumn } from "@xinyuzhou/admin-ui";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { inviteMessage, inviteRuleName, inviteStatusName } from "./invite-content";
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { defaultInviteText, inviteMessage, inviteRuleName, inviteStatusName } from "./invite-content";
+import { Link, useBlocker, useNavigate, useSearch } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/shared/ui";
 import { Input } from "@/components/ui/input";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { GuardedDialog } from "@/components/shared/dialog";
-import { modules } from "@/app/navigation";
-import { adminRequest, download, object, rows, str, type Row } from "./api";
+import { RightDrawer } from "@/components/shared/right-drawer";
+import { adminRequest, ApiError, download, object, rows, str, type Row } from "./api";
 import { useAdmin } from "./session";
 import { formSpec, type FormSpec } from "./forms";
 import {
@@ -31,8 +31,10 @@ import {
   Panel,
   title,
 } from "./components";
-import { Workbench } from "./operations-board";
 import { WorkPreview } from "./preview";
+import { TicketMessages } from "./ticket-messages";
+import { conclusionNames, stateNames, useCommand, WriteFeedback } from "./workflows/shared";
+import { ExchangeCodeResult, OperationsDetail } from "./operations-detail";
 export function useQuery() {
   const search = useSearch({ strict: false }) as Record<string, string>;
   const navigate = useNavigate();
@@ -68,6 +70,7 @@ const statusOptions: Record<string, [string, string][]> = {
     ["approved", "通过"],
     ["rejected", "驳回"],
   ],
+  tickets: [["", "全部"], ["open", "待处理"], ["answered", "已回复"], ["closed", "已关闭"]],
   reports: [
     ["", "全部"],
     ["open", "待处理"],
@@ -87,14 +90,15 @@ const statusOptions: Record<string, [string, string][]> = {
   ],
   earnings: [
     ["", "全部"],
+    ["ready", "可结算"],
     ["pending", "待结算"],
     ["settled", "已结算"],
     ["revoked", "已撤销"],
   ],
 };
 const columns: Record<string, string[]> = {
-  reviews: ["account_name", "status", "requested_visibility", "created_at"],
-  publications: ["account_name", "status", "age_rating", "revision"],
+  reviews: ["account_name", "size_summary", "status", "requested_visibility", "created_at"],
+  publications: ["account_name", "size_summary", "status", "age_rating", "revision"],
   creators: ["account_name", "statement", "status", "created_at"],
   reports: ["target_type", "reason", "status", "created_at"],
   tickets: ["account_name", "status", "is_read", "updated_at"],
@@ -127,38 +131,71 @@ const columns: Record<string, string[]> = {
   ],
   "registration-invites": ["share_text", "policy_tenant_id", "state", "used_by", "created_at", "used_at"],
 };
-function LinkedWorkOrder({ module, row }: { module: string; row: Row }) {
-  if (!["reviews", "reports"].includes(module) || !row.work_order_id) return null;
-  return <Button size="sm" variant="outline" asChild><Link to="/$module" params={{ module: "work-orders" }}
-    search={{ domain: module === "reviews" ? "review" : "report", record: str(row.work_order_id) }}>打开审核工单</Link></Button>;
+const workflowSources: Record<string, string> = { reviews: "publication", creators: "creator", reports: "report", tickets: "support" };
+function LinkedWorkOrder({ module, row, ensureTicket, locked }: { module: string; row: Row; ensureTicket: (id: string) => void; locked: boolean }) {
+  const processing = !!workflowSources[module];
+  const source = workflowSources[module] || (module === "publications" ? "publication" : "");
+  if (!source || row.can_open_work_order === false || (!processing && !row.work_order_id)) return null;
+  const caption = processing ? "处理审核工单" : "查看发布审核记录";
+  if (module === "tickets" && !row.work_order_id) return row.can_create_work_order === true
+    ? <Button size="sm" disabled={locked} onClick={() => ensureTicket(str(row.id))}>{caption}</Button> : null;
+  if (!row.work_order_id || locked) return <Button size="sm" disabled>{caption}</Button>;
+  return <Button size="sm" variant={processing ? "default" : "outline"} asChild><Link to="/$module" params={{ module: "work-orders" }}
+    search={{ source, record: str(row.work_order_id) }}>{caption}</Link></Button>;
 }
-export function actions(module: string, row: Row): string[] {
-  if (["reviews", "reports"].includes(module) && row.work_order_id) return [];
+export function actions(module: string, row: Row): { label: string; enabled: boolean }[] {
   const state = str(row.review_status || row.status);
-  if (["catalog", "activities"].includes(module))
-    return ["编辑", row.enabled ? "下架" : "上架"];
-  if (module === "prices") return ["编辑"];
-  if (
-    ["reviews", "creators", "participations", "withdrawals"].includes(module) &&
-    state === "pending"
-  )
-    return [module === "withdrawals" ? "沙箱通过" : "通过审核", "驳回"];
-  if (module === "publications" && state === "published") return ["下架作品"];
-  if (module === "reports" && state === "open") return ["处理举报"];
-  if (module === "tickets" && state !== "closed") return ["回复工单"];
-  if (module === "earnings" && state === "pending") return ["确认结算"];
-  if (module === "registration-invites" && row.state !== "deleted")
-    return [
-      ...(!row.used_by
-        ? ["编辑内容", row.state === "paused" ? "恢复邀请码" : "暂停邀请码"]
-        : []),
-      "删除邀请码",
-    ];
-  return [];
+  switch (module) {
+    case "catalog":
+    case "activities":
+      return [{ label: "编辑", enabled: true }, { label: "上架", enabled: !row.enabled }, { label: "下架", enabled: !!row.enabled }];
+    case "prices":
+      return [{ label: "编辑", enabled: true }];
+    case "participations":
+    case "withdrawals":
+      return [{ label: module === "withdrawals" ? "沙箱通过" : "通过审核", enabled: state === "pending" }, { label: "驳回", enabled: state === "pending" }];
+    case "publications":
+      return [{ label: "下架作品", enabled: state === "published" }];
+    case "earnings":
+      return [{ label: "确认结算", enabled: state === "pending" }];
+    case "registration-invites": {
+      const editable = !row.used_by && (row.state === "active" || row.state === "paused");
+      return [
+        { label: "编辑内容", enabled: editable },
+        { label: "暂停邀请码", enabled: editable && row.state === "active" },
+        { label: "恢复邀请码", enabled: editable && row.state === "paused" },
+        { label: "删除邀请码", enabled: row.state !== "deleted" },
+      ];
+    }
+    default:
+      return [];
+  }
 }
 export function OperationsPage({ module, accountTabs }: { module: string; accountTabs?: ReactNode }) {
   const { token } = useAdmin();
   const [query, setQuery] = useQuery();
+  const navigate = useNavigate();
+  const [version, refresh] = useState(0);
+  const [ticketOrderId, setTicketOrderId] = useState("");
+  const ticketCommand = useCommand(result => {
+    if (result.can_open_work_order === false) {
+      refresh(v => v + 1);
+      toast.info("此客服工单已进入审核，当前账号无权查看。");
+      return;
+    }
+    const id = result.work_order_id;
+    if (result.can_open_work_order !== true || typeof id !== "string" || !id.trim()) {
+      throw new ApiError("审核工单回执不完整，请核实原请求。", 0, "invalid_response", {}, true);
+    }
+    setTicketOrderId(id.trim());
+  });
+  useBlocker({ shouldBlockFn: () => ticketCommand.locked, enableBeforeUnload: () => ticketCommand.locked });
+  useEffect(() => {
+    if (!ticketOrderId || ticketCommand.locked) return;
+    setTicketOrderId("");
+    void navigate({ to: "/$module", params: { module: "work-orders" }, search: { source: "support", record: ticketOrderId } });
+  }, [navigate, ticketOrderId, ticketCommand.locked]);
+  const ensureTicket = (id: string) => ticketCommand.submit("product/tickets/" + encodeURIComponent(id) + "/ensure-review", {});
   const [data, setData] = useState<Row>({}),
     [items, setItems] = useState<Row[]>([]),
     [detail, setDetail] = useState<Row | undefined>(),
@@ -168,8 +205,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
     [error, setError] = useState(""),
     [notice, setNotice] = useState<Row | undefined>(),
     [selected, setSelected] = useState<string[]>([]),
-    [spec, setSpec] = useState<FormSpec | undefined>(),
-    [version, refresh] = useState(0);
+    [spec, setSpec] = useState<FormSpec | undefined>();
   const epoch = useRef(0),
     detailEpoch = useRef(0);
   const lastFocus = useRef<HTMLElement | null>(null);
@@ -179,6 +215,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
     tenant_id: query.tenant_id || "",
   });
   const isInviteList = module === "registration-invites";
+  const DetailContainer = isInviteList ? RightDrawer : GuardedDialog;
   useEffect(() => {
     if (isInviteList) setDraft(previous => ({ ...previous, q: query.q || "" }));
   }, [isInviteList, query.q]);
@@ -193,12 +230,14 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
   if (status) params.set("status", status);
   if (isInviteList && query.policy_tenant_id) params.set("policy_tenant_id", query.policy_tenant_id);
   if (query.q) params.set("q", query.q);
-  if (query.cursor) params.set("cursor", query.cursor);
   if (query.beta) params.set("beta", query.beta);
   if (query.missing) params.set("missing", query.missing);
   if (query.account_id) params.set("account_id", query.account_id);
   if (query.tenant_id) params.set("tenant_id", query.tenant_id);
-  if (module === "accounts") params.set("limit", "50");
+  const paging = useUrlListPaging(module + "?" + params.toString(), query, setQuery,
+    module === "accounts" || isInviteList ? 50 : 30);
+  if (paging.cursor) params.set("cursor", paging.cursor);
+  if (!["billing", "cdk"].includes(module)) params.set("limit", String(paging.pageSize));
   const key = params.toString();
   useEffect(() => {
     setSpec(undefined);
@@ -318,10 +357,6 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
         event.preventDefault();
         move(-1);
       }
-      if (event.key === "a" && !detail?.work_order_id && detail?.status === "pending")
-        act("通过审核", detail);
-      if (event.key === "r" && !detail?.work_order_id && detail?.status === "pending")
-        act("驳回", detail);
     };
     window.addEventListener("keydown", listener);
     return () => window.removeEventListener("keydown", listener);
@@ -430,12 +465,14 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
   if (query.policy_tenant_id) policyIds.add(query.policy_tenant_id);
   const inviteFiltered = Boolean(query.q || status || query.policy_tenant_id);
   const inviteCreationDisabled = busy || !!error || !invitePolicies.length;
-  const isList = !["overview", "billing", "cdk"].includes(module);
-  const Content = isList ? ListPanel : Fragment;
+  const isList = !["billing", "cdk"].includes(module);
+  const operationName = operationListName(module);
+  const primaryLinkClass = "h-8 justify-start px-0 text-start";
   const filteredAccounts = Boolean(query.q || status || query.beta || query.missing || query.cursor);
+  const hasPageActions = !!workflowSources[module] || ["catalog", "activities", "prices", "registration-invites", "cdk"].includes(module);
   const pageActions = <>
-    {["reports", "reviews"].includes(module) && <Button variant="outline" asChild>
-      <Link to="/$module" params={{ module: "work-orders" }} search={{ domain: module === "reports" ? "report" : "review" }}>查看审核工单</Link>
+    {workflowSources[module] && <Button variant="outline" asChild>
+      <Link to="/$module" params={{ module: "work-orders" }} search={{ source: workflowSources[module] }}>查看审核工单</Link>
     </Button>}
     {module === "accounts" && <>
       <Button variant="outline" disabled={busy || !!error} onClick={() => void exportAccounts()}>导出 CSV</Button>
@@ -448,13 +485,98 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
     </>}
     {module === "cdk" && <Button onClick={() => act("生成兑换码")}>生成兑换码</Button>}
   </>;
-  return (
-    <>
-      {module === "accounts" ? <AccountHeader tabs={accountTabs} actions={pageActions} /> : isList ?
-        <ListPageHeader title={modules.find(m => m.id === module)!.title} actions={pageActions} /> :
-        <h1 className="text-2xl font-bold tracking-tight">{modules.find(m => m.id === module)?.title}</h1>}
-      <Content>
-      {module !== "overview" && <ListToolbar embedded={isList} refresh={refreshPage} loading={busy} actions={isList ? undefined : pageActions}>
+  const tableColumns: DataColumn<Row>[] = [];
+  if (module === "accounts") tableColumns.push({
+    id: "select", kind: "selection", fixed: true, label: "选择", headerClassName: "w-12",
+    header: <PageSelectionCheckbox label="选择本页可停用账号" selected={selected} onChange={setSelected}
+      ids={items.filter(row => row.product_status === "active").map(row => str(row.id))} disabled={busy} />,
+    cell: row => <input type="checkbox" aria-label={"选择 " + title(row)}
+      checked={selected.includes(str(row.id))}
+      disabled={busy || row.product_status !== "active" || (!selected.includes(str(row.id)) && selected.length >= 200)}
+      onChange={event => setSelected(ids => event.target.checked ? [...ids, str(row.id)] : ids.filter(id => id !== row.id))} />,
+  });
+  tableColumns.push({
+    id: "name", header: isInviteList ? "邀请码" : module === "accounts" ? "账号" : operationPrimaryColumn(module) || "名称",
+    headerClassName: module === "accounts" ? "w-44" : operationName ? "min-w-40" : undefined,
+    cellClassName: operationName ? "min-w-40" : undefined,
+    cell: row => {
+      const name = <TableText interactive className={module === "accounts" ? "max-w-40" : undefined}>{title(row) || "详情"}</TableText>;
+      if (workflowSources[module] && row.work_order_id && row.can_open_work_order !== false) return <Button variant="link" className={primaryLinkClass} asChild>
+        <Link to="/$module" params={{ module: "work-orders" }} search={{ source: workflowSources[module], record: str(row.work_order_id) }}>{name}</Link>
+      </Button>;
+      return <Button variant="link" className={primaryLinkClass} disabled={ticketCommand.locked}
+        onClick={() => module === "tickets" && row.can_create_work_order === true ? ensureTicket(str(row.id)) : open(row)}>{name}</Button>;
+    },
+  });
+  for (const field of columns[module] || []) {
+    const numeric = !!operationName && isOperationNumber(field);
+    const fieldLabel = field === "size_summary" ? "内容大小" : field === "online_ms" ? "累计在线"
+      : field === "is_beta" ? "内测资格" : module === "accounts" && field === "product_status" ? "停用账号" : label(field);
+    tableColumns.push({
+      id: field, label: fieldLabel,
+      header: field === "size_summary" || field === "online_ms" ? <MetricLabel label={fieldLabel} /> : fieldLabel,
+      headerClassName: numeric ? "text-end" : undefined,
+      cellClassName: numeric ? "text-end tabular-nums" : undefined,
+      cell: row => {
+        if (field === "size_summary") return <ContentSize value={row[field]} />;
+        if (module === "accounts" && field === "product_status") return <SuspensionSwitch row={row}
+          onChange={() => act(row.product_status === "active" ? "停用账号" : "启用账号", row)} />;
+        if (module === "accounts" && (field === "xiaohongshu_id" || field === "registration_source")) {
+          return <TableText className={field === "xiaohongshu_id" ? "max-w-28" : "max-w-20"}>{display(row[field], field)}</TableText>;
+        }
+        if (isInviteList && field === "state") return <Badge>{inviteStatusName(row)}</Badge>;
+        if (field === "status" || field === "review_status") {
+          const text = display(row[field], field);
+          const option = statusOptions[module]?.find(([key]) => key && key === row[field]);
+          return <Badge>{text === str(row[field]) && option ? option[1] : text}</Badge>;
+        }
+        if ((field === "enabled" || field === "is_read") && typeof row[field] === "boolean") {
+          const labels = field === "enabled" ? ["已停用", "已启用"] : ["未读", "已读"];
+          return <Badge>{labels[Number(row[field])]}</Badge>;
+        }
+        if (field === "online_ms" && typeof row[field] === "number") return formatOnlineDuration(row[field]);
+        return display(row[field], field);
+      },
+    });
+  }
+  tableColumns.push({
+    id: "actions", fixed: true, header: "操作",
+    cell: row => <div className={operationName ? "inline-flex items-center justify-end gap-3" : "inline-flex items-center gap-3"}>
+        <LinkedWorkOrder module={module} row={row} ensureTicket={ensureTicket} locked={ticketCommand.locked} />
+        {workflowSources[module] && <Button size="sm" variant="outline" onClick={() => open(row)}>{module === "reviews" ? "查看快照" : module === "tickets" ? "查看对话" : "查看详情"}</Button>}
+        {module === "registration-invites" && <InviteCopy row={row} disabled={row.state !== "active" || !!row.used_by} />}
+        {module === "accounts" ? <>
+          <Button size="sm" variant="link" className="px-0" disabled={row.product_status === "deactivated"} onClick={() => setEditAccount(str(row.id))}>编辑</Button>
+          <Button size="sm" variant="link" className="px-0 text-destructive" onClick={() => act("删除客户账号", row)}>删除</Button>
+        </> : module === "registration-invites" ? <DropdownMenu>
+          <DropdownMenuTrigger asChild><Button size="sm" variant="outline" aria-label={title(row) + "的操作"}>操作</Button></DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={() => open(row)}>查看详情</DropdownMenuItem>
+            {actions(module, row).map(({ label: action, enabled }) => <DropdownMenuItem key={action} disabled={!enabled}
+              variant={action === "停用账号" || action === "删除邀请码" ? "destructive" : "default"}
+              onSelect={() => act(action, row)}>{action}</DropdownMenuItem>)}
+          </DropdownMenuContent>
+        </DropdownMenu> : actions(module, row).map(({ label: action, enabled }) => (
+          <Button
+            key={action}
+            disabled={!enabled}
+            size="sm"
+            variant="outline"
+            onClick={() => act(action, row)}
+          >
+            {action}
+          </Button>
+        ))}
+      </div>,
+  });
+
+  const columnPrefs = useTableColumns("business", module, tableColumns);
+  const columnEditor = isList && columnPrefs.editor;
+  const filters = operationName ? <OperationsToolbar columnEditor={columnEditor} module={module} options={statusOptions[module]} status={status}
+        changeStatus={value => setQuery({ status: value, cursor: undefined, record: undefined })}
+        search={draft.q} appliedSearch={query.q || ""} changeSearch={q => setDraft({ ...draft, q })}
+        submitSearch={q => setQuery({ ...draft, q, cursor: undefined, record: undefined })}
+        refresh={refreshPage} busy={busy} /> : <ListToolbar columnEditor={columnEditor} embedded={isList} refresh={refreshPage} loading={busy}>
         {(statusOptions[module] || module === "billing") && <form
         className={module === "accounts" || isInviteList ? "flex min-w-0 flex-[1_1_36rem] flex-wrap gap-2.5" : filterFields}
         onSubmit={(e) => {
@@ -465,18 +587,9 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
       >
         {isInviteList && <ListSearch value={draft.q} onChange={q => setDraft({ ...draft, q })} placeholder="搜索邀请码、邀请文案或使用者…" />}
         {module === "accounts" && <ListSearch value={draft.q} onChange={q => setDraft({ ...draft, q })} placeholder="搜索名称或账号 ID…" />}
-        {["reviews", "publications"].includes(module) && (
-          <label className="grid gap-2 text-sm">
-            搜索
-            <Input
-              value={draft.q}
-              onChange={(e) => setDraft({ ...draft, q: e.target.value })}
-            />
-          </label>
-        )}
         {statusOptions[module] && (
           <Choice
-            inline={module === "accounts" || isInviteList}
+            inline
             label={module === "accounts" ? "账号状态" : "状态"}
             value={status}
             options={statusOptions[module]}
@@ -513,25 +626,29 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
           />
         )}
         {module === "billing" && (
-          <label className="grid gap-2 text-sm">
-            账号 ID
+          <FilterField label="账号 ID">
             <Input
               value={draft.account_id}
               onChange={(e) =>
                 setDraft({ ...draft, account_id: e.target.value })
               }
             />
-          </label>
+          </FilterField>
         )}
-        {[
-          "reviews",
-          "publications",
-          "billing",
-        ].includes(module) && <Button variant="outline">查询</Button>}
+        {module === "billing" && <Button variant="outline">查询</Button>}
       </form>}
-      </ListToolbar>}
+      {module === "accounts" && <Button variant="outline" size="sm" disabled={busy || !selected.length}
+        onClick={() => act("批量停用")}>{selected.length ? "停用选中账号（" + selected.length + "）" : "停用选中账号"}</Button>}
+      </ListToolbar>;
+  const pagination = isList && <ListPagination page={paging.page} pageSize={paging.pageSize}
+        onPageSizeChange={paging.setPageSize} onPrevious={paging.previous} onFirst={paging.first}
+        hasPrevious={paging.hasPrevious} hasNext={!!data.next_cursor} onNext={() => paging.next(str(data.next_cursor))}
+        total={data.total != null ? Number(data.total) : undefined} count={Array.isArray(data.items) ? items.length : undefined}
+        summary={module === "accounts" && data.online != null ? `在线 ${str(data.online)}` : undefined} loading={busy} />;
+  const content = <>
       {module === "registration-invites" && !busy && !error && Array.isArray(data.policies) && !invitePolicies.length &&
         <p className="text-sm text-muted-foreground">暂无可选的邀请规则。请先在<Link to="/$module" params={{ module: "invite-policy" }} search={{}} className="mx-1 underline">邀请规则</Link>中启用规则。</p>}
+      {module === "tickets" && !query.record && <WriteFeedback command={ticketCommand} />}
       {busy && <p role="status">正在读取…</p>}
       {error && module !== "registration-invites" && (
         <p role="alert" className="text-destructive">
@@ -549,7 +666,9 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
           <Button variant="ghost" onClick={() => setNotice(undefined)}>收起结果</Button>
         </Panel>
       )}
-      {notice && module !== "registration-invites" && (
+      {module === "cdk" && (notice || (!busy && !error)) && <ExchangeCodeResult result={notice}
+        onDismiss={() => setNotice(undefined)} onCopyError={() => setError("复制失败，请手动复制")} />}
+      {notice && module !== "registration-invites" && module !== "cdk" && (
         <Panel title="操作结果">
           {notice.results || notice.items || notice.code ? (
             <DataView data={notice} />
@@ -585,11 +704,6 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
           </Button>
         </Panel>
       )}
-      {module === "accounts" && data.total != null && selected.length > 0 &&
-        <div><Button variant="outline" size="sm" onClick={() => act("批量停用")}>
-          停用选中账号（{selected.length}）
-        </Button></div>}
-      {module === "overview" && <Workbench data={data} token={token} version={version} refresh={refreshPage} loading={busy}/>}
       {module === "billing" && (
         <>
           <Panel title="账号和钱包">
@@ -610,92 +724,14 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
           ))}
         </>
       )}
-      {isList && (
-        <div className={listTable}>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                {module === "accounts" && <TableHead>选择</TableHead>}
-                <TableHead>{module === "registration-invites" ? "邀请码" : module === "accounts" ? "账号" : "名称"}</TableHead>
-                {(columns[module] || []).map((c) => (
-                  <TableHead key={c}>{module === "accounts" && c === "product_status" ? "停用账号" : c === "is_beta" ? "内测资格" : c === "online_ms" ? "累计在线" : label(c)}</TableHead>
-                ))}
-                <TableHead>操作</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {items.map((row, i) => (
-                <TableRow key={str(row.id || row.model) || i}>
-                  {module === "accounts" && (
-                    <TableCell>
-                      <input
-                        type="checkbox"
-                        aria-label={"选择 " + title(row)}
-                        checked={selected.includes(str(row.id))}
-                        disabled={
-                          !selected.includes(str(row.id)) &&
-                          selected.length >= 200
-                        }
-                        onChange={(e) =>
-                          setSelected((old) =>
-                            e.target.checked
-                              ? [...old, str(row.id)]
-                              : old.filter((id) => id !== row.id),
-                          )
-                        }
-                      />
-                    </TableCell>
-                  )}
-                  <TableCell>
-                    {module === "reviews" && row.work_order_id ? <Button variant="link" asChild><Link to="/$module" params={{ module: "work-orders" }}
-                      search={{ domain: "review", record: str(row.work_order_id) }}>{title(row) || "详情"}</Link></Button> :
-                      <Button variant="link" onClick={() => open(row)}>{title(row) || "详情"}</Button>}
-                  </TableCell>
-                  {(columns[module] || []).map((c) => (
-                    <TableCell
-                      key={c}
-                      className="max-w-64 whitespace-normal break-words"
-                    >
-                      {module === "accounts" && c === "product_status" ? <SuspensionSwitch row={row} onChange={() => act(row.product_status === "active" ? "停用账号" : "启用账号", row)} /> : isInviteList && c === "state" ? inviteStatusName(row) : c === "online_ms" && typeof row[c] === "number" ? formatOnlineDuration(row[c]) : display(row[c], c)}
-                    </TableCell>
-                  ))}
-                  <TableCell>
-                    <div className="flex flex-wrap gap-2">
-                      <LinkedWorkOrder module={module} row={row} />
-                      {module === "registration-invites" && row.state === "active" && !row.used_by && <InviteCopy row={row} />}
-                      {module === "accounts" ? <>
-                        <Button size="sm" variant="outline" disabled={row.product_status === "deactivated"} onClick={() => setEditAccount(str(row.id))}>编辑</Button>
-                        <Button size="sm" variant="outline" className="text-destructive" onClick={() => act("删除客户账号", row)}>删除</Button>
-                      </> : module === "registration-invites" ? <DropdownMenu>
-                        <DropdownMenuTrigger asChild><Button size="sm" variant="outline" aria-label={title(row) + "的操作"}>操作</Button></DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem onSelect={() => open(row)}>查看详情</DropdownMenuItem>
-                          {actions(module, row).map(action => <DropdownMenuItem key={action}
-                            variant={action === "停用账号" || action === "删除邀请码" ? "destructive" : "default"}
-                            onSelect={() => act(action, row)}>{action}</DropdownMenuItem>)}
-                        </DropdownMenuContent>
-                      </DropdownMenu> : actions(module, row).map((action) => (
-                        <Button
-                          key={action}
-                          size="sm"
-                          variant="outline"
-                          onClick={() => act(action, row)}
-                        >
-                          {action}
-                        </Button>
-                      ))}
-                    </div>
-                  </TableCell>
-                </TableRow>
-              ))}
-              {module !== "accounts" && !items.length && !busy && !error && (
-                <TableRow>
-                  <TableCell colSpan={10}>{isInviteList && inviteFiltered ? "没有符合条件的邀请码" : "暂无记录"}</TableCell>
-                </TableRow>
-              )}
-            </TableBody>
-          </Table>
-          {module === "accounts" && Array.isArray(data.items) && !items.length && !busy && !error && <ListEmpty
+      {["reviews","publications"].includes(module) && data.size_summary && <p className="rounded-md bg-muted/45 px-3 py-2 text-xs text-muted-foreground tabular-nums">
+        本页 {String(object(data.size_summary).item_count)} 项 · 正文 {formatBytes(object(data.size_summary).structured_bytes)} ·
+        已知附件（本页去重）{formatBytes(object(data.size_summary).referenced_asset_bytes)}
+        {Number(object(data.size_summary).unknown_reference_count)>0 && " · 部分附件大小未知"}
+      </p>}
+      {isList && <DataTable rowOffset={paging.page === undefined ? undefined : (paging.page - 1) * paging.pageSize} columns={columnPrefs.visibleColumns} sizing={columnPrefs.sizing} rows={items} rowKey={(row, i) => str(row.id || row.model) || i}
+        className={operationName ? (["reviews", "publications", "activities"].includes(module) ? "min-w-[58rem]" : "min-w-[45rem]") : undefined}
+        empty={!busy && !error && (module === "accounts" ? Array.isArray(data.items) && <ListEmpty
             icon={<ListIcon name={filteredAccounts ? "search" : "user"} large />}
             title={filteredAccounts ? "没有符合条件的账号" : "还没有客户账号"}
             description={filteredAccounts ? "试试其他名称或调整筛选条件。" : "创建账号后，可在这里管理状态与内测资格。"}
@@ -704,40 +740,41 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
                   setDraft({ q: "", account_id: "", tenant_id: "" });
                   setQuery({ q: undefined, status: undefined, beta: undefined, missing: undefined, cursor: undefined, account_id: undefined, tenant_id: undefined, record: undefined });
                 }}>重置筛选</Button>
-              : <Button variant="outline" onClick={() => act("创建账号")}><ListIcon name="plus" />创建账号</Button>} />}
-        </div>
-      )}
-      {((module === "accounts" && data.total != null) || !!data.next_cursor || query.cursor) && <ListFooter
-        summary={module === "accounts" && data.total != null && `共 ${str(data.total)} 个账号 · 在线 ${str(data.online)}`}>
-      {!!data.next_cursor && (
-        <Button
-          variant="outline"
-          disabled={busy}
-          onClick={() =>
-            setQuery({ cursor: str(data.next_cursor), record: undefined })
-          }
-        >
-          下一页
-        </Button>
-      )}
-      {query.cursor && (
-        <Button
-          variant="ghost"
-          onClick={() => setQuery({ cursor: undefined, record: undefined })}
-        >
-          返回首页
-        </Button>
-      )}
-      </ListFooter>}
-      </Content>
+              : <Button variant="outline" onClick={() => act("创建账号")}><ListIcon name="plus" />创建账号</Button>} />
+          : <p className={operationName ? "grid h-24 place-items-center text-sm text-muted-foreground" : "p-2 text-sm"}>
+              {isInviteList && inviteFiltered ? "没有符合条件的邀请码" : "暂无记录"}
+            </p>)} />}
+    </>;
+  const inviteActions = isInviteList && detail ? actions(module, detail) : [];
+  function inviteButton(shortLabel: string, suffix: string, variant: "ghost" | "outline" | "default", className?: string) {
+    const action = inviteActions.find(item => item.label === shortLabel + suffix);
+    return detail && action && <Button variant={variant} className={className} disabled={!action.enabled}
+      onClick={() => act(action.label, detail)}>{shortLabel}<span className="sr-only">{suffix}</span></Button>;
+  }
+  return (
+    <>
+      {module === "billing" ? <>{filters}{content}</> : <ListPage
+        description={module === "accounts" ? "管理客户账号、访问状态与内测资格" : isInviteList ? "管理内测邀请码，查看使用状态与所属规则。" : operationName}
+        actions={module === "accounts" || hasPageActions ? pageActions : undefined} tabs={accountTabs}
+        filters={filters} pagination={pagination}>
+        {content}
+      </ListPage>}
       {(detail || query.record) && (
-        <GuardedDialog
-          wide
-          title={module === "accounts" ? "客户账号详情" : detail ? title(detail) : "读取详情"}
+        <DetailContainer
+          busy={ticketCommand.locked}
+          wide={!isInviteList}
+          title={isInviteList ? "邀请码详情" : module === "accounts" ? "客户账号详情" : detail ? title(detail) : "读取详情"}
           onClose={closeDetail}
-          footer={
+          footerStart={inviteButton("删除", "邀请码", "ghost", "text-destructive hover:text-destructive min-[480px]:me-auto")}
+          footer={isInviteList ? detail && (
+            <div className="col-span-full grid grid-cols-3 gap-2 min-[480px]:flex">
+              {inviteButton("暂停", "邀请码", "outline")}
+              {inviteButton("恢复", "邀请码", "outline")}
+              {inviteButton("编辑", "内容", "default")}
+            </div>
+          ) : (
             <div className="flex flex-wrap gap-2">
-              {detail && <LinkedWorkOrder module={module} row={detail} />}
+              {detail && <LinkedWorkOrder module={module} row={detail} ensureTicket={ensureTicket} locked={ticketCommand.locked} />}
               {detail && ["reviews", "publications"].includes(module) && (
                 <>
                   <Button
@@ -760,13 +797,13 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
                 </>
               )}
               {detail &&
-                actions(module, detail).map((a) => (
-                  <Button key={a} onClick={() => act(a, detail)}>
+                actions(module, detail).map(({ label: a, enabled }) => (
+                  <Button key={a} disabled={!enabled} onClick={() => act(a, detail)}>
                     {a}
                   </Button>
                 ))}
             </div>
-          }
+          )}
         >
           {!detail ? (
             error ? (
@@ -782,20 +819,34 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
           ) : (
             <>
               {["reviews", "publications"].includes(module) ? (
-                <WorkPreview row={detail} module={module} />
+                <div className="grid min-w-0 gap-3">
+                  <section className="grid gap-2 rounded-lg border bg-muted/30 p-3 sm:grid-cols-[7rem_1fr]">
+                    <h3 className="text-sm font-medium"><MetricLabel label="内容大小" /></h3>
+                    <ContentSize value={detail.size_summary} detail />
+                  </section>
+                  <WorkPreview row={detail} module={module} />
+                </div>
               ) : (
-                module === "accounts" ? <CustomerAccountDetails row={detail} /> : module === "registration-invites" ? <div className="grid gap-3">
-                  <p className="whitespace-pre-wrap break-all">{inviteMessage(detail)}</p>
-                  {detail.state === "active" && !detail.used_by && <div><InviteCopy row={detail} /></div>}
-                  <DataView data={Object.fromEntries(Object.entries(detail).filter(([key]) => key !== "code" && key !== "share_text"))} />
-                </div> : <DataView data={detail} />
+                module === "accounts" ? <CustomerAccountDetails row={detail} /> : isInviteList ? <InviteDetails row={detail} /> : <OperationsDetail module={module} row={detail} />
               )}
               {stats && (
                 <Panel title="作品统计">
-                  <DataView data={stats} />
+                  <DataView data={stats} metricHelp={{
+                    conversation_turns: "与该作品关联的所有会话中，当前保留的有效用户发言总数，每条算一轮。",
+                    likes: metricDescriptions["点赞"], collections: metricDescriptions["收藏"],
+                    heat: "将该作品累计点赞数和阅读次数相加，每次计 100 分，再加作品的基础热度，乘以当前生效的推流倍率。此处展示发布作品的推荐热度。",
+                  }} />
                 </Panel>
               )}
-              {module === "tickets" && <TicketMessages row={detail} />}
+              {module === "tickets" && <>
+                <WriteFeedback command={ticketCommand} />
+                {detail.work_order_state && <section aria-label="关联审核" className="grid gap-1 rounded-md border px-3 py-2 text-sm">
+                  <h3 className="font-medium">关联审核</h3>
+                  <p>{stateNames[str(detail.work_order_state)] || str(detail.work_order_state)} · {conclusionNames[str(detail.work_order_conclusion)] || "尚无结论"}</p>
+                  {detail.work_order_reason && <p className="whitespace-pre-wrap break-words">处理意见：{str(detail.work_order_reason)}</p>}
+                </section>}
+                <TicketMessages key={str(detail.id)} ticketId={str(detail.id)} messages={rows(detail.messages)} />
+              </>}
               {module === "accounts" && detail.next_day && (
                 <Button onClick={() => void moreDetail()}>
                   更早的活跃记录
@@ -803,7 +854,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
               )}
             </>
           )}
-        </GuardedDialog>
+        </DetailContainer>
       )}
       {module === "accounts" && editAccount && <CustomerAccountEditor key={editAccount} accountId={editAccount}
         onClose={() => setEditAccount(undefined)} onSaved={() => {
@@ -821,7 +872,37 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
     </>
   );
 }
-function InviteCopy({ row }: { row: Row }) {
+function InviteDetails({ row }: { row: Row }) {
+  return <div className="grid min-w-0 gap-4">
+    <section className="min-w-0 rounded-lg border bg-muted/30 p-4">
+      <div className="mb-2 flex flex-wrap items-center gap-2">
+        <h3 className="text-sm font-medium">邀请码</h3>
+        <Badge>{inviteStatusName(row)}</Badge>
+        <div className="ms-auto"><InviteCopy row={row} disabled={row.state !== "active" || !!row.used_by} /></div>
+      </div>
+      <code className="block wrap-anywhere font-mono text-base font-semibold tracking-wide">{str(row.code)}</code>
+      <p className="mt-2 whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-muted-foreground">{str(row.share_text ?? defaultInviteText)}</p>
+    </section>
+    <InviteFields row={row} fields={["policy_tenant_id", "created_at", ...(row.used_by || row.used_at ? ["used_by", "used_at"] : [])]} />
+    <section className="space-y-3 border-t pt-3">
+      <h3 className="text-sm font-medium">记录信息</h3>
+      <InviteFields row={row} fields={["id", "revision"]} />
+    </section>
+  </div>;
+}
+
+function InviteFields({ row, fields }: { row: Row; fields: string[] }) {
+  return <dl className="grid min-w-0 gap-x-5 gap-y-3 text-sm min-[480px]:grid-cols-2">
+    {fields.map(key => (
+      <div key={key} className="grid min-w-0 grid-cols-[5rem_minmax(0,1fr)] items-baseline min-[480px]:block">
+        <dt className="text-xs text-muted-foreground">{label(key)}</dt>
+        <dd className="wrap-anywhere min-[480px]:mt-0.5">{display(row[key], key)}</dd>
+      </div>
+    ))}
+  </dl>;
+}
+
+function InviteCopy({ row, disabled = false }: { row: Row; disabled?: boolean }) {
   async function copy() {
     const message = inviteMessage(row);
     try {
@@ -846,59 +927,5 @@ function InviteCopy({ row }: { row: Row }) {
       toast.error("复制失败，可在邀请码详情中手动复制。");
     }
   }
-  return <Button size="sm" variant="outline" onClick={() => void copy()}>一键复制</Button>;
-}
-
-function TicketMessages({ row }: { row: Row }) {
-  const { token } = useAdmin();
-  const [urls, setUrls] = useState<Record<string, string>>({}),
-    [error, setError] = useState("");
-  async function attachment(id: string) {
-    try {
-      const r = await adminRequest(
-        token,
-        `product/tickets/${encodeURIComponent(str(row.id))}/assets/${encodeURIComponent(id)}`,
-      );
-      setUrls((old) => ({ ...old, [id]: str(r.url) }));
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }
-  return (
-    <Panel title="工单对话">
-      {rows(row.messages).map((message) => (
-        <article className="my-3 rounded border p-3" key={str(message.id)}>
-          <p className="text-sm text-muted-foreground">
-            {message.author_role === "user" ? "用户" : "客服"} ·{" "}
-            {str(message.created_at)}
-          </p>
-          <p className="whitespace-pre-wrap">{str(message.text)}</p>
-          {(Array.isArray(message.attachments) ? message.attachments : []).map(
-            (asset) => {
-              const id =
-                typeof asset === "string" ? asset : str(object(asset).id);
-              return (
-                <div key={id}>
-                  <Button variant="link" onClick={() => void attachment(id)}>
-                    查看附件
-                  </Button>
-                  {urls[id] && (
-                    <a href={urls[id]} target="_blank" rel="noreferrer">
-                      <img
-                        src={urls[id]}
-                        alt="工单附件"
-                        className="max-h-72"
-                        onError={() => setUrls((old) => ({ ...old, [id]: "" }))}
-                      />
-                    </a>
-                  )}
-                </div>
-              );
-            },
-          )}
-        </article>
-      ))}
-      {error && <p role="alert">{error}</p>}
-    </Panel>
-  );
+  return <Button size="sm" variant="outline" disabled={disabled} onClick={() => void copy()}>一键复制</Button>;
 }

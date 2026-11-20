@@ -4,6 +4,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  redirect,
   Outlet,
   Link,
   useParams,
@@ -13,12 +14,17 @@ import { Shell } from "./shell";
 import { OperationsPage } from "@/live/pages";
 import { InvitePolicyPage } from "@/live/invite-policy-page";
 import { WorkflowPage } from "@/live/workflows/editor";
+import { MessageCenter } from "@/live/workbench-messages";
+import { Workbench } from "@/live/workbench";
 import { WorkOrdersPage } from "@/live/workflows/orders";
 import { AccountsPage } from "@/live/accounts-page";
+import { BillingWalletPage } from "@/live/billing-wallet";
+import { ModelPricesPage } from "@/live/model-prices";
+import { DataStatisticsPage } from "@/live/data-statistics";
 import { ModelUsagePage } from "@/live/model-usage";
-import { BusinessCapabilities } from "@/live/business-capabilities";
+import { SystemInfo } from "@/live/system-info";
 import { Analytics } from "@/live/dashboard";
-import { getModule } from "@/app/navigation";
+import { getModule, systemInfo } from "@/app/navigation";
 export type Search = {
   q?: string;
   status?: string | string[];
@@ -35,17 +41,23 @@ const keys = [
   "user_id",
   "model",
   "usage_id",
+  "channel",
+  "request_id",
+  "date_from",
+  "date_to",
   "cursor",
+  "limit",
   "record",
   "missing",
   "beta",
   "account_type",
   "view",
   "feature",
-  "metric",
   "range",
+  "sort",
   "kind",
   "domain",
+  "source",
   "queue",
   "moderation_status",
   "tag",
@@ -64,8 +76,8 @@ const root = createRootRoute({
   validateSearch: (s: Record<string, unknown>): Search =>
     Object.fromEntries(
       keys
-        .filter((k) => typeof s[k] === "string")
-        .map((k) => [k, s[k] as string]),
+        .filter((k) => typeof s[k] === "string" || (k === "limit" && Number.isInteger(s[k])))
+        .map((k) => [k, String(s[k])]),
     ),
   notFoundComponent: () => (
     <div>
@@ -79,27 +91,36 @@ const root = createRootRoute({
 const index = createRoute({
   getParentRoute: () => root,
   path: "/",
-  component: () => <OperationsPage module="overview" />,
+  component: Workbench,
 });
 const moduleRoute = createRoute({
   getParentRoute: () => root,
   path: "$module",
+  beforeLoad: ({ params }) => {
+    if (params.module === "business-capabilities")
+      throw redirect({ to: "/$module", params: { module: systemInfo.id }, search: {}, replace: true });
+  },
   component: ModulePage,
 });
 function ModulePage() {
   const { module: id } = useParams({ from: "/$module" });
   const search = root.useSearch();
-  if (id === "model-usage" || (id === "billing" && search.usage_id))
-    return <ModelUsagePage key={id} detail={id === "billing"} />;
+  if (id === "prices") return <ModelPricesPage />;
+  if (id === "billing" && !search.usage_id && (search.view === "wallet" || search.account_id))
+    return <BillingWalletPage />;
+  if (id === "model-usage" || id === "billing")
+    return <ModelUsagePage key={id} billing={id === "billing"} />;
   if (!getModule(id)) return <h1>页面不存在</h1>;
   if (id === "invite-policy") {
     const tenant = typeof search.tenant_id === "string" ? search.tenant_id : "";
     return <InvitePolicyPage key={tenant} tenant={tenant} />;
   }
-  if (id === "workflows") return <WorkflowPage />;
+  if (id === "overview") return <Workbench />;
+  if (id === "workflows") return <WorkflowPage key={JSON.stringify([search.domain, search.source])} initialDomain={typeof search.domain === "string" ? search.domain : ""} initialSource={typeof search.source === "string" ? search.source : ""} />;
   if (id === "work-orders") return <WorkOrdersPage />;
+  if (id === "data-statistics") return <DataStatisticsPage />;
   if (id === "accounts") return <AccountsPage />;
-  if (id === "business-capabilities") return <BusinessCapabilities />;
+  if (id === systemInfo.id) return <SystemInfo />;
   return id === "dashboard" ? (
     <Analytics />
   ) : (
@@ -114,13 +135,14 @@ function SignOut() {
   }, [navigate, logout]);
   return null;
 }
+const messages = createRoute({ getParentRoute: () => root, path: "messages", component: MessageCenter });
 const signOut = createRoute({
   getParentRoute: () => root,
   path: "sign-out",
   component: SignOut,
 });
 export const router = createRouter({
-  routeTree: root.addChildren([index, moduleRoute, signOut]),
+  routeTree: root.addChildren([index, moduleRoute, messages, signOut]),
   defaultPreload: "intent",
 });
 declare module "@tanstack/react-router" {

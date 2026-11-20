@@ -74,7 +74,7 @@ test("必填错误在字段下显示中文提示，并聚焦当前登录方式�
   const username = host.querySelector<HTMLInputElement>('[name="username"]')!;
   expect(document.activeElement).toBe(username);
   expect(username.getAttribute("aria-invalid")).toBe("true");
-  expect(host.querySelector("#username-error")?.textContent).toBe("请输入用户名");
+  expect(host.querySelector("#username-error")?.textContent).toBe("请输入用户名或手机号");
   expect(host.querySelector("#secret-error")?.textContent).toBe("请输入密码");
   await click("Token 登录");
   expect(host.querySelector('[role="alert"]')).toBeNull();
@@ -86,12 +86,34 @@ test("必填错误在字段下显示中文提示，并聚焦当前登录方式�
   expect(host.querySelector("#secret-error")?.textContent).toBe("请输入管理 Token");
   expect(fetcher).not.toHaveBeenCalled();
 });
+test("密码框内切换明文保留输入，切换登录方式后重新遮蔽", async () => {
+  const fetcher = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  await act(async () => root.render(<AdminSession>运营首页</AdminSession>));
+  const password = host.querySelector<HTMLInputElement>("#login-secret")!;
+  password.value = "entered password";
+  const toggle = host.querySelector<HTMLButtonElement>('button[aria-label="显示密码"]')!;
+  expect(password.type).toBe("password");
+  await act(async () => toggle.click());
+  expect(password.type).toBe("text");
+  expect(password.value).toBe("entered password");
+  expect(toggle.getAttribute("aria-label")).toBe("隐藏密码");
+  await act(async () => toggle.click());
+  expect(password.type).toBe("password");
+  await act(async () => toggle.click());
+  await click("Token 登录");
+  const token = host.querySelector<HTMLInputElement>("#login-secret")!;
+  expect(token.type).toBe("password");
+  expect(token.value).toBe("");
+  expect(host.querySelector('button[aria-label="显示管理 Token"]')).toBeTruthy();
+  expect(fetcher).not.toHaveBeenCalled();
+});
 test("未开放短信时展示表单并禁止发码和登录，切换后清除凭据", async () => {
   const fetcher = vi.fn(async () => Response.json({methods: {sms: false}}));
   vi.stubGlobal("fetch", fetcher);
   await act(async () => root.render(<AdminSession>运营首页</AdminSession>));
   const methods = host.querySelector('[aria-label="登录方式"]')!;
-  expect([...methods.querySelectorAll("button")].map(button => button.textContent)).toEqual(["用户名密码", "手机号验证码", "Token 登录"]);
+  expect([...methods.querySelectorAll("button")].map(button => button.textContent)).toEqual(["密码登录", "手机号验证码", "Token 登录"]);
   expect(host.textContent).not.toContain("账号登录");
   host.querySelector<HTMLInputElement>('[name="secret"]')!.value = "previous";
   await click("手机号验证码");
@@ -104,7 +126,7 @@ test("未开放短信时展示表单并禁止发码和登录，切换后清除�
   }
   await act(async () => { host.querySelector("form")!.dispatchEvent(new Event("submit", {bubbles: true, cancelable: true})); });
   await click("Token 登录");
-  await click("用户名密码");
+  await click("密码登录");
   expect(host.querySelector<HTMLInputElement>('[name="secret"]')?.value).toBe("");
   expect(fetcher.mock.calls.map(call => (call as unknown[])[0])).toEqual(["/api/admin-auth/config"]);
 });
@@ -149,7 +171,7 @@ test("Token 登录遇到 403 保留退出入口，退出结果未知时支持重
   expect(input.value).toBe("");
   input.value = "long-token";
   await click("登录");
-  expect(host.querySelector("h1")?.textContent).toBe("正在登录…");
+  expect(host.querySelector('button[aria-live="polite"]')?.textContent).toBe("正在登录…");
   expect(host.textContent).not.toContain("重新验证运营权限");
   expect(host.textContent).not.toContain("退出并切换账号");
   expect(host.textContent).not.toContain("运营首页");
@@ -264,11 +286,27 @@ test("all live routes render and cursor navigation queries the server", async ()
         actor_id: "reviewer", assignee: "reviewer", state: "assigned", version: 1, config: { name: "举报审批", reviewers: ["reviewer"], actions: ["hide"] },
         evidence: {reason: "举报材料快照", target_type: "post", target_id: "p"}, history: [],
       });
+      if (url.includes("creators?") || url.includes("reviews?")) return Response.json({items: [
+        {id:"submission-1",status:"pending", work_order_id:"review-attempt-2"},
+        {id:"submission-old",status:"approved", work_order_id:null},
+      ]});
       if (url.includes("reports?")) return Response.json({items: [{id:"report-a",status:"open", work_order_id:"order-from-old-page"}]});
+      if (url.endsWith("/product/prices"))
+        return Response.json({routes:[{model:"deepseek-on-bailian",channel:"qwen",enabled:true},{model:"pilot-pro",channel:"deepseek",enabled:false}],
+          items:[{model:"deepseek-on-bailian",mode:"tokens",input_price:"123456",output_price:"800000",max_charge:"5000000",enabled:true,revision:2}]});
+      if (url.includes("product/billing?account_id=")) {
+        const extra = url.includes("cursor=");
+        return Response.json({account:{id:"wallet-a"},wallet:{available:"2400000",held:"100000",balance:"2500000"},
+          executions:{items:[{id:extra?"second-call":"first-call",request_id:extra?"second-call":"first-call",usage_id:"19",channel:"lingxin",model:"custom",status:"settled"}],next_cursor:extra?null:"first-call"},
+          ledger:{items:[{id:extra?3:4,kind:"adjust",reason:extra?"earlier entry":"opening entry"}],next_cursor:extra?null:"4"}});
+      }
       if (url.includes("model-usage?"))
-        return Response.json({items:[{id:"19",request_id:"request-pilot",tenant_id:"tenant-a",user_id:"alice",model:"qwen",charged:"32",status:"settled"}]});
+        return Response.json({items:[
+          {id:"19",request_id:"request-pilot",tenant_id:"tenant-a",user_id:"alice",model:"qwen",mode:"per_success",channel:"unknown",charged:"32",status:"settled"},
+          {id:"20",request_id:"request-free",tenant_id:"tenant-b",user_id:"bob",model:"qwen",mode:"free",channel:"qwen",charged:"0",status:"settled",usage:{prompt_tokens:1250,completion_tokens:0}},
+        ]});
       if (url.includes("billing/request?"))
-        return Response.json({request_id:"request-pilot",status:"settled",reserved:"100",charged:"32",released:"68",ledger:[{kind:"settle",amount:"-32",held_change:"-100"}]});
+        return Response.json({request_id:"request-pilot",channel:"unknown",price:{mode:"per_success",unit_price:"32",max_charge:"100"},status:"settled",reserved:"100",charged:"32",released:"68",ledger:[{kind:"settle",amount:"-32",held_change:"-100"}]});
       return Response.json(
         url.includes("accounts?")
           ? {
@@ -305,6 +343,11 @@ test("all live routes render and cursor navigation queries the server", async ()
   await tick();
   await submitLogin("ui", "example");
   await tick();
+  const footerToggle = host.querySelector<HTMLButtonElement>('[data-sidebar="footer"] [data-sidebar="trigger"]')!;
+  await act(async () => footerToggle.click());
+  expect(footerToggle.getAttribute("aria-label")).toBe("展开侧栏");
+  await act(async () => footerToggle.click());
+  expect(footerToggle.getAttribute("aria-label")).toBe("收起侧栏");
   for (const module of modules) {
     await act(async () => {
       await router.navigate({
@@ -314,20 +357,37 @@ test("all live routes render and cursor navigation queries the server", async ()
       });
     });
     await tick();
-    expect(document.querySelector("h1")?.textContent).toBe(module.id === "accounts" ? "账号管理" : module.title);
+    const breadcrumb = host.querySelector('nav[aria-label="面包屑导航"]')!;
+    expect(breadcrumb.querySelector("a")?.getAttribute("href")).toBe("/");
+    expect(breadcrumb.querySelector('a[aria-current="page"]')?.getAttribute("href")).toBe(`/${module.id}`);
+    expect(breadcrumb.querySelector('[aria-current="page"]')?.textContent).toBe(module.title);
+    expect(host.querySelector("main h1")).toBeNull();
+    if (["creators", "reviews"].includes(module.id)) {
+      const links = [...host.querySelectorAll<HTMLAnchorElement>("tbody a")].filter(a => a.textContent === "处理审核工单");
+      expect(links).toHaveLength(1);
+      const target = new URL(links[0].href);
+      expect(target.pathname).toBe("/work-orders");
+      expect(target.searchParams.get("record")).toBe("review-attempt-2");
+      expect(target.searchParams.get("source")).toBe(module.id === "reviews" ? "publication" : "creator");
+      expect(host.querySelector("tbody")?.textContent).toContain(module.id === "reviews" ? "查看快照" : "查看详情");
+    }
     expect(document.body.textContent).toContain("芯宇宙");
     expect(document.body.textContent).not.toContain("\u5fc3宇宙");
   }
   await act(async () => { await router.navigate({to:"/$module",params:{module:"workflows"},search:{}}); });
-  await tick(); expect(document.querySelector("h1")?.textContent).toBe("流程配置");
+  await tick(); expect(host.querySelector('nav [aria-current="page"]')?.textContent).toBe("流程配置");
   await act(async () => { await router.navigate({to:"/$module",params:{module:"reports"},search:{}}); });
   await tick();
-  const link = [...document.querySelectorAll<HTMLAnchorElement>("a")].find(el => el.textContent === "打开审核工单");
+  const link = [...document.querySelectorAll<HTMLAnchorElement>("a")].find(el => el.textContent === "处理审核工单");
   expect(link?.href).toContain("order-from-old-page");
   expect([...document.querySelectorAll("td button")].some(el => el.textContent === "处理举报")).toBe(false);
   await act(async () => link!.click()); await tick();
   expect(document.body.textContent).toContain("举报材料快照");
-  expect(document.body.textContent).toContain("审核处理");
+  const orderButton = (text: string) => [...document.querySelectorAll("button")].find(b => b.textContent === text);
+  expect(orderButton("审核处理")?.disabled).toBe(false);
+  expect(orderButton("领取工单")?.disabled).toBe(true);
+  expect(orderButton("核实执行结果")?.disabled).toBe(true);
+  expect(orderButton("转派工单")).toBeUndefined();
   expect(document.body.textContent).not.toMatch(
     /本页功能|演示模式|Business workspace|重置演示数据|Prototype v/,
   );
@@ -356,6 +416,14 @@ test("all live routes render and cursor navigation queries the server", async ()
   });
   await tick();
   expect(calls.at(-1)).toContain("tenant_id=tenant-a&user_id=alice&model=qwen");
+  const freeRow = [...host.querySelectorAll("tbody tr")].find(row => row.textContent?.includes("request-free"))!;
+  const usageHeaders = [...freeRow.closest("table")!.querySelectorAll("thead th")].map(th => th.textContent);
+  expect(["输入 Token", "输出 Token", "实扣（积分）"].map(label =>
+    freeRow.querySelectorAll("td")[usageHeaders.indexOf(label)]?.textContent)).toEqual(["1,250", "0", "0免费"]);
+  await act(async () => freeRow.querySelector("button")!.click());
+  await tick();
+  expect(calls.at(-1)).toContain("tenant_id=tenant-b&user_id=bob&model=qwen");
+  expect(host.querySelector('[aria-label="已应用的筛选"]')?.textContent).toContain("用户 · bob");
   const request = [...document.querySelectorAll("a")].find(a => a.textContent === "request-pilot");
   expect(request).toBeTruthy();
   await act(async () => request!.click());
@@ -363,6 +431,71 @@ test("all live routes render and cursor navigation queries the server", async ()
   expect(document.querySelector("h1")?.textContent).toBe("单次调用账单");
   expect(document.body.textContent).toContain("已退回可用积分 0.000068");
   expect(calls.at(-1)).toContain("usage_id=19");
+  expect(host.textContent).toContain("渠道未记录");
+  expect(host.textContent).toContain("0.000032 积分 / 次");
+  await act(async () => { await router.navigate({to:"/$module",params:{module:"prices"},search:{}}); });
+  await tick();
+  const priced=[...host.querySelectorAll("tbody tr")].find(r=>r.textContent?.includes("deepseek-on-bailian"));
+  expect(priced?.textContent).toContain("阿里云百炼");
+  expect(priced?.textContent).toContain("输入 0.123456 · 输出 0.8 积分 / 千 Token");
+  const unpriced=[...host.querySelectorAll("tbody tr")].find(r=>r.textContent?.includes("pilot-pro"));
+  expect(unpriced?.textContent).toContain("默认免费");
+  expect(unpriced?.textContent).toContain("未配置");
+  await act(async () => {await router.navigate({to:"/$module",params:{module:"billing"},search:{channel:"unknown",date_from:"2026-11-01",date_to:"2026-11-20",status:"settled"}});});
+  await tick();
+  expect(calls.at(-1)).toContain("model-usage?channel=unknown&date_from=2026-11-01&date_to=2026-11-20&status=settled");
+  await act(async () => {await router.navigate({to:"/$module",params:{module:"billing"},search:{account_id:"wallet-a"}});});
+  await tick();
+  expect(host.textContent).toContain("可用积分2.4");
+  const walletCard = (title: string) => [...host.querySelectorAll('[data-slot="card"]')].find(el =>
+    el.querySelector('[data-slot="card-title"]')?.textContent === title)!;
+  const walletPage = async (title: string, action: string) => {
+    const button = [...walletCard(title).querySelectorAll("button")].find(el => (el.getAttribute("aria-label") || el.textContent) === action)!;
+    await act(async () => button.click());
+    await tick();
+  };
+  const requestsBeforeEditing = calls.length;
+  await walletPage("账号调用记录", "编辑列");
+  const timeOption = [...document.querySelectorAll('[aria-label="编辑列"] label')].find(el => el.textContent === "时间")!;
+  await act(async () => timeOption.querySelector("input")!.click());
+  const headings = (name: string) => [...walletCard(name).querySelectorAll("th")].map(th => th.textContent);
+  expect(headings("账号调用记录")).not.toContain("时间");
+  expect(headings("账号积分流水")).toContain("时间");
+  expect(calls).toHaveLength(requestsBeforeEditing);
+  await click("恢复默认");
+  await walletPage("账号调用记录", "编辑列");
+  await walletPage("账号调用记录", "下一页");
+  expect(walletCard("账号调用记录").querySelector("tbody td")?.textContent).toBe("31");
+  expect(walletCard("账号积分流水").querySelector("tbody td")?.textContent).toBe("1");
+  expect(calls.at(-1)).toContain("execution_cursor=first-call");
+  expect(host.textContent).toContain("second-call");
+  expect(host.textContent).not.toContain("earlier entry");
+  await walletPage("账号积分流水", "下一页");
+  expect(calls.at(-1)).toContain("account_id=wallet-a&cursor=4");
+  expect(host.textContent).toContain("earlier entry");
+  expect(host.textContent).toContain("second-call");
+  expect(host.textContent).not.toContain("first-call");
+  await walletPage("账号调用记录", "上一页");
+  expect(host.textContent).toContain("first-call");
+  expect(host.textContent).toContain("earlier entry");
+  const requestsBeforeRefresh = calls.length;
+  await walletPage("账号调用记录", "刷新");
+  expect(calls).toHaveLength(requestsBeforeRefresh + 1);
+  expect(new URL(calls.at(-1)!, "http://local").searchParams.has("cursor")).toBe(false);
+  expect(walletCard("账号积分流水").querySelector("tbody td")?.textContent).toBe("31");
+  await walletPage("账号积分流水", "刷新");
+  expect(calls).toHaveLength(requestsBeforeRefresh + 2);
+  expect(new URL(calls.at(-1)!, "http://local").searchParams.get("cursor")).toBe("4");
+  const size = walletCard("账号积分流水").querySelector("select")!;
+  await act(async () => {
+    size.value = "10";
+    size.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await tick();
+  const params = new URL(calls.at(-1)!, "http://local").searchParams;
+  expect(params.get("limit")).toBe("10");
+  expect(params.has("cursor")).toBe(false);
+  expect(walletCard("账号积分流水").textContent).toContain("opening entry");
 }, 20000);
 
 test.each(modules.filter((m) => m.fields || m.create || m.actions))(
@@ -593,6 +726,107 @@ test("邀请码权限读取失败时用通知提示并禁用发码，刷新成�
   }
 });
 
+test("已下架作品保留禁用的下架操作，点击不会打开写入表单", async () => {
+  const { createRootRoute, createRouter } = await import("@tanstack/react-router");
+  const { OperationsPage } = await import("@/live/pages");
+  const items = [{ id: "online", name: "在线作品", status: "published", work_order_id: "published-attempt-2" }, { id: "offline", name: "历史作品", status: "removed" }];
+  const request = vi.fn(async () => Response.json({ items }));
+  vi.stubGlobal("fetch", request);
+  const testRouter = createRouter({
+    routeTree: createRootRoute({ component: () => <OperationsPage module="publications" /> }),
+    history: createMemoryHistory({ initialEntries: ["/"] }),
+  });
+  await act(async () => root.render(<RouterProvider router={testRouter} />));
+  await tick();
+  const buttons = [...host.querySelectorAll("tbody button")].filter(button => button.textContent === "下架作品") as HTMLButtonElement[];
+  expect(buttons.map(button => button.disabled)).toEqual([false, true]);
+  const history = [...host.querySelectorAll("tbody a")].filter(link => link.textContent === "查看发布审核记录");
+  expect(history).toHaveLength(1);
+  expect(history[0].getAttribute("href")).toContain("record=published-attempt-2");
+  const calls = request.mock.calls.length;
+  await act(async () => buttons[1].click());
+  expect(document.querySelector("[role=dialog]")).toBeNull();
+  expect(request).toHaveBeenCalledTimes(calls);
+});
+
+test("历史客服单直接进入审核，响应丢失或回执不完整时复用同一请求；对话只读", async () => {
+  const ticket = { id: "ticket-1", subject: "退款进度", status: "open", can_create_work_order: true, messages: [
+    { id: "msg-1", author_role: "user", text: "请核对该订单", attachments: ["asset-1"] },
+  ] };
+  const posts: { body: string; key: string | null }[] = [];
+  const incompleteReceipts = [
+    { can_open_work_order: true }, { can_open_work_order: true, work_order_id: 42 },
+    { can_open_work_order: true, work_order_id: "  " }, { work_order_id: "support-order-1" },
+  ];
+  const api = vi.fn(async (url: string, options?: RequestInit) => {
+    if (url.endsWith("/login/password")) return Response.json({ session_token: "ams-test", expires_at: new Date(Date.now() + 60000).toISOString() });
+    if (url.endsWith("/ensure-review")) {
+      posts.push({ body: String(options?.body), key: new Headers(options?.headers).get("Idempotency-Key") });
+      if (posts.length === 1) throw new Error("响应中断");
+      if (posts.length <= incompleteReceipts.length + 1) return Response.json(incompleteReceipts[posts.length - 2]);
+      return Response.json({ work_order_id: "support-order-1", can_open_work_order: true });
+    }
+    if (url.endsWith("/assets/asset-1")) return Response.json({ url: "/fixture/asset-1.png" });
+    if (url.endsWith("/tickets/ticket-1")) return Response.json(ticket);
+    if (url.includes("/tickets?")) return Response.json({ items: [
+      ticket, { ...ticket, id: "restricted", can_create_work_order: false, work_order_id: "hidden", can_open_work_order: false },
+      { ...ticket, id: "closed", status: "closed", can_create_work_order: false, work_order_id: "closed-review", can_open_work_order: true },
+    ] });
+    if (url.endsWith("/work-orders/closed-review")) return Response.json({
+      id: "closed-review", domain: "support", source: "support", case_id: "closed", state: "completed", conclusion: "approved",
+      reason: "退款审核通过", actor_id: "reviewer", assignee: "reviewer",
+      evidence: { subject: ticket.subject, ticket_status: "closed", messages: ticket.messages }, config: { reviewers: ["reviewer"] },
+    });
+    if (url.endsWith("/work-orders/support-order-1")) return Response.json({
+      id: "support-order-1", domain: "support", source: "support", case_id: ticket.id,
+      state: "assigned", evidence: { subject: ticket.subject, ticket_status: "open", messages: ticket.messages },
+    });
+    return Response.json({ items: [] });
+  });
+  vi.stubGlobal("fetch", api);
+  router.update({ history: createMemoryHistory({ initialEntries: ["/tickets"] }) });
+  await act(async () => root.render(<ThemeProvider defaultTheme="dark"><DirectionProvider><AdminSession>
+    <RouterProvider router={router} /></AdminSession></DirectionProvider></ThemeProvider>));
+  await tick(); await submitLogin("ui", "example"); await tick();
+  const list = [...host.querySelectorAll("tbody tr")];
+  expect(list[1].textContent).not.toContain("处理审核工单");
+  expect(list[1].querySelector("a")).toBeNull();
+  const completed = [...list[2].querySelectorAll("a")].find(a => a.textContent === "处理审核工单")!;
+  await act(async () => completed.click()); await tick();
+  expect(router.state.location.search).toMatchObject({ source: "support", record: "closed-review" });
+  const history = host.querySelector('section[aria-label="工单详情"]')!;
+  expect(history.textContent).toContain("退款审核通过");
+  expect(history.textContent).not.toContain("提交审核决定");
+  expect(history.querySelector("details")?.open).toBe(true);
+  await act(async () => router.navigate({ to: "/$module", params: { module: "tickets" }, search: {} })); await tick();
+  await click("查看对话"); await tick();
+  const dialog = document.querySelector('[role="dialog"]')!;
+  expect(dialog.textContent).toContain("请核对该订单");
+  expect(dialog.textContent).not.toMatch(/回复工单|转审核工单/);
+  await click("查看附件");
+  expect(dialog.querySelector('img[alt="工单附件"]')?.getAttribute("src")).toBe("/fixture/asset-1.png");
+  await click("取消"); await tick();
+  expect(posts).toHaveLength(0);
+  await click("处理审核工单");
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  for (const _receipt of incompleteReceipts) {
+    await click("核实同一请求"); await tick();
+    expect(router.state.location.pathname).toBe("/tickets");
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("回执不完整");
+    const start = [...host.querySelectorAll("button")].find(b => b.textContent === "处理审核工单");
+    expect(start?.disabled).toBe(true);
+  }
+  await click("核实同一请求"); await tick();
+  expect(posts).toHaveLength(incompleteReceipts.length + 2);
+  expect(posts[0].key).toBeTruthy();
+  for (const post of posts) expect(post).toEqual(posts[0]);
+  expect(JSON.parse(posts[0].body)).toEqual({});
+  expect(router.state.location.pathname).toBe("/work-orders");
+  expect(router.state.location.search).toMatchObject({ source: "support", record: "support-order-1" });
+  expect(document.querySelector('[aria-label="客服审核材料"]')?.textContent).toContain("退款进度");
+  expect(document.body.textContent).toContain("请核对该订单");
+});
+
 test("内测邀请码复制当前文案与原码，编辑内容后重新读取列表", async () => {
   const { createRootRoute, createRouter } = await import("@tanstack/react-router");
   const { OperationsPage } = await import("@/live/pages");
@@ -648,6 +882,9 @@ test("内测邀请码复制当前文案与原码，编辑内容后重新读取�
     await click("一键复制");
     expect(writeText).toHaveBeenLastCalledWith("欢迎 🎉\n" + code);
     await click(code);
+    const inviteAction = (label: string) => [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(b => b.textContent === label);
+    expect(inviteAction("暂停邀请码")?.disabled).toBe(false);
+    expect(inviteAction("恢复邀请码")?.disabled).toBe(true);
     await click("编辑内容");
     const content = document.querySelector("textarea")!;
     await act(async () => {
@@ -712,9 +949,9 @@ test("短信登录复用未确认的请求，换号清除验证码，登录后�
 });
 
 async function fillBoundInput(selector: string, value: string) {
-  const input = document.querySelector<HTMLInputElement>(selector)!;
+  const input = document.querySelector<HTMLInputElement | HTMLTextAreaElement>(selector)!;
   await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")!.set!.call(input, value);
     input.dispatchEvent(new Event("input", {bubbles: true}));
   });
 }
@@ -762,7 +999,7 @@ test("绑定手机号发送和提交期间限制关闭，发码响应丢失后�
       return Response.json({bound: true});
     }
     expect(url.endsWith("/phone/confirm")).toBe(true);
-    expect(JSON.parse(String(init.body))).toEqual({revision: 2, challenge_id: "challenge", code: "001234"});
+    expect(JSON.parse(String(init.body))).toEqual({revision: 2, phone: "+8613900000000", challenge_id: "challenge", code: "001234"});
     return new Promise<Response>(resolve => { finish = resolve; });
   });
   vi.stubGlobal("fetch", fetcher);
@@ -805,20 +1042,111 @@ test("邀请码搜索回到首页，翻页保留组合条件，重置清空查�
   await act(async () => root.render(<RouterProvider router={testRouter} />));
   await tick();
   const search = host.querySelector<HTMLInputElement>('input[aria-label="搜索"]')!;
+  const toolbar = host.querySelector('[aria-label="筛选与操作"]')!;
+  expect(toolbar.textContent).not.toContain("批量生成");
+  expect(host.querySelector("header")?.textContent).toContain("批量生成");
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "  abcd  ");
     search.dispatchEvent(new Event("input", { bubbles: true }));
   });
   await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="查询"]')!.click());
   await tick();
-  expect(Object.fromEntries(requests.at(-1)!)).toEqual({ policy_tenant_id: "t1", q: "abcd", status: "used" });
+  expect(Object.fromEntries(requests.at(-1)!)).toEqual({ policy_tenant_id: "t1", q: "abcd", status: "used", limit: "50" });
   await click("下一页");
   await tick();
-  expect(Object.fromEntries(requests.at(-1)!)).toEqual({ policy_tenant_id: "t1", q: "abcd", status: "used", cursor: "12" });
+  expect(Object.fromEntries(requests.at(-1)!)).toEqual({ policy_tenant_id: "t1", q: "abcd", status: "used", cursor: "12", limit: "50" });
+  expect(host.querySelector('[aria-label="分页"]')?.textContent).toContain("第 2 页");
+  await click("上一页");
+  await tick();
+  expect(requests.at(-1)!.has("cursor")).toBe(false);
+  await click("下一页");
+  await tick();
+  const size = host.querySelector<HTMLSelectElement>('nav[aria-label="分页"] select')!;
+  await act(async () => { size.value = "10"; size.dispatchEvent(new Event("change", { bubbles: true })); });
+  await tick();
+  expect(Object.fromEntries(requests.at(-1)!)).toEqual({ policy_tenant_id: "t1", q: "abcd", status: "used", limit: "10" });
+  expect(host.querySelector('[aria-label="分页"]')?.textContent).toContain("第 1 页");
   await click("重置筛选");
   await tick();
-  expect(requests.at(-1)!.size).toBe(0);
+  expect(Object.fromEntries(requests.at(-1)!)).toEqual({ limit: "10" });
   expect(search.value).toBe("");
+});
+
+test("推流作品支持本页全选，刷新清空选择并应用最新写权限", async () => {
+  const { createRootRoute, createRouter } = await import("@tanstack/react-router");
+  const { Analytics } = await import("@/live/dashboard");
+  let writable = true;
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({
+    works: ["甲", "乙"].map(id => ({id, name: id})), can_write: writable,
+    push_page: 2, push_page_size: 20, push_total: 22,
+  })));
+  const testRouter = createRouter({
+    routeTree: createRootRoute({validateSearch: s => s, component: Analytics}),
+    history: createMemoryHistory({initialEntries: ["/?view=push&push_page=2"]}),
+  });
+  await act(async () => root.render(<RouterProvider router={testRouter}/>));
+  await tick();
+  const box = (label: string) => host.querySelector<HTMLInputElement>('input[aria-label="' + label + '"]')!;
+  const boost = () => [...host.querySelectorAll("button")].find(b => b.textContent === "批量加精")!;
+  expect(boost().disabled).toBe(true);
+  expect(host.querySelector("tbody tr")?.children[1].textContent).toBe("21");
+  await act(async () => box("选择 甲").click());
+  expect(box("选择本页作品").indeterminate).toBe(true);
+  expect(boost().disabled).toBe(false);
+  await act(async () => box("选择本页作品").click());
+  expect(box("选择 乙").checked).toBe(true);
+  writable = false;
+  await click("刷新");
+  await tick();
+  expect(box("选择本页作品").checked).toBe(false);
+  expect(box("选择本页作品").disabled).toBe(true);
+  expect(box("选择 甲").disabled).toBe(true);
+  expect(boost().disabled).toBe(true);
+});
+
+test("客户批量停用仅提交本页选中的正常账号，翻页会清空选择", async () => {
+  const { createRootRoute, createRouter } = await import("@tanstack/react-router");
+  const { OperationsPage } = await import("@/live/pages");
+  const writes: unknown[] = [];
+  const account = (id: string, product_status = "active") => ({id, display: {name: id}, product_status});
+  vi.stubGlobal("fetch", vi.fn(async (url, init) => {
+    if (init.method === "POST") {
+      expect(String(url)).toMatch(/accounts\/batch-suspend$/);
+      writes.push(JSON.parse(init.body));
+      return Response.json({succeeded: 2, results: []});
+    }
+    return Response.json(new URL(String(url), "http://local").searchParams.has("cursor")
+      ? {items: [account("C")]} : {items: [account("A"), account("B"), account("D", "suspended")], next_cursor: "next"});
+  }));
+  const testRouter = createRouter({
+    routeTree: createRootRoute({validateSearch: s => s, component: () => <OperationsPage module="accounts"/>}),
+    history: createMemoryHistory({initialEntries: ["/"]}),
+  });
+  await act(async () => root.render(<RouterProvider router={testRouter}/>));
+  await tick();
+  const all = () => host.querySelector<HTMLInputElement>('input[aria-label="选择本页可停用账号"]')!;
+  const row = (name: string) => host.querySelector<HTMLInputElement>('input[aria-label="选择 ' + name + '"]')!;
+  const toggle = (el: HTMLElement) => act(async () => el.click());
+  const bulk = () => [...host.querySelectorAll("button")].find(b => b.textContent?.startsWith("停用选中账号"))!;
+  expect(bulk().disabled).toBe(true);
+  expect(row("D").disabled).toBe(true);
+  await toggle(row("A"));
+  expect(all().indeterminate).toBe(true);
+  await toggle(all());
+  expect(all().checked).toBe(true);
+  expect(row("B").checked).toBe(true);
+  expect(row("D").checked).toBe(false);
+  await toggle(bulk());
+  await fillBoundInput('[role="dialog"] textarea', "批量原因");
+  await click("提交");
+  await tick();
+  expect(writes).toEqual([{ids: ["A", "B"], reason: "批量原因"}]);
+  expect(bulk().disabled).toBe(true);
+  await toggle(all());
+  await click("下一页");
+  await tick();
+  expect(row("C").checked).toBe(false);
+  expect(bulk().disabled).toBe(true);
 });
 
 test("客户账号：姓名只读详情、抽屉保存保护、停用开关仅操作当前行", async () => {
@@ -975,4 +1303,45 @@ test("客户账号：姓名只读详情、抽屉保存保护、停用开关仅�
   expect(writes.at(-1)?.key).toBe(writes.at(-2)?.key);
   expect(host.textContent).not.toContain("新显示名");
   expect(host.textContent).toContain("其他客户");
+});
+
+test("统计排行保留筛选下钻账号，区分未采集 Token 和已知大整数，并可恢复已变化的游标", async () => {
+  const calls: URL[] = [];
+  const window = {date_from:"2026-11-02",date_to:"2026-11-08"};
+  const account = {id:"acc-a",account_id:"acc-a",account_name:"样例账号",tenant_id:"t1",user_id:"u1",upstream_user_id:"u1",product_status:"active"};
+  const model = {user_count:"2",request_count:"2",complete_count:"1",partial_count:"0",missing_count:"1",
+    total_tokens:"9007199254740993",input_tokens:"9007199254740991",output_tokens:"2",coverage_pct:"50.00",tokens_per_request:"9007199254740993",tokens_per_user:"4503599627370496.50"};
+  const content = {complete:false,categories:[],total_bytes:"1048576",asset_bytes:"0",message_count:"0",conversation_count:"0",work_count:"1"};
+  vi.stubGlobal("fetch", vi.fn(async (raw: string) => {
+    const url = new URL(raw,"http://local"); calls.push(url);
+    if (url.pathname.endsWith("/login/password")) return Response.json({session_token:"stats-ui",expires_at:new Date(Date.now()+60_000).toISOString()});
+    if (url.pathname.endsWith("/data-statistics/users")) {
+      if (url.searchParams.has("cursor")) return Response.json({error:{code:"statistics_changed",message:"排行已更新"}},{status:409});
+      return Response.json({ready:true,window,items:[{...account,...model,...content},{tenant_id:"t1",user_id:"old",request_count:"1",total_tokens:null}],next_cursor:"changed"});
+    }
+    if (url.pathname.endsWith("/data-statistics/overview") || url.pathname.endsWith("/accounts/acc-a/data-statistics"))
+      return Response.json({window,model,content,trend:[],by_model:[],by_channel:[],by_purpose:[],as_of:"2026-11-08T08:00:00Z"});
+    if (url.pathname.endsWith("/accounts/acc-a")) return Response.json(account);
+    return Response.json({items:[]});
+  }));
+  router.update({history:createMemoryHistory({initialEntries:["/data-statistics?date_from=2026-11-02&date_to=2026-11-08&model=m"]})});
+  await act(async () => root.render(<ThemeProvider defaultTheme="dark"><DirectionProvider><AdminSession><RouterProvider router={router}/></AdminSession></DirectionProvider></ThemeProvider>));
+  await tick(); await submitLogin("ui","pass"); await tick();
+  expect(host.textContent).toContain("9,007,199,254,740,993");
+  expect(host.textContent).toContain("4,503,599,627,370,496.5");
+  expect(host.textContent).toContain("部分 0 次 · 缺失 1 次");
+  expect(host.textContent).toContain("历史内容回填中");
+  await act(async () => {await router.navigate({to:"/$module",params:{module:"data-statistics"},search:{view:"users",...window,model:"m"}});}); await tick();
+  const unlinked = [...host.querySelectorAll("tr")].find(r=>r.textContent?.includes("未关联账号"));
+  expect(unlinked?.textContent).toContain("—");
+  await click("下一页"); await tick(); expect(host.textContent).toContain("排行已更新");
+  await click("返回排行首页"); await tick();
+  const user = [...host.querySelectorAll("a")].find(a=>a.textContent === "样例账号");
+  expect(user?.href).toContain("record=acc-a");
+  await act(async()=>user!.click()); await tick();
+  const request = calls.find(url=>url.pathname.endsWith("/accounts/acc-a/data-statistics"));
+  expect(request?.searchParams.get("model")).toBe("m");
+  expect(request?.searchParams.get("tenant_id")).toBe("t1");
+  expect(request?.searchParams.get("date_from")).toBe(window.date_from);
+  expect(document.querySelector('[role=dialog]')?.textContent).toContain("期间模型用量");
 });
