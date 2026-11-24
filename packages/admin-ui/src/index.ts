@@ -1,3 +1,4 @@
+export const defaultTablePageSize = 10;
 export { FileInput } from './file-input';
 export { Checkbox } from './checkbox';
 export { SelectControl } from './select-control';
@@ -10,3 +11,4 @@ export { FilterField } from "./filter-field";
 
 export { useColumnWidths } from "./column-widths";
 export { SortHead } from "./sort-head";
+export { PagePicker, useNumberedPaging } from "./page-picker";

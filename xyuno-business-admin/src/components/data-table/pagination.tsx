@@ -31,13 +31,12 @@ export function DataTablePagination<TData>({
   return (
     <div
       className={cn(
-        'flex items-center justify-between overflow-clip px-2',
-        '@max-2xl/content:flex-col-reverse @max-2xl/content:gap-4',
+        'flex flex-wrap items-center justify-center gap-4 px-2',
+        '@max-2xl/content:flex-col-reverse',
         className
       )}
-      style={{ overflowClipMargin: 1 }}
     >
-      <div className='flex w-full items-center justify-between'>
+      <div className='flex flex-wrap items-center justify-center gap-4'>
         <div className='flex w-25 items-center justify-center text-sm font-medium @2xl/content:hidden'>
           第 {currentPage} / {Math.max(1,totalPages)} 页
         </div>
@@ -63,11 +62,11 @@ export function DataTablePagination<TData>({
         </div>
       </div>
 
-      <div className='flex items-center sm:space-x-6 lg:space-x-8'>
+      <div className='flex min-w-0 max-w-full flex-wrap items-center justify-center gap-4'>
         <div className='flex w-25 items-center justify-center text-sm font-medium @max-3xl/content:hidden'>
           第 {currentPage} / {Math.max(1,totalPages)} 页
         </div>
-        <div className='flex items-center space-x-2'>
+        <div className='flex min-w-0 flex-wrap items-center justify-center gap-2'>
           <Button
             variant='outline'
             className='size-8 p-0 @max-md/content:hidden'
