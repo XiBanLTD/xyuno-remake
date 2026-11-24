@@ -1,3 +1,4 @@
+import { CustomerSk } from "./customer-sk";
 import { MetricLabel } from "./metric-help";
 import { useEffect, useState } from "react";
 import { RightDrawer } from "@/components/shared/right-drawer";
@@ -60,6 +61,7 @@ function CustomerProfile({row, editing = false}: {row: Row; editing?: boolean}) 
   const days = rows(row.days), operations = rows(row.actions);
   return <div className="grid min-w-0 gap-5">
     <Identity row={row} editing={editing} />
+    {!editing && <CustomerSk row={row} />}
     {!editing && <section className="grid gap-2">
       <h3 className="text-sm font-semibold">个人资料</h3>
       {object(row.display).avatar && <img src={str(object(row.display).avatar)} alt="客户头像" referrerPolicy="no-referrer" className="size-14 rounded-full object-cover" />}

@@ -115,6 +115,7 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
     // This bounded pool uses the same durable schema and shared rate counters.
     const email = createEmail(new Database(postgres, schema), credential, emailAuth ?? {
         appId: registrationAppId || '', legalVersion: '', loginOnly: true, publicOrigin: browserSession?.publicOrigin ?? '',
+        management, managementTokenFile:process.env.WEBAPP2_MANAGEMENT_TOKEN_FILE,
     });
     const registry = new ModelRegistry(db, credential, adminAuthOrigin);
     const gateway = new LingxinInference({ upstream, credential });

@@ -142,6 +142,14 @@ export function createAdminDispatcher(
     email: EmailController | null,
 ) {
     return async (input: AdminRequest) => {
+        const skAccount = /^\/admin\/v1\/product\/accounts\/([^/]+)\/sk\/?$/.exec(input.path);
+        if (skAccount) {
+            requireValue(email, 'account_service_unavailable', '账号服务暂时不可用。', 503);
+            let accountId:string;
+            try { accountId = decodeURIComponent(skAccount[1]); } catch { throw new BusinessError(400,'invalid_account','客户账号编号无效。'); }
+            requireValue(accountId.length<=200 && !/[\0/]/.test(accountId),'invalid_account','客户账号编号无效。',400);
+            return email.accountSk(input,accountId);
+        }
         if (input.path === customerCreatePath) {
             requireValue(input.method === 'POST', 'method_not_allowed', '创建账号需要 POST。', 405);
             requireValue(email, 'account_service_unavailable', '账号服务暂时不可用。', 503);

@@ -68,7 +68,7 @@ export interface ManagementReads {
         mutate(actor: Principal, input: unknown): Promise<unknown>;
         view?(actor: Principal): Promise<unknown>;
     };
-    registration?: { appId: string; provision(appId: string, subject: unknown): Promise<unknown> };
+    registration?: { appId: string; customerSk?(input: Record<string,unknown>):Promise<unknown>; rotate?(appId: string, input: Record<string,unknown>): Promise<unknown>; provision(appId: string, subject: unknown): Promise<unknown> };
     identity?: {
         resolve(input: { api_key?: unknown; key_id?: unknown }): Promise<unknown>;
         runtimeRoutes(apiKey: unknown, configurationId: unknown): Promise<unknown>;
@@ -209,7 +209,7 @@ export function createManagementApp(bootstrap: BootstrapService, cleaner: Public
                         send(202, await reads.voices.createUploaded(actor, metadata, Buffer.concat(chunks))); return;
                     } finally { uploads--; }
                 }
-                const paths = ['/api/access', '/api/internal/resolve', '/api/internal/runtime-routes', '/api/internal/web-registration', '/api/internal/business-voices', '/api/internal/role-images', '/api/drafts', '/api/sync', '/api/operations', '/api/operations/reconcile', '/api/voices', '/api/voices/preview', '/api/voices/delete', '/api/voices/bindings/reconcile'];
+                const paths = ['/api/access', '/api/internal/resolve', '/api/internal/runtime-routes', '/api/internal/web-registration', '/api/internal/web-registration/rotate', '/api/internal/account-sk', '/api/internal/business-voices', '/api/internal/role-images', '/api/drafts', '/api/sync', '/api/operations', '/api/operations/reconcile', '/api/voices', '/api/voices/preview', '/api/voices/delete', '/api/voices/bindings/reconcile'];
                 if (!paths.includes(path ?? '')) throw new RequestFailure(404, '接口不存在。');
                 const body = await readJsonBody(req, path === '/api/internal/business-voices' ? 14 * 1024 * 1024 : path === '/api/internal/role-images' ? 3 * 1024 * 1024 : 65536);
                 if (path?.startsWith('/api/internal/')) {
@@ -234,6 +234,19 @@ export function createManagementApp(bootstrap: BootstrapService, cleaner: Public
                 if (path === '/api/operations/reconcile' && reads.operations) { send(200, await reads.operations.reconcile(body, actor)); return; }
                 if (path === '/api/access' && reads.access) {
                     send(200, await reads.access.mutate(actor, body)); return;
+                }
+                if (path === '/api/internal/account-sk' && reads.registration?.customerSk) {
+                    if (!bootstrap.isServiceAuthorization(req.headers.authorization ?? '')) throw new RequestFailure(403, '此接口仅接受本机业务服务凭据。');
+                    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new RequestFailure(400, '客户账号 SK 参数无效。');
+                    send(200, await reads.registration.customerSk(values), true); return;
+                }
+                if (path === '/api/internal/web-registration/rotate' && reads.registration?.rotate) {
+                    if (!bootstrap.isServiceAuthorization(req.headers.authorization ?? '')) throw new RequestFailure(403, '轮换接口仅接受本机业务服务凭据。');
+                    if (!reads.registration.appId && !(values && Object.hasOwn(values,'app_id'))) throw new RequestFailure(503, '尚未配置注册应用。');
+                    if (!exact('subject','device_id','tenant_id','key_id','operation_id') && !exact('subject','device_id','tenant_id','key_id','operation_id','app_id')) throw new RequestFailure(400, '注册凭据轮换参数无效。');
+                    const appId = Object.hasOwn(values,'app_id') ? values.app_id : reads.registration.appId;
+                    if (typeof appId !== 'string' || !appId) throw new RequestFailure(400, '缺少绑定应用。');
+                    send(200, await reads.registration.rotate(appId, values), true); return;
                 }
                 if (path === '/api/internal/web-registration' && reads.registration) {
                     if (!reads.registration.appId) throw new RequestFailure(503, '尚未配置注册应用。');

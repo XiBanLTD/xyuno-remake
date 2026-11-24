@@ -1,4 +1,4 @@
-import type { EmailPolicy, EmailMailer, EmailProvisioner } from '../../business/ports/email.js';
+import type { EmailPolicy, EmailMailer, EmailProvisioner, EmailKeyRotator, VerifyLoginDevice } from '../../business/ports/email.js';
 interface ProviderConfig extends EmailPolicy {
     accessKeyFile?: string;
     managementTokenFile?: string;
@@ -38,10 +38,13 @@ export function aliyunMailer(config: ProviderConfig, request: typeof fetch = fet
         } // Never log/reflect signed bodies, secrets or codes. No automatic retry.
     };
 }
-export function platformProvisioner(config: ProviderConfig, request: typeof fetch = fetch): EmailProvisioner {
+function managementToken(config: ProviderConfig) {
     const token = privateText(config.managementTokenFile).split(/\r?\n/)[0];
-    if (token.length < 32 || token.length > 256)
-        throw new Error('Invalid email registration management token');
+    if (token.length < 32 || token.length > 256) throw new Error('Invalid email registration management token');
+    return token;
+}
+export function platformProvisioner(config: ProviderConfig, request: typeof fetch = fetch): EmailProvisioner {
+    const token = managementToken(config);
     return async (subject) => {
         try {
             const response = await request(config.management + '/api/internal/web-registration', { method: 'POST', redirect: 'error',
@@ -56,5 +59,57 @@ export function platformProvisioner(config: ProviderConfig, request: typeof fetc
         catch {
             throw new BusinessError('unavailable', 'registration_pending', '账号分配暂未完成，请用相同资料重试，不会重复分配 SK。');
         }
+    };
+}
+
+
+export function platformKeyRotator(config: ProviderConfig, request: typeof fetch = fetch): EmailKeyRotator {
+    const token = managementToken(config);
+    return async input => {
+        let response: Response;
+        try {
+            response = await request(config.management + '/api/internal/web-registration/rotate', {
+                method: 'POST', redirect: 'error', signal: AbortSignal.timeout(12000),
+                headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+                body: JSON.stringify(input)
+            });
+            if (response.ok) {
+                const result = await response.json();
+                if (result && ['app_id','tenant_id','device_id','key_id','issued_sk'].every(k => typeof result[k] === 'string' && result[k])) return result;
+            }
+            await response.body?.cancel();
+        } catch {
+            throw new BusinessError('unavailable', 'sk_rotation_pending', '暂时无法确认密钥更新，请使用原操作编号重试或重新登录。');
+        }
+        if ([403,404,409].includes(response.status))
+            throw new BusinessError('conflict', 'sk_rotation_binding_unavailable', '当前设备绑定无法更新，请联系管理员核实。');
+        throw new BusinessError('unavailable', 'sk_rotation_pending', '暂时无法确认密钥更新，请使用原操作编号重试或重新登录。');
+    };
+}
+
+
+export function platformLoginVerifier(config: ProviderConfig, request: typeof fetch = fetch): VerifyLoginDevice {
+    const token = managementToken(config);
+    const unavailable = () => new BusinessError('unavailable', 'authorization_unavailable', '暂时无法验证设备授权，请稍后重试。');
+    return async binding => {
+        let response: Response, result;
+        try {
+            response = await request(config.management + '/api/internal/resolve', {
+                method: 'POST', redirect: 'error', signal: AbortSignal.timeout(10000),
+                headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+                body: JSON.stringify({ key_id: binding.key_id })
+            });
+            result = await response.json();
+        } catch { throw unavailable(); }
+        // Legacy resolve uses the same status for service credential and device
+        // failures. Only its explicit device errors identify a revoked grant.
+        if (response.status === 401 && result?.error?.message === '设备 SK 无效、过期或已撤销。')
+            throw new BusinessError('unauthorized', 'authorization_failed', '设备密钥已失效，请联系管理员。');
+        if (response.status === 403 && ['代理商权益已到期或被停用。','设备或应用已停用，或设备权益已到期。'].includes(result?.error?.message))
+            throw new BusinessError('forbidden', 'device_disabled', '设备或服务权益已停用或到期。');
+        if (!response.ok || result?.role !== 'device' || !result.key_id || !result.tenant || !result.device_id) throw unavailable();
+        if (result.key_id !== binding.key_id || result.tenant !== binding.tenant_id ||
+            result.device_id !== binding.device_id || result.user !== binding.device_id)
+            throw new BusinessError('conflict', 'sk_binding_changed', '登录设备的归属已变化，请联系管理员。');
     };
 }

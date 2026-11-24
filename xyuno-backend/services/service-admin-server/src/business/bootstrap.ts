@@ -2,6 +2,7 @@ import type { BootstrapConfiguration, BootstrapRepository, ManagementCredentials
 import { ManagementFailure } from './errors.js';
 export class BootstrapService {
     constructor(private readonly repository: BootstrapRepository, private readonly credentials: ManagementCredentials, private readonly configuration: BootstrapConfiguration, private readonly nowSeconds: () => number = () => Math.floor(Date.now() / 1000), private readonly session?: (authorization:string)=>Promise<Principal>) { }
+    isServiceAuthorization(authorization: string) { return this.credentials.matchesRootAuthorization(authorization); }
     async authenticate(authorization: string): Promise<Principal> {
         if (this.credentials.matchesRootAuthorization(authorization))
             return { id: 'root', name: '超级管理员', role: 'superadmin' };

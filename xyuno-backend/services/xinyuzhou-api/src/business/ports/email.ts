@@ -1,3 +1,4 @@
+import type { ManagedSkRepository } from './managed-account-sk.js';
 export type Empty = Record<string, unknown>;
 export interface AccountStatus extends Record<string, unknown> {
     product_status: string;
@@ -53,6 +54,34 @@ export type EmailProvisioner = (subject: string) => Promise<{
     issued_sk: string;
     key_id: string;
 }>;
+export interface RotationBinding {
+    account_id: string;
+    credential: string | null;
+    allocation_subject: string | null;
+    tenant_id: string;
+    upstream_user_id: string | null;
+    product_status: string;
+}
+export interface RotationIntent {
+    operation_id: string;
+    old_key_id: string;
+    completed_at: Date | null;
+}
+export interface LoginDevice {
+    key_id: string;
+    tenant_id: string;
+    device_id: string;
+}
+export type VerifyLoginDevice = (binding: LoginDevice) => Promise<void>;
+export interface RotationRequest {
+    app_id?: string;
+    subject: string;
+    device_id: string;
+    tenant_id: string;
+    key_id: string;
+    operation_id: string;
+}
+export type EmailKeyRotator = (request: RotationRequest) => ReturnType<EmailProvisioner>;
 export interface EmailUnit {
     namespace: string;
     repository: EmailRepository;
@@ -69,7 +98,14 @@ export interface AdminCustomerCreation {
     xiaohongshu?: string;
     beta: boolean;
 }
-export interface EmailRepository {
+export interface EmailRepository extends ManagedSkRepository {
+    loginDevice(accountId: string, keyDigest: string): Promise<LoginDevice | undefined>;
+    rotationBinding(accountId: string): Promise<RotationBinding | undefined>;
+    rotation(accountId: string, operationId?: string): Promise<RotationIntent | undefined>;
+    rotationSession(accountId: string, sessionDigest: string): Promise<boolean>;
+    rotationToken(accountId: string, skDigest: string): Promise<string | undefined>;
+    startRotation(accountId: string, operationId: string, oldKey: string): Promise<void>;
+    finishRotation(accountId: string, operationId: string, credential: string): Promise<void>;
     accountCreationReplay(actorId: string, key: string): Promise<{ fingerprint: string; result: Record<string, unknown> } | undefined>;
     finishAdminCreation(input: AdminCustomerCreation): Promise<{ id: string }>;
     collectLimits(values: [

@@ -1,5 +1,7 @@
+import type { ManagedAccountSk } from './managed-account-sk.js';
+import type { EmailSkRotation } from './email-sk-rotation.js';
 import { emailLockKey, loginEmail } from './email-address.js';
-import type { EmailUnit, EmailRepository, EmailAccount, EmailCredential, EmailPolicy, EmailMailer, EmailProvisioner } from '../ports/email.js';
+import type { EmailUnit, EmailRepository, EmailAccount, EmailCredential, EmailPolicy, EmailMailer, EmailProvisioner, VerifyLoginDevice } from '../ports/email.js';
 import { claimXiaohongshu, unavailableAccount } from './beta-account.js';
 import { createHmac, randomInt, randomBytes, randomUUID, timingSafeEqual, scrypt } from 'node:crypto';
 import { BusinessError, fields, requireValue, text } from '../rules.js';
@@ -35,7 +37,7 @@ export async function passwordMatches(value: string, stored = DUMMY) {
 const invalidCode = () => new BusinessError('invalid', 'invalid_code', '验证码无效、已使用或已过期，请重新获取。');
 const limited = (seconds: number, message = '操作过于频繁。') => new BusinessError('rate_limited', 'auth_rate_limited', `${message}请在 ${Math.max(1, Math.ceil(seconds / 60))} 分钟后重试。`, { retry_after: Math.max(1, seconds) });
 export class EmailAuth {
-    constructor(private readonly unit: EmailUnit, private readonly credential: EmailCredential, readonly config: EmailPolicy, private readonly mail: EmailMailer | null, private readonly provision: EmailProvisioner | null, private readonly now: () => number = Date.now) { }
+    constructor(private readonly unit: EmailUnit, private readonly credential: EmailCredential, readonly config: EmailPolicy, private readonly mail: EmailMailer | null, private readonly provision: EmailProvisioner | null, private readonly now: () => number = Date.now, private readonly rotation?: EmailSkRotation, private readonly verifyLoginDevice?: VerifyLoginDevice, private readonly managedSk?: ManagedAccountSk) { }
     key(...parts: unknown[]) { return createHmac('sha256', this.credential.token).update(JSON.stringify(parts)).digest('hex'); }
     capabilities() {
         return { email: true, registration: !this.config.loginOnly, invitation_required: false, registration_identity_required: true, password_reset: false, code_digits: 4,
@@ -258,6 +260,10 @@ export class EmailAuth {
     session(row: EmailAccount) {
         return { account_id: row.account_id, issued_sk: row.credential === null ? null : this.credential.open(row.credential) };
     }
+    async rotateSk(accountId: string, sessionDigest: string, operationId: string) {
+        requireValue(this.rotation, 'sk_rotation_unavailable', '暂时无法更新设备密钥。', 'unavailable');
+        return this.rotation.execute(accountId, sessionDigest, operationId);
+    }
     async login(body: unknown, ip: string, appealOnly = false) {
         fields(body, ['email', 'password']);
         const email = loginEmail(body.email), password = passwordValue(body.password);
@@ -279,10 +285,23 @@ export class EmailAuth {
             // on a shared office IP. These rows stay locked until the transaction ends.
             await c.refundIpAttempt([this.key('limit', 'login-ip', ip)]);
             await c.clearEmailAttempts([this.key('limit', 'login-email', email)]);
+            if (!appealOnly && this.managedSk) {
+                const recovered = await this.managedSk.recoverLogin(c, row.account_id);
+                if (recovered) return this.activeSession(c, { ...row, credential: recovered });
+            }
+            if (!appealOnly && row.credential && this.rotation) {
+                const credential = await this.rotation.recover(c, row.account_id);
+                if (credential) return this.activeSession(c, { ...row, credential });
+            }
             return this.activeSession(c, row, appealOnly);
         });
         if (result.error)
             throw result.error;
+        if (!appealOnly && result.value.issued_sk && this.verifyLoginDevice) {
+            const binding = await this.unit.repository.loginDevice(result.value.account_id, digest(result.value.issued_sk));
+            requireValue(binding, 'sk_binding_changed', '无法确认登录设备的归属，请联系管理员。', 'conflict');
+            await this.verifyLoginDevice(binding);
+        }
         return result.value;
     }
 }

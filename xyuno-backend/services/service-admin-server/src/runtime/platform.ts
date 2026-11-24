@@ -4,6 +4,7 @@ import type { Pool } from 'pg';
 import { AccountsService } from '../business/accounts.js';
 import { ApplicationSkService } from '../business/application-sk.js';
 import { InternalRegistrationService } from '../business/internal-registration.js';
+import { CustomerAccountSk } from '../business/customer-account-sk.js';
 import { PgAccountsRepository } from '../data/accounts-repository.js';
 import { PgApplicationSkRepository } from '../data/application-sk-repository.js';
 import { PgInternalRegistrationRepository } from '../data/internal-registration-repository.js';
@@ -21,7 +22,10 @@ export function createPlatformServices(pool: Pool, config: PlatformConfiguration
     const secrets = new AesDeviceSecrets(readFileSync(config.deviceSecretFile));
     const accounts = new AccountsService(new PgAccountsRepository(pool), new AccountsCredentials());
     const applications = new ApplicationSkService(new PgApplicationSkRepository(pool), secrets);
-    const registration = new InternalRegistrationService(new PgInternalRegistrationRepository(pool), secrets, () => 'dev_' + randomBytes(12).toString('hex'));
+    const registrationStore = new PgInternalRegistrationRepository(pool);
+    const newDeviceId = () => 'dev_' + randomBytes(12).toString('hex');
+    const registration = new InternalRegistrationService(registrationStore, secrets, newDeviceId);
+    const customerSk = new CustomerAccountSk(registrationStore,secrets,newDeviceId);
     const accountActions = new Set(['create_account', 'create_dealer', 'set_plan', 'rotate_login', 'disable_dealer']);
     return {
         applications,
@@ -32,7 +36,7 @@ export function createPlatformServices(pool: Pool, config: PlatformConfiguration
                 return typeof action === 'string' && accountActions.has(action) ? accounts.mutate(actor, input) : applications.mutateAccess(actor, input, synchronization);
             },
         },
-        registration: { appId: config.registrationAppId, provision: registration.provision.bind(registration) },
+        registration: { initialize: () => registrationStore.initializeRotations(), customerSk: customerSk.handle.bind(customerSk), rotate: registration.rotate.bind(registration), appId: config.registrationAppId, provision: registration.provision.bind(registration) },
         identity: {
             resolve: (input: { api_key?: unknown; key_id?: unknown }) => applications.resolve(input.api_key, input.key_id),
             runtimeRoutes: (key: unknown, id: unknown) => applications.runtimeRoutes(key, id, config.runtimeRoutes),

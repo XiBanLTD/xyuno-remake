@@ -60,6 +60,7 @@ test('HTTP concurrency preserves dashboard reads, revision arbitration, idempote
  });
 
  await t.test('18 concurrent dashboard reads retain every view and tenant access across a four-connection pool',async()=>{
+  await f.server.business.product.sampleDashboardPresence();
   const views=['overview','realtime','features','users','works','push'];
   const checks={overview:r=>assert.equal(typeof r.kpis.new_users,'number'),realtime:r=>assert.equal(typeof r.online.running_tasks,'number'),features:r=>assert.ok(Array.isArray(r.features)),users:r=>assert.ok(Array.isArray(r.dau)),works:r=>assert.ok(Array.isArray(r.works)),push:r=>assert.equal(typeof r.push_total,'number')};
   await Promise.all(Array.from({length:18},(_,index)=>{const view=views[index%views.length];return admin('GET','/dashboard?view='+view,undefined,{verify:r=>{assert.equal(r.range,'24h');checks[view](r);}});}));

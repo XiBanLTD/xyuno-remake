@@ -1,6 +1,7 @@
-import { contactPhones } from '../schema/contact-phones.js';
+import type { ManagedSkAccount, ManagedSkIntent, ManagedSkDelivery } from '../../business/ports/managed-account-sk.js';
 import { randomUUID } from 'node:crypto';
 import { lockEnabledInvitePolicy } from './invitations.js';
+import { contactPhones } from '../schema/contact-phones.js';
 import { accountManagement } from '../schema/account-management.js';
 import * as tables from '../schema/tables.js';
 import { withOrm, rowsResult } from '../orm.js';
@@ -12,7 +13,7 @@ import { sql, type SQL } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { PoolClient } from 'pg';
 import { Database, databaseError } from '../database.js';
-import type { AdminCustomerCreation, EmailUnit, EmailRepository, EmailAccount, AccountStatus, LimitRow, Challenge, Invitation, AllocatedAccount, Empty } from '../../business/ports/email.js';
+import type { AdminCustomerCreation, EmailUnit, EmailRepository, EmailAccount, AccountStatus, LimitRow, Challenge, Invitation, AllocatedAccount, Empty, RotationBinding, RotationIntent, LoginDevice } from '../../business/ports/email.js';
 function statement(source: string, values: readonly unknown[]): SQL { return sql.join(source.split(/(\$\d+)/g).map(piece => /^\$\d+$/.test(piece) ? sql `${sql.param(values[Number(piece.slice(1)) - 1])}` : sql.raw(piece)), sql.raw('')); }
 export class PgEmailRepository implements EmailRepository {
     constructor(private readonly connection: Database | PoolClient) { }
@@ -31,6 +32,63 @@ export class PgEmailRepository implements EmailRepository {
             }
         }
         return pgResult(await drizzle({ client: this.connection }).execute<T>(query));
+    }
+    async skAccount(accountId: string, lock = false) {
+        return (await this.run<ManagedSkAccount & Empty>(sql`SELECT a.id,a.tenant_id,a.upstream_user_id,a.product_status,
+            e.account_id IS NOT NULL AS has_email,e.allocation_subject FROM accounts a LEFT JOIN email_accounts e ON e.account_id=a.id
+            WHERE a.id=${accountId} ${lock ? sql`FOR UPDATE OF a` : sql``}`)).rows[0];
+    }
+    async skIntent(accountId: string, operationId?: string) {
+        return (await this.run<ManagedSkIntent & Empty>(sql`SELECT * FROM admin_account_sk_operations WHERE account_id=${accountId}
+            AND ${operationId ? sql`operation_id=${operationId}::uuid` : sql`state='pending'`}`)).rows[0];
+    }
+    async skApp(accountId: string) {
+        return (await this.run<{app_id:string}>(sql`SELECT app_id FROM admin_account_sk_operations WHERE account_id=${accountId}
+            AND state='completed' ORDER BY completed_at DESC LIMIT 1`)).rows[0]?.app_id;
+    }
+    async saveSkIntent(i: ManagedSkIntent) {
+        await this.run(sql`INSERT INTO admin_account_sk_operations(account_id,operation_id,actor_id,action,tenant_id,app_id,device_id,key_id,subject)
+            VALUES(${i.account_id},${i.operation_id}::uuid,${i.actor_id},${i.action},${i.tenant_id},${i.app_id},${i.device_id},${i.key_id},${i.subject})`);
+    }
+    async finishManagedSk(i: ManagedSkIntent, r: ManagedSkDelivery, sealed: string) {
+        if (i.action === 'issue')
+            await this.query(orm => orm.update(tables.accounts).set({upstream_user_id:r.device_id}).where(sql`${tables.accounts.id}=${i.account_id}`));
+        await this.query(orm => orm.update(tables.emailAccounts).set({credential:sealed,allocation_subject:i.subject}).where(sql`${tables.emailAccounts.account_id}=${i.account_id}`));
+        await this.query(orm => orm.delete(tables.browserSessions).where(sql`${tables.browserSessions.account_id}=${i.account_id}`));
+        await this.run(sql`UPDATE admin_account_sk_operations SET state='completed',completed_at=now() WHERE account_id=${i.account_id} AND operation_id=${i.operation_id}::uuid`);
+        await this.query(orm => orm.insert(tables.productOperations).values({id:'op_'+randomUUID(),actor_id:i.actor_id,tenant_id:i.tenant_id,
+            action:'account_sk_'+i.action,resource_id:i.account_id,details:{operation_id:i.operation_id,app_id:r.app_id,device_id:r.device_id,key_id:r.key_id}}));
+    }
+    async rejectSkIntent(i: ManagedSkIntent) {
+        await this.run(sql`UPDATE admin_account_sk_operations SET state='rejected',completed_at=now() WHERE account_id=${i.account_id} AND operation_id=${i.operation_id}::uuid`);
+    }
+    async loginDevice(accountId: string, keyDigest: string) {
+        return (await this.run<LoginDevice & Empty>(sql`SELECT t.upstream_token_id AS key_id,a.tenant_id,a.upstream_user_id AS device_id
+            FROM account_tokens t JOIN accounts a ON a.id=t.account_id WHERE t.account_id=${accountId} AND t.digest=${keyDigest} AND a.upstream_user_id IS NOT NULL`)).rows[0];
+    }
+    async rotationBinding(accountId: string) {
+        return (await this.run<RotationBinding & Empty>(sql`SELECT e.account_id,e.credential,e.allocation_subject,a.tenant_id,a.upstream_user_id,a.product_status
+            FROM accounts a JOIN email_accounts e ON e.account_id=a.id WHERE a.id=${accountId} FOR UPDATE OF a`)).rows[0];
+    }
+    async rotation(accountId: string, operationId?: string) {
+        return (await this.run<RotationIntent & Empty>(sql`SELECT operation_id,old_key_id,completed_at FROM email_sk_rotations
+            WHERE account_id=${accountId} AND ${operationId ? sql`operation_id=${operationId}::uuid` : sql`completed_at IS NULL`}`)).rows[0];
+    }
+    async rotationSession(accountId: string, sessionDigest: string) {
+        return (await this.run(sql`SELECT 1 FROM browser_sessions WHERE account_id=${accountId} AND digest=${sessionDigest} AND credential IS NOT NULL
+            AND NOT support_only AND expires_at>now() AND idle_until>now() FOR SHARE`)).rows.length > 0;
+    }
+    async rotationToken(accountId: string, skDigest: string) {
+        return (await this.query(orm => orm.select({ id: tables.accountTokens.upstream_token_id }).from(tables.accountTokens)
+            .where(sql`${tables.accountTokens.account_id}=${accountId} AND ${tables.accountTokens.digest}=${skDigest}`)))[0]?.id;
+    }
+    async startRotation(accountId: string, operationId: string, oldKey: string) {
+        await this.run(sql`INSERT INTO email_sk_rotations(account_id,operation_id,old_key_id) VALUES(${accountId},${operationId}::uuid,${oldKey})`);
+    }
+    async finishRotation(accountId: string, operationId: string, credential: string) {
+        await this.query(orm => orm.update(tables.emailAccounts).set({credential}).where(sql`${tables.emailAccounts.account_id}=${accountId}`));
+        await this.query(orm => orm.delete(tables.browserSessions).where(sql`${tables.browserSessions.account_id}=${accountId}`));
+        await this.run(sql`UPDATE email_sk_rotations SET completed_at=now() WHERE account_id=${accountId} AND operation_id=${operationId}::uuid`);
     }
     async accountCreationReplay(actorId: string, key: string) {
         return (await this.query(orm => orm.select({ fingerprint: tables.productAdminRequests.fingerprint, result: tables.productAdminRequests.result })
