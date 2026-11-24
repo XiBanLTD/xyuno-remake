@@ -1,3 +1,4 @@
+import { contactPhones } from '../schema/contact-phones.js';
 import { randomUUID } from 'node:crypto';
 import { lockEnabledInvitePolicy } from './invitations.js';
 import { accountManagement } from '../schema/account-management.js';
@@ -11,7 +12,7 @@ import { sql, type SQL } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { PoolClient } from 'pg';
 import { Database, databaseError } from '../database.js';
-import type { EmailUnit, EmailRepository, EmailAccount, AccountStatus, LimitRow, Challenge, Invitation, AllocatedAccount, Empty } from '../../business/ports/email.js';
+import type { AdminCustomerCreation, EmailUnit, EmailRepository, EmailAccount, AccountStatus, LimitRow, Challenge, Invitation, AllocatedAccount, Empty } from '../../business/ports/email.js';
 function statement(source: string, values: readonly unknown[]): SQL { return sql.join(source.split(/(\$\d+)/g).map(piece => /^\$\d+$/.test(piece) ? sql `${sql.param(values[Number(piece.slice(1)) - 1])}` : sql.raw(piece)), sql.raw('')); }
 export class PgEmailRepository implements EmailRepository {
     constructor(private readonly connection: Database | PoolClient) { }
@@ -35,11 +36,12 @@ export class PgEmailRepository implements EmailRepository {
         return (await this.query(orm => orm.select({ fingerprint: tables.productAdminRequests.fingerprint, result: tables.productAdminRequests.result })
             .from(tables.productAdminRequests).where(sql`${tables.productAdminRequests.actor_id}=${actorId} AND ${tables.productAdminRequests.request_id}=${key}`)))[0];
     }
-    async finishAdminCreation(input: { accountId: string; tenant: string; actorId: string; requestId: string; fingerprint: string; name: string; beta: boolean }) {
-        const { accountId, tenant, actorId, requestId, fingerprint, name, beta } = input;
+    async finishAdminCreation(input: AdminCustomerCreation) {
+        const { accountId, tenant, actorId, requestId, fingerprint, display, phone, xiaohongshu, beta } = input;
         const result = { id: accountId };
         await this.query(async orm => {
-            await orm.update(tables.accounts).set({ display: { name } }).where(sql`${tables.accounts.id}=${accountId}`);
+            await orm.update(tables.accounts).set({ display, xiaohongshu_id: xiaohongshu }).where(sql`${tables.accounts.id}=${accountId}`);
+            if (phone) await orm.insert(contactPhones).values({ account_id: accountId, phone });
             await orm.insert(accountManagement).values({ account_id: accountId, is_beta: beta, created_by_admin: true });
             await orm.insert(tables.productOperations).values({ id: 'op_' + randomUUID(), actor_id: actorId, tenant_id: tenant, action: 'account_create', resource_id: accountId, details: { is_beta: beta } });
             await orm.insert(tables.productAdminRequests).values({ actor_id: actorId, request_id: requestId, fingerprint, result });

@@ -61,6 +61,19 @@ const field = (
   options?: [string, string][],
   required = false,
 ): Field => ({ key, label, type, options, required });
+const customerProfileFields = [
+  { ...field("phone", "手机号", "tel"), maxLength: 16 },
+  { ...field("display_bio", "个人简介", "textarea"), maxLength: 2000 },
+  field("display_avatar", "头像", "avatar"),
+  { ...field("xiaohongshu", "小红书号"), maxLength: 15 },
+  field("is_beta", "内测资格", "checkbox"),
+];
+function validateCustomerContacts(body: Row) {
+  if (typeof body.phone === "string" && !/^[+]?[0-9]{7,15}$/.test(body.phone))
+    throw Error("联系电话需为 7 至 15 位数字，可带 + 国家区号。");
+  if (typeof body.xiaohongshu_id === "string" && !/^[a-z0-9_]{6,15}$/.test(body.xiaohongshu_id))
+    throw Error("小红书号需为 6 至 15 位英文字母、数字或下划线。");
+}
 const reason = field("reason", "原因", "textarea", undefined, true);
 export const localDate = (v: unknown) => {
   if (!v) return "";
@@ -254,14 +267,29 @@ export function formSpec(
     spec.confirm = true;
   } else if (action === "创建账号") {
     spec.path = base + "/create";
+    const hints: Record<string, string> = {
+      name: "输入客户昵称或姓名",
+      email: "例如 name@example.com",
+      password: "设置 8–128 位初始登录密码",
+      phone: "选填，7–15 位数字，可带 + 国家区号",
+      display_bio: "选填，简要介绍这位客户（最多 2000 字）",
+      xiaohongshu: "选填，6–15 位字母、数字或下划线",
+    };
     spec.fields = [
-      field("name", "名称", "text", undefined, true),
-      field("email", "登录邮箱", "email", undefined, true),
+      { ...field("name", "显示名", "text", undefined, true), maxLength: 200 },
+      { ...field("email", "登录邮箱", "email", undefined, true), maxLength: 254 },
       field("password", "初始密码（8–128 位）", "password", undefined, true),
-      field("is_beta", "内测标记", "checkbox"),
-    ];
-    spec.initial = { name: "", email: "", password: "", is_beta: "false" };
-    spec.body = (v) => ({ name: v.name.trim(), email: v.email.trim().toLowerCase(), password: v.password, is_beta: v.is_beta === "true" });
+      ...customerProfileFields,
+    ].map(f => ({ ...f, placeholder: hints[f.key] }));
+    spec.initial = { name: "", email: "", password: "", phone: "", display_bio: "", display_avatar: "", xiaohongshu: "", is_beta: "false" };
+    spec.body = v => ({
+      name: v.name.trim(), email: v.email.trim().toLowerCase(), password: v.password, is_beta: v.is_beta === "true",
+      ...(v.phone.trim() && { phone: v.phone.trim() }),
+      ...(v.xiaohongshu.trim() && { xiaohongshu_id: v.xiaohongshu.trim().toLowerCase() }),
+      ...(v.display_bio && { display_bio: v.display_bio }),
+      ...(v.display_avatar && { display_avatar: v.display_avatar }),
+    });
+    spec.validate = validateCustomerContacts;
   } else if (action === "删除客户账号") {
     spec.method = "DELETE";
     spec.destructive = true;
@@ -278,11 +306,7 @@ export function formSpec(
       { ...field("display_name", "显示名"), maxLength: 200 },
       { ...field("email", "登录邮箱", "email", undefined, Boolean(email)), maxLength: 254,
         disabled: !email, placeholder: email ? undefined : "未开通邮箱登录" },
-      { ...field("phone", "手机号", "tel"), maxLength: 16 },
-      { ...field("display_bio", "个人简介", "textarea"), maxLength: 2000 },
-      field("display_avatar", "头像", "avatar"),
-      { ...field("xiaohongshu", "小红书号"), maxLength: 15 },
-      field("is_beta", "内测资格", "checkbox"),
+      ...customerProfileFields,
     ];
     spec.body = v => {
       const changes: Row = {};
@@ -302,10 +326,7 @@ export function formSpec(
     spec.validate = body => {
       if (body.display_name === "") throw Error("请输入显示名。");
       if (body.email === "") throw Error("请输入登录邮箱。");
-      if (typeof body.phone === "string" && !/^[+]?[0-9]{7,15}$/.test(body.phone))
-        throw Error("联系电话需为 7 至 15 位数字，可带 + 国家区号。");
-      if (typeof body.xiaohongshu_id === "string" && !/^[a-z0-9_]{6,15}$/.test(body.xiaohongshu_id))
-        throw Error("小红书号需为 6 至 15 位英文字母、数字或下划线。");
+      validateCustomerContacts(body);
     };
   } else if (action === "启用账号") {
     spec.method = "PATCH";

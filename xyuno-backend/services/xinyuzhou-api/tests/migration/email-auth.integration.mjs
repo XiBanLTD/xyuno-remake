@@ -172,7 +172,8 @@ test('shared IP: valid logins refund only their own failure slot; brute force an
 test('operator creates a local customer without registration or resource allocation', async t => {
   const f = await fixture(t);
   const actor = { id: 'operator', role: 'dealer', tenant_id: 'fixture' };
-  const body = { name: '运营创建', email: 'customer@example.test', password: 'test-password-123', is_beta: false };
+  const body = { name: '运营创建', email: 'customer@example.test', password: 'test-password-123', is_beta: false,
+    phone: '+8613800000000', display_bio: '用户简介', display_avatar: 'data:image/webp;base64,AAAA', xiaohongshu_id: 'Reader_01' };
   const input = { actor, method: 'POST', path: '/admin/v1/product/accounts/create', body, requestId: 'admin-create-customer-01' };
   const create = (overrides = {}) => f.auth.createCustomer({ ...input, ...overrides });
   await assert.rejects(create({ actor: { ...actor, role: 'customer' } }), { code: 'permission_denied' });
@@ -180,12 +181,15 @@ test('operator creates a local customer without registration or resource allocat
   await assert.rejects(create({ body: { ...body, tenant_id: 'other' } }), { code: 'unknown_field' });
   await assert.rejects(create({ body: { ...body, role: 'superadmin' } }), { code: 'unknown_field' });
 
+  await assert.rejects(create({ body: { ...body, phone: '12' } }), { code: 'invalid_phone' });
+  await assert.rejects(create({ body: { ...body, xiaohongshu_id: 'xy' } }), { code: 'invalid_xiaohongshu' });
   const [a, b] = await Promise.all([create(), create()]);
   assert.deepEqual(a, b);
   assert.deepEqual(Object.keys(a), ['id']);
   assert.equal(f.allocations.size, 0);
-  const owner = (await f.db.query('SELECT tenant_id,upstream_user_id FROM accounts WHERE id=$1', [a.id])).rows[0];
-  assert.deepEqual(owner, { tenant_id: 'fixture', upstream_user_id: null });
+  const owner = (await f.db.query('SELECT tenant_id,upstream_user_id,display,xiaohongshu_id,phone FROM accounts LEFT JOIN account_contact_phones ON account_id=id WHERE id=$1', [a.id])).rows[0];
+  assert.deepEqual(owner, { tenant_id: 'fixture', upstream_user_id: null, display: { name: body.name, bio: body.display_bio, avatar: body.display_avatar },
+    xiaohongshu_id: 'reader_01', phone: body.phone });
   const session = await f.auth.login({ email: body.email, password: body.password }, 'fixture-ip');
   assert.equal(session.account_id, a.id);
   assert.equal(session.issued_sk, null);
@@ -194,6 +198,9 @@ test('operator creates a local customer without registration or resource allocat
   assert.equal(audit.length, 1);
   assert.equal(JSON.stringify(audit).includes(body.password), false);
   await assert.rejects(create({ body: { ...body, password: 'different-secret' } }), { code: 'idempotency_conflict' });
+  await assert.rejects(create({ body: { ...body, display_bio: '另一份资料' } }), { code: 'idempotency_conflict' });
+  await assert.rejects(create({ requestId: 'other-customer-account', body: { ...body, email: 'other@example.test' } }), { code: 'xiaohongshu_registered' });
+  assert.equal((await f.db.query('SELECT count(*)::int AS n FROM email_accounts')).rows[0].n, 1);
   await assert.rejects(create({ requestId: 'another-create-customer' }), { code: 'email_registered' });
 });
 

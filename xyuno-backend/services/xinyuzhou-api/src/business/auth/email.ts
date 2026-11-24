@@ -2,7 +2,7 @@ import { emailLockKey, loginEmail } from './email-address.js';
 import type { EmailUnit, EmailRepository, EmailAccount, EmailCredential, EmailPolicy, EmailMailer, EmailProvisioner } from '../ports/email.js';
 import { claimXiaohongshu, unavailableAccount } from './beta-account.js';
 import { createHmac, randomInt, randomBytes, randomUUID, timingSafeEqual, scrypt } from 'node:crypto';
-import { BusinessError, fields, requireValue } from '../rules.js';
+import { BusinessError, fields, requireValue, text } from '../rules.js';
 const id = (prefix: string) => `${prefix}_${randomUUID()}`;
 import { digest } from './identity.js';
 import { xiaohongshuError, normalizeXiaohongshu } from '@xinyuzhou/contracts/beta-account';
@@ -215,13 +215,29 @@ export class EmailAuth {
         requireValue(['superadmin', 'admin', 'dealer'].includes(actor.role) &&
             (actor.role === 'superadmin' || typeof actor.tenant_id === 'string' && actor.tenant_id), 'permission_denied', '需要账号管理权限。', 'forbidden');
         requireValue(typeof requestId === 'string' && /^[a-zA-Z0-9_.:-]{8,160}$/.test(requestId), 'idempotency_key_required', '缺少创建操作标识。');
-        fields(body, ['name', 'email', 'password', 'is_beta']);
+        fields(body, ['name', 'email', 'password', 'is_beta', 'display_bio', 'display_avatar', 'phone', 'xiaohongshu_id']);
         const email = loginEmail(body.email), password = passwordValue(body.password);
         requireValue(typeof body.name === 'string' && body.name.trim() && body.name.length <= 200 && !body.name.includes('\0'), 'invalid_name', '请填写最多 200 字的账号名称。');
         requireValue(typeof body.is_beta === 'boolean', 'invalid_beta', '请选择内测标记。');
         const name = body.name.trim(), beta = body.is_beta;
         const tenant = actor.role === 'superadmin' ? 'root' : actor.tenant_id as string;
-        const fingerprint = this.key('admin-create-customer', actor.id, tenant, email, name, beta, password);
+        const display = { name,
+            ...('display_bio' in body && { bio: text(body.display_bio, '个人简介', 2000) }),
+            ...('display_avatar' in body && { avatar: text(body.display_avatar, '头像', 300000) })
+        };
+        const phone = body.phone;
+        requireValue(phone === undefined || (typeof phone === 'string' && /^[+]?[0-9]{7,15}$/.test(phone)),
+            'invalid_phone', '请输入 7 至 15 位数字的联系电话，可带 + 国家区号。');
+        let xiaohongshu: string | undefined;
+        if ('xiaohongshu_id' in body) {
+            const raw = body.xiaohongshu_id;
+            requireValue(typeof raw === 'string' && !xiaohongshuError(raw), 'invalid_xiaohongshu', xiaohongshuError(String(raw)));
+            xiaohongshu = normalizeXiaohongshu(raw);
+        }
+        // Keep request keys issued before optional profile fields were supported replayable.
+        const profile = display.bio !== undefined || display.avatar !== undefined || phone || xiaohongshu
+            ? [{ bio: display.bio, avatar: display.avatar, phone, xiaohongshu }] : [];
+        const fingerprint = this.key('admin-create-customer', actor.id, tenant, email, name, beta, password, ...profile);
         return this.unit.transaction(async c => {
             await c.lockEmail(['product-admin:' + actor.id]);
             const replay = await c.accountCreationReplay(actor.id, requestId);
@@ -231,11 +247,12 @@ export class EmailAuth {
             }
             await this.lock(c, email);
             requireValue(!(await c.findEmail([email])).rows.length, 'email_registered', '该邮箱已注册。', 'conflict');
+            if (xiaohongshu) await claimXiaohongshu(c, xiaohongshu);
             const hash = await passwordHash(password), accountId = id('acc');
             await c.insertLocalAccount(accountId, tenant);
             await c.insertIdentity(['email', email, accountId]);
             await c.saveEmail([email, accountId, hash, null, null, '', '']);
-            return c.finishAdminCreation({ accountId, tenant, actorId: actor.id, requestId, fingerprint, name, beta });
+            return c.finishAdminCreation({ accountId, tenant, actorId: actor.id, requestId, fingerprint, display, phone, xiaohongshu, beta });
         });
     }
     session(row: EmailAccount) {

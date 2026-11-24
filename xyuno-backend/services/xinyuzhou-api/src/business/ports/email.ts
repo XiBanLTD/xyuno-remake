@@ -58,9 +58,20 @@ export interface EmailUnit {
     repository: EmailRepository;
     transaction<T>(run: (repository: EmailRepository) => Promise<T>): Promise<T>;
 }
+export interface AdminCustomerCreation {
+    accountId: string;
+    tenant: string;
+    actorId: string;
+    requestId: string;
+    fingerprint: string;
+    display: { name: string; bio?: string; avatar?: string };
+    phone?: string;
+    xiaohongshu?: string;
+    beta: boolean;
+}
 export interface EmailRepository {
     accountCreationReplay(actorId: string, key: string): Promise<{ fingerprint: string; result: Record<string, unknown> } | undefined>;
-    finishAdminCreation(input: { accountId: string; tenant: string; actorId: string; requestId: string; fingerprint: string; name: string; beta: boolean }): Promise<{ id: string }>;
+    finishAdminCreation(input: AdminCustomerCreation): Promise<{ id: string }>;
     collectLimits(values: [
     ]): Promise<{
         rows: Empty[];
