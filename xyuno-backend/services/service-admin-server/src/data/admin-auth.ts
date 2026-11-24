@@ -151,7 +151,8 @@ class PgAuthStore implements AdminAuthStore {
     // Called in a transaction. Serialize the hourly budget check with reservation insertion.
     await this.db.execute(sql`SELECT pg_advisory_xact_lock(hashtext('platform.admin_sms_reservation'))`);
     const prior = await this.db.execute(sql`
-      SELECT id,expires_at,state,phone_lookup,purpose,actor_id,account_id,session_id,revision
+      SELECT id,expires_at,state,phone_lookup,purpose,actor_id,account_id,session_id,revision,
+        greatest(0,ceil(extract(epoch FROM created_at+interval '60 seconds'-clock_timestamp())))::integer AS retry_after
       FROM platform.admin_sms_challenges WHERE request_id=${input.requestId}`);
     const row = prior.rows[0];
     if (row) {
@@ -159,7 +160,7 @@ class PgAuthStore implements AdminAuthStore {
           row.actor_id !== input.actor || row.session_id !== input.sessionId ||
           (input.purpose !== 'login' && (row.account_id !== input.target || row.revision !== input.revision)))
         throw new ManagementFailure('conflict', '该请求 ID 已用于其他验证码请求。');
-      return { id: row.id as string, expires_at: row.expires_at as Date, state: row.state as SmsReservation['state'], fresh: false };
+      return { id: row.id as string, expires_at: row.expires_at as Date, state: row.state as SmsReservation['state'], fresh: false, retry_after: Number(row.retry_after) };
     }
     const limits = await this.db.execute(sql`
       SELECT count(*) AS total, count(*) FILTER (WHERE ip_bucket=${input.ipBucket}) AS ip,
@@ -182,7 +183,7 @@ class PgAuthStore implements AdminAuthStore {
       VALUES (${input.id},${input.requestId},${input.phoneLookup},${input.phoneMasked},${input.codeHash},
         ${input.purpose},${input.actor},${input.sessionId},${input.target},${input.revision},${input.ipBucket},
         clock_timestamp()+interval '5 minutes') RETURNING expires_at`);
-    return { id: input.id, fresh: true, state: 'pending', expires_at: result.rows[0]!.expires_at as Date };
+    return { id: input.id, fresh: true, state: 'pending', retry_after: 60, expires_at: result.rows[0]!.expires_at as Date };
   }
   async smsChallenge(id: string) {
     const result = await this.db.execute(sql`

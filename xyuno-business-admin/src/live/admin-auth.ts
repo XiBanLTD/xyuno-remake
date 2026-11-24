@@ -37,7 +37,7 @@ export async function authRequest(path: string, method: "GET" | "POST", token?: 
       : "认证服务暂不可用，请稍后重试。";
     const details = path === "profile" ? object(await response.json().catch(() => null)) : {};
     throw new ApiError(str(object(details.error).message) || message, response.status, "", {},
-      method !== "GET" && (response.status >= 500 || response.status === 408));
+      method !== "GET" && (response.status >= 500 || response.status === 408), retry ?? "");
   }
   if (response.status === 204) return {};
   let result: Row;

@@ -62,6 +62,11 @@ test('admin SMS binding, exchange, concurrent limits and one-time proofs over HT
     call(binding+'challenges', { phone, purpose, revision, request_id:randomUUID() }, token);
   const age = () => pool.query("UPDATE platform.admin_sms_challenges SET created_at=created_at-interval '1 hour'");
   const wrong = (id: string) => codes.get(id) === '000000' ? '000001' : '000000';
+  await pool.query("UPDATE platform.admin_sessions SET verified_at=now()-interval '6 minutes' WHERE account_id='root'");
+  const staleSession = await bind(phone,'bind-new',0);
+  assert.equal(staleSession.status,403);
+  assert.equal(staleSession.data.error.code,'reauth_required');
+  assert.equal((await call('admin-auth/reauth',{token:root},token)).status,200);
   assert.equal((await call('admin-auth/config')).data.methods.sms, true);
   assert.equal((await sendLogin('+100')).status,400);
   const unbound = await sendLogin(replacement);
@@ -87,6 +92,11 @@ test('admin SMS binding, exchange, concurrent limits and one-time proofs over HT
   assert.deepEqual(simultaneous.map(r=>r.status),[200,200]);
   const challenge = simultaneous[0]!.data.challenge_id;
   assert.equal(simultaneous[1]!.data.challenge_id,challenge);
+  assert.equal(codes.size,2);
+  await pool.query("UPDATE platform.admin_sms_challenges SET created_at=clock_timestamp()-interval '40 seconds' WHERE id=$1",[challenge]);
+  const replay = await sendLogin(phone,request);
+  assert.equal(replay.data.challenge_id,challenge);
+  assert(replay.data.retry_after >= 18 && replay.data.retry_after <= 20);
   assert.equal(codes.size,2);
   assert.equal((await sendLogin(replacement,request)).status,409);
   const attempts = await Promise.all([verify(challenge),verify(challenge)]);

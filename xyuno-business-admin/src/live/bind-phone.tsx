@@ -1,3 +1,5 @@
+import { SelectControl } from "@xinyuzhou/admin-ui";
+import { authRequest } from "./admin-auth";
 import { useEffect, useState } from "react";
 import { GuardedDialog } from "@/components/shared/dialog";
 import { Button } from "@/components/ui/button";
@@ -13,6 +15,9 @@ export function BindPhone({ token, user, close, saved }: {token: string; user: R
   const [parts, setParts] = useState(() => ({old: blank(), next: blank()}));
   const [busy, setBusy] = useState(false);
   const [unknown, setUnknown] = useState(false);
+  const [verify, setVerify] = useState(false);
+  const [verifyMethod, setVerifyMethod] = useState<"password" | "token">("password");
+  const [credential, setCredential] = useState("");
   const [retry, setRetry] = useState(false);
   const [message, setMessage] = useState("");
   const [now, setNow] = useState(Date.now);
@@ -33,6 +38,10 @@ export function BindPhone({ token, user, close, saved }: {token: string; user: R
     try {
       const reply = await accountsRequest(token, path + "/phone/challenges", { request_id: request,
         purpose: side === "old" ? "bind-old" : "bind-new", phone: "+86" + part.phone, revision: user.revision });
+      if (typeof reply.challenge_id !== "string" || !reply.challenge_id ||
+          typeof reply.retry_after !== "number" || !Number.isFinite(reply.retry_after) || reply.retry_after < 0)
+        throw new ApiError("发码结果尚未确认。", 200, "", {}, true);
+      setNow(Date.now());
       update(side, {request: "", unknown: false, id: reply.delivery === "failed" ? "" : str(reply.challenge_id),
         until: Date.now() + Number(reply.retry_after) * 1000, code: ""});
       if (reply.delivery === "failed") setMessage("短信发送失败，请在倒计时结束后重试。");
@@ -40,7 +49,13 @@ export function BindPhone({ token, user, close, saved }: {token: string; user: R
       else if (demoMode) setMessage("本机演示验证码 246810，五分钟内有效。");
     } catch (error) {
       const err = error as ApiError;
-      update(side, {request: err.uncertain ? request : "", unknown: err.uncertain});
+      if (err.status === 403 && err.code === "reauth_required") setVerify(true);
+      const seconds = Number(err.retryAfter);
+      if (err.status === 429 && Number.isFinite(seconds) && seconds > 0) {
+        setNow(Date.now()); update(side, {until: Date.now() + seconds * 1000});
+      }
+      const unresolved = part.unknown || err.uncertain;
+      update(side, {request: unresolved ? request : "", unknown: unresolved});
       setMessage(err.uncertain ? "未收到发送结果，请核实同一请求。" : err.message);
     } finally { setBusy(false); }
   }
@@ -52,9 +67,18 @@ export function BindPhone({ token, user, close, saved }: {token: string; user: R
       saved();
     } catch (error) {
       const err = error as ApiError;
-      setUnknown(err.uncertain);
+      if (err.status === 403 && err.code === "reauth_required") setVerify(true);
+      setUnknown(previous => previous || err.uncertain);
       setMessage(err.uncertain ? "绑定结果待核实，请先读取最新账号资料。" : err.message);
     } finally { setBusy(false); }
+  }
+  async function reauthenticate() {
+    setBusy(true); setMessage("");
+    try {
+      await authRequest("reauth", "POST", token, { [verifyMethod]: credential });
+      setCredential(""); setVerify(false); setMessage("已重新验证身份，请继续原验证码请求。");
+    } catch (error) { setMessage((error as Error).message); }
+    finally { setBusy(false); }
   }
   async function reconcile() {
     setBusy(true);
@@ -69,22 +93,32 @@ export function BindPhone({ token, user, close, saved }: {token: string; user: R
   const pending = sides.some(side => parts[side].unknown);
   return <GuardedDialog title={user.phone_verified ? "更换手机号" : user.phone_masked ? "验证手机号" : "绑定手机号"} onClose={close}
     description="请使用最近五分钟内验证过的管理会话。绑定成功后，该账号需要重新登录。"
-    dirty={sides.some(side => Boolean(parts[side].phone || parts[side].code))} busy={busy || pending || unknown}
-    footer={<>{unknown && retry && <Button disabled={busy} onClick={confirm}>继续同一绑定请求</Button>}<Button onClick={unknown ? reconcile : confirm}
-      disabled={busy || pending || (!unknown && sides.some(side => !parts[side].id || !/^\d{6}$/.test(parts[side].code)))}>
+    dirty={!!credential || sides.some(side => Boolean(parts[side].phone || parts[side].code))} busy={busy || pending || unknown}
+    footer={<>{unknown && retry && <Button disabled={busy || verify || pending} onClick={confirm}>继续同一绑定请求</Button>}<Button onClick={unknown ? reconcile : confirm}
+      disabled={busy || verify || pending || (!unknown && sides.some(side => !parts[side].id || !/^\d{6}$/.test(parts[side].code)))}>
       {unknown ? "核实绑定结果" : "确认绑定"}</Button></>}>
     {sides.map(side => {
       const part = parts[side], wait = Math.max(0, Math.ceil((part.until - now) / 1000));
       const label = side === "old" ? "原手机号" : "新手机号";
-      return <fieldset key={side} disabled={busy || unknown || (pending && !part.unknown)} className="grid gap-2 text-sm">
-        <label>{label}（+86）<Input type="tel" disabled={part.unknown} value={part.phone} maxLength={11}
-          onChange={e => update(side, {...blank(), phone: e.target.value.trim()})} /></label>
-        <label>{label}验证码<Input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={part.code}
-          disabled={part.unknown} onChange={e => update(side, {code: e.target.value})}/></label>
+      return <fieldset key={side} disabled={busy || verify || unknown || (pending && !part.unknown)} className="grid gap-2 text-sm">
+        <label className="admin-form-field"><span className="font-medium">{label}（+86）</span><span className="admin-form-control"><Input type="tel" disabled={part.unknown} value={part.phone} maxLength={11}
+          onChange={e => update(side, {...blank(), phone: e.target.value.trim()})} /></span></label>
+        <label className="admin-form-field"><span className="font-medium">{label}验证码</span><span className="admin-form-control"><Input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={part.code}
+          disabled={part.unknown} onChange={e => update(side, {code: e.target.value})}/></span></label>
         <Button variant="outline" disabled={!part.phone || wait > 0} onClick={() => send(side)}>
-          {part.unknown ? "核实同一发送请求" : wait ? wait + " 秒后重发" : "获取验证码"}</Button>
+          {wait ? wait + " 秒后重发" : part.unknown ? "核实同一发送请求" : "获取验证码"}</Button>
       </fieldset>;
     })}
+    {verify && <fieldset disabled={busy} className="grid gap-3 text-sm">
+      <p>当前管理会话需要重新验证身份，验证码和手机号会保留。</p>
+      <label className="admin-form-field"><span className="font-medium">验证方式</span><span className="admin-form-control"><SelectControl
+        aria-label="身份验证方式" value={verifyMethod} onValueChange={value => { setVerifyMethod(value as "password" | "token"); setCredential(""); }}>
+        <option value="password">当前密码</option><option value="token">管理 Token</option>
+      </SelectControl></span></label>
+      <label className="admin-form-field"><span className="font-medium">当前身份凭据</span><span className="admin-form-control"><Input
+        type="password" autoComplete="off" value={credential} onChange={event => setCredential(event.target.value)} /></span></label>
+      <Button disabled={!credential} onClick={reauthenticate}>验证身份</Button>
+    </fieldset>}
     {message && <p role="status" className="text-sm">{message}</p>}
   </GuardedDialog>;
 }

@@ -1,3 +1,4 @@
+import './ui-controls'
 // @vitest-environment jsdom
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -123,7 +124,7 @@ test("saving sends only changed fields, locks an unknown result and reconciles w
   await edit("用户名", "Updated"); await edit("邮箱", "");
   await click("保存");
   expect(writes).toEqual([{ revision: 2, username: "updated", email: "" }]);
-  await click("取消"); await click("Close");
+  await click("取消"); await click("关闭");
   expect(document.body.textContent).toContain("保存结果待核实");
   await click("核实保存结果");
   expect(setProfile).toHaveBeenLastCalledWith(saved);

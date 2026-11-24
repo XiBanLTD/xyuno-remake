@@ -227,7 +227,7 @@ export class AdminAuthService {
       state = delivery === 'rejected' ? 'failed' : delivery;
       await this.repo.finishSms(id, state);
     }
-    return { challenge_id: challenge.id, retry_after: 60, expires_at: challenge.expires_at,
+    return { challenge_id: challenge.id, retry_after: challenge.retry_after, expires_at: challenge.expires_at,
       ...(binding ? { delivery: state } : {}) };
   }
   async smsLogin(b: Record<string, unknown>, ip: string) {
@@ -373,7 +373,7 @@ export class AdminAuthService {
   }
   private recent(s: SessionRecord) {
     if (new Date(s.verified_at).getTime() < Date.now() - 5 * 60_000)
-      throw new ManagementFailure('forbidden', '请重新认证后再操作。');
+      throw new ManagementFailure('forbidden', '请重新认证后再操作。', 'reauth_required');
   }
   private async checkCredential(owner: string, b: Record<string, unknown>, ip: string) {
     await this.throttle('reauth', owner, 10);

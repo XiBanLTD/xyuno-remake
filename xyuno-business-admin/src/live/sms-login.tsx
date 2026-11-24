@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { LoginField } from "./login-field";
 import { authRequest } from "./admin-auth";
-import { object } from "./api";
+import { ApiError, object } from "./api";
 import { demoMode } from "../demo/mode";
 
 export function useSmsLogin(active: boolean) {
@@ -47,25 +48,33 @@ export function useSmsLogin(active: boolean) {
   async function send() {
     if (!enabled || sending || deadline > Date.now()) return;
     if (!/^1[3-9]\d{9}$/.test(normalized)) { setStatus("请输入有效的中国大陆手机号"); return; }
+    const unresolvedRequest = requests.current.get(normalized);
     setSending(true); setStatus(""); setChallenge(""); setCode("");
     try {
-      const requestId = requests.current.get(normalized) ?? crypto.randomUUID();
+      const requestId = unresolvedRequest ?? crypto.randomUUID();
       requests.current.set(normalized, requestId);
       const result = await authRequest("sms/challenges", "POST", undefined,
         { purpose: "login", phone: "+86" + normalized, request_id: requestId });
       if (typeof result.challenge_id !== "string" || !result.challenge_id ||
-          typeof result.retry_after !== "number" || !Number.isFinite(result.retry_after)) {
-        throw new Error("发码结果尚未确认，请重试获取验证码。");
+          typeof result.retry_after !== "number" || !Number.isFinite(result.retry_after) || result.retry_after < 0) {
+        throw new ApiError("发码结果尚未确认，请核实同一发送请求。", 200, "", {}, true);
       }
       setChallenge(result.challenge_id);
       setDeadline(Date.now() + result.retry_after * 1000);
       requests.current.delete(normalized);
-      setStatus(demoMode ? "本机演示验证码 246810，五分钟内有效。" : "如该手机号已绑定管理员，请查看短信。");
+      const feedback = demoMode ? "本机演示验证码 246810，五分钟内有效。" : "仅已绑定并验证的管理员手机号会收到验证码；未绑定请先用密码或 Token 登录后绑定。";
+      setStatus(demoMode ? feedback : "如该手机号已绑定管理员，请查看短信。");
+      toast.info(demoMode ? "演示验证码提醒" : "验证码发送提醒", { description: feedback });
     } catch (error) {
-      setStatus((error as Error).message);
+      const failure = error as ApiError;
+      if (!failure.uncertain && !unresolvedRequest) requests.current.delete(normalized);
+      const retry = Number(failure.retryAfter);
+      if (failure.status === 429 && Number.isFinite(retry) && retry > 0)
+        setDeadline(Date.now() + retry * 1000);
+      setStatus(failure.uncertain ? "未收到发送结果，请核实同一发送请求；不会重复发码。" : failure.message);
     } finally { setSending(false); }
   }
-  return { enabled, status, phone, changePhone, code, setCode, sending, seconds, send,
+  return { pending: requests.current.has(normalized), enabled, status, phone, changePhone, code, setCode, sending, seconds, send,
     credentials: enabled && challenge && /^\d{6}$/.test(code) ? { challenge_id: challenge, code } : undefined };
 }
 
@@ -77,7 +86,7 @@ export function SmsLoginFields({ sms, busy }: { sms: ReturnType<typeof useSmsLog
       maxLength={6} value={sms.code} onChange={e => sms.setCode(e.target.value)} className="pe-28"
       action={<Button type="button" variant="ghost" size="sm" className="absolute end-1.5 top-1/2 -translate-y-1/2 text-primary"
         disabled={!sms.enabled || sms.sending || sms.seconds > 0} onClick={sms.send}>
-        {sms.sending ? "发送中…" : sms.seconds ? sms.seconds + " 秒后重发" : "获取验证码"}
+        {sms.sending ? "发送中…" : sms.seconds ? sms.seconds + " 秒后重发" : sms.pending ? "核实发送请求" : "获取验证码"}
       </Button>} />
     <p id="sms-status" role="status" className="text-muted-foreground empty:hidden">{sms.status}</p>
   </fieldset>;

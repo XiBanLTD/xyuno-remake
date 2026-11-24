@@ -110,7 +110,7 @@ export function createManagementApp(bootstrap: BootstrapService, cleaner: Public
                 catch (error) {
                     if (error instanceof ManagementFailure) {
                         if(error.kind==='busy') res.setHeader('Retry-After','60');
-                        send(statuses[error.kind],{error:{code:error.kind==='unauthorized'?'invalid_credentials':error.kind,message:error.message}});
+                        send(statuses[error.kind],{error:{code:error.code??(error.kind==='unauthorized'?'invalid_credentials':error.kind),message:error.message}});
                     } else if (error instanceof RequestFailure || error instanceof SyntaxError || error instanceof URIError) throw error;
                     else send(503,{error:{code:'unavailable',message:'管理认证服务暂时不可用。'}});
                 }

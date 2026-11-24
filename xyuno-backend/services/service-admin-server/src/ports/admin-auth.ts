@@ -56,6 +56,7 @@ export interface SmsChallenge {
   revision: number | null;
 }
 export interface SmsReservation {
+  retry_after: number;
   id: string;
   expires_at: Date;
   fresh: boolean;
