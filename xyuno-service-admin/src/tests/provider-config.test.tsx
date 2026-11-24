@@ -64,6 +64,7 @@ it('binds the selected provider ID and excludes connections already owned by any
 
 it.each([
   ['接入 Qwen（阿里云百炼）','https://dashscope.aliyuncs.com/compatible-mode/v1'],
+  ['接入 Kimi','https://api.moonshot.cn/v1'],
   ['接入 DeepSeek','https://api.deepseek.com/v1'],
 ])('opens %s with an editable official endpoint and empty credential', async (title, url) => {
   await act(async () => root.render(<ModuleActions id="providers" data={{ items: [] }} onSaved={vi.fn()}/>))

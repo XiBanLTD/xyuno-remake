@@ -282,6 +282,32 @@ test('pilot tenant uses priced Qwen and DeepSeek routes alongside the legacy Lin
       assert.equal(lx.unit,'次');
       assert.equal(lx.balance,null);
 
+      await t.test('Kimi procurement binding attributes a request to its executing channel', async () => {
+        const kimiId='kimi-fixture';
+        await call('POST','/admin/v1/procurement',{id:kimiId,name:'Kimi 测试',vendor:'kimi',unit:'CNY',threshold:'5'},root);
+        const connection=await call('POST','/admin/v1/providers',{
+          name:'Kimi 测试连接',base_url:upstream+'/qwen/v1',api_key:'fixture-qwen',
+        },root);
+        await call('POST','/admin/v1/procurement/'+kimiId+'/connections',{provider_id:connection.id},root);
+        const route=await call('POST','/admin/v1/models',{id:'kimi:test',provider_id:connection.id,upstream_model:routes[0].upstream_model,
+          context_tokens:4096,output_tokens:32,output_parameter:routes[0].output_parameter,allowed_tenants:['tenant-a']},root);
+        await call('POST','/v1/chat/completions',chat(route.id));
+        const reads=await call('GET',base+'?channel=kimi',undefined,dealer);
+        assert.deepEqual(reads.items.map(row=>[row.model,row.channel]),[[route.id,'kimi']]);
+        assert.equal(Number((await report()).find(row=>row.id===kimiId).calls),1);
+        const modelPath='/admin/v1/models/'+encodeURIComponent(route.id);
+        const disable={enabled:false,revision:route.revision};
+        await call('PATCH',modelPath,disable,{...dealer,status:403,code:'permission_denied'});
+        await call('PATCH',modelPath,{...disable,revision:Number(route.revision)+1},{...root,status:409,code:'revision_conflict'});
+        await call('PATCH',modelPath,disable,root);
+        assert.ok(!(await list('alice')).includes(route.id));
+        await call('POST','/v1/chat/completions',chat(route.id),{status:403,code:'model_not_available'});
+        const history=await call('GET',base+'?channel=kimi',undefined,dealer);
+        assert.deepEqual(history.items.map(row=>row.id),reads.items.map(row=>row.id));
+        assert.ok((await list('alice')).includes(lingxin));
+
+      });
+
       await t.test('business reads show authorized channels and preserve channel at execution time', async () => {
         const pricesPath='/admin/v1/product/prices';
         const newRoute={id:'deepseek-via-bailian',provider_id:provider.id,upstream_model:routes[0].upstream_model,

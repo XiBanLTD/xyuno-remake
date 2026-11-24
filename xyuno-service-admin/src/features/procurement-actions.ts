@@ -8,8 +8,8 @@ export function procurementActions(module: string, row?: RecordValue, day?: stri
   })
   if (!row) return module === 'procurement' ? [form('新建采购账户','/procurement',[
     field('id','账户编号'),field('name','名称'),
-    {...field('vendor','供应商','qwen'),kind:'select',options:['qwen','deepseek','lingxin'],
-      optionLabels:{qwen:'Qwen（阿里云百炼）',deepseek:'DeepSeek（官方直连）',lingxin:'阿里灵芯（ali-lingxin 网关）'}},
+    {...field('vendor','供应商','qwen'),kind:'select',options:['qwen','deepseek','lingxin','kimi'],
+      optionLabels:{kimi:'Kimi（月之暗面）',qwen:'Qwen（阿里云百炼）',deepseek:'DeepSeek（官方直连）',lingxin:'阿里灵芯（ali-lingxin 网关）'}},
     {...field('unit','结算单位','CNY'),kind:'select',options:['CNY','USD','次']},
     field('threshold','低余额阈值'),
   ])] : []

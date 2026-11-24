@@ -44,7 +44,7 @@ export class Procurement {
                 const key=text(body.id,'id',100,true);
                 requireValue(/^[A-Za-z0-9_-]+$/.test(key) && key!=='operations','invalid_id','采购账户编号无效。');
                 const vendor = body.vendor === 'ali-lingxin' ? 'lingxin' : String(body.vendor);
-                requireValue(['qwen','deepseek','lingxin'].includes(vendor),'invalid_vendor','请选择供应商。');
+                requireValue(['qwen','deepseek','lingxin','kimi'].includes(vendor),'invalid_vendor','请选择供应商。');
                 requireValue(['CNY','USD','次'].includes(String(body.unit)) && (body.unit!=='次'||vendor==='lingxin'),'invalid_unit','请选择适用单位。');
                 requireValue(await repo.create(key,text(body.name,'name',100,true),vendor,String(body.unit),validAmount(body.threshold)), 'account_exists','该编号或灵芯网关已有采购账户。','conflict');
             } else {

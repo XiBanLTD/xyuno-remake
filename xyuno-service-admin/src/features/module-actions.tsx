@@ -12,6 +12,7 @@ const strings=(v:unknown):string[]=>Array.isArray(v)?v.map(String):[]
 import {procurementActions} from './procurement-actions'
 const directProviders = [
   {name:'Qwen（阿里云百炼）',baseUrl:'https://dashscope.aliyuncs.com/compatible-mode/v1',hint:'预填北京地域地址；其他地域请使用与 API Key 匹配的兼容地址。'},
+  {name:'Kimi',baseUrl:'https://api.moonshot.cn/v1',hint:'使用 Kimi 开放平台的 API Key。'},
   {name:'DeepSeek',baseUrl:'https://api.deepseek.com/v1',hint:'使用 DeepSeek 官方账户的 API Key。'},
 ]
 function technical(id:string,row?:RecordValue,preset?:typeof directProviders[number]):Command {
