@@ -1,0 +1,14 @@
+.rdp-root.admin-calendar {
+  --rdp-accent-color: var(--primary);
+  --rdp-today-color: var(--primary);
+  --rdp-accent-background-color: var(--accent);
+  --rdp-day-height: 2rem;
+  --rdp-day-width: 2rem;
+  --rdp-day_button-height: 2rem;
+  --rdp-day_button-width: 2rem;
+  --rdp-day_button-border-radius: var(--radius);
+  font-size: .875rem;
+}
+.admin-calendar .rdp-day_button:hover { background: var(--accent); }
+.admin-calendar .rdp-selected .rdp-day_button { background: var(--primary); color: var(--primary-foreground); }
+.admin-calendar .rdp-month_caption { font-size: .9375rem; }
