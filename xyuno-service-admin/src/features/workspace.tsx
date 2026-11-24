@@ -1,3 +1,6 @@
+import { Checkbox } from '@/components/ui/checkbox'
+import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
+import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { displayChinaTime } from "@/lib/utils";
 import { Workbench } from "./workbench";
 import { BoardCharts } from "./board-charts";
@@ -92,6 +95,8 @@ export function Workspace({ dashboard }: { dashboard: boolean }) {
   useEffect(() => {
     setSummary(undefined);
     setAudit(undefined);
+  }, [platform, from, end, compare, validation]);
+  useEffect(() => {
     setAuditError("");
     if (!platform || validation) {
       setAuditLoading(false);
@@ -109,7 +114,7 @@ export function Workspace({ dashboard }: { dashboard: boolean }) {
       .request<AuditSummary>("/audit?" + params, undefined, abort.signal)
       .then((result) => {
         if (abort.signal.aborted) return;
-        setSummary(result);
+
         return platform.request<AuditPageData>(
           "/audit?" +
             new URLSearchParams({
@@ -120,14 +125,14 @@ export function Workspace({ dashboard }: { dashboard: boolean }) {
             }),
           undefined,
           abort.signal,
-        );
+        ).then(page => ({page,result}));
       })
       .then(
         (page) => {
-          if (!abort.signal.aborted && page) setAudit(page.items);
+          if (!abort.signal.aborted && page) { setSummary(page.result); setAudit(page.page.items); }
         },
         (error) => {
-          if (!abort.signal.aborted) setAuditError(error.message);
+          if (!abort.signal.aborted) { if ([401,403].includes(error.status)) { setSummary(undefined); setAudit(undefined); } setAuditError(error.message); }
         },
       )
       .finally(() => {
@@ -140,10 +145,14 @@ export function Workspace({ dashboard }: { dashboard: boolean }) {
   const [readAt, setReadAt] = useState("");
   useEffect(() => {
     setData({});
-    setErrors({});
     setReadAt("");
+  }, [platform,root]);
+  const [resourceBusy,setResourceBusy] = useState(false);
+  useEffect(() => {
+    setErrors({});
     if (!platform) return;
     const abort = new AbortController();
+    setResourceBusy(true);
     const paths = root
       ? ["access", "licenses", "apps", "benchmark"]
       : ["access"];
@@ -158,6 +167,7 @@ export function Workspace({ dashboard }: { dashboard: boolean }) {
           if (!abort.signal.aborted)
             setData((current) => ({ ...current, [key]: result }));
         } catch (e) {
+          if (!abort.signal.aborted && [401,403].includes((e as {status?:number}).status ?? 0)) setData(current => { const next = {...current}; delete next[key]; return next; });
           if (!abort.signal.aborted)
             setErrors((current) => ({
               ...current,
@@ -166,6 +176,7 @@ export function Workspace({ dashboard }: { dashboard: boolean }) {
         }
       }),
     ).then(() => {
+      if (!abort.signal.aborted) setResourceBusy(false);
       if (!abort.signal.aborted)
         setReadAt(new Date().toLocaleTimeString("zh-CN"));
     });
@@ -179,10 +190,10 @@ export function Workspace({ dashboard }: { dashboard: boolean }) {
     key === "audit"
       ? validation ||
         auditError ||
-        (auditLoading ? "正在读取…" : "暂无操作记录")
+        (auditLoading ? <DeferredLoading>正在读取…</DeferredLoading> : "暂无操作记录")
       : preview
         ? "登录后读取"
-        : errors[key] || (data[key] ? "此快照缺少数据" : "正在读取…");
+        : errors[key] || (data[key] ? "此快照缺少数据" : <DeferredLoading>正在读取…</DeferredLoading>);
   const metrics = [
     {
       title: "代理商",
@@ -266,7 +277,7 @@ export function Workspace({ dashboard }: { dashboard: boolean }) {
           <Button
             size="sm"
             variant="outline"
-            disabled={preview || auditLoading || !readAt}
+            disabled={preview || auditLoading || resourceBusy || !readAt}
             onClick={() => setRefresh((v) => v + 1)}
           >
             刷新数据
@@ -294,43 +305,22 @@ export function Workspace({ dashboard }: { dashboard: boolean }) {
                 </button>
               ))}
             </div>
-            <label className="text-xs">
-              开始日期{" "}
-              <input
-                aria-label="开始日期"
-                type="date"
-                value={from}
-                max={end}
-                onInput={(e) => {
-                  const date = e.currentTarget.value;
-                  if (date) changeRange(date, end);
-                }}
-              />
-            </label>
-            <label className="text-xs">
-              结束日期{" "}
-              <input
-                aria-label="结束日期"
-                type="date"
-                value={end}
-                max={chinaDay(Date.now())}
-                onInput={(e) => {
-                  const date = e.currentTarget.value;
-                  if (date) changeRange(from, date);
-                }}
-              />
-            </label>
+            <DatePicker label="开始日期" value={from} max={end} required
+              onChange={date => changeRange(date, end)} />
+            <DatePicker label="结束日期" value={end} max={chinaDay(Date.now())} required
+              onChange={date => changeRange(from, date)} />
             <label className="flex items-center gap-2 text-xs">
-              <input
-                type="checkbox"
+              <Checkbox
+
                 checked={compare}
-                onChange={(e) => setCompare(e.target.checked)}
+                onCheckedChange={(e) => setCompare((e === true))}
               />
               对比前一周期
             </label>
           </div>
         }
       </section>
+      {(auditError && summary || Object.keys(errors).some(key => data[key])) && <p role="alert">部分数据刷新失败。{[auditError, ...Object.values(errors)].filter(Boolean).join(" · ")}</p>}
       <BoardCharts
         summary={
           !validation && summary?.from === from && summary.to === end
@@ -340,7 +330,7 @@ export function Workspace({ dashboard }: { dashboard: boolean }) {
         apps={apps}
         devices={devices}
         compare={compare}
-        loading={auditLoading}
+        loading={auditLoading && !summary}
         error={validation || auditError}
       />
       <h2 className="text-sm font-semibold">当前资源快照</h2>
@@ -487,7 +477,7 @@ export function Workspace({ dashboard }: { dashboard: boolean }) {
                     </div>
                   ))
                 : "暂无操作记录"
-              : auditError || (auditLoading ? "正在读取…" : "暂无操作记录")}
+              : auditError || (auditLoading ? <DeferredLoading>正在读取…</DeferredLoading> : "暂无操作记录")}
         </CardContent>
       </Card>
     </div>

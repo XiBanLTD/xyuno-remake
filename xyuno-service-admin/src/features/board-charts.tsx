@@ -1,3 +1,5 @@
+import { SelectControl } from '@xinyuzhou/admin-ui'
+import { Checkbox } from '@/components/ui/checkbox'
 import { cardScroll } from "@/components/ui/table";
 import { useState } from "react";
 import {
@@ -172,10 +174,10 @@ export function BoardCharts({
           {summary.from} — {summary.to} · 共 {summary.total.toLocaleString()} 条
         </span>
         <label>
-          <input
-            type="checkbox"
+          <Checkbox
+
             checked={linked}
-            onChange={(e) => setLinked(e.target.checked)}
+            onCheckedChange={(e) => setLinked((e === true))}
           />{" "}
           联动悬停
         </label>
@@ -299,14 +301,14 @@ export function BoardCharts({
               <h2>管理对象操作排行</h2>
               <p>所选日期 · 全部 {ranking.length} 个对象</p>
             </div>
-            <select
+            <SelectControl
               aria-label="操作排行排序"
               value={ascending ? "asc" : "desc"}
-              onChange={(e) => setAscending(e.target.value === "asc")}
+              onValueChange={(e) => setAscending(e === "asc")}
             >
               <option value="desc">降序</option>
               <option value="asc">升序</option>
-            </select>
+            </SelectControl>
           </header>
           <div className={cardScroll + " board-ranking-list"}>
             {ranking.map((row, i) => (

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Root as RadioGroup, Item as RadioItem } from '@radix-ui/react-radio-group'
 import { Moon, Sun } from 'lucide-react'
 import { IconThemeDark } from '@/assets/custom/icon-theme-dark'
 import { IconThemeLight } from '@/assets/custom/icon-theme-light'
@@ -28,16 +29,14 @@ export function ThemeSwitch() {
       <RightDrawer open={open} onClose={() => setOpen(false)} title="外观设置" description="主题选择会立即生效，并保存在当前浏览器。">
         <fieldset>
           <legend className="mb-3 text-sm font-medium">界面主题</legend>
-          <div className="grid grid-cols-3 gap-2">
+          <RadioGroup value={theme} onValueChange={value => setTheme(value as typeof theme)} aria-label="界面主题" className="grid grid-cols-3 gap-2">
             {themes.map(({ value, label, Preview }) => (
-              <label key={value} className="flex cursor-pointer flex-col gap-2 rounded-lg border bg-card p-2 text-center text-sm has-checked:border-primary has-checked:bg-accent has-checked:text-accent-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring">
-                <input className="sr-only" type="radio" name="service-theme" value={value}
-                  checked={theme === value} onChange={() => setTheme(value)} />
+              <RadioItem key={value} value={value} className="flex cursor-pointer flex-col gap-2 rounded-lg border bg-card p-2 text-center text-sm data-[state=checked]:border-primary data-[state=checked]:bg-accent data-[state=checked]:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring">
                 <Preview aria-hidden="true" className="w-full rounded" />
                 {label}
-              </label>
+              </RadioItem>
             ))}
-          </div>
+          </RadioGroup>
         </fieldset>
       </RightDrawer>
     </>

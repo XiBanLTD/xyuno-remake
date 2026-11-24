@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 export function Workbench({
   queues,
@@ -11,7 +12,7 @@ export function Workbench({
     count: number | undefined;
     key: string;
   }[];
-  unavailable: (key: string) => string;
+  unavailable: (key: string) => ReactNode;
   root: boolean;
   periodSearch: Record<string, string | undefined>;
 }) {
