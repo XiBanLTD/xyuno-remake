@@ -1,3 +1,4 @@
+import {accountCreditGrantPath,handleCreditOrder,legacyCreditReceipt,mayGrantAccountCredit} from './account-credit-grant.js';
 import {operationFilters,selected} from './operation-filters.js';
 import {operationSortFields} from '@xinyuzhou/contracts/operation-sort';
 import {readListSort,sortedPage,sortCursor,type ListSort} from '../list-sort.js';
@@ -49,6 +50,11 @@ export class ProductAdminOperations {
         const tenant = operator(actor), query = suppliedQuery;
         const request = { actor, method, path, body, query, tenant, expectedCaseAttempt };
         return this.unit.transaction(async (c) => {
+            const legacyGrant=accountCreditGrantPath.exec(path);
+            if(method==='GET' && legacyGrant?.[2])
+                return legacyCreditReceipt(c,actor,tenant,legacyGrant[1],legacyGrant[2],query.check_reuse==='1');
+            if(method==='POST' && (path==='/internal/v1/credit-grant-orders/execute' || path==='/internal/v1/credit-grant-orders/receipt'))
+                return handleCreditOrder(c,actor,tenant,body,path.endsWith('/receipt'));
             if (method === 'GET') {
                 const result = await this.adminRead(c, request);
                 if (path.startsWith('/dashboard') && actor.role === 'superadmin' && query.tenant_id)
@@ -235,8 +241,10 @@ export class ProductAdminOperations {
                 account: {
                     id: account.id,
                     tenant_id: account.tenant_id,
+                    upstream_user_id: account.upstream_user_id,
                     display: account.display,
                 },
+                can_grant:mayGrantAccountCredit(actor) && account.product_status==='active',
                 wallet,
                 ledger,
                 executions: page(rows, limit),

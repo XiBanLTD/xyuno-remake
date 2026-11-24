@@ -125,7 +125,7 @@ function ModulePage() {
     return <InvitePolicyPage key={tenant} tenant={tenant} />;
   }
   if (id === "overview") return <Workbench />;
-  if (id === "workflows") return <WorkflowPage key={JSON.stringify([search.domain, search.source])} initialDomain={typeof search.domain === "string" ? search.domain : ""} initialSource={typeof search.source === "string" ? search.source : ""} />;
+  if (id === "workflows") return <WorkflowPage key={JSON.stringify([search.domain, search.source, search.tenant_id])} creditTenant={search.source === "credit_grant" && typeof search.tenant_id === "string" ? search.tenant_id : ""} initialDomain={typeof search.domain === "string" ? search.domain : ""} initialSource={typeof search.source === "string" ? search.source : ""} />;
   if (id === "work-orders") return <WorkOrdersPage />;
   if (id === "data-statistics") return <DataStatisticsPage />;
   if (id === "accounts") return <AccountsPage />;

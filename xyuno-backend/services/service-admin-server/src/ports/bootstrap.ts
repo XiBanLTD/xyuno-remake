@@ -21,6 +21,8 @@ export interface BootstrapConfiguration {
     clientUrl: string;
     promptVariable: string;
     configuredSnCount: number;
+    /** Exact management account IDs allowed to grant sandbox credits within their tenant. */
+    creditGrantOperatorIds?: readonly string[];
 }
 export interface PublicResponseCleaner {
     clean(value: unknown): unknown;

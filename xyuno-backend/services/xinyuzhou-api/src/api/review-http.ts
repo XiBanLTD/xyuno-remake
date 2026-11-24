@@ -1,6 +1,7 @@
 import express from 'express';
+import { accountCreditGrantPermission, type CreditOrder } from '../business/product/account-credit-grant.js';
 import { createServer } from 'node:http';
-import { timingSafeEqual } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { accessLog } from './middleware/access-log.js';
 import { BusinessError } from './errors.js';
 import { ownsHttpPath } from './route-policy.js';
@@ -25,7 +26,7 @@ type Actor = AdminRequest['actor'] & { permissions?: unknown; capabilities?: unk
 // Forward only grants enforced by Client actions.
 function delegatedGrants(value:unknown):string[]|undefined {
     if(!Array.isArray(value)) return;
-    const grants=['product.push_weight.write','product.account.suspend','product.account.sk.manage'].filter(grant=>value.includes(grant));
+    const grants=['product.push_weight.write','product.account.suspend','product.account.sk.manage', accountCreditGrantPermission].filter(grant=>value.includes(grant));
     return grants.length?grants:undefined;
 }
 function delegate(actor: Actor, path: string) {
@@ -61,14 +62,37 @@ export function delegatedActor(encoded: string | undefined, path: string): Actor
 
 export const caseDecisionPath = /^\/admin\/v1\/product\/(?:(?:reviews|creators|participations|withdrawals|tickets)\/[^/]+\/decision|reports\/[^/]+\/resolve)\/?$/;
 
+const creditPrefix = '/internal/v1/credit-grant-orders/';
+type CreditMode = 'execute'|'receipt';
+function creditSignature(secret:string, path:string, principal:string, body:unknown) {
+    return createHmac('sha256',secret).update(JSON.stringify(['xyuno:business-credit-order:v1','POST',path,principal,body])).digest('hex');
+}
+export async function forwardCreditOrder(peer:AdminPeer|undefined,caseArchiveToken:string|undefined,actor:Actor,
+    order:CreditOrder,mode:CreditMode,parentRequestId?:string) {
+    if(!peer || !caseArchiveToken || Buffer.byteLength(caseArchiveToken)<32 || peer.token===caseArchiveToken)
+        throw new BusinessError(503,'case_archive_required','积分审核服务尚未配置。');
+    const path=creditPrefix+mode;
+    const principal=Buffer.from(JSON.stringify(delegate(actor,path))).toString('base64url');
+    const reply = await sendAdmin(peer,{actor,path,method:'POST',url:new URL(path,peer.origin),body:order,requestId:undefined,parentRequestId},
+        new URL(path,peer.origin),false,principal,creditSignature(caseArchiveToken,path,principal,order));
+    if (mode === 'receipt' && reply?.found === false) return reply;
+    const receipt = mode === 'receipt' && reply?.found === true ? reply.result : mode === 'execute' ? reply : undefined;
+    if (!receipt || !Number.isSafeInteger(receipt.entry_id) || receipt.entry_id <= 0 ||
+        !Object.entries(order).every(([field,value]) => receipt[field] === value))
+        throw new BusinessError(502,'invalid_credit_receipt','积分入账回执与审批工单不一致，结果待核实。');
+    return reply;
+}
 export async function forwardAdmin(peer: AdminPeer | undefined, input: AdminRequest) {
-    const { actor, method, path, body, requestId, url } = input;
+    const { actor, method, path, url } = input;
     if (!ownsHttpPath('business-admin', path)) throw new BusinessError(404, 'not_found', '接口不存在。');
     const review = reviewRoute(method, path);
     if (!peer) throw new BusinessError(503, review ? 'review_service_unavailable' : 'admin_service_unavailable', '运营服务尚未配置。');
     const target = new URL(review ? internalReviews + path.slice(reviewPrefix.length) : internalOperations + path.slice(publicPrefix.length), peer.origin);
     target.search = url.search;
-    const principal = Buffer.from(JSON.stringify(delegate(actor, path))).toString('base64url');
+    return sendAdmin(peer,input,target,review,Buffer.from(JSON.stringify(delegate(actor,path))).toString('base64url'));
+}
+async function sendAdmin(peer:AdminPeer,input:AdminRequest,target:URL,review:boolean,principal:string,creditProof?:string) {
+    const {method,body,requestId}=input;
     let response: Response;
     let payload: string;
     try {
@@ -76,6 +100,7 @@ export async function forwardAdmin(peer: AdminPeer | undefined, input: AdminRequ
             method, redirect: 'error', signal: AbortSignal.timeout(peer.timeoutMs ?? 5000),
             headers: {
                 Authorization: 'Bearer ' + peer.token, 'X-Review-Actor': principal,
+                ...(creditProof ? {'X-Credit-Order-Proof':creditProof} : {}),
                 ...(input.replayOnly ? {'X-Case-Replay-Only':'1'} : {}),
                 ...(input.expectedCaseAttempt ? {'X-Case-Attempt':input.expectedCaseAttempt} : {}), 'Content-Type': 'application/json',
                 ...(input.parentRequestId ? {'X-Parent-Request-Id': input.parentRequestId} : {}),
@@ -113,7 +138,7 @@ export async function lookupAdminReplay(peer: AdminPeer|undefined,input: AdminRe
 }
 
 export function adminListener(token: string, handle: (input: AdminRequest) => Promise<unknown>,
-    archiveEnabled = false, attach?: (app: express.Express) => void, generationIngress?: (app:express.Express)=>void) {
+    archiveEnabled = false, attach?: (app: express.Express) => void, generationIngress?: (app:express.Express)=>void, creditOrderSecret?:string) {
     if (Buffer.byteLength(token) < 32) throw Error('Internal service token must contain at least 32 bytes');
     const expected = Buffer.from('Bearer ' + token);
     const app = express();
@@ -130,12 +155,22 @@ export function adminListener(token: string, handle: (input: AdminRequest) => Pr
         if (parent && /^[0-9a-f-]{36}$/i.test(parent)) res.locals.parentRequestId = parent;
         next();
     });
+    app.post('/internal/v1/communication-check', (_req,res)=>res.set('Cache-Control','no-store').json({code:'ok',data:{service:'client',protocol:'mtls-proxy-v1'},message:'成功'}));
     app.use(express.json({limit:'15mb',strict:false}));
     attach?.(app);
     app.use(async (req, res) => {
         try {
             const url = new URL(req.url, 'http://internal');
-            const path = externalPath(url.pathname, req.method);
+            let path:string;
+            if(url.pathname===creditPrefix+'execute' || url.pathname===creditPrefix+'receipt') {
+                if(req.method!=='POST' || !creditOrderSecret || creditOrderSecret===token || Buffer.byteLength(creditOrderSecret)<32)
+                    throw new BusinessError(403,'credit_approval_required','需要独立的工单审批授权。');
+                const proof=req.get('X-Credit-Order-Proof') || '';
+                const expected=creditSignature(creditOrderSecret,url.pathname,req.get('X-Review-Actor')||'',req.body);
+                if(!/^[a-f0-9]{64}$/.test(proof) || !timingSafeEqual(Buffer.from(expected,'hex'),Buffer.from(proof,'hex')))
+                    throw new BusinessError(403,'credit_approval_required','工单审批授权无效。');
+                path=url.pathname;
+            } else path=externalPath(url.pathname, req.method);
             if (/^\/admin\/v1\/product\/accounts\/[^/]+\/sk\/?$/.test(path)) res.setHeader('Cache-Control','private, no-store');
             url.pathname = path;
             const actor = delegatedActor(req.get('X-Review-Actor'), path);

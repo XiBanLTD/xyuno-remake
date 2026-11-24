@@ -1,6 +1,7 @@
 import { PgWorkflowStore } from '../data/cases/workflows.js';
 import { WorkflowService } from '../business/cases/workflows.js';
 import { supportReviewAdmin, supportReviewPath } from '../api/cases/support.js';
+import { creditApplication, creditApplicationPath } from '../api/cases/credit-grants.js';
 import { workflowAdmin,isWorkflowPath } from '../api/cases/workflows.js';
 import { reviewerDirectory } from '../infrastructure/auth/workflow-reviewers.js';
 import { PgCaseStore } from '../data/cases/repository.js';
@@ -42,10 +43,11 @@ export function createBusinessAdmin(
     void ready.catch(() => {});
     const ingress = createAdminIngress(createAdminAuthorization(management), registrationAppId,
         input => {
+            if(creditApplicationPath.test(input.path)) return creditApplication(workflows,peer,input);
             if(supportReviewPath(input)) return supportReviewAdmin(workflows,peer,input);
             if(isWorkflowPath(input.path)){
                 if(!cases || !workflows) throw new BusinessError(503,'case_archive_required','工单流程需要先启用案卷归档。');
-                return workflowAdmin(workflows,cases,peer,input,reviewerDirectory(management,input.operatorAuthorization,input.actor));
+                return workflowAdmin(workflows,cases,peer,input,reviewerDirectory(management,input.operatorAuthorization,input.actor),caseArchiveToken);
             }
             if(!cases && ['POST','PATCH'].includes(input.method) &&
                 /^\/admin\/v1\/product\/(?:(?:creators|reviews)\/[^/]+\/decision|reports\/[^/]+\/resolve)\/?$/.test(input.path))

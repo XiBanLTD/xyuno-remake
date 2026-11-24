@@ -1,3 +1,5 @@
+import { SelectControl } from '@xinyuzhou/admin-ui'
+import { Checkbox } from '@/components/ui/checkbox'
 import { ListPagination, useListPaging } from "../list-pagination";
 import { useState } from "react";
 import { WorkflowDialog } from "./dialog";
@@ -16,16 +18,16 @@ import { CheckEditor, defaultChecks, readChecks } from "./checklist";
 
 const workflowPath = "product/workflows";
 const reportActions = ["none", "hide", "suspend", "hide_suspend", "reject_review"];
-const approvalActions: Record<string, string> = { generation: "release", publication: "publish", creator: "approve", report: "hide", support: "resolve" };
+const approvalActions: Record<string, string> = { generation: "release", publication: "publish", creator: "approve", report: "hide", support: "resolve", credit_grant: "grant_credit" };
 const initialActions = (source: string) => [approvalActions[source]];
 function toggle(values: string[], value: string) {
   return values.includes(value) ? values.filter(v => v !== value) : [...values, value];
 }
 
-function Editor({ item, actor, tenantDefault, canSuspend, close, saved }: {
-  item?: Row; actor: string; tenantDefault: string; canSuspend: boolean; close: () => void; saved: () => void;
+function Editor({ item, actor, tenantDefault, preferredSource, canSuspend, close, saved }: {
+  item?: Row; actor: string; tenantDefault: string; preferredSource: string; canSuspend: boolean; close: () => void; saved: () => void;
 }) {
-  const base = object(item?.draft), startSource = str(item?.source) || "generation";
+  const base = object(item?.draft), startSource = str(item?.source) || preferredSource || "generation";
   const [source, setSource] = useState(startSource);
   const tenant = str(item?.tenant_id) || tenantDefault;
   const [name, setName] = useState(str(base.name) || sourceNames[startSource]), [reviewers, setReviewers] = useState(strings(base.reviewers));
@@ -48,21 +50,22 @@ function Editor({ item, actor, tenantDefault, canSuspend, close, saved }: {
       e.preventDefault();
       if (!config.name || !tenant.trim() || checks.some(c => !c.title.trim())) return;
       const path = item ? workflowPath + "/" + encodeURIComponent(str(item.id)) + "/draft" : workflowPath;
-      command.submit(path, item ? { revision: item.revision, config } : { domain: ["report", "creator", "support"].includes(source) ? source : "review", source, config });
+      command.submit(path, item ? { revision: item.revision, config } : { ...(source === "credit_grant" ? {tenant_id:tenant} : {}), domain: ["report", "creator", "support", "credit_grant"].includes(source) ? source : "review", source, config });
     }}>
       <fieldset disabled={command.locked} className="grid gap-4 text-sm">
-        <label className="grid gap-1">来源业务<select className={selectClass} disabled={!!item} value={source} onChange={e => changeSource(e.target.value)}>
-          {Object.entries(sourceNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+        <label className="admin-form-field"><span className="font-medium">来源业务</span><span className="admin-form-control grid gap-1.5"><SelectControl className={selectClass} disabled={!!item || preferredSource === "credit_grant"} value={source} onValueChange={e => changeSource(e)}>
+          {Object.entries(sourceNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</SelectControl></span></label>
+        {source === "credit_grant" && tenant && <p>流程所属租户　{tenant}</p>}
         {!tenant && <p role="alert" className="text-destructive">无法确定新流程的归属。请使用有明确归属的管理账号创建流程。</p>}
-        <label className="grid gap-1">流程名称<Input required maxLength={80} value={name} onChange={e => setName(e.target.value)} /></label>
+        <label className="admin-form-field"><span className="font-medium">流程名称</span><span className="admin-form-control grid gap-1.5"><Input required maxLength={80} value={name} onChange={e => setName(e.target.value)} /></span></label>
         <section className="grid gap-2 rounded-lg border p-3"><h3 className="font-semibold">审核人员</h3>
           <ReviewerPicker selected={reviewers} set={setReviewers} actor={actor} tenant={tenant.trim()} />
           <p className="text-xs text-muted-foreground">{reviewers.length === 1 ? "新工单将直接分配给此人。" : "选择多人后，由其中一人领取工单。"}</p></section>
         <CheckEditor checks={checks} set={setChecks} />
         <section className="grid gap-2 rounded-lg border p-3"><h3 className="font-semibold">{source === "report" ? "举报成立后的可选处置" : "审核通过后的动作"}</h3>
-          {source === "report" ? reportActions.map(a => <label key={a} className="flex items-center gap-2"><input type="checkbox" checked={actions.includes(a)}
-            disabled={a.includes("suspend") && !canSuspend} onChange={() => setActions(toggle(actions, a))} />{actionNames[a]}</label>) : <p>{approve}</p>}
-          <label className="mt-1 grid gap-1">快捷原因（每行一条）<Textarea value={reasonText} onChange={e => setReasonText(e.target.value)} /></label></section>
+          {source === "report" ? reportActions.map(a => <label key={a} className="flex items-center gap-2"><Checkbox  checked={actions.includes(a)}
+            disabled={a.includes("suspend") && !canSuspend} onCheckedChange={() => setActions(toggle(actions, a))} />{actionNames[a]}</label>) : <p>{approve}</p>}
+          <label className="admin-form-field mt-1"><span className="font-medium">快捷原因（每行一条）</span><span className="admin-form-control grid gap-1.5"><Textarea value={reasonText} onChange={e => setReasonText(e.target.value)} /></span></label></section>
         <section className="rounded-lg bg-muted/50 p-3"><h3 className="font-semibold">流程预览</h3>
           <p className="mt-1">案卷归档 → {reviewers.length > 1 ? "候选人员领取" : "分配审核人员"} → 人工决定</p>
           <p>{source === "report" ? "成立" : "通过"} → {approve || "待选择处置"}</p>
@@ -106,7 +109,7 @@ function ConfigSummary({ item }: { item: Row }) {
   </div>;
 }
 
-export function WorkflowPage({ initialDomain = "", initialSource = "" }: { initialDomain?: string; initialSource?: string }) {
+export function WorkflowPage({ initialDomain = "", initialSource = "", creditTenant = "" }: { initialDomain?: string; initialSource?: string; creditTenant?: string }) {
   const [viewing, setViewing] = useState<Row>();
   const [scope, setScope] = useState(() => {
     if (Object.hasOwn(sourceNames, initialSource)) return "source:" + initialSource;
@@ -114,26 +117,28 @@ export function WorkflowPage({ initialDomain = "", initialSource = "" }: { initi
   });
   const paging = useListPaging(scope);
   const [editing, setEditing] = useState<Row | "new">(), [change, setChange] = useState<{ item: Row; operation: "publish" | "disable" }>();
-  const { page, error, refresh } = useResource(workflowPath + "?" + new URLSearchParams({ cursor: paging.cursor, limit: String(paging.pageSize) }));
+  const { page, error, refresh, loading } = useResource(workflowPath + "?" + new URLSearchParams({ cursor: paging.cursor, limit: String(paging.pageSize) }));
   const items = rows(page?.items), canManage = page?.can_manage === true;
   const [scopeKind, selected] = scope.split(":");
-  const visible = items.filter(row => scopeKind === "source" ? row.source === selected : sourceMatchesDomain(str(row.source), selected));
+  const visible = items.filter(row => (!creditTenant || selected !== "credit_grant" || row.tenant_id === creditTenant) &&
+    (scopeKind === "source" ? row.source === selected : sourceMatchesDomain(str(row.source), selected)));
   const saved = () => { setChange(undefined); setEditing(undefined); refresh(); };
   return <><ListPage description="按工单来源管理流程草稿和已发布版本。"
       actions={canManage && <Button onClick={() => setEditing("new")}>新建流程</Button>}
-    pagination={page && <ListPagination page={paging.page} pageSize={paging.pageSize} onPageSizeChange={paging.setPageSize}
+    pagination={page && <ListPagination page={paging.page} lastVisitedPage={paging.lastVisitedPage} onPageChange={paging.goToPage} pageSize={paging.pageSize} onPageSizeChange={paging.setPageSize}
         hasPrevious={paging.hasPrevious} onPrevious={paging.previous}
         hasNext={!!page.next_cursor} onNext={() => paging.next(str(page.next_cursor))}
         count={items.length} total={typeof page.total === "number" ? page.total : undefined} />}
-    filters={<ListToolbar embedded refresh={refresh} loading={!page && !error}>
+    filters={<ListToolbar embedded refresh={refresh} loading={loading}>
       <FilterField label="本页流程分类">
-        <select className={selectClass} value={scope} onChange={e => setScope(e.target.value)}><option value="">全部类型与来源</option>
+        <SelectControl className={selectClass} value={scope} onValueChange={e => setScope(e)}><option value="">全部类型与来源</option>
           <optgroup label="工单类型">{Object.entries(domainNames).map(([id, label]) => <option key={id} value={"domain:" + id}>{label}</option>)}</optgroup>
           <optgroup label="业务来源">{Object.entries(sourceNames).map(([id, label]) => <option key={id} value={"source:" + id}>{label}</option>)}</optgroup>
-        </select>
+        </SelectControl>
       </FilterField>
     </ListToolbar>}>
-      {!page ? <ReadFeedback error={error} refresh={refresh} /> :
+      {page && error && <ReadFeedback error={error} refresh={refresh} />}
+    {!page ? <ReadFeedback error={error} refresh={refresh} /> :
       !items.length ? <ListEmpty title="暂无流程" description="发布流程后，新工单将按配置分配人员并执行审核结果。" /> : !visible.length ? <ListEmpty title="本页没有该分类的配置" description="可切换分类或翻页查看其他配置。" /> : <div className="grid min-w-0 gap-3 lg:grid-cols-2">{visible.map(row => {
         const draft = object(row.draft), published = object(row.published), hasDraft = JSON.stringify(draft) !== JSON.stringify(published);
         return <article key={str(row.id)} className="flex min-w-0 flex-col rounded-lg border"><div className="min-w-0 grow space-y-1.5 break-words p-3 sm:p-4">
@@ -146,6 +151,6 @@ export function WorkflowPage({ initialDomain = "", initialSource = "" }: { initi
       })}</div>}
     </ListPage>
     {viewing && <WorkflowDialog title="查看流程配置" onClose={() => setViewing(undefined)} wide><ConfigSummary item={viewing} /></WorkflowDialog>}
-    {editing && <Editor item={editing === "new" ? undefined : editing} actor={str(page?.actor_id)} tenantDefault={str(page?.actor_tenant_id || page?.create_tenant_id)} canSuspend={page?.can_suspend === true} close={() => setEditing(undefined)} saved={saved} />}
+    {editing && <Editor item={editing === "new" ? undefined : editing} actor={str(page?.actor_id)} preferredSource={selected === "credit_grant" ? selected : ""} tenantDefault={str(page?.actor_tenant_id || (selected === "credit_grant" && creditTenant) || page?.create_tenant_id)} canSuspend={page?.can_suspend === true} close={() => setEditing(undefined)} saved={saved} />}
     {change && <ChangeVersion {...change} close={() => setChange(undefined)} saved={saved} />}</>;
 }

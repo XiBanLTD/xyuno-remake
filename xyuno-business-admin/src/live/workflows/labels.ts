@@ -1,5 +1,5 @@
 export const actionNames: Record<string, string> = {
-  resolve: "处理客服工单并通知用户", approve: "授予创作者资格", reject: "驳回本轮提交", release: "发放生成结果", publish: "发布作品", none: "仅记录结论", hide: "下架作品或隐藏内容",
+  grant_credit: "发放沙箱积分", resolve: "处理客服工单并通知用户", approve: "授予创作者资格", reject: "驳回本轮提交", release: "发放生成结果", publish: "发布作品", none: "仅记录结论", hide: "下架作品或隐藏内容",
   suspend: "停用账号", hide_suspend: "下架内容并停用账号", reject_review: "驳回待审作品",
 };
 export const conclusionNames: Record<string, string> = {

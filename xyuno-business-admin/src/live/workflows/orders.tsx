@@ -1,3 +1,5 @@
+import { SelectControl } from '@xinyuzhou/admin-ui'
+import { credits } from "../billing-display";
 import { demoMode } from "@/demo/mode";
 import { useAdmin } from "../session";
 import { adminRequest } from "../api";
@@ -9,7 +11,7 @@ import { Badge } from "@/components/shared/ui";
 import { Button } from "@/components/ui/button";
 import { object, rows, str, type Row } from "../api";
 import { DataView } from "../components";
-import { FilterField, DataTable, ListPage, useTableColumns, type DataColumn } from "@xinyuzhou/admin-ui";
+import { FilterField, DataTable, ListPage, useTableColumns, type DataColumn, type TableSort } from "@xinyuzhou/admin-ui";
 import { ListEmpty, ListPageHeader } from "../list-layout";
 import { ListToolbar } from "../list-toolbar";
 import { OrderChecklist, orderChecks, useCheckConfirmation } from "./checklist";
@@ -33,7 +35,7 @@ function OrderDetail({ id, close, changed, selectNext, scope }: { id: string; cl
   async function findNext() {
     setFinding(true); setNextNotice("");
     const params = new URLSearchParams(scope);
-    params.set("queue","mine"); params.set("limit","1"); params.delete("cursor");
+    params.set("queue","mine"); params.set("limit","1"); params.delete("cursor"); params.delete("sort");
     try {
       const result = await adminRequest(token, orderPath + "?" + params);
       const [next] = rows(result.items);
@@ -42,7 +44,7 @@ function OrderDetail({ id, close, changed, selectNext, scope }: { id: string; cl
     } catch (cause) { setNextNotice((cause as Error).message); }
     finally { setFinding(false); }
   }
-  const { page: order, error, refresh, replace } = useResource(orderPath + "/" + encodeURIComponent(id));
+  const { page: order, error, refresh, replace, loading } = useResource(orderPath + "/" + encodeURIComponent(id));
   const [operation, setOperation] = useState<Operation>();
   const checkCommand = useCheckConfirmation(replace);
   if (!order) return <><Button variant="outline" className="self-start" onClick={close}>返回工单列表</Button><ReadFeedback error={error} refresh={refresh} /></>;
@@ -54,14 +56,15 @@ function OrderDetail({ id, close, changed, selectNext, scope }: { id: string; cl
   const earlyConclusion = order.domain === "report" ? "dismissed" : "rejected";
   const saved = () => { setOperation(undefined); refresh(); changed(); };
   return <section aria-label="工单详情" className="grid min-w-0 gap-4 [&_header_p]:break-all"><ListPageHeader title={titleFor(order)} description={(sourceNames[str(order.source)] || "工单") + " · " + id}
-    actions={<>{state === "completed" && <Button disabled={finding} onClick={findNext}>下一条我的待办</Button>}<Button variant="outline" onClick={close}>返回工单列表</Button><Button variant="outline" disabled={checkCommand.busy} onClick={refresh}>刷新详情</Button></>} />
+    actions={<>{state === "completed" && <Button disabled={finding} onClick={findNext}>下一条我的待办</Button>}<Button variant="outline" onClick={close}>返回工单列表</Button><Button variant="outline" disabled={loading || checkCommand.busy} onClick={refresh}>刷新详情</Button></>} />
+    {error && <ReadFeedback error={error} refresh={refresh} />}
     {nextNotice && <p role="status" className="text-sm">{nextNotice}</p>}
     <section className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,0.58fr)]">
       <div className="min-w-0"><Evidence order={order} /></div>
       <div className="grid min-w-0 content-start gap-4">
         <OrderChecklist order={order} command={checkCommand} canConfirm={own && !readOnly} />
         <section className="rounded-lg border p-4"><div className="flex items-center justify-between"><h2 className="font-semibold">工单处理</h2><Badge>{stateNames[state] || state}</Badge></div>
-          {state === "unconfigured" && <p className="mt-3 text-sm">此工单尚未匹配已发布流程。{!!order.can_manage && <Link to="/$module" params={{ module: "workflows" }} search={{}} className="ml-1 text-primary underline">前往流程配置</Link>}</p>}
+          {state === "unconfigured" && <p className="mt-3 text-sm">此工单尚未匹配已发布流程。{!!order.can_manage && <Link to="/$module" params={{ module: "workflows" }} search={{domain:str(order.domain),source:str(order.source),...(order.source === "credit_grant" ? {tenant_id:str(order.tenant_id)} : {})}} className="ml-1 text-primary underline">前往流程配置</Link>}</p>}
           {state === "insufficient" && <p className="mt-3 text-sm">材料不足，暂不能提交审核。</p>}
           {state === "unknown" && <p role="status" className="mt-3 text-sm">审核决定已保存，动作结果待核实。</p>}
           {!readOnly && <div className="mt-4 flex flex-wrap gap-2">
@@ -73,7 +76,7 @@ function OrderDetail({ id, close, changed, selectNext, scope }: { id: string; cl
           <details open={readOnly || undefined} className="mt-4 border-t pt-3"><summary className="cursor-pointer text-sm font-medium">工单信息</summary>
           <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 text-sm [&_dt]:text-muted-foreground [&_dd]:break-all">
             <dt>流程</dt><dd>{str(config.name) || "等待匹配"}{Number(order.version) > 0 && " · v" + str(order.version)}</dd>
-            <dt>当前审核人</dt><dd>{assignee || "未分配"}</dd><dt>租户</dt><dd>{str(order.tenant_id)}</dd><dt>提交用户</dt><dd>{str(order.account_id)}</dd>
+            <dt>当前审核人</dt><dd>{assignee || "未分配"}</dd><dt>租户</dt><dd>{str(order.tenant_id)}</dd><dt>{order.source === "credit_grant" ? "目标账号" : "提交用户"}</dt><dd>{str(order.account_id)}</dd>
             <dt>业务对象</dt><dd>{str(order.case_id)}</dd><dt>提交轮次</dt><dd>{str(order.attempt_id)}</dd><dt>提交时间</dt><dd>{date(order.created_at)}</dd>
             <dt>审核结论</dt><dd>{conclusionNames[str(order.conclusion)] || "未决定"}</dd>
             {order.reason && <><dt>审核原因</dt><dd>{str(order.reason)}</dd></>}
@@ -81,8 +84,11 @@ function OrderDetail({ id, close, changed, selectNext, scope }: { id: string; cl
           </dl>
           </details>
         </section>
+        {order.source === "credit_grant" && state === "completed" && order.conclusion === "rejected" && <p className="rounded-lg border p-4 text-sm">申请已驳回，本次未入账。</p>}
         {(order.result != null || !!order.error) && <section className="rounded-lg border p-4"><h3 className="mb-2 font-semibold">执行回执</h3>
-          {order.error != null && <DataView data={order.error} />}{order.result != null && <DataView data={order.result} />}</section>}
+          {order.error != null && <DataView data={order.error} />}{order.result != null && (order.source === "credit_grant" && state === "completed" ? (
+            object(order.result).entry_id ? <p className="break-words text-sm">已到账 {credits(object(order.result).amount_microcredits)} 积分 · 流水编号 {str(object(order.result).entry_id)} · 入账后余额 {credits(object(object(order.result).wallet).balance)} 积分</p> :
+            <DataView data={order.result} />) : <DataView data={order.result} />)}</section>}
         <section className="rounded-lg border p-4"><h3 className="mb-3 font-semibold">操作时间线</h3>
           <ol className="grid gap-3">{rows(order.history).map((entry, i) => <li key={i} className="border-s-2 ps-3 text-sm">
             <strong>{historyTitles[str(entry.event)] || stateNames[str(entry.event)] || str(entry.event)}</strong> <time className="text-xs text-muted-foreground">{date(entry.at)}</time>
@@ -100,13 +106,20 @@ export function WorkOrdersPage() {
 function WorkOrderList({ query, patch }: { query: Record<string, string>; patch: (next: Record<string, string | undefined>) => void }) {
   const domain = query.domain || "", source = query.source || "", queue = query.queue || "", selected = query.record || "";
   const tenant = demoMode ? query.tenant_id || "" : "";
-  const paging = useListPaging(JSON.stringify([domain, source, queue, tenant]));
+  const [sort,onChange]=useState<TableSort>(null);
+  const paging=useListPaging(JSON.stringify([domain,source,queue,tenant,sort,query.states,query.conclusions]));
   const params = new URLSearchParams({ cursor: paging.cursor, limit: String(paging.pageSize) });
+  if(sort) params.set("sort",sort.columnId+":"+sort.direction);
+  function facet(key: "states" | "conclusions", names: Record<string,string>) {
+    return { options: Object.entries(names), values: query[key]?.split(",") ?? [],
+      onChange: (values: string[]) => patch({[key]: values.join(",") || undefined, record: undefined}) };
+  }
+  for (const key of ["states","conclusions"]) if (query[key]) params.set(key, query[key]);
   if (domain) params.set("domain", domain);
   if (source) params.set("source", source);
   if (queue) params.set("queue", queue);
   if (tenant) params.set("tenant_id", tenant);
-  const { page, error, refresh } = useResource(orderPath + "?" + params);
+  const { page, error, refresh, loading } = useResource(orderPath + "?" + params);
   const items = rows(page?.items);
   const columns: DataColumn<Row>[] = [
     { id: "order", header: "工单", cell: row =>
@@ -114,42 +127,43 @@ function WorkOrderList({ query, patch }: { query: Record<string, string>; patch:
         <TableText interactive>{titleFor(row)}
         <span className="text-xs font-normal text-muted-foreground"> · {sourceNames[str(row.source)]} · #{str(row.id)}</span></TableText>
       </button> },
-    { id: "state", header: "进度", cell: row => <Badge>{stateNames[str(row.state)] || str(row.state)}</Badge> },
-    { id: "conclusion", header: "结论", cell: row => <Badge>{conclusionNames[str(row.conclusion)] || "未决定"}</Badge> },
+    { id: "state", filter: facet("states",stateNames), header: "进度", cell: row => <Badge>{stateNames[str(row.state)] || str(row.state)}</Badge> },
+    { id: "conclusion", filter: facet("conclusions",{undecided:"未决定", ...conclusionNames}), header: "结论", cell: row => <Badge>{conclusionNames[str(row.conclusion)] || "未决定"}</Badge> },
     { id: "assignee", header: "租户 / 审核人", cell: row => <TableText>
       {str(row.tenant_id)}<span className="text-xs text-muted-foreground"> · {str(row.assignee) || "未分配"}</span>
     </TableText> },
-    { id: "created_at", header: "提交时间", cell: row => date(row.created_at) },
+    { id: "created_at", sortable:true, header: "提交时间", cell: row => date(row.created_at) },
   ];
   const prefs = useTableColumns("business", "work-orders", columns);
   if (selected) return <OrderDetail key={selected} id={selected} close={() => patch({ record: undefined })} changed={refresh} scope={params} selectNext={record => patch({record, queue:"mine"})} />;
   return <ListPage description="按队列、类型或来源查看审核工单。"
       actions={<Button variant="outline" asChild><Link to="/$module" params={{ module: "workflows" }} search={{ domain: domain || undefined, source: source || undefined }}>查看流程配置</Link></Button>}
-    pagination={page && <ListPagination page={paging.page} pageSize={paging.pageSize} onPageSizeChange={paging.setPageSize}
+    pagination={page && <ListPagination page={paging.page} lastVisitedPage={paging.lastVisitedPage} onPageChange={paging.goToPage} pageSize={paging.pageSize} onPageSizeChange={paging.setPageSize}
         hasPrevious={paging.hasPrevious} onPrevious={paging.previous}
         hasNext={!!page.next_cursor} onNext={() => paging.next(str(page.next_cursor))}
         count={items.length} total={typeof page.total === "number" ? page.total : undefined} />}
-    filters={<ListToolbar embedded columnEditor={prefs.editor} refresh={refresh} loading={!page && !error}>
+    filters={<ListToolbar embedded columnEditor={prefs.editor} refresh={refresh} loading={loading}>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         {demoMode && <FilterField label="租户"><input aria-label="租户 ID" placeholder="全部租户" value={tenant} onChange={e=>patch({tenant_id:e.target.value || undefined})}/></FilterField>}
         <FilterField label="队列">
-          <select className={selectClass + " text-foreground"} value={queue} onChange={e => patch({ queue: e.target.value || undefined })}>
+          <SelectControl className={selectClass + " text-foreground"} value={queue} onValueChange={e => patch({ queue: e || undefined })}>
             {Object.entries(queueNames).filter(([key]) => key !== "unassigned" || !!page?.can_manage).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
-          </select>
+          </SelectControl>
         </FilterField>
         <FilterField label="类型">
-          <select className={selectClass + " text-foreground"} value={domain} onChange={e => patch({ domain: e.target.value || undefined, source: undefined })}>
+          <SelectControl className={selectClass + " text-foreground"} value={domain} onValueChange={e => patch({ domain: e || undefined, source: undefined })}>
             <option value="">全部类型</option>{Object.entries(domainNames).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-          </select>
+          </SelectControl>
         </FilterField>
         <FilterField label="来源">
-          <select className={selectClass + " text-foreground"} value={source} onChange={e => patch({ source: e.target.value || undefined })}>
+          <SelectControl className={selectClass + " text-foreground"} value={source} onValueChange={e => patch({ source: e || undefined })}>
             <option value="">全部来源</option>{Object.entries(sourceNames).filter(([key]) => sourceMatchesDomain(key, domain)).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
-          </select>
+          </SelectControl>
         </FilterField>
       </div>
     </ListToolbar>}>
-    {!page ? <ReadFeedback error={error} refresh={refresh} /> : !items.length ? <ListEmpty title="当前队列没有工单" /> :
-      <DataTable className="min-w-[48rem]" rows={items} columns={prefs.visibleColumns} sizing={prefs.sizing} rowOffset={(paging.page - 1) * paging.pageSize} rowKey={row => str(row.id)} />}
+    {page && error && <ReadFeedback error={error} refresh={refresh} />}
+    {!page ? <ReadFeedback error={error} refresh={refresh} /> :
+      <DataTable sorting={{value:sort,onChange}} className="min-w-[48rem]" rows={items} empty={<ListEmpty title="当前队列没有工单" />} columns={prefs.visibleColumns} sizing={prefs.sizing} rowOffset={(paging.page - 1) * paging.pageSize} rowKey={row => str(row.id)} />}
   </ListPage>;
 }

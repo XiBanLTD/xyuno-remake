@@ -165,10 +165,25 @@ export class PgAdminOperationsRepository implements M.AdminOperationsRepository 
             ${executionPurchase}
             WHERE ${sql.join(predicates, sql` AND `)} ORDER BY r.id DESC LIMIT ${filter.limit}`);
     }
-    billingAccount(values: [
-        id: string,
-        tenant: string | null
-    ]) { return this.query(async orm => rowsResult(await orm.select({ id: tables.accounts.id, tenant_id: tables.accounts.tenant_id, upstream_user_id: tables.accounts.upstream_user_id, display: tables.accounts.display }).from(tables.accounts).where(sql`${tables.accounts.id}=${sql.param(values[0])} AND (${sql.param(values[1])}::text IS NULL OR ${tables.accounts.tenant_id}=${sql.param(values[1])})`))); }
+    async legacyGrantReceipt(actor:string,operation:string,auditId:string) {
+        const {rows}=await this.run<{resource_id:string;tenant_id:string;result:M.AdminResult}>(sql`SELECT o.resource_id,o.tenant_id,r.result
+            FROM product_admin_requests r JOIN product_operations o ON o.id=${auditId} AND o.actor_id=r.actor_id AND o.action='account_credit_grant'
+            WHERE r.actor_id=${actor} AND r.request_id=${operation}`);
+        return rows[0];
+    }
+    async grantReceipt(auditId:string) {
+        const {rows}=await this.run<{resource_id:string;tenant_id:string;details:M.AdminResult}>(sql`SELECT resource_id,tenant_id,details FROM product_operations
+            WHERE id=${auditId} AND action='account_credit_grant'`);
+        return rows[0];
+    }
+    billingAccount([id,tenant]:[string,string|null],lock=false) {
+        return this.query(async orm=>{
+            const query=orm.select({id:tables.accounts.id,tenant_id:tables.accounts.tenant_id,upstream_user_id:tables.accounts.upstream_user_id,
+                product_status:tables.accounts.product_status,display:tables.accounts.display}).from(tables.accounts)
+                .where(sql`${tables.accounts.id}=${id} AND (${tenant}::text IS NULL OR ${tables.accounts.tenant_id}=${tenant})`);
+            return rowsResult(await (lock?query.for('share'):query));
+        });
+    }
     executions(values: [
         tenant: string,
         user: string,

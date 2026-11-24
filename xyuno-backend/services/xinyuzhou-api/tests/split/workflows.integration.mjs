@@ -137,7 +137,26 @@ test('published workflows enforce assignments, isolate tenants and apply decisio
     assert.deepEqual({...yesterday,date:undefined},{date:undefined,claimed:0,assigned:1,handled:1,
         reviewed:1,approved:1,rejected:0,upheld:0,dismissed:0});
     assert.equal((await workbench(winner)).yesterday.claimed,1);
-    assert.equal((await workbench('other-operator')).yesterday.handled,0);
+    const isolatedBoard=await workbench('other-operator');
+    assert.equal(isolatedBoard.yesterday.handled,0);
+    assert.ok(isolatedBoard.trend.every(point=>point.pending===0 && point.handled===0));
+    // Carry a claim from before the window, then transfer ownership exactly at Shanghai midnight.
+    // The decision and repeated checks remain on yesterday, scoped to their actual actor.
+    await testDb.query(`UPDATE business_archive.work_orders SET history=(
+        SELECT jsonb_agg(CASE e->>'event'
+            WHEN 'received' THEN e || jsonb_build_object('at',(d-8)::timestamp AT TIME ZONE 'Asia/Shanghai')
+            WHEN 'claim' THEN e || jsonb_build_object('at',(d-7)::timestamp AT TIME ZONE 'Asia/Shanghai')
+            WHEN 'assign' THEN e || jsonb_build_object('at',(d-2)::timestamp AT TIME ZONE 'Asia/Shanghai')
+            ELSE e END ORDER BY seq)
+        FROM jsonb_array_elements(history) WITH ORDINALITY h(e,seq)
+    ) FROM (SELECT (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date - 1 AS d) day
+    WHERE id=$1`,[owned.id]);
+    const board=await workbench(actor), priorOwner=await workbench(winner);
+    assert.deepEqual(board.trend.map(p=>p.pending),[0,0,0,0,1,1,0]);
+    assert.deepEqual(priorOwner.trend.map(p=>p.pending),[1,1,1,1,0,0,0]);
+    assert.deepEqual(board.trend.map(p=>p.handled),[0,0,0,0,0,0,1]);
+    assert.equal(board.trend.at(-1).day,board.yesterday.date);
+    assert.equal(board.trend.at(-1).handled,board.yesterday.handled);
     const incomplete=await submit('missing',{});assert.equal((await orderFor(incomplete.id)).state,'insufficient');
     const second=await submit('generated-case',{input_text:'无输出'},2),w=await orderFor(second.id);
     assert.equal(w.state,'assigned');assert.equal(w.version,2);

@@ -1,0 +1,74 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash,randomUUID } from 'node:crypto';
+import { Database } from '../../src/data/database.js';
+import { BillingService } from '../../src/runtime/billing.js';
+import { ProductService } from '../../src/runtime/product.js';
+import { adminListener,forwardCreditOrder,forwardAdmin } from '../../src/api/review-http.js';
+import { temporaryPostgres } from '../helpers/postgres.mjs';
+import { localPilotDatabase } from '../helpers/local-pilot-database.mjs';
+
+test('only signed approved work orders change a wallet, with one transaction and immutable receipts',async t=>{
+    const pg=process.env.XYUNO_PILOT_LOCAL_PG==='1'?await localPilotDatabase():temporaryPostgres();
+    const db=new Database(pg.config,'credit_test'), billing=new BillingService(db,{schema:'credit_billing'});
+    const product=new ProductService(db,{billing,background:false});
+    t.after(async()=>{await product.stopBackground();await product.events.close();await db.close();await pg.close();});
+    await db.migrate();await product.migrate();await billing.migrate();
+    await db.query("INSERT INTO accounts(id,tenant_id,upstream_user_id) VALUES ('a','tenant-a','device-a'),('b','tenant-a','device-b'),('foreign','tenant-b','device-a')");
+    const secret=randomUUID(), adminToken=randomUUID();
+    const server=adminListener(adminToken,input=>product.adminHandle(input),true,undefined,undefined,secret);
+    await new Promise(r=>server.listen(0,'127.0.0.1',r));
+    t.after(()=>new Promise(r=>server.close(r)));
+    const peer={origin:'http://127.0.0.1:'+server.address().port,token:adminToken};
+    const applicant={id:'applicant',role:'admin',tenant_id:'tenant-a',permissions:['product.account.credit.grant']};
+    const reviewer={id:'reviewer',role:'dealer',tenant_id:'tenant-a'};
+    const order={order_id:randomUUID(),work_order_revision:2,account_id:'a',tenant_id:'tenant-a',billing_user_id:'device-a',
+        applicant_id:applicant.id,amount_microcredits:1000123456,reason:'测试补偿',decision:'approved'};
+    const command=(mode='execute',changes={},actor=reviewer,key=secret)=>forwardCreditOrder(peer,key,actor,{...order,...changes},mode);
+    const legacy={actor:applicant,path:'/admin/v1/product/accounts/a/credit-grants',url:new URL('http://test'),method:'POST',
+        body:{amount:'1',reason:'legacy'},requestId:randomUUID()};
+    assert.equal(await product.adminHandle(legacy),undefined);
+    await assert.rejects(forwardAdmin(peer,legacy),{code:'not_found'});
+    await assert.rejects(forwardAdmin(peer,{...legacy,path:'/admin/v1/product/internal/v1/credit-grant-orders/execute',body:order}),{code:'not_found'});
+    await assert.rejects(command('execute',{},reviewer,randomUUID()),{code:'credit_approval_required'});
+    await assert.rejects(command('execute',{decision:'rejected'}),{code:'approval_required'});
+    await assert.rejects(command('execute',{account_id:'foreign',tenant_id:'tenant-b'}),{code:'permission_denied'});
+    await assert.rejects(command('execute',{billing_user_id:'reassigned'}),{code:'billing_identity_changed'});
+    for(const value of [0,-1,0.25,9000000000000001]) await assert.rejects(command('execute',{amount_microcredits:value}),{code:'invalid_credit_amount'});
+    const read=(who)=>product.adminHandle({...legacy,actor:who,path:'/admin/v1/product/billing',method:'GET',url:new URL('http://test/?account_id=a')});
+    assert.equal((await read(reviewer)).can_grant,false);
+    const target=await read(applicant);assert.equal(target.account.upstream_user_id,order.billing_user_id);assert.equal(target.can_grant,true);
+    assert.deepEqual(await command('receipt'),{found:false});
+    const [result,...more]=await Promise.all(Array.from({length:12},(_,i)=>command('execute',{},i%2?reviewer:applicant)));
+    for(const entry of more)assert.deepEqual(entry,result);
+    assert.equal(result.order_id,order.order_id);assert.equal(result.wallet.balance,order.amount_microcredits);
+    assert.ok([reviewer.id,applicant.id].includes(result.reviewer_id));
+    const row=async(sql,args)=>(await db.query(sql,args)).rows[0];
+    assert.equal((await row("SELECT count(*)::int n FROM credit_billing.entries")).n,1);
+    const audit=await row("SELECT actor_id,details FROM product_operations WHERE action='account_credit_grant'");
+    assert.equal(audit.actor_id,result.reviewer_id);assert.deepEqual(audit.details,result);
+    assert.deepEqual(await command('receipt',{},applicant),{found:true,result});
+    for(const change of [{amount_microcredits:5},{applicant_id:'another'},{work_order_revision:3},{account_id:'b',billing_user_id:'device-b'}])
+        await assert.rejects(command('execute',change),{code:'idempotency_conflict'});
+    await db.query("UPDATE accounts SET product_status='suspended' WHERE id='a'");
+    assert.deepEqual(await command('receipt'),{found:true,result});
+    await assert.rejects(command('execute',{order_id:randomUUID()}),{code:'account_unavailable'});
+    const newOrder={order_id:randomUUID(),account_id:'b',billing_user_id:'device-b'};
+    await db.query("CREATE FUNCTION break_credit_audit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test rollback'; END $$; CREATE TRIGGER fail_credit BEFORE INSERT ON product_operations FOR EACH ROW EXECUTE FUNCTION break_credit_audit()");
+    await assert.rejects(command('execute',newOrder));
+    assert.equal((await row("SELECT count(*)::int n FROM credit_billing.wallets WHERE user_id='device-b'")).n,0);
+    assert.deepEqual(await command('receipt',newOrder),{found:false});
+    await db.query("DROP TRIGGER fail_credit ON product_operations");
+    assert.equal((await command('execute',newOrder)).wallet.balance,order.amount_microcredits);
+    const oldOperation=randomUUID(),oldResult={account_id:'a',operation_id:oldOperation,amount_microcredits:55,entry_id:29};
+    const oldAudit='op_credit_'+createHash('sha256').update(JSON.stringify([applicant.id,oldOperation])).digest('hex');
+    await db.query("INSERT INTO product_admin_requests(actor_id,request_id,fingerprint,result) VALUES($1,$2,'legacy',$3)",[applicant.id,oldOperation,JSON.stringify(oldResult)]);
+    await db.query("INSERT INTO product_operations(id,actor_id,tenant_id,action,resource_id,details) VALUES($1,$2,'tenant-a','account_credit_grant','a',$3)",[oldAudit,applicant.id,JSON.stringify(oldResult)]);
+    const oldReceipt=(account,who=applicant,check=false)=>forwardAdmin(peer,{...legacy,actor:who,method:'GET',
+        path:'/admin/v1/product/accounts/'+account+'/credit-grants/'+oldOperation,url:new URL('http://fixture/?check_reuse='+(check?'1':'0'))});
+    assert.deepEqual(await oldReceipt('a'),{found:true,result:oldResult});
+    assert.deepEqual(await oldReceipt('b'),{found:false});
+    await assert.rejects(oldReceipt('b',applicant,true),{code:'idempotency_conflict'});
+    await assert.rejects(oldReceipt('a',reviewer),{code:'permission_denied'});
+    assert.deepEqual(await oldReceipt('a',{...applicant,id:'different'}),{found:false});
+});

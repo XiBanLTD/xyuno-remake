@@ -1,3 +1,4 @@
+import './ui-controls'
 // @vitest-environment jsdom
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -27,7 +28,7 @@ async function edit(node: HTMLInputElement | HTMLTextAreaElement | HTMLSelectEle
     node.dispatchEvent(new Event(node instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
   });
 }
-const choose = (value: string) => edit(document.querySelector("select")!, value);
+const choose = (value: string) => edit(document.querySelector('[data-slot="select-native"]')!, value);
 const report: Row = { id: "r1", source: "report", domain: "report", revision: 4, can_suspend: false, config: { actions: ["hide_suspend","hide","reject_review","suspend"] },
   evidence: { target_type: "post", target_id: "post-1", target_account_id: "offender" } };
 test("report filters the flow's choices by target and permission, then reconciles a lost response using the original decision", async () => {
@@ -95,14 +96,14 @@ test("editor guards actual draft changes, keeps inputs when continuing and reope
 });
 
 test("reviewer search narrows as you type, appends pages and keeps checked people across queries", async () => {
-  const person = (id: string) => ({ id, name: id, tenant_id: "team", role: "admin", disabled: false });
+  const person = (id: string) => ({ id, name: "审核员", username: id + "_login", tenant_id: "team", role: "admin", disabled: false });
   const requests: URLSearchParams[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     if (!url.startsWith("/api/admin-users")) return Response.json({ items: [], can_manage: true, create_tenant_id: "team" });
     const params = new URL(url, "http://localhost").searchParams;
     requests.push(params);
     if (params.get("q") === "dealer" && !params.get("cursor"))
-      return Response.json({ items: [person("dealer_a")], next_cursor: "dealer_a" });
+      return Response.json({ items: [person("dealer_a"), { ...person("other"), tenant_id: "elsewhere" }, { ...person("off"), disabled: true }], next_cursor: "dealer_a" });
     return Response.json({ items: [person("dealer_b")] });
   }));
   vi.useFakeTimers();
@@ -110,19 +111,23 @@ test("reviewer search narrows as you type, appends pages and keeps checked peopl
     await act(async () => root.render(<WorkflowPage />));
     await click(button("新建流程"));
     const input = document.querySelector<HTMLInputElement>('[aria-label="搜索可选审核人员"]')!;
-    const matches = () => Array.from(document.querySelectorAll<HTMLInputElement>('input[aria-label^="选择审核人员"]'));
+    const matches = () => Array.from(document.querySelectorAll<HTMLButtonElement>('[role="option"]'));
+    const key = (value: string) => act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: value, bubbles: true, cancelable: true })); });
     const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(200); });
     await edit(input, "d"); await edit(input, "dealer"); await settle();
     expect(requests.map(p => p.get("q"))).toEqual(["dealer"]);
     expect(requests[0].get("reviewer_tenant")).toBe("team");
     expect(document.body.textContent).not.toContain("适用租户");
-    await click(matches()[0]); await click(button("更多人员")); await settle();
-    expect(matches().map(m => m.checked)).toEqual([true, false]);
+    expect(matches()).toHaveLength(1);
+    await key("ArrowDown");
+    expect(input.getAttribute("aria-activedescendant")).toBe(matches()[0].id);
+    await key("Enter"); await click(button("更多人员")); await settle();
+    expect(matches().map(m => m.getAttribute("aria-selected"))).toEqual(["true", "false"]);
     await edit(input, "dealer_b"); await settle();
     expect(matches()).toHaveLength(1);
-    expect(matches()[0].getAttribute("aria-label")).toContain("dealer_b");
-    expect(document.querySelector('[aria-label="移除 dealer_a"]')).not.toBeNull();
-    await click(button("dealer_a ×")); await click(button("取消"));
+    expect(matches()[0].textContent).toContain("dealer_b_login");
+    expect(document.querySelector('[aria-label="移除 审核员（dealer_a_login）"]')).not.toBeNull();
+    await click(button("审核员（dealer_a_login） ×")); await click(button("取消"));
     expect(document.querySelector('[role="dialog"]')).toBeNull();
   } finally { vi.useRealTimers(); }
 });
@@ -231,4 +236,17 @@ test("客服审核展示本轮对话，审核通过和驳回均需处理意见",
     expect(button("提交审核决定").disabled).toBe(false);
     await edit(document.querySelector("textarea")!, "");
   }
+});
+
+test("积分工单显示申请人、目标和定点金额；按工单所属租户预选新建流程",async()=>{
+  const order:Row={source:"credit_grant",domain:"credit_grant",account_id:"acc-b",tenant_id:"tenant-b",evidence:{
+    applicant_id:"operator-a",account_name:"客户乙",amount_microcredits:1000001,reason:"补发积分"}};
+  await act(async()=>root.render(<Evidence order={order}/>));
+  for(const value of ["operator-a","客户乙 · acc-b","tenant-b","1.000001 积分","补发积分"])expect(host.textContent).toContain(value);
+  vi.stubGlobal("fetch",vi.fn(async()=>Response.json({items:[],can_manage:true,actor_id:"root",create_tenant_id:null})));
+  await act(async()=>root.render(<WorkflowPage initialDomain="credit_grant" initialSource="credit_grant" creditTenant="tenant-b"/>));
+  await click(button("新建流程"));
+  expect(document.querySelector<HTMLSelectElement>('[role=dialog] [data-slot=select-native]')?.value).toBe("credit_grant");
+  expect(document.querySelector('[role=dialog]')?.textContent).toContain("流程所属租户　tenant-b");
+  expect(document.querySelector('[role=dialog]')?.textContent).toContain("发放沙箱积分");
 });

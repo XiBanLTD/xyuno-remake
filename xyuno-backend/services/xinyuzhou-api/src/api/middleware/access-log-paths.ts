@@ -1,5 +1,7 @@
 // Public route labels from the endpoint acceptance matrix. Never log raw paths.
 const publicPaths = [
+  '/internal/v1/credit-grant-orders/execute',
+  '/internal/v1/credit-grant-orders/receipt',
   '/internal/v1/publication-reviews',
   '/internal/v1/publication-reviews/:id',
   '/internal/v1/publication-reviews/:id/decision',
@@ -11,6 +13,8 @@ const publicPaths = [
   '/admin/v1/product/accounts',
   '/admin/v1/product/accounts/:id',
   '/admin/v1/product/accounts/:id/sk',
+  '/admin/v1/product/accounts/:id/credit-grants',
+  '/admin/v1/product/accounts/:id/credit-grants/:id',
   '/admin/v1/product/accounts/batch-suspend',
   '/admin/v1/product/accounts/export',
   '/admin/v1/product/activities',

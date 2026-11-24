@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { DeferredLoading } from "@xinyuzhou/admin-ui";
+import { useBillingRead } from "../billing-display";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { adminRequest, ApiError, str, type Row } from "../api";
 import { useAdmin } from "../session";
 
-export const sourceNames: Record<string, string> = { generation: "生成内容审核", publication: "作品发布审核", creator: "创作者申请", report: "举报处理", support: "客服工单审核" };
-export const domainNames: Record<string, string> = { review: "内容审核", creator: "创作者申请", report: "举报处理", support: "客服工单审核" };
+export const sourceNames: Record<string, string> = { generation: "生成内容审核", publication: "作品发布审核", creator: "创作者申请", report: "举报处理", support: "客服工单审核", credit_grant: "积分发放申请" };
+export const domainNames: Record<string, string> = { review: "内容审核", creator: "创作者申请", report: "举报处理", support: "客服工单审核", credit_grant: "积分发放申请" };
 export function sourceMatchesDomain(source: string, domain: string) {
   return !domain || (domain === "review" ? source === "generation" || source === "publication" : source === domain);
 }
@@ -21,19 +23,8 @@ export const date = (value: unknown) => value ? new Date(str(value)).toLocaleStr
 export const selectClass = "h-9 rounded-md border bg-background px-2 text-sm disabled:opacity-50";
 
 export function useResource(path: string) {
-  const { token } = useAdmin();
-  const [version, setVersion] = useState(0);
-  const [result, setResult] = useState<{ path: string; version: number; page?: Row; error?: string }>();
-  const refresh = useCallback(() => setVersion(v => v + 1), []);
-  useEffect(() => {
-    let active = true;
-    adminRequest(token, path).then(page => { if (active) setResult({ path, version, page }); },
-      (e: Error) => { if (active) setResult({ path, version, error: e.message }); });
-    return () => { active = false; };
-  }, [token, path, version]);
-  const current = result?.path === path && result.version === version ? result : undefined;
-  const replace = (page: Row) => setResult({ path, version, page });
-  return { page: current?.page, error: current?.error, refresh, replace };
+  const {data: page, error, refresh, replace, loading} = useBillingRead(path);
+  return {page, error, refresh, replace, loading};
 }
 
 type Command = { path: string; body: Row; key: string };
@@ -69,5 +60,5 @@ export function WriteFeedback({ command }: { command: ReturnType<typeof useComma
 }
 export function ReadFeedback({ error, refresh }: { error?: string; refresh: () => void }) {
   return error ? <div role="alert" className="flex items-center gap-3 text-sm text-destructive">{error}<Button variant="outline" onClick={refresh}>重新读取</Button></div>
-    : <p role="status" className="text-sm text-muted-foreground">读取中…</p>;
+    : <p role="status" className="text-sm text-muted-foreground empty:hidden"><DeferredLoading>读取中…</DeferredLoading></p>;
 }

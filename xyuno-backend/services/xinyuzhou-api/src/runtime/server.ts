@@ -40,7 +40,7 @@ export function createXinyuzhouServer(options: ServerOptions = {}) {
     const drainTimeoutMs = options.drainTimeoutMs ?? 30000;
     if (!Number.isSafeInteger(drainTimeoutMs) || drainTimeoutMs < 1) throw Error('Invalid HTTP drain timeout');
     const archiveToken = options.caseArchivePeer?.token ?? options.caseArchiveToken;
-    if (archiveToken && (archiveToken===options.adminToken || archiveToken===options.adminPeer?.token || archiveToken===options.reviewPeer?.token))
+    if (archiveToken && (archiveToken===options.adminToken || archiveToken===options.adminPeer?.token || archiveToken===options.reviewPeer?.token || archiveToken===options.reviewToken))
         throw Error('Case archive and admin delegation require separate credentials');
     const legacy = legacyWorkspaceSource(config);
     let clientRuntime: ReturnType<typeof createBusinessApi> | undefined;
@@ -82,7 +82,7 @@ export function createXinyuzhouServer(options: ServerOptions = {}) {
     const internal = role === 'client' && token && dispatcher ? adminListener(token, async input => {
         await dispatcher.ready;
         return dispatcher.dispatchAdmin(input);
-    }, Boolean(options.caseArchivePeer), options.caseArchivePeer ? createCaseEnrichment(dispatcher) : undefined,intake)
+    }, Boolean(options.caseArchivePeer), options.caseArchivePeer ? createCaseEnrichment(dispatcher) : undefined,intake,archiveToken)
       : options.caseArchiveToken && 'caseListener' in business ? business.caseListener(options.caseArchiveToken) : undefined;
     let closing: Promise<void> | undefined;
     async function drain(listener: http.Server) {

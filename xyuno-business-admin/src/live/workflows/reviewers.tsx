@@ -1,28 +1,42 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { accountsRequest } from "../admin-accounts-api";
 import { rows, str, type Row } from "../api";
 import { useAdmin } from "../session";
 
-type Selection = { selected: string[]; set: (ids: string[]) => void; single?: boolean };
+type Selection = { selected: string[]; set: (ids: string[]) => void; single?: boolean; actor: string; tenant: string };
 
-function ReviewerResults({ query, tenant, token, selected, set, single }: Selection & { query: string; tenant: string; token: string }) {
+function personLabel(person: Row) {
+  const id = str(person.id), account = str(person.username) || id, name = str(person.name);
+  return name && name !== account ? `${name}（${account}）` : account;
+}
+
+function DirectoryPicker({ selected, set, single, actor, tenant, token }: Selection & { token: string }) {
+  const [input, setInput] = useState("");
   const [people, setPeople] = useState<Row[]>([]);
+  const [labels, setLabels] = useState<Map<string, string>>(() => new Map());
   const [next, setNext] = useState("");
-  const [request, setRequest] = useState({ cursor: "" });
+  const [request, setRequest] = useState({ query: "", cursor: "" });
   const [busy, setBusy] = useState(true), [error, setError] = useState("");
+  const [active, setActive] = useState(-1);
+  const listId = useId(), list = useRef<HTMLDivElement>(null), search = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const params = new URLSearchParams({ q: query, reviewer_tenant: tenant, status: "enabled", cursor: request.cursor, limit: "30" });
+        const params = new URLSearchParams({ q: request.query, reviewer_tenant: tenant, status: "enabled", cursor: request.cursor, limit: "30" });
         const page = await accountsRequest(token, "?" + params, undefined, controller.signal);
         if (controller.signal.aborted) return;
         const matches = rows(page.items).filter(person => !person.disabled &&
           (person.role === "superadmin" || !tenant || str(person.tenant_id || person.id) === tenant));
-        setPeople(previous => [...previous, ...matches]);
+        setPeople(previous => request.cursor ? [...previous, ...matches] : matches);
+        setLabels(previous => {
+          const updated = new Map(previous);
+          for (const person of matches) updated.set(str(person.id), personLabel(person));
+          return updated;
+        });
         setNext(str(page.next_cursor));
       } catch (err) {
         if (!controller.signal.aborted) setError((err as Error).message);
@@ -31,37 +45,68 @@ function ReviewerResults({ query, tenant, token, selected, set, single }: Select
       }
     }, request.cursor ? 0 : 150);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [token, query, tenant, request]);
+  }, [token, tenant, request]);
 
-  function load(cursor: string) {
-    setError(""); setBusy(true); setRequest({ cursor });
+  function load(query: string, cursor: string) {
+    setError(""); setBusy(true); setRequest({ query, cursor });
   }
-  return <>
-    <div aria-label="可选审核人员" aria-busy={busy} className="max-h-44 overflow-y-auto rounded-md border p-2 text-sm">
-      {people.map(person => {
-        const id = str(person.id), name = str(person.name), username = str(person.username);
-        return <label key={id} className="flex cursor-pointer flex-wrap items-center gap-2 py-1">
-          <input type="checkbox" aria-label={'选择审核人员 ' + (name || id) + '（' + id + '）'} checked={selected.includes(id)}
-            onChange={() => set(selected.includes(id) ? selected.filter(value => value !== id) : single ? [id] : [...selected, id])} />
-          {name} {username && username !== id && <span>{username}</span>} <span className="break-all text-muted-foreground">{id}</span>
-        </label>;
+  function changeInput(value: string) {
+    setInput(value);
+    if (value.trim() === request.query) return;
+    setPeople([]); setActive(-1); setNext(""); load(value.trim(), "");
+  }
+  function toggle(id: string) {
+    set(selected.includes(id) ? selected.filter(value => value !== id) : single ? [id] : [...selected, id]);
+  }
+
+  return <div className="grid gap-2">
+    <div className="flex flex-wrap items-center gap-2" role="group" aria-label="已选审核人员">
+      {selected.map(id => {
+        const label = labels.get(id) || id;
+        return <Button type="button" key={id} size="sm" variant="secondary" className="h-auto max-w-full whitespace-normal break-all"
+          title={id} aria-label={'移除 ' + label} onClick={() => set(selected.filter(s => s !== id))}>{label} ×</Button>;
       })}
-      {busy ? <span role="status">搜索中…</span> : error ? <span role="alert">{error}</span> :
-        !people.length && <span role="status">没有匹配的可用人员</span>}
+      {actor && !selected.includes(actor) && <Button type="button" size="sm" variant="outline" onClick={() => set(single ? [actor] : [...selected, actor])}>添加我</Button>}
     </div>
-    {!busy && (error || next) && <Button type="button" variant="link" size="sm" className="justify-self-start"
-      onClick={() => load(error ? request.cursor : next)}>{error ? "重试" : "更多人员"}</Button>}
-  </>;
+    <Input ref={search} role="combobox" aria-label="搜索可选审核人员" aria-autocomplete="list" aria-expanded="true"
+      aria-controls={listId} aria-activedescendant={people[active] ? `${listId}-${active}` : undefined}
+      placeholder="搜索姓名、用户名或账号 ID" autoComplete="off" value={input}
+      onChange={e => changeInput(e.target.value)} onKeyDown={e => {
+        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          if (!people.length) return;
+          const index = e.key === 'ArrowDown' ? Math.min(active + 1, people.length - 1) : active < 0 ? people.length - 1 : Math.max(active - 1, 0);
+          setActive(index); list.current?.children[index]?.scrollIntoView?.({ block: 'nearest' });
+        } else if (e.key === 'Enter') {
+          e.preventDefault();
+          const person = people[active < 0 ? 0 : active];
+          if (person) toggle(str(person.id));
+        }
+      }} />
+    <div className="rounded-md border text-sm">
+      <div id={listId} ref={list} role="listbox" aria-label="可选审核人员" aria-busy={busy} aria-multiselectable={!single}
+        className="max-h-44 overflow-y-auto p-1">
+        {people.map((person, index) => {
+          const id = str(person.id), label = personLabel(person), chosen = selected.includes(id);
+          return <button type="button" key={id} id={`${listId}-${index}`} role="option" tabIndex={-1} aria-selected={chosen}
+            className="flex w-full items-center justify-between gap-2 rounded-sm px-2 py-1.5 text-start hover:bg-accent data-[active=true]:bg-accent"
+            data-active={index === active} onMouseDown={event => event.preventDefault()}
+            onClick={() => { search.current?.focus(); setActive(index); toggle(id); }}>
+            <span className="break-all">{label}</span>{chosen && <span className="shrink-0 text-xs text-muted-foreground">已选</span>}
+          </button>;
+        })}
+      </div>
+      {busy ? <p role="status" className="px-3 pb-2 text-muted-foreground">搜索中…</p> : error ? <p role="alert" className="px-3 pb-2 text-destructive">{error}</p> :
+        !people.length && <p role="status" className="px-3 pb-2 text-muted-foreground">没有匹配的可用人员</p>}
+      {!busy && (error || next) && <Button type="button" variant="link" size="sm" onClick={() => {
+        search.current?.focus(); load(request.query, error ? request.cursor : next);
+      }}>{error ? "重试" : "更多人员"}</Button>}
+    </div>
+  </div>;
 }
 
-export function ReviewerPicker({ selected, set, actor, tenant, single = false }: Selection & { actor: string; tenant: string }) {
+export function ReviewerPicker(props: Selection) {
   const { token } = useAdmin();
-  const [q, setQ] = useState("");
-  const query = q.trim();
-  return <div className="grid gap-2">
-    <div className="flex flex-wrap items-center gap-2">{selected.map(id => <Button type="button" key={id} size="sm" variant="secondary" title={'移除 ' + id} aria-label={'移除 ' + id} onClick={() => set(selected.filter(s => s !== id))}>{id} ×</Button>)}
-      {actor && !selected.includes(actor) && <Button type="button" size="sm" variant="outline" onClick={() => set(single ? [actor] : [...selected, actor])}>添加我</Button>}</div>
-    <Input aria-label="搜索可选审核人员" placeholder="输入姓名或账号前缀，例如 dealer" value={q} onChange={e => setQ(e.target.value)} />
-    <ReviewerResults key={JSON.stringify([query, tenant, token])} query={query} tenant={tenant} token={token} selected={selected} set={set} single={single} />
-  </div>;
+  return <DirectoryPicker key={JSON.stringify([props.tenant, token])} token={token} {...props} />;
 }

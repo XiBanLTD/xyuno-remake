@@ -1,3 +1,4 @@
+import { credits } from "../billing-display";
 import { useState } from "react";
 import { WorkPreview } from "../preview";
 import { DataView, display } from "../components";
@@ -58,6 +59,13 @@ export function Evidence({ order }: { order: Row }) {
       </section>;
     })}
   </div>;
+  if (order.source === "credit_grant") return <section className="rounded-lg border p-4">
+    <h2 className="mb-3 font-semibold">沙箱积分申请</h2>
+    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm [&_dt]:text-muted-foreground [&_dd]:break-words">
+      <dt>申请人</dt><dd>{str(evidence.applicant_id)}</dd><dt>目标账号</dt><dd>{str(evidence.account_name)} · {str(order.account_id)}</dd>
+      <dt>所属租户</dt><dd>{str(order.tenant_id)}</dd><dt>申请数量</dt><dd>{credits(evidence.amount_microcredits)} 积分</dd>
+      <dt>申请原因</dt><dd className="whitespace-pre-wrap">{str(evidence.reason)}</dd>
+    </dl></section>;
   if (order.source === "creator") return <section className="rounded-lg border p-4">
     <h2 className="mb-3 font-semibold">创作者申请材料</h2>
     <dl className="grid gap-2 text-sm"><dt className="text-muted-foreground">申请账号</dt><dd>{str(order.account_id)}</dd>

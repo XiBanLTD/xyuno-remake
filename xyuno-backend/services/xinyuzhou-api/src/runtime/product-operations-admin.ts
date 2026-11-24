@@ -39,7 +39,8 @@ interface LegacyBilling {
         operationId: string;
         amount: number;
         reason: string;
-    }): Promise<unknown>;
+        metadata?: Record<string,unknown>;
+    }): Promise<Record<string,unknown>>;
 }
 interface LegacyAdminHost {
     db: Database;

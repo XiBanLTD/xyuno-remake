@@ -1,7 +1,7 @@
 import type {ListSort} from '../list-sort.js';
 import type { JsonObject, Scope } from './case-archive.js';
-export type WorkflowDomain='review'|'creator'|'report'|'support';
-export type WorkflowSource='generation'|'publication'|'creator'|'report'|'support';
+export type WorkflowDomain='review'|'creator'|'report'|'support'|'credit_grant';
+export type WorkflowSource='generation'|'publication'|'creator'|'report'|'support'|'credit_grant';
 export type WorkflowCheck={id:string;title:string;description:string;required:boolean};
 export type WorkflowConfig={name:string;reviewers:string[];actions:string[];reasons:string[];checks?:WorkflowCheck[]};
 export interface Workflow {
@@ -21,7 +21,11 @@ export interface SupportOrderLink {
     case_id:string; attempt_id:string; tenant_id:string; work_order_id:string; work_order_state:WorkState;
     work_order_conclusion:string|null; work_order_reason:string|null; can_open_work_order:boolean;
 }
+export type CreditRequestSnapshot={account_id:string;tenant_id:string;upstream_user_id:string;account_name:string;amount_microcredits:number;reason:string;applicant_id:string;operation_id:string};
 export interface WorkflowTransaction {
+    createCreditRequest(caseId:string,evidence:CreditRequestSnapshot):Promise<string>;
+    creditRequest(actor:string,key:string,accountId:string,tenant:string|null):Promise<WorkOrder|undefined>;
+    rejectCredit(id:string,reason:string,event:JsonObject):Promise<void>;
     configuredTenant():Promise<string|null>;
     prior(actor:string,key:string,fingerprint:string):Promise<string|undefined>;
     receipt(actor:string,key:string,fingerprint:string,target:string):Promise<void>;

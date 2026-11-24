@@ -1,6 +1,5 @@
 import {operationSortFields} from '@xinyuzhou/contracts/operation-sort';
 import {readListSort,sortedPage} from '../list-sort.js';
-import {selected} from '../product/operation-filters.js';
 import { managesWorkflows as manage, maySuspendAccounts as suspend } from './workflow-access.js';
 import { randomUUID } from 'node:crypto';
 import { caseCommandOperation } from '../../shared/case-archive.js';
@@ -10,13 +9,16 @@ import type { EnrichCases, JsonObject, Scope } from '../ports/case-archive.js';
 import type { WorkflowConfig, WorkflowSource, WorkOrder, WorkflowStore, WorkflowTransaction, WorkCommand } from '../ports/workflows.js';
 import type { ProductQuery } from '../ports/product-query.js';
 import { pagination } from '../product/query.js';
+import { grantOperationId, mayGrantAccountCredit } from '../product/account-credit-grant.js';
 import { digest } from './service.js';
 
 type Principal=Scope & {permissions?:unknown;capabilities?:unknown};
+import {selected} from '../product/operation-filters.js';
+
 export interface WorkflowRequest {actor:Principal;query:Pick<ProductQuery, 'limit'|'cursor'> & {domain?:string;queue?:string;source?:string;sort?:string;states?:string;conclusions?:string};body:unknown;key:unknown;path:string}
 export type ReviewerDirectory=(tenant:string,ids:string[])=>Promise<void>;
 export interface Dispatch {execute:(order:WorkOrder)=>Promise<unknown>;lookup:(order:WorkOrder)=>Promise<{found:false}|{found:true;result:unknown}>;definite:(error:unknown)=>boolean;message:(error:unknown)=>string}
-const actions={creator:['approve'],publication:['publish'],generation:['release'],report:['none','hide','suspend','hide_suspend','reject_review'],support:['resolve']};
+const actions={creator:['approve'],publication:['publish'],generation:['release'],report:['none','hide','suspend','hide_suspend','reject_review'],support:['resolve'],credit_grant:['grant_credit']};
 const scope=(a:Principal)=>{
     if(a.role==='superadmin') return null;
     requireValue(a.tenant_id && ['dealer','admin'].includes(a.role),'tenant_required','审核人员缺少租户范围。','forbidden');
@@ -57,6 +59,15 @@ function commandFor(order:WorkOrder,a:Principal,b:JsonObject){
     const report=order.domain==='report';
     const conclusion=enumValue(b.conclusion,report?['upheld','dismissed']:['approved','rejected'],'conclusion');
     const reason=text(b.reason??'','reason',2000,report||order.source==='support'||conclusion==='rejected').trim();
+    if(order.domain==='credit_grant'){
+        const action=conclusion==='approved'?'grant_credit':'reject';
+        requireValue(b.action===undefined||b.action===action,'invalid_action','动作与审核结论不匹配。');
+        requireValue(action==='reject'||order.config!.actions.includes(action),'invalid_action','流程未启用发放积分。');
+        const path='/admin/v1/product/accounts/'+encodeURIComponent(order.account_id)+'/credit-grants';
+        const command:WorkCommand={actor:{id:a.id,role:a.role,tenant_id:a.tenant_id},path,key:order.id,
+            body:{...order.evidence,work_order_revision:order.revision+1}};
+        return {conclusion,action,reason,command,operation:caseCommandOperation(command.actor,command.key,'POST',path,command.body)};
+    }
     let action:string,body:JsonObject;
     if(report) {
         action=conclusion==='upheld'?enumValue(b.action,order.config!.actions,'action'):'none';
@@ -83,6 +94,32 @@ function commandFor(order:WorkOrder,a:Principal,b:JsonObject){
 }
 export class WorkflowService {
     constructor(private readonly store:WorkflowStore,private readonly enrich:EnrichCases){}
+    private creditReceipt(o:WorkOrder){
+        return {account_id:o.account_id,operation_id:o.evidence.operation_id as string,work_order_id:o.id,
+            work_order_state:o.state,amount_microcredits:o.evidence.amount_microcredits as number,reason:o.evidence.reason as string};
+    }
+    async lookupCreditRequest(r:WorkflowRequest,accountId:string,key:string){
+        requireValue(mayGrantAccountCredit(r.actor),'permission_denied','无权申请发放积分。','forbidden');
+        const operationId=grantOperationId(key);
+        const order=await this.store.transaction(tx=>tx.creditRequest(r.actor.id,operationId,accountId,scope(r.actor)));
+        return order?{found:true as const,result:this.creditReceipt(order)}:{found:false as const};
+    }
+    async requestCredit(r:WorkflowRequest,target:{id:string;tenant_id:string;display:string;upstream_user_id:string},credit:{amount_microcredits:number;reason:string}){
+        requireValue(mayGrantAccountCredit(r.actor),'permission_denied','无权申请发放积分。','forbidden');
+        const operationId=grantOperationId(r.key),tenant=scope(r.actor);
+        requireValue(tenant===null||target.tenant_id===tenant,'permission_denied','无法为其他租户申请积分。','forbidden');
+        const evidence={account_id:target.id,tenant_id:target.tenant_id,account_name:target.display,upstream_user_id:target.upstream_user_id,
+            ...credit,applicant_id:r.actor.id,operation_id:operationId};
+        const fingerprint=digest(['credit_grant',target.id,target.tenant_id,target.upstream_user_id,credit]);
+        return this.store.transaction(async tx=>{
+            const prior=await tx.prior(r.actor.id,operationId,fingerprint);
+            const id=prior??await tx.createCreditRequest(randomUUID(),evidence);
+            if(!prior) await tx.receipt(r.actor.id,operationId,fingerprint,id);
+            const order=await tx.order(id,tenant);
+            requireValue(order,'not_found','积分申请不存在。','missing');
+            return this.creditReceipt(order);
+        });
+    }
     async flows(r:WorkflowRequest) {
         const {limit,cursor}=pagination(r.query);
         const access=permissions(r.actor);
@@ -151,7 +188,7 @@ export class WorkflowService {
     }
     async summary(a:Principal) {
         const rows=await this.store.summary(scope(a),manage(a)?null:a.id,a.id);
-        const empty=()=>({publication:0,generation:0,creator:0,report:0,support:0});
+        const empty=()=>({publication:0,generation:0,creator:0,report:0,support:0,credit_grant:0});
         const team=empty(),mine=empty();
         let available=0,unassigned=0,exception=0;
         for(const row of rows){
@@ -163,12 +200,14 @@ export class WorkflowService {
     async workbench(a:Principal) {
         return this.store.workbench(scope(a),manage(a)?null:a.id,a.id);
     }
-    private async load(id:string,a:Principal) {
+    private async load(id:string,a:Principal,applicantRead=false) {
         const o=await this.store.order(id,scope(a));
-        requireValue(o,'not_found','工单不存在。','missing');mayRead(a,o);return o;
+        requireValue(o,'not_found','工单不存在。','missing');
+        if(!(applicantRead && o.domain==='credit_grant' && o.evidence.applicant_id===a.id)) mayRead(a,o);
+        return o;
     }
     async detail(id:string,a:Principal) {
-        const o=await this.load(id,a);
+        const o=await this.load(id,a,true);
         const evidence={...o.evidence};
         if(Array.isArray(evidence.assets)) evidence.assets=evidence.assets.map(({id,width,height,bytes})=>({id,width,height,bytes}));
         // Sign only the material the Client still authorizes for the current operator.
@@ -205,9 +244,9 @@ export class WorkflowService {
                 fields(b,['tenant_id','domain','source','config']);
                 const target=b.tenant_id===undefined ? tenant ?? await tx.configuredTenant() : text(b.tenant_id,'tenant_id',160,true).trim();
                 requireValue(target,'workflow_scope_required','无法确定新流程的归属。请使用有明确归属的管理账号创建流程。');
-                const domain=enumValue(b.domain,['review','creator','report','support'] as const,'domain');
+                const domain=enumValue(b.domain,['review','creator','report','support','credit_grant'] as const,'domain');
                 requireValue(tenant===null||tenant===target,'permission_denied','无法为其他租户配置流程。','forbidden');
-                const source=enumValue(b.source,domain==='report'?['report'] as const:domain==='creator'?['creator'] as const:domain==='support'?['support'] as const:['publication','generation'] as const,'source');
+                const source=enumValue(b.source,domain==='report'?['report'] as const:domain==='creator'?['creator'] as const:domain==='support'?['support'] as const:domain==='credit_grant'?['credit_grant'] as const:['publication','generation'] as const,'source');
                 const next=randomUUID();
                 requireValue(await tx.create(next,target,domain,source,config(b.config,source)),'workflow_exists','该租户与来源已有流程。','conflict');
                 return next;
@@ -280,6 +319,10 @@ export class WorkflowService {
                 const missing=checks.find(check=>check.required&&!results.has(check.id));
                 requireValue(!missing,'checks_incomplete','请先确认必填检查项：'+missing?.title+'。');
             }
+            if(o.source==='credit_grant' && d.conclusion==='rejected'){
+                await tx.rejectCredit(id,d.reason,audit(a.id,'decide',{conclusion:d.conclusion,action:d.action,reason:d.reason}));
+                return id;
+            }
             await tx.decide(id,d.conclusion,d.action,d.reason,d.command,d.operation,audit(a.id,'decide',{conclusion:d.conclusion,action:d.action,reason:d.reason}));
             return id;
         });
@@ -294,6 +337,19 @@ export class WorkflowService {
                 }
                 requireValue(o.command.actor.id===a.id&&o.command.actor.role===a.role&&o.command.actor.tenant_id===a.tenant_id,'permission_denied','审核身份已变更。','forbidden');
                 if(o.action?.includes('suspend')) requireValue(suspend(a),'permission_denied','无权执行帐号停用。','forbidden');
+                if(o.domain==='credit_grant'){
+                    // A replay can arrive after Client committed but before Business recorded the response.
+                    let receipt;
+                    try { receipt=await dispatch.lookup(o); }
+                    catch(error) {
+                        await this.store.finish(id,'unknown',dispatch.message(error),null);
+                        return this.detail(id,a);
+                    }
+                    if(receipt.found){
+                        await this.store.finish(id,'completed',null,receipt.result);
+                        return this.detail(id,a);
+                    }
+                }
                 try { const result=await dispatch.execute(o);await this.store.finish(id,'completed',null,result); }
                 catch(error) {
                     const state=dispatch.definite(error)?'failed':'unknown';

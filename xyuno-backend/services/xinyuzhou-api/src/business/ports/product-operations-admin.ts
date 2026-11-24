@@ -13,6 +13,7 @@ export interface AdminId extends Record<string, unknown> {
     id: string;
 }
 export interface AdminBillingAccount extends AdminId {
+    product_status: string;
     tenant_id: string;
     upstream_user_id: string | null;
     display: unknown;
@@ -127,7 +128,8 @@ export interface AdminBilling {
         operationId: string;
         amount: number;
         reason: string;
-    }): Promise<unknown>;
+        metadata?: Record<string,unknown>;
+    }): Promise<Record<string,unknown>>;
 }
 export interface AdminScope {
     repository: AdminOperationsRepository;
@@ -251,10 +253,12 @@ export interface AdminOperationsRepository {
         tenant: string | null; user: string; model: string; cursor: string; entry: string; limit: number;
         request: string; channel: string; status: string; dateFrom: string; dateTo: string;
     }): Promise<{ rows: AdminId[] }>;
+    legacyGrantReceipt(actor:string,operation:string,auditId:string):Promise<{resource_id:string;tenant_id:string;result:AdminResult} | undefined>;
+    grantReceipt(auditId:string): Promise<{resource_id:string;tenant_id:string;details:AdminResult} | undefined>;
     billingAccount(values: [
         id: string,
         tenant: string | null
-    ]): Promise<{
+    ],lock?:boolean): Promise<{
         rows: AdminBillingAccount[];
     }>;
     executions(values: [

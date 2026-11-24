@@ -1,7 +1,13 @@
 import type { BootstrapConfiguration, BootstrapRepository, ManagementCredentials, Principal } from '../ports/bootstrap.js';
 import { ManagementFailure } from './errors.js';
 export class BootstrapService {
-    constructor(private readonly repository: BootstrapRepository, private readonly credentials: ManagementCredentials, private readonly configuration: BootstrapConfiguration, private readonly nowSeconds: () => number = () => Math.floor(Date.now() / 1000), private readonly session?: (authorization:string)=>Promise<Principal>) { }
+    private readonly creditGrantOperators: ReadonlySet<string>;
+    constructor(private readonly repository: BootstrapRepository, private readonly credentials: ManagementCredentials, private readonly configuration: BootstrapConfiguration, private readonly nowSeconds: () => number = () => Math.floor(Date.now() / 1000), private readonly session?: (authorization:string)=>Promise<Principal>) {
+        const ids = configuration.creditGrantOperatorIds;
+        if (ids !== undefined && (!Array.isArray(ids) || ids.some(id => typeof id !== 'string' || !id.trim() || id !== id.trim())))
+            throw new Error('bootstrap.creditGrantOperatorIds must be a list of management account IDs');
+        this.creditGrantOperators = new Set(ids);
+    }
     isServiceAuthorization(authorization: string) { return this.credentials.matchesRootAuthorization(authorization); }
     async authenticate(authorization: string): Promise<Principal> {
         if (this.credentials.matchesRootAuthorization(authorization))
@@ -34,6 +40,7 @@ export class BootstrapService {
         }
         return { settings: actor.role === 'superadmin' ? this.configuration.settings : {}, voices: this.configuration.voices,
             client_url: this.configuration.clientUrl, prompt_variable: this.configuration.promptVariable,
-            principal: { id: actor.id, name: actor.name, role: actor.role }, sn_count: count, credential_source: '仅服务端读取 keys / keyready' };
+            principal: { id: actor.id, name: actor.name, role: actor.role,
+                ...(this.creditGrantOperators.has(actor.id) ? {permissions:['product.account.credit.grant']} : {}) }, sn_count: count, credential_source: '仅服务端读取 keys / keyready' };
     }
 }

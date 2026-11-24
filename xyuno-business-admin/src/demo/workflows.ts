@@ -1,9 +1,11 @@
+import {applyApprovedCredit} from './credit-wallet'
+import {operationPage} from './operation-sort'
 import {object, rows, str, type Row} from '../live/api'
 import {DemoFailure, page, type DemoContext} from './state'
 
 const actor = {actor_id:'root', actor_tenant_id:null, can_manage:true, can_suspend:true}
-const names:Record<string,string> = {publication:'作品发布审核',creator:'创作者申请',report:'举报处理',generation:'生成内容审核',support:'客服工单审核'}
-const actions:Record<string,string[]> = {publication:['publish'], creator:['approve'], report:['none','hide'], generation:['release'], support:['resolve']}
+const names:Record<string,string> = {publication:'作品发布审核',creator:'创作者申请',report:'举报处理',generation:'生成内容审核',support:'客服工单审核',credit_grant:'积分发放申请'}
+const actions:Record<string,string[]> = {publication:['publish'], creator:['approve'], report:['none','hide'], generation:['release'], support:['resolve'],credit_grant:['grant_credit']}
 const sources:Record<string,string> = {publication:'reviews',creator:'creators',report:'reports',support:'tickets'}
 const now = () => new Date().toISOString()
 const texts = (v:unknown):string[] => Array.isArray(v) ? v.map(str) : []
@@ -49,6 +51,16 @@ function seed(ctx:DemoContext) {
   }
   createOrder(ctx,'generation',{id:'generated-1',name:'对话片段审核',tenant_id:'demo',account_id:'demo-account-1'},'order-generation',
     {input_text:'请写一段月夜的场景。',generated_text:'月光落在树梢，林间的小径安静下来。'})
+}
+export function creditReceipt(order:Row) {
+  const evidence=object(order.evidence);
+  return {account_id:order.account_id,operation_id:evidence.operation_id,work_order_id:order.id,work_order_state:order.state,
+    amount_microcredits:evidence.amount_microcredits,reason:evidence.reason};
+}
+export function createCreditOrder(ctx:DemoContext,evidence:Row) {
+  seed(ctx);
+  const id=crypto.randomUUID();
+  return createOrder(ctx,'credit_grant',{...evidence,id},id,evidence);
 }
 export function ensureSupportOrder(ctx:DemoContext,ticket:Row):Row {
   seed(ctx)
@@ -129,6 +141,16 @@ function workflow(ctx:DemoContext):Row|undefined {
   row.revision=Number(row.revision)+1
   return row
 }
+function executeCredit(ctx:DemoContext,order:Row) {
+  try {
+    order.result=applyApprovedCredit(ctx,order,'root');
+    order.state='completed';order.error=null;
+  } catch(e) {
+    if(!(e instanceof DemoFailure))throw e;
+    order.error=e.message;order.state='failed';order.result=null;
+  }
+  history(order,str(order.state));
+}
 function decide(ctx:DemoContext,o:Row) {
   const {body,db:{tables:t}}=ctx
   const positive=body.conclusion==='approved'||body.conclusion==='upheld',report=o.source==='report'
@@ -142,7 +164,12 @@ function decide(ctx:DemoContext,o:Row) {
   if(positive)requireState(texts(cfg.actions).includes(action),'流程没有启用此动作。')
   const row=sources[str(o.source)]?detail(t[sources[str(o.source)]],str(o.case_id)):undefined
   if(row) requireState(row.work_order_id===o.id,'此来源轮次已失效。')
-  if(o.source==='support'&&row){
+  if(o.source==='credit_grant'){
+    Object.assign(o,{conclusion:body.conclusion,action,reason,state:positive?'executing':'completed'});
+    history(o,'decide',{conclusion:o.conclusion,reason});
+    if(positive)executeCredit(ctx,o);
+    return;
+  }else if(o.source==='support'&&row){
     requireState(row.status!=='closed'&&row.review_attempt_id===o.attempt_id,'客服审核轮次已变化。')
     row.status='closed'
     row.messages=[...rows(row.messages),{id:crypto.randomUUID(),author_role:'admin',text:(positive?'审核通过：':'审核未通过：')+reason,created_at:now()}]
@@ -184,7 +211,7 @@ export function demoWorkflowsProduct(ctx:DemoContext):Row|undefined {
       ...Object.fromEntries([['unassigned','unassigned'],['available','available'],['exception','exception']].map(([k,q])=>[k,orders.filter(o=>inQueue(o,q)).length]))}
     if(id==='workbench')return workbench(orders)
     if(id)return {...detail(orders,id),...actor}
-    return {...page(orders.filter(o=>inQueue(o,query.get('queue'))&&['domain','source','tenant_id'].every(k=>!query.get(k)||o[k]===query.get(k))),query),...actor}
+    return {...operationPage('work-orders',orders.filter(o=>inQueue(o,query.get('queue'))&&(!query.get('states')||query.get('states')!.split(',').includes(String(o.state)))&&(!query.get('conclusions')||query.get('conclusions')!.split(',').includes(String(o.conclusion||'undecided')))&&['domain','source','tenant_id'].every(k=>!query.get(k)||o[k]===query.get(k))),query),...actor}
   }
   if(method!=='POST'||!id)return
   const o=detail(orders,id)
@@ -207,7 +234,8 @@ export function demoWorkflowsProduct(ctx:DemoContext):Row|undefined {
     }
   } else if(op==='reconcile'){
     requireState(['executing','unknown','failed'].includes(str(o.state)),'此工单无需核实。')
-    throw new DemoFailure('本地演示没有找到可证明执行成功的回执。',409,'invalid_state')
+    if(o.source==='credit_grant' && o.conclusion==='approved' && o.assignee==='root')executeCredit(ctx,o);
+    else throw new DemoFailure('本地演示没有找到可证明执行成功的回执。',409,'invalid_state')
   } else return
   o.revision=Number(o.revision)+1
   return {...o,...actor}

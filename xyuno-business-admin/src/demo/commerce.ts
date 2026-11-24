@@ -1,8 +1,12 @@
-import {ensureSupportOrder} from './workflows'
-import type {Row} from '../live/api'
+import {operationPage} from './operation-sort'
+import {demoAccountId,demoWallet} from './credit-wallet'
+import {ensureSupportOrder,createCreditOrder,creditReceipt} from './workflows'
+import {customers,validateDemoToken} from './accounts'
+import {grantMicrocredits} from '../live/credit-grant-amount'
+import {object,rows,str,type Row} from '../live/api'
 import {DemoFailure,page,type DemoContext,type DemoDb} from './state'
 
-export const demoAccountId='demo-account-1'
+export {demoAccountId} from './credit-wallet'
 export function seedOperations(db:DemoDb) {
   const at=new Date().toISOString()
   const shared={account_id:demoAccountId,account_name:'林间来信',tenant_id:'demo',created_at:at,updated_at:at,revision:1}
@@ -30,11 +34,41 @@ function mustFind(rows:Row[],id:string|undefined) {
   return row
 }
 function conflict(message:string):never {throw new DemoFailure(message,409,'revision_conflict')}
+function demoCreditGrant(ctx:DemoContext, accountId:string) {
+  const {db,method,segments,body,operationKey}=ctx;
+  const actor=validateDemoToken(db,ctx.token);
+  const requested=method==='GET' ? segments[3] : operationKey;
+  if(!requested || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(requested))
+    throw new DemoFailure('需要有效的发放请求编号。');
+  const account=customers(db).find(row=>row.id===accountId && row.product_status!=='deleted');
+  if(!account)throw new DemoFailure('账号不存在。',404,'not_found');
+  const legacy=db.tables['demo-credit-ledger']?.find(r=>!r.order_id && r.actor_id===actor.id && r.operation_id===requested);
+  if(method==='GET'){
+    const order=db.tables['work-orders']?.find(o=>o.source==='credit_grant' && o.account_id===accountId &&
+      object(o.evidence).applicant_id===actor.id && object(o.evidence).operation_id===requested);
+    if(order)return {found:true,result:creditReceipt(order)};
+    return legacy?.account_id===accountId ? {found:true,result:{...object(legacy.receipt),legacy_direct:true}} : {found:false};
+  }
+  if(method!=='POST' || segments.length!==3)throw new DemoFailure('操作无效。');
+  const amount=grantMicrocredits(str(body.amount)), reason=str(body.reason).trim();
+  if(!reason || reason.length>200)throw new DemoFailure('请填写 1 至 200 字的发放原因。');
+  if(legacy){
+    if(legacy.account_id!==accountId || legacy.amount_microcredits!==amount || legacy.reason!==reason)
+      throw new DemoFailure('请求已用于其他积分发放。',409,'idempotency_conflict');
+    return {...object(legacy.receipt),legacy_direct:true};
+  }
+  if(account.product_status!=='active')throw new DemoFailure('只能为正常账号申请积分。',409,'account_unavailable');
+  demoWallet(ctx,accountId);
+  const evidence={account_id:accountId,account_name:object(account.display).name,tenant_id:account.tenant_id,
+    upstream_user_id:account.upstream_user_id,operation_id:requested,applicant_id:actor.id,amount_microcredits:amount,reason};
+  return creditReceipt(createCreditOrder(ctx,evidence));
+}
 export function demoCommerce(ctx:DemoContext):Row|undefined{
   const {segments,method,body,query,db}=ctx
   const [name,id,action]=segments
   const items=db.tables[name]
   const t=db.tables, at=new Date().toISOString()
+  if(name==='accounts' && action==='credit-grants')return demoCreditGrant(ctx,id);
   if(name==='cdk'&&method==='POST'){
     if(!(Number(body.amount)>0)||body.max_uses!==1)throw new DemoFailure('兑换积分必须大于零，单码限用一次。')
     return {code:'DEMO-'+crypto.randomUUID().slice(0,12).toUpperCase(),amount:body.amount,max_uses:1}
@@ -45,10 +79,10 @@ export function demoCommerce(ctx:DemoContext):Row|undefined{
       if(!r)throw new DemoFailure('未找到该笔演示账单。',404)
       return {...r,price:t.prices[0],usage:r,ledger:[{kind:'settle',amount:r.charged,created_at:r.created_at}]}
     }
-    const account=query.get('account_id')
-    if(account!==demoAccountId)throw new DemoFailure('此演示账号没有钱包记录。',404)
-    const history={kind:'settle',id:'entry-1',amount:-2800,request_id:'demo-request-1',created_at:t['model-usage'][0].created_at}
-    return {account:{id:account,tenant_id:'demo',display:{name:'林间来信'}},wallet:{balance:9997200,available:9997200,held:0},ledger:page([history],query),executions:page(t['model-usage'],query)}
+    const {account,wallet,history}=demoWallet(ctx,query.get('account_id') || '');
+    const executions = new URLSearchParams(query);
+    executions.set('cursor',query.get('execution_cursor') || '');
+    return {account:{id:account.id,tenant_id:account.tenant_id,display:account.display},can_grant:account.product_status==='active',wallet,ledger:page(history,query),executions:page(t['model-usage'].filter(row=>row.account_id===account.id),executions)}
   }
   if(name==='tickets'&&id){
     const row=mustFind(items,id)
@@ -70,12 +104,19 @@ export function demoCommerce(ctx:DemoContext):Row|undefined{
   if(method==='GET'&&!id){
     const result=items.filter(row=>{
       const search=(query.get('q')||'').toLowerCase()
-      const requested=query.get('status')
+      const requested=(query.get('statuses') ?? query.get('status') ?? '').split(',').filter(Boolean)
+      for(const field of ['kind','enabled','age_rating','is_read','target_type']) {
+        const values=query.get('filter_'+field)?.split(',');
+        if(values && !values.includes(String(row[field]))) return false;
+      }
+      const visibility=query.get('visibilities')?.split(',')
+      if(visibility && !visibility.includes('all') && !visibility.includes(String(row.requested_visibility))) return false
       if(search&&!Object.values(row).some(v=>typeof v==='string'&&v.toLowerCase().includes(search)))return false
-      if(requested&&requested!=='all'&&(requested==='ready'?!(row.status==='pending'&&Date.parse(String(row.available_at))<=Date.now()):requested!==(row.review_status??row.status)))return false
-      return ['tenant_id','account_id','model','user_id','channel','request_id','kind'].every(k=>!query.get(k)||query.get(k)===row[k])
+      if(requested.length && !requested.includes('all') && !requested.some(value => value === 'ready'
+        ? row.status==='pending' && Date.parse(String(row.available_at))<=Date.now() : value===(row.review_status??row.status))) return false
+      return ['tenant_id','account_id','model','user_id','channel','request_id','kind'].every(k=>!query.get(k)||(k==='channel' ? query.get(k)!.split(',').includes(str(row[k])) : query.get(k)===row[k]))
     })
-    return {...page(result,query),...(name==='prices'?{routes:items.map(r=>({model:r.model,enabled:true,channel:'lingxin'}))}:{})}
+    return {...operationPage(name,result,query),...(name==='prices'?{routes:items.map(r=>({model:r.model,enabled:true,channel:'lingxin'}))}:{})}
   }
   if(name==='publications'&&action==='stats'&&method==='GET'){mustFind(items,id);return {views:18,likes:4,copies:2,conversations:3}}
   if(method==='GET'&&id&&!action)return mustFind(items,id)

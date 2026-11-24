@@ -1,12 +1,13 @@
 import type {ListSort} from '../../business/list-sort.js';
 import type { PoolClient } from 'pg';
 import type { Database } from '../database.js';
-import type { Workflow, WorkflowSource, WorkflowDomain, WorkflowConfig, SupportOrderLink, WorkOrder, WorkCommand, WorkflowTransaction, WorkflowStore, PersonalWorkbench } from '../../business/ports/workflows.js';
+import type { CreditRequestSnapshot, Workflow, WorkflowSource, WorkflowDomain, WorkflowConfig, SupportOrderLink, WorkOrder, WorkCommand, WorkflowTransaction, WorkflowStore, PersonalWorkbench } from '../../business/ports/workflows.js';
 import type { JsonObject } from '../../business/ports/case-archive.js';
 import { BusinessError } from '../../shared/errors.js';
 const ns='business_archive.';
 // Project a short label without adding the full evidence payload to queue responses.
 const titleColumn=`left(CASE o.source
+        WHEN 'credit_grant' THEN coalesce(nullif(f.evidence->>'account_name',''),f.account_id)
         WHEN 'support' THEN f.evidence->>'subject'
         WHEN 'creator' THEN f.evidence->>'statement'
         WHEN 'publication' THEN coalesce(nullif(f.evidence#>>'{snapshot,name}',''),f.evidence->>'name')
@@ -25,6 +26,9 @@ const scopeFilter=`($1::text IS NULL OR o.tenant_id=$1)
 const currentRound=`f.status=(CASE WHEN o.domain='report' THEN 'open' ELSE 'pending' END)
     AND NOT EXISTS (SELECT FROM business_archive.case_files newer WHERE newer.domain=o.domain
         AND newer.case_id=o.case_id AND newer.source_version>f.source_version)`;
+const insufficientEvidence=`o.source='generation' AND coalesce(trim(evidence->>'generated_text'),'')='' AND
+                jsonb_array_length(coalesce(evidence->'generated_images','[]'))=0 AND coalesce(trim(evidence->>'input_text'),'')='' AND
+                jsonb_array_length(coalesce(evidence->'input_images','[]'))=0`;
 const queues:Record<string,string>={
     team:`o.state IN ('unconfigured','available','assigned') AND ${currentRound}`,
     available:`o.state='available' AND (o.config->'reviewers') ? $3 AND ${currentRound}`,
@@ -35,6 +39,24 @@ const queues:Record<string,string>={
 };
 class Transaction implements WorkflowTransaction {
     constructor(private readonly db:PoolClient){}
+    async createCreditRequest(caseId:string,evidence:CreditRequestSnapshot) {
+        await this.scope(evidence.tenant_id);
+        await this.db.query(`INSERT INTO ${ns}case_files(domain,case_id,attempt_id,tenant_id,account_id,submitted_at,evidence,outcome,status,source_version,recorded_at)
+            VALUES('credit_grant',$1,$1,$2,$3,clock_timestamp(),$4,'{}','pending',1,clock_timestamp())`,[caseId,evidence.tenant_id,evidence.account_id,evidence]);
+        const {rows:[row]}=await this.db.query<{id:string}>(`SELECT id FROM ${ns}work_orders WHERE domain='credit_grant' AND case_id=$1 AND attempt_id=$1`,[caseId]);
+        if(!row) throw Error('Credit request work order missing after insert');
+        return row.id;
+    }
+    async creditRequest(actor:string,key:string,accountId:string,tenant:string|null){
+        return (await this.db.query<WorkOrder>(`SELECT ${orderColumns},${evidenceColumn} FROM ${ordersFrom}
+            JOIN ${ns}workflow_requests r ON r.target=o.id WHERE r.actor_id=$1 AND r.request_key=$2
+            AND o.domain='credit_grant' AND f.account_id=$3 AND ($4::text IS NULL OR o.tenant_id=$4)
+            AND f.evidence->>'applicant_id'=$1 AND f.evidence->>'operation_id'=$2`,[actor,key,accountId,tenant])).rows[0];
+    }
+    async rejectCredit(id:string,reason:string,event:JsonObject){
+        await this.db.query(`UPDATE ${ns}work_orders SET conclusion='rejected',action='reject',reason=$2,state='completed',
+            revision=revision+1,history=history || $3::jsonb WHERE id=$1`,[id,reason,JSON.stringify([event])]);
+    }
     async configuredTenant() {
         const {rows}=await this.db.query<{tenant_id:string}>(`SELECT DISTINCT tenant_id FROM ${ns}workflows LIMIT 2`);
         return rows.length===1 ? rows[0]!.tenant_id : null;
@@ -69,9 +91,7 @@ class Transaction implements WorkflowTransaction {
         await this.db.query(`UPDATE ${ns}workflows SET published=draft,enabled=true,version=version+1,revision=revision+1 WHERE id=$1`,[f.id]);
         const assignee=f.draft.reviewers.length===1?f.draft.reviewers[0]:null;
         await this.db.query(`UPDATE ${ns}work_orders o SET workflow_id=$1,version=$2,config=$3,assignee=$4,
-            state=CASE WHEN o.source='generation' AND coalesce(trim(evidence->>'generated_text'),'')='' AND
-                jsonb_array_length(coalesce(evidence->'generated_images','[]'))=0 AND coalesce(trim(evidence->>'input_text'),'')='' AND
-                jsonb_array_length(coalesce(evidence->'input_images','[]'))=0 THEN 'insufficient'
+            state=CASE WHEN ${insufficientEvidence} THEN 'insufficient'
                 WHEN $4::text IS NULL THEN 'available' ELSE 'assigned' END,revision=revision+1,
             history=history || jsonb_build_array(jsonb_build_object('event','configured','at',clock_timestamp(),'assignee',$4::text,'version',$2::int))
             FROM ${ns}case_files c WHERE (o.domain,o.case_id,o.attempt_id)=(c.domain,c.case_id,c.attempt_id)

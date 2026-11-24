@@ -1,3 +1,4 @@
+import { Checkbox } from '@/components/ui/checkbox'
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,6 +15,9 @@ export function defaultChecks(source: string): Check[] {
   const definitions = source === "report" ? [
     ["target", "核对举报对象", "对照提交时的目标和归属账号。"],
     ["evidence", "核对举报证据", "判断现有材料能否支持举报理由。"],
+  ] : source === "credit_grant" ? [
+    ["account", "核对目标账号", "核对租户、账号和申请人。"],
+    ["amount", "核对积分和原因", "确认本次申请的积分数量和发放理由。"],
   ] : source === "support" ? [
     ["request", "核对用户诉求", "阅读工单主题和用户提交的事项。"],
     ["conversation", "核对对话材料", "核对本轮客服对话与附件。"],
@@ -41,9 +45,9 @@ export function CheckEditor({ checks, set }: { checks: Check[]; set: (v: Check[]
       <button type="button" className="flex w-full items-center justify-between gap-2 text-start text-sm" aria-expanded={expanded === check.id}
         onClick={() => expand(expanded === check.id ? undefined : check.id)}><span>{check.title || "未命名检查项"}</span><span className="shrink-0 text-xs text-muted-foreground">{check.required ? "必填" : "选填"}</span></button>
       {expanded === check.id && <div className="mt-2 grid gap-2">
-        <label className="grid gap-1">检查项名称<Input maxLength={80} value={check.title} onChange={e => update(check.id, { title: e.target.value })} /></label>
-        <label className="grid gap-1">检查说明<Textarea maxLength={500} value={check.description} onChange={e => update(check.id, { description: e.target.value })} /></label>
-        <div className="flex items-center justify-between"><label className="flex items-center gap-2"><input type="checkbox" checked={check.required} onChange={e => update(check.id, { required: e.target.checked })} />必填</label>
+        <label className="admin-form-field"><span className="font-medium">检查项名称</span><span className="admin-form-control grid gap-1.5"><Input maxLength={80} value={check.title} onChange={e => update(check.id, { title: e.target.value })} /></span></label>
+        <label className="admin-form-field"><span className="font-medium">检查说明</span><span className="admin-form-control grid gap-1.5"><Textarea maxLength={500} value={check.description} onChange={e => update(check.id, { description: e.target.value })} /></span></label>
+        <div className="flex items-center justify-between"><label className="flex items-center gap-2"><Checkbox  checked={check.required} onCheckedChange={e => update(check.id, { required: (e === true) })} />必填</label>
           <Button type="button" variant="ghost" size="sm" onClick={() => set(checks.filter(c => c.id !== check.id))}>移除检查项</Button></div>
       </div>}</div>)}
   </section>;
@@ -100,9 +104,8 @@ function IssueDialog({ order, item, close, saved }: { order: Row; item: Check; c
       if (!reason.trim() || command.locked) return;
       command.submit("product/work-orders/" + encodeURIComponent(str(order.id)) + "/check",
         { revision: order.revision, check_id: item.id, outcome: "issue", reason: reason.trim() });
-    }}><p>{item.title}</p><label className="grid gap-1">问题说明（必填）
-      <Textarea autoFocus required maxLength={500} disabled={command.locked} value={reason} onChange={e => setReason(e.target.value)} />
-    </label></form><WriteFeedback command={command} />
+    }}><p>{item.title}</p><label className="admin-form-field"><span className="font-medium">问题说明（必填）</span><span className="admin-form-control grid gap-1.5"><Textarea autoFocus required maxLength={500} disabled={command.locked} value={reason} onChange={e => setReason(e.target.value)} />
+    </span></label></form><WriteFeedback command={command} />
   </WorkflowDialog>;
 }
 

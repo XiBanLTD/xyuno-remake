@@ -1,3 +1,4 @@
+import { mayGrantAccountCredit } from '../business/product/account-credit-grant.js';
 import { productQuery } from './product/query.js';
 import type { ProductQuery } from '../business/ports/product-query.js';
 import { ownsHttpPath } from './route-policy.js';
@@ -123,6 +124,18 @@ export function createAdminIngress(
 ) {
     return async (req: IncomingMessage, url: URL, body: unknown, res: ServerResponse) => {
         let actor = await authorization.administrator(req);
+        if (/^\/admin\/v1\/product\/accounts\/[^/]+\/credit-grants(?:\/[^/]+)?\/?$/.test(url.pathname)) {
+            requireValue(mayGrantAccountCredit(actor), 'permission_denied', '当前管理账号无权向客户发放积分。', 403);
+            if (req.method === 'POST') {
+                // Browser writes use an explicit bearer and the same-origin admin proxy.
+                const origin = req.headers.origin;
+                const host = req.headers.host;
+                const site = req.headers['sec-fetch-site'];
+                requireValue((!site || site === 'same-origin') &&
+                    (!origin || origin === 'https://' + host || origin === 'http://' + host),
+                    'origin_not_allowed', '拒绝跨站发放积分。', 403);
+            }
+        }
         if (invitePath.test(url.pathname)) {
             requireValue(registrationAppId, 'registration_invites_disabled', '当前尚未开放内测邀请码。', 422);
             actor = { ...await authorization.registration(req, actor, registrationAppId), registration_app_id: registrationAppId };
@@ -160,7 +173,7 @@ export function createAdminDispatcher(
             requireValue(input.actor.registration_app_id === email.config.appId, 'permission_denied', '运营账号未获得当前注册应用授权。', 403);
             return email.adminHandle(input);
         }
-        const handler = input.path.startsWith('/admin/v1/product') ? product : control;
+        const handler = input.path.startsWith('/admin/v1/product') || input.path.startsWith('/internal/v1/credit-grant-orders/') ? product : control;
         const result = await handler.adminHandle(input);
         if (result !== undefined) return result;
         throw new BusinessError(404, 'not_found', '运营接口不存在。');
