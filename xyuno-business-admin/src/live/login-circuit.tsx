@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { ChipCallouts, DieFloorplan } from "./login-die";
 
 type Point = readonly [number, number];
 
@@ -43,7 +44,7 @@ const traces = [0, 1, 2, 3].flatMap(turn => stubEnds.map((end, index) => {
 const lanes = traces.filter(trace => trace.active);
 const waveforms = ["spark", "beam", "train", "packet"] as const;
 const boardPlane = "translate(507 260) matrix(.99 .49 -.99 .49 0 0)";
-const chipPlane = "translate(507 232) matrix(.99 .49 -.99 .49 0 0)";
+const chipPlane = "translate(507 255) matrix(.99 .49 -.99 .49 0 0)";
 
 type Pulse = {
   key: number;
@@ -58,20 +59,23 @@ function SatelliteChips() {
   return <g>
     {lanes.filter(lane => lane.pin === 0).map(lane => {
       const memory = lane.angle % 180 === 0;
-      const halfWidth = memory ? 31 : 24;
-      const halfHeight = memory ? 18 : 24;
-      const outline = { x: -halfWidth, y: -halfHeight, width: halfWidth * 2, height: halfHeight * 2, rx: 2 };
+      const halfWidth = memory ? 26 : 19;
+      const halfHeight = memory ? 12 : 15;
       return <g key={lane.id} transform={`translate(${lane.x} ${lane.y})`}>
         <g transform="matrix(.99 .49 -.99 .49 0 0)">
-          <rect {...outline} fill="#264636" stroke="#9bc2a5" strokeWidth="5" strokeDasharray="2 5"/>
+          {Array.from({ length: memory ? 8 : 6 }, (_, i) => {
+            const x = (i - (memory ? 3.5 : 2.5)) * 6;
+            return <path key={x} d={`M${x} ${-halfHeight - 4}v6 M${x} ${halfHeight - 2}v6`}
+              stroke="var(--chip-pin)" strokeWidth="2.3" />;
+          })}
+          <rect x={-halfWidth} y={-halfHeight} width={halfWidth * 2} height={halfHeight * 2}
+            rx="1" fill="var(--chip-side)" />
         </g>
-        <g transform="translate(0 -5) matrix(.99 .49 -.99 .49 0 0)">
-          <rect {...outline} fill="url(#login-ceramic)" stroke="url(#login-edge)" strokeWidth="1.6"/>
-          {memory
-            ? <g fill="#203e31" stroke="#81b69a">{[-18, -5, 8].map(x =>
-                <rect key={x} x={x} y="-10" width="9" height="20" rx="1.5"/>)}</g>
-            : <g stroke="#91cbaa"><rect x="-14" y="-14" width="28" height="28" rx="2"/>
-                <path d="M-8 -8H8V8H-8Z" fill="url(#login-vias)"/></g>}
+        <g transform="translate(0 -2) matrix(.99 .49 -.99 .49 0 0)">
+          <rect x={-halfWidth} y={-halfHeight} width={halfWidth * 2} height={halfHeight * 2}
+            rx="1" fill="url(#login-ceramic)" stroke="var(--chip-edge)" strokeWidth=".7" />
+          <circle cx={-halfWidth + 4} cy={-halfHeight + 4} r="1.3" fill="var(--chip-pin)" />
+          <path d="M-9 -2H7 M-9 2H2" stroke="var(--chip-pin)" opacity=".66" />
         </g>
       </g>;
     })}
@@ -135,21 +139,20 @@ function CircuitSignals({ children }: { children: ReactNode }) {
   {pulses.filter(pulse => pulse.lane.pin === 0).map(({key, lane, incoming, duration}) =>
     <g key={key} className={incoming ? "login-receive" : "login-send"}
       style={{ "--flight": `${duration}ms` } as CSSProperties}>
-      <ellipse className="login-port-light" cx={lane.x} cy={lane.y - 5} rx="26" ry="14" fill="url(#login-core-glow)"/>
+      <path className="login-port-light" transform={`translate(${lane.x} ${lane.y - 2})`}
+        d="M-30 0 0 -15 30 0 0 15Z" fill="none" stroke="var(--chip-signal)" strokeWidth="1"/>
     </g>
   )}
   {children}
   <g transform={chipPlane}>
     {pulses.map(({ key, lane, incoming, duration }) => {
-      const pin = lane.pin * .68;
+      const pin = lane.pin;
       return <g key={key} transform={`rotate(${lane.angle})`}
         className={incoming ? "login-receive" : "login-send"}
         style={{ "--flight": `${duration}ms` } as CSSProperties}>
         <path className="login-core-transfer" pathLength="100"
-          d={`M${pin * .4} -17 L${pin} -38 V-52`} />
-        <g transform={`translate(${pin} -52)`}>
-          <circle className="login-pin-ring" r="6.5" />
-        </g>
+          d={`M${pin * .24} -12 L${pin} -41 V-56`} />
+        <rect className="login-pin-ring" x={pin - 2.2} y="-58.2" width="4.4" height="4.4" />
       </g>;
     })}
   </g>
@@ -160,59 +163,54 @@ export function LoginCircuit() {
   return <svg viewBox="0 0 860 640" fill="none">
   <defs>
     <linearGradient id="login-ceramic" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox">
-      <stop stopColor="#568c74"/><stop offset=".48" stopColor="#285343"/><stop offset="1" stopColor="#133529"/>
+      <stop stopColor="var(--chip-face-highlight)"/><stop offset=".48" stopColor="var(--chip-face)"/><stop offset="1" stopColor="var(--chip-face-shadow)"/>
     </linearGradient>
-    <linearGradient id="login-edge">
-      <stop stopColor="#629b7d"/><stop offset=".56" stopColor="#9fe4b9"/><stop offset="1" stopColor="#39765a"/>
-    </linearGradient>
-    <radialGradient id="login-aura">
-      <stop stopColor="#55d28d" stopOpacity=".22"/><stop offset="1" stopColor="#55d28d" stopOpacity="0"/>
-    </radialGradient>
-    <radialGradient id="login-core-glow">
-      <stop stopColor="#a0ffd1" stopOpacity=".7"/><stop offset=".58" stopColor="#62edaa" stopOpacity=".28"/><stop offset="1" stopColor="#62edaa" stopOpacity="0"/>
-    </radialGradient>
-    <g id="login-port" stroke="none">
-      <circle r="11" fill="url(#login-core-glow)"/><circle r="3.3" fill="#b3f9ce"/>
-      <circle r="6.5" fill="none" stroke="#91e6b1" strokeWidth=".9"/>
+    {/* A crisp via marker: square pad inside a targeting ring. */}
+    <g id="login-port" fill="none">
+      <rect x="-2.4" y="-2.4" width="4.8" height="4.8" fill="var(--chip-signal)" transform="rotate(45)"/>
+      <circle r="7" stroke="var(--chip-return)" strokeWidth=".8" strokeDasharray="2.6 2"/>
     </g>
-    <pattern id="login-vias" width="14" height="14" patternUnits="userSpaceOnUse">
-      <circle cx="7" cy="7" r="1" fill="#9bdcb6" opacity=".5"/>
-    </pattern>
     {traces.map(lane => <path key={lane.id} id={`login-route-${lane.id}`}
       pathLength={lane.trunk ? 320 : 100} d={lane.d} />)}
-    <g id="login-contacts" stroke="#99dcad" strokeWidth="3.5" strokeDasharray="3 6">
-      <path d="M-51 -65h102 M-51 65h102 M-65 -51v102 M65 -51v102"/>
+    <g id="login-lead-row">
+      {Array.from({ length: 17 }, (_, i) => {
+        const x = (i - 8) * pinPitch / 2;
+        return <g key={x} transform={`translate(${x} 0)`}>
+          <rect x="-1.85" y="-69" width="3.7" height="8" rx=".6" fill="var(--chip-base)" />
+          <path d="M0 -68v4l.6 2.1V-54" stroke="var(--chip-pin)" strokeWidth="2.1" />
+        </g>;
+      })}
     </g>
   </defs>
-  <ellipse cx="507" cy="249" rx="300" ry="160" fill="url(#login-aura)"/>
   {/* A narrow clearance distinguishes the board layers at trace crossings. */}
-  <g stroke="#14221c" strokeWidth="4.5" strokeLinejoin="round">
+  <g className="login-route-clearance" stroke="var(--chip-clearance)" strokeWidth="4.5" strokeLinejoin="round">
     {traces.map(trace => <use key={trace.id} href={`#login-route-${trace.id}`}/>)}
   </g>
-  <g stroke="#659e80" strokeOpacity=".64" strokeWidth="1.15" strokeLinejoin="round">
+  <g className="login-route-copper" stroke="var(--chip-trace)" strokeOpacity=".8" strokeWidth="1.15" strokeLinejoin="round">
     {traces.map(trace => <g key={trace.id}>
       <use href={`#login-route-${trace.id}`} />
-      <circle cx={trace.x} cy={trace.y} r={trace.trunk ? 3.3 : 2.1} fill="#19362a" />
+      <circle cx={trace.x} cy={trace.y} r={trace.trunk ? 3.3 : 2.1} fill="var(--chip-edge)" />
     </g>)}
   </g>
   <CircuitSignals>
   <g transform={boardPlane}>
-    <rect x="-76" y="-76" width="152" height="152" rx="6" stroke="#87c6a3" strokeDasharray="3 7" opacity=".62"/>
-    <rect x="-63" y="-63" width="126" height="126" rx="5" fill="#294d3c" stroke="#82b994"/>
-    <use href="#login-contacts"/>
+    {[0, 90, 180, 270].map(angle => <use key={angle} href="#login-lead-row" transform={`rotate(${angle})`} />)}
+    <rect x="-56" y="-56" width="112" height="112" rx="2" fill="var(--chip-side)" />
   </g>
-  <path d="m397 241 110 55 110-55v13l-110 55-110-55z" fill="#244b37" stroke="#71a486"/>
-  <path d="m507 183 110 55v5l-110 55-110-55v-5z" fill="url(#login-ceramic)" stroke="url(#login-edge)" strokeWidth="1.5"/>
+  <path d="M396.12 255 507 309.88 617.88 255v5L507 314.88 396.12 260Z" fill="var(--chip-side)" />
   <g transform={chipPlane}>
-    <rect x="-50" y="-50" width="100" height="100" rx="4" fill="url(#login-ceramic)" stroke="url(#login-edge)"/>
-    <rect x="-42" y="-42" width="84" height="84" rx="2" fill="url(#login-vias)" stroke="#8ac39f" strokeOpacity=".4"/>
-    <g className="login-core-light" opacity=".42">
-      <circle r="39" fill="url(#login-core-glow)"/>
-      <rect x="-23" y="-23" width="46" height="46" rx="3" fill="#34684d" fillOpacity=".48" stroke="#a3edbe" strokeWidth="1.2"/>
-      <path d="M-31 -20v-11h11 M20 -31h11v11 M31 20v11h-11 M-20 31h-11v-11" stroke="#97eeb5" strokeWidth="1.6"/>
+    <path d="M-51 -56H55L56 -55V55L55 56H-55L-56 55V-51Z"
+      fill="url(#login-ceramic)" stroke="var(--chip-edge)" strokeWidth="1" />
+    <circle cx="-47" cy="-47" r="2.3" fill="var(--chip-side)" stroke="var(--chip-pin)" strokeWidth=".65" />
+    <DieFloorplan />
+    {/* Laser-etched package marking. */}
+    <g fill="var(--chip-pin)" fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace" opacity=".8">
+      <text x="-44" y="38" fontSize="6.4" fontWeight="700" letterSpacing=".6">XYUNO XC-1</text>
+      <text x="-44" y="46" fontSize="4" letterSpacing=".4" opacity=".75">NPU · 5NM · 2611-A7</text>
     </g>
-    <g stroke="#b6e8c8" opacity=".74"><path d="m-18 -12 30 30m-30 0 30-30"/><path d="m-8 -17 26 26" opacity=".55"/></g>
+    <path d="M38 38h8v8" stroke="var(--chip-pin)" strokeWidth=".7" opacity=".6" />
   </g>
   </CircuitSignals>
+  <ChipCallouts />
 </svg>;
 }

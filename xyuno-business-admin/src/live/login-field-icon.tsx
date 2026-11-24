@@ -1,5 +1,6 @@
 // IconMCP (https://iconmcp.com/), generic, devices and security sets, outline.
 const shapes = {
+  check: <path pathLength="1" d="M2.75 8.5 L6.25 12 L13.25 4.5" />,
   smartphone: <>
     <rect x="4" y="1.75" width="8" height="12.5" rx="2" />
     <line x1="7" y1="11.75" x2="9" y2="11.75" />

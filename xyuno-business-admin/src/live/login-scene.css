@@ -1,7 +1,9 @@
 .login-scene {
   grid-template-areas: "brand" "art" "form" "caption";
   grid-template-rows: auto clamp(5rem, 18svh, 12rem) 1fr auto;
-  background: radial-gradient(ellipse at 30% 45%, var(--accent), transparent 70%), var(--background);
+  background: radial-gradient(ellipse at 30% 45%, var(--accent), transparent 70%),
+    radial-gradient(ellipse 50% 70% at 78% 50%, color-mix(in srgb, var(--accent) 75%, transparent), transparent 80%),
+    var(--background);
 }
 
 .login-brand {
@@ -54,6 +56,18 @@
 }
 
 .login-circuit {
+  --chip-face-highlight: #6b7f89;
+  --chip-face: #536771;
+  --chip-face-shadow: #40535d;
+  --chip-edge: #8b9e9f;
+  --chip-pin: #c4ced0;
+  --chip-side: #202b30;
+  --chip-base: #44535a;
+  --chip-clearance: #161e20;
+  --chip-trace: #749892;
+  --chip-signal: #8cf3c2;
+  --chip-return: #53d6b2;
+
   position: absolute;
   inset: 0;
   overflow: hidden;
@@ -76,7 +90,7 @@
 @media (prefers-reduced-motion: no-preference) {
   .login-signal {
     opacity: 1;
-    stroke: #9fffd1;
+    stroke: var(--chip-signal);
     animation: login-transmit var(--flight) linear both;
   }
   .login-wave-spark { stroke-dasharray: .3 600; stroke-width: 5.8; }
@@ -84,28 +98,25 @@
   .login-wave-train { stroke-dasharray: .3 3 .3 3 .3 3 .3 600; stroke-width: 3.7; }
   .login-wave-packet { stroke-dasharray: 3.5 3 3.5 600; stroke-width: 3.2; }
   .login-receive .login-signal {
-    stroke: #8ee7d4;
+    stroke: var(--chip-return);
     animation-direction: reverse;
   }
   .login-core-transfer {
-    stroke: #b4ffdc;
+    stroke: var(--chip-signal);
     stroke-width: 2.3;
     stroke-linecap: round;
     stroke-dasharray: 30 150;
     animation: login-chip-transfer var(--flight) linear both;
   }
   .login-pin-ring {
-    fill: url(#login-core-glow);
-    stroke: #9cf4bc;
-    stroke-width: 1.4;
-    animation: login-pin-wave var(--flight) linear both;
+    fill: var(--chip-signal);
+    animation: login-pin-wave var(--flight) steps(1, end) both;
   }
   .login-receive :is(.login-core-transfer, .login-pin-ring) { animation-direction: reverse; }
   .login-port-light {
     animation: login-port-flash var(--flight) linear both;
   }
   .login-receive .login-port-light { animation-direction: reverse; }
-  .login-core-light { animation: login-breathe 5.8s ease-in-out infinite alternate; }
 }
 
 @keyframes login-transmit {
@@ -118,10 +129,6 @@
   91% { opacity: .95; }
 }
 
-@keyframes login-breathe {
-  from { opacity: .28; }
-  to { opacity: .85; }
-}
 
 @keyframes login-chip-transfer {
   0% { opacity: 0; stroke-dashoffset: 30; }
@@ -130,9 +137,9 @@
 }
 
 @keyframes login-pin-wave {
-  0%, 6% { opacity: 0; transform: scale(.45); }
-  11% { opacity: .95; }
-  26%, 100% { opacity: 0; transform: scale(1.85); }
+  0%, 6%, 24%, 100% { opacity: 0; }
+  8%, 12%, 16%, 20% { opacity: .95; }
+  10%, 14%, 18% { opacity: .2; }
 }
 
 .login-glow {
@@ -188,3 +195,278 @@
     overflow: visible;
   }
 }
+
+.login-confirm {
+  position: relative;
+  isolation: isolate;
+  padding: var(--track-padding);
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--primary) 17%, var(--border));
+  border-radius: .8rem;
+  background: color-mix(in srgb, var(--primary) 4%, var(--background));
+  --thumb-width: 2.75rem;
+  --track-padding: .25rem;
+  --tick: color-mix(in srgb, var(--muted-foreground) 24%, transparent);
+  --tick-major: color-mix(in srgb, var(--primary) 34%, transparent);
+  --grip-line: linear-gradient(var(--primary), var(--primary));
+  --grip: var(--grip-line) calc(50% - 5px) center / 2px 9px no-repeat,
+    var(--grip-line) center / 2px 14px no-repeat,
+    var(--grip-line) calc(50% + 5px) center / 2px 9px no-repeat, var(--card);
+}
+.login-confirm-fill {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+/* A fine measurement scale along the bottom of the track. */
+.login-confirm-fill::before {
+  content: "";
+  position: absolute;
+  inset: auto .75rem 4px;
+  height: 5px;
+  background:
+    repeating-linear-gradient(90deg, var(--tick-major) 0 1px, transparent 1px 40px) 0 0 / 100% 5px no-repeat,
+    repeating-linear-gradient(90deg, var(--tick) 0 1px, transparent 1px 8px) 0 2px / 100% 3px no-repeat;
+}
+/* The bar ends at the thumb's trailing edge, so nothing glows behind the thumb. */
+.login-confirm-bar {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: calc(var(--track-padding) + var(--thumb-width) + (100% - var(--thumb-width) - 2 * var(--track-padding)) * var(--slide, 0));
+  border-inline-end: 1px solid var(--primary);
+  background-color: color-mix(in srgb, var(--primary) 14%, transparent);
+  background-image: linear-gradient(90deg, transparent, color-mix(in srgb, var(--primary) 12%, transparent));
+  opacity: 0;
+}
+.login-confirm[data-moved="true"] .login-confirm-bar { opacity: 1; }
+.login-confirm[data-complete="true"] .login-confirm-bar {
+  width: 100%;
+  border-inline-end-color: transparent;
+  background-color: color-mix(in srgb, var(--primary) 78%, #04291d);
+  background-image: none;
+}
+.login-confirm[data-complete="true"] .login-confirm-fill::before { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  /* Spring back on release; follow the pointer exactly while dragging. */
+  .login-confirm-bar { transition: width .28s cubic-bezier(.3, .7, .2, 1), opacity .2s, background-color .3s; }
+  .login-confirm:active .login-confirm-bar { transition: background-color .3s; }
+  .login-confirm-chevrons { animation: login-confirm-sweep 1.6s ease-in-out infinite; }
+  .login-confirm-check path {
+    stroke-dasharray: 1;
+    animation: login-confirm-check .35s ease-out both;
+  }
+  @keyframes login-confirm-check {
+    from { stroke-dashoffset: 1; }
+    to { stroke-dashoffset: 0; }
+  }
+  @keyframes login-confirm-sweep {
+    0%, 100% { opacity: .3; transform: translateX(0); }
+    50% { opacity: 1; transform: translateX(3px); }
+  }
+}
+.login-confirm-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  transition: opacity .2s;
+}
+.login-confirm[data-moved="true"] .login-confirm-hint { opacity: .45; }
+.login-confirm-chevrons {
+  display: inline-block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: -.12em;
+  color: var(--primary);
+}
+.login-confirm-label {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  user-select: none;
+  font-size: .8125rem;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+
+.login-confirm[data-complete="true"] { border-color: color-mix(in srgb, var(--primary) 70%, transparent); }
+.login-confirm[data-complete="true"] .login-confirm-label { color: white; }
+.login-confirm:focus-within { outline: 2px solid var(--ring); outline-offset: 2px; }
+.login-confirm:has(input:disabled) { opacity: .55; }
+
+/* Keep pointer presses on the native thumb so tapping the track cannot confirm. */
+.login-confirm-slider {
+  display: block;
+  position: relative;
+  width: 100%;
+  height: 2.375rem;
+  appearance: none;
+  outline: none;
+  background: transparent;
+  pointer-events: none;
+  touch-action: pan-y;
+  cursor: grab;
+}
+.login-confirm-slider:active { cursor: grabbing; }
+.login-confirm-slider:disabled { cursor: default; }
+.login-confirm-slider::-webkit-slider-thumb {
+  appearance: none;
+  box-sizing: border-box;
+  pointer-events: auto;
+  width: var(--thumb-width);
+  height: 2.375rem;
+  border: 1px solid color-mix(in srgb, var(--primary) 28%, var(--border));
+  border-radius: .55rem;
+  background: var(--grip);
+  box-shadow: 0 1px 3px #061b161c;
+  cursor: inherit;
+}
+.login-confirm-slider::-moz-range-thumb {
+  appearance: none;
+  box-sizing: border-box;
+  pointer-events: auto;
+  width: var(--thumb-width);
+  height: 2.375rem;
+  border: 1px solid color-mix(in srgb, var(--primary) 28%, var(--border));
+  border-radius: .55rem;
+  background: var(--grip);
+  box-shadow: 0 1px 3px #061b161c;
+  cursor: inherit;
+}
+
+.light .login-scene {
+  background: var(--background);
+
+  .login-panel > form {
+    background-color: var(--card);
+    background-image: url("./login-traces.svg");
+    border-color: var(--border);
+    box-shadow: 0 12px 36px -14px #1d27341c, 0 2px 5px #1d273407;
+  }
+
+  input[data-slot="input"] {
+    background-color: var(--card);
+  }
+  input[data-slot="input"]:not([aria-invalid="true"]) {
+    border-color: var(--input);
+  }
+  input[data-slot="input"]:not([aria-invalid="true"]):focus {
+    border-color: var(--ring);
+    outline: 2px solid color-mix(in srgb, var(--ring) 22%, transparent);
+    outline-offset: 1px;
+    box-shadow: none;
+  }
+  input[data-slot="input"]:-webkit-autofill {
+    -webkit-text-fill-color: currentColor;
+    box-shadow: inset 0 0 0 100px var(--card);
+  }
+  input[data-slot="input"]:-webkit-autofill:focus {
+    box-shadow: inset 0 0 0 100px var(--card);
+  }
+  .login-confirm[data-complete="false"] {
+    background-color: var(--muted);
+    border-color: var(--border);
+  }
+  .login-panel > form > button[aria-live]:disabled {
+    background-color: #e2e5e9;
+    color: #57616d;
+    opacity: 1;
+  }
+
+  .login-circuit {
+    --chip-face-highlight: #e3e7e9;
+    --chip-face: #d8dee1;
+    --chip-face-shadow: #c5cdd1;
+    --chip-edge: #8b9ba3;
+    --chip-pin: #778994;
+    --chip-side: #84959e;
+    --chip-base: #bdc8cf;
+    --chip-clearance: var(--background);
+    --chip-trace: #82958e;
+    --chip-signal: #148364;
+    --chip-return: #289c88;
+  }
+}
+/* Die activity: cores light in a staggered compute pattern, a probe line scans the die. */
+.login-die-core { opacity: .07; }
+.login-die-scan { opacity: 0; }
+.login-callout-line {
+  stroke: var(--chip-trace);
+  stroke-width: .8;
+  stroke-dasharray: 3 2;
+}
+.login-callouts text {
+  paint-order: stroke;
+  stroke: var(--chip-clearance);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+.login-callout-label {
+  fill: var(--chip-pin);
+  letter-spacing: .08em;
+}
+.login-callout-value {
+  fill: var(--chip-signal);
+  font-weight: 600;
+  letter-spacing: .06em;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .login-die-core {
+    animation: login-core-load 2.4s steps(1, end) calc(var(--core) * -.6s) infinite;
+  }
+  .login-die-scan {
+    opacity: .55;
+    animation: login-die-scan 3.6s linear infinite;
+  }
+  .login-callouts > g {
+    animation: login-callout-in .5s ease-out calc(.4s + var(--callout) * .18s) both;
+  }
+}
+@keyframes login-core-load {
+  0%, 100% { opacity: .07; }
+  20% { opacity: .5; }
+  35% { opacity: .22; }
+  55% { opacity: .38; }
+}
+@keyframes login-die-scan {
+  from { transform: translateY(0); }
+  to { transform: translateY(58px); }
+}
+@keyframes login-callout-in {
+  from { opacity: 0; }
+}
+/* Behind the card: a lit grid, a halo and a slow radar sweep tie the panel into the board. */
+.login-panel { position: relative; }
+.login-panel::before,
+.login-panel::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+}
+.login-panel::before {
+  inset: 0;
+  background:
+    radial-gradient(closest-side, color-mix(in srgb, var(--primary) 16%, transparent), transparent),
+    linear-gradient(color-mix(in srgb, var(--primary) 9%, transparent) 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(90deg, color-mix(in srgb, var(--primary) 9%, transparent) 1px, transparent 1px) 0 0 / 32px 32px;
+  mask-image: radial-gradient(ellipse 60% 55% at 50% 50%, black 30%, transparent 75%);
+}
+.login-panel::after {
+  width: min(52rem, 120%);
+  aspect-ratio: 1;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background:
+    conic-gradient(from var(--sweep, 0deg), transparent 0 78%, color-mix(in srgb, var(--primary) 22%, transparent) 100%),
+    repeating-radial-gradient(circle, transparent 0 79px, color-mix(in srgb, var(--primary) 14%, transparent) 79px 80px);
+  mask-image: radial-gradient(circle, transparent 22%, black 40%, transparent 70%);
+}
+@property --sweep { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@media (prefers-reduced-motion: no-preference) {
+  .login-panel::after { animation: login-sweep 14s linear infinite; }
+}
+@keyframes login-sweep { to { --sweep: 360deg; } }

@@ -2,33 +2,33 @@
 .theme-preview-light {
   color-scheme: light;
   --radius: 0.625rem;
-  --background: #eef2ef;
-  --foreground: #1b251f;
+  --background: #f5f6f8;
+  --foreground: #20252b;
   --card: #fff;
   --card-foreground: var(--foreground);
   --popover: var(--card);
   --popover-foreground: var(--foreground);
-  --primary: #0d714b;
+  --primary: #147d64;
   --primary-foreground: #fff;
-  --secondary: #e6ece7;
+  --secondary: #f0f2f4;
   --secondary-foreground: var(--foreground);
-  --muted: #e6ece7;
-  --muted-foreground: #506157;
-  --accent: #d9eee0;
-  --accent-foreground: #125b3c;
+  --muted: #f0f2f4;
+  --muted-foreground: #68717d;
+  --accent: #edf3f1;
+  --accent-foreground: #176951;
   --destructive: #b91c1c;
   --destructive-foreground: #fff;
-  --border: #d0dbd3;
-  --input: #74877b;
+  --border: #e4e7ec;
+  --input: #bcc3cd;
   --ring: var(--primary);
   --info: #336681;
   --success: #13734d;
   --warning: #924d09;
-  --chart-1: #177454;
-  --chart-2: #56768a;
-  --chart-3: #957247;
-  --chart-4: #846782;
-  --chart-5: #806684;
+  --chart-1: #147d64;
+  --chart-2: #617c98;
+  --chart-3: #a78147;
+  --chart-4: #866f92;
+  --chart-5: #687f71;
 
   --sidebar: var(--card);
   --sidebar-foreground: var(--foreground);
@@ -97,7 +97,7 @@
 }
 
 @theme inline {
-  --font-inter: 'Inter', 'sans-serif';
+  --font-inter: 'Inter', system-ui, sans-serif;
   --font-manrope: 'Manrope', 'sans-serif';
 
   --radius-sm: calc(var(--radius) - 4px);

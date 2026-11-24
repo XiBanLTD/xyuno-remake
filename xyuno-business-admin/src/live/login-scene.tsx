@@ -1,6 +1,8 @@
-import { useRef, type PointerEvent, type ReactNode } from "react";
+import { memo, useRef, type PointerEvent, type ReactNode } from "react";
 import { LoginCircuit } from "./login-circuit";
 import "./login-scene.css";
+
+const CircuitBackdrop = memo(LoginCircuit);
 
 export function LoginScene({ children }: { children: ReactNode }) {
   const light = useRef<HTMLDivElement>(null);
@@ -20,7 +22,7 @@ export function LoginScene({ children }: { children: ReactNode }) {
   return <div className="login-scene relative isolate grid min-h-svh"
     onPointerMove={illuminate} onPointerLeave={fade} onPointerCancel={fade}>
     <div aria-hidden="true" className="login-art">
-      <div className="login-circuit"><LoginCircuit /></div>
+      <div className="login-circuit"><CircuitBackdrop /></div>
     </div>
     <div aria-hidden="true" className="login-light-field">
       <div className="login-glow" ref={light} />
