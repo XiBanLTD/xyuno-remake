@@ -243,6 +243,16 @@ export function dashboardSpec(actor: DashboardActor, tenant: string | null, inpu
             if (input[key]) query[key] = input[key];
         }
     }
+    if (view === 'push' && input.push_limit) {
+        const limit = Number(input.push_limit);
+        requireValue(Number.isInteger(limit) && limit >= 1 && limit <= 100, 'invalid_pagination', '每页条数应为 1 至 100。');
+        query.push_limit = String(limit);
+    }
+    if (view === 'push' && input.sort) {
+        requireValue(/^(name|published_at|conversation_turns|likes|collections|heat|multiplier):(asc|desc)$/.test(input.sort),
+            'invalid_sort', '推流排序字段或方向无效。');
+        query.sort = input.sort;
+    }
     if (view === 'push' && input.push_page) query.push_page = input.push_page;
     return {scope, query};
 }
@@ -268,9 +278,17 @@ export async function calculateDashboard(repository: DashboardRepository, {scope
         const rows = await enrichWorkRows(repository, await workRows(repository, scope, r, query), scope);
         if (view === 'push') {
             const audits = (await repository.recentWeightAudits([scope])).rows;
-            const sorted = rows.sort((a, b) => b.heat - a.heat);
+            const [field,direction] = (query.sort || 'heat:desc').split(':') as ['name'|'published_at'|'heat'|'conversation_turns'|'likes'|'collections'|'multiplier','asc'|'desc'];
+            const sorted = rows.sort((a,b) => {
+                if (!query.sort) return b.heat - a.heat;
+                const x = a[field], y = b[field];
+                if (x == null || y == null) return Number(x == null) - Number(y == null) || a.id.localeCompare(b.id);
+                const comparison = field === 'name' ? String(x).localeCompare(String(y),'zh-CN',{numeric:true})
+                    : field === 'published_at' ? +new Date(a.published_at!) - +new Date(b.published_at!) : Number(x) - Number(y);
+                return comparison * (direction === 'asc' ? 1 : -1) || a.id.localeCompare(b.id);
+            });
             const page = Math.max(1, Math.min(100000, Number.parseInt(query['push_page'] || '1', 10) || 1));
-            const pageSize = 20;
+            const pageSize = Number(query.push_limit || 20);
             const start = (page - 1) * pageSize;
             return { range: r.value, refreshed_at: new Date().toISOString(), works: sorted.slice(start, start + pageSize), push_page: page, push_page_size: pageSize, push_total: sorted.length, push_has_more: start + pageSize < sorted.length, can_write: true, audits };
         }

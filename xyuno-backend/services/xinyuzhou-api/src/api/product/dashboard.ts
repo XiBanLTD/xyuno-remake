@@ -12,6 +12,6 @@ export interface DashboardWriteRequest {
 }
 export class DashboardController {
     constructor(private readonly repository: DashboardRepository) { }
-    read(input: DashboardReadRequest) { const query = Object.fromEntries(['range', 'from', 'to', 'tenant_id', 'kind', 'moderation_status', 'tag', 'author', 'push_q', 'view', 'push_page'].map(key => [key, input.query.get(key)])); return dashboardRead(this.repository, { ...input, query }); }
+    read(input: DashboardReadRequest) { const query = Object.fromEntries(['range', 'from', 'to', 'tenant_id', 'kind', 'moderation_status', 'tag', 'author', 'push_q', 'view', 'push_page', 'push_limit', 'sort'].map(key => [key, input.query.get(key)])); return dashboardRead(this.repository, { ...input, query }); }
     write(input: DashboardWriteRequest) { return dashboardWrite(this.repository, input); }
 }

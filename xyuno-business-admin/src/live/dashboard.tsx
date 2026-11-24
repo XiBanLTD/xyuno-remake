@@ -1,7 +1,14 @@
+import { Checkbox } from '@/components/ui/checkbox'
+import { DeferredLoading } from "@xinyuzhou/admin-ui";
+import { MetricHelp } from "./metric-help";
+import { ReportTable } from "./report-table";
+import { type DataColumn, type TableSort } from "@xinyuzhou/admin-ui";
+import { useReportSort, sortReport } from "./report-sort";
+import { defaultTablePageSize, FilterField, PagePicker } from "@xinyuzhou/admin-ui";
 import { PageSelectionCheckbox } from "./page-selection-checkbox";
 import { TableText } from "@/components/ui/table";
 import { MetricLabel } from "./metric-help";
-import { FilterDateTime } from "./filter-date-time";
+import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { DashboardTrend, featureTrendSeries } from "./dashboard-trend";
 import { useOverviewComparison } from "./overview-comparison";
@@ -99,15 +106,16 @@ function Panel({ title, children, actions }: { title: string; children: ReactNod
   </section>;
 }
 function HeatRanking({ title, dimension, items }: { title: string; dimension: string; items: Row[] }) {
+  const ranking = useReportSort();
+  const ranked = sortReport(items.map((item,i)=>({...item,rank:i+1} as Row)), ranking.value,["work_count","heat"]);
   return <Panel title={title}>
-    {items.length ? <Table scrollWithinCard aria-label={title} className="tabular-nums">
-      <TableHeader><TableRow><TableHead>排名</TableHead><TableHead>{dimension}</TableHead>
-        <TableHead className="text-end">作品数</TableHead><TableHead className="text-end">总热度</TableHead></TableRow></TableHeader>
-      <TableBody>{items.map((item, index) => <TableRow key={str(item.id)}>
-        <TableCell>{index + 1}</TableCell><TableCell>{str(item.name)}</TableCell>
-        <TableCell className="text-end">{str(item.work_count)}</TableCell><TableCell className="text-end">{str(item.heat)}</TableCell>
-      </TableRow>)}</TableBody>
-    </Table> : <p className="py-6 text-center text-sm text-muted-foreground">暂无符合条件的{dimension}</p>}
+    {items.length ? <ReportTable<Row> id={"dashboard-rank-" + dimension} label={title} sort={ranking} rows={ranked}
+      rowKey={item => str(item.id)} columns={[
+        {id:"rank",header:"排名",align:"end",cell:item=>str(item.rank)},
+        {id:"name",header:dimension,sortable:true,cell:item=>str(item.name)},
+        {id:"work_count",header:"作品数",sortable:true,align:"end",cell:item=>str(item.work_count)},
+        {id:"heat",header:"总热度",sortable:true,align:"end",cell:item=>str(item.heat)},
+      ]}/> : <p className="py-6 text-center text-sm text-muted-foreground">暂无符合条件的{dimension}</p>}
   </Panel>;
 }
 export function Analytics() {
@@ -137,9 +145,20 @@ export function Analytics() {
     [localDetail, setDetail] = useState<Row | undefined>(),
     [spec, setSpec] = useState<FormSpec | undefined>(),
     [version, refresh] = useState(0),
-    [sort, setSort] = useState("heat");
+    [workSort, setWorkSort] = useState<TableSort>(null);
+  const featureSort = useReportSort(), cardSort = useReportSort();
+  const pushMatch = /^(name|published_at|conversation_turns|likes|collections|heat|multiplier):(asc|desc)$/.exec(query.sort || "");
+  const activeSort = view === "push" ? pushMatch ? {columnId:pushMatch[1], direction:pushMatch[2] as "asc"|"desc"} : null : workSort;
+  function changeWorkSort(next:TableSort) {
+    if (view === "push") { setSelected([]); setQuery({sort:next ? next.columnId + ":" + next.direction : undefined,push_page:undefined}); }
+    else setWorkSort(next);
+  }
   const epoch = useRef(0);
   const params = new URLSearchParams({ view, range });
+  if (view === "push") {
+    params.set("push_limit", String(defaultTablePageSize));
+    if (pushMatch) params.set("sort",pushMatch[0]);
+  }
   for (const k of [
     "tenant_id",
     "kind",
@@ -170,6 +189,8 @@ export function Analytics() {
     setData({});
     setSelected([]);
     setDetail(undefined);
+  }, [token, key, validation]);
+  useEffect(() => {
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
     let pollMs = 60_000;
@@ -186,7 +207,8 @@ export function Analytics() {
       try {
         const r = await adminRequest(token, "product/dashboard?" + key);
         if (active && n === epoch.current) {
-          if (r.refresh_interval_minutes) {
+          if (view === "realtime" && r.sample_status) pollMs = 60_000;
+          else if (r.refresh_interval_minutes) {
             const due = Date.parse(str(r.refreshed_at)) + Number(r.refresh_interval_minutes) * 60_000;
             pollMs = Math.max(15_000, due - Date.now() + 5_000);
           }
@@ -194,7 +216,10 @@ export function Analytics() {
           setSelected([]);
         }
       } catch (e) {
-        if (active && n === epoch.current) setError((e as Error).message);
+        if (active && n === epoch.current) {
+          if ([401,403].includes((e as {status:number}).status)) setData({});
+          setError((e as Error).message);
+        }
       } finally {
         if (active && n === epoch.current) {
           setLoading(false);
@@ -236,13 +261,7 @@ export function Analytics() {
   );
   const pushOffset = data.push_page && data.push_page_size ? (Number(data.push_page) - 1) * Number(data.push_page_size) : undefined;
   const workRows = rows(data.works || data.works_top);
-  const works = view === "push" ? workRows : workRows.sort((a, b) =>
-    sort === "published"
-      ? str(b.published_at).localeCompare(
-          str(a.published_at),
-        )
-      : Number(b[sort] || 0) - Number(a[sort] || 0),
-  );
+  const works = view === "push" ? workRows : sortReport(workRows,workSort,["heat","conversation_turns","likes","collections","multiplier"]);
   const comparison = useOverviewComparison(token, view === "overview" && !validation && data.range === range ? data : {}, range, query);
   const detail = view === "features" && query.feature
     ? rows(data.features).find(row => row.feature === query.feature)
@@ -279,13 +298,14 @@ export function Analytics() {
       </div>
       <div id="analytics-filters" hidden={!filtersOpen}>
         <form
-          className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] items-center gap-x-5 gap-y-3 [&>label]:grid [&>label]:min-w-0 [&>label]:grid-cols-[6.25rem_minmax(0,1fr)] [&>label]:items-center [&>label]:gap-2 [&>label>span:first-child]:whitespace-nowrap"
+          className="flex min-w-0 flex-wrap items-center gap-2"
           onSubmit={(e) => {
             e.preventDefault();
             setQuery({ ...draft, push_page: undefined });
           }}
         >
           <Choice
+            inline
             label="时间范围"
             value={range}
             options={[
@@ -306,6 +326,7 @@ export function Analytics() {
             .map(([k, v]) =>
               k === "kind" || k === "moderation_status" ? (
                 <Choice
+                  inline
                   key={k}
                   label={k === "kind" ? "作品类型" : "审核状态"}
                   value={v}
@@ -315,22 +336,22 @@ export function Analytics() {
                   onChange={value => setDraft({ ...draft, [k]: value })}
                 />
               ) : k === "from" || k === "to" ? (
-                <FilterDateTime key={k} label={k === "from" ? "开始时间" : "结束时间"} value={v} onChange={value => setDraft({ ...draft, [k]: value })} />
+                <DatePicker withTime key={k} label={k === "from" ? "开始时间" : "结束时间"} value={v} onChange={value => setDraft({ ...draft, [k]: value })} />
               ) : (
-                <label key={k} className="text-sm">
-                  <span>{{ tenant_id: "租户", tag: "标签", author: "作者 / 账号 ID", push_q: "搜索作品" }[k]}</span>
+                <FilterField key={k} label={{ tenant_id: "租户", tag: "标签", author: "作者 / 账号 ID", push_q: "搜索作品" }[k]!}>
                   <Input
                     type="text"
                     value={v}
                     onChange={e => setDraft({ ...draft, [k]: e.target.value })}
                   />
-                </label>
+                </FilterField>
               )
             )}
-          <div className="col-span-full flex flex-wrap items-center gap-2 border-t pt-3">
-            <Button>应用筛选</Button>
+          <div className="flex items-center gap-1">
+            <Button size="sm">应用筛选</Button>
             <Button
               type="button"
+              size="sm"
               variant="ghost"
               onClick={() => {
                 setDraft({
@@ -362,12 +383,17 @@ export function Analytics() {
         </form>
       </div>
       <TabsContent value={view} className="grid min-w-0 gap-4">
-      {loading && <p role="status">正在读取…</p>}
+      {loading && !Object.keys(data).length && <DeferredLoading><p role="status">正在读取…</p></DeferredLoading>}
       {error && (
         <p role="alert" className="text-destructive">
           {error}
         </p>
       )}
+      {data.snapshot_stale === true && <p role="status">统计快照已超过更新周期，仍显示上次汇总。</p>}
+      {view === "realtime" && data.sample_status && <p className="text-sm text-muted-foreground">
+        {data.sample_status === "missing" ? "所选范围暂无可核实的在线和任务采样。" :
+          `${data.sample_status === "stale" ? "采样延迟，仅显示最后一次读数" : "最近采样"} · ${new Date(str(data.sampled_at)).toLocaleString("zh-CN", {timeZone:"Asia/Shanghai",hour12:false})}`}
+      </p>}
       {view !== "overview" && (data.kpis || data.online) && <DashboardIndicators view={view} data={data} comparison={comparison} />}
       {view === "overview" && !validation && data.range === range && data.kpis && <>
         <section className="board-section" aria-labelledby="overview-indicators">
@@ -380,7 +406,7 @@ export function Analytics() {
       </>}
       {view === "realtime" && <>
         <div className="grid gap-4">
-          <Panel title="近 60 分钟实时曲线">
+          <Panel title="报表快照内的近 60 分钟在线曲线">
             <DashboardTrend key={key} items={rows(data.series)} fields={["logged_in_count", "guest_count", "active_sessions"]}
               periodField="captured_at" seriesLabels={labels} units={{logged_in_count:"人",guest_count:"人",active_sessions:"个"}}
               description="每个时间点显示采样时在线的用户、游客和活跃会话数。" />
@@ -399,41 +425,15 @@ export function Analytics() {
           </Panel>
           {detailPanel("heatmap")}
           <Panel title="功能使用">
-            <Table scrollWithinCard>
-                <TableHeader>
-                  <TableRow>
-                    {[
-                      "功能",
-                      "次数",
-                      "人数",
-                      "取消",
-                      "详情",
-                    ].map((t) => (
-                      <TableHead key={t}><MetricLabel label={t} /></TableHead>
-                    ))}
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {data.features && !rows(data.features).length && <TableRow><TableCell colSpan={5} className="py-8 text-center text-muted-foreground">所选时段暂无功能使用记录</TableCell></TableRow>}
-                  {rows(data.features).map((r) => (
-                    <TableRow key={str(r.feature)}>
-                      <TableCell>{str(r.label || r.feature)}</TableCell>
-                      {[
-                        "calls",
-                        "users",
-                        "cancelled",
-                      ].map((k) => (
-                        <TableCell key={k}>{str(r[k])}</TableCell>
-                      ))}
-                      <TableCell>
-                        <Button variant="link" onClick={() => setQuery({feature: str(r.feature)})}>
-                          功能明细
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+            <ReportTable<Row> id="dashboard-features" label="功能使用" sort={featureSort}
+              rows={sortReport(rows(data.features),featureSort.value,["calls","users","cancelled"])}
+              rowKey={r=>str(r.feature)} empty="所选时段暂无功能使用记录" columns={[
+                {id:"label",header:"功能",sortable:true,cell:r=>str(r.label || r.feature)},
+                ...[["calls","次数"],["users","人数"],["cancelled","取消"]].map(([id,header]):DataColumn<Row>=>({
+                  id,header,headerAccessory:<MetricHelp label={header}/>,sortable:true,align:"end",cell:r=>str(r[id]),
+                })),
+                {id:"detail",header:"详情",cell:r=><Button variant="link" onClick={()=>setQuery({feature:str(r.feature)})}>功能明细</Button>},
+              ]}/>
           </Panel>
         </>
       )}
@@ -490,87 +490,43 @@ export function Analytics() {
               {!data.can_write && <span>当前身份只可查看</span>}
             </div>
           ) : (
-            <div className="[&_label]:flex [&_label]:items-center [&_button]:w-32"><Choice
+            <Choice inline
               label={view === "overview" ? "榜内排序" : "排序"}
-              value={sort}
+              value={workSort?.columnId || "heat"}
               options={[
                 ["heat", "热度"],
                 ["conversation_turns", "对话轮次"],
                 ["likes", "点赞"],
                 ["collections", "收藏"],
                 ["multiplier", "权重"],
-                ["published", "最新发布"],
+                ["published_at", "最新发布"],["name", "作品名"],
               ]}
-              onChange={setSort}
-            /></div>
+              onChange={field=>setWorkSort({columnId:field,direction:"desc"})}
+            />
           )}>
-          <Table scrollWithinCard className="tabular-nums">
-            <TableHeader>
-              <TableRow>
-                {view === "push" && (
-                  <>
-                    <TableHead>
-                      <PageSelectionCheckbox label="选择本页作品" ids={works.map(row => str(row.id))}
-                      selected={selected} onChange={setSelected} disabled={!data.can_write || loading} />
-                    </TableHead>
-                    <TableHead>{pushOffset === undefined ? "本页序号" : "序号"}</TableHead>
-                  </>
-                )}
-                <TableHead>作品</TableHead>
-                {["对话轮次", "点赞", "收藏", "热度", "权重", "7日走势"].map(
-                  (t) => (
-                    <TableHead key={t}><MetricLabel label={t} /></TableHead>
-                  ),
-                )}
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {(data.works || data.works_top) && !works.length && <TableRow><TableCell colSpan={view === "push" ? 9 : 7} className="py-8 text-center text-muted-foreground">暂无符合条件的作品</TableCell></TableRow>}
-              {works.map((r, index) => (
-                <TableRow key={str(r.id)}>
-                  {view === "push" && (
-                    <>
-                      <TableCell>
-                        <input
-                          type="checkbox"
-                          aria-label={"选择 " + str(r.name)}
-                          disabled={!data.can_write || loading}
-                          checked={selected.includes(str(r.id))}
-                          onChange={(e) =>
-                            setSelected((prev) =>
-                              e.target.checked
-                                ? [...prev, str(r.id)]
-                                : prev.filter((id) => id !== r.id),
-                            )
-                          }
-                        />
-                      </TableCell>
-                      <TableCell className="tabular-nums text-muted-foreground">{(pushOffset ?? 0) + index + 1}</TableCell>
-                    </>
-                  )}
-                  <TableCell>
-                    <Button className="h-auto justify-start px-0 text-start" variant="link" onClick={() => setDetail(r)}>
-                      <TableText interactive>{str(r.name)}</TableText>
-                    </Button>
-                  </TableCell>
-                  {[
-                    "conversation_turns",
-                    "likes",
-                    "collections",
-                    "heat",
-                    "multiplier",
-                  ].map((k) => (
-                    <TableCell key={k}>{str(r[k])}</TableCell>
-                  ))}
-                  <TableCell>
-                    <WorkTrend work={r} onDetails={() => setDetail(r)} />
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <ReportTable<Row> id={"dashboard-" + view} label={view === "push" ? "推流作品" : "作品表现"}
+            sort={{value:activeSort,onSort:changeWorkSort}} numbered={view==="push"} offset={pushOffset}
+            rows={works} rowKey={r=>str(r.id)} empty="暂无符合条件的作品" columns={[
+              ...(view==="push" ? [{
+                id:"selection",kind:"selection",fixed:true,label:"选择作品",
+                header:<PageSelectionCheckbox label="选择本页作品" ids={works.map(r=>str(r.id))}
+                  selected={selected} onChange={setSelected} disabled={!data.can_write || loading}/>,
+                cell:(r:Row)=><Checkbox  aria-label={"选择 " + str(r.name)} disabled={!data.can_write || loading}
+                  checked={selected.includes(str(r.id))} onCheckedChange={e=>setSelected(prev=>(e === true)
+                    ? [...prev,str(r.id)] : prev.filter(id=>id!==r.id))}/>,
+              } satisfies DataColumn<Row>] : []),
+              {id:"name",header:"作品",sortable:true,cell:r=><Button className="h-auto justify-start px-0 text-start" variant="link" onClick={()=>setDetail(r)}>
+                <TableText interactive>{str(r.name)}</TableText></Button>},
+              ...[["conversation_turns","对话轮次"],["likes","点赞"],["collections","收藏"],["heat","热度"],["multiplier","权重"]].map(([id,header]):DataColumn<Row>=>({
+                id,header,headerAccessory:<MetricHelp label={header}/>,sortable:true,align:"end",cell:r=>str(r[id]),
+              })),
+              {id:"trend",header:"7日走势",headerAccessory:<MetricHelp label="7日走势"/>,cell:r=><WorkTrend work={r} onDetails={()=>setDetail(r)}/>},
+            ]}/>
           {view === "push" && (
-            <div className="mt-3 flex flex-wrap items-center justify-end gap-3 border-t pt-3 text-sm">
+            <nav aria-label="推流作品分页" className="@container mt-3 border-t pt-3 text-sm">
+              <div className="grid items-center gap-2 @3xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+              <span className="text-start text-muted-foreground">共 {str(data.push_total) || "0"} 个作品{Number(data.push_total) >= 500 && "（本次候选范围）"}</span>
+              <div className="flex flex-wrap items-center justify-center gap-3">
               <Button
                 disabled={Number(query.push_page || 1) <= 1}
                 onClick={() =>
@@ -581,10 +537,9 @@ export function Analytics() {
               >
                 上一页
               </Button>
-              <span>
-                第 {str(data.push_page) || "1"} 页 / 共{" "}
-                {str(data.push_total) || "0"} 个作品
-              </span>
+              <PagePicker page={Number(data.push_page || 1)} disabled={loading}
+                totalPages={Math.max(1, Math.ceil(Number(data.push_total || 0) / Number(data.push_page_size || defaultTablePageSize)))}
+                onChange={page => setQuery({push_page:String(page)})}/>
               <Button
                 disabled={!data.push_has_more}
                 onClick={() =>
@@ -595,7 +550,8 @@ export function Analytics() {
               >
                 下一页
               </Button>
-            </div>
+              </div></div>
+            </nav>
           )}
         </Panel>
       )}
@@ -603,12 +559,13 @@ export function Analytics() {
         <HeatRanking title="热门作者 Top10" dimension="作者" items={rows(data.authors_top)} />
         <HeatRanking title="热门题材 Top10" dimension="题材" items={rows(data.genres_top)} />
         {Array.isArray(data.cards_top) && <Panel title="热门卡片 Top10">
-          {rows(data.cards_top).length ? <Table scrollWithinCard aria-label="热门卡片 Top10">
-            <TableHeader><TableRow><TableHead>排名</TableHead><TableHead>角色卡</TableHead><TableHead className="text-end">热度</TableHead></TableRow></TableHeader>
-            <TableBody>{rows(data.cards_top).map((card, index) => <TableRow key={str(card.id)}>
-              <TableCell>{index + 1}</TableCell><TableCell><Button variant="link" className="h-auto px-0 text-start" onClick={() => setDetail(card)}>{str(card.name)}</Button></TableCell>
-              <TableCell className="text-end tabular-nums">{str(card.heat)}</TableCell>
-            </TableRow>)}</TableBody></Table> : <p className="py-6 text-center text-sm text-muted-foreground">暂无符合条件的角色卡</p>}
+          {rows(data.cards_top).length ? <ReportTable<Row> id="dashboard-top-cards" label="热门卡片 Top10" sort={cardSort}
+            rows={sortReport(rows(data.cards_top).map((r,i)=>({...r,rank:i+1} as Row)),cardSort.value,["heat"])}
+            rowKey={card=>str(card.id)} columns={[
+              {id:"rank",header:"排名",align:"end",cell:r=>str(r.rank)},
+              {id:"name",header:"角色卡",sortable:true,cell:r=><Button variant="link" className="h-auto px-0 text-start" onClick={()=>setDetail(r)}>{str(r.name)}</Button>},
+              {id:"heat",header:"热度",align:"end",sortable:true,cell:r=>str(r.heat)},
+            ]}/> : <p className="py-6 text-center text-sm text-muted-foreground">暂无符合条件的角色卡</p>}
         </Panel>}
       </div>}
       {view === "push" && detailPanel("audits")}
@@ -681,8 +638,9 @@ function AnalyticsDetail({
             <Table scrollWithinCard>
               <TableHeader>
                 <TableRow>
-                  {["注册日期", "注册人数", "次日", "第 3 天", "第 7 天", "第 14 天", "第 30 天"].map((label) => (
-                    <TableHead key={label}><MetricLabel label={label} description={label === "次日" || label.startsWith("第") ? `这批用户中，注册后${label === "次日" ? "第 1 天" : label}有活跃记录的人数 ÷ 该行注册人数。观察日结束后才显示比例。` : undefined} /></TableHead>
+                  <TableHead><MetricLabel label="注册日期" /></TableHead>
+                  {["注册人数", "次日", "第 3 天", "第 7 天", "第 14 天", "第 30 天"].map((label) => (
+                    <TableHead key={label} className="text-end"><MetricLabel label={label} description={label === "次日" || label.startsWith("第") ? `这批用户中，注册后${label === "次日" ? "第 1 天" : label}有活跃记录的人数 ÷ 该行注册人数。观察日结束后才显示比例。` : undefined} /></TableHead>
                   ))}
                 </TableRow>
               </TableHeader>
@@ -690,9 +648,9 @@ function AnalyticsDetail({
                 {items.map((r) => (
                   <TableRow key={str(r.cohort)}>
                     <TableCell>{str(r.cohort)}</TableCell>
-                    <TableCell>{str(r.registered)}</TableCell>
+                    <TableCell className="text-end tabular-nums">{str(r.registered)}</TableCell>
                     {["d1_rate", "d3_rate", "d7_rate", "d14_rate", "d30_rate"].map((k) => (
-                      <TableCell key={k} style={{
+                      <TableCell key={k} className="text-end tabular-nums" style={{
                         backgroundColor: `color-mix(in srgb, var(--chart-1) ${Number(r[k] || 0) * 40}%, var(--card))`,
                       }}>
                         {r[k] == null ? "—" : `${(Number(r[k]) * 100).toFixed(1)}%`}

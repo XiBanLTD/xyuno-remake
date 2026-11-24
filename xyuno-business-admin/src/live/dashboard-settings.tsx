@@ -1,3 +1,5 @@
+import { SelectControl } from '@xinyuzhou/admin-ui'
+import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { adminRequest, ApiError, type Row } from "./api";
@@ -50,11 +52,11 @@ export function DashboardSettings({ lock }: { lock: (value: boolean) => void }) 
     <h3 className="text-sm font-semibold text-muted-foreground">数据看板</h3>
     <label className="flex items-center justify-between gap-3 text-sm">
       数据更新间隔
-      {settings?.can_edit ? <select className="rounded-md border bg-background px-2 py-1" value={attempt?.interval_minutes ?? minutes}
-        disabled={pending || !!attempt} onChange={e => void save({interval_minutes:Number(e.target.value),revision:Number(settings.revision)})}>
+      {settings?.can_edit ? <SelectControl className="rounded-md border bg-background px-2 py-1" value={attempt?.interval_minutes ?? minutes}
+        disabled={pending || !!attempt} onValueChange={e => void save({interval_minutes:Number(e),revision:Number(settings.revision)})}>
         {[...new Set([...choices, minutes])].sort((a,b) => a-b).map(value =>
           <option key={value} value={value}>{value} 分钟</option>)}
-      </select> : <span>{settings ? minutes + " 分钟" : "正在读取…"}</span>}
+      </SelectControl> : <span>{settings ? minutes + " 分钟" : <DeferredLoading>正在读取…</DeferredLoading>}</span>}
     </label>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {pending && <p role="status" className="text-sm text-muted-foreground">正在保存…</p>}

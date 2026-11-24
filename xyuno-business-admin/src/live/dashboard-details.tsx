@@ -1,7 +1,10 @@
-import { MetricLabel } from "./metric-help";
+import { DeferredLoading } from "@xinyuzhou/admin-ui";
+import { ReportTable } from "./report-table";
+import { sortReport,useReportSort } from "./report-sort";
+import { MetricHelp, MetricLabel } from "./metric-help";
 import { type ReactNode } from "react";
 import { MetricSparkline } from "./metric-sparkline";
-import { Table, TableHeader, TableHead, TableBody, TableCell, TableRow, TableText } from "@/components/ui/table";
+import { TableText } from "@/components/ui/table";
 import type { OverviewComparison } from "./overview-comparison";
 import { object, rows, str, type Row, type Value } from "./api";
 import { display } from "./components";
@@ -13,48 +16,44 @@ const multiplier = (value: Value | undefined) =>
 const count = (value: Value | undefined) =>
   value == null ? "—" : Number(value).toLocaleString("zh-CN", {maximumFractionDigits: 1});
 
-type Column = [field: string, title: string, format?: (value: Value | undefined) => string];
+type Column = [field: string, title: string, format?: (value: Value | undefined) => string, align?: "end"];
 
-function Records({ items, columns, empty, descriptions }: { items: Row[]; columns: Column[]; empty: string; descriptions?: Record<string, string> }) {
+function Records({ items, columns, empty, descriptions, sortable = false }: { items: Row[]; columns: Column[]; empty: string; descriptions?: Record<string, string>; sortable?: boolean }) {
+  const sort = useReportSort();
   if (!items.length) return <p className="text-sm text-muted-foreground">{empty}</p>;
-  return <Table scrollWithinCard>
-    <TableHeader><TableRow>{columns.map(([key, title]) => <TableHead key={key}><MetricLabel label={title} description={descriptions?.[key]} /></TableHead>)}</TableRow></TableHeader>
-    <TableBody>{items.map((row, i) => <TableRow key={i}>{columns.map(([key,,format]) => (
-      <TableCell key={key}>
-        {format ? format(row[key]) : display(row[key], key)}
-      </TableCell>
-    ))}</TableRow>)}</TableBody>
-  </Table>;
+  return <ReportTable<Row> id={"dashboard-detail-" + columns.map(([key])=>key).join("-")} label={columns.map(c=>c[1]).join(" / ")}
+    sort={sortable ? sort : undefined} rows={sortReport(items,sort.value,["count"])} rowKey={(_,i)=>i}
+    columns={columns.map(([id,header,format,align])=>({id,header,align,sortable,
+      headerAccessory: !sortable && <MetricHelp label={header} description={descriptions?.[id]}/>,
+      cell:row=>format ? format(row[id]) : display(row[id],id),
+    }))}/>;
 }
 
 export function FailureReasons({ items }: {items: Row[]}) {
-  const reasons = items.filter(row => str(row.label));
+  const sort = useReportSort();
+  const reasons = sortReport(items.filter(row => str(row.label)),sort.value,["count"]);
   if (!reasons.length) return <p className="text-sm text-muted-foreground">所选时段内没有业务异常记录</p>;
-  return <Table scrollWithinCard>
-    <TableHeader><TableRow><TableHead>业务原因</TableHead><TableHead><MetricLabel label="发生次数" /></TableHead><TableHead>详情</TableHead></TableRow></TableHeader>
-    <TableBody>{reasons.map(row => <TableRow key={str(row.error_code)}>
-      <TableCell>{str(row.label)}</TableCell>
-      <TableCell>{count(row.count)}</TableCell>
-      <TableCell><details className="open:flex open:items-center open:gap-2">
-        <summary className="cursor-pointer text-primary" aria-label={str(row.label) + "详情"}>查看详情</summary>
-        <TableText>错误码：<code>{str(row.error_code)}</code></TableText>
-      </details></TableCell>
-    </TableRow>)}</TableBody>
-  </Table>;
+  return <ReportTable<Row> id="dashboard-failure-reasons" label="失败原因" sort={sort} rows={reasons} rowKey={r=>str(r.error_code)} columns={[
+    {id:"label",header:"业务原因",sortable:true,cell:r=>str(r.label)},
+    {id:"count",header:"发生次数",align:"end",sortable:true,headerAccessory:<MetricHelp label="发生次数"/>,cell:r=>count(r.count)},
+    {id:"detail",header:"详情",cell:r=><details className="open:flex open:items-center open:gap-2">
+      <summary className="cursor-pointer text-primary" aria-label={str(r.label) + "详情"}>查看详情</summary>
+      <TableText>错误码：<code>{str(r.error_code)}</code></TableText></details>},
+  ]}/>;
 }
 
 export function WeightHistory({ items, showWork = true }: {items: Row[]; showWork?: boolean}) {
   const columns: Column[] = [
     ["created_at", "时间"],
     ["action", "操作", value => value === "boost" ? "加精" : value === "revoke" ? "撤销加精" : display(value)],
-    ["old_multiplier_bps", "原权重", multiplier], ["new_multiplier_bps", "新权重", multiplier],
+    ["old_multiplier_bps", "原权重", multiplier, "end"], ["new_multiplier_bps", "新权重", multiplier, "end"],
     ["reason", "调整原因"], ["actor_id", "操作人"],
   ];
   if (showWork) columns.splice(1, 0, ["publication_id", "作品 ID"]);
   return <Records items={items} columns={columns} empty="暂无权重变更" />;
 }
 
-type MetricCard = [label: string, value: string, comparison?: string, detail?: string, trend?: ReactNode];
+type MetricCard = [label: string, value: string, comparison?: ReactNode, detail?: string, trend?: ReactNode];
 export function MetricCards({ items, columns = "sm:grid-cols-4" }: { items: MetricCard[]; columns?: string }) {
   const charted = items.some(item => item[4]);
   return <dl className={`grid gap-3 ${charted ? "grid-cols-1" : "grid-cols-2"} ${columns}`}>
@@ -81,10 +80,10 @@ export function WorkMetrics({ work }: {work: Row}) {
       ["点赞", count(work.likes)], ["收藏", count(work.collections)],
       ["热度", count(work.heat)], ["推流权重", work.multiplier == null ? "—" : work.multiplier + " 倍"],
     ]} />
-    <section><h3 className="mb-2 font-medium">互动来源</h3><Records items={rows(work.interaction_sources)}
-      columns={[["source", "来源"], ["count", "互动次数", count]]} empty="暂无来源记录" /></section>
+    <section><h3 className="mb-2 font-medium">互动来源</h3><Records sortable items={rows(work.interaction_sources)}
+      columns={[["source", "来源"], ["count", "互动次数", count, "end"]]} empty="暂无来源记录" /></section>
     <section><h3 className="mb-2 font-medium">近 7 天互动</h3><Records items={rows(work.trend_7d)}
-      columns={[["day", "日期"], ["conversation_turns", "对话轮次", count], ["likes", "点赞", count], ["collections", "收藏", count]]}
+      columns={[["day", "日期"], ["conversation_turns", "对话轮次", count, "end"], ["likes", "点赞", count, "end"], ["collections", "收藏", count, "end"]]}
       descriptions={{
         conversation_turns: "这一天与该作品关联的对话调用事件数。",
         likes: "这一天为该作品记录的点赞操作次数。",
@@ -110,12 +109,13 @@ function changeText(value: number, baseline: number, isRate: boolean, unit = "")
 
 const snapshotFields = [
   ["logged_in_count", "登录在线", "人"], ["guest_count", "游客在线", "人"], ["active_sessions", "活跃会话", "个"],
-  ["voice_playing", "语音播放中", "个"],
+  ["voice_playing", "语音播放中", "个"], ["running_tasks", "待处理及运行中任务", "个"],
 ];
 
 function snapshotCard(samples: Row[], key: string, title: string, unit: string): MetricCard {
   const latest = samples.at(-1);
   const prior = samples.at(-2);
+  if (latest && key === "running_tasks" && latest[key] == null) return [title, "—", "旧采样未按租户统计任务"];
   if (latest?.[key] == null) return [title, "—", "暂无快照"];
   const current = Number(latest[key]);
   const asOf = snapshotTime.format(new Date(str(latest.captured_at)));
@@ -141,21 +141,23 @@ function metricValue(response: Row, key: string) {
 
 export function DashboardIndicators({view, data, comparison}: {view: string; data: Row; comparison: OverviewComparison}) {
   if (view === "realtime") {
-    const samples = rows(data.series);
+    const samples = data.sample_status
+      ? [object(data.previous_online), object(data.online)].filter(sample => sample.captured_at)
+      : rows(data.series);
     return <MetricCards columns="@3xl:grid-cols-4" items={snapshotFields.map(([key, label, unit]) => snapshotCard(samples, key, label, unit))} />;
   }
   const samples = rows(data.online_series);
-  const onlineCard = snapshotCard(samples, "logged_in_count", "实时在线", "人");
-  onlineCard[4] = <MetricSparkline label="实时在线" series={{kind:"snapshots", rows:samples, field:"logged_in_count"}} />;
+  const onlineCard = snapshotCard(samples, "logged_in_count", "最近采样在线", "人");
+  onlineCard[4] = <MetricSparkline label="最近采样在线" series={{kind:"snapshots", rows:samples, field:"logged_in_count"}} />;
   const cards: MetricCard[] = [onlineCard];
   for (const [key, label, unit] of periodFields) {
     const value = metricValue(data, key);
     const isRate = key === "d1_retention";
     const format = isRate ? percent : count;
     const previous = comparison.data && metricValue(comparison.data, key);
-    let note: string, detail: string | undefined;
+    let note: ReactNode, detail: string | undefined;
     if (value == null) note = "本期无可比样本";
-    else if (comparison.loading) note = "正在读取前一期…";
+    else if (comparison.loading) note = <DeferredLoading>正在读取前一期…</DeferredLoading>;
     else if (comparison.error) {
       note = "环比暂不可用";
       detail = comparison.error;

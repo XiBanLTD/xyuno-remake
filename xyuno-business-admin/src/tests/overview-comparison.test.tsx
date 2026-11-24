@@ -30,12 +30,19 @@ test("rates use percentage points, zero baselines report counts, live snapshots 
   const data = {kpis:{new_users:3,d1_retention:.2,feature_calls:7,online_peak:0},kpi_samples:{d1_retention:10,api_success_rate:0},
     online_series:[{captured_at:period.from,logged_in_count:2},{captured_at:period.to,logged_in_count:3}]};
   const cards = cardValues(data,{kpis:{new_users:0,d1_retention:.125,online_peak:0},kpi_samples:{d1_retention:8},online_series:[]});
-  expect(cards["实时在线"]).toContain("较上次快照 +50%");
+  expect(cards["最近采样在线"]).toContain("较上次快照 +50%");
   expect(cards["新增用户"]).toContain("+3人（基期为 0）");
   expect(cards["次日留存"]).toContain("+7.5 个百分点");
   expect(cards["功能使用次数"]).toContain("7前一期无可比样本");
   expect(cards["区间在线峰值"]).toContain("前一期无可比样本");
   expect(cardValues({online:{logged_in_count:0},series:[]}, {}, "realtime")["登录在线"]).toContain("—暂无快照");
+});
+
+test("real-time cards use the scoped sample even while trend data is cached", () => {
+  const history = {captured_at: period.from, running_tasks: 9};
+  const data = {sample_status:"fresh", sampled_at:period.to, online:{captured_at:period.to, running_tasks:0}, series:[history]};
+  expect(cardValues(data, {}, "realtime")["待处理及运行中任务"]).toContain("0暂无上一快照");
+  expect(cardValues({...data, sample_status:"missing", sampled_at:null, online:{}}, {}, "realtime")["待处理及运行中任务"]).toContain("—暂无快照");
 });
 
 test("business failure summaries show a translated reason and disclose the code only in details", () => {

@@ -1,10 +1,11 @@
+import { demoSort } from "./report-sort";
 import {object, rows, str, type Row} from '../live/api'
 import {DemoFailure, page, type DemoContext} from './state'
 
 const dayMs=86400_000
 const dateInChina=(time:number)=>new Date(time+8*3600_000).toISOString().slice(0,10)
 const numberSum=(list:Row[],key:string)=>list.reduce((n,row)=>n+Number(row[key]??0),0)
-const inScope=(row:Row,query:URLSearchParams,keys:string[])=>keys.every(k=>!query.get(k)||str(row[k])===query.get(k))
+const inScope=(row:Row,query:URLSearchParams,keys:string[])=>keys.every(k=>!query.get(k)||(['channel','status'].includes(k) ? query.get(k)!.split(',').includes(str(row[k])) : str(row[k])===query.get(k)))
 function groupBy(list:Row[],key:(r:Row)=>string) {
   const groups=new Map<string,Row[]>()
   for(const row of list){const k=key(row);groups.set(k,[...(groups.get(k)??[]),row])}
@@ -21,10 +22,10 @@ function usageSummary(list:Row[]):Row {
     coverage_pct:list.length?Math.round(100*complete.length/list.length):null,
     tokens_per_user:complete.length?Math.round(total/users.size):null,tokens_per_known_user:complete.length?Math.round(total/knownUsers.size):null,
     tokens_per_request:complete.length?Math.round(total/complete.length):null,charged_microcredits:numberSum(list,'charged'),
-    reserved_count:list.filter(r=>r.status==='reserved').length,pending_usage_count:0,pending_reconcile_count:0,conflict_count:0,
+    reserved_count:list.filter(r=>r.status==='reserved').length,pending_usage_count:list.filter(r=>r.status==='pending_usage').length,pending_reconcile_count:list.filter(r=>r.status==='pending_reconcile').length,conflict_count:0,
     first_request_at:times[0],last_request_at:times.at(-1),updated_at:times.at(-1)}
 }
-function contentTotals(publications:Row[],reviews:Row[]) {
+export function contentTotals(publications:Row[],reviews:Row[]) {
   const categories=[['shared_works',publications],['product_reviews',reviews]] as const
   const items=categories.map(([category,list])=>({category,item_count:list.length,structured_bytes:numberSum(list,'size_bytes'),asset_bytes:0}))
   return {complete:true,conversation_count:0,message_count:0,personal_work_count:0,shared_work_count:publications.length,work_count:publications.length,
@@ -53,8 +54,8 @@ function statistics(ctx:DemoContext,accountId?:string):Row {
       user_id:example.user_id||user?.upstream_user_id||id,tenant_id:example.tenant_id,name:user?.name||example.account_name||id,product_status:user?.product_status}
   })
   if(query.get('user_id')||query.get('model')||query.get('channel'))items=items.filter(r=>Number(r.request_count)>0)
-  const sort=query.get('sort')||'total_tokens'
-  items.sort((a,b)=>Number(b[sort]||0)-Number(a[sort]||0)||str(a.account_id).localeCompare(str(b.account_id)))
+  const [field, direction='desc']=(query.get('sort')||'total_tokens').split(':');
+  items=demoSort(items,field+':'+direction)
   return {...data,...page(items,query)}
 }
 function systemOverview(ctx:DemoContext):Row {
@@ -121,8 +122,8 @@ function dashboard(ctx:DemoContext):Row|undefined {
     calls:list.length,users:new Set(list.map(r=>r.user_id)).size,successes:list.filter(r=>r.status==='settled').length,cancelled:0,failure_reasons:[]}))
   if(view==='works')return {...common,works}
   if(view==='push'){
-    const index=Math.max(1,Number(query.get('push_page'))||1),size=20
-    return {...common,works:works.slice((index-1)*size,index*size),push_page:index,push_page_size:size,push_total:works.length,push_has_more:index*size<works.length,can_write:true,audits}
+    const index=Math.max(1,Number(query.get('push_page'))||1),size=Number(query.get('push_limit') || 20)
+    return {...common,works:demoSort(works,query.get("sort")).slice((index-1)*size,index*size),push_page:index,push_page_size:size,push_total:works.length,push_has_more:index*size<works.length,can_write:true,audits}
   }
   if(view==='features')return {...common,features,trends:requests.map(r=>({feature:r.purpose,bucket:r.created_at,calls:1})),heatmap:[],}
   const series=requests.map(r=>({captured_at:r.created_at,logged_in_count:1,guest_count:0,active_sessions:1}))
