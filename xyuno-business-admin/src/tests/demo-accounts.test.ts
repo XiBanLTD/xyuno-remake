@@ -7,6 +7,7 @@ import { demoDatabase, persistDemo } from '../demo/state'
 import { rows, str, type Row } from '../live/api'
 
 beforeEach(()=>{
+  window.sessionStorage.clear()
   const storage=new Map<string,string>()
   vi.stubGlobal('localStorage',{getItem:(k:string)=>storage.get(k)??null,setItem:(k:string,v:string)=>storage.set(k,v),removeItem:(k:string)=>storage.delete(k)})
   vi.stubGlobal('crypto',webcrypto)
@@ -65,8 +66,10 @@ test('客户账号和邀请码有本地生命周期，过期版本拒绝写入�
     if(!result) throw Error('未实现演示路径 '+url)
     persistDemo(db);return result
   }
-  const row=product('accounts/create','POST',{name:'客户甲',email:'reader@example.test',password:'DemoPass123',is_beta:true})
+  const row=product('accounts/create','POST',{name:'客户甲',email:'reader@example.test',password:'DemoPass123',is_beta:true,
+    phone:'+8613800000000',xiaohongshu_id:'Reader_02',display_bio:'资料',display_avatar:'avatar-data'})
   const id=str(row.id)
+  expect(product('accounts/'+id)).toMatchObject({phone:'+8613800000000',xiaohongshu_id:'reader_02',display:{name:'客户甲',bio:'资料',avatar:'avatar-data'},registration_source:'admin'})
   expect(product('accounts?q=reader%40example.test').total).toBe(1)
   product('accounts/'+id,'PATCH',{display_name:'已修改',revision:row.revision})
   expect(()=>product('accounts/'+id,'PATCH',{display_name:'迟到修改',revision:row.revision})).toThrow()
@@ -82,4 +85,52 @@ test('客户账号和邀请码有本地生命周期，过期版本拒绝写入�
   const paused=product(invite,'PATCH',{revision:invites[0].revision,state:'paused'})
   expect(()=>product(invite,'DELETE',{revision:invites[0].revision})).toThrow()
   product(invite,'DELETE',{revision:paused.revision});expect(product(invite).state).toBe('deleted')
+})
+
+test('刷新恢复仍有效的本地演示记录，退出后无法再次恢复',async()=>{
+  const initial=await login()
+  const restored=await demoAuth('me','POST')
+  const token=str(restored.session_token)
+  expect(token).not.toBe(initial)
+  expect(validateDemoToken(demoDatabase(),token).id).toBe('root')
+  expect(JSON.stringify(sessionStorage)).not.toContain(token)
+  await demoAuth('logout','POST',token)
+  expect(await demoAuth('me','POST')).toEqual({session_token:null})
+})
+
+test('已用数据大小按原始字节数跨页排序，仅计入同租户所属内容',async()=>{
+  const token=await login(), db=demoDatabase()
+  db.tables.accounts=['a','b','c'].map(id=>({id,tenant_id:'demo',product_status:'active'}))
+  db.tables.publications=[
+    {account_id:'a',tenant_id:'demo',size_bytes:'9007199254740993'},
+    {account_id:'b',tenant_id:'demo',size_bytes:'9007199254740992'},
+    {account_id:'c',tenant_id:'other',size_bytes:'9999999999999999'},
+  ]
+  db.tables.reviews=[]
+  function read(sort:string,cursor:string) {
+    const query=new URLSearchParams({sort,limit:'1',cursor})
+    return rows(demoAccountsProduct({db,token,segments:['accounts'],query,method:'GET',body:{},operationKey:''})?.items)
+  }
+  expect(read('used_data_bytes:desc','')[0]).toMatchObject({id:'a',used_data_bytes:'9007199254740993'})
+  expect(read('used_data_bytes:desc','1')[0]).toMatchObject({id:'b',used_data_bytes:'9007199254740992'})
+  expect(read('used_data_bytes:asc','')[0]).toMatchObject({id:'c',used_data_bytes:'0'})
+  const pageThree=demoAccountsProduct({db,token,segments:['accounts'],query:new URLSearchParams({sort:'used_data_bytes:desc',limit:'1',page:'3'}),method:'GET',body:{},operationKey:''})
+  expect(pageThree).toMatchObject({page:3,total:3,items:[{id:'c'}]})
+})
+
+test('演示下发与重置绑定到客户，重放旧操作不能再签发，交付值不入存储', async()=>{
+  const {demoProductRequest}=await import('../demo/product');
+  const token=await login(), accountId='demo-account-1',path='product/accounts/'+accountId+'/sk';
+  const binding=await demoProductRequest(token,path,'GET'), app=rows(binding.applications)[0];
+  const firstId=crypto.randomUUID(),issue={action:'issue',app_id:app.id};
+  const first=await demoProductRequest(token,path,'POST',issue,firstId);
+  expect(first.account_id).toBe(accountId);
+  expect((await demoProductRequest(token,path,'POST',issue,firstId)).issued_sk).toBe(first.issued_sk);
+  const reset=await demoProductRequest(token,path,'POST',{action:'reset'},crypto.randomUUID());
+  expect(reset.device_id).toBe(first.device_id);
+  expect(reset.issued_sk).not.toBe(first.issued_sk);
+  expect((await demoProductRequest(token,path,'GET')).key_id).toBe(reset.key_id);
+  expect((await demoProductRequest(token,'product/accounts/demo-account-2/sk','GET')).state).toBe('unbound');
+  await expect(demoProductRequest(token,path,'POST',issue,firstId)).rejects.toMatchObject({code:'sk_operation_superseded'});
+  expect(JSON.stringify(demoDatabase())).not.toContain('DEMO-ONLY-');
 })

@@ -1,3 +1,5 @@
+import {operationSortFields} from '@xinyuzhou/contracts/operation-sort';
+import {readListSort,sortedPage} from '../list-sort.js';
 import { randomBytes, createHash } from 'node:crypto';
 import { fields, requireValue, revision } from '../rules.js';
 import type { InvitationsUnit, InvitationActor, InvitationResponse, InvitationRow } from '../ports/invitations.js';
@@ -21,9 +23,11 @@ export class InvitationsService {
             'permission_denied', '仅超级管理员或注册应用所属代理商可管理内测邀请码。', 'forbidden');
     }
 
-    async list(actor: InvitationActor, cursor: string, policy: string | null = null, q = '', status = '', limit = 50) {
-        requireValue(!cursor || /^[1-9]\d{0,17}$/.test(cursor), 'invalid_cursor', '分页位置无效。');
+    async list(actor: InvitationActor, cursor: string, policy: string | null = null, q = '', status = '', limit = 50,rawSort?:string|null) {
+        const order = readListSort('registration-invites',rawSort,cursor,operationSortFields['registration-invites']);
+        requireValue(order || !cursor || /^[1-9]\d{0,17}$/.test(cursor), 'invalid_cursor', '分页位置无效。');
         requireValue(Number.isSafeInteger(limit) && limit >= 1 && limit <= 100, 'invalid_pagination', '每页条数须为 1 至 100 的整数。');
+        if(order?.after) requireValue(/^[1-9]\d{0,17}$/.test(order.after.id),'invalid_cursor','分页位置无效。');
         const tenant = tenantScope(actor);
         if (policy !== null) {
             requireValue(policy.trim() && policy.length <= 120 && !policy.includes('\0'), 'invalid_invite_policy', '邀请规则无效。');
@@ -31,12 +35,13 @@ export class InvitationsService {
         }
         const keyword = q.trim();
         requireValue(keyword.length <= 500 && !keyword.includes('\0'), 'invalid_query', '搜索内容最多 500 字，且不能包含空字符。');
-        requireValue(['', 'active', 'paused', 'used', 'deleted'].includes(status), 'invalid_state', '邀请码状态无效。');
+        requireValue(!status || status.split(',').every(value => ['active','paused','used','deleted'].includes(value)), 'invalid_state', '邀请码状态无效。');
         const [{ rows, total }, policies] = await Promise.all([
-            this.unit.repository.list(this.appId, cursor || null, tenant, { policy, keyword, status }, limit + 1),
+            this.unit.repository.list(this.appId, cursor || null, tenant, { policy, keyword, status }, limit + 1,order),
             this.unit.repository.policies(tenant),
         ]);
-        return { items: rows.slice(0, limit).map(presentInvite), total, next_cursor: rows.length > limit ? rows[limit - 1].id : '', policies };
+        const page=sortedPage(rows,limit,order);
+        return { items:page.items.map(presentInvite),total,next_cursor:page.next_cursor || '',policies };
     }
 
     async change(actor: InvitationActor, method: 'POST' | 'PATCH' | 'DELETE', path: string, id: string | undefined, body: unknown, requestId: unknown) {

@@ -1,3 +1,4 @@
+import type {ListSort} from '../../business/list-sort.js';
 import type { PoolClient } from 'pg';
 import type { Database } from '../database.js';
 import type { Workflow, WorkflowSource, WorkflowDomain, WorkflowConfig, SupportOrderLink, WorkOrder, WorkCommand, WorkflowTransaction, WorkflowStore, PersonalWorkbench } from '../../business/ports/workflows.js';
@@ -118,11 +119,26 @@ export class PgWorkflowStore implements WorkflowStore {
         return (await this.db.query<Workflow>(`SELECT * FROM ${ns}workflows WHERE ($1::text IS NULL OR tenant_id=$1) AND id>$2 ORDER BY id LIMIT $3`,[tenant,cursor,limit])).rows;
     }
     async order(id:string,tenant:string|null){return (await this.db.query<WorkOrder>(readOrder,[id,tenant])).rows[0];}
-    async orders(tenant:string|null,viewer:string|null,domain:string,source:string,queue:string,actor:string,cursor:string,limit:number){
+    async orders(tenant:string|null,viewer:string|null,domain:string,source:string,queue:string,actor:string,cursor:string,limit:number,order?:ListSort,states='',conclusions=''){
+        const filterStart = order ? 9 : 8;
+        const facets = `($${filterStart}='' OR o.state=ANY(string_to_array($${filterStart},',')))
+            AND ($${filterStart+1}='' OR COALESCE(o.conclusion,'undecided')=ANY(string_to_array($${filterStart+1},',')))`;
+        if(order) {
+            const field = {state:'o.state',conclusion:'o.conclusion',created_at:'o.created_at'}[order.field];
+            if(!field) throw new Error('Unknown work order sort field');
+            const direction = order.direction==='asc'?'ASC':'DESC', op=order.direction==='asc'?'>':'<';
+            const cast=order.field==='created_at'?'timestamptz':'text';
+            const seek=`($6::text IS NULL OR ($7::${cast} IS NULL AND ${field} IS NULL AND o.id ${op} $6::text)
+                OR ($7::${cast} IS NOT NULL AND (${field} IS NULL OR (${field},o.id) ${op} ($7::${cast},$6::text))))`;
+            return (await this.db.query<WorkOrder>(`SELECT ${orderColumns},${field}::text AS sort_value FROM ${ordersFrom}
+                WHERE ${scopeFilter} AND $3::text IS NOT NULL AND ($4='' OR o.domain=$4) AND ($5='' OR o.source=$5)
+                AND ${facets} AND (${queues[queue]??'true'}) AND ${seek} ORDER BY ${field} ${direction} NULLS LAST,o.id ${direction} LIMIT $8`,
+                [tenant,viewer,actor,domain,source,order.after?.id??null,order.after?.value??null,limit,states,conclusions])).rows;
+        }
         return (await this.db.query<WorkOrder>(`SELECT ${orderColumns} FROM ${ordersFrom}
             WHERE ${scopeFilter} AND $3::text IS NOT NULL AND ($4='' OR o.domain=$4) AND ($5='' OR o.source=$5)
-            AND o.id>$6 AND (${queues[queue]??'true'}) ORDER BY o.id LIMIT $7`,
-            [tenant,viewer,actor,domain,source,cursor,limit])).rows;
+            AND o.id>$6 AND ${facets} AND (${queues[queue]??'true'}) ORDER BY o.id LIMIT $7`,
+            [tenant,viewer,actor,domain,source,cursor,limit,states,conclusions])).rows;
     }
     async summary(tenant:string|null,viewer:string|null,actor:string){
         type Counts={source:WorkflowSource;team:number;mine:number;available:number;unassigned:number;exception:number};

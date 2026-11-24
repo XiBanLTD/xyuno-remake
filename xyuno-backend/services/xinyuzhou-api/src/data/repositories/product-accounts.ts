@@ -1,3 +1,4 @@
+import { accountContentBytes, accountContentSizes } from './account-content-bytes.js';
 import { PgAccountsRepository } from './accounts.js';
 // Bind unvalidated legacy inputs and pre-serialized JSON without a column encoder.
 // Keep undefined as PostgreSQL NULL; typed values below are validated primitives only.
@@ -12,7 +13,7 @@ import { pgResult } from '../pg-results.js';
 import { sql, type SQL } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { PoolClient } from 'pg';
-import type { ProductAccountsRepository, AccountListRow, AccountStatus, AccountFilters, OperationRow, ActivityRow, VisitRow } from '../../business/ports/product-accounts.js';
+import type { ProductAccountsRepository, AccountListRow, AccountStatus, AccountFilters, AccountOrder, AccountPosition, OperationRow, ActivityRow, VisitRow } from '../../business/ports/product-accounts.js';
 function statement(source: string, values: readonly unknown[]): SQL { return sql.join(source.split(/(\$\d+)/g).map(part => /^\$\d+$/.test(part) ? sql `${sql.param(values[Number(part.slice(1)) - 1])}` : sql.raw(part)), sql.raw('')); }
 export class PgProductAccountsRepository implements ProductAccountsRepository {
     constructor(private readonly client: PoolClient) { }
@@ -33,23 +34,60 @@ export class PgProductAccountsRepository implements ProductAccountsRepository {
     recentOperations(values: [
         id: string
     ]) { return this.query(async orm => rowsResult(await orm.select({ actor_id: tables.productOperations.actor_id, action: tables.productOperations.action, details: tables.productOperations.details, created_at: tables.productOperations.created_at }).from(tables.productOperations).where(sql`${tables.productOperations.resource_id}=${sql.param(values[0])}`).orderBy(desc(tables.productOperations.created_at), desc(tables.productOperations.id)).limit(30))); }
-    exportAccounts(values: AccountFilters) { return this.query(async orm => rowsResult(await orm.select({ id: alias(tables.accounts,"a").id, tenant_id: alias(tables.accounts,"a").tenant_id, display: alias(tables.accounts,"a").display, is_beta: sql<boolean>`COALESCE(${accountManagement.is_beta},false)`, product_status: alias(tables.accounts,"a").product_status, suspension_reason: alias(tables.accounts,"a").suspension_reason, xiaohongshu_id: alias(tables.accounts,"a").xiaohongshu_id, registration_source: sql<string>`CASE WHEN ${accountManagement.created_by_admin} THEN 'admin' ELSE ${alias(tables.accounts,"a").registration_source} END`, created_at: alias(tables.accounts,"a").created_at, sort_time: sql<string>`${alias(tables.accounts,"a").created_at}::text`.as("sort_time"), online_ms: sql<number>`COALESCE(${alias(tables.accountActivity,"u").total_ms},0)::float8`.as("online_ms"), last_active_at: alias(tables.accountActivity,"u").last_active_at }).from(alias(tables.accounts,"a")).leftJoin(accountManagement,sql`${accountManagement.account_id}=${alias(tables.accounts,"a").id}`).leftJoin(alias(tables.accountActivity,"u"), sql`${alias(tables.accountActivity,"u").account_id}=${alias(tables.accounts,"a").id}`).where(sql`(${sql.param(values[0])}::text IS NULL OR ${alias(tables.accounts,"a").tenant_id}=${sql.param(values[0])}) AND ${alias(tables.accounts,"a").product_status}<>'deleted' AND (${sql.param(values[1])}='' OR ${alias(tables.accounts,"a").product_status}=${sql.param(values[1])})
+    exportAccounts(values: AccountFilters) { return this.query(async orm => rowsResult(await orm.select({ id: alias(tables.accounts,"a").id, tenant_id: alias(tables.accounts,"a").tenant_id, display: alias(tables.accounts,"a").display, is_beta: sql<boolean>`COALESCE(${accountManagement.is_beta},false)`, product_status: alias(tables.accounts,"a").product_status, suspension_reason: alias(tables.accounts,"a").suspension_reason, xiaohongshu_id: alias(tables.accounts,"a").xiaohongshu_id, registration_source: sql<string>`CASE WHEN ${accountManagement.created_by_admin} THEN 'admin' ELSE ${alias(tables.accounts,"a").registration_source} END`, created_at: alias(tables.accounts,"a").created_at, sort_time: sql<string>`${alias(tables.accounts,"a").created_at}::text`.as("sort_time"), online_ms: sql<number>`COALESCE(${alias(tables.accountActivity,"u").total_ms},0)::float8`.as("online_ms"), last_active_at: alias(tables.accountActivity,"u").last_active_at }).from(alias(tables.accounts,"a")).leftJoin(accountManagement,sql`${accountManagement.account_id}=${alias(tables.accounts,"a").id}`).leftJoin(alias(tables.accountActivity,"u"), sql`${alias(tables.accountActivity,"u").account_id}=${alias(tables.accounts,"a").id}`).where(sql`(${sql.param(values[0])}::text IS NULL OR ${alias(tables.accounts,"a").tenant_id}=${sql.param(values[0])}) AND ${alias(tables.accounts,"a").product_status}<>'deleted' AND (${sql.param(values[1])}='' OR ${alias(tables.accounts,"a").product_status}=ANY(string_to_array(${sql.param(values[1])},',')))
+    AND (${sql.param(values[5] ?? '')}='' OR COALESCE(NULLIF(CASE WHEN ${accountManagement.created_by_admin} THEN 'admin' ELSE ${alias(tables.accounts,"a").registration_source} END,''),'unknown')=ANY(string_to_array(${sql.param(values[5] ?? '')},',')))
     AND (${sql.param(values[4])}::boolean IS NULL OR COALESCE(${accountManagement.is_beta},false)=${sql.param(values[4])})
     AND (NOT ${sql.param(values[2])}::boolean OR ${alias(tables.accounts,"a").xiaohongshu_id} IS NULL)
     AND (${sql.param(values[3])}='' OR strpos(lower(concat_ws(' ',${alias(tables.accounts,"a").xiaohongshu_id},${alias(tables.accounts,"a").display}->>'name',${alias(tables.accounts,"a").id})),lower(${sql.param(values[3])}))>0)`).orderBy(sql`${alias(tables.accounts,"a").created_at} DESC`, sql`${alias(tables.accounts,"a").id} DESC`).limit(100001))); }
-    listAccounts(values: [
-        ...AccountFilters,
-        time: string | null,
-        after: string,
-        limit: number
-    ]) {
-        return this.query(async orm => rowsResult(await orm.select({ id: alias(tables.accounts,"a").id, tenant_id: alias(tables.accounts,"a").tenant_id, display: alias(tables.accounts,"a").display, revision: alias(tables.accounts,"a").revision, is_beta: sql<boolean>`COALESCE(${accountManagement.is_beta},false)`, product_status: alias(tables.accounts,"a").product_status, suspension_reason: alias(tables.accounts,"a").suspension_reason, xiaohongshu_id: alias(tables.accounts,"a").xiaohongshu_id, registration_source: sql<string>`CASE WHEN ${accountManagement.created_by_admin} THEN 'admin' ELSE ${alias(tables.accounts,"a").registration_source} END`, created_at: alias(tables.accounts,"a").created_at, sort_time: sql<string>`${alias(tables.accounts,"a").created_at}::text`.as("sort_time"), online_ms: sql<number>`COALESCE(${alias(tables.accountActivity,"u").total_ms},0)::float8`.as("online_ms"), last_active_at: alias(tables.accountActivity,"u").last_active_at }).from(alias(tables.accounts,"a")).leftJoin(accountManagement,sql`${accountManagement.account_id}=${alias(tables.accounts,"a").id}`).leftJoin(alias(tables.accountActivity,"u"), sql`${alias(tables.accountActivity,"u").account_id}=${alias(tables.accounts,"a").id}`).where(sql`(${sql.param(values[0])}::text IS NULL OR ${alias(tables.accounts,"a").tenant_id}=${sql.param(values[0])}) AND ${alias(tables.accounts,"a").product_status}<>'deleted' AND (${sql.param(values[1])}='' OR ${alias(tables.accounts,"a").product_status}=${sql.param(values[1])})
+    listAccounts(values: AccountFilters, order: AccountOrder, after: AccountPosition | null, limit: number, offset = 0) {
+        const a = alias(tables.accounts, "a"), u = alias(tables.accountActivity, "u");
+        const filters = sql`(${sql.param(values[0])}::text IS NULL OR ${a.tenant_id}=${sql.param(values[0])}) AND ${a.product_status}<>'deleted' AND (${sql.param(values[1])}='' OR ${a.product_status}=ANY(string_to_array(${sql.param(values[1])},',')))
+    AND (${sql.param(values[5] ?? '')}='' OR COALESCE(NULLIF(CASE WHEN ${accountManagement.created_by_admin} THEN 'admin' ELSE ${a.registration_source} END,''),'unknown')=ANY(string_to_array(${sql.param(values[5] ?? '')},',')))
     AND (${sql.param(values[4])}::boolean IS NULL OR COALESCE(${accountManagement.is_beta},false)=${sql.param(values[4])})
-    AND (NOT ${sql.param(values[2])}::boolean OR ${alias(tables.accounts,"a").xiaohongshu_id} IS NULL)
-    AND (${sql.param(values[3])}='' OR strpos(lower(concat_ws(' ',${alias(tables.accounts,"a").xiaohongshu_id},${alias(tables.accounts,"a").display}->>'name',${alias(tables.accounts,"a").id})),lower(${sql.param(values[3])}))>0)
-    AND (${sql.param(values[5])}::timestamptz IS NULL OR (${alias(tables.accounts,"a").created_at},${alias(tables.accounts,"a").id})<(${sql.param(values[5])}::timestamptz,${sql.param(values[6])}))`).orderBy(sql`${alias(tables.accounts,"a").created_at} DESC`, sql`${alias(tables.accounts,"a").id} DESC`).limit(values[7])));
+    AND (NOT ${sql.param(values[2])}::boolean OR ${a.xiaohongshu_id} IS NULL)
+    AND (${sql.param(values[3])}='' OR strpos(lower(concat_ws(' ',${a.xiaohongshu_id},${a.display}->>'name',${a.id})),lower(${sql.param(values[3])}))>0)`;
+        const sizeSort = order.field === 'used_data_bytes';
+        const key = {
+            used_data_bytes: sql`account_sizes.bytes`,
+            created_at: sql`${a.created_at}`,
+            name: sql`COALESCE(NULLIF(${a.display}->>'name',''), ${a.id})`,
+            online_ms: sql`COALESCE(${u.total_ms},0)`,
+            last_active_at: sql`${u.last_active_at}`,
+            is_beta: sql`COALESCE(${accountManagement.is_beta},false)`,
+            product_status: sql`${a.product_status}`,
+            registration_source: sql`CASE WHEN ${accountManagement.created_by_admin} THEN 'admin' ELSE ${a.registration_source} END`,
+        }[order.field];
+        const direction = order.direction === 'asc' ? sql`ASC` : sql`DESC`;
+        const compare = order.direction === 'asc' ? sql`>` : sql`<`;
+        let seek = sql`true`;
+        if (after) {
+            // Unknown values stay last in either direction. IDs break ties and continue through NULL rows.
+            seek = after.value === null ? sql`${key} IS NULL AND ${a.id} ${compare} ${after.id}`
+                : sql`${key} IS NULL OR (${key}, ${a.id}) ${compare} (${after.value}, ${after.id})`;
+        }
+        return this.query(async orm => {
+            const usedBytes = sizeSort ? sql<string | null>`account_sizes.bytes::text` : accountContentBytes(a.id);
+            const query = orm.select({
+                order_value: sql<string | null>`(${key})::text`, used_data_bytes: usedBytes,
+                id: a.id, tenant_id: a.tenant_id, display: a.display, revision: a.revision,
+                is_beta: sql<boolean>`COALESCE(${accountManagement.is_beta},false)`, product_status: a.product_status,
+                suspension_reason: a.suspension_reason, xiaohongshu_id: a.xiaohongshu_id,
+                registration_source: sql<string>`CASE WHEN ${accountManagement.created_by_admin} THEN 'admin' ELSE ${a.registration_source} END`,
+                created_at: a.created_at, sort_time: sql<string>`${a.created_at}::text`,
+                online_ms: sql<number>`COALESCE(${u.total_ms},0)::float8`, last_active_at: u.last_active_at,
+            }).from(a).leftJoin(accountManagement,sql`${accountManagement.account_id}=${a.id}`)
+                .leftJoin(u,sql`${u.account_id}=${a.id}`);
+            if (sizeSort) {
+                const candidates = orm.select({ id: a.id }).from(a)
+                    .leftJoin(accountManagement,sql`${accountManagement.account_id}=${a.id}`).where(filters);
+                query.leftJoin(accountContentSizes(candidates.getSQL()),sql`account_sizes.id=${a.id}`);
+            }
+            return rowsResult(await query.where(sql`(${filters}) AND (${seek})`)
+                .orderBy(sql`${key} ${direction} NULLS LAST`, sql`${a.id} ${direction}`).limit(limit).offset(offset));
+        });
     }
-    countAccounts(values: AccountFilters) { return this.query(async orm => rowsResult(await orm.select({ total: sql<number>`count(*)::int`.as("total") }).from(alias(tables.accounts,"a")).leftJoin(accountManagement,sql`${accountManagement.account_id}=${alias(tables.accounts,"a").id}`).where(sql`(${sql.param(values[0])}::text IS NULL OR ${alias(tables.accounts,"a").tenant_id}=${sql.param(values[0])}) AND ${alias(tables.accounts,"a").product_status}<>'deleted' AND (${sql.param(values[1])}='' OR ${alias(tables.accounts,"a").product_status}=${sql.param(values[1])})
+    countAccounts(values: AccountFilters) { return this.query(async orm => rowsResult(await orm.select({ total: sql<number>`count(*)::int`.as("total") }).from(alias(tables.accounts,"a")).leftJoin(accountManagement,sql`${accountManagement.account_id}=${alias(tables.accounts,"a").id}`).where(sql`(${sql.param(values[0])}::text IS NULL OR ${alias(tables.accounts,"a").tenant_id}=${sql.param(values[0])}) AND ${alias(tables.accounts,"a").product_status}<>'deleted' AND (${sql.param(values[1])}='' OR ${alias(tables.accounts,"a").product_status}=ANY(string_to_array(${sql.param(values[1])},',')))
+    AND (${sql.param(values[5] ?? '')}='' OR COALESCE(NULLIF(CASE WHEN ${accountManagement.created_by_admin} THEN 'admin' ELSE ${alias(tables.accounts,"a").registration_source} END,''),'unknown')=ANY(string_to_array(${sql.param(values[5] ?? '')},',')))
     AND (${sql.param(values[4])}::boolean IS NULL OR COALESCE(${accountManagement.is_beta},false)=${sql.param(values[4])})
     AND (NOT ${sql.param(values[2])}::boolean OR ${alias(tables.accounts,"a").xiaohongshu_id} IS NULL)
     AND (${sql.param(values[3])}='' OR strpos(lower(concat_ws(' ',${alias(tables.accounts,"a").xiaohongshu_id},${alias(tables.accounts,"a").display}->>'name',${alias(tables.accounts,"a").id})),lower(${sql.param(values[3])}))>0)`))); }

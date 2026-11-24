@@ -1,9 +1,11 @@
+import type {ListSort} from '../list-sort.js';
 export type { ImageContent } from '../assets/images.js';
 import type { CaseArchiveEvent } from '../../shared/case-archive.js';
 export type CaseDomain = CaseArchiveEvent['domain'];
 export type JsonObject = Record<string, unknown>;
 export type Scope = { id: string; role: string; tenant_id?: string | null };
 export interface ArchivedCase {
+    sort_value?: string|null;
     structured_bytes?:string|null;
     work_order_id?:string|null;
     domain: CaseDomain;
@@ -37,7 +39,7 @@ export interface CaseStore {
     decisions(domain:CaseDomain,id:string,attempts:string[],tenant:string|null):Promise<JsonObject[]>;
     receive(event: CaseArchiveEvent, digest: string): Promise<void>;
     current(domain: CaseDomain, id: string, tenant: string | null,viewer?:string): Promise<ArchivedCase | undefined>;
-    list(domain: CaseDomain, tenant: string | null, cursor: string, status: string, limit: number,viewer?:string): Promise<ArchivedCase[]>;
+    list(domain: CaseDomain, tenant: string | null, cursor: string, status: string, limit: number,viewer?:string,order?:ListSort,visibility?:string,targetType?:string): Promise<ArchivedCase[]>;
     reserve(item: ArchivedCase, command: CaseCommand): Promise<Decision>;
     finish(id: string, state: 'applied' | 'refused' | 'unknown', result: unknown): Promise<void>;
     refuseConflictingReplay(command: CaseCommand): Promise<void>;
@@ -49,4 +51,4 @@ export interface LiveCaseFields {
     upstream_user_id: string | null;
     review_assets?: JsonObject;
 }
-export type EnrichCases = (actor: Scope, domain: CaseDomain, ids: string[]) => Promise<LiveCaseFields[]>;
+export type EnrichCases = (actor: Scope, domain: CaseDomain, ids: string[], previews?:boolean) => Promise<LiveCaseFields[]>;

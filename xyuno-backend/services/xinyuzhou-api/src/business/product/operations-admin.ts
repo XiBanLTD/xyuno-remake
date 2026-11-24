@@ -1,5 +1,8 @@
+import {operationFilters,selected} from './operation-filters.js';
+import {operationSortFields} from '@xinyuzhou/contracts/operation-sort';
+import {readListSort,sortedPage,sortCursor,type ListSort} from '../list-sort.js';
 import { billingDay, readStatistics, statisticsPath } from './data-statistics.js';
-import { measureContent, PageContentSizes, type SizeSource } from './content-size.js';
+import { measureContent, PageContentSizes, MeasuredSizePage, needsAssetMeasurement, type SizeSource } from './content-size.js';
 import type { WorkContent } from '../ports/works.js';
 import { validateCaseDecision } from './case-decision-input.js';
 import { randomBytes, createHash } from 'node:crypto';
@@ -70,7 +73,7 @@ export class ProductAdminOperations {
                 return replayOnly ? {found:true, result:replay.result} : replay.result;
             }
             if (replayOnly) return {found:false};
-            const result = await this.adminWrite(c, request);
+            const result:AdminResult = await this.adminWrite(c, request);
             // Withdrawal records its publication and reason in the shared helper,
             // including withdrawals triggered by report resolution.
             if (!path.startsWith('/publications/') && !path.startsWith('/accounts/'))
@@ -83,7 +86,7 @@ export class ProductAdminOperations {
                 ]);
             await c.repository.saveReplay([actor.id, requestId, hash, json(result)]);
             return result;
-        }, {readOnlySnapshot:method==='GET' && statisticsPath(path)});
+        }, {readOnlySnapshot:method==='GET' && (statisticsPath(path) || (path==='/accounts' && query.page != null) || (['/reviews','/publications'].includes(path) && needsAssetMeasurement(query.sort?.split(':')[0])))});
     }
     async adminOwned<R extends AdminResource>(c: AdminScope, actor: AdminActor, resourceKind: R, resource: string): Promise<AdminOwned<R>> {
         requireValue(adminResources.includes(resourceKind), 'invalid_resource', '不支持的运营资源。');
@@ -121,7 +124,7 @@ export class ProductAdminOperations {
         }));
         return result;
     }
-    private async measureWorks(c:AdminScope, rows: {id:string;account_id?:string;[key:string]:unknown}[], source:SizeSource) {
+    private async measureWorks(c:AdminScope, rows: {id:string;account_id?:string;[key:string]:unknown}[], source:SizeSource, preview=true) {
         const byResource=new Map<string, (AdminAsset & {bytes:number})[]>();
         if(rows.length) {
             const assets=await c.repository.contentAssets(rows.map(r=>({id:r.id,account_id:r.account_id!})));
@@ -138,24 +141,48 @@ export class ProductAdminOperations {
             const assets=byResource.get(row.id) ?? [];
             row.size_summary=measureContent(content ?? {}, String(row.structured_bytes), assets,
                 source==='publication'?row.revision:row.source_revision,source,now,totals);
+            if(!preview) return;
             delete row.structured_bytes;
             row.review_assets=await this.reviewAssets(c,{id:row.id,account_id:row.account_id,snapshot:{content}},assets);
         }));
         return totals.summary();
     }
+    private async workPage<T extends {id:string;account_id?:string;sort_value?:string|null;[key:string]:unknown}>(c:AdminScope,
+        source:SizeSource, cursor:string, limit:number, order:ListSort|undefined,
+        load:(after:string,take:number,sort?:ListSort)=>Promise<{rows:T[]}>) {
+        if(!order || !needsAssetMeasurement(order.field)) return sortedPage((await load(cursor,limit+1,order)).rows,limit,order);
+        const ranked=new MeasuredSizePage<T>(order,limit);
+        let after='';
+        for(;;) {
+            const {rows}=await load(after,100);
+            await this.measureWorks(c,rows,source,false);
+            for(const row of rows) ranked.add(row.id,row.size_summary as Record<string,unknown>,row);
+            ranked.finishBatch();
+            if(rows.length<100) break;
+            after=rows[rows.length-1].id;
+        }
+        return ranked.page();
+    }
     async adminRead(c: AdminScope, { actor, path, query, tenant }: AdminReadRequest): Promise<AdminResult> {
         if (statisticsPath(path)) return readStatistics(c,{actor,path,query,tenant});
-        const parts = path.split('/').filter(Boolean), { limit, cursor } = pagination({ get: (key) => query[key] ?? null });
+        const parts = path.split('/').filter(Boolean);
+        const filters = operationFilters(parts[0],query);
+        const cursor = filters.cursor;
+        const {limit} = pagination({get:key => key === 'cursor' ? (query.sort || query.ledger_sort ? null : cursor) : query[key] ?? null});
+        const sortScope = path === '/invite-policy/records' ? 'invite-policy' : parts.length===1 ? parts[0] : '';
+        const order = Object.hasOwn(operationSortFields,sortScope)
+            ? readListSort(sortScope,query.sort,cursor,operationSortFields[sortScope]) : undefined;
         if (path === '/dashboard/settings') return c.related.dashboardSettings(actor);
         if (parts[0] === 'dashboard')
             return c.related.dashboardRead({ actor, query, tenant });
         if (parts[0] === 'publications' && parts[1] && parts[2] === 'stats')
             return this.publicationStats(c, actor, parts[1]);
         if (parts[0] === 'publications') {
-            const status = enumValue(query.status || 'published', ['published', 'withdrawn'], 'status');
+            const status = query.statuses != null ? filters.status || 'published,withdrawn'
+                : enumValue(query.status || 'published', ['published', 'withdrawn'], 'status');
             const search = text((query.q || '').trim(), 'q', 200);
-            const rows = (await c.repository.publications([tenant, parts[1] || '', cursor, status, search, limit + 1])).rows;
-            const result=page(rows,limit);
+            const result=await this.workPage(c,'publication',cursor,limit,order,(after,take,sort)=>
+                c.repository.publications([tenant,parts[1] || '',sort ? '' : after,status,search,take],sort,filters.facets.age_rating));
             const size_summary=await this.measureWorks(c,result.items,'publication');
             const items = result.items.map(p => ({
                 ...p, publication_id: p.id, publication_revision: p.revision,
@@ -167,7 +194,7 @@ export class ProductAdminOperations {
                 requireValue(items.length, 'not_found', '作品不存在或无权访问。', 'missing');
                 return items[0];
             }
-            return {...result,items,size_summary};
+            return {...result,items,size_summary,next_cursor:filters.next(result.next_cursor)};
         }
         if (path === '/model-usage' || path === '/billing/request') {
             const requestedTenant = text(query.tenant_id || '', 'tenant_id', 120);
@@ -218,9 +245,12 @@ export class ProductAdminOperations {
         if (path === '/invite-policy/records') {
             const filter = text(query.tenant_id || '', 'tenant_id', 120);
             requireValue(!tenant || !filter || filter === tenant, 'permission_denied', '只能查看本租户邀请规则。', 'forbidden');
-            const { rows, total } = await c.repository.invitePolicyRecords(tenant, tenant ? '' : filter, cursor, limit + 1);
+            const enabled=selected(query.enabled || 'all',['true','false'],'enabled');
+            const { rows, total, hasOwnRule } = await c.repository.invitePolicyRecords(tenant, tenant ? '' : filter, cursor, limit + 1,order,enabled);
             const items = rows.slice(0, limit);
-            return { items, total, next_cursor: rows.length > limit ? items.at(-1)!.tenant_id : null, managed_tenant: tenant };
+            const last=items.at(-1);
+            const next=rows.length>limit && last ? order ? sortCursor(order,last.sort_value!,last.tenant_id) : last.tenant_id : null;
+            return { items:items.map(({sort_value,...row})=>row), total, next_cursor:next, managed_tenant:tenant, has_own_rule:hasOwnRule };
         }
         if (parts[0] === 'invite-policy') {
             const targetTenant = tenant || text(query.tenant_id || '*', 'tenant_id', 120, true);
@@ -234,14 +264,19 @@ export class ProductAdminOperations {
             return {...prices, routes};
         }
         if (parts[0] === 'tickets' && !parts[1]) {
-            const after = ticketCursor(cursor);
-            const listed = (await c.repository.tickets([tenant, limit + 1, after?.[0] ?? null, after?.[1] ?? null, after?.[2] ?? null, text(query.status || '', 'status', 30)])).rows;
+            const after = order ? null : ticketCursor(cursor);
+            const status = query.statuses != null ? filters.status : text(query.status || '', 'status', 30);
+            const listed = (await c.repository.tickets([tenant, limit + 1, after?.[0] ?? null, after?.[1] ?? null, after?.[2] ?? null, status],order,filters.facets.is_read)).rows;
+            if (order) {
+                const result=sortedPage(listed,limit,order);
+                return {...result,next_cursor:filters.next(result.next_cursor),items:result.items.map(({cursor_created_at,...row})=>row)};
+            }
             const items = listed.slice(0, limit), last = items.at(-1);
             // Store the original ordering tuple, not a lookup of a ticket whose
             // read state may change before the next page. Keep PG microseconds.
             const next = listed.length > limit
                 ? Buffer.from(JSON.stringify([last!.is_read, last!.cursor_created_at, last!.id])).toString('base64url') : null;
-            return { items: items.map(({ cursor_created_at, ...item }) => item), next_cursor: next };
+            return { items: items.map(({ cursor_created_at, ...item }) => item), next_cursor: filters.next(next) };
         }
         if (parts[0] === 'tickets' && parts[1] && parts[2] === 'assets') {
             const ticket = await this.adminOwned(c, actor, 'tickets', parts[1]);
@@ -277,17 +312,20 @@ export class ProductAdminOperations {
                     item.messages = (await c.repository.ticketMessages([item.id])).rows;
                 return item;
             }
-            const status = text(query.status || '', 'status', 30);
+            const status = query.statuses != null ? filters.status : text(query.status || '', 'status', 30);
             const search = parts[0] === 'reviews' ? text((query.q || '').trim(), 'q', 200) : '';
-            const listed = (await c.repository.listResources([tenant, cursor, status, limit + 1, ...(parts[0] === 'reviews' ? [search] : [])], resourceKind)).rows;
-            const result=page(listed,limit);
-            if(resourceKind==='reviews') return {...result,size_summary:await this.measureWorks(c,result.items,'review_snapshot')};
-            return result;
+            const load=(after:string,take:number,sort?:ListSort)=>c.repository.listResources([tenant,after,status,take,
+                ...(resourceKind==='reviews' ? [search,filters.visibility] : resourceKind==='reports' ? [filters.facets.target_type || ''] : [])],resourceKind,sort);
+            const result=resourceKind==='reviews' ? await this.workPage(c,'review_snapshot',cursor,limit,order,load)
+                : sortedPage((await load(cursor,limit+1,order)).rows,limit,order);
+            return {...result,next_cursor:filters.next(result.next_cursor),
+                ...(resourceKind==='reviews' && {size_summary:await this.measureWorks(c,result.items,'review_snapshot')})};
         }
         if (parts[0] === 'accounts')
             return c.related.accountsRead({ parts, query, tenant });
         const resourceKind = parts[0] === 'activities' ? 'activities' : 'catalog';
-        return page((await c.repository.activitiesOrCatalog([tenant, cursor, limit + 1], resourceKind)).rows, limit);
+        const result=sortedPage((await c.repository.activitiesOrCatalog([tenant,cursor,limit+1],resourceKind,order,filters.facets)).rows,limit,order);
+        return {...result,next_cursor:filters.next(result.next_cursor)};
     }
     async publicationStats(c: AdminScope, actor: AdminActor, publicationId: string) {
         const scope = operator(actor);

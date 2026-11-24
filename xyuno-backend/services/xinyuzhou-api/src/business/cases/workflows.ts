@@ -1,3 +1,6 @@
+import {operationSortFields} from '@xinyuzhou/contracts/operation-sort';
+import {readListSort,sortedPage} from '../list-sort.js';
+import {selected} from '../product/operation-filters.js';
 import { managesWorkflows as manage, maySuspendAccounts as suspend } from './workflow-access.js';
 import { randomUUID } from 'node:crypto';
 import { caseCommandOperation } from '../../shared/case-archive.js';
@@ -10,7 +13,7 @@ import { pagination } from '../product/query.js';
 import { digest } from './service.js';
 
 type Principal=Scope & {permissions?:unknown;capabilities?:unknown};
-export interface WorkflowRequest {actor:Principal;query:Pick<ProductQuery, 'limit'|'cursor'> & {domain?:string;queue?:string;source?:string};body:unknown;key:unknown;path:string}
+export interface WorkflowRequest {actor:Principal;query:Pick<ProductQuery, 'limit'|'cursor'> & {domain?:string;queue?:string;source?:string;sort?:string;states?:string;conclusions?:string};body:unknown;key:unknown;path:string}
 export type ReviewerDirectory=(tenant:string,ids:string[])=>Promise<void>;
 export interface Dispatch {execute:(order:WorkOrder)=>Promise<unknown>;lookup:(order:WorkOrder)=>Promise<{found:false}|{found:true;result:unknown}>;definite:(error:unknown)=>boolean;message:(error:unknown)=>string}
 const actions={creator:['approve'],publication:['publish'],generation:['release'],report:['none','hide','suspend','hide_suspend','reject_review'],support:['resolve']};
@@ -87,12 +90,17 @@ export class WorkflowService {
         return {...list(await this.store.flows(access.actor_tenant_id,cursor,limit+1),limit),...access,create_tenant_id:createTenant};
     }
     async orders(r:WorkflowRequest) {
-        const {limit,cursor}=pagination(r.query);
-        const domain=enumValue(r.query.domain||'',['','review','creator','report','support'],'domain');
+        const cursor=r.query.cursor || '';
+        const order=readListSort('work-orders',r.query.sort,cursor,operationSortFields['work-orders']);
+        const {limit}=pagination(order ? {limit:r.query.limit} : r.query);
+        const domain=enumValue(r.query.domain||'',['','review','creator','report','support','credit_grant'],'domain');
         const queue=enumValue(r.query.queue||'',['','team','available','mine','exception','completed','unassigned'],'queue');
-        const source=enumValue(r.query.source||'',['','publication','generation','creator','report','support'],'source');
-        const rows=await this.store.orders(scope(r.actor),manage(r.actor)?null:r.actor.id,domain,source,queue,r.actor.id,cursor,limit+1);
-        return {...list(rows.map(orderView),limit),...permissions(r.actor)};
+        const source=enumValue(r.query.source||'',['','publication','generation','creator','report','support','credit_grant'],'source');
+        const states = selected(r.query.states ?? 'all',['unconfigured','available','assigned','executing','unknown','failed','completed','superseded','insufficient'],'states');
+        const conclusions = selected(r.query.conclusions ?? 'all',['undecided','approved','rejected','upheld','dismissed'],'conclusions');
+        const rows=await this.store.orders(scope(r.actor),manage(r.actor)?null:r.actor.id,domain,source,queue,r.actor.id,cursor,limit+1,order,states,conclusions);
+        const page=sortedPage(rows,limit,order);
+        return {...page,items:page.items.map(orderView),...permissions(r.actor)};
     }
     async supportTickets(a:Principal,rows:JsonObject[]):Promise<JsonObject[]> {
         if(!rows.length) return [];

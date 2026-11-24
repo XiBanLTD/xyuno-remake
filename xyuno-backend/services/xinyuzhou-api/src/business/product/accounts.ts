@@ -1,6 +1,6 @@
 import { emailLockKey, loginEmail } from '../auth/email-address.js';
 import { randomUUID } from 'node:crypto';
-import type { ProductAccountsRepository, AccountRead, AccountWrite, AccountStatus, AccountFilters } from '../ports/product-accounts.js';
+import type { ProductAccountsRepository, AccountRead, AccountWrite, AccountStatus, AccountFilters, AccountOrder, AccountPosition } from '../ports/product-accounts.js';
 const id = (prefix: string) => `${prefix}_${randomUUID()}`;
 import { BusinessError, fields, requireValue, revision, text } from '../rules.js';
 import { xiaohongshuError, normalizeXiaohongshu, } from '@xinyuzhou/contracts/beta-account';
@@ -14,11 +14,14 @@ function filters(query: AccountRead['query'], tenant: unknown): {
     args: AccountFilters;
 } {
     const status = query.status || '', search = text((query.q || '').trim(), '搜索内容', 200);
-    requireValue(!status || Object.hasOwn(statusNames, status), 'invalid_status', '账号状态不支持该值。');
-    requireValue(!query.beta || ['true', 'false'].includes(query.beta), 'invalid_beta', '内测标记无效。');
+    requireValue(!status || status.split(',').every(value => Object.hasOwn(statusNames, value)), 'invalid_status', '账号状态不支持该值。');
+    requireValue(!query.beta || query.beta.split(',').every(value => ['true','false'].includes(value)), 'invalid_beta', '内测标记无效。');
+    const beta = new Set(query.beta ? query.beta.split(',') : []);
+    const sources = query.sources || '';
+    requireValue(!sources || sources.split(',').every(value => value === 'unknown' || Object.hasOwn(sourceNames,value)), 'invalid_filter','注册来源无效。');
     const missing = query.missing === 'true';
     return {
-        args: [tenant, status, missing, search, query.beta ? query.beta === 'true' : null],
+        args: [tenant, status, missing, search, beta.size === 1 ? beta.has('true') : null, sources],
     };
 }
 // CSV cells are quoted and formula-leading strings are neutralized for Excel.
@@ -28,6 +31,35 @@ const cell = (value: unknown) => '"' +
         .replaceAll('"', '""') +
     '"';
 const csvRow = (values: unknown[]) => values.map(cell).join(',');
+function accountOrder(sort: string | null | undefined): AccountOrder {
+    if (!sort) return { field: 'created_at', direction: 'desc' };
+    const [field, direction, ...rest] = sort.split(':');
+    requireValue(!rest.length && (field === 'name' || field === 'online_ms' || field === 'last_active_at' ||
+        field === 'used_data_bytes' || field === 'is_beta' || field === 'product_status' || field === 'registration_source') &&
+        (direction === 'asc' || direction === 'desc'), 'invalid_sort', '账号排序字段或方向无效。');
+    return { field, direction };
+}
+
+function accountPosition(cursor: string, order: AccountOrder): AccountPosition | null {
+    if (!cursor) return null;
+    requireValue(cursor.length <= 16384, 'invalid_pagination', '分页标识过长。');
+    let parts: unknown;
+    try { parts = JSON.parse(Buffer.from(cursor, 'base64url').toString()); }
+    catch { throw new BusinessError('invalid', 'invalid_pagination', '分页标识无效。'); }
+    const legacy = order.field === 'created_at';
+    requireValue(Array.isArray(parts) && (legacy ? parts.length === 2 :
+        parts.length === 3 && parts[2] === order.field + ':' + order.direction), 'invalid_pagination', '分页标识与排序方式不匹配。');
+    const [value, id] = parts;
+    requireValue(typeof id === 'string' && id.length > 0 && id.length <= 120 && !id.includes('\0'), 'invalid_pagination', '分页标识无效。');
+    const validValue = order.field === 'is_beta' ? value === 'true' || value === 'false'
+        : ['name', 'product_status', 'registration_source'].includes(order.field) ? typeof value === 'string' && !value.includes('\0')
+        : order.field === 'used_data_bytes' ? value === null || (typeof value === 'string' && /^\d+$/.test(value))
+        : order.field === 'online_ms' ? typeof value === 'string' && /^\d{1,19}$/.test(value)
+        : (value === null && order.field === 'last_active_at') || (typeof value === 'string' && Number.isFinite(Date.parse(value)));
+    requireValue(validValue, 'invalid_pagination', '分页标识无效。');
+    return { value, id };
+}
+
 export async function betaAccountsRead(repository: ProductAccountsRepository, { operation, accountId, query, tenant }: AccountRead) {
     const f = filters(query, tenant);
     if (operation === 'detail') {
@@ -83,31 +115,24 @@ export async function betaAccountsRead(repository: ProductAccountsRepository, { 
     }
     const limit = Number(query.limit || 30);
     requireValue(Number.isSafeInteger(limit) && limit >= 1 && limit <= 100, 'invalid_pagination', 'limit must be 1–100');
-    const cursor = query.cursor || '';
-    requireValue(cursor.length <= 160, 'invalid_pagination', 'Invalid cursor');
-    let time: string | null = null, after = '';
-    if (cursor) {
-        try {
-            [time, after] = JSON.parse(Buffer.from(cursor, 'base64url').toString());
-        }
-        catch {
-            /* validated below */
-        }
-        requireValue(typeof time === 'string' &&
-            Number.isFinite(Date.parse(time)) &&
-            typeof after === 'string' &&
-            after.length <= 120, 'invalid_pagination', '分页标识无效。');
-    }
-    const { rows } = await repository.listAccounts([...f.args, time, after, limit + 1]);
-    const { rows: [counts], } = await repository.countAccounts(f.args);
+    const order = accountOrder(query.sort);
+    const after = accountPosition(query.cursor || '', order);
+    const requestedPage = query.page == null ? undefined : Number(query.page);
+    requireValue(requestedPage === undefined || (!query.cursor && /^[1-9]\d*$/.test(query.page!) && Number.isSafeInteger(requestedPage)),
+        'invalid_pagination', '页码须为正整数，且不能与游标同时使用。');
+    const { rows: [counts] } = await repository.countAccounts(f.args);
+    const currentPage = requestedPage === undefined ? undefined : Math.min(requestedPage,Math.max(1,Math.ceil(counts.total/limit)));
+    const offset = currentPage === undefined ? 0 : (currentPage - 1) * limit;
+    const { rows } = await repository.listAccounts(f.args, order, after, limit + 1, offset);
     const { rows: [online], } = await repository.countOnline([tenant]);
     const items = rows.slice(0, limit), last = items[items.length - 1];
     return {
-        items,
+        items: items.map(({ order_value, ...item }) => item),
         ...counts,
+        ...(currentPage !== undefined && {page:currentPage}),
         ...online,
         next_cursor: rows.length > limit
-            ? Buffer.from(JSON.stringify([last.sort_time, last.id])).toString('base64url')
+            ? Buffer.from(JSON.stringify(query.sort ? [last.order_value, last.id, query.sort] : [last.sort_time, last.id])).toString('base64url')
             : null,
     };
 }

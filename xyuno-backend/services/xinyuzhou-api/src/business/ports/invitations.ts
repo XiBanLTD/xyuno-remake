@@ -1,3 +1,4 @@
+import type {ListSort} from '../list-sort.js';
 export interface InvitationActor {
     id: string;
     role: string;
@@ -22,7 +23,7 @@ export interface InvitationListFilters {
     status: string;
 }
 export interface InvitationsRepository {
-    list(appId: string, cursor: string | null, tenant: string | null, filters: InvitationListFilters, limit: number): Promise<{ rows: InvitationRow[]; total: number }>;
+    list(appId: string, cursor: string | null, tenant: string | null, filters: InvitationListFilters, limit: number,order?:ListSort): Promise<{ rows: InvitationRow[]; total: number }>;
     policies(tenant: string | null): Promise<{ tenant_id: string }[]>;
     policyEnabled(tenant: string): Promise<boolean>;
     lockAction(key: string): Promise<void>;

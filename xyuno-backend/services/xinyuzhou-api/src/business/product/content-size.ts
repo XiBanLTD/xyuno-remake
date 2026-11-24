@@ -3,6 +3,45 @@ import { parseProse } from '@xinyuzhou/contracts/semantic-prose';
 import { imageIds } from '../assets/images.js';
 import type { WorkContent } from '../ports/works.js';
 
+import {sortCursor, type ListSort} from '../list-sort.js';
+import {requireValue} from '../rules.js';
+
+export function needsAssetMeasurement(field?:string) {
+    return field === 'total_known_bytes' || field === 'referenced_asset_bytes';
+}
+
+// Asset references inside semantic prose and isolated presentations are resolved by the same parser used for display.
+export class MeasuredSizePage<T> {
+    private candidates: {id:string; bytes:bigint|null; row:T}[] = [];
+    private readonly after: {id:string;bytes:bigint|null}|null;
+    constructor(private readonly order:ListSort, private readonly limit:number) {
+        const position=order.after;
+        requireValue(!position || position.value===null || /^\d+$/.test(position.value),'invalid_pagination','内容大小分页标识无效。');
+        this.after = position ? {id:position.id,bytes:position.value===null ? null : BigInt(position.value)} : null;
+    }
+    private compare(a:{id:string;bytes:bigint|null},b:{id:string;bytes:bigint|null}) {
+        if(a.bytes===null && b.bytes!==null) return 1;
+        if(b.bytes===null && a.bytes!==null) return -1;
+        const direction=this.order.direction==='asc' ? 1 : -1;
+        if(a.bytes!==null && b.bytes!==null && a.bytes!==b.bytes) return (a.bytes<b.bytes ? -1 : 1)*direction;
+        return (a.id<b.id ? -1 : a.id>b.id ? 1 : 0)*direction;
+    }
+    add(id:string, summary:Record<string,unknown>|undefined, row:T) {
+        const value=summary?.[this.order.field];
+        const item={id,bytes:value == null ? null : BigInt(String(value)),row};
+        if(!this.after || this.compare(item,this.after)>0) this.candidates.push(item);
+    }
+    finishBatch() {
+        this.candidates.sort((a,b)=>this.compare(a,b));
+        this.candidates.length=Math.min(this.candidates.length,this.limit+1);
+    }
+    page() {
+        const last=this.candidates[this.limit-1];
+        return {items:this.candidates.slice(0,this.limit).map(x=>x.row),next_cursor:this.candidates.length>this.limit ?
+            sortCursor(this.order,last.bytes?.toString() ?? null,last.id) : null};
+    }
+}
+
 type Attachment = { id: string; bytes: number };
 export type SizeSource = 'review_snapshot' | 'publication' | 'archived_snapshot';
 

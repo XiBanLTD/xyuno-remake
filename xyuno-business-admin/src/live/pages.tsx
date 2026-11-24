@@ -1,6 +1,10 @@
+import { Checkbox } from '@/components/ui/checkbox'
+import { DeferredLoading } from "@xinyuzhou/admin-ui";
+import {operationColumnFilters, operationSortFields} from '@xinyuzhou/contracts/operation-sort';
+import { reportRequestError } from "@xinyuzhou/admin-ui/admin";
 import { PageSelectionCheckbox } from "./page-selection-checkbox";
 import { TableText } from "@/components/ui/table";
-import { MetricLabel } from "./metric-help";
+import { MetricHelp, MetricLabel } from "./metric-help";
 import { metricDescriptions } from "./metric-descriptions";
 import { ContentSize, formatBytes } from "./content-size";
 import { OperationsToolbar, operationListName, operationPrimaryColumn, isOperationNumber } from "./operations-list";
@@ -8,7 +12,7 @@ import { ListToolbar, filterFields } from "./list-toolbar";
 import { ListPagination, useUrlListPaging } from "./list-pagination";
 import { ListEmpty, ListIcon, ListSearch } from "./list-layout";
 import { CustomerAccountDetails, CustomerAccountEditor, SuspensionSwitch, formatOnlineDuration } from "./customer-account";
-import { FilterField, DataTable, ListPage, useTableColumns, type DataColumn } from "@xinyuzhou/admin-ui";
+import { FilterField, DataTable, ListPage, useTableColumns, type DataColumn, type TableSort } from "@xinyuzhou/admin-ui";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -93,8 +97,13 @@ const statusOptions: Record<string, [string, string][]> = {
     ["ready", "可结算"],
     ["pending", "待结算"],
     ["settled", "已结算"],
-    ["revoked", "已撤销"],
+    ["cancelled", "已撤销"],
   ],
+};
+const accountFacets: Record<string, [string, readonly (readonly [string,string])[]]> = {
+  product_status: ["status", statusOptions.accounts.filter(([value]) => value)],
+  is_beta: ["beta", [["true","内测"],["false","普通"]]],
+  registration_source: ["sources", [["xiaohongshu","小红书"],["invitation","邀请码"],["admin","后台创建"],["unknown","未填写"]]],
 };
 const columns: Record<string, string[]> = {
   reviews: ["account_name", "size_summary", "status", "requested_visibility", "created_at"],
@@ -126,6 +135,7 @@ const columns: Record<string, string[]> = {
     "xiaohongshu_id",
     "product_status",
     "registration_source",
+    "used_data_bytes",
     "online_ms",
     "last_active_at",
   ],
@@ -173,7 +183,10 @@ export function actions(module: string, row: Row): { label: string; enabled: boo
 }
 export function OperationsPage({ module, accountTabs }: { module: string; accountTabs?: ReactNode }) {
   const { token } = useAdmin();
-  const [query, setQuery] = useQuery();
+  const [query, updateQuery] = useQuery();
+  function setQuery(patch:Record<string,string | undefined>) {
+    updateQuery(module === "accounts" && "cursor" in patch && !("page" in patch) ? {...patch,page:undefined} : patch);
+  }
   const navigate = useNavigate();
   const [version, refresh] = useState(0);
   const [ticketOrderId, setTicketOrderId] = useState("");
@@ -226,16 +239,42 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
       : module === "publications"
         ? "published"
         : "");
+  const hasStatusFilter = Boolean(operationListName(module) && statusOptions[module]);
+  const statusField = module === "participations" ? "review_status" : "status";
+  const selectedStatuses = query.statuses === "all" ? [] : (query.statuses ?? status).split(",").filter(Boolean);
+  const selectedVisibilities = query.visibilities?.split(",").filter(Boolean) ?? [];
+  function changeFilter(key: "statuses" | "visibilities", values: string[]) {
+    setQuery({ [key]: values.length ? [...values].sort().join(",") : key === "statuses" ? "all" : undefined,
+      ...(key === "statuses" && {status: undefined}), cursor: undefined, record: undefined });
+  }
+  const sortableFields=module==="accounts" ? {name:true,online_ms:true,last_active_at:true,used_data_bytes:true} : operationSortFields[module] ?? {};
+  const facetOptions = operationColumnFilters[module] ?? {};
+  const match=/^([a-z_]+):(asc|desc)$/.exec(query.sort || "");
+  const tableSort:TableSort=match && Object.hasOwn(sortableFields,match[1]) && !Object.hasOwn(facetOptions,match[1]) && !(isInviteList && match[1] === "state") && !(hasStatusFilter && match[1] === statusField) && !(module === "reviews" && match[1] === "requested_visibility")
+    ? {columnId:match[1], direction:match[2] as "asc"|"desc"} : null;
   const params = new URLSearchParams();
-  if (status) params.set("status", status);
+  for (const field of Object.keys(facetOptions)) if(query["filter_"+field]) params.set("filter_"+field,query["filter_"+field]);
+  if(tableSort) params.set("sort",query.sort);
+  if (hasStatusFilter && query.statuses) params.set("statuses", query.statuses);
+  else if (status) params.set("status", status);
+  if (module === "reviews" && query.visibilities) params.set("visibilities", query.visibilities);
   if (isInviteList && query.policy_tenant_id) params.set("policy_tenant_id", query.policy_tenant_id);
   if (query.q) params.set("q", query.q);
+  if (module === "accounts" && query.sources) params.set("sources", query.sources);
   if (query.beta) params.set("beta", query.beta);
   if (query.missing) params.set("missing", query.missing);
   if (query.account_id) params.set("account_id", query.account_id);
   if (query.tenant_id) params.set("tenant_id", query.tenant_id);
-  const paging = useUrlListPaging(module + "?" + params.toString(), query, setQuery,
-    module === "accounts" || isInviteList ? 50 : 30);
+  const cursorPaging = useUrlListPaging(module + "?" + params.toString(), query, setQuery);
+  const numbered = module === "accounts" && !query.cursor;
+  const requestedPage = Number(query.page ?? 1);
+  const accountPage = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+  function goToAccountPage(page:number) {
+    setQuery({page:page===1 ? undefined : String(page),cursor:undefined,record:undefined});
+  }
+  const paging = numbered ? {...cursorPaging, page:accountPage, hasPrevious:accountPage>1,
+    previous:()=>goToAccountPage(accountPage-1), next:()=>goToAccountPage(accountPage+1),first:()=>goToAccountPage(1)} : cursorPaging;
+  if(numbered) params.set("page",String(accountPage));
   if (paging.cursor) params.set("cursor", paging.cursor);
   if (!["billing", "cdk"].includes(module)) params.set("limit", String(paging.pageSize));
   const key = params.toString();
@@ -245,24 +284,32 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
   const listPath =
     "product/" + (module === "cdk" ? "overview" : module) + "?" + key;
   useEffect(() => {
-    const n = ++epoch.current;
-    setSelected([]);
     setData({});
     setItems([]);
+  }, [token, listPath]);
+  useEffect(() => {
+    const n = ++epoch.current;
+    setSelected([]);
     setError("");
     if (module === "billing" && !query.account_id) return;
     setBusy(true);
     void adminRequest(token, listPath)
       .then((result) => {
         if (n === epoch.current) {
+          const actualPage = result.page;
+          if (numbered && typeof actualPage === "number" && actualPage !== accountPage) {
+            void navigate({to:".",replace:true,search:prev=>({...prev,page:actualPage===1 ? undefined : actualPage})});
+            return;
+          }
           setData(result);
           setItems(rows(result.items || result.prices));
         }
       })
       .catch((e) => {
         if (n !== epoch.current) return;
+        if (e.status === 401 || e.status === 403) { setData({}); setItems([]); }
         setError(e.message);
-        if (module === "registration-invites") toast.error(e.message);
+        if (module === "registration-invites") reportRequestError(e, toast.error);
       })
       .finally(() => {
         if (n === epoch.current) setBusy(false);
@@ -272,9 +319,11 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
     };
   }, [token, listPath, module, version]);
   useEffect(() => {
-    const n = ++detailEpoch.current;
     setDetail(undefined);
     setStats(undefined);
+  }, [token, module, query.record]);
+  useEffect(() => {
+    const n = ++detailEpoch.current;
     if (!query.record) return;
     setError("");
     void adminRequest(
@@ -293,7 +342,10 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
         }
       })
       .catch((e) => {
-        if (n === detailEpoch.current) setError(e.message);
+        if (n === detailEpoch.current) {
+          if (e.status === 401 || e.status === 403) { setDetail(undefined); setStats(undefined); }
+          setError(e.message);
+        }
       });
     return () => {
       detailEpoch.current++;
@@ -389,6 +441,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
       setNotice(undefined);
       toast.success("客户账号已删除");
       if (query.cursor && items.length === 1) setQuery({cursor: undefined, record: undefined});
+      else if (numbered && accountPage>1 && items.length===1) goToAccountPage(accountPage-1);
     } else if (module === "registration-invites") {
       setNotice(result.items ? result : undefined);
       if (!result.items) toast.success(prior?.method === "DELETE" ? "邀请码已删除" : "邀请码已更新");
@@ -415,6 +468,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
     try {
       const p = new URLSearchParams(key);
       p.delete("cursor");
+      p.delete("page");
       const r = await adminRequest(token, "product/accounts/export?" + p);
       if (n === epoch.current)
         download(str(r.filename), str(r.csv), "text/csv;charset=utf-8");
@@ -476,7 +530,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
   const isList = !["billing", "cdk"].includes(module);
   const operationName = operationListName(module);
   const primaryLinkClass = "h-8 justify-start px-0 text-start";
-  const filteredAccounts = Boolean(query.q || status || query.beta || query.missing || query.cursor);
+  const filteredAccounts = Boolean(query.sources || query.q || status || query.beta || query.missing || query.cursor || (numbered && accountPage>1));
   const hasPageActions = !!workflowSources[module] || ["catalog", "activities", "prices", "registration-invites", "cdk"].includes(module);
   const pageActions = <>
     {workflowSources[module] && <Button variant="outline" asChild>
@@ -485,6 +539,9 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
     {module === "accounts" && <>
       <Button variant="outline" disabled={busy || !!error} onClick={() => void exportAccounts()}>导出 CSV</Button>
       <Button disabled={busy || !!error} onClick={() => act("创建账号")}><ListIcon name="plus" />创建账号</Button>
+      <Button variant="outline" disabled={busy || !selected.length} onClick={() => act("批量停用")}>
+        {selected.length ? "停用选中账号（" + selected.length + "）" : "停用选中账号"}
+      </Button>
     </>}
     {["catalog", "activities", "prices"].includes(module) && <Button onClick={() => act("新建")}>新建</Button>}
     {module === "registration-invites" && <>
@@ -498,13 +555,13 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
     id: "select", kind: "selection", fixed: true, label: "选择", headerClassName: "w-12",
     header: <PageSelectionCheckbox label="选择本页可停用账号" selected={selected} onChange={setSelected}
       ids={items.filter(row => row.product_status === "active").map(row => str(row.id))} disabled={busy} />,
-    cell: row => <input type="checkbox" aria-label={"选择 " + title(row)}
+    cell: row => <Checkbox  aria-label={"选择 " + title(row)}
       checked={selected.includes(str(row.id))}
       disabled={busy || row.product_status !== "active" || (!selected.includes(str(row.id)) && selected.length >= 200)}
-      onChange={event => setSelected(ids => event.target.checked ? [...ids, str(row.id)] : ids.filter(id => id !== row.id))} />,
+      onCheckedChange={event => setSelected(ids => (event === true) ? [...ids, str(row.id)] : ids.filter(id => id !== row.id))} />,
   });
   tableColumns.push({
-    id: "name", header: isInviteList ? "邀请码" : module === "accounts" ? "账号" : operationPrimaryColumn(module) || "名称",
+    id: "name", sortable: Object.hasOwn(sortableFields,"name"), header: isInviteList ? "邀请码" : module === "accounts" ? "账号" : operationPrimaryColumn(module) || "名称",
     headerClassName: module === "accounts" ? "w-44" : operationName ? "min-w-40" : undefined,
     cellClassName: operationName ? "min-w-40" : undefined,
     cell: row => {
@@ -517,14 +574,66 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
     },
   });
   for (const field of columns[module] || []) {
-    const numeric = !!operationName && isOperationNumber(field);
+    if (["reviews","publications"].includes(module) && field === "size_summary") {
+      for (const [id, name] of [
+        ["total_known_bytes", "总大小"], ["structured_bytes", "正文大小"], ["referenced_asset_bytes", "附件大小"],
+      ] as const) {
+        tableColumns.push({
+          id, label: name, sortable:true,
+          header: name, headerAccessory: id === "total_known_bytes" ? <MetricHelp label={name} description={metricDescriptions["内容大小"]} /> : undefined,
+          align: "end",
+          cell: row => {
+            const size = object(row.size_summary);
+            if (size.total_known_bytes == null) return "待统计";
+            const partial = size.completeness === "partial" && id !== "structured_bytes";
+            return <span title={String(size[id]) + " 字节"}>
+              {partial && "≥ "}{formatBytes(size[id])}
+              {id === "referenced_asset_bytes" && <span className="block text-xs text-muted-foreground">
+                {String(size.distinct_asset_count)} 个附件{partial && ` · ${size.unknown_asset_count} 个大小未知`}
+              </span>}
+            </span>;
+          },
+        });
+      }
+      continue;
+    }
+    if (field === "used_data_bytes") {
+      const label = "已用数据大小";
+      tableColumns.push({
+        id: field, label, header: label, sortable: Object.hasOwn(sortableFields,field),
+        headerAccessory: <MetricHelp label={label} />,
+        align: "end",
+        cell: row => row[field] == null ? "待统计" : <span title={String(row[field]) + " 字节"}>{formatBytes(row[field])}</span>,
+      });
+      continue;
+    }
+    const accountFacet = module === "accounts" && accountFacets[field];
+    const filter = facetOptions[field] ? {
+      options:facetOptions[field], values:query["filter_"+field]?.split(",") ?? [],
+      onChange:(values:string[]) => setQuery({["filter_"+field]:values.join(",") || undefined,cursor:undefined,record:undefined}),
+    } : isInviteList && field === "state" ? {
+      options: statusOptions[module].filter(([key]) => key), values: status.split(",").filter(Boolean),
+      onChange: (values:string[]) => setQuery({status:values.join(",") || undefined,cursor:undefined,record:undefined}),
+    } : accountFacet ? {
+      options: accountFacet[1], values: query[accountFacet[0]]?.split(",").filter(Boolean) ?? [],
+      onChange: (values:string[]) => setQuery({[accountFacet[0]]:values.join(",") || undefined, cursor:undefined,record:undefined}),
+    } : hasStatusFilter && field === statusField ? {
+      options: statusOptions[module].filter(([value]) => value), values: selectedStatuses,
+      onChange: (next: string[]) => changeFilter("statuses", next),
+    } : module === "reviews" && field === "requested_visibility" ? {
+      options: [["public", "公开"], ["unlisted", "链接可见"]] as const, values: selectedVisibilities,
+      onChange: (next: string[]) => changeFilter("visibilities", next),
+    } : undefined;
+    const numeric = isOperationNumber(field);
     const fieldLabel = field === "size_summary" ? "内容大小" : field === "online_ms" ? "累计在线"
       : field === "is_beta" ? "内测资格" : module === "accounts" && field === "product_status" ? "停用账号" : label(field);
     tableColumns.push({
-      id: field, label: fieldLabel,
-      header: field === "size_summary" || field === "online_ms" ? <MetricLabel label={fieldLabel} /> : fieldLabel,
-      headerClassName: numeric ? "text-end" : undefined,
-      cellClassName: numeric ? "text-end tabular-nums" : undefined,
+      id: field, label: fieldLabel, filter,
+      defaultWidth: field === "last_active_at" ? 176 : field === "online_ms" ? 128 : undefined,
+      sortable: !filter && Object.hasOwn(sortableFields,field),
+      header: field === "size_summary" ? <MetricLabel label={fieldLabel} /> : fieldLabel,
+      headerAccessory: field === "online_ms" ? <MetricHelp label={fieldLabel} /> : undefined,
+      align: numeric ? "end" : "start",
       cell: row => {
         if (field === "size_summary") return <ContentSize value={row[field]} />;
         if (module === "accounts" && field === "product_status") return <SuspensionSwitch row={row}
@@ -543,13 +652,13 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
           return <Badge>{labels[Number(row[field])]}</Badge>;
         }
         if (field === "online_ms" && typeof row[field] === "number") return formatOnlineDuration(row[field]);
-        return display(row[field], field);
+        return facetOptions[field]?.find(([value])=>value===str(row[field]))?.[1] ?? display(row[field], field);
       },
     });
   }
   tableColumns.push({
     id: "actions", fixed: true, header: "操作",
-    cell: row => <div className={operationName ? "inline-flex items-center justify-end gap-3" : "inline-flex items-center gap-3"}>
+    cell: row => <div className="inline-flex items-center gap-3">
         <LinkedWorkOrder module={module} row={row} ensureTicket={ensureTicket} locked={ticketCommand.locked} />
         {workflowSources[module] && <Button size="sm" variant="outline" onClick={() => open(row)}>{module === "reviews" ? "查看快照" : module === "tickets" ? "查看对话" : "查看详情"}</Button>}
         {module === "registration-invites" && <InviteCopy row={row} disabled={row.state !== "active" || !!row.used_by} />}
@@ -580,13 +689,13 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
 
   const columnPrefs = useTableColumns("business", module, tableColumns);
   const columnEditor = isList && columnPrefs.editor;
-  const filters = operationName ? <OperationsToolbar columnEditor={columnEditor} module={module} options={statusOptions[module]} status={status}
-        changeStatus={value => setQuery({ status: value, cursor: undefined, record: undefined })}
+  const filters = operationName ? <OperationsToolbar columnEditor={columnEditor} module={module} options={statusOptions[module]} statuses={selectedStatuses}
+        changeStatus={value => setQuery({ statuses: undefined, status: value, cursor: undefined, record: undefined })}
         search={draft.q} appliedSearch={query.q || ""} changeSearch={q => setDraft({ ...draft, q })}
         submitSearch={q => setQuery({ ...draft, q, cursor: undefined, record: undefined })}
         refresh={refreshPage} busy={busy} /> : <ListToolbar columnEditor={columnEditor} embedded={isList} refresh={refreshPage} loading={busy}>
         {(statusOptions[module] || module === "billing") && <form
-        className={module === "accounts" || isInviteList ? "flex min-w-0 flex-[1_1_36rem] flex-wrap gap-2.5" : filterFields}
+        className={filterFields}
         onSubmit={(e) => {
           e.preventDefault();
           if (isInviteList) setQuery({ q: draft.q.trim() || undefined, cursor: undefined, record: undefined });
@@ -595,7 +704,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
       >
         {isInviteList && <ListSearch value={draft.q} onChange={q => setDraft({ ...draft, q })} placeholder="搜索邀请码、邀请文案或使用者…" />}
         {module === "accounts" && <ListSearch value={draft.q} onChange={q => setDraft({ ...draft, q })} placeholder="搜索名称或账号 ID…" />}
-        {statusOptions[module] && (
+        {module !== "accounts" && !isInviteList && statusOptions[module] && (
           <Choice
             inline
             label={module === "accounts" ? "账号状态" : "状态"}
@@ -615,11 +724,6 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
             setQuery({ q: undefined, status: undefined, policy_tenant_id: undefined, cursor: undefined, record: undefined });
           }}>重置筛选</Button>}
         </>}
-        {module === "accounts" && (
-          <Choice inline label="内测资格" value={query.beta || ""}
-            options={[[ "", "全部" ], [ "true", "内测" ], [ "false", "普通" ]]}
-            onChange={(v) => setQuery({ beta: v, cursor: undefined, record: undefined })} />
-        )}
         {module === "accounts" && (
           <Choice
             inline label="小红书绑定"
@@ -645,19 +749,17 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
         )}
         {module === "billing" && <Button variant="outline">查询</Button>}
       </form>}
-      {module === "accounts" && <Button variant="outline" size="sm" disabled={busy || !selected.length}
-        onClick={() => act("批量停用")}>{selected.length ? "停用选中账号（" + selected.length + "）" : "停用选中账号"}</Button>}
       </ListToolbar>;
   const pagination = isList && <ListPagination page={paging.page} pageSize={paging.pageSize}
-        onPageSizeChange={paging.setPageSize} onPrevious={paging.previous} onFirst={paging.first}
-        hasPrevious={paging.hasPrevious} hasNext={!!data.next_cursor} onNext={() => paging.next(str(data.next_cursor))}
+        onPageChange={module==="accounts" ? goToAccountPage : paging.goToPage} lastVisitedPage={module==="accounts" ? undefined : paging.lastVisitedPage} onPageSizeChange={paging.setPageSize} onPrevious={paging.previous} onFirst={paging.first}
+        hasPrevious={paging.hasPrevious} hasNext={numbered && typeof data.total==="number" ? accountPage * paging.pageSize < data.total : !!data.next_cursor} onNext={() => paging.next(str(data.next_cursor))}
         total={data.total != null ? Number(data.total) : undefined} count={Array.isArray(data.items) ? items.length : undefined}
         summary={module === "accounts" && data.online != null ? `在线 ${str(data.online)}` : undefined} loading={busy} />;
   const content = <>
       {module === "registration-invites" && !busy && !error && Array.isArray(data.policies) && !invitePolicies.length &&
         <p className="text-sm text-muted-foreground">暂无可选的邀请规则。请先在<Link to="/$module" params={{ module: "invite-policy" }} search={{}} className="mx-1 underline">邀请规则</Link>中启用规则。</p>}
       {module === "tickets" && !query.record && <WriteFeedback command={ticketCommand} />}
-      {busy && <p role="status">正在读取…</p>}
+      {busy && !Object.keys(data).length && <DeferredLoading><p role="status">正在读取…</p></DeferredLoading>}
       {error && module !== "registration-invites" && (
         <p role="alert" className="text-destructive">
           {error}
@@ -725,7 +827,9 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
         已知附件（本页去重）{formatBytes(object(data.size_summary).referenced_asset_bytes)}
         {Number(object(data.size_summary).unknown_reference_count)>0 && " · 部分附件大小未知"}
       </p>}
-      {isList && <DataTable rowOffset={paging.page === undefined ? undefined : (paging.page - 1) * paging.pageSize} columns={columnPrefs.visibleColumns} sizing={columnPrefs.sizing} rows={items} rowKey={(row, i) => str(row.id || row.model) || i}
+      {isList && <DataTable sorting={Object.keys(sortableFields).length ? { value: tableSort, onChange: next => setQuery({
+        sort: next ? next.columnId + ":" + next.direction : undefined, cursor: undefined, record: undefined,
+      }) } : undefined} rowOffset={paging.page === undefined ? undefined : (paging.page - 1) * paging.pageSize} columns={columnPrefs.visibleColumns} sizing={columnPrefs.sizing} rows={items} rowKey={(row, i) => str(row.id || row.model) || i}
         className={operationName ? (["reviews", "publications", "activities"].includes(module) ? "min-w-[58rem]" : "min-w-[45rem]") : undefined}
         empty={!busy && !error && (module === "accounts" ? Array.isArray(data.items) && <ListEmpty
             icon={<ListIcon name={filteredAccounts ? "search" : "user"} large />}
@@ -734,7 +838,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
             action={filteredAccounts
               ? <Button variant="outline" onClick={() => {
                   setDraft({ q: "", account_id: "", tenant_id: "" });
-                  setQuery({ q: undefined, status: undefined, beta: undefined, missing: undefined, cursor: undefined, account_id: undefined, tenant_id: undefined, record: undefined });
+                  setQuery({ q: undefined, status: undefined, beta: undefined, sources: undefined, missing: undefined, cursor: undefined, account_id: undefined, tenant_id: undefined, record: undefined });
                 }}>重置筛选</Button>
               : <Button variant="outline" onClick={() => act("创建账号")}><ListIcon name="plus" />创建账号</Button>} />
           : <p className={operationName ? "grid h-24 place-items-center text-sm text-muted-foreground" : "p-2 text-sm"}>
@@ -810,7 +914,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
                 </Button>
               </p>
             ) : (
-              <p>正在读取详情…</p>
+              <DeferredLoading><p>正在读取详情…</p></DeferredLoading>
             )
           ) : (
             <>

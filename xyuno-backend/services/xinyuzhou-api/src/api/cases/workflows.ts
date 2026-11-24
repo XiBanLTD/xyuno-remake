@@ -17,7 +17,7 @@ export function workflowAdmin(service:WorkflowService,cases:CaseService,peer:Adm
         const [,kind,id,op]=match;
         const search = input.url.searchParams;
         const query = {
-            limit: search.get('limit') ?? undefined, cursor: search.get('cursor') ?? undefined,
+            sort: search.get('sort') ?? undefined, limit: search.get('limit') ?? undefined, cursor: search.get('cursor') ?? undefined,
             domain: search.get('domain') ?? undefined, queue: search.get('queue') ?? undefined,
             source: search.get('source') ?? undefined,
         };

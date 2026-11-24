@@ -19,7 +19,7 @@ export class InvitationsController {
             if (method === 'GET' && path === ROOT) {
                 const params = url!.searchParams;
                 return this.service.list(actor, params.get('cursor') || '', params.get('policy_tenant_id'),
-                    params.get('q') || '', params.get('status') || '', Number(params.get('limit') ?? 50));
+                    params.get('q') || '', params.get('status') || '', Number(params.get('limit') ?? 50),params.get('sort'));
             }
             const match = /^\/admin\/v1\/product\/registration-invites\/([1-9]\d{0,17})$/.exec(path);
             requireValue((method === 'POST' && path === ROOT) || (match && ['PATCH', 'DELETE'].includes(method)), 'not_found', '邀请码操作不存在。', 'missing');

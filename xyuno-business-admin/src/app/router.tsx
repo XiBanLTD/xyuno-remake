@@ -34,15 +34,24 @@ export type Search = {
 };
 const keys = [
   "q",
+  "page",
   "status",
+  "statuses",
+  "visibilities",
+  "filter_age_rating","filter_is_read","filter_target_type","filter_kind","filter_enabled",
+  "states",
+  "sources",
+  "conclusions",
   "tenant_id",
   "policy_tenant_id",
   "account_id",
   "user_id",
+  "user_name",
   "model",
   "usage_id",
   "channel",
   "request_id",
+  "metric",
   "date_from",
   "date_to",
   "cursor",
@@ -76,7 +85,7 @@ const root = createRootRoute({
   validateSearch: (s: Record<string, unknown>): Search =>
     Object.fromEntries(
       keys
-        .filter((k) => typeof s[k] === "string" || (k === "limit" && Number.isInteger(s[k])))
+        .filter((k) => typeof s[k] === "string" || ((k === "limit" || k === "page") && Number.isInteger(s[k])))
         .map((k) => [k, String(s[k])]),
     ),
   notFoundComponent: () => (

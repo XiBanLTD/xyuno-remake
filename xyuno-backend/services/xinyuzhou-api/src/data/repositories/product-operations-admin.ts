@@ -1,3 +1,5 @@
+import { orderedSql } from '../list-sort.js';
+import type { ListSort } from '../../business/list-sort.js';
 // Bind unvalidated legacy inputs and pre-serialized JSON without a column encoder.
 // Keep undefined as PostgreSQL NULL; typed values below are validated primitives only.
 import * as tables from '../schema/tables.js';
@@ -102,8 +104,10 @@ export class PgAdminOperationsRepository implements M.AdminOperationsRepository 
         status: string,
         search: string,
         limit: number
-    ]) {
-        return this.run<M.AdminPublication>(statement(`SELECT p.*, (octet_length(p.name)::bigint + octet_length(p.content::text))::text AS structured_bytes,a.display->>'name' AS account_name,
+    ], order?:ListSort,ageRating='') {
+        const key = order?.field === 'structured_bytes' ? sql`(octet_length(p.name)::bigint + octet_length(p.content::text))` : order?.field === 'account_name' ? sql`a.display->>'name'` : sql`p.${sql.identifier(order?.field ?? 'id')}`;
+        const sort = order && orderedSql(order,key,sql`p.id`);
+        return this.run<M.AdminPublication>(sql`SELECT p.*, ${sort ? sql`${sort.value} AS sort_value,` : sql.empty()} ${statement(` (octet_length(p.name)::bigint + octet_length(p.content::text))::text AS structured_bytes,a.display->>'name' AS account_name,
         (SELECT min(r.id) FROM product_reviews r WHERE r.publication_id=p.id AND r.account_id=p.account_id
           AND r.status='approved' AND r.decided_at=p.published_at AND r.snapshot->>'name'=p.name
           AND r.snapshot->>'kind'=p.kind AND r.snapshot->'content'=p.content HAVING count(*)=1) AS published_review_id,
@@ -111,11 +115,11 @@ export class PgAdminOperationsRepository implements M.AdminOperationsRepository 
           AND o.action='POST /publications/'||p.id||'/takedown' ORDER BY o.created_at DESC,o.id DESC LIMIT 1) AS reason
         FROM shared_works p JOIN accounts a ON a.id=p.account_id
         WHERE ($1::text IS NULL OR a.tenant_id=$1)
-          AND (($2<>'' AND p.id=$2) OR ($2='' AND p.id>$3
-            AND (($4='published' AND p.visibility IN ('public','unlisted') AND p.moderation_status='approved')
-              OR ($4='withdrawn' AND p.moderation_status='taken_down'))
+          AND (($2<>'' AND p.id=$2) OR ($2='' AND ($3='' OR p.id>$3)
+            AND (('published'=ANY(string_to_array($4,',')) AND p.visibility IN ('public','unlisted') AND p.moderation_status='approved')
+              OR ('withdrawn'=ANY(string_to_array($4,',')) AND p.moderation_status='taken_down'))
             AND ($5='' OR strpos(lower(concat_ws(' ',p.name,a.display->>'name',p.id,p.source_work_id,p.account_id)),lower($5))>0)))
-        ORDER BY p.id LIMIT $6`, values));
+        `, values.slice(0,5))} AND (${ageRating}='' OR p.age_rating=ANY(string_to_array(${ageRating},','))) AND ${sort?.seek ?? sql`true`} ORDER BY ${sort ? sql.join(sort.keys,sql`, `) : sql`p.id`} LIMIT ${values[5]}`);
     }
     billingRoutes(tenant: string | null) {
         return this.run<{model: string; channel: string; enabled: boolean}>(sql`
@@ -194,10 +198,14 @@ export class PgAdminOperationsRepository implements M.AdminOperationsRepository 
         created: string | null,
         id: string | null,
         status: string
-    ]) {
-        return this.query(async orm => rowsResult(await orm.select({ ...getTableColumns(alias(tables.productTickets,"x")), review_attempt_id:sql<string|null>`x.review_attempt_id`, account_name: sql<string | null>`${alias(tables.accounts,"a").display}->>'name'`.as("account_name"), tenant_id: alias(tables.accounts,"a").tenant_id, is_read: sql<boolean>`(${alias(tables.productTickets,"x").operator_read_at} IS NOT NULL)`.as("is_read"), cursor_created_at: sql<string>`to_char(${alias(tables.productTickets,"x").created_at} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.as("cursor_created_at") }).from(alias(tables.productTickets,"x")).innerJoin(alias(tables.accounts,"a"), sql`${alias(tables.accounts,"a").id}=${alias(tables.productTickets,"x").account_id}`).where(sql`(${sql.param(values[0])}::text IS NULL OR ${alias(tables.accounts,"a").tenant_id}=${sql.param(values[0])})
-          AND (${values[5]}='' OR ${alias(tables.productTickets,"x").status}=${values[5]})
-          AND (${sql.param(values[2])}::boolean IS NULL OR (${alias(tables.productTickets,"x").operator_read_at} IS NOT NULL,${alias(tables.productTickets,"x").created_at},${alias(tables.productTickets,"x").id})>(${sql.param(values[2])}::boolean,${sql.param(values[3])}::timestamptz,${sql.param(values[4])}::text))`).orderBy(sql`(${alias(tables.productTickets,"x").operator_read_at} IS NOT NULL)`, sql`${alias(tables.productTickets,"x").created_at}`, sql`${alias(tables.productTickets,"x").id}`).limit(values[1])));
+    ], order?:ListSort,readStatus='') {
+        const key = order?.field==='name' ? sql`x.subject` : order?.field==='account_name' ? sql`a.display->>'name'`
+            : order?.field==='is_read' ? sql`(x.operator_read_at IS NOT NULL)` : sql`x.${sql.identifier(order?.field ?? 'id')}`;
+        const sort = order && orderedSql(order,key,sql`x.id`);
+        return this.query(async orm => rowsResult(await orm.select({ ...(sort && {sort_value:sort.value.as('sort_value')}), ...getTableColumns(alias(tables.productTickets,"x")), review_attempt_id:sql<string|null>`x.review_attempt_id`, account_name: sql<string | null>`${alias(tables.accounts,"a").display}->>'name'`.as("account_name"), tenant_id: alias(tables.accounts,"a").tenant_id, is_read: sql<boolean>`(${alias(tables.productTickets,"x").operator_read_at} IS NOT NULL)`.as("is_read"), cursor_created_at: sql<string>`to_char(${alias(tables.productTickets,"x").created_at} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.as("cursor_created_at") }).from(alias(tables.productTickets,"x")).innerJoin(alias(tables.accounts,"a"), sql`${alias(tables.accounts,"a").id}=${alias(tables.productTickets,"x").account_id}`).where(sql`(${sql.param(values[0])}::text IS NULL OR ${alias(tables.accounts,"a").tenant_id}=${sql.param(values[0])})
+          AND (${readStatus}='' OR (x.operator_read_at IS NOT NULL)::text=ANY(string_to_array(${readStatus},',')))
+          AND (${values[5]}='' OR ${alias(tables.productTickets,"x").status}=ANY(string_to_array(${values[5]},',')))
+          AND ${sort?.seek ?? sql`true`} AND (${sql.param(values[2])}::boolean IS NULL OR (${alias(tables.productTickets,"x").operator_read_at} IS NOT NULL,${alias(tables.productTickets,"x").created_at},${alias(tables.productTickets,"x").id})>(${sql.param(values[2])}::boolean,${sql.param(values[3])}::timestamptz,${sql.param(values[4])}::text))`).orderBy(...(sort?.keys ?? [sql`(${alias(tables.productTickets,"x").operator_read_at} IS NOT NULL)`, sql`${alias(tables.productTickets,"x").created_at}`, sql`${alias(tables.productTickets,"x").id}`])).limit(values[1])));
     }
     ticketAsset(values: [
         id: string,
@@ -239,18 +247,23 @@ case 'earnings': { const x=tables.productEarnings, a=tables.accounts; return thi
         status: string,
         limit: number,
         ...search: string[]
-    ], resourceKind: M.AdminResource) { switch(resourceKind){case 'reviews': { const x=tables.productReviews, a=tables.accounts; return this.query(async orm=>rowsResult(await orm.select({...getTableColumns(x),structured_bytes:sql<string>`octet_length(${x.snapshot}::text)::text`,account_name:sql<string|null>`${a.display}->>'name'`,tenant_id:a.tenant_id}).from(x).innerJoin(a,sql`${a.id}=${x.account_id}`).where(sql`(${values[0]}::text IS NULL OR ${a.tenant_id}=${values[0]}) AND ${x.id}>${values[1]} AND (${values[2]}='' OR ${x.status}=${values[2]}) AND ${x.requested_visibility} IN ('public','unlisted') AND (${values[4]}='' OR strpos(lower(concat_ws(' ',${x.snapshot}->>'name',${a.display}->>'name',${x.id},${x.work_id},${x.publication_id},${x.account_id})),lower(${values[4]}))>0)`).orderBy(asc(x.id)).limit(values[3]))); }
-case 'creators': { const x=tables.productCreators, a=tables.accounts; return this.query(async orm=>rowsResult(await orm.select({...getTableColumns(x),account_name:sql<string|null>`${a.display}->>'name'`,tenant_id:a.tenant_id}).from(x).innerJoin(a,sql`${a.id}=${x.account_id}`).where(sql`(${values[0]}::text IS NULL OR ${a.tenant_id}=${values[0]}) AND ${x.id}>${values[1]} AND (${values[2]}='' OR ${x.status}=${values[2]})`).orderBy(asc(x.id)).limit(values[3]))); }
-case 'reports': { const x=tables.productReports, a=tables.accounts; return this.query(async orm=>rowsResult(await orm.select({...getTableColumns(x),account_name:sql<string|null>`${a.display}->>'name'`,tenant_id:a.tenant_id}).from(x).innerJoin(a,sql`${a.id}=${x.target_account_id}`).where(sql`(${values[0]}::text IS NULL OR ${a.tenant_id}=${values[0]}) AND ${x.id}>${values[1]} AND (${values[2]}='' OR ${x.status}=${values[2]})`).orderBy(asc(x.id)).limit(values[3]))); }
-case 'tickets': { const x=tables.productTickets, a=tables.accounts; return this.query(async orm=>rowsResult(await orm.select({...getTableColumns(x),review_attempt_id:sql<string|null>`product_tickets.review_attempt_id`,account_name:sql<string|null>`${a.display}->>'name'`,tenant_id:a.tenant_id}).from(x).innerJoin(a,sql`${a.id}=${x.account_id}`).where(sql`(${values[0]}::text IS NULL OR ${a.tenant_id}=${values[0]}) AND ${x.id}>${values[1]} AND (${values[2]}='' OR ${x.status}=${values[2]})`).orderBy(asc(x.id)).limit(values[3]))); }
-case 'withdrawals': { const x=tables.productWithdrawals, a=tables.accounts; return this.query(async orm=>rowsResult(await orm.select({...getTableColumns(x),account_name:sql<string|null>`${a.display}->>'name'`,tenant_id:a.tenant_id}).from(x).innerJoin(a,sql`${a.id}=${x.account_id}`).where(sql`(${values[0]}::text IS NULL OR ${a.tenant_id}=${values[0]}) AND ${x.id}>${values[1]} AND (${values[2]}='' OR ${x.status}=${values[2]})`).orderBy(asc(x.id)).limit(values[3]))); }
-case 'participations': { const x=tables.productParticipations, a=tables.accounts; return this.query(async orm=>rowsResult(await orm.select({...getTableColumns(x),account_name:sql<string|null>`${a.display}->>'name'`,tenant_id:a.tenant_id}).from(x).innerJoin(a,sql`${a.id}=${x.account_id}`).where(sql`(${values[0]}::text IS NULL OR ${a.tenant_id}=${values[0]}) AND ${x.id}>${values[1]} AND (${values[2]}='' OR ${x.review_status}=${values[2]})`).orderBy(asc(x.id)).limit(values[3]))); }
-case 'earnings': { const x=alias(tables.productEarnings,"x"), a=tables.accounts; return this.query(async orm=>rowsResult(await orm.select({...getTableColumns(x),account_name:sql<string|null>`${a.display}->>'name'`,tenant_id:a.tenant_id}).from(x).innerJoin(a,sql`${a.id}=${x.account_id}`).where(sql`(${values[0]}::text IS NULL OR ${a.tenant_id}=${values[0]}) AND ${x.id}>${values[1]} AND (${values[2]==='ready'?readyEarning:sql`(${values[2]}='' OR ${x.status}=${values[2]})`})`).orderBy(asc(x.id)).limit(values[3]))); }} }
+    ], resourceKind: M.AdminResource, order?:ListSort) {
+        const table = resourceKind==='earnings' ? 'x' : resources[resourceKind][0];
+        const column = (field:string) => sql`${sql.identifier(table)}.${sql.identifier(field)}`;
+        const key = order?.field==='structured_bytes' ? sql`octet_length(${column('snapshot')}::text)` : order?.field==='name' ? sql`${column('snapshot')}->>'name'` : column(order?.field ?? 'id');
+        const sort = order && orderedSql(order,key,column('id'));
+        switch(resourceKind){case 'reviews': { const x=tables.productReviews, a=tables.accounts; return this.query(async orm=>rowsResult(await orm.select({...(sort && {sort_value:sort.value.as('sort_value')}),...getTableColumns(x),structured_bytes:sql<string>`octet_length(${x.snapshot}::text)::text`,account_name:sql<string|null>`${a.display}->>'name'`,tenant_id:a.tenant_id}).from(x).innerJoin(a,sql`${a.id}=${x.account_id}`).where(sql`(${values[0]}::text IS NULL OR ${a.tenant_id}=${values[0]}) AND ${sort?.seek ?? sql`${x.id}>${values[1]}`} AND (${values[2]}='' OR ${x.status}=ANY(string_to_array(${values[2]},','))) AND ${x.requested_visibility} IN ('public','unlisted') AND (${values[5] || ''}='' OR ${x.requested_visibility}=ANY(string_to_array(${values[5] || ''},','))) AND (${values[4]}='' OR strpos(lower(concat_ws(' ',${x.snapshot}->>'name',${a.display}->>'name',${x.id},${x.work_id},${x.publication_id},${x.account_id})),lower(${values[4]}))>0)`).orderBy(...(sort?.keys ?? [asc(x.id)])).limit(values[3]))); }
+case 'creators': { const x=tables.productCreators, a=tables.accounts; return this.query(async orm=>rowsResult(await orm.select({...(sort && {sort_value:sort.value.as('sort_value')}),...getTableColumns(x),account_name:sql<string|null>`${a.display}->>'name'`,tenant_id:a.tenant_id}).from(x).innerJoin(a,sql`${a.id}=${x.account_id}`).where(sql`(${values[0]}::text IS NULL OR ${a.tenant_id}=${values[0]}) AND ${sort?.seek ?? sql`${x.id}>${values[1]}`} AND (${values[2]}='' OR ${x.status}=ANY(string_to_array(${values[2]},',')))`).orderBy(...(sort?.keys ?? [asc(x.id)])).limit(values[3]))); }
+case 'reports': { const x=tables.productReports, a=tables.accounts; return this.query(async orm=>rowsResult(await orm.select({...(sort && {sort_value:sort.value.as('sort_value')}),...getTableColumns(x),account_name:sql<string|null>`${a.display}->>'name'`,tenant_id:a.tenant_id}).from(x).innerJoin(a,sql`${a.id}=${x.target_account_id}`).where(sql`(${values[0]}::text IS NULL OR ${a.tenant_id}=${values[0]}) AND (${values[4] || ''}='' OR ${x.target_type}=ANY(string_to_array(${values[4] || ''},','))) AND ${sort?.seek ?? sql`${x.id}>${values[1]}`} AND (${values[2]}='' OR ${x.status}=ANY(string_to_array(${values[2]},',')))`).orderBy(...(sort?.keys ?? [asc(x.id)])).limit(values[3]))); }
+case 'tickets': { const x=tables.productTickets, a=tables.accounts; return this.query(async orm=>rowsResult(await orm.select({...(sort && {sort_value:sort.value.as('sort_value')}),...getTableColumns(x),review_attempt_id:sql<string|null>`product_tickets.review_attempt_id`,account_name:sql<string|null>`${a.display}->>'name'`,tenant_id:a.tenant_id}).from(x).innerJoin(a,sql`${a.id}=${x.account_id}`).where(sql`(${values[0]}::text IS NULL OR ${a.tenant_id}=${values[0]}) AND ${sort?.seek ?? sql`${x.id}>${values[1]}`} AND (${values[2]}='' OR ${x.status}=ANY(string_to_array(${values[2]},',')))`).orderBy(...(sort?.keys ?? [asc(x.id)])).limit(values[3]))); }
+case 'withdrawals': { const x=tables.productWithdrawals, a=tables.accounts; return this.query(async orm=>rowsResult(await orm.select({...(sort && {sort_value:sort.value.as('sort_value')}),...getTableColumns(x),account_name:sql<string|null>`${a.display}->>'name'`,tenant_id:a.tenant_id}).from(x).innerJoin(a,sql`${a.id}=${x.account_id}`).where(sql`(${values[0]}::text IS NULL OR ${a.tenant_id}=${values[0]}) AND ${sort?.seek ?? sql`${x.id}>${values[1]}`} AND (${values[2]}='' OR ${x.status}=ANY(string_to_array(${values[2]},',')))`).orderBy(...(sort?.keys ?? [asc(x.id)])).limit(values[3]))); }
+case 'participations': { const x=tables.productParticipations, a=tables.accounts; return this.query(async orm=>rowsResult(await orm.select({...(sort && {sort_value:sort.value.as('sort_value')}),...getTableColumns(x),account_name:sql<string|null>`${a.display}->>'name'`,tenant_id:a.tenant_id}).from(x).innerJoin(a,sql`${a.id}=${x.account_id}`).where(sql`(${values[0]}::text IS NULL OR ${a.tenant_id}=${values[0]}) AND ${sort?.seek ?? sql`${x.id}>${values[1]}`} AND (${values[2]}='' OR ${x.review_status}=ANY(string_to_array(${values[2]},',')))`).orderBy(...(sort?.keys ?? [asc(x.id)])).limit(values[3]))); }
+case 'earnings': { const x=alias(tables.productEarnings,"x"), a=tables.accounts; return this.query(async orm=>rowsResult(await orm.select({...(sort && {sort_value:sort.value.as('sort_value')}),...getTableColumns(x),account_name:sql<string|null>`${a.display}->>'name'`,tenant_id:a.tenant_id}).from(x).innerJoin(a,sql`${a.id}=${x.account_id}`).where(sql`(${values[0]}::text IS NULL OR ${a.tenant_id}=${values[0]}) AND ${sort?.seek ?? sql`${x.id}>${values[1]}`} AND (${values[2]}='' OR ${x.status}=ANY(string_to_array(${values[2]},',')) OR ('ready'=ANY(string_to_array(${values[2]},',')) AND ${readyEarning}))`).orderBy(...(sort?.keys ?? [asc(x.id)])).limit(values[3]))); }} }
     activitiesOrCatalog(values: [
         tenant: string | null,
         cursor: string,
         limit: number
-    ], resourceKind: 'activities' | 'catalog') { const t=resourceKind==='activities'?tables.productActivities:tables.productCatalog; return this.query(async orm=>rowsResult(await orm.select().from(t).where(sql`(${values[0]}::text IS NULL OR ${t.tenant_id}=${values[0]}) AND ${t.id}>${values[1]}`).orderBy(asc(t.id)).limit(values[2]))); }
+    ], resourceKind: 'activities' | 'catalog', order?:ListSort,facets:Record<string,string>={}) { const t=resourceKind==='activities'?tables.productActivities:tables.productCatalog; const key=order?.field==="name" && resourceKind==="activities" ? "title" : order?.field; const sort=order && orderedSql(order,sql`${sql.identifier(key!)}`,sql`${t.id}`); return this.query(async orm=>rowsResult(await orm.select({...getTableColumns(t),...(sort && {sort_value:sort.value.as('sort_value')})}).from(t).where(sql`(${values[0]}::text IS NULL OR ${t.tenant_id}=${values[0]}) AND (${facets.enabled || ''}='' OR ${t.enabled}::text=ANY(string_to_array(${facets.enabled || ''},','))) AND ${resourceKind === 'catalog' && facets.kind ? sql`${tables.productCatalog.kind}=ANY(string_to_array(${facets.kind},','))` : sql`true`} AND ${sort?.seek ?? sql`${t.id}>${values[1]}`}`).orderBy(...(sort?.keys ?? [asc(t.id)])).limit(values[2]))); }
     publicationStats(values: [
         id: string,
         tenant: string | null
@@ -273,17 +286,19 @@ case 'earnings': { const x=alias(tables.productEarnings,"x"), a=tables.accounts;
        LEFT JOIN publication_push_weights pw ON pw.publication_id=p.id AND (pw.expires_at IS NULL OR pw.expires_at>now())
        WHERE p.id=$1 AND ($2::text IS NULL OR a.tenant_id=$2)`, values));
     }
-    invitePolicyRecords(tenant: string | null, filter: string, cursor: string, limit: number) {
+    invitePolicyRecords(tenant: string | null, filter: string, cursor: string, limit: number,order?:ListSort, enabled='') {
         const p = tables.productInvitePolicies;
+        const field = order?.field==='rule' ? 'tenant_id' : order?.field==='status' ? 'enabled' : order?.field;
+        const sort = order && orderedSql(order,sql`${sql.identifier(field!)}`,sql`${p.tenant_id}`);
         const scope = sql`(${tenant}::text IS NULL OR ${p.tenant_id}=${tenant} OR
             (${p.tenant_id}='*' AND NOT EXISTS (SELECT 1 FROM ${p} own WHERE own.tenant_id=${tenant})))
-            AND (${filter}='' OR ${p.tenant_id}=${filter})`;
+            AND (${filter}='' OR ${p.tenant_id}=${filter}) AND (${enabled}='' OR ${p.enabled}::text=ANY(string_to_array(${enabled},',')))`;
         return this.query(async orm => {
             const rows = await orm.select({
-                tenant_id: p.tenant_id, bind_reward: p.bind_reward, conversation_reward: p.conversation_reward,
+                ...(sort && {sort_value:sort.value.as('sort_value')}), tenant_id: p.tenant_id, bind_reward: p.bind_reward, conversation_reward: p.conversation_reward,
                 enabled: p.enabled, revision: p.revision, updated_at: p.updated_at,
-            }).from(p).where(sql`${scope} AND ${p.tenant_id}>${cursor}`).orderBy(asc(p.tenant_id)).limit(limit);
-            return { rows, total: await orm.$count(p, scope) };
+            }).from(p).where(sql`${scope} AND ${sort?.seek ?? sql`${p.tenant_id}>${cursor}`}`).orderBy(...(sort?.keys ?? [asc(p.tenant_id)])).limit(limit);
+            return { rows, total: await orm.$count(p, scope), hasOwnRule: tenant ? !!(await orm.$count(p,sql`${p.tenant_id}=${tenant}`)) : false };
         });
     }
     saveInvitePolicy(values: [

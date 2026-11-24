@@ -1,3 +1,4 @@
+import type {ListSort} from '../list-sort.js';
 import type { JsonObject, Scope } from './case-archive.js';
 export type WorkflowDomain='review'|'creator'|'report'|'support';
 export type WorkflowSource='generation'|'publication'|'creator'|'report'|'support';
@@ -46,7 +47,7 @@ export interface WorkflowStore {
     supportCandidateTenants(tenants:string[],actor:string):Promise<string[]>;
     supportLinks(ids:string[],tenant:string|null,viewer:string|null,attempt?:string):Promise<SupportOrderLink[]>;
     flows(tenant:string|null,cursor:string,limit:number):Promise<Workflow[]>;
-    orders(scope:string|null,viewer:string|null,domain:string,source:string,queue:string,actor:string,cursor:string,limit:number):Promise<WorkOrder[]>;
+    orders(scope:string|null,viewer:string|null,domain:string,source:string,queue:string,actor:string,cursor:string,limit:number,order?:ListSort,states?:string,conclusions?:string):Promise<WorkOrder[]>;
     workbench(tenant:string|null,viewer:string|null,actor:string):Promise<PersonalWorkbench>;
     summary(tenant:string|null,viewer:string|null,actor:string):Promise<{source:WorkflowSource;team:number;mine:number;available:number;unassigned:number;exception:number}[]>;
     order(id:string,tenant:string|null):Promise<WorkOrder|undefined>;

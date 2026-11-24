@@ -1,4 +1,7 @@
-import { measureContent, PageContentSizes } from '../product/content-size.js';
+import {operationFilters} from '../product/operation-filters.js';
+import {operationSortFields} from '@xinyuzhou/contracts/operation-sort';
+import {readListSort,sortCursor} from '../list-sort.js';
+import { measureContent, PageContentSizes, MeasuredSizePage, needsAssetMeasurement } from '../product/content-size.js';
 import type { Snapshot } from '../ports/works.js';
 import { managesWorkflows } from './workflow-access.js';
 import { createHash } from 'node:crypto';
@@ -119,7 +122,11 @@ export class CaseService {
         }),next_cursor:rows.length>limit?items[limit-1].attempt_id:null};
     }
     async read(domain:CaseDomain,id:string|undefined,request:CaseRequest) {
-        const scope=tenant(request.actor), {limit,cursor}=pagination({get:key=>request.query[key]??null});
+        const scope=tenant(request.actor), resource={review:'reviews',creator:'creators',report:'reports',participation:'participations',withdrawal:'withdrawals',support:'tickets'}[domain];
+        const filters=operationFilters(resource,request.query);
+        const cursor=filters.cursor;
+        const order = !id && resource ? readListSort(resource,request.query.sort,cursor,operationSortFields[resource]) : undefined;
+        const {limit}=pagination({get:key=>key==='cursor' ? (order ? null : cursor) : request.query[key]??null});
         if(id) {
             const item=await this.store.current(domain,id,scope,managesWorkflows(request.actor)?undefined:request.actor.id);
             requireValue(item && !(domain==='review' && item.evidence.source==='generation'),'not_found','内容不存在或无权访问。','missing');
@@ -127,16 +134,17 @@ export class CaseService {
             requireValue(live?.id===id,'not_found','内容不存在或无权访问。','missing');
             return project(item,live,false);
         }
-        const status=text(request.query.status||'','status',30);
+        const status=request.query.statuses != null ? filters.status : text(request.query.status||'','status',30);
         const q=domain==='review'?text((request.query.q||'').trim(),'q',200).toLowerCase():'';
         const result:JsonObject[]=[];
         const sizes=domain==='review' ? new PageContentSizes() : undefined;
-        let position=cursor;
+        const ranked=order && domain==='review' && needsAssetMeasurement(order.field) ? new MeasuredSizePage<ArchivedCase>(order,limit) : undefined;
+        let position=ranked ? '' : cursor, positionOrder=ranked ? undefined : order, next:string|null=null;
         while(result.length<=limit) {
-            const take=q ? 100 : Math.min(101,limit+1-result.length);
-            const files=await this.store.list(domain,scope,position,status,take,managesWorkflows(request.actor)?undefined:request.actor.id);
+            const take=ranked || q ? 100 : Math.min(101,limit+1-result.length);
+            const files=await this.store.list(domain,scope,position,status,take,managesWorkflows(request.actor)?undefined:request.actor.id,positionOrder,filters.visibility,filters.facets.target_type);
             if(files.length===0) break;
-            const live=new Map((await this.enrich(request.actor,domain,files.map(f=>f.case_id))).map(x=>[x.id,x]));
+            const live=new Map((await this.enrich(request.actor,domain,files.map(f=>f.case_id),!ranked)).map(x=>[x.id,x]));
             for(const item of files) {
                 const info=live.get(item.case_id);
                 if(!info) continue; // Old list used an inner join and a live tenant predicate.
@@ -145,13 +153,31 @@ export class CaseService {
                     if(![snapshot?.name,info.account_name,item.case_id,row.work_id,row.publication_id,item.account_id]
                         .filter(x=>x!=null).join(' ').toLowerCase().includes(q)) continue;
                 }
+                if(ranked) {
+                    const summary=project(item,info,true).size_summary as Record<string,unknown> | undefined;
+                    ranked.add(item.case_id,summary,item);
+                    continue;
+                }
                 result.push(project(item,info,true,result.length<limit?sizes:undefined));
+                if(result.length===limit) next=order ? sortCursor(order,item.sort_value!,item.case_id) : item.case_id;
                 if(result.length>limit) break;
             }
+            ranked?.finishBatch();
             if(files.length<take) break;
-            position=files[files.length-1].case_id;
+            const last=files[files.length-1];
+            position=last.case_id;
+            if(order && !ranked) positionOrder={...order,after:{value:last.sort_value!,id:last.case_id}};
         }
-        return {...(sizes?{size_summary:sizes.summary()}:{}),items:result.slice(0,limit), next_cursor:result.length>limit?result[limit-1].id:null};
+        if(ranked) {
+            const page=ranked.page();
+            const live=new Map((page.items.length ? await this.enrich(request.actor,domain,page.items.map(row=>row.case_id)) : []).map(row=>[row.id,row]));
+            const items=page.items.flatMap(row=>{
+                const info=live.get(row.case_id);
+                return info ? [project(row,info,true,sizes)] : [];
+            });
+            return {items,size_summary:sizes!.summary(),next_cursor:filters.next(page.next_cursor)};
+        }
+        return {...(sizes?{size_summary:sizes.summary()}:{}),items:result.slice(0,limit), next_cursor:result.length>limit?filters.next(next):null};
     }
     async decide(domain:CaseDomain,id:string,request:CaseRequest,peer:CommandPeer) {
         const scope=tenant(request.actor);

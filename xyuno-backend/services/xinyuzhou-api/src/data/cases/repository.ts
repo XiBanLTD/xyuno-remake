@@ -1,3 +1,5 @@
+import {orderedSql} from '../list-sort.js';
+import type {ListSort} from '../../business/list-sort.js';
 import { and, asc, desc, eq, getTableColumns, gt, inArray, ne, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Database } from '../database.js';
@@ -89,16 +91,36 @@ export class PgCaseStore implements CaseStore {
             return item && item.status!=='deleted' ? toCase(item) : undefined;
         });
     }
-    list(domain:CaseDomain,tenant:string|null,cursor:string,status:string,limit:number,viewer?:string) {
+    list(domain:CaseDomain,tenant:string|null,cursor:string,status:string,limit:number,viewer?:string,order?:ListSort,visibility = '',targetType = '') {
         return withOrm(this.db,async orm => {
             // Choose the current creator round before filtering by its approval state.
             const current = orm.selectDistinctOn([f.case_id],caseWithOrder).from(f).where(and(eq(f.domain,domain),currentRound,visibleTo(viewer),
-                tenant===null?undefined:eq(f.tenant_id,tenant),gt(f.case_id,cursor)))
+                tenant===null?undefined:eq(f.tenant_id,tenant),order ? undefined : gt(f.case_id,cursor)))
                 .orderBy(f.case_id,desc(f.source_version)).as('current');
-            const rows = await orm.select().from(current).where(and(ne(current.status,'deleted'),
-                status?eq(current.status,status):undefined,domain==='review'?
+            const archivedKey = () => {
+                if (!order) return sql`${current.case_id}`;
+                const field=order.field;
+                if (field==='structured_bytes') return sql`${current.structured_bytes}::bigint`;
+                if (field==='name') return sql`${current.evidence}#>>'{snapshot,name}'`;
+                if (field==='status' || field==='review_status') return sql`${current.status}`;
+                if (field==='account_id') return sql`${current.account_id}`;
+                const value=sql`${current.evidence}->>${field}`;
+                if (field==='created_at') return sql`(${value})::timestamptz`;
+                if (field==='amount') return sql`(${value})::bigint`;
+                return value;
+            };
+            const sorted = order && orderedSql(order,archivedKey(),sql`${current.case_id}`);
+            const rows = await orm.select({domain:current.domain,case_id:current.case_id,attempt_id:current.attempt_id,
+                tenant_id:current.tenant_id,account_id:current.account_id,evidence:current.evidence,
+                outcome:current.outcome,status:current.status,source_version:current.source_version,
+                submitted_at:current.submitted_at,recorded_at:current.recorded_at,
+                structured_bytes:current.structured_bytes,work_order_id:current.work_order_id,
+                ...(sorted && {sort_value:sorted.value.as('sort_value')})}).from(current).where(and(ne(current.status,'deleted'),
+                sorted?.seek,status ? inArray(current.status,status.split(',')) : undefined,
+                targetType ? inArray(sql`${current.evidence}->>'target_type'`,targetType.split(',')) : undefined,
+                visibility ? inArray(sql`${current.evidence}->>'requested_visibility'`,visibility.split(',')) : undefined,domain==='review'?
                     sql`${current.evidence}->>'requested_visibility' IN ('public','unlisted')`:undefined))
-                .orderBy(asc(current.case_id)).limit(limit);
+                .orderBy(...(sorted?.keys ?? [asc(current.case_id)])).limit(limit);
             return rows.map(toCase);
         });
     }

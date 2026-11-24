@@ -8,7 +8,7 @@ export function AccountsPage() {
   const [query] = useQuery();
   const admins = query.account_type === "admin";
   const tabs = (
-      <nav aria-label="账号类型" className="flex gap-2 border-b">
+      <nav aria-label="账号类型" className="flex gap-2">
         {(["customer", "admin"] as const).map((kind) => {
           const selected = (kind === "admin") === admins;
           return <Link key={kind} to="/$module" params={{ module: "accounts" }}

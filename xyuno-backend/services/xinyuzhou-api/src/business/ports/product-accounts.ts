@@ -1,9 +1,12 @@
+export type AccountOrder = { field: 'created_at' | 'name' | 'used_data_bytes' | 'online_ms' | 'last_active_at' | 'is_beta' | 'product_status' | 'registration_source'; direction: 'asc' | 'desc' };
+export type AccountPosition = { value: string | null; id: string };
 export type AccountFilters = [
     tenant: unknown,
     status: string,
     missing: boolean,
     search: string,
-    beta: boolean | null
+    beta: boolean | null,
+    sources?: string
 ];
 export interface AccountStatus extends Record<string, unknown> {
     id: string;
@@ -50,10 +53,13 @@ export interface AccountRead {
         status: string | null;
         q: string | null;
         missing: string | null;
+        sources?: string | null;
         beta?: string | null;
         before: string | null;
         limit: string | null;
+        page?: string | null;
         cursor: string | null;
+        sort?: string | null;
     };
 }
 export interface AccountWrite {
@@ -90,13 +96,8 @@ export interface ProductAccountsRepository {
     exportAccounts(values: AccountFilters): Promise<{
         rows: AccountListRow[];
     }>;
-    listAccounts(values: [
-        ...AccountFilters,
-        time: string | null,
-        after: string,
-        limit: number
-    ]): Promise<{
-        rows: AccountListRow[];
+    listAccounts(filters: AccountFilters, order: AccountOrder, after: AccountPosition | null, limit: number, offset?: number): Promise<{
+        rows: (AccountListRow & { used_data_bytes: string | null; order_value: string | null })[];
     }>;
     countAccounts(values: AccountFilters): Promise<{
         rows: {

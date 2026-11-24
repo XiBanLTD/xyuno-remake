@@ -1,4 +1,6 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
+import type {ListSort} from '../../business/list-sort.js';
+import {orderedSql} from '../list-sort.js';
+import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { PoolClient } from 'pg';
 import type { Database } from '../database.js';
 import { withOrm } from '../orm.js';
@@ -12,23 +14,23 @@ export function lockEnabledInvitePolicy(connection: Database | PoolClient, tenan
 }
 class PgInvitationsRepository implements InvitationsRepository {
     constructor(private readonly connection: Database | PoolClient) { }
-    list(appId: string, cursor: string | null, tenant: string | null, { policy, keyword, status }: InvitationListFilters, limit: number) {
+    list(appId: string, cursor: string | null, tenant: string | null, { policy, keyword, status }: InvitationListFilters, limit: number,order?:ListSort) {
+        const displayState = sql`CASE WHEN ${invites.state}='deleted' THEN 'deleted' WHEN ${invites.used_by} IS NOT NULL THEN 'used' ELSE ${invites.state} END`;
+        const key = order?.field === 'state' ? displayState : sql`${sql.identifier(order?.field ?? 'id')}`;
+        const sorted=order && orderedSql(order,key,sql`${invites.id}`);
         const codeTerm = keyword.replaceAll('-', '').toLowerCase();
         const search = keyword ? or(
             codeTerm ? sql`strpos(lower(replace(${invites.code}, '-', '')), ${codeTerm}) > 0` : undefined,
             sql`strpos(lower(${invites.share_text}), lower(${keyword})) > 0`,
             sql`strpos(lower(${invites.used_by}), lower(${keyword})) > 0`,
         ) : undefined;
-        let state: SQL | undefined;
-        if (status === 'used') state = and(isNotNull(invites.used_by), ne(invites.state, 'deleted'));
-        else if (status === 'deleted') state = eq(invites.state, 'deleted');
-        else if (status) state = and(eq(invites.state, status), isNull(invites.used_by));
+        const state = status ? inArray(displayState,status.split(',')) : undefined;
         const filter = and(eq(invites.app_id, appId), visible(tenant),
             policy === null ? undefined : eq(invites.policy_tenant_id, policy), search, state);
         return withOrm(this.connection, async orm => {
-            const rows = await orm.select(columns).from(invites)
-                .where(and(filter, sql`(${cursor}::bigint IS NULL OR ${invites.id}<${cursor}::bigint)`))
-                .orderBy(desc(invites.id)).limit(limit);
+            const rows = await orm.select({...columns,...(sorted && {sort_value:sorted.value.as('sort_value')})}).from(invites)
+                .where(and(filter, sorted?.seek ?? sql`(${cursor}::bigint IS NULL OR ${invites.id}<${cursor}::bigint)`))
+                .orderBy(...(sorted?.keys ?? [desc(invites.id)])).limit(limit);
             const total = await orm.$count(invites, filter);
             return { rows, total };
         });

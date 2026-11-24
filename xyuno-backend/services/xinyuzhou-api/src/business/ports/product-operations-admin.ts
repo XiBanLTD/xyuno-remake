@@ -1,3 +1,4 @@
+import type { ListSort } from '../list-sort.js';
 import type { Snapshot, WorkContent } from './works.js';
 export interface AdminActor {
     id: string;
@@ -160,8 +161,7 @@ export interface AdminScope {
         changeAccountStatus(actor: AdminActor, target: {
             id: string;
             tenant_id: string;
-            product_status: string;
-        }, status: string, reason: unknown): Promise<unknown>;
+                }, status: string, reason: unknown): Promise<unknown>;
         invitePolicy(tenant: string): Promise<AdminResult>;
         capabilities(): AdminResult;
         adminCatalog(input: Omit<AdminWriteRequest, 'path'> & {
@@ -243,7 +243,7 @@ export interface AdminOperationsRepository {
         status: string,
         search: string,
         limit: number
-    ]): Promise<{
+    ], order?: ListSort,ageRating?:string): Promise<{
         rows: AdminPublication[];
     }>;
     billingRoutes(tenant: string | null): Promise<{rows: {model: string; channel: string; enabled: boolean}[]}>;
@@ -272,7 +272,7 @@ export interface AdminOperationsRepository {
         created: string | null,
         id: string | null,
         status: string
-    ]): Promise<{
+    ], order?: ListSort,readStatus?:string): Promise<{
         rows: AdminTicket[];
     }>;
     ticketAsset(values: [
@@ -305,14 +305,14 @@ export interface AdminOperationsRepository {
         status: string,
         limit: number,
         ...search: string[]
-    ], resourceKind: AdminResource): Promise<{
+    ], resourceKind: AdminResource, order?: ListSort): Promise<{
         rows: AdminResourceRow[];
     }>;
     activitiesOrCatalog(values: [
         tenant: string | null,
         cursor: string,
         limit: number
-    ], resourceKind: 'activities' | 'catalog'): Promise<{
+    ], resourceKind: 'activities' | 'catalog', order?: ListSort,facets?:Record<string,string>): Promise<{
         rows: AdminId[];
     }>;
     publicationStats(values: [
@@ -327,7 +327,7 @@ export interface AdminOperationsRepository {
             heat: number;
         }[];
     }>;
-    invitePolicyRecords(tenant: string | null, filter: string, cursor: string, limit: number): Promise<{ total: number; rows: { tenant_id: string; bind_reward: string; conversation_reward: string; enabled: boolean; revision: number; updated_at: Date }[] }>;
+    invitePolicyRecords(tenant: string | null, filter: string, cursor: string, limit: number,order?:ListSort, enabled?:string): Promise<{ hasOwnRule?: boolean; total: number; rows: {sort_value?: string|null; tenant_id: string; bind_reward: string; conversation_reward: string; enabled: boolean; revision: number; updated_at: Date }[] }>;
     saveInvitePolicy(values: [
         tenant: string,
         bind: number,
@@ -371,8 +371,7 @@ export interface AdminOperationsRepository {
         rows: {
             id: string;
             tenant_id: string;
-            product_status: string;
-        }[];
+                }[];
     }>;
     hideReportedVersion(reportId:string, targetId:string, targetType:'post'|'comment'):Promise<boolean>;
     pendingPublicationReview(publicationId:string):Promise<string|null>;

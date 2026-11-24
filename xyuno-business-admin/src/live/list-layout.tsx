@@ -35,10 +35,10 @@ export function ListEmpty({ title, description, action, icon }: {
 export function ListSearch({ value, onChange, placeholder }: {
   value: string; onChange: (value: string) => void; placeholder: string;
 }) {
-  return <div className="relative min-w-0 flex-[2_1_13rem]">
+  return <div className="relative w-56 min-w-0 max-w-full">
     <button type="submit" aria-label="查询" title="查询" className="absolute inset-y-0 start-0 grid w-9 place-items-center rounded-md text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
       <ListIcon name="search" />
     </button>
-    <Input aria-label="搜索" placeholder={placeholder} value={value} onChange={e => onChange(e.target.value)} className="h-10 ps-9" />
+    <Input aria-label="搜索" placeholder={placeholder} value={value} onChange={e => onChange(e.target.value)} className="h-8 ps-9" />
   </div>;
 }

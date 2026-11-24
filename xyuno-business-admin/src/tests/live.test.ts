@@ -173,7 +173,7 @@ test("invite messages keep the individual code and require a selected rule for e
 test("免费售价清除隐藏费率，灵芯无需输入 Token 费率", () => {
   const spec = formSpec("prices","编辑",{model:"qwen3.7-plus",mode:"per_success",unit_price:"3500000",max_charge:"4000000",revision:8,enabled:true});
   const free = {...spec.initial, mode:"free"};
-  expect(visibleFields(spec, free).map(f=>f.key)).toEqual(["model","mode","enabled"]);
+  expect(visibleFields(spec, free).map(f=>f.key)).toEqual(["channel","model","mode","enabled"]);
   expect(visibleFields(spec,free).find(f=>f.key==="mode")?.options?.map(([m])=>m)).not.toContain("tokens");
   expect(spec.body(free)).toEqual({model:"qwen3.7-plus",mode:"free",unit_price:0,input_price:0,output_price:0,max_charge:0,revision:8,enabled:true});
 });
