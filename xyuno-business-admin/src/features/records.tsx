@@ -1,3 +1,4 @@
+import { defaultTablePageSize } from "@xinyuzhou/admin-ui";
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { type ColumnDef, type ColumnFiltersState, type SortingState, type VisibilityState, flexRender, getCoreRowModel, getFacetedRowModel, getFacetedUniqueValues, getFilteredRowModel, getPaginationRowModel, getSortedRowModel, useReactTable } from '@tanstack/react-table'
@@ -24,7 +25,7 @@ export function Records({module}:{module:Module}){
  const [rowSelection,setRowSelection]=useState({});const [columnVisibility,setColumnVisibility]=useState<VisibilityState>({tenant:false});const [sorting,setSorting]=useState<SortingState>([])
  const [dialog,setDialog]=useState<{row?:RecordData;action:string}|null>(null);const [batch,setBatch]=useState(false);const [reason,setReason]=useState('');const [busy,setBusy]=useState(false)
  const [columnFilters,setColumnFilters]=useState<ColumnFiltersState>(()=>[...(search.status?[{id:'status',value:search.status}]:[]),...(search.tenant?[{id:'tenant',value:search.tenant}]:[])])
- const [globalFilter,setGlobalFilter]=useState(search.q||'');const [pagination,setPagination]=useState({pageIndex:Number(search.page||1)-1,pageSize:10})
+ const [globalFilter,setGlobalFilter]=useState(search.q||'');const [pagination,setPagination]=useState({pageIndex:Number(search.page||1)-1,pageSize:defaultTablePageSize})
  const open=(action:string,row?:RecordData)=>setDialog({action,row})
  const columns=useMemo<ColumnDef<RecordData>[]>(()=>[
   {id:'select',header:({table})=><Checkbox checked={table.getIsAllPageRowsSelected()||(table.getIsSomePageRowsSelected()&&'indeterminate')} onCheckedChange={v=>table.toggleAllPageRowsSelected(!!v)} aria-label="选择当前页"/>,cell:({row})=><Checkbox checked={row.getIsSelected()} onCheckedChange={v=>row.toggleSelected(!!v)} aria-label={`选择 ${row.original.name}`}/>,enableSorting:false,enableHiding:false},
