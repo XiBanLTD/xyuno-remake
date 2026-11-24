@@ -80,6 +80,13 @@ test('dashboard Drizzle views and event listener preserve scoped reads, arrays a
       'public','approved',now() FROM generate_series(1,12) n`);
   const scoped=extra=>db.transaction(c=>dashboardRead(c,{actor,tenant:'rank',query:new URLSearchParams('view=overview'+extra)}));
   const all=await scoped('');
+  const push=sort=>db.transaction(c=>dashboardRead(c,{actor,tenant:'rank',query:new URLSearchParams('view=push&push_limit=2&'+sort)}));
+  const first=await push('sort=name:desc');
+  const second=await push('sort=name:desc&push_page=2');
+  assert.deepEqual(first.works.map(w=>w.name),['故事12','故事11']);
+  assert.deepEqual(second.works.map(w=>w.name),['故事10','故事9']);
+  assert.deepEqual((await push('sort=name:asc')).works.map(w=>w.name),['故事1','故事2']);
+  await assert.rejects(push('sort=unknown:desc'),/排序/);
   assert.equal(all.works_top.length,10);
   const heat=all.works_top[0].heat;
   assert.ok(heat>0);

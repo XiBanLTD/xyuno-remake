@@ -1,3 +1,5 @@
+import { SelectControl } from '@xinyuzhou/admin-ui'
+import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { MetricHelp } from "./metric-help";
 import { useState } from "react";
 import { Area, AreaChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -43,7 +45,7 @@ export function SnapshotTrend({points, label, unit, hourly, linked, compare, com
         <button type="button" aria-pressed={showCurrent} disabled={!currentData || !showPrior}
           onClick={() => setHidden(showCurrent ? "current" : null)}>● 本期{!currentData && "（无快照）"}</button>
         {compare && <button type="button" aria-pressed={showPrior} disabled={!priorData || !showCurrent}
-          onClick={() => setHidden(showPrior ? "previous" : null)}>● 前期{comparing ? "（读取中）" : issue ? "（无法比较）" : !priorData && "（无快照）"}</button>}
+          onClick={() => setHidden(showPrior ? "previous" : null)}>● 前期{comparing ? <DeferredLoading>（读取中）</DeferredLoading> : issue ? "（无法比较）" : !priorData && "（无快照）"}</button>}
       </div>
       <div className="board-trend" aria-hidden="true">
         <ResponsiveContainer width="100%" height="100%" minWidth={0}>
@@ -67,13 +69,13 @@ export function SnapshotTrend({points, label, unit, hourly, linked, compare, com
         </ResponsiveContainer>
       </div>
       <label className="flex items-center gap-2">快照明细
-        <select aria-label={label + "快照明细"} value={selected?.time ?? ""} onChange={e => setPinned(e.target.value)}>
+        <SelectControl aria-label={label + "快照明细"} value={selected?.time ?? ""} onValueChange={e => setPinned(e)}>
           <option value="">选择时间点</option>
           {points.map(point => <option key={point.time} value={point.time}>{format(point.time)}</option>)}
-        </select>
+        </SelectControl>
       </label>
       {selected && <div className="board-trend-tip mt-2" aria-live="polite">{explain(selected)}</div>}
       <p>空白位置表示缺少快照</p>
-    </> : <p className="board-no-data">{compare && comparing ? "正在读取前期快照…" : "所选时段暂无在线快照"}</p>}
+    </> : <p className="board-no-data">{compare && comparing ? <DeferredLoading>正在读取前期快照…</DeferredLoading> : "所选时段暂无在线快照"}</p>}
   </section>;
 }

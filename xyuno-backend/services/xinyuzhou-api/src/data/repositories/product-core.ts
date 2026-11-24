@@ -5,8 +5,8 @@ import type { PoolClient } from 'pg';
 import { Database, databaseError } from '../database.js';
 import { pgResult } from '../pg-results.js';
 import { withOrm } from '../orm.js';
-import { accounts, sharedWorks, productSafety, productEvents, productRelations, productPosts, generationJobs, dashboardOnlineSnapshots, dashboardPresence } from '../schema/tables.js';
-import type { ProductCoreRepository, ProductCoreUnitOfWork, AccountAccess, AccessState, DurableEvent, PresenceGroup, ProductPublication, ProductPost, SafetyRow } from '../../business/ports/product-core.js';
+import { accounts, sharedWorks, productSafety, productEvents, productRelations, productPosts, dashboardPresence } from '../schema/tables.js';
+import type { ProductCoreRepository, ProductCoreUnitOfWork, AccountAccess, AccessState, DurableEvent, ProductPublication, ProductPost, SafetyRow } from '../../business/ports/product-core.js';
 export class PgProductCoreRepository implements ProductCoreRepository {
     constructor(private readonly connection: Database | PoolClient) { }
     private async run<T extends Record<string, unknown>>(statement: SQL) {
@@ -51,10 +51,30 @@ export class PgProductCoreRepository implements ProductCoreRepository {
     }
     async resetPinAttempts(accountId: string) { await withOrm(this.connection,orm=>orm.update(productSafety).set({attempts:0,locked_until:null}).where(eq(productSafety.account_id,accountId))); }
     async saveSafety(accountId: string, age: unknown, youth: unknown, pinHash: string | null) { return withOrm(this.connection,async orm=>(await orm.insert(productSafety).values({account_id:accountId,age:sql`${sql.param(age)}`,youth_enabled:sql`${sql.param(youth)}`,pin_hash:pinHash}).onConflictDoUpdate({target:productSafety.account_id,set:{age:sql`${sql.param(age)}`,youth_enabled:sql`${sql.param(youth)}`,pin_hash:pinHash,attempts:0,locked_until:null,updated_at:sql`now()`}}).returning())[0]); }
-    async presenceGroups() { return (await this.run<PresenceGroup>(sql `SELECT COALESCE(tenant_id,'') AS tenant_id,count(*) FILTER (WHERE kind='login')::integer AS logged_in_count,count(*) FILTER (WHERE kind='guest')::integer AS guest_count,count(*) FILTER (WHERE active_session)::integer AS active_sessions,count(*) FILTER (WHERE voice_playing)::integer AS voice_playing FROM dashboard_presence WHERE last_seen_at>now()-interval '90 seconds' GROUP BY tenant_id`)).rows; }
-    async runningTasks() { return withOrm(this.connection,async orm=>Number((await orm.select({running_tasks:sql<number>`count(*)::integer`}).from(generationJobs).where(inArray(generationJobs.status,['pending','running'])))[0]?.running_tasks||0)); }
-    async snapshotTenant(id: string, g: PresenceGroup, running: number) { await withOrm(this.connection,orm=>orm.insert(dashboardOnlineSnapshots).values({id,tenant_id:sql`NULLIF(${g.tenant_id},'')`,logged_in_count:g.logged_in_count,guest_count:g.guest_count,active_sessions:g.active_sessions,running_tasks:running,voice_playing:g.voice_playing})); }
-    async snapshotTotal(id: string, loggedIn: number, guests: number, active: number, running: number, voice: number) { await withOrm(this.connection,orm=>orm.insert(dashboardOnlineSnapshots).values({id,tenant_id:null,logged_in_count:loggedIn,guest_count:guests,active_sessions:active,running_tasks:running,voice_playing:voice})); }
+    async samplePresence() {
+        // One statement timestamps and commits every scope together, including the empty global sample.
+        await this.run(sql`
+            WITH activity AS (
+                SELECT tenant_id, count(*) FILTER (WHERE kind='login') AS logins,
+                    count(*) FILTER (WHERE kind='guest') AS guests, count(*) FILTER (WHERE active_session) AS sessions,
+                    count(*) FILTER (WHERE voice_playing) AS voices, 0 AS tasks
+                FROM dashboard_presence WHERE last_seen_at > now() - interval '90 seconds' GROUP BY tenant_id
+                UNION ALL
+                SELECT a.tenant_id, 0, 0, 0, 0, count(*)
+                FROM generation_jobs j JOIN accounts a ON a.id=j.account_id
+                WHERE j.status IN ('pending','running') GROUP BY a.tenant_id
+                UNION ALL
+                SELECT DISTINCT tenant_id, 0, 0, 0, 0, 0 FROM accounts
+            )
+            INSERT INTO dashboard_online_snapshots
+                (id, tenant_id, logged_in_count, guest_count, active_sessions, voice_playing, running_tasks)
+            SELECT 'online2_' || gen_random_uuid()::text, nullif(tenant_id,''),
+                coalesce(sum(logins),0), coalesce(sum(guests),0), coalesce(sum(sessions),0),
+                coalesce(sum(voices),0), coalesce(sum(tasks),0)
+            FROM activity WHERE tenant_id IS DISTINCT FROM 'local-board-demo'
+            GROUP BY GROUPING SETS ((tenant_id), ())
+            HAVING GROUPING(tenant_id)=1 OR nullif(tenant_id,'') IS NOT NULL`);
+    }
     async heartbeatPresence(accountId: string, tenant: string | null, active: boolean) { await withOrm(this.connection,orm=>orm.insert(dashboardPresence).values({presence_id:'account:'+accountId,account_id:accountId,tenant_id:tenant,kind:'login',active_session:active,last_seen_at:sql`now()`}).onConflictDoUpdate({target:dashboardPresence.presence_id,set:{tenant_id:tenant,active_session:active,last_seen_at:sql`now()`}})); }
 }
 export class PgProductCoreUnitOfWork implements ProductCoreUnitOfWork {

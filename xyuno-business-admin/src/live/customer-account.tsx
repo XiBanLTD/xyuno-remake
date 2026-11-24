@@ -1,5 +1,4 @@
-import { CustomerCredit } from "./customer-credit";
-import { CustomerSk } from "./customer-sk";
+import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { MetricLabel } from "./metric-help";
 import { useEffect, useState } from "react";
 import { RightDrawer } from "@/components/shared/right-drawer";
@@ -7,6 +6,9 @@ import { useAdmin } from "./session";
 import { Button } from "@/components/ui/button";
 import { adminRequest, rows, object, str, type Row } from "./api";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { CustomerOnlineTrend } from "./customer-online-trend";
+import { CustomerCredit } from "./customer-credit";
+import { CustomerSk } from "./customer-sk";
 import { AccountStatistics } from "./data-statistics";
 import { useQuery } from "./pages";
 import { ActionDialog, display, title } from "./components";
@@ -25,7 +27,7 @@ function FieldGroup({ heading, fields }: { heading: string; fields: [string, str
     <dl className="divide-y rounded-lg border px-3">
       {fields.map(([name, value]) => <div key={name} className="grid grid-cols-[6em_minmax(0,1fr)] items-baseline gap-3 py-2 text-sm">
         <dt className="text-muted-foreground"><MetricLabel label={name} /></dt>
-        <dd className="break-words text-end [overflow-wrap:anywhere]">{value || "—"}</dd>
+        <dd className="break-words text-start [overflow-wrap:anywhere]">{value || "—"}</dd>
       </div>)}
     </dl>
   </section>;
@@ -41,6 +43,7 @@ function Identity({ row, editing = false }: { row: Row; editing?: boolean }) {
 }
 
 const operationNames: Record<string, string> = {
+  account_credit_grant: "发放沙箱积分", account_sk_issue: "下发 SK", account_sk_reset: "重置 SK",
   account_name_update: "修改显示名", account_suspend: "停用账号", account_enable: "启用账号", account_beta_update: "修改内测资格",
   account_xiaohongshu_backfill: "补录小红书号", account_profile_update: "修改账号资料",
   account_xiaohongshu_update: "修改小红书号", account_create: "创建账号",
@@ -79,11 +82,11 @@ function CustomerProfile({row, editing = false}: {row: Row; editing?: boolean}) 
       ["累计在线", formatOnlineDuration(Number(row.online_ms || 0))],
       ["最近活跃", display(row.last_active_at, "last_active_at")],
     ]} />
-    {!!days.length && <details><summary className="cursor-pointer text-sm font-semibold">每日在线时长（{days.length} 天）</summary><div className="mt-2"><FieldGroup heading="按日统计" fields={days.map(d => [str(d.day), formatOnlineDuration(Number(d.active_ms))])} /></div></details>}
+    <CustomerOnlineTrend days={days} />
     {!!operations.length && <section><h3 className="mb-2 text-sm font-semibold">最近操作</h3>
       <ul className="divide-y rounded-lg border px-3">{operations.map((op, i) => <li key={i} className="grid grid-cols-[6em_minmax(0,1fr)] gap-3 py-2 text-sm">
         <span>{operationNames[str(op.action)] || "运营操作"}</span>
-        <span className="break-words text-end text-muted-foreground">{display(op.created_at, "created_at")}
+        <span className="break-words text-start text-muted-foreground">{display(op.created_at, "created_at")}
           {op.actor_id && <span className="block">操作人：{str(op.actor_id)}</span>}
           {object(op.details).reason && <span className="block">原因：{str(object(op.details).reason)}</span>}
         </span>
@@ -109,7 +112,7 @@ export function CustomerAccountEditor({ accountId, onClose, onSaved }: { account
       {row ? <><p className="mb-4">该账号已注销，只能查看资料。</p><CustomerAccountDetails row={row} /></>
         : error ? <div role="alert" className="grid justify-items-start gap-3"><p>{error}</p>
           <Button variant="outline" onClick={() => { setError(""); setAttempt(n => n + 1); }}>重试</Button>
-        </div> : <p role="status">正在读取账号资料…</p>}
+        </div> : <DeferredLoading><p role="status">正在读取账号资料…</p></DeferredLoading>}
     </RightDrawer>;
   }
   return <ActionDialog drawer inlineLabels spec={formSpec("accounts", "编辑客户账号", row)} onClose={onClose} onSaved={onSaved}>

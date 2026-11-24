@@ -10,13 +10,25 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import type { PoolClient } from 'pg';
 import { Database, databaseError } from '../database.js';
 import { pgResult } from '../pg-results.js';
-import type { DashboardRepository, DashboardFilters, RangeArgs, OnlineRow, WorkMetricRow, WorkSource, WeightAudit, WorkTrend, FeatureStat, ActivityMetric, Cohort } from '../../business/ports/product-dashboard.js';
+import type { DashboardRepository, DashboardFilters, RangeArgs, WorkMetricRow, WorkSource, WeightAudit, WorkTrend, FeatureStat, ActivityMetric, Cohort } from '../../business/ports/product-dashboard.js';
 function statement(source: string, values: readonly unknown[]): SQL { return sql.join(source.split(/(\$\d+)/g).map(part => /^\$\d+$/.test(part) ? sql `${sql.param(values[Number(part.slice(1)) - 1])}` : sql.raw(part)), sql.raw('')); }
 // Historical local board fixtures have their own tenant. Their synthetic global
 // snapshots have no tenant, but carry the seed's reserved record prefix.
 const demoTenant = 'local-board-demo';
 const dashboardTenant = (column: string) => `(${column} IS DISTINCT FROM '${demoTenant}' AND ($1::text IS NULL OR ${column}=$1))`;
-const realSnapshot = sql`${tables.dashboardOnlineSnapshots.id} NOT LIKE 'local-board-%' AND ${tables.dashboardOnlineSnapshots.tenant_id} IS DISTINCT FROM ${demoTenant}`;
+const samples = tables.dashboardOnlineSnapshots;
+const scopeFilter = (scope: string | null) => scope === null ? sql`${samples.tenant_id} IS NULL` : sql`${samples.tenant_id}=${scope}`;
+const versionedSample = sql`starts_with(${samples.id}, 'online2_')`;
+// Legacy sampling could write both an unassigned guest group and a global total at the same instant.
+const realSnapshot = sql`${samples.id} NOT LIKE 'local-board-%' AND ${samples.tenant_id} IS DISTINCT FROM ${demoTenant}
+    AND (${samples.tenant_id} IS NOT NULL OR ${versionedSample} OR NOT EXISTS (
+        SELECT 1 FROM dashboard_online_snapshots other WHERE (other.tenant_id IS NULL OR other.tenant_id=${demoTenant})
+            AND other.captured_at=${samples.captured_at} AND other.id<>${samples.id} AND other.id NOT LIKE 'local-board-%'))`;
+const sampleFields = {
+    captured_at: samples.captured_at, logged_in_count: samples.logged_in_count, guest_count: samples.guest_count,
+    active_sessions: samples.active_sessions, voice_playing: samples.voice_playing,
+    running_tasks: sql<number | null>`CASE WHEN ${versionedSample} THEN ${samples.running_tasks} END`,
+};
 function filters(input: DashboardFilters) { const values: unknown[] = [input.scope], clauses = [dashboardTenant('a.tenant_id')]; const add = (clause: string, value: string) => { values.push(value); clauses.push(clause.replace('$N', '$' + values.length)); }; if (input.tenant)
     add('a.tenant_id=$N', input.tenant); if (input.kind)
     add('p.kind=$N', input.kind); if (input.moderation)
@@ -52,8 +64,15 @@ export class PgDashboardRepository implements DashboardRepository {
     ]) {
         return this.query(async orm => orm.insert(tables.productUsageEvents).values({ id: values[0], account_id: values[1], tenant_id: values[2], feature: values[3], source: values[4], result: values[5], duration_ms: values[6], error_code: values[7], publication_id: sql`${sql.param(values[8])}` }).execute());
     }
-    onlineSeries(values: RangeArgs) {
-        return this.query(async orm => rowsResult(await orm.select({ captured_at: tables.dashboardOnlineSnapshots.captured_at, logged_in_count: tables.dashboardOnlineSnapshots.logged_in_count, guest_count: tables.dashboardOnlineSnapshots.guest_count, active_sessions: tables.dashboardOnlineSnapshots.active_sessions, running_tasks: tables.dashboardOnlineSnapshots.running_tasks, voice_playing: tables.dashboardOnlineSnapshots.voice_playing }).from(tables.dashboardOnlineSnapshots).where(sql`${realSnapshot} AND ((${sql.param(values[0])}::text IS NULL AND ${tables.dashboardOnlineSnapshots.tenant_id} IS NULL) OR ${tables.dashboardOnlineSnapshots.tenant_id}=${sql.param(values[0])}) AND ${tables.dashboardOnlineSnapshots.captured_at} BETWEEN ${sql.param(values[1])} AND ${sql.param(values[2])}`).orderBy(asc(tables.dashboardOnlineSnapshots.captured_at))));
+    latestScopedSamples([scope, from, to]: RangeArgs) {
+        return this.query(orm => orm.select(sampleFields).from(samples)
+            .where(sql`${realSnapshot} AND ${scopeFilter(scope)} AND ${samples.captured_at} BETWEEN ${from} AND ${to}`)
+            .orderBy(desc(samples.captured_at)).limit(2));
+    }
+    onlineSeries([scope, from, to]: RangeArgs) {
+        return this.query(async orm => rowsResult(await orm.select(sampleFields).from(samples)
+            .where(sql`${realSnapshot} AND ${scopeFilter(scope)} AND ${samples.captured_at} BETWEEN ${from} AND ${to}`)
+            .orderBy(asc(samples.captured_at))));
     }
     workRows(input: DashboardFilters, status: string, from: Date, to: Date) {
         const f = filters(input);

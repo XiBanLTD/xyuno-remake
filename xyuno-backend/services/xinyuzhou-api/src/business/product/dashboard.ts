@@ -78,7 +78,7 @@ export async function recordUsage(repository: DashboardRepository, event: UsageE
         // Telemetry must never change the business response or make a request fail.
     }
 }
-function range(query: DashboardQuery): DashboardRange {
+export function dashboardRange(query: DashboardQuery): DashboardRange {
     const value = query['range'] || '24h';
     const now = Date.now();
     if (['24h', '7d', '30d', '90d'].includes(value)) {
@@ -229,7 +229,7 @@ async function users(repository: DashboardRepository, scope: string | null, r: D
 export function dashboardSpec(actor: DashboardActor, tenant: string | null, input: DashboardQuery) {
     requireValue(actor.role === 'superadmin' || (tenant && (!input.tenant_id || input.tenant_id === tenant)), 'permission_denied', '只能查看当前租户的数据。', 'forbidden');
     const scope = actor.role === 'superadmin' && input.tenant_id ? text(input.tenant_id, 'tenant_id', 120, true) : tenant;
-    const window = range(input);
+    const window = dashboardRange(input);
     const view = input.view || 'overview';
     requireValue(['overview', 'realtime', 'features', 'users', 'works', 'push'].includes(view), 'invalid_view', '数据看板页面不存在。', 'missing');
     const query: DashboardQuery = { view, range: window.value };
@@ -254,7 +254,7 @@ export async function dashboardRead(repository: DashboardRepository, { actor, qu
 }
 
 export async function calculateDashboard(repository: DashboardRepository, {scope, query}: DashboardSpec) {
-    const r = range(query);
+    const r = dashboardRange(query);
     const view = query.view;
     if (view === 'overview')
         return overview(repository, scope, r, query);

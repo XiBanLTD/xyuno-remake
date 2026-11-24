@@ -1,3 +1,4 @@
+import { SelectControl } from '@xinyuzhou/admin-ui'
 import { MetricHelp } from "./metric-help";
 import { useState } from "react";
 import { Bar, BarChart, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis, ZIndexLayer, DefaultZIndexes, usePlotArea, useXAxisScale } from "recharts";
@@ -92,11 +93,11 @@ export function DashboardTrend({ items, fields, periodField, seriesLabels, units
       </ResponsiveContainer>
     </div>
     <label className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">数据明细
-      <select value={selected ? pinned : ""} onChange={e => setPinned(e.target.value)}
+      <SelectControl value={selected ? pinned : ""} onValueChange={e => setPinned(e)}
         className="max-w-full rounded-md border bg-card p-1.5 text-foreground">
         <option value="">选择时间点</option>
         {periods.map(period => <option key={period} value={period}>{periodLabel(period)}</option>)}
-      </select>
+      </SelectControl>
     </label>
     {selected && <dl aria-live="polite" className="flex flex-wrap gap-x-4 gap-y-2 rounded-md bg-muted px-3 py-2 text-sm">
       {visible.map(field => <div key={field} className="flex gap-1.5">

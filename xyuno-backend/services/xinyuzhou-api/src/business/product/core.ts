@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
+import { randomBytes, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
 import type { BinaryLike } from 'node:crypto';
 import { fields, requireValue, text } from '../rules.js';
 import type { CommittedPinFailure, EnforceOptions, ProductAccount, ProductCoreRepository, ProductCoreUnitOfWork, ProductSafety, PublicSafety, SafetyRow } from '../ports/product-core.js';
@@ -9,23 +9,7 @@ const wrong = (): CommittedPinFailure => ({ failure: { kind: 'forbidden', code: 
 export class ProductCore {
     constructor(private readonly unit: ProductCoreUnitOfWork, private readonly eventChannel: string) { }
     migrate() { return this.unit.migrate(); }
-    async sampleDashboardPresence() {
-        try {
-            await this.unit.transaction(async (repository) => {
-                const [groups, running] = await Promise.all([repository.presenceGroups(), repository.runningTasks()]);
-                let totalLogin = 0, totalGuest = 0, totalActive = 0, totalVoice = 0;
-                for (const row of groups) {
-                    totalLogin += Number(row.logged_in_count || 0);
-                    totalGuest += Number(row.guest_count || 0);
-                    totalActive += Number(row.active_sessions || 0);
-                    totalVoice += Number(row.voice_playing || 0);
-                    await repository.snapshotTenant(`online_${randomUUID()}`, row, running);
-                }
-                await repository.snapshotTotal(`online_${randomUUID()}`, totalLogin, totalGuest, totalActive, running, totalVoice);
-            });
-        }
-        catch { /* Sampling is best effort; preserve the original failure behavior. */ }
-    }
+    sampleDashboardPresence() { return this.unit.repository.samplePresence(); }
     async readEvents(account: ProductAccount, after: string | number) { await this.enforce(account); return this.unit.repository.events(account.id, after); }
     async account(repository: ProductCoreRepository, accountId: unknown) { const row = await repository.account(text(accountId, 'account_id', 120, true)); requireValue(row, 'not_found', '内容不存在或无权访问。', 'missing'); return row; }
     async event(repository: ProductCoreRepository, accountId: string, kind: string, resourceId: string, payload: unknown = {}) {

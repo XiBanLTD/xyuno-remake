@@ -46,13 +46,6 @@ export interface DurableEvent extends Record<string, unknown> {
     payload: unknown;
     created_at: Date;
 }
-export interface PresenceGroup extends Record<string, unknown> {
-    tenant_id: string;
-    logged_in_count: number;
-    guest_count: number;
-    active_sessions: number;
-    voice_playing: number;
-}
 export interface ProductCoreRepository {
     account(id: string): Promise<AccountAccess | undefined>;
     access(id: string): Promise<AccessState | undefined>;
@@ -69,10 +62,7 @@ export interface ProductCoreRepository {
     failedPin(accountId: string): Promise<void>;
     resetPinAttempts(accountId: string): Promise<void>;
     saveSafety(accountId: string, age: unknown, youth: unknown, pinHash: string | null): Promise<SafetyRow>;
-    presenceGroups(): Promise<PresenceGroup[]>;
-    runningTasks(): Promise<number>;
-    snapshotTenant(id: string, group: PresenceGroup, running: number): Promise<void>;
-    snapshotTotal(id: string, loggedIn: number, guests: number, active: number, running: number, voice: number): Promise<void>;
+    samplePresence(): Promise<void>;
     heartbeatPresence(accountId: string, tenant: string | null, active: boolean): Promise<void>;
 }
 export interface ProductCoreUnitOfWork {

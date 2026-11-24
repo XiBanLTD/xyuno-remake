@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { chooseSelect } from "./ui-controls";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -32,13 +33,10 @@ test.each([false,true])("data marks and keyboard-selectable time report the actu
   expect(targets).toHaveLength(2);
   expect(Number(targets[1].getAttribute("x"))).toBeGreaterThan(Number(targets[0].getAttribute("x")));
   await act(async () => {targets[1].dispatchEvent(new MouseEvent("click", {bubbles:true}));});
-  const select = host.querySelector("select")!;
-  expect(select.value).toBe("2026-11-17");
+  const select = host.querySelector('[role="combobox"]')!;
+  expect(select.textContent).toContain("2026-11-17");
   expect(host.querySelector("dl")?.textContent).toContain("日活8 人周活无记录");
-  await act(async () => {
-    select.value = items[0].day;
-    select.dispatchEvent(new Event("change", {bubbles:true}));
-  });
+  await chooseSelect(select, items[0].day);
   expect(host.querySelector("dl")?.textContent).toContain("日活0 人周活9 人");
   const weekly = [...host.querySelectorAll("button")].find(b => b.textContent === "周活")!;
   await act(async () => weekly.click());

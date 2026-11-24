@@ -41,7 +41,7 @@ export interface OnlineRow extends Record<string, unknown> {
     logged_in_count: number;
     guest_count: number;
     active_sessions: number;
-    running_tasks: number;
+    running_tasks: number | null;
     voice_playing: number;
 }
 export interface WorkMetricRow extends Record<string, unknown> {
@@ -118,6 +118,7 @@ export interface DashboardRepository {
     ]): Promise<{
         rows: Record<string, unknown>[];
     }>;
+    latestScopedSamples(values: RangeArgs): Promise<OnlineRow[]>;
     onlineSeries(values: RangeArgs): Promise<{
         rows: OnlineRow[];
     }>;

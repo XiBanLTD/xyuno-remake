@@ -1,11 +1,12 @@
 import type { DashboardActor, DashboardQuery, DashboardRepository } from '../ports/product-dashboard.js';
 import type { DashboardPayload, DashboardSnapshots, DashboardSpec } from '../ports/dashboard-snapshots.js';
 import { requireValue } from '../rules.js';
-import { calculateDashboard, dashboardSpec } from './dashboard.js';
+import { calculateDashboard, dashboardRange, dashboardSpec } from './dashboard.js';
 
 async function buildSnapshot(repository: DashboardRepository, store: DashboardSnapshots, spec: DashboardSpec) {
     const data = await calculateDashboard(repository, spec);
     const payload: DashboardPayload = { ...data, freshness: 'scheduled' };
+    if (spec.query.view === 'overview' || spec.query.view === 'realtime') payload.online_sample_version = 2;
     if ('kpis' in data) {
         const end = Date.parse(data.period.from) - 1;
         const start = end - (Date.parse(data.period.to) - Date.parse(data.period.from));
@@ -28,14 +29,25 @@ export async function readDashboardSnapshot(repository: DashboardRepository, sto
     // The weight editor must read the latest committed state after an operator action.
     if (spec.query.view === 'push') return calculateDashboard(repository, spec);
     const hasCurrentShape = (payload: DashboardPayload | null): payload is DashboardPayload =>
-        payload !== null && (spec.query.view !== 'overview' || ('authors_top' in payload && 'genres_top' in payload));
+        payload !== null && (!['overview','realtime'].includes(spec.query.view ?? '') || payload.online_sample_version === 2)
+        && (spec.query.view !== 'overview' || ('authors_top' in payload && 'genres_top' in payload));
     let payload = await store.read(spec);
     if (!hasCurrentShape(payload)) {
         payload = await store.lockCold(spec);
         if (!hasCurrentShape(payload)) payload = await buildSnapshot(repository, store, spec);
     }
     const {interval_minutes} = await store.settings();
-    return {...payload, refresh_interval_minutes: interval_minutes};
+    const snapshot = {...payload, refresh_interval_minutes: interval_minutes,
+        snapshot_stale: Date.now() - Date.parse(String(payload.refreshed_at)) > interval_minutes * 60_000};
+    if (spec.query.view !== 'realtime') return snapshot;
+
+    const {from, to} = dashboardRange(spec.query);
+    const [sample, previous] = await repository.latestScopedSamples([spec.scope, from, to]);
+    const sampledAt = sample?.captured_at.toISOString() ?? null;
+    // Allow two missed one-minute sampling ticks before marking the last reading stale.
+    const sampleStatus = sample ? (Math.min(+to, Date.now()) - +sample.captured_at > 120_000 ? 'stale' : 'fresh') : 'missing';
+    return {...snapshot, sampled_at: sampledAt, sample_status: sampleStatus, previous_online: previous ?? null,
+        online: sample ?? {logged_in_count: null, guest_count: null, active_sessions: null, running_tasks: null, voice_playing: null}};
 }
 
 export async function refreshDashboardSnapshot(repository: DashboardRepository, store: DashboardSnapshots, spec: DashboardSpec) {

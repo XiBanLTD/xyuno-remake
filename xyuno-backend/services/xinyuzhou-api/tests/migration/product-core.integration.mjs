@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { Database } from '../../src/data/database.js';
 import { LegacyProductCore } from '../../src/runtime/product-core.js';
 import { mutation } from '../../backend/transactions.mjs';
+import { localPilotDatabase } from '../helpers/local-pilot-database.mjs';
 import { temporaryPostgres } from '../helpers/postgres.mjs';
 
 test('product core preserves committed PIN failures, access rules and ordered durable events',async t=>{
- const pg=temporaryPostgres(),db=new Database(pg.config,'product_core');t.after(async()=>{await db.close();pg.close();});await db.migrate();
+ const pg=process.env.XYUNO_PILOT_LOCAL_PG==='1'?await localPilotDatabase():temporaryPostgres(),db=new Database(pg.config,'product_core');t.after(async()=>{await db.close();await pg.close();});await db.migrate();
  const core=new LegacyProductCore(db,'fixture_product_events');await core.migrate();
  await db.query("INSERT INTO accounts(id,tenant_id,upstream_user_id) VALUES('a','tenant','a'),('b','tenant','b')");
  const account={id:'a',tenant_id:'tenant'},other={id:'b',tenant_id:'tenant'};
