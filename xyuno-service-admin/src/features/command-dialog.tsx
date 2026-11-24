@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { SelectControl } from '@xinyuzhou/admin-ui'
+import { Checkbox } from '@/components/ui/checkbox'
+import { useEffect, useId, useRef, useState } from 'react'
 import { AdminClient, ApiError, display, type RecordValue } from '@/api/client'
 import { GuardedDialog } from '@/components/shared/dialog'
 import { Button } from '@/components/ui/button'
@@ -11,6 +13,12 @@ export type Command = {
   payload:(values:RecordValue, operation:string)=>RecordValue
   proofPath?:string; poll?:string; audio?:boolean; upload?:boolean
 }
+export class CommandFieldError extends Error {
+  constructor(readonly key: string, message: string, readonly related: string[] = []) {
+    super(message)
+  }
+}
+
 function valueOf(field:Field) {
   if (field.kind==='json') return JSON.stringify(field.initial??{},null,2)
   if (field.kind==='list') return Array.isArray(field.initial)?field.initial.join('\n'):''
@@ -21,8 +29,12 @@ function parsed(fields:Field[], raw:RecordValue) {
   const v={...raw}
   for(const f of fields) {
     if(f.kind==='json') {
-      const obj=JSON.parse(String(v[f.key]||'{}'))
-      if(!obj||typeof obj!=='object'||Array.isArray(obj))throw Error(f.label+'须为 JSON 对象')
+      let obj: unknown
+      try { obj = JSON.parse(String(v[f.key] || '{}')) }
+      catch { throw new CommandFieldError(f.key, '请输入有效的 JSON 对象，请检查引号和逗号。') }
+      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
+        throw new CommandFieldError(f.key, '请输入 JSON 对象，例如 {}。')
+      }
       v[f.key]=obj
     }
     if(f.kind==='number')v[f.key]=Number(v[f.key])
@@ -31,8 +43,69 @@ function parsed(fields:Field[], raw:RecordValue) {
   return v
 }
 const canonical=(v:unknown):string=>v&&typeof v==='object'&&!Array.isArray(v)?JSON.stringify(Object.entries(v).sort(([a],[b])=>a.localeCompare(b)).map(([k,n])=>[k,canonical(n)])):Array.isArray(v)?JSON.stringify(v.map(canonical)):JSON.stringify(v)
+type CommandControl = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+
+function nativeError(control: CommandControl) {
+  if (control.validity.valueMissing) return '请填写或选择此项。'
+  if (control.validity.typeMismatch && control.type === 'url') return '请输入完整的 URL，例如 https://example.com/audio.wav。'
+  return control.validationMessage
+}
+
+function CommandField({ field, value, id, error, change, choose }: {
+  field: Field; value: unknown; id: string; error?: string
+  change: (value: unknown) => void; choose: (file: File | null) => void
+}) {
+  const { key, label, kind, required } = field
+  const props = {
+    id, name: key, 'aria-describedby': error ? id + '-error' : undefined,
+    'aria-invalid': error ? true : undefined,
+  }
+  let control
+  switch (kind) {
+    case 'boolean':
+      control = <Checkbox {...props}  checked={Boolean(value)} onCheckedChange={e => change((e === true))} />
+      break
+    case 'select':
+      control = <SelectControl {...props} className="rounded-md border bg-background p-2 aria-invalid:border-destructive"
+        required={required} value={String(value)} onValueChange={e => change(e)}>
+        {field.options?.map(option => <option key={option} value={option}>{field.optionLabels?.[option] ?? option}</option>)}
+      </SelectControl>
+      break
+    case 'file':
+    case 'csv':
+      control = <Input {...props} type="file" required={kind === 'csv'}
+        accept={kind === 'csv' ? '.csv' : '.wav,.mp3,.m4a'} onChange={e => choose(e.target.files?.[0] ?? null)} />
+      break
+    case 'json':
+    case 'textarea':
+    case 'list':
+      control = <Textarea {...props} value={String(value)} required={required}
+        onChange={e => change(e.target.value)} />
+      break
+    default:
+      control = <Input {...props} readOnly={field.locked} required={required} type={kind || 'text'}
+        autoComplete="off" min={kind === 'number' ? 0 : undefined}
+        value={String(value)} onChange={e => change(e.target.value)} />
+  }
+  const stacked = kind === 'json'
+  return <div className={`admin-form-field${stacked ? ' admin-form-field--stacked' : ''}`}>
+    <label htmlFor={id} className="font-medium">{label}{required && <span aria-hidden="true" className="ms-1 text-destructive">*</span>}</label>
+    <div className={`admin-form-control${kind === 'boolean' ? ' flex min-h-9 items-center' : ' grid gap-1.5'}`}>
+      {control}
+      {error && <p id={id + '-error'} className="text-sm text-destructive">{error}</p>}
+    </div>
+  </div>
+}
+
 export function CommandDialog({command:c,client,onClose,onSaved}:{command:Command;client:AdminClient;onClose:()=>void;onSaved:()=>void}){
   const fields=c.fields??[]
+  const formId = useId()
+  const form = useRef<HTMLFormElement>(null)
+  const [nativeErrors, setNativeErrors] = useState<Record<string, string>>({})
+  const [fieldError, setFieldError] = useState<CommandFieldError | null>(null)
+  useEffect(() => {
+    if (fieldError) (form.current?.elements.namedItem(fieldError.key) as CommandControl | null)?.focus()
+  }, [fieldError])
   const [initial]=useState(()=>Object.fromEntries(fields.map(f=>[f.key,valueOf(f)])))
   const [values,setValues]=useState<RecordValue>(initial),[confirmation,setConfirmation]=useState('')
   const [file,setFile]=useState<File|null>(null),[error,setError]=useState(''),[message,setMessage]=useState('')
@@ -65,13 +138,16 @@ export function CommandDialog({command:c,client,onClose,onSaved}:{command:Comman
         let path=c.path
         if(c.poll?.startsWith('/voices'))job.current=operation
         if(fields.some(f=>f.kind==='csv')) {
-          if(!file || file.size>128000)throw Error('请选择 128 KB 以内的 UTF-8 CSV 账单。')
+          if(!file || file.size>128000)throw new CommandFieldError('csv', '请选择 128 KB 以内的 UTF-8 CSV 账单。')
           body.csv=await file.text()
         }
         if(c.upload) {
-          if(!!file===!!body.audio_file_url)throw Error('请选择音频文件或填写音频 URL，二选一。')
+          if (!!file === !!body.audio_file_url) {
+            const hasFileField = fields.some(f => f.kind === 'file')
+            throw new CommandFieldError('audio_file_url', hasFileField ? '请选择音频文件或填写音频 URL，二选一。' : '请填写公网音频 URL。', ['file'])
+          }
           if(file) {
-            if(!file.size||file.size>5*1024*1024||!/[.](wav|mp3|m4a)$/i.test(file.name))throw Error('请选择 5 MiB 以内的 WAV、MP3 或 M4A 文件。')
+            if(!file.size||file.size>5*1024*1024||!/[.](wav|mp3|m4a)$/i.test(file.name))throw new CommandFieldError('file', '请选择非空且不超过 5 MiB 的 WAV、MP3 或 M4A 文件。')
             path='/voices/upload?'+new URLSearchParams({operation_id:operation,name:String(body.name),model:String(body.model),filename:file.name})
           }
         }
@@ -98,21 +174,56 @@ export function CommandDialog({command:c,client,onClose,onSaved}:{command:Comman
       }
     } catch(e) {
       if(signal.aborted)return
+      if (e instanceof CommandFieldError) { setFieldError(e); return }
       setError((e as Error).message)
       if((accepted&&!terminal)||(!check&&e instanceof ApiError&&e.uncertain)||check)setUnknown(true)
     } finally {lock.current=false;if(!signal.aborted)setBusy(false)}
   }
   const frozen=busy||unknown||done
+  function clearIssue(key: string) {
+    if (nativeErrors[key]) setNativeErrors(current => {
+      const next = { ...current }
+      delete next[key]
+      return next
+    })
+    if (fieldError && (fieldError.key === key || fieldError.related.includes(key))) setFieldError(null)
+  }
+  function renderField(field: Field) {
+    const key = field.key
+    return <CommandField key={key} field={field} id={formId + '-' + key} value={values[key]}
+      error={nativeErrors[key] || (fieldError?.key === key ? fieldError.message : undefined)}
+      change={value => { clearIssue(key); setValues(current => ({ ...current, [key]: value })) }}
+      choose={next => { clearIssue(key); setFile(next) }} />
+  }
+  const audioSource = (field: Field) => c.upload && (field.kind === 'file' || field.key === 'audio_file_url')
+  const sourceFields = fields.filter(audioSource)
   return <GuardedDialog title={c.title} description={c.hint} onClose={onClose} dirty={!done&&dirty} busy={busy||unknown}
-    footer={unknown?<Button disabled={busy} onClick={()=>void submit(true)}>核实原操作</Button>:done?<Button onClick={onClose}>完成</Button>:<Button disabled={busy||!!c.confirm&&confirmation!==c.confirm} form="service-command" type="submit">{busy?'处理中…':'确认提交'}</Button>}>
-    <form id="service-command" className="grid gap-3" onSubmit={e=>{e.preventDefault();void submit()}}>
-      <fieldset disabled={frozen} className="grid gap-3">{fields.map(f=>{
-        const set=(value:unknown)=>setValues(v=>({...v,[f.key]:value}))
-        return <label key={f.key} className="grid gap-1.5 text-sm">{f.label}{f.kind==='boolean'?<input type="checkbox" checked={Boolean(values[f.key])} onChange={e=>set(e.target.checked)}/>:f.kind==='select'?<select className="rounded border bg-background p-2" value={String(values[f.key])} required={f.required} onChange={e=>set(e.target.value)}>{f.options?.map(o=><option key={o} value={o}>{f.optionLabels?.[o]??o}</option>)}</select>:(f.kind==='file'||f.kind==='csv')?<Input type="file" required={f.kind==='csv'} accept={f.kind==='csv'?'.csv':'.wav,.mp3,.m4a'} onChange={e=>setFile(e.target.files?.[0]??null)}/>:['textarea','list','json'].includes(f.kind||'')?<Textarea value={String(values[f.key])} onChange={e=>set(e.target.value)}/>:<Input readOnly={f.locked} required={f.required} type={f.kind||'text'} autoComplete="off" min={f.kind==='number'?0:undefined} value={String(values[f.key])} onChange={e=>set(e.target.value)}/>}</label>
-      })}{c.confirm&&<label className="grid gap-2 text-sm">输入 {c.confirm} 确认<Input value={confirmation} onChange={e=>setConfirmation(e.target.value)}/></label>}</fieldset>
+    footer={unknown?<Button disabled={busy} onClick={()=>void submit(true)}>核实原操作</Button>:done?<Button onClick={onClose}>完成</Button>:<Button disabled={busy||!!c.confirm&&confirmation!==c.confirm} form={formId} type="submit">{busy?'处理中…':'确认提交'}</Button>}>
+    <form id={formId} ref={form} className="admin-form grid gap-4"
+      onInvalid={e => {
+        const control = e.target as CommandControl
+        const message = nativeError(control)
+        setNativeErrors(current => ({ ...current, [control.name]: message }))
+      }}
+      onSubmit={e => { e.preventDefault(); void submit() }}>
+      <fieldset disabled={frozen} className="grid min-w-0 gap-4">
+        {fields.filter(field => !audioSource(field)).map(renderField)}
+        {sourceFields.length > 0 && <fieldset className="admin-form grid min-w-0 gap-3 rounded-md border p-3">
+          <legend className="px-1 text-sm font-medium">音频来源</legend>
+          {sourceFields.length > 1 && <p className="text-sm text-muted-foreground">上传本地文件或填写公网地址，选择一种方式即可。</p>}
+          {sourceFields.map(renderField)}
+        </fieldset>}
+        {c.confirm && <label className="admin-form-field border-t pt-3"><span className="font-medium">输入 {c.confirm} 确认</span><span className="admin-form-control grid gap-1.5"><Input value={confirmation} onChange={e => setConfirmation(e.target.value)} />
+        </span></label>}
+      </fieldset>
       {message&&<p role="status" className="rounded-md bg-muted p-3 text-sm">{message}</p>}
       {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
-      {unknown&&<p className="text-sm">结果待核实。原操作编号 {operation}{job.current&&' · 任务 '+job.current}</p>}
+      {unknown && <div role="status" className="grid gap-1 rounded-md border p-3 text-sm">
+        <strong>结果待核实</strong>
+        <p>请点「核实原操作」查询这次提交的结果。</p>
+        <p className="break-all text-muted-foreground">原操作编号 <code>{operation}</code></p>
+        {job.current && <p className="break-all text-muted-foreground">任务编号 <code>{job.current}</code></p>}
+      </div>}
       {audio&&<audio controls src={audio}/>}
     </form></GuardedDialog>
 }

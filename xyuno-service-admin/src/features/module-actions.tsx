@@ -5,7 +5,7 @@ import { display, type RecordValue } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { TableText } from '@/components/ui/table'
 import { GuardedDialog } from '@/components/shared/dialog'
-import { CommandDialog, type Command, type Field } from './command-dialog'
+import { CommandDialog, CommandFieldError, type Command, type Field } from './command-dialog'
 
 const models=['cosyvoice-v2','cosyvoice-v1','cosyvoice-v3-flash','cosyvoice-v3-plus','cosyvoice-v3.5-plus']
 const strings=(v:unknown):string[]=>Array.isArray(v)?v.map(String):[]
@@ -28,7 +28,7 @@ function technical(id:string,row?:RecordValue,preset?:typeof directProviders[num
     payload:v=>{
       const body={...v}
       if(id==='providers'&&!body.api_key)delete body.api_key
-      if(id==='models'&&(Number(v.output_tokens)<1||Number(v.output_tokens)>=Number(v.context_tokens)))throw Error('输出长度须大于零且小于上下文长度。')
+      if(id==='models'&&(Number(v.output_tokens)<1||Number(v.output_tokens)>=Number(v.context_tokens)))throw new CommandFieldError('output_tokens', '输出长度须大于零且小于上下文长度。', ['context_tokens'])
       if(id==='capabilities')for(const k of ['tenant_id','app_id','configuration_id'])body[k]=v[k]||null
       if(editing)body.revision=r.revision
       return body
