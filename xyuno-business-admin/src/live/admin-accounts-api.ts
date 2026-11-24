@@ -32,7 +32,7 @@ export async function accountsRequest(token: string, path: string, body?: Row, s
   }
   if (!response.ok) throw new ApiError(
     str(object(result.error).message) || "管理员服务请求失败。",
-    response.status, "", {}, Boolean(body && (response.status >= 500 || response.status === 408)),
+    response.status, str(object(result.error).code), {}, Boolean(body && (response.status >= 500 || response.status === 408)), response.headers.get("Retry-After") ?? "",
   );
   return result;
 }

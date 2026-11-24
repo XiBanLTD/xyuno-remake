@@ -1,7 +1,9 @@
+import { SelectControl } from '@xinyuzhou/admin-ui'
 import { StatusBadge } from "@/components/shared/status-badge";
 import { ListPagination } from "@/components/shared/list-pagination";
 import { ListToolbar } from "@/components/shared/list-layout";
-import { ListPage, DataTable, useTableColumns, type DataColumn } from "@xinyuzhou/admin-ui";
+import { ListLoading, ListState } from "@/components/shared/list-state";
+import { useNumberedPaging, defaultTablePageSize, ListPage, DataTable, listTable, useTableColumns, type DataColumn, type TableSort } from "@xinyuzhou/admin-ui";
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { legacyAuth, useSession } from "@/api/session";
@@ -21,6 +23,7 @@ type Account = {
   password_enabled: boolean;
   token_enabled: boolean;
   last_login_at: string | null;
+  phone_verified: boolean;
   phone_masked: string | null;
 };
 type SessionRow = {
@@ -37,85 +40,99 @@ const methodLabel = (method: string) =>
 export function AdminUsers() {
   const { platform, preview, bootstrap } = useSession();
   const [query, setQuery] = useState(""),
-    [status, setStatus] = useState(""),
-    [cursors, setCursors] = useState([""]),
-    [pageSize, setPageSize] = useState(30);
-  const cursor = cursors[cursors.length - 1];
+    [facets, setFacets] = useState<Record<string,string[]>>({});
+  const [sort,setSort] = useState<TableSort>(null);
+  const paging = useNumberedPaging(JSON.stringify([query,facets,sort]),defaultTablePageSize);
+  const {page,pageSize} = paging;
+  const hasFacets = Object.values(facets).some(values => values.length);
+  function facet(key: string, options: readonly (readonly [string,string])[]) {
+    return {options, values: facets[key] ?? [], onChange: (values:string[]) => {
+      setFacets(previous => ({...previous,[key]:values}));
+    }};
+  }
   const [results, setResults] = useState<Results | null>(null),
     [selected, setSelected] = useState<Account | null>(null);
   const [refresh, setRefresh] = useState(0),
-    [error, setError] = useState("");
+    [error, setError] = useState<Error | null>(null);
+  const enabled = !preview && !legacyAuth;
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { setResults(null); }, [enabled, platform, query, facets, page, pageSize, sort]);
   useEffect(() => {
-    setResults(null);
-    setError("");
-    if (!platform || legacyAuth) return;
+    setError(null);
+    if (!enabled || !platform) return;
+    setBusy(true);
     const ctl = new AbortController();
     const params = new URLSearchParams({ limit: String(pageSize) });
     if (query.trim()) params.set("q", query.trim());
-    if (status) params.set("status", status);
-    if (cursor) params.set("cursor", cursor);
+    for (const [key,values] of Object.entries(facets)) if (values.length) params.set(key,values.join(","));
+    if (sort) params.set("sort", (sort.columnId === "status" ? "disabled" : sort.columnId === "last_login" ? "last_login_at" : sort.columnId) + ":" + sort.direction);
+    params.set("page",String(page));
     void platform
       .request<Results>("/admin-users?" + params, undefined, ctl.signal)
       .then((r) => {
         if (!ctl.signal.aborted) setResults(r);
       })
       .catch((e: Error) => {
-        if (!ctl.signal.aborted) setError(e.message);
-      });
+        if (!ctl.signal.aborted) { if (e instanceof ApiError && [401,403].includes(e.status)) setResults(null); setError(e); }
+      }).finally(() => { if (!ctl.signal.aborted) setBusy(false); });
     return () => ctl.abort();
-  }, [platform, query, status, cursor, refresh, pageSize]);
-  const enabled = !preview && !legacyAuth;
+  }, [enabled, platform, query, facets, page, refresh, pageSize, sort]);
   const columns: DataColumn<Account>[] = [
-    { id: "id", header: "账号 ID", cell: a => a.id || "—" },
-    { id: "name", header: "名称", cell: a => a.name || "—" },
-    { id: "username", header: "用户名", cell: a => a.username || "—" },
+    { id: "id", sortable: true, header: "账号 ID", cell: a => a.id || "—" },
+    { id: "name", sortable: true, header: "名称", cell: a => a.name || "—" },
+    { id: "username", sortable: true, header: "用户名", cell: a => a.username || "—" },
     { id: "phone", header: "手机号", cell: a => a.phone_masked || "—" },
-    { id: "role", header: "角色", cell: a => a.role === "superadmin" ? "超级管理员" : "代理商" },
-    { id: "status", header: "状态", cell: a => <StatusBadge value={a.disabled ? "已停用" : "已启用"} inTable /> },
-    { id: "login", header: "登录方式", cell: a => [a.token_enabled && "Token", a.password_enabled && "密码"].filter(Boolean).join("、") || "—" },
-    { id: "last_login", header: "最近登录", cell: a => a.last_login_at ? displayChinaTime(a.last_login_at) : "—" },
+    { id: "role", filter: facet("roles",[["superadmin","超级管理员"],["dealer","代理商"]]), header: "角色", cell: a => a.role === "superadmin" ? "超级管理员" : "代理商" },
+    { id: "status", filter: facet("statuses",[["enabled","已启用"],["disabled","已停用"]]), header: "状态", cell: a => <StatusBadge value={a.disabled ? "已停用" : "已启用"} inTable /> },
+    { id: "login", filter: facet("methods",[["password","密码"],["token","Token"],["sms","短信"],["none","未设置"]]), header: "登录方式", cell: a => [a.token_enabled && "Token", a.password_enabled && "密码", a.phone_verified && "短信"].filter(Boolean).join("、") || "—" },
+    { id: "last_login", sortable: true, header: "最近登录", cell: a => a.last_login_at ? displayChinaTime(a.last_login_at) : "—" },
     { id: "actions", header: "操作", fixed: true, cell: a => <Button size="sm" variant="outline" onClick={() => setSelected(a)}>详情与安全</Button> },
   ];
   const columnPrefs = useTableColumns("service", "admin-users", columns);
+  const loading = enabled && !error && !results;
+  const reload = () => setRefresh(v => v + 1);
+  let state;
+  if (!enabled) {
+    state = preview
+      ? <ListState title="登录后查看管理员账号" text="布局预览已停用账号数据加载。" />
+      : <ListState title="账号管理未启用" text="此环境使用旧管理口令。" />;
+  } else if (error && !results) {
+    const code = error instanceof ApiError ? error.status : undefined;
+    state = <ListState error title={code === 403 ? "当前身份无权查看账号" : code === 503 ? "账号管理服务暂不可用" : "无法加载管理员账号"}
+      text={error.message} action={code !== 403 && <Button variant="outline" size="sm" onClick={reload}>重新加载</Button>} />;
+  }
+  const filtered = Boolean(query.trim() || hasFacets);
+  function clearFilters() {
+    setQuery("");
+    setFacets({});
+    paging.first();
+  }
   return (
     <section className="grid min-w-0 gap-5">
       <ListPage description="查看平台账号的登录方式、最近登录和管理会话。"
         actions={enabled && <Button variant="outline" asChild><Link to="/$module" params={{ module: "dealers" }}>代理商与权益</Link></Button>}
-        filters={enabled && <ListToolbar editor={columnPrefs.editor} refresh={<Button variant="outline" disabled={!results && !error} onClick={() => setRefresh(v => v + 1)}>刷新</Button>}>
+        filters={enabled && <ListToolbar editor={columnPrefs.editor} refresh={<Button variant="outline" disabled={busy} onClick={reload}>刷新</Button>}>
             <Input
-              className="max-w-sm"
+              className="h-8 w-52 max-w-full"
               aria-label="搜索管理员"
               value={query}
               placeholder="搜索账号 ID、用户名或名称"
-              onChange={(e) => {
-                setQuery(e.target.value);
-                setCursors([""]);
-              }}
+              onChange={e => setQuery(e.target.value)}
             />
-            <select
-              aria-label="账号状态"
-              className="rounded-md border bg-background p-2 text-sm"
-              value={status}
-              onChange={(e) => {
-                setStatus(e.target.value);
-                setCursors([""]);
-              }}
-            >
-              <option value="">全部状态</option>
-              <option value="enabled">已启用</option>
-              <option value="disabled">已停用</option>
-            </select>
+
           </ListToolbar>}
-        pagination={enabled && <ListPagination page={cursors.length} pageSize={pageSize} total={results?.total}
-            busy={!results} hasNext={!!results?.next_cursor}
-            onPageSize={size => { setPageSize(size); setCursors([""]); }}
-            first={() => setCursors([""])} previous={() => setCursors(history => history.slice(0, -1))}
-            next={() => { if (results?.next_cursor) setCursors([...cursors, results.next_cursor]); }} />}>
-        {!enabled ? <p>{preview ? "布局预览已停用账号数据加载。" : "此环境使用旧管理口令，账号管理未启用。"}</p>
-          : error ? <p role="alert">{error} <Button variant="outline" onClick={() => setRefresh(v => v + 1)}>重新加载</Button></p>
-          : !results ? <p role="status">正在加载…</p>
-          : <DataTable columns={columnPrefs.visibleColumns} sizing={columnPrefs.sizing} rowOffset={(cursors.length - 1) * pageSize} rows={results.items} rowKey={a => a.id} className="whitespace-nowrap"
-              empty={<p>没有符合条件的管理员账号。</p>} />}
+        pagination={enabled && <ListPagination page={page} onPageChange={paging.goToPage} pageSize={pageSize} total={results?.total}
+            busy={loading} hasNext={!!results?.next_cursor} onPageSize={paging.setPageSize}
+            first={paging.first} previous={paging.previous} next={paging.next} />}>
+        {results && error && <p role="alert">{error.message}</p>}
+        {state ? <div className={listTable}>{state}</div> :
+          <DataTable sorting={{ value: sort, onChange:setSort }} columns={columnPrefs.visibleColumns} sizing={columnPrefs.sizing} rowOffset={(page - 1) * pageSize}
+            rows={results?.items ?? []} rowKey={a => a.id} className="whitespace-nowrap"
+            loading={loading && !results && <ListLoading label="正在加载管理员账号…" />}
+            empty={page > 1 ? <ListState title="本页暂无账号" action={<Button size="sm" variant="outline" onClick={paging.first}>回到第一页</Button>} />
+              : filtered ? <ListState title="没有符合条件的管理员账号" text="可以更换搜索词或调整账号状态。"
+                  action={<Button size="sm" variant="outline" onClick={clearFilters}>清除筛选</Button>} />
+              : <ListState title="暂无管理员账号" />} />}
       </ListPage>
       {enabled && selected && platform && (
         <AccountDetail
@@ -338,13 +355,11 @@ function AccountDetail({
         className="space-y-4"
         disabled={!ready || busy || !!uncertain || protectedRoot}
       >
-        <label className="grid gap-1 text-sm">
-          用户名
-          <Input
+        <label className="admin-form-field"><span className="font-medium">用户名</span><span className="admin-form-control grid gap-1.5"><Input
             value={username}
             onChange={(e) => setUsername(e.target.value)}
           />
-        </label>
+        </span></label>
         <Button
           size="sm"
           disabled={rootSetup || !dirty || !normalized}
@@ -394,17 +409,17 @@ function AccountDetail({
         )}
         {verify && (
           <div className="grid gap-2">
-            <select
+            <SelectControl
               aria-label="身份验证方式"
               value={authMethod}
-              onChange={(e) => {
-                setAuthMethod(e.target.value as "token" | "password");
+              onValueChange={(e) => {
+                setAuthMethod(e as "token" | "password");
                 setProof("");
               }}
             >
               <option value="password">当前密码</option>
               <option value="token">管理 Token</option>
-            </select>
+            </SelectControl>
             <Input
               aria-label="当前身份凭据"
               type="password"

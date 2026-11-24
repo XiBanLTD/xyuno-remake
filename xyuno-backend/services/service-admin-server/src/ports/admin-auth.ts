@@ -1,4 +1,6 @@
 import type { Principal } from './bootstrap.js';
+export const adminSortFields = ['id','name','username','role','disabled','last_login_at'] as const;
+export type AdminOrder = { field: typeof adminSortFields[number]; direction: 'asc' | 'desc'; after?: { value: string | null; id: string } };
 export interface AdminUser extends Principal {
   disabled: boolean;
   username: string | null;
@@ -82,7 +84,10 @@ export interface AdminAuthStore {
     limit: number,
     actor: Principal,
     reviewerTenant?: string,
-  ): Promise<{ rows: AdminUser[]; total: number }>;
+    order?: AdminOrder,
+    filters?: { roles: string[]; methods: string[] },
+    offset?: number,
+  ): Promise<{ rows: (AdminUser & { sort_value?: string | null })[]; total: number }>;
   user(id: string, lock?: boolean): Promise<AdminUser | undefined>;
   passwordHash(owner: string): Promise<string | undefined>;
   password(

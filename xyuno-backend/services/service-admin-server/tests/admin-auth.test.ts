@@ -104,6 +104,27 @@ test('shared admin sessions and account lifecycle over HTTP with isolated Postgr
   assert.equal((await call('admin-users/root', 'GET', agent)).status, 403);
   assert.equal((await call('admin-users?limit=1', 'GET', agent)).data.total, 1);
   assert.equal((await call('admin-users?limit=1&cursor=zzzz', 'GET', agent)).data.total, 1);
+  const facets = 'admin-users?statuses=enabled,disabled&roles=dealer,superadmin&methods=token,password&limit=1';
+  const scopedAdmins = await call(facets, 'GET',admin);
+  assert.equal(scopedAdmins.data.total, 2);
+  const next = '&cursor=' + encodeURIComponent(scopedAdmins.data.next_cursor);
+  assert.notEqual((await call(facets+next,'GET',admin)).data.items[0].id, scopedAdmins.data.items[0].id);
+  assert.equal((await call(facets.replace('dealer,superadmin','dealer')+next,'GET',admin)).status,400);
+  assert.equal((await call(facets,'GET',agent)).data.total,1);
+  assert.equal((await call('admin-users?methods=none,sms','GET',admin)).data.total,0);
+  const numbered = 'admin-users?roles=superadmin,dealer&sort=name:desc&limit=1&page=2';
+  const secondAdmin = await call(numbered,'GET',admin);
+  assert.equal(secondAdmin.data.total,2);
+  assert.equal(secondAdmin.data.items[0].id,'dealer');
+  assert.deepEqual((await call(numbered,'GET',agent)).data.items,[]);
+  assert.equal((await call(numbered+'&cursor=x','GET',admin)).status,400);
+  assert.equal((await call('admin-users?page=1.5','GET',admin)).status,400);
+  const ordered = await call('admin-users?sort=name:desc&limit=1','GET',admin);
+  assert.equal(ordered.data.items[0].id,'root');
+  assert.equal(ordered.data.items[0].sort_value,undefined);
+  const continuation = ordered.data.next_cursor;
+  assert.equal((await call('admin-users?sort=name:desc&limit=1&cursor='+continuation,'GET',admin)).data.items[0].id,'dealer');
+  assert.equal((await call('admin-users?sort=name:asc&cursor='+continuation,'GET',admin)).status,400);
   assert.deepEqual(
     (await call('admin-users', 'GET', agent)).data.items.map((v: any) => v.id),
     ['dealer'],

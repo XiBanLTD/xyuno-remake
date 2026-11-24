@@ -5,6 +5,7 @@ import { insertDealer } from './accounts-repository.js';
 import { sql } from 'drizzle-orm';
 import type {
   AdminAuthStore,
+  AdminOrder,
   AdminUser,
   AdminProfile,
   ProfileValues,
@@ -37,28 +38,51 @@ class PgAuthStore implements AdminAuthStore {
     limit: number,
     actor: Principal,
     reviewerTenant?: string,
+    order?: AdminOrder,
+    filters?: { roles: string[]; methods: string[] },
+    offset?: number,
   ) {
+    const tokenEnabled = sql`(a.id='root' OR EXISTS(SELECT 1 FROM platform.access_keys k WHERE k.account_id=a.id AND k.revoked=0 AND k.expires_at>extract(epoch from now())))`;
+    const loginMethods = { password: sql`p.password_hash IS NOT NULL`, token: tokenEnabled, sms: sql`p.phone_verified_at IS NOT NULL`,
+      none: sql`p.password_hash IS NULL AND p.phone_verified_at IS NULL AND NOT ${tokenEnabled}` };
+    const methodConditions = filters?.methods.map(method => loginMethods[method as keyof typeof loginMethods]);
     const match = reviewerTenant === undefined
       ? sql`strpos(lower(concat_ws(' ',a.id,a.name,p.username)),lower(${q}))>0`
       : sql`(${reviewerTenant}='' OR a.role='superadmin' OR a.id=${reviewerTenant})
           AND a.disabled=0
           AND (starts_with(lower(a.id),lower(${q})) OR starts_with(lower(p.username),lower(${q}))
                OR strpos(lower(a.name),lower(${q}))>0)`;
+    const field = order?.field ?? 'id';
+    const key = {
+      id: sql`a.id`, name: sql`a.name`, role: sql`a.role`, username: sql`p.username`,
+      disabled: sql`(a.disabled<>0)::text`,
+      last_login_at: sql`to_char(p.last_login_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US')`,
+    }[field];
+    const direction = order?.direction === 'desc' ? sql`DESC` : sql`ASC`;
+    const comparison = order?.direction === 'desc' ? sql`<` : sql`>`;
+    const after = order?.after;
+    const condition = offset !== undefined ? sql`true` : !order ? sql`id > ${cursor}` : !after ? sql`true` : after.value === null
+      ? sql`sort_value IS NULL AND id > ${after.id}`
+      : sql`(sort_value ${comparison} ${after.value} OR sort_value IS NULL OR (sort_value = ${after.value} AND id > ${after.id}))`;
     const result = await this.db.execute(sql`
       WITH matching AS (
-        SELECT a.id FROM ${tables} WHERE a.role IN ('superadmin','dealer')
+        SELECT a.id,${key} AS sort_value FROM ${tables} WHERE a.role IN ('superadmin','dealer')
         AND (a.id=${actor.id} OR (${actor.role}='superadmin' AND a.role='dealer'))
         AND (${status}='' OR (a.disabled<>0)=(${status}='disabled'))
+        AND ${filters?.roles.length ? sql`a.role = ANY(string_to_array(${filters.roles.join(',')}, ','))` : sql`true`}
+        AND ${methodConditions?.length ? sql`(${sql.join(methodConditions,sql` OR `)})` : sql`true`}
         AND (${match})
+      ), page_ids AS (
+        SELECT * FROM matching WHERE ${condition}
+        ORDER BY sort_value ${direction} NULLS LAST,id LIMIT ${limit} ${offset === undefined ? sql`` : sql`OFFSET ${offset}`}
       ), page AS (
-        SELECT ${fields} FROM ${tables} JOIN matching m ON m.id=a.id
-        WHERE a.id>${cursor} ORDER BY a.id LIMIT ${limit}
+        SELECT ${fields}, page_ids.sort_value FROM ${tables} JOIN page_ids ON page_ids.id=a.id
       )
       SELECT n.total,page.* FROM (SELECT count(*) AS total FROM matching) n
-      LEFT JOIN page ON true ORDER BY page.id`);
+      LEFT JOIN page ON true ORDER BY page.sort_value ${direction} NULLS LAST,page.id`);
     return {
       total: Number(result.rows[0]!.total),
-      rows: result.rows.filter(row => row.id !== null).map(({ total, ...row }) => row) as unknown as AdminUser[],
+      rows: result.rows.filter(row => row.id !== null).map(({ total, ...row }) => row) as unknown as (AdminUser & {sort_value:string|null})[],
     };
   }
   async user(id: string, lock = false) {

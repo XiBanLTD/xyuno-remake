@@ -1,10 +1,11 @@
+import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { Badge as StatusBadge } from "@/components/shared/ui";
 import { TableText } from "@/components/ui/table";
-import { ListPagination, useListPaging } from "./list-pagination";
+import { useNumberedPaging, defaultTablePageSize } from "@xinyuzhou/admin-ui";
+import { ListPagination } from "./list-pagination";
 import { ListEmpty, ListIcon, ListSearch } from "./list-layout";
-import { DataTable, ListPage, useTableColumns } from "@xinyuzhou/admin-ui";
+import { DataTable, ListPage, useTableColumns, type TableSort } from "@xinyuzhou/admin-ui";
 import { ListToolbar } from "./list-toolbar";
-import { Choice } from "./components";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { GuardedDialog } from "@/components/shared/dialog";
 import { Button } from "@/components/ui/button";
@@ -88,12 +89,11 @@ function CreateAdministrator({token, close, saved}: { token: string; close: () =
       </Button></>}>
     <form id="create-managed-admin" className="grid gap-4" onSubmit={submit}>
       <fieldset disabled={busy || unknown} className="grid gap-3">
-        <label className="grid gap-1 text-sm">显示名称<Input value={name} onChange={e => setName(e.target.value)} required maxLength={80} /></label>
-        <label className="grid gap-1 text-sm">登录用户名<Input value={username} onChange={e => setUsername(e.target.value)} autoComplete="off" required pattern="[A-Za-z0-9._\-]{3,64}" title="3–64 位字母、数字、点、下划线或短横线" /></label>
-        <label className="grid gap-1 text-sm">初始密码<Input value={password} onChange={e => setPassword(e.target.value)} type="password" minLength={12} required autoComplete="new-password" placeholder="至少 12 个字符" /></label>
+        <label className="admin-form-field"><span className="font-medium">显示名称</span><span className="admin-form-control grid gap-1.5"><Input value={name} onChange={e => setName(e.target.value)} required maxLength={80} /></span></label>
+        <label className="admin-form-field"><span className="font-medium">登录用户名</span><span className="admin-form-control grid gap-1.5"><Input value={username} onChange={e => setUsername(e.target.value)} autoComplete="off" required pattern="[A-Za-z0-9._\-]{3,64}" title="3–64 位字母、数字、点、下划线或短横线" /></span></label>
+        <label className="admin-form-field"><span className="font-medium">初始密码</span><span className="admin-form-control grid gap-1.5"><Input value={password} onChange={e => setPassword(e.target.value)} type="password" minLength={12} required autoComplete="new-password" placeholder="至少 12 个字符" /></span></label>
       </fieldset>
-      {verifyMethod && <label className="grid gap-1 text-sm">{verifyMethod === "token" ? "你的管理 Token" : "你的管理员密码"}
-        <Input type="password" value={credential} onChange={e => setCredential(e.target.value)} disabled={busy} autoComplete="off" required /></label>}
+      {verifyMethod && <label className="admin-form-field"><span className="font-medium">{verifyMethod === "token" ? "你的管理 Token" : "你的管理员密码"}</span><span className="admin-form-control grid gap-1.5"><Input type="password" value={credential} onChange={e => setCredential(e.target.value)} disabled={busy} autoComplete="off" required /></span></label>}
     </form>
     {unknown && <p role="status" className="text-sm">创建结果待核实。</p>}
     {error && <p role="alert" className="text-sm">{error}</p>}
@@ -130,8 +130,16 @@ export function AdminAccountsPane({token, tabs}: {token: string; tabs?: ReactNod
   const [page, setPage] = useState<Row>();
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
-  const [status, setStatus] = useState("");
-  const paging = useListPaging(JSON.stringify([token, query, status]), 30);
+  const [facets, setFacets] = useState<Record<string,string[]>>({});
+  const hasFacets = Object.values(facets).some(values => values.length);
+  function facet(key: string, options: readonly (readonly [string,string])[]) {
+    return {options, values: facets[key] ?? [], onChange: (values:string[]) => {
+      setFacets(previous => ({...previous,[key]:values}));
+      paging.first();
+    }};
+  }
+  const [sort, setSort] = useState<TableSort>(null);
+  const paging = useNumberedPaging(JSON.stringify([token, query, facets, sort]),defaultTablePageSize);
   const [version, setVersion] = useState(0);
   const [create, setCreate] = useState(false);
   const [binding, setBinding] = useState<Row>();
@@ -143,31 +151,37 @@ export function AdminAccountsPane({token, tabs}: {token: string; tabs?: ReactNod
   }, [token]);
   const [detail, setDetail] = useState<Row>();
   const [error, setError] = useState("");
-  const { cursor, pageSize } = paging;
+  const { page:pageNumber, pageSize } = paging;
   const items = rows(page?.items);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => { setPage(undefined); }, [token, query, facets, pageNumber, pageSize, sort]);
   useEffect(() => {
     const controller = new AbortController();
-    setPage(undefined);
+    setLoading(true);
     setError("");
-    const params = new URLSearchParams({ q: query, status, cursor, limit: String(pageSize) });
+    const params = new URLSearchParams({ q: query, page:String(pageNumber), limit: String(pageSize) });
+    for (const [key,values] of Object.entries(facets)) if (values.length) params.set(key,values.join(","));
+    if (sort) params.set("sort", (sort.columnId === "status" ? "disabled" : sort.columnId === "lastLogin" ? "last_login_at" : sort.columnId) + ":" + sort.direction);
     accountsRequest(token, "?" + params, undefined, controller.signal).then(result => {
       if (!controller.signal.aborted) {
         if (Array.isArray(result.items)) setPage(result);
         else setError("未能读取管理员列表，请刷新。");
       }
     }, (problem: ApiError) => {
-      if (!controller.signal.aborted) setError(problem.status === 401 ? "请使用管理员会话登录。" : problem.message);
-    });
+      if (controller.signal.aborted) return;
+      if (problem.status === 401 || problem.status === 403) setPage(undefined);
+      setError(problem.status === 401 ? "请使用管理员会话登录。" : problem.message);
+    }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [token, query, status, cursor, pageSize, version]);
+  }, [token, query, facets, pageNumber, pageSize, version, sort]);
 
   const columnPrefs = useTableColumns<Row>("business", "accounts.admins", [
-      { id: "name", header: "名称", cell: u => <Button variant="link" className="px-0" onClick={() => setDetail(u)}><TableText interactive>{str(u.name)}</TableText></Button> },
-      { id: "username", header: "登录用户名", cell: u => str(u.username) || "未设置" },
-      { id: "scope", header: "管理范围", cell: adminScope },
-      { id: "login", header: "登录方式", cell: adminLoginMethods },
-      { id: "status", header: "状态", cell: u => <StatusBadge>{u.disabled ? "已停用" : "正常"}</StatusBadge> },
-      { id: "lastLogin", header: "最近登录", cell: lastLogin },
+      { id: "name", sortable: true, header: "名称", cell: u => <Button variant="link" className="px-0" onClick={() => setDetail(u)}><TableText interactive>{str(u.name)}</TableText></Button> },
+      { id: "username", sortable: true, header: "登录用户名", cell: u => str(u.username) || "未设置" },
+      { id: "scope", filter: facet("roles",[["superadmin","全平台"],["dealer","所属租户"]]), header: "管理范围", cell: adminScope },
+      { id: "login", filter: facet("methods",[["password","密码"],["token","Token"],["sms","短信"],["none","未设置"]]), header: "登录方式", cell: adminLoginMethods },
+      { id: "status", filter: facet("statuses",[["enabled","已启用"],["disabled","已停用"]]), header: "状态", cell: u => <StatusBadge>{u.disabled ? "已停用" : "正常"}</StatusBadge> },
+      { id: "lastLogin", sortable: true, header: "最近登录", cell: lastLogin },
       { id: "actions", fixed: true, header: "操作", cell: u => <Button variant="outline" size="sm" onClick={() => setDetail(u)}>查看详情</Button> },
     ]);
   return <>
@@ -175,28 +189,27 @@ export function AdminAccountsPane({token, tabs}: {token: string; tabs?: ReactNod
       <Button variant="outline" title="导出当前页的管理员账号" disabled={!items.length} onClick={() => exportAdminPage(items)}>导出 CSV</Button>
       {page?.can_create === true && <Button onClick={() => setCreate(true)}><ListIcon name="plus" />创建账号</Button>}
     </>}
-      filters={<ListToolbar columnEditor={columnPrefs.editor} embedded loading={!page && !error} refresh={() => setVersion(v => v + 1)}>
-      <form className="flex min-w-0 max-w-xl flex-[1_1_20rem] flex-wrap gap-2.5" onSubmit={event => {
+      filters={<ListToolbar columnEditor={columnPrefs.editor} embedded loading={loading} refresh={() => setVersion(v => v + 1)}>
+      <form className="flex min-w-0 max-w-full flex-wrap items-center gap-2" onSubmit={event => {
         event.preventDefault();
         paging.first();
         setQuery(search.trim());
       }}>
         <ListSearch value={search} onChange={setSearch} placeholder="搜索名称、用户名或账号 ID…" />
-        <Choice inline label="账号状态" options={[[ "", "全部" ], [ "enabled", "正常" ], [ "disabled", "已停用" ]]} value={status}
-          onChange={value => { setStatus(value); paging.first(); }} />
+
       </form>
     </ListToolbar>}
-      pagination={page && <ListPagination page={paging.page} pageSize={paging.pageSize} onPageSizeChange={paging.setPageSize}
+      pagination={page && <ListPagination page={paging.page} onPageChange={paging.goToPage} pageSize={paging.pageSize} onPageSizeChange={paging.setPageSize}
         hasPrevious={paging.hasPrevious} onPrevious={paging.previous}
-        hasNext={!!page.next_cursor} onNext={() => paging.next(str(page.next_cursor))}
+        hasNext={!!page.next_cursor} onNext={paging.next}
         count={items.length} total={typeof page.total === "number" ? page.total : undefined} />}>
     {error ? <p role="alert" className="text-sm text-destructive">{error}</p>
-      : !page && <p role="status">正在读取管理员账号…</p>}
-    <DataTable rows={items} rowKey={u => str(u.id)} rowOffset={(paging.page - 1) * paging.pageSize} columns={columnPrefs.visibleColumns} sizing={columnPrefs.sizing} empty={page && <ListEmpty icon={<ListIcon name={query || status ? "search" : "user"} large />}
-        title={query || status ? "没有符合条件的账号" : "暂无管理员账号"}
-        description={query || status ? "试试其他名称或调整筛选条件。" : "管理员账号会显示在这里。"}
-        action={query || status ? <Button variant="outline" onClick={() => {
-          paging.first(); setQuery(""); setSearch(""); setStatus("");
+      : !page && <DeferredLoading><p role="status">正在读取管理员账号…</p></DeferredLoading>}
+    <DataTable sorting={{ value:sort, onChange:setSort }} rows={items} rowKey={u => str(u.id)} rowOffset={(paging.page - 1) * paging.pageSize} columns={columnPrefs.visibleColumns} sizing={columnPrefs.sizing} empty={page && <ListEmpty icon={<ListIcon name={query || hasFacets ? "search" : "user"} large />}
+        title={query || hasFacets ? "没有符合条件的账号" : "暂无管理员账号"}
+        description={query || hasFacets ? "试试其他名称或调整筛选条件。" : "管理员账号会显示在这里。"}
+        action={query || hasFacets ? <Button variant="outline" onClick={() => {
+          paging.first(); setQuery(""); setSearch(""); setFacets({});
         }}>重置筛选</Button> : page.can_create === true && <Button variant="outline" onClick={() => setCreate(true)}><ListIcon name="plus" />创建账号</Button>} />} />
     </ListPage>
     {detail && <GuardedDialog title={str(detail.name)} onClose={() => setDetail(undefined)}>
@@ -216,7 +229,7 @@ export function AdminAccountsPane({token, tabs}: {token: string; tabs?: ReactNod
       setBinding(undefined); setVersion(v => v + 1);
     }} />}
     {create && <CreateAdministrator token={token} close={() => setCreate(false)} saved={() => {
-      setCreate(false); paging.first(); setQuery(""); setSearch(""); setStatus(""); setVersion(v => v + 1);
+      setCreate(false); paging.first(); setQuery(""); setSearch(""); setFacets({}); setVersion(v => v + 1);
     }} />}
   </>;
 }

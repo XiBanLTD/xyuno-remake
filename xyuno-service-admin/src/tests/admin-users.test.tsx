@@ -1,3 +1,4 @@
+import '../../../xyuno-business-admin/src/tests/ui-controls'
 // @vitest-environment jsdom
 import {act} from 'react'
 import {createRoot,type Root} from 'react-dom/client'
@@ -5,15 +6,45 @@ import {afterEach,beforeEach,expect,it,vi} from 'vitest'
 import {AdminUsers} from '../features/admin-users'
 import {ApiError} from '../api/client'
 
-const {request}=vi.hoisted(()=>({request:vi.fn()}))
+const {request,mode}=vi.hoisted(()=>({request:vi.fn(),mode:{preview:false,legacy:false}}))
 const client={request}
-vi.mock('../api/session',()=>({legacyAuth:false,useSession:()=>({platform:client,preview:false,bootstrap:{principal:{id:'root'}}})}))
-vi.mock('@tanstack/react-router',()=>({Link:({children}:{children:string})=><a>{children}</a>}))
+vi.mock('../api/session',()=>({get legacyAuth(){return mode.legacy},useSession:()=>({platform:client,preview:mode.preview,bootstrap:{principal:{id:'root'}}})}))
+vi.mock('@tanstack/react-router',async(importOriginal)=>({
+ ...await importOriginal<typeof import('@tanstack/react-router')>(),
+ Link:({children}:{children:string})=><a>{children}</a>
+}))
 let root:Root,host:HTMLElement
 const account={id:'dealer-a',name:'代理商 A',role:'dealer',disabled:false,username:'dealer.a',revision:7,password_enabled:false,token_enabled:true,last_login_at:null,phone_masked:null}
 beforeEach(()=>{
  (globalThis as Record<string,unknown>).IS_REACT_ACT_ENVIRONMENT=true
+ mode.preview=false;mode.legacy=false
  host=document.createElement('div');document.body.append(host);root=createRoot(host)
+})
+
+it.each(['preview','legacy'] as const)('skips account requests in %s mode even when a client exists',async(key)=>{
+ mode[key]=true
+ await act(async()=>root.render(<AdminUsers/>))
+ expect(request).not.toHaveBeenCalled()
+ expect(host.querySelector('[role="status"]')?.textContent).toContain(key==='preview'?'布局预览':'旧管理口令')
+})
+
+it('retries a failed filtered read and clears the filter when it returns no accounts',async()=>{
+ request.mockResolvedValueOnce({items:[account],next_cursor:null})
+   .mockRejectedValueOnce(new ApiError('请稍后重试',503))
+   .mockResolvedValueOnce({items:[],next_cursor:null})
+   .mockResolvedValueOnce({items:[account],next_cursor:null})
+ await act(async()=>root.render(<AdminUsers/>))
+ await act(async()=>host.querySelector<HTMLButtonElement>('[aria-label="筛选状态，全部"]')!.click())
+ const disabled = [...document.querySelectorAll('label')].find(label => label.textContent === '已停用')!
+ await act(async()=>disabled.querySelector<HTMLElement>('[role=checkbox]')!.click())
+ expect(new URL(request.mock.lastCall![0],'http://fixture').searchParams.get('statuses')).toBe('disabled')
+ expect(host.querySelector('[role="alert"]')?.textContent).toContain('账号管理服务暂不可用')
+ await click('重新加载')
+ expect(request.mock.calls[2][0]).toBe(request.mock.calls[1][0])
+ expect(host.querySelector('[role="status"]')?.textContent).toContain('没有符合条件的管理员账号')
+ await click('清除筛选')
+ expect(new URL(request.mock.lastCall![0],'http://fixture').searchParams.has('statuses')).toBe(false)
+ expect(host.querySelector('tbody')?.textContent).toContain(account.name)
 })
 afterEach(async()=>{await act(async()=>root.unmount());host.remove();request.mockReset()})
 async function click(text:string){
@@ -45,22 +76,31 @@ it('reconciles an uncertain password ticket by its original request ID before an
  expect(document.querySelector('[role="dialog"]')).toBeNull()
 })
 
-it('loads an administrator page by cursor, returns to the previous page and resets the cursor when the limit changes', async () => {
+it('jumps directly to an administrator page and resets to page one when the limit changes', async () => {
  const accounts=Array.from({length:45},(_,i)=>({...account,id:'dealer-'+(i+1), name:'管理员 '+(i+1)}))
  request.mockImplementation(async(path:string)=>{
    const params=new URL(path,'http://fixture').searchParams
-   const offset=Number(params.get('cursor') || 0),limit=Number(params.get('limit'))
+   const limit=Number(params.get('limit')),offset=(Number(params.get('page'))-1)*limit
    return {items:accounts.slice(offset,offset+limit), total:accounts.length, next_cursor:offset+limit<accounts.length?String(offset+limit):null}
  })
  await act(async()=>root.render(<AdminUsers/>))
- expect(host.querySelectorAll('tbody tr')).toHaveLength(30)
- await click('下一页')
- expect(host.querySelectorAll('tbody tr')).toHaveLength(15)
- expect(host.querySelector('tbody tr td')?.textContent).toBe('31')
- expect(host.querySelector('nav')?.textContent).toContain('第 2 / 2 页')
+ expect(host.querySelectorAll('tbody tr')).toHaveLength(10)
+ const chooser = () => host.querySelector<HTMLSelectElement>('select[aria-label="选择页码"]')!
+ const goTo = async (page:number) => act(async()=>{chooser().value=String(page);chooser().dispatchEvent(new Event('change',{bubbles:true}))})
+ expect(Array.from(chooser().options,o=>o.value)).toEqual(['1','2','3','4','5'])
+ await goTo(5)
+ expect(host.querySelector('tbody tr td')?.textContent).toBe('41')
+ await goTo(2)
+ expect(host.querySelectorAll('tbody tr')).toHaveLength(10)
+ expect(host.querySelector('tbody tr td')?.textContent).toBe('11')
+ expect(host.querySelector('nav')?.textContent).toContain('第 2 / 5 页')
+ await goTo(3)
+ await goTo(1)
+ expect(Array.from(chooser().options,o=>o.value)).toEqual(['1','2','3','4','5'])
+ await goTo(3)
+ expect(new URL(request.mock.lastCall![0],'http://fixture').searchParams.get('page')).toBe('3')
  await click('上一页')
- expect(host.querySelectorAll('tbody tr')).toHaveLength(30)
- await click('下一页')
+ expect(host.querySelectorAll('tbody tr')).toHaveLength(10)
  const limit=host.querySelector<HTMLSelectElement>('nav select')!
  await act(async()=>{limit.value='20';limit.dispatchEvent(new Event('change',{bubbles:true}))})
  expect(host.querySelectorAll('tbody tr')).toHaveLength(20)

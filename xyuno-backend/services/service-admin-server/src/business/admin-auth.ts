@@ -9,6 +9,26 @@ import type {
   AdminUser,
 } from '../ports/admin-auth.js';
 import { ManagementFailure } from './errors.js';
+import { listValues } from './list-filters.js';
+import { listSort } from './list-sort.js';
+import { adminSortFields, type AdminOrder } from '../ports/admin-auth.js';
+
+function adminOrder(q: URLSearchParams): AdminOrder | undefined {
+  const order = listSort(q.get('sort'), adminSortFields);
+  const cursor = q.get('cursor');
+  if (!order || !cursor) return order;
+  try {
+    const tuple = JSON.parse(Buffer.from(cursor, 'base64url').toString());
+    if (!Array.isArray(tuple) || tuple.length !== 3) throw Error();
+    const [sort, value, id] = tuple;
+    if (sort !== q.get('sort') || typeof id !== 'string' || !id || id.includes('\0') ||
+        (value !== null && (typeof value !== 'string' || value.includes('\0'))))
+      throw Error();
+    return { ...order, after: { value, id } };
+  } catch {
+    throw new ManagementFailure('invalid', '分页游标与当前排序不匹配。');
+  }
+}
 interface Passwords {
   hash(value: string): Promise<string>;
   verify(value: string, encoded?: string): Promise<boolean>;
@@ -410,19 +430,45 @@ export class AdminAuthService {
       !['', 'enabled', 'disabled'].includes(status)
     )
       throw new ManagementFailure('invalid', '分页或状态无效。');
+    const page = q.has('page') ? Number(q.get('page')) : undefined;
+    const offset = page === undefined ? undefined : (page - 1) * limit;
+    if (page !== undefined && (!Number.isSafeInteger(page) || page < 1 || !Number.isSafeInteger(offset) || q.get('cursor')))
+      throw new ManagementFailure('invalid', '页码无效或与游标冲突。');
+    const statuses = listValues(q.get('statuses'), ['enabled','disabled']);
+    const roles = listValues(q.get('roles'), ['superadmin','dealer']);
+    const methods = listValues(q.get('methods'), ['password','token','sms','none']);
+    const scope = statuses.length || roles.length || methods.length ? JSON.stringify([statuses,roles,methods]) : '';
+    const paging = new URLSearchParams(q);
+    const cursor = q.get('cursor');
+    if (cursor && (scope || cursor.startsWith('filters.'))) {
+      try {
+        if (!cursor.startsWith('filters.')) throw Error();
+        const [savedScope, inner] = JSON.parse(Buffer.from(cursor.slice(8),'base64url').toString());
+        if (savedScope !== scope || typeof inner !== 'string' || !inner) throw Error();
+        paging.set('cursor', inner);
+      } catch { throw new ManagementFailure('invalid', '分页游标与当前筛选不匹配。'); }
+    }
+    const order = adminOrder(paging);
     const { rows, total } = await this.repo.list(
       q.get('q') ?? '',
-      status,
-      q.get('cursor') ?? '',
+      statuses.length ? statuses.length === 1 ? statuses[0]! : '' : status,
+      paging.get('cursor') ?? '',
       limit + 1,
       s,
       q.get('reviewer_tenant') ?? undefined,
+      order,
+      {roles, methods},
+      offset,
     );
+    const last = rows[limit - 1];
+    const next = rows.length > limit && last ? (order
+      ? Buffer.from(JSON.stringify([q.get('sort'), last.sort_value, last.id])).toString('base64url')
+      : last.id) : null;
     return {
       total,
       can_create: s.role === 'superadmin',
-      items: rows.slice(0, limit).map(dto),
-      next_cursor: rows.length > limit ? rows[limit - 1]!.id : null,
+      items: rows.slice(0, limit).map(({sort_value, ...user}) => dto(user)),
+      next_cursor: next && scope ? 'filters.' + Buffer.from(JSON.stringify([scope,next])).toString('base64url') : next,
     };
   }
   async create(auth: string, b: Record<string, unknown>) {

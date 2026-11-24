@@ -146,13 +146,35 @@ async function directoryCommand(token: string, path: string, body?: Row): Promis
   const query = new URLSearchParams(search)
   if (!id && !body) {
     const q = (query.get('q')||'').toLowerCase()
+    const statuses = (query.get('statuses') || query.get('status') || '').split(',').filter(Boolean)
+    const roles = (query.get('roles') || '').split(',').filter(Boolean)
+    const methods = (query.get('methods') || '').split(',').filter(Boolean)
     const reviewer = query.has('reviewer_tenant')
     const matches = (a:Row) => reviewer
       ? str(a.name).toLowerCase().includes(q) || [a.id,a.username].some(v=>str(v).toLowerCase().startsWith(q))
       : [a.id,a.username,a.name].some(v=>str(v).toLowerCase().includes(q))
     const results = admins(db).filter(a => (root || a.id === actor.id) && matches(a) &&
       (!query.get('reviewer_tenant') || a.role==='superadmin' || a.tenant_id===query.get('reviewer_tenant')) &&
-      (!query.get('status') || (a.disabled ? 'disabled':'enabled') === query.get('status')))
+      (!statuses.length || statuses.includes(a.disabled ? 'disabled' : 'enabled')) &&
+      (!roles.length || roles.includes(str(a.role))) &&
+      (!methods.length || methods.some(method => ({password:a.password_enabled,token:a.token_enabled,sms:a.phone_verified,
+        none:!a.password_enabled && !a.token_enabled && !a.phone_verified})[method])))
+    const sort = query.get('sort')
+    if (sort) {
+      const [field,direction] = sort.split(':')
+      if (!/^(id|name|username|role|disabled|last_login_at):(asc|desc)$/.test(sort)) return fail('排序字段或方向无效。',400)
+      results.sort((a,b) => {
+        const x = a[field], y = b[field]
+        const primary = x == null || y == null ? Number(x == null) - Number(y == null)
+          : str(x).localeCompare(str(y),'zh-CN') * (direction === 'asc' ? 1 : -1)
+        return primary || str(a.id).localeCompare(str(b.id))
+      })
+    }
+    if (query.has('page')) {
+      const target = Number(query.get('page')), offset = (target - 1) * Number(query.get('limit') || 20);
+      if (!Number.isSafeInteger(target) || target < 1 || !Number.isSafeInteger(offset) || query.get('cursor')) return fail('页码无效或与游标冲突。',400);
+      query.set('cursor',String(offset));
+    }
     return {...page(results.map(directoryEntry),query),can_create:root}
   }
   if (!id && body) {
