@@ -1,23 +1,32 @@
+import { Checkbox } from '@/components/ui/checkbox'
+import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
+import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { TableText } from "@/components/ui/table";
-import { FilterField, DataTable, ListPage, useTableColumns, type DataColumn } from "@xinyuzhou/admin-ui";
+import { ProviderIcon, FilterField, DataTable, ListPage, useTableColumns, type DataColumn } from "@xinyuzhou/admin-ui";
 import { ListPagination, useUrlListPaging } from "./list-pagination";
 import { useLocalListPaging } from "./local-list-paging";
-import { MetricLabel } from "./metric-help";
+import { MetricHelp } from "./metric-help";
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ListEmpty, ListIcon, ListPageHeader, listTable } from "./list-layout";
+import { useReportSort, sortReport } from "./report-sort";
+import { ReportTable } from "./report-table";
+import { ListEmpty, ListIcon, ListPageHeader } from "./list-layout";
 import { ListToolbar } from "./list-toolbar";
 import { object, rows, str, type Row } from "./api";
 import { Panel, display } from "./components";
 import { useQuery } from "./pages";
 import { dateRange, filterSearch, numberText, ModelMetrics, ModelBreakdown } from "./statistics-summary";
+import { BillingUser } from "./billing-user";
+import { BillingRequestFilters } from "./billing-request-filters";
+import { ModelPricesPage } from "./model-prices";
+import { ProviderMonitor } from "./provider-monitor";
 import { BillingTabs } from "./billing-tabs";
 import {
   channels,
   channelName,
+  ledgerKinds,
   credits,
   Facts,
   Meter,
@@ -28,6 +37,11 @@ import {
   useBillingRead,
 } from "./billing-display";
 
+import { apiSort, sortParam, sortableColumns } from "./billing-sort";
+const identitySort = { request: "request_id", created_at: "created_at", model: "model" };
+const creditSort = { ...identitySort, user: "user_name", reserved: "reserved", charged: "charged", released: "released" };
+const tokenSort = { ...identitySort, user: "user_name", prompt_tokens: "prompt_tokens", completion_tokens: "completion_tokens" };
+const modelUsageSort = { ...tokenSort, user: "user_id", tenant: "tenant_id", charged: "charged" };
 const filterKeys = [
   "tenant_id",
   "user_id",
@@ -44,12 +58,10 @@ function textFilters(query: Record<string, string>) {
 function FilterForm({
   query,
   apply,
-  billing,
   onApply,
 }: {
   query: Record<string, string>;
   apply: (patch: Record<string, string | undefined>) => void;
-  billing: boolean;
   onApply?: () => void;
 }) {
   const signature = JSON.stringify(textFilters(query));
@@ -58,42 +70,21 @@ function FilterForm({
     setDraft(JSON.parse(signature));
   }, [signature]);
   const change = (key: string, value: string) => setDraft((old) => ({ ...old, [key]: value }));
-  function field(key: string, label: string, placeholder?: string, type = "text") {
+  function field(key: string, label: string, placeholder?: string) {
     return (
       <FilterField label={label}>
         <Input
-          type={type}
           placeholder={placeholder}
           value={draft[key]}
-          min={key === "date_to" ? draft.date_from : undefined}
-          max={key === "date_from" ? draft.date_to : undefined}
           onChange={(e) => change(key, e.target.value)}
           className="text-foreground"
         />
       </FilterField>
     );
   }
-  function select(key: string, label: string, options: Record<string, string>) {
-    return (
-      <FilterField label={label}>
-        <select
-          value={draft[key]}
-          onChange={(e) => change(key, e.target.value)}
-          className="h-9 rounded-md border bg-background px-2 text-sm text-foreground"
-        >
-          <option value="">全部</option>
-          {Object.entries(options).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </select>
-      </FilterField>
-    );
-  }
   return (
     <form
-      className="grid min-w-0 flex-[1_1_28rem] grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] items-center gap-3"
+      className="flex min-w-0 flex-wrap items-center gap-2"
       onSubmit={(e) => {
         e.preventDefault();
         apply({
@@ -104,21 +95,19 @@ function FilterForm({
       }}
     >
       {field("model", "公开模型", "模型 ID")}
-      {select("channel", "接入渠道", channels)}
-      {field("user_id", "用户 UID", "用户 UID")}
+      {field("user_id", "用户 UID")}
       {field("tenant_id", "租户", "租户 ID")}
-      {field("date_from", "开始日期（北京时间）", undefined, "date")}
-      {field("date_to", "结束日期（北京时间）", undefined, "date")}
+      <DatePicker label="开始日期" value={draft.date_from} max={draft.date_to} onChange={v => change("date_from", v)} />
+      <DatePicker label="结束日期" value={draft.date_to} min={draft.date_from} onChange={v => change("date_to", v)} />
       {field("request_id", "请求编号", "完整请求编号")}
-      {select("status", "结算状态", states)}
-      <div className="flex min-h-9 items-center gap-2">
+      <div className="flex items-center gap-2">
         <Button size="sm">查询</Button>
         <Button
           size="sm"
           type="button"
           variant="ghost"
           onClick={() => {
-            const empty = textFilters(billing ? {} : dateRange(7));
+            const empty = textFilters(dateRange(7));
             setDraft(empty);
             onApply?.();
             apply({ ...Object.fromEntries(filterKeys.map((k) => [k, undefined])), cursor: undefined });
@@ -162,124 +151,147 @@ function UsageScope({ query, apply }: {
       </div>
       {active.length > 0 && <ul aria-label="已应用的筛选" className="mt-2 flex flex-wrap gap-1.5">
         {active.map(([key, name]) => <li key={key} className="max-w-full break-all rounded-md bg-accent px-2 py-1 text-xs text-accent-foreground">
-          {name} · {key === "channel" ? channelName(query[key]) : key === "status" ? states[query[key]] : query[key]}
+          {name} · {key === "channel" || key === "status" ? query[key].split(",").map(v=>(key==="channel"?channels:states)[v]).join("、") : query[key]}
         </li>)}
       </ul>}
-      {expanded && <div id="usage-filters" className="mt-3 border-t pt-3">
-        <FilterForm query={query} apply={apply} billing={false} onApply={() => setExpanded(false)} />
+      {expanded && <div id="usage-filters" className="mt-2 border-t pt-2">
+        <FilterForm query={query} apply={apply} onApply={() => setExpanded(false)} />
       </div>}
     </section>
   );
 }
 
-function requestColumns(billing: boolean, query: Record<string, string>,
+function requestColumns(query: Record<string, string>,
   selectUser: (patch: Record<string, string | undefined>) => void): DataColumn<Row>[] {
+  function facet(key:"status"|"channel",options:Record<string,string>) {
+    return {options:Object.entries(options),values:query[key]?.split(",") ?? [],
+      onChange:(values:string[])=>selectUser({[key]:values.join(",") || undefined,cursor:undefined})};
+  }
   const result: DataColumn<Row>[] = [
-    { id: "request", header: "请求 / 时间", cell: row => <span className="inline-flex items-baseline gap-2">
+    { id: "request", header: "请求编号", defaultWidth: 176, cell: row =>
       <Link to="/$module" params={{module:"billing"}}
-        search={{...query, usage_id:str(row.id), source:billing ? "billing" : "model-usage"}}
-        className={billing ? "font-medium text-primary hover:underline" : "font-mono text-xs font-medium text-primary hover:underline"}>
+        search={{...query, usage_id:str(row.id), source:"billing"}}
+        className="font-medium text-primary hover:underline">
         <TableText interactive className="max-w-40">{str(row.request_id)}</TableText>
-      </Link>
-      <small className="tabular-nums text-muted-foreground">{display(row.created_at, "created_at")}</small>
-    </span> },
-    { id: "model", header: billing ? "公开模型" : "模型 / 渠道", cell: row =>
-      <TableText><span className="font-medium">{str(row.model)}</span>
-        {!billing && <small className="text-muted-foreground"> · {channelName(row.channel)}</small>}
-      </TableText> },
+      </Link> },
+    { id: "created_at", header: "请求时间", defaultWidth: 176,
+      cell: row => <span className="tabular-nums">{display(row.created_at, "created_at")}</span> },
+    { id: "model", header: "公开模型", cell: row => <TableText>{str(row.model)}</TableText> },
+    { id: "channel", header: "接入渠道", filter:facet("channel",channels),cell: row => <span className="inline-flex items-center gap-2"><ProviderIcon vendor={str(row.channel)} size={16} />{channelName(row.channel)}</span> },
   ];
-  if (billing) result.push({ id: "channel", header: "接入渠道", cell: row => channelName(row.channel) });
-  result.push({ id: "user", header: "用户 / 租户", cell: row => {
-    const uid = str(row.user_id), tenant = str(row.tenant_id);
-    return billing ? <TableText>{uid} · {tenant}</TableText> : <span className="inline-flex items-baseline gap-2">
-      <button className="cursor-pointer text-start hover:text-primary hover:underline" aria-label={"筛选用户 " + uid}
-        onClick={() => selectUser({user_id:uid,tenant_id:tenant,cursor:undefined})}><TableText interactive className="max-w-32">{uid}</TableText></button>
-      <small className="text-muted-foreground"><TableText className="max-w-24">{tenant}</TableText></small>
-    </span>;
-  } });
-  if (billing) {
-    for (const [id, label] of [["reserved", "预留（积分）"], ["charged", "实扣（积分）"], ["released", "已退回（积分）"]]) {
-      result.push({ id, label, header: <MetricLabel label={label} />, cell: row => credits(row[id]) });
+  result.push({ id: "user", header: "用户", defaultWidth: 128, widthPreferenceKey: "user@148", cell: row =>
+      <BillingUser name={str(row.user_name) || str(row.user_id)} uid={str(row.user_id)} tenant={str(row.tenant_id)} /> });
+  if (query.metric !== "tokens") {
+    for (const [id, label] of [["reserved", "预留"], ["charged", "实扣"], ["released", "已退回"]]) {
+      result.push({ id, header: label, align: "end", headerAccessory: <MetricHelp label={label + "（积分）"} />, cell: row => credits(row[id]) });
     }
   } else {
-    for (const [id, label] of [["prompt_tokens", "输入 Token"], ["completion_tokens", "输出 Token"]]) {
-      result.push({ id, label, header: <MetricLabel label={label} />, headerClassName: "text-right", cellClassName: "text-right tabular-nums",
+    for (const [id, label] of [["prompt_tokens", "输入"], ["completion_tokens", "输出"]]) {
+      const metric = label + " Token";
+      result.push({ id, header: label, headerAccessory: <MetricHelp label={metric} />, align: "end",
         cell: row => numberText(object(row.usage)[id]) });
     }
-    result.push({ id: "charged", label: "实扣（积分）", header: <MetricLabel label="实扣（积分）" />, headerClassName: "text-right", cellClassName: "text-right tabular-nums",
-      cell: row => <>{credits(row.charged)}<small className="ms-2 text-muted-foreground">{modes[str(row.mode)] || "未记录"}</small></> });
+
   }
-  return [...result, { id: "status", label: "结算状态", header: <MetricLabel label="结算状态" />, cell: row => <Status value={row.status} /> }];
+  return [...result, { id: "status", label: "结算状态", header: "结算状态", filter:facet("status",states), headerAccessory:<MetricHelp label="结算状态" />, cell: row => <Status value={row.status} /> }];
 }
 
 export function ModelUsagePage({ billing = false }: { billing?: boolean }) {
+  return billing ? <BillingRequests /> : <SystemModels />;
+}
+
+function SystemModels() {
   const [query, setQuery] = useQuery();
-  const detail = billing && !!query.usage_id;
+  const [autoRefresh, setAutoRefresh] = useState(false);
   const period = dateRange(7, query.date_to && /^\d{4}-\d{2}-\d{2}$/.test(query.date_to) && Number.isFinite(Date.parse(query.date_to))
     ? new Date(query.date_to + "T00:00:00Z") : undefined);
-  const effectiveQuery = billing ? query : {...period, ...query, date_from:query.date_from || period.date_from, date_to:query.date_to || period.date_to};
-  const paging = useUrlListPaging(JSON.stringify([billing, ...filterKeys.map(k => effectiveQuery[k])]), query, setQuery, 30);
+  const effectiveQuery: Record<string, string> = {...period, ...query, date_from:query.date_from || period.date_from, date_to:query.date_to || period.date_to};
+  const params = new URLSearchParams();
+  for (const key of filterKeys) if (effectiveQuery[key]) params.set(key, effectiveQuery[key]);
+  const summary = useBillingRead("product/model-usage/summary?" + params);
+  useEffect(() => {
+    if (!autoRefresh || summary.loading) return;
+    const timer = window.setTimeout(summary.refresh, 60_000);
+    return () => window.clearTimeout(timer);
+  }, [autoRefresh, summary.loading, summary.refresh]);
+  return <section className="grid min-w-0 gap-5">
+      <ListPageHeader
+        actions={<>
+          <Button size="sm" variant="outline" asChild><Link to="/$module" params={{module:"data-statistics"}}
+            search={{...filterSearch(effectiveQuery), view:"users", sort:"total_tokens"}}>用户用量排行</Link></Button>
+          <Button size="sm" variant="outline" disabled={summary.loading} onClick={summary.refresh}>
+            <ListIcon name="refresh" />{summary.loading && summary.data ? "刷新中…" : "刷新"}
+          </Button>
+          <label className="inline-flex items-center gap-2 text-sm"><Checkbox
+            checked={autoRefresh} onCheckedChange={event => setAutoRefresh((event === true))} />每分钟刷新</label>
+        </>}
+      />
+
+        <UsageScope query={effectiveQuery} apply={setQuery} />
+        {summary.loading && !summary.data && <DeferredLoading><p role="status">正在汇总模型用量…</p></DeferredLoading>}
+        {summary.error && <p role="alert" className="text-destructive">{summary.data && "刷新失败，当前显示上次的统计。"}{summary.error}</p>}
+        {summary.data && <><ProviderMonitor data={summary.data} channel={query.channel} select={channel => setQuery({channel, cursor: undefined})} /><ModelMetrics data={summary.data} dashboard /><ModelBreakdown data={summary.data} /></>}
+
+      <ModelPricesPage embedded summary={summary.data} channel={query.channel} model={query.model} />
+    </section>;
+}
+
+function BillingRequests() {
+  const [query, setQuery] = useQuery();
+  const detail = !!query.usage_id;
+  const tokens = query.metric === "tokens";
+  const requestSort = tokens ? tokenSort : creditSort;
+  function switchMetric(nextTokens: boolean) {
+    if (nextTokens === tokens) return;
+    const compatible = !query.sort || apiSort(query.sort, nextTokens ? tokenSort : creditSort);
+    setQuery({ metric: nextTokens ? "tokens" : undefined,
+      ...(compatible ? {} : { sort: undefined, cursor: undefined }) });
+  }
+  const effectiveQuery = query;
+  const queryKeys = [...filterKeys, "user_name"];
+  const paging = useUrlListPaging(JSON.stringify([query.sort, ...queryKeys.map(k => effectiveQuery[k])]), query, setQuery);
   const params = new URLSearchParams();
   if (detail) params.set("usage_id", query.usage_id);
   else {
-    for (const key of filterKeys) if (effectiveQuery[key]) params.set(key, effectiveQuery[key]);
+    for (const key of queryKeys) if (effectiveQuery[key]) params.set(key, effectiveQuery[key]);
     params.set("limit", String(paging.pageSize));
+    const legacyIdSort = /^(user_id|tenant_id):(asc|desc)$/.test(query.sort || "");
+    if (apiSort(query.sort,requestSort) || legacyIdSort) params.set("sort", query.sort);
     if (paging.cursor) params.set("cursor", paging.cursor);
   }
   const { data, loading, error, refresh } = useBillingRead(
     "product/" + (detail ? "billing/request" : "model-usage") + "?" + params,
   );
-  const summaryParams = new URLSearchParams(params);
-  summaryParams.delete("cursor");
-  summaryParams.delete("limit");
-  const summary = useBillingRead(billing ? "" : "product/model-usage/summary?" + summaryParams);
-  const prefs = useTableColumns("business", billing ? "billing-requests" : "model-usage", requestColumns(billing, effectiveQuery, setQuery));
+  const prefs = useTableColumns("business", tokens ? "billing-request-tokens" : "billing-requests", sortableColumns(requestColumns(effectiveQuery, setQuery),requestSort));
   if (detail)
     return <RequestDetail query={query} data={data} loading={loading} error={error} refresh={refresh} />;
   return (
     <section className="grid min-w-0 gap-5">
-      {!billing && <ListPageHeader
-        actions={<>
-          <Button size="sm" variant="outline" asChild><Link to="/$module" params={{module:"data-statistics"}}
-            search={{...filterSearch(effectiveQuery), view:"users", sort:"total_tokens"}}>用户用量排行</Link></Button>
-          <Button size="sm" variant="outline" disabled={loading || summary.loading} onClick={() => {refresh(); summary.refresh();}}>
-            <ListIcon name="refresh" />刷新
-          </Button>
-          {prefs.editor}
-        </>}
-      />}
-      {!billing && <>
-        <UsageScope query={effectiveQuery} apply={setQuery} />
-        {summary.loading && <p role="status">正在汇总模型用量…</p>}
-        {summary.error && <p role="alert" className="text-destructive">{summary.error}</p>}
-        {summary.data && <><ModelMetrics data={summary.data} dashboard /><ModelBreakdown data={summary.data} /></>}
-      </>}
-      <ListPage description={billing ? "按请求核对客户积分的预留、实扣和退回金额。" : undefined}
-        tabs={billing && <BillingTabs wallet={false} />}
-        filters={billing ? <ListToolbar embedded columnEditor={prefs.editor} refresh={refresh} loading={loading}>
-          <FilterForm billing query={effectiveQuery} apply={setQuery} />
-        </ListToolbar> : <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-lg font-semibold tracking-tight">请求明细</h2>
-          {data && <p className="text-xs text-muted-foreground">本页 {rows(data.items).length} 条 · 点击请求编号查看账单</p>}
+      <ListPage description="按请求核对积分结算和 Token 用量。"
+        tabs={<BillingTabs wallet={false} />}
+        filters={<div className="grid gap-3"><ListToolbar embedded columnEditor={prefs.editor} refresh={refresh} loading={loading}>
+          <BillingRequestFilters query={effectiveQuery} apply={setQuery} />
+        </ListToolbar>
+          <div role="group" aria-label="账单指标" className="inline-flex w-fit rounded-lg bg-muted p-0.5">
+            {([false, true] as const).map(tokenMode => <Button key={String(tokenMode)} size="sm" variant="ghost"
+              aria-pressed={tokens === tokenMode}
+              className="h-7 px-3 text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
+              onClick={() => switchMetric(tokenMode)}>{tokenMode ? "Token" : "积分"}</Button>)}
+          </div>
         </div>}
         pagination={data &&
-          <ListPagination page={paging.page} pageSize={paging.pageSize} onPageSizeChange={paging.setPageSize}
+          <ListPagination page={paging.page} lastVisitedPage={paging.lastVisitedPage} onPageChange={paging.goToPage} pageSize={paging.pageSize} onPageSizeChange={paging.setPageSize}
         hasPrevious={paging.hasPrevious} onPrevious={paging.previous} onFirst={paging.first}
         hasNext={!!data.next_cursor} onNext={() => paging.next(str(data.next_cursor))}
         count={rows(data.items).length} total={typeof data.total === "number" ? data.total : undefined} />
         }>
-        {loading && <p role="status">正在读取…</p>}
+        {loading && !data && <DeferredLoading><p role="status">正在读取…</p></DeferredLoading>}
         {error && (
           <p role="alert" className="text-destructive">
             {error}
           </p>
         )}
-        {data &&
-          (rows(data.items).length ? (
-            <DataTable columns={prefs.visibleColumns} sizing={prefs.sizing} rowOffset={paging.page === undefined ? undefined : (paging.page - 1) * paging.pageSize} rows={rows(data.items)} rowKey={row => str(row.id)} />
-          ) : (
-            <ListEmpty title={billing ? "暂无符合条件的调用账单" : "暂无符合条件的用量记录"} />
-          ))}
+        <DataTable empty={!loading && !error && <ListEmpty title="暂无符合条件的调用账单" />} sorting={{value:apiSort(query.sort,requestSort),onChange:next=>setQuery({sort:sortParam(next,requestSort),cursor:undefined})}} columns={prefs.visibleColumns} sizing={prefs.sizing} rowOffset={paging.page === undefined ? undefined : (paging.page - 1) * paging.pageSize} rows={rows(data?.items)} rowKey={row => str(row.id)} />
       </ListPage>
     </section>
   );
@@ -297,9 +309,13 @@ function RequestDetail({
   error?: string;
   refresh: () => void;
 }) {
-  const ledger = useLocalListPaging(rows(data?.ledger), query.usage_id || "");
+  const [selectedKinds,setKinds]=useState<string[]>([]);
+  const ledgerSort=useReportSort();
+  const visibleEntries=rows(data?.ledger).filter(row=>!selectedKinds.length || selectedKinds.includes(str(row.kind)));
+  const ledger = useLocalListPaging(sortReport(visibleEntries,ledgerSort.value,["amount","held_change"]),
+    JSON.stringify([query.usage_id, selectedKinds,ledgerSort.value]));
   const fromUsage = query.source === "model-usage" || (!query.source && !query.account_id);
-  const back = fromUsage ? "模型用量" : query.account_id ? "账号钱包" : "调用账单";
+  const back = fromUsage ? "系统模型" : query.account_id ? "账号钱包" : "调用账单";
   const price = object(data?.price),
     usage = object(data?.usage);
   return (
@@ -312,7 +328,7 @@ function RequestDetail({
             <Button variant="outline" asChild>
               <Link
                 to="/$module"
-                params={{ module: fromUsage ? "model-usage" : "billing" }}
+                params={{ module: fromUsage ? "system-models" : "billing" }}
                 search={{ ...query, source: undefined, usage_id: undefined }}
               >
                 返回{back}
@@ -324,7 +340,7 @@ function RequestDetail({
           </>
         }
       />
-      {loading && <p role="status">正在读取账单…</p>}
+      {loading && !data && <DeferredLoading><p role="status">正在读取账单…</p></DeferredLoading>}
       {error && (
         <p role="alert" className="text-destructive">
           {error}
@@ -380,29 +396,12 @@ function RequestDetail({
               预留 {credits(data.reserved)} · 实扣 {credits(data.charged)} · 已退回可用积分{" "}
               {credits(data.released)}
             </p>
-            <div className={listTable}>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    {["时间", "操作", "余额变动（积分）", "预留变动（积分）"].map((h) => (
-                      <TableHead key={h}><MetricLabel label={h} /></TableHead>
-                    ))}
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {ledger.items.map((row) => (
-                    <TableRow key={str(row.kind)}>
-                      <TableCell>{display(row.created_at, "created_at")}</TableCell>
-                      <TableCell>
-                        {{ reserve: "预留", settle: "结算", release: "释放" }[str(row.kind)] || str(row.kind)}
-                      </TableCell>
-                      <TableCell>{credits(row.amount)}</TableCell>
-                      <TableCell>{credits(row.held_change)}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
+            <ReportTable<Row> id="billing-request-ledger" sort={ledgerSort} label="积分流水" rows={ledger.items} rowKey={row=>str(row.kind)} columns={[
+              {id:"created_at",sortable:true,header:"时间",cell:row=>display(row.created_at,"created_at")},
+              {id:"kind",header:"操作",filter:{options:["reserve","settle","release"].map(k=>[k,ledgerKinds[k]]),values:selectedKinds,onChange:setKinds},cell:row=>ledgerKinds[str(row.kind)] || str(row.kind)},
+              {id:"amount",sortable:true,header:"余额变动（积分）",headerAccessory:<MetricHelp label="余额变动（积分）" />,label:"余额变动（积分）",align:"end",cell:row=>credits(row.amount)},
+              {id:"held_change",sortable:true,header:"预留变动（积分）",headerAccessory:<MetricHelp label="预留变动（积分）" />,label:"预留变动（积分）",align:"end",cell:row=>credits(row.held_change)},
+            ]} />
             <ListPagination {...ledger.pagination} count={ledger.items.length} />
           </Panel>
         </>

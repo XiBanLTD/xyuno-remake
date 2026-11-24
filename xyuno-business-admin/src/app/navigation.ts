@@ -18,10 +18,13 @@ export const modules = [
   { id: "participations", title: "参与审核", group: "商品与活动", icon: "clipboard-check" },
   { id: "earnings", title: "收益结算", group: "财务管理", icon: "coins" },
   { id: "withdrawals", title: "沙箱提现", group: "财务管理", icon: "wallet" },
-  { id: "model-usage", title: "模型用量", group: "用量与计费", icon: "bar-chart" },
+  { id: "system-models", title: "系统模型", group: "用量与计费", icon: "bar-chart" },
   { id: "billing", title: "账单查询", group: "用量与计费", icon: "receipt" },
-  { id: "prices", title: "模型计价", group: "用量与计费", icon: "tag-dollar" },
 ];
 export const systemInfo = { id: "system-info", title: "系统信息", group: "系统", icon: "file-text" };
 export const groups = [...new Set(modules.map((m) => m.group))];
 export const getModule = (id: string) => id === systemInfo.id ? systemInfo : modules.find((m) => m.id === id);
+
+export function visibleModules(canManageConnections: boolean) {
+  return modules.filter(item => item.id !== "service-connections" || canManageConnections);
+}

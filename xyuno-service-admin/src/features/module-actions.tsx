@@ -52,6 +52,11 @@ export function ModuleActions({id,row:r,data,onSaved}:{id:string;row?:RecordValu
   else if(tech){
     if(id==='providers'&&!r)commands.push(...directProviders.map(p=>technical(id,undefined,p)))
     commands.push(technical(id,r))
+    if(id==='models' && root && r?.enabled === true && r.id !== 'qwen3.7-plus') {
+      const model=String(r.id)
+      commands.push({title:'下线模型',confirm:model,hint:'下线后，新请求无法调用此模型。已开始的调用继续处理，历史账单与用量记录保留。',
+        path:'/models/'+encodeURIComponent(model),patch:true,payload:()=>({enabled:false,revision:r.revision})})
+    }
   }
   if(!r&&['upstream','sync','licenses','applications','voices','devices','dealers'].includes(id))commands.push(sync('从上游拉取',{action:'pull'}))
   if(root&&r&&id==='licenses')commands.push({...op('activate','正式激活',sn),
@@ -99,7 +104,7 @@ export function ModuleActions({id,row:r,data,onSaved}:{id:string;row?:RecordValu
   }
   async function openCommand(c:Command) {
     const binding=id==='procurement'&&c.fields?.some(f=>f.key==='provider_id')
-    if((id!=='models'&&!binding)||!control){setCommand(c);return}
+    if(!c.fields?.some(f=>f.key==='provider_id')||!control){setCommand(c);return}
     setReading(true);setError('')
     try {
       const catalog=await control.request('/providers')

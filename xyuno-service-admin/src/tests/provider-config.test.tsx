@@ -1,3 +1,4 @@
+import '../../../xyuno-business-admin/src/tests/ui-controls'
 // @vitest-environment jsdom
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -52,7 +53,7 @@ it('binds the selected provider ID and excludes connections already owned by any
   })) }).mockResolvedValueOnce({ status: 'completed' })
   await act(async () => root.render(<ModuleActions id="procurement" row={current} data={accounts} onSaved={vi.fn()}/>))
   await click('绑定供应商连接')
-  const select = document.querySelector('select')!
+  const select = document.querySelector<HTMLSelectElement>('[data-slot=select-native]')!
   expect([...select.options].map(o => o.value)).toEqual(['', 'free-id'])
   expect(select.options[1].textContent).toContain('同名连接 · https://example.test/free-id')
   expect(select.validity.valueMissing).toBe(true)

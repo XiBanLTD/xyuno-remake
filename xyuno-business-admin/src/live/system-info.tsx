@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
+import { DeferredLoading } from "@xinyuzhou/admin-ui";
+import { useBillingRead } from "./billing-display";
 import { Button } from "@/components/ui/button";
-import { adminRequest, object, type Row, type Value } from "./api";
+import { object, type Value } from "./api";
 import { Panel } from "./components";
-import { useAdmin } from "./session";
+
 
 function enabled(value: Value | undefined) {
   return typeof value === "boolean" ? (value ? "已启用" : "未启用") : "未提供";
@@ -13,9 +14,9 @@ function Fields({ title, items }: { title: string; items: [string, string][] }) 
     <Panel title={title}>
       <dl className="divide-y">
         {items.map(([label, value]) => (
-          <div key={label} className="flex items-baseline justify-between gap-6 py-2 text-sm">
+          <div key={label} className="grid grid-cols-[min(40%,9rem)_minmax(0,1fr)] items-baseline gap-4 py-2 text-sm">
             <dt className="shrink-0 text-muted-foreground">{label}</dt>
-            <dd className="text-right">{value}</dd>
+            <dd className="min-w-0 break-words text-start">{value}</dd>
           </div>
         ))}
       </dl>
@@ -24,22 +25,8 @@ function Fields({ title, items }: { title: string; items: [string, string][] }) 
 }
 
 export function SystemInfo() {
-  const { token } = useAdmin();
-  const [version, setVersion] = useState(0);
-  const [data, setData] = useState<Row>();
-  const [error, setError] = useState("");
-  useEffect(() => {
-    let active = true;
-    setData(undefined);
-    setError("");
-    adminRequest(token, "product/overview").then(result => {
-      if (active) setData(object(result.capabilities));
-    }, reason => {
-      if (active) setError(reason.message);
-    });
-    return () => { active = false; };
-  }, [token, version]);
-
+  const {data: result, loading, error, refresh} = useBillingRead("product/overview");
+  const data = result && object(result.capabilities);
   const payments = object(data?.payments);
   const identity = object(data?.identity_verification);
   const mode = payments.mode === "sandbox" ? "沙箱" : payments.mode;
@@ -52,10 +39,10 @@ export function SystemInfo() {
             <h2 id="feature-status" className="text-lg font-semibold">功能状态</h2>
             <p className="text-sm text-muted-foreground">当前生效的功能与服务策略，只读。</p>
           </div>
-          <Button variant="outline" disabled={!data && !error} onClick={() => setVersion(v => v + 1)}>刷新</Button>
+          <Button variant="outline" disabled={loading} onClick={refresh}>刷新</Button>
         </div>
-        {error ? <p role="alert" className="text-destructive">{error}</p>
-          : !data ? <p role="status">正在读取功能状态…</p>
+        {error && <p role="alert" className="text-destructive">{error}</p>}
+        {!data ? !error && <DeferredLoading><p role="status">正在读取功能状态…</p></DeferredLoading>
           : !Object.keys(data).length ? <p>暂无功能状态</p>
           : <div className="grid items-start gap-4 lg:grid-cols-2">
             <Fields title="社交与账号" items={[

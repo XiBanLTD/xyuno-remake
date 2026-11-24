@@ -1,3 +1,4 @@
+import { ErrorRecovery } from "@xinyuzhou/admin-ui/admin";
 import { useEffect } from "react";
 import { useAdmin } from "@/live/session";
 import {
@@ -19,7 +20,6 @@ import { Workbench } from "@/live/workbench";
 import { WorkOrdersPage } from "@/live/workflows/orders";
 import { AccountsPage } from "@/live/accounts-page";
 import { BillingWalletPage } from "@/live/billing-wallet";
-import { ModelPricesPage } from "@/live/model-prices";
 import { DataStatisticsPage } from "@/live/data-statistics";
 import { ModelUsagePage } from "@/live/model-usage";
 import { SystemInfo } from "@/live/system-info";
@@ -105,7 +105,9 @@ const index = createRoute({
 const moduleRoute = createRoute({
   getParentRoute: () => root,
   path: "$module",
-  beforeLoad: ({ params }) => {
+  beforeLoad: ({ params, search }) => {
+    if (params.module === "prices" || params.module === "model-usage")
+      throw redirect({ to: "/$module", params: { module: "system-models" }, search, replace: true });
     if (params.module === "business-capabilities")
       throw redirect({ to: "/$module", params: { module: systemInfo.id }, search: {}, replace: true });
   },
@@ -114,11 +116,10 @@ const moduleRoute = createRoute({
 function ModulePage() {
   const { module: id } = useParams({ from: "/$module" });
   const search = root.useSearch();
-  if (id === "prices") return <ModelPricesPage />;
+  if (id === "system-models") return <ModelUsagePage key={id} />;
   if (id === "billing" && !search.usage_id && (search.view === "wallet" || search.account_id))
     return <BillingWalletPage />;
-  if (id === "model-usage" || id === "billing")
-    return <ModelUsagePage key={id} billing={id === "billing"} />;
+  if (id === "billing") return <ModelUsagePage key={id} billing />;
   if (!getModule(id)) return <h1>页面不存在</h1>;
   if (id === "invite-policy") {
     const tenant = typeof search.tenant_id === "string" ? search.tenant_id : "";
@@ -151,6 +152,7 @@ const signOut = createRoute({
   component: SignOut,
 });
 export const router = createRouter({
+  defaultErrorComponent: ErrorRecovery,
   routeTree: root.addChildren([index, moduleRoute, messages, signOut]),
   defaultPreload: "intent",
 });
