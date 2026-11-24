@@ -19,7 +19,7 @@ type RightDrawerProps = {
 export function RightDrawer({
   open, onClose, title, description, children, footer, themeClassName, dirty = false, busy = false,
 }: RightDrawerProps) {
-  const { requestClose, contentProps, confirmation } = useCloseGuard(onClose, dirty, busy, themeClassName)
+  const { requestClose, contentProps, confirmation } = useCloseGuard(onClose, open && dirty, open && busy, themeClassName)
 
   return (
     <Sheet open={open} onOpenChange={next => { if (!next) requestClose() }}>
@@ -34,7 +34,7 @@ export function RightDrawer({
           <SheetTitle className="text-lg">{title}</SheetTitle>
           <SheetDescription className={description ? undefined : 'sr-only'}>{description || title}</SheetDescription>
         </SheetHeader>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">{children}</div>
+        <div className="admin-form min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">{children}</div>
         <SheetFooter className="flex-row flex-wrap justify-end border-t px-4 py-3">
           <Button variant="outline" disabled={busy} onClick={requestClose}>关闭</Button>
           {footer}

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { cn } from '@/lib/utils'
@@ -14,13 +14,14 @@ type RightDrawerProps = {
   footerStart?: ReactNode
   themeClassName?: string
   dirty?: boolean
+  completed?: RefObject<boolean>
   busy?: boolean
 }
 
 export function RightDrawer({
-  open = true, onClose, title, description, children, footer, footerStart, themeClassName, dirty = false, busy = false,
+  open = true, onClose, title, description, children, footer, footerStart, themeClassName, dirty = false, busy = false, completed,
 }: RightDrawerProps) {
-  const { requestClose, contentProps, confirmation } = useCloseGuard(onClose, dirty, busy, themeClassName)
+  const { requestClose, contentProps, confirmation } = useCloseGuard(onClose, open && dirty, open && busy, themeClassName, completed)
 
   return (
     <Sheet open={open} onOpenChange={next => { if (!next) requestClose() }}>
@@ -35,7 +36,7 @@ export function RightDrawer({
           <SheetTitle className="text-lg">{title}</SheetTitle>
           <SheetDescription className={description ? undefined : 'sr-only'}>{description || title}</SheetDescription>
         </SheetHeader>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">{children}</div>
+        <div className="admin-form min-h-0 flex-1 overflow-y-auto overscroll-contain p-4">{children}</div>
         <SheetFooter className={cn("flex-row flex-wrap justify-end border-t px-4 py-3", footerStart && "max-[479px]:grid max-[479px]:grid-cols-2")}>
           {footerStart}
           <Button variant="outline" disabled={busy} onClick={requestClose}>关闭</Button>

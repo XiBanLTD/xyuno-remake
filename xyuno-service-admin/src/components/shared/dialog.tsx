@@ -24,14 +24,14 @@ export function Dialog({
   open = true, onClose, title, description, children, footer, closeLabel = '取消',
   themeClassName, wide = false, dirty = false, busy = false,
 }: DialogProps) {
-  const { requestClose, contentProps, confirmation } = useCloseGuard(onClose, dirty, busy, themeClassName)
+  const { requestClose, contentProps, confirmation } = useCloseGuard(onClose, open && dirty, open && busy, themeClassName)
 
   return (
     <DialogRoot open={open} onOpenChange={nextOpen => { if (!nextOpen) requestClose() }}>
       <DialogContent
         {...contentProps}
         closeDisabled={busy}
-        className={cn('max-h-[90dvh] overflow-y-auto text-card-foreground', wide && 'sm:max-w-2xl', themeClassName)}
+        className={cn('admin-form max-h-[90dvh] overflow-y-auto text-card-foreground', wide && 'sm:max-w-2xl', themeClassName)}
       >
         <DialogHeader className="pe-6 text-start">
           <DialogTitle>{title}</DialogTitle>
