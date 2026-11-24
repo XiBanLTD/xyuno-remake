@@ -1,0 +1,39 @@
+/* Opt in on configuration forms, never on search/filter groups. */
+.admin-form {
+  container: admin-form / inline-size;
+  min-width: 0;
+}
+
+.admin-form-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: .5rem 1rem;
+  min-width: 0;
+  font-size: .875rem;
+  line-height: 1.25rem;
+  text-align: start;
+}
+
+.admin-form-field > *,
+.admin-form-control {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.admin-form-field > :first-child {
+  overflow-wrap: anywhere;
+}
+
+/* 9rem label + 1rem gap leaves at least 14rem for the control.
+   Container width also handles narrow drawers on a large desktop. */
+@container admin-form (min-width: 24rem) {
+  .admin-form-field:not(.admin-form-field--stacked) {
+    grid-template-columns: var(--admin-form-label-width, 9rem) minmax(0, 1fr);
+  }
+
+  .admin-form-field:not(.admin-form-field--stacked) > :first-child {
+    padding-block: .5rem;
+    text-align: start;
+  }
+}

@@ -1,7 +1,11 @@
 import * as React from 'react'
 import { cn } from '@/lib/utils'
+import { FileInput } from '@xinyuzhou/admin-ui'
+import { Button } from './button'
 
 function Input({ className, type, ...props }: React.ComponentProps<'input'>) {
+  if (type === 'file') return <FileInput {...props} className={className}
+    renderButton={buttonProps => <Button variant="outline" {...buttonProps} />} />
   return (
     <input
       type={type}
