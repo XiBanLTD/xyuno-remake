@@ -6,9 +6,9 @@ interface Source {
 }
 export class CaseEnrichment {
     constructor(private readonly source:Source,private readonly sign?: (key:string)=>string|Promise<string>) {}
-    async load(domain:CaseDomain,ids:string[],tenant:string|null) {
+    async load(domain:CaseDomain,ids:string[],tenant:string|null,includePreviews=true) {
         const results:LiveCaseFields[]=await this.source.accounts(domain,ids,tenant);
-        if(domain!=='review') return results;
+        if(domain!=='review' || !includePreviews) return results;
         const byId=new Map(results.map(item=> { item.review_assets={}; return [item.id,item]; }));
         if(!this.sign || !results.length) return results;
         const previews=await this.source.previews([...byId.keys()],tenant);
