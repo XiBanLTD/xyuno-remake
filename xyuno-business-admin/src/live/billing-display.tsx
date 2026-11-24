@@ -1,6 +1,6 @@
 import { Badge as StatusBadge } from "@/components/shared/ui";
 import { MetricLabel } from "./metric-help";
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { adminRequest, decimal, object, str, type Row } from "./api";
 import { useAdmin } from "./session";
 
@@ -8,6 +8,7 @@ export const channels: Record<string, string> = {
   qwen: "阿里云百炼",
   deepseek: "DeepSeek 官方",
   lingxin: "阿里灵芯",
+  kimi: "Kimi（月之暗面）",
   unknown: "渠道未记录",
 };
 export const modes: Record<string, string> = {
@@ -23,6 +24,7 @@ export const states: Record<string, string> = {
   pending_usage: "待补用量",
   pending_reconcile: "结果待核对",
 };
+export const ledgerKinds:Record<string,string> = {credit:"入账",debit:"扣款",adjust:"积分调整",reserve:"预留",settle:"结算",release:"释放"};
 export const channelName = (channel: unknown) => channels[str(channel)] || channels.unknown;
 export const credits = (value: unknown) =>
   value == null ? "—" : decimal(value).replace(/\.?0+$/, "") || "0";
@@ -85,12 +87,14 @@ export function Facts({ entries }: { entries: [string, ReactNode][] }) {
 export function useBillingRead(path: string) {
   const { token } = useAdmin();
   const [version, setVersion] = useState(0);
+  const refresh = useCallback(() => setVersion(n => n + 1), []);
   const [result, setResult] = useState<{
     path: string;
     token: string;
     version: number;
     data?: Row;
     error?: string;
+    code?: string;
   }>();
   useEffect(() => {
     if (!path) return;
@@ -100,18 +104,24 @@ export function useBillingRead(path: string) {
         if (active) setResult({ path, token, version, data });
       })
       .catch((error) => {
-        if (active) setResult({ path, token, version, error: error.message });
+        if (active) setResult(previous => ({
+          path, token, version, error: error.message, code: error.code,
+          data: previous?.path === path && previous.token === token &&
+            (!error.status || error.status >= 500 || error.status === 429) ? previous.data : undefined,
+        }));
       });
     return () => {
       active = false;
     };
   }, [path, token, version]);
   const current =
-    result?.path === path && result.token === token && result.version === version ? result : undefined;
+    result?.path === path && result.token === token ? result : undefined;
   return {
+    replace: (data: Row) => setResult({ path, token, version, data }),
     data: current?.data,
-    error: current?.error,
-    loading: !!path && !current,
-    refresh: () => setVersion((n) => n + 1),
+    error: current?.version === version ? current.error : undefined,
+    code: current?.version === version ? current.code : undefined,
+    loading: !!path && current?.version !== version,
+    refresh,
   };
 }

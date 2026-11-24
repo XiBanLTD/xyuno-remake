@@ -19,6 +19,8 @@ export class BillingService {
     entries(account: Account, { client, ...options }: {
         client?: Database | PoolClient;
         limit?: number;
+        sort?: string;
+        kinds?:string;
         cursor?: unknown;
     } = {}) { return legacyAsync(() => this.service.entries(account, options, this.repository(client))); }
     adjust(account: Account, { client, ...options }: BillingAdjustment & {

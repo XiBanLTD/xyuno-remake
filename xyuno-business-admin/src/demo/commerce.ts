@@ -1,3 +1,4 @@
+import { demoSort } from "./report-sort";
 import {operationPage} from './operation-sort'
 import {demoAccountId,demoWallet} from './credit-wallet'
 import {ensureSupportOrder,createCreditOrder,creditReceipt} from './workflows'
@@ -82,7 +83,7 @@ export function demoCommerce(ctx:DemoContext):Row|undefined{
     const {account,wallet,history}=demoWallet(ctx,query.get('account_id') || '');
     const executions = new URLSearchParams(query);
     executions.set('cursor',query.get('execution_cursor') || '');
-    return {account:{id:account.id,tenant_id:account.tenant_id,display:account.display},can_grant:account.product_status==='active',wallet,ledger:page(history,query),executions:page(t['model-usage'].filter(row=>row.account_id===account.id),executions)}
+    return {account:{id:account.id,tenant_id:account.tenant_id,display:account.display},can_grant:account.product_status==='active',wallet,ledger:page(demoSort(history.filter(row=>!query.get('ledger_kinds') || query.get('ledger_kinds')!.split(',').includes(str(row.kind))),query.get('ledger_sort')),query),executions:page(demoSort(t['model-usage'].filter(row=>row.account_id===account.id && ['status','channel'].every(k=>!query.get('execution_'+k) || query.get('execution_'+k)!.split(',').includes(str(row[k])))),query.get('execution_sort')),executions)}
   }
   if(name==='tickets'&&id){
     const row=mustFind(items,id)
@@ -116,6 +117,16 @@ export function demoCommerce(ctx:DemoContext):Row|undefined{
         ? row.status==='pending' && Date.parse(String(row.available_at))<=Date.now() : value===(row.review_status??row.status))) return false
       return ['tenant_id','account_id','model','user_id','channel','request_id','kind'].every(k=>!query.get(k)||(k==='channel' ? query.get(k)!.split(',').includes(str(row[k])) : query.get(k)===row[k]))
     })
+    if(name==='model-usage') {
+      const names = new Map(customers(ctx.db).map(account => [account.id, account]));
+      const keyword = (query.get('user_name') || '').trim().toLowerCase();
+      const matches = result.flatMap(row => {
+        const account = names.get(row.account_id);
+        const name = account?.tenant_id === row.tenant_id ? str(object(account?.display).name).trim() : '';
+        return name.toLowerCase().includes(keyword) ? [{...row,user_name:name || row.user_id}] : [];
+      });
+      return page(demoSort(matches,query.get('sort')),query);
+    }
     return {...operationPage(name,result,query),...(name==='prices'?{routes:items.map(r=>({model:r.model,enabled:true,channel:'lingxin'}))}:{})}
   }
   if(name==='publications'&&action==='stats'&&method==='GET'){mustFind(items,id);return {views:18,likes:4,copies:2,conversations:3}}

@@ -159,6 +159,32 @@ test('pilot tenant uses priced Qwen and DeepSeek routes alongside the legacy Lin
   const second = await call('GET',base + '?limit=1&cursor=' + first.next_cursor,undefined,dealer);
   assert.ok(BigInt(first.items[0].id) > BigInt(second.items[0].id));
 
+  assert.equal(other[0].user_name, 'alice', 'an unlinked bill keeps its UID as the display fallback');
+  await db.query("UPDATE accounts SET display=jsonb_build_object('name','Team_A%') WHERE tenant_id='tenant-a' AND upstream_user_id='alice'");
+  await db.query("INSERT INTO accounts(id,tenant_id,upstream_user_id,display) VALUES('pilot-namesake','tenant-b','alice',jsonb_build_object('name','Team_A%')) ON CONFLICT(tenant_id,upstream_user_id) DO UPDATE SET display=EXCLUDED.display");
+  const byName = base + '?user_name=' + encodeURIComponent('m_a%');
+  const matches = (await call('GET',byName,undefined,root)).items;
+  assert.deepEqual([...new Set(matches.map(row=>row.tenant_id))].sort(), ['tenant-a','tenant-b']);
+  assert.ok(matches.every(row=>row.user_name === 'Team_A%'));
+  assert.ok((await call('GET',byName,undefined,dealer)).items.every(row=>row.tenant_id === 'tenant-a'));
+  assert.deepEqual((await call('GET',base+'?user_name='+encodeURIComponent('Team%'),undefined,root)).items, []);
+  await db.query("UPDATE accounts SET display=jsonb_build_object('name','Zed') WHERE tenant_id='tenant-b' AND upstream_user_id='alice'");
+
+  // Compare each paged order to its complete result. Repeated user/request values span tenants.
+  for (const field of ['user_name','tenant_id','user_id','request_id','created_at']) {
+    for (const direction of ['asc','desc']) {
+      const sorted = base + '?sort=' + field + ':' + direction;
+      const full = (await call('GET',sorted + '&limit=100',undefined,root)).items;
+      const page = await call('GET',sorted + '&limit=1',undefined,root);
+      const next = await call('GET',sorted + '&limit=1&cursor=' + page.next_cursor,undefined,root);
+      assert.deepEqual([page.items[0].id,next.items[0].id],full.slice(0,2).map(row=>row.id));
+      for (let index = 1; index < full.length; index++) {
+        const a = full[index-1][field], b = full[index][field];
+        assert.ok(direction === 'asc' ? a <= b : a >= b);
+      }
+    }
+  }
+
   await t.test('procurement account reconciles two keys, balance failures and duplicate daily bills',async t => {
     const id='contract-a', prefix='/admin/v1/procurement/'+id+'/';
     const keyCalls=[];
@@ -284,6 +310,35 @@ test('pilot tenant uses priced Qwen and DeepSeek routes alongside the legacy Lin
         assert.ok((await call('GET',base+'?channel=deepseek',undefined,dealer)).items.some(r=>r.model==='purchase-test-1'));
         const alice=(await db.query("SELECT id FROM accounts WHERE tenant_id='tenant-a' AND upstream_user_id='alice'")).rows[0];
         const wallet=await call('GET','/admin/v1/product/billing?account_id='+alice.id+'&limit=100',undefined,dealer);
+        for (const [kind,field,key,param] of [['executions','charged','execution_sort','execution_cursor'],['ledger','amount','ledger_sort','cursor']]) {
+          const path='/admin/v1/product/billing?account_id='+alice.id+'&limit=1&'+key+'='+field+':asc';
+          const first=(await call('GET',path,undefined,dealer))[kind];
+          const second=(await call('GET',path+'&'+param+'='+first.next_cursor,undefined,dealer))[kind];
+          assert.ok(first.next_cursor && first.items[0].id !== second.items[0].id);
+          assert.equal(Number(first.items[0][field]),Math.min(...wallet[kind].items.map(r=>Number(r[field]))));
+          await call('GET',path.replace(':asc',':desc')+'&'+param+'='+first.next_cursor,undefined,{...dealer,status:400});
+        }
+        const facets='channel=qwen,lingxin&status=settled,released';
+        const matches = row=>['qwen','lingxin'].includes(row.channel) && ['settled','released'].includes(row.status);
+        const scoped=await call('GET',base+'?'+facets+'&limit=100',undefined,dealer);
+        assert.ok(scoped.items.length>1 && scoped.items.every(matches));
+        const modelSummary=await call('GET',base+'/summary?'+facets,undefined,dealer);
+        assert.equal(Number(modelSummary.model.request_count),scoped.items.length);
+        const walletPath='/admin/v1/product/billing?account_id='+alice.id+'&execution_channel=qwen,lingxin&execution_status=settled,released&ledger_kinds=credit,settle';
+        for(const extra of ['', '&execution_sort=charged:desc&ledger_sort=amount:asc']) {
+          const selected=await call('GET',walletPath+'&limit=1'+extra,undefined,dealer);
+          assert.ok(matches(selected.executions.items[0]));
+          assert.ok(['credit','settle'].includes(selected.ledger.items[0].kind));
+          assert.ok(selected.executions.next_cursor && selected.ledger.next_cursor);
+          const next=await call('GET',walletPath+'&limit=1'+extra+'&execution_cursor='+selected.executions.next_cursor+'&cursor='+selected.ledger.next_cursor,undefined,dealer);
+          assert.ok(matches(next.executions.items[0]) && next.executions.items[0].id!==selected.executions.items[0].id);
+          assert.ok(['credit','settle'].includes(next.ledger.items[0].kind) && next.ledger.items[0].id!==selected.ledger.items[0].id);
+        }
+        const ordered=base+'?limit=1&sort=prompt_tokens:desc';
+        const firstUsage=await call('GET',ordered,undefined,dealer);
+        const nextUsage=await call('GET',ordered+'&cursor='+firstUsage.next_cursor,undefined,dealer);
+        assert.ok(firstUsage.next_cursor && firstUsage.items[0].id !== nextUsage.items[0].id);
+        assert.ok(firstUsage.items[0].usage.prompt_tokens >= (nextUsage.items[0].usage?.prompt_tokens ?? 0));
         const execution=wallet.executions.items.find(x=>x.request_id===requestId);
         assert.equal(execution.usage_id,filtered.items[0].id);
         assert.equal(execution.channel,'qwen');

@@ -26,6 +26,7 @@ interface LegacyBilling {
     entries(account: BillingAccount, options: {
         client: PoolClient;
         limit: number;
+        kinds?:string;
         cursor?: string;
     }): Promise<unknown>;
     prices(options: {

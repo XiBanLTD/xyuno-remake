@@ -1,3 +1,5 @@
+import type { ListSort } from '../../business/list-sort.js';
+import { orderedSql } from '../list-sort.js';
 import { accounts } from '../schema/tables.js';
 import { withOrm } from '../orm.js';
 import { migrateConnection } from '../migrations/runner.js';
@@ -32,9 +34,17 @@ export class PgBillingRepository implements BillingRepository {
     async wallet(owner: BillingOwner) { return (await this.run<{
         value: BillingWallet;
     }>(statement(`SELECT ${this.schema}.wallet_view($1,$2) value`, owner))).rows[0].value; }
-    async entries(owner: BillingOwner, cursor: unknown, limit: number) { return (await this.run<{
+    async entries(owner: BillingOwner, cursor: unknown, limit: number, order?: ListSort,kinds='') {
+        if (order) {
+            const parts = orderedSql(order,sql`e.${sql.identifier(order.field)}`,sql`e.id`);
+            const result = await this.run<{value:BillingValue}>(sql`SELECT to_jsonb(e) || jsonb_build_object('sort_value',${parts.value},'sort_id',e.id::text) AS value
+                FROM ${sql.identifier(this.schema)}.entries e WHERE tenant_id=${owner[0]} AND user_id=${owner[1]} AND (${kinds}='' OR kind=ANY(string_to_array(${kinds},','))) AND ${parts.seek}
+                ORDER BY ${sql.join(parts.keys,sql`, `)} LIMIT ${limit}`);
+            return result.rows.map(row=>row.value);
+        }
+        return (await this.run<{
         value: BillingValue;
-    }>(statement(`SELECT to_jsonb(e) value FROM ${this.schema}.entries e WHERE tenant_id=$1 AND user_id=$2 AND ($3::bigint IS NULL OR id<$3::bigint) ORDER BY id DESC LIMIT $4`, [...owner, cursor, limit]))).rows.map(row => row.value); }
+    }>(statement(`SELECT to_jsonb(e) value FROM ${this.schema}.entries e WHERE tenant_id=$1 AND user_id=$2 AND ($3::bigint IS NULL OR id<$3::bigint) AND ($5='' OR kind=ANY(string_to_array($5,','))) ORDER BY id DESC LIMIT $4`, [...owner, cursor, limit,kinds]))).rows.map(row => row.value); }
     async adjust(owner: BillingOwner, operation: unknown, amount: number, reason: unknown, metadata: string) { return outcome((await this.run<{
         value: BillingValue;
     }>(statement(`SELECT ${this.schema}.adjust($1,$2,$3,$4::bigint,$5,$6::jsonb) value`, [...owner, operation, amount, reason, metadata]))).rows[0].value); }

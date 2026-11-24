@@ -136,13 +136,14 @@ export class PgAdminOperationsRepository implements M.AdminOperationsRepository 
         const predicates: SQL[] = [sql`r.kind='reserve'`];
         if (filter.tenant) predicates.push(sql`r.tenant_id=${filter.tenant}`);
         if (filter.user) predicates.push(sql`e.user_id=${filter.user}`);
+        if (filter.userName) predicates.push(sql`strpos(lower(a.display->>'name'), lower(${filter.userName})) > 0`);
         if (filter.model) predicates.push(sql`e.model=${filter.model}`);
         if (filter.request) predicates.push(sql`e.request_id=${filter.request}`);
-        if (filter.channel) predicates.push(sql`${executionChannel}=${filter.channel}`);
-        if (filter.status) predicates.push(sql`e.status=${filter.status}`);
+        if (filter.channel) predicates.push(sql`${executionChannel}=ANY(string_to_array(${filter.channel},','))`);
+        if (filter.status) predicates.push(sql`e.status=ANY(string_to_array(${filter.status},','))`);
         if (filter.dateFrom) predicates.push(sql`e.created_at >= (${filter.dateFrom}::date::timestamp AT TIME ZONE 'Asia/Shanghai')`);
         if (filter.dateTo) predicates.push(sql`e.created_at < ((${filter.dateTo}::date+1)::timestamp AT TIME ZONE 'Asia/Shanghai')`);
-        if (filter.cursor) predicates.push(sql`r.id<${filter.cursor}::bigint`);
+        if (!filter.order && filter.cursor) predicates.push(sql`r.id<${filter.cursor}::bigint`);
         if (filter.entry) predicates.push(sql`r.id=${filter.entry}::bigint`);
         // Reserve and finish use unique owner-scoped operation IDs. Released is the
         // unused portion returned to available balance, including capped settlements.
@@ -151,7 +152,8 @@ export class PgAdminOperationsRepository implements M.AdminOperationsRepository 
                 'held_change',l.held_change::text,'created_at',l.created_at) ORDER BY l.id)
              FROM ${schema}.entries l WHERE l.tenant_id=e.tenant_id AND l.user_id=e.user_id
                AND l.operation_id IN (r.operation_id,'finish:'||e.request_id)) AS ledger` : sql``;
-        return this.run<M.AdminId>(sql`SELECT r.id::text AS id,e.request_id,e.tenant_id,e.user_id,e.model,e.status,
+        const source = sql`SELECT r.id::text AS id,e.request_id,e.tenant_id,e.user_id,
+            COALESCE(NULLIF(btrim(a.display->>'name'),''),e.user_id) AS user_name,e.model,e.status,
             e.purpose,e.created_at,e.reserved,e.charged,e.input_characters,e.output_characters,
             ${executionChannel} AS channel,e.price->>'mode' AS mode,
             CASE WHEN NOT integrity.conflict THEN obs.display_usage END AS usage,integrity.conflict AS usage_conflict,p.error_code,
@@ -163,7 +165,16 @@ export class PgAdminOperationsRepository implements M.AdminOperationsRepository 
             LEFT JOIN gateway_token_observations g ON g.account_id=a.id AND g.request_id=e.request_id
             ${tokenEvidence(true)}
             ${executionPurchase}
-            WHERE ${sql.join(predicates, sql` AND `)} ORDER BY r.id DESC LIMIT ${filter.limit}`);
+            WHERE ${sql.join(predicates, sql` AND `)}`;
+        if (filter.order) return this.sortedExecutions(source, filter.order, filter.limit);
+        return this.run<M.AdminId>(sql`${source} ORDER BY r.id DESC LIMIT ${filter.limit}`);
+    }
+    private sortedExecutions(source: SQL, order: ListSort, limit: number) {
+        const key = order.field === 'prompt_tokens' || order.field === 'completion_tokens'
+            ? sql`(u.usage->>${order.field}::text)::numeric` : sql`u.${sql.identifier(order.field)}`;
+        const parts = orderedSql(order,key,sql`u.id`);
+        return this.run<M.AdminId>(sql`SELECT u.*, ${parts.value} AS sort_value FROM (${source}) u
+            WHERE ${parts.seek} ORDER BY ${sql.join(parts.keys,sql`, `)} LIMIT ${limit}`);
     }
     async legacyGrantReceipt(actor:string,operation:string,auditId:string) {
         const {rows}=await this.run<{resource_id:string;tenant_id:string;result:M.AdminResult}>(sql`SELECT o.resource_id,o.tenant_id,r.result
@@ -189,10 +200,10 @@ export class PgAdminOperationsRepository implements M.AdminOperationsRepository 
         user: string,
         cursor: string,
         limit: number
-    ]) {
+    ],order?: ListSort,status='',channel='') {
         const schema=sql.identifier(this.billingSchema());
         const [tenant,user,cursor,limit]=values;
-        return this.run<M.AdminId>(sql`SELECT e.request_id AS id,e.request_id,e.model,e.purpose,e.parent_request_id,e.status,
+        const source = sql`SELECT e.request_id AS id,e.request_id,e.model,e.purpose,e.parent_request_id,e.status,
             e.reserved,e.charged,e.input_characters,e.output_characters,CASE WHEN NOT integrity.conflict THEN obs.display_usage END AS usage,integrity.conflict AS usage_conflict,e.cost_microcredits,e.capped,e.reason,e.created_at,e.updated_at,
             ${executionChannel} AS channel,e.price->>'mode' AS mode,r.id::text AS usage_id
             FROM ${schema}.executions e
@@ -203,8 +214,10 @@ export class PgAdminOperationsRepository implements M.AdminOperationsRepository 
             ${executionPurchase}
             LEFT JOIN ${schema}.entries r ON r.tenant_id=e.tenant_id AND r.user_id=e.user_id
                 AND r.kind='reserve' AND r.operation_id='reserve:'||e.request_id
-            WHERE e.tenant_id=${tenant} AND e.user_id=${user} AND e.request_id>${cursor}
-            ORDER BY e.request_id LIMIT ${limit}`);
+            WHERE e.tenant_id=${tenant} AND e.user_id=${user} AND (${status}='' OR e.status=ANY(string_to_array(${status},',')))
+                AND (${channel}='' OR ${executionChannel}=ANY(string_to_array(${channel},','))) `;
+        if (order) return this.sortedExecutions(source,order,limit);
+        return this.run<M.AdminId>(sql`${source} AND e.request_id>${cursor} ORDER BY e.request_id LIMIT ${limit}`);
     }
     tickets(values: [
         tenant: string | null,

@@ -1,5 +1,7 @@
 import {accountCreditGrantPath,handleCreditOrder,legacyCreditReceipt,mayGrantAccountCredit} from './account-credit-grant.js';
+import {billingSelection} from '../billing/list-order.js';
 import {operationFilters,selected} from './operation-filters.js';
+import { executionFields, usageFields, orderedPage } from '../billing/list-order.js';
 import {operationSortFields} from '@xinyuzhou/contracts/operation-sort';
 import {readListSort,sortedPage,sortCursor,type ListSort} from '../list-sort.js';
 import { billingDay, readStatistics, statisticsPath } from './data-statistics.js';
@@ -11,7 +13,7 @@ import { fields, text, requireValue, BusinessError } from '../rules.js';
 import { id, bool, enumValue, positive, nonnegative, pagination, page, json } from './values.js';
 import { validateCardBudget } from '../works/service.js';
 import { imageIds } from '../assets/images.js';
-import type { AdminActor, AdminResource, AdminOwned, AdminScope, AdminAsset, AdminPreview, AdminResult, AdminHandleRequest, AdminReadRequest, AdminWriteRequest, AdminUnitOfWork } from '../ports/product-operations-admin.js';
+import type { AdminBillingAccount, AdminActor, AdminResource, AdminOwned, AdminScope, AdminAsset, AdminPreview, AdminResult, AdminHandleRequest, AdminReadRequest, AdminWriteRequest, AdminUnitOfWork } from '../ports/product-operations-admin.js';
 function required<T>(value: T | undefined): T { requireValue(value, 'not_found', '内容不存在或无权访问。', 'missing'); return value; }
 export function operator(actor: AdminActor) {
     requireValue(actor &&
@@ -207,28 +209,34 @@ export class ProductAdminOperations {
             requireValue(!tenant || !requestedTenant || requestedTenant === tenant, 'permission_denied', '只能查看本租户用量。', 'forbidden');
             const detail = path === '/billing/request';
             const entry = detail ? text(query.usage_id, 'usage_id', 19, true) : '';
-            for (const value of [entry, cursor].filter(Boolean))
+            const order = !detail ? readListSort('model-usage',query.sort,cursor,usageFields) : undefined;
+            for (const value of [entry, order ? '' : cursor].filter(Boolean))
                 requireValue(/^[1-9]\d{0,18}$/.test(value) && BigInt(value) <= 9223372036854775807n, 'invalid_pagination', '流水标识无效。');
             await c.requireBilling();
             const dateFrom = billingDay(query.date_from), dateTo = billingDay(query.date_to);
             requireValue(!dateFrom || !dateTo || dateFrom <= dateTo, 'invalid_date', '开始日期不能晚于结束日期。');
             const result = await c.repository.modelUsage({
-                dateFrom, dateTo, request: text(query.request_id || '', 'request_id', 180),
-                channel: enumValue(query.channel || '', ['', 'qwen', 'deepseek', 'lingxin', 'unknown'], 'channel'),
-                status: enumValue(query.status || '', ['', 'reserved', 'settled', 'released', 'pending_usage', 'pending_reconcile'], 'status'),
+                userName: text((query.user_name || '').trim(), 'user_name', 200),
+                order, dateFrom, dateTo, request: text(query.request_id || '', 'request_id', 180),
+                channel: billingSelection(query.channel,'channel'),
+                status: billingSelection(query.status,'status'),
                 tenant: tenant || requestedTenant || null, user: text(query.user_id || '', 'user_id', 180),
                 model: text(query.model || '', 'model', 200), cursor, entry, limit: detail ? 1 : limit + 1,
             });
-            return detail ? required(result.rows[0]) : page(result.rows, limit);
+            return detail ? required(result.rows[0]) : order ? orderedPage(result.rows,limit,order) : page(result.rows, limit);
         }
         if (parts[0] === 'billing') {
             const account = await required((await c.repository.billingAccount([text(query.account_id, 'account_id', 120, true), tenant])).rows[0]);
             const billing = await c.requireBilling();
-            const executionCursor = text(query.execution_cursor || '', 'execution_cursor', 180);
+            const executionCursor = query.execution_cursor || '';
+            const order = readListSort('wallet-executions',query.execution_sort,executionCursor,executionFields);
+            if (!order) text(executionCursor,'execution_cursor',180);
             requireValue(account.upstream_user_id, 'billing_unavailable', '该账号尚未绑定计费资源。', 'conflict');
             const wallet = await billing.wallet(account, {});
             const ledger = await billing.entries(account, {
                 limit,
+                kinds: query.ledger_kinds || undefined,
+                sort: query.ledger_sort || undefined,
                 cursor: cursor || undefined,
             });
             const rows = (await c.repository.executions([
@@ -236,7 +244,7 @@ export class ProductAdminOperations {
                 account.upstream_user_id,
                 executionCursor,
                 limit + 1,
-            ])).rows;
+            ],order,billingSelection(query.execution_status,'status'),billingSelection(query.execution_channel,'channel'))).rows;
             return {
                 account: {
                     id: account.id,
@@ -247,7 +255,7 @@ export class ProductAdminOperations {
                 can_grant:mayGrantAccountCredit(actor) && account.product_status==='active',
                 wallet,
                 ledger,
-                executions: page(rows, limit),
+                executions: order ? orderedPage(rows,limit,order) : page(rows, limit),
             };
         }
         if (path === '/invite-policy/records') {

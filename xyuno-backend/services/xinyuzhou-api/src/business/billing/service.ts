@@ -1,3 +1,6 @@
+import {billingSelection} from './list-order.js';
+import { readListSort } from '../list-sort.js';
+import { ledgerFields, orderedPage } from './list-order.js';
 import { BusinessError, fields, requireValue, text } from '../rules.js';
 import type { BillingAccount, BillingOwner, BillingRepository, BillingAdjustment, BillingOutcome, BillingUnit } from '../ports/billing.js';
 export const BILLING_MAX = 9000000000000000;
@@ -19,14 +22,22 @@ export class BillingUseCase {
         const c = client || this.unit.read;
         return c.wallet(await this.owner(account, c));
     }
-    async entries(account: BillingAccount | null | undefined, { limit = 50, cursor }: {
+    async entries(account: BillingAccount | null | undefined, { limit = 50, cursor, sort, kinds }: {
         limit?: number;
+        sort?: string;
+        kinds?:string;
         cursor?: unknown;
     } = {}, client?: BillingRepository) {
         requireValue(Number.isSafeInteger(limit) && limit >= 1 && limit <= 100, 'invalid_pagination', '分页大小应为1至100。');
-        requireValue(cursor === undefined || /^\d{1,18}$/.test(String(cursor)), 'invalid_pagination', '无效游标。');
+        const order = readListSort('wallet-ledger',sort,String(cursor ?? ''),ledgerFields);
+        if (order?.after) {
+            const id = order.after.id;
+            requireValue(/^\d{1,19}$/.test(id) && BigInt(id) <= 9223372036854775807n, 'invalid_pagination', '无效账本游标。');
+        }
+        requireValue(order || cursor === undefined || /^\d{1,18}$/.test(String(cursor)), 'invalid_pagination', '无效游标。');
         const c = client || this.unit.read;
-        const rows = await c.entries(await this.owner(account, c), cursor ?? null, limit + 1);
+        const rows = await c.entries(await this.owner(account, c), cursor ?? null, limit + 1, order,billingSelection(kinds,'kind'));
+        if (order) return { ...orderedPage(rows,limit,order), has_more: rows.length > limit };
         const items = rows.slice(0, limit);
         return { items, has_more: rows.length > limit, next_cursor: rows.length > limit ? String(items.at(-1)!.id) : null };
     }

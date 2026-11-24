@@ -115,7 +115,9 @@ export interface AdminWriteRequest {
 export interface AdminBilling {
     wallet(account: AdminBillingAccount, options: Record<string, never>): Promise<unknown>;
     entries(account: AdminBillingAccount, options: {
+        sort?: string;
         limit: number;
+        kinds?:string;
         cursor?: string;
     }): Promise<unknown>;
     prices(options: Record<string, never>): Promise<AdminResult>;
@@ -163,7 +165,8 @@ export interface AdminScope {
         changeAccountStatus(actor: AdminActor, target: {
             id: string;
             tenant_id: string;
-                }, status: string, reason: unknown): Promise<unknown>;
+            product_status: string;
+        }, status: string, reason: unknown): Promise<unknown>;
         invitePolicy(tenant: string): Promise<AdminResult>;
         capabilities(): AdminResult;
         adminCatalog(input: Omit<AdminWriteRequest, 'path'> & {
@@ -250,6 +253,8 @@ export interface AdminOperationsRepository {
     }>;
     billingRoutes(tenant: string | null): Promise<{rows: {model: string; channel: string; enabled: boolean}[]}>;
     modelUsage(filter: {
+        userName: string;
+        order?: ListSort;
         tenant: string | null; user: string; model: string; cursor: string; entry: string; limit: number;
         request: string; channel: string; status: string; dateFrom: string; dateTo: string;
     }): Promise<{ rows: AdminId[] }>;
@@ -266,7 +271,7 @@ export interface AdminOperationsRepository {
         user: string,
         cursor: string,
         limit: number
-    ]): Promise<{
+    ], order?: ListSort,status?:string,channel?:string): Promise<{
         rows: AdminId[];
     }>;
     tickets(values: [
@@ -375,7 +380,8 @@ export interface AdminOperationsRepository {
         rows: {
             id: string;
             tenant_id: string;
-                }[];
+            product_status: string;
+        }[];
     }>;
     hideReportedVersion(reportId:string, targetId:string, targetType:'post'|'comment'):Promise<boolean>;
     pendingPublicationReview(publicationId:string):Promise<string|null>;
