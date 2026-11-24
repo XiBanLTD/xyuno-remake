@@ -83,7 +83,7 @@ export function DashboardTrend({ items, fields, periodField, seriesLabels, units
                   dot={items.length === 1} isAnimationActive={false} />;
           })}
           {selected && <ReferenceLine x={pinned} stroke="var(--foreground)" strokeDasharray="3 3" />}
-          <PeriodTargets periods={periods} onPick={setPinned} />
+          <PeriodTargets periods={periods} onPick={period => setPinned(current => current === period ? "" : period)} />
         </Chart>
       </ResponsiveContainer>
     </div>

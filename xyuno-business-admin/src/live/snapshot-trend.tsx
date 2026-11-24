@@ -65,7 +65,7 @@ export function SnapshotTrend({points, label, unit, hourly, linked, compare, com
             {showCurrent && <Area type="linear" dataKey="current" name={"本期" + label} dot={{r:2}} stroke="var(--chart-1)"
               fill="var(--chart-1)" fillOpacity={0.06} strokeWidth={2} isAnimationActive={false}/>}
             {selected && <ReferenceLine x={selected.time} stroke="var(--foreground)" strokeDasharray="3 3"/>}
-            <PeriodTargets periods={[...byTime.keys()]} onPick={setPinned}/>
+            <PeriodTargets periods={[...byTime.keys()]} onPick={time => setPinned(current => current === time ? "" : time)}/>
           </AreaChart>
         </ResponsiveContainer>
       </div>

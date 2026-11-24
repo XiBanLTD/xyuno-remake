@@ -44,6 +44,15 @@ test.each([false,true])("data marks and keyboard-selectable time report the actu
   expect(host.querySelector("dl")?.textContent).toBe("日活0 人");
 });
 
+test("clicking the pinned period again clears the detail", async () => {
+  await act(async () => root.render(<DashboardTrend items={[{day:"2026-11-16",dau:3},{day:"2026-11-17",dau:5}]}
+    periodField="day" fields={["dau"]} seriesLabels={{dau:"日活"}} units="人" description="日活" />));
+  const target = host.querySelectorAll('svg rect[cursor="pointer"]')[1];
+  await act(async () => {target.dispatchEvent(new MouseEvent("click", {bubbles:true}));});
+  expect(host.querySelector("dl")?.textContent).toBe("日活5 人");
+  await act(async () => {target.dispatchEvent(new MouseEvent("click", {bubbles:true}));});
+  expect(host.querySelector("dl")).toBeNull();
+});
 test("large values keep thousands separators in the selected period detail", async () => {
   await act(async () => root.render(<DashboardTrend items={[{day:"2026-11-16",calls:48620}]} periodField="day"
     fields={["calls"]} seriesLabels={{calls:"调用"}} units="次" description="调用次数" />));
