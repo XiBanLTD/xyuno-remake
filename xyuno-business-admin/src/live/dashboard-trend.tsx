@@ -14,6 +14,8 @@ function periodLabel(value: string) {
   return Number.isFinite(stamp) ? shanghaiTime.format(stamp) : value;
 }
 
+const count = (value: unknown) => Number(value).toLocaleString();
+
 function seriesColor(index: number) {
   // Keep the theme's five base colours; distinguish additional feature series by mixing neighbours.
   const base = `var(--chart-${(index % 5) + 1})`;
@@ -74,16 +76,17 @@ export function DashboardTrend({ items, fields, periodField, seriesLabels, units
       <ResponsiveContainer minWidth={0} initialDimension={{width:400,height:240}}>
         <Chart data={items} accessibilityLayer={false}>
           <XAxis dataKey={periodField} minTickGap={24} tickFormatter={periodLabel} tick={{fill:"var(--muted-foreground)",fontSize:11}} />
-          <YAxis allowDecimals={false} width={40} tick={{fill:"var(--muted-foreground)",fontSize:11}} />
+          <YAxis allowDecimals={false} width="auto" tickFormatter={count} tick={{fill:"var(--muted-foreground)",fontSize:11}} />
           <Tooltip isAnimationActive={false} labelFormatter={label => periodLabel(str(label))}
             wrapperStyle={{pointerEvents:"none", zIndex:2}} contentStyle={{background:"var(--popover)",color:"var(--popover-foreground)",borderColor:"var(--border)",fontSize:12}}
-            itemSorter={entry => fields.indexOf(String(entry.dataKey))} />
+            itemSorter={entry => fields.indexOf(String(entry.dataKey))}
+            formatter={(value, name, entry) => [count(value) + " " + unit(String(entry.dataKey)), name]} />
           {fields.map((field, i) => {
             if (!visible.includes(field)) return null;
             const name = seriesLabels[field] || field;
             return bar
-              ? <Bar key={field} dataKey={field} name={name} unit={unit(field)} fill={seriesColor(i)} isAnimationActive={false} />
-              : <Line key={field} dataKey={field} name={name} unit={unit(field)} stroke={seriesColor(i)} strokeWidth={2}
+              ? <Bar key={field} dataKey={field} name={name} fill={seriesColor(i)} isAnimationActive={false} />
+              : <Line key={field} dataKey={field} name={name} stroke={seriesColor(i)} strokeWidth={2}
                   strokeDasharray={i >= 10 ? "2 3" : i >= 5 ? "6 3" : undefined}
                   dot={items.length === 1} isAnimationActive={false} />;
           })}
@@ -102,7 +105,7 @@ export function DashboardTrend({ items, fields, periodField, seriesLabels, units
     {selected && <dl aria-live="polite" className="flex flex-wrap gap-x-4 gap-y-2 rounded-md bg-muted px-3 py-2 text-sm">
       {visible.map(field => <div key={field} className="flex gap-1.5">
         <dt className="text-muted-foreground">{seriesLabels[field] || field}</dt>
-        <dd className="tabular-nums">{selected[field] == null ? "无记录" : str(selected[field]) + " " + unit(field)}</dd>
+        <dd className="tabular-nums">{selected[field] == null ? "无记录" : count(selected[field]) + " " + unit(field)}</dd>
       </div>)}
     </dl>}
   </div>;

@@ -44,6 +44,12 @@ test.each([false,true])("data marks and keyboard-selectable time report the actu
   expect(host.querySelector("dl")?.textContent).toBe("日活0 人");
 });
 
+test("large values keep thousands separators in the selected period detail", async () => {
+  await act(async () => root.render(<DashboardTrend items={[{day:"2026-11-16",calls:48620}]} periodField="day"
+    fields={["calls"]} seriesLabels={{calls:"调用"}} units="次" description="调用次数" />));
+  await chooseSelect(host.querySelector('[role="combobox"]')!, "2026-11-16");
+  expect(host.querySelector("dl")?.textContent).toBe("调用48,620 次");
+});
 test("sparse feature aggregates show zero calls only inside reported buckets", () => {
   expect(featureTrendSeries([
     {bucket:"2026-11-16",feature:"b",calls:4}, {bucket:"2026-11-18",feature:"a",calls:2},

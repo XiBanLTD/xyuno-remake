@@ -18,7 +18,8 @@ export function MetricSparkline({ label, series }: { label: string; series: Seri
       <ResponsiveContainer width="100%" height="100%" minWidth={0} initialDimension={{width: 80, height: 38}}>
         <LineChart data={points} accessibilityLayer={false} margin={{left:4, right:4, top:5, bottom:5}}>
           <XAxis hide type="number" dataKey="time" domain={periods ? [0, 1] : ["dataMin", "dataMax"]} />
-          <YAxis hide domain={["dataMin", "dataMax"]} />
+          {/* Two-point period comparisons start at zero so the slope reflects the relative change. */}
+          <YAxis hide domain={periods ? [0, "dataMax"] : ["dataMin", "dataMax"]} />
           <Line dataKey="value" type="linear" stroke="var(--chart-1)" strokeWidth={1.75}
             dot={periods || samples === 1 ? {r: 2.3, fill:"var(--chart-1)", strokeWidth:0} : false}
             activeDot={false} isAnimationActive={false} />

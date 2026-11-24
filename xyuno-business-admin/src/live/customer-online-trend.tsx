@@ -47,7 +47,7 @@ export function CustomerOnlineTrend({ days }: { days: Row[] }) {
           <XAxis type="number" scale="time" dataKey="time" ticks={dates} minTickGap={32}
             domain={only ? [dates[0] - dayMs / 2, dates[0] + dayMs / 2] : ["dataMin","dataMax"]}
             tickFormatter={n=>fullDate(n).slice(5)} tick={{fontSize:11,fill:"var(--muted-foreground)"}} tickLine={false} />
-          <YAxis domain={[0, "auto"]} width={54} tickFormatter={axisLabel} tickLine={false} axisLine={false}
+          <YAxis domain={[0, "auto"]} width="auto" tickFormatter={axisLabel} tickLine={false} axisLine={false}
             tick={{fontSize:11,fill:"var(--muted-foreground)"}} />
           <Tooltip isAnimationActive={false} labelFormatter={n=>fullDate(Number(n))}
             formatter={value=>[durationLabel(Number(value)), "在线时长"]}

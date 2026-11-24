@@ -50,10 +50,10 @@ export function SnapshotTrend({points, label, unit, hourly, linked, compare, com
       <div className="board-trend" aria-hidden="true">
         <ResponsiveContainer width="100%" height="100%" minWidth={0}>
           <AreaChart key={linked ? "linked" : "independent"} data={points} accessibilityLayer={false}
-            syncId={linked ? "online-snapshots" : undefined} syncMethod="value" margin={{left:-20,right:14,top:5,bottom:0}}>
+            syncId={linked ? "online-snapshots" : undefined} syncMethod="value" margin={{left:0,right:14,top:5,bottom:0}}>
             <CartesianGrid vertical={false} strokeDasharray="3 5" stroke="var(--border)" />
             <XAxis dataKey="time" minTickGap={38} tickFormatter={format} tick={{fontSize:11,fill:"var(--muted-foreground)"}} axisLine={false} tickLine={false} />
-            <YAxis allowDecimals={false} tick={{fontSize:11,fill:"var(--muted-foreground)"}} axisLine={false} tickLine={false} />
+            <YAxis allowDecimals={false} width="auto" tickFormatter={n => Number(n).toLocaleString()} tick={{fontSize:11,fill:"var(--muted-foreground)"}} axisLine={false} tickLine={false} />
             <Tooltip filterNull={false} isAnimationActive={false} wrapperStyle={{pointerEvents:"none",zIndex:5}}
               content={({active,label: time}) => {
                 const point = active && byTime.get(String(time));
