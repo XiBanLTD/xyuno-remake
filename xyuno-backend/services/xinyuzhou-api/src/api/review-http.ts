@@ -25,7 +25,7 @@ type Actor = AdminRequest['actor'] & { permissions?: unknown; capabilities?: unk
 // Forward only grants enforced by Client actions.
 function delegatedGrants(value:unknown):string[]|undefined {
     if(!Array.isArray(value)) return;
-    const grants=['product.push_weight.write','product.account.suspend'].filter(grant=>value.includes(grant));
+    const grants=['product.push_weight.write','product.account.suspend','product.account.sk.manage'].filter(grant=>value.includes(grant));
     return grants.length?grants:undefined;
 }
 function delegate(actor: Actor, path: string) {
@@ -136,6 +136,7 @@ export function adminListener(token: string, handle: (input: AdminRequest) => Pr
         try {
             const url = new URL(req.url, 'http://internal');
             const path = externalPath(url.pathname, req.method);
+            if (/^\/admin\/v1\/product\/accounts\/[^/]+\/sk\/?$/.test(path)) res.setHeader('Cache-Control','private, no-store');
             url.pathname = path;
             const actor = delegatedActor(req.get('X-Review-Actor'), path);
             const replayOnly = req.get('X-Case-Replay-Only')==='1';

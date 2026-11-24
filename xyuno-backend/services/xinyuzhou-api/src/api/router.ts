@@ -177,6 +177,19 @@ export function createApiRouter(dependencies: ApiDependencies, dispatchAdmin = c
             throw new BusinessError(503, 'database_unavailable', '服务暂时无法处理请求，请稍后重试。');
         }
         if (url.pathname.startsWith('/api/v1/auth/')) {
+            if (url.pathname === '/api/v1/auth/rotate-sk') {
+                requireValue(req.method === 'POST', 'method_not_allowed', '此认证操作需要 POST。', 405);
+                requireValue(email, 'email_auth_unavailable', '邮箱认证服务暂不可用。', 503);
+                const session = await sessions.read(req, { write: true });
+                requireValue(!session.support_only && session.credential !== null, 'resource_not_granted', '当前会话不能刷新 SK。', 403);
+                fields(body, []);
+                const operation = req.headers['idempotency-key'];
+                requireValue(typeof operation === 'string' && /^[A-Za-z0-9_.:-]{8,160}$/.test(operation), 'idempotency_key_required', '缺少刷新操作标识。');
+                const result = await email.rotateSk(session.account_id, session.digest, operation);
+                sessions.revoke(session.digest);
+                sessions.cookie(res, '', 0);
+                return result;
+            }
             const session = await sessions.handle(req, url, body, res);
             if (session !== undefined)
                 return session;
