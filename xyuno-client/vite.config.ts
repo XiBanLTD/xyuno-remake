@@ -8,7 +8,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: { '@': fileURLToPath(new URL('../xyuno-business-admin/src', import.meta.url)) },
-    dedupe: ['react', 'react-dom', '@radix-ui/react-dialog', '@radix-ui/react-alert-dialog','@radix-ui/react-popover','tailwind-merge'],
+    dedupe: ['@radix-ui/react-select', '@radix-ui/react-checkbox', 'lucide-react', 'react', 'react-dom', 'sonner', '@tanstack/react-router', '@radix-ui/react-dialog', '@radix-ui/react-alert-dialog','@radix-ui/react-popover','tailwind-merge'],
   },
   server: { host: '127.0.0.1', port: 18083, strictPort: true },
 })

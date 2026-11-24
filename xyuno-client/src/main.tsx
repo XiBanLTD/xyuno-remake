@@ -31,10 +31,7 @@ function App() {
     <nav aria-label="主导航" className="flex w-full gap-2 border-t pt-3 sm:w-auto sm:border-0 sm:pt-0">{navigation.map(([route,label])=><a key={route} className="nav-item" aria-current={selected===route?'page':undefined} href={'#'+route}>{label}</a>)}</nav>
   </div></header>
   <main key={page+':'+(store.user?.id||'guest')} className="mx-auto grid max-w-6xl gap-5 px-4 py-6 sm:px-6 sm:py-9">
-    {page==='myCreation'?<Studio store={store} go={go}/>:accountPages.has(page)?<AccountPage page={page} store={store} go={next=>{
-      const target=sessionStorage.getItem('xyuno-demo-return')
-      if(page==='login'&&next==='profile'&&target){sessionStorage.removeItem('xyuno-demo-return');go(target)}else go(next)
-    }}/>:['discover','shelf','novelDetail','cardDetail'].includes(page)?<Discover page={page} id={id} store={store} go={go}/>:<section><h1>未找到页面</h1><a href="#discover">返回发现</a></section>}
+    {page==='myCreation'?<Studio store={store} go={go}/>:accountPages.has(page)?<AccountPage page={page} store={store} go={go}/>:['discover','shelf','novelDetail','cardDetail'].includes(page)?<Discover page={page} id={id} store={store} go={go}/>:<section><h1>未找到页面</h1><a href="#discover">返回发现</a></section>}
   </main>
   {confirm&&<GuardedDialog title="重置本机演示？" description="所有演示账号、个人资料、草稿和收藏将恢复到初始状态。" onClose={()=>setConfirm(false)} footer={<Button onClick={()=>{store.reset();sessionStorage.removeItem('xyuno-demo-return');setConfirm(false);go('discover')}}>确认重置</Button>}><span/></GuardedDialog>}</>
 }

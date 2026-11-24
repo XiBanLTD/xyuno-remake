@@ -1,3 +1,5 @@
+import { SelectControl } from '@xinyuzhou/admin-ui'
+import { Checkbox } from '@/components/ui/checkbox'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -23,7 +25,7 @@ const legalText = {
 type Legal = keyof typeof legalText
 
 function Field({label, children}: {label: string; children: ReactNode}) {
-  return <label className="grid gap-2 text-sm font-medium"><span>{label}</span>{children}</label>
+  return <label className="admin-form-field font-medium"><span>{label}</span><span className="admin-form-control grid gap-1.5">{children}</span></label>
 }
 function Problem({text}: {text: string}) {
   return text ? <p role="alert" className="text-sm text-destructive">{text}</p> : null
@@ -87,9 +89,15 @@ function AuthForm({page, store, go}: AccountProps) {
     try {
       if (forgot) { await store.resetPassword(address, password); setDone(true) }
       else {
-        if (register) await store.register(address, password, name.trim())
-        else await store.login(address, password)
-        go('profile')
+        if (register) {
+          await store.register(address, password, name.trim())
+          go('profile')
+        } else {
+          await store.login(address, password)
+          const target = sessionStorage.getItem('xyuno-demo-return')
+          sessionStorage.removeItem('xyuno-demo-return')
+          go(target || 'discover')
+        }
       }
     } catch (e) { setError(errorText(e)) }
     finally { setBusy(false) }
@@ -98,7 +106,7 @@ function AuthForm({page, store, go}: AccountProps) {
   return <Card className="mx-auto w-full max-w-md">
     <CardHeader><CardTitle className="text-2xl">{title}</CardTitle><CardDescription>本机演示账号，请使用专用演示口令。</CardDescription></CardHeader>
     <CardContent>{done ? <div className="space-y-4"><p role="status">密码已重设，可以使用新密码登录。</p><Button onClick={() => go('login')}>返回登录</Button></div> :
-      <form onSubmit={submit} className="grid gap-4">
+      <form onSubmit={submit} className="admin-form grid gap-4">
         <fieldset disabled={busy} className="grid gap-4">
           <Field label={register ? 'QQ 邮箱' : '邮箱'}><Input type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)}/></Field>
           {(register || forgot) && <>
@@ -111,14 +119,14 @@ function AuthForm({page, store, go}: AccountProps) {
           <Field label={forgot ? '新密码' : '密码'}><Input type="password" autoComplete={register || forgot ? 'new-password' : 'current-password'} required minLength={register || forgot ? 8 : 1} maxLength={128} value={password} onChange={e => setPassword(e.target.value)}/></Field>
           {(register || forgot) && <Field label="确认密码"><Input type="password" autoComplete="new-password" required value={confirm} onChange={e => setConfirm(e.target.value)}/></Field>}
           {register && <>
-            <Field label="注册方式"><select aria-label="注册方式" className="h-9 rounded-md border bg-background px-3" value={mode} onChange={e => {setMode(e.target.value as typeof mode); setInvite('')}}>
-              <option value="invite">内测邀请码</option><option value="xhs">小红书号</option></select></Field>
+            <Field label="注册方式"><SelectControl aria-label="注册方式" className="h-9 rounded-md border bg-background px-3" value={mode} onValueChange={e => {setMode(e as typeof mode); setInvite('')}}>
+              <option value="invite">内测邀请码</option><option value="xhs">小红书号</option></SelectControl></Field>
             <Field label={mode === 'invite' ? '内测邀请码' : '小红书号'}><Input required placeholder={mode === 'invite' ? '演示邀请码 XYUNO' : '6–15 位'} value={invite} onChange={e => setInvite(e.target.value)}/></Field>
           </>}
           {!forgot && <>
             <div className="flex flex-wrap gap-2">{(Object.keys(legalText) as Legal[]).map(doc => <Button key={doc} type="button" size="sm" variant="link" onClick={() => setLegal(doc)}>{doc}{read.includes(doc) ? '（已读）' : ''}</Button>)}</div>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" disabled={read.length !== 2} checked={accepted} onChange={e => setAccepted(e.target.checked)}/>同意用户协议和隐私政策</label>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={adult} onChange={e => setAdult(e.target.checked)}/>我已年满 18 周岁</label>
+            <label className="admin-form-field"><span>同意用户协议和隐私政策</span><span className="admin-form-control flex min-h-9 items-center"><Checkbox  disabled={read.length !== 2} checked={accepted} onCheckedChange={e => setAccepted((e === true))}/></span></label>
+            <label className="admin-form-field"><span>我已年满 18 周岁</span><span className="admin-form-control flex min-h-9 items-center"><Checkbox  checked={adult} onCheckedChange={e => setAdult((e === true))}/></span></label>
           </>}
           <Problem text={error}/>
           <Button type="submit">{busy ? '处理中…' : register ? '注册' : forgot ? '重设密码' : '登录'}</Button>
@@ -223,8 +231,8 @@ function ProfileDrawer({panel, user, store, close}: {panel: Panel; user: User; s
         </div>)}
         <Button variant="outline" onClick={() => setPersonas(items => [...items,{id:crypto.randomUUID(),name:'',description:''}])}>添加面具</Button></>}
       {panel === 'internalProfile' && <>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!preferences.extractProfile} onChange={e => setPreferences({...preferences,extractProfile:e.target.checked})}/>允许整理画像候选</label>
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={preferences.allowProfile} onChange={e => setPreferences({...preferences,allowProfile:e.target.checked})}/>在对话中使用已确认画像</label>
+        <label className="admin-form-field"><span>允许整理画像候选</span><span className="admin-form-control flex min-h-9 items-center"><Checkbox  checked={!!preferences.extractProfile} onCheckedChange={e => setPreferences({...preferences,extractProfile:(e === true)})}/></span></label>
+        <label className="admin-form-field"><span>在对话中使用已确认画像</span><span className="admin-form-control flex min-h-9 items-center"><Checkbox  checked={preferences.allowProfile} onCheckedChange={e => setPreferences({...preferences,allowProfile:(e === true)})}/></span></label>
         {!facts.length && <p className="text-sm text-muted-foreground">还没有画像条目。</p>}
         {facts.map((fact,i) => <div key={fact.id} className="grid gap-2 rounded-lg border p-4">
           <span className="text-xs text-muted-foreground">{{pending:'待确认',confirmed:'已确认',disabled:'已停用'}[fact.status]}</span>
@@ -235,8 +243,8 @@ function ProfileDrawer({panel, user, store, close}: {panel: Panel; user: User; s
             <Button variant="outline" size="sm" onClick={() => setFacts(items => items.filter(item => item.id !== fact.id))}>移除此条</Button>
           </div></div>)}
         <Button variant="outline" onClick={() => setFacts(items => [...items, {id:crypto.randomUUID(),text:'',status:'confirmed'}])}>添加画像条目</Button></>}
-      {panel === 'settings' && <><Field label="界面主题"><select aria-label="界面主题" className="h-9 rounded-md border bg-background px-3" value={preferences.theme} onChange={e => setPreferences({...preferences,theme:e.target.value})}>
-        <option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></Field></>}
+      {panel === 'settings' && <><Field label="界面主题"><SelectControl aria-label="界面主题" className="h-9 rounded-md border bg-background px-3" value={preferences.theme} onValueChange={e => setPreferences({...preferences,theme:e})}>
+        <option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></SelectControl></Field></>}
       <Problem text={error}/>
     </div>
   </RightDrawer>
