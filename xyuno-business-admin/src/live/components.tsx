@@ -1,17 +1,6 @@
 import { MetricHelp } from "./metric-help";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { useBlocker } from "@tanstack/react-router";
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogCancel,
-  AlertDialogAction,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -360,6 +349,7 @@ export function Choice({
   label: caption,
   disabled = false,
   inline = false,
+  formField = false,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -367,16 +357,17 @@ export function Choice({
   label: string;
   disabled?: boolean;
   inline?: boolean;
+  formField?: boolean;
 }) {
   return (
-    <label className={inline ? "min-w-0 flex-[1_1_8.5rem] text-sm" : "grid gap-2 text-sm"}>
-      <span className={inline ? "sr-only" : undefined}>{caption}</span>
+    <label className={inline ? "inline-flex min-w-0 max-w-full text-sm" : formField ? "admin-form-field" : "grid gap-2 text-sm"}>
+      <span className={inline ? "sr-only" : formField ? "font-medium" : undefined}>{caption}</span>
       <Select
         value={value || "__all"}
         onValueChange={(v) => onChange(v === "__all" ? "" : v)}
         disabled={disabled}
       >
-        <SelectTrigger className={inline ? "w-full gap-1.5 data-[size=default]:h-10" : "w-full"} aria-label={inline ? caption : undefined}>
+        <SelectTrigger size={inline ? "sm" : "default"} className={inline ? "max-w-full gap-1.5 px-2 *:data-[slot=select-value]:max-w-44" : "w-full"} aria-label={inline ? caption : undefined}>
           {inline && <span aria-hidden="true" className="text-muted-foreground">{caption}</span>}
           <SelectValue />
         </SelectTrigger>
@@ -395,7 +386,6 @@ export function ActionDialog({
   spec,
   children,
   drawer = false,
-  inlineLabels = false,
   onClose,
   onSaved,
 }: {
@@ -406,12 +396,8 @@ export function ActionDialog({
   onClose: () => void;
   onSaved: (result: Row) => void;
 }) {
-  const fieldRowClass = inlineLabels
-    ? "grid grid-cols-[5em_minmax(0,1fr)] items-baseline gap-x-2 gap-y-2 text-sm"
-    : "grid gap-2 text-sm";
-  const caption = (label: string) => <span className={inlineLabels ? "text-end font-medium" : undefined}>
-    {label}{inlineLabels && <span aria-hidden="true">：</span>}
-  </span>;
+  const fieldRowClass = "admin-form-field";
+  const caption = (label: string) => <span className="font-medium">{label}</span>;
   const Container = drawer ? RightDrawer : GuardedDialog;
   const { token } = useAdmin();
   const [value, setValue] = useState(spec.initial),
@@ -434,23 +420,6 @@ export function ActionDialog({
   };
   const dirty = signature(value) !== signature(spec.initial);
   const finished = useRef(false);
-  const blocker = useBlocker({
-    shouldBlockFn: () => !finished.current && (locked || dirty),
-    enableBeforeUnload: () => !finished.current && (locked || dirty),
-    withResolver: true,
-  });
-  useEffect(() => {
-    if (blocker.status === "blocked" && locked) blocker.reset();
-  }, [blocker, locked]);
-  useEffect(() => {
-    if (!locked) return;
-    const prevent = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = "";
-    };
-    window.addEventListener("beforeunload", prevent);
-    return () => window.removeEventListener("beforeunload", prevent);
-  }, [locked]);
   async function submit() {
     if (active.current || processingAvatar || (spec.requireChange && !dirty && !unknown)) return;
     active.current = true;
@@ -516,6 +485,7 @@ export function ActionDialog({
         }
         dirty={dirty}
         busy={locked}
+        completed={finished}
         onClose={onClose}
         footer={
           <>
@@ -537,7 +507,7 @@ export function ActionDialog({
       >
         <form
           id="live-action"
-          className="grid gap-4"
+          className="admin-form grid gap-4"
           onSubmit={(e) => {
             e.preventDefault();
             void submit();
@@ -547,18 +517,19 @@ export function ActionDialog({
             <div key={f.key}>
               {f.type === "select" ? (
                 <Choice
+                  formField
                   label={f.label}
                   value={value[f.key]}
                   options={f.options || []}
                   disabled={locked || f.disabled}
                   onChange={(v) => {
-                    setValue({ ...value, [f.key]: v });
+                    setValue(f.selectValues ? f.selectValues(v, value) : { ...value, [f.key]: v });
                     setConfirmed(false);
                   }}
                 />
               ) : f.type === "avatar" ? (
-                <div className={fieldRowClass}>
-                  <label className={inlineLabels ? "text-end" : undefined} htmlFor="account-avatar">{caption(f.label)}</label>
+                <div className="admin-form-field">
+                  <label htmlFor="account-avatar">{caption(f.label)}</label>
                   <div className="grid min-w-0 gap-2">
                     {value[f.key] && <img src={value[f.key]} alt="当前头像" referrerPolicy="no-referrer" className="size-14 rounded-full object-cover" />}
                     <Input id="account-avatar" type="file" accept="image/png,image/jpeg,image/gif,image/webp" disabled={locked}
@@ -585,26 +556,28 @@ export function ActionDialog({
               ) : f.type === "checkbox" ? (
                 <label
                   htmlFor={`live-action-${f.key}`}
-                  className={inlineLabels ? fieldRowClass : "inline-flex min-h-7 items-center gap-2.5 text-sm"}
+                  className={fieldRowClass}
                 >
-                  {inlineLabels && caption(f.label)}
-                  <Checkbox
-                    id={`live-action-${f.key}`}
-                    className="rounded"
-                    checked={value[f.key] === "true"}
-                    disabled={locked || f.disabled}
-                    onCheckedChange={(checked) => {
-                      setValue({ ...value, [f.key]: String(checked === true) });
-                      setConfirmed(false);
-                    }}
-                  />
-                  {!inlineLabels && f.label}
+                  <span className="font-medium">{caption(f.label)}</span>
+                  <span className="admin-form-control flex min-h-9 items-center">
+                    <Checkbox
+                      id={`live-action-${f.key}`}
+                      className="rounded"
+                      checked={value[f.key] === "true"}
+                      disabled={locked || f.disabled}
+                      onCheckedChange={(checked) => {
+                        setValue({ ...value, [f.key]: String(checked === true) });
+                        setConfirmed(false);
+                      }}
+                    />
+                  </span>
                 </label>
               ) : (
                 <label className={fieldRowClass}>
-                  {caption(f.label)}
+                  <span className="font-medium">{caption(f.label)}</span>
                   {f.type === "textarea" ? (
                     <Textarea
+                      placeholder={f.placeholder}
                       maxLength={f.maxLength}
                       value={value[f.key] || ""}
                       disabled={locked || f.disabled}
@@ -672,24 +645,6 @@ export function ActionDialog({
         </form>
         {children}
       </Container>
-      <AlertDialog open={blocker.status === "blocked" && !locked}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>放弃未保存的修改？</AlertDialogTitle>
-            <AlertDialogDescription>
-              有未保存的修改，关闭后将放弃这些修改。
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel onClick={() => blocker.reset?.()}>
-              继续编辑
-            </AlertDialogCancel>
-            <AlertDialogAction onClick={() => blocker.proceed?.()}>
-              放弃修改
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </>
   );
 }

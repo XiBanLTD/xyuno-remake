@@ -12,4 +12,6 @@ export { FilterField } from "./filter-field";
 export { useColumnWidths } from "./column-widths";
 export { SortHead } from "./sort-head";
 export { PagePicker, useNumberedPaging } from "./page-picker";
+export { ProviderIcon } from "./icons/provider-icon";
+
 export { DeferredLoading } from "./deferred-loading";
