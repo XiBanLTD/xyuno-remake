@@ -47,7 +47,9 @@ export function ConfigDrawer({ open, onClose, onCloseAutoFocus }: {
 
   return (
     <Sheet open={open} onOpenChange={next => { if (!next && !saving) onClose() }}>
-      <SheetContent className='flex flex-col' onCloseAutoFocus={onCloseAutoFocus}>
+      <SheetContent className='flex flex-col' closeDisabled={saving} onCloseAutoFocus={onCloseAutoFocus}
+        onEscapeKeyDown={event => { if (saving) event.preventDefault() }}
+        onPointerDownOutside={event => { if (saving) event.preventDefault() }}>
         <SheetHeader className='pb-0 text-start'>
           <SheetTitle>设置</SheetTitle>
           <SheetDescription>
