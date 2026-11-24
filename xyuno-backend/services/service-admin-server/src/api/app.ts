@@ -1,3 +1,5 @@
+import type { ServiceConnections } from '../business/service-connections.js';
+import { ConnectionError } from '../business/connection-profiles.js';
 import type { AdminAuthService } from '../business/admin-auth.js';
 import { handleAdminAuth } from './admin-auth.js';
 import express from 'express';
@@ -48,6 +50,7 @@ export interface CatalogReads {
     app(actor: Principal, sn: string, code: string): Promise<unknown>;
 }
 export interface ManagementReads {
+    serviceConnections?: ServiceConnections;
     adminAuth?: AdminAuthService;
     authTrustedProxies?: readonly string[];
     inspection?: InspectionService;
@@ -133,6 +136,21 @@ export function createManagementApp(bootstrap: BootstrapService, cleaner: Public
             }
             const path = req.url.split(/[?#]/)[0];
             const query = legacyQuery(req.url);
+            if (path === '/api/service-connections' || path?.startsWith('/api/service-connections/')) {
+                if (actor.role !== 'superadmin' || !req.headers.authorization?.startsWith('Bearer ams-')) {
+                    await reads.serviceConnections?.denied(actor.id,req.method);
+                    throw new ManagementFailure('forbidden','通信配置仅供已登录的平台超级管理员访问。');
+                }
+                const service=reads.serviceConnections;
+                if (!service) throw new ConnectionError(503,'EXECUTOR_UNAVAILABLE','尚未登记通信配置目录。');
+                const route=path.slice('/api/service-connections'.length).split('/').filter(Boolean);
+                const key=req.headers['idempotency-key'];
+                const value=req.method==='GET'
+                    ? await service.read(actor.id,route,new URLSearchParams([...query]),key)
+                    : await service.write(actor.id,route,await readJsonBody(req,65536),key);
+                send(200,value,true);
+                return;
+            }
             if (req.method === 'GET') {
                 if ((path === '/api/developer/guide' || path === '/guide.html') && reads.guide !== undefined) {
                     if (actor.role !== 'superadmin') throw new RequestFailure(403, '架构文档仅供超级管理员查看。');
@@ -269,6 +287,9 @@ export function createManagementApp(bootstrap: BootstrapService, cleaner: Public
             send(503, { error: { message: '此管理接口尚未迁移，请继续使用原管理服务。' } });
         }
         catch (error) {
+            if (error instanceof ConnectionError) {
+                send(error.status,{error:{code:error.code,message:error.message,...error.context}}); return;
+            }
             if (error instanceof UpstreamManagementError) {
                 send(502, { error: { message: '云端查询失败，请稍后刷新。', code: error.code, request_id: error.requestId } }); return;
             }

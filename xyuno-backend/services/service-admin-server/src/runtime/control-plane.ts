@@ -100,7 +100,7 @@ export function createControlPlane(pool: Pool, config: ControlPlaneConfiguration
             auditRange: new AuditRangeService(new PgAndSqliteAuditRangeRepository(pool, inspectionDb)),
             database: new DatabaseInspectionService(new ReadonlyDatabaseInspectionRepository(pool, inspectionDb)),
         };
-        const ready = (async () => { await journal.initialize(); await synchronization.recover(); await voiceRepository.initialize(); await voices.recover(); await previewServices.initialize(); await business.initialize(); voices.startCleanup(); previewServices.startCleanup(); })();
+        const ready = (async () => { await platform.registration.initialize(); await journal.initialize(); await synchronization.recover(); await voiceRepository.initialize(); await voices.recover(); await previewServices.initialize(); await business.initialize(); voices.startCleanup(); previewServices.startCleanup(); })();
         // The caller awaits this before listening; also mark handled for construction errors.
         void ready.catch(() => {});
         return { reads, ready, async close() {

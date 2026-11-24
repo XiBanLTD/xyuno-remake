@@ -14,6 +14,7 @@ import { AuditPage } from "@/features/audit-page";
 import { Workspace } from "@/features/workspace";
 import { Shell } from "./shell";
 import { canAccessModule, modules, type Module } from "./modules";
+import { CommunicationPage } from "@/features/communication/page";
 import { ModulePage } from "@/features/module-page";
 const searchKeys = [
   "app",
@@ -61,6 +62,7 @@ function Page() {
 function ServiceModule({ module: m }: { module: Module }) {
   const id = m.id;
   if (id === "admin-users") return <AdminUsers />;
+  if (id === "service-connections") return <CommunicationPage />;
   if (id === "audit") return <AuditPage />;
   if (["overview", "dashboard"].includes(id))
     return <Workspace key={id} dashboard={id === "dashboard"} />;

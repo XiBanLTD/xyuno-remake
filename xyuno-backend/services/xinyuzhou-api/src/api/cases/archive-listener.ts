@@ -31,6 +31,7 @@ export function caseListener(token:string,receive:(event:CaseArchiveEvent)=>Prom
         }
         next();
     });
+    app.post('/internal/v1/communication-check', (_req,res)=>res.set('Cache-Control','no-store').json({code:'ok',data:{service:'business-admin',protocol:'mtls-proxy-v1'},message:'成功'}));
     app.post('/internal/v1/case-events',express.json({limit:'32mb'}),async(req,res)=>{
         validate(req.body); await receive(req.body); res.json({code:'ok',data:{event_id:req.body.event_id},message:'成功'});
     });

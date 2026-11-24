@@ -2,6 +2,8 @@
 
 Python 管理后端的 Bun + Express + TypeScript + Drizzle 重写。当前为**只读迁移批次，尚不能替换旧管理服务**；没有 Python 转发或假成功接口。原 C++ 与独立 `upstream_adapter.py` 未改，两个 admin 前端也未在本批实现。
 
+通信配置、独立控制进程和隔离验证见[Service Admin 通信配置接入](SERVICE_CONNECTIONS.md)。
+
 ## 已实现
 
 原管理服务清单共 31 个 API 方法/路径，本批实现其中 6 个 GET：

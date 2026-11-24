@@ -8,6 +8,8 @@
     "check": "tsc --noEmit",
     "build": "tsc -p tsconfig.build.json",
     "test": "bun test tests",
+    "connection-control": "bun build src/runtime/connection-control-main.ts --target=node --packages=external --outfile=dist/connection-control.mjs && node dist/connection-control.mjs",
+    "migrate:service-connections": "bun run src/runtime/connection-migration.ts",
     "admin-auth": "bun run src/runtime/admin-auth-main.ts",
     "start": "bun run src/runtime/main.ts",
     "package": "bun run ../../scripts/package-server.ts service-admin-server"

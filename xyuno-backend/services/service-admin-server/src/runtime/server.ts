@@ -1,3 +1,4 @@
+import { configuredConnections, type ConnectionControlOptions } from './connection-control.js';
 import { AdminAuthService } from '../business/admin-auth.js';
 import { PgAuthRepository } from '../data/admin-auth.js';
 import { configuredAdminSms } from '../infrastructure/admin-sms.js';
@@ -27,6 +28,7 @@ import { createManagementApp, type ManagementReads } from '../api/app.js';
 import { createXinyuzhouServer, type ServerOptions } from 'xinyuzhou-api/runtime/server';
 import { ownsHttpPath } from 'xinyuzhou-api/api/route-policy';
 export interface ManagementServerOptions {
+    serviceConnections?: ConnectionControlOptions;
     control?: ControlPlaneConfiguration;
     /** Explicit Node technical configuration. No fallback to production secrets. */
     technical?: Omit<ServerOptions, 'role'> & { config: NonNullable<ServerOptions['config']> };
@@ -82,6 +84,7 @@ export function createManagementServer(options: ManagementServerOptions) {
     const cleaner = new LegacyResponseCleaner([options.rootToken, ...options.secrets]);
     let control: ReturnType<typeof createControlPlane> | undefined;
     try {
+        if (options.serviceConnections) reads.serviceConnections = configuredConnections(pool, options.serviceConnections);
         if (options.control) { control = createControlPlane(pool, options.control, cleaner); Object.assign(reads, control.reads); }
     } catch (error) { void pool.end(); snapshots?.close(); throw error; }
     const management = createManagementApp(bootstrap, cleaner, reads);
