@@ -25,7 +25,8 @@ export class ReadonlyDatabaseInspectionRepository implements DatabaseInspectionR
                 page: async (table, filter, offset, limit, includeTotal) => {
                     const where = filter.field && filter.value ? ` WHERE LOWER(CAST(${quoted(filter.field)} AS TEXT)) LIKE LOWER(?) ESCAPE '!'` : '';
                     const count = includeTotal ? ',count(*) OVER() AS _matched_rows' : '';
-                    const records = this.upstream.query(`SELECT ${table.columns.map(quoted).join(',')}${count} FROM ${quoted(table.id)}${where} ORDER BY ${table.order.map(quoted).join(',')} LIMIT ? OFFSET ?`).all(...(where ? [escapeLike(filter.value)] : []), limit, offset);
+                    const order = [...(table.sort ? [quoted(table.sort.field) + ' ' + table.sort.direction + ' NULLS LAST'] : []), ...table.order.map(quoted)];
+                    const records = this.upstream.query(`SELECT ${table.columns.map(quoted).join(',')}${count} FROM ${quoted(table.id)}${where} ORDER BY ${order.join(',')} LIMIT ? OFFSET ?`).all(...(where ? [escapeLike(filter.value)] : []), limit, offset);
                     return inspectionPage(records, offset, includeTotal);
                 },
             });
@@ -40,7 +41,8 @@ export class ReadonlyDatabaseInspectionRepository implements DatabaseInspectionR
                     const name = sql`${sql.identifier(table.id.startsWith('gw_') ? 'public' : 'platform')}.${sql.identifier(table.id)}`;
                     const where = filter.field && filter.value ? sql` WHERE LOWER(CAST(${sql.identifier(filter.field)} AS TEXT)) LIKE LOWER(${escapeLike(filter.value)}) ESCAPE '!'` : sql``;
                     const count = includeTotal ? sql`,count(*) OVER() AS _matched_rows` : sql``;
-                    const records = numericRows(await db.execute(sql`SELECT ${sql.join(table.columns.map(c => sql.identifier(c)), sql`, `)}${count} FROM ${name}${where} ORDER BY ${sql.join(table.order.map(c => sql.identifier(c)), sql`, `)} LIMIT ${limit} OFFSET ${offset}`));
+                    const order = [...(table.sort ? [sql`${sql.identifier(table.sort.field)} ${sql.raw(table.sort.direction)} NULLS LAST`] : []), ...table.order.map(c => sql.identifier(c))];
+                    const records = numericRows(await db.execute(sql`SELECT ${sql.join(table.columns.map(c => sql.identifier(c)), sql`, `)}${count} FROM ${name}${where} ORDER BY ${sql.join(order, sql`, `)} LIMIT ${limit} OFFSET ${offset}`));
                     return inspectionPage(records, offset, includeTotal);
                 },
             });

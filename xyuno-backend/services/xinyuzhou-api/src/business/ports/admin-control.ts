@@ -1,3 +1,4 @@
+export type ControlListOrder = { field: string; direction: 'asc'|'desc' };
 export interface ControlActor {
     id: string;
     role: string;
@@ -117,8 +118,9 @@ export interface ControlRepository {
     recordAction(details: NewAction): Promise<ActionRecord>;
     updateTaskActions(id: string, status: string, result: string | undefined, metadata: string): Promise<void>;
     updateNamedAction(id: string, status: string, result: string | undefined, metadata: string): Promise<void>;
-    listTasks(tenant: string | null, status: string, limit: number, offset?: number): Promise<(ControlTask & { total: number })[]>;
-    listActions(tenant: string | null, action: string, limit: number, offset?: number): Promise<(ActionRecord & { total: number })[]>;
+    taskKinds(tenant: string | null): Promise<string[]>;
+    listTasks(tenant: string | null, status: string, limit: number, offset?: number, order?: ControlListOrder, statuses?: string, kinds?: string): Promise<(ControlTask & { total: number })[]>;
+    listActions(tenant: string | null, action: string, limit: number, offset?: number, order?: ControlListOrder, statuses?: string): Promise<(ActionRecord & { total: number })[]>;
 }
 export interface ControlUnitOfWork {
     readonly repository: ControlRepository;

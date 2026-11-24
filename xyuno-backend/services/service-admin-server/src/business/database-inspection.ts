@@ -2,6 +2,7 @@ import type { DatabaseInspectionRepository } from '../ports/database-inspection.
 import type { Principal } from '../ports/bootstrap.js';
 import { inspectionTables } from './inspection-tables.js';
 import { ManagementFailure } from './errors.js';
+import { listSort } from './list-sort.js';
 const jsonColumns = new Set(['config', 'overrides', 'fields', 'data', 'profile', 'application_binding', 'state']);
 const textColumns = new Set(['instructions', 'session_prompt', 'summary', 'user_text', 'assistant_text']);
 const privateKey = /(^sk$|password|secret|token|signature|digest|ciphertext|fingerprint|license|credential|authorization|accesskey|apikey|appkey|issuedsk)/i;
@@ -39,7 +40,8 @@ export class DatabaseInspectionService {
             for (const [id, spec] of Object.entries(inspectionTables[store]!)) {
                 if (await session.exists(id)) {
                     const columns = spec[1].split(' ');
-                    catalog.push({ id, name: spec[0], columns, filters: columns.filter(c => !jsonColumns.has(c) && !textColumns.has(c)), detail: spec[3] });
+                    const sortable = columns.filter(c => !jsonColumns.has(c) && !textColumns.has(c) && !privateKey.test(c));
+                    catalog.push({ id, sortable, name: spec[0], columns, filters: columns.filter(c => !jsonColumns.has(c) && !textColumns.has(c)), detail: spec[3] });
                 }
             }
             const table = query.get('table') ?? '';
@@ -51,7 +53,8 @@ export class DatabaseInspectionService {
             const offset = inspectionOffset(query);
             const limit = Number(query.get('limit') ?? 50);
             if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw new ManagementFailure('invalid', '每页条数必须在 1–50 之间。');
-            const { rows, total } = await session.page({ id: table, columns: spec.columns, order: inspectionTables[store]![table]![2].split(' ') }, { field, value }, offset, limit + 1, query.has('limit'));
+            const sort = listSort(query.get('sort'), spec.sortable);
+            const { rows, total } = await session.page({ ...(sort && {sort}), id: table, columns: spec.columns, order: inspectionTables[store]![table]![2].split(' ') }, { field, value }, offset, limit + 1, query.has('limit'));
             return { ...spec, store, items: rows.slice(0, limit).map(cleanInspectionRow), offset, page_size: limit, ...(total !== undefined && { total }), has_more: rows.length > limit };
         });
     }

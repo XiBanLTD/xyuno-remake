@@ -11,6 +11,12 @@ const STATES = ['enabled', 'sandbox', 'deferred', 'internal'];
 const id = (prefix: string) => `${prefix}_${randomUUID()}`;
 export const publicTaskStatus = (value: string): string => ({ pending: 'queued', running: 'running', unknown: 'unknown', completed: 'completed', failed: 'failed', cancelled: 'cancelled', expired: 'expired' }[value] || 'unknown');
 const actionForKind = (kind: string) => !kind ? null : ['polish', 'character-draft', 'reply-hints', 'status-preview'].includes(kind) ? `assist.${kind}` : ({ turn: 'conversation.turn', summary: 'conversation.summary', close: 'conversation.close', candidate: 'conversation.candidate', resay: 'conversation.resay', rollback: 'conversation.rollback' }[kind] || `conversation.${kind}`);
+function listOrder(value: string | null, fields: string[]) {
+    if (value === null) return undefined;
+    const [field, direction, ...extra] = value.split(':');
+    requireValue(!extra.length && fields.includes(field) && (direction === 'asc' || direction === 'desc'), 'invalid_sort', '排序字段或方向无效。');
+    return { field, direction: direction as 'asc'|'desc' };
+}
 export function taskView(row: ControlTask) {
     const state = publicTaskStatus(row.status);
     return { id: row.id, task_id: row.id, conversation_id: row.conversation_id, status: row.status, task_status: state, action: row.action || actionForKind(row.kind), phase: row.phase || null, action_id: row.action_id || null, request_id: row.request_id, result: row.result, error: row.error, next_poll_ms: state === 'queued' ? 2000 : state === 'running' ? 1000 : null };
@@ -102,9 +108,10 @@ export class ControlService {
             return result;
         });
     }
-    async listTasks(tenant: string | null, status: string, limit: number, offset?: number) {
-        const rows = await this.unit.repository.listTasks(tenant, status, limit + 1, offset);
+    async listTasks(tenant: string | null, status: string, limit: number, offset?: number, sort: string | null = null, statuses?: string, kinds?: string, withOptions = false) {
+        const rows = await this.unit.repository.listTasks(tenant, status, limit + 1, offset, listOrder(sort, ['id','kind','task_status','created_at']), statuses, kinds);
         return {
+            ...(withOptions && { kinds: await this.unit.repository.taskKinds(tenant) }),
             ...(offset !== undefined && { offset, total: rows[0]?.total ?? (offset === 0 ? 0 : undefined) }),
             items: rows.slice(0, limit).map(row => ({
                 ...taskView(row), internal_status: row.status, kind: row.kind, account_id: row.account_id,
@@ -113,8 +120,8 @@ export class ControlService {
             next_cursor: rows.length > limit ? rows[limit - 1].id : null,
         };
     }
-    async listActions(tenant: string | null, action: string, limit: number, offset?: number) {
-        const rows = await this.unit.repository.listActions(tenant, action, limit + 1, offset);
+    async listActions(tenant: string | null, action: string, limit: number, offset?: number, sort: string | null = null, statuses?: string) {
+        const rows = await this.unit.repository.listActions(tenant, action, limit + 1, offset, listOrder(sort, ['action_id','action','status','created_at']), statuses);
         return {
             ...(offset !== undefined && { offset, total: rows[0]?.total ?? (offset === 0 ? 0 : undefined) }),
             items: rows.slice(0, limit).map(({ total, ...row }) => row),

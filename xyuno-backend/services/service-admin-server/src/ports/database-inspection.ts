@@ -1,5 +1,6 @@
 export interface InspectionTable {
     id: string; columns: readonly string[]; order: readonly string[];
+    sort?: {field: string; direction: 'asc'|'desc'};
 }
 export interface InspectionReadSession {
     exists(table: string): Promise<boolean>;

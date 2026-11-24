@@ -1,3 +1,4 @@
+import type { ControlListOrder } from '../../business/ports/admin-control.js';
 import { and, asc, desc, eq, getTableColumns, isNull, or, sql } from 'drizzle-orm';
 import type { PoolClient } from 'pg';
 import type { Database } from '../database.js';
@@ -29,12 +30,25 @@ export class PgControlRepository implements ControlRepository {
     }
     async updateTaskActions(id: string, status: string, result: string | undefined, metadata: string) { await withOrm(this.connection, async orm => orm.update(ledger).set({ status, result: sql`${result}`, metadata: sql`${ledger.metadata}||${metadata}`, updated_at: sql`now()` }).where(eq(ledger.task_id, id))); }
     async updateNamedAction(id: string, status: string, result: string | undefined, metadata: string) { await withOrm(this.connection, async orm => orm.update(ledger).set({ status, result: sql`${result}`, metadata: sql`${ledger.metadata}||${metadata}`, updated_at: sql`now()` }).where(eq(ledger.action_id, id))); }
-    listTasks(tenant: string | null, status: string, limit: number, offset?: number) {
-        return withOrm(this.connection, async orm => orm.select({ ...getTableColumns(jobs), action_id: ledger.action_id, total: (offset === undefined ? sql`null` : sql`count(*) over()`).mapWith(Number) }).from(jobs).leftJoin(ledger, eq(ledger.task_id, jobs.id)).innerJoin(accounts, eq(accounts.id, jobs.account_id))
-            .where(sql`(${tenant}::text IS NULL OR ${accounts.tenant_id}=${tenant}) AND (${status}='' OR ${jobs.status}=${status} OR ${ledger.status}=${status})`).orderBy(desc(jobs.created_at), desc(jobs.id), desc(ledger.id)).limit(limit).offset(offset ?? 0));
+    taskKinds(tenant: string | null) {
+        return withOrm(this.connection, async orm => (await orm.selectDistinct({kind: jobs.kind}).from(jobs)
+            .innerJoin(accounts, eq(accounts.id, jobs.account_id))
+            .where(tenant === null ? undefined : eq(accounts.tenant_id,tenant)).orderBy(jobs.kind)).map(row => row.kind));
     }
-    listActions(tenant: string | null, action: string, limit: number, offset?: number) {
-        return withOrm(this.connection, async orm => orm.select({ ...getTableColumns(ledger), total: (offset === undefined ? sql`null` : sql`count(*) over()`).mapWith(Number) }).from(ledger).where(sql`(${tenant}::text IS NULL OR ${ledger.tenant_id}=${tenant}) AND (${action}='' OR ${ledger.action}=${action} OR ${ledger.capability_id}=${action})`).orderBy(desc(ledger.created_at), desc(ledger.id)).limit(limit).offset(offset ?? 0));
+    listTasks(tenant: string | null, status: string, limit: number, offset?: number, order?: ControlListOrder, statuses?: string, kinds?: string) {
+        const publicStatus = sql`CASE WHEN ${jobs.status}='pending' THEN 'queued' WHEN ${jobs.status} IN ('running','completed','failed','cancelled','expired') THEN ${jobs.status} ELSE 'unknown' END`;
+        const field = order?.field === 'id' ? jobs.id : order?.field === 'kind' ? jobs.kind
+            : order?.field === 'task_status' ? publicStatus
+            : jobs.created_at;
+        const primary = order?.direction === 'asc' ? asc(field) : desc(field);
+        return withOrm(this.connection, async orm => orm.select({ ...getTableColumns(jobs), action_id: ledger.action_id, total: (offset === undefined ? sql`null` : sql`count(*) over()`).mapWith(Number) }).from(jobs).leftJoin(ledger, eq(ledger.task_id, jobs.id)).innerJoin(accounts, eq(accounts.id, jobs.account_id))
+            .where(sql`(${tenant}::text IS NULL OR ${accounts.tenant_id}=${tenant}) AND (${status}='' OR ${jobs.status}=${status} OR ${ledger.status}=${status}) AND ${statuses ? sql`${publicStatus} = ANY(string_to_array(${statuses}, ','))` : sql`true`} AND ${kinds ? sql`${jobs.kind} = ANY(string_to_array(${kinds}, ','))` : sql`true`}`).orderBy(primary, desc(jobs.id), desc(ledger.id)).limit(limit).offset(offset ?? 0));
+    }
+    listActions(tenant: string | null, action: string, limit: number, offset?: number, order?: ControlListOrder, statuses?: string) {
+        const field = order?.field === 'action_id' ? ledger.action_id : order?.field === 'action' ? ledger.action
+            : order?.field === 'status' ? ledger.status : ledger.created_at;
+        const primary = order?.direction === 'asc' ? asc(field) : desc(field);
+        return withOrm(this.connection, async orm => orm.select({ ...getTableColumns(ledger), total: (offset === undefined ? sql`null` : sql`count(*) over()`).mapWith(Number) }).from(ledger).where(sql`(${tenant}::text IS NULL OR ${ledger.tenant_id}=${tenant}) AND (${action}='' OR ${ledger.action}=${action} OR ${ledger.capability_id}=${action}) AND ${statuses ? sql`${ledger.status} = ANY(string_to_array(${statuses}, ','))` : sql`true`}`).orderBy(primary, desc(ledger.id)).limit(limit).offset(offset ?? 0));
     }
 }
 export class PgControlUnitOfWork implements ControlUnitOfWork {

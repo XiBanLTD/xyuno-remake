@@ -31,6 +31,12 @@ export class ControlController {
         const limit = Math.min(Math.max(Number(search.get('limit') || 50), 1), 200);
         const offset = search.has('offset') ? Number(search.get('offset')) : undefined;
         requireValue(offset === undefined || (Number.isSafeInteger(offset) && offset >= 0), 'invalid_offset', '分页位置必须是非负整数。');
-        return parts[0] === 'tasks' ? this.service.listTasks(tenant, search.get('status') || '', limit, offset) : this.service.listActions(tenant, search.get('action') || '', limit, offset);
+        const sort = search.get('sort');
+        const statuses = search.get('statuses') || '';
+        const kinds = search.get('kinds') || '';
+        const allowed = parts[0] === 'tasks' ? ['queued','running','completed','failed','cancelled','expired','unknown'] : ['accepted','queued','running','unknown','completed','failed','cancelled','expired','skipped'];
+        requireValue(!statuses || (statuses.length <= 200 && statuses.split(',').every(value => allowed.includes(value))), 'invalid_statuses', '状态筛选无效。');
+        requireValue(!kinds || (parts[0] === 'tasks' && kinds.length <= 512 && kinds.split(',').every(value => /^[a-z0-9_-]{1,64}$/i.test(value))), 'invalid_kinds', '任务类型筛选无效。');
+        return parts[0] === 'tasks' ? this.service.listTasks(tenant, search.get('status') || '', limit, offset, sort, statuses, kinds, search.get('with_filter_options') === '1') : this.service.listActions(tenant, search.get('action') || '', limit, offset, sort, statuses);
     }
 }

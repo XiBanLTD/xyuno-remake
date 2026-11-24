@@ -30,6 +30,10 @@ test('database browser enforces allowlists, literal filters, pagination and nest
     assert.deepEqual((await read({ table: 'managed_apps' })).items[0].config, { normal: 1, nested: { api_key: '[隐藏]', foo: 'visible' }, token: '[隐藏]' });
     const snapshot = await read({ store: 'upstream', table: 'cloud_snapshots', limit: '10' });
     assert.equal(snapshot.total, 1); assert.equal(snapshot.items[0].data.license, '[隐藏]');
+    assert.equal((await read({ table:'accounts', sort:'id:desc', limit:'1' })).items[0].id, 'z');
+    assert.equal((await read({ table:'accounts', sort:'id:desc', limit:'1', offset:'1' })).items[0].id, 'a052');
+    assert.equal((await read({ store:'upstream',table:'cloud_snapshots',sort:'identity:desc' })).items[0].identity,'a');
+    await assert.rejects(read({table:'managed_apps',sort:'config:asc'}),{kind:'invalid'});
     const invalidQueries: Record<string, string>[] = [{ table: 'device_key_secrets' }, { table: 'accounts;DROP TABLE accounts' }, { table: 'accounts', field: 'digest' }, { table: 'accounts', offset: '1.5' }, { table: 'accounts', limit: '51' }];
     for (const query of invalidQueries) await assert.rejects(read(query), { kind: 'invalid' });
     await assert.rejects(service.read({ id: 'dealer', name: 'dealer', role: 'dealer' }, new Map()), { kind: 'forbidden' });

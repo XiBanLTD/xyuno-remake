@@ -60,9 +60,22 @@ test('layered control keeps scoped capabilities, action ledger and admin replay 
   await db.query("INSERT INTO generation_jobs(id,account_id,request_id,kind,fingerprint,input,status) SELECT 'job-'||n, CASE WHEN n=4 THEN 'outside' ELSE 'own' END,'request-'||n,'polish','fixture','{}','pending' FROM generate_series(1,4)n");
   const first=await invoke('GET','/admin/v1/tasks',{},undefined,dealer,'?limit=2&offset=0');
   const second=await invoke('GET','/admin/v1/tasks',{},undefined,dealer,'?limit=2&offset=2');
+  const asc=await invoke('GET','/admin/v1/tasks',{},undefined,dealer,'?sort=id:asc&limit=2&offset=0');
+  assert.deepEqual(asc.items.map(t=>t.id),['job-1','job-2']);
+  const desc=await invoke('GET','/admin/v1/tasks',{},undefined,dealer,'?sort=id:desc&limit=2&offset=2');
+  assert.deepEqual(desc.items.map(t=>t.id),['job-1']);
   assert.equal(first.total,3);assert.equal(second.total,3);assert.equal(first.items.length,2);assert.equal(second.items.length,1);
   assert.equal(new Set([...first.items,...second.items].map(row=>row.id)).size,3);
   assert.ok([...first.items,...second.items].every(row=>row.account_id==='own'));
+  await db.query("UPDATE generation_jobs SET status='running',kind='turn' WHERE id='job-2'");
+  await db.query("UPDATE generation_jobs SET kind='other-tenant-kind' WHERE id='job-4'");
+  const page = await invoke('GET','/admin/v1/tasks',{},undefined,dealer,'?with_filter_options=1&statuses=queued,failed&kinds=polish,turn&sort=id:asc&limit=1&offset=1');
+  assert.equal(page.total,2);
+  assert.deepEqual(page.kinds,['polish','turn']);
+  assert.deepEqual(page.items.map(row => row.id),['job-3']);
+  const none = await invoke('GET','/admin/v1/tasks',{},undefined,dealer,'?statuses=running&kinds=polish&offset=0');
+  assert.equal(none.total,0);
+  await assert.rejects(invoke('GET','/admin/v1/tasks',{},undefined,dealer,'?statuses=pending,unknown'),{status:400});
  });
  await t.test('API validation order and unsupported routes match legacy',async()=>{
   assert.equal(await invoke('GET','/admin/v1/unknown',{},undefined),undefined);
@@ -71,6 +84,12 @@ test('layered control keeps scoped capabilities, action ledger and admin replay 
   await assert.rejects(invoke('POST','/admin/v1/tasks',{},'valid-request'),{status:405});
   const actions=await invoke('GET','/admin/v1/actions',{},undefined,actor,'?offset=0');
   assert.ok(actions.items.length>=4);
+  const filtered = await invoke('GET','/admin/v1/actions',{},undefined,actor,'?statuses=unknown,failed&limit=1&offset=0');
+  assert.equal(filtered.total,1);
+  assert.equal(filtered.items[0].action_id,'task-action');
+  const byId=await invoke('GET','/admin/v1/actions',{},undefined,actor,'?sort=action_id:asc&limit=2&offset=1');
+  assert.deepEqual(byId.items.map(r=>r.action_id),actions.items.map(r=>r.action_id).sort().slice(1,3));
+  await assert.rejects(invoke('GET','/admin/v1/actions',{},undefined,actor,'?sort=metadata:asc'),{status:400});
   const second=await invoke('GET','/admin/v1/actions',{},undefined,actor,'?limit=2&offset=2');
   assert.deepEqual(second.items,actions.items.slice(2,4));
   assert.equal(second.total,actions.total);

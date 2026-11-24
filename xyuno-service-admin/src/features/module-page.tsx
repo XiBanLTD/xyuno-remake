@@ -1,3 +1,5 @@
+import { SelectControl } from '@xinyuzhou/admin-ui'
+import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
 import { ListPagination } from '@/components/shared/list-pagination'
 import {displayChinaTime} from '@/lib/utils'
 import {ClientLaunch} from './client-launch'
@@ -13,13 +15,33 @@ import {Button} from '@/components/ui/button'
 import {Input} from '@/components/ui/input'
 import {StatusBadge} from '@/components/shared/status-badge'
 import { ListToolbar } from "@/components/shared/list-layout";
-import { ListPage, ListPageHeader, DataTable, useTableColumns, listTable, type DataColumn } from "@xinyuzhou/admin-ui";
+import { ListLoading, ListState } from "@/components/shared/list-state";
+import { defaultTablePageSize, FilterField, ProviderIcon, ListPage, ListPageHeader, DataTable, useTableColumns, listTable, type DataColumn, type TableSort } from "@xinyuzhou/admin-ui";
 import {RightDrawer} from '@/components/shared/right-drawer'
 import {AccessDialog} from './access-dialog'
+const recordOrder = new Intl.Collator('zh-CN', { numeric: true })
+const moneyFields = new Set(['threshold','balance','billed','difference','estimate'])
+// PostgreSQL returns the decimal amounts as text. Comparing digits keeps their full precision.
+function compareAmount(a: string, b: string) {
+ const [ai, af = ''] = a.split('.'), [bi, bf = ''] = b.split('.')
+ const scale = Math.max(af.length,bf.length)
+ const x = BigInt(ai + af.padEnd(scale,'0')), y = BigInt(bi + bf.padEnd(scale,'0'))
+ return x < y ? -1 : x > y ? 1 : 0
+}
 const chinaDate=(date:unknown)=>{const t=Date.parse(String(date));return Number.isFinite(t)?new Date(t+8*3600000).toISOString().slice(0,10):''}
-const selectClass='h-9 rounded-md border bg-background px-3 text-sm shadow-xs'
+const facetFields: Record<string, string[]> = {
+ dealers: ['role','disabled'], applications: ['disabled'], devices: ['disabled'], upstream: ['sync_state'],
+ licenses: ['status','biz_status','binding_matches'], voices: ['shared','can_delete'], providers: ['enabled'],
+ models: ['enabled'], capabilities: ['state','enabled'], procurement: ['vendor','unit'],
+ 'supplier-costs': ['unit','freshness','alert'], tasks: ['kind','task_status'], actions: ['status'],
+}
+const controlOptions: Record<string, string[]> = {
+ task_status: ['queued','running','completed','failed','cancelled','expired','unknown'],
+ status: ['accepted','queued','running','unknown','completed','failed','cancelled','expired','skipped'],
+}
+const selectClass='h-8 rounded-md border bg-background px-3 text-sm shadow-xs'
 export function ModulePage({module:m}:{module:Module}){
- const {platform,control,preview,bootstrap}=useSession();const [data,setData]=useState<RecordValue|null>(null);const [error,setError]=useState<ApiError|null>(null);const [loading,setLoading]=useState(false);const [refresh,setRefresh]=useState(0);const [q,setQ]=useState(()=>new URLSearchParams(location.search).get('q')||'');const [status,setStatus]=useState('all');const [page,setPage]=useState(0);const [sort,setSort]=useState('');const [detail,setDetail]=useState<RecordValue|null>(null);const [action,setAction]=useState<{action:string;row?:RecordValue}|null>(null);const [store,setStore]=useState('platform');const [table,setTable]=useState('');const [tables,setTables]=useState<RecordValue[]>([]);const [readAt,setReadAt]=useState('')
+ const {platform,control,preview,bootstrap}=useSession();const [data,setData]=useState<RecordValue|null>(null);const [error,setError]=useState<ApiError|null>(null);const [loading,setLoading]=useState(false);const [refresh,setRefresh]=useState(0);const [q,setQ]=useState(()=>new URLSearchParams(location.search).get('q')||'');const [facets,setFacets]=useState<Record<string,string[]>>({});const [page,setPage]=useState(0);const [sort,setSort]=useState<TableSort>(null);const [detail,setDetail]=useState<RecordValue|null>(null);const [action,setAction]=useState<{action:string;row?:RecordValue}|null>(null);const [store,setStore]=useState('platform');const [table,setTable]=useState('');const [tables,setTables]=useState<RecordValue[]>([]);const [readAt,setReadAt]=useState('')
  const [detailOpen,setDetailOpen]=useState(false)
  const [jobId,setJobId]=useState('');const [submittedJob,setSubmittedJob]=useState('')
  const [activity,setActivity]=useState<{kind:string;id:string}|null>(null)
@@ -34,12 +56,23 @@ export function ModulePage({module:m}:{module:Module}){
  const database = m.id === 'database'
  const controlLog = m.id === 'tasks' || m.id === 'actions'
  const serverPaged = database || controlLog
- const [pageSize, setPageSize] = useState(database ? 50 : 10)
+ const [pageSize, setPageSize] = useState<number>(defaultTablePageSize)
  const offset = serverPaged ? page * pageSize : 0
+ const remoteSort = serverPaged && sort ? sort.columnId + ':' + sort.direction : ''
+ const remoteStatuses = controlLog ? (facets.task_status ?? facets.status)?.join(',') || '' : ''
+ const remoteKinds = controlLog ? facets.kind?.join(',') || '' : ''
  const remoteSize = serverPaged ? pageSize : 0
+ useEffect(() => { setTables([]) }, [client,preview,store])
  useEffect(() => {
-   setData(null); setError(null); setLoading(false)
-   if (preview || !client || m.id === 'guide' || (m.id === 'sync' && !submittedJob)) return
+   setData(null)
+   setReadAt('')
+ }, [client,preview,m.id,m.path,costDay,store,table,submittedJob,dbField,dbValue,serverFilter,database,controlLog,offset,remoteSize,remoteSort,remoteStatuses,remoteKinds])
+ useEffect(() => {
+   setError(null)
+   if (preview || !client || m.id === 'guide' || (m.id === 'sync' && !submittedJob)) {
+     setLoading(false)
+     return
+   }
    const params = new URLSearchParams()
    if (m.id === 'supplier-costs') params.set('day', costDay)
    if (m.id === 'sync') params.set('job_id', submittedJob)
@@ -49,11 +82,15 @@ export function ModulePage({module:m}:{module:Module}){
        params.set('table', table); params.set('field', dbField); params.set('value', dbValue)
      }
    }
-   if (controlLog) params.set(m.id === 'tasks' ? 'status' : 'action', serverFilter)
+   if (m.id === 'actions' && serverFilter) params.set('action', serverFilter)
+   if (controlLog && remoteStatuses) params.set('statuses', remoteStatuses)
+   if (m.id === 'tasks') params.set('with_filter_options','1')
+   if (controlLog && remoteKinds) params.set('kinds', remoteKinds)
    if ((database && table) || controlLog) {
      params.set('offset', String(offset))
      params.set('limit', String(remoteSize))
    }
+   if (remoteSort) params.set('sort',remoteSort)
    const abort = new AbortController()
    setLoading(true)
    client.request(m.path + (params.size ? '?' + params : ''), undefined, abort.signal)
@@ -62,16 +99,29 @@ export function ModulePage({module:m}:{module:Module}){
        setData(result); setReadAt(new Date().toLocaleTimeString('zh-CN'))
        if (Array.isArray(result.tables)) setTables(result.tables as RecordValue[])
      })
-     .catch(e => { if (!abort.signal.aborted) setError(e) })
+     .catch(e => { if (!abort.signal.aborted) { if ([401,403].includes(e.status)) { setData(null); setTables([]) } setError(e) } })
      .finally(() => { if (!abort.signal.aborted) setLoading(false) })
    return () => abort.abort()
- }, [client,preview,m.id,m.path,refresh,costDay,store,table,submittedJob,dbField,dbValue,serverFilter,database,controlLog,offset,remoteSize])
+ }, [client,preview,m.id,m.path,refresh,costDay,store,table,submittedJob,dbField,dbValue,serverFilter,database,controlLog,offset,remoteSize,remoteSort,remoteStatuses,remoteKinds])
  useEffect(()=>{if(m.id!=='sync'||(data?.job as RecordValue)?.state!=='running')return;const timer=setTimeout(()=>setRefresh(x=>x+1),1000);return()=>clearTimeout(timer)},[data,m.id])
  const rows=useMemo(()=>{if(!data)return [];if(m.id==='capabilities'){
  const items=(data.items??[]) as RecordValue[]
  return [...items,...Object.entries(data.defaults??{}).filter(([k])=>!items.some(r=>r.capability_id===k&&!r.tenant_id&&!r.app_id&&!r.configuration_id)).map(([capability_id,state])=>({capability_id,state,enabled:state==='enabled'}))] as RecordValue[]
  };const raw=m.id==='sync'&&data.job?[data.job]:m.id==='database'?data.items:data[m.collection]??data.items;return Array.isArray(raw)?raw.filter(v=>v&&typeof v==='object') as RecordValue[]:[]},[data,m.collection,m.id])
- const filtered=useMemo(()=>{const source=serverPaged ? rows.slice(0, pageSize) : rows; const result=source.filter(r=>(!auditDay||chinaDate(r.created_at)===auditDay)&&(!attention||(m.id==='licenses'?r.binding_matches===false:m.id==='upstream'?['pending','failed','uncertain'].includes(String(r.sync_state)):r.status==='uncertain'))&&(m.id!=='devices'||!appFilter||r.app_id===appFilter)&&JSON.stringify(redact(r)).toLowerCase().includes(q.toLowerCase())&&(status==='all'||display(r.alert??r.task_status??r.status??r.sync_state??r.sync_status??r.disabled)===status));if(sort)result.sort((a,b)=>display(a[sort]).localeCompare(display(b[sort]),'zh-CN',{numeric:true}));return result},[rows,q,status,sort,appFilter,m.id,attention,auditDay,serverPaged,pageSize])
+ const filtered=useMemo(()=>{const source=serverPaged ? rows.slice(0, pageSize) : rows; const result=source.filter(r=>(!auditDay||chinaDate(r.created_at)===auditDay)&&(!attention||(m.id==='licenses'?r.binding_matches===false:m.id==='upstream'?['pending','failed','uncertain'].includes(String(r.sync_state)):r.status==='uncertain'))&&(m.id!=='devices'||!appFilter||r.app_id===appFilter)&&JSON.stringify(redact(r)).toLowerCase().includes(q.toLowerCase())&&(controlLog || Object.entries(facets).every(([field,values]) => !values.length || values.includes(display(r[field])))));if (sort && !serverPaged) {
+   const order = sort.direction === 'asc' ? 1 : -1
+   result.sort((a, b) => {
+     const left = a[sort.columnId], right = b[sort.columnId]
+     if (left == null || right == null) return left == null ? (right == null ? 0 : 1) : -1
+     if (moneyFields.has(sort.columnId)) {
+       const unit = recordOrder.compare(String(a.unit),String(b.unit))
+       return unit || order * compareAmount(String(left), String(right))
+     }
+     return order * (typeof left === 'number' && typeof right === 'number'
+       ? left - right : recordOrder.compare(display(left), display(right)))
+   })
+ }
+ return result},[rows,q,facets,controlLog,sort,appFilter,m.id,attention,auditDay,serverPaged,pageSize])
  const total = !data ? undefined : serverPaged
    ? typeof data.total === 'number' ? data.total : undefined
    : filtered.length
@@ -81,10 +131,11 @@ export function ModulePage({module:m}:{module:Module}){
  const hasNext = database ? !!table && (rows.length > pageSize || !!data?.has_more)
    : controlLog ? !!data?.next_cursor : (currentPage + 1) * pageSize < filtered.length
  const dbColumns = (data?.id === table && data?.store === store ? data.columns : tableSpec?.columns) as string[] | undefined
- const columns = database ? (dbColumns ?? []).map(key => [key, key] as const) : m.columns
+ const columns: Module['columns'] = database ? (dbColumns ?? []).map(key => [key, key]) : m.columns
  const isRoot=preview||bootstrap?.principal.role==='superadmin';const create=m.id==='dealers'?isRoot?'create_dealer':null:m.id==='applications'?'create_application':m.id==='devices'?'create_device':null
  const rowActions=(row:RecordValue)=>m.id==='dealers'?[['set_plan','调整权益'],...(isRoot&&row.id!=='root'?[['rotate_login','轮换口令'],['disable_dealer',row.disabled?'启用账号':'停用账号']]:[])]:m.id==='applications'?[['configure_application','编辑'],['delete_application','删除']]:m.id==='devices'?[['configure_device','编辑绑定'],['reveal_device_key','查看 SK'],['delete_device_key','删除 SK']]:[]
- const refreshButton = <Button variant="outline" disabled={preview||loading} onClick={()=>setRefresh(x=>x+1)}><RefreshCw size={15} className={loading?'animate-spin':''}/>刷新</Button>;
+ const [guideBusy,setGuideBusy] = useState(false)
+ const refreshButton = <Button variant="outline" disabled={preview||loading||(m.id==='guide'&&guideBusy)} onClick={()=>setRefresh(x=>x+1)}><RefreshCw size={15} className={loading?'animate-spin':''}/>刷新</Button>;
  function openDetail(row: RecordValue) {
    const kind = m.id === 'dealers' ? 'account' : m.id === 'devices' ? 'device' : database ? String(data?.detail || '') : ''
    if (kind) {
@@ -93,21 +144,33 @@ export function ModulePage({module:m}:{module:Module}){
      setDetail(row); setDetailOpen(true)
    }
  }
- const tableColumns: DataColumn<RecordValue>[] = columns.map(([key, label]) => ({
-   id: key, label: database ? '字段 ' + key : label,
-   header: <button className="whitespace-nowrap py-3" onClick={() => { setSort(key); setPage(0) }}>
-     {label}{m.id === 'audit' && key === 'created_at' ? '（北京时间）' : ''}{sort === key ? ' ↑' : ''}
-   </button>,
+ function columnFilter(key:string) {
+   if (!facetFields[m.id]?.includes(key)) return undefined
+   const values = facets[key] ?? []
+   const remoteOptions = key === 'kind' ? (data?.kinds ?? []) as string[] : controlOptions[key]
+   const choices = new Set([...(controlLog ? remoteOptions : []), ...rows.map(row => display(row[key])), ...values])
+   return {
+     options: [...choices].map(value => [value, statuses[value] || value] as const),
+     values, onChange: (selected:string[]) => {setFacets(previous => ({...previous,[key]:selected})); setPage(0)},
+   }
+ }
+ const tableColumns: DataColumn<RecordValue>[] = columns.map(([key, label, align]) => ({
+   id: key, label: database ? '字段 ' + key : label, align,
+   header: label + (m.id === 'audit' && key === 'created_at' ? '（北京时间）' : ''),
+   filter: columnFilter(key),
+   sortable: database ? ((data?.sortable ?? tableSpec?.sortable ?? []) as string[]).includes(key)
+     : m.id !== 'sync' && !(m.id === 'bindings' && key === 'status') && !facetFields[m.id]?.includes(key) && !['sync_status','can_delete','connections','plan'].includes(key),
    cell: row => {
      if (['freshness','alert','status','state','sync_status','task_status','biz_status','sync_state','role','disabled','enabled','binding_matches'].includes(key))
        return <StatusBadge value={row[key]} field={key} inTable />
+     if (m.id === 'procurement' && key === 'vendor') return <span className="inline-flex items-center gap-2"><ProviderIcon vendor={String(row.vendor)} size={16} />{display(row.vendor)}</span>
      if (key === 'plan') return `${display((row.plan as RecordValue)?.max_apps)} 个应用 · 并发 ${display((row.plan as RecordValue)?.concurrency)}`
      if (m.id === 'audit' && key === 'created_at') return displayChinaTime(row[key])
      return display((redact(row) as RecordValue)[key])
    },
  }))
  if (columns.length) tableColumns.push({
-   id: 'row-actions', header: '操作', fixed: true, headerClassName: 'text-right', cellClassName: 'text-right',
+   id: 'row-actions', header: '操作', fixed: true,
    cell: row => <>
      <Button size="sm" variant="ghost" onClick={() => openDetail(row)}>详情</Button>
      <ModuleActions id={m.id} row={row} data={data} onSaved={() => setRefresh(x => x + 1)} />
@@ -127,23 +190,20 @@ export function ModulePage({module:m}:{module:Module}){
  const columnPrefs = useTableColumns('service', tableId, tableColumns)
  if (m.id === 'guide') return <>
    <ListPageHeader description={m.description} actions={refreshButton} />
-   <Guide refresh={refresh} />
+   <Guide refresh={refresh} onBusy={setGuideBusy} />
  </>
  let tableState
- if (loading) {
-   tableState = <div className="space-y-4 p-6" aria-live="polite">
-     {[0,1,2,3].map(i => <div key={i} className="h-9 animate-pulse rounded bg-muted" />)}
-     <p className="text-sm text-muted-foreground">正在读取管理服务…</p>
-   </div>
- } else if (error) {
+ if (loading && !data && !controlLog) {
+   tableState = <ListLoading label="正在读取管理服务…" />
+ } else if (error && !data) {
    const title = error.status === 503 ? '当前服务尚未开放此能力' : error.status === 403 ? '当前身份无权访问' : '暂时无法加载'
    tableState = <Empty title={title} text={error.message} error />
  } else if (preview) {
    tableState = <Empty title="登录后查看真实数据" text="当前为页面布局预览。这里没有示例业务记录，也不会请求或修改管理数据。" />
  } else if (database && !table) {
    tableState = <Empty title="选择一个数据表开始检查" text="可选数据表由服务端白名单提供，字段与分页继续遵循原管理接口。" />
- } else if (!filtered.length) {
-   const hasFilters = !!q || status !== 'all' || !!appFilter || !!auditDay || attention
+ } else if ((!loading || data) && !filtered.length && !Object.values(facets).some(values=>values.length)) {
+   const hasFilters = !!q || !!appFilter || !!auditDay || attention
    const emptyText = m.id === 'sync' && !submittedJob ? '输入任务编号后查询原任务。' : '当前服务已返回空列表。'
    tableState = <Empty title={hasFilters ? '没有符合条件的记录' : '暂无记录'}
      text={hasFilters ? '尝试调整搜索、所属应用、日期或状态筛选。' : emptyText} />
@@ -159,30 +219,36 @@ export function ModulePage({module:m}:{module:Module}){
  {auditDay&&<div className="text-sm">{auditDay} · 北京时间 <Button size="sm" variant="link" onClick={()=>{setAuditDay('');setPage(0)}}>查看全部日期</Button></div>}
  {attention&&<div className="text-sm">仅显示工作台待处理记录 <Button size="sm" variant="link" onClick={()=>{setAttention(false);setPage(0)}}>查看全部</Button></div>}
  {m.note&&!['voices','upstream'].includes(m.id)&&<div className="rounded-lg border bg-muted/30 px-4 py-3 text-sm leading-6 text-muted-foreground">{m.note}</div>}
- {['tasks','actions'].includes(m.id)&&<form className="flex gap-2" onSubmit={e=>{e.preventDefault();setServerFilter(filterDraft);setPage(0)}}>{m.id==='tasks'?<select aria-label="任务状态" className={selectClass} value={filterDraft} onChange={e=>setFilterDraft(e.target.value)}>{['','queued','running','completed','failed','cancelled','unknown','expired'].map(s=><option key={s} value={s}>{statuses[s]||s||'全部任务状态'}</option>)}</select>:<Input aria-label="动作或能力" placeholder="动作或能力，例如 conversation.turn" value={filterDraft} onChange={e=>setFilterDraft(e.target.value)} className="max-w-md"/>}<Button variant="outline" disabled={preview}>查询</Button></form>}
- {m.id==='devices'&&<label className="flex items-center gap-2 text-sm">所属应用<select className={selectClass} value={appFilter} onChange={e=>{setAppFilter(e.target.value);setPage(0)}}><option value="">全部应用</option>{appFilter && data && !((data.applications??[]) as RecordValue[]).some(a=>String(a.id)===appFilter) && <option value={appFilter}>该应用不在当前可见范围</option>}{((data?.applications??[]) as RecordValue[]).map(a=><option key={String(a.id)} value={String(a.id)}>{display(a.name)}</option>)}</select></label>}
- {m.id==='supplier-costs'&&<label className="flex items-center gap-2 text-sm">成本账期（北京时间）<Input className="w-44" type="date" value={costDay} onChange={e=>{if(e.target.value){setCostDay(e.target.value);setPage(0)}}}/></label>}
- {m.id==='sync'&&<form className="flex gap-2" onSubmit={e=>{e.preventDefault();setSubmittedJob(jobId.trim());setRefresh(x=>x+1)}}><Input aria-label="同步任务编号" placeholder="输入保存 APP 后返回的同步任务 ID" value={jobId} onChange={e=>setJobId(e.target.value)} className="max-w-md"/><Button disabled={preview||loading||!jobId.trim()}>查询任务</Button></form>}
- {m.id==='database'&&<div className="flex flex-wrap gap-3"><label className="flex items-center gap-2 text-sm">数据来源<select aria-label="数据来源" className={selectClass} value={store} disabled={preview} onChange={e=>{setStore(e.target.value);setTable('');setTables([]);setDbField('');setDbValue('');setPage(0)}}><option value="platform">平台业务库</option><option value="upstream">上游快照库</option></select></label><label className="flex items-center gap-2 text-sm">数据表<select aria-label="数据表" className={selectClass} value={table} disabled={preview||!tables.length} onChange={e=>{setTable(e.target.value);setDbField('');setDbValue('');setPage(0)}}><option value="">选择白名单数据表</option>{tables.map(t=><option key={display(t.id)} value={display(t.id)}>{display(t.name??t.id)}</option>)}</select></label></div>}
- {m.id==='database'&&table&&<form className="flex flex-wrap gap-2" onSubmit={e=>{e.preventDefault();setDbValue(filterDraft);setPage(0)}}><select aria-label="筛选字段" className={selectClass} value={dbField} onChange={e=>{setDbField(e.target.value);setPage(0);setDbValue('');setFilterDraft('')}}><option value="">选择筛选字段</option>{dbFilters.map(k=><option key={k}>{k}</option>)}</select><Input aria-label="包含内容" value={filterDraft} onChange={e=>setFilterDraft(e.target.value)} className="max-w-xs" maxLength={200}/><Button disabled={!dbField}>筛选此表</Button></form>}
  <ListToolbar refresh={refreshButton} editor={columns.length > 0 && columnPrefs.editor}>
-   <div className="relative w-full sm:w-72"><Search className="absolute top-2.5 left-3 size-4 text-muted-foreground"/><Input aria-label="搜索记录" placeholder="搜索当前已加载记录…" className="pl-9" value={q} onChange={e=>{setQ(e.target.value);setPage(0)}}/></div>
-   <select aria-label="筛选状态" className={selectClass} value={status} onChange={e=>{setStatus(e.target.value);setPage(0)}}><option value="all">全部状态</option>{[...new Set(rows.map(r=>display(r.alert??r.task_status??r.status??r.sync_state??r.sync_status??r.disabled)))].filter(s=>s!=='—').map(s=><option key={s} value={s}>{statuses[s]||s}</option>)}</select>
+ {m.id==='actions'&&<form className="flex min-w-0 flex-wrap items-center gap-2" onSubmit={e=>{e.preventDefault();setServerFilter(filterDraft);setPage(0)}}><Input aria-label="动作或能力" placeholder="动作或能力，例如 conversation.turn" value={filterDraft} onChange={e=>setFilterDraft(e.target.value)} className="h-8 w-64 min-w-0 max-w-full"/><Button size="sm" variant="outline" disabled={preview}>查询</Button></form>}
+ {m.id==='devices'&&<FilterField label="所属应用"><SelectControl className={selectClass} value={appFilter} onValueChange={e=>{setAppFilter(e);setPage(0)}}><option value="">全部应用</option>{appFilter && data && !((data.applications??[]) as RecordValue[]).some(a=>String(a.id)===appFilter) && <option value={appFilter}>该应用不在当前可见范围</option>}{((data?.applications??[]) as RecordValue[]).map(a=><option key={String(a.id)} value={String(a.id)}>{display(a.name)}</option>)}</SelectControl></FilterField>}
+ {m.id==='supplier-costs'&&<DatePicker label="成本账期（北京时间）" value={costDay} required onChange={date=>{setCostDay(date);setPage(0)}} />}
+ {m.id==='sync'&&<form className="flex min-w-0 flex-wrap items-center gap-2" onSubmit={e=>{e.preventDefault();setSubmittedJob(jobId.trim());setRefresh(x=>x+1)}}><Input aria-label="同步任务编号" placeholder="输入保存 APP 后返回的同步任务 ID" value={jobId} onChange={e=>setJobId(e.target.value)} className="h-8 w-64 min-w-0 max-w-full"/><Button size="sm" disabled={preview||loading||!jobId.trim()}>查询任务</Button></form>}
+ {m.id==='database'&&<div className="flex min-w-0 flex-wrap items-center gap-2"><FilterField label="数据来源"><SelectControl aria-label="数据来源" className={selectClass} value={store} disabled={preview} onValueChange={e=>{setSort(null);setStore(e);setTable('');setTables([]);setDbField('');setDbValue('');setPage(0)}}><option value="platform">平台业务库</option><option value="upstream">上游快照库</option></SelectControl></FilterField><FilterField label="数据表"><SelectControl aria-label="数据表" className={selectClass} value={table} disabled={preview||!tables.length} onValueChange={e=>{setSort(null);setTable(e);setDbField('');setDbValue('');setPage(0)}}><option value="">选择白名单数据表</option>{tables.map(t=><option key={display(t.id)} value={display(t.id)}>{display(t.name??t.id)}</option>)}</SelectControl></FilterField></div>}
+ {m.id==='database'&&table&&<form className="flex min-w-0 flex-wrap items-center gap-2" onSubmit={e=>{e.preventDefault();setDbValue(filterDraft);setPage(0)}}><SelectControl aria-label="筛选字段" className={selectClass + " max-w-48"} value={dbField} onValueChange={e=>{setDbField(e);setPage(0);setDbValue('');setFilterDraft('')}}><option value="">选择筛选字段</option>{dbFilters.map(k=><option key={k}>{k}</option>)}</SelectControl><Input aria-label="包含内容" value={filterDraft} onChange={e=>setFilterDraft(e.target.value)} className="h-8 w-40 min-w-0 max-w-full" maxLength={200}/><Button size="sm" disabled={!dbField}>筛选此表</Button></form>}
+   <div className="relative w-56 min-w-0 max-w-full"><Search className="absolute top-2 left-3 size-4 text-muted-foreground"/><Input aria-label="搜索记录" placeholder="搜索当前已加载记录…" className="h-8 pl-9" value={q} onChange={e=>{setQ(e.target.value);setPage(0)}}/></div>
+
    <span className="text-xs text-muted-foreground">{data?`${filtered.length} 条匹配 · ${rows.length} 条已加载`:'尚未加载'}</span>
  </ListToolbar>
    </>}
-   pagination={<ListPagination page={currentPage + 1} pageSize={pageSize} total={total}
+   pagination={<ListPagination page={currentPage + 1} maxPage={database ? Math.floor(1000000 / pageSize) + 1 : undefined} onPageChange={target => setPage(target - 1)} pageSize={pageSize} total={total}
    totalLabel={data?.complete === false ? '已加载' : serverPaged ? '查询共' : '共'}
-   hasNext={hasNext} busy={loading}
+   hasNext={hasNext && (!database || (currentPage + 1) * pageSize <= 1000000)} busy={loading || !data}
    summary={readAt && data ? `最近读取 ${readAt}${data.complete === false ? ' · 目录尚不完整' : ''}` : undefined}
    onPageSize={size => { setPageSize(size); setPage(0) }}
    previous={() => setPage(currentPage - 1)} next={() => setPage(currentPage + 1)} />}>
+   {error && data && <p role="alert">{error.message}</p>}
    {tableState ? <div className={listTable}>{tableState}</div> :
-     <DataTable columns={columnPrefs.visibleColumns} sizing={columnPrefs.sizing} rowOffset={currentPage * pageSize} rows={visible} rowKey={(row,index) => display(row.id ?? row.code ?? row.sn ?? index)} />}
+     <DataTable loading={loading && !data && <ListLoading label="正在读取管理服务…" />} sorting={{ value: sort, onChange: next => {
+       setSort(next)
+       setPage(0)
+     } }} columns={columnPrefs.visibleColumns} sizing={columnPrefs.sizing} rowOffset={currentPage * pageSize} rows={visible} rowKey={(row,index) => display(row.id ?? row.code ?? row.sn ?? index)} />}
  </ListPage>
  {activity&&<ActivityDetail {...activity} onClose={()=>setActivity(null)}/>}
  {detail&&<RightDrawer open={detailOpen} title={m.title+" · 记录详情"} description="仅展示脱敏数据；密钥须通过专用查看操作获取。" onClose={()=>setDetailOpen(false)}><dl className="dialog-fields">{Object.entries(redact(detail) as RecordValue).map(([k,v])=><div key={k} ><dt className="break-words text-sm text-muted-foreground">{m.columns.find(([key])=>key===k)?.[1]??k}</dt><dd className="break-all whitespace-pre-wrap text-sm">{display(v)}</dd></div>)}</dl></RightDrawer>}
  {action&&<AccessDialog action={action.action} row={action.row} onClose={()=>setAction(null)} onSaved={()=>setRefresh(x=>x+1)}/>}
  </>
 }
-function Empty({title,text,error=false}:{title:string;text:string;error?:boolean}){return <div className="flex min-h-64 flex-col items-center justify-center px-6 py-12 text-center" role={error?'alert':undefined}><div className="mb-4 flex size-12 items-center justify-center rounded-xl border bg-muted/30"><AlertCircle className="size-5 text-muted-foreground"/></div><h3 className="text-sm font-medium">{title}</h3><p className="mt-2 max-w-lg text-sm leading-6 text-muted-foreground">{text}</p></div>}
+function Empty(props: { title: string; text: string; error?: boolean }) {
+ return <ListState {...props} illustration={<div aria-hidden="true" className="mb-4 flex size-12 items-center justify-center rounded-xl border bg-muted/30"><AlertCircle className="size-5 text-muted-foreground"/></div>} />
+}

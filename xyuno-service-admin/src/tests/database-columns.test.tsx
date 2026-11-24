@@ -1,3 +1,4 @@
+import '../../../xyuno-business-admin/src/tests/ui-controls'
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot } from "react-dom/client";
@@ -22,8 +23,11 @@ it("isolates inspection column preferences by store and table and waits for real
   client.request.mockImplementation(async path => {
     const params = new URL(path, "http://fixture").searchParams;
     const store = params.get("store"), table = params.get("table");
-    const catalog = ["accounts", "devices"].map(id => ({ id, columns: ["id", "name"], filters: [] }));
-    return table ? { store, id: table, columns: ["id", "name"], items: [{ id: "a", name: "账户" }] } : { store, tables: catalog };
+    const catalog = ["accounts", "devices"].map(id => ({ id, columns: ["id", "name"], filters: [], sortable:["id","name"] }));
+    const items = [{ id: 10, name: "甲" }, { id: 2, name: "乙" }, { id: 11, name: "丙" }];
+    const order = params.get("sort");
+    if (order) items.sort((a,b)=>(a.id-b.id)*(order==="id:asc"?1:-1));
+    return table ? { store, id: table, columns: ["id", "name"], items } : { store, tables: catalog };
   });
   async function select(label: string, value: string) {
     const field = host.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)!;
@@ -35,6 +39,16 @@ it("isolates inspection column preferences by store and table and waits for real
     expect(host.querySelector('button[aria-label="编辑列"]')).toBeNull();
     await select("数据表", "accounts");
     expect(headers()).toEqual(["序号", "id", "操作"]);
+    const sort = () => host.querySelector<HTMLButtonElement>('button[aria-label^="字段 id："]')!;
+    const requests = client.request.mock.calls.length;
+    const ids = () => Array.from(host.querySelectorAll("tbody tr"), row => row.children[1].textContent);
+    await act(async () => sort().click());
+    expect(ids()).toEqual(["2", "10", "11"]);
+    await act(async () => sort().click());
+    expect(ids()).toEqual(["11", "10", "2"]);
+    await act(async () => sort().click());
+    expect(ids()).toEqual(["10", "2", "11"]);
+    expect(client.request).toHaveBeenCalledTimes(requests + 3);
     const editor = host.querySelector('[aria-label="列表工具栏"] button[aria-label="编辑列"]')!;
     expect(editor.previousElementSibling?.textContent).toContain("刷新");
     expect(editor.textContent).toBe("");
