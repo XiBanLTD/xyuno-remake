@@ -28,7 +28,7 @@ type Session = {
 };
 const Context = createContext<Session>(null!);
 
-export function SessionProvider({ children }: { children: ReactNode }) {
+export function SessionProvider({ children, onAuthenticated }: { children: ReactNode; onAuthenticated?: () => Promise<void> }) {
   const [active, setActive] = useState<{
     token: string;
     bootstrap: Bootstrap;
@@ -95,6 +95,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const bootstrap = await client.request<Bootstrap>("/bootstrap");
     if (!["superadmin", "dealer"].includes(bootstrap.principal?.role))
       throw new ApiError("当前管理身份无权访问服务控制台。", 403);
+    await onAuthenticated?.();
     setActive({ token, bootstrap, expiresAt });
     setPending(null);
     setPreview(false);

@@ -1,3 +1,4 @@
+import { ErrorRecovery, RouteAccess } from "@xinyuzhou/admin-ui/admin";
 import {
   createRootRoute,
   createRoute,
@@ -12,7 +13,7 @@ import { Login } from "@/features/login";
 import { AuditPage } from "@/features/audit-page";
 import { Workspace } from "@/features/workspace";
 import { Shell } from "./shell";
-import { modules } from "./modules";
+import { canAccessModule, modules, type Module } from "./modules";
 import { ModulePage } from "@/features/module-page";
 const searchKeys = [
   "app",
@@ -22,6 +23,7 @@ const searchKeys = [
   "from",
   "to",
   "status",
+  "statuses",
   "target",
   "as_of",
 ];
@@ -35,13 +37,11 @@ const root = createRootRoute({
   validateSearch,
   component: () => {
     const { bootstrap, preview } = useSession();
-    return bootstrap || preview ? (
+    return <RouteAccess allowed={!!bootstrap || preview} fallback={<Login />}>
       <Shell key={bootstrap?.principal.id || "preview"}>
         <Outlet />
       </Shell>
-    ) : (
-      <Login />
-    );
+    </RouteAccess>;
   },
   notFoundComponent: () => (
     <div>
@@ -54,8 +54,12 @@ function Page() {
   const m = modules.find((m) => m.id === id);
   const { bootstrap, preview } = useSession();
   if (!m) return <p>页面不存在</p>;
-  if (m.root && !preview && bootstrap?.principal.role !== "superadmin")
-    return <p>当前管理身份无权访问此页面。</p>;
+  return <RouteAccess allowed={canAccessModule(m, preview, bootstrap?.principal.role)}>
+    <ServiceModule module={m} />
+  </RouteAccess>;
+}
+function ServiceModule({ module: m }: { module: Module }) {
+  const id = m.id;
   if (id === "admin-users") return <AdminUsers />;
   if (id === "audit") return <AuditPage />;
   if (["overview", "dashboard"].includes(id))
@@ -74,6 +78,7 @@ const page = createRoute({
   component: Page,
 });
 export const router = createRouter({
+  defaultErrorComponent: ErrorRecovery,
   routeTree: root.addChildren([index, page]),
 });
 declare module "@tanstack/react-router" {

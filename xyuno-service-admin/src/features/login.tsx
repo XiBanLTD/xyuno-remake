@@ -1,3 +1,4 @@
+import { Checkbox } from '@/components/ui/checkbox'
 import { useState, type FormEvent } from "react";
 import { authPublic, legacyAuth, useSession } from "@/api/session";
 import { Button } from "@/components/ui/button";
@@ -231,10 +232,10 @@ export function Login() {
               )}
             </div>
             <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
+              <Checkbox
+
                 checked={visible}
-                onChange={(e) => setVisible(e.target.checked)}
+                onCheckedChange={(e) => setVisible((e === true))}
               />
               显示{mode === "token" ? " Token" : "密码"}
             </label>
