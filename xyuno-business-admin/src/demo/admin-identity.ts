@@ -3,6 +3,8 @@ import { demoDatabase, persistDemo, page, DemoFailure, type DemoDb } from './sta
 
 export const demoCredentials = {username:'demo', password:'DemoAdmin123!', token:'demo-root-token', phone:'+8613900000000', code:'246810'}
 const issued = new Map<string, string>()
+// This points only to a local demo record. Live admin credentials never go into browser storage.
+const demoSessionKey = 'xyuno:business-admin:demo-session-id:v1'
 const now = () => new Date().toISOString()
 const phoneMask = (number: string) => number ? number.replace(/(\d{3})\d{4}(\d{4})$/, '$1****$2') : ''
 const fail = (message: string, status: number): never => { throw new DemoFailure(message, status) }
@@ -69,6 +71,17 @@ async function passwordMatches(user: Row, value: string) {
 }
 async function authCommand(path: string, method: string, token = '', body: Row = {}): Promise<Row> {
   const db = demoDatabase()
+  if (path === 'me' && method === 'POST') {
+    const id = sessionStorage.getItem(demoSessionKey)
+    const session = db.tables.adminSessions?.find(row => row.id === id)
+    if (!session || Number(session.expires) <= Date.now() || !admins(db).some(user => user.id === session.account_id && !user.disabled)) {
+      sessionStorage.removeItem(demoSessionKey)
+      return {session_token:null}
+    }
+    const secret = 'demo-session-' + crypto.randomUUID()
+    issued.set(secret, str(session.id))
+    return {session_token:secret, demo_session_id:session.id, expires_at:new Date(Number(session.expires)).toISOString()}
+  }
   if (path === 'config' && method === 'GET') return {methods:{password:true,token:true,sms:true}}
   if (path === 'sms/challenges' && method === 'POST' && body.purpose === 'login') {
     const result = recordChallenge(db,body,'',''); persistDemo(db); return result
@@ -91,13 +104,15 @@ async function authCommand(path: string, method: string, token = '', body: Row =
     db.tables.adminSessions = sessions.filter(s => Number(s.expires)>Date.now())
     db.tables.adminSessions.push({id,account_id:user.id,way,expires,reauth_until:Date.now()+5*60_000,credential_verified:way!=='sms'})
     user.last_login_at = now()
-    persistDemo(db); issued.set(secret,id)
-    return {session_token:secret,expires_at:new Date(expires).toISOString(),login_method:way,principal:publicProfile(user)}
+    persistDemo(db); issued.set(secret,id); sessionStorage.setItem(demoSessionKey,id)
+    return {session_token:secret,demo_session_id:id,expires_at:new Date(expires).toISOString(),login_method:way,principal:publicProfile(user)}
   }
   const {session,user} = sessionFor(db,token)
   if (path === 'me' && method === 'GET') return {principal:publicProfile(user),profile:publicProfile(user),login_method:session.way}
   if (path === 'logout' && method === 'POST') {
-    db.tables.adminSessions = db.tables.adminSessions.filter(s => s.id !== session.id); persistDemo(db); issued.delete(token); return {}
+    db.tables.adminSessions = db.tables.adminSessions.filter(s => s.id !== session.id); persistDemo(db); issued.delete(token)
+    if (sessionStorage.getItem(demoSessionKey) === session.id) sessionStorage.removeItem(demoSessionKey)
+    return {}
   }
   if (path === 'reauth' && method === 'POST') {
     if (!(user.id === 'root' && body.token === demoCredentials.token) && !await passwordMatches(user,str(body.password))) return fail('管理员凭据无效。',401)

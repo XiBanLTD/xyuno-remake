@@ -1,3 +1,4 @@
+import { AdminErrorBoundary } from "@xinyuzhou/admin-ui/admin";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { RouterProvider } from "@tanstack/react-router";
@@ -8,14 +9,14 @@ import "./styles/index.css";
 import { ThemeProvider } from "./context/theme-provider";
 import { DirectionProvider } from "./context/direction-provider";
 createRoot(document.getElementById("root")!).render(
-  <StrictMode>
+  <StrictMode><AdminErrorBoundary>
     <ThemeProvider storageKey="xyuno-ui-theme">
       <DirectionProvider>
-        <AdminSession>
+        <AdminSession onAuthenticated={() => { if (router.history.location.pathname !== "/service-connections") router.history.replace("/"); }}>
           <RouterProvider router={router} />
-          <AdminToaster />
         </AdminSession>
+        <AdminToaster />
       </DirectionProvider>
     </ThemeProvider>
-  </StrictMode>,
+  </AdminErrorBoundary></StrictMode>,
 );

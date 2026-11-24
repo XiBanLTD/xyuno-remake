@@ -1,3 +1,5 @@
+import { uncertainRequestMessage } from "@xinyuzhou/admin-ui/admin";
+
 export type Value =
   | null
   | boolean
@@ -22,7 +24,7 @@ export class ApiError extends Error {
     public uncertain = false,
     public retryAfter = "",
   ) {
-    super(message);
+    super(uncertainRequestMessage(message, uncertain && status !== 409 && status !== 429));
   }
 }
 const pending = new Map<string, string>();

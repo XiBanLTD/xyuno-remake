@@ -12,11 +12,14 @@ export async function authRequest(path: string, method: "GET" | "POST", token?: 
       throw new ApiError(error.message, error.status, error.code);
     }
   }
+  const browserSession = method === 'POST' && (path.startsWith('login/') || path === 'me' || path === 'logout' || (path === 'profile' && body?.new_password));
   let response: Response;
   try {
     response = await fetch("/api/admin-auth/" + path, {
       method,
+      credentials: 'same-origin',
       headers: {
+        ...(browserSession ? { 'X-XYUNO-Business-Session': '1' } : {}),
         ...(token ? { Authorization: "Bearer " + token } : {}),
         ...(body ? { "Content-Type": "application/json" } : {}),
       },
@@ -50,8 +53,18 @@ export async function authRequest(path: string, method: "GET" | "POST", token?: 
 }
 
 export function readSession(result: Row) {
-  const token = str(result.session_token);
+  const token = result.session_token;
   const expires = Date.parse(str(result.expires_at));
-  if (!token || !Number.isFinite(expires) || expires <= Date.now()) throw new Error("认证服务返回的会话无效。");
-  return { token, expires };
+  if (typeof token !== "string" || !token.trim() || !Number.isFinite(expires) || expires <= Date.now()) throw new ApiError("认证服务返回的会话无效。", 200, "invalid_session_response", {}, true);
+  return { token, expires, ...(typeof result.demo_session_id === "string" && import.meta.env.VITE_BUSINESS_DEMO === "1" ? { demoSessionId: result.demo_session_id } : {}) };
+}
+
+export async function restoreSession() {
+  try {
+    const result = await authRequest('me', 'POST');
+    return result.session_token === null ? undefined : readSession(result);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) return undefined;
+    throw error;
+  }
 }

@@ -12,7 +12,7 @@ npm run dev:demo
 
 访问 `http://127.0.0.1:5186/`。`dev:demo` 显式设置 `VITE_BUSINESS_DEMO=1`，不需要数据库、网关或认证服务。演示账号：用户名 `demo`、密码 `DemoAdmin123!`；Token 为 `demo-root-token`；手机 `13900000000`，演示验证码 `246810`。这些仅用于本地演示，不会真实发送短信。
 
-当前演示仅覆盖 root 业务视角，不代表多角色／跨租户授权验收。管理员资料、客户账号、邀请码和业务记录可在本浏览器持久化；短期管理会话只保存在内存，刷新后重新登录，业务数据保留。现有登录、列表、详情、Dialog／Drawer 和操作页面通过三个 API 边界调用演示实现，不另建一套用户端页面。正式模式请求失败不会回落假数据。
+当前演示仅覆盖 root 业务视角，不代表多角色／跨租户授权验收。管理员资料、客户账号、邀请码和业务记录可在本浏览器持久化；演示恢复在 sessionStorage 中仅保存假会话记录 ID，刷新后恢复并保留当前路由，业务数据保留；不保存真实管理凭据。现有登录、列表、详情、Dialog／Drawer 和操作页面通过三个 API 边界调用演示实现，不另建一套用户端页面。正式模式请求失败不会回落假数据。
 
 演示构建执行 `npm run build:demo`，输出工作区根目录 `.runtime/business-admin-demo/dist/`（与正式 `dist/` 分离）；正式构建仍用 `npm run build`。热门卡片 Top 10 的 `cards_top` 和工单租户筛选当前仅由演示数据支持，真实后端字段／过滤尚未补齐。工单成功后定位下一条本人待办复用已有查询接口。实际检查和未覆盖范围见 [PLAN.md](PLAN.md)。
 
@@ -31,7 +31,9 @@ cd /Users/markqin/xb-project/xyuno-remake
 
 以后运行 `./scripts/start-business.sh`。脚本启动运营前端（5173）、business-admin-server（18087）、client-server（18085）以及唯一 worker；Ctrl-C 停止本次进程。端口占用会报错，不自动改端口或停已有服务。
 
-配置、外部依赖及可选参数见 [启动说明](../docs/BUSINESS_STARTUP.md)。默认登录需要运行已完成认证迁移的 Node 管理服务。首次在目标开发环境的 `xyuno-backend/services/service-admin-server` 目录显式执行 `SERVICE_ADMIN_CONFIG=<管理配置路径> bun run admin-auth migrate`。用户名密码和原管理 Token 都兑换为仅存页面内存的短期会话，刷新后需重新登录。若上游仍使用旧管理服务，在启动或构建前显式设置 `VITE_ADMIN_AUTH_MODE=legacy` 可使用旧管理令牌直接登录。
+配置、外部依赖及可选参数见 [启动说明](../docs/BUSINESS_STARTUP.md)。默认登录需要运行已完成认证迁移的 Node 管理服务。首次在目标开发环境的 `xyuno-backend/services/service-admin-server` 目录显式执行 `SERVICE_ADMIN_CONFIG=<管理配置路径> bun run admin-auth migrate`。用户名密码和原管理 Token 都兑换为短期会话；Bearer 仅存页面内存，正式模式通过 HttpOnly Cookie 恢复原会话，刷新保留当前路由，新登录默认进入首页。若上游仍使用旧管理服务，在启动或构建前显式设置 `VITE_ADMIN_AUTH_MODE=legacy` 可使用旧管理令牌直接登录。
+
+刷新恢复使用 Zustand 5.1.0 管理会话状态，正式 Token 不进入 localStorage／sessionStorage。须一起更新并重启业务前端和 `service-admin-server` 认证服务；服务控制台前端无需改动。使用 HTTPS 或 loopback HTTP，同源代理保留原 `Host`，无需新增环境变量。Cookie 不隔离端口，生产中不同信任域须使用独立主机。完整请求头、Cookie 与恢复响应契约见[管理认证启动指南](../docs/ADMIN_AUTH_STARTUP.md#业务管理端刷新恢复2026-11-21)。本次验证仍在进行，未宣称目标环境已验收。
 
 ## 对照与验收
 

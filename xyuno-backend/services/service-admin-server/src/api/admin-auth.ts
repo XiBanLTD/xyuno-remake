@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { ManagementFailure } from '../business/errors.js';
 import { isIP } from 'node:net';
 import type { IncomingMessage } from 'node:http';
 import type { AdminAuthService } from '../business/admin-auth.js';
@@ -6,6 +8,7 @@ export async function handleAdminAuth(
   req: IncomingMessage,
   svc: AdminAuthService,
   trustedProxies: readonly string[] = [],
+  setCookie?: (cookie: string) => void,
 ) {
   const url = new URL(req.url!, 'http://localhost'),
     path = url.pathname,
@@ -25,24 +28,61 @@ export async function handleAdminAuth(
       throw new RequestFailure(400, '请求格式不正确。');
     return value as Record<string, unknown>;
   };
+  const browser = req.headers['x-xyuno-business-session'] === '1';
+  let cookieName = '', cookieAttrs = '', cookieToken = '';
+  if (browser) {
+    const origin = req.headers.origin;
+    const site = req.headers['sec-fetch-site'];
+    const url = origin && URL.canParse(origin) ? new URL(origin) : null;
+    if (!url || origin !== url.origin || url.host !== req.headers.host ||
+        (site !== undefined && site !== 'same-origin') ||
+        !(url.protocol === 'https:' || (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))))
+      throw new ManagementFailure('forbidden', '业务后台会话要求同源 HTTPS 或本机开发请求。');
+    const scope = createHash('sha256').update(origin!).digest('hex').slice(0, 24);
+    cookieName = 'xyuno_biz_session_' + scope;
+    cookieAttrs = '; HttpOnly; SameSite=Strict; Path=/api/admin-auth' + (url.protocol === 'https:' ? '; Secure' : '');
+    cookieToken = (req.headers.cookie ?? '').split(';').map(item => item.trim())
+      .find(item => item.startsWith(cookieName + '='))?.slice(cookieName.length + 1) ?? '';
+  }
+  const clearCookie = () => setCookie?.(cookieName + '=; Max-Age=0' + cookieAttrs);
+  if (browser && path === '/api/admin-auth/me' && method === 'POST') {
+    if (!cookieToken) return { session_token: null };
+    try {
+      const me = await svc.me('Bearer ' + cookieToken);
+      return { ...me, session_token: cookieToken };
+    } catch (error) {
+      if (error instanceof ManagementFailure && error.kind === 'unauthorized') clearCookie();
+      throw error;
+    }
+  }
   if (path === '/api/admin-auth/profile') {
     if (method === 'GET') return svc.profile(auth);
-    if (method === 'POST') return svc.updateProfile(auth, await body(352 * 1024), ip);
+    if (method === 'POST') {
+      const profile = await svc.updateProfile(auth, await body(352 * 1024), ip);
+      if (browser && auth === 'Bearer ' + cookieToken && 'requires_login' in profile && profile.requires_login) clearCookie();
+      return profile;
+    }
   }
   if (path === '/api/admin-auth/config' && method === 'GET')
     return svc.config();
   if (method === 'POST') {
-    if (path === '/api/admin-auth/login/token')
-      return svc.login('token', await body(), ip);
-    if (path === '/api/admin-auth/login/password')
-      return svc.login('password', await body(), ip);
-    if (path === '/api/admin-auth/logout') return svc.logout(auth);
+    if (['/api/admin-auth/login/password', '/api/admin-auth/login/token', '/api/admin-auth/login/sms'].includes(path)) {
+      const input = await body();
+      const issued = path.endsWith('/sms') ? await svc.smsLogin(input, ip)
+        : await svc.login(path.endsWith('/token') ? 'token' : 'password', input, ip);
+      if (browser) setCookie?.(cookieName + '=' + issued.session_token + '; Expires=' + new Date(issued.expires_at).toUTCString() + cookieAttrs);
+      return issued;
+    }
+    if (path === '/api/admin-auth/logout') {
+      const result = await svc.logout(auth);
+      if (browser && auth === 'Bearer ' + cookieToken) clearCookie();
+      return result;
+    }
     if (path === '/api/admin-auth/password/setup')
       return svc.setup(await body(), ip);
     if (path === '/api/admin-auth/reauth')
       return svc.reauth(auth, await body(), ip);
     if (path === '/api/admin-auth/sms/challenges') return svc.sendSms(await body(), ip);
-    if (path === '/api/admin-auth/login/sms') return svc.smsLogin(await body(), ip);
   }
   if (path === '/api/admin-auth/me' && method === 'GET') return svc.me(auth);
   if (path === '/api/admin-auth/sessions' && method === 'GET')

@@ -1,147 +1,122 @@
-import { createContext, useContext, useEffect, useState, type ReactNode, type FormEvent } from "react";
-import { adminRequest, ApiError, object, str, type Row } from "./api";
-import { authRequest, readSession } from "./admin-auth";
+import { RouteAccess } from "@xinyuzhou/admin-ui/admin";
+import { createContext, useContext, useEffect, useMemo, useState, type CSSProperties, type ReactNode, type FormEvent } from "react";
+import { useStore } from "zustand";
+import { type Row } from "./api";
+import { createAuthStore, type LoginMode } from "./auth-store";
 import { SmsLoginFields, useSmsLogin } from "./sms-login";
 import { LoginScene } from "./login-scene";
 import { LoginFieldIcon } from "./login-field-icon";
 import { LoginField } from "./login-field";
 import { Button } from "@/components/ui/button";
+import { ThemeSwitch } from "@/components/theme-switch";
 import { demoMode } from "../demo/mode";
 
 const legacy = !demoMode && import.meta.env.VITE_ADMIN_AUTH_MODE === "legacy";
 const Context = createContext<{ token: string; profile: Row; loginMethod: string; setProfile: (value: Row) => void; logout: () => void; passwordSaved: () => void }>({ token: "", profile: {}, loginMethod: "", setProfile: () => {}, logout: () => {}, passwordSaved: () => {} });
 export const useAdmin = () => useContext(Context);
 
-type Session = { token: string; expires?: number };
-export function AdminSession({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<Session>();
-  const [profile, setProfile] = useState<Row>({});
-  const [loginMethod, setLoginMethod] = useState("");
-  const [verifiedToken, setVerifiedToken] = useState("");
-  const [exitPending, setExitPending] = useState(false);
-  const [mode, setMode] = useState<"password" | "sms" | "token">(legacy ? "token" : "password");
+export function AdminSession({ children, onAuthenticated }: { children: ReactNode; onAuthenticated?: () => void }) {
+  const [auth] = useState(() => createAuthStore(legacy, onAuthenticated));
+  const { phase, session, profile, loginMethod, error } = useStore(auth.store);
+  const [mode, setMode] = useState<LoginMode>(legacy ? "token" : "password");
   const [notice, setNotice] = useState("");
+  const [slide, setSlide] = useState(0);
+  const [settling, setSettling] = useState(false);
+  const slideComplete = slide === 100;
+  useEffect(() => {
+    setSettling(slideComplete);
+    if (!slideComplete) return;
+    const timer = window.setTimeout(() => setSettling(false), 650);
+    return () => window.clearTimeout(timer);
+  }, [slideComplete]);
   const [visible, setVisible] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const [missingUsername, setMissingUsername] = useState(false);
   const [missingSecret, setMissingSecret] = useState(false);
-  const loggingIn = busy && !exitPending;
-  const showLoginFields = !session || loggingIn;
-  const sms = useSmsLogin(mode === "sms" && !session);
-  function changeMode(value: typeof mode) {
+  const busy = phase === "signing-in" || phase === "checking" || phase === "signing-out" || phase === "restoring" || phase === "initial";
+  const showLoginFields = phase === "guest" || phase === "signing-in";
+  const sms = useSmsLogin(mode === "sms" && showLoginFields);
+  function changeMode(value: LoginMode) {
     if (value === mode || busy || sms.sending) return;
     setMode(value);
+    setSlide(0);
     setVisible(false);
     setMissingUsername(false);
     setMissingSecret(false);
-    setError("");
+    auth.store.setState({ error: "" });
   }
   const secretLabel = mode === "token" ? "管理 Token" : "密码";
   const visibilityLabel = `${visible ? "隐藏" : "显示"}${secretLabel}`;
   useEffect(() => {
+    void auth.restore();
     if (demoMode) return;
     try {
       localStorage.removeItem("xinyuzhou:operations-admin-session:v1");
     } catch {
-      setError("浏览器限制了存储访问，请在浏览器设置中清除旧登录数据。");
+      setNotice("浏览器限制了存储访问，请在浏览器设置中清除旧登录数据。");
     }
-  }, []);
+  }, [auth]);
   useEffect(() => {
     if (!session) return;
-    function expired() {
-      setSession(undefined);
-      setVerifiedToken("");
-      setError("会话已失效，请重新登录。");
-    }
-    function unauthorized(event: Event) {
-      if ((event as CustomEvent).detail === session?.token) expired();
-    }
+    const expired = () => auth.expire(session.token);
+    function unauthorized(event: Event) { auth.expire((event as CustomEvent<string>).detail); }
     window.addEventListener("business-admin-unauthorized", unauthorized);
     const timeout = session.expires ? window.setTimeout(expired, Math.max(0, session.expires - Date.now())) : undefined;
     return () => {
       window.clearTimeout(timeout);
       window.removeEventListener("business-admin-unauthorized", unauthorized);
     };
-  }, [session]);
-  async function checkAccess(candidate: Session) {
-    if (!legacy) {
-      const me = await authRequest("me", "GET", candidate.token);
-      setProfile({ ...object(me.principal), ...object(me.profile) });
-      setLoginMethod(str(me.login_method));
-    }
-    await adminRequest(candidate.token, "product/overview");
-    setVerifiedToken(candidate.token);
-  }
+  }, [auth, session]);
+  const actions = useMemo(() => {
+    const token = session?.token ?? "";
+    return {
+      token,
+      setProfile: (value: Row) => auth.setProfile(token, value),
+      logout: () => auth.logout(token),
+      passwordSaved: () => {
+        if (auth.store.getState().session?.token !== token) return;
+        auth.passwordSaved(token);
+        setMode("password");
+        setVisible(false);
+        setNotice("密码已保存，请使用新密码重新登录。");
+      },
+    };
+  }, [auth, session]);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || (!session && mode === "sms" && !sms.credentials) || (session && exitPending)) return;
-    setExitPending(false);
+    if (phase === "retry-restore" || phase === "retry-access") { await auth.retry(); return; }
+    if (phase !== "guest" || (mode === "sms" && !sms.credentials)) return;
     setNotice("");
     const form = event.currentTarget;
     const fields = new FormData(form);
     const username = String(fields.get("username") ?? "").trim();
     const secret = String(fields.get("secret") ?? "");
-    if (!session && mode !== "sms") {
+    if (mode !== "sms") {
       const needsUsername = mode === "password" && !username;
       const needsSecret = !(mode === "token" ? secret.trim() : secret);
       setMissingUsername(needsUsername);
       setMissingSecret(needsSecret);
       if (needsUsername || needsSecret) {
-        setError("");
+        auth.store.setState({ error: "" });
         const field = form.elements.namedItem(needsUsername ? "username" : "secret");
         if (field instanceof HTMLInputElement) field.focus();
         return;
       }
     }
-    setBusy(true);
-    setError("");
-    try {
-      let candidate = session;
-      if (!candidate) {
-        const credentials = mode === "sms" ? sms.credentials : mode === "token" ? { token: secret.trim() } : username.startsWith("+86") ? { phone: username, password: secret } : { username, password: secret };
-        candidate = legacy ? { token: secret.trim() } : readSession(await authRequest("login/" + mode, "POST", undefined, credentials));
-        form.reset();
-        setVisible(false);
-        setSession(candidate);
+    if (mode === "password") {
+      if (slide !== 100) {
+        form.querySelector<HTMLInputElement>("#login-slide")?.focus();
+        return;
       }
-      await checkAccess(candidate);
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) setSession(undefined);
-      setError(err instanceof ApiError && err.status === 403 ? "403 · 此账号没有运营管理权限。" : (err as Error).message);
-    } finally {
-      setBusy(false);
+      setSlide(0);
     }
-  }
-  function passwordSaved() {
-    setSession(undefined);
-    setVerifiedToken("");
-    setExitPending(false);
-    setMode("password");
+    const credentials = mode === "sms" ? sms.credentials! : mode === "token" ? { token: secret.trim() } : username.startsWith("+86") ? { phone: username, password: secret } : { username, password: secret };
     setVisible(false);
-    setError("");
-    setNotice("密码已保存，请使用新密码重新登录。");
+    await auth.login(mode, credentials);
   }
-  async function logout() {
-    if (busy || !session) return;
-    setVerifiedToken("");
-    setExitPending(true);
-    setBusy(true);
-    setError("");
-    try {
-      if (!legacy) await authRequest("logout", "POST", session.token);
-      setSession(undefined);
-    } catch (err) {
-      if (err instanceof ApiError && err.status === 401) setSession(undefined);
-      else setError("退出结果尚未确认，请重试退出。");
-    } finally {
-      setBusy(false);
-    }
-  }
-  if (session && verifiedToken === session.token) return <Context.Provider value={{ token: session.token, profile, loginMethod, setProfile, logout, passwordSaved }}><div key={session.token}>{children}</div></Context.Provider>;
-  return <LoginScene>
+  const login = <LoginScene>
     <header className="login-brand px-4 pt-4 sm:px-6 sm:pt-6">
       <p className="text-xl font-semibold tracking-tight">XB · 芯伴</p>
+      <div className="absolute end-4 top-3 z-10 sm:end-6 sm:top-5"><ThemeSwitch /></div>
     </header>
     <main className="login-panel flex justify-center px-4 py-4 sm:px-6 lg:px-8 lg:py-10">
       <form noValidate className="grid w-full max-w-md gap-5 rounded-3xl border border-foreground/10 bg-card/85 p-6 shadow-xl shadow-foreground/5 supports-[backdrop-filter]:bg-card/60 supports-[backdrop-filter]:backdrop-blur-xl sm:p-9" onSubmit={submit}>
@@ -171,14 +146,14 @@ export function AdminSession({ children }: { children: ReactNode }) {
           <fieldset key={mode} disabled={busy} className="grid gap-4 text-sm">
             {mode === "password" && <div className="grid gap-2">
               <LoginField id="login-username" label="用户名或手机号" icon="user" name="username" autoComplete="username" required
-                onChange={event => { if (event.target.value.trim()) setMissingUsername(false); }}
+                onChange={event => { setSlide(0); if (event.target.value.trim()) setMissingUsername(false); }}
                 aria-invalid={missingUsername || undefined} aria-describedby={missingUsername ? "username-error" : undefined} />
               {missingUsername && <p id="username-error" className="text-destructive" role="alert">请输入用户名或手机号</p>}
             </div>}
             <div className="grid gap-2">
               <LoginField id="login-secret" label={secretLabel} icon="lock" name="secret" type={visible ? "text" : "password"}
                 autoComplete={mode === "password" ? "current-password" : "off"} required className="pe-12 [&::-ms-reveal]:hidden"
-                onChange={event => { if (mode === "token" ? event.target.value.trim() : event.target.value) setMissingSecret(false); }}
+                onChange={event => { setSlide(0); if (mode === "token" ? event.target.value.trim() : event.target.value) setMissingSecret(false); }}
                 aria-invalid={missingSecret || undefined} aria-describedby={missingSecret ? "secret-error" : undefined}
                 action={<button type="button" aria-label={visibilityLabel} title={visibilityLabel} aria-controls="login-secret"
                   className="absolute end-1 top-1/2 grid size-10 -translate-y-1/2 cursor-pointer place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default"
@@ -187,17 +162,45 @@ export function AdminSession({ children }: { children: ReactNode }) {
                 </button>} />
               {missingSecret && <p id="secret-error" className="text-destructive" role="alert">请输入{secretLabel}</p>}
             </div>
+            {mode === "password" && <div className="login-confirm" data-complete={slideComplete} data-settling={slideComplete && settling}
+              data-moved={slide > 0} style={{ "--slide": slide / 100 } as CSSProperties}>
+              <span className="login-confirm-fill" aria-hidden="true"><span className="login-confirm-bar" /></span>
+              <span className="login-confirm-label" aria-hidden="true">
+                {slide === 100 ? <span className="flex items-center gap-1.5"><LoginFieldIcon name="check" className="login-confirm-check size-4" />验证通过</span> :
+                  <span className="login-confirm-hint">向右滑动以确认<span className="login-confirm-chevrons">›››</span></span>}
+              </span>
+              <input id="login-slide" type="range" min={0} max={100} step="any" value={slide}
+                aria-label="滑动确认登录" aria-valuetext={slide === 100 ? "已确认" : `${Math.round(slide)}%`}
+                className="login-confirm-slider"
+                onChange={event => setSlide(event.currentTarget.valueAsNumber)}
+                onKeyDown={event => {
+                  const next = { ArrowRight: slide + 10, ArrowUp: slide + 10, ArrowLeft: slide - 10, ArrowDown: slide - 10, Home: 0, End: 100 };
+                  if (!Object.hasOwn(next, event.key)) return;
+                  event.preventDefault();
+                  setSlide(Math.max(0, Math.min(100, next[event.key as keyof typeof next])));
+                }}
+                onPointerUp={event => { if (event.currentTarget.valueAsNumber < 100) setSlide(0); }}
+                onPointerCancel={() => setSlide(0)} />
+            </div>}
           </fieldset>}
         </>}
         {notice && <p role="status" className="text-sm">{notice}</p>}
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        {(!session || !exitPending) && <Button aria-live="polite" disabled={busy || (!session && mode === "sms" && !sms.credentials)}>{loggingIn ? "正在登录…" : showLoginFields ? "登录" : "重新验证运营权限"}</Button>}
-        {!showLoginFields && <Button type="button" variant="outline" disabled={busy} onClick={logout}>退出并切换账号</Button>}
-        {showLoginFields && <p className="text-xs text-muted-foreground">刷新页面后需要重新登录。</p>}
+        {(phase === "initial" || phase === "restoring") && <p role="status">正在恢复管理会话…</p>}
+        {(showLoginFields || phase === "checking" || phase === "retry-access" || phase === "retry-restore") &&
+          <Button aria-live="polite" disabled={busy || (showLoginFields && ((mode === "password" && slide !== 100) || (mode === "sms" && !sms.credentials)))}>
+            {busy ? "正在登录…" : phase === "retry-restore" ? "核实当前会话" : phase === "retry-access" ? "重新验证运营权限" : "登录"}
+          </Button>}
+        {(phase === "retry-access" || phase === "retry-logout" || phase === "signing-out") &&
+          <Button type="button" variant="outline" disabled={busy} onClick={actions.logout}>退出并切换账号</Button>}
+        {showLoginFields && legacy && <p className="text-xs text-muted-foreground">旧版管理口令仅在当前页面有效，刷新后需重新登录。</p>}
       </form>
     </main>
     <footer className="login-caption px-4 pt-2 pb-4 text-xs text-muted-foreground sm:px-6 lg:py-6">
       芯宇宙 · Business Administration
     </footer>
   </LoginScene>;
+  return <RouteAccess allowed={phase === "active"} fallback={login}>
+    <Context.Provider value={{ ...actions, profile, loginMethod }}><div key={actions.token}>{children}</div></Context.Provider>
+  </RouteAccess>;
 }

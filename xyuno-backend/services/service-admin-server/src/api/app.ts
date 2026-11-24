@@ -106,7 +106,7 @@ export function createManagementApp(bootstrap: BootstrapService, cleaner: Public
                 if (!reads.adminAuth) throw new ManagementFailure('unavailable','管理登录服务尚未启用。');
                 if ((req.headers.origin && originAuthority(req.headers.origin) !== req.headers.host) || req.headers['sec-fetch-site'] === 'cross-site')
                     throw new ManagementFailure('forbidden','拒绝跨站管理请求。');
-                try { send(200,await handleAdminAuth(req,reads.adminAuth,reads.authTrustedProxies),true); }
+                try { send(200,await handleAdminAuth(req,reads.adminAuth,reads.authTrustedProxies,cookie => res.setHeader('Set-Cookie', cookie)),true); }
                 catch (error) {
                     if (error instanceof ManagementFailure) {
                         if(error.kind==='busy') res.setHeader('Retry-After','60');
