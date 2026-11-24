@@ -1,9 +1,13 @@
+import { ColumnFilterButton, type ColumnFilter } from "./column-filter";
 import { useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef, type Key, type ReactNode } from "react";
+import { ChevronUpDown } from "./icons/chevron-up-down";
 import { ColumnResizer, type ColumnWidths } from "./column-widths";
 import { Table, TableActions, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./table";
 
 export const listTable = "min-w-0 overflow-hidden rounded-lg border-y [&_thead]:bg-muted/65 [&_th]:h-10 [&_th]:text-muted-foreground [&_td]:h-12";
 
+export type TableSort = { columnId: string; direction: "asc" | "desc" } | null;
+type TableSorting = { value: TableSort; onChange: (sort: TableSort) => void; scope?: "page" };
 
 export type DataColumn<T> = {
   id: string;
@@ -13,8 +17,9 @@ export type DataColumn<T> = {
   widthPreferenceKey?: string;
   headerClassName?: string;
   headerAccessory?: ReactNode;
+  filter?: ColumnFilter;
   cellClassName?: string;
-} & ({ kind: "selection"; fixed: true } | { kind?: undefined; fixed?: boolean })
+} & ({ kind: "selection"; fixed: true; sortable?: never } | { kind?: undefined; fixed?: boolean; sortable?: boolean })
   & ({ header: string; label?: string } | { header: ReactNode; label: string });
 
 const alignClasses = { start: "text-start", end: "text-end tabular-nums", center: "text-center" };
@@ -33,12 +38,13 @@ function columnAlignment<T>(column: DataColumn<T>) {
   return alignClasses[column.align ?? (column.kind === "selection" ? "center" : "start")];
 }
 
-export function DataTable<T>({ columns, rows, rowKey, rowOffset, rowProps, className, loading, empty, sizing, showRowNumber = true, scrollWithinCard, tableLabel }: {
+export function DataTable<T>({ columns, rows, rowKey, rowOffset, rowProps, className, loading, empty, sizing, sorting, showRowNumber = true, scrollWithinCard, tableLabel }: {
   columns: readonly DataColumn<T>[];
   sizing: ColumnWidths;
   showRowNumber?: boolean;
   scrollWithinCard?: boolean;
   tableLabel?: string;
+  sorting?: TableSorting;
   rows: readonly T[];
   rowKey: (row: T, index: number) => Key;
   rowOffset: number | undefined;
@@ -130,9 +136,18 @@ export function DataTable<T>({ columns, rows, rowKey, rowOffset, rowProps, class
       <TableHeader>
         <TableRow>{ordered.map((column, i) => {
           const label = typeof column.header === "string" ? column.label ?? column.header : column.label!;
+          const sortable = !column.filter && sorting && column.sortable;
+          const direction = sortable && sorting.value?.columnId === column.id ? sorting.value.direction : undefined;
+          const next = direction === "asc" ? "desc" : direction === "desc" ? null : "asc";
+          const action = next === "asc" ? "升序排列" : next === "desc" ? "降序排列" : "恢复默认顺序";
+          const sortLabel = (sorting?.scope === "page" ? "本页 · " : "") + label + "：" + action;
           return <TableHead scope="col" key={column === rowNumber ? "row-number" : "column:" + column.id} className={["relative", column.headerClassName, columnAlignment(column)].join(" ")}
+            aria-sort={direction === "asc" ? "ascending" : direction === "desc" ? "descending" : undefined}
             style={widths && column === fillColumn ? { width: "auto" } : undefined}>
-            {column.header}{column.headerAccessory}
+            {column.filter ? <ColumnFilterButton label={label} filter={column.filter}>{column.header}</ColumnFilterButton> : sortable ? <button type="button" className="admin-table-sort" title={sortLabel} aria-label={sortLabel}
+              onClick={() => sorting.onChange(next ? { columnId: column.id, direction: next } : null)}>
+              {column.header}<ChevronUpDown aria-hidden="true" />
+            </button> : column.header}{column.headerAccessory}
             {column !== rowNumber && column.kind !== "selection" &&
               <ColumnResizer key={layoutKey} label={label}
                 width={colWidths?.[i] ?? 48}

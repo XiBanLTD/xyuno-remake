@@ -3,9 +3,10 @@ export { Checkbox } from './checkbox';
 export { SelectControl } from './select-control';
 export { Select, SelectGroup, SelectValue, SelectTrigger, SelectContent, SelectLabel, SelectItem, SelectSeparator, SelectScrollUpButton, SelectScrollDownButton } from './select';
 export { ListPage, ListPageHeader, ListPanel } from "./list-page";
-export { DataTable, listTable, type DataColumn } from "./data-table";
+export { DataTable, listTable, type DataColumn, type TableSort } from "./data-table";
 export { useTableColumns } from "./table-columns";
 export { TableText, TableActions } from "./table";
 export { FilterField } from "./filter-field";
 
 export { useColumnWidths } from "./column-widths";
+export { SortHead } from "./sort-head";

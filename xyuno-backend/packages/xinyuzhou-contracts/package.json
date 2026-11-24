@@ -22,6 +22,7 @@
     "./character-contract": "./runtime/character-contract.mjs",
     "./pure-chat": "./runtime/pure-chat.mjs",
     "./artwork-crop": "./runtime/artwork-crop.mjs",
+    "./operation-sort": "./runtime/operation-sort.mjs",
     "./beta-account": "./runtime/beta-account.mjs"
   }
 }

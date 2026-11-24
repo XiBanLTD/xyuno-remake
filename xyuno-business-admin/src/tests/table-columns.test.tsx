@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
+import { checked } from "./ui-controls";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { beforeEach, afterEach, expect, test, vi } from "vitest";
-import { DataTable, useTableColumns, type DataColumn } from "@xinyuzhou/admin-ui";
+import { Checkbox, DataTable, useTableColumns, type DataColumn, type TableSort } from "@xinyuzhou/admin-ui";
 
 const columns: DataColumn<string>[] = [
   {id:"name", header:"名称", cell: row => row},
@@ -32,7 +33,7 @@ beforeEach(() => {
 afterEach(async () => {await act(async () => root.unmount()); host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals();});
 const headers = () => Array.from(host.querySelectorAll("th"), th => th.textContent);
 const button = (label: string) => [...document.querySelectorAll("button")].find(b => (b.getAttribute("aria-label") || b.textContent) === label)!;
-const box = (label: string) => [...document.querySelectorAll("label")].find(l => l.textContent === label)!.querySelector("input")!;
+const box = (label: string) => [...document.querySelectorAll("label")].find(l => l.textContent === label)!.querySelector<HTMLButtonElement>('[role="checkbox"]')!;
 const click = (el: HTMLElement) => act(async () => el.click());
 
 test("编辑立即显示，重开、重新进入保留，同名表按应用隔离，新列默认显示", async () => {
@@ -44,7 +45,7 @@ test("编辑立即显示，重开、重新进入保留，同名表按应用隔�
   expect(box("操作").disabled).toBe(true);
   await click(button("编辑列"));
   await click(button("编辑列"));
-  expect(box("状态").checked).toBe(false);
+  expect(checked(box("状态"))).toBe(false);
   await act(async () => root.render(<Example key="another-app" app="service" offset={0}/>));
   expect(headers()).toContain("状态说明");
   await act(async () => root.render(<Example key="another-table" id="invites" offset={0}/>));
@@ -58,12 +59,12 @@ test("编辑立即显示，重开、重新进入保留，同名表按应用隔�
 test("选择列在序号之前，表头与单元格顺序一致", async () => {
   const selection: DataColumn<string> = {
     id: "pick", kind: "selection", fixed: true, header: "选择",
-    cell: row => <input type="checkbox" aria-label={"选择 " + row} />,
+    cell: row => <Checkbox aria-label={"选择 " + row} />,
   };
   await act(async () => root.render(<Example fields={[...columns, selection]} offset={10}/>));
   expect(headers()).toEqual(["选择","序号","名称","状态说明","操作"]);
   const cells = host.querySelectorAll("tbody tr:first-child td");
-  expect(cells[0].querySelector("input")?.getAttribute("aria-label")).toBe("选择 甲");
+  expect(cells[0].querySelector('[role="checkbox"]')?.getAttribute("aria-label")).toBe("选择 甲");
   expect(Array.from(cells).slice(1).map(cell => cell.textContent)).toEqual(["11","甲","可用","查看"]);
   await click(button("编辑列"));
   expect(box("选择").disabled).toBe(true);
@@ -130,7 +131,7 @@ test("拖动列宽可跨刷新保留，隐藏列、其他表与恢复列宽各�
   await click(box("状态")); await click(button("编辑列"));
   expect(widths()[2]).toBe("165px");
   await show("another-table", "two");
-  expect(widths()).toEqual([]);
+  expect(widths()).toEqual(["100px","100px","100px",""]);
   await show("back");
   const keyboard = (el: HTMLElement, key: string) => act(async () => {
     el.dispatchEvent(new KeyboardEvent("keydown", {bubbles:true, key}));
@@ -142,7 +143,77 @@ test("拖动列宽可跨刷新保留，隐藏列、其他表与恢复列宽各�
   await keyboard(handle("操作"), "ArrowLeft");
   expect(widths()).toEqual(["100px","108px","","92px"]);
   await click(button("编辑列")); await click(box("状态")); await click(button("恢复默认列宽"));
-  expect(widths()).toEqual([]);
+  expect(widths()).toEqual(["100px","100px",""]);
   expect(headers()).toEqual(["序号","名称","操作"]);
   expect(localStorage.getItem("xyuno:business:table-widths:v1:one")).toBeNull();
+});
+
+test("服务端排序加载和重挂载保留当前列宽，更换容器宽度后重新适配", async () => {
+  let containerWidth = 600;
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => containerWidth);
+  let natural = [48, 200, 250, 102];
+  vi.spyOn(HTMLTableCellElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLTableCellElement) {
+    return { width: natural[this.cellIndex] } as DOMRect;
+  });
+  const fields: DataColumn<string>[] = [{ id: "name", header: "名称", cell: row => row, sortable: true }, ...columns.slice(1)];
+  let sort: TableSort = null;
+  function Sorted({ rows }: { rows: string[] }) {
+    const prefs = useTableColumns("business", "sorted-width-regression", fields);
+    return <DataTable sizing={prefs.sizing} columns={fields} rows={rows} rowKey={row => row}
+      sorting={{value: sort, onChange: next => { sort = next; }}} rowOffset={0} />;
+  }
+  const render = (rows: string[]) => act(async () => root.render(<Sorted rows={rows} />));
+  const widths = () => Array.from(host.querySelectorAll("col"), col => col.style.width);
+  await render([]);
+  expect(widths()).toEqual([]);
+  await render(["甲", "乙"]);
+  const initial = widths();
+  expect(initial).toEqual(["48px", "200px", "250px", ""]);
+  await click(button("名称：升序排列"));
+  expect(sort).toEqual({columnId: "name", direction: "asc"});
+  natural = [48, 400, 50, 102];
+  await render([]);
+  expect(widths()).toEqual(initial);
+  await act(async () => root.render(null));
+  await render(["长".repeat(40)]);
+  expect(widths()).toEqual(initial);
+  expect(host.querySelector("table")!.style.tableLayout).toBe("fixed");
+  expect(localStorage.getItem("xyuno:business:table-widths:v1:sorted-width-regression")).toBeNull();
+  await click(button("名称：降序排列"));
+  await render(["短"]);
+  expect(widths()).toEqual(initial);
+  await click(button("名称：恢复默认顺序"));
+  await render(["甲", "乙"]);
+  expect(widths()).toEqual(initial);
+  await act(async () => root.render(null));
+  containerWidth = 800;
+  natural = [48, 450, 200, 102];
+  await render(["较宽的页面"]);
+  expect(widths()).toEqual(["48px", "450px", "200px", ""]);
+});
+
+test("最近活跃从首屏采用紧凑宽度，忽略该列旧宽度并保留新版拖宽及其他偏好", async () => {
+  const fields: DataColumn<string>[] = [
+    {id:"name",header:"账号",cell:row=>row},
+    {id:"last_active_at",header:"最近活跃",defaultWidth:176,cell:()=>"2026/11/18 14:35:42"},
+    {id:"online_ms",header:"累计在线",defaultWidth:128,cell:()=>"1234 小时 56 分钟"},
+  ];
+  const key = "xyuno:business:table-widths:v1:compact";
+  localStorage.setItem(key, JSON.stringify({last_active_at:293,name:180,online_ms:194}));
+  const show = (rows:string[]) => act(async()=>root.render(<Example id="compact" fields={fields} rows={rows}/>));
+  const dateColumn = () => host.querySelectorAll("col")[2].style.width;
+  await show([]);
+  expect(dateColumn()).toBe("176px");
+  expect(host.querySelectorAll("col")[3].style.width).toBe("128px");
+  vi.spyOn(HTMLTableCellElement.prototype,"getBoundingClientRect").mockImplementation(function(this:HTMLTableCellElement) {
+    const col = this.closest("table")?.querySelectorAll("col")[this.cellIndex];
+    return {width:parseFloat(col?.style.width ?? "") || 100} as DOMRect;
+  });
+  await show(["甲"]);
+  expect(dateColumn()).toBe("176px");
+  expect(host.querySelectorAll("col")[3].style.width).toBe("128px");
+  const grip=host.querySelector<HTMLElement>('[aria-label="最近活跃列宽"]')!;
+  await act(async()=>grip.dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true})));
+  expect(dateColumn()).toBe("184px");
+  expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({name:180,"last_active_at@176":184});
 });
