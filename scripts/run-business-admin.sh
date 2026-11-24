@@ -1,0 +1,175 @@
+#!/usr/bin/env bash
+# 本工作区的隔离开发环境。Ctrl-C 只停止本次启动的应用。
+set -euo pipefail
+usage() {
+  printf '用法：%s [dev|run|stop]\n  dev   前端热更新，后端源码修改后自动重启\n  run   构建并启动本地服务（默认）\n  stop  关闭本脚本启动的前后端服务\n' "$0"
+}
+if (( $# > 1 )); then usage >&2; exit 2; fi
+mode="${1-run}"
+case "$mode" in
+  dev|run|stop) ;;
+  -h|--help) usage; exit 0 ;;
+  *) usage >&2; exit 2 ;;
+esac
+
+umask 077
+root="$(cd "$(dirname "$0")/.." && pwd)"
+dev="$root/.runtime/dev-admin"
+run="$root/.runtime/business-admin-local"
+if [[ "$mode" == stop ]]; then
+  stopped=0
+  for instance in "$run"/supervisor.*.pid; do
+    [[ -f "$instance" ]] || continue
+    pid="${instance%.pid}"
+    pid="${pid##*.}"
+    [[ "$pid" =~ ^[1-9][0-9]*$ ]] || continue
+    # The running launcher holds its own file open on fd 9 until cleanup finishes.
+    if ! lsof -w -a -p "$pid" -d 9 -t "$instance" >/dev/null; then
+      if kill -0 "$pid" 2>/dev/null; then
+        echo "无法确认记录 $instance 属于当前进程，没有发送停止信号。" >&2
+        exit 1
+      fi
+      rm -f "$instance"
+      continue
+    fi
+    kill -TERM "$pid" 2>/dev/null || [[ ! -f "$instance" ]]
+    for ((i=0;i<600;i++)); do
+      [[ -f "$instance" ]] || break
+      sleep 0.1
+    done
+    [[ ! -f "$instance" ]] || { echo "服务尚未完成退出，请查看 $run 下的日志。" >&2; exit 1; }
+    stopped=1
+  done
+  if (( stopped )); then echo '本地前后端服务已停止。'; else echo '本地前后端服务未运行。'; fi
+  exit 0
+fi
+services="$root/xyuno-backend/services"
+backend=(bun)
+if [[ "$mode" == dev ]]; then
+  contracts="$root/xyuno-backend/packages/xinyuzhou-contracts"
+  backend=(node --watch-preserve-output
+    --watch-path="$services/xinyuzhou-api/src" --watch-path="$services/xinyuzhou-api/backend"
+    --watch-path="$services/xinyuzhou-api/compat" --watch-path="$services/service-admin-server/src"
+    --watch-path="$contracts/runtime" --watch-path="$contracts/index.mjs"
+    "$root/scripts/watch-local-service.mjs")
+fi
+mkdir -p "$run"
+for file in socket-path service.token service-admin.json pgdata/PG_VERSION; do
+  [[ -f "$dev/$file" ]] || { echo "缺少本地开发配置 $dev/$file" >&2; exit 1; }
+done
+socket_dir="$(cat "$dev/socket-path")"
+[[ "$socket_dir" =~ ^/private/tmp/xyuno-admin-pg-[a-zA-Z0-9]+$ ]] || { echo '本地数据库 socket 路径不符' >&2; exit 1; }
+pg=(psql -X -h "$socket_dir" -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 -At)
+client=18185
+admin=18187
+peer=18189
+ui=5175
+client_db=xyuno_client_admin_local
+case_client=()
+case_admin=()
+ports=("$client" "$admin" "$peer" "$ui")
+# Written only after the preview cutover has staged and verified the historical copy.
+if [[ -f "$run/history-preview.enabled" ]]; then
+  client_db=xyuno_client_admin_history_20261117
+  [[ -s "$run/case.token" ]] || { echo '缺少预览案卷内部凭据' >&2; exit 1; }
+  ports+=(18190)
+  case_client=(CASE_ARCHIVE_BUSINESS_ORIGIN=http://127.0.0.1:18190 CASE_ARCHIVE_TOKEN_FILE="$run/case.token")
+  case_admin=(CASE_ARCHIVE_INTERNAL_PORT=18190 CASE_ARCHIVE_TOKEN_FILE="$run/case.token")
+fi
+pids=()
+instance="$run/supervisor.$$.pid"
+cleanup() {
+  trap '' INT TERM
+  for pid in "${pids[@]:-}"; do [[ -z "$pid" ]] || kill "$pid" 2>/dev/null || true; done
+  wait || true
+  rm -f "$instance"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+for port in "${ports[@]}"; do
+  if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null; then echo "端口 $port 已在使用；若此前已启动，打开 http://127.0.0.1:$ui/" >&2; exit 1; fi
+done
+exec 9>"$instance"
+printf '%s\n' "$$" >&9
+if ! pg_ctl -D "$dev/pgdata" status >/dev/null; then
+  mkdir -p "$socket_dir"
+  pg_ctl -D "$dev/pgdata" -l "$dev/postgres.log" -o "-h '' -k $socket_dir -p 5432" -w start
+fi
+[[ "$("${pg[@]}" -c 'show data_directory')" == "$dev/pgdata" ]] || { echo '数据库不属于当前本地开发目录' >&2; exit 1; }
+# Prepare the dedicated control-plane database before launching the auth service.
+bun "$services/service-admin-server/scripts/prepare-local-db.ts"
+for db in xyuno_business_admin_local xyuno_client_admin_local; do
+  if [[ "$("${pg[@]}" -c "select count(*) from pg_database where datname='$db'")" == 0 ]]; then
+    "${pg[@]}" -c "CREATE DATABASE $db"
+  fi
+done
+[[ -s "$run/peer.token" ]] || openssl rand -hex 32 > "$run/peer.token"
+base=(env -i PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}")
+if [[ -f "$run/history-preview.enabled" ]]; then
+  "${base[@]}" BUSINESS_ADMIN_DATABASE_URL="postgresql://postgres@localhost/xyuno_business_admin_local?host=$socket_dir" bun "$services/xinyuzhou-api/src/runtime/business-case-migration.ts" >"$run/case-migration.log" 2>&1 || { echo "本地案卷库迁移失败：$run/case-migration.log" >&2; exit 1; }
+fi
+start() {
+  local name="$1"; shift
+  "${base[@]}" "$@" >"$run/$name.log" 2>&1 &
+  pids+=("$!")
+}
+# Keep SMS credentials scoped to the authentication process, never browser or business services.
+for sms_config in "$dev/admin-sms-provider.env" "$dev/admin-sms-local.env"; do
+  if [[ -f "$sms_config" ]]; then
+    source "$sms_config"
+  fi
+done
+sms_options=()
+for name in ADMIN_SMS_ENABLED ADMIN_SMS_ALIYUN_ACCESS_KEY_ID ADMIN_SMS_ALIYUN_ACCESS_KEY_SECRET ADMIN_SMS_ALIYUN_SIGN_NAME ADMIN_SMS_ALIYUN_TEMPLATE_CODE ADMIN_SMS_HMAC_KEY_HEX ADMIN_SMS_HOURLY_BUDGET; do
+  if [[ ${!name+x} ]]; then sms_options+=("$name=${!name}"); fi
+done
+if ! curl -fsS --max-time 1 http://127.0.0.1:18086/healthz >/dev/null 2>&1 && ! lsof -nP -iTCP:18086 -sTCP:LISTEN >/dev/null; then
+  start auth ${sms_options[@]+"${sms_options[@]}"} SERVICE_ADMIN_CONFIG="$dev/service-admin.json" SERVICE_ADMIN_READONLY_SLICE=1 PORT=18086 "${backend[@]}" "$services/service-admin-server/src/runtime/main.ts"
+elif (( ${#sms_options[@]} )); then
+  echo '认证服务 18086 已在运行，本次 ADMIN_SMS_* 配置未加载；请通过该服务所属启动器重启认证服务后生效。' >&2
+fi
+email_options=()
+# Dedicated app scope for this verified local development database only.
+app_id="${BUSINESS_ADMIN_REGISTRATION_APP_ID:-pa_xyuno_admin_local}"
+if [[ -n "${WEBAPP2_EMAIL_AUTH_CONFIG_FILE:-}" ]]; then
+  app_id="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["appId"])' "$WEBAPP2_EMAIL_AUTH_CONFIG_FILE")"
+  email_options+=("WEBAPP2_EMAIL_AUTH_CONFIG_FILE=$WEBAPP2_EMAIL_AUTH_CONFIG_FILE")
+  if [[ -n "${BUSINESS_ADMIN_REGISTRATION_APP_ID:-}" && "$BUSINESS_ADMIN_REGISTRATION_APP_ID" != "$app_id" ]]; then
+    echo "管理端注册应用与邮箱注册配置不一致" >&2; exit 1
+  fi
+fi
+origin_options=()
+if [[ -n "${WEBAPP2_PUBLIC_ORIGIN:-}" || -z "${WEBAPP2_EMAIL_AUTH_CONFIG_FILE:-}" ]]; then
+  origin_options+=("WEBAPP2_PUBLIC_ORIGIN=${WEBAPP2_PUBLIC_ORIGIN:-http://127.0.0.1:5188}")
+fi
+client_url="postgresql://postgres@localhost/$client_db?host=$socket_dir"
+"${base[@]}" ${email_options[@]+"${email_options[@]}"} WEBAPP2_DATABASE_URL="$client_url" WEBAPP2_SERVICE_TOKEN_FILE="$dev/service.token" XINYUZHOU_LEGACY_MODE=none bun "$services/xinyuzhou-api/src/runtime/migration-main.ts" >"$run/migration.log" 2>&1 || { echo "本地开发库初始化失败：$run/migration.log" >&2; exit 1; }
+start dashboard-refresh CLIENT_DATABASE_URL="$client_url" "${backend[@]}" "$services/xinyuzhou-api/src/runtime/dashboard-preview-main.ts"
+start client ${case_client[@]+"${case_client[@]}"} BUSINESS_ADMIN_REGISTRATION_APP_ID="$app_id" ${origin_options[@]+"${origin_options[@]}"} ${email_options[@]+"${email_options[@]}"} CLIENT_DATABASE_URL="$client_url" WEBAPP2_SERVICE_TOKEN_FILE="$dev/service.token" WEBAPP2_MANAGEMENT_URL=http://127.0.0.1:18086 WEBAPP2_UPSTREAM=http://127.0.0.1:19999 XINYUZHOU_LEGACY_MODE=none CLIENT_SERVER_PORT="$client" ADMIN_INTERNAL_PORT="$peer" ADMIN_SERVICE_TOKEN_FILE="$run/peer.token" "${backend[@]}" -e 'const {main}=await import(process.argv[2]); main(process.argv[1])' client "$services/xinyuzhou-api/src/runtime/server.ts"
+start admin ${case_admin[@]+"${case_admin[@]}"} BUSINESS_ADMIN_REGISTRATION_APP_ID="$app_id" BUSINESS_ADMIN_DATABASE_URL="postgresql://postgres@localhost/xyuno_business_admin_local?host=$socket_dir" WEBAPP2_MANAGEMENT_URL=http://127.0.0.1:18086 BUSINESS_ADMIN_SERVER_PORT="$admin" ADMIN_CLIENT_ORIGIN="http://127.0.0.1:$peer" ADMIN_SERVICE_TOKEN_FILE="$run/peer.token" "${backend[@]}" -e 'const {main}=await import(process.argv[2]); main(process.argv[1])' business-admin "$services/xinyuzhou-api/src/runtime/server.ts"
+cd "$root/xyuno-business-admin"
+vite=(node node_modules/vite/bin/vite.js)
+if [[ "$mode" == run ]]; then
+  dist="$run/frontend-dist"
+  "${base[@]}" "${vite[@]}" build --outDir "$dist" --emptyOutDir >"$run/frontend-build.log" 2>&1 || {
+    echo "前端构建失败：$run/frontend-build.log" >&2; exit 1
+  }
+  vite+=(preview --outDir "$dist")
+fi
+start frontend BUSINESS_ADMIN_API_TARGET="http://127.0.0.1:$admin" "${vite[@]}" --host 127.0.0.1 --port "$ui" --strictPort
+# Check API readiness without issuing sessions or changing the local admin database.
+ready=0
+for ((i=0;i<60;i++)); do
+  for pid in "${pids[@]}"; do kill -0 "$pid" 2>/dev/null || { echo "服务已退出，查看 $run/*.log" >&2; exit 1; }; done
+  if curl -fsS --max-time 2 "http://127.0.0.1:$ui/" >/dev/null 2>&1 &&
+     { printf 'Authorization: Bearer '; tr -d '\r\n' < "$dev/service.token"; printf '\n'; } |
+       curl -fsS --max-time 3 -H @- "http://127.0.0.1:$ui/admin/v1/product/overview" 2>/dev/null |
+       python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(d.get("code")!="ok" or "reviews" not in (d.get("data") or {}))' 2>/dev/null; then ready=1; break; fi
+  sleep 1
+done
+[[ "$ready" == 1 ]] || { echo "管理 API 或运营前端未就绪，查看 $run/*.log" >&2; exit 1; }
+printf '启动模式：%s\n运营管理台：http://127.0.0.1:%s/\n另开终端执行：pbcopy < "%s/service.token"\n选择「Token 登录」，粘贴到「管理令牌」并点击「登录」。Ctrl-C 停止本次应用。\n' "$mode" "$ui" "$dev"
+while :; do
+  for pid in "${pids[@]}"; do kill -0 "$pid" 2>/dev/null || { echo "服务已退出，查看 $run/*.log" >&2; exit 1; }; done
+  sleep 1
+done
