@@ -20,6 +20,7 @@ export interface AuditSummary {
   ranking: { target: string; count: number }[];
 }
 export interface AuditPageData {
+  statuses?: string[];
   items: RecordValue[];
   from: string;
   to: string;

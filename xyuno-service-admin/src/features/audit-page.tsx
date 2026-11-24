@@ -1,6 +1,8 @@
+import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
+import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { ListPagination } from "@/components/shared/list-pagination";
 import { ListToolbar } from "@/components/shared/list-layout";
-import { FilterField, ListPage, DataTable, useTableColumns, type DataColumn } from "@xinyuzhou/admin-ui";
+import { defaultTablePageSize, ListPage, DataTable, useTableColumns, type DataColumn, type TableSort } from "@xinyuzhou/admin-ui";
 import { useEffect, useState } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useSession } from "@/api/session";
@@ -29,6 +31,7 @@ export function AuditPage() {
     to = search.to || search.day || defaults.to;
   const status =
     search.status || (search.queue === "attention" ? "uncertain" : "");
+  const selectedStatuses = search.statuses?.split(",") ?? (status ? [status] : []);
   const [draft, setDraft] = useState(search.q || ""),
     [version, refresh] = useState(0);
   const [data, setData] = useState<AuditPageData>(),
@@ -38,9 +41,12 @@ export function AuditPage() {
     [index, setIndex] = useState(0),
     [detail, setDetail] = useState<RecordValue>();
   const [asOf, setAsOf] = useState(search.as_of || "");
-  const [pageSize, setPageSize] = useState(50);
-  const filters = new URLSearchParams({ from, to, limit: String(pageSize) });
-  if (status) filters.set("status", status);
+  const [pageSize, setPageSize] = useState<number>(defaultTablePageSize);
+  const [sort,setSort] = useState<TableSort>(null);
+  const filters = new URLSearchParams({ from, to, limit: String(pageSize), with_filter_options: "1" });
+  if (sort) filters.set("sort", sort.columnId + ":" + sort.direction);
+  if (search.statuses) filters.set("statuses",search.statuses);
+  else if (status) filters.set("status", status);
   if (search.target !== undefined) filters.set("target", search.target);
   if (search.q) filters.set("q", search.q);
   const key = filters.toString(),
@@ -52,10 +58,12 @@ export function AuditPage() {
     setAsOf(search.as_of || "");
     setDetail(undefined);
     setDraft(search.q || "");
-  }, [key, search.as_of, version]);
+  }, [key, search.as_of]);
+  useEffect(() => {
+    setData(undefined);
+  }, [platform,key,cursor,asOf,validation]);
   useEffect(() => {
     setError("");
-    setData(undefined);
     if (!platform || validation) {
       setBusy(false);
       return;
@@ -74,7 +82,7 @@ export function AuditPage() {
           }
         },
         (e) => {
-          if (!abort.signal.aborted) setError(e.message);
+          if (!abort.signal.aborted) { if ([401,403].includes(e.status)) setData(undefined); setError(e.message); }
         },
       )
       .finally(() => {
@@ -101,11 +109,14 @@ export function AuditPage() {
     });
   }
   const columns: DataColumn<RecordValue>[] = [
-    { id: "created_at", header: "发生时间（北京时间）", cellClassName: "whitespace-nowrap", cell: row => displayChinaTime(row.created_at) },
-    { id: "action", header: "动作", cell: row => display(row.action) },
-    { id: "target", header: "管理对象", cell: row => display(row.target) },
-    { id: "actor_id", header: "操作人", cell: row => display(row.actor_id) },
-    { id: "status", header: "结果", cell: row => <StatusBadge value={row.status} inTable /> },
+    { id: "created_at", sortable: true, header: "发生时间（北京时间）", cellClassName: "whitespace-nowrap", cell: row => displayChinaTime(row.created_at) },
+    { id: "action", sortable: true, header: "动作", cell: row => display(row.action) },
+    { id: "target", sortable: true, header: "管理对象", cell: row => display(row.target) },
+    { id: "actor_id", sortable: true, header: "操作人", cell: row => display(row.actor_id) },
+    { id: "status", filter: {
+      options: [...new Set(["completed","failed","uncertain","running","pending","pending_reconcile","cancelled","unknown",...selectedStatuses,...(data?.statuses ?? [])])].map(value => [value,statuses[value] || value] as const),
+      values: selectedStatuses, onChange: values => filter({status:undefined,statuses:values.join(",") || undefined}),
+    }, header: "结果", cell: row => <StatusBadge value={row.status} inTable /> },
     { id: "actions", header: "操作", fixed: true, cell: row => <Button variant="ghost" size="sm" onClick={() => setDetail(row)}>详情</Button> },
   ];
   const columnPrefs = useTableColumns("service", "audit", columns);
@@ -116,6 +127,7 @@ export function AuditPage() {
           <Button
             disabled={busy || preview}
             variant="outline"
+            size="sm"
             onClick={() => {
               filter({});
               refresh((v) => v + 1);
@@ -125,75 +137,26 @@ export function AuditPage() {
           </Button>
         }>
           <form
-            className="flex min-w-0 max-w-full flex-wrap items-center gap-3"
+            className="flex min-w-0 max-w-full flex-wrap items-center gap-2"
             onSubmit={(e) => {
               e.preventDefault();
               filter({ q: draft || undefined });
             }}
           >
-            <FilterField label="开始日期">
-              <Input
-                type="date"
-                value={from}
-                onInput={(e) => {
-                  if (e.currentTarget.value) filter({ from: e.currentTarget.value });
-                }}
-              />
-            </FilterField>
-            <FilterField label="结束日期">
-              <Input
-                type="date"
-                value={to}
-                onInput={(e) => {
-                  if (e.currentTarget.value) filter({ to: e.currentTarget.value });
-                }}
-              />
-            </FilterField>
-            <FilterField label="结果">
-              <select
-                className="h-9 rounded-md border bg-background px-3"
-                value={status}
-                onChange={(e) => filter({ status: e.target.value || undefined })}
-              >
-                <option value="">全部结果</option>
-                {[
-                  "completed",
-                  "failed",
-                  "uncertain",
-                  "running",
-                  "pending",
-                  "pending_reconcile",
-                  "cancelled",
-                  "unknown",
-                ].map((s) => (
-                  <option key={s} value={s}>
-                    {statuses[s] || s}
-                  </option>
-                ))}
-                {status &&
-                  ![
-                    "completed",
-                    "failed",
-                    "uncertain",
-                    "running",
-                    "pending",
-                    "pending_reconcile",
-                    "cancelled",
-                    "unknown",
-                  ].includes(status) && <option>{status}</option>}
-              </select>
-            </FilterField>
+            <DatePicker label="开始日期" value={from} required onChange={date => filter({ from: date })} />
+            <DatePicker label="结束日期" value={to} required onChange={date => filter({ to: date })} />
+
             <Input
-              className="w-64"
+              className="h-8 w-48 min-w-0 max-w-full"
               aria-label="搜索审计"
               placeholder="动作、对象或操作人"
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
             />
-            <Button type="submit">查询</Button>
+            <Button type="submit" size="sm">查询</Button>
           </form>
         </ListToolbar>}
-        pagination={<ListPagination page={index + 1} pageSize={pageSize} total={data?.total}
+        pagination={<ListPagination page={index + 1} lastVisitedPage={cursors.length} onPageChange={target => setIndex(target - 1)} pageSize={pageSize} total={data?.total}
           busy={busy} hasNext={!!data?.next_cursor}
           summary={data?.as_of ? "读取时间 " + displayChinaTime(data.as_of) : undefined}
           onPageSize={size => { setCursors([""]); setIndex(0); setAsOf(search.as_of || ""); setPageSize(size); }}
@@ -201,7 +164,7 @@ export function AuditPage() {
           next={() => {
             if (!data?.next_cursor) return;
             setAsOf(data.as_of);
-            setCursors([...cursors.slice(0, index + 1), data.next_cursor]);
+            if (cursors[index + 1] !== data.next_cursor) setCursors([...cursors.slice(0, index + 1), data.next_cursor]);
             setIndex(i => i + 1);
           }} />}>
         {search.target !== undefined && (
@@ -218,9 +181,9 @@ export function AuditPage() {
           </p>
         )}
         {!data && <p className="text-sm text-muted-foreground" aria-live="polite">
-          {busy ? "正在读取…" : preview ? "登录后查看审计记录" : "尚未读取"}
+          {busy ? <DeferredLoading>正在读取…</DeferredLoading> : preview ? "登录后查看审计记录" : "尚未读取"}
         </p>}
-        <DataTable columns={columnPrefs.visibleColumns} sizing={columnPrefs.sizing} rowOffset={index * pageSize} rows={busy ? [] : data?.items ?? []} rowKey={row => String(row.id)}
+        <DataTable sorting={{ value:sort,onChange: next => {setCursors([""]);setIndex(0);setSort(next);} }} columns={columnPrefs.visibleColumns} sizing={columnPrefs.sizing} rowOffset={index * pageSize} rows={data?.items ?? []} rowKey={row => String(row.id)}
           empty={!busy && data?.total === 0 && <p className="p-6 text-sm text-muted-foreground">所选日期和筛选条件下没有记录。</p>} />
       </ListPage>
       {detail && (

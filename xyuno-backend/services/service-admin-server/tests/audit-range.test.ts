@@ -190,6 +190,30 @@ test("date aggregates and cursor details include all sources beyond 100 rows wit
     assert.equal(ids.size, visible.length);
     assert.ok(pages > 6);
     params.delete("cursor");
+    params.set("sort","target:asc");
+    const sorted: {id:string;target:string}[] = [];
+    do {
+      const page = await service.read(actor,params) as any;
+      sorted.push(...page.items);
+      if (!page.next_cursor) break;
+      params.set("cursor",page.next_cursor);
+      assert.ok(sorted.length <= visible.length);
+    } while(true);
+    assert.equal(new Set(sorted.map(row=>row.id)).size,visible.length);
+    assert.deepEqual(sorted.map(row=>row.target),sorted.map(row=>row.target).sort());
+    params.delete("cursor"); params.delete("sort");
+    params.set("with_filter_options","1");
+    params.set("statuses","uncertain,failed");
+    const union = (await service.read(actor,params)) as any;
+    assert.equal(union.total,visible.filter(row => ["uncertain","failed"].includes(row.status)).length);
+    assert.deepEqual(union.statuses,[...new Set(visible.map(row => row.status))].sort());
+    assert.ok(union.items.every((row:any) => ["uncertain","failed"].includes(row.status)));
+    if (union.next_cursor) {
+      params.set("cursor",union.next_cursor); params.set("statuses","completed");
+      await assert.rejects(service.read(actor,params),{kind:"invalid"});
+      params.delete("cursor");
+    }
+    params.delete("statuses");
     params.set("target", "app-beta");
     params.set("status", "failed");
     const filtered = (await service.read(actor, params)) as any;

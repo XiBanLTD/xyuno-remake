@@ -6,6 +6,9 @@ import type {
   AuditCursor,
 } from "../ports/audit.js";
 import { ManagementFailure } from "./errors.js";
+import { auditSortFields } from '../ports/audit.js';
+import { listValues } from './list-filters.js';
+import { listSort } from './list-sort.js';
 const dayMs = 86400000;
 const day = (time: number) =>
   new Date(time + 8 * 3600000).toISOString().slice(0, 10);
@@ -65,6 +68,7 @@ export class AuditRangeService {
     if (!Number.isFinite(asOf) || asOf > Date.now() + 1000)
       throw new ManagementFailure("invalid", "统计读取时间无效。");
     const range: AuditRange = {
+      order: listSort(query.get('sort'), auditSortFields),
       from: new Date(start).toISOString(),
       to: new Date(Math.min(finish, asOf)).toISOString(),
     };
@@ -76,6 +80,8 @@ export class AuditRangeService {
         range[key] = value;
       }
     }
+    const statuses = listValues(query.get("statuses"));
+    if (statuses.length) range.statuses = statuses;
     const owner = actor.role === "superadmin" ? undefined : actor.id;
     const current = totals(await this.repository.aggregate(owner, range));
     const metadata = {
@@ -145,10 +151,12 @@ export class AuditRangeService {
           Buffer.from(query.get("cursor")!, "base64url").toString("utf8"),
         );
         if (
+          (parsed.sort ?? undefined) !== query.get('sort') || parsed.statuses !== range.statuses?.join(',') ||
+          (range.order && (typeof parsed.value !== 'string' || parsed.value.includes('\0'))) ||
           typeof parsed.created_at !== "string" ||
           !Number.isFinite(Date.parse(parsed.created_at)) ||
           typeof parsed.sort_key !== "string" ||
-          parsed.sort_key.length > 1024
+          parsed.sort_key.length > 1024 || parsed.sort_key.includes("\0")
         )
           throw Error();
         cursor = parsed;
@@ -157,22 +165,30 @@ export class AuditRangeService {
       }
     }
     const records = await this.repository.page(owner, range, cursor, limit + 1);
-    records.sort(
-      (a, b) =>
-        b.created_at.localeCompare(a.created_at) ||
-        Buffer.compare(Buffer.from(b.sort_key), Buffer.from(a.sort_key)),
-    );
+    const field = range.order?.field ?? 'created_at';
+    const sign = range.order?.direction === 'asc' ? 1 : -1;
+    records.sort((a,b) => sign * (
+      Buffer.compare(Buffer.from(a[field] ?? ''), Buffer.from(b[field] ?? '')) ||
+      Buffer.compare(Buffer.from(a.sort_key), Buffer.from(b.sort_key))
+    ));
     const items = records.slice(0, limit),
       last = items.at(-1),
       hasMore = records.length > limit;
     return {
       ...metadata,
+      ...(query.get('with_filter_options') === '1' && {
+        statuses: [...((range.statuses || range.status)
+          ? totals(await this.repository.aggregate(owner,{...range,statuses:undefined,status:undefined}))
+          : current).states.keys()].sort(),
+      }),
       items: items.map(({ sort_key, ...item }) => item),
       has_more: hasMore,
       next_cursor:
         hasMore && last
           ? Buffer.from(
               JSON.stringify({
+                ...(range.order && {sort: query.get('sort'), value: last[field] ?? ''}),
+                statuses: range.statuses?.join(','),
                 created_at: last.created_at,
                 sort_key: last.sort_key,
               }),

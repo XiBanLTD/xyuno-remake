@@ -93,6 +93,7 @@ export class PgAndSqliteAuditRangeRepository implements AuditRangeRepository {
     );
     return sql`WITH combined AS (${union}), filtered AS (
             SELECT * FROM combined WHERE TRUE
+            ${range.statuses ? sql`AND status = ANY(string_to_array(${range.statuses.join(',')}, ','))` : sql``}
             ${range.status === undefined ? sql`` : sql`AND status=${range.status}`}
             ${range.target === undefined ? sql`` : sql`AND target=${range.target}`}
             ${range.q ? sql`AND position(lower(${range.q}) in lower(concat_ws(' ',id,actor_id,action,target,status)))>0` : sql``}
@@ -105,6 +106,10 @@ export class PgAndSqliteAuditRangeRepository implements AuditRangeRepository {
     if (actorId !== undefined) {
       conditions.push("actor_id=?");
       bindings.push(actorId);
+    }
+    if (range.statuses) {
+      conditions.push('status IN (' + range.statuses.map(() => '?').join(',') + ')');
+      bindings.push(...range.statuses);
     }
     if (range.status !== undefined) {
       conditions.push("status=?");
@@ -165,22 +170,27 @@ export class PgAndSqliteAuditRangeRepository implements AuditRangeRepository {
     limit: number,
   ): Promise<AuditRangeItem[]> {
     const query = this.sqlite(actorId, range);
-    const condition = cursor ? "WHERE (created_at,sort_key) < (?,?)" : "";
+    const field = range.order?.field ?? 'created_at';
+    const expression = "coalesce(" + field + ",'')";
+    const direction = range.order?.direction === 'asc' ? 'ASC' : 'DESC';
+    const comparison = direction === 'ASC' ? '>' : '<';
+    const condition = cursor ? `WHERE (${expression},sort_key) ${comparison} (?,?)` : "";
+    const pgKey = sql`coalesce(${sql.identifier(field)},'') COLLATE "C"`;
     const local = this.upstream
       .query(
-        `${query.cte} SELECT * FROM filtered ${condition} ORDER BY created_at DESC,sort_key DESC LIMIT ?`,
+        `${query.cte} SELECT * FROM filtered ${condition} ORDER BY ${expression} ${direction},sort_key ${direction} LIMIT ?`,
       )
       .all(
         ...query.bindings,
-        ...(cursor ? [cursor.created_at, cursor.sort_key] : []),
+        ...(cursor ? [cursor.value ?? cursor.created_at, cursor.sort_key] : []),
         limit,
       )
       .map((row) => ({ ...row, result: JSON.parse(String(row.result)) }));
     const db = drizzle({ client: this.pool });
     const remote = (
       await db.execute(sql`${this.postgres(actorId, range, true)} SELECT * FROM filtered
-            ${cursor ? sql`WHERE (created_at COLLATE "C",sort_key COLLATE "C") < (${cursor.created_at},${cursor.sort_key})` : sql``}
-            ORDER BY created_at COLLATE "C" DESC,sort_key COLLATE "C" DESC LIMIT ${limit}`)
+            ${cursor ? sql`WHERE (${pgKey},sort_key COLLATE "C") ${sql.raw(comparison)} (${cursor.value ?? cursor.created_at},${cursor.sort_key})` : sql``}
+            ORDER BY ${pgKey} ${sql.raw(direction)},sort_key COLLATE "C" ${sql.raw(direction)} LIMIT ${limit}`)
     ).rows;
     return [...local, ...remote] as AuditRangeItem[];
   }

@@ -17,14 +17,20 @@ export interface AuditRepository {
   detail(scope: AuditScope): Promise<Record<string, unknown> | undefined>;
 }
 
+export const auditSortFields = ['created_at','action','target','actor_id','status'] as const;
+export type AuditOrder = { field: typeof auditSortFields[number]; direction: 'asc' | 'desc' };
 export interface AuditRange {
+  order?: AuditOrder;
   from: string;
   to: string;
   status?: string;
+  statuses?: string[];
   target?: string;
   q?: string;
 }
 export interface AuditCursor {
+  sort?: string;
+  value?: string;
   created_at: string;
   sort_key: string;
 }
