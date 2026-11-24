@@ -8,15 +8,18 @@ type HeaderProps = {
 };
 
 export function ListPageHeader({ title, description, actions, tabs }: HeaderProps) {
+  const buttons = actions && <div className={`ms-auto flex flex-wrap items-center gap-2${tabs ? " pb-3" : ""}`}>{actions}</div>;
   return <header className="grid min-w-0 gap-5">
-    {(title || description || actions) && <div className="flex flex-wrap items-center justify-between gap-4">
+    {(title || description || (!tabs && actions)) && <div className="flex flex-wrap items-center justify-between gap-4">
       {(title || description) && <div className="grid gap-1.5">
         {title && <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1>}
         {description && <p className="text-sm text-muted-foreground">{description}</p>}
       </div>}
-      {actions && <div className="ms-auto flex flex-wrap items-center gap-2">{actions}</div>}
+      {!tabs && buttons}
     </div>}
-    {tabs}
+    {tabs && buttons ? <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2 border-b">
+      {tabs}{buttons}
+    </div> : tabs}
   </header>;
 }
 

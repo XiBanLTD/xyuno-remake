@@ -4,17 +4,41 @@ import { Table, TableActions, TableBody, TableCell, TableHead, TableHeader, Tabl
 
 export const listTable = "min-w-0 overflow-hidden rounded-lg border-y [&_thead]:bg-muted/65 [&_th]:h-10 [&_th]:text-muted-foreground [&_td]:h-12";
 
+
 export type DataColumn<T> = {
   id: string;
   cell: (row: T, index: number) => ReactNode;
+  align?: "start" | "end" | "center";
+  defaultWidth?: number;
+  widthPreferenceKey?: string;
   headerClassName?: string;
+  headerAccessory?: ReactNode;
   cellClassName?: string;
 } & ({ kind: "selection"; fixed: true } | { kind?: undefined; fixed?: boolean })
   & ({ header: string; label?: string } | { header: ReactNode; label: string });
 
-export function DataTable<T>({ columns, rows, rowKey, rowOffset, rowProps, className, loading, empty, sizing }: {
+const alignClasses = { start: "text-start", end: "text-end tabular-nums", center: "text-center" };
+
+type NaturalLayout = { key: string; widths: number[] };
+// Some lists unmount while the sorted page loads. Keep the last layout for each
+// table in memory; only user-chosen widths belong in saved preferences.
+const naturalLayouts = new Map<string, NaturalLayout>();
+
+// Changing a column's prescribed width starts a new preference for that column only.
+function widthKey<T>(column: DataColumn<T>) {
+  return column.widthPreferenceKey ?? (column.defaultWidth === undefined ? column.id : column.id + "@" + column.defaultWidth);
+}
+
+function columnAlignment<T>(column: DataColumn<T>) {
+  return alignClasses[column.align ?? (column.kind === "selection" ? "center" : "start")];
+}
+
+export function DataTable<T>({ columns, rows, rowKey, rowOffset, rowProps, className, loading, empty, sizing, showRowNumber = true, scrollWithinCard, tableLabel }: {
   columns: readonly DataColumn<T>[];
   sizing: ColumnWidths;
+  showRowNumber?: boolean;
+  scrollWithinCard?: boolean;
+  tableLabel?: string;
   rows: readonly T[];
   rowKey: (row: T, index: number) => Key;
   rowOffset: number | undefined;
@@ -26,43 +50,68 @@ export function DataTable<T>({ columns, rows, rowKey, rowOffset, rowProps, class
   const rowNumber: DataColumn<T> = {
     id: "__row-number",
     header: rowOffset === undefined ? "本页序号" : "序号",
-    headerClassName: "w-14 text-end",
-    cellClassName: "text-end tabular-nums text-muted-foreground",
+    align: "end",
+    headerClassName: "w-14",
+    cellClassName: "text-muted-foreground",
     cell: (_, index) => (rowOffset ?? 0) + index + 1,
   };
   const selection = columns.find(column => column.kind === "selection");
+  const numberColumn = showRowNumber ? [rowNumber] : [];
   const ordered = selection
-    ? [selection, rowNumber, ...columns.filter(column => column !== selection)]
-    : [rowNumber, ...columns];
+    ? [selection, ...numberColumn, ...columns.filter(column => column !== selection)]
+    : [...numberColumn, ...columns];
   const table = useRef<HTMLTableElement>(null);
-  const layoutKey = JSON.stringify([sizing.key, rows.length > 0, ordered.map(column => column === rowNumber ? null : column.id)]);
-  const [natural, setNatural] = useState<{ key: string; widths: number[] }>();
+  const hasData = !loading && rows.length > 0;
+  const [containerWidth, setContainerWidth] = useState<number>();
+  useLayoutEffect(() => {
+    const container = table.current!.parentElement!;
+    const measure = () => setContainerWidth(container.clientWidth);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, []);
+  const layoutKey = JSON.stringify([sizing.key, containerWidth,
+    ordered.map(column => column === rowNumber ? null : [column.id, column.defaultWidth])]);
+  const [natural, setNatural] = useState<NaturalLayout>();
   const [drag, setDrag] = useState<{ key: string; id: string; width: number }>();
   const dragging = drag?.key === layoutKey ? drag : undefined;
   const overrides = ordered.map(column => {
     if (column === rowNumber || column.kind === "selection") return undefined;
-    return dragging?.id === column.id ? dragging.width : sizing.widths.get(column.id);
+    return dragging?.id === column.id ? dragging.width : sizing.widths.get(widthKey(column));
   });
-  const manual = overrides.some(width => width !== undefined);
   const measured = natural?.key === layoutKey ? natural.widths : undefined;
-  const widths = manual && measured ? overrides.map((width, i) => width ?? measured[i]) : undefined;
+  const widths = measured ? overrides.map((width, i) => width ?? ordered[i].defaultWidth ?? measured[i]) : undefined;
 
+  const initialWidths = ordered.map(column => column.defaultWidth);
+  const colWidths = widths ?? (initialWidths.some(width => width !== undefined) ? initialWidths : undefined);
   const tableWidth = widths?.reduce((sum, width) => sum + width, 0);
-  const adjusted = dragging?.id ?? Array.from(sizing.widths.keys()).at(-1);
+  const lastPreference = Array.from(sizing.widths.keys()).at(-1);
+  const adjusted = dragging?.id ?? ordered.find(column => widthKey(column) === lastPreference)?.id;
   const resizable = ordered.filter(column => column !== rowNumber && column.kind !== "selection").reverse();
   // One real column stays automatic so the browser immediately absorbs leftover viewport space.
-  const fillColumn = resizable.find(column => column.id !== adjusted && !sizing.widths.has(column.id))
-    ?? resizable.find(column => column.id !== adjusted) ?? resizable[0];
+  const fillColumn = resizable.find(column => column.id !== adjusted && column.defaultWidth === undefined && !sizing.widths.has(widthKey(column)))
+    ?? (initialWidths.every(width => width === undefined) ? resizable.find(column => column.id !== adjusted) : undefined);
 
-  // Measure the browser's automatic layout before freezing sibling widths during a resize.
+  // Use the first populated page's automatic layout for this set of columns and viewport.
   useLayoutEffect(() => {
     const element = table.current!;
-    if (manual && measured) return;
+    if (measured || containerWidth === undefined) return;
+
+    const previous = naturalLayouts.get(sizing.key);
+    if (previous?.key === layoutKey) {
+      setNatural(previous);
+      return;
+    }
+    if (!hasData) return;
     function measure() {
       const cells = Array.from(element.tHead!.rows[0].cells, cell => cell.getBoundingClientRect().width);
       if (!cells.some(width => width > 0)) return;
+      const layout = { key: layoutKey, widths: cells };
+      naturalLayouts.set(sizing.key, layout);
       setNatural(old => old?.key === layoutKey && old.widths.every((width, i) => width === cells[i])
-        ? old : { key: layoutKey, widths: cells });
+        ? old : layout);
     }
     measure();
     if (typeof ResizeObserver === "undefined") return;
@@ -70,32 +119,33 @@ export function DataTable<T>({ columns, rows, rowKey, rowOffset, rowProps, class
     observer.observe(element);
     for (const cell of Array.from(element.tHead!.rows[0].cells)) observer.observe(cell);
     return () => observer.disconnect();
-  }, [layoutKey, manual, measured]);
+  }, [layoutKey, measured, containerWidth, sizing.key, hasData]);
 
   return <div className={listTable}>
-    <Table ref={table} className={className} data-sized={widths ? true : undefined}
-      style={widths ? { tableLayout: "fixed", minWidth: "100%", width: tableWidth } : undefined}>
-      {widths && <colgroup>{widths.map((width, index) =>
-        <col key={index} style={{ width: ordered[index] === fillColumn ? undefined : width }} />
+    <Table ref={table} scrollWithinCard={scrollWithinCard} aria-label={tableLabel} className={className} data-sized={widths ? true : undefined}
+      style={widths ? { tableLayout: "fixed", minWidth: fillColumn ? "100%" : undefined, width: tableWidth } : undefined}>
+      {colWidths && <colgroup>{colWidths.map((width, index) =>
+        <col key={index} style={{ width: widths && ordered[index] === fillColumn ? undefined : width }} />
       )}</colgroup>}
       <TableHeader>
-        <TableRow>{ordered.map((column, i) =>
-          <TableHead scope="col" key={column === rowNumber ? "row-number" : "column:" + column.id} className={"relative " + (column.headerClassName ?? "")}
+        <TableRow>{ordered.map((column, i) => {
+          const label = typeof column.header === "string" ? column.label ?? column.header : column.label!;
+          return <TableHead scope="col" key={column === rowNumber ? "row-number" : "column:" + column.id} className={["relative", column.headerClassName, columnAlignment(column)].join(" ")}
             style={widths && column === fillColumn ? { width: "auto" } : undefined}>
-            {column.header}
+            {column.header}{column.headerAccessory}
             {column !== rowNumber && column.kind !== "selection" &&
-              <ColumnResizer key={layoutKey} label={typeof column.header === "string" ? column.label ?? column.header : column.label!}
-                width={widths?.[i] ?? measured?.[i] ?? 48}
+              <ColumnResizer key={layoutKey} label={label}
+                width={colWidths?.[i] ?? 48}
                 preview={width => setDrag(width === undefined ? undefined : { key: layoutKey, id: column.id, width })}
-                commit={width => sizing.change(column.id, width)} />}
-          </TableHead>
-        )}</TableRow>
+                commit={width => sizing.change(widthKey(column), width)} />}
+          </TableHead>;
+        })}</TableRow>
       </TableHeader>
       <TableBody>
         {!loading && rows.map((row, index) =>
           <TableRow key={rowKey(row, index)} {...rowProps?.(row, index)}>
             {ordered.map(column =>
-              <TableCell key={column === rowNumber ? "row-number" : "column:" + column.id} className={column.cellClassName}>{column.fixed && ["actions", "action", "row-actions"].includes(column.id)
+              <TableCell key={column === rowNumber ? "row-number" : "column:" + column.id} className={[column.cellClassName, columnAlignment(column)].join(" ")}>{column.fixed && ["actions", "action", "row-actions"].includes(column.id)
                 ? <TableActions>{column.cell(row, index)}</TableActions> : column.cell(row, index)}</TableCell>
             )}
           </TableRow>

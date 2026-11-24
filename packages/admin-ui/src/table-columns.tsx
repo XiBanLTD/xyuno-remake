@@ -1,3 +1,4 @@
+import { Checkbox } from './checkbox'
 import { useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { useColumnWidths } from "./column-widths";
@@ -57,11 +58,11 @@ export function useTableColumns<T>(app: "business" | "service", tableId: string,
         <p className="font-medium">显示的列</p>
         <div className="max-h-[min(45vh,20rem)] overflow-y-auto">
           {columns.map(column => <label key={column.id} className="flex items-center gap-2 rounded px-1 py-1.5 has-disabled:text-muted-foreground">
-            <input type="checkbox" className="size-4 accent-primary" checked={!hidden.has(column.id)}
+            <Checkbox className="size-4 accent-primary" checked={!hidden.has(column.id)}
               disabled={column.fixed || (!hidden.has(column.id) && editable.length - hidden.size === 1)}
-              onChange={event => {
+              onCheckedChange={checked => {
                 const next = new Set(hidden);
-                if (event.target.checked) next.delete(column.id);
+                if (checked === true) next.delete(column.id);
                 else next.add(column.id);
                 save([...next]);
               }} />
