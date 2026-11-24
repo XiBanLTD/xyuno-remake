@@ -4,6 +4,7 @@ import { MetricHelp } from "./metric-help";
 import { useState } from "react";
 import { Area, AreaChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { PeriodTargets } from "./dashboard-trend";
+import { chartAxis, chartGrid, formatCount } from "./chart-style";
 
 type Point = { time: string; current?: number; previous?: number };
 type Props = {
@@ -51,9 +52,9 @@ export function SnapshotTrend({points, label, unit, hourly, linked, compare, com
         <ResponsiveContainer width="100%" height="100%" minWidth={0}>
           <AreaChart key={linked ? "linked" : "independent"} data={points} accessibilityLayer={false}
             syncId={linked ? "online-snapshots" : undefined} syncMethod="value" margin={{left:0,right:14,top:5,bottom:0}}>
-            <CartesianGrid vertical={false} strokeDasharray="3 5" stroke="var(--border)" />
-            <XAxis dataKey="time" minTickGap={38} tickFormatter={format} tick={{fontSize:11,fill:"var(--muted-foreground)"}} axisLine={false} tickLine={false} />
-            <YAxis allowDecimals={false} width="auto" tickFormatter={n => Number(n).toLocaleString()} tick={{fontSize:11,fill:"var(--muted-foreground)"}} axisLine={false} tickLine={false} />
+            <CartesianGrid {...chartGrid} />
+            <XAxis {...chartAxis} dataKey="time" minTickGap={38} tickFormatter={format} />
+            <YAxis {...chartAxis} allowDecimals={false} width="auto" tickFormatter={formatCount} />
             <Tooltip filterNull={false} isAnimationActive={false} wrapperStyle={{pointerEvents:"none",zIndex:5}}
               content={({active,label: time}) => {
                 const point = active && byTime.get(String(time));

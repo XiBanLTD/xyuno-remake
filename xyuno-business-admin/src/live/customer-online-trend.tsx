@@ -1,5 +1,6 @@
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { Row } from "./api";
+import { chartAxis, chartGrid, chartTooltipStyle } from "./chart-style";
 
 const dayMs = 86_400_000;
 type Sample = { time: number; duration: number | null };
@@ -43,15 +44,13 @@ export function CustomerOnlineTrend({ days }: { days: Row[] }) {
         <li key={time}><time dateTime={fullDate(time)}>{fullDate(time)}</time> {durationLabel(duration)}</li>)}</ul>
       <ResponsiveContainer width="100%" height={170} minWidth={0}>
         <LineChart data={data} accessibilityLayer aria-label="每日在线时长曲线" margin={{left:0,right:16,top:6,bottom:0}}>
-          <CartesianGrid vertical={false} stroke="var(--border)" strokeDasharray="3 5" />
-          <XAxis type="number" scale="time" dataKey="time" ticks={dates} minTickGap={32}
+          <CartesianGrid {...chartGrid} />
+          <XAxis {...chartAxis} type="number" scale="time" dataKey="time" ticks={dates} minTickGap={32}
             domain={only ? [dates[0] - dayMs / 2, dates[0] + dayMs / 2] : ["dataMin","dataMax"]}
-            tickFormatter={n=>fullDate(n).slice(5)} tick={{fontSize:11,fill:"var(--muted-foreground)"}} tickLine={false} />
-          <YAxis domain={[0, "auto"]} width="auto" tickFormatter={axisLabel} tickLine={false} axisLine={false}
-            tick={{fontSize:11,fill:"var(--muted-foreground)"}} />
+            tickFormatter={n=>fullDate(n).slice(5)} />
+          <YAxis {...chartAxis} domain={[0, "auto"]} width="auto" tickFormatter={axisLabel} />
           <Tooltip isAnimationActive={false} labelFormatter={n=>fullDate(Number(n))}
-            formatter={value=>[durationLabel(Number(value)), "在线时长"]}
-            contentStyle={{background:"var(--popover)",color:"var(--popover-foreground)",borderColor:"var(--border)",fontSize:12}} />
+            formatter={value=>[durationLabel(Number(value)), "在线时长"]} contentStyle={chartTooltipStyle} />
           <Line type="linear" dataKey="duration" name="在线时长" stroke="var(--chart-1)" strokeWidth={2}
             connectNulls={false} dot={{r:only ? 4 : 2,fill:"var(--chart-1)",strokeWidth:0}} isAnimationActive={false} />
         </LineChart>

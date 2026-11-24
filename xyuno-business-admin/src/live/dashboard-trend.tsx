@@ -1,8 +1,9 @@
 import { SelectControl } from '@xinyuzhou/admin-ui'
 import { MetricHelp } from "./metric-help";
 import { useState } from "react";
-import { Bar, BarChart, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis, ZIndexLayer, DefaultZIndexes, usePlotArea, useXAxisScale } from "recharts";
+import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis, ZIndexLayer, DefaultZIndexes, usePlotArea, useXAxisScale } from "recharts";
 import { str, type Row } from "./api";
+import { chartAxis, chartGrid, chartTooltipStyle, formatCount as count, seriesColor } from "./chart-style";
 
 const shanghaiTime = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
@@ -12,16 +13,6 @@ function periodLabel(value: string) {
   if (!value || /^\d{4}-\d\d-\d\d$/.test(value)) return value;
   const stamp = Date.parse(value);
   return Number.isFinite(stamp) ? shanghaiTime.format(stamp) : value;
-}
-
-const count = (value: unknown) => Number(value).toLocaleString();
-
-function seriesColor(index: number) {
-  // Keep the theme's five base colours; distinguish additional feature series by mixing neighbours.
-  const base = `var(--chart-${(index % 5) + 1})`;
-  if (index < 5) return base;
-  const neighbour = `var(--chart-${((index + Math.floor(index / 5)) % 5) + 1})`;
-  return `color-mix(in srgb, ${base} 60%, ${neighbour})`;
 }
 
 export function PeriodTargets({ periods, onPick }: { periods: string[]; onPick: (value: string) => void }) {
@@ -75,10 +66,11 @@ export function DashboardTrend({ items, fields, periodField, seriesLabels, units
     <div className="h-60 min-w-0" aria-hidden="true">
       <ResponsiveContainer minWidth={0} initialDimension={{width:400,height:240}}>
         <Chart data={items} accessibilityLayer={false}>
-          <XAxis dataKey={periodField} minTickGap={24} tickFormatter={periodLabel} tick={{fill:"var(--muted-foreground)",fontSize:11}} />
-          <YAxis allowDecimals={false} width="auto" tickFormatter={count} tick={{fill:"var(--muted-foreground)",fontSize:11}} />
+          <CartesianGrid {...chartGrid} />
+          <XAxis {...chartAxis} dataKey={periodField} minTickGap={24} tickFormatter={periodLabel} />
+          <YAxis {...chartAxis} allowDecimals={false} width="auto" tickFormatter={count} />
           <Tooltip isAnimationActive={false} labelFormatter={label => periodLabel(str(label))}
-            wrapperStyle={{pointerEvents:"none", zIndex:2}} contentStyle={{background:"var(--popover)",color:"var(--popover-foreground)",borderColor:"var(--border)",fontSize:12}}
+            wrapperStyle={{pointerEvents:"none", zIndex:2}} contentStyle={chartTooltipStyle}
             itemSorter={entry => fields.indexOf(String(entry.dataKey))}
             formatter={(value, name, entry) => [count(value) + " " + unit(String(entry.dataKey)), name]} />
           {fields.map((field, i) => {

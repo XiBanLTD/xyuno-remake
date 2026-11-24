@@ -1,8 +1,7 @@
 import { useState } from "react";
 import { Cell, Pie, PieChart, ResponsiveContainer } from "recharts";
 import { str, type Row } from "./api";
-
-const colors = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)"];
+import { seriesColor } from "./chart-style";
 
 export function DurationDistribution({ groups }: { groups: Row[] }) {
   const [selected, setSelected] = useState<string>();
@@ -28,7 +27,7 @@ export function DurationDistribution({ groups }: { groups: Row[] }) {
               onMouseEnter={(_, i) => setPreview(str(groups[i].label))}
               onMouseLeave={() => setPreview(undefined)}
               onClick={(_, i) => toggle(str(groups[i].label))}>
-              {groups.map((r, i) => <Cell key={str(r.label)} fill={colors[i % colors.length]}
+              {groups.map((r, i) => <Cell key={str(r.label)} fill={seriesColor(i)}
                 opacity={current && current.label !== r.label ? 0.35 : 1} />)}
             </Pie>
           </PieChart>
@@ -43,7 +42,7 @@ export function DurationDistribution({ groups }: { groups: Row[] }) {
             onMouseEnter={() => setPreview(label)} onMouseLeave={() => setPreview(undefined)}
             onFocus={() => setPreview(label)} onBlur={() => setPreview(undefined)}
             onClick={() => toggle(label)}>
-            <i style={{background: colors[i % colors.length]}} />
+            <i style={{background: seriesColor(i)}} />
             {label}<b>{Number(r.value).toLocaleString()} 人</b>
           </button></li>;
         })}
