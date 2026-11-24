@@ -1,3 +1,4 @@
+import { checked } from './ui-controls'
 // @vitest-environment jsdom
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -70,10 +71,10 @@ test("all snapshot trends appear immediately and preserve comparisons and date d
   });
   expect(trend.querySelector('[aria-live]')?.textContent).toContain("本期　无快照");
   expect(cards[1].textContent).toContain("新增 5 人");
-  const linked = host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')[1];
+  const linked = host.querySelectorAll<HTMLButtonElement>('[role="checkbox"]')[1];
   expect(linked.disabled).toBe(false);
   await act(async () => linked.click());
-  expect(linked.checked).toBe(true);
+  expect(checked(linked)).toBe(true);
   expect(headings()).toEqual(titles);
   const day = host.querySelector<HTMLAnchorElement>('[aria-label="2026-11-11 · 登录在线峰值 0"]')!;
   const query = new URL(day.href).searchParams;
@@ -84,7 +85,7 @@ test("all snapshot trends appear immediately and preserve comparisons and date d
   expect(host.querySelector('[aria-label="2026-11-12 · 无快照"]')).not.toBeNull();
   expect(host.querySelector('a[aria-label="2026-11-13 · 无快照"]')).toBeNull();
   expect(host.querySelector(".board-rank a")?.getAttribute("href")).toContain("feature=work_like");
-  const compare = host.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+  const compare = host.querySelector<HTMLButtonElement>('[role="checkbox"]')!;
   await act(async () => compare.click());
   expect(host.querySelectorAll(".board-key button")).toHaveLength(4);
   expect(trendTitles()).toEqual(labels.map(label => label + "趋势"));

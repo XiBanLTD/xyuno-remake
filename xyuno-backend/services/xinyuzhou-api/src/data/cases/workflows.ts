@@ -171,15 +171,13 @@ export class PgWorkflowStore implements WorkflowStore {
         // One snapshot for the full counts, bounded previews and actor-specific audit events.
         const result=await this.db.query<PersonalWorkbench>(`WITH visible AS (
             SELECT o.id,o.source,o.created_at,o.history,o.assignee,o.state,${titleColumn} AS display_title,
-                (${queues.mine}) AS mine,(${queues.available}) AS available
+                (${insufficientEvidence}) AS insufficient,(${queues.mine}) AS mine,(${queues.available}) AS available
             FROM ${ordersFrom} WHERE ${scopeFilter}
         ), entries AS (
-            SELECT v.id AS order_id,v.display_title AS title,v.assignee,v.state,h.seq,h.e->>'event' AS kind,
+            SELECT v.id AS order_id,v.display_title AS title,v.insufficient,v.assignee,v.state,h.seq,h.e->>'event' AS kind,
                 (h.e->>'at')::timestamptz AS at,h.e->>'actor' AS actor,h.e->>'assignee' AS recipient,
                 h.e->>'previous' AS previous,h.e->>'conclusion' AS conclusion
             FROM visible v CROSS JOIN LATERAL jsonb_array_elements(v.history) WITH ORDINALITY h(e,seq)
-            WHERE h.e->>'actor'=$3 OR h.e->>'assignee'=$3 OR h.e->>'previous'=$3
-                OR (v.assignee=$3 AND v.state IN ('failed','unknown') AND h.e->>'event'=v.state)
         ), activity AS (
             SELECT *,CASE
                 WHEN recipient=$3 AND kind IN ('received','configured') THEN 'assigned'
@@ -188,9 +186,27 @@ export class PgWorkflowStore implements WorkflowStore {
                 WHEN kind='assign' AND previous=$3 AND recipient<>previous THEN 'transferred_out'
                 WHEN assignee=$3 AND kind=state AND kind IN ('failed','unknown') THEN kind
             END AS notice
+            FROM entries WHERE actor=$3 OR recipient=$3 OR previous=$3
+                OR (assignee=$3 AND state IN ('failed','unknown') AND kind=state)
+        ), ownership AS (
+            SELECT at,lead(at) OVER (PARTITION BY order_id ORDER BY at,seq) AS next_at,
+                kind IN ('received','configured','claim','assign') AND recipient=$3 AS mine
             FROM entries
+            WHERE NOT insufficient AND kind IN ('received','configured','claim','assign','decide','superseded','completed')
         ), day AS (
             SELECT (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date - 1 AS d
+        ), days AS (
+            SELECT d-offset_days AS date,((d-offset_days+1)::timestamp AT TIME ZONE 'Asia/Shanghai') AS cutoff
+            FROM day,generate_series(0,6) AS offset_days
+        ), daily_handled AS (
+            SELECT (at AT TIME ZONE 'Asia/Shanghai')::date AS date,count(DISTINCT order_id)::int AS handled
+            FROM activity,day WHERE actor=$3 AND kind IN ('check','check_issue','check_resolved','decide')
+                AND at >= ((d-6)::timestamp AT TIME ZONE 'Asia/Shanghai') AND at < ((d+1)::timestamp AT TIME ZONE 'Asia/Shanghai')
+            GROUP BY 1
+        ), trend AS (
+            SELECT to_char(days.date,'YYYY-MM-DD') AS day,coalesce(daily_handled.handled,0) AS handled,
+                (SELECT count(*)::int FROM ownership WHERE mine AND at < cutoff AND (next_at IS NULL OR next_at >= cutoff)) AS pending
+            FROM days LEFT JOIN daily_handled USING(date)
         ), yesterday AS (
             SELECT count(DISTINCT order_id) FILTER (WHERE actor=$3 AND kind='claim')::int AS claimed,
                 count(DISTINCT order_id) FILTER (WHERE notice IN ('assigned','transferred_in'))::int AS assigned,
@@ -210,6 +226,7 @@ export class PgWorkflowStore implements WorkflowStore {
             ARRAY(SELECT jsonb_build_object('order_id',order_id,'title',title,'event',kind,'at',at,'conclusion',conclusion)
                 FROM activity WHERE actor=$3 AND kind IN ('claim','assign','check','check_issue','check_resolved','decide')
                 ORDER BY at DESC,order_id,seq DESC LIMIT 8) AS recent,
+            ARRAY(SELECT to_jsonb(trend) FROM trend ORDER BY trend.day) AS trend,
             to_jsonb(yesterday) || jsonb_build_object('date',to_char(day.d,'YYYY-MM-DD')) AS yesterday
         FROM yesterday,day`,[tenant,viewer,actor]);
         return result.rows[0];

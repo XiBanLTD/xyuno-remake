@@ -1,3 +1,4 @@
+import { SelectControl } from '@xinyuzhou/admin-ui'
 import { ListPagination } from "./list-pagination";
 import { useLocalListPaging } from "./local-list-paging";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
@@ -73,6 +74,7 @@ export function MessageBell() {
       <Icon name="bell" />{count > 0 && <span className="absolute end-0 top-0 rounded-full bg-primary px-1 text-[10px] leading-4 text-primary-foreground">{count}</span>}
     </Button></PopoverTrigger><PopoverContent align="end" aria-label="工单消息面板" className="w-80 max-w-[calc(100vw-1rem)] p-3">
       <h2 className="px-2 pb-2 font-semibold">最近工单消息</h2>
+      {resource.page && resource.error && <ReadFeedback error={resource.error} refresh={resource.refresh} />}
       {!resource.page ? <ReadFeedback error={resource.error} refresh={resource.refresh} /> : notices.length
         ? <NoticeList items={notices.slice(0, 4)} onOpen={() => setOpen(false)} />
         : <p className="px-2 py-4 text-sm text-muted-foreground">暂无与你有关的工单提醒。</p>}
@@ -92,15 +94,16 @@ export function MessageCenter() {
       <Button disabled={!notices.some(isUnread)} onClick={() => markRead(notices)}>全部标为已读</Button>
     </>}
     pagination={resource.page && <ListPagination {...paging.pagination} count={paging.items.length} />}
-    filters={<ListToolbar embedded refresh={resource.refresh}>
+    filters={<ListToolbar embedded refresh={resource.refresh} loading={resource.loading}>
         <div className="flex flex-wrap items-center gap-2">
-        <select aria-label="筛选工单消息" className={selectClass} value={filter} onChange={e => setFilter(e.target.value)}>
+        <SelectControl aria-label="筛选工单消息" className={selectClass} value={filter} onValueChange={e => setFilter(e)}>
           <option value="all">全部消息</option><option value="unread">未读消息</option>
           {Object.entries(noticeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </select>
-        <Input className="w-full sm:w-56" type="search" aria-label="搜索工单消息" placeholder="搜索标题、工单编号或提醒" value={query} onChange={e => setQuery(e.target.value)} />
+        </SelectControl>
+        <Input className="h-8 w-56 min-w-0 max-w-full" type="search" aria-label="搜索工单消息" placeholder="搜索标题、工单编号或提醒" value={query} onChange={e => setQuery(e.target.value)} />
         </div>
       </ListToolbar>}>
+      {resource.page && resource.error && <ReadFeedback error={resource.error} refresh={resource.refresh} />}
       {!resource.page ? <ReadFeedback error={resource.error} refresh={resource.refresh} /> : items.length
         ? <NoticeList items={paging.items} /> : <p className="py-6 text-sm text-muted-foreground">{notices.length ? "没有符合条件的消息。" : "暂无与你有关的工单提醒。"}</p>}
     </ListPage>;

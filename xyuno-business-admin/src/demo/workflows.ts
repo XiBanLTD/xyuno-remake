@@ -97,13 +97,24 @@ function workbench(orders:Row[]):Row {
     .sort((a,b)=>str(b.at).localeCompare(str(a.at)))
   const recent=events.filter(h=>h.actor==='root'&&['claim','assign','check','check_issue','check_resolved','decide'].includes(str(h.event)))
   const day=(value:number)=>new Date(value+8*3600_000).toISOString().slice(0,10)
-  const yesterday=day(Date.now()-86400_000), past=recent.filter(e=>day(Date.parse(str(e.at)))===yesterday)
+  const nowMs=Date.now()
+  const yesterday=day(nowMs-86400_000), past=recent.filter(e=>day(Date.parse(str(e.at)))===yesterday)
   const count=(list:Row[])=>new Set(list.map(h=>h.order_id)).size
   const messages=events.filter(h=>h.event==='assigned'&&h.assignee==='root'||h.event==='assign'&&(h.assignee==='root'||h.previous==='root'))
     .map((h):Row=>({...h,event:h.event==='assign'?(h.assignee==='root'?'transferred_in':'transferred_out'):h.event}))
-  return {mine,available,mine_count:mine.length,available_count:available.length,recent,messages,
+  const handled=(events:Row[])=>count(events.filter(e=>['check','check_issue','check_resolved','decide'].includes(str(e.event))))
+  const ownershipEvents=['received','configured','assigned','claim','assign','decide','superseded','completed']
+  const trend=Array.from({length:7},(_,i)=>{
+    const date=day(nowMs-(7-i)*86400_000)
+    const pending=orders.filter(order=>{
+      const latest=rows(order.history).filter(h=>ownershipEvents.includes(str(h.event))&&day(Date.parse(str(h.at)))<=date).at(-1)
+      return latest && (latest.event==='claim' ? latest.actor==='root' : latest.assignee==='root')
+    }).length
+    return {day:date,pending,handled:handled(recent.filter(h=>day(Date.parse(str(h.at)))===date))}
+  })
+  return {trend,mine,available,mine_count:mine.length,available_count:available.length,recent,messages,
     yesterday:{date:yesterday,claimed:count(past.filter(h=>h.event==='claim')),assigned:count(messages.filter(e=>day(Date.parse(str(e.at)))===yesterday&&e.event!=='transferred_out')),
-      handled:count(past.filter(e=>['check','check_issue','check_resolved','decide'].includes(str(e.event)))),reviewed:count(past.filter(h=>h.event==='decide')),
+      handled:handled(past),reviewed:count(past.filter(h=>h.event==='decide')),
       ...Object.fromEntries(['approved','rejected','upheld','dismissed'].map(c=>[c,count(past.filter(h=>h.conclusion===c))]))}}
 }
 function activeReviewer(ctx:DemoContext,id:string,tenant:unknown) {

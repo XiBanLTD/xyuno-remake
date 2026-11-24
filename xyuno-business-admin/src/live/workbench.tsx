@@ -1,4 +1,5 @@
 import { cardScroll } from "@/components/ui/table";
+import { DashboardTrend } from "./dashboard-trend";
 import { MetricLabel } from "./metric-help";
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
@@ -8,6 +9,7 @@ import { TodoOverview } from "./operations-board";
 import { HeaderAction } from "@/components/layout/header-action";
 import { conclusionNames, ReadFeedback, sourceNames, useResource } from "./workflows/shared";
 
+import { useAdmin } from "./session";
 import { usePersonalWorkbench } from "./workbench-messages";
 
 const panel = "min-w-0 rounded-xl border bg-card p-4 text-card-foreground sm:p-5";
@@ -100,11 +102,13 @@ function Yesterday({ data }: { data: Row }) {
   </section>;
 }
 export function Workbench() {
-  const { resource: { page, error, refresh } } = usePersonalWorkbench();
+  const { profile } = useAdmin();
+  const userName = str(profile.name) || str(profile.username);
+  const { resource: { page, error, refresh, loading: pageLoading } } = usePersonalWorkbench();
   const summary = useResource("product/work-orders/summary");
   const operations = useResource("product/overview");
   const todoLoading = (!summary.page && !summary.error) || (!operations.page && !operations.error);
-  const loading = (!page && !error) || todoLoading;
+  const loading = pageLoading || summary.loading || operations.loading;
   function refreshAll() {
     refresh();
     summary.refresh();
@@ -127,11 +131,21 @@ export function Workbench() {
       <TodoOverview summary={summary.page} pending={object(operations.page?.pending)}
         loading={todoLoading}
         error={[summary.error, operations.error].filter(Boolean).join(" ")} />
+      {page && error && <ReadFeedback error={error} refresh={refresh} />}
       {!page ? <ReadFeedback error={error} refresh={refresh} /> : <>
         <WorkQueue data={page} />
         <Yesterday data={object(page.yesterday)} />
         <EventList title="我最近的操作" items={rows(page.recent)} noEvents="暂无工单操作记录。" />
       </>}
     </div>
+    {page && <section aria-label="我的工单趋势" className={panel}>
+      <header className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="text-lg font-semibold">我的工单趋势</h2>
+        <span className="text-sm text-muted-foreground">当前用户{userName && " · " + userName}</span>
+      </header>
+      <DashboardTrend items={rows(page.trend)} fields={["pending","handled"]} periodField="day"
+        seriesLabels={{pending:"日末待我处理",handled:"当日已处理"}} units="单"
+        description="截至昨日的近 7 天（北京时间）。待处理为每日结束时分配给我的待办，已处理为我当天检查或提交审核决定的工单数，同一工单每天计一次。" />
+    </section>}
   </>;
 }

@@ -42,6 +42,7 @@ export interface WorkflowTransaction {
 export type WorkbenchOrder=Pick<WorkOrder,'id'|'source'|'display_title'|'created_at'>;
 export type WorkbenchActivity={order_id:string; title:string|null; event:string; at:string; conclusion?:string|null};
 export interface PersonalWorkbench {
+    trend:{day:string;pending:number;handled:number}[];
     mine:WorkbenchOrder[]; available:WorkbenchOrder[]; mine_count:number; available_count:number;
     messages:WorkbenchActivity[]; recent:WorkbenchActivity[];
     yesterday:{date:string;claimed:number;assigned:number;handled:number;reviewed:number;approved:number;rejected:number;upheld:number;dismissed:number};

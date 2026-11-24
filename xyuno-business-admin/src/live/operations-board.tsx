@@ -1,3 +1,6 @@
+import { SelectControl } from '@xinyuzhou/admin-ui'
+import { Checkbox } from '@/components/ui/checkbox'
+import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { cardScroll } from "@/components/ui/table";
 import { MetricLabel, MetricHelp } from "./metric-help";
 import { useEffect, useRef, useState } from "react";
@@ -16,7 +19,7 @@ const periods = [
   ["90d", "90 天"],
 ];
 const reviewQueues = [
-  ["publication", "作品发布审核"], ["creator", "创作者申请"], ["report", "举报处理"], ["generation", "生成内容审核"], ["support", "客服工单审核"],
+  ["publication", "作品发布审核"], ["creator", "创作者申请"], ["report", "举报处理"], ["generation", "生成内容审核"], ["support", "客服工单审核"], ["credit_grant", "积分发放申请"],
 ];
 const otherQueues = [
   ["tickets", "客服待处理", "open"], ["participations", "活动申请", "pending"],
@@ -50,7 +53,7 @@ export function TodoOverview({ summary, pending, loading, error }: { summary?: R
         {canMine && <button type="button" aria-pressed={selected === "mine"} onClick={() => setScope("mine")}>我的待办</button>}
         {canTeam && <button type="button" aria-pressed={selected === "team"} onClick={() => setScope("team")}>团队待办</button>}
       </div></header>
-    {loading && <p role="status" className="text-sm text-muted-foreground">正在读取待办数量…</p>}
+    {loading && <p role="status" className="text-sm text-muted-foreground empty:hidden"><DeferredLoading>正在读取待办数量…</DeferredLoading></p>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     <div className={todoGrid}>
       {reviewQueues.map(([source, label]) => typeof counts[source] === "number" &&
@@ -256,7 +259,7 @@ export function BoardCharts({
                 <div className="grid gap-0.5">
                 <small>{last ? "最近快照 · " + dateText(last.captured_at, true) : "本期暂无快照"}</small>
                 {compare && <small>
-                  {comparing ? "正在读取前期…" : issue ? "前期读取失败"
+                  {comparing ? <DeferredLoading>正在读取前期…</DeferredLoading> : issue ? "前期读取失败"
                     : !lastPrior ? "前期暂无快照"
                     : <>前期 {Number(lastPrior[key]).toLocaleString()} {unit} · {dateText(lastPrior.captured_at, true)}
                       {delta !== null && <><br />环比 {delta === 0 ? "持平"
@@ -273,18 +276,18 @@ export function BoardCharts({
         <div className="board-toolbar board-comparison">
           <div className="flex flex-wrap gap-4">
             <label>
-              <input
-                type="checkbox"
+              <Checkbox
+
                 checked={compare}
-                onChange={(e) => setCompare(e.target.checked)}
+                onCheckedChange={(e) => setCompare((e === true))}
               />{" "}
               对比前一周期
             </label>
             <label>
-              <input
-                type="checkbox"
+              <Checkbox
+
                 checked={linked}
-                onChange={(e) => setLinked(e.target.checked)}
+                onCheckedChange={(e) => setLinked((e === true))}
               />{" "}
               联动悬停
             </label>
@@ -315,14 +318,14 @@ export function BoardCharts({
             </header>
             <div className="board-rank-tools">
               <p>调用次数 · TOP 5</p>
-              <select
+              <SelectControl
                 aria-label="功能排行排序"
                 value={ascending ? "asc" : "desc"}
-                onChange={(e) => setAscending(e.target.value === "asc")}
+                onValueChange={(e) => setAscending(e === "asc")}
               >
                 <option value="desc">降序</option>
                 <option value="asc">升序</option>
-              </select>
+              </SelectControl>
             </div>
             <ol className={cardScroll + " board-rank"}>
               {top.map((r, i) => (
@@ -331,7 +334,7 @@ export function BoardCharts({
                     search={{ ...filters, view: "features", range, feature: str(r.feature) }}>
                   <div>
                     <span>
-                      {String(i + 1).padStart(2, "0")}　
+                      {String(i + 1).padStart(2, "0")}
                       {str(r.label || r.feature)}
                     </span>
                     <strong>{Number(r.calls).toLocaleString()} 次</strong>

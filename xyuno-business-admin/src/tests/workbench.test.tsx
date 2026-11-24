@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { chooseSelect } from "./ui-controls";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -6,6 +7,7 @@ import { Workbench } from "../live/workbench";
 import { HeaderActionTarget } from "../components/layout/header-action";
 import { WorkbenchProvider, MessageCenter } from "../live/workbench-messages";
 
+vi.mock("../live/session", () => ({ useAdmin: () => ({token:"",profile:{name:"王审核"}}) }));
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, search, params, ...props }: { children: ReactNode; search: Record<string, string>; params: { module: string } }) =>
     <a {...props} href={params ? "/" + params.module + "?" + new URLSearchParams(search) : "/"}>{children}</a>,
@@ -13,13 +15,16 @@ vi.mock("@tanstack/react-router", () => ({
 let host: HTMLDivElement, root: Root;
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   host = document.createElement("div");
+  document.body.append(host);
   root = createRoot(host);
 });
-afterEach(async () => { await act(async () => root.unmount()); vi.unstubAllGlobals(); });
+afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); });
 
 const at = "2026-11-19T01:00:00Z";
 const result = {
+  trend: [{day:"2026-11-19",pending:3,handled:4}],
   mine_count: 7, available_count: 2,
   mine: [{ id: "m", display_title: "待审作品", source: "publication", created_at: at }],
   available: [{ id: "a", display_title: "申请材料", source: "creator", created_at: at }],
@@ -32,6 +37,11 @@ test("personal queues stay distinct and link to the matching order, messages and
     ? { mine: { creator: 1 }, team: { creator: 3 } }
     : url.endsWith("/overview") ? { pending: { tickets: 5 } } : result)); vi.stubGlobal("fetch", fetcher);
   await act(async () => root.render(<WorkbenchProvider active><Workbench /></WorkbenchProvider>));
+  const trend = host.querySelector('[aria-label="我的工单趋势"]')!;
+  expect(trend.textContent).toContain("当前用户 · 王审核");
+  const point = trend.querySelector('[role="combobox"]')!;
+  await chooseSelect(point, "2026-11-19");
+  expect(trend.querySelector("dl")?.textContent).toContain("日末待我处理3 单当日已处理4 单");
   const team = [...host.querySelectorAll("button")].find(button => button.textContent === "团队待办")!;
   await act(async () => team.click());
   expect(host.querySelector('a[href="/work-orders?queue=team&source=creator"]')?.textContent).toContain("3");
