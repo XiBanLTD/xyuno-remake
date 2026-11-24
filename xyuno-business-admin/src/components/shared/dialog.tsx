@@ -1,17 +1,25 @@
-import type { ReactNode, RefObject } from "react";
+import { useRef, type ReactNode, type RefObject } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "../ui/button";
 import { useCloseGuard } from "./use-close-guard";
 
-export function GuardedDialog({ title, description, children, onClose, dirty = false, busy = false, wide = false, footer, completed }: {
+export function GuardedDialog({ title, description, children, onClose, dirty = false, busy = false, wide = false, footer, completed, initialFocus }: {
   title: string; description?: string; children: ReactNode; onClose: () => void;
   dirty?: boolean; busy?: boolean; wide?: boolean; footer?: ReactNode; completed?: RefObject<boolean>;
+  initialFocus?: "title";
 }) {
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const { requestClose, contentProps, confirmation } = useCloseGuard(onClose, dirty, busy, undefined, completed);
   return <Dialog open onOpenChange={open => { if (!open) requestClose(); }}>
-    <DialogContent {...contentProps} className={`admin-form max-h-[90dvh] overflow-y-auto ${wide ? "sm:max-w-2xl" : ""}`}>
+    <DialogContent {...contentProps} className={`admin-form max-h-[90dvh] overflow-y-auto ${wide ? "sm:max-w-2xl" : ""}`}
+      onOpenAutoFocus={event => {
+        if (initialFocus === "title") {
+          event.preventDefault();
+          titleRef.current?.focus();
+        }
+      }}>
       <DialogHeader className="pe-6">
-        <DialogTitle>{title}</DialogTitle>
+        <DialogTitle ref={titleRef} tabIndex={initialFocus === "title" ? -1 : undefined}>{title}</DialogTitle>
         <DialogDescription className={description ? "" : "sr-only"}>{description || title}</DialogDescription>
       </DialogHeader>
       {children}

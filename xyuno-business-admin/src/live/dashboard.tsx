@@ -11,6 +11,7 @@ import { MetricLabel } from "./metric-help";
 import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { DashboardTrend, featureTrendSeries } from "./dashboard-trend";
+import { WorksCharts } from "./works-charts";
 import { useOverviewComparison } from "./overview-comparison";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -462,6 +463,7 @@ export function Analytics() {
           {detailPanel("cohorts")}
         </>
       )}
+      {view === "works" && <WorksCharts key={key} works={workRows} />}
       {["overview", "works", "push"].includes(view) && (
         <Panel title={view === "push" ? "推流权重" : view === "overview" ? labels.works_top : "作品表现"} actions={view === "push" ? (
             <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -489,9 +491,9 @@ export function Analytics() {
               </Button>
               {!data.can_write && <span>当前身份只可查看</span>}
             </div>
-          ) : (
+          ) : view === "overview" ? (
             <Choice inline
-              label={view === "overview" ? "榜内排序" : "排序"}
+              label="榜内排序"
               value={workSort?.columnId || "heat"}
               options={[
                 ["heat", "热度"],
@@ -503,7 +505,7 @@ export function Analytics() {
               ]}
               onChange={field=>setWorkSort({columnId:field,direction:"desc"})}
             />
-          )}>
+          ) : undefined}>
           <ReportTable<Row> id={"dashboard-" + view} label={view === "push" ? "推流作品" : "作品表现"}
             sort={{value:activeSort,onSort:changeWorkSort}} numbered={view==="push"} offset={pushOffset}
             rows={works} rowKey={r=>str(r.id)} empty="暂无符合条件的作品" columns={[
@@ -573,6 +575,7 @@ export function Analytics() {
       {detail && (
         <GuardedDialog
           title={str(detail.name || detail.label) || "详情"}
+          initialFocus="title"
           wide
           onClose={() => { setDetail(undefined); if (query.feature) setQuery({feature:undefined}); }}
         >
