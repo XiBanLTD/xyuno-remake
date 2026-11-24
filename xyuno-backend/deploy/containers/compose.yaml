@@ -1,0 +1,76 @@
+# Explicit example for independent containers; no database or credential defaults.
+# Supply all required variables before use. Migrate and worker require explicit profiles.
+x-business: &business
+  WEBAPP2_DATABASE_URL: ${CLIENT_DATABASE_URL:?Supply the Client business PostgreSQL URL}
+  WEBAPP2_SERVICE_TOKEN_FILE: /run/secrets/service-token
+  WEBAPP2_UPSTREAM: ${WEBAPP2_UPSTREAM:?Supply the controlled gateway URL}
+  # Existing business validation requires loopback. Each caller needs an approved
+  # relay sharing its network namespace; a service DNS URL is not a replacement.
+  WEBAPP2_MANAGEMENT_URL: ${WEBAPP2_MANAGEMENT_URL:?Supply the approved loopback management relay URL}
+  WEBAPP2_PUBLIC_ORIGIN: ${WEBAPP2_PUBLIC_ORIGIN:?Supply the public HTTPS origin}
+  XINYUZHOU_SCHEMA: ${XINYUZHOU_SCHEMA:?Supply the existing schema name}
+  XINYUZHOU_LEGACY_MODE: none
+
+x-client: &client
+  <<: *business
+  ADMIN_INTERNAL_HOST: 0.0.0.0
+  ADMIN_INTERNAL_PORT: "18089"
+  ADMIN_SERVICE_TOKEN_FILE: /run/secrets/admin-peer
+
+services:
+  nginx:
+    image: nginx:1.28-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236
+    ports: ["127.0.0.1:18080:8080"]
+    volumes: ["./nginx.conf:/etc/nginx/conf.d/default.conf:ro"]
+    depends_on: [client-a, client-b]
+  client-a:
+    stop_grace_period: 45s
+    image: xyuno-client-server:acceptance
+    environment: *client
+    secrets: [service-token, admin-peer]
+  client-b:
+    stop_grace_period: 45s
+    image: xyuno-client-server:acceptance
+    environment: *client
+    secrets: [service-token, admin-peer]
+  business-admin:
+    ports: ["127.0.0.1:18087:18087"]
+    stop_grace_period: 45s
+    image: xyuno-business-admin-server:acceptance
+    environment:
+      BUSINESS_ADMIN_DATABASE_URL: ${BUSINESS_ADMIN_DATABASE_URL:?Supply the independent Admin PostgreSQL URL}
+      WEBAPP2_MANAGEMENT_URL: ${WEBAPP2_MANAGEMENT_URL:?Supply the approved management relay URL}
+      BUSINESS_ADMIN_REGISTRATION_APP_ID: ${BUSINESS_ADMIN_REGISTRATION_APP_ID:-}
+      ADMIN_CLIENT_ORIGIN: ${ADMIN_CLIENT_ORIGIN:?Supply the internal HTTPS ingress to the Client internal port}
+      ADMIN_SERVICE_TOKEN_FILE: /run/secrets/admin-peer
+    secrets: [admin-peer]
+  service-admin:
+    ports: ["127.0.0.1:18086:18086"]
+    stop_grace_period: 45s
+    image: xyuno-service-admin-server:acceptance
+    environment:
+      SERVICE_ADMIN_READONLY_SLICE: "1"
+      SERVICE_ADMIN_CONFIG: /run/secrets/service-admin-config
+    secrets: [service-token, service-admin-config]
+  worker:
+    stop_grace_period: 45s
+    image: xyuno-client-server:acceptance
+    profiles: [worker]
+    command: [bun, run, "start:worker"]
+    environment: *business
+    secrets: [service-token]
+  migrate:
+    stop_grace_period: 45s
+    image: xyuno-client-server:acceptance
+    profiles: [maintenance]
+    command: [bun, run, migrate]
+    environment: *business
+    secrets: [service-token]
+
+secrets:
+  admin-peer:
+    file: ${XYUNO_ADMIN_PEER_TOKEN_PATH:?Supply a dedicated private token file}
+  service-token:
+    file: ${XYUNO_SERVICE_TOKEN_PATH:?Supply the external service-token file path}
+  service-admin-config:
+    file: ${XYUNO_SERVICE_ADMIN_CONFIG_PATH:?Supply external service-admin JSON config path}
