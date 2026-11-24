@@ -1,3 +1,6 @@
+import { SelectControl } from '@xinyuzhou/admin-ui'
+import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
+import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { TableText } from "@/components/ui/table";
 import { ListPagination, useUrlListPaging } from "./list-pagination";
 import { MetricLabel } from "./metric-help";
@@ -15,7 +18,9 @@ import { ListEmpty } from "./list-layout";
 import { useQuery } from "./pages";
 import { Bytes, ContentBreakdown, ContentMetrics, dateRange, filterSearch, ModelBreakdown, ModelMetrics, numberText, percent } from "./statistics-summary";
 
-const sortLabels: Record<string,string> = {total_tokens: "期间已知 Token", total_bytes: "当前内容逻辑量", asset_bytes: "去重附件量", message_count: "当前消息数", work_count: "当前作品数"};
+import { apiSort, sortParam, sortableColumns } from "./billing-sort";
+const rankFields = { requests:"request_count", total_tokens:"total_tokens", coverage:"coverage_pct", average:"tokens_per_request", bytes:"total_bytes", assets:"asset_bytes", last_request:"last_request_at" };
+const sortLabels: Record<string,string> = {total_tokens: "期间已知 Token", total_bytes: "当前内容逻辑量", asset_bytes: "去重附件量", message_count: "当前消息数", work_count: "当前作品数", request_count:"请求数", coverage_pct:"完整覆盖率", tokens_per_request:"单次平均 Token", last_request_at:"最近模型请求", input_tokens:"输入 Token", output_tokens:"输出 Token"};
 const selectClass = "h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground";
 
 function Filters({query, onApply, contentOnly}: {query: Record<string,string>; onApply: (patch: Record<string,string | undefined>) => void; contentOnly: boolean}) {
@@ -29,9 +34,8 @@ function Filters({query, onApply, contentOnly}: {query: Record<string,string>; o
     !contentOnly && applied.model && `模型 ${applied.model}`,
     !contentOnly && applied.channel && channels[applied.channel],
   ].filter(Boolean).join(" · ");
-  function field(key: "model" | "tenant_id" | "date_from" | "date_to", label: string, date = false) {
-    return <FilterField label={label}><Input type={date ? "date" : "text"} value={draft[key]} className="min-w-0 text-foreground" placeholder={date ? undefined : "全部"}
-        required={date} min={key === "date_to" ? draft.date_from : undefined} max={key === "date_from" ? draft.date_to : undefined}
+  function field(key: "model" | "tenant_id", label: string) {
+    return <FilterField label={label}><Input value={draft[key]} className="min-w-0 text-foreground" placeholder="全部"
         onChange={e => change(key, e.target.value)} /></FilterField>;
   }
   const submit = () => {
@@ -58,17 +62,20 @@ function Filters({query, onApply, contentOnly}: {query: Record<string,string>; o
         <Button size="sm" variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "收起筛选" : "筛选"}</Button>
       </div>
     </div>
-    {open && <form className="flex flex-wrap items-end gap-3 border-t bg-muted/15 p-4"
+    {open && <form className="flex min-w-0 flex-wrap items-center gap-2 border-t bg-muted/15 px-4 py-2"
       onSubmit={e => {e.preventDefault(); submit();}}>
-      <div className={"grid w-full min-w-0 gap-3 " + (contentOnly ? "sm:w-64" : "grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] lg:flex-1")}>
-        {field("tenant_id","所属租户")}
-        {!contentOnly && <>{field("date_from","开始日期（北京时间）",true)}{field("date_to","结束日期（北京时间）",true)}
-        {field("model","公开模型")}<FilterField label="接入渠道"><select className={selectClass} value={draft.channel} onChange={e => change("channel", e.target.value)}>
+      {field("tenant_id","所属租户")}
+      {!contentOnly && <>
+        <DatePicker required label="开始日期" value={draft.date_from} max={draft.date_to} onChange={v => change("date_from", v)} />
+        <DatePicker required label="结束日期" value={draft.date_to} min={draft.date_from} onChange={v => change("date_to", v)} />
+        {field("model","公开模型")}
+        <FilterField label="接入渠道">
+          <SelectControl className={selectClass} value={draft.channel} onValueChange={e => change("channel", e)}>
             <option value="">全部</option>{Object.entries(channels).map(([key,name])=><option key={key} value={key}>{name}</option>)}
-          </select>
-        </FilterField></>}
-      </div>
-      <div className="flex h-9 items-center gap-1">
+          </SelectControl>
+        </FilterField>
+      </>}
+      <div className="flex items-center gap-1">
         <Button size="sm">查询</Button><Button type="button" size="sm" variant="ghost" onClick={() => {
           setDraft({...dateRange(7),model:"",channel:"",tenant_id:""});
           onApply({tenant_id:undefined, ...(!contentOnly && {date_from:undefined,date_to:undefined,model:undefined,channel:undefined,user_id:undefined})});
@@ -78,7 +85,7 @@ function Filters({query, onApply, contentOnly}: {query: Record<string,string>; o
     </form>}
   </section>;
 }
-function Ranking({data,query,update,paging,refresh}: {refresh: () => void; paging: ReturnType<typeof useUrlListPaging>; data: Row; query: Record<string,string>; update: (patch: Record<string,string|undefined>)=>void}) {
+function Ranking({data,query,update,paging,refresh,loading}: {loading:boolean; refresh: () => void; paging: ReturnType<typeof useUrlListPaging>; data: Row; query: Record<string,string>; update: (patch: Record<string,string|undefined>)=>void}) {
   const items = rows(data.items);
   const filters = {...filterSearch(query), date_from:str(object(data.window).date_from), date_to:str(object(data.window).date_to)};
   const account: DataColumn<Row> = { id: "user", header: "用户 / 租户", cell: row => {
@@ -86,13 +93,13 @@ function Ranking({data,query,update,paging,refresh}: {refresh: () => void; pagin
     return <>
       {id ? <Link className="font-medium text-primary hover:underline" to="/$module" params={{module:"accounts"}}
         search={{...filters, tenant_id:tenant, record:id, view:"statistics"}}><TableText interactive>{str(row.account_name) || id}</TableText></Link> :
-        <Link className="font-medium text-primary hover:underline" to="/$module" params={{module:"model-usage"}}
+        <Link className="font-medium text-primary hover:underline" to="/$module" params={{module:"system-models"}}
           search={{...filters,tenant_id:tenant,user_id:uid}}><TableText interactive>{uid} · 未关联账号</TableText></Link>}
       <small className="ms-2 text-muted-foreground"><TableText>{tenant}{row.product_status ? " · " + display(row.product_status) : ""}</TableText></small>
     </>;
   } };
   const metric = (id: string, label: string, cell: DataColumn<Row>["cell"]): DataColumn<Row> => ({
-    id, label, header: <MetricLabel label={label} />, cell, headerClassName: "text-right", cellClassName: "text-right",
+    id, label, header: <MetricLabel label={label} />, cell, align: "end",
   });
   const columns = [
     account,
@@ -104,22 +111,26 @@ function Ranking({data,query,update,paging,refresh}: {refresh: () => void; pagin
     metric("content", "消息 / 作品", row => row.account_id ? numberText(row.message_count) + " / " + numberText(row.work_count) : "未关联"),
     metric("bytes", "内容逻辑量", row => row.account_id ? <Bytes value={row.total_bytes} /> : "未关联"),
     metric("assets", "去重附件量", row => row.account_id ? <Bytes value={row.asset_bytes} /> : "未关联"),
-    metric("last_request", "最近模型请求", row => display(row.last_request_at, "updated_at")),
+    { id: "last_request", label: "最近模型请求", header: <MetricLabel label="最近模型请求" />,
+      cell: (row: Row) => display(row.last_request_at, "updated_at") },
   ];
-  const prefs = useTableColumns("business", "statistics-users", columns);
-  return <ListPage filters={<ListToolbar embedded refresh={refresh} columnEditor={prefs.editor}>
+  const [metricKey, direction = "desc"] = (query.sort || "total_tokens").split(":");
+  const sort = apiSort(query.sort ? metricKey + ":" + direction : undefined, rankFields);
+  const prefs = useTableColumns("business", "statistics-users", sortableColumns(columns, rankFields));
+  return <ListPage filters={<ListToolbar embedded refresh={refresh} loading={loading} columnEditor={prefs.editor}>
     <div className="flex flex-wrap items-center gap-3"><h2 className="font-semibold">用户排行</h2>
       <FilterField label="排序指标">
-        <select className={selectClass} value={query.sort || "total_tokens"} onChange={e => update({sort:e.target.value,cursor:undefined})}>
-        {Object.entries(sortLabels).map(([key,name])=><option key={key} value={key}>{name}（降序）</option>)}</select></FilterField>
+        <SelectControl className={selectClass} value={query.sort ? metricKey : ""} onValueChange={e => update({sort:e || undefined,cursor:undefined})}>
+        <option value="">默认：期间已知 Token（降序）</option>
+        {Object.entries(sortLabels).map(([key,name])=><option key={key} value={key}>{name}（{key === metricKey && direction === "asc" ? "升序" : "降序"}）</option>)}</SelectControl></FilterField>
     </div></ListToolbar>}
-    pagination={<ListPagination page={paging.page} pageSize={paging.pageSize} onPageSizeChange={paging.setPageSize}
+    pagination={<ListPagination page={paging.page} lastVisitedPage={paging.lastVisitedPage} onPageChange={paging.goToPage} pageSize={paging.pageSize} onPageSizeChange={paging.setPageSize}
         hasPrevious={paging.hasPrevious} onPrevious={paging.previous} onFirst={paging.first}
         hasNext={!!data.next_cursor} onNext={() => paging.next(str(data.next_cursor))}
         count={items.length} total={typeof data.total === "number" ? data.total : undefined} summary={data.as_of && "统计截至 " + display(data.as_of,"updated_at")} />}>
     {data.ready === false ? <ListEmpty title="历史内容回填中" description="回填完成后显示完整排行。" /> :
       !items.length ? <ListEmpty title="暂无符合条件的用户" /> :
-      <DataTable rows={items} columns={prefs.visibleColumns} sizing={prefs.sizing} rowOffset={paging.page === undefined ? undefined : (paging.page - 1) * paging.pageSize} rowKey={r => JSON.stringify([r.tenant_id, r.account_id, r.user_id])} />}
+      <DataTable sorting={{ value:sort, onChange:next => update({sort:sortParam(next,rankFields),cursor:undefined}) }} rows={items} columns={prefs.visibleColumns} sizing={prefs.sizing} rowOffset={paging.page === undefined ? undefined : (paging.page - 1) * paging.pageSize} rowKey={r => JSON.stringify([r.tenant_id, r.account_id, r.user_id])} />}
   </ListPage>;
 }
 export function DataStatisticsPage() {
@@ -140,10 +151,10 @@ export function DataStatisticsPage() {
         {(tab !== "users" || !data) && <Button size="sm" variant="outline" disabled={loading} onClick={refresh}>刷新</Button>}
       </div>
       <Filters key={JSON.stringify([tab,filterSearch(query)])} query={query} contentOnly={tab === "content"} onApply={patch => update({...patch,cursor:undefined})} />
-      {loading && <p role="status">正在读取统计…</p>}{error && <div role="alert" className="flex items-center gap-3 text-destructive">
+      {loading && !data && <DeferredLoading><p role="status">正在读取统计…</p></DeferredLoading>}{error && <div role="alert" className="flex items-center gap-3 text-destructive">
         {error}{tab === "users" && query.cursor && <Button size="sm" variant="outline" onClick={() => update({cursor:undefined})}>返回排行首页</Button>}</div>}
       {data && <TabsContent value={tab} className="grid min-w-0 gap-4">
-        {tab === "users" ? <Ranking data={data} query={query} update={update} paging={paging} refresh={refresh} /> : tab === "content" ? <><ContentMetrics data={data} /><ContentBreakdown data={data} /></> :
+        {tab === "users" ? <Ranking data={data} query={query} update={update} paging={paging} refresh={refresh} loading={loading} /> : tab === "content" ? <><ContentMetrics data={data} /><ContentBreakdown data={data} /></> :
           <><div className="grid min-w-0 items-start gap-4 @min-[56rem]:grid-cols-2">
             <ContentMetrics data={data} overview /><ModelMetrics data={data} overview />
           </div><ModelBreakdown data={data}/></>}
@@ -160,14 +171,14 @@ export function AccountStatistics({row}: {row: Row}) {
   const window = object(data?.window);
   return <Tabs value={tab} onValueChange={setTab}><TabsList aria-label="账号统计视图"><TabsTrigger value="summary">概览</TabsTrigger>
     <TabsTrigger value="model">模型用量</TabsTrigger><TabsTrigger value="content">内容构成</TabsTrigger></TabsList>
-    {loading && <p role="status">正在读取账号统计…</p>}
+    {loading && !data && <DeferredLoading><p role="status">正在读取账号统计…</p></DeferredLoading>}
     {error && <div role="alert" className="grid justify-items-start gap-2"><p>{error}</p><Button size="sm" variant="outline" onClick={refresh}>重试</Button></div>}
     {data && <TabsContent value={tab} className="grid gap-3 pt-2">
       {tab === "content" ? <><ContentMetrics data={data} /><ContentBreakdown data={data} /></> :
         <><ModelMetrics data={data} />
         {tab === "summary" ? <ContentMetrics data={data} /> : <>
-          {row.upstream_user_id && <Button size="sm" variant="outline" asChild className="justify-self-start"><Link to="/$module" params={{module:"model-usage"}}
-            search={{...filters,tenant_id:str(row.tenant_id),user_id:str(row.upstream_user_id),date_from:str(window.date_from),date_to:str(window.date_to)}}>查看请求明细</Link></Button>}
+          {row.upstream_user_id && <Button size="sm" variant="outline" asChild className="justify-self-start"><Link to="/$module" params={{module:"system-models"}}
+            search={{...filters,tenant_id:str(row.tenant_id),user_id:str(row.upstream_user_id),date_from:str(window.date_from),date_to:str(window.date_to)}}>查看系统模型用量</Link></Button>}
           <ModelBreakdown data={data} />
         </>}</>}
     </TabsContent>}

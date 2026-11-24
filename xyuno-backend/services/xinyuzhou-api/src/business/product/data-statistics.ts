@@ -1,3 +1,4 @@
+import {billingSelection} from '../billing/list-order.js';
 import { createHash } from 'node:crypto';
 import type { AdminReadRequest, AdminScope } from '../ports/product-operations-admin.js';
 import { rankingColumns, type StatisticsFilter } from '../ports/data-statistics.js';
@@ -30,8 +31,8 @@ export async function readStatistics(c: AdminScope,{tenant,query,path,actor}: Ad
         'not_found','账号不存在或无权访问。','missing');
     const filter: StatisticsFilter = { tenant:scope, account, from,to,
         user:text(query.user_id||'','user_id',180),model:text(query.model||'','model',200),request:text(query.request_id||'','request_id',180),
-        channel:enumValue(query.channel||'',['','qwen','deepseek','lingxin','unknown'],'channel'),
-        status:enumValue(query.status||'',['','reserved','settled','released','pending_usage','pending_reconcile'],'status'),
+        channel:billingSelection(query.channel,'channel'),
+        status:billingSelection(query.status,'status'),
         purpose:enumValue(query.purpose||'',['','user','summary','profile','system_preview','unknown'],'purpose') };
     const window = {date_from:from,date_to:to,timezone:'Asia/Shanghai'};
     const meta = {window,as_of:new Date(now).toISOString(),measurement_version:1,scope:{tenant_id:scope,account_id:account}};
@@ -43,17 +44,20 @@ export async function readStatistics(c: AdminScope,{tenant,query,path,actor}: Ad
     }
     await c.requireBilling();
     if (path === '/data-statistics/users') {
-        const sort = enumValue(query.sort || 'total_tokens',rankingColumns,'sort');
+        const [metric, order, ...rest] = (query.sort || 'total_tokens').split(':');
+        const sort = enumValue(metric,rankingColumns,'sort');
+        requireValue(rest.length === 0 && (order === undefined || order === 'asc' || order === 'desc'), 'invalid_sort', '排行排序方向无效。');
+        const direction = order || 'desc';
         const limit = Number(query.limit || 25);
         requireValue(Number.isSafeInteger(limit) && limit>=1 && limit<=100,'invalid_pagination','每页应为 1 至 100 行。');
-        const fingerprint = createHash('sha256').update(JSON.stringify([actor.id,actor.role,filter,sort,limit])).digest('hex').slice(0,32);
+        const fingerprint = createHash('sha256').update(JSON.stringify([actor.id,actor.role,filter,direction === 'asc' ? sort + ':asc' : sort,limit])).digest('hex').slice(0,32);
         let offset=0,previous='';
         if (query.cursor) {
             const match = /^([0-9a-f]{32}):([0-9a-f]{32}):([1-9]\d{0,8})$/.exec(query.cursor);
             requireValue(match && match[1]===fingerprint,'invalid_pagination','筛选或身份已变化，请刷新排行。');
             previous=match[2]; offset=Number(match[3]);
         }
-        const result = await repo.userRanking(filter,sort,limit,offset);
+        const result = await repo.userRanking(filter,sort,limit,offset,direction);
         requireValue(!previous || previous===result.fingerprint,'statistics_changed','排行已更新，请从第一页重新查看。','conflict');
         return {...meta,items:result.items,ready:result.ready,total:result.total,next_cursor:result.more?fingerprint+':'+result.fingerprint+':'+(offset+limit):null};
     }

@@ -36,6 +36,9 @@ test('statistics HTTP reads tenant-scoped request usage, retained bytes and stab
     assert.equal(stats.content.dimensions.find(x=>x.dimension==='user/inactive').item_count,'1');
     const account=await admin('/accounts/sa/data-statistics?'+window);
     assert.equal(account.model.user_count,'1');
+    const customers = async () => (await admin('/accounts')).items;
+    const list = await customers();
+    assert.deepEqual(Object.fromEntries(list.map(row => [row.id,row.used_data_bytes])), {sa:account.content.total_bytes,sb:'0'});
     assert.equal((await admin('/accounts/sb/data-statistics?'+window)).model.total_tokens,null);
     const partial=await admin('/data-statistics/overview?include=content');
     assert.ok(partial.content && !partial.model);
@@ -46,6 +49,12 @@ test('statistics HTTP reads tenant-scoped request usage, retained bytes and stab
     await admin('/data-statistics/overview?tenant_id=tenant-b',{status:403});
     await admin('/model-usage/summary?date_from=2026-01-01&date_to=2026-05-01',{status:400});
     const ranking='/data-statistics/users?'+window+'&limit=1';
+    const asc=await admin(ranking+'&sort=total_tokens:asc');
+    const desc=await admin(ranking+'&sort=total_tokens:desc');
+    assert.ok(Number(asc.items[0].total_tokens) <= Number(desc.items[0].total_tokens));
+    await admin(ranking+'&sort=total_tokens:asc&cursor='+desc.next_cursor,{status:400});
+    const byTime=await admin(ranking+'&sort=last_request_at:asc');
+    assert.ok(byTime.items[0].last_request_at);
     const p1=await admin(ranking);
     assert.equal(p1.items[0].account_id,'sa');
     assert.equal(p1.total,3);
@@ -70,6 +79,7 @@ test('statistics HTTP reads tenant-scoped request usage, retained bytes and stab
     // Simulate a pre-migration row waiting for an explicit batch. A concurrent
     // newer fact already present must survive a second pass.
     await db.query("DELETE FROM content_measurements WHERE category='personal_works'; UPDATE content_measurement_backfills SET ready=false,after_id=NULL WHERE category='personal_works'");
+    assert.ok((await customers()).every(row => row.used_data_bytes === null));
     assert.equal((await admin(ranking)).ready,false);
     assert.equal((await overview()).content.complete,false);
     const fill=()=>db.query('SELECT * FROM backfill_content_measurements(1)');

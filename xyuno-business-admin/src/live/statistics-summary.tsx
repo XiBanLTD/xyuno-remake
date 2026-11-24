@@ -1,12 +1,13 @@
+import { ReportTable } from "./report-table";
+import { sortReport,useReportSort } from "./report-sort";
 import { MetricLabel, MetricHelp } from "./metric-help";
 import { useState, type ReactNode } from "react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { cardScroll, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { cardScroll } from "@/components/ui/table";
 import { object, rows, str, type Row } from "./api";
 import { channelName, credits } from "./billing-display";
 import { display, Panel } from "./components";
-import { listTable } from "./list-layout";
 import { formatBytes } from "./content-size";
 
 export const periodFilterKeys = ["tenant_id", "user_id", "model", "channel", "date_from", "date_to"] as const;
@@ -63,7 +64,7 @@ export function ModelMetrics({data, dashboard = false, overview = false}: {data:
   );
   return <section className={overview ? overviewPanel : "grid gap-3"} aria-label="期间模型用量">
     {dashboard ? (
-      <dl className="grid overflow-hidden rounded-xl border bg-card min-[370px]:grid-cols-2 xl:grid-cols-[1.25fr_repeat(3,minmax(0,1fr))]">
+      <dl className="grid overflow-hidden rounded-xl border bg-card min-[370px]:grid-cols-2 xl:grid-cols-4">
         {[
           ["已知 Token", numberText(model.total_tokens), "输入 " + numberText(model.input_tokens) + " · 输出 " + numberText(model.output_tokens)],
           ["模型使用用户", numberText(model.user_count), numberText(model.request_count) + " 次已记录请求"],
@@ -71,9 +72,9 @@ export function ModelMetrics({data, dashboard = false, overview = false}: {data:
           ["单次平均 Token", numberText(model.tokens_per_request), "完整记录的 Token ÷ 完整请求数"],
         ].map(([name, value, note], index) => (
           <div key={name} className={"min-w-0 border-border px-4 py-4 sm:px-5 " + [
-            "bg-primary/5", "border-t min-[370px]:border-s min-[370px]:border-t-0", "border-t xl:border-s xl:border-t-0", "border-t min-[370px]:border-s xl:border-t-0",
+            "", "border-t min-[370px]:border-s min-[370px]:border-t-0", "border-t xl:border-s xl:border-t-0", "border-t min-[370px]:border-s xl:border-t-0",
           ][index]}>
-            <dt className={index === 0 ? "text-sm font-medium text-primary" : "text-sm text-muted-foreground"}><MetricLabel label={name} /></dt>
+            <dt className="text-sm text-muted-foreground"><MetricLabel label={name} /></dt>
             <dd className="mt-2 break-words text-2xl font-semibold tracking-tight tabular-nums">{value}</dd>
             <dd className="mt-2 text-xs text-muted-foreground">{note}</dd>
           </div>
@@ -123,21 +124,21 @@ export function ContentBreakdown({data}: {data: Row}) {
   const pending = Array.isArray(c.pending_categories) ? c.pending_categories.map(str) : [];
   const dimensionNames: Record<string,string> = {user:"用户",assistant:"助手",narrator:"旁白",active:"活跃",inactive:"非活跃",enabled:"已启用",disabled:"已禁用",inferred:"已推断",confirmed:"已确认",deleted:"已删除",
     public:"公开",unlisted:"不公开列出",private:"私有",role:"角色",character:"角色",story:"故事",ready:"就绪",pending:"待确认",deleting:"删除中"};
+  const sort = useReportSort();
+  const contentRows = Object.entries(categoryNames).map(([category,name]) => {
+    const waiting = pending.includes(category), fallback = waiting ? null : "0";
+    return {item_count:fallback, structured_bytes:fallback, asset_bytes:fallback,...categories.get(category),category,name,waiting};
+  });
   const dimensions = rows(c.dimensions).filter(row => row.dimension && (row.category !== "assets" || row.dimension === "ready"));
   return <Panel title="当前内容构成">
     <p className="mb-3 text-xs text-muted-foreground">按实际保留副本计正文；附件按所有者去重。<MetricLabel label="待就绪" /> {numberText(c.pending_asset_count)} 个，<MetricLabel label="删除中" /> {numberText(c.deleting_asset_count)} 个。</p>
-    <div className={listTable}><Table scrollWithinCard>
-      <TableHeader><TableRow>{["已覆盖类别","保留条目","结构化内容","去重附件"].map((s,i)=><TableHead key={s} className={i ? "text-right" : ""}><MetricLabel label={s} /></TableHead>)}</TableRow></TableHeader>
-      <TableBody>{Object.entries(categoryNames).map(([category,name]) => {
-        const waiting = pending.includes(category);
-        const empty = waiting ? null : "0";
-        const r = categories.get(category) ?? {item_count:empty,structured_bytes:empty,asset_bytes:empty};
-        return <TableRow key={category}><TableCell>{name}{waiting && <small className="ms-2 text-muted-foreground">回填中</small>}</TableCell>
-        <TableCell className="text-right tabular-nums">{numberText(r.item_count)}</TableCell>
-        <TableCell className="text-right tabular-nums"><Bytes value={r.structured_bytes} /></TableCell>
-        <TableCell className="text-right tabular-nums"><Bytes value={r.asset_bytes} /></TableCell>
-      </TableRow>;})}</TableBody>
-    </Table></div>
+    <ReportTable id="content-breakdown" label="当前内容构成" sort={sort}
+      rows={sortReport(contentRows,sort.value,["item_count","structured_bytes","asset_bytes"])} rowKey={r=>r.category} columns={[
+        {id:"name",header:"已覆盖类别",sortable:true,headerAccessory:<MetricHelp label="已覆盖类别"/>,cell:r=><>{r.name}{r.waiting && <small className="ms-2 text-muted-foreground">回填中</small>}</>},
+        {id:"item_count",header:"保留条目",align:"end",sortable:true,headerAccessory:<MetricHelp label="保留条目"/>,cell:r=>numberText(r.item_count)},
+        {id:"structured_bytes",header:"结构化内容",align:"end",sortable:true,headerAccessory:<MetricHelp label="结构化内容"/>,cell:r=><Bytes value={r.structured_bytes}/>},
+        {id:"asset_bytes",header:"去重附件",align:"end",sortable:true,headerAccessory:<MetricHelp label="去重附件"/>,cell:r=><Bytes value={r.asset_bytes}/>},
+      ]}/>
     {!!dimensions.length && <details className="mt-3 text-sm"><summary className="cursor-pointer">按内容类型和状态展开</summary>
       <dl className={cardScroll + " mt-2 grid gap-1"}>{dimensions.map(r => <div key={str(r.category) + ":" + str(r.dimension)} className="flex flex-wrap justify-between gap-x-3 border-b py-1.5">
         <dt>{categoryNames[str(r.category)]} · {str(r.dimension).split("/").map(part => dimensionNames[part] || display(part)).join(" / ")}</dt>
@@ -148,18 +149,19 @@ export function ContentBreakdown({data}: {data: Row}) {
 }
 function UsageDistribution({data}: {data: Row}) {
   const [group, setGroup] = useState("by_model");
-  const items = rows(data[group]);
+  const sort = useReportSort();
+  const items = sortReport(rows(data[group]), sort.value,["total_tokens","request_count","coverage_pct"]);
   const name = (key: string) => group === "by_channel" ? channelName(key) : group === "by_purpose" ? purposes[key] || key : key;
   return <Panel title="用量分布">
     <Tabs value={group} onValueChange={setGroup} className="mb-3"><TabsList aria-label="用量分组">
       <TabsTrigger value="by_model">公开模型</TabsTrigger><TabsTrigger value="by_channel">接入渠道</TabsTrigger><TabsTrigger value="by_purpose">请求用途</TabsTrigger>
     </TabsList></Tabs>
     {!items.length ? <p className="text-sm text-muted-foreground">所选期间无记录</p> :
-      <div className={listTable}><Table scrollWithinCard><TableHeader><TableRow>{["分组","已知 Token","请求数","覆盖率"].map((s,i)=><TableHead key={s} className={i ? "text-right" : ""}><MetricLabel label={s} /></TableHead>)}</TableRow></TableHeader>
-        <TableBody>{items.map(r=><TableRow key={str(r.key)}>
-          <TableCell>{name(str(r.key))}</TableCell><TableCell className="text-right tabular-nums">{numberText(r.total_tokens)}</TableCell>
-          <TableCell className="text-right tabular-nums">{numberText(r.request_count)}</TableCell><TableCell className="text-right tabular-nums">{percent(r.coverage_pct)}</TableCell>
-        </TableRow>)}</TableBody></Table></div>}
+      <ReportTable<Row> id={"usage-" + group} label="用量分布" rows={items} rowKey={r=>str(r.key)} sort={sort}
+        columns={[["key","分组"],["total_tokens","已知 Token"],["request_count","请求数"],["coverage_pct","覆盖率"]].map(([id,header])=>({
+          id,header,sortable:true,align:id==="key" ? "start" : "end",headerAccessory:<MetricHelp label={header}/>,
+          cell:r=>id==="key" ? name(str(r.key)) : id==="coverage_pct" ? percent(r[id]) : numberText(r[id]),
+        }))}/>}
   </Panel>;
 }
 function UsageTrend({data}: {data: Row}) {

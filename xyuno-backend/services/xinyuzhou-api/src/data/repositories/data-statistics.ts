@@ -1,3 +1,4 @@
+import { contentFacts } from './account-content-bytes.js';
 import { tokenEvidence } from './token-evidence.js';
 import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -18,8 +19,8 @@ function modelFacts(schema: string, f: StatisticsFilter) {
     if (f.account) predicates.push(sql`a.id=${f.account}`);
     if (f.model) predicates.push(sql`e.model=${f.model}`);
     if (f.request) predicates.push(sql`e.request_id=${f.request}`);
-    if (f.status) predicates.push(sql`e.status=${f.status}`);
-    if (f.channel) predicates.push(sql`${channel}=${f.channel}`);
+    if (f.status) predicates.push(sql`e.status=ANY(string_to_array(${f.status},','))`);
+    if (f.channel) predicates.push(sql`${channel}=ANY(string_to_array(${f.channel},','))`);
     if (f.purpose) predicates.push(sql`${purpose}=${f.purpose}`);
     return sql`SELECT e.tenant_id,e.user_id,e.request_id,a.id AS account_id,e.model,e.status,
         e.created_at,e.updated_at,${purpose} AS purpose,${channel} AS channel,
@@ -57,16 +58,6 @@ function accountsScope(f: StatisticsFilter) {
     return sql`SELECT a.id,a.tenant_id,a.upstream_user_id AS user_id,a.display->>'name' AS account_name,a.product_status
        FROM accounts a WHERE ${sql.join(where,sql` AND `)}`;
 }
-const childCategories = sql`('messages','message_candidates','conversation_memories','conversation_summaries','conversation_saves','conversation_states')`;
-// Conversation-owned rows resolve their current account through the parent.
-// Assets use their unique owner/object record, independent of reference count.
-const contentFacts = sql`SELECT a.id AS account_id,m.category,m.dimension,m.structured_bytes,0::bigint AS asset_bytes
-    FROM scoped a JOIN content_measurements m ON m.owner_id=a.id WHERE m.category NOT IN ${childCategories}
-    UNION ALL SELECT a.id,m.category,m.dimension,m.structured_bytes,0::bigint
-    FROM scoped a JOIN conversations c ON c.account_id=a.id JOIN content_measurements m ON m.owner_id=c.id
-    WHERE m.category IN ${childCategories}
-    UNION ALL SELECT a.id,'assets',s.status,0::bigint,CASE WHEN s.status='ready' THEN s.bytes ELSE 0 END
-    FROM scoped a JOIN assets s ON s.account_id=a.id WHERE s.status IN ('ready','pending','deleting')`;
 const contentCounters = sql`COALESCE(sum(structured_bytes),0)::text structured_bytes,
     COALESCE(sum(asset_bytes),0)::text asset_bytes,COALESCE(sum(structured_bytes+asset_bytes),0)::text total_bytes,
     count(*) FILTER (WHERE category='messages')::text message_count,count(*) FILTER (WHERE category='conversations')::text conversation_count,
@@ -111,10 +102,12 @@ export class PgStatisticsRepository implements StatisticsRepository {
         }
         return {...total,categories,dimensions};
     }
-    async userRanking(f: StatisticsFilter,sort: RankingColumn,limit: number,offset: number) {
+    async userRanking(f: StatisticsFilter,sort: RankingColumn,limit: number,offset: number,direction: "asc" | "desc" = "desc") {
         const pending = await this.orm.execute(sql`SELECT 1 FROM content_measurement_backfills WHERE NOT ready LIMIT 1`);
         if (pending.rows.length) return {ready:false,items:[],fingerprint:'',more:false};
         const sortMetric=sql.identifier(sort);
+        const typedMetric=sort === 'last_request_at' ? sortMetric : sql`${sortMetric}::numeric`;
+        const order = direction === 'asc' ? sql`ASC` : sql`DESC`;
         const {rows:[result]} = await this.orm.execute<{items:Row[];fingerprint:string;total:string}>(sql`WITH scoped AS (${accountsScope(f)}),
           usage_facts AS (${modelFacts(this.schema(),f)}), model_users AS (
             SELECT tenant_id,user_id,max(created_at) last_request_at,${modelCounters} FROM usage_facts GROUP BY tenant_id,user_id
@@ -135,7 +128,7 @@ export class PgStatisticsRepository implements StatisticsRepository {
             FROM scoped a FULL JOIN model_users m ON m.tenant_id=a.tenant_id AND m.user_id=a.user_id
               LEFT JOIN content_users c ON c.account_id=a.id
           ), ordered AS MATERIALIZED (
-            SELECT users.*,row_number() OVER (ORDER BY ${sortMetric}::numeric DESC NULLS LAST, tenant_id COLLATE "C",user_id COLLATE "C",account_id COLLATE "C") AS position
+            SELECT users.*,row_number() OVER (ORDER BY ${typedMetric} ${order} NULLS LAST, tenant_id COLLATE "C",user_id COLLATE "C",account_id COLLATE "C") AS position
             FROM users
           ), slice AS (
             SELECT * FROM ordered ORDER BY position OFFSET ${offset} LIMIT ${limit+1}
