@@ -106,6 +106,15 @@ function Panel({ title, children, actions }: { title: string; children: ReactNod
     <div className="min-w-0 p-4 sm:p-5">{children}</div>
   </section>;
 }
+function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return <section className="board-section" aria-labelledby={id}>
+    <header className="board-section-heading"><h2 id={id}>{title}</h2></header>
+    {children}
+  </section>;
+}
+function ContentHeat({ enabled, children }: { enabled: boolean; children: ReactNode }) {
+  return enabled ? <Section id="overview-content" title="内容热度">{children}</Section> : <>{children}</>;
+}
 function HeatRanking({ title, dimension, items }: { title: string; dimension: string; items: Row[] }) {
   const ranking = useReportSort();
   const ranked = sortReport(items.map((item,i)=>({...item,rank:i+1} as Row)), ranking.value,["work_count","heat"]);
@@ -402,29 +411,30 @@ export function Analytics() {
           <DashboardIndicators view={view} data={data} comparison={comparison} />
         </section>
         <BoardCharts data={data} range={range} filters={query} comparison={comparison}/>
-        <h2 className="mt-2 text-lg font-semibold">运营明细</h2>
-        {detailPanel("alerts")}
       </>}
       {view === "realtime" && <>
-        <div className="grid gap-4">
+        <Section id="realtime-trend" title="在线趋势">
           <Panel title="报表快照内的近 60 分钟在线曲线">
             <DashboardTrend key={key} items={rows(data.series)} fields={["logged_in_count", "guest_count", "active_sessions"]}
               periodField="captured_at" seriesLabels={labels} units={{logged_in_count:"人",guest_count:"人",active_sessions:"个"}}
               description="每个时间点显示采样时在线的用户、游客和活跃会话数。" />
           </Panel>
-        </div>
-        {detailPanel("errors")}
+        </Section>
+        {data.errors !== undefined && <Section id="realtime-errors" title="异常明细">{detailPanel("errors")}</Section>}
       </>}
       {view === "features" && (
         <>
           {query.feature && data.features && !detail && <p role="status" className="text-sm text-muted-foreground">
             所选范围内没有该功能的调用记录。<Button variant="link" onClick={() => setQuery({feature:undefined})}>清除选择</Button>
           </p>}
+          <Section id="features-trend" title="调用趋势">
           <Panel title="功能趋势">
             <DashboardTrend key={key} {...featureTrendSeries(rows(data.trends))} periodField="bucket" seriesLabels={featureLabels}
               units="次" bar={range === "7d"} description={`按${range === "24h" ? "小时" : ["30d","7d"].includes(range) ? "日" : "周"}汇总各功能调用次数，横轴为各时段起点。`} />
           </Panel>
           {detailPanel("heatmap")}
+          </Section>
+          <Section id="features-usage" title="使用明细">
           <Panel title="功能使用">
             <ReportTable<Row> id="dashboard-features" label="功能使用" sort={featureSort}
               rows={sortReport(rows(data.features),featureSort.value,["calls","users","cancelled"])}
@@ -436,17 +446,17 @@ export function Analytics() {
                 {id:"detail",header:"详情",cell:r=><Button variant="link" onClick={()=>setQuery({feature:str(r.feature)})}>功能明细</Button>},
               ]}/>
           </Panel>
+          </Section>
         </>
       )}
       {view === "users" && (
         <>
-          <section aria-label="用户指标">
+          <Section id="users-activity" title="活跃概览">
             <MetricCards columns="@md:grid-cols-3" items={[
               ["用户粘性（DAU / MAU）", percent(data.stickiness)],
               ["周活跃用户", str(data.wau_latest) || "—"],
               ["月活跃用户", str(data.mau_latest) || "—"],
             ]} />
-          </section>
           <Panel title="DAU / WAU / MAU">
             <DashboardTrend key={key} periodField="day" seriesLabels={labels} units="人"
               description="日、周、月活跃用户分别统计截至当天的 1 天、7 天、30 天内有活跃记录的去重用户数。"
@@ -459,11 +469,15 @@ export function Analytics() {
               bar={range === "7d"}
             />
           </Panel>
-          <div className="grid gap-4 @2xl:grid-cols-2">{detailPanel("sources")}{detailPanel("segments")}</div>
-          {detailPanel("cohorts")}
+          </Section>
+          {(data.sources !== undefined || data.segments !== undefined) && <Section id="users-sources" title="来源与分群">
+            <div className="grid gap-4 @2xl:grid-cols-2">{detailPanel("sources")}{detailPanel("segments")}</div>
+          </Section>}
+          {data.cohorts !== undefined && <Section id="users-retention" title="留存">{detailPanel("cohorts")}</Section>}
         </>
       )}
       {view === "works" && <WorksCharts key={key} works={workRows} />}
+      <ContentHeat enabled={view === "overview"}>
       {["overview", "works", "push"].includes(view) && (
         <Panel title={view === "push" ? "推流权重" : view === "overview" ? labels.works_top : "作品表现"} actions={view === "push" ? (
             <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -570,6 +584,8 @@ export function Analytics() {
             ]}/> : <p className="py-6 text-center text-sm text-muted-foreground">暂无符合条件的角色卡</p>}
         </Panel>}
       </div>}
+      </ContentHeat>
+      {view === "overview" && data.alerts !== undefined && <Section id="overview-alerts" title="待处理明细">{detailPanel("alerts")}</Section>}
       {view === "push" && detailPanel("audits")}
       </TabsContent>
       {detail && (
