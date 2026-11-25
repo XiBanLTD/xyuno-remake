@@ -40,8 +40,9 @@ export function userSummaryAdmin(service: UserSummaries, input: AdminRequest) {
 }
 /** True for the reads of the original account API that the local copy now answers. */
 export function localAccountRead(input: { method: string; path: string }) {
-    if (input.method !== 'GET') return false;
-    const segment = accountsPath.exec(input.path)?.[1];
+    const match = input.method === 'GET' && accountsPath.exec(input.path);
+    if (!match) return false;
+    const segment = match[1];
     return !segment || segment === 'export' || !commandSegments.includes(segment);
 }
 /** A list row in the shape the original account list returned. */

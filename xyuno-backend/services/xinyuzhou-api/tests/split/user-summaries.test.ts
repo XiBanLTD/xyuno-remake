@@ -8,7 +8,7 @@ import {migrateCaseSchema} from '../../src/data/cases/migrations.js';
 import {PgUserSummaryStore} from '../../src/data/ingest/user-summaries.js';
 import {UserSummaries} from '../../src/business/ingest/user-summaries.js';
 import {UserSync,UserDataGone,type UserDataReader} from '../../src/business/ingest/user-sync.js';
-import {registerUserSummaryIngest,userSummaryAdmin,userSummaryPath} from '../../src/api/ingest/user-summaries.js';
+import {localAccountRead,registerUserSummaryIngest,userSummaryAdmin,userSummaryPath} from '../../src/api/ingest/user-summaries.js';
 import {clientUserData,userDataPath} from '../../src/api/ingest/user-data-reader.js';
 import {caseListener} from '../../src/api/cases/archive-listener.js';
 
@@ -208,6 +208,14 @@ test('the internal listener authenticates the Client, accepts batches over HTTP 
     assert.equal((await post({items:Array.from({length:501},(_,i)=>summary('b'+i))})).status,400);
 });
 
+test('only account reads are served from the local copy; other pages keep their own routes',()=>{
+    for(const path of ['/admin/v1/product/accounts','/admin/v1/product/accounts/export','/admin/v1/product/accounts/u1'])
+        assert.equal(localAccountRead({method:'GET',path}),true,path);
+    for(const path of ['/admin/v1/product/work-orders/workbench','/admin/v1/product/work-orders/3f0c1e2a-0000-4000-8000-000000000001',
+        '/admin/v1/product/reviews','/admin/v1/product/overview','/admin/v1/product/accounts/batch-suspend'])
+        assert.equal(localAccountRead({method:'GET',path}),false,path);
+    assert.equal(localAccountRead({method:'POST',path:'/admin/v1/product/accounts'}),false);
+});
 test('the operator search route is read-only, reserved for the summary list and passes the actor scope through',async t=>{
     const {service}=await setup(t);
     await service.receive([summary('own',{tenant_id:'shop',display_name:'本店'}),summary('foreign',{tenant_id:'other'})]);
