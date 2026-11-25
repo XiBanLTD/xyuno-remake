@@ -289,20 +289,20 @@ export function Shell({ children }: { children: ReactNode }) {
                     <ProfileAvatar src={str(profile.avatar)} />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-36" onCloseAutoFocus={event => {
+                <DropdownMenuContent align="end" className="w-36 [&_[aria-hidden]>svg]:size-4 [&_svg]:stroke-[1.5]" onCloseAutoFocus={event => {
                   if (!nextPanel.current) return;
                   event.preventDefault();
                   avatarButton.current?.focus();
                   setAccountPanel(nextPanel.current);
                   nextPanel.current = null;
                 }}>
-                  <DropdownMenuItem onSelect={() => { nextPanel.current = "profile"; }}>个人信息</DropdownMenuItem>
-                  <DropdownMenuItem onSelect={() => { nextPanel.current = "settings"; }}>设置</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => { nextPanel.current = "profile"; }}><Icon name="user" />个人信息</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => { nextPanel.current = "settings"; }}><Icon name="settings" />设置</DropdownMenuItem>
                   <DropdownMenuItem asChild>
-                    <Link to="/$module" params={{ module: systemInfo.id }} search={{}}>{systemInfo.title}</Link>
+                    <Link to="/$module" params={{ module: systemInfo.id }} search={{}}><Icon name="info" />{systemInfo.title}</Link>
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem onSelect={() => void navigate({ to: "/sign-out", search: {} })}>退出</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => void navigate({ to: "/sign-out", search: {} })}><Icon name="log-out" />退出</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
               {accountPanel === "profile" && <PersonalProfile close={() => setAccountPanel(null)} />}
