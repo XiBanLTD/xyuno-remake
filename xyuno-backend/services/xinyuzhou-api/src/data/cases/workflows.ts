@@ -89,21 +89,6 @@ class Transaction implements WorkflowTransaction {
         await this.db.query(`UPDATE ${ns}workflow_versions SET ended_at=$2 WHERE workflow_id=$1 AND ended_at IS NULL`,[f.id,stamp]);
         await this.db.query(`INSERT INTO ${ns}workflow_versions(workflow_id,version,config,published_by,started_at) VALUES($1,$2,$3,$4,$5)`,[f.id,f.version+1,f.draft,actor,stamp]);
         await this.db.query(`UPDATE ${ns}workflows SET published=draft,enabled=true,version=version+1,revision=revision+1 WHERE id=$1`,[f.id]);
-        if(f.draft.reviewers.length>1 && f.draft.assignment==='round_robin'){
-            // Waiting rounds are handed out in submission order, continuing the flow's rotation.
-            const {rows}=await this.db.query<{id:string;insufficient:boolean}>(`SELECT o.id,(${insufficientEvidence}) AS insufficient
-                FROM ${ns}work_orders o JOIN ${ns}case_files c ON (o.domain,o.case_id,o.attempt_id)=(c.domain,c.case_id,c.attempt_id)
-                WHERE o.tenant_id=$1 AND o.source=$2 AND o.state='unconfigured' ORDER BY c.submitted_at,o.id FOR UPDATE OF o`,[f.tenant_id,f.source]);
-            for(const row of rows){
-                const assignee=row.insufficient?null:(await this.db.query<{who:string}>(`SELECT ${ns}next_round_robin($1,$2::jsonb) AS who`,
-                    [f.id,JSON.stringify(f.draft.reviewers)])).rows[0].who;
-                await this.db.query(`UPDATE ${ns}work_orders SET workflow_id=$1,version=$2,config=$3,assignee=$4,
-                    state=CASE WHEN $4::text IS NULL THEN 'insufficient' ELSE 'assigned' END,revision=revision+1,
-                    history=history || jsonb_build_array(jsonb_build_object('event','configured','at',clock_timestamp(),'assignee',$4::text,'version',$2::int,'strategy','round_robin'))
-                    WHERE id=$5`,[f.id,f.version+1,f.draft,assignee,row.id]);
-            }
-            return;
-        }
         const assignee=f.draft.reviewers.length===1?f.draft.reviewers[0]:null;
         await this.db.query(`UPDATE ${ns}work_orders o SET workflow_id=$1,version=$2,config=$3,assignee=$4,
             state=CASE WHEN ${insufficientEvidence} THEN 'insufficient'

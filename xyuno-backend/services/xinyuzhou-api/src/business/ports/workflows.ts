@@ -3,9 +3,7 @@ import type { JsonObject, Scope } from './case-archive.js';
 export type WorkflowDomain='review'|'creator'|'report'|'support'|'credit_grant';
 export type WorkflowSource='generation'|'publication'|'creator'|'report'|'support'|'credit_grant';
 export type WorkflowCheck={id:string;title:string;description:string;required:boolean};
-/** round_robin: each new round goes to the next candidate in turn. Absent or claim: candidates claim from the pool. */
-export type WorkflowAssignment='round_robin'|'claim';
-export type WorkflowConfig={name:string;reviewers:string[];actions:string[];reasons:string[];checks?:WorkflowCheck[];assignment?:WorkflowAssignment};
+export type WorkflowConfig={name:string;reviewers:string[];actions:string[];reasons:string[];checks?:WorkflowCheck[]};
 export interface Workflow {
     id:string; tenant_id:string; domain:WorkflowDomain; source:WorkflowSource;
     revision:number; version:number; enabled:boolean; draft:WorkflowConfig; published:WorkflowConfig|null;

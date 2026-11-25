@@ -20,14 +20,6 @@ const workflowPath = "product/workflows";
 const reportActions = ["none", "hide", "suspend", "hide_suspend", "reject_review"];
 const approvalActions: Record<string, string> = { generation: "release", publication: "publish", creator: "approve", report: "hide", support: "resolve", credit_grant: "grant_credit" };
 const initialActions = (source: string) => [approvalActions[source]];
-export const assignmentNames: Record<string, string> = { round_robin: "轮流分配", claim: "候选人领取" };
-/** Saved versions without a mode keep the original claim pool; new flows rotate by default. */
-const readAssignment = (config: Row, existing: boolean) => str(config.assignment) || (existing ? "claim" : "round_robin");
-export function assignmentText(config: Row) {
-  const reviewers = strings(config.reviewers);
-  if (reviewers.length === 1) return "直接分配给唯一审核人";
-  return assignmentNames[readAssignment(config, true)];
-}
 function toggle(values: string[], value: string) {
   return values.includes(value) ? values.filter(v => v !== value) : [...values, value];
 }
@@ -42,10 +34,8 @@ function Editor({ item, actor, tenantDefault, preferredSource, canSuspend, close
   const [actions, setActions] = useState(item ? strings(base.actions) : initialActions(startSource)), [reasonText, setReasonText] = useState(strings(base.reasons).join("\n"));
   const initialChecks = item ? readChecks(base) : defaultChecks(startSource);
   const [checks, setChecks] = useState(initialChecks);
-  const initialAssignment = readAssignment(base, !!item);
-  const [assignment, setAssignment] = useState(initialAssignment);
-  const config = { checks: checks.map(c => ({ ...c, title: c.title.trim(), description: c.description.trim() })), name: name.trim(), reviewers: canonicalSet(reviewers), actions: canonicalSet(actions), reasons: [...new Set(reasonText.split("\n").map(r => r.trim()).filter(Boolean))], assignment };
-  const initial = { checks: initialChecks, name: str(base.name) || sourceNames[startSource], reviewers: canonicalSet(strings(base.reviewers)), actions: canonicalSet(item ? strings(base.actions) : initialActions(startSource)), reasons: strings(base.reasons), assignment: initialAssignment };
+  const config = { checks: checks.map(c => ({ ...c, title: c.title.trim(), description: c.description.trim() })), name: name.trim(), reviewers: canonicalSet(reviewers), actions: canonicalSet(actions), reasons: [...new Set(reasonText.split("\n").map(r => r.trim()).filter(Boolean))] };
+  const initial = { checks: initialChecks, name: str(base.name) || sourceNames[startSource], reviewers: canonicalSet(strings(base.reviewers)), actions: canonicalSet(item ? strings(base.actions) : initialActions(startSource)), reasons: strings(base.reasons) };
   const dirty = source !== startSource || JSON.stringify(initial) !== JSON.stringify(config);
   const command = useCommand(saved);
   const changeSource = (value: string) => {
@@ -70,23 +60,14 @@ function Editor({ item, actor, tenantDefault, preferredSource, canSuspend, close
         <label className="admin-form-field"><span className="font-medium">流程名称</span><span className="admin-form-control grid gap-1.5"><Input required maxLength={80} value={name} onChange={e => setName(e.target.value)} /></span></label>
         <section className="grid gap-2 rounded-lg border p-3"><h3 className="font-semibold">审核人员</h3>
           <ReviewerPicker selected={reviewers} set={setReviewers} actor={actor} tenant={tenant.trim()} />
-          {reviewers.length > 1 && <div className="flex flex-wrap items-center gap-2">
-            <span className="font-medium">分配方式</span>
-            <div className="flex gap-1" role="group" aria-label="分配方式">
-              {Object.entries(assignmentNames).map(([value, label]) => <Button key={value} type="button" size="sm"
-                variant={assignment === value ? "default" : "outline"} aria-pressed={assignment === value}
-                onClick={() => setAssignment(value)}>{label}</Button>)}
-            </div>
-          </div>}
-          <p className="text-xs text-muted-foreground">{reviewers.length === 1 ? "新工单将直接分配给此人。"
-            : assignment === "round_robin" ? "新工单按人员顺序轮流分配给每位审核人，数量保持平均。" : "选择多人后，由其中一人领取工单。"}</p></section>
+          <p className="text-xs text-muted-foreground">{reviewers.length === 1 ? "新工单将直接分配给此人。" : "选择多人后，由其中一人领取工单。"}</p></section>
         <CheckEditor checks={checks} set={setChecks} />
         <section className="grid gap-2 rounded-lg border p-3"><h3 className="font-semibold">{source === "report" ? "举报成立后的可选处置" : "审核通过后的动作"}</h3>
           {source === "report" ? reportActions.map(a => <label key={a} className="flex items-center gap-2"><Checkbox  checked={actions.includes(a)}
             disabled={a.includes("suspend") && !canSuspend} onCheckedChange={() => setActions(toggle(actions, a))} />{actionNames[a]}</label>) : <p>{approve}</p>}
           <label className="admin-form-field mt-1"><span className="font-medium">快捷原因（每行一条）</span><span className="admin-form-control grid gap-1.5"><Textarea value={reasonText} onChange={e => setReasonText(e.target.value)} /></span></label></section>
         <section className="rounded-lg bg-muted/50 p-3"><h3 className="font-semibold">流程预览</h3>
-          <p className="mt-1">案卷归档 → {reviewers.length > 1 ? (assignment === "round_robin" ? "轮流分配给审核人员" : "候选人员领取") : "分配审核人员"} → 人工决定</p>
+          <p className="mt-1">案卷归档 → {reviewers.length > 1 ? "候选人员领取" : "分配审核人员"} → 人工决定</p>
           <p>{source === "report" ? "成立" : "通过"} → {approve || "待选择处置"}</p>
           <p>{source === "report" ? "不成立 → 记录结论，结束举报" : "驳回 → 保存原因并同步审核结果"}</p></section>
       </fieldset>
@@ -101,7 +82,6 @@ function ChangeVersion({ item, operation, close, saved }: { item: Row; operation
     <p>{str(config.name)} · {str(item.tenant_id)}</p>
     <p>{publish ? "新工单将使用此版本。已进入审核的工单保留原流程。" : "新工单将等待流程配置。已进入审核的工单继续使用原版本。"}</p>
     {publish && <dl className="grid gap-1 text-sm"><dt>审核人员</dt><dd>{strings(config.reviewers).join("、") || "未配置"}</dd>
-      {strings(config.reviewers).length > 0 && <><dt>分配方式</dt><dd>{assignmentText(config)}</dd></>}
       <dt>审核检查项</dt><dd>{readChecks(config).map(c => c.title + (c.required ? "（必填）" : "（选填）")).join("、") || "未配置"}</dd>
       <dt>通过或成立后的动作</dt><dd>{strings(config.actions).map(a => actionNames[a]).join(" / ") || "未配置"}</dd></dl>}
     <WriteFeedback command={command} />
@@ -121,7 +101,6 @@ function ConfigSummary({ item }: { item: Row }) {
     <dl className="grid gap-3">
       <div><dt className="text-muted-foreground">流程名称</dt><dd>{str(config.name) || "—"}</dd></div>
       <div><dt className="text-muted-foreground">审核人员</dt><dd>{strings(config.reviewers).join("、") || "未配置"}</dd></div>
-      {strings(config.reviewers).length > 0 && <div><dt className="text-muted-foreground">分配方式</dt><dd>{assignmentText(config)}</dd></div>}
       <div><dt className="text-muted-foreground">审核检查项</dt><dd>{checks.length ? <ol className="list-decimal space-y-1 ps-5">{checks.map(check =>
         <li key={check.id}>{check.title}（{check.required ? "必填" : "选填"}）{check.description && <p className="text-muted-foreground">{check.description}</p>}</li>)}</ol> : "未配置"}</dd></div>
       <div><dt className="text-muted-foreground">处置动作</dt><dd>{strings(config.actions).map(action => actionNames[action] || action).join("、") || "未配置"}</dd></div>
