@@ -61,16 +61,12 @@ function CustomerDetailTabs({ row }: { row: Row }) {
     <TabsContent value="statistics" className="pt-3"><AccountStatistics row={row} /></TabsContent>
   </Tabs>;
 }
-/** Read-only profile for data copied to Business. Unlike the live profile it shows no SK or credit panels, which read the Client when opened. */
-export function LocalCustomerProfile({ row }: { row: Row }) {
-  return <CustomerProfile row={row} local />;
-}
-function CustomerProfile({row, editing = false, local = false}: {row: Row; editing?: boolean; local?: boolean}) {
+function CustomerProfile({row, editing = false}: {row: Row; editing?: boolean}) {
   const days = rows(row.days), operations = rows(row.actions);
   return <div className="grid min-w-0 gap-5">
     <Identity row={row} editing={editing} />
-    {!editing && !local && <CustomerSk row={row} />}
-    {!editing && !local && <CustomerCredit row={row} />}
+    {!editing && <CustomerSk row={row} />}
+    {!editing && <CustomerCredit row={row} />}
     {!editing && <section className="grid gap-2">
       <h3 className="text-sm font-semibold">个人资料</h3>
       {object(row.display).avatar && <img src={str(object(row.display).avatar)} alt="客户头像" referrerPolicy="no-referrer" className="size-14 rounded-full object-cover" />}

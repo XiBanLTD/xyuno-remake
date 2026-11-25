@@ -558,20 +558,11 @@ test("all live routes render and account page navigation queries the server", as
   expect(document.body.textContent).not.toMatch(
     /本页功能|演示模式|Business workspace|重置演示数据|Prototype v/,
   );
-  // The default customer page reads the local copy and never asks the Client for accounts.
-  calls.length = 0;
-  await act(async () => {
-    await router.navigate({ to: "/$module", params: { module: "accounts" }, search: {} });
-  });
-  await tick();
-  expect(calls.some(url => url.includes("product/user-summaries"))).toBe(true);
-  expect(calls.some(url => /product\/accounts(\?|$)/.test(url))).toBe(false);
-  // The live tab still lists accounts straight from the Client, with its own paging.
   await act(async () => {
     await router.navigate({
       to: "/$module",
       params: { module: "accounts" },
-      search: { account_type: "live" },
+      search: {},
     });
   });
   await tick();
@@ -1031,9 +1022,12 @@ test("内测邀请码复制当前文案与原码，编辑内容后重新读取�
         input.dispatchEvent(new Event("input", { bubbles: true }));
       });
     };
+    const { toast } = await import("sonner");
+    const notification = vi.spyOn(toast, "error");
     await click("批量生成");
     await click("提交");
-    expect(document.querySelector("[role=alert]")?.textContent).toContain("请选择邀请规则");
+    expect(notification).toHaveBeenCalledWith("请选择邀请规则。", expect.anything());
+    notification.mockRestore();
     await click("取消");
     expect(document.querySelector("[role=dialog]")).toBeNull();
     await click("批量生成");

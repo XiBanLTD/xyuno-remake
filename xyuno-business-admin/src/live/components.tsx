@@ -1,5 +1,5 @@
 import { MetricHelp } from "./metric-help";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -410,6 +410,10 @@ export function ActionDialog({
     [confirmed, setConfirmed] = useState(false);
   const [processingAvatar, setProcessingAvatar] = useState(false);
   const locked = processingAvatar || busy || unknown;
+  useEffect(() => {
+    if (error) toast.error(error, { id: "business-action-error" });
+    else toast.dismiss("business-action-error");
+  }, [error]);
   const last = useRef<{ body: Row; key: string; method: string; path: string; statusPath: string } | undefined>(undefined);
   const active = useRef(false);
   const checkStatus = unknown && !!last.current && !supportsReplay(last.current.method, last.current.path);
@@ -633,11 +637,6 @@ export function ActionDialog({
             </div>
           )}
           {confirmed && <p role="status">请确认本次{spec.title}操作。</p>}
-          {error && (
-            <p role="alert" className="text-destructive">
-              {error}
-            </p>
-          )}
           {unknown && (
             <p>
               {checkStatus ? "请求结果尚未确认，请查询并核对业务状态。" : "请求结果尚未确认。重试将使用原参数和原幂等键。"}

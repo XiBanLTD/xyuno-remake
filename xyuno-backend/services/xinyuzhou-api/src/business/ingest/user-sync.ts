@@ -4,10 +4,15 @@ export class UserDataGone extends Error {}
 export interface UserDataReader { read(accountId: string): Promise<UserData> }
 const text = (value: unknown, max = 200) => typeof value === 'string' && value && value.length <= max && !value.includes('\0') ? value : null;
 const time = (value: unknown) => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null;
+/** Fills only what the pushed summary left empty; pushed columns stay authoritative. */
 export function deriveSummary(data: UserData): UserSummaryDerived {
     const display = data.display && typeof data.display === 'object' ? data.display as Record<string, unknown> : {};
     return { tenant_id: text(data.tenant_id, 160), upstream_user_id: text(data.upstream_user_id, 160), display_name: text(display.name),
-        status: text(data.product_status, 40), registration_source: text(data.registration_source, 40), created_at: time(data.created_at) };
+        status: text(data.product_status, 40), registration_source: text(data.registration_source, 40), created_at: time(data.created_at),
+        xiaohongshu_id: text(data.xiaohongshu_id, 40), is_beta: typeof data.is_beta === 'boolean' ? data.is_beta : null,
+        suspension_reason: text(data.suspension_reason, 500),
+        account_revision: Number.isInteger(data.revision) && (data.revision as number) >= 0 ? data.revision as number : null,
+        email: text(data.email, 320), phone: text(data.phone, 40) };
 }
 export interface SyncOptions { batch?: number; concurrency?: number; staleHours?: number }
 /** Copies each user's full data from the Client in the background. Pages never call the Client for this data. */
@@ -15,6 +20,20 @@ export class UserSync {
     private readonly batch: number; private readonly concurrency: number; private readonly staleHours: number;
     constructor(private readonly store: UserSummaryStore, private readonly reader: UserDataReader, options: SyncOptions = {}) {
         this.batch = options.batch ?? 20; this.concurrency = options.concurrency ?? 3; this.staleHours = options.staleHours ?? 24;
+    }
+    /** Reads one account right now, after an operator command, so the next page load already shows the change. */
+    async refresh(accountId: string): Promise<boolean> {
+        const job = await this.store.claimSyncOne(accountId);
+        if (!job) return false;
+        try {
+            const data = await this.reader.read(job.account_id);
+            await this.store.saveData(job.account_id, job.claimed_at, data, deriveSummary(data));
+            return true;
+        } catch (error) {
+            const gone = error instanceof UserDataGone;
+            await this.store.failSync(job.account_id, gone ? 'Client 中不存在该账号' : error instanceof Error ? error.message.slice(0, 200) : '同步失败', !gone);
+            return false;
+        }
     }
     /** Returns how many accounts were stored. The first unreachable-Client failure ends the round instead of hammering it. */
     async tick(): Promise<number> {

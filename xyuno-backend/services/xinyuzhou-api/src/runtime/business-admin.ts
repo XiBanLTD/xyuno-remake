@@ -9,7 +9,7 @@ import { CaseService } from '../business/cases/service.js';
 import { caseAdmin } from '../api/cases/admin.js';
 import { caseEnrichmentPeer } from '../api/cases/enrichment.js';
 import { caseListener } from '../api/cases/archive-listener.js';
-import { registerUserSummaryIngest, userSummaryAdmin, userSummaryPath } from '../api/ingest/user-summaries.js';
+import { accountsLocalAdmin, localAccountRead, registerUserSummaryIngest, userSummaryAdmin, userSummaryPath } from '../api/ingest/user-summaries.js';
 import { UserSummaries } from '../business/ingest/user-summaries.js';
 import { PgUserSummaryStore } from '../data/ingest/user-summaries.js';
 import { UserSync } from '../business/ingest/user-sync.js';
@@ -48,16 +48,29 @@ export function createBusinessAdmin(
     const ready = ensureReady();
     // The listener may start before the first health probe completes.
     void ready.catch(() => {});
-    // Single-account commands change data the Client owns; ask the background sync to copy it again.
+    // Copies each user's full data from the Client in the background; page reads never call the Client.
+    const sync=peer?new UserSync(summaryStore,clientUserData(peer)):undefined;
+    // Operator commands change data the Client owns. The account is read again right away so the next page load
+    // shows the change; if that fails the background sync retries it.
     const accountCommand=/^\/admin\/v1\/product\/accounts\/([^/]+?)(?:\/sk)?\/?$/;
+    const refreshAccount=async(id:string)=>{
+        try { await userSummaries.requestSync(id,true); if(sync) await sync.refresh(id); } catch { /* the background sync retries */ }
+    };
     const requestAfterCommand=async(input:{method:string;path:string},result:unknown)=>{
         if(input.method==='GET') return;
+        if(input.method==='POST' && /^\/admin\/v1\/product\/accounts\/batch-suspend\/?$/.test(input.path)){
+            const done=((result as {results?:{id?:unknown;status?:unknown}[]}|undefined)?.results??[]).filter(r=>r.status==='succeeded'&&typeof r.id==='string');
+            await Promise.all(done.map(r=>userSummaries.requestSync(r.id as string,true).catch(()=>{})));
+            return;
+        }
         const named=accountCommand.exec(input.path)?.[1];
         const id=named==='create'?(result as {id?:unknown}|undefined)?.id:named&&!['export','batch-suspend'].includes(named)?decodeURIComponent(named):undefined;
-        if(typeof id==='string') await userSummaries.requestSync(id).catch(()=>{});
+        if(typeof id==='string') await refreshAccount(id);
     };
     const route=(input:Parameters<Parameters<typeof createAdminIngress>[2]>[0])=>{
             if(userSummaryPath.test(input.path)) return userSummaryAdmin(userSummaries,input);
+            // Account lists, exports and details come from the local copy; commands and their panels still go to the Client.
+            if(localAccountRead(input)) return accountsLocalAdmin(userSummaries,input);
             if(creditApplicationPath.test(input.path)) return creditApplication(workflows,peer,input);
             if(supportReviewPath(input)) return supportReviewAdmin(workflows,peer,input);
             if(isWorkflowPath(input.path)){
@@ -71,8 +84,6 @@ export function createBusinessAdmin(
     };
     const ingress = createAdminIngress(createAdminAuthorization(management), registrationAppId,
         async input => {const result=await route(input);await requestAfterCommand(input,result);return result;});
-    // Copies each user's full data from the Client in the background; page reads never call the Client.
-    const sync=peer?new UserSync(summaryStore,clientUserData(peer)):undefined;
     let syncing:Promise<unknown>|undefined;
     const syncTimer=sync?setInterval(()=>{
         if(syncing||closed) return;

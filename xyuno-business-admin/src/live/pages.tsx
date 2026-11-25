@@ -219,6 +219,11 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
     [notice, setNotice] = useState<Row | undefined>(),
     [selected, setSelected] = useState<string[]>([]),
     [spec, setSpec] = useState<FormSpec | undefined>();
+  useEffect(() => {
+    // Registration invites report request failures through reportRequestError already.
+    if (error && module !== "registration-invites") toast.error(error, { id: "business-list-error" });
+    else toast.dismiss("business-list-error");
+  }, [error, module]);
   const epoch = useRef(0),
     detailEpoch = useRef(0);
   const lastFocus = useRef<HTMLElement | null>(null);
@@ -760,11 +765,6 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
         <p className="text-sm text-muted-foreground">暂无可选的邀请规则。请先在<Link to="/$module" params={{ module: "invite-policy" }} search={{}} className="mx-1 underline">邀请规则</Link>中启用规则。</p>}
       {module === "tickets" && !query.record && <WriteFeedback command={ticketCommand} />}
       {busy && !Object.keys(data).length && <DeferredLoading><p role="status">正在读取…</p></DeferredLoading>}
-      {error && module !== "registration-invites" && (
-        <p role="alert" className="text-destructive">
-          {error}
-        </p>
-      )}
       {notice && module === "registration-invites" && Array.isArray(notice.items) && (
         <Panel title={`已生成 ${notice.items.length} 个邀请码`}>
           <div className="max-h-72 overflow-y-auto divide-y">
@@ -907,12 +907,9 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
         >
           {!detail ? (
             error ? (
-              <p role="alert" className="text-destructive">
-                {error}
-                <Button variant="outline" onClick={() => refresh((v) => v + 1)}>
-                  重试
-                </Button>
-              </p>
+              <Button variant="outline" onClick={() => refresh((v) => v + 1)}>
+                重试
+              </Button>
             ) : (
               <DeferredLoading><p>正在读取详情…</p></DeferredLoading>
             )

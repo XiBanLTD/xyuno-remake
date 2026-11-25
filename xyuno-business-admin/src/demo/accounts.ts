@@ -219,29 +219,7 @@ function inviteResource(ctx: DemoContext): Row {
 	item.revision = Number(item.revision) + 1
 	return item
 }
-// The demo keeps customers in one table; the local user list is the same data without any live Client read.
-function summaryRow(account: Row): Row {
-	return { account_id: account.id, tenant_id: account.tenant_id, upstream_user_id: null, display_name: object(account.display).name || null,
-		status: account.product_status, registration_source: account.registration_source || null, created_at: account.created_at,
-		last_login_at: account.last_active_at || null, first_seen_at: account.created_at, updated_at: account.created_at, revision: '1',
-		synced_at: account.last_active_at || account.created_at, sync_state: 'synced', sync_error: null }
-}
-function summaryResource({ db, segments, method, query }: DemoContext): Row | undefined {
-	if (method !== 'GET') return reject('该入口仅支持查询。', 405)
-	const accounts = customers(db).filter(row => row.product_status !== 'deleted')
-	const [, id] = segments
-	if (id) {
-		const account = accounts.find(row => row.id === id)
-		if (!account) return reject('用户不存在或无权查看。', 404)
-		return { ...summaryRow(account), detail: structuredClone(account) }
-	}
-	const q = (query.get('q') || '').toLowerCase(), status = query.get('status') || ''
-	const found = accounts.filter(row => (!status || row.product_status === status)
-		&& (!q || [row.id, object(row.display).name].some(value => str(value).toLowerCase().includes(q)))).map(summaryRow)
-	return page(found, query)
-}
 export function demoAccountsProduct(ctx: DemoContext): Row | undefined {
-	if (ctx.segments[0] === 'user-summaries') return summaryResource(ctx)
 	if (ctx.segments[0] === 'accounts') return accountResource(ctx)
 	if (['invite-policy', 'registration-invites'].includes(ctx.segments[0])) return inviteResource(ctx)
 }
