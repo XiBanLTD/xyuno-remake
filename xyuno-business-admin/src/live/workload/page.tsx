@@ -148,7 +148,7 @@ function MatrixTable({ days, people, metric, sort, onSort, members, open, select
   const today = shanghaiToday();
   const { ref, dragging, view, scrollable, measure, handlers } = useDragScroll();
   const fit = view.width ? (view.width - personWidth - summaryWidth) / days.length : minDay;
-  const dayWidth = Math.max(minDay, fit * zoomSteps[zoom]);
+  const dayWidth = Math.max(minDay, fit) * zoomSteps[zoom];
   const tableWidth = personWidth + days.length * dayWidth + summaryWidth;
   // Ctrl/⌘ + wheel zooms the day columns; React wheel listeners are passive, so attach directly to cancel page zoom.
   useEffect(() => {
@@ -186,7 +186,7 @@ function MatrixTable({ days, people, metric, sort, onSort, members, open, select
   const durations = people.map(p => p.duration_median_seconds).filter((v): v is number => v != null).sort((a, b) => a - b);
   const pinEnd = (i: number) => ({ right: summaryEnd[i] });
   const rowPin = (on: boolean) => cn("sticky z-10 bg-card group-hover:bg-muted", on && "bg-muted");
-  return <div className="relative">
+  return <div><div className="relative">
     {view.left && <EdgeButton side="left" onClick={() => step(-1)} />}
     {view.right && <EdgeButton side="right" onClick={() => step(1)} />}
     <div ref={ref} {...handlers} tabIndex={scrollable ? 0 : undefined} aria-label={scrollable ? "工作量表格，可左右滚动查看其他日期" : undefined}
@@ -240,7 +240,7 @@ function MatrixTable({ days, people, metric, sort, onSort, members, open, select
         <td style={pinEnd(2)} className="sticky z-10 bg-muted px-1 text-center tabular-nums">{holding}</td>
         <td style={pinEnd(3)} className="sticky z-10 bg-muted px-1 text-center tabular-nums">{formatDuration(durations.length ? durations[Math.floor(durations.length / 2)] : null)}</td>
       </tr></tfoot>
-    </table></div>
+    </table></div></div>
     {scrollable && <p className="border-t px-3 py-1.5 text-xs text-muted-foreground">按住拖动、横向滑动或用 ← → 键查看其他日期，Ctrl/⌘ + 滚轮缩放。</p>}
   </div>;
 }
