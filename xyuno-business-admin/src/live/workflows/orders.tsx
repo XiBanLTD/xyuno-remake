@@ -78,7 +78,6 @@ function OrderDetail({ id, close, changed, selectNext, scope }: { id: string; cl
             <dt>流程</dt><dd>{str(config.name) || "等待匹配"}{Number(order.version) > 0 && " · v" + str(order.version)}</dd>
             <dt>当前审核人</dt><dd>{assignee || "未分配"}</dd><dt>租户</dt><dd>{str(order.tenant_id)}</dd><dt>{order.source === "credit_grant" ? "目标账号" : "提交用户"}</dt><dd>{str(order.account_id)}</dd>
             <dt>业务对象</dt><dd>{str(order.case_id)}</dd><dt>提交轮次</dt><dd>{str(order.attempt_id)}</dd><dt>提交时间</dt><dd>{date(order.created_at)}</dd>
-            <dt>通过时间</dt><dd>{order.approved_at ? date(order.approved_at) : "-"}</dd>
             <dt>审核结论</dt><dd>{conclusionNames[str(order.conclusion)] || "未决定"}</dd>
             {order.reason && <><dt>审核原因</dt><dd>{str(order.reason)}</dd></>}
             {order.action && <><dt>执行动作</dt><dd>{actionNames[str(order.action)] || str(order.action)}</dd></>}
@@ -93,7 +92,7 @@ function OrderDetail({ id, close, changed, selectNext, scope }: { id: string; cl
         <section className="rounded-lg border p-4"><h3 className="mb-3 font-semibold">操作时间线</h3>
           <ol className="grid gap-3">{rows(order.history).map((entry, i) => <li key={i} className="border-s-2 ps-3 text-sm">
             <strong>{historyTitles[str(entry.event)] || stateNames[str(entry.event)] || str(entry.event)}</strong> <time className="text-xs text-muted-foreground">{date(entry.at)}</time>
-            {entry.title && <div>{str(entry.title)}</div>}{entry.actor && <div>操作人 {str(entry.actor)}</div>}{entry.assignee && <div>{entry.strategy === "round_robin" ? "系统轮流分配给 " : "审核人 "}{str(entry.assignee)}</div>}
+            {entry.title && <div>{str(entry.title)}</div>}{entry.actor && <div>操作人 {str(entry.actor)}</div>}{entry.assignee && <div>审核人 {str(entry.assignee)}</div>}
             {(entry.reason || entry.message) && <p>{str(entry.reason || entry.message)}</p>}</li>)}</ol>
           {!rows(order.history).length && <p className="text-sm text-muted-foreground">暂无操作记录。</p>}</section>
       </div></section>
@@ -134,7 +133,6 @@ function WorkOrderList({ query, patch }: { query: Record<string, string>; patch:
       {str(row.tenant_id)}<span className="text-xs text-muted-foreground"> · {str(row.assignee) || "未分配"}</span>
     </TableText> },
     { id: "created_at", sortable:true, header: "提交时间", cell: row => date(row.created_at) },
-    { id: "approved_at", header: "通过时间", cell: row => row.approved_at ? date(row.approved_at) : "-" },
   ];
   const prefs = useTableColumns("business", "work-orders", columns);
   if (selected) return <OrderDetail key={selected} id={selected} close={() => patch({ record: undefined })} changed={refresh} scope={params} selectNext={record => patch({record, queue:"mine"})} />;

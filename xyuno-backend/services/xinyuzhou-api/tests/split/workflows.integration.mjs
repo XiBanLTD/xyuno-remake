@@ -50,7 +50,7 @@ test('published workflows enforce assignments, isolate tenants and apply decisio
     const orderFor=async id=>(await call('GET','work-orders')).items.find(o=>o.case_id===id);
     const generationRow=await submit('generated-case',{input_text:'输入',generated_text:'仅本人收件'});
     const initial=await orderFor(generationRow.id);
-    assert.ok(initial);assert.equal(initial.approved_at,null);assert.equal(initial.state,'available');assert.equal(initial.display_title,'输入');
+    assert.ok(initial);assert.equal(initial.state,'available');assert.equal(initial.display_title,'输入');
     assert.equal((await call('GET','work-orders/'+initial.id)).evidence.generated_text,'仅本人收件');
     assert.equal((await f.call('GET','/api/v1/me/generated-results')).items.length,0);
     await call('GET','work-orders/'+initial.id,undefined,{actor:'other-operator',status:404});
@@ -61,12 +61,6 @@ test('published workflows enforce assignments, isolate tenants and apply decisio
     assert.equal(waitingBoard.available[0].id,initial.id);
     assert.equal(waitingBoard.mine_count,0);
     assert.equal((await workbench('other-operator')).available_count,0);
-    const day=offset=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai'}).format(new Date(Date.now()+offset*86400000));
-    const ranged=await call('GET',`work-orders/workbench/trend?from=${day(-30)}&to=${day(-1)}`,undefined,{actor:'dealer'});
-    assert.equal(ranged.trend.length,30);assert.equal(ranged.trend.at(-1).day,day(-1));
-    assert.deepEqual(ranged.trend.slice(-7),waitingBoard.trend);
-    await call('GET',`work-orders/workbench/trend?from=${day(-32)}&to=${day(-1)}`,undefined,{actor:'dealer',status:400,code:'invalid_range'});
-    await call('GET',`work-orders/workbench/trend?from=${day(-1)}&to=${day(0)}`,undefined,{actor:'dealer',status:400,code:'invalid_range'});
     const newConfig={...generation.published,reviewers:['operator-root'],checks:[{...checks[0],title:'新版校验名称'}]};
     const draft=await call('POST','workflows/'+generation.id+'/draft',{revision:generation.revision,config:newConfig});
     await call('POST','workflows/'+generation.id+'/publish',{revision:draft.revision});
@@ -143,14 +137,6 @@ test('published workflows enforce assignments, isolate tenants and apply decisio
     assert.deepEqual({...yesterday,date:undefined},{date:undefined,claimed:0,assigned:1,handled:1,
         reviewed:1,approved:1,rejected:0,upheld:0,dismissed:0});
     assert.equal((await workbench(winner)).yesterday.claimed,1);
-    const crew=await call('GET','work-orders/workload?from='+yesterday.date+'&to='+yesterday.date,undefined,{actor:'root'});
-    assert.equal(crew.range.from,yesterday.date);assert.equal(crew.days.length,1);
-    assert.ok(crew.totals.handled>=yesterday.handled && crew.people.length>0);
-    const crewPerson=crew.people.find(p=>p.handled>0);
-    assert.equal((await call('GET','work-orders/workload/'+encodeURIComponent(crewPerson.admin_id)+'?from='+yesterday.date+'&to='+yesterday.date,undefined,{actor:'root'})).person.admin_id,crewPerson.admin_id);
-    await call('GET','work-orders/workload/nobody-here',undefined,{actor:'root',status:404,code:'not_found'});
-    await call('GET','work-orders/workload',undefined,{actor:'other-operator',status:403});
-    await call('GET','work-orders/workload?from=2026-13-01',undefined,{actor:'root',status:400,code:'invalid_range'});
     const isolatedBoard=await workbench('other-operator');
     assert.equal(isolatedBoard.yesterday.handled,0);
     assert.ok(isolatedBoard.trend.every(point=>point.pending===0 && point.handled===0));
@@ -213,8 +199,6 @@ test('published workflows enforce assignments, isolate tenants and apply decisio
     const confirmed=await call('POST',creatorPath+'/check',{revision:creatorOrder.revision,check_id:'content'});
     const acceptedCreator=await call('POST',creatorPath+'/decide',{revision:confirmed.revision,conclusion:'approved'});
     assert.equal(acceptedCreator.state,'completed',acceptedCreator.error);
-    assert.equal(acceptedCreator.approved_at,acceptedCreator.history.find(entry=>entry.event==='decide').at);
-    assert.equal((await call('GET','creators/'+creator.id)).approved_at,acceptedCreator.approved_at);
     assert.equal((await call('GET','creators/'+creator.id)).status,'approved');
     assert.equal((await overview('root')).team.creator,0);
     const work=await f.call('POST','/api/v1/works',{kind:'character',name:'需审核',content:{identity:'角色',opening:'你好'}});
@@ -228,10 +212,6 @@ test('published workflows enforce assignments, isolate tenants and apply decisio
     assert.ok(!(await call('GET','reviews',undefined,{actor:'dealer'})).items.some(row=>row.id===pub.review_id));
     const approved=await call('POST','work-orders/'+p.id+'/decide',{revision:p.revision,conclusion:'approved',age_rating:'general'});
     assert.equal(approved.state,'completed',approved.error);
-    assert.equal(approved.approved_at,approved.history.find(entry=>entry.event==='decide').at);
-    assert.equal((await call('GET','reviews/'+pub.review_id)).approved_at,approved.approved_at);
-    assert.equal((await call('GET','reviews')).items.find(row=>row.id===pub.review_id).approved_at,approved.approved_at);
-    assert.equal((await orderFor(pub.review_id)).approved_at,approved.approved_at);
     const visiblePublication=await call('GET','publications/'+pub.id);
     assert.equal(visiblePublication.work_order_id,p.id);
     assert.ok(!('published_review_id' in visiblePublication));
@@ -247,8 +227,6 @@ test('published workflows enforce assignments, isolate tenants and apply decisio
     const r=await orderFor(report.id);assert.equal(r.display_title,'需审核');
     const result=await call('POST','work-orders/'+r.id+'/decide',{revision:r.revision,conclusion:'upheld',action:'hide',reason:'成立，下架'});
     assert.equal(result.state,'completed',result.error);assert.equal(result.conclusion,'upheld');
-    assert.equal(result.approved_at,null);
-    assert.equal((await call('GET','reports/'+report.id)).approved_at,null);
     assert.equal(result.result.action_results[0].target_id,pub.id);
     assert.equal((await call('GET','publications?status=withdrawn')).items.find(row=>row.id===pub.id).work_order_id,nextApproval.id);
     await f.call('GET','/api/v1/catalog/works/'+pub.id+'/view',undefined,{actor:'bob',status:404});

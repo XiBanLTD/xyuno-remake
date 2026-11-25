@@ -59,7 +59,6 @@ function project(item:ArchivedCase, live:LiveCaseFields, list:boolean, page?:Pag
         value[field]=v;
     }
     if(item.work_order_id) value.work_order_id=item.work_order_id;
-    if(['review','creator','report','support'].includes(item.domain)) value.approved_at=item.approved_at ?? null;
     value.id=item.case_id;
     value.tenant_id=item.tenant_id;
     if(list) value.account_name=live.account_name;

@@ -19,8 +19,6 @@ test('support enters review directly, preserves assignments, and delivers one cu
     const orderPath='work-orders/'+linked.work_order_id;
     const row=await admin('GET',orderPath);
     assert.equal(row.source,'support');
-    assert.equal(row.approved_at,null);
-    assert.equal(linked.approved_at,null);
     assert.equal(row.state,'assigned');
     assert.equal(row.evidence.subject,'客服审核测试');
     assert.equal(row.evidence.messages[0].text,'申请处理');
@@ -40,8 +38,6 @@ test('support enters review directly, preserves assignments, and delivers one cu
         unknown=await admin('POST',orderPath+'/decide',body,{key});
     } finally {f.reviewPeer.origin=origin;}
     assert.equal(unknown.state,'unknown');
-    const approvedAt=unknown.history.find(entry=>entry.event==='decide').at;
-    assert.equal(unknown.approved_at,approvedAt);
     assert.equal((await admin('GET',path)).work_order_conclusion,null,'An unconfirmed outcome is not a customer-facing conclusion');
     const reconciled=await admin('POST',orderPath+'/reconcile',{revision:unknown.revision});
     assert.equal(reconciled.state,'completed',reconciled.error);
@@ -49,9 +45,6 @@ test('support enters review directly, preserves assignments, and delivers one cu
     const decided=await admin('GET',path);
     assert.equal(decided.work_order_conclusion,'approved');
     assert.equal(decided.work_order_reason,reason);
-    assert.equal(decided.approved_at,approvedAt);
-    assert.equal((await admin('GET','tickets')).items.find(row=>row.id===ticket.id).approved_at,approvedAt);
-    assert.equal(reconciled.approved_at,approvedAt);
     assert.equal(decided.status,'closed');
     const customer=await user('GET','/'+ticket.id);
     assert.equal(customer.status,'closed');
@@ -64,7 +57,6 @@ test('support enters review directly, preserves assignments, and delivers one cu
     await user('PATCH','/'+ticket.id,{status:'open'});
     const reopened=await admin('GET',path);
     assert.notEqual(reopened.work_order_id,linked.work_order_id);
-    assert.equal(reopened.approved_at,null);
     const nextOrder=await admin('GET','work-orders/'+reopened.work_order_id);
     assert.notEqual(nextOrder.attempt_id,row.attempt_id);
     assert.equal((await admin('POST',ensure,{},{key:sameKey})).work_order_id,linked.work_order_id);

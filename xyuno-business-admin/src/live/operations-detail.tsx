@@ -3,9 +3,9 @@ import { download, rows, str, type Row } from "./api";
 import { DataView, display, label } from "./components";
 
 const detailFields: Record<string, string[]> = {
-  creators: ["account_name", "status", "statement", "reason", "reviewed_by", "updated_at", "approved_at"],
-  reports: ["target_type", "target_id", "reason", "status", "resolution", "reviewed_by", "approved_at"],
-  tickets: ["account_name", "status", "created_at", "updated_at", "approved_at"],
+  creators: ["account_name", "status", "statement", "reason", "reviewed_by", "updated_at"],
+  reports: ["target_type", "target_id", "reason", "status", "resolution", "reviewed_by"],
+  tickets: ["account_name", "status", "created_at", "updated_at"],
   catalog: ["kind", "enabled", "price", "share_bps", "beneficiary_id", "config"],
   activities: ["enabled", "primary_reward", "secondary_reward", "starts_at", "ends_at", "description"],
   participations: ["activity_id", "account_name", "review_status", "evidence", "review_reason", "reviewed_by"],
@@ -37,7 +37,7 @@ export function OperationsDetail({ module, row }: { module: string; row: Row }) 
   }
   return <div className="grid min-w-0 gap-2">
     <dl className="grid overflow-hidden rounded-lg border bg-border gap-px sm:grid-cols-2">
-      {fields.filter(key => key === "approved_at" || key in row).map(key => {
+      {fields.filter(key => key in row).map(key => {
         const value = row[key];
         const long = ["statement", "reason", "resolution", "description", "evidence", "review_reason", "config"].includes(key);
         return <div key={key} className={`grid min-w-0 grid-cols-[5em_minmax(0,1fr)] items-baseline gap-x-2 bg-card px-3 py-1.5 ${long ? "sm:col-span-2" : ""}`}>

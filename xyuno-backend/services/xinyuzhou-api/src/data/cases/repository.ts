@@ -1,4 +1,3 @@
-import {approvalTimeColumn} from './work-order-projection.js';
 import {orderedSql} from '../list-sort.js';
 import type {ListSort} from '../../business/list-sort.js';
 import { and, asc, desc, eq, getTableColumns, gt, inArray, ne, sql } from 'drizzle-orm';
@@ -21,9 +20,7 @@ const visibleTo=(viewer?:string)=>viewer ? sql`NOT EXISTS(SELECT 1 FROM business
     AND guard_order.assignee IS DISTINCT FROM ${viewer} AND NOT coalesce((guard_order.config->'reviewers') ? ${viewer},false))` : undefined;
 const caseWithOrder={...getTableColumns(f),
     structured_bytes:sql<string|null>`CASE WHEN ${f.domain}='review' THEN octet_length((${f.evidence}->'snapshot')::text)::text END`.as('structured_bytes'),work_order_id:sql<string|null>`(SELECT o.id FROM business_archive.work_orders o WHERE
-    o.domain=case_files.domain AND o.case_id=case_files.case_id AND o.attempt_id=case_files.attempt_id)`.as('work_order_id'),
-    approved_at:sql<string|null>`(SELECT ${sql.raw(approvalTimeColumn)} FROM business_archive.work_orders o WHERE
-        o.domain=case_files.domain AND o.case_id=case_files.case_id AND o.attempt_id=case_files.attempt_id)`.as('approved_at')};
+    o.domain=case_files.domain AND o.case_id=case_files.case_id AND o.attempt_id=case_files.attempt_id)`.as('work_order_id')};
 const toCase = (r: typeof f.$inferSelect): ArchivedCase => ({...r, source_version:r.source_version.toString()});
 export class PgCaseStore implements CaseStore {
     constructor(private readonly db: Database) {}
@@ -117,7 +114,7 @@ export class PgCaseStore implements CaseStore {
                 tenant_id:current.tenant_id,account_id:current.account_id,evidence:current.evidence,
                 outcome:current.outcome,status:current.status,source_version:current.source_version,
                 submitted_at:current.submitted_at,recorded_at:current.recorded_at,
-                structured_bytes:current.structured_bytes,work_order_id:current.work_order_id,approved_at:current.approved_at,
+                structured_bytes:current.structured_bytes,work_order_id:current.work_order_id,
                 ...(sorted && {sort_value:sorted.value.as('sort_value')})}).from(current).where(and(ne(current.status,'deleted'),
                 sorted?.seek,status ? inArray(current.status,status.split(',')) : undefined,
                 targetType ? inArray(sql`${current.evidence}->>'target_type'`,targetType.split(',')) : undefined,

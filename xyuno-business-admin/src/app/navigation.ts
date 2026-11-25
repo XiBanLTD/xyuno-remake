@@ -5,7 +5,6 @@ export const modules = [
   { id: "registration-invites", title: "内测邀请码", group: "用户管理", icon: "mail-plus" },
   { id: "invite-policy", title: "邀请规则", group: "用户管理", icon: "network-node" },
   { id: "work-orders", title: "审核工单", group: "工单管理", icon: "clipboard-list" },
-  { id: "workload", title: "人员工作量", group: "工单管理", icon: "users" },
   { id: "workflows", title: "流程配置", group: "工单管理", icon: "flow-branch" },
   { id: "reviews", title: "作品审核", group: "内容管理", icon: "file-check" },
   { id: "publications", title: "已发布作品", group: "内容管理", icon: "book-open" },
