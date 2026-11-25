@@ -9,7 +9,8 @@
     "migrate": "bun run ../xinyuzhou-api/src/runtime/business-case-migration.ts",
     "check": "tsc -p tsconfig.json --noEmit",
     "test": "bun test ../xinyuzhou-api/tests/split",
-    "package": "bun run ../../scripts/package-server.ts business-admin-server"
+    "package": "bun run ../../scripts/package-server.ts business-admin-server",
+    "import-accounts": "bun run ../xinyuzhou-api/src/runtime/import-client-accounts.ts"
   },
   "dependencies": {
     "xinyuzhou-api": "file:../xinyuzhou-api",
