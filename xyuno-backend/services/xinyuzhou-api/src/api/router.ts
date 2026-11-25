@@ -116,6 +116,7 @@ const localPlatformCapabilities = { text: false, audio_input: false, audio_outpu
 // Version of the terms and privacy documents served by the web client at /app2-api/legal.
 const defaultWebappLegalVersion = '2026-11-01-internal-test-1';
 const customerCreatePath = '/admin/v1/product/accounts/create';
+
 const invitePath = /^\/admin\/v1\/product\/registration-invites(?:\/|$)/;
 
 export function createAdminIngress(

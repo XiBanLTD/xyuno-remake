@@ -9,6 +9,11 @@ import { CaseService } from '../business/cases/service.js';
 import { caseAdmin } from '../api/cases/admin.js';
 import { caseEnrichmentPeer } from '../api/cases/enrichment.js';
 import { caseListener } from '../api/cases/archive-listener.js';
+import { registerUserSummaryIngest, userSummaryAdmin, userSummaryPath } from '../api/ingest/user-summaries.js';
+import { UserSummaries } from '../business/ingest/user-summaries.js';
+import { PgUserSummaryStore } from '../data/ingest/user-summaries.js';
+import { UserSync } from '../business/ingest/user-sync.js';
+import { clientUserData } from '../api/ingest/user-data-reader.js';
 import { assertCaseSchema } from '../data/cases/migrations.js';
 import type { PoolConfig } from 'pg';
 import { createAdminIngress } from '../api/router.js';
@@ -26,6 +31,8 @@ export function createBusinessAdmin(
     let closed = false;
     const cases=caseArchiveToken?new CaseService(new PgCaseStore(db),caseEnrichmentPeer(peer)):undefined;
     const workflows=cases?new WorkflowService(new PgWorkflowStore(db),caseEnrichmentPeer(peer)):undefined;
+    const summaryStore=new PgUserSummaryStore(db);
+    const userSummaries=new UserSummaries(summaryStore);
     const health=async()=>{
         available=!closed && await db.ping();
         if (available && cases) {
@@ -41,8 +48,16 @@ export function createBusinessAdmin(
     const ready = ensureReady();
     // The listener may start before the first health probe completes.
     void ready.catch(() => {});
-    const ingress = createAdminIngress(createAdminAuthorization(management), registrationAppId,
-        input => {
+    // Single-account commands change data the Client owns; ask the background sync to copy it again.
+    const accountCommand=/^\/admin\/v1\/product\/accounts\/([^/]+?)(?:\/sk)?\/?$/;
+    const requestAfterCommand=async(input:{method:string;path:string},result:unknown)=>{
+        if(input.method==='GET') return;
+        const named=accountCommand.exec(input.path)?.[1];
+        const id=named==='create'?(result as {id?:unknown}|undefined)?.id:named&&!['export','batch-suspend'].includes(named)?decodeURIComponent(named):undefined;
+        if(typeof id==='string') await userSummaries.requestSync(id).catch(()=>{});
+    };
+    const route=(input:Parameters<Parameters<typeof createAdminIngress>[2]>[0])=>{
+            if(userSummaryPath.test(input.path)) return userSummaryAdmin(userSummaries,input);
             if(creditApplicationPath.test(input.path)) return creditApplication(workflows,peer,input);
             if(supportReviewPath(input)) return supportReviewAdmin(workflows,peer,input);
             if(isWorkflowPath(input.path)){
@@ -53,18 +68,30 @@ export function createBusinessAdmin(
                 /^\/admin\/v1\/product\/(?:(?:creators|reviews)\/[^/]+\/decision|reports\/[^/]+\/resolve)\/?$/.test(input.path))
                 throw new BusinessError(503,'case_archive_required','工单审批需要先启用案卷归档。');
             return cases?caseAdmin(cases,peer,input):forwardAdmin(peer,input);
-        });
+    };
+    const ingress = createAdminIngress(createAdminAuthorization(management), registrationAppId,
+        async input => {const result=await route(input);await requestAfterCommand(input,result);return result;});
+    // Copies each user's full data from the Client in the background; page reads never call the Client.
+    const sync=peer?new UserSync(summaryStore,clientUserData(peer)):undefined;
+    let syncing:Promise<unknown>|undefined;
+    const syncTimer=sync?setInterval(()=>{
+        if(syncing||closed) return;
+        syncing=ensureReady().then(()=>sync.tick()).catch(error=>console.error('User data sync failed',error instanceof Error?error.name:'unknown error'))
+            .finally(()=>{syncing=undefined;});
+    },5000):undefined;
+    syncTimer?.unref();
     return {
         db, ready,
         health,
         caseListener(token:string) {
             if(!cases || token!==caseArchiveToken) throw Error('Business case archive is not configured');
-            return caseListener(token,async event=>{await ensureReady();await cases.receive(event);});
+            return caseListener(token,async event=>{await ensureReady();await cases.receive(event);},
+                app=>registerUserSummaryIngest(app,userSummaries,ensureReady));
         },
         async route(...args: Parameters<typeof ingress>) {
             await ensureReady();
             return ingress(...args);
         },
-        close: () => { closed = true; available = false; return db.close(); },
+        close: async () => { closed = true; available = false; clearInterval(syncTimer); await syncing; return db.close(); },
     };
 }

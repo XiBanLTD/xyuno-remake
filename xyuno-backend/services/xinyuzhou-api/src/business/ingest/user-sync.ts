@@ -1,0 +1,41 @@
+import type { UserData, UserSummaryDerived, UserSummaryStore } from '../ports/user-summaries.js';
+/** The Client has no such account any more; retrying cannot help until it posts a summary again. */
+export class UserDataGone extends Error {}
+export interface UserDataReader { read(accountId: string): Promise<UserData> }
+const text = (value: unknown, max = 200) => typeof value === 'string' && value && value.length <= max && !value.includes('\0') ? value : null;
+const time = (value: unknown) => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null;
+export function deriveSummary(data: UserData): UserSummaryDerived {
+    const display = data.display && typeof data.display === 'object' ? data.display as Record<string, unknown> : {};
+    return { tenant_id: text(data.tenant_id, 160), upstream_user_id: text(data.upstream_user_id, 160), display_name: text(display.name),
+        status: text(data.product_status, 40), registration_source: text(data.registration_source, 40), created_at: time(data.created_at) };
+}
+export interface SyncOptions { batch?: number; concurrency?: number; staleHours?: number }
+/** Copies each user's full data from the Client in the background. Pages never call the Client for this data. */
+export class UserSync {
+    private readonly batch: number; private readonly concurrency: number; private readonly staleHours: number;
+    constructor(private readonly store: UserSummaryStore, private readonly reader: UserDataReader, options: SyncOptions = {}) {
+        this.batch = options.batch ?? 20; this.concurrency = options.concurrency ?? 3; this.staleHours = options.staleHours ?? 24;
+    }
+    /** Returns how many accounts were stored. The first unreachable-Client failure ends the round instead of hammering it. */
+    async tick(): Promise<number> {
+        await this.store.requeueStale(this.staleHours, 100);
+        const due = await this.store.claimSync(this.batch);
+        let stored = 0, stopped = false;
+        const queue = [...due];
+        const worker = async () => {
+            for (let job = queue.shift(); job && !stopped; job = queue.shift()) {
+                try {
+                    const data = await this.reader.read(job.account_id);
+                    await this.store.saveData(job.account_id, job.claimed_at, data, deriveSummary(data));
+                    stored++;
+                } catch (error) {
+                    const gone = error instanceof UserDataGone;
+                    await this.store.failSync(job.account_id, gone ? 'Client 中不存在该账号' : error instanceof Error ? error.message.slice(0, 200) : '同步失败', !gone);
+                    if (!gone) stopped = true;
+                }
+            }
+        };
+        await Promise.all(Array.from({ length: Math.min(this.concurrency, due.length) }, worker));
+        return stored;
+    }
+}

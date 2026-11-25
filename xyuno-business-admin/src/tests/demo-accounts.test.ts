@@ -134,3 +134,19 @@ test('演示下发与重置绑定到客户，重放旧操作不能再签发，�
   await expect(demoProductRequest(token,path,'POST',issue,firstId)).rejects.toMatchObject({code:'sk_operation_superseded'});
   expect(JSON.stringify(demoDatabase())).not.toContain('DEMO-ONLY-');
 })
+test('本地用户列表读取演示客户数据，支持搜索、状态筛选、分页和详情，且不允许写入',async()=>{
+  const token=await login(), db=demoDatabase()
+  const ctx=(segments:string[],query='',method='GET'):Parameters<typeof demoAccountsProduct>[0]=>({token,segments,query:new URLSearchParams(query),method,body:{},operationKey:'',db})
+  const all=demoAccountsProduct(ctx(['user-summaries']))!
+  expect(rows(all.items).length).toBeGreaterThan(1)
+  expect(rows(all.items)[0]).toMatchObject({sync_state:'synced',sync_error:null})
+  const suspended=rows(demoAccountsProduct(ctx(['user-summaries'],'status=suspended'))!.items)
+  expect(suspended.length).toBeGreaterThan(0)
+  expect(suspended.every(row=>row.status==='suspended')).toBe(true)
+  expect(rows(demoAccountsProduct(ctx(['user-summaries'],'q=山野'))!.items).map(row=>row.display_name)).toEqual(['山野'])
+  expect(demoAccountsProduct(ctx(['user-summaries'],'limit=1'))!.next_cursor).toBe('1')
+  const one=demoAccountsProduct(ctx(['user-summaries','demo-account-1']))!
+  expect(one.detail).toMatchObject({id:'demo-account-1'})
+  expect(()=>demoAccountsProduct(ctx(['user-summaries','missing']))).toThrow()
+  expect(()=>demoAccountsProduct(ctx(['user-summaries'],'','POST'))).toThrow()
+})

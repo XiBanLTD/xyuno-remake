@@ -558,11 +558,20 @@ test("all live routes render and account page navigation queries the server", as
   expect(document.body.textContent).not.toMatch(
     /本页功能|演示模式|Business workspace|重置演示数据|Prototype v/,
   );
+  // The default customer page reads the local copy and never asks the Client for accounts.
+  calls.length = 0;
+  await act(async () => {
+    await router.navigate({ to: "/$module", params: { module: "accounts" }, search: {} });
+  });
+  await tick();
+  expect(calls.some(url => url.includes("product/user-summaries"))).toBe(true);
+  expect(calls.some(url => /product\/accounts(\?|$)/.test(url))).toBe(false);
+  // The live tab still lists accounts straight from the Client, with its own paging.
   await act(async () => {
     await router.navigate({
       to: "/$module",
       params: { module: "accounts" },
-      search: {},
+      search: { account_type: "live" },
     });
   });
   await tick();

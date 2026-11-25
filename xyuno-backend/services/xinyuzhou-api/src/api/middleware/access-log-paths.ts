@@ -27,6 +27,7 @@ const publicPaths = [
   '/admin/v1/product/data-statistics/trends',
   '/admin/v1/product/accounts/:id/data-statistics',
   '/admin/v1/product/billing/request',
+  '/admin/v1/product/user-summaries',
   '/admin/v1/product/catalog',
   '/admin/v1/product/catalog/:id',
   '/admin/v1/product/cdk',

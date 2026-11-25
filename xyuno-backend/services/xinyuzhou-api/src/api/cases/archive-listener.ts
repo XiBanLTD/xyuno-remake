@@ -20,7 +20,14 @@ function validate(input:unknown): asserts input is CaseArchiveEvent {
     for(const key of ['evidence','outcome']) requireValue(v[key] && typeof v[key]==='object' && !Array.isArray(v[key]),
         'invalid_case_event','案卷材料无效。');
 }
-export function caseListener(token:string,receive:(event:CaseArchiveEvent)=>Promise<void>) {
+// Set only by the local receiving communication node after mTLS verification; the node
+// discards any copy sent by the caller. Absent when a Client connects directly on loopback.
+export const peerNodeHeader='x-xyuno-peer-node';
+export function peerNode(value:string|undefined) {
+    requireValue(value===undefined || /^[A-Za-z0-9_.:-]{1,160}$/.test(value),'invalid_peer_node','通信节点身份无效。');
+    return value;
+}
+export function caseListener(token:string,receive:(event:CaseArchiveEvent,peerNode?:string)=>Promise<void>,attach?:(app:express.Express)=>void) {
     if(Buffer.byteLength(token)<32) throw Error('Case archive token must contain at least 32 bytes');
     const expected=Buffer.from('Bearer '+token), app=express();
     app.disable('x-powered-by'); app.disable('etag'); app.use(accessLog('business-admin'));
@@ -33,8 +40,10 @@ export function caseListener(token:string,receive:(event:CaseArchiveEvent)=>Prom
     });
     app.post('/internal/v1/communication-check', (_req,res)=>res.set('Cache-Control','no-store').json({code:'ok',data:{service:'business-admin',protocol:'mtls-proxy-v1'},message:'成功'}));
     app.post('/internal/v1/case-events',express.json({limit:'32mb'}),async(req,res)=>{
-        validate(req.body); await receive(req.body); res.json({code:'ok',data:{event_id:req.body.event_id},message:'成功'});
+        const node=peerNode(req.get(peerNodeHeader));
+        validate(req.body); await receive(req.body,node); res.json({code:'ok',data:{event_id:req.body.event_id},message:'成功'});
     });
+    attach?.(app);
     app.use((_req,res)=>{ res.status(404).json({code:'not_found',data:null,message:'接口不存在。'}); });
     const errors:express.ErrorRequestHandler=(error,_req,res,_next)=>{
         const e=asHttpFailure(error);
