@@ -1,5 +1,6 @@
 import { SelectControl } from "@xinyuzhou/admin-ui";
-import { useEffect, useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from "lucide-react";
+import { useEffect, useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -72,42 +73,144 @@ function Cards({ current, previous, loading }: { current?: Workload; previous?: 
     </div>)}
   </dl>;
 }
-function HeadCell({ label, id, sort, onSort, className }: { label: string; id: SortKey; sort: { key: SortKey; direction: 1 | -1 }; onSort: (key: SortKey) => void; className?: string }) {
+function HeadCell({ label, id, sort, onSort, className, style }: { label: string; id: SortKey; sort: { key: SortKey; direction: 1 | -1 }; onSort: (key: SortKey) => void; className?: string; style?: CSSProperties }) {
   const on = sort.key === id;
-  return <th scope="col" aria-sort={on ? (sort.direction === 1 ? "ascending" : "descending") : "none"} className={className}>
+  return <th scope="col" aria-sort={on ? (sort.direction === 1 ? "ascending" : "descending") : "none"} className={className} style={style}>
     <button type="button" onClick={() => onSort(id)} className="inline-flex items-center gap-1 rounded px-1 hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary">
       {label}<span aria-hidden="true">{on ? (sort.direction === 1 ? "↑" : "↓") : ""}</span></button></th>;
 }
-function MatrixTable({ days, people, metric, sort, onSort, members, open, selected }: {
+// Day columns zoom relative to the width that fits the panel; person and summary columns stay pinned at both edges.
+const zoomSteps = [1, 1.5, 2, 3, 4];
+const rem = 16, minDay = 3.5 * rem, personWidth = 11 * rem, summaryWidths = [4, 3, 3, 4.5].map(w => w * rem);
+const summaryWidth = summaryWidths.reduce((a, b) => a + b, 0);
+const summaryEnd = summaryWidths.map((_, i) => summaryWidths.slice(i + 1).reduce((a, b) => a + b, 0));
+function useDragScroll() {
+  const ref = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ x: number; left: number; id: number; moved: boolean } | null>(null);
+  const suppress = useRef(false);
+  const [dragging, setDragging] = useState(false);
+  const [view, setView] = useState({ width: 0, left: false, right: false });
+  const measure = useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    const max = el.scrollWidth - el.clientWidth;
+    setView(v => {
+      const next = { width: el.clientWidth, left: el.scrollLeft > 1, right: el.scrollLeft < max - 1 };
+      return v.width === next.width && v.left === next.left && v.right === next.right ? v : next;
+    });
+  }, []);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [measure]);
+  const scrollable = view.left || view.right;
+  const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (!scrollable || e.pointerType !== "mouse" || e.button !== 0 || !ref.current) return;
+    drag.current = { x: e.clientX, left: ref.current.scrollLeft, id: e.pointerId, moved: false };
+  };
+  const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    const d = drag.current, el = ref.current;
+    if (!d || !el || d.id !== e.pointerId) return;
+    const dx = e.clientX - d.x;
+    if (!d.moved && Math.abs(dx) < 5) return;
+    if (!d.moved) { d.moved = true; el.setPointerCapture(e.pointerId); setDragging(true); }
+    el.scrollLeft = d.left - dx;
+  };
+  const onPointerUp = (e: PointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId) return;
+    // A drag ends with a click on whatever row is under the pointer; swallow it so panning does not open the drawer.
+    suppress.current = d.moved;
+    drag.current = null; setDragging(false);
+  };
+  const onClickCapture = (e: MouseEvent) => { if (suppress.current) { e.preventDefault(); e.stopPropagation(); suppress.current = false; } };
+  return { ref, dragging, view, scrollable, measure,
+    handlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp, onClickCapture, onScroll: measure } };
+}
+function EdgeButton({ side, onClick }: { side: "left" | "right"; onClick: () => void }) {
+  const left = side === "left";
+  return <div aria-hidden="true" className={cn("pointer-events-none absolute inset-y-0 z-20 flex w-10 items-center",
+    left ? "justify-start bg-gradient-to-r" : "justify-end bg-gradient-to-l", "from-card to-transparent")}
+    style={left ? { left: personWidth } : { right: summaryWidth }}>
+    <button type="button" tabIndex={-1} onClick={onClick} onPointerDown={e => e.stopPropagation()}
+      className="pointer-events-auto mx-1 grid size-7 cursor-pointer place-items-center rounded-full border bg-background/90 text-muted-foreground shadow-sm hover:text-foreground">
+      {left ? <ChevronLeft className="size-4" /> : <ChevronRight className="size-4" />}</button>
+  </div>;
+}
+function MatrixTable({ days, people, metric, sort, onSort, members, open, selected, zoom, setZoom }: {
   days: Workload["days"]; people: Person[]; metric: Metric; sort: { key: SortKey; direction: 1 | -1 }; onSort: (key: SortKey) => void;
   label: (id: string) => string; members: Map<string, Member>; open: (id: string) => void; selected: string;
+  zoom: number; setZoom: (update: (z: number) => number) => void;
 }) {
   const today = shanghaiToday();
+  const { ref, dragging, view, scrollable, measure, handlers } = useDragScroll();
+  const fit = view.width ? (view.width - personWidth - summaryWidth) / days.length : minDay;
+  const dayWidth = Math.max(minDay, fit * zoomSteps[zoom]);
+  const tableWidth = personWidth + days.length * dayWidth + summaryWidth;
+  // Ctrl/⌘ + wheel zooms the day columns; React wheel listeners are passive, so attach directly to cancel page zoom.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      setZoom(z => z + (e.deltaY < 0 ? 1 : -1));
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [ref, setZoom]);
+  // Zooming keeps the date at the middle of the visible day area in place.
+  const anchor = useRef<{ width: number; center: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current, before = anchor.current;
+    if (!el) return;
+    const visible = el.clientWidth - personWidth - summaryWidth;
+    if (before && before.width !== dayWidth) el.scrollLeft = before.center / before.width * dayWidth - visible / 2;
+    anchor.current = { width: dayWidth, center: el.scrollLeft + visible / 2 };
+    measure();
+  }, [dayWidth, ref, measure]);
+  // A new range opens on its most recent days.
+  const rangeKey = days.length ? days[0].day + days.length : "";
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el) { el.scrollLeft = el.scrollWidth; measure(); }
+  }, [rangeKey, ref, measure]);
+  const step = (dir: 1 | -1) => ref.current?.scrollBy({ left: dir * Math.max(dayWidth, ref.current.clientWidth - personWidth - summaryWidth - dayWidth), behavior: "smooth" });
   const max = days.map((_, i) => Math.max(0, ...people.map(p => p.daily[i] ? metricValue(p.daily[i], metric) : 0)));
   const show = (value: number) => metric === "active" ? formatHours(value) : value ? String(value) : "";
   const total = (p: Person) => metric === "active" ? p.active_seconds : p.handled;
   const decided = people.reduce((n, p) => n + p.decided, 0), holding = people.reduce((n, p) => n + p.holding, 0);
   const durations = people.map(p => p.duration_median_seconds).filter((v): v is number => v != null).sort((a, b) => a - b);
-  return <div className="overflow-x-auto">
-    <table className="w-full min-w-[60rem] border-separate border-spacing-0 text-sm">
+  const pinEnd = (i: number) => ({ right: summaryEnd[i] });
+  const rowPin = (on: boolean) => cn("sticky z-10 bg-card group-hover:bg-muted", on && "bg-muted");
+  return <div className="relative">
+    {view.left && <EdgeButton side="left" onClick={() => step(-1)} />}
+    {view.right && <EdgeButton side="right" onClick={() => step(1)} />}
+    <div ref={ref} {...handlers} tabIndex={scrollable ? 0 : undefined} aria-label={scrollable ? "工作量表格，可左右滚动查看其他日期" : undefined}
+      onKeyDown={e => { if (e.target === e.currentTarget && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); ref.current?.scrollBy({ left: (e.key === "ArrowLeft" ? -1 : 1) * dayWidth, behavior: "smooth" }); } }}
+      className={cn("overflow-x-auto overscroll-x-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary", scrollable && "select-none", dragging ? "cursor-grabbing" : scrollable && "cursor-grab")}>
+    <table className="table-fixed border-separate border-spacing-0 text-sm" style={{ width: tableWidth }}>
       <caption className="sr-only">人员 × 日期工作量，{metric === "active" ? "活跃时长（估算）" : "处理量"}</caption>
+      <colgroup><col style={{ width: personWidth }} />{days.map(d => <col key={d.day} style={{ width: dayWidth }} />)}
+        {summaryWidths.map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
       <thead><tr className="text-xs text-muted-foreground">
-        <HeadCell label="人员" id="name" sort={sort} onSort={onSort} className="sticky start-0 z-10 w-56 border-b border-e bg-card px-3 py-2 text-start font-medium" />
-        {days.map(d => <th key={d.day} scope="col" className={cn("w-14 border-b py-2 text-center font-medium", isWeekend(d.day) && "bg-muted/40", d.day === today && "bg-primary/10 text-primary")}>
+        <HeadCell label="人员" id="name" sort={sort} onSort={onSort} className="sticky start-0 z-10 border-b border-e bg-card px-3 py-2 text-start font-medium" />
+        {days.map(d => <th key={d.day} scope="col" className={cn("border-b py-2 text-center font-medium", isWeekend(d.day) && "bg-muted/40", d.day === today && "bg-primary/10 text-primary")}>
           <span className="block text-[11px]">周{weekday(d.day)}</span><span className="block text-sm font-semibold text-foreground">{dayLabel(d.day)}</span></th>)}
-        <HeadCell label={metric === "active" ? "合计（估）" : "合计"} id="total" sort={sort} onSort={onSort} className="w-20 border-b border-s px-2 py-2 text-center font-medium" />
-        <HeadCell label="决定" id="decided" sort={sort} onSort={onSort} className="w-16 border-b px-2 py-2 text-center font-medium" />
-        <HeadCell label="持有" id="holding" sort={sort} onSort={onSort} className="w-16 border-b px-2 py-2 text-center font-medium" />
-        <HeadCell label="用时中位" id="duration" sort={sort} onSort={onSort} className="w-24 border-b px-2 py-2 text-center font-medium" />
+        {([[metric === "active" ? "合计（估）" : "合计", "total"], ["决定", "decided"], ["持有", "holding"], ["用时中位", "duration"]] as const).map(([name, id], i) =>
+          <HeadCell key={id} label={name} id={id} sort={sort} onSort={onSort} style={pinEnd(i)} className={cn("sticky z-10 border-b bg-card px-1 py-2 text-center font-medium", i === 0 && "border-s")} />)}
       </tr></thead>
       <tbody>{people.map(p => {
-        const member = members.get(p.admin_id), name = member?.label ?? p.admin_id, waited = waitHours(p.oldest_holding_since);
-        return <tr key={p.admin_id} onClick={() => open(p.admin_id)} className={cn("group cursor-pointer hover:bg-muted/50", selected === p.admin_id && "bg-muted/60")}>
-          <th scope="row" className="sticky start-0 z-10 border-b border-e bg-card px-3 py-2 text-start font-normal group-hover:bg-muted">
+        const member = members.get(p.admin_id), name = member?.label ?? p.admin_id, waited = waitHours(p.oldest_holding_since), on = selected === p.admin_id;
+        return <tr key={p.admin_id} onClick={() => open(p.admin_id)} className={cn("group cursor-pointer hover:bg-muted/50", on && "bg-muted/60")}>
+          <th scope="row" className={cn(rowPin(on), "start-0 border-b border-e px-3 py-2 text-start font-normal")}>
             <button type="button" onClick={e => { e.stopPropagation(); open(p.admin_id); }} aria-label={`查看 ${name} 的工作量明细`}
-              className="flex w-full min-w-0 items-center gap-2.5 rounded text-start focus-visible:outline-2 focus-visible:outline-primary">
+              className="flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded text-start focus-visible:outline-2 focus-visible:outline-primary">
               <Avatar id={p.admin_id} label={name} />
-              <span className="grid min-w-0"><span className="flex items-center gap-1.5 font-medium"><span className="truncate">{name}</span><Tags person={p} member={member} /></span>
+              <span className="grid min-w-0"><span className="flex min-w-0 items-center gap-1.5 font-medium"><span className="truncate">{name}</span><Tags person={p} member={member} /></span>
                 <span className="truncate text-xs text-muted-foreground">{personMeta(member) || p.admin_id}</span></span>
             </button></th>
           {p.daily.map((d, i) => {
@@ -116,11 +219,11 @@ function MatrixTable({ days, people, metric, sort, onSort, members, open, select
               {v ? <span className={cn("inline-grid h-6 min-w-9 place-items-center rounded-md px-1.5 text-xs font-semibold tabular-nums", heat[heatLevel(v, max[i])])}>{show(v)}</span>
                 : <span aria-label="无" className="text-muted-foreground/50">·</span>}</td>;
           })}
-          <td className="border-b border-s px-2 py-2 text-center font-semibold tabular-nums">{show(total(p)) || 0}</td>
-          <td className="border-b px-2 py-2 text-center tabular-nums">{p.decided}</td>
-          <td className={cn("border-b px-2 py-2 text-center tabular-nums", stale(waited) && "font-medium text-warning")}
+          <td style={pinEnd(0)} className={cn(rowPin(on), "border-b border-s px-1 py-2 text-center font-semibold tabular-nums")}>{show(total(p)) || 0}</td>
+          <td style={pinEnd(1)} className={cn(rowPin(on), "border-b px-1 py-2 text-center tabular-nums")}>{p.decided}</td>
+          <td style={pinEnd(2)} className={cn(rowPin(on), "border-b px-1 py-2 text-center tabular-nums", stale(waited) && "font-medium text-warning")}
             title={p.holding && stale(waited) ? `最早一张已等待 ${formatWait(waited)}` : undefined}>{p.holding}{stale(waited) && p.holding > 0 && <span aria-label="等待超过 48 小时"> !</span>}</td>
-          <td className="border-b px-2 py-2 text-center tabular-nums">{formatDuration(p.duration_median_seconds)}</td>
+          <td style={pinEnd(3)} className={cn(rowPin(on), "border-b px-1 py-2 text-center tabular-nums")}>{formatDuration(p.duration_median_seconds)}</td>
         </tr>;
       })}</tbody>
       <tfoot><tr className="bg-muted/40 font-semibold">
@@ -132,11 +235,22 @@ function MatrixTable({ days, people, metric, sort, onSort, members, open, select
             <span aria-hidden="true" className="flex gap-0.5">{Array.from({ length: Math.min(12, people.length) }, (_, k) => <i key={k} className={cn("size-1 rounded-full", k < worked ? "bg-primary" : "bg-border")} />)}</span>
             <span className="tabular-nums">{show(v) || 0}</span></span></td>;
         })}
-        <td className="border-s px-2 text-center tabular-nums">{show(people.reduce((n, p) => n + total(p), 0)) || 0}</td>
-        <td className="px-2 text-center tabular-nums">{decided}</td><td className="px-2 text-center tabular-nums">{holding}</td>
-        <td className="px-2 text-center tabular-nums">{formatDuration(durations.length ? durations[Math.floor(durations.length / 2)] : null)}</td>
+        <td style={pinEnd(0)} className="sticky z-10 border-s bg-muted px-1 text-center tabular-nums">{show(people.reduce((n, p) => n + total(p), 0)) || 0}</td>
+        <td style={pinEnd(1)} className="sticky z-10 bg-muted px-1 text-center tabular-nums">{decided}</td>
+        <td style={pinEnd(2)} className="sticky z-10 bg-muted px-1 text-center tabular-nums">{holding}</td>
+        <td style={pinEnd(3)} className="sticky z-10 bg-muted px-1 text-center tabular-nums">{formatDuration(durations.length ? durations[Math.floor(durations.length / 2)] : null)}</td>
       </tr></tfoot>
-    </table></div>;
+    </table></div>
+    {scrollable && <p className="border-t px-3 py-1.5 text-xs text-muted-foreground">按住拖动、横向滑动或用 ← → 键查看其他日期，Ctrl/⌘ + 滚轮缩放。</p>}
+  </div>;
+}
+function ZoomControl({ zoom, setZoom }: { zoom: number; setZoom: (update: (z: number) => number) => void }) {
+  return <div role="group" aria-label="日期列缩放" title="放大后可按住拖动或横向滚动查看日期" className="hidden items-center rounded-md border p-0.5 md:inline-flex">
+    <Button size="icon" variant="ghost" className="size-7" aria-label="缩小日期列" disabled={zoom === 0} onClick={() => setZoom(z => z - 1)}><ZoomOut /></Button>
+    <Button size="sm" variant="ghost" className="h-7 min-w-12 px-1.5 tabular-nums" aria-label="重置日期列缩放" disabled={zoom === 0} onClick={() => setZoom(() => 0)}>
+      {zoomSteps[zoom] * 100}%</Button>
+    <Button size="icon" variant="ghost" className="size-7" aria-label="放大日期列" disabled={zoom === zoomSteps.length - 1} onClick={() => setZoom(z => z + 1)}><ZoomIn /></Button>
+  </div>;
 }
 function PeopleCards({ people, members, open }: { people: Person[]; members: Map<string, Member>; open: (id: string) => void }) {
   return <ul className="grid gap-2">{people.map(p => {
@@ -171,6 +285,8 @@ export function WorkloadPage() {
   const people = useMemo(() => data ? sortPeople(data.people.filter(p => matchesQuery(search, p.admin_id, directory.label(p.admin_id))),
     sort.key, sort.direction, metric, directory.label) : [], [data, search, sort.key, sort.direction, metric, directory.known]);
   const [draft, setDraft] = useState(search);
+  const [zoom, setZoomState] = useState(0);
+  const setZoom = useCallback((update: (z: number) => number) => setZoomState(z => Math.min(zoomSteps.length - 1, Math.max(0, update(z)))), []);
   // A failed name lookup only costs the names, so it is a dismissible notice rather than page content.
   useEffect(() => {
     if (!directory.failed) { toast.dismiss(directoryNotice); return; }
@@ -208,6 +324,7 @@ export function WorkloadPage() {
               <Input aria-label="搜索人员" placeholder="搜索姓名或账号" value={draft} className="h-8 ps-9"
                 onChange={e => { setDraft(e.target.value); if (!e.target.value) patch({ q: undefined }); }} />
             </form>
+            <ZoomControl zoom={zoom} setZoom={setZoom} />
           </div>
         </ListToolbar>
       </div>
@@ -217,7 +334,7 @@ export function WorkloadPage() {
         : !people.length ? <ListEmpty title="没有符合搜索的人员" />
         : <>
           <div className="hidden md:block"><MatrixTable days={data.days} people={people} metric={metric} sort={sort} onSort={onSort}
-            label={directory.label} members={directory.known} open={open} selected={selected} /></div>
+            label={directory.label} members={directory.known} open={open} selected={selected} zoom={zoom} setZoom={setZoom} /></div>
           <div className="p-3 md:hidden"><PeopleCards people={people} members={directory.known} open={open} /></div>
         </>}
       <p className="border-t px-3 py-2 text-xs text-muted-foreground">统计范围：审核、创作者、举报、客服、额度发放工单的操作记录；客服逐条回复、活动、提现与结算不在其中。日界线为北京时间。</p>
