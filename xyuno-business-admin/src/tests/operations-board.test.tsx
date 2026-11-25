@@ -99,18 +99,18 @@ test("todo counts link to the same source, queue and status and omit inaccessibl
   }} pending={{ tickets: 4, earnings: 2 }} />));
   const links = () => [...host.querySelectorAll("a")].map(node => [node.textContent, node.getAttribute("href")]);
   expect(links()).toEqual([
-    ["作品发布审核0 ›", "/work-orders?queue=mine&source=publication"],
-    ["创作者申请1 ›", "/work-orders?queue=mine&source=creator"],
-    ["客服工单审核2 ›", "/work-orders?queue=mine&source=support"],
-    ["我可领取0 ›", "/work-orders?queue=available"],
+    ["作品发布审核审核工单0", "/work-orders?queue=mine&source=publication"],
+    ["创作者申请审核工单1", "/work-orders?queue=mine&source=creator"],
+    ["客服工单审核审核工单2", "/work-orders?queue=mine&source=support"],
+    ["我可领取工单队列0", "/work-orders?queue=available"],
   ]);
   await act(async () => [...host.querySelectorAll("button")].find(node => node.textContent === "团队待办")!.click());
   expect(links()).toEqual([
-    ["作品发布审核1 ›", "/work-orders?queue=team&source=publication"],
-    ["创作者申请3 ›", "/work-orders?queue=team&source=creator"],
-    ["客服工单审核3 ›", "/work-orders?queue=team&source=support"],
-    ["客服待处理4 ›", "/tickets?status=open"],
-    ["收益结算2 ›", "/earnings?status=ready"],
-    ["执行异常1 ›", "/work-orders?queue=exception"],
+    ["作品发布审核审核工单1", "/work-orders?queue=team&source=publication"],
+    ["创作者申请审核工单3", "/work-orders?queue=team&source=creator"],
+    ["客服工单审核审核工单3", "/work-orders?queue=team&source=support"],
+    ["客服待处理客服工单4", "/tickets?status=open"],
+    ["收益结算财务管理2", "/earnings?status=ready"],
+    ["执行异常工单队列1", "/work-orders?queue=exception"],
   ]);
 });
