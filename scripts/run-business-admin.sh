@@ -86,9 +86,34 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
+port_conflict=0
 for port in "${ports[@]}"; do
-  if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null; then echo "端口 $port 已在使用；若此前已启动，打开 http://127.0.0.1:$ui/" >&2; exit 1; fi
+  if listeners="$(lsof -nP -iTCP:"$port" -sTCP:LISTEN)"; then
+    printf '端口 %s 已被占用：\n%s\n' "$port" "$listeners" >&2
+    port_conflict=1
+  fi
 done
+if (( port_conflict )); then
+  active_launcher=0
+  for recorded_instance in "$run"/supervisor.*.pid; do
+    [[ -f "$recorded_instance" ]] || continue
+    recorded_pid="${recorded_instance%.pid}"
+    recorded_pid="${recorded_pid##*.}"
+    [[ "$recorded_pid" =~ ^[1-9][0-9]*$ ]] || continue
+    if lsof -w -a -p "$recorded_pid" -d 9 -t "$recorded_instance" >/dev/null; then
+      printf '已确认本启动器的活动记录：PID %s\n' "$recorded_pid" >&2
+      active_launcher=1
+    fi
+  done
+  if (( active_launcher )); then
+    printf '如需停止该启动器管理的服务，可执行：bash "%s/scripts/run-business-admin.sh" stop\n' "$root" >&2
+  else
+    echo '未找到可确认的本启动器活动记录；stop 不会停止独立启动的服务。' >&2
+  fi
+  echo '请核对上述占用进程；独立启动的服务请在原终端按 Ctrl-C，或通过其所属启动器停止，再重试。' >&2
+  echo '端口监听不代表前后端已就绪；本次未启动服务。' >&2
+  exit 1
+fi
 exec 9>"$instance"
 printf '%s\n' "$$" >&9
 if ! pg_ctl -D "$dev/pgdata" status >/dev/null; then
