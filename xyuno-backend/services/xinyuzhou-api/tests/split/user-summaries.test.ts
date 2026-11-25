@@ -101,7 +101,7 @@ test('the account list filters, sorts and pages like the original and exports th
     assert.deepEqual(await ids({sort:'online_ms:desc'}),['b2','b1','b3']);
     assert.deepEqual(await ids({sort:'used_data_bytes:asc'}),['b3','b1','b2']);
     for(const bad of ['name','name:up','secret:asc','name:asc:x']) await assert.rejects(service.list(shop,{sort:bad}),{code:'invalid_sort'});
-    for(const bad of [{status:'gone'},{beta:'maybe'},{sources:'x'}]) await assert.rejects(service.list(shop,bad),{});
+    for(const bad of [{status:'gone'},{beta:'maybe'},{sources:'x'}]) await assert.rejects(service.list(shop,bad));
     // Unknown values stay last in either direction, and a cursor continues through them.
     await service.receive([summary('b5',{created_at:'2026-10-01T00:00:00Z'})]);
     assert.deepEqual((await service.list(shop,{sort:'online_ms:desc'})).items.map(i=>i.account_id).slice(-1),['b5']);

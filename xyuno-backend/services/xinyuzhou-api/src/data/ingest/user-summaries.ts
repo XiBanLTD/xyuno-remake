@@ -15,9 +15,10 @@ const columns = `account_id,tenant_id,upstream_user_id,display_name,status,regis
 const keys: Record<AccountSortField, { sql: string; type: string }> = {
     created_at: { sql: 'created_at', type: 'timestamptz' },
     name: { sql: "coalesce(nullif(display_name,''),account_id)", type: 'text' },
-    online_ms: { sql: 'online_ms', type: 'bigint' },
+    // Qualified so ORDER BY uses the bigint column, not the same-named text output column.
+    online_ms: { sql: 'client_accounts.online_ms', type: 'bigint' },
     last_active_at: { sql: 'last_active_at', type: 'timestamptz' },
-    used_data_bytes: { sql: 'used_data_bytes', type: 'bigint' },
+    used_data_bytes: { sql: 'client_accounts.used_data_bytes', type: 'bigint' },
     is_beta: { sql: 'coalesce(is_beta,false)', type: 'boolean' },
     product_status: { sql: 'status', type: 'text' },
     registration_source: { sql: 'registration_source', type: 'text' },
