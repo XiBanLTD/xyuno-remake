@@ -6,8 +6,12 @@ import assert from 'node:assert/strict';
 import {endpointFixture} from '../helpers/endpoint-fixture.mjs';
 import {localCaseDatabase} from '../helpers/case-split-postgres.js';
 
-test('lost decision before Client execution releases only a proven conflicting intent and accepts legacy slash aliases',async t=>{
- const f=await endpointFixture(t,'command-recovery',{caseArchive:true,createTestDatabase:localCaseDatabase,separateAdminDatabase:true});
+test('a decision lost before reaching Client stays unknown until its owner reconciles, including a trailing-slash route',async t=>{
+ const f=await endpointFixture(t,'command-recovery',{caseArchive:true,createTestDatabase:localCaseDatabase,separateAdminDatabase:true,
+  upstreamHandler(req,res){
+   if(req.url!=='/api/admin-users/tenant-a'||req.headers.authorization!=='Bearer mk-root-fixture')return false;
+   res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({id:'tenant-a',role:'admin',disabled:false}));return true;
+  }});
  const client=f.reviewPeer.origin;let intercept=false;
  const proxy=createServer(async(req,res)=>{
   const chunks=[];for await(const chunk of req)chunks.push(chunk);
@@ -18,18 +22,30 @@ test('lost decision before Client execution releases only a proven conflicting i
  });
  proxy.listen(0,'127.0.0.1');await once(proxy,'listening');t.after(()=>{proxy.closeAllConnections();proxy.close();});
  f.reviewPeer.origin='http://127.0.0.1:'+proxy.address().port;f.reviewPeer.timeoutMs=350;
+ const product=(method,path,body,options={})=>f.call(method,'/admin/v1/product/'+path,body,{actor:'root',...options});
+ const flow=await product('POST','workflows',{tenant_id:'tenant-a',domain:'review',source:'publication',
+   config:{name:'作品发布',reviewers:['tenant-a'],actions:['publish'],reasons:[],checks:[]}},{key:randomUUID()});
+ await product('POST','workflows/'+flow.id+'/publish',{revision:flow.revision});
+ const db=f.adminServer.business.db;
  const submit=async(name)=>{const work=await f.call('POST','/api/v1/works',{kind:'character',name,content:{identity:'角色',opening:'开场'}});return f.call('POST','/api/v1/publications',{work_id:work.id,visibility:'public'});};
- const decision=(id,key,extra={},slash='')=>f.call('POST','/admin/v1/product/reviews/'+id+'/decision'+slash,{status:'approved',age_rating:'general'},
-  {actor:'dealer',key,route:'/admin/v1/product/reviews/:id/decision',...extra});
- const waitStates=async(id)=> (await f.adminServer.business.db.query('SELECT state FROM business_archive.case_decisions WHERE case_id=$1 ORDER BY id',[id])).rows.map(r=>r.state);
- const a=(await submit('冲突回执')).review_id,key=randomUUID();
- intercept=true;await decision(a,key,{status:504,code:'review_result_unknown'});assert.deepEqual(await waitStates(a),['unknown']);
- await f.call('POST','/admin/v1/product/catalog',{name:'同键其他命令',kind:'credits',price:0,config:{credits:1}},{actor:'dealer',key});
- await decision(a,key,{status:409,code:'idempotency_conflict'});assert.deepEqual(await waitStates(a),['refused']);
- await decision(a,randomUUID());assert.deepEqual(await waitStates(a),['refused','applied']);
- const b=(await submit('路径兼容')).review_id,alias=randomUUID();
- intercept=true;await decision(b,alias,{status:504,code:'review_result_unknown'});assert.deepEqual(await waitStates(b),['unknown']);
- await decision(b,alias,{},'/');assert.deepEqual(await waitStates(b),['applied']);
+ const order=async id=>(await db.query("SELECT id,revision,state FROM business_archive.work_orders WHERE domain='review' AND case_id=$1",[id])).rows[0];
+ const waitStates=async(id)=> (await db.query('SELECT state FROM business_archive.case_decisions WHERE case_id=$1 ORDER BY id',[id])).rows.map(r=>r.state);
+ const lose=async id=>{const o=await order(id);intercept=true;
+  const result=await product('POST','work-orders/'+o.id+'/decide',{revision:o.revision,conclusion:'approved',age_rating:'general'},{actor:'dealer'});
+  assert.equal(intercept,false,'the command was sent and dropped');return result;};
+ const a=(await submit('丢失回执')).review_id;
+ assert.equal((await lose(a)).state,'unknown');assert.deepEqual(await waitStates(a),['unknown']);
+ // While the result is unconfirmed, the archive's direct decision route cannot start another decision.
+ await f.call('POST','/admin/v1/product/reviews/'+a+'/decision',{status:'approved',age_rating:'general'},
+  {actor:'dealer',key:randomUUID(),route:'/admin/v1/product/reviews/:id/decision',status:409,code:'case_decision_pending'});
+ let o=await order(a);
+ assert.equal((await product('POST','work-orders/'+o.id+'/reconcile',{revision:o.revision},{actor:'dealer'})).state,'completed');
+ assert.deepEqual(await waitStates(a),['applied']);
+ const b=(await submit('路径兼容')).review_id;
+ assert.equal((await lose(b)).state,'unknown');assert.deepEqual(await waitStates(b),['unknown']);
+ o=await order(b);
+ assert.equal((await product('POST','work-orders/'+o.id+'/reconcile/',{revision:o.revision},{actor:'dealer'})).state,'completed');
+ assert.deepEqual(await waitStates(b),['applied']);
 });
 
 test('user deactivation removes archived reported post text from both stores and an older duplicate cannot restore it',async t=>{
