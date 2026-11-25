@@ -89,6 +89,7 @@ export function dashboardRange(query: DashboardQuery): DashboardRange {
     const from = new Date(query['from'] || '');
     const to = new Date(query['to'] || '');
     requireValue(Number.isFinite(from.getTime()) && Number.isFinite(to.getTime()) && to > from, 'invalid_range', '自定义时间范围无效。');
+    requireValue(to.getTime() - from.getTime() <= 92 * 86400000, 'range_too_large', '自定义时间范围最多92天。');
     return { value, from, to };
 }
 function dashboardFilters(query: DashboardQuery, scope: string | null): DashboardFilters {

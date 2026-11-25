@@ -89,6 +89,8 @@ export function Analytics() {
       +to <= +from
     )
       validation = "请选择有效的起止时间，结束时间须晚于开始时间。";
+    else if (+to - +from > 92 * 86400000)
+      validation = "自定义时间范围最多 92 天，请缩短起止时间。";
     else {
       params.set("from", from.toISOString());
       params.set("to", to.toISOString());

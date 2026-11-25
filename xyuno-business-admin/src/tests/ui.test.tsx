@@ -1286,6 +1286,28 @@ test("推流作品支持本页全选，刷新清空选择并应用最新写权�
   expect(boost().disabled).toBe(true);
 });
 
+test("自定义看板范围超过 92 天时提示且不发请求，恰好 92 天正常读取", async () => {
+  const { createRootRoute, createRouter } = await import("@tanstack/react-router");
+  const { Analytics } = await import("@/live/dashboard");
+  const fetcher = vi.fn(async (_url: unknown) => Response.json({ range: "custom", kpis: {} }));
+  vi.stubGlobal("fetch", fetcher);
+  const open = async (to: string) => {
+    fetcher.mockClear();
+    const testRouter = createRouter({
+      routeTree: createRootRoute({validateSearch: s => s, component: Analytics}),
+      history: createMemoryHistory({initialEntries: ["/?view=overview&range=custom&from=2026-08-01T00:00:00.000Z&to=" + to]}),
+    });
+    await act(async () => root.render(<RouterProvider router={testRouter}/>));
+    await tick();
+  };
+  await open("2026-11-01T00:00:00.001Z");
+  expect(host.textContent).toContain("自定义时间范围最多 92 天");
+  expect(fetcher.mock.calls.some(([url]) => String(url).includes("/dashboard"))).toBe(false);
+  await open("2026-11-01T00:00:00.000Z");
+  expect(host.textContent).not.toContain("自定义时间范围最多 92 天");
+  expect(fetcher.mock.calls.some(([url]) => String(url).includes("/dashboard") && String(url).includes("range=custom"))).toBe(true);
+});
+
 test("客户批量停用仅提交本页选中的正常账号，翻页会清空选择", async () => {
   const { createRootRoute, createRouter } = await import("@tanstack/react-router");
   const { OperationsPage } = await import("@/live/pages");
