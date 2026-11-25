@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { ChipCallouts, DieFloorplan } from "./login-die";
+import { CreatorBots } from "./login-bots";
 
 type Point = readonly [number, number];
 
@@ -23,8 +24,8 @@ function boardTrace(pin: number, trunk: boolean, end: number): Point[] {
   ];
   if (trunk) {
     // Each bend offsets both adjacent segments by one pin pitch.
-    points.push([45 + offset, -325 - bevel], [-9 + offset, -379 - bevel],
-      [-9 + offset, -485 + bevel], [198 + offset, -692 + bevel]);
+    // The trunk stops short of the card column; the bridge routes the rest around the card.
+    points.push([45 + offset, -325 - bevel], [-9 + offset, -379 - bevel], [-9 + offset, -485 + bevel]);
   } else {
     points.push([45 + offset, end]);
   }
@@ -189,8 +190,14 @@ export function LoginCircuit() {
   <g className="login-route-copper" stroke="var(--chip-trace)" strokeOpacity=".8" strokeWidth="1.15" strokeLinejoin="round">
     {traces.map(trace => <g key={trace.id}>
       <use href={`#login-route-${trace.id}`} />
-      <circle cx={trace.x} cy={trace.y} r={trace.trunk ? 3.3 : 2.1} fill="var(--chip-edge)" />
+      <circle cx={trace.x} cy={trace.y} r={trace.trunk ? 3.3 : 2.1} fill="var(--chip-edge)"
+        data-terminal={trace.trunk || undefined} />
     </g>)}
+  </g>
+  {/* Login handoff: packets ride the trunks from their terminals into the package. */}
+  <g className="login-inject" strokeLinecap="round">
+    {lanes.filter(lane => lane.trunk).map((lane, i) =>
+      <use key={lane.id} href={`#login-route-${lane.id}`} style={{ "--i": i } as CSSProperties} />)}
   </g>
   <CircuitSignals>
   <g transform={boardPlane}>
@@ -209,8 +216,10 @@ export function LoginCircuit() {
       <text x="-44" y="46" fontSize="4" letterSpacing=".4" opacity=".75">NPU · 5NM · 2611-A7</text>
     </g>
     <path d="M38 38h8v8" stroke="var(--chip-pin)" strokeWidth=".7" opacity=".6" />
+    <path className="login-chip-charge" d="M-51 -56H55L56 -55V55L55 56H-55L-56 55V-51Z" />
   </g>
   </CircuitSignals>
+  <CreatorBots />
   <ChipCallouts />
 </svg>;
 }

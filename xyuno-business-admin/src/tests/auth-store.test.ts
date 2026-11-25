@@ -27,7 +27,7 @@ test("同时启动仅恢复一次；后端校验通过前不挂载受保护页�
   const first = auth.restore();
   await auth.restore();
   await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(3));
-  expect(auth.store.getState()).toMatchObject({ phase: "checking", profile: {} });
+  expect(auth.store.getState()).toMatchObject({ phase: "checking", entry: "restore", profile: {} });
   expect(fetcher.mock.calls.map(([url, init]) => [url, init.method])).toEqual([
     ["/api/admin-auth/me", "POST"], ["/api/admin-auth/me", "GET"], ["/admin/v1/product/overview", "GET"],
   ]);
@@ -45,13 +45,40 @@ test("运营权限拒绝和网络错误均保持锁定，显式重试复用原�
   const home = vi.fn();
   const auth = createAuthStore(false, home);
   await auth.restore();
-  expect(auth.store.getState()).toMatchObject({ phase: "retry-access", profile: {} });
+  expect(auth.store.getState()).toMatchObject({ phase: "retry-access", accessFailure: "permission", profile: {} });
   await auth.retry();
-  expect(auth.store.getState().phase).toBe("retry-access");
+  expect(auth.store.getState()).toMatchObject({ phase: "retry-access", accessFailure: "service", profile: {} });
   await auth.retry();
   expect(auth.store.getState().phase).toBe("active");
   expect(home).not.toHaveBeenCalled();
   expect(fetcher.mock.calls.filter(([, init]) => init.method === "POST")).toHaveLength(1);
+});
+
+test.each([500, 502, 503])("非 JSON 的 HTTP %s 保持会话待验证，手动重试成功后才准入", async status => {
+  const fetcher = vi.fn().mockResolvedValueOnce(issued()).mockResolvedValueOnce(me())
+    .mockResolvedValueOnce(new Response("proxy unavailable", { status }))
+    .mockResolvedValueOnce(me()).mockResolvedValueOnce(ok());
+  vi.stubGlobal("fetch", fetcher);
+  const auth = createAuthStore(false);
+  await auth.restore();
+  expect(auth.store.getState()).toMatchObject({ phase: "retry-access", accessFailure: "service", session: { token: "ams-example" }, profile: {} });
+  expect(auth.store.getState().error).toContain(`HTTP ${status}`);
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  await auth.retry();
+  expect(auth.store.getState()).toMatchObject({ phase: "active", accessFailure: undefined });
+  expect(fetcher.mock.calls.filter(([, init]) => init.method === "POST")).toHaveLength(1);
+});
+
+test("非 JSON 的 401 仍使会话失效，403 仍按权限拒绝处理", async () => {
+  for (const status of [401, 403]) {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(issued()).mockResolvedValueOnce(me())
+      .mockResolvedValueOnce(new Response("access denied", { status })));
+    const auth = createAuthStore(false);
+    await auth.restore();
+    expect(auth.store.getState()).toMatchObject(status === 401
+      ? { phase: "guest", session: undefined, accessFailure: undefined }
+      : { phase: "retry-access", accessFailure: "permission", session: { token: "ams-example" } });
+  }
 });
 
 test("错误 token 的旧响应不能清除新会话；失效期间返回的准入结果不能重新激活", async () => {
@@ -78,7 +105,7 @@ test("恢复已撤销的会话回登录；签发回执丢失后只核实会话�
   await auth.restore();
   expect(auth.store.getState().phase).toBe("guest");
   await auth.login("password", { username: "reviewer", password: "sample" });
-  expect(auth.store.getState().phase).toBe("retry-restore");
+  expect(auth.store.getState()).toMatchObject({phase:"retry-restore",entry:"login"});
   await auth.retry();
   expect(auth.store.getState().phase).toBe("active");
   expect(home).toHaveBeenCalledTimes(1);

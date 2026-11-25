@@ -1,23 +1,40 @@
+import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { RouteAccess } from "@xinyuzhou/admin-ui/admin";
-import { createContext, useContext, useEffect, useMemo, useState, type CSSProperties, type ReactNode, type FormEvent } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type FormEvent } from "react";
 import { useStore } from "zustand";
+import { toast } from "sonner";
 import { type Row } from "./api";
 import { createAuthStore, type LoginMode } from "./auth-store";
 import { SmsLoginFields, useSmsLogin } from "./sms-login";
-import { LoginScene } from "./login-scene";
+import { LoginScene, type LoginStage } from "./login-scene";
 import { LoginFieldIcon } from "./login-field-icon";
 import { LoginField } from "./login-field";
 import { Button } from "@/components/ui/button";
 import { ThemeSwitch } from "@/components/theme-switch";
 import { demoMode } from "../demo/mode";
+import { SessionRecovery } from "./session-recovery";
 
+const handoffMs = 1900;
+const animateHandoff = () => window.matchMedia("(prefers-reduced-motion: no-preference) and (min-width: 64rem)").matches;
 const legacy = !demoMode && import.meta.env.VITE_ADMIN_AUTH_MODE === "legacy";
 const Context = createContext<{ token: string; profile: Row; loginMethod: string; setProfile: (value: Row) => void; logout: () => void; passwordSaved: () => void }>({ token: "", profile: {}, loginMethod: "", setProfile: () => {}, logout: () => {}, passwordSaved: () => {} });
 export const useAdmin = () => useContext(Context);
 
 export function AdminSession({ children, onAuthenticated }: { children: ReactNode; onAuthenticated?: () => void }) {
   const [auth] = useState(() => createAuthStore(legacy, onAuthenticated));
-  const { phase, session, profile, loginMethod, error } = useStore(auth.store);
+  const { entry, phase, session, profile, loginMethod, error, accessFailure } = useStore(auth.store);
+  useEffect(() => {
+    if (phase === "guest" && error) toast.error(error, { id: "business-login-error" });
+    else toast.dismiss("business-login-error");
+  }, [phase, error]);
+  useEffect(() => {
+    if (error && (phase === "retry-restore" || phase === "retry-access" || phase === "retry-logout")) {
+      const message = phase === "retry-logout" ? "退出结果尚未确认，请重试退出。"
+        : phase === "retry-restore" && entry === "login" ? "登录结果尚未确认，请核实当前会话。"
+        : accessFailure === "permission" ? "请确认当前账号的运营权限。" : "连接尚未恢复，可稍后重试。";
+      toast.error(message, { id: "business-session-recovery" });
+    } else toast.dismiss("business-session-recovery");
+  }, [entry, phase, error, accessFailure]);
   const [mode, setMode] = useState<LoginMode>(legacy ? "token" : "password");
   const [notice, setNotice] = useState("");
   const [slide, setSlide] = useState(0);
@@ -29,12 +46,50 @@ export function AdminSession({ children, onAuthenticated }: { children: ReactNod
     const timer = window.setTimeout(() => setSettling(false), 650);
     return () => window.clearTimeout(timer);
   }, [slideComplete]);
+  // An unfinished drag eases the thumb back to the start. The native thumb cannot be transitioned
+  // in CSS, so the value itself is animated and the bar follows it frame by frame.
+  const slider = useRef<HTMLInputElement>(null);
+  const returnFrame = useRef(0);
+  const [returning, setReturning] = useState(false);
+  function stopReturn() {
+    cancelAnimationFrame(returnFrame.current);
+    setReturning(false);
+  }
+  function releaseSlide() {
+    const from = slider.current?.valueAsNumber ?? 0;
+    if (from <= 0 || from >= 100) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { setSlide(0); return; }
+    const start = performance.now();
+    const duration = 180 + from * 2.2;
+    setReturning(true);
+    const step = (now: number) => {
+      const progress = Math.min(1, (now - start) / duration);
+      setSlide(from * (1 - progress) ** 3);
+      if (progress < 1) returnFrame.current = requestAnimationFrame(step);
+      else setReturning(false);
+    };
+    returnFrame.current = requestAnimationFrame(step);
+  }
+  useEffect(() => () => cancelAnimationFrame(returnFrame.current), []);
   const [visible, setVisible] = useState(false);
   const [missingUsername, setMissingUsername] = useState(false);
   const [missingSecret, setMissingSecret] = useState(false);
   const busy = phase === "signing-in" || phase === "checking" || phase === "signing-out" || phase === "restoring" || phase === "initial";
   const showLoginFields = phase === "guest" || phase === "signing-in";
   const sms = useSmsLogin(mode === "sms" && showLoginFields);
+  // After a fresh login the confirmed session is shown flowing into the chip before the app opens.
+  // Restored sessions, narrow screens and reduced motion go straight in.
+  const [landed, setLanded] = useState<string>();
+  const handoff = phase === "active" && entry === "login" && !!session && landed !== session.token && animateHandoff();
+  useEffect(() => {
+    if (!handoff || !session) return;
+    const timer = window.setTimeout(() => setLanded(session.token), handoffMs);
+    return () => window.clearTimeout(timer);
+  }, [handoff, session]);
+  const stage: LoginStage | undefined = handoff ? "handoff" : entry === "login" && (phase === "signing-in" || phase === "checking") ? "sending" : undefined;
+  // Keep the filled card in place while the login is in flight so the bridge still lands on its rows.
+  const fieldsVisible = showLoginFields || stage !== undefined;
+  const locked = busy || handoff;
   function changeMode(value: LoginMode) {
     if (value === mode || busy || sms.sending) return;
     setMode(value);
@@ -113,7 +168,20 @@ export function AdminSession({ children, onAuthenticated }: { children: ReactNod
     setVisible(false);
     await auth.login(mode, credentials);
   }
-  const login = <LoginScene>
+  const feedback = <>
+    {notice && <p role="status" className="text-sm">{notice}</p>}
+    {(phase === "initial" || phase === "restoring" || (phase === "checking" && entry === "restore")) && <DeferredLoading><p role="status">正在恢复管理会话…</p></DeferredLoading>}
+    {(showLoginFields || stage || phase === "retry-access" || phase === "retry-restore") &&
+      <Button aria-live="polite" data-bridge="submit" disabled={locked || (showLoginFields && ((mode === "password" && slide !== 100) || (mode === "sms" && !sms.credentials)))}>
+        {handoff ? "登录成功，正在进入…" : busy ? "正在登录…" : phase === "retry-restore" ? "核实当前会话" : phase === "retry-access" ? (accessFailure === "permission" ? "重新验证运营权限" : "重试连接") : "登录"}
+      </Button>}
+    {(phase === "retry-access" || phase === "retry-logout" || phase === "signing-out") &&
+      <Button type="button" variant="outline" disabled={busy} onClick={actions.logout}>退出并切换账号</Button>}
+  </>;
+  const recovery = (phase === "initial" || phase === "restoring" || phase === "checking" || phase === "retry-access" || phase === "retry-restore" || phase === "retry-logout" || phase === "signing-out") &&
+    <SessionRecovery phase={phase} permissionDenied={accessFailure === "permission"} hasSession={!!session}
+      onRetry={() => { void auth.retry(); }} onLogout={actions.logout} />;
+  const login = <LoginScene stage={stage}>
     <header className="login-brand px-4 pt-4 sm:px-6 sm:pt-6">
       <p className="text-xl font-semibold tracking-tight">XB · 芯伴</p>
       <div className="absolute end-4 top-3 z-10 sm:end-6 sm:top-5"><ThemeSwitch /></div>
@@ -130,7 +198,7 @@ export function AdminSession({ children, onAuthenticated }: { children: ReactNod
           </h1>
           <p className="text-sm tracking-wide text-muted-foreground">连接每一份创意</p>
         </header>
-        {showLoginFields && <>
+        {fieldsVisible && <>
           {demoMode && <div className="rounded-md border bg-muted/40 p-3 text-xs leading-6">
             <strong className="block">本机业务管理演示</strong>
             {mode === "password" ? "用户名 demo · 密码 DemoAdmin123!" :
@@ -138,20 +206,20 @@ export function AdminSession({ children, onAuthenticated }: { children: ReactNod
           </div>}
           {!legacy && <div role="group" aria-label="登录方式" className="grid grid-cols-3 border-b border-border">
             {([["password", "密码登录"], ["sms", "手机号验证码"], ["token", "Token 登录"]] as const).map(([value, label]) =>
-              <button key={value} type="button" disabled={busy || sms.sending} aria-pressed={mode === value}
+              <button key={value} type="button" disabled={locked || sms.sending} aria-pressed={mode === value}
                 className="relative cursor-pointer py-3 text-center text-sm text-muted-foreground hover:text-foreground focus-visible:outline-ring aria-pressed:font-semibold aria-pressed:text-primary aria-pressed:after:absolute aria-pressed:after:inset-x-3 aria-pressed:after:-bottom-px aria-pressed:after:h-0.5 aria-pressed:after:rounded-full aria-pressed:after:bg-primary disabled:cursor-default"
                 onClick={() => changeMode(value)}>{label}</button>)}
           </div>}
-          {mode === "sms" ? <SmsLoginFields sms={sms} busy={busy} /> :
-          <fieldset key={mode} disabled={busy} className="grid gap-4 text-sm">
+          {mode === "sms" ? <SmsLoginFields sms={sms} busy={locked} /> :
+          <fieldset key={mode} disabled={locked} className="grid gap-4 text-sm">
             {mode === "password" && <div className="grid gap-2">
-              <LoginField id="login-username" label="用户名或手机号" icon="user" name="username" autoComplete="username" required
+              <LoginField id="login-username" label="用户名或手机号" icon="user" name="username" autoComplete="username" required data-bridge="account"
                 onChange={event => { setSlide(0); if (event.target.value.trim()) setMissingUsername(false); }}
                 aria-invalid={missingUsername || undefined} aria-describedby={missingUsername ? "username-error" : undefined} />
               {missingUsername && <p id="username-error" className="text-destructive" role="alert">请输入用户名或手机号</p>}
             </div>}
             <div className="grid gap-2">
-              <LoginField id="login-secret" label={secretLabel} icon="lock" name="secret" type={visible ? "text" : "password"}
+              <LoginField id="login-secret" label={secretLabel} icon="lock" name="secret" data-bridge="secret" type={visible ? "text" : "password"}
                 autoComplete={mode === "password" ? "current-password" : "off"} required className="pe-12 [&::-ms-reveal]:hidden"
                 onChange={event => { setSlide(0); if (mode === "token" ? event.target.value.trim() : event.target.value) setMissingSecret(false); }}
                 aria-invalid={missingSecret || undefined} aria-describedby={missingSecret ? "secret-error" : undefined}
@@ -162,37 +230,36 @@ export function AdminSession({ children, onAuthenticated }: { children: ReactNod
                 </button>} />
               {missingSecret && <p id="secret-error" className="text-destructive" role="alert">请输入{secretLabel}</p>}
             </div>
-            {mode === "password" && <div className="login-confirm" data-complete={slideComplete} data-settling={slideComplete && settling}
-              data-moved={slide > 0} style={{ "--slide": slide / 100 } as CSSProperties}>
+            {mode === "password" && <div className="login-confirm" data-bridge="verify" data-complete={slideComplete} data-settling={slideComplete && settling}
+              data-moved={slide > 0} data-returning={returning} style={{ "--slide": slide / 100 } as CSSProperties}>
               <span className="login-confirm-fill" aria-hidden="true"><span className="login-confirm-bar" /></span>
               <span className="login-confirm-label" aria-hidden="true">
                 {slide === 100 ? <span className="flex items-center gap-1.5"><LoginFieldIcon name="check" className="login-confirm-check size-4" />验证通过</span> :
                   <span className="login-confirm-hint">向右滑动以确认<span className="login-confirm-chevrons">›››</span></span>}
               </span>
-              <input id="login-slide" type="range" min={0} max={100} step="any" value={slide}
+              <input ref={slider} id="login-slide" type="range" min={0} max={100} step="any" value={slide}
                 aria-label="滑动确认登录" aria-valuetext={slide === 100 ? "已确认" : `${Math.round(slide)}%`}
                 className="login-confirm-slider"
                 onChange={event => setSlide(event.currentTarget.valueAsNumber)}
                 onKeyDown={event => {
+                  stopReturn();
                   const next = { ArrowRight: slide + 10, ArrowUp: slide + 10, ArrowLeft: slide - 10, ArrowDown: slide - 10, Home: 0, End: 100 };
                   if (!Object.hasOwn(next, event.key)) return;
                   event.preventDefault();
                   setSlide(Math.max(0, Math.min(100, next[event.key as keyof typeof next])));
                 }}
-                onPointerUp={event => { if (event.currentTarget.valueAsNumber < 100) setSlide(0); }}
-                onPointerCancel={() => setSlide(0)} />
+                onPointerDown={() => {
+                  stopReturn();
+                  // Listen on window so releasing outside the track still springs back.
+                  const done = new AbortController();
+                  const release = () => { done.abort(); releaseSlide(); };
+                  window.addEventListener("pointerup", release, { signal: done.signal });
+                  window.addEventListener("pointercancel", release, { signal: done.signal });
+                }} />
             </div>}
           </fieldset>}
         </>}
-        {notice && <p role="status" className="text-sm">{notice}</p>}
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        {(phase === "initial" || phase === "restoring") && <p role="status">正在恢复管理会话…</p>}
-        {(showLoginFields || phase === "checking" || phase === "retry-access" || phase === "retry-restore") &&
-          <Button aria-live="polite" disabled={busy || (showLoginFields && ((mode === "password" && slide !== 100) || (mode === "sms" && !sms.credentials)))}>
-            {busy ? "正在登录…" : phase === "retry-restore" ? "核实当前会话" : phase === "retry-access" ? "重新验证运营权限" : "登录"}
-          </Button>}
-        {(phase === "retry-access" || phase === "retry-logout" || phase === "signing-out") &&
-          <Button type="button" variant="outline" disabled={busy} onClick={actions.logout}>退出并切换账号</Button>}
+        {feedback}
         {showLoginFields && legacy && <p className="text-xs text-muted-foreground">旧版管理口令仅在当前页面有效，刷新后需重新登录。</p>}
       </form>
     </main>
@@ -200,7 +267,7 @@ export function AdminSession({ children, onAuthenticated }: { children: ReactNod
       芯宇宙 · Business Administration
     </footer>
   </LoginScene>;
-  return <RouteAccess allowed={phase === "active"} fallback={login}>
+  return <RouteAccess allowed={phase === "active" && !handoff} fallback={entry === "restore" && phase !== "guest" ? recovery : login}>
     <Context.Provider value={{ ...actions, profile, loginMethod }}><div key={actions.token}>{children}</div></Context.Provider>
   </RouteAccess>;
 }

@@ -1,0 +1,78 @@
+/* The chip's trunks continue to the card and land on form rows.
+   A lane lights while its row is focused and stays half-lit once the row is filled. */
+.login-bridge {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: .77;
+}
+.login-bridge [data-state] { --lane-on: 0; }
+.login-bridge [data-state="ready"] { --lane-on: .5; }
+.login-bridge [data-state="active"] { --lane-on: 1; }
+.login-bridge-copper { stroke: var(--chip-trace); stroke-opacity: .8; stroke-width: 1.15; stroke-linejoin: round; }
+.login-bridge-signal {
+  stroke: var(--chip-signal);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  opacity: var(--lane-on);
+  transition: opacity .25s;
+}
+.login-bridge-pad {
+  fill: color-mix(in srgb, var(--chip-signal) calc(var(--lane-on) * 100%), var(--chip-side));
+  stroke: var(--chip-edge);
+}
+
+/* While the server checks the credentials, every lane holds a steady half-lit charge. */
+.login-scene[data-stage] .login-bridge [data-state] { --lane-on: .5; }
+
+/* Handoff (1.9s): the confirmed login leaves the card along each lane (0-0.8s), rides the chip's
+   trunks into the package (0.6-1.3s), charges the die (1.2-1.6s), then the scene fades to the app. */
+.login-inject use, .login-chip-charge { opacity: 0; }
+.login-inject use { stroke: var(--chip-signal); stroke-width: 2.6; stroke-dasharray: 26 400; }
+.login-chip-charge { fill: none; stroke: var(--chip-signal); stroke-width: 1.6; }
+@media (prefers-reduced-motion: no-preference) {
+  .login-scene[data-stage="handoff"] {
+    .login-bridge-signal {
+      stroke-width: 2.4;
+      stroke-dasharray: 16 200;
+      animation: login-handoff-bridge .7s cubic-bezier(.5, 0, .9, .6) calc(var(--i) * 60ms) both;
+    }
+    .login-bridge-pad { fill: var(--chip-signal); }
+    .login-inject use { animation: login-handoff-trunk .65s cubic-bezier(.2, .4, .6, 1) calc(.6s + var(--i) * 60ms) both; }
+    .login-chip-charge { animation: login-handoff-charge .55s ease-out 1.2s both; }
+    .login-die-core { animation: login-handoff-core .5s steps(1, end) calc(1.2s + var(--core) * 70ms) both; }
+    .login-panel > form button[data-bridge="submit"]:disabled {
+      opacity: 1;
+      color: var(--primary-foreground);
+      background-color: var(--primary);
+    }
+    animation: login-handoff-exit .35s ease-in 1.55s both;
+  }
+}
+/* Paths run chip → card, so the packet starts at the far end and travels back to the start. */
+/* Packets stay hidden through their start delay and only appear once they move. */
+@keyframes login-handoff-bridge {
+  0% { opacity: 0; stroke-dashoffset: -84; }
+  6%, 100% { opacity: 1; }
+  100% { stroke-dashoffset: 16; }
+}
+@keyframes login-handoff-trunk {
+  0% { opacity: 0; stroke-dashoffset: -294; }
+  6%, 90% { opacity: 1; }
+  100% { opacity: 0; stroke-dashoffset: 26; }
+}
+@keyframes login-handoff-charge {
+  0% { opacity: 0; }
+  30% { opacity: 1; }
+  100% { opacity: .5; }
+}
+@keyframes login-handoff-core {
+  from { opacity: .07; }
+  to { opacity: .7; }
+}
+@keyframes login-handoff-exit {
+  to { opacity: 0; }
+}

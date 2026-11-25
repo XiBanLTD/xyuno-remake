@@ -80,9 +80,9 @@ export function useSmsLogin(active: boolean) {
 
 export function SmsLoginFields({ sms, busy }: { sms: ReturnType<typeof useSmsLogin>; busy: boolean }) {
   return <fieldset disabled={!sms.enabled || busy || sms.sending} aria-describedby="sms-status" className="grid gap-4 text-sm">
-    <LoginField id="login-phone" label="手机号" icon="smartphone" type="tel" autoComplete="tel"
+    <LoginField id="login-phone" label="手机号" icon="smartphone" type="tel" data-bridge="phone" autoComplete="tel"
       value={sms.phone} onChange={e => sms.changePhone(e.target.value)} />
-    <LoginField id="login-code" label="验证码" icon="otp" inputMode="numeric" autoComplete="one-time-code"
+    <LoginField id="login-code" label="验证码" icon="otp" data-bridge="code" inputMode="numeric" autoComplete="one-time-code"
       maxLength={6} value={sms.code} onChange={e => sms.setCode(e.target.value)} className="pe-28"
       action={<Button type="button" variant="ghost" size="sm" className="absolute end-1.5 top-1/2 -translate-y-1/2 text-primary"
         disabled={!sms.enabled || sms.sending || sms.seconds > 0} onClick={sms.send}>

@@ -109,9 +109,25 @@ test("密码登录须滑到终点，凭据变更、切换方式或登录失败�
   const submit = () => act(async () => { host.querySelector("form")!.requestSubmit(); });
   await setLoginInput(host.querySelector("#login-username")!, "alice");
   await setLoginInput(host.querySelector("#login-secret")!, "password");
+  // An unfinished drag released anywhere eases back to the start frame by frame.
+  const frames: FrameRequestCallback[] = [];
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => frames.push(callback));
+  vi.stubGlobal("cancelAnimationFrame", () => {});
+  const now = performance.now();
+  vi.spyOn(performance, "now").mockReturnValue(now);
+  await act(async () => { slider().dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })); });
   await setLoginInput(slider(), "70");
-  await act(async () => { slider().dispatchEvent(new MouseEvent("pointerup", { bubbles: true })); });
+  await act(async () => { window.dispatchEvent(new MouseEvent("pointerup")); });
+  await act(async () => { frames.shift()!(now + 100); });
+  const midway = Number(slider().value);
+  expect(midway).toBeGreaterThan(0);
+  expect(midway).toBeLessThan(70);
+  expect(host.querySelector(".login-confirm")!.getAttribute("data-returning")).toBe("true");
+  await act(async () => { frames.shift()!(now + 1000); });
   expect(slider().value).toBe("0");
+  expect(frames).toHaveLength(0);
+  expect(host.querySelector(".login-confirm")!.getAttribute("data-returning")).toBe("false");
   expect(login().disabled).toBe(true);
   await submit();
   expect(fetcher).not.toHaveBeenCalled();
@@ -195,7 +211,111 @@ test("刷新清理旧管理口令，密码原样兑换后校验运营权限", as
   expect(host.textContent).toBe("运营首页");
   expect(localStorage.getItem(key)).toBeNull();
 });
+test("刷新恢复会话使用稳定状态页，完整校验前不显示登录背景或受保护页面", async () => {
+  let restored!: (session: {token:string;expires:number}) => void;
+  let admitted!: (response:Response) => void;
+  vi.mocked(adminAuth.restoreSession).mockImplementation(() => new Promise(resolve => { restored=resolve; }));
+  const fetcher=vi.fn(async (url:string) => url.endsWith("/overview")
+    ? new Promise<Response>(resolve => { admitted=resolve; }) : Response.json({}));
+  vi.stubGlobal("fetch",fetcher);
+  const onAuthenticated=vi.fn();
+  await act(async () => root.render(<AdminSession onAuthenticated={onAuthenticated}>受保护运营页</AdminSession>));
+  expect(host.querySelector('[aria-label="恢复管理会话"]')).toBeTruthy();
+  expect(host.querySelector(".login-scene")).toBeNull();
+  expect(host.textContent).not.toContain("正在登录");
+  expect(host.textContent).not.toContain("受保护运营页");
+  await act(async () => { await new Promise(resolve=>setTimeout(resolve,270)); });
+  expect(host.querySelector('.session-recovery-anchor[data-busy="true"]')).toBeTruthy();
+  expect(host.querySelector<HTMLButtonElement>('.session-recovery-actions button')!.disabled).toBe(true);
+  expect(host.textContent).toContain("正在恢复管理会话");
+  await act(async () => restored({token:"ams-restored",expires:Date.now()+60_000}));
+  expect(fetcher.mock.calls.map(([url])=>url)).toEqual(["/api/admin-auth/me","/admin/v1/product/overview"]);
+  expect(host.querySelector(".login-scene")).toBeNull();
+  expect(host.textContent).not.toContain("正在登录");
+  expect(host.textContent).not.toContain("受保护运营页");
+  await act(async () => admitted(Response.json({})));
+  expect(host.textContent).toBe("受保护运营页");
+  expect(onAuthenticated).not.toHaveBeenCalled();
+});
+test("恢复时运营权限被拒绝仍锁定页面，并在应用加载界面保留重试和退出", async () => {
+  vi.mocked(adminAuth.restoreSession).mockResolvedValue({token:"ams-restored",expires:Date.now()+60_000});
+  let attempts=0;
+  vi.stubGlobal("fetch",vi.fn(async (url:string)=> url.endsWith("/overview") && ++attempts===1
+    ? Response.json({}, {status:403}) : Response.json({})));
+  await act(async () => root.render(<AdminSession>受保护运营页</AdminSession>));
+  expect(host.querySelector(".login-scene")).toBeNull();
+  expect(host.textContent).toContain("运营权限待确认");
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(host.textContent).toContain("重新验证运营权限");
+  expect(host.textContent).toContain("退出并切换账号");
+  expect(host.textContent).not.toContain("受保护运营页");
+  await click("重新验证运营权限");
+  expect(host.textContent).toBe("受保护运营页");
+});
+test("代理临时不可用显示连接状态页，手动重试期间保持布局与锁定且不重复登录", async () => {
+  vi.mocked(adminAuth.restoreSession).mockResolvedValue({token:"ams-restored",expires:Date.now()+60_000});
+  let finish!: (response: Response) => void;
+  const fetcher = vi.fn().mockResolvedValueOnce(Response.json({}))
+    .mockResolvedValueOnce(new Response("proxy unavailable", { status: 500 }))
+    .mockImplementationOnce(() => new Promise<Response>(resolve => { finish = resolve; }))
+    .mockResolvedValueOnce(Response.json({}));
+  vi.stubGlobal("fetch", fetcher);
+  await act(async () => root.render(<AdminSession>受保护运营页</AdminSession>));
+  expect(host.querySelector("h1")?.textContent).toBe("暂时无法连接管理服务");
+  expect(host.textContent).not.toContain("HTTP 500");
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(host.textContent).toContain("验证通过后将返回当前页面");
+  expect(host.textContent).not.toContain("重新验证运营权限");
+  expect(host.textContent).not.toContain("受保护运营页");
+  expect(host.querySelector(".login-scene")).toBeNull();
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  await click("重试连接");
+  expect(host.textContent).not.toContain("受保护运营页");
+  expect(host.textContent).toContain("正在验证会话");
+  expect(host.querySelectorAll(".session-recovery-actions button")).toHaveLength(2);
+  expect([...host.querySelectorAll<HTMLButtonElement>(".session-recovery-actions button")].every(button => button.disabled)).toBe(true);
+  await act(async () => finish(Response.json({})));
+  expect(host.textContent).toBe("受保护运营页");
+  expect(adminAuth.restoreSession).toHaveBeenCalledTimes(1);
+  expect(fetcher.mock.calls.every(([, init]) => init.method === "GET")).toBe(true);
+});
+test("恢复失败支持原有核实操作，无会话或会话失效仍回正常登录界面", async () => {
+  const { toast } = await import("sonner");
+  const notification = vi.spyOn(toast, "error");
+  vi.mocked(adminAuth.restoreSession).mockRejectedValueOnce(new Error("恢复服务不可用"))
+    .mockResolvedValue({token:"ams-expired",expires:Date.now()+60_000});
+  vi.stubGlobal("fetch",vi.fn(async()=>Response.json({}, {status:401})));
+  await act(async () => root.render(<AdminSession>受保护运营页</AdminSession>));
+  expect(host.querySelector(".login-scene")).toBeNull();
+  expect(host.textContent).not.toContain("恢复服务不可用");
+  expect(host.textContent).toContain("管理会话等待恢复");
+  expect(notification).toHaveBeenCalledWith("连接尚未恢复，可稍后重试。", { id: "business-session-recovery" });
+  await click("核实当前会话");
+  expect(host.querySelector(".login-scene")).toBeTruthy();
+  expect(host.querySelector('[name="secret"]')).toBeTruthy();
+  expect(notification).toHaveBeenCalledWith("会话已失效，请重新登录。", { id: "business-login-error" });
+  notification.mockRestore();
+  expect(host.textContent).not.toContain("受保护运营页");
+});
+test("每次恢复重试失败都使用一条短通知，正文不显示服务原始错误", async () => {
+  const { toast } = await import("sonner");
+  const notification = vi.spyOn(toast, "error");
+  vi.mocked(adminAuth.restoreSession).mockRejectedValue(new Error("服务暂时无法处理请求，请稍后重试。"));
+  await act(async () => root.render(<AdminSession>受保护运营页</AdminSession>));
+  expect(notification).toHaveBeenCalledTimes(1);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await click("核实当前会话");
+    expect(notification).toHaveBeenCalledTimes(attempt + 2);
+    expect(host.textContent).not.toContain("服务暂时无法处理请求");
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(host.querySelectorAll(".session-recovery-actions button")).toHaveLength(1);
+  }
+  expect(notification).toHaveBeenLastCalledWith("连接尚未恢复，可稍后重试。", { id: "business-session-recovery" });
+  notification.mockRestore();
+});
 test("Token 登录遇到 403 保留退出入口，退出结果未知时支持重试", async () => {
+  const { toast } = await import("sonner");
+  const notification = vi.spyOn(toast, "error");
   let logouts = 0;
   let finishCheck!: (response: Response) => void;
   const check = new Promise<Response>(resolve => { finishCheck = resolve; });
@@ -221,15 +341,17 @@ test("Token 登录遇到 403 保留退出入口，退出结果未知时支持重
   expect(host.textContent).not.toContain("退出并切换账号");
   expect(host.textContent).not.toContain("运营首页");
   await act(async () => finishCheck(Response.json({error:{message:"无权访问"}}, {status:403})));
-  expect(host.textContent).toContain("403 · 此账号没有运营管理权限。");
+  expect(host.textContent).not.toContain("403 · 此账号没有运营管理权限。");
+  expect(notification).toHaveBeenCalledWith("请确认当前账号的运营权限。", { id: "business-session-recovery" });
   expect(host.textContent).toContain("重新验证运营权限");
   expect(host.textContent).not.toContain("运营首页");
   await click("退出并切换账号");
-  expect(host.textContent).toContain("退出结果尚未确认");
+  expect(notification).toHaveBeenCalledWith("退出结果尚未确认，请重试退出。", { id: "business-session-recovery" });
   expect(host.textContent).not.toContain("重新验证运营权限");
   await click("退出并切换账号");
   expect(host.querySelector<HTMLInputElement>('[name="secret"]')?.value).toBe("");
   expect(logouts).toBe(2);
+  notification.mockRestore();
 });
 function Harness({ busy = false }: { busy?: boolean }) {
   const [open, setOpen] = useState(true);

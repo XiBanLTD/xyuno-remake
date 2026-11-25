@@ -55,19 +55,20 @@
   mask-image: radial-gradient(ellipse at 36% 37%, black, transparent 70%);
 }
 
+.login-circuit, .login-bridge {
+  --chip-face-highlight: #6a7581;
+  --chip-face: #525c68;
+  --chip-face-shadow: #3f4853;
+  --chip-edge: #8a95a1;
+  --chip-pin: #c3cad2;
+  --chip-side: #1e242b;
+  --chip-base: #434c56;
+  --chip-clearance: #14181d;
+  --chip-trace: #6f7d8b;
+  --chip-signal: #6fe0ab;
+  --chip-return: #3fb984;
+}
 .login-circuit {
-  --chip-face-highlight: #6b7f89;
-  --chip-face: #536771;
-  --chip-face-shadow: #40535d;
-  --chip-edge: #8b9e9f;
-  --chip-pin: #c4ced0;
-  --chip-side: #202b30;
-  --chip-base: #44535a;
-  --chip-clearance: #161e20;
-  --chip-trace: #749892;
-  --chip-signal: #8cf3c2;
-  --chip-return: #53d6b2;
-
   position: absolute;
   inset: 0;
   overflow: hidden;
@@ -177,7 +178,9 @@
   }
 
   .login-art {
-    mask-image: linear-gradient(90deg, transparent, black 7% 86%, transparent);
+    /* Unclipped so the trunks reach their terminals past the column, where the bridge takes over. */
+    mask-image: none;
+    overflow: visible;
   }
 
   .login-art::before {
@@ -187,6 +190,7 @@
   .login-circuit {
     opacity: .77;
     mask-image: none;
+    overflow: visible;
   }
 
   .login-circuit > svg {
@@ -194,6 +198,14 @@
     width: min(94%, 105svh);
     overflow: visible;
   }
+}
+/* Wider screens leave room between the chip's trunk terminals and the card, so the chip grows there.
+   Shifting it left keeps the terminals at least ~20px clear of the card for the bridge. */
+@media (min-width: 80rem) {
+  .login-circuit > svg { width: min(106%, 118svh); transform: translate(-62%, -38%); }
+}
+@media (min-width: 90rem) {
+  .login-circuit > svg { width: min(112%, 125svh); transform: translate(-64%, -38%); }
 }
 
 .login-confirm {
@@ -250,7 +262,8 @@
 @media (prefers-reduced-motion: no-preference) {
   /* Spring back on release; follow the pointer exactly while dragging. */
   .login-confirm-bar { transition: width .28s cubic-bezier(.3, .7, .2, 1), opacity .2s, background-color .3s; }
-  .login-confirm:active .login-confirm-bar { transition: background-color .3s; }
+  .login-confirm:active .login-confirm-bar,
+  .login-confirm[data-returning="true"] .login-confirm-bar { transition: background-color .3s; }
   .login-confirm-chevrons { animation: login-confirm-sweep 1.6s ease-in-out infinite; }
   .login-confirm-check path {
     stroke-dasharray: 1;
@@ -368,13 +381,8 @@
     background-color: var(--muted);
     border-color: var(--border);
   }
-  .login-panel > form > button[aria-live]:disabled {
-    background-color: #e2e5e9;
-    color: #57616d;
-    opacity: 1;
-  }
 
-  .login-circuit {
+  .login-circuit, .login-bridge {
     --chip-face-highlight: #e3e7e9;
     --chip-face: #d8dee1;
     --chip-face-shadow: #c5cdd1;
@@ -436,37 +444,16 @@
 @keyframes login-callout-in {
   from { opacity: 0; }
 }
-/* Behind the card: a lit grid, a halo and a slow radar sweep tie the panel into the board. */
+/* Behind the card: a faint board grid. */
 .login-panel { position: relative; }
-.login-panel::before,
-.login-panel::after {
+.login-panel::before {
   content: "";
   position: absolute;
+  inset: 0;
   z-index: -1;
   pointer-events: none;
-}
-.login-panel::before {
-  inset: 0;
   background:
-    radial-gradient(closest-side, color-mix(in srgb, var(--primary) 16%, transparent), transparent),
-    linear-gradient(color-mix(in srgb, var(--primary) 9%, transparent) 1px, transparent 1px) 0 0 / 32px 32px,
-    linear-gradient(90deg, color-mix(in srgb, var(--primary) 9%, transparent) 1px, transparent 1px) 0 0 / 32px 32px;
+    linear-gradient(color-mix(in srgb, var(--foreground) 5%, transparent) 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(90deg, color-mix(in srgb, var(--foreground) 5%, transparent) 1px, transparent 1px) 0 0 / 32px 32px;
   mask-image: radial-gradient(ellipse 60% 55% at 50% 50%, black 30%, transparent 75%);
 }
-.login-panel::after {
-  width: min(52rem, 120%);
-  aspect-ratio: 1;
-  left: 50%;
-  top: 50%;
-  translate: -50% -50%;
-  border-radius: 50%;
-  background:
-    conic-gradient(from var(--sweep, 0deg), transparent 0 78%, color-mix(in srgb, var(--primary) 22%, transparent) 100%),
-    repeating-radial-gradient(circle, transparent 0 79px, color-mix(in srgb, var(--primary) 14%, transparent) 79px 80px);
-  mask-image: radial-gradient(circle, transparent 22%, black 40%, transparent 70%);
-}
-@property --sweep { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
-@media (prefers-reduced-motion: no-preference) {
-  .login-panel::after { animation: login-sweep 14s linear infinite; }
-}
-@keyframes login-sweep { to { --sweep: 360deg; } }

@@ -4,7 +4,7 @@ import { authRequest, readSession, restoreSession } from "./admin-auth";
 
 type Session = { token: string; expires?: number; demoSessionId?: string };
 type Phase = "initial" | "restoring" | "guest" | "signing-in" | "checking" | "retry-restore" | "retry-access" | "active" | "signing-out" | "retry-logout";
-type State = { phase: Phase; session?: Session; profile: Row; loginMethod: string; error: string };
+type State = { entry: "restore" | "login"; phase: Phase; session?: Session; profile: Row; loginMethod: string; error: string; accessFailure?: "permission" | "service" };
 export type LoginMode = "password" | "token" | "sms";
 
 // A failed logout must still lock this tab after a refresh. This marker contains no credential.
@@ -20,13 +20,12 @@ function clearLogoutMarker() {
   catch { return "浏览器限制了存储访问，无法清理本标签页的退出标记。"; }
 }
 
-const empty = { session: undefined, profile: {}, loginMethod: "", error: "" };
+const empty = { entry: "restore" as const, session: undefined, profile: {}, loginMethod: "", error: "", accessFailure: undefined };
 
 export function createAuthStore(legacy: boolean, onLogin?: () => void) {
   const store = createStore<State>(() => ({ ...empty, phase: legacy ? "guest" : "initial" }));
   const { getState, setState } = store;
   let generation = 0;
-  let newLogin = false;
 
   function guest(error = "") {
     generation++;
@@ -38,19 +37,20 @@ export function createAuthStore(legacy: boolean, onLogin?: () => void) {
   }
 
   async function admit(session: Session, attempt: number) {
-    setState({ phase: "checking", session, error: "" });
+    setState({ phase: "checking", session, error: "", accessFailure: undefined });
     try {
       const me = legacy ? {} : await authRequest("me", "GET", session.token);
       if (generation !== attempt) return;
       await adminRequest(session.token, "product/overview");
       if (generation !== attempt) return;
       if (session.expires && session.expires <= Date.now()) return expire(session.token);
-      if (newLogin) onLogin?.();
+      if (getState().entry === "login") onLogin?.();
       setState({ phase: "active", profile: { ...object(me.principal), ...object(me.profile) }, loginMethod: str(me.login_method) });
     } catch (e) {
       if (generation !== attempt) return;
       if (e instanceof ApiError && e.status === 401) return expire(session.token);
-      setState({ phase: "retry-access", error: e instanceof ApiError && e.status === 403 ? "403 · 此账号没有运营管理权限。" : (e as Error).message });
+      const permissionDenied = e instanceof ApiError && e.status === 403;
+      setState({ phase: "retry-access", accessFailure: permissionDenied ? "permission" : "service", error: permissionDenied ? "403 · 此账号没有运营管理权限。" : (e as Error).message });
     }
   }
 
@@ -88,9 +88,8 @@ export function createAuthStore(legacy: boolean, onLogin?: () => void) {
 
   async function login(mode: LoginMode, credentials: Row) {
     if (getState().phase !== "guest") return;
-    newLogin = true;
     const attempt = ++generation;
-    setState({ phase: "signing-in", error: "" });
+    setState({ phase: "signing-in", entry: "login", error: "" });
     try {
       const session = legacy ? { token: str(credentials.token) } : readSession(await authRequest("login/" + mode, "POST", undefined, credentials));
       if (generation === attempt) await admit(session, attempt);

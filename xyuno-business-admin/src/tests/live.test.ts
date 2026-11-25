@@ -42,6 +42,18 @@ test("unknown writes retry the same identity; known success releases it; errors 
   expect(ids[1]).toBe(ids[2]);
   expect(ids[3]).not.toBe(ids[2]);
 });
+test("non-JSON server failures retain HTTP status and unknown write identity", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(new Response("Internal Server Error", { status: 500 }))
+    .mockResolvedValueOnce(new Response("Bad Gateway", { status: 502 }))
+    .mockResolvedValueOnce(Response.json({ id: "saved" }));
+  vi.stubGlobal("fetch", fetcher);
+  await expect(adminRequest("admin-proxy", "product/overview")).rejects.toMatchObject({
+    message: "服务暂不可用（HTTP 500），请稍后重试。", status: 500, code: "invalid_response", uncertain: false,
+  });
+  await expect(adminRequest("admin-proxy", "product/cdk", "POST", { amount: 2 })).rejects.toMatchObject({ status: 502, uncertain: true });
+  await adminRequest("admin-proxy", "product/cdk", "POST", { amount: 2 });
+  expect(fetcher.mock.calls[1]?.[1].headers["Idempotency-Key"]).toBe(fetcher.mock.calls[2]?.[1].headers["Idempotency-Key"]);
+});
 test("actual form bodies match legacy business contracts", () => {
   let s = formSpec("catalog", "编辑", {
     id: "p",

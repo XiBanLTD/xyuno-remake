@@ -83,7 +83,7 @@ export async function adminRequest(
     result = object(await response.json());
   } catch {
     throw new ApiError(
-      "无法读取服务响应。",
+      response.status >= 500 ? `服务暂不可用（HTTP ${response.status}），请稍后重试。` : "无法读取服务响应。",
       response.status,
       "invalid_response",
       {},
