@@ -2,32 +2,69 @@ import { cardScroll } from "@/components/ui/table";
 import { DashboardTrend } from "./dashboard-trend";
 import { MetricLabel } from "./metric-help";
 import { useState } from "react";
+import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
+import { metricDescriptions } from "./metric-descriptions";
+import { addDays, shanghaiToday } from "./workload/model";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { object, rows, str, type Row } from "./api";
 import { TodoOverview } from "./operations-board";
 import { HeaderAction } from "@/components/layout/header-action";
 import { conclusionNames, ReadFeedback, sourceNames, useResource } from "./workflows/shared";
-
 import { useAdmin } from "./session";
 import { usePersonalWorkbench } from "./workbench-messages";
-
 const panel = "min-w-0 rounded-xl border bg-card p-4 text-card-foreground sm:p-5";
 const empty = "py-6 text-sm text-muted-foreground";
+const kpiCard = "rounded-xl border bg-card";
+const trendPresets = [["7d", "7天"], ["30d", "30天"], ["custom", "自定义"]] as const;
+type TrendPreset = typeof trendPresets[number][0];
+const trendSeries = { fields: ["pending", "handled"], periodField: "day", units: "单",
+  seriesLabels: { pending: "日末待我处理", handled: "当日已处理" } } as const;
+/** 7 天沿用工作台快照；30 天和自定义按截至昨日的北京时间日期范围单独读取。 */
+function MyTrend({ snapshot }: { snapshot: Row[] }) {
+  const yesterday = addDays(shanghaiToday(), -1);
+  const [preset, setPreset] = useState<TrendPreset>("7d");
+  const [custom, setCustom] = useState({ from: addDays(yesterday, -6), to: yesterday });
+  const range = preset === "30d" ? { from: addDays(yesterday, -29), to: yesterday } : preset === "custom" ? custom : undefined;
+  const ranged = useResource(range ? `product/work-orders/workbench/trend?from=${range.from}&to=${range.to}` : "");
+  const items = range ? rows(ranged.page?.trend) : snapshot;
+  return <section aria-label="我的工单趋势" className={panel}>
+    <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <h2 className="text-lg font-semibold">我的工单趋势</h2>
+      <div className="flex flex-wrap items-center gap-2">
+        {preset === "custom" && <>
+          <DatePicker required label="开始日期" value={custom.from} max={custom.to}
+            min={addDays(custom.to, -30)} onChange={from => setCustom(c => ({ ...c, from }))} />
+          <DatePicker required label="结束日期" value={custom.to} min={custom.from}
+            max={addDays(custom.from, 30) < yesterday ? addDays(custom.from, 30) : yesterday} onChange={to => setCustom(c => ({ ...c, to }))} />
+        </>}
+        <div className="board-periods" role="group" aria-label="时间范围">
+          {trendPresets.map(([value, label]) => <button key={value} type="button" aria-pressed={preset === value}
+            onClick={() => setPreset(value)}>{label}</button>)}
+        </div>
+      </div>
+    </header>
+    {range && ranged.error ? <ReadFeedback error={ranged.error} refresh={ranged.refresh} />
+      : range && !ranged.page ? <p role="status" className="grid min-h-32 place-items-center text-sm text-muted-foreground">正在读取趋势…</p>
+      : <DashboardTrend items={items} detail={false} {...trendSeries} fields={[...trendSeries.fields]} barFields={["handled"]} />}
+  </section>;
+}
 function WorkloadStats({ data }: { data: Row }) {
   const yesterday = object(data.yesterday);
   const metrics = [
-    { label: "待我处理", value: data.mine_count },
+    { label: "待我处理", value: data.mine_count, lead: true },
     { label: "我可领取", value: data.available_count },
     { label: "昨日已处理", value: yesterday.handled },
     { label: "昨日已审核", value: yesterday.reviewed },
   ];
-  return <dl aria-label="我的工单统计" className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:gap-4">
-    {metrics.map(({ label, value }) => <div key={label} className="rounded-xl border bg-card px-4 py-3 sm:px-5">
-      <dt className="text-sm text-muted-foreground"><MetricLabel label={label} /></dt>
-      <dd className="mt-1 text-3xl font-semibold tracking-tight tabular-nums">{value == null ? "—" : str(value)}</dd>
-    </div>)}
-  </dl>;
+  return <section aria-label="我的工单统计" className={kpiCard}>
+    <dl className="grid grid-cols-2 sm:grid-cols-4">
+      {metrics.map(({ label, value, lead }, i) => <div key={label} className={"px-4 py-3 sm:px-5" + (i > 0 ? " border-l" : "")}>
+        <dt className="text-sm text-muted-foreground"><MetricLabel label={label} /></dt>
+        <dd className={"mt-1 text-3xl font-semibold tracking-tight tabular-nums" + (lead ? " text-primary" : "")}>{value == null ? "—" : str(value)}</dd>
+      </div>)}
+    </dl>
+  </section>;
 }
 const labels: Record<string, string> = {
   claim: "领取工单", assign: "转派工单", check: "确认检查项",
@@ -58,10 +95,17 @@ function WorkQueue({ data }: { data: Row }) {
     </div>
     {items.length ? <ul className={cardScroll + " divide-y lg:h-0 lg:flex-1"}>{items.map(item => {
       const id = str(item.id);
+      const source = str(item.source);
+      const sourceLabel = sourceNames[source];
+      const tagStyle = source === "publication" ? "bg-primary/12 text-primary"
+        : source === "creator" ? "bg-violet-100 text-violet-700 dark:bg-violet-500/12 dark:text-violet-400"
+        : source === "report" ? "bg-destructive/10 text-destructive"
+        : "bg-muted text-muted-foreground";
       return <li key={id}><Link to="/$module" params={{ module: "work-orders" }} search={{ queue, record: id }}
         className="flex min-w-0 items-center justify-between gap-3 rounded py-2.5 hover:bg-muted/50 focus-visible:outline-primary">
         <span className="grid min-w-0 gap-1"><span className="truncate text-sm font-medium">{orderTitle(item.display_title, id)}</span>
-          <span className="text-xs text-muted-foreground">{sourceNames[str(item.source)]}</span></span>
+          <span className={"inline-flex w-fit text-xs px-1.5 py-0.5 rounded " + tagStyle}>{sourceLabel}</span>
+          <span className="text-xs text-muted-foreground">通过时间：{item.approved_at ? new Date(str(item.approved_at)).toLocaleString("zh-CN", {timeZone:"Asia/Shanghai"}) : "-"}</span></span>
         <Time value={str(item.created_at)} />
       </Link></li>;
     })}</ul> : <p className={empty}>{queue === "mine" ? "当前没有分配给你的待处理工单。" : "当前没有你可以领取的工单。"}</p>}
@@ -72,32 +116,58 @@ function EventList({ title, items, noEvents }: { title: string; items: Row[]; no
     <h2 className="text-lg font-semibold">{title}</h2>
     {items.length ? <ul className={cardScroll + " mt-2 divide-y lg:h-0 lg:flex-1"}>{items.map((item, index) => {
       const id = str(item.order_id), event = str(item.event);
-      const label = (event === "decide" && conclusionNames[str(item.conclusion)]) || labels[event];
+      const conclusion = str(item.conclusion);
+      const label = (event === "decide" && conclusionNames[conclusion]) || labels[event];
+      // 事件颜色：通过=绿，拒绝/举报成立=红，领取/转派=灰，未知=琥珀
+      const dotColor = event === "decide"
+        ? (conclusion === "approved" ? "bg-primary" : conclusion === "rejected" || conclusion === "upheld" ? "bg-destructive" : "bg-warning")
+        : event === "failed" ? "bg-destructive"
+        : event === "unknown" ? "bg-warning"
+        : "bg-muted-foreground";
       return <li key={id + ":" + index}><Link to="/$module" params={{ module: "work-orders" }} search={{ record: id }}
-        className="grid min-w-0 gap-1 rounded py-2.5 hover:bg-muted/50 focus-visible:outline-primary">
-        <span className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-          <span className={"text-sm font-medium" + (event === "failed" || event === "unknown" ? " text-destructive" : "")}>{label}</span>
-          <Time value={str(item.at)} /></span>
-        <span className="truncate text-sm text-muted-foreground">{orderTitle(item.title, id)}</span>
+        className="flex items-center gap-3 rounded py-2.5 hover:bg-muted/50 focus-visible:outline-primary">
+        <span className={"size-2 rounded-full flex-none " + dotColor} />
+        <span className="min-w-0 flex-1 grid gap-0.5">
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-medium">{label}</span>
+            <Time value={str(item.at)} />
+          </span>
+          <span className="truncate text-sm text-muted-foreground">{orderTitle(item.title, id)}</span>
+        </span>
       </Link></li>;
     })}</ul> : <p className={empty}>{noEvents}</p>}
   </section>;
 }
 const activityMetrics = [["assigned", "新分配给我"], ["claimed", "我主动领取"], ["handled", "我已处理"], ["reviewed", "我已审核"]];
-const outcomes = [["approved", "通过"], ["rejected", "拒绝"], ["upheld", "举报成立"], ["dismissed", "举报不成立"]];
+const outcomes = [
+  ["approved", "通过", "bg-primary"], ["rejected", "拒绝", "bg-destructive"],
+  ["upheld", "举报成立", "bg-warning"], ["dismissed", "举报不成立", "bg-muted-foreground"],
+] as const;
 function Yesterday({ data }: { data: Row }) {
-  return <section aria-label="昨日工作记录" className={panel}>
-    <header className="flex flex-wrap items-baseline justify-between gap-2">
-      <h2 className="text-lg font-semibold">昨日工作记录</h2>
-      <span className="text-xs text-muted-foreground">{str(data.date)} · 北京时间</span>
-    </header>
-    <dl className="my-4 grid grid-cols-2 gap-x-3 gap-y-4 sm:grid-cols-4">{activityMetrics.map(([key, name]) =>
-      <div key={key}><dt className="text-sm text-muted-foreground"><MetricLabel label={name} /></dt>
-        <dd className="mt-1 text-2xl font-semibold tabular-nums">{data[key] == null ? "—" : str(data[key])}</dd></div>)}</dl>
-    <h3 className="border-t pt-3 text-sm font-medium">审核结论</h3>
-    <dl className="mt-2 flex flex-wrap gap-x-4 gap-y-2 text-sm">{outcomes.map(([key, name]) =>
-      <div className="flex gap-1.5" key={key}><dt className="text-muted-foreground"><MetricLabel label={name} description={`昨天本人提交“${name}”结论的工单数，按工单去重。`} /></dt>
-        <dd className="font-medium tabular-nums">{data[key] == null ? "—" : str(data[key])}</dd></div>)}</dl>
+  const known = outcomes.every(([key]) => typeof data[key] === "number");
+  const total = known ? outcomes.reduce((sum, [key]) => sum + Number(data[key]), 0) : undefined;
+  return <section aria-label="昨日工作记录" className={panel + " @container"}>
+    <h2 className="text-lg font-semibold">昨日工作记录</h2>
+    <dl className="mt-4 grid grid-cols-2 gap-3 @min-[26rem]:grid-cols-4">{activityMetrics.map(([key, name]) =>
+      <div key={key} title={metricDescriptions[name]} className="min-w-0 rounded-lg bg-muted/50 px-3 py-2.5">
+        <dt className="truncate text-xs text-muted-foreground">{name}</dt>
+        <dd className="mt-1 text-xl font-semibold tabular-nums">{data[key] == null ? "—" : str(data[key])}</dd>
+      </div>)}</dl>
+    <div className="mt-5 mb-2 flex items-baseline justify-between gap-2">
+      <h3 className="text-sm font-semibold">审核结论</h3>
+      <span className="text-xs text-muted-foreground tabular-nums">共 {total ?? "—"} 单</span>
+    </div>
+    <div role="img" className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-muted"
+      aria-label={outcomes.map(([key, name]) => name + " " + (data[key] == null ? "—" : str(data[key]))).join("，")}>
+      {!!total && outcomes.map(([key, , color]) => Number(data[key]) > 0 &&
+        <i key={key} className={color} style={{ flex: Number(data[key]) }} />)}
+    </div>
+    <dl className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1.5 text-sm">{outcomes.map(([key, name, color]) =>
+      <div key={key} className="flex items-center gap-1.5" title={`昨天本人提交“${name}”结论的工单数，按工单去重。`}>
+        <i aria-hidden="true" className={"size-2 rounded-[2px] " + color} />
+        <dt className="text-muted-foreground">{name}</dt>
+        <dd className="font-semibold tabular-nums">{data[key] == null ? "—" : str(data[key])}</dd>
+      </div>)}</dl>
     <p className="mt-4 text-xs leading-relaxed text-muted-foreground">按工单去重。处理包括检查工单或提交审核决定，审核仅计提交决定。工单查看次数暂未记录。</p>
   </section>;
 }
@@ -126,6 +196,7 @@ export function Workbench() {
         </svg>
       </Button>
     </HeaderAction>
+    {page && <MyTrend snapshot={rows(page.trend)} />}
     {page && <WorkloadStats data={page} />}
     <div className="grid gap-4 lg:grid-cols-2 lg:auto-rows-[20rem] lg:[&>section]:min-h-0 lg:[&>section]:overflow-y-auto">
       <TodoOverview summary={summary.page} pending={object(operations.page?.pending)}
@@ -138,14 +209,5 @@ export function Workbench() {
         <EventList title="我最近的操作" items={rows(page.recent)} noEvents="暂无工单操作记录。" />
       </>}
     </div>
-    {page && <section aria-label="我的工单趋势" className={panel}>
-      <header className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-lg font-semibold">我的工单趋势</h2>
-        <span className="text-sm text-muted-foreground">当前用户{userName && " · " + userName}</span>
-      </header>
-      <DashboardTrend items={rows(page.trend)} fields={["pending","handled"]} periodField="day"
-        seriesLabels={{pending:"日末待我处理",handled:"当日已处理"}} units="单"
-        description="截至昨日的近 7 天（北京时间）。待处理为每日结束时分配给我的待办，已处理为我当天检查或提交审核决定的工单数，同一工单每天计一次。" />
-    </section>}
   </>;
 }

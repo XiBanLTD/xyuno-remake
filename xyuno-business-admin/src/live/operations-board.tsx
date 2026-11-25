@@ -2,7 +2,8 @@ import { SelectControl } from '@xinyuzhou/admin-ui'
 import { Checkbox } from '@/components/ui/checkbox'
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { cardScroll } from "@/components/ui/table";
-import { MetricLabel, MetricHelp } from "./metric-help";
+import { MetricLabel } from "./metric-help";
+import { metricDescriptions } from "./metric-descriptions";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { MetricSparkline } from "./metric-sparkline";
@@ -18,24 +19,70 @@ const periods = [
   ["30d", "30 天"],
   ["90d", "90 天"],
 ];
-const reviewQueues = [
-  ["publication", "作品发布审核"], ["creator", "创作者申请"], ["report", "举报处理"], ["generation", "生成内容审核"], ["support", "客服工单审核"], ["credit_grant", "积分发放申请"],
+// 队列配置：来源键、显示名称、图标名称、颜色主题
+const reviewQueues: [string, string, string, string][] = [
+  ["publication", "作品发布审核", "file-check", "green"],
+  ["creator", "创作者申请", "fountain-pen", "violet"],
+  ["report", "举报处理", "flag", "red"],
+  ["generation", "生成内容审核", "file-chart", "blue"],
+  ["support", "客服工单审核", "call-headset", "amber"],
+  ["credit_grant", "积分发放申请", "coins", "amber"],
 ];
-const otherQueues = [
-  ["tickets", "客服待处理", "open"], ["participations", "活动申请", "pending"],
-  ["withdrawals", "沙箱提现", "pending"], ["earnings", "收益结算", "ready"],
+const otherQueues: [string, string, string, string, string][] = [
+  ["tickets", "客服待处理", "call-headset", "blue", "open"],
+  ["participations", "活动申请", "clipboard-check", "amber", "pending"],
+  ["withdrawals", "沙箱提现", "wallet", "green", "pending"],
+  ["earnings", "收益结算", "coins", "green", "ready"],
 ];
-const workflowQueues = [["available", "我可领取"], ["unassigned", "待配置"], ["exception", "执行异常"]];
-const todoGrid = "grid grid-cols-1 gap-2 @min-[19rem]:grid-cols-2 @min-[49rem]:grid-cols-4";
-function TodoLink({ module, label, count, search }: { module: string; label: string; count: number; search: Record<string, string> }) {
+const workflowQueues: [string, string, string][] = [
+  ["available", "我可领取", "green"],
+  ["unassigned", "待配置", "amber"],
+  ["exception", "执行异常", "red"],
+];
+const todoGrid = "grid grid-cols-2 gap-2 @min-[49rem]:grid-cols-3";
+const iconBox = "size-8 rounded-lg flex items-center justify-center flex-none";
+const iconStyles: Record<string, string> = {
+  green: "bg-primary/12 text-primary",
+  violet: "bg-violet-100 text-violet-700 dark:bg-violet-500/12 dark:text-violet-400",
+  red: "bg-destructive/10 text-destructive",
+  blue: "bg-info/10 text-info",
+  amber: "bg-warning/10 text-warning",
+};
+const queueGroups: Record<string, string> = { tickets: "客服工单", participations: "推广活动", withdrawals: "财务管理", earnings: "财务管理" };
+function TodoLink({ module, label, count, search, icon, tone }: {
+  module: string; label: string; count: number; search: Record<string, string>; icon: string; tone: string;
+}) {
+  const group = module === "work-orders" ? (search.source ? "审核工单" : "工单队列") : queueGroups[module];
   const description = module === "work-orders" && search.source
     ? `${search.queue === "mine" ? "当前分配给我" : "当前团队队列中"}待处理的${label}工单数，包含以往尚未处理的工单。`
-    : undefined;
-  return <div className="flex min-w-0 items-center"><Link to="/$module" params={{ module }} search={search}
-    className={"flex min-w-0 flex-1 items-center justify-between gap-3 rounded-md border px-3 py-2 text-sm hover:bg-muted focus-visible:outline-primary " +
-      (count ? "bg-muted/35 text-foreground" : "text-muted-foreground")}>
-    <span>{label}</span><span className="whitespace-nowrap"><strong className="tabular-nums">{count}</strong> <span aria-hidden="true">›</span></span>
-  </Link><MetricHelp label={label} description={description} /></div>;
+    : metricDescriptions[label];
+  const hasData = count > 0;
+  const iconClass = iconStyles[tone] || iconStyles.blue;
+  return <Link to="/$module" params={{ module }} search={search} title={description}
+    className={"flex items-center gap-3 rounded-lg border px-3 py-2.5 transition-colors focus-visible:outline-primary " +
+      (hasData ? "bg-card hover:bg-muted/50" : "bg-muted/30 text-muted-foreground hover:bg-muted/50")}>
+    <span className={iconBox + " " + iconClass + (hasData ? "" : " opacity-50")}>
+      <TodoIcon name={icon} />
+    </span>
+    <span className="min-w-0 flex-1"><span className={"block text-sm " + (hasData ? "font-medium" : "")}>{label}</span>
+      <span className="text-xs text-muted-foreground">{group}</span></span>
+    <span className={"text-lg font-semibold tabular-nums leading-none " + (hasData ? "" : "text-muted-foreground")}>{count}</span>
+    <svg aria-hidden="true" className="size-4 text-muted-foreground flex-none" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M6 4l4 4-4 4"/></svg>
+  </Link>;
+}
+// 简单图标组件
+function TodoIcon({ name }: { name: string }) {
+  const icons: Record<string, React.ReactNode> = {
+    "file-check": <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.333" strokeLinecap="round" strokeLinejoin="round" className="size-4"><rect x="2.25" y="2.75" width="11.5" height="10.5" rx="1.5"/><path d="M5.5 8l2 2 3.5-4"/></svg>,
+    "fountain-pen": <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.333" strokeLinecap="round" strokeLinejoin="round" className="size-4"><path d="M4 12l-2 2 2-.5L12.5 5l-1.5-1.5L3 11.5"/><path d="M11 4l1-1 1 1-1 1"/></svg>,
+    "flag": <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.333" strokeLinecap="round" strokeLinejoin="round" className="size-4"><path d="M3 2v12"/><path d="M3 4h9l-2 2 2 2H3"/></svg>,
+    "file-chart": <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.333" strokeLinecap="round" strokeLinejoin="round" className="size-4"><rect x="2.25" y="2.75" width="11.5" height="10.5" rx="1.5"/><path d="M5.5 10V7M8 10V5.5M10.5 10V8"/></svg>,
+    "call-headset": <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.333" strokeLinecap="round" strokeLinejoin="round" className="size-4"><path d="M3.75 10.75V6.5a4.25 4.25 0 018.5 0v4.25l1 1h-10.5z"/><line x1="6.5" y1="13.75" x2="9.5" y2="13.75"/></svg>,
+    "coins": <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.333" strokeLinecap="round" strokeLinejoin="round" className="size-4"><ellipse cx="8" cy="5.5" rx="5" ry="2"/><path d="M3 5.5v5c0 1.1 2.2 2 5 2s5-.9 5-2v-5"/></svg>,
+    "clipboard-check": <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.333" strokeLinecap="round" strokeLinejoin="round" className="size-4"><rect x="3" y="3" width="10" height="11" rx="1.5"/><path d="M5.5 8l1.5 1.5 3-3.5"/></svg>,
+    "wallet": <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.333" strokeLinecap="round" strokeLinejoin="round" className="size-4"><rect x="2" y="4" width="12" height="9" rx="1.5"/><path d="M11 9h.01"/></svg>,
+  };
+  return icons[name] || icons["file-check"];
 }
 
 export function TodoOverview({ summary, pending, loading, error }: { summary?: Row; pending: Row; loading: boolean; error: string }) {
@@ -48,22 +95,24 @@ export function TodoOverview({ summary, pending, loading, error }: { summary?: R
   const counts = selected === "mine" ? mine : team;
   if (!loading && !error && !canMine && !canTeam) return null;
   return <section className={card + " @container sm:p-5"} aria-label="今日待办">
-    <header className="mb-3 flex flex-wrap items-start justify-between gap-2"><div><h2 className="text-lg font-semibold">今日待办</h2><p className="mt-1 text-xs text-muted-foreground">当前待处理事项，包含此前尚未处理的工单。</p></div>
+    <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <h2 className="text-lg font-semibold">今日待办</h2>
       <div className="board-periods" aria-label="待办范围">
         {canMine && <button type="button" aria-pressed={selected === "mine"} onClick={() => setScope("mine")}>我的待办</button>}
         {canTeam && <button type="button" aria-pressed={selected === "team"} onClick={() => setScope("team")}>团队待办</button>}
-      </div></header>
+      </div>
+    </header>
     {loading && <p role="status" className="text-sm text-muted-foreground empty:hidden"><DeferredLoading>正在读取待办数量…</DeferredLoading></p>}
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     <div className={todoGrid}>
-      {reviewQueues.map(([source, label]) => typeof counts[source] === "number" &&
-        <TodoLink key={source} module="work-orders" label={label} count={counts[source]} search={{ queue: selected, source }} />)}
-      {selected === "team" && otherQueues.map(([module, label, status]) => typeof pending[module] === "number" &&
-        <TodoLink key={module} module={module} label={label} count={pending[module]} search={{ status }} />)}
+      {reviewQueues.map(([source, label, icon, tone]) => typeof counts[source] === "number" &&
+        <TodoLink key={source} module="work-orders" label={label} count={counts[source]} search={{ queue: selected, source }} icon={icon} tone={tone} />)}
+      {selected === "team" && otherQueues.map(([module, label, icon, tone, status]) => typeof pending[module] === "number" &&
+        <TodoLink key={module} module={module} label={label} count={pending[module]} search={{ status }} icon={icon} tone={tone} />)}
     </div>
     <div className={todoGrid + " mt-2 empty:hidden"}>
-      {workflowQueues.filter(([key]) => selected === "mine" ? key === "available" : key !== "available").map(([queue, label]) => typeof summary?.[queue] === "number" &&
-        <TodoLink key={queue} module="work-orders" label={label} count={summary[queue]} search={{ queue }} />)}
+      {workflowQueues.filter(([key]) => selected === "mine" ? key === "available" : key !== "available").map(([queue, label, tone]) => typeof summary?.[queue] === "number" &&
+        <TodoLink key={queue} module="work-orders" label={label} count={summary[queue]} search={{ queue }} icon="clipboard-list" tone={tone} />)}
     </div>
   </section>;
 }

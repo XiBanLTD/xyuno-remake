@@ -27,6 +27,15 @@ export function workflowAdmin(service:WorkflowService,cases:CaseService,peer:Adm
             return service.summary(input.actor);
         if(input.method==='GET' && input.path.replace(/\/$/,'')==='/admin/v1/product/work-orders/workbench')
             return service.workbench(input.actor);
+        if(input.method==='GET' && input.path.replace(/\/$/,'')==='/admin/v1/product/work-orders/workbench/trend')
+            return service.workbenchTrend(input.actor,{from:input.url.searchParams.get('from')??undefined,to:input.url.searchParams.get('to')??undefined});
+        const workload=/^\/admin\/v1\/product\/work-orders\/workload(?:\/([^/]{1,160}))?\/?$/.exec(input.path);
+        if(input.method==='GET' && workload){
+            const params=input.url.searchParams;
+            const query={from:params.get('from')??undefined,to:params.get('to')??undefined,
+                tenant:params.get('tenant')??undefined,source:params.get('source')??undefined};
+            return workload[1]?service.workloadDetail({actor:input.actor,query},decodeURIComponent(workload[1])):service.workload({actor:input.actor,query});
+        }
         const match=/^\/admin\/v1\/product\/(workflows|work-orders)(?:\/([\da-f-]{36})(?:\/(draft|publish|disable|claim|assign|check|decide|reconcile))?)?\/?$/.exec(input.path);
         if(!match) throw new BusinessError(404,'not_found','接口不存在。');
         const [,kind,id,op]=match;

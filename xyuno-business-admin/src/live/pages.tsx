@@ -106,11 +106,11 @@ const accountFacets: Record<string, [string, readonly (readonly [string,string])
   registration_source: ["sources", [["xiaohongshu","小红书"],["invitation","邀请码"],["admin","后台创建"],["unknown","未填写"]]],
 };
 const columns: Record<string, string[]> = {
-  reviews: ["account_name", "size_summary", "status", "requested_visibility", "created_at"],
+  reviews: ["account_name", "size_summary", "status", "requested_visibility", "created_at", "approved_at"],
   publications: ["account_name", "size_summary", "status", "age_rating", "revision"],
-  creators: ["account_name", "statement", "status", "created_at"],
-  reports: ["target_type", "reason", "status", "created_at"],
-  tickets: ["account_name", "status", "is_read", "updated_at"],
+  creators: ["account_name", "statement", "status", "created_at", "approved_at"],
+  reports: ["target_type", "reason", "status", "created_at", "approved_at"],
+  tickets: ["account_name", "status", "is_read", "updated_at", "approved_at"],
   catalog: ["kind", "price", "enabled"],
   activities: [
     "primary_reward",
@@ -917,6 +917,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
             <>
               {["reviews", "publications"].includes(module) ? (
                 <div className="grid min-w-0 gap-3">
+                  {module === "reviews" && <dl className="grid grid-cols-[7rem_1fr] gap-2 rounded-lg border bg-muted/30 p-3 text-sm"><dt className="font-medium">通过时间</dt><dd>{display(detail.approved_at, "approved_at")}</dd></dl>}
                   <section className="grid gap-2 rounded-lg border bg-muted/30 p-3 sm:grid-cols-[7rem_1fr]">
                     <h3 className="text-sm font-medium"><MetricLabel label="内容大小" /></h3>
                     <ContentSize value={detail.size_summary} detail />
