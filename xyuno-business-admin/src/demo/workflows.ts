@@ -24,16 +24,30 @@ function config(source:string):Row {
   return {name:names[source], reviewers:['root'], actions:actions[source], reasons:['材料不完整','与申请内容不符'],
     checks:[{id:'evidence',title:'核对提交材料',description:'查看本轮申请及材料快照。',required:true}]}
 }
+// Same rule as the Business trigger: rotating flows give each round to the next candidate by ID.
+function nextReviewer(flow:Row,people:string[]) {
+  const sorted=[...people].sort(),last=str(flow.last_assignee)
+  const chosen=sorted.find(id=>!last||id>last)??sorted[0]
+  flow.last_assignee=chosen
+  return chosen
+}
+function assignment(flow:Row|undefined,cfg:Row) {
+  const people=texts(cfg.reviewers)
+  if(!flow) return {state:'unconfigured',assignee:null,strategy:undefined}
+  if(people.length===1) return {state:'assigned',assignee:people[0],strategy:undefined}
+  if(cfg.assignment==='round_robin') return {state:'assigned',assignee:nextReviewer(flow,people),strategy:'round_robin'}
+  return {state:'available',assignee:null,strategy:undefined}
+}
 function domainOf(source:string) {return ['generation','publication'].includes(source)?'review':source}
 function createOrder(ctx:DemoContext, source:string, record:Row, id:string, evidence:Row):Row {
   const flow=ctx.db.tables.workflows.find(f=>f.enabled&&f.source===source&&f.tenant_id===record.tenant_id)
-  const cfg=structuredClone(object(flow?.published)), reviewers=texts(cfg.reviewers)
+  const cfg=structuredClone(object(flow?.published)), assigned=assignment(flow,cfg)
   const order:Row={id,source,domain:domainOf(source),case_id:record.id,tenant_id:record.tenant_id,account_id:record.account_id,
     attempt_id:id+':1',revision:1,version:flow?.version??0,config:cfg,evidence:structuredClone(evidence),
     display_title:record.name||record.subject||names[source],created_at:now(),
-    state:!flow?'unconfigured':reviewers.length===1?'assigned':'available',assignee:reviewers.length===1?reviewers[0]:null}
+    state:assigned.state,assignee:assigned.assignee}
   history(order,'received')
-  if(order.assignee)history(order,'assigned',{assignee:order.assignee})
+  if(order.assignee)history(order,'assigned',{assignee:order.assignee,...(assigned.strategy?{strategy:assigned.strategy}:{})})
   ctx.db.tables['work-orders'].push(order)
   return order
 }
@@ -144,9 +158,10 @@ function workflow(ctx:DemoContext):Row|undefined {
     requireState(allowed.length&&allowed.every(action=>(row.source==='report'?['none','hide','suspend','hide_suspend','reject_review']:actions[str(row.source)]).includes(action)),'处置动作与来源不匹配。')
     row.published=structuredClone(cfg); row.enabled=true; row.version=Number(row.version)+1
     for(const o of db.tables['work-orders'].filter(o=>o.state==='unconfigured'&&o.tenant_id===row.tenant_id&&o.source===row.source)){
-      Object.assign(o,{config:structuredClone(cfg),version:row.version,state:people.length===1?'assigned':'available',assignee:people.length===1?people[0]:null,revision:Number(o.revision)+1})
+      const assigned=assignment(row,cfg)
+      Object.assign(o,{config:structuredClone(cfg),version:row.version,state:assigned.state,assignee:assigned.assignee,revision:Number(o.revision)+1})
       history(o,'configured')
-      if(o.assignee)history(o,'assigned',{assignee:o.assignee})
+      if(o.assignee)history(o,'assigned',{assignee:o.assignee,...(assigned.strategy?{strategy:assigned.strategy}:{})})
     }
   } else return
   row.revision=Number(row.revision)+1

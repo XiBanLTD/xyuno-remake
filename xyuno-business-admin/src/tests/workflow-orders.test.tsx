@@ -95,6 +95,23 @@ test("editor guards actual draft changes, keeps inputs when continuing and reope
   await click(button("编辑草稿")); expect(document.querySelector<HTMLInputElement>('input[maxlength="80"]')!.value).toBe("举报流程");
 });
 
+test("multi-reviewer drafts choose rotation or claim, saved as part of the draft and counted as a change", async () => {
+  const flow = { id:"f", tenant_id:"t", source:"report",revision:1,version:0,draft:{name:"举报流程",reviewers:["a","b"],actions:["hide"],reasons:[]} };
+  const posted: Row[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === "POST") { posted.push(JSON.parse(String(init.body))); return Response.json({ code: "ok", data: { id: "f" }, message: "成功" }); }
+    return Response.json(url.startsWith("/api/admin-users") ? {items:[]} : {items:[flow],can_manage:true,actor_id:"a",can_suspend:false});
+  }));
+  await act(async () => root.render(<WorkflowPage />));
+  await click(button("编辑草稿"));
+  // A saved draft without a mode keeps the original claim pool.
+  expect(button("候选人领取").getAttribute("aria-pressed")).toBe("true");
+  await click(button("轮流分配"));
+  expect(document.body.textContent).toContain("轮流分配给每位审核人");
+  await click(button("取消")); expect(document.body.textContent).toContain("有未保存的修改");
+  await click(button("继续编辑")); await click(button("保存草稿"));
+  expect(posted.at(-1)).toMatchObject({ revision: 1, config: { assignment: "round_robin", reviewers: ["a","b"] } });
+});
 test("reviewer search narrows as you type, appends pages and keeps checked people across queries", async () => {
   const person = (id: string) => ({ id, name: "审核员", username: id + "_login", tenant_id: "team", role: "admin", disabled: false });
   const requests: URLSearchParams[] = [];

@@ -33,7 +33,8 @@ function strings(value:unknown,max:number,length:number,field:string):string[]{
     return items;
 }
 function config(value:unknown,source:WorkflowSource):WorkflowConfig {
-    fields(value,['name','reviewers','actions','reasons','checks']);
+    fields(value,['name','reviewers','actions','reasons','checks','assignment']);
+    requireValue(value.assignment===undefined || value.assignment==='round_robin' || value.assignment==='claim','invalid_assignment','分配方式无效。');
     const rawChecks=value.checks===undefined?[]:value.checks;
     requireValue(Array.isArray(rawChecks)&&rawChecks.length<=30,'invalid_checks','最多可配置 30 个检查项。');
     const checks=rawChecks.map(check=>{
@@ -46,7 +47,8 @@ function config(value:unknown,source:WorkflowSource):WorkflowConfig {
     const choices=strings(value.actions,8,25,'actions');
     requireValue(choices.every(a=>actions[source].includes(a)),'invalid_action','动作与来源不匹配。');
     return {name:text(value.name,'name',100,true).trim(),reviewers:strings(value.reviewers,30,160,'reviewers'),
-        actions:choices,reasons:strings(value.reasons,30,200,'reasons'),checks};
+        actions:choices,reasons:strings(value.reasons,30,200,'reasons'),checks,
+        ...(value.assignment===undefined?{}:{assignment:value.assignment as WorkflowConfig['assignment']})};
 }
 function mayRead(a:Principal,o:WorkOrder){
     requireValue(manage(a)||o.assignee===a.id||o.config?.reviewers.includes(a.id),'not_found','工单不存在或无权查看。','missing');
