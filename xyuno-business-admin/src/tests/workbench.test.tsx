@@ -37,6 +37,7 @@ test("personal queues stay distinct and link to the matching order, messages and
     ? { mine: { creator: 1 }, team: { creator: 3 } }
     : url.endsWith("/overview") ? { pending: { tickets: 5 } } : result)); vi.stubGlobal("fetch", fetcher);
   await act(async () => root.render(<WorkbenchProvider active><Workbench /></WorkbenchProvider>));
+  expect(host.querySelector('[aria-label="我的工单"]')?.textContent).toContain("通过时间：-");
   const trend = host.querySelector('[aria-label="我的工单趋势"]')!;
   expect(trend.textContent).toContain("当前用户 · 王审核");
   const point = trend.querySelector('[role="combobox"]')!;

@@ -160,7 +160,7 @@ export class WorkflowService {
                 const {case_id:_id,tenant_id:_tenant,attempt_id:_attempt,...fields}=link;
                 return {...row,...fields,can_create_work_order:false};
             }
-            return {...row,can_create_work_order:row.status!=='closed' && (manager || candidates.has(String(row.tenant_id)))};
+            return {...row,approved_at:null,can_create_work_order:row.status!=='closed' && (manager || candidates.has(String(row.tenant_id)))};
         });
     }
     async ensureSupport(r:WorkflowRequest,ticket:JsonObject,deliver:()=>Promise<{attempt_id:string}>) {
@@ -178,7 +178,7 @@ export class WorkflowService {
             const [previous]=await this.store.supportLinks([String(ticket.id)],scope(a),manage(a)?null:a.id,original);
             requireValue(previous && previous.tenant_id===ticket.tenant_id,'case_superseded','原客服审核轮次已失效。','conflict');
             return {work_order_id:previous.work_order_id,work_order_state:previous.work_order_state,
-                work_order_conclusion:previous.work_order_conclusion,work_order_reason:previous.work_order_reason,
+                work_order_conclusion:previous.work_order_conclusion,work_order_reason:previous.work_order_reason,approved_at:previous.approved_at,
                 can_open_work_order:previous.can_open_work_order,can_create_work_order:false};
         }
         if(current.work_order_id) return current;

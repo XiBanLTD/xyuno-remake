@@ -17,6 +17,15 @@ function detail(list:Row[], id:string) {
   if (!row) throw new DemoFailure('未找到该记录。',404,'not_found')
   return row
 }
+export function demoOrderApproval(order:Row):Row {
+  const decision=order.conclusion==='approved'
+    ? rows(order.history).filter(entry=>entry.event==='decide'&&entry.conclusion==='approved').at(-1) : undefined
+  return {...order,approved_at:decision?.at ?? null}
+}
+export function demoCaseApproval(ctx:DemoContext,row:Row):Row {
+  const order=ctx.db.tables['work-orders']?.find(order=>order.id===row.work_order_id)
+  return {...row,approved_at:order ? demoOrderApproval(order).approved_at : null}
+}
 function history(order:Row, event:string, data:Row={}) {
   order.history=[...rows(order.history),{event,actor:'root',at:now(),...data}]
 }
@@ -126,7 +135,7 @@ function workbench(orders:Row[]):Row {
     }).length
     return {day:date,pending,handled:handled(recent.filter(h=>day(Date.parse(str(h.at)))===date))}
   })
-  return {trend,mine,available,mine_count:mine.length,available_count:available.length,recent,messages,
+  return {trend,mine:mine.map(demoOrderApproval),available:available.map(demoOrderApproval),mine_count:mine.length,available_count:available.length,recent,messages,
     yesterday:{date:yesterday,claimed:count(past.filter(h=>h.event==='claim')),assigned:count(messages.filter(e=>day(Date.parse(str(e.at)))===yesterday&&e.event!=='transferred_out')),
       handled:handled(past),reviewed:count(past.filter(h=>h.event==='decide')),
       ...Object.fromEntries(['approved','rejected','upheld','dismissed'].map(c=>[c,count(past.filter(h=>h.conclusion===c))]))}}
@@ -236,8 +245,8 @@ export function demoWorkflowsProduct(ctx:DemoContext):Row|undefined {
     if(id==='summary')return {...actor,mine:summary(orders,'mine'),team:summary(orders,'team'),
       ...Object.fromEntries([['unassigned','unassigned'],['available','available'],['exception','exception']].map(([k,q])=>[k,orders.filter(o=>inQueue(o,q)).length]))}
     if(id==='workbench')return workbench(orders)
-    if(id)return {...detail(orders,id),...actor}
-    return {...operationPage('work-orders',orders.filter(o=>inQueue(o,query.get('queue'))&&(!query.get('states')||query.get('states')!.split(',').includes(String(o.state)))&&(!query.get('conclusions')||query.get('conclusions')!.split(',').includes(String(o.conclusion||'undecided')))&&['domain','source','tenant_id'].every(k=>!query.get(k)||o[k]===query.get(k))),query),...actor}
+    if(id)return {...demoOrderApproval(detail(orders,id)),...actor}
+    return {...operationPage('work-orders',orders.map(demoOrderApproval).filter(o=>inQueue(o,query.get('queue'))&&(!query.get('states')||query.get('states')!.split(',').includes(String(o.state)))&&(!query.get('conclusions')||query.get('conclusions')!.split(',').includes(String(o.conclusion||'undecided')))&&['domain','source','tenant_id'].every(k=>!query.get(k)||o[k]===query.get(k))),query),...actor}
   }
   if(method!=='POST'||!id)return
   const o=detail(orders,id)
@@ -264,5 +273,5 @@ export function demoWorkflowsProduct(ctx:DemoContext):Row|undefined {
     else throw new DemoFailure('本地演示没有找到可证明执行成功的回执。',409,'invalid_state')
   } else return
   o.revision=Number(o.revision)+1
-  return {...o,...actor}
+  return {...demoOrderApproval(o),...actor}
 }

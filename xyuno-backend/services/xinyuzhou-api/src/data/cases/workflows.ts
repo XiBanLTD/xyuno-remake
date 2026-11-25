@@ -1,3 +1,4 @@
+import {approvalTimeColumn} from './work-order-projection.js';
 import type {ListSort} from '../../business/list-sort.js';
 import type { PoolClient } from 'pg';
 import type { Database } from '../database.js';
@@ -14,7 +15,7 @@ const titleColumn=`left(CASE o.source
         WHEN 'generation' THEN coalesce(nullif(trim(f.evidence->>'input_text'),''),nullif(trim(f.evidence->>'generated_text'),''),f.evidence->>'source_id')
         WHEN 'report' THEN coalesce(nullif(f.evidence#>>'{target_evidence,name}',''),nullif(f.evidence#>>'{target_evidence,text}',''),f.evidence->>'target_id')
     END,100)`;
-const orderColumns=`o.*,f.account_id,f.status,f.source_version::text,${titleColumn} AS display_title`;
+const orderColumns=`o.*,${approvalTimeColumn} AS approved_at,f.account_id,f.status,f.source_version::text,${titleColumn} AS display_title`;
 const ordersFrom=`${ns}work_orders o JOIN ${ns}case_files f USING(domain,case_id,attempt_id)`;
 // Messages can be appended during review. Keep the immutable first submission in case_files.evidence.
 const evidenceColumn=`CASE WHEN o.source='support' THEN f.evidence || jsonb_strip_nulls(jsonb_build_object(
@@ -143,6 +144,7 @@ export class PgWorkflowStore implements WorkflowStore {
         return (await this.db.query<SupportOrderLink>(`SELECT o.case_id,o.attempt_id,o.tenant_id,o.id AS work_order_id,o.state AS work_order_state,
             CASE WHEN o.state='completed' THEN o.conclusion END AS work_order_conclusion,
             CASE WHEN o.state='completed' THEN o.reason END AS work_order_reason,
+            ${approvalTimeColumn} AS approved_at,
             ($3::text IS NULL OR coalesce((config->'reviewers') ? $3,false) OR coalesce(assignee=$3,false)) AS can_open_work_order
             FROM ${ordersFrom} WHERE o.domain='support' AND o.case_id=ANY($1::text[]) AND ($2::text IS NULL OR o.tenant_id=$2)
             AND CASE WHEN $4::text IS NOT NULL THEN o.attempt_id=$4 ELSE NOT EXISTS (
@@ -185,7 +187,7 @@ export class PgWorkflowStore implements WorkflowStore {
     async workbench(tenant:string|null,viewer:string|null,actor:string){
         // One snapshot for the full counts, bounded previews and actor-specific audit events.
         const result=await this.db.query<PersonalWorkbench>(`WITH visible AS (
-            SELECT o.id,o.source,o.created_at,o.history,o.assignee,o.state,${titleColumn} AS display_title,
+            SELECT o.id,o.source,o.created_at,${approvalTimeColumn} AS approved_at,o.history,o.assignee,o.state,${titleColumn} AS display_title,
                 (${insufficientEvidence}) AS insufficient,(${queues.mine}) AS mine,(${queues.available}) AS available
             FROM ${ordersFrom} WHERE ${scopeFilter}
         ), entries AS (
@@ -234,7 +236,7 @@ export class PgWorkflowStore implements WorkflowStore {
         )
         SELECT ${['mine','available'].map(q=>`
             (SELECT count(*)::int FROM visible WHERE ${q}) AS ${q}_count,
-            ARRAY(SELECT to_jsonb(v) FROM (SELECT id,source,display_title,created_at FROM visible
+            ARRAY(SELECT to_jsonb(v) FROM (SELECT id,source,display_title,created_at,approved_at FROM visible
                 WHERE ${q} ORDER BY created_at,id LIMIT 5) v) AS ${q}`).join(',')},
             ARRAY(SELECT jsonb_build_object('order_id',order_id,'title',title,'event',notice,'at',at)
                 FROM activity WHERE notice IS NOT NULL ORDER BY at DESC,order_id,seq DESC LIMIT 8) AS messages,

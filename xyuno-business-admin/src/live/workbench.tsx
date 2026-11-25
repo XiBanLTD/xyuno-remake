@@ -61,7 +61,8 @@ function WorkQueue({ data }: { data: Row }) {
       return <li key={id}><Link to="/$module" params={{ module: "work-orders" }} search={{ queue, record: id }}
         className="flex min-w-0 items-center justify-between gap-3 rounded py-2.5 hover:bg-muted/50 focus-visible:outline-primary">
         <span className="grid min-w-0 gap-1"><span className="truncate text-sm font-medium">{orderTitle(item.display_title, id)}</span>
-          <span className="text-xs text-muted-foreground">{sourceNames[str(item.source)]}</span></span>
+          <span className="text-xs text-muted-foreground">{sourceNames[str(item.source)]}</span>
+          <span className="text-xs text-muted-foreground">通过时间：{item.approved_at ? new Date(str(item.approved_at)).toLocaleString("zh-CN", {timeZone:"Asia/Shanghai"}) : "-"}</span></span>
         <Time value={str(item.created_at)} />
       </Link></li>;
     })}</ul> : <p className={empty}>{queue === "mine" ? "当前没有分配给你的待处理工单。" : "当前没有你可以领取的工单。"}</p>}

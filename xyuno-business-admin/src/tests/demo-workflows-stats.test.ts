@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest'
-import { seedOperations } from '../demo/commerce'
+import { demoCommerce, seedOperations } from '../demo/commerce'
 import { demoOverviewProduct } from '../demo/overview'
-import { demoWorkflowsProduct } from '../demo/workflows'
+import { demoOrderApproval, demoWorkflowsProduct } from '../demo/workflows'
 import type { DemoContext, DemoDb } from '../demo/state'
 import { rows, type Row } from '../live/api'
 
@@ -12,7 +12,7 @@ function fixture() {
     const [resource, search] = path.split('?')
     const ctx: DemoContext = { db, token: 'demo-root-token', segments: resource.split('/'), query: new URLSearchParams(search),
       method: body ? 'POST' : 'GET', body: body ?? {}, operationKey: '' }
-    return (demoWorkflowsProduct(ctx) ?? demoOverviewProduct(ctx))!
+    return (demoWorkflowsProduct(ctx) ?? demoOverviewProduct(ctx) ?? demoCommerce(ctx))!
   }
   return { request, tables: db.tables }
 }
@@ -26,7 +26,13 @@ test('发布审核必须完成必查项、解决问题并使用最新版本，�
   expect(() => decide(2)).toThrow('检查项')
   request(route + 'check', {revision: 2, check_id: 'evidence', outcome: 'pass'})
   expect(() => decide(2)).toThrow('记录已变化')
-  expect(decide(3).state).toBe('completed')
+  const approved=decide(3)
+  expect(approved.state).toBe('completed')
+  const approvedAt=rows(approved.history).find(entry=>entry.event==='decide')?.at
+  expect(approved.approved_at).toBe(approvedAt)
+  expect(rows(request('work-orders').items).find(order=>order.id===approved.id)?.approved_at).toBe(approvedAt)
+  expect(request('reviews/'+tables.reviews[0].id).approved_at).toBe(approvedAt)
+  expect(rows(request('reviews').items)[0].approved_at).toBe(approvedAt)
   expect(tables.reviews[0].status).toBe('approved')
   expect(tables.publications[0].id).toBe(tables.reviews[0].publication_id)
   expect(rows(request('work-orders?queue=mine&limit=1&tenant_id=demo').items)[0].id).toBe('order-creator')
@@ -44,4 +50,15 @@ test('热门卡片与推流列表共用作品和热度，调整权重后可查�
   const push = request('dashboard?view=push')
   expect(rows(push.works)[0].multiplier).toBe(2)
   expect(rows(push.audits)[0].reason).toBe('运营专题')
+})
+
+
+test('通过时间只采用 approved 决定的审计时间，完成、驳回、举报成立或更新不构成通过', () => {
+  const at='2026-11-23T02:10:00Z'
+  const history=[{event:'decide',conclusion:'approved',at},{event:'completed',at:'2026-11-24T03:00:00Z'}]
+  expect(demoOrderApproval({state:'unknown',conclusion:'approved',history}).approved_at).toBe(at)
+  for(const conclusion of [undefined,'rejected','upheld','dismissed']) {
+    expect(demoOrderApproval({state:'completed',conclusion,history,updated_at:at}).approved_at).toBeNull()
+  }
+  expect(demoOrderApproval({state:'completed',conclusion:'approved',history:[],updated_at:at}).approved_at).toBeNull()
 })

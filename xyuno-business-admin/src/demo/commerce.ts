@@ -1,7 +1,7 @@
 import { demoSort } from "./report-sort";
 import {operationPage} from './operation-sort'
 import {demoAccountId,demoWallet} from './credit-wallet'
-import {ensureSupportOrder,createCreditOrder,creditReceipt} from './workflows'
+import {ensureSupportOrder,createCreditOrder,creditReceipt,demoCaseApproval} from './workflows'
 import {customers,validateDemoToken} from './accounts'
 import {grantMicrocredits} from '../live/credit-grant-amount'
 import {object,rows,str,type Row} from '../live/api'
@@ -127,10 +127,13 @@ export function demoCommerce(ctx:DemoContext):Row|undefined{
       });
       return page(demoSort(matches,query.get('sort')),query);
     }
-    return {...operationPage(name,result,query),...(name==='prices'?{routes:items.map(r=>({model:r.model,enabled:true,channel:'lingxin'}))}:{})}
+    return {...operationPage(name,['reviews','creators','reports','tickets'].includes(name) ? result.map(row=>demoCaseApproval(ctx,row)) : result,query),...(name==='prices'?{routes:items.map(r=>({model:r.model,enabled:true,channel:'lingxin'}))}:{})}
   }
   if(name==='publications'&&action==='stats'&&method==='GET'){mustFind(items,id);return {views:18,likes:4,copies:2,conversations:3}}
-  if(method==='GET'&&id&&!action)return mustFind(items,id)
+  if(method==='GET'&&id&&!action){
+    const row=mustFind(items,id)
+    return ['reviews','creators','reports','tickets'].includes(name) ? demoCaseApproval(ctx,row) : row
+  }
   if(method==='POST'&&name==='prices'&&!id){
     const row=items.find(r=>r.model===body.model)
     if((row?.revision??0)!==body.revision)conflict('价格版本已变化，请刷新。')

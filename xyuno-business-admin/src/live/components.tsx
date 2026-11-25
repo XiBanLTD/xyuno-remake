@@ -35,6 +35,7 @@ const labels: Record<string, string> = {
   source_version: "来源版本",
   reviewed_by: "审核人",
   decided_at: "决定时间",
+  approved_at: "通过时间",
   conclusion: "审核结论",
   disposition: "处置方案",
   action: "执行动作",
@@ -264,6 +265,7 @@ const amounts = new Set([
 export function display(value: Value | undefined, key = ""): string {
   if (key === "policy_tenant_id") return inviteRuleName(str(value));
   if (key === "share_text") return str(value);
+  if (key === "approved_at" && !value) return "-";
   if (value == null) return "—";
   if (key === "action" || key === "disposition") return actionNames[str(value)] || str(value);
   if (key === "conclusion") return conclusionNames[str(value)] || str(value);

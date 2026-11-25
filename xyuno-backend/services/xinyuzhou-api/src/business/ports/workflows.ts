@@ -17,11 +17,11 @@ export interface WorkOrder {
     workflow_id:string|null; version:number|null; config:WorkflowConfig|null; assignee:string|null;
     display_title:string|null; account_id:string; status:string; source_version:string; revision:number; state:WorkState; conclusion:string|null;
     action:string|null; reason:string|null; command:WorkCommand|null; operation:string|null; result:unknown;
-    error:string|null; evidence:JsonObject; history:JsonObject[]; created_at:string;
+    error:string|null; evidence:JsonObject; history:JsonObject[]; created_at:string; approved_at:string|null;
 }
 export interface SupportOrderLink {
     case_id:string; attempt_id:string; tenant_id:string; work_order_id:string; work_order_state:WorkState;
-    work_order_conclusion:string|null; work_order_reason:string|null; can_open_work_order:boolean;
+    work_order_conclusion:string|null; work_order_reason:string|null; approved_at:string|null; can_open_work_order:boolean;
 }
 export type CreditRequestSnapshot={account_id:string;tenant_id:string;upstream_user_id:string;account_name:string;amount_microcredits:number;reason:string;applicant_id:string;operation_id:string};
 export interface WorkflowTransaction {
@@ -41,7 +41,7 @@ export interface WorkflowTransaction {
     assign(id:string,assignee:string,event:JsonObject):Promise<void>;
     decide(id:string,conclusion:string,action:string,reason:string,command:WorkCommand,operation:string,event:JsonObject):Promise<void>;
 }
-export type WorkbenchOrder=Pick<WorkOrder,'id'|'source'|'display_title'|'created_at'>;
+export type WorkbenchOrder=Pick<WorkOrder,'id'|'source'|'display_title'|'created_at'|'approved_at'>;
 export type WorkbenchActivity={order_id:string; title:string|null; event:string; at:string; conclusion?:string|null};
 export interface PersonalWorkbench {
     trend:{day:string;pending:number;handled:number}[];

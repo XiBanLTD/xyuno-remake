@@ -8,6 +8,7 @@ export interface ArchivedCase {
     sort_value?: string|null;
     structured_bytes?:string|null;
     work_order_id?:string|null;
+    approved_at?:string|null;
     domain: CaseDomain;
     case_id: string;
     attempt_id: string;
