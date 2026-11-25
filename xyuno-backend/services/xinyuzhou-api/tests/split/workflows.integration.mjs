@@ -61,6 +61,12 @@ test('published workflows enforce assignments, isolate tenants and apply decisio
     assert.equal(waitingBoard.available[0].id,initial.id);
     assert.equal(waitingBoard.mine_count,0);
     assert.equal((await workbench('other-operator')).available_count,0);
+    const day=offset=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai'}).format(new Date(Date.now()+offset*86400000));
+    const ranged=await call('GET',`work-orders/workbench/trend?from=${day(-30)}&to=${day(-1)}`,undefined,{actor:'dealer'});
+    assert.equal(ranged.trend.length,30);assert.equal(ranged.trend.at(-1).day,day(-1));
+    assert.deepEqual(ranged.trend.slice(-7),waitingBoard.trend);
+    await call('GET',`work-orders/workbench/trend?from=${day(-32)}&to=${day(-1)}`,undefined,{actor:'dealer',status:400,code:'invalid_range'});
+    await call('GET',`work-orders/workbench/trend?from=${day(-1)}&to=${day(0)}`,undefined,{actor:'dealer',status:400,code:'invalid_range'});
     const newConfig={...generation.published,reviewers:['operator-root'],checks:[{...checks[0],title:'新版校验名称'}]};
     const draft=await call('POST','workflows/'+generation.id+'/draft',{revision:generation.revision,config:newConfig});
     await call('POST','workflows/'+generation.id+'/publish',{revision:draft.revision});

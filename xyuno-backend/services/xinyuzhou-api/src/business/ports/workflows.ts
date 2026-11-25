@@ -49,6 +49,22 @@ export interface PersonalWorkbench {
     messages:WorkbenchActivity[]; recent:WorkbenchActivity[];
     yesterday:{date:string;claimed:number;assigned:number;handled:number;reviewed:number;approved:number;rejected:number;upheld:number;dismissed:number};
 }
+export const ACTIVE_GAP_MINUTES=15;
+export const ACTIVE_TAIL_MINUTES=5;
+export type WorkloadWindow={from:string;to:string};
+export type WorkloadDay={day:string;handled:number;decided:number;active_seconds:number;holding_end:number};
+export interface WorkloadPerson {
+    admin_id:string; conclusions:{approved:number;rejected:number;upheld:number;dismissed:number};
+    check_issues:number; transferred_in:number; transferred_out:number;
+    holding:number; oldest_holding_since:string|null; exception:number;
+    duration_median_seconds:number|null; duration_p90_seconds:number|null; daily:WorkloadDay[];
+}
+export interface WorkloadSnapshot {people:WorkloadPerson[]; duration_median_seconds:number|null}
+export interface WorkloadDetailExtras {
+    by_source:{day:string;source:WorkflowSource;handled:number}[];
+    holding:{id:string;source:WorkflowSource;display_title:string|null;assigned_at:string|null}[];
+    recent:{order_id:string;title:string|null;event:string;at:string;conclusion:string|null}[];
+}
 export interface WorkflowStore {
     transaction<T>(fn:(tx:WorkflowTransaction)=>Promise<T>):Promise<T>;
     supportCandidateTenants(tenants:string[],actor:string):Promise<string[]>;
@@ -56,6 +72,9 @@ export interface WorkflowStore {
     flows(tenant:string|null,cursor:string,limit:number):Promise<Workflow[]>;
     orders(scope:string|null,viewer:string|null,domain:string,source:string,queue:string,actor:string,cursor:string,limit:number,order?:ListSort,states?:string,conclusions?:string):Promise<WorkOrder[]>;
     workbench(tenant:string|null,viewer:string|null,actor:string):Promise<PersonalWorkbench>;
+    workbenchTrend(tenant:string|null,viewer:string|null,actor:string,window:WorkloadWindow):Promise<PersonalWorkbench['trend']>;
+    workload(tenant:string|null,window:WorkloadWindow,source:string):Promise<WorkloadSnapshot>;
+    workloadDetail(tenant:string|null,window:WorkloadWindow,source:string,admin:string):Promise<WorkloadDetailExtras>;
     summary(tenant:string|null,viewer:string|null,actor:string):Promise<{source:WorkflowSource;team:number;mine:number;available:number;unassigned:number;exception:number}[]>;
     order(id:string,tenant:string|null):Promise<WorkOrder|undefined>;
     finish(id:string,state:'failed'|'unknown'|'completed',message:string|null,result:unknown):Promise<void>;

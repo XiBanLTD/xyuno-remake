@@ -6,6 +6,7 @@ import { caseCommandOperation } from '../../shared/case-archive.js';
 import { fields, requireValue, revision, text } from '../rules.js';
 import { enumValue, list } from '../product/values.js';
 import type { EnrichCases, JsonObject, Scope } from '../ports/case-archive.js';
+import { ACTIVE_GAP_MINUTES, ACTIVE_TAIL_MINUTES } from '../ports/workflows.js';
 import type { WorkflowConfig, WorkflowSource, WorkOrder, WorkflowStore, WorkflowTransaction, WorkCommand } from '../ports/workflows.js';
 import type { ProductQuery } from '../ports/product-query.js';
 import { pagination } from '../product/query.js';
@@ -16,6 +17,16 @@ type Principal=Scope & {permissions?:unknown;capabilities?:unknown};
 import {selected} from '../product/operation-filters.js';
 
 export interface WorkflowRequest {actor:Principal;query:Pick<ProductQuery, 'limit'|'cursor'> & {domain?:string;queue?:string;source?:string;sort?:string;states?:string;conclusions?:string};body:unknown;key:unknown;path:string}
+export interface WorkloadRequest {actor:Principal;query:{from?:string;to?:string;tenant?:string;source?:string}}
+const dayText=(d:Date)=>d.toISOString().slice(0,10);
+const shanghaiToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai'}).format(new Date());
+const parseDay=(value:string,field:string)=>{
+    requireValue(/^\d{4}-\d{2}-\d{2}$/.test(value),'invalid_range',field+'须为 YYYY-MM-DD。');
+    const date=new Date(value+'T00:00:00Z');
+    requireValue(!Number.isNaN(date.getTime()) && dayText(date)===value,'invalid_range',field+'不是有效日期。');
+    return date;
+};
+const sum=(items:number[])=>items.reduce((a,b)=>a+b,0);
 export type ReviewerDirectory=(tenant:string,ids:string[])=>Promise<void>;
 export interface Dispatch {execute:(order:WorkOrder)=>Promise<unknown>;lookup:(order:WorkOrder)=>Promise<{found:false}|{found:true;result:unknown}>;definite:(error:unknown)=>boolean;message:(error:unknown)=>string}
 const actions={creator:['approve'],publication:['publish'],generation:['release'],report:['none','hide','suspend','hide_suspend','reject_review'],support:['resolve'],credit_grant:['grant_credit']};
@@ -199,8 +210,49 @@ export class WorkflowService {
         }
         return {team,mine,available,...(manage(a)?{unassigned}:{}),exception,...permissions(a)};
     }
+    private workloadScope(r:WorkloadRequest) {
+        requireValue(manage(r.actor),'permission_denied','没有流程管理权限。','forbidden');
+        const own=scope(r.actor);
+        if(r.query.tenant) requireValue(own===null||own===r.query.tenant,'permission_denied','无法查看其他租户。','forbidden');
+        const today=shanghaiToday(),to=r.query.to||today;
+        const from=r.query.from||dayText(new Date(parseDay(to,'to').getTime()-6*86400000));
+        const span=(parseDay(to,'to').getTime()-parseDay(from,'from').getTime())/86400000;
+        requireValue(span>=0 && span<=30,'invalid_range','日期范围须为 1 至 31 天。');
+        requireValue(to<=today,'invalid_range','结束日期不能晚于今天。');
+        const source=enumValue(r.query.source||'',['','publication','generation','creator','report','support','credit_grant'],'source');
+        return {tenant:own??(r.query.tenant||null),window:{from,to},source};
+    }
+    async workload(r:WorkloadRequest) {
+        const {tenant,window,source}=this.workloadScope(r);
+        const snapshot=await this.store.workload(tenant,window,source);
+        const people=snapshot.people.map(p=>({...p,
+            handled:sum(p.daily.map(d=>d.handled)),decided:sum(p.daily.map(d=>d.decided)),active_seconds:sum(p.daily.map(d=>d.active_seconds))}));
+        const days=people[0]?.daily.map((_,i)=>({day:people[0].daily[i].day,
+            handled:sum(people.map(p=>p.daily[i].handled)),active_seconds:sum(people.map(p=>p.daily[i].active_seconds))}))??[];
+        const totals={handled:sum(people.map(p=>p.handled)),decided:sum(people.map(p=>p.decided)),holding:sum(people.map(p=>p.holding)),
+            exception:sum(people.map(p=>p.exception)),duration_median_seconds:snapshot.duration_median_seconds,
+            active_seconds:sum(people.map(p=>p.active_seconds)),
+            oldest_holding_since:people.map(p=>p.oldest_holding_since).filter(Boolean).sort()[0]??null};
+        return {range:{...window,time_zone:'Asia/Shanghai'},active_gap_minutes:ACTIVE_GAP_MINUTES,active_tail_minutes:ACTIVE_TAIL_MINUTES,totals,days,people};
+    }
+    async workloadDetail(r:WorkloadRequest,admin:string) {
+        const {tenant,window,source}=this.workloadScope(r);
+        const {people}=await this.store.workload(tenant,window,source);
+        const person=people.find(p=>p.admin_id===admin);
+        requireValue(person,'not_found','人员不在可见范围内。','missing');
+        return {range:{...window,time_zone:'Asia/Shanghai'},person,...await this.store.workloadDetail(tenant,window,source,admin)};
+    }
     async workbench(a:Principal) {
         return this.store.workbench(scope(a),manage(a)?null:a.id,a.id);
+    }
+    /** 个人趋势按北京时间日期取 1 至 31 天，截至昨日；与工作台快照同一计数口径。 */
+    async workbenchTrend(a:Principal,query:{from?:string;to?:string}) {
+        requireValue(query.from&&query.to,'invalid_range','须提供 from 与 to。');
+        const span=(parseDay(query.to,'to').getTime()-parseDay(query.from,'from').getTime())/86400000;
+        requireValue(span>=0 && span<=30,'invalid_range','日期范围须为 1 至 31 天。');
+        requireValue(query.to<shanghaiToday(),'invalid_range','结束日期不能晚于昨天。');
+        const window={from:query.from,to:query.to};
+        return {range:{...window,time_zone:'Asia/Shanghai'},trend:await this.store.workbenchTrend(scope(a),manage(a)?null:a.id,a.id,window)};
     }
     private async load(id:string,a:Principal,applicantRead=false) {
         const o=await this.store.order(id,scope(a));

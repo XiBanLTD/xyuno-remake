@@ -1,8 +1,9 @@
 import {approvalTimeColumn} from './work-order-projection.js';
+import {workloadSql,workloadDetailSql} from './workload.js';
 import type {ListSort} from '../../business/list-sort.js';
 import type { PoolClient } from 'pg';
 import type { Database } from '../database.js';
-import type { CreditRequestSnapshot, Workflow, WorkflowSource, WorkflowDomain, WorkflowConfig, SupportOrderLink, WorkOrder, WorkCommand, WorkflowTransaction, WorkflowStore, PersonalWorkbench } from '../../business/ports/workflows.js';
+import type { CreditRequestSnapshot, Workflow, WorkflowSource, WorkflowDomain, WorkflowConfig, SupportOrderLink, WorkOrder, WorkCommand, WorkflowTransaction, WorkflowStore, PersonalWorkbench, WorkloadWindow, WorkloadSnapshot, WorkloadDetailExtras } from '../../business/ports/workflows.js';
 import type { JsonObject } from '../../business/ports/case-archive.js';
 import { BusinessError } from '../../shared/errors.js';
 const ns='business_archive.';
@@ -30,6 +31,7 @@ const currentRound=`f.status=(CASE WHEN o.domain='report' THEN 'open' ELSE 'pend
 const insufficientEvidence=`o.source='generation' AND coalesce(trim(evidence->>'generated_text'),'')='' AND
                 jsonb_array_length(coalesce(evidence->'generated_images','[]'))=0 AND coalesce(trim(evidence->>'input_text'),'')='' AND
                 jsonb_array_length(coalesce(evidence->'input_images','[]'))=0`;
+const workloadFragments={ordersFrom,scopeFilter,currentRound,insufficient:insufficientEvidence,titleColumn};
 const queues:Record<string,string>={
     team:`o.state IN ('unconfigured','available','assigned') AND ${currentRound}`,
     available:`o.state='available' AND (o.config->'reviewers') ? $3 AND ${currentRound}`,
@@ -132,6 +134,46 @@ class Transaction implements WorkflowTransaction {
             revision=revision+1,history=history || $7::jsonb WHERE id=$1`,[id,conclusion,action,reason,command,operation,JSON.stringify([event])]);
     }
 }
+// Shared by the workbench snapshot and the ranged trend so both count pending/handled identically.
+const workbenchCte=(from:string,to:string)=>`visible AS (
+            SELECT o.id,o.source,o.created_at,${approvalTimeColumn} AS approved_at,o.history,o.assignee,o.state,${titleColumn} AS display_title,
+                (${insufficientEvidence}) AS insufficient,(${queues.mine}) AS mine,(${queues.available}) AS available
+            FROM ${ordersFrom} WHERE ${scopeFilter}
+        ), entries AS (
+            SELECT v.id AS order_id,v.display_title AS title,v.insufficient,v.assignee,v.state,h.seq,h.e->>'event' AS kind,
+                (h.e->>'at')::timestamptz AS at,h.e->>'actor' AS actor,h.e->>'assignee' AS recipient,
+                h.e->>'previous' AS previous,h.e->>'conclusion' AS conclusion
+            FROM visible v CROSS JOIN LATERAL jsonb_array_elements(v.history) WITH ORDINALITY h(e,seq)
+        ), activity AS (
+            SELECT *,CASE
+                WHEN recipient=$3 AND kind IN ('received','configured') THEN 'assigned'
+                WHEN kind='assign' AND recipient=$3 AND previous IS DISTINCT FROM recipient
+                    THEN CASE WHEN previous IS NULL THEN 'assigned' ELSE 'transferred_in' END
+                WHEN kind='assign' AND previous=$3 AND recipient<>previous THEN 'transferred_out'
+                WHEN assignee=$3 AND kind=state AND kind IN ('failed','unknown') THEN kind
+            END AS notice
+            FROM entries WHERE actor=$3 OR recipient=$3 OR previous=$3
+                OR (assignee=$3 AND state IN ('failed','unknown') AND kind=state)
+        ), ownership AS (
+            SELECT at,lead(at) OVER (PARTITION BY order_id ORDER BY at,seq) AS next_at,
+                kind IN ('received','configured','claim','assign') AND recipient=$3 AS mine
+            FROM entries
+            WHERE NOT insufficient AND kind IN ('received','configured','claim','assign','decide','superseded','completed')
+        ), day AS (
+            SELECT ${to} AS d,${from} AS d0
+        ), days AS (
+            SELECT date::date AS date,((date::date+1)::timestamp AT TIME ZONE 'Asia/Shanghai') AS cutoff
+            FROM day,generate_series(d0,d,interval '1 day') AS date
+        ), daily_handled AS (
+            SELECT (at AT TIME ZONE 'Asia/Shanghai')::date AS date,count(DISTINCT order_id)::int AS handled
+            FROM activity,day WHERE actor=$3 AND kind IN ('check','check_issue','check_resolved','decide')
+                AND at >= (d0::timestamp AT TIME ZONE 'Asia/Shanghai') AND at < ((d+1)::timestamp AT TIME ZONE 'Asia/Shanghai')
+            GROUP BY 1
+        ), trend AS (
+            SELECT to_char(days.date,'YYYY-MM-DD') AS day,coalesce(daily_handled.handled,0) AS handled,
+                (SELECT count(*)::int FROM ownership WHERE mine AND at < cutoff AND (next_at IS NULL OR next_at >= cutoff)) AS pending
+            FROM days LEFT JOIN daily_handled USING(date)
+        )`;
 export class PgWorkflowStore implements WorkflowStore {
     constructor(private readonly db:Database){}
     transaction<T>(fn:(tx:WorkflowTransaction)=>Promise<T>){return this.db.transaction(c=>fn(new Transaction(c)));}
@@ -184,47 +226,19 @@ export class PgWorkflowStore implements WorkflowStore {
         return (await this.db.query<Counts>(`SELECT o.source,${columns} FROM ${ordersFrom}
             WHERE ${scopeFilter} AND o.state NOT IN ('superseded','completed') GROUP BY o.source`,[tenant,viewer,actor])).rows;
     }
+    async workload(tenant:string|null,window:WorkloadWindow,source:string){
+        const {rows:[row]}=await this.db.query<WorkloadSnapshot>(workloadSql(workloadFragments),[tenant,null,window.from,window.to,source]);
+        return row;
+    }
+    async workloadDetail(tenant:string|null,window:WorkloadWindow,source:string,admin:string){
+        const sql=workloadDetailSql(workloadFragments),args=[tenant,null,window.from,window.to,source,admin];
+        const [bySource,holding,recent]=await Promise.all([sql.bySource,sql.holding,sql.recent].map(q=>this.db.query(q,args)));
+        return {by_source:bySource.rows,holding:holding.rows,recent:recent.rows} as WorkloadDetailExtras;
+    }
     async workbench(tenant:string|null,viewer:string|null,actor:string){
         // One snapshot for the full counts, bounded previews and actor-specific audit events.
-        const result=await this.db.query<PersonalWorkbench>(`WITH visible AS (
-            SELECT o.id,o.source,o.created_at,${approvalTimeColumn} AS approved_at,o.history,o.assignee,o.state,${titleColumn} AS display_title,
-                (${insufficientEvidence}) AS insufficient,(${queues.mine}) AS mine,(${queues.available}) AS available
-            FROM ${ordersFrom} WHERE ${scopeFilter}
-        ), entries AS (
-            SELECT v.id AS order_id,v.display_title AS title,v.insufficient,v.assignee,v.state,h.seq,h.e->>'event' AS kind,
-                (h.e->>'at')::timestamptz AS at,h.e->>'actor' AS actor,h.e->>'assignee' AS recipient,
-                h.e->>'previous' AS previous,h.e->>'conclusion' AS conclusion
-            FROM visible v CROSS JOIN LATERAL jsonb_array_elements(v.history) WITH ORDINALITY h(e,seq)
-        ), activity AS (
-            SELECT *,CASE
-                WHEN recipient=$3 AND kind IN ('received','configured') THEN 'assigned'
-                WHEN kind='assign' AND recipient=$3 AND previous IS DISTINCT FROM recipient
-                    THEN CASE WHEN previous IS NULL THEN 'assigned' ELSE 'transferred_in' END
-                WHEN kind='assign' AND previous=$3 AND recipient<>previous THEN 'transferred_out'
-                WHEN assignee=$3 AND kind=state AND kind IN ('failed','unknown') THEN kind
-            END AS notice
-            FROM entries WHERE actor=$3 OR recipient=$3 OR previous=$3
-                OR (assignee=$3 AND state IN ('failed','unknown') AND kind=state)
-        ), ownership AS (
-            SELECT at,lead(at) OVER (PARTITION BY order_id ORDER BY at,seq) AS next_at,
-                kind IN ('received','configured','claim','assign') AND recipient=$3 AS mine
-            FROM entries
-            WHERE NOT insufficient AND kind IN ('received','configured','claim','assign','decide','superseded','completed')
-        ), day AS (
-            SELECT (CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date - 1 AS d
-        ), days AS (
-            SELECT d-offset_days AS date,((d-offset_days+1)::timestamp AT TIME ZONE 'Asia/Shanghai') AS cutoff
-            FROM day,generate_series(0,6) AS offset_days
-        ), daily_handled AS (
-            SELECT (at AT TIME ZONE 'Asia/Shanghai')::date AS date,count(DISTINCT order_id)::int AS handled
-            FROM activity,day WHERE actor=$3 AND kind IN ('check','check_issue','check_resolved','decide')
-                AND at >= ((d-6)::timestamp AT TIME ZONE 'Asia/Shanghai') AND at < ((d+1)::timestamp AT TIME ZONE 'Asia/Shanghai')
-            GROUP BY 1
-        ), trend AS (
-            SELECT to_char(days.date,'YYYY-MM-DD') AS day,coalesce(daily_handled.handled,0) AS handled,
-                (SELECT count(*)::int FROM ownership WHERE mine AND at < cutoff AND (next_at IS NULL OR next_at >= cutoff)) AS pending
-            FROM days LEFT JOIN daily_handled USING(date)
-        ), yesterday AS (
+        const result=await this.db.query<PersonalWorkbench>(`WITH ${workbenchCte("(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date - 7","(CURRENT_TIMESTAMP AT TIME ZONE 'Asia/Shanghai')::date - 1")}
+        , yesterday AS (
             SELECT count(DISTINCT order_id) FILTER (WHERE actor=$3 AND kind='claim')::int AS claimed,
                 count(DISTINCT order_id) FILTER (WHERE notice IN ('assigned','transferred_in'))::int AS assigned,
                 count(DISTINCT order_id) FILTER (WHERE actor=$3 AND kind IN ('check','check_issue','check_resolved','decide'))::int AS handled,
@@ -247,6 +261,11 @@ export class PgWorkflowStore implements WorkflowStore {
             to_jsonb(yesterday) || jsonb_build_object('date',to_char(day.d,'YYYY-MM-DD')) AS yesterday
         FROM yesterday,day`,[tenant,viewer,actor]);
         return result.rows[0];
+    }
+    async workbenchTrend(tenant:string|null,viewer:string|null,actor:string,window:WorkloadWindow){
+        const result=await this.db.query<{day:string;pending:number;handled:number}>(`WITH ${workbenchCte('$4::date','$5::date')}
+        SELECT * FROM trend ORDER BY day`,[tenant,viewer,actor,window.from,window.to]);
+        return result.rows;
     }
     async finish(id:string,state:'failed'|'unknown'|'completed',message:string|null,result:unknown){
         // A committed Client event may have closed the order before the HTTP body arrived.

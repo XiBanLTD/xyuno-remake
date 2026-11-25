@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-import { chooseSelect } from "./ui-controls";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Workbench } from "../live/workbench";
 import { HeaderActionTarget } from "../components/layout/header-action";
 import { WorkbenchProvider, MessageCenter } from "../live/workbench-messages";
+import { addDays, shanghaiToday } from "../live/workload/model";
 
 vi.mock("../live/session", () => ({ useAdmin: () => ({token:"",profile:{name:"王审核"}}) }));
 vi.mock("@tanstack/react-router", () => ({
@@ -39,10 +39,9 @@ test("personal queues stay distinct and link to the matching order, messages and
   await act(async () => root.render(<WorkbenchProvider active><Workbench /></WorkbenchProvider>));
   expect(host.querySelector('[aria-label="我的工单"]')?.textContent).toContain("通过时间：-");
   const trend = host.querySelector('[aria-label="我的工单趋势"]')!;
-  expect(trend.textContent).toContain("当前用户 · 王审核");
-  const point = trend.querySelector('[role="combobox"]')!;
-  await chooseSelect(point, "2026-11-19");
-  expect(trend.querySelector("dl")?.textContent).toContain("日末待我处理3 单当日已处理4 单");
+  expect(trend.textContent).not.toContain("数据明细");
+  expect(trend.querySelector('[role="combobox"]')).toBeNull();
+  expect(trend.querySelector('[aria-pressed="true"]')?.textContent).toBe("7天");
   const team = [...host.querySelectorAll("button")].find(button => button.textContent === "团队待办")!;
   await act(async () => team.click());
   expect(host.querySelector('a[href="/work-orders?queue=team&source=creator"]')?.textContent).toContain("3");
@@ -107,4 +106,22 @@ test("header refresh reloads all three resources and stays busy until the last o
   expect(button.disabled).toBe(false);
   await act(async () => root.render(<WorkbenchProvider active><MessageCenter /></WorkbenchProvider>));
   expect(target.childElementCount).toBe(0);
+});
+test("trend presets: 7 days uses the workbench snapshot, 30 days and custom read a range ending yesterday", async () => {
+  const fetcher = vi.fn(async (url: string) => Response.json(url.includes("/workbench/trend")
+    ? { trend: [{ day: "2026-11-01", pending: 1, handled: 2 }] } : url.endsWith("/workbench") ? result : {}));
+  vi.stubGlobal("fetch", fetcher);
+  await act(async () => root.render(<WorkbenchProvider active><Workbench /></WorkbenchProvider>));
+  const trend = host.querySelector('[aria-label="我的工单趋势"]')!;
+  const preset = (label: string) => [...trend.querySelectorAll("button")].find(button => button.textContent === label)!;
+  expect(fetcher.mock.calls.some(([url]) => url.includes("/workbench/trend"))).toBe(false);
+  const yesterday = addDays(shanghaiToday(), -1);
+  await act(async () => preset("30天").click());
+  expect(fetcher).toHaveBeenCalledWith(`/admin/v1/product/work-orders/workbench/trend?from=${addDays(yesterday, -29)}&to=${yesterday}`,
+    expect.objectContaining({ method: "GET" }));
+  await act(async () => preset("自定义").click());
+  expect(trend.querySelector(`[aria-label="开始日期：${addDays(yesterday, -6)}"]`)).not.toBeNull();
+  expect(trend.querySelector(`[aria-label="结束日期：${yesterday}"]`)).not.toBeNull();
+  expect(fetcher).toHaveBeenCalledWith(`/admin/v1/product/work-orders/workbench/trend?from=${addDays(yesterday, -6)}&to=${yesterday}`,
+    expect.objectContaining({ method: "GET" }));
 });

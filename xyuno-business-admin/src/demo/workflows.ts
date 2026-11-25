@@ -1,5 +1,6 @@
 import {applyApprovedCredit} from './credit-wallet'
 import {operationPage} from './operation-sort'
+import {demoWorkload} from './workload'
 import {object, rows, str, type Row} from '../live/api'
 import {DemoFailure, page, type DemoContext} from './state'
 
@@ -114,27 +115,46 @@ function summary(orders:Row[], q:string):Row {
   for(const source of Object.keys(names))counts[source]=orders.filter(o=>o.source===source&&inQueue(o,q)).length
   return counts
 }
+const shanghaiDay=(value:number)=>new Date(value+8*3600_000).toISOString().slice(0,10)
+function orderEvents(orders:Row[]):Row[] {
+  return orders.flatMap(order=>rows(order.history).map((h):Row=>({...h,title:order.display_title,order_id:order.id})))
+    .sort((a,b)=>str(b.at).localeCompare(str(a.at)))
+}
+const ownActions=(events:Row[])=>events.filter(h=>h.actor==='root'&&['claim','assign','check','check_issue','check_resolved','decide'].includes(str(h.event)))
+const ownershipEvents=['received','configured','assigned','claim','assign','decide','superseded','completed']
+/** One row per Beijing day: work held at the end of the day and distinct orders handled during it. */
+function dailyTrend(orders:Row[],days:string[]):Row[] {
+  const recent=ownActions(orderEvents(orders))
+  return days.map(date=>{
+    const pending=orders.filter(order=>{
+      const latest=rows(order.history).filter(h=>ownershipEvents.includes(str(h.event))&&shanghaiDay(Date.parse(str(h.at)))<=date).at(-1)
+      return latest && (latest.event==='claim' ? latest.actor==='root' : latest.assignee==='root')
+    }).length
+    const handled=new Set(recent.filter(h=>['check','check_issue','check_resolved','decide'].includes(str(h.event))
+      &&shanghaiDay(Date.parse(str(h.at)))===date).map(h=>h.order_id)).size
+    return {day:date,pending,handled}
+  })
+}
+const isDay=(value:string|null):value is string=>!!value&&/^\d{4}-\d\d-\d\d$/.test(value)&&Number.isFinite(Date.parse(value+'T00:00:00Z'))
+function rangeTrend(orders:Row[],query:URLSearchParams):Row {
+  const from=query.get('from'),to=query.get('to'),yesterday=shanghaiDay(Date.now()-86400_000)
+  requireState(isDay(from)&&isDay(to)&&from<=to&&to<=yesterday,'请选择截至昨日的有效日期范围。')
+  const span=Math.round((Date.parse(to+'T00:00:00Z')-Date.parse(from+'T00:00:00Z'))/86400_000)+1
+  requireState(span<=31,'日期范围最多 31 天。')
+  return {from,to,trend:dailyTrend(orders,Array.from({length:span},(_,i)=>shanghaiDay(Date.parse(from+'T00:00:00Z')+i*86400_000-8*3600_000)))}
+}
 function workbench(orders:Row[]):Row {
   const mine=orders.filter(o=>inQueue(o,'mine')),available=orders.filter(o=>inQueue(o,'available'))
-  const events:Row[]=orders.flatMap(order=>rows(order.history).map((h):Row=>({...h,title:order.display_title,order_id:order.id})))
-    .sort((a,b)=>str(b.at).localeCompare(str(a.at)))
-  const recent=events.filter(h=>h.actor==='root'&&['claim','assign','check','check_issue','check_resolved','decide'].includes(str(h.event)))
-  const day=(value:number)=>new Date(value+8*3600_000).toISOString().slice(0,10)
+  const events=orderEvents(orders)
+  const recent=ownActions(events)
+  const day=shanghaiDay
   const nowMs=Date.now()
   const yesterday=day(nowMs-86400_000), past=recent.filter(e=>day(Date.parse(str(e.at)))===yesterday)
   const count=(list:Row[])=>new Set(list.map(h=>h.order_id)).size
   const messages=events.filter(h=>h.event==='assigned'&&h.assignee==='root'||h.event==='assign'&&(h.assignee==='root'||h.previous==='root'))
     .map((h):Row=>({...h,event:h.event==='assign'?(h.assignee==='root'?'transferred_in':'transferred_out'):h.event}))
   const handled=(events:Row[])=>count(events.filter(e=>['check','check_issue','check_resolved','decide'].includes(str(e.event))))
-  const ownershipEvents=['received','configured','assigned','claim','assign','decide','superseded','completed']
-  const trend=Array.from({length:7},(_,i)=>{
-    const date=day(nowMs-(7-i)*86400_000)
-    const pending=orders.filter(order=>{
-      const latest=rows(order.history).filter(h=>ownershipEvents.includes(str(h.event))&&day(Date.parse(str(h.at)))<=date).at(-1)
-      return latest && (latest.event==='claim' ? latest.actor==='root' : latest.assignee==='root')
-    }).length
-    return {day:date,pending,handled:handled(recent.filter(h=>day(Date.parse(str(h.at)))===date))}
-  })
+  const trend=dailyTrend(orders,Array.from({length:7},(_,i)=>day(nowMs-(7-i)*86400_000)))
   return {trend,mine:mine.map(demoOrderApproval),available:available.map(demoOrderApproval),mine_count:mine.length,available_count:available.length,recent,messages,
     yesterday:{date:yesterday,claimed:count(past.filter(h=>h.event==='claim')),assigned:count(messages.filter(e=>day(Date.parse(str(e.at)))===yesterday&&e.event!=='transferred_out')),
       handled:handled(past),reviewed:count(past.filter(h=>h.event==='decide')),
@@ -242,8 +262,10 @@ export function demoWorkflowsProduct(ctx:DemoContext):Row|undefined {
   if(name==='workflows')return workflow(ctx)
   const orders=db.tables['work-orders']
   if(method==='GET'){
+    if(id==='workload')return demoWorkload(orders,query,op)
     if(id==='summary')return {...actor,mine:summary(orders,'mine'),team:summary(orders,'team'),
       ...Object.fromEntries([['unassigned','unassigned'],['available','available'],['exception','exception']].map(([k,q])=>[k,orders.filter(o=>inQueue(o,q)).length]))}
+    if(id==='workbench'&&op==='trend')return rangeTrend(orders,query)
     if(id==='workbench')return workbench(orders)
     if(id)return {...demoOrderApproval(detail(orders,id)),...actor}
     return {...operationPage('work-orders',orders.map(demoOrderApproval).filter(o=>inQueue(o,query.get('queue'))&&(!query.get('states')||query.get('states')!.split(',').includes(String(o.state)))&&(!query.get('conclusions')||query.get('conclusions')!.split(',').includes(String(o.conclusion||'undecided')))&&['domain','source','tenant_id'].every(k=>!query.get(k)||o[k]===query.get(k))),query),...actor}

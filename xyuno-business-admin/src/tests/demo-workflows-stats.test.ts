@@ -62,3 +62,18 @@ test('通过时间只采用 approved 决定的审计时间，完成、驳回、�
   }
   expect(demoOrderApproval({state:'completed',conclusion:'approved',history:[],updated_at:at}).approved_at).toBeNull()
 })
+test('人员工作量演示接口按北京时间汇总本人的检查与决定，并校验日期范围与人员范围', () => {
+  const { request } = fixture()
+  const route = 'work-orders/order-publication/'
+  request(route + 'check', {revision: 1, check_id: 'evidence', outcome: 'pass'})
+  const crew = request('work-orders/workload')
+  const root = rows(crew.people).find(p => p.admin_id === 'root')!
+  expect(rows(crew.days)).toHaveLength(7)
+  expect(root.handled).toBe(1)
+  expect(rows(root.daily).at(-1)).toMatchObject({handled: 1, decided: 0})
+  expect(Number(rows(root.daily).at(-1)!.active_seconds)).toBeGreaterThanOrEqual(300)
+  expect(request('work-orders/workload/root').person).toMatchObject({admin_id: 'root'})
+  expect(() => request('work-orders/workload/nobody')).toThrow('人员不在可见范围内')
+  expect(() => request('work-orders/workload?from=2026-01-01&to=2026-12-31')).toThrow('1 至 31 天')
+  expect(rows(request('work-orders/workload?source=creator').people).every(p => p.admin_id !== 'root' || p.handled === 0)).toBe(true)
+})

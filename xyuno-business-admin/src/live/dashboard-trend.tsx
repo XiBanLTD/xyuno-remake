@@ -1,7 +1,7 @@
 import { SelectControl } from '@xinyuzhou/admin-ui'
 import { MetricHelp } from "./metric-help";
 import { useState } from "react";
-import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis, ZIndexLayer, DefaultZIndexes, usePlotArea, useXAxisScale } from "recharts";
+import { Bar, BarChart, CartesianGrid, ComposedChart, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis, ZIndexLayer, DefaultZIndexes, usePlotArea, useXAxisScale } from "recharts";
 import { str, type Row } from "./api";
 import { chartAxis, chartGrid, chartTooltipStyle, formatCount as count, seriesColor } from "./chart-style";
 
@@ -31,14 +31,18 @@ export function PeriodTargets({ periods, onPick }: { periods: string[]; onPick: 
   })}</g></ZIndexLayer>;
 }
 
-export function DashboardTrend({ items, fields, periodField, seriesLabels, units, description, bar = false }: {
+export function DashboardTrend({ items, fields, periodField, seriesLabels, units, description, bar = false, barFields, detail = true }: {
   items: Row[];
   fields: string[];
   periodField: "day" | "captured_at" | "bucket";
   seriesLabels: Record<string,string>;
   units: string | Record<string,string>;
-  description: string;
+  description?: string;
   bar?: boolean;
+  /** Mixed chart: these fields render as bars, the rest as smooth curves. */
+  barFields?: string[];
+  /** Pick a period on the chart or from the 数据明细 list to read its exact values. */
+  detail?: boolean;
 }) {
   const [pinned, setPinned] = useState("");
   const [hidden, setHidden] = useState<string[]>([]);
@@ -49,9 +53,9 @@ export function DashboardTrend({ items, fields, periodField, seriesLabels, units
   const unit = (field: string) => typeof units === "string" ? units : units[field];
   const hiddenFields = fields.every(field => hidden.includes(field)) ? [] : hidden;
   const visible = fields.filter(field => !hiddenFields.includes(field));
-  const Chart = bar ? BarChart : LineChart;
+  const Chart = barFields ? ComposedChart : bar ? BarChart : LineChart;
   return <div className="grid gap-3">
-    <p className="text-sm text-muted-foreground">{description}</p>
+    {description && <p className="text-sm text-muted-foreground">{description}</p>}
     <div className="flex flex-wrap gap-1.5" aria-label="显示的指标">{fields.map((field, i) => {
       const enabled = !hiddenFields.includes(field);
       const name = seriesLabels[field] || field;
@@ -76,6 +80,10 @@ export function DashboardTrend({ items, fields, periodField, seriesLabels, units
           {fields.map((field, i) => {
             if (!visible.includes(field)) return null;
             const name = seriesLabels[field] || field;
+            if (barFields) return barFields.includes(field)
+              ? <Bar key={field} dataKey={field} name={name} fill={seriesColor(i)} fillOpacity={0.85} radius={[3, 3, 0, 0]} maxBarSize={28} isAnimationActive={false} />
+              : <Line key={field} type="monotone" dataKey={field} name={name} stroke={seriesColor(i)} strokeWidth={2.5}
+                  dot={items.length === 1} activeDot={{ r: 4 }} isAnimationActive={false} />;
             return bar
               ? <Bar key={field} dataKey={field} name={name} fill={seriesColor(i)} isAnimationActive={false} />
               : <Line key={field} dataKey={field} name={name} stroke={seriesColor(i)} strokeWidth={2}
@@ -83,17 +91,17 @@ export function DashboardTrend({ items, fields, periodField, seriesLabels, units
                   dot={items.length === 1} isAnimationActive={false} />;
           })}
           {selected && <ReferenceLine x={pinned} stroke="var(--foreground)" strokeDasharray="3 3" />}
-          <PeriodTargets periods={periods} onPick={period => setPinned(current => current === period ? "" : period)} />
+          {detail && <PeriodTargets periods={periods} onPick={period => setPinned(current => current === period ? "" : period)} />}
         </Chart>
       </ResponsiveContainer>
     </div>
-    <label className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">数据明细
+    {detail && <label className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">数据明细
       <SelectControl value={selected ? pinned : ""} onValueChange={e => setPinned(e)}
         className="max-w-full rounded-md border bg-card p-1.5 text-foreground">
         <option value="">选择时间点</option>
         {periods.map(period => <option key={period} value={period}>{periodLabel(period)}</option>)}
       </SelectControl>
-    </label>
+    </label>}
     {selected && <dl aria-live="polite" className="flex flex-wrap gap-x-4 gap-y-2 rounded-md bg-muted px-3 py-2 text-sm">
       {visible.map(field => <div key={field} className="flex gap-1.5">
         <dt className="text-muted-foreground">{seriesLabels[field] || field}</dt>
