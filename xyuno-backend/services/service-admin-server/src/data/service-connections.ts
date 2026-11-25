@@ -21,6 +21,19 @@ export class PgConnections implements ConnectionRepository {
       // No remote work is performed while this lock is held.
       await db.query("SELECT pg_advisory_xact_lock(hashtext('platform.service_connections'))");
       const value = await fn({
+        async assets(kind) {
+          return (await db.query('SELECT id,kind,environment,node_id,actor,created_at,state FROM platform.service_connection_assets WHERE ($1::text IS NULL OR kind=$1) ORDER BY created_at DESC', [kind ?? null])).rows.map((a) => ({ ...a, created_at: a.created_at.toISOString() }));
+        },
+        async asset(id) {
+          const a = (await db.query('SELECT id,kind,environment,node_id,actor,created_at,state FROM platform.service_connection_assets WHERE id::text=$1', [id])).rows[0];
+          return a ? { ...a, created_at: a.created_at.toISOString() } : undefined;
+        },
+        async saveAsset(a) {
+          await db.query('INSERT INTO platform.service_connection_assets(id,kind,environment,node_id,actor,created_at,state) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(id) DO UPDATE SET state=excluded.state', [a.id,a.kind,a.environment,a.node_id,a.actor,a.created_at,a.state]);
+        },
+        async completeRequest(actor,environment,kind,key,v) {
+          await db.query('UPDATE platform.service_connection_requests SET fingerprint=$5,response=$6 WHERE actor=$1 AND environment=$2 AND kind=$3 AND request_key=$4', [actor,environment,kind,key,v.fingerprint,v.response]);
+        },
         async online(nodes) {
           return (
             await db.query(
@@ -29,10 +42,14 @@ export class PgConnections implements ConnectionRepository {
             )
           ).rows.map((r) => r.node_id);
         },
-        async heartbeat(node) {
+        async agent(node) {
+          const row=(await db.query('SELECT seen_at,control_fingerprint256 FROM platform.service_connection_agents WHERE node_id=$1',[node])).rows[0];
+          return row ? {seen_at:row.seen_at.toISOString(),control_fingerprint256:row.control_fingerprint256} : undefined;
+        },
+        async heartbeat(node,controlFingerprint) {
           await db.query(
-            'INSERT INTO platform.service_connection_agents VALUES ($1,now()) ON CONFLICT(node_id) DO UPDATE SET seen_at=now()',
-            [node]
+            'INSERT INTO platform.service_connection_agents(node_id,seen_at,control_fingerprint256) VALUES ($1,now(),$2) ON CONFLICT(node_id) DO UPDATE SET seen_at=now(),control_fingerprint256=excluded.control_fingerprint256',
+            [node,controlFingerprint ?? null]
           );
         },
         async environment(id) {

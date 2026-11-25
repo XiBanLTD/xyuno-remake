@@ -16,6 +16,7 @@ export type Profile = {
   timeout_profile_ref: string;
   bindings: {
     node_id: string;
+    name?: string;
     role: string;
     certificate_ref: string;
     certificate?: {
@@ -29,10 +30,22 @@ export type Profile = {
     trust_ref: string;
     credential_ref: string;
   }[];
+  client_names?: Record<string, string>;
   node_ids?: string[];
   executor_ready?: boolean;
 };
-export type Catalog = { environments: string[]; profiles: Profile[] };
+export type Binding = Profile["bindings"][number];
+export type Catalog = {
+  environments: string[];
+  profiles: Profile[];
+  current_admin?: { node_id: string; bindings: (Binding & { environment: string; direction: Direction })[] } | null;
+  nodes?: { node_id: string; environment: string; online: boolean }[];
+  assets?: {
+    endpoints: { ref: string; environment: string; direction: Direction; label?: string; node_id?: string; address?: string; port?: number; servername?: string }[];
+    timeouts: { ref: string; environment: string; direction: Direction }[];
+    bindings: (Binding & { environment: string; direction: Direction })[];
+  };
+};
 export type Revision = {
   revision: number;
   profile_id: string;
@@ -41,6 +54,8 @@ export type Revision = {
   source_revision: number | null;
   created_at: string;
   reason: string;
+  executable?: boolean;
+  readiness_error?: string | null;
 };
 export type NodeReport = {
   node_id: string;
@@ -77,6 +92,7 @@ export type Summary = {
   control_version: number;
   desired_revision: number | null;
   last_converged_revision: number | null;
+  client_nodes?: { node_id: string; name?: string }[];
   node_count?: number;
   last_actor?: string;
   last_changed_at?: string;
@@ -119,6 +135,7 @@ export const statuses: Record<string, string> = {
   "discard-prepared": "清理暂存配置",
   activating: "激活中",
   verifying: "验证中",
+  verification_failed: "已加载／验证失败",
   unknown: "结果待核实",
   partial: "部分生效",
   converged: "已验证一致",
@@ -134,7 +151,7 @@ export const statuses: Record<string, string> = {
   pending: "待回报",
   check: "检查",
   prepare: "准备",
-  create: "登记连接",
+  create: "创建连接",
   revision: "保存草稿",
   discard: "删除草稿",
   report: "节点回报",

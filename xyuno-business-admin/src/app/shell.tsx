@@ -3,12 +3,11 @@ import { GuardedDialog } from '@/components/shared/dialog';
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useRouterState, useNavigate } from "@tanstack/react-router";
 import { Search, ChevronRight } from "lucide-react";
-import { visibleModules, systemInfo, getModule } from "@/app/navigation";
+import { modules, systemInfo, getModule } from "@/app/navigation";
 import { Icon } from "@/components/shared/ui";
 import { Button } from "@/components/ui/button";
 import { PersonalProfile, ProfileAvatar } from "@/live/personal-profile";
 import { useAdmin } from "@/live/session";
-import { canManageConnections } from "@/live/business-communication";
 import { str } from "@/live/api";
 import {
   CommandDialog,
@@ -56,7 +55,7 @@ import { ConfigDrawer } from "@/components/config-drawer";
 import { LayoutProvider, useLayout } from "@/context/layout-provider";
 import { getCookie } from "@/lib/cookies";
 
-function BusinessSidebar({ modules }: { modules: ReturnType<typeof visibleModules> }) {
+function BusinessSidebar() {
   const groups = [...new Set(modules.map(item => item.group))];
   const path = useRouterState({ select: (s) => s.location.pathname });
   const id = path.split("/")[1] || "overview";
@@ -214,8 +213,7 @@ function PageBreadcrumb({ path }: { path: string }) {
 }
 
 export function Shell({ children }: { children: ReactNode }) {
-  const { profile, token } = useAdmin();
-  const modules = visibleModules(canManageConnections(profile, token));
+  const { profile } = useAdmin();
   const groups = [...new Set(modules.map(item => item.group))];
   const [confirmReset,setConfirmReset]=useState(false);
   const [resetting,setResetting]=useState(false);
@@ -254,7 +252,7 @@ export function Shell({ children }: { children: ReactNode }) {
   return (
     <WorkbenchProvider active={["/", "/overview", "/messages"].includes(path)}><LayoutProvider>
       <SidebarProvider defaultOpen={getCookie("sidebar_state") !== "false"}>
-        <BusinessSidebar modules={modules} />
+        <BusinessSidebar />
         <SidebarInset className="@container/content has-data-[layout=fixed]:h-svh peer-data-[variant=inset]:has-data-[layout=fixed]:h-[calc(100svh-(var(--spacing)*4))]">
           {demoMode && <div className="flex items-center justify-between gap-2 border-b bg-muted/60 px-4 py-1 text-xs text-muted-foreground"><span>本机演示数据</span><button className="underline underline-offset-2" onClick={()=>setConfirmReset(true)}>重置演示数据</button></div>}
           {confirmReset && <GuardedDialog title="重置本机演示数据？" busy={resetting}

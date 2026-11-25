@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {randomUUID} from 'node:crypto';
+import pg from 'pg';
+import {temporaryPostgres} from './helpers/postgres.js';
+import {fakeCertificateAdapter} from './helpers/certificate-delivery.js';
+import {PgConnections} from '../src/data/service-connections.js';
+import {ServiceConnections} from '../src/business/service-connections.js';
+import {ConnectionOnboarding} from '../src/business/connection-onboarding.js';
+import {ConnectionClients} from '../src/business/connection-clients.js';
+import {ProtectedCertificateDeliveries} from '../src/infrastructure/certificate-delivery.js';
+import {validateCatalog} from '../src/business/connection-profiles.js';
+
+test('generated private delivery is owned, idempotent, recoverable and cannot rotate an installed identity',async t=>{
+  const postgres=temporaryPostgres(),pool=new pg.Pool(postgres.config),directory=fs.mkdtempSync(path.join(os.tmpdir(),'xyuno-generated-client-test-'));
+  t.after(async()=>{await pool.end();postgres.close();fs.rmSync(directory,{recursive:true,force:true});});
+  await pool.query("CREATE SCHEMA platform;CREATE TABLE platform.accounts(id text,role text,disabled integer);INSERT INTO platform.accounts VALUES('op','superadmin',0),('other','superadmin',0)");
+  for(const name of ['006-service-connections.sql','007-service-connection-assets.sql','008-service-connection-agent-identity.sql'])await pool.query(fs.readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
+  let signatures=0;const dataAdapter=fakeCertificateAdapter('a',()=>signatures++),controlAdapter=fakeCertificateAdapter('b',()=>signatures++);
+  const store=new ProtectedCertificateDeliveries({directory,retentionMs:60000},dataAdapter,controlAdapter),db=new PgConnections(pool);
+  const data=new ConnectionOnboarding(db,dataAdapter),control=new ConnectionOnboarding(db,controlAdapter);
+  const service=new ServiceConnections(validateCatalog({nodes:[],profiles:[]}),db,{},data);
+  const clients=new ConnectionClients(db,service,data,control,'default','existing-service-v1',{control:{address:'192.0.2.1',port:18446,servername:'control.test',fingerprint:'c'.repeat(64)}},store);service.clientFacade=clients;
+  assert.equal((await service.read('op',['capabilities'],new URLSearchParams(),undefined) as {certificate_generation:boolean}).certificate_generation,true);
+  const created=await clients.write('op',[],{address:'10.0.0.5',description:'隔离测试'},randomUUID()) as {id:string;node_id:string};
+  const key=randomUUID(),generated=await clients.write('op',[created.id,'certificates','generate'],{},key) as Record<string,unknown> & {certificate_delivery:{id:string;expires_at:string;download_available:boolean}};
+  assert.equal(generated.certificate_delivery.download_available,true);assert.equal(signatures,2);
+  assert.equal(JSON.stringify(generated).includes('PRIVATE KEY'),false);
+  assert.deepEqual(await clients.write('op',[created.id,'certificates','generate'],{},key),JSON.parse(JSON.stringify(generated)));
+  const reused=await clients.write('op',[created.id,'certificates','generate'],{},randomUUID()) as typeof generated;
+  assert.equal(reused.certificate_delivery.id,generated.certificate_delivery.id);assert.equal(signatures,2,'a new request reuses a still valid delivery instead of rotating identity');
+  const deniedGeneration=await clients.write('other',[created.id,'certificates','generate'],{},randomUUID()) as {status:string};assert.equal(deniedGeneration.status,'failed');assert.equal(signatures,2);
+  await assert.rejects(clients.generatedDownload('other',created.id,generated.certificate_delivery.id),{status:403});
+  const downloaded=await clients.generatedDownload('op',created.id,generated.certificate_delivery.id);assert.equal(downloaded.filename.endsWith('.tar.gz'),true);assert.equal(downloaded.bytes.length>0,true);
+  const states=(await pool.query('SELECT state FROM platform.service_connection_assets')).rows;
+  assert.equal(JSON.stringify(states).includes('PRIVATE KEY'),false,'only public certificate material and delivery references enter PostgreSQL');
+  await pool.query("UPDATE platform.accounts SET disabled=1 WHERE id='op'");
+  await assert.rejects(clients.generatedDownload('op',created.id,generated.certificate_delivery.id),{status:403});
+  await pool.query("UPDATE platform.accounts SET disabled=0 WHERE id='op'");
+  // Simulate a process dying after the protected manifest completed but before the public DB commit.
+  const second=await clients.write('op',[],{address:'10.0.0.6',description:'恢复窗口'},randomUUID()) as {id:string;node_id:string};
+  const recoveryKey=randomUUID(),deliveryId=randomUUID(),pending={id:deliveryId,actor:'op',key:recoveryKey,data_certificate_id:randomUUID(),control_certificate_id:randomUUID(),address:'10.0.0.6',servername:'xyuno-client'};
+  await db.transaction(async(tx)=>{const client=(await tx.asset(second.id))!;client.state.generating_delivery=pending;client.state.active_request={key:recoveryKey,kind:'generate'};await tx.saveAsset(client);await tx.record('op','default','client-generate',recoveryKey,{fingerprint:'recovery',response:{id:second.id,status:'unknown'}});});
+  await store.prepare({id:deliveryId,actor:'op',client_id:second.id,node_id:second.node_id,environment:'default',address:'10.0.0.6',servername:'xyuno-client'});
+  const beforeRecovery=signatures;
+  const recovered=await clients.read('op',['requests','lookup'],new URLSearchParams({kind:'generate'}),recoveryKey) as typeof generated;
+  assert.equal(recovered.certificate_delivery.id,deliveryId);assert.equal(signatures,beforeRecovery,'lookup recovers the original ready manifest without generating or signing again');
+  assert.equal((await db.transaction(tx=>tx.asset(second.id)))!.state.active_request,undefined);
+  // Expired private retention is independent from certificate validity and does not authorize rotation of an online node.
+  await db.transaction(async(tx)=>{const client=(await tx.asset(created.id))!;(client.state.certificate_delivery as {expires_at:string}).expires_at='2020-01-01T00:00:00.000Z';await tx.saveAsset(client);await tx.heartbeat(created.node_id,'b'.repeat(64));});
+  const online=await clients.read('op',[created.id],new URLSearchParams(),undefined) as {certificate_generation:{allowed:boolean};certificate_delivery:{status:string}};
+  assert.equal(online.certificate_delivery.status,'expired');assert.equal(online.certificate_generation.allowed,false);
+  const blocked=await clients.write('op',[created.id,'certificates','generate'],{},randomUUID()) as {status:string};assert.equal(blocked.status,'failed');assert.equal(signatures,beforeRecovery);
+  // Replacing public identity supersedes the old private download even inside its original retention window.
+  await db.transaction(async(tx)=>{const client=(await tx.asset(second.id))!;client.state.control_certificate_id=randomUUID();await tx.saveAsset(client);});
+  await assert.rejects(clients.generatedDownload('op',second.id,deliveryId),{status:403});
+});

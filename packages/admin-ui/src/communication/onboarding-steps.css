@@ -1,0 +1,19 @@
+.communication-step-flow {
+  height: 2px;
+  background-color: var(--border);
+}
+.communication-step-flow[data-complete="true"] {
+  background-color: #16a34a;
+  background-image: linear-gradient(90deg, transparent 0%, #86efac 50%, transparent 100%);
+  background-size: 48px 100%;
+}
+.communication-step-flow[data-flowing="true"] {
+  animation: communication-step-flow 1.4s linear infinite;
+}
+@keyframes communication-step-flow {
+  from { background-position: -48px 0; }
+  to { background-position: 48px 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .communication-step-flow[data-flowing="true"] { animation: none; background-image: none; }
+}

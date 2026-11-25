@@ -25,7 +25,3 @@ export const modules = [
 export const systemInfo = { id: "system-info", title: "系统信息", group: "系统", icon: "file-text" };
 export const groups = [...new Set(modules.map((m) => m.group))];
 export const getModule = (id: string) => id === systemInfo.id ? systemInfo : modules.find((m) => m.id === id);
-
-export function visibleModules(canManageConnections: boolean) {
-  return modules.filter(item => item.id !== "service-connections" || canManageConnections);
-}

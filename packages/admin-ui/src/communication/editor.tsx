@@ -1,10 +1,11 @@
-import { SelectControl } from '../select-control'
+import { SelectControl } from "../select-control";
 import { useState } from "react";
 import { GuardedDialog as Dialog } from "@/components/shared/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Diff, Field, ProfileView, selectClass } from "./views";
+import { ConfigurationFields } from "./configuration-fields";
 import {
   directions,
   root,
@@ -16,6 +17,7 @@ import {
   type Mutation,
   type Revision,
   type Operation,
+  type Profile,
 } from "./model";
 
 export type Form =
@@ -34,9 +36,15 @@ export type Form =
       revision: Revision;
       op?: Operation;
     };
+function configurationPayload(profile: Profile) {
+  const { environment, direction, profile_id, label, endpoint_refs, timeout_profile_ref, bindings } = profile;
+  const clientRole = direction === "business-to-client" ? "receiver" : "caller";
+  return { environment, direction, profile_id, label, endpoint_refs, timeout_profile_ref,
+    clients: bindings.filter(binding => binding.role === clientRole).map(({ node_id, name, certificate_ref, trust_ref, credential_ref }) => ({ node_id, ...((name ?? profile.client_names?.[node_id]) ? { name: name ?? profile.client_names?.[node_id] } : {}), certificate_ref, trust_ref, credential_ref })) };
+}
 const titles: Record<Form["kind"], string> = {
-  create: "登记通信连接",
-  revision: "编辑草稿",
+  create: "新建 Client 连接",
+  revision: "编辑 Client 配置",
   copy: "复制历史版本",
   discard: "删除草稿",
   test: "测试连接",
@@ -49,6 +57,7 @@ const titles: Record<Form["kind"], string> = {
 export function Editor({
   form,
   catalog,
+  catalogIssue,
   busy,
   feedback,
   onClose,
@@ -56,6 +65,7 @@ export function Editor({
 }: {
   form: Form;
   catalog: Catalog;
+  catalogIssue?: string;
   busy: boolean;
   feedback: React.ReactNode;
   onClose: () => void;
@@ -70,15 +80,18 @@ export function Editor({
   const [direction, setDir] = useState<Direction>(
     detail?.direction ?? "business-to-client",
   );
-  const [profileId, setProfile] = useState(rev?.profile_id ?? "");
+  const [configuration, setConfiguration] = useState<Profile>(() => rev?.profile ?? {
+    profile_id: "connection-" + crypto.randomUUID(), label: "", environment: "", direction: "business-to-client",
+    endpoint_refs: [""], timeout_profile_ref: "", bindings: ["receiver"].map(role => ({
+      node_id: "", role, certificate_ref: "", trust_ref: "", credential_ref: "",
+    })),
+  });
   const [name, setName] = useState(detail?.name ?? "");
   const [description, setDescription] = useState(detail?.description ?? "");
   const [reason, setReason] = useState("");
-  const profiles = catalog.profiles.filter(
-    (p) => p.environment === environment && p.direction === direction,
-  );
-  const profile = profiles.find((p) => p.profile_id === profileId);
-  const displayed = creating || editing ? profile : rev?.profile;
+  const displayed = creating || editing ? { ...configuration, environment, direction, label: name.trim() } : rev?.profile;
+  const [initialConfiguration] = useState(configuration);
+  const configurationChanged = JSON.stringify(configurationPayload(configuration)) !== JSON.stringify(configurationPayload(initialConfiguration));
   const base = detail?.revisions.find(
     (r) => r.revision === detail.last_converged_revision,
   );
@@ -88,11 +101,13 @@ export function Editor({
     description.trim() !== (detail?.description ?? "") ||
     environment !== (detail?.environment ?? "") ||
     direction !== (detail?.direction ?? "business-to-client") ||
-    profileId !== (rev?.profile_id ?? ""),
+    configurationChanged,
   );
   const valid =
     (form.kind === "test" || reason.trim()) &&
-    (!(creating || editing) || profile) &&
+    (!(creating || editing) || (environment.trim() && configuration.profile_id.trim() && configuration.timeout_profile_ref.trim() &&
+      configuration.endpoint_refs.length && configuration.endpoint_refs.every(ref => ref.trim()) && configuration.bindings.some(b => b.role === (direction === "business-to-client" ? "receiver" : "caller")) &&
+      configuration.bindings.filter(b => b.role === (direction === "business-to-client" ? "receiver" : "caller")).every(b => b.node_id.trim() && b.certificate_ref.trim() && b.trust_ref.trim() && b.credential_ref.trim()))) &&
     (!creating || name.trim());
   function submit() {
     if (!valid || busy) return;
@@ -104,7 +119,7 @@ export function Editor({
       body = {
         environment,
         direction,
-        profile_id: profileId,
+        client_config: configurationPayload(displayed!),
         name: name.trim(),
         description: description.trim(),
         reason: note,
@@ -123,7 +138,7 @@ export function Editor({
             base_revision: Math.max(...d.revisions.map((v) => v.revision)),
             ...(form.kind === "copy"
               ? { copy_from_revision: r.revision }
-              : { profile_id: profileId }),
+              : { client_config: configurationPayload(displayed!) }),
           };
           break;
         case "discard":
@@ -189,41 +204,20 @@ export function Editor({
         </Button>
       }
     >
+      {catalogIssue && (creating || editing) && <p role="status" className="text-sm text-muted-foreground">{catalogIssue}。可保存草稿，节点及材料就绪后才能测试和启用。</p>}
       <fieldset className="admin-form grid min-w-0 gap-4" disabled={busy}>
         {creating ? (
-          <>
-            <div className="grid gap-3">
+          <section className="grid min-w-0 gap-4" aria-label="基本信息">
+            <h3 className="font-medium">1. 基本信息</h3>
+            <div className="grid gap-4">
               <Field title="环境">
-                <SelectControl
-                  className={selectClass}
-                  value={environment}
-                  onValueChange={(e) => {
-                    setEnv(e);
-                    setProfile("");
-                  }}
-                >
-                  <option value="">选择环境</option>
-                  {catalog.environments.map((e) => (
-                    <option key={e}>{e}</option>
-                  ))}
-                </SelectControl>
+                <Input value={environment} list="communication-environments" placeholder="环境标识" maxLength={128} onChange={e => setEnv(e.target.value)} />
+                <datalist id="communication-environments">{catalog.environments.map(value => <option key={value} value={value} />)}</datalist>
               </Field>
-              <Field title="方向">
-                <SelectControl
-                  className={selectClass}
-                  value={direction}
-                  onValueChange={(e) => {
-                    setDir(e as Direction);
-                    setProfile("");
-                  }}
-                >
-                  {Object.entries(directions).map(([v, l]) => (
-                    <option key={v} value={v}>
-                      {l}
-                    </option>
-                  ))}
-                </SelectControl>
-              </Field>
+              <Field title="通信方向"><SelectControl className={selectClass} value={direction} onValueChange={value => {
+                setDir(value as Direction);
+                setConfiguration(previous => ({ ...previous, bindings: previous.bindings.map(binding => ({ ...binding, role: value === "business-to-client" ? "receiver" : "caller" })) }));
+              }}>{Object.entries(directions).map(([value, title]) => <option key={value} value={value}>{title}</option>)}</SelectControl></Field>
             </div>
             <Field title="连接名称">
               <Input
@@ -239,46 +233,28 @@ export function Editor({
                 onChange={(e) => setDescription(e.target.value)}
               />
             </Field>
-          </>
+          </section>
         ) : (
           <p className="text-sm">
             {name} · {environment} · {directions[direction]} ·{" "}
             {version(rev?.revision)}
           </p>
         )}
-        {(creating || editing) && (
-          <Field title="登记的端点、节点与材料组合">
-            <SelectControl
-              className={selectClass}
-              value={profileId}
-              onValueChange={(e) => setProfile(e)}
-            >
-              <option value="">选择配置组合</option>
-              {profiles.map((p) => (
-                <option key={p.profile_id} value={p.profile_id}>
-                  {p.label} · {p.profile_id}
-                </option>
-              ))}
-            </SelectControl>
-          </Field>
-        )}
-        {displayed && <ProfileView profile={displayed} />}
-        {displayed &&
-          ["create", "revision", "copy", "activate", "restore"].includes(
-            form.kind,
-          ) && (
-            <Diff
-              before={editing ? rev?.profile : base?.profile}
-              after={displayed}
-            />
-          )}
+        {(creating || editing) && displayed && <section className="grid min-w-0 gap-4 border-t pt-4" aria-label="Client 配置">
+          <h3 className="font-medium">2. Client 连接</h3>
+          <ConfigurationFields profile={displayed} catalog={catalog} protectedClients={base?.profile.bindings} onChange={next => setConfiguration({ ...next, label: configuration.label, environment: configuration.environment, direction: configuration.direction })} />
+        </section>}
+        {!creating && !editing && displayed && <ProfileView profile={displayed} />}
+        {(displayed && ["revision", "copy", "activate", "restore"].includes(form.kind)) && <section className="grid min-w-0 gap-3 border-t pt-4" aria-label="确认差异">
+          <h3 className="font-medium">确认差异</h3>
+          {displayed ? <Diff before={editing ? rev?.profile : base?.profile} after={displayed} /> : null}
+        </section>}
         {(form.kind === "activate" || form.kind === "restore") && (
           <p className="text-sm">
             最近一致版本 {version(detail?.last_converged_revision)} →{" "}
             {version(rev?.revision)}。测试 {op?.test_id} 有效至{" "}
             {time(op?.valid_until)}
-            。节点加载新配置后，须经全部节点验证并重新准入。切换期间，新请求可能短暂收到
-            HTTP 503。已开始的请求继续使用原连接。
+            。
           </p>
         )}
         {form.kind === "copy" && (

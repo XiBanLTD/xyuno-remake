@@ -8,14 +8,14 @@ export class ApiError extends Error {
 }
 export class AdminClient {
  constructor(readonly base:string,private token:string,private unauthorized:()=>void=()=>{}){}
- async request<T=RecordValue>(path:string,body?:unknown,signal?:AbortSignal,options:{method?:'POST'|'PATCH'|'DELETE';invalidateOnUnauthorized?:boolean;idempotency?:string;format?:'audio'|'html'}={}):Promise<T>{
+ async request<T=RecordValue>(path:string,body?:unknown,signal?:AbortSignal,options:{method?:'POST'|'PATCH'|'DELETE';invalidateOnUnauthorized?:boolean;idempotency?:string;format?:'audio'|'blob'|'html'}={}):Promise<T>{
   const method = options.method ?? (body === undefined ? "GET" : "POST")
   const write = method !== "GET"
   let response:Response
   try{response=await fetch(this.base+path,{method,headers:{...(this.token?{Authorization:`Bearer ${this.token}`}:{}),...(options.idempotency?{'Idempotency-Key':options.idempotency}:{}),...(body===undefined?{}:{'Content-Type':body instanceof Blob?'application/octet-stream':'application/json'})},body:body===undefined?undefined:body instanceof Blob?body:JSON.stringify(body),cache:'no-store',signal})}
   catch(e){if(signal?.aborted&&!write)throw e;throw new ApiError(!write?'无法连接管理服务，请检查服务状态。':'未收到管理服务响应。',0,write)}
   if(response.status===401 && options.invalidateOnUnauthorized!==false)this.unauthorized()
-  if(response.ok&&options.format==='audio')return await response.blob() as T
+  if(response.ok&&(options.format==='audio'||options.format==='blob'))return await response.blob() as T
   if(response.ok&&options.format==='html')return await response.text() as T
   let data:RecordValue
   try{data=await response.json()}catch{throw new ApiError('管理服务返回了无法识别的响应。',response.status,write)}

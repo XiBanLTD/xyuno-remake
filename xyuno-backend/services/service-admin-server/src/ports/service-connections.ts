@@ -1,3 +1,4 @@
+import type { ConnectionAsset } from './connection-onboarding.js';
 export type Direction = 'business-to-client' | 'client-to-business';
 export interface Binding {
   node_id: string;
@@ -22,10 +23,49 @@ export interface Profile {
   endpoint_refs: string[];
   timeout_profile_ref: string;
   bindings: Binding[];
+  client_names?: Record<string, string>;
+  endpoints?: ConfiguredEndpoint[];
+}
+export interface ConfiguredEndpoint {
+  ref: string;
+  node_id: string;
+  address: string;
+  port: number;
+  servername: string;
+  candidate_port?: number;
+  fingerprint?: string;
+  connect_timeout_ms?: number;
+  request_timeout_ms?: number;
+}
+export interface ScopedRef {
+  ref: string;
+  environment: string;
+  direction: Direction;
+}
+export interface EndpointAsset extends ScopedRef {
+  candidate_port?: number;
+  label?: string;
+  node_id?: string;
+  address?: string;
+  port?: number;
+  servername?: string;
+}
+export interface ConnectionAssets {
+  endpoints: EndpointAsset[];
+  timeouts: ScopedRef[];
+  bindings: (Binding & { environment: string; direction: Direction })[];
+}
+export interface AdminBindingSelection {
+  environment: string;
+  direction: Direction;
+  certificate_ref: string;
+  trust_ref: string;
+  credential_ref: string;
 }
 export interface Catalog {
-  nodes: { node_id: string; environment: string; fingerprint256: string }[];
+  nodes: { node_id: string; environment: string; fingerprint256: string; label?: string }[];
   profiles: Profile[];
+  assets?: ConnectionAssets;
 }
 export interface Revision {
   revision: number;
@@ -39,6 +79,7 @@ export interface Revision {
 }
 export type Action = 'check' | 'prepare' | 'activate' | 'reconcile' | 'discard-prepared';
 export interface Command {
+  profile?: Profile;
   command_id: string;
   action: Action;
   operation_id: string;
@@ -139,8 +180,13 @@ export interface SavedRequest {
   response: unknown;
 }
 export interface ConnectionTransaction {
+  assets(kind?: ConnectionAsset['kind']): Promise<ConnectionAsset[]>;
+  asset(id: string): Promise<ConnectionAsset | undefined>;
+  saveAsset(asset: ConnectionAsset): Promise<void>;
+  completeRequest(actor: string, environment: string, kind: string, key: string, value: SavedRequest): Promise<void>;
   online(nodes: string[]): Promise<string[]>;
-  heartbeat(node: string): Promise<void>;
+  agent(node: string): Promise<{seen_at: string; control_fingerprint256: string | null} | undefined>;
+  heartbeat(node: string, controlFingerprint?: string): Promise<void>;
   environment(id: string): Promise<Connection[]>;
   denied(actor: string, method: string): Promise<void>;
   get(id: string): Promise<Connection | undefined>;

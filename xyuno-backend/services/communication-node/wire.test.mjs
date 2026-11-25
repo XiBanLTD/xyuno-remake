@@ -99,15 +99,26 @@ test('both directions use real mTLS, candidate isolation, activation fencing, in
     for (const node of [dst,src]) await transports[node].updateAdmissions(admissions)
     const p=loadProfile(configs[src],direction,digest(profiles[direction]))
     const apiPath=dst==='client'?'/internal/v1/business-admin/products?limit=1':'/internal/v1/case-events'
-    const requestHeaders={authorization:'Bearer '+secrets[direction],'x-review-actor':'delegated','idempotency-key':'id-1','x-forwarded-for':'untrusted'}
+    const requestHeaders={authorization:'Bearer '+secrets[direction],'x-review-actor':'delegated','idempotency-key':'id-1','x-forwarded-for':'untrusted',
+      'x-xyuno-peer-node':'forged'}
     const ok=await jsonRequest(http,{host:'127.0.0.1',port:ports[src][direction],path:apiPath,method:'POST',headers:requestHeaders},{test:true})
     assert.deepEqual(ok,{received:true})
     const call=businessCalls.at(-1)
+    // The receiver replaces any caller-supplied identity with the verified mTLS peer.
+    assert.equal(call.headers['x-xyuno-peer-node'],src)
     assert.equal(call.service,dst);assert.equal(call.body,'{"test":true}');assert.equal(call.url,apiPath)
     assert.equal(call.headers['x-review-actor'],'delegated');assert.equal(call.headers['idempotency-key'],'id-1');assert.equal(call.headers['x-forwarded-for'],undefined)
+    // Account summaries use the same client-to-business direction; other internal paths stay closed.
+    if(dst==='business') {
+      const entities=await jsonRequest(http,{host:'127.0.0.1',port:ports[src][direction],path:'/internal/v1/ingest/entities',method:'POST',headers:requestHeaders},{items:[]})
+      assert.deepEqual(entities,{received:true});assert.equal(businessCalls.at(-1).url,'/internal/v1/ingest/entities')
+      await assert.rejects(jsonRequest(http,{host:'127.0.0.1',port:ports[src][direction],path:'/internal/v1/ingest/events',method:'POST',headers:requestHeaders},{}),/404/)
+    }
     const target=p.peers[0]
     const wire={method:'POST',path:apiPath,headers:requestHeaders}
     await assert.rejects(jsonRequest(https,{...tlsOptions(target,p.material,target.candidate_port),...wire}),/404/)
+    const direct=await jsonRequest(https,{...tlsOptions(target,p.material),...wire},{direct:true})
+    assert.deepEqual(direct,{received:true});assert.equal(businessCalls.at(-1).headers['x-xyuno-peer-node'],src)
     await assert.rejects(jsonRequest(https,{...tlsOptions(target,identity(certs.stranger,file('data-ca.pem'))),...wire}),/403/)
     await assert.rejects(jsonRequest(https,{...tlsOptions({...target,servername:'wrong.test'},p.material),...wire}),/Hostname/)
     await assert.rejects(jsonRequest(https,{...tlsOptions({...target,fingerprint:'0'.repeat(64)},p.material),...wire}),/unregistered/)
@@ -185,5 +196,5 @@ test('both directions use real mTLS, candidate isolation, activation fencing, in
   const delayed=await afterCrash.execute(lost)
   assert.equal(delayed.outcome,'unknown')
   assert.ok(delayed.sequence < checked.sequence)
-  assert.equal(businessCalls.length,2)
+  assert.equal(businessCalls.length,5)
 })

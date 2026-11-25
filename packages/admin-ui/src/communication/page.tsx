@@ -1,6 +1,5 @@
-import { SelectControl } from '../select-control'
-import { DeferredLoading } from "@xinyuzhou/admin-ui";
-import { useEffect, useRef, useState } from "react";
+import { DataTable, DeferredLoading, ListPage, useTableColumns } from "@xinyuzhou/admin-ui";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, type AdminClient } from "./client";
 import { Button } from "@/components/ui/button";
 import { GuardedDialog as Dialog } from "@/components/shared/dialog";
@@ -21,14 +20,18 @@ import {
   type Pending,
   type Summary,
 } from "./model";
-import { Field, Pager, selectClass, Table } from "./views";
+import { Pager } from "./views";
 
-export function Manager({
+export function LegacyManager({
   client,
   actor,
+  app = "service",
+  renderToolbar,
 }: {
   client: AdminClient;
   actor: string;
+  app?: "business" | "service";
+  renderToolbar?: (props: { columnEditor: ReactNode; refresh: () => void; loading: boolean; children: ReactNode }) => ReactNode;
 }) {
   const storageKey = "service-connections:request:" + actor;
   const [pending, setPending] = useState<Pending | null>(() =>
@@ -116,6 +119,7 @@ export function Manager({
         setNotFound(true);
       } else {
         setError(err instanceof Error ? err.message : "请求失败");
+        if (err instanceof ApiError && err.status === 409) setTick(t => t + 1);
         if (
           !recovering &&
           !lookup &&
@@ -143,9 +147,9 @@ export function Manager({
     void perform(request, false);
   }
   function open(f: Form) {
-    if (!catalog.data) return;
+    if (pending || lock.current) return;
     setError("");
-    setFormCatalog(catalog.data);
+    setFormCatalog(catalog.data ?? { environments: [], profiles: [] });
     setForm(f);
   }
   const feedback = (
@@ -181,148 +185,65 @@ export function Manager({
       )}
     </>
   );
+  const refresh = () => setTick((t) => t + 1);
+  const loading = list.busy || catalog.busy;
+  const hasFilters = Boolean(env || direction || status);
+  // The current API accepts one value per filter; changing selection replaces it.
+  const filter = (value: string, change: (value: string) => void, options: readonly (readonly [string, string])[]) => ({
+    values: value ? [value] : [],
+    options,
+    onChange: (values: string[]) => { change(values.at(-1) ?? ""); setPage(1); },
+  });
+  const columns = useTableColumns<Summary>(app, "service-connections", [
+    { id: "name", header: "Client 连接", fixed: true, cell: c => <button type="button" className="font-medium hover:underline" onClick={() => {
+      setSelected(c.id); setFocus(undefined); setDraftFocus(undefined);
+    }}>{c.name}</button> },
+    { id: "environment", header: "环境", filter: filter(env, setEnv, (catalog.data?.environments ?? []).map(e => [e, e])), cell: c => c.environment },
+    { id: "direction", header: "通信方向", filter: filter(direction, setDirection, Object.entries(directions)), cell: c => directions[c.direction] },
+    { id: "client_nodes", header: "Client 节点", cell: c => c.client_nodes?.map(node => node.name ? `${node.name}（${node.node_id}）` : node.node_id).join("、") || "—" },
+    { id: "target", header: "传输目标", cell: c => c.direction === "business-to-client" ? "Client 资源服务" : "当前 Admin" },
+    { id: "desired_revision", header: "期望版本", cell: c => version(c.desired_revision) },
+    { id: "status", header: "实际状态", filter: filter(status, setStatus, ["draft", "converged", "preparing", "discarding", "activating", "verifying", "verification_failed", "partial", "unknown", "failed"].map(v => [v, label(v)])), cell: c => label(c.status) },
+    { id: "last_converged_revision", header: "最近一致版本", cell: c => version(c.last_converged_revision) },
+    { id: "node_count", header: "参与节点", align: "end", cell: c => c.node_count ?? "—" },
+    { id: "nearest_expiry", header: "证书最近到期", cell: c => time(c.nearest_expiry) },
+    { id: "last_actor", header: "最后操作人", cell: c => c.last_actor ?? "—" },
+    { id: "last_changed_at", header: "最后操作时间", cell: c => time(c.last_changed_at) },
+  ]);
+  const clearFilters = <>{hasFilters && <Button variant="ghost" size="sm" onClick={() => {
+    setEnv(""); setDirection(""); setStatus(""); setPage(1);
+  }}>清除筛选</Button>}</>;
+  const toolbarProps = { columnEditor: columns.editor, refresh, loading, children: clearFilters };
+  const readError = list.error || catalog.error;
+  const catalogMissing = !catalog.busy && (!catalog.data || !catalog.data.profiles.length);
+  const empty = <div className="grid justify-items-center gap-2 px-4 py-12 text-center text-sm" role={readError ? "alert" : "status"}>
+    <p className={readError ? "font-medium text-destructive" : "font-medium"}>{readError || (hasFilters ? "没有匹配的通信连接" : "尚未创建 Client 连接")}</p>
+    <p className="max-w-xl text-muted-foreground">{catalogMissing
+      ? "尚无可用环境或节点，请先完成节点接入。"
+      : hasFilters ? "调整列标题中的筛选条件，或清除筛选后查看全部连接。" : "新建 Client 连接开始配置。"}</p>
+  </div>;
   return (
     <>
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold">服务间通信</h1>
-          <p className="text-sm text-muted-foreground">
-            管理 Admin 与 Client 之间的连接、节点和配置版本。
-          </p>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" disabled={list.busy || catalog.busy || detail.busy} onClick={() => setTick((t) => t + 1)}>
-            刷新状态
-          </Button>
-          <Button
-            disabled={!catalog.data?.profiles.length || Boolean(pending)}
-            onClick={() => open({ kind: "create" })}
-          >
-            登记连接
-          </Button>
-        </div>
-      </header>
-      {catalog.error && <p role="alert">{catalog.error}</p>}
-      {catalog.data?.profiles.length === 0 && (
-        <p className="text-sm">
-          尚未预置节点与配置组合，请先在部署端登记公开引用。
-        </p>
-      )}
-      <div className="flex flex-wrap gap-4">
-        <Field title="环境">
-          <SelectControl
-            className={selectClass}
-            value={env}
-            onValueChange={(e) => {
-              setEnv(e);
-              setPage(1);
-            }}
-          >
-            <option value="">全部环境</option>
-            {catalog.data?.environments.map((e) => (
-              <option key={e}>{e}</option>
-            ))}
-          </SelectControl>
-        </Field>
-        <Field title="通信方向">
-          <SelectControl
-            className={selectClass}
-            value={direction}
-            onValueChange={(e) => {
-              setDirection(e);
-              setPage(1);
-            }}
-          >
-            <option value="">全部方向</option>
-            {Object.entries(directions).map(([v, l]) => (
-              <option key={v} value={v}>
-                {l}
-              </option>
-            ))}
-          </SelectControl>
-        </Field>
-        <Field title="连接状态">
-          <SelectControl
-            className={selectClass}
-            value={status}
-            onValueChange={(e) => {
-              setStatus(e);
-              setPage(1);
-            }}
-          >
-            <option value="">全部状态</option>
-            {[
-              "draft",
-              "converged",
-              "preparing",
-              "discarding",
-              "activating",
-              "verifying",
-              "partial",
-              "unknown",
-              "failed",
-            ].map((v) => (
-              <option key={v} value={v}>
-                {label(v)}
-              </option>
-            ))}
-          </SelectControl>
-        </Field>
-      </div>
-      {list.error && <p role="alert">{list.error}</p>}
-      {list.data ? (
-        <>
-          <Table
-            headers={[
-              "连接",
-              "环境与方向",
-              "状态",
-              "期望 / 最近一致",
-              "节点数",
-              "证书最近到期",
-              "最近操作人 / 时间",
-            ]}
-            rows={list.data.items.map((c) => [
-              <Button
-                variant="link"
-                onClick={() => {
-                  setSelected(c.id);
-                  setFocus(undefined);
-                  setDraftFocus(undefined);
-                }}
-              >
-                {c.name}
-              </Button>,
-              c.environment + " · " + directions[c.direction],
-              label(c.status),
-              version(c.desired_revision) +
-                " / " +
-                version(c.last_converged_revision),
-              c.node_count,
-              time(c.nearest_expiry),
-              (c.last_actor ?? "—") + " / " + time(c.last_changed_at),
-            ])}
-            empty="尚未登记匹配的通信连接"
-          />
-          <Pager
-            page={page}
-            size={20}
-            total={list.data.total}
-            onPage={setPage}
-          />
-        </>
-      ) : (
-        !list.error && <DeferredLoading><p>正在读取通信连接…</p></DeferredLoading>
-      )}
+      <ListPage title="服务间通信"
+        label="通信连接列表"
+        actions={<Button disabled={Boolean(pending)} onClick={() => open({ kind: "create" })}>新建 Client 连接</Button>}
+        filters={renderToolbar ? renderToolbar(toolbarProps) : <div className="flex items-center gap-2">{clearFilters}<div className="ms-auto flex gap-2"><Button variant="outline" disabled={loading} onClick={refresh}>刷新</Button>{columns.editor}</div></div>}
+        pagination={list.data && <Pager page={page} size={20} total={list.data.total} onPage={setPage} />}>
+        {Boolean(list.data?.items.length) && readError && <p role="alert" className="text-sm text-destructive">{readError}</p>}
+        <DataTable tableLabel="通信连接" columns={columns.visibleColumns} sizing={columns.sizing}
+          rows={list.data?.items ?? []} rowKey={c => c.id} rowOffset={(page - 1) * 20}
+          loading={!list.data && list.busy ? <div className="p-12 text-center text-sm text-muted-foreground"><DeferredLoading>正在读取通信连接…</DeferredLoading></div> : undefined}
+          empty={empty} />
+      </ListPage>
       {detail.error && <p role="alert">{detail.error}</p>}
-      {detail.data && catalog.data && (
+      {detail.data && (
         <Connection
           key={detail.data.id + ":" + String(focus) + ":" + String(draftFocus)}
           initialRevision={draftFocus}
           initialOperation={focus}
           detail={detail.data}
           client={client}
-          catalog={catalog.data}
+          catalog={catalog.data ?? { environments: [], profiles: [] }}
           tick={tick}
           onOpen={open}
         />
@@ -331,6 +252,7 @@ export function Manager({
         <Editor
           form={form}
           catalog={formCatalog}
+          catalogIssue={!formCatalog.profiles.length ? (catalog.error || "尚无已登记节点与材料") : undefined}
           busy={Boolean(pending) || busy}
           feedback={feedback}
           onClose={() => setForm(null)}
@@ -346,3 +268,15 @@ export function Manager({
     </>
   );
 }
+
+export { Editor } from "./editor";
+export type { Catalog, Profile } from "./model";
+export { ClientEditor } from "./client-editor";
+export { ClientCertificate } from "./client-certificate";
+
+export { ClientsManager as Manager } from "./clients";
+
+export type { ManagedClient } from "./clients";
+
+export { clientStepCompletion } from "./clients";
+export { OnboardingSteps } from "./onboarding-steps";

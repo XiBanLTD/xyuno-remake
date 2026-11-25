@@ -3,9 +3,9 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { BusinessCommunication, canManageConnections } from "@/live/business-communication";
-import { visibleModules } from "@/app/navigation";
+import { modules } from "@/app/navigation";
 
-const session = vi.hoisted(() => ({ token: "ams-ui-test", profile: { id: "test-admin", role: "superadmin" } }));
+const session = vi.hoisted(() => ({ token: "ams-ui-test", profile: { id: "test-admin", role: "superadmin" }, logout: vi.fn() }));
 vi.mock("@/live/session", () => ({ useAdmin: () => session }));
 
 it("opens the business management page with the signed-in administrator's management session", async () => {
@@ -17,7 +17,7 @@ it("opens the business management page with the signed-in administrator's manage
   try {
     await act(async () => root.render(<BusinessCommunication />));
     expect(host.textContent).toContain("服务间通信");
-    for (const path of ["/api/service-connections?", "/api/service-connections/catalog"])
+    for (const path of ["/api/service-connections/clients?", "/api/service-connections/capabilities"])
       expect(fetch).toHaveBeenCalledWith(expect.stringContaining(path),
         expect.objectContaining({ headers: { Authorization: "Bearer ams-ui-test" } }));
     fetch.mockClear();
@@ -25,10 +25,21 @@ it("opens the business management page with the signed-in administrator's manage
     await act(async () => root.render(<BusinessCommunication />));
     expect(host.textContent).toContain("需要平台超级管理员");
     expect(fetch).not.toHaveBeenCalled();
-    expect(visibleModules(canManageConnections(session.profile, session.token)).some(m => m.id === "service-connections")).toBe(false);
+    expect(canManageConnections(session.profile, session.token)).toBe(false);
+    expect(modules.find(m => m.id === "service-connections")).toMatchObject({ group: "系统配置", title: "服务间通信" });
+    const switchAccount = [...host.querySelectorAll("button")].find(button => button.textContent === "退出并切换账号")!;
+    await act(async () => switchAccount.click());
+    expect(session.logout).toHaveBeenCalledOnce();
+    session.token = "";
+    await act(async () => root.render(<BusinessCommunication />));
+    expect(host.textContent).toContain("当前尚未登录");
+    expect(host.textContent).toContain("刷新并登录");
+    expect(fetch).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());
     session.profile.role = "superadmin";
+    session.token = "ams-ui-test";
+    session.logout.mockClear();
     vi.unstubAllGlobals();
   }
 });

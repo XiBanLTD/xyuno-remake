@@ -22,6 +22,7 @@ test('PostgreSQL publication freezes a tested baseline, confirms both roles, rec
   await pool.query(
     readFileSync(new URL('../migrations/006-service-connections.sql', import.meta.url), 'utf8')
   );
+  await pool.query(readFileSync(new URL('../migrations/008-service-connection-agent-identity.sql', import.meta.url), 'utf8'));
   const nodes = ['business', 'client'];
   const profiles = ['v1', 'v2'].map((profile_id) => ({
     environment: 'test',
@@ -33,7 +34,7 @@ test('PostgreSQL publication freezes a tested baseline, confirms both roles, rec
     bindings: nodes.map((node_id, i) => ({
       node_id,
       role: i ? 'receiver' : 'caller',
-      certificate_ref: 'cert-' + profile_id,
+      certificate_ref: i ? 'cert-' + profile_id : 'cert-admin-v1',
       trust_ref: 'ca-v1',
       credential_ref: 'service-v1'
     }))
@@ -78,20 +79,30 @@ test('PostgreSQL publication freezes a tested baseline, confirms both roles, rec
     const { commands } = await service.commands(node);
     assert.equal(commands.length, 1);
     assert.equal(commands[0].action, action);
+    assert.ok(commands[0].profile, 'node receives the persisted profile snapshot');
+    assert.equal(commands[0].profile?.profile_id, commands[0].profile_id);
     return commands[0];
   };
+  const scopeFor = (p: typeof catalog.profiles[number]) => ({
+    environment: p.environment, direction: p.direction, endpoint_refs: p.endpoint_refs, timeout_profile_ref: p.timeout_profile_ref
+  });
   const body = {
     environment: 'test',
     direction: 'business-to-client',
     name: '业务通信',
     description: '',
-    profile_id: 'v1',
+    client_config: {
+      ...scopeFor(catalog.profiles[0]), profile_id: 'composed-v1', label: '自定义连接',
+      clients: [{ node_id: 'client', name: '测试Client', certificate_ref: 'cert-v1', trust_ref: 'ca-v1', credential_ref: 'service-v1' }]
+    },
     reason: '初始化'
   };
   const key = randomUUID(),
     created = await write([], body, key),
     id = created.id;
   assert.deepEqual(await write([], body, key), created);
+  await assert.rejects(write([], { ...body, client_config: { ...body.client_config, clients: [{ ...body.client_config.clients[0], node_id: 'business' }] } }), { code: 'INVALID_CONFIG' });
+  await assert.rejects(write([], { ...body, profile: catalog.profiles[0] }), { code: 'INVALID_CONFIG' });
   await assert.rejects(write([], { ...body, name: '别名' }, key), { code: 'IDEMPOTENCY_CONFLICT' });
   await assert.rejects(write([], body), { code: 'REVISION_CONFLICT' });
   assert.deepEqual(
@@ -159,7 +170,7 @@ test('PostgreSQL publication freezes a tested baseline, confirms both roles, rec
     base_revision: 1,
     control_version: current.control_version,
     reason: '新组合',
-    profile_id: 'v2'
+    profile: { ...catalog.profiles[1], profile_id: 'composed-v2', label: '自定义第二版' }
   };
   const drafts = await Promise.allSettled([
     write([id, 'revisions'], draftInput),
@@ -209,8 +220,25 @@ test('PostgreSQL publication freezes a tested baseline, confirms both roles, rec
   });
   await write([id, 'restorations'], restoration);
   await finish(3);
+  await write([id, 'revisions'], {
+    base_revision: 3,
+    control_version: (await view([id])).control_version,
+    profile: { ...catalog.profiles[1], profile_id: 'untrusted', endpoint_refs: ['not-enrolled'] },
+    reason: '保存待登记的草稿'
+  });
+  await assert.rejects(write([id, 'tests'], { revision: 4 }), { code: 'MATERIAL_NOT_READY' });
   await start(2, await candidate(2));
   await pool.query("UPDATE platform.accounts SET disabled=1 WHERE id='op'");
   assert.deepEqual((await service.commands('client')).commands, []);
   assert.equal((await view([id])).status, 'unknown');
+  const empty = new ServiceConnections(validateCatalog({ nodes: [], profiles: [] }), new PgConnections(pool));
+  const pending = await empty.write('op', [], {
+    environment: 'unregistered', direction: 'business-to-client', name: '待登记连接',
+    client_config: { ...scopeFor(catalog.profiles[0]), environment: 'unregistered', profile_id: 'pending', label: '待登记',
+      clients: [{ node_id: 'new-client', certificate_ref: 'cert-v1', trust_ref: 'ca-v1', credential_ref: 'service-v1' }] },
+    reason: '先保存配置'
+  }, randomUUID()) as { id: string; revisions: { executable: boolean; readiness_error: string | null }[] };
+  assert.equal(pending.revisions[0].executable, false);
+  assert.ok(pending.revisions[0].readiness_error);
+  await assert.rejects(empty.write('op', [pending.id, 'tests'], { revision: 1 }, randomUUID()), { code: 'MATERIAL_NOT_READY' });
 });

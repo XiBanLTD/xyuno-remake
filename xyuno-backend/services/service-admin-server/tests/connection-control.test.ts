@@ -101,6 +101,8 @@ test('independent control listener pins each agent certificate and isolates plat
   );
   await db.query('CREATE SCHEMA platform');
   await db.query(readFileSync(new URL('../migrations/006-service-connections.sql', import.meta.url), 'utf8'));
+  await db.query(readFileSync(new URL('../migrations/007-service-connection-assets.sql', import.meta.url), 'utf8'));
+  await db.query(readFileSync(new URL('../migrations/008-service-connection-agent-identity.sql', import.meta.url), 'utf8'));
   const reserve = net.createServer();
   await new Promise<void>((r) => reserve.listen(0, '127.0.0.1', r));
   const port = (reserve.address() as net.AddressInfo).port;
@@ -167,6 +169,8 @@ test('independent control listener pins each agent certificate and isolates plat
   }
   const path = '/internal/v1/service-connection-agent/commands';
   assert.deepEqual(await query('registered', path), { status: 200, body: '{"commands":[],"admissions":[]}' });
+  const observedIdentity=(await db.query('SELECT control_fingerprint256 FROM platform.service_connection_agents WHERE node_id=$1',['client'])).rows[0];
+  assert.equal(observedIdentity.control_fingerprint256,new X509Certificate(bytes('registered.pem')).fingerprint256.replaceAll(':','').toLowerCase(),'heartbeat is bound to the certificate actually authenticated by mTLS');
   assert.equal((await query('unregistered', path)).status, 403);
   await assert.rejects(query(null, path));
   await assert.rejects(query('registered', path, 'wrong.example'));
@@ -206,6 +210,9 @@ test('independent control listener pins each agent certificate and isolates plat
   );
   assert.deepEqual(await (await fetch(catalog, { headers: { Authorization: 'Bearer ams-admin' } })).json(), {
     environments: ['test'],
+    nodes: [{ node_id: 'client', environment: 'test', online: true }],
+    assets: { endpoints: [], timeouts: [], bindings: [] },
+    current_admin: null,
     profiles: []
   });
   assert.equal((await fetch(url + path, { headers: { Authorization: 'Bearer ams-admin' } })).status, 404);

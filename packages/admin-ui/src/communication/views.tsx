@@ -99,6 +99,14 @@ export function Diff({ before, after }: { before?: Profile; after: Profile }) {
     />
   );
 }
+export function certificateStatus(certificate: Profile["bindings"][number]["certificate"]) {
+  if (!certificate) return "未登记";
+  if (certificate.revoked) return "已撤销";
+  const now = Date.now();
+  if (Date.parse(certificate.not_before) > now) return "尚未生效";
+  const remaining = Math.ceil((Date.parse(certificate.not_after) - now) / 86400000);
+  return remaining <= 0 ? "已过期" : remaining <= 7 ? `紧迫：${remaining} 天后到期` : remaining <= 30 ? `${remaining} 天后到期` : "有效";
+}
 export function ProfileView({ profile }: { profile: Profile }) {
   return (
     <div className="space-y-3 text-sm">
@@ -136,11 +144,7 @@ export function ProfileView({ profile }: { profile: Profile }) {
               " 至 " +
               time(b.certificate.not_after)
             : "未登记",
-          b.certificate
-            ? b.certificate.revoked
-              ? "已撤销"
-              : "未撤销"
-            : "未登记",
+          certificateStatus(b.certificate),
         ])}
         empty="尚无公开证书信息"
       />
@@ -163,7 +167,7 @@ export function Reports({ op }: { op: Operation }) {
         n.node_id,
         label(n.role),
         label(n.action),
-        n.stale ? "回报过期 · " + label(n.outcome) : label(n.outcome),
+        n.stale ? "状态陈旧 · " + label(n.outcome) : label(n.outcome),
         <span title={n.observed_digest ?? undefined}>
           {version(n.observed_revision)}
         </span>,
@@ -175,7 +179,7 @@ export function Reports({ op }: { op: Operation }) {
   );
 }
 export const selectClass =
-  "min-h-9 rounded-md border border-input bg-background px-2 text-sm";
+  "w-full min-w-0 min-h-9 rounded-md border border-input bg-background px-2 text-sm";
 export function Field({
   title,
   children,

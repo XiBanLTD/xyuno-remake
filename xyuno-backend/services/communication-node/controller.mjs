@@ -1,16 +1,32 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import https from 'node:https'
-import { directions, endpoint, identity, requireValue, loadProfile } from './config.mjs'
+import { directions, endpoint, identity, requireValue, loadProfile, resolveProfile, digest } from './config.mjs'
 import { tlsOptions, jsonRequest } from './transport.mjs'
 
-function pinnedProfile(config,slot,command) {
-  const profile = loadProfile(config,command.profile_id,command.digest)
+function pinnedProfile(controller,slot,command) {
+  const config = controller.config
+  let entry
+  if (command.profile) {
+    requireValue(command.profile.profile_id === command.profile_id && digest(command.profile) === command.digest,
+      'command profile digest mismatch')
+    // Existing snapshots stay bound to their first resolved assets, including after restart.
+    // Re-resolve to reject any drift in the deployment's versioned asset references.
+    entry = resolveProfile(config,command.profile)
+    const frozen = config.runtimeProfiles[command.digest]
+    requireValue(!frozen || digest(frozen) === digest(entry), 'enrolled assets changed under profile reference')
+  }
+  const resolved = entry ? {...config,runtimeProfiles:{...config.runtimeProfiles,[command.digest]:entry}} : config
+  const profile = loadProfile(resolved,command.profile_id,command.digest)
   requireValue(profile.direction === command.direction,'wrong direction')
   slot.stamps ??= {}
   const prior = slot.stamps[command.digest]
   requireValue(!prior || prior === profile.stamp, 'material changed under tested reference')
   slot.stamps[command.digest] = profile.stamp
+  if (entry) {
+    config.runtimeProfiles[command.digest] = entry
+    controller.state.profiles[command.digest] = entry
+  }
   return profile
 }
 function persist(file,state) {
@@ -33,9 +49,13 @@ export class Controller {
     this.state = fs.existsSync(this.file) ? JSON.parse(fs.readFileSync(this.file,'utf8')) :
       {node:config.node_id,environment:config.environment,sequence:0,slots:{},receipts:{}}
     requireValue(this.state.node === config.node_id && this.state.environment === config.environment, 'journal owner differs')
+    this.state.profiles ??= {}
+    config.runtimeProfiles = structuredClone(this.state.profiles)
     for (const [direction, slot] of Object.entries(this.state.slots)) {
       if (slot.selected) {
         const s = slot.selected
+        const frozen = this.state.profiles[s.digest]
+        if (frozen) requireValue(digest(resolveProfile(config,frozen.profile)) === digest(frozen), 'installed asset inventory differs from confirmed selection')
         const profile = loadProfile(config,s.profile_id,s.digest)
         requireValue(profile.stamp === s.stamp,'installed material differs from confirmed selection')
         transport.install(profile,s.revision)
@@ -73,7 +93,7 @@ export class Controller {
         // Only a read of the running listener can resolve the old uncertain intent.
         if (slot.intent && c.epoch >= slot.epoch) slot.intent = null
       } else if (c.action === 'check') {
-        const profile = pinnedProfile(this.config,slot,c)
+        const profile = pinnedProfile(this,slot,c)
         await t.check(profile,c.revision,c.mode === 'live')
       } else {
         requireValue(!slot.intent,'prior activation requires reconciliation')
@@ -90,7 +110,7 @@ export class Controller {
           await t.discardCandidate(c.direction,c.profile_id)
         }
         else {
-          const profile = pinnedProfile(this.config,slot,c)
+          const profile = pinnedProfile(this,slot,c)
           this.baseline(c)
           const selected = {profile_id:c.profile_id,revision:c.revision,digest:c.digest,stamp:profile.stamp}
           if (c.action === 'prepare') {

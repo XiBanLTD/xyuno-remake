@@ -42,33 +42,39 @@ function route(direction, request) {
   const [path] = request.url.split('?')
   if (!/^\/internal\/v1\/[\w%./~-]+$/.test(path) || path.includes('//') ||
       /%(?:25|2f|5c|2e)|(?:^|\/)\.{1,2}(?:\/|$)/i.test(path)) return false
-  if (direction === directions[1]) return path === '/internal/v1/case-events' && request.method === 'POST'
+  if (direction === directions[1]) return ['/internal/v1/case-events','/internal/v1/ingest/entities'].includes(path) && request.method === 'POST'
   if (path === '/internal/v1/case-display' || /^\/internal\/v1\/credit-grant-orders\/(execute|receipt)$/.test(path)) return request.method === 'POST'
   return /^\/internal\/v1\/(publication-reviews|business-admin)(\/|$)/.test(path) &&
     ['GET','HEAD','PATCH','PUT','POST','DELETE'].includes(request.method)
 }
+// Written only by the receiving node from the verified mTLS peer; a caller-supplied copy is dropped.
+// Client servers share one database and are interchangeable, so this identifies the sender for audit only.
+export const peerNodeHeader = 'x-xyuno-peer-node'
+const nodeHeaders = new Set([peerNodeHeader])
 const hop = new Set(['host','connection','keep-alive','transfer-encoding','trailer','upgrade','proxy-authenticate','proxy-authorization','proxy-connection','te','expect'])
-function headers(message) {
+function headers(message, extra = {}) {
   const clean = Object.create(null)
   const nominated = new Set((message.headers.connection || '').toLowerCase().split(',').map(x=>x.trim()))
   for (const key of nominated) {
     if (key && !hop.has(key) && Object.hasOwn(message.headersDistinct,key)) throw Error('ambiguous hop-by-hop header')
   }
   for (const [key, values] of Object.entries(message.headersDistinct)) {
-    if (hop.has(key) || nominated.has(key) || key === 'forwarded' || key === 'x-real-ip' || key.startsWith('x-forwarded-') || key.startsWith('x-ssl-')) continue
+    if (hop.has(key) || nominated.has(key) || nodeHeaders.has(key) || key === 'forwarded' || key === 'x-real-ip' || key.startsWith('x-forwarded-') || key.startsWith('x-ssl-')) continue
     if (values.length > 1 && key !== 'set-cookie') throw Error('ambiguous headers')
     clean[key] = values.length === 1 ? values[0] : values
   }
-  return {...clean,connection:'close'}
+  return {...clean,...extra,connection:'close'}
 }
+
 function fail(res,status) {
   if (res.headersSent) res.destroy()
   else { res.writeHead(status, {connection:'close'}); res.end() }
 }
-function forward(req,res,client,options) {
+function forward(req,res,client,options,budget = {},extra = {}) {
   let transfer
+  let connectTimer
   try {
-    transfer = client.request({...options, method:req.method, path:req.url, headers:headers(req)}, upstream => {
+    transfer = client.request({...options, method:req.method, path:req.url, headers:headers(req,extra)}, upstream => {
       try {
         if ([300,301,302,303,305,307,308].includes(upstream.statusCode)) { upstream.destroy(); res.destroy(); return }
         res.writeHead(upstream.statusCode, headers(upstream))
@@ -76,6 +82,14 @@ function forward(req,res,client,options) {
       } catch { upstream.destroy(); res.destroy() }
     })
   } catch { fail(res,400); return }
+  if (budget.connect_timeout_ms) {
+    connectTimer = setTimeout(()=>transfer.destroy(Error('upstream connect timeout')),budget.connect_timeout_ms)
+    transfer.once('socket',socket=>socket.once(client === https ? 'secureConnect' : 'connect',()=>clearTimeout(connectTimer)))
+  }
+  transfer.once('close',()=>clearTimeout(connectTimer))
+  // Start response inactivity accounting once the upload has finished; streaming chunks
+  // refresh the socket timeout and do not impose a total lifetime on a response.
+  if (budget.request_timeout_ms) transfer.once('finish',()=>transfer.setTimeout(budget.request_timeout_ms,()=>transfer.destroy(Error('upstream response idle timeout'))))
   // Preserve the caller's transport-failure classification for an indeterminate delivery.
   transfer.on('error',()=>res.destroy())
   req.on('error',()=>transfer.destroy())
@@ -114,7 +128,7 @@ export class Transport {
             if (!this.ready(direction)) { fail(res,503); return }
             if (!route(direction,req)) { fail(res,404); return }
             const peer = selected.profile.peers[this.serial++ % selected.profile.peers.length]
-            forward(req,res,https,tlsOptions(peer,selected.profile.material))
+            forward(req,res,https,tlsOptions(peer,selected.profile.material),peer)
           })
         this.servers.push(server)
         await listen(server, receiving ? binding.address : '127.0.0.1',binding.port)
@@ -125,7 +139,7 @@ export class Transport {
   async candidate(profile) {
     const direction = profile.direction
     const current = this.candidates.get(direction)
-    if (current?.profile.id === profile.id) {
+    if (current?.profile.id === profile.id && current.profile.digest === profile.digest) {
       requireValue(current.profile.stamp === profile.stamp, 'candidate material changed under same reference')
       return current.server
     }
@@ -185,7 +199,7 @@ export class Transport {
       }
       if (candidate || !route(p.direction,req)) { fail(res,404); return }
       if (!this.ready(p.direction)) { fail(res,503); return }
-      forward(req,res,http,{host:'127.0.0.1',port:this.config.listeners[p.direction].application_port,agent:false})
+      forward(req,res,http,{host:'127.0.0.1',port:this.config.listeners[p.direction].application_port,agent:false},p.budget,{[peerNodeHeader]:peer.node_id})
     })
   }
   async checkApp(profile) {

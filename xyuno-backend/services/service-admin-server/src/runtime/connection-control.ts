@@ -1,3 +1,7 @@
+import {ProtectedCertificateDeliveries,type CertificateDeliveryOptions} from '../infrastructure/certificate-delivery.js';
+import { ConnectionClients } from '../business/connection-clients.js';
+import { ConnectionOnboarding } from '../business/connection-onboarding.js';
+import { createCommunicationOnboarding, type CommunicationOnboardingOptions } from '../infrastructure/communication-onboarding.js';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:https';
 import { TLSSocket } from 'node:tls';
@@ -5,17 +9,33 @@ import { isIP } from 'node:net';
 import type { Pool } from 'pg';
 import { ConnectionError, validateCatalog } from '../business/connection-profiles.js';
 import { ServiceConnections } from '../business/service-connections.js';
+import type { AdminBindingSelection } from '../ports/service-connections.js';
 import { PgConnections } from '../data/service-connections.js';
 
 export interface ConnectionControlOptions {
-  catalogFile: string;
+  certificateDelivery?:CertificateDeliveryOptions;
+  catalogFile?: string;
+  adminNodeId?: string;
+  adminBindings?: AdminBindingSelection[];
+  environment?: string;
+  credentialRef?: string;
+  bootstrap?: {control:{address:string;port:number;servername:string;fingerprint:string};allowLoopback?:boolean};
+  onboarding?: CommunicationOnboardingOptions;
+  controlOnboarding?: CommunicationOnboardingOptions;
   listener?: { host: string; port: number; certFile: string; keyFile: string; agentCaFile: string };
 }
 export function configuredConnections(db: Pool, options: ConnectionControlOptions) {
-  return new ServiceConnections(
-    validateCatalog(JSON.parse(readFileSync(options.catalogFile, 'utf8'))),
-    new PgConnections(db)
+  const repository = new PgConnections(db);
+  const onboarding = new ConnectionOnboarding(repository, createCommunicationOnboarding(options.onboarding));
+  const controlOnboarding = new ConnectionOnboarding(repository, createCommunicationOnboarding(options.controlOnboarding));
+  const service = new ServiceConnections(
+    validateCatalog(options.catalogFile ? JSON.parse(readFileSync(options.catalogFile, 'utf8')) : { nodes: [], profiles: [] }),
+    repository,
+    { nodeId: options.adminNodeId, bindings: options.adminBindings },
+    onboarding
   );
+  service.clientFacade = new ConnectionClients(repository, service, onboarding, controlOnboarding, options.environment, options.credentialRef, options.bootstrap,options.certificateDelivery?new ProtectedCertificateDeliveries(options.certificateDelivery,onboarding.adapter,controlOnboarding.adapter):undefined);
+  return service;
 }
 export function createConnectionControl(db: Pool, options: ConnectionControlOptions) {
   const service = configuredConnections(db, options),
@@ -45,14 +65,14 @@ export function createConnectionControl(db: Pool, options: ConnectionControlOpti
       try {
         const socket = req.socket as TLSSocket;
         const fingerprint = socket.getPeerCertificate().fingerprint256?.replaceAll(':', '').toLowerCase();
-        const node = socket.authorized && catalog.nodes.find((n) => n.fingerprint256 === fingerprint);
+        const node = socket.authorized && fingerprint && await service.authenticateAgent(fingerprint);
         if (!node) {
           send(403, { error: 'unregistered_peer' });
           return;
         }
         const prefix = '/internal/v1/service-connection-agent/';
         if (req.method === 'GET' && req.url === prefix + 'commands') {
-          send(200, await service.commands(node.node_id));
+          send(200, await service.commands(node.node_id, fingerprint));
           return;
         }
         if (req.method === 'POST' && req.url === prefix + 'reports') {

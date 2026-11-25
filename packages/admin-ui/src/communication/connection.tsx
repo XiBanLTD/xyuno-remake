@@ -83,6 +83,7 @@ export function Connection({
   const [revNumber, selectRevision] = useState<number | undefined>(
     initialRevision,
   );
+  const [compareRevision, setCompareRevision] = useState<number>();
   const [recordId, setRecord] = useState(initialOperation);
   const [auditPage, setPage] = useState(1);
   const [actor, setActor] = useState("");
@@ -132,10 +133,10 @@ export function Connection({
         Date.parse(b.certificate.not_before) > now ||
         Date.parse(b.certificate.not_after) <= now),
   );
-  const canExecute = entry?.executor_ready && !invalidMaterial;
+  const canExecute = (rev.executable ?? entry?.executor_ready) && !invalidMaterial;
   const executionIssue = invalidMaterial
     ? "绑定证书已撤销或不在有效期内"
-    : "执行节点未就绪或登记已变更";
+    : rev.readiness_error || "节点或材料未就绪";
   const restoreSource = ops.some(
     (o) => o.status === "converged" && o.revision === rev.source_revision,
   );
@@ -148,9 +149,7 @@ export function Connection({
     : !test
       ? "需要本版本有效的通过测试"
       : undefined;
-  const before = revisions.find(
-    (r) => r.revision === d.last_converged_revision,
-  );
+  const before = revisions.find(r => r.revision === (compareRevision ?? d.last_converged_revision));
   return (
     <section className="admin-form space-y-4 rounded-lg border p-4">
       <div>
@@ -158,6 +157,11 @@ export function Connection({
         <p className="text-sm text-muted-foreground">
           {d.environment} · {directions[d.direction]} · {d.description}
         </p>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button onClick={() => onOpen({ kind: "revision", detail: d, revision: revisions[0] })}>编辑配置</Button>
+        <Button variant="outline" onClick={() => { selectRevision(revisions[0].revision); setTab("配置版本"); }}>测试与启用</Button>
+        {active && <Button variant="outline" onClick={() => { setRecord(active.operation_id); setTab("测试与发布记录"); }}>处理{label(active.status)}操作</Button>}
       </div>
       <nav aria-label="连接详情" className="flex flex-wrap gap-1 border-b pb-2">
         {tabs.map((t) => (
@@ -192,8 +196,7 @@ export function Connection({
             empty=""
           />
           <p className="text-sm">
-            最新草稿 {version(revisions[0].revision)} · 安全协议 mTLS ·
-            原业务请求超时由各自调用方配置。
+            最新保存版本 {version(revisions[0].revision)}
           </p>
           {(active ?? ops[0]) && <Reports op={active ?? ops[0]} />}
         </>
@@ -217,7 +220,7 @@ export function Connection({
             <>
               <ProfileView profile={rev.profile} />
               <p className="text-sm text-muted-foreground">
-                证书与凭据由部署端预置。材料轮换后请登记新组合并重新测试。
+                材料轮换需先完成节点安装，再保存新引用并测试。
               </p>
               <div className="flex gap-2">
                 <Button variant="outline" disabled>
@@ -234,10 +237,14 @@ export function Connection({
                 {rev.reason} ·{" "}
                 {rev.source_revision
                   ? "复制自 " + version(rev.source_revision)
-                  : "直接登记"}{" "}
+                  : "直接配置"}{" "}
                 · 配置摘要 <code className="break-all">{rev.digest}</code>
               </p>
+              <Field title="对比版本"><SelectControl className={selectClass} value={before?.revision ?? ""} onValueChange={value => setCompareRevision(Number(value))}>
+                <option value="">空配置</option>{revisions.map(r => <option key={r.revision} value={r.revision}>{version(r.revision)}{r.revision === d.last_converged_revision ? " · 最近一致" : ""}</option>)}
+              </SelectControl></Field>
               <Diff before={before?.profile} after={rev.profile} />
+              {rev.readiness_error && <p role="status" className="text-sm text-muted-foreground">{rev.readiness_error}</p>}
               <div className="flex flex-wrap gap-3">
                 <Action
                   text="编辑草稿"
@@ -375,7 +382,7 @@ export function Connection({
               )}
             </>
           ) : (
-            <p className="text-sm text-muted-foreground">尚无节点回报。</p>
+            <Table headers={["节点", "角色", "观察版本", "状态"]} rows={rev.profile.bindings.map(binding => [binding.node_id, label(binding.role), "—", "尚无执行回报"])} empty="尚未配置节点" />
           )}
         </>
       )}

@@ -144,6 +144,29 @@ export function createManagementApp(bootstrap: BootstrapService, cleaner: Public
                 const service=reads.serviceConnections;
                 if (!service) throw new ConnectionError(503,'EXECUTOR_UNAVAILABLE','尚未登记通信配置目录。');
                 const route=path.slice('/api/service-connections'.length).split('/').filter(Boolean);
+                if (route[0] === 'clients' && service.clientFacade) {
+                    if (req.method === 'GET' && route.length === 3 && route[2] === 'download') {
+                        if(query.get('file')==='generated'){
+                            const attachment=await service.clientFacade.generatedDownload(actor.id,route[1]!,query.get('delivery_id')??'');
+                            res.setHeader('Content-Disposition', `attachment; filename="${attachment.filename}"`);
+                            res.setHeader('Pragma','no-cache');
+                            sendBytes(200,Buffer.from(attachment.bytes),'application/gzip');return;
+                        }
+                        const attachment = await service.clientFacade.download(route[1]!, query.get('file') ?? 'bundle');
+                        res.setHeader('Content-Disposition', `attachment; filename="${attachment.filename}"`);
+                        sendBytes(200, Buffer.from(attachment.content), 'application/json'); return;
+                    }
+                    const result = req.method === 'GET' ? await service.clientFacade.read(actor.id, route.slice(1), new URLSearchParams([...query]), req.headers['idempotency-key']) :
+                        await service.clientFacade.write(actor.id, route.slice(1), await readJsonBody(req,65536), req.headers['idempotency-key']);
+                    send(200,result,true); return;
+                }
+                if (req.method === 'GET' && route.length === 3 && route[0] === 'certificates' && route[2] === 'download') {
+                    if (!service.onboarding) throw new ConnectionError(503,'MATERIAL_NOT_READY','通信接入工具尚未配置。');
+                    const attachment = await service.onboarding.download(route[1]!, query.get('file') ?? 'certificate');
+                    res.setHeader('Content-Disposition', `attachment; filename="${attachment.filename}"`);
+                    sendBytes(200, Buffer.from(attachment.content), 'application/x-pem-file');
+                    return;
+                }
                 const key=req.headers['idempotency-key'];
                 const value=req.method==='GET'
                     ? await service.read(actor.id,route,new URLSearchParams([...query]),key)

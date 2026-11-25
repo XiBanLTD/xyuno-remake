@@ -28,6 +28,7 @@ function command(
     expected_revision: node.expected_revision,
     expected_digest: node.expected_digest,
     profile_id: revision.profile_id,
+    profile: revision.profile,
     action,
     mode: action === 'check' && op.kind !== 'test' ? 'live' : 'candidate'
   };

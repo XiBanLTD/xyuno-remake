@@ -19,6 +19,8 @@ blocked.addSubnet('fe80::',10,'ipv6')
 blocked.addSubnet('ff00::',8,'ipv6')
 blocked.addSubnet('224.0.0.0',4,'ipv4')
 blocked.addSubnet('0.0.0.0',8,'ipv4')
+blocked.addAddress('100.100.100.200','ipv4')
+blocked.addAddress('fd00:ec2::254','ipv6')
 export function endpoint(peer) {
   requireValue(net.isIP(peer.address) && !['0.0.0.0','::'].includes(peer.address) &&
      !blocked.check(peer.address, net.isIPv6(peer.address) ? 'ipv6' : 'ipv4') && typeof peer.servername === 'string' && /^[a-zA-Z0-9.-]+$/.test(peer.servername) &&
@@ -34,6 +36,7 @@ export function secret(path, privateFile = false) {
   return fs.readFileSync(path)
 }
 export function identity(identity, ca) {
+  requireValue(identity && typeof identity === 'object', 'unknown local certificate reference')
   const material = {cert:secret(identity.cert), key:secret(identity.key, true), ca:secret(ca)}
   tls.createSecureContext(material)
   const x509 = new X509Certificate(material.cert)
@@ -41,8 +44,76 @@ export function identity(identity, ca) {
   requireValue(Date.parse(x509.validFrom) <= now && now < Date.parse(x509.validTo), 'expired local identity')
   return material
 }
+// Authenticated control commands may supply public endpoints and certificate metadata.
+// Keys, trust roots, application credentials and local listeners remain deployment assets.
+export function resolveProfile(config, profile) {
+  requireValue(profile && typeof profile === 'object' &&
+    Object.keys(profile).every(key => ['environment','direction','profile_id','label','endpoint_refs','timeout_profile_ref','bindings','client_names','endpoints'].includes(key)), 'profile contains unsupported fields')
+  const direction = profile.direction
+  requireValue(profile.environment === config.environment && directions.includes(direction), 'profile scope mismatch')
+  requireValue(Array.isArray(profile.bindings) && Array.isArray(profile.endpoint_refs), 'invalid profile inventory')
+  for (const binding of profile.bindings) {
+    requireValue(binding && Object.keys(binding).every(key => ['node_id','role','certificate_ref','certificate','trust_ref','credential_ref'].includes(key)), 'binding contains unsupported fields')
+    if (binding.certificate) requireValue(Object.keys(binding.certificate).every(key => ['issuer','serial','fingerprint256','not_before','not_after','revoked'].includes(key)), 'certificate contains unsupported fields')
+  }
+  const role = config.service === receiver(direction) ? 'receiver' : 'caller'
+  const local = profile.bindings.filter(b => b.node_id === config.node_id)
+  requireValue(local.length === 1 && local[0].role === role, 'node not enrolled for role')
+  requireValue(new Set(profile.bindings.map(b => b.node_id)).size === profile.bindings.length &&
+    profile.bindings.every(b => ['caller','receiver'].includes(b.role)), 'invalid binding inventory')
+  const legacy = Object.values(config.profiles ?? {}).filter(entry => entry.profile.direction === direction)
+  const exact = legacy.find(entry => digest(entry.profile) === digest(profile))
+  if (exact && !profile.endpoints) return structuredClone(exact)
+  const dynamic = (profile.endpoints ?? []).map(target => {
+    requireValue(Object.keys(target).every(key => ['ref','node_id','address','port','servername','candidate_port','fingerprint','connect_timeout_ms','request_timeout_ms'].includes(key)), 'endpoint contains unsupported fields')
+    const binding = profile.bindings.find(binding => binding.node_id === target.node_id)
+    requireValue(binding?.certificate && !binding.certificate.revoked &&
+      (!target.fingerprint || target.fingerprint === binding.certificate.fingerprint256), 'endpoint identity lacks verified certificate')
+    const peer = {...target,endpoint_ref:target.ref,fingerprint:binding.certificate.fingerprint256,
+      connect_timeout_ms:target.connect_timeout_ms ?? 3000,request_timeout_ms:target.request_timeout_ms ?? 10000}
+    delete peer.ref
+    endpoint(peer)
+    const loopback = new net.BlockList(); loopback.addSubnet('127.0.0.0',8,'ipv4'); loopback.addAddress('::1','ipv6')
+    requireValue(config.allow_loopback || !loopback.check(peer.address,net.isIPv6(peer.address)?'ipv6':'ipv4'), 'loopback target requires local development option')
+    requireValue(Number.isInteger(peer.connect_timeout_ms) && peer.connect_timeout_ms >= 100 && peer.connect_timeout_ms <= 10000 &&
+      Number.isInteger(peer.request_timeout_ms) && peer.request_timeout_ms >= 100 && peer.request_timeout_ms <= 120000, 'invalid connection time budget')
+    return peer
+  })
+  requireValue(new Set(dynamic.map(peer=>peer.node_id)).size === dynamic.length,'ambiguous node endpoint inventory')
+  const oldInventory = [...(config.assets?.peers?.[direction] ?? []), ...legacy.flatMap(entry => entry.peers)]
+  const inventory = [...dynamic, ...oldInventory.filter(peer=>!dynamic.some(target=>target.node_id===peer.node_id))]
+  const endpoints = new Set([...(config.assets?.endpoint_refs?.[direction] ?? []), ...legacy.flatMap(entry => entry.profile.endpoint_refs), ...inventory.map(peer => peer.endpoint_ref).filter(Boolean)])
+  requireValue(profile.endpoint_refs.length > 0 && new Set(profile.endpoint_refs).size === profile.endpoint_refs.length &&
+    profile.endpoint_refs.every(ref => endpoints.has(ref)), 'unregistered endpoint reference')
+  const required = profile.bindings.filter(b => b.role !== role)
+  const peers = required.map(binding => {
+    const matches = inventory.filter(peer => peer.node_id === binding.node_id &&
+      (!binding.certificate || peer.fingerprint === binding.certificate.fingerprint256) &&
+      (role === 'receiver' || profile.endpoint_refs.includes(peer.endpoint_ref)))
+    const unique = new Map(matches.map(peer => [digest(peer),peer]))
+    requireValue(unique.size === 1, 'peer reference is missing or ambiguous')
+    return structuredClone(unique.values().next().value)
+  })
+  let candidate_port
+  let budget
+  if (role === 'receiver') {
+    const ports = new Set([config.assets?.candidate_ports?.[direction], ...legacy.map(entry => entry.candidate_port)].filter(value => value !== undefined))
+    const own = dynamic.find(peer=>peer.node_id===config.node_id)
+    if (own) {
+      requireValue(own.port === config.listeners[direction]?.port,'published listener port differs from deployed listener')
+      requireValue(ports.has(own.candidate_port),'published candidate port differs from deployed listener')
+      budget = {connect_timeout_ms:own.connect_timeout_ms,request_timeout_ms:own.request_timeout_ms}
+    }
+    requireValue(ports.size === 1, 'candidate listener is missing or ambiguous')
+    candidate_port = port(ports.values().next().value)
+    requireValue(candidate_port !== config.listeners[direction]?.port &&
+      candidate_port !== config.listeners[direction]?.application_port, 'candidate listener conflicts with live listener')
+  }
+  return {profile:structuredClone(profile),peers,...(budget ? {budget} : {}),...(candidate_port === undefined ? {} : {candidate_port})}
+}
 export function loadProfile(config, id, wantedDigest) {
-  const entry = Object.hasOwn(config.profiles, id) && config.profiles[id]
+  const frozen = config.runtimeProfiles?.[wantedDigest]
+  const entry = frozen ?? (Object.hasOwn(config.profiles ?? {}, id) && config.profiles[id])
   requireValue(entry && digest(entry.profile) === wantedDigest, 'profile digest differs from enrollment')
   const p = entry.profile
   requireValue(p.profile_id === id && p.environment === config.environment && directions.includes(p.direction), 'profile scope mismatch')
@@ -80,6 +151,6 @@ export function loadProfile(config, id, wantedDigest) {
   // The selector pins local resolutions too. Replacing files behind a versioned reference
   // must never make a previously confirmed revision load different wire material.
   const stamp = digest({cert:digest(material.cert.toString()),trust:digest(material.ca.toString()),credential:digest(token),
-    peers,timeout,candidate_port:entry.candidate_port,listener:config.listeners[p.direction]})
-  return {id, timeout, stamp, digest:wantedDigest, direction:p.direction, role, material, token, peers, candidate_port:entry.candidate_port}
+    peers,timeout,...(entry.budget ? {budget:entry.budget} : {}),candidate_port:entry.candidate_port,listener:config.listeners[p.direction]})
+  return {id, timeout, stamp, digest:wantedDigest, direction:p.direction, role, material, token, peers, budget:entry.budget, candidate_port:entry.candidate_port}
 }

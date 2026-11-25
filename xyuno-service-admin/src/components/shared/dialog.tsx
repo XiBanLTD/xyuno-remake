@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog as DialogRoot, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
@@ -18,12 +18,14 @@ export type DialogProps = {
   wide?: boolean
   dirty?: boolean
   busy?: boolean
+  initialFocus?: "title"
 }
 
 export function Dialog({
   open = true, onClose, title, description, children, footer, closeLabel = '取消',
-  themeClassName, wide = false, dirty = false, busy = false,
+  themeClassName, wide = false, dirty = false, busy = false, initialFocus,
 }: DialogProps) {
+  const titleRef = useRef<HTMLHeadingElement>(null)
   const { requestClose, contentProps, confirmation } = useCloseGuard(onClose, open && dirty, open && busy, themeClassName)
 
   return (
@@ -31,10 +33,11 @@ export function Dialog({
       <DialogContent
         {...contentProps}
         closeDisabled={busy}
+        onOpenAutoFocus={event => {if (initialFocus === "title") {event.preventDefault();titleRef.current?.focus();}}}
         className={cn('admin-form max-h-[90dvh] overflow-y-auto text-card-foreground', wide && 'sm:max-w-2xl', themeClassName)}
       >
         <DialogHeader className="pe-6 text-start">
-          <DialogTitle>{title}</DialogTitle>
+          <DialogTitle ref={titleRef} tabIndex={initialFocus === "title" ? -1 : undefined}>{title}</DialogTitle>
           <DialogDescription className={description ? undefined : 'sr-only'}>{description || title}</DialogDescription>
         </DialogHeader>
         {children}

@@ -1,5 +1,8 @@
+import type { ConnectionClients } from './connection-clients.js';
+import type { ConnectionOnboarding } from './connection-onboarding.js';
 import { randomUUID } from 'node:crypto';
 import type {
+  AdminBindingSelection,
   Catalog,
   Connection,
   ConnectionRepository,
@@ -9,6 +12,7 @@ import type {
   Revision
 } from '../ports/service-connections.js';
 import {
+  ConnectionError,
   canonical,
   conflict,
   digest,
@@ -17,7 +21,9 @@ import {
   notFound,
   object,
   string,
-  usable
+  readiness,
+  catalogAssets,
+  validateProfile
 } from './connection-profiles.js';
 import { applyReport, newOperation, recover, setAction } from './connection-rollout.js';
 
@@ -49,7 +55,7 @@ function operationView(op: Operation) {
     }))
   };
 }
-function detail(c: Connection) {
+function detail(c: Connection, readinessFor: (profile: Profile) => string | null) {
   const active = c.operations.find((o) => o.operation_id === c.active_operation_id);
   const r = c.revisions.at(-1);
   const audit = c.audit.at(-1);
@@ -57,6 +63,9 @@ function detail(c: Connection) {
   return {
     current_epoch: c.epoch,
     node_count: r?.profile.bindings.length ?? 0,
+    client_nodes: r?.profile.bindings.filter((b) =>
+      b.role === (c.direction === 'business-to-client' ? 'receiver' : 'caller')
+    ).map((b) => ({ node_id: b.node_id, name: r.profile.client_names?.[b.node_id] ?? b.node_id })) ?? [],
     last_actor: audit?.actor ?? r?.created_by,
     last_changed_at: audit?.at ?? r?.created_at,
     nearest_expiry: expires?.[0] ?? null,
@@ -70,7 +79,10 @@ function detail(c: Connection) {
     last_converged_revision: c.last_converged_revision,
     active_operation_id: c.active_operation_id,
     status: (active && operationView(active).status) ?? (c.last_converged_revision ? 'converged' : 'draft'),
-    revisions: c.revisions,
+    revisions: c.revisions.map((r) => {
+      const readiness_error = readinessFor(r.profile);
+      return { ...r, executable: readiness_error === null, readiness_error };
+    }),
     operations: c.operations.map(operationView)
   };
 }
@@ -101,8 +113,8 @@ function cas(c: Connection, value: unknown) {
 }
 const common = ['reason'];
 const inputs: Record<string, string[]> = {
-  create: ['environment', 'direction', 'name', 'description', 'profile_id'],
-  revision: ['control_version', 'base_revision', 'profile_id', 'copy_from_revision'],
+  create: ['environment', 'direction', 'name', 'description', 'profile_id', 'profile', 'client_config'],
+  revision: ['control_version', 'base_revision', 'profile_id', 'profile', 'client_config', 'copy_from_revision'],
   discard: ['control_version'],
   test: ['revision'],
   activate: ['control_version', 'revision', 'test_id'],
@@ -111,10 +123,14 @@ const inputs: Record<string, string[]> = {
   reconcile: []
 };
 export class ServiceConnections {
+  clientFacade?: ConnectionClients;
+  private readonly baseCatalog: Catalog;
   constructor(
     readonly catalog: Catalog,
-    private readonly db: ConnectionRepository
-  ) {}
+    private readonly db: ConnectionRepository,
+    private readonly adminConfig: { nodeId?: string; bindings?: AdminBindingSelection[] } = {},
+    readonly onboarding?: ConnectionOnboarding
+  ) { this.baseCatalog = structuredClone(catalog); }
   denied(actor: string, method: string) {
     return this.db.transaction((tx) => tx.denied(actor, method));
   }
@@ -127,6 +143,132 @@ export class ServiceConnections {
         (p) => p.profile_id === id && p.environment === c.environment && p.direction === c.direction
       ) ?? invalid('配置组合未登记在该环境与方向。')
     );
+  }
+  async syncRegistry() {
+    if (!this.clientFacade) return;
+    const records = await this.db.transaction((tx) => tx.assets());
+    const nodes = [...this.baseCatalog.nodes];
+    const assets = catalogAssets(this.baseCatalog);
+    for (const client of records.filter((a) => a.kind === 'client')) {
+      const data = records.find((a) => a.id === client.state.data_certificate_id && a.state.status === 'complete');
+      const control = records.find((a) => a.id === client.state.control_certificate_id && a.state.status === 'complete');
+      const material = data?.state.result as import('../ports/connection-onboarding.js').PublicCertificate | undefined;
+      const identity = control?.state.result as import('../ports/connection-onboarding.js').PublicCertificate | undefined;
+      if (identity) nodes.push({node_id:client.node_id,environment:client.environment,fingerprint256:identity.certificate.fingerprint256,label:String(client.state.description||client.state.address)});
+      if (!material) continue;
+      for (const direction of ['business-to-client','client-to-business'] as const) {
+        assets.bindings.push({node_id:client.node_id,environment:client.environment,direction,role:direction==='business-to-client'?'receiver':'caller',certificate_ref:material.certificate_ref,certificate:material.certificate,trust_ref:material.trust_ref,credential_ref:this.clientFacade.credentialRef});
+        assets.timeouts.push({ref:'standard-v1',environment:client.environment,direction});
+      }
+    }
+    this.catalog.nodes=nodes; this.catalog.assets=assets;
+  }
+  async authenticateAgent(fingerprint: string) {
+    await this.syncRegistry();
+    return this.catalog.nodes.find((n) => n.fingerprint256 === fingerprint);
+  }
+  private adminIdentity() {
+    const assets = catalogAssets(this.catalog);
+    const bindings = assets.bindings.filter((b) =>
+      b.role === (b.direction === 'business-to-client' ? 'caller' : 'receiver'));
+    const ids = [...new Set(bindings.map((b) => b.node_id))];
+    const node_id = this.adminConfig.nodeId ?? (ids.length === 1 ? ids[0] : undefined);
+    if (!node_id) return null;
+    const candidates = bindings.filter((b) => b.node_id === node_id &&
+      (!this.adminConfig.bindings || this.adminConfig.bindings.some((s) =>
+        s.environment === b.environment && s.direction === b.direction &&
+        s.certificate_ref === b.certificate_ref && s.trust_ref === b.trust_ref && s.credential_ref === b.credential_ref)));
+    return { node_id, bindings: candidates.filter((b) =>
+      candidates.filter((x) => x.environment === b.environment && x.direction === b.direction).length === 1) };
+  }
+  private profileReadiness(p: Profile): string | null {
+    const admin = this.adminIdentity();
+    if (!admin) return '当前 Admin 尚未登记通信身份。';
+    const role = p.direction === 'business-to-client' ? 'caller' : 'receiver';
+    const local = p.bindings.filter((b) => b.role === role);
+    const fixed = admin.bindings.find((b) => b.environment === p.environment && b.direction === p.direction);
+    if (!fixed) return '当前 Admin 的通信材料版本尚未固定。';
+    if (local.length !== 1 || local[0].node_id !== admin.node_id ||
+      local[0].certificate_ref !== fixed.certificate_ref || local[0].trust_ref !== fixed.trust_ref ||
+      local[0].credential_ref !== fixed.credential_ref) return '配置必须使用当前 Admin 的固定通信身份。';
+    return readiness(this.catalog, p);
+  }
+  private clientProfile(value: unknown): Profile {
+    const v = object(value, ['profile_id', 'label', 'environment', 'direction', 'endpoint_refs', 'timeout_profile_ref', 'clients', 'endpoints']);
+    if (!Array.isArray(v.clients) || !v.clients.length) invalid('至少配置一个 Client 节点。');
+    if (v.direction !== 'business-to-client' && v.direction !== 'client-to-business') invalid('通信方向错误。');
+    const admin = this.adminIdentity();
+    const localRole = v.direction === 'business-to-client' ? 'caller' : 'receiver';
+    const local = admin?.bindings.filter((b) => b.environment === v.environment && b.direction === v.direction);
+    const names: Record<string, string> = {};
+    const clients = v.clients.map((item) => {
+      const c = object(item, ['node_id', 'name', 'certificate_ref', 'trust_ref', 'credential_ref']);
+      const id = string(c.node_id);
+      if (id === admin?.node_id) invalid('Client 不能使用当前 Admin 节点身份。');
+      if (c.name !== undefined) names[id] = string(c.name, 80);
+      const { name, ...binding } = c;
+      return { ...binding, node_id:id, role: localRole === 'caller' ? 'receiver' : 'caller' };
+    });
+    const { clients: ignored, ...profile } = v;
+    if (v.endpoints !== undefined) {
+      if (!Array.isArray(v.endpoints) || !this.onboarding) invalid('端点配置错误。');
+      profile.endpoints = v.endpoints.map((input) => {
+        const e = object(input, ['node_id','address','port','servername','candidate_port','connect_timeout_ms','request_timeout_ms']);
+        const target = this.onboarding!.adapter.validateTarget({address:e.address as string,port:e.port as number,servername:e.servername as string});
+        const node_id = string(e.node_id);
+        const ref = 'endpoint-'+digest({node_id,...target,candidate_port:e.candidate_port}).slice(0,24);
+        return {...target,node_id,ref,...(e.candidate_port===undefined?{}:{candidate_port:e.candidate_port}),...(e.connect_timeout_ms===undefined?{}:{connect_timeout_ms:e.connect_timeout_ms}),...(e.request_timeout_ms===undefined?{}:{request_timeout_ms:e.request_timeout_ms})};
+      });
+      const enrolled = catalogAssets(this.catalog).endpoints.filter((e) => e.environment===v.environment && e.direction===v.direction && e.node_id===admin?.node_id && e.address && e.port && e.servername);
+      const localCertificate = local?.[0]?.certificate;
+      (profile.endpoints as unknown[]).push(...enrolled.map((e)=>({ref:e.ref,node_id:e.node_id,address:e.address,port:e.port,servername:e.servername,...(e.candidate_port?{candidate_port:e.candidate_port}:{}),...(localCertificate?{fingerprint:localCertificate.fingerprint256}:{})})));
+      const receiverIds = new Set([...clients,...(local??[])].filter((b)=>b.role==='receiver').map((b)=>b.node_id));
+      profile.endpoint_refs = (profile.endpoints as {ref:string;node_id:string}[]).filter((e)=>receiverIds.has(e.node_id)).map((e)=>e.ref);
+      if (!(profile.endpoint_refs as string[]).length) profile.endpoint_refs = ['pending-admin-endpoint'];
+    }
+    const adminBindings = (local ?? []).map(({ environment, direction, ...binding }) => binding);
+    return validateProfile({ ...profile, client_names: names, bindings: [...adminBindings, ...clients] }, undefined, !!adminBindings.length);
+  }
+  private candidate(input: Record<string, unknown>, c: { environment: string; direction: string }): Profile {
+    if ([input.profile, input.profile_id, input.client_config].filter((v) => v !== undefined).length !== 1)
+      invalid('选择 Client 配置。');
+    const p = input.client_config !== undefined ? this.clientProfile(input.client_config) :
+      input.profile === undefined ? this.profile(input.profile_id, c) : validateProfile(input.profile);
+    if (p.environment !== c.environment || p.direction !== c.direction)
+      invalid('配置环境或方向不匹配。');
+    if (input.client_config === undefined) {
+      if (p.endpoints?.length) invalid('真实网络端点必须通过 Client 配置登记。');
+      const admin = this.adminIdentity();
+      const localRole = p.direction === 'business-to-client' ? 'caller' : 'receiver';
+      const local = p.bindings.filter((b) => b.role === localRole);
+      const fixed = admin?.bindings.find((b) => b.environment === p.environment && b.direction === p.direction);
+      if (!admin || !fixed || local.length !== 1 || local[0].node_id !== admin.node_id ||
+        local[0].certificate_ref !== fixed.certificate_ref || local[0].trust_ref !== fixed.trust_ref ||
+        local[0].credential_ref !== fixed.credential_ref)
+        invalid('Admin 通信身份由运行配置固定，不接受浏览器配置。');
+    }
+    // Public certificate metadata comes from enrolled assets, never from editable form fields.
+    const assets = catalogAssets(this.catalog);
+    p.bindings = p.bindings.map((b) => {
+      const enrolled = assets.bindings.find((a) =>
+        a.environment === p.environment &&
+        a.direction === p.direction &&
+        a.node_id === b.node_id &&
+        a.role === b.role &&
+        a.certificate_ref === b.certificate_ref &&
+        a.trust_ref === b.trust_ref &&
+        a.credential_ref === b.credential_ref
+      );
+      if (!enrolled) return b;
+      const { environment, direction, ...binding } = enrolled;
+      return binding;
+    });
+    if (p.endpoints) p.endpoints = p.endpoints.map((e) => ({...e,...(p.bindings.find((b)=>b.node_id===e.node_id)?.certificate ? {fingerprint:p.bindings.find((b)=>b.node_id===e.node_id)!.certificate!.fingerprint256} : {})}));
+    return p;
+  }
+  private requireReady(p: Profile) {
+    const error = this.profileReadiness(p);
+    if (error) conflict('MATERIAL_NOT_READY', error);
   }
   private newRevision(c: Connection, p: Profile, actor: string, reason: string, source: number | null) {
     const last = c.revisions.find((r) => r.revision === c.last_converged_revision);
@@ -151,6 +293,12 @@ export class ServiceConnections {
     return r;
   }
   async read(actor: string, path: string[], q: URLSearchParams, key: unknown) {
+    await this.syncRegistry();
+    if (path.join('/') === 'capabilities') return this.onboarding ? {...this.onboarding.capabilities(),certificate_generation:this.clientFacade?.generationAvailable()===true} : { diagnostics: false, certificate_issuing: false, certificate_import: false, allow_loopback: false, reason: '通信接入工具尚未配置。' };
+    if (path.length === 1 && ['certificates', 'diagnostics'].includes(path[0])) {
+      if (!this.onboarding) throw new ConnectionError(503, 'MATERIAL_NOT_READY', '通信接入工具尚未配置。');
+      return this.onboarding.list(path[0] === 'certificates' ? 'certificate' : 'diagnostic');
+    }
     if (path.join('/') === 'catalog') {
       const profiles = this.catalog.profiles.filter(
         (p) =>
@@ -159,7 +307,13 @@ export class ServiceConnections {
       );
       const online = await this.db.transaction((tx) => tx.online(this.catalog.nodes.map((n) => n.node_id)));
       return {
-        environments: [...new Set(this.catalog.nodes.map((n) => n.environment))],
+        environments: [...new Set([
+          ...this.catalog.nodes.map((n) => n.environment),
+          ...this.catalog.profiles.map((p) => p.environment)
+        ])],
+        nodes: this.catalog.nodes.map(({ fingerprint256, ...n }) => ({ ...n, online: online.includes(n.node_id) })),
+        assets: catalogAssets(this.catalog),
+        current_admin: this.adminIdentity(),
         profiles: profiles.map((p) => ({
           ...p,
           executor_ready: p.bindings.every((n) => online.includes(n.node_id)),
@@ -175,7 +329,7 @@ export class ServiceConnections {
     }
     if (!path.length) {
       const rows = (await this.db.list())
-        .map(detail)
+        .map((c) => detail(c, (p) => this.profileReadiness(p)))
         .filter(
           (c) =>
             (!q.get('environment') || c.environment === q.get('environment')) &&
@@ -188,7 +342,7 @@ export class ServiceConnections {
       );
     }
     const c = (await this.db.transaction((tx) => tx.get(path[0]))) ?? notFound();
-    if (path.length === 1) return detail(c);
+    if (path.length === 1) return detail(c, (p) => this.profileReadiness(p));
     if (path.length === 2 && path[1] === 'audit')
       return page(
         c.audit
@@ -211,6 +365,11 @@ export class ServiceConnections {
     notFound();
   }
   async write(actor: string, path: string[], input: unknown, header: unknown) {
+    await this.syncRegistry();
+    if (path.length === 1 && ['diagnostics', 'certificates'].includes(path[0])) {
+      if (!this.onboarding) throw new ConnectionError(503, 'MATERIAL_NOT_READY', '通信接入工具尚未配置。');
+      return this.onboarding.write(actor, path[0] === 'diagnostics' ? 'diagnostic' : 'certificate', input, header);
+    }
     const key = keyCheck(header);
     const sub = path.slice(1).join('/');
     const kinds = new Map(
@@ -226,7 +385,9 @@ export class ServiceConnections {
     if (/^operations\/[^/]+\/(resume|reconcile)$/.test(sub)) kind = path[3];
     if (!kind) return notFound();
     const b = object(input, [...inputs[kind], ...common]);
-    if (Object.values(b).some((v) => typeof v !== 'string' && !Number.isSafeInteger(v)))
+    if (Object.entries(b).some(([k, v]) =>
+      k !== 'profile' && k !== 'client_config' && typeof v !== 'string' && !Number.isSafeInteger(v)
+    ))
       invalid('配置参数必须使用字符串或安全整数。');
     const reason =
       kind === 'test' && b.reason === undefined
@@ -246,7 +407,7 @@ export class ServiceConnections {
       let subject = '',
         result: unknown;
       if (!c) {
-        const p = this.profile(b.profile_id, { environment: env, direction: string(b.direction) });
+        const p = this.candidate(b, { environment: env, direction: string(b.direction) });
         c = {
           id: randomUUID(),
           environment: env,
@@ -265,19 +426,18 @@ export class ServiceConnections {
         };
         this.newRevision(c, p, actor, reason, null);
         subject = '1';
-        result = detail(c);
+        result = detail(c, (p) => this.profileReadiness(p));
       } else if (kind === 'revision') {
         cas(c, b.control_version);
         if (c.revisions.at(-1)?.revision !== integer(b.base_revision))
           conflict('REVISION_CONFLICT', '草稿基线已变化。');
-        if ((b.copy_from_revision === undefined) === (b.profile_id === undefined))
-          invalid('选择配置组合或复制历史版本。');
+        if ([b.copy_from_revision, b.profile_id, b.profile, b.client_config].filter((v) => v !== undefined).length !== 1)
+          invalid('填写配置、选择配置组合或复制历史版本。');
         const src = b.copy_from_revision === undefined ? null : revision(c, b.copy_from_revision);
-        const p = this.profile(src?.profile_id ?? b.profile_id, c);
-        if (src && digest(p) !== src.digest) conflict('UNSAFE_RESTORE', '历史材料与当前登记不匹配。');
+        const p = src ? src.profile : this.candidate(b, c);
         subject = String(this.newRevision(c, p, actor, reason, src?.revision ?? null).revision);
         c.control_version++;
-        result = detail(c);
+        result = detail(c, (p) => this.profileReadiness(p));
       } else if (kind === 'discard') {
         cas(c, b.control_version);
         const r = revision(c, Number(path[2]));
@@ -290,15 +450,14 @@ export class ServiceConnections {
         c.revisions = c.revisions.filter((v) => v !== r);
         subject = String(r.revision);
         c.control_version++;
-        result = detail(c);
+        result = detail(c, (p) => this.profileReadiness(p));
       } else if (kind === 'resume' || kind === 'reconcile') {
         const op = operation(c, path[2]);
         const r = revision(c, op.revision);
         if (kind === 'resume') {
           if (op.version !== integer(b.operation_version))
             conflict('REVISION_CONFLICT', '原操作版本已变化。');
-          if (digest(this.profile(r.profile_id, c)) !== r.digest)
-            conflict('MATERIAL_NOT_READY', '登记材料已变化。');
+          this.requireReady(r.profile);
           if (
             !op.activation_started &&
             (!op.test_expires_at || Date.parse(op.test_expires_at) <= Date.now())
@@ -351,9 +510,7 @@ export class ServiceConnections {
           )
             conflict('OPERATION_IN_PROGRESS', '请先核实原发布操作。', { operation_id: active.operation_id });
         }
-        if (digest(this.profile(r.profile_id, c)) !== r.digest)
-          conflict('MATERIAL_NOT_READY', '登记材料已变化。');
-        if (!usable(r.profile)) conflict('MATERIAL_NOT_READY', '登记证书已撤销或不在有效期。');
+        this.requireReady(r.profile);
         const online = await tx.online(r.profile.bindings.map((n) => n.node_id));
         if (online.length !== r.profile.bindings.length)
           conflict('EXECUTOR_UNAVAILABLE', '执行节点尚未就绪或状态陈旧。');
@@ -436,9 +593,10 @@ export class ServiceConnections {
       return result;
     });
   }
-  async commands(node: string) {
+  async commands(node: string, controlFingerprint?: string) {
+    await this.syncRegistry();
     return this.db.transaction(async (tx) => {
-      await tx.heartbeat(node);
+      await tx.heartbeat(node,controlFingerprint);
       const connections = await tx.environment(this.nodeEnvironment(node));
       const commands = [];
       for (const c of connections) {
@@ -463,14 +621,10 @@ export class ServiceConnections {
             continue;
           if (['partial', 'unknown'].includes(op.status) && n.command.action !== 'reconcile') continue;
           const r = revision(c, op.revision);
-          const registered = this.catalog.profiles.find(
-            (p) =>
-              p.profile_id === r.profile_id && p.environment === c.environment && p.direction === c.direction
-          );
           const readOnlyRecovery =
             n.command.action === 'reconcile' || n.command.action === 'discard-prepared';
           if (
-            (!readOnlyRecovery && (!registered || digest(registered) !== r.digest || !usable(registered))) ||
+            (!readOnlyRecovery && this.profileReadiness(r.profile) !== null) ||
             !(await tx.authorized(op.authorized_by))
           ) {
             op.status = op.kind === 'test' ? 'failed' : 'unknown';
@@ -500,18 +654,8 @@ export class ServiceConnections {
       }
       const admissions = connections.flatMap((c) => {
         const current = c.revisions.find((r) => r.revision === c.last_converged_revision);
-        const registered =
-          current &&
-          this.catalog.profiles.find(
-            (p) =>
-              p.profile_id === current.profile_id &&
-              p.environment === c.environment &&
-              p.direction === c.direction
-          );
         return current &&
-          registered &&
-          digest(registered) === current.digest &&
-          usable(registered) &&
+          this.profileReadiness(current.profile) === null &&
           current.profile.bindings.some((b) => b.node_id === node)
           ? [{ direction: c.direction, revision: current.revision, digest: current.digest }]
           : [];
@@ -520,6 +664,7 @@ export class ServiceConnections {
     });
   }
   async report(node: string, input: unknown) {
+    await this.syncRegistry();
     const b = object(input, [
       'command_id',
       'outcome',
