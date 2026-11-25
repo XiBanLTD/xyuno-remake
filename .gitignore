@@ -65,3 +65,7 @@ gateway/.venv/
 
 # Local planning and verification documents
 **/docs/
+# Root-level design documents are versioned; their records, images and subfolders stay local
+!/docs/
+/docs/*
+!/docs/*.md
