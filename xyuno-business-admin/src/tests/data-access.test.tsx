@@ -54,3 +54,15 @@ test("other roles see that the page is reserved for superadmins and nothing is r
   expect(host.textContent).toContain("只有超级管理员可以查看和修改数据接入设置");
   expect(fetcher).not.toHaveBeenCalled();
 });
+test("sync status lists each Client data stream with its health in Chinese", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json(String(url).endsWith("/status") ? { checked_at: "2026-11-26T02:00:00Z", streams: [
+    { stream: "account.stats", state: "healthy", acked_through_occurred_at: "2026-11-26T01:59:00Z", pending: 0, blocked: 0, received_at: "2026-11-26T01:59:30Z", client_node: "client-01" },
+    { stream: "auth.login.succeeded", state: "blocked", acked_through_occurred_at: null, pending: 4, blocked: 1, received_at: "2026-11-26T01:59:30Z", client_node: null },
+  ] } : { stats_interval_minutes: 15, revision: 0, updated_by: null, updated_at: "2026-11-26T00:00:00Z" })));
+  await act(async () => root.render(<DataAccessPage />)); await tick();
+  const table = host.querySelector('[aria-label="同步状态"]')!;
+  const cells = [...table.querySelectorAll("tbody tr")].map(row => [...row.querySelectorAll("td")].map(cell => cell.textContent));
+  expect(cells[0].slice(0, 2)).toEqual(["account.stats", "正常"]);
+  expect(cells[0][5]).toBe("client-01");
+  expect(cells[1].slice(1, 4)).toEqual(["阻塞", "—", "4（1）"]);
+});

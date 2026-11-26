@@ -7,6 +7,9 @@ import { registerCaseResults } from '../api/cases/case-results.js';
 import { dataAccessSettingsAdmin, dataAccessSettingsPath, registerIngestSettings } from '../api/ingest/ingest-settings.js';
 import { IngestSettingsService } from '../business/ingest/ingest-settings.js';
 import { PgIngestSettingsStore } from '../data/ingest/ingest-settings.js';
+import { dataAccessStatusAdmin, dataAccessStatusPath, registerIngestMetrics } from '../api/ingest/ingest-metrics.js';
+import { IngestMetrics } from '../business/ingest/ingest-metrics.js';
+import { PgIngestMetricsStore } from '../data/ingest/ingest-metrics.js';
 import { reviewerDirectory } from '../infrastructure/auth/workflow-reviewers.js';
 import { PgCaseStore } from '../data/cases/repository.js';
 import { CaseService } from '../business/cases/service.js';
@@ -38,6 +41,7 @@ export function createBusinessAdmin(
     const summaryStore=new PgUserSummaryStore(db);
     const userSummaries=new UserSummaries(summaryStore);
     const ingestSettings=new IngestSettingsService(new PgIngestSettingsStore(db));
+    const ingestMetrics=new IngestMetrics(new PgIngestMetricsStore(db));
     const health=async()=>{
         available=!closed && await db.ping();
         if (available && cases) {
@@ -75,6 +79,7 @@ export function createBusinessAdmin(
     const route=(input:Parameters<Parameters<typeof createAdminIngress>[2]>[0])=>{
             if(userSummaryPath.test(input.path)) return userSummaryAdmin(userSummaries,input);
             if(dataAccessSettingsPath.test(input.path)) return dataAccessSettingsAdmin(ingestSettings,input);
+            if(dataAccessStatusPath.test(input.path)) return dataAccessStatusAdmin(ingestMetrics,input);
             // Account lists, exports and details come from the local copy; commands and their panels still go to the Client.
             if(localAccountRead(input)) return accountsLocalAdmin(userSummaries,input);
             if(creditApplicationPath.test(input.path)) return creditApplication(workflows,peer,input);
@@ -97,6 +102,14 @@ export function createBusinessAdmin(
             .finally(()=>{syncing=undefined;});
     },5000):undefined;
     syncTimer?.unref();
+    // Expired statistics are removed hourly (day values after 60 days, minute values after 7 days).
+    let expiring:Promise<unknown>|undefined;
+    const expiryTimer=cases?setInterval(()=>{
+        if(expiring||closed) return;
+        expiring=ensureReady().then(()=>ingestMetrics.expire()).catch(error=>console.error('Metric expiry failed',error instanceof Error?error.name:'unknown error'))
+            .finally(()=>{expiring=undefined;});
+    },3600000):undefined;
+    expiryTimer?.unref();
     return {
         db, ready,
         health,
@@ -104,12 +117,13 @@ export function createBusinessAdmin(
             if(!cases || token!==caseArchiveToken) throw Error('Business case archive is not configured');
             return caseListener(token,async event=>{await ensureReady();await cases.receive(event);},
                 app=>{registerUserSummaryIngest(app,userSummaries,ensureReady);registerIngestSettings(app,ingestSettings,ensureReady);
+                    registerIngestMetrics(app,ingestMetrics,ensureReady);
                     if(workflows)registerCaseResults(app,workflows,ensureReady);});
         },
         async route(...args: Parameters<typeof ingress>) {
             await ensureReady();
             return ingress(...args);
         },
-        close: async () => { closed = true; available = false; clearInterval(syncTimer); await syncing; return db.close(); },
+        close: async () => { closed = true; available = false; clearInterval(syncTimer); clearInterval(expiryTimer); await syncing; await expiring; return db.close(); },
     };
 }

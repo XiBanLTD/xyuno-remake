@@ -2,6 +2,8 @@
 const publicPaths = [
   '/internal/v1/case-results/:id/:id',
   '/internal/v1/credit-grant-orders/execute',
+  '/internal/v1/ingest/checkpoints',
+  '/internal/v1/ingest/metrics',
   '/internal/v1/ingest/settings',
   '/internal/v1/credit-grant-orders/receipt',
   '/internal/v1/publication-reviews',
@@ -39,6 +41,7 @@ const publicPaths = [
   '/admin/v1/product/dashboard',
   '/admin/v1/product/dashboard/settings',
   '/admin/v1/product/data-access/settings',
+  '/admin/v1/product/data-access/status',
   '/admin/v1/product/dashboard/push-weights',
   '/admin/v1/product/earnings',
   '/admin/v1/product/earnings/:id',

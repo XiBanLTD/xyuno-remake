@@ -1,8 +1,10 @@
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
-import { useEffect, useState } from "react";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { adminRequest, ApiError, str, type Row } from "./api";
+import { adminRequest, ApiError, rows, str, type Row } from "./api";
+import { useBillingRead } from "./billing-display";
 import { Panel } from "./components";
 import { useAdmin } from "./session";
 const path = "product/data-access/settings";
@@ -95,5 +97,35 @@ export function DataAccessPage() {
         {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
       </form>
     </Panel>}
+    <SyncStatus />
   </>;
+}
+const stateNames: Record<string, [string, string]> = {
+  healthy: ["正常", "text-success"], lagging: ["滞后", "text-warning"], blocked: ["阻塞", "text-destructive"], silent: ["无响应", "text-destructive"],
+};
+const when = (value: unknown) => value ? stamp.format(new Date(str(value))) : "—";
+const columns: [string, (row: Row) => ReactNode][] = [
+  ["数据流", row => <span className="font-mono text-xs">{str(row.stream)}</span>],
+  ["状态", row => { const [name, tone] = stateNames[str(row.state)] ?? [str(row.state), ""]; return <span className={tone}>{name}</span>; }],
+  ["已送达至", row => when(row.acked_through_occurred_at)],
+  ["积压（其中阻塞）", row => <span className="tabular-nums">{str(row.pending)}（{str(row.blocked)}）</span>],
+  ["最近上报", row => when(row.received_at)],
+  ["上报节点", row => str(row.client_node) || "—"],
+];
+/** Delivery checkpoints the Client worker reports every 60 seconds. */
+function SyncStatus() {
+  const { data, loading, error, refresh } = useBillingRead("product/data-access/status");
+  return <Panel title="同步状态">
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <p className="text-xs text-muted-foreground">Client 每 60 秒上报一次。积压超过 5 分钟为“滞后”，3 分钟未上报为“无响应”。</p>
+      <Button variant="outline" size="sm" disabled={loading} onClick={refresh}>刷新</Button>
+    </div>
+    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    {!data && !error ? <DeferredLoading><p role="status" className="text-sm text-muted-foreground">正在读取同步状态…</p></DeferredLoading>
+      : data && (rows(data.streams).length ? <Table aria-label="同步状态">
+        <TableHeader><TableRow>{columns.map(([title]) => <TableHead key={title}>{title}</TableHead>)}</TableRow></TableHeader>
+        <TableBody>{rows(data.streams).map(row => <TableRow key={str(row.stream)}>
+          {columns.map(([title, cell]) => <TableCell key={title}>{cell(row)}</TableCell>)}</TableRow>)}</TableBody>
+      </Table> : <p className="py-4 text-sm text-muted-foreground">Client 尚未上报同步状态。</p>)}
+  </Panel>;
 }

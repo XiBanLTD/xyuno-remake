@@ -152,6 +152,7 @@ export function demoOverviewProduct(ctx:DemoContext):Row|undefined {
   const [name,section,detail]=ctx.segments
   if(name==='dashboard')return dashboard(ctx)
   if(name==='data-access'&&section==='settings')return dataAccess(ctx)
+  if(name==='data-access'&&section==='status'&&ctx.method==='GET')return {checked_at:new Date().toISOString(),streams:[]}
   if(ctx.method!=='GET')return
   if(name==='overview')return systemOverview(ctx)
   if(name==='accounts'&&detail==='data-statistics')return statistics(ctx,section)
