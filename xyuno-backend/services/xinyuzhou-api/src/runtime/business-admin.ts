@@ -1,4 +1,7 @@
 import { PgWorkflowStore } from '../data/cases/workflows.js';
+import { PromptsService } from '../business/prompts/service.js';
+import { PgPromptRepository } from '../data/prompts.js';
+import { promptPath, promptsAdmin } from '../api/prompts.js';
 import { WorkflowService } from '../business/cases/workflows.js';
 import { supportReviewAdmin, supportReviewPath } from '../api/cases/support.js';
 import { creditApplication, creditApplicationPath } from '../api/cases/credit-grants.js';
@@ -34,6 +37,8 @@ export function createBusinessAdmin(
     registrationAppId: string | undefined, caseArchiveToken?:string,
 ) {
     const db = new Database(postgres, 'public');
+    const promptRepository = new PgPromptRepository(db);
+    const prompts = new PromptsService(promptRepository);
     let available = false;
     let closed = false;
     const cases=caseArchiveToken?new CaseService(new PgCaseStore(db),caseEnrichmentPeer(peer)):undefined;
@@ -57,6 +62,11 @@ export function createBusinessAdmin(
     const ready = ensureReady();
     // The listener may start before the first health probe completes.
     void ready.catch(() => {});
+    let promptsReady:Promise<void>|undefined;
+    function ensurePromptsReady() {
+        if(!promptsReady) promptsReady=promptRepository.initialize().catch(error=>{promptsReady=undefined;throw error;});
+        return promptsReady;
+    }
     // Copies each user's full data from the Client in the background; page reads never call the Client.
     const sync=peer?new UserSync(summaryStore,clientUserData(peer)):undefined;
     // Operator commands change data the Client owns. The account is read again right away so the next page load
@@ -77,6 +87,7 @@ export function createBusinessAdmin(
         if(typeof id==='string') await refreshAccount(id);
     };
     const route=(input:Parameters<Parameters<typeof createAdminIngress>[2]>[0])=>{
+            if(promptPath.test(input.path)) return ensurePromptsReady().then(()=>promptsAdmin(prompts,input));
             if(userSummaryPath.test(input.path)) return userSummaryAdmin(userSummaries,input);
             if(dataAccessSettingsPath.test(input.path)) return dataAccessSettingsAdmin(ingestSettings,input);
             if(dataAccessStatusPath.test(input.path)) return dataAccessStatusAdmin(ingestMetrics,input);

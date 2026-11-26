@@ -13,6 +13,7 @@ import {
 } from "@tanstack/react-router";
 import { Shell } from "./shell";
 import { OperationsPage } from "@/live/pages";
+import { PromptsPage } from "@/live/prompts/page";
 import { InvitePolicyPage } from "@/live/invite-policy-page";
 import { WorkflowPage } from "@/live/workflows/editor";
 import { MessageCenter } from "@/live/workbench-messages";
@@ -119,6 +120,7 @@ const moduleRoute = createRoute({
 function ModulePage() {
   const { module: id } = useParams({ from: "/$module" });
   const search = root.useSearch();
+  if (id === "prompts") return <PromptsPage />;
   if (id === "service-connections") return <BusinessCommunication />;
   if (id === "data-access") return <DataAccessPage />;
   if (id === "system-models") return <ModelUsagePage key={id} />;

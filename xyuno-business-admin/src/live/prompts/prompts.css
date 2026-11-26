@@ -1,0 +1,14 @@
+.prompt-page { min-width: 0; }
+.prompt-columns { display: grid; grid-template-columns: 13rem minmax(20rem, 1.25fr) minmax(18rem, 1fr); gap: 1rem; align-items: start; }
+.prompt-column { display: grid; min-width: 0; gap: .75rem; align-content: start; padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); }
+.prompt-mobile-tabs { display: none; }
+@media (max-width: 1199px) {
+  .prompt-columns { grid-template-columns: 11rem minmax(0, 1fr); }
+  .prompt-columns > :last-child { grid-column: 1 / -1; }
+}
+@media (max-width: 767px) {
+  .prompt-mobile-tabs { display: flex; }
+  .prompt-columns { grid-template-columns: minmax(0, 1fr); }
+  .prompt-columns > :last-child { grid-column: auto; }
+  .prompt-mobile-hidden { display: none; }
+}

@@ -125,6 +125,11 @@ export function createAdminIngress(
 ) {
     return async (req: IncomingMessage, url: URL, body: unknown, res: ServerResponse) => {
         let actor = await authorization.administrator(req);
+        if (/^\/admin\/v1\/product\/prompts(?:\/|$)/.test(url.pathname) && req.method !== 'GET') {
+            const origin = req.headers.origin, host = req.headers.host, site = req.headers['sec-fetch-site'];
+            requireValue((!site || site === 'same-origin') && (!origin || origin === 'https://' + host || origin === 'http://' + host),
+                'origin_not_allowed', '拒绝跨站提示词管理请求。', 403);
+        }
         if (/^\/admin\/v1\/product\/accounts\/[^/]+\/credit-grants(?:\/[^/]+)?\/?$/.test(url.pathname)) {
             requireValue(mayGrantAccountCredit(actor), 'permission_denied', '当前管理账号无权向客户发放积分。', 403);
             if (req.method === 'POST') {

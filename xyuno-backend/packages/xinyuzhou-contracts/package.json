@@ -8,6 +8,7 @@
     "css-tree": "^3.2.1"
   },
   "exports": {
+    "./prompt-config": "./runtime/prompt-config.mjs",
     ".": "./index.mjs",
     "./status-bar-rules": "./runtime/status-bar-rules.mjs",
     "./budget": "./runtime/work-budget.mjs",

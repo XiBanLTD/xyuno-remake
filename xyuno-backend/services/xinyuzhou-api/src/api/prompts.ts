@@ -1,0 +1,13 @@
+import { BusinessError } from './errors.js';
+import { legacyAsync } from './failures.js';
+import type { AdminRequest } from './router.js';
+import type { PromptsService } from '../business/prompts/service.js';
+export const promptPath = /^\/admin\/v1\/product\/prompts(?:\/|$)/;
+export function promptsAdmin(service: PromptsService, input: AdminRequest) {
+    return legacyAsync(async () => {
+        const route = input.path.slice('/admin/v1/product/prompts'.length).split('/').filter(Boolean).map(decodeURIComponent);
+        if (input.method === 'GET') return service.read(input.actor, route, new Map(input.url.searchParams));
+        if (input.method === 'POST') return service.write(input.actor, route, input.body);
+        throw new BusinessError(405, 'method_not_allowed', '不支持该提示词操作。');
+    });
+}

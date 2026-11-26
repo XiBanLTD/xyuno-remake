@@ -1,0 +1,167 @@
+// @vitest-environment jsdom
+import './ui-controls';
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { PromptsPage } from '../live/prompts/page';
+import { ApiError } from '../live/api';
+import { moveSection, sectionChanges, samePromptData } from '../live/prompts/editor-model';
+const { request, mode } = vi.hoisted(() => ({ request: vi.fn(), mode: { preview: false, role: 'superadmin', actorId: 'root', tenantId: null as string | null, permissions: [] as string[], capabilities: [] as string[] } }));
+vi.mock('../live/session', () => ({ useAdmin: () => ({ token: 'business-session', profile: { id: mode.actorId, role: mode.role, tenant_id: mode.tenantId, permissions: mode.permissions, capabilities: mode.capabilities } }) }));
+vi.mock('../demo/mode', () => ({ get demoMode() { return mode.preview; } }));
+vi.mock('../live/api', async importOriginal => ({ ...await importOriginal<typeof import('../live/api')>(), adminRequest: (token: string, path: string, method: string, body: unknown, operationKey?: string) => request(path, body, { token, method, operationKey }) }));
+const section = { id: 'stable-a', title: '角色', body: '你好。', enabled: true, includeTitle: true, headingLevel: 2 };
+const content = { sections: [section], variables: [], configText: '{}' };
+const prompt = { id: 'p1', name: '测试方案', purpose: '', tags: [], visibility: 'private', owner_id: null, archived: false, revision: 1, updated_at: '2026-11-26T00:00:00Z', latest_version: null, editable: true, content };
+let root: Root, host: HTMLElement;
+beforeEach(() => { (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true; host = document.createElement('div'); document.body.append(host); root = createRoot(host); mode.preview = false; mode.role = 'superadmin'; mode.actorId = 'root'; mode.tenantId = null; mode.permissions = []; mode.capabilities = []; sessionStorage.clear(); request.mockReset(); });
+afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
+async function click(text: string) { const button = [...document.querySelectorAll('button')].find(b => b.textContent === text); expect(button).toBeDefined(); await act(async () => button!.click()); }
+function setInput(element: HTMLInputElement | HTMLTextAreaElement, value: string) { const proto = element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(element, value); element.dispatchEvent(new Event('input', { bubbles: true })); }
+async function open() { await act(async () => root.render(<PromptsPage />)); await click('进入编辑'); }
+function serve() { request.mockImplementation(async (path: string) => { if (path.startsWith('product/prompts?')) return { items: [prompt], total: 1 }; if (path === 'product/prompts/p1') return prompt; if (path.endsWith('/versions')) return { items: [] }; throw new Error('未预期请求 ' + path); }); }
+it('moves sections without changing stable IDs or content and reports meaningful differences', () => { const before = { ...content, sections: [section, { ...section, id: 'stable-b', title: '任务' }] }; const after = moveSection(before, 'stable-b', 0); expect(after.sections.map(s => s.id)).toEqual(['stable-b', 'stable-a']); expect(after.sections[1]).toEqual(section); expect(sectionChanges(before, after)).toContain('段落顺序：角色'); });
+it('skips data and real writes in layout preview', async () => { mode.preview = true; await act(async () => root.render(<PromptsPage />)); expect(request).not.toHaveBeenCalled(); expect(host.textContent).toContain('演示模式不加载真实方案数据'); });
+it('preserves edits on revision conflict and does not automatically save over server changes', async () => {
+ serve(); await open();
+ const body = host.querySelector<HTMLTextAreaElement>('textarea')!; await act(async () => setInput(body, '本地修改'));
+ request.mockImplementation(async (path: string) => { if (path.endsWith('/save')) throw new ApiError('修订冲突', 409, 'revision_conflict', {}, true); if (path === 'product/prompts/p1') return { ...prompt, revision: 2, content: { ...content, sections: [{ ...section, body: '服务器修改' }] } }; throw new Error(path); });
+ await click('保存草稿'); expect(host.textContent).toContain('当前输入保留'); expect(body.value).toBe('本地修改'); expect(host.textContent).not.toContain('上次写入结果未确认'); expect(request.mock.calls.filter(([path]) => path.endsWith('/save'))).toHaveLength(1);
+});
+it('uses one operation ID after an uncertain publish and resolves it by querying that operation', async () => {
+ serve(); await open(); let operation = '';
+ request.mockImplementation(async (path: string, data?: { operation_id: string }) => { if (path.endsWith('/publish')) { operation = data!.operation_id; throw new ApiError('结果未知', 0, 'network_error', {}, true); } if (path.endsWith('/operations/' + operation)) return { operation_id: operation, status: 'succeeded', version: 1 }; if (path.endsWith('/versions')) return { items: [] }; if (path === 'product/prompts/p1') return { ...prompt, latest_version: 1 }; throw new Error(path); });
+ await click('发布库内版本'); await click('确认发布库内版本'); expect(operation).toBeTruthy(); const publishCall = request.mock.calls.find(([path]) => path.endsWith('/publish'))!; expect(publishCall[2]).toEqual({ token: 'business-session', method: 'POST', operationKey: operation }); expect(host.textContent).toContain(operation); expect([...host.querySelectorAll('button')].find(b => b.textContent === '返回列表')?.disabled).toBe(true);
+ await click('核实该次发布'); expect(host.textContent).toContain('已核实：库内版本 v1 已发布'); expect(request.mock.calls.filter(([path]) => path.endsWith('/publish'))).toHaveLength(1);
+});
+it('keeps escaped HTML as preview source and never inserts HTML nodes', async () => {
+ request.mockImplementation(async (path: string) => path.startsWith('product/prompts?') ? { items: [prompt], total: 1 } : { ...prompt, content: { ...content, sections: [{ ...section, body: '<img src=x onerror="alert(1)"> & 文本' }] } }); await open(); const preview = host.querySelector('pre[aria-label="提示词源码预览"]')!; expect(preview.textContent).toContain('<img'); expect(preview.querySelector('img')).toBeNull();
+});
+
+it('restores an unresolved publish operation after remount and blocks a new publish identity', async () => {
+ sessionStorage.setItem('business-prompt-publish:root:null:p1', JSON.stringify({ operation_id: 'original-operation', revision: 1, note: '保留' }));
+ serve(); await open(); expect(host.textContent).toContain('original-operation');
+ expect([...host.querySelectorAll('button')].find(b => b.textContent === '发布库内版本')?.disabled).toBe(true);
+ expect([...host.querySelectorAll('button')].find(b => b.textContent === '同编号重试')?.disabled).toBe(true);
+ expect(request.mock.calls.some(([path]) => path.endsWith('/publish'))).toBe(false);
+});
+it('keeps raw tag separators editable and discards metadata through the shared close guard', async () => {
+ serve(); await open(); await click('方案信息');
+ const dialog = document.querySelector('[role="dialog"]')!; const tags = dialog.querySelectorAll<HTMLInputElement>('input')[1];
+ await act(async () => setInput(tags, '甲, 乙,')); expect(tags.value).toBe('甲, 乙,');
+ await click('取消'); expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('有未保存的修改');
+ await click('继续编辑'); expect(tags.value).toBe('甲, 乙,');
+ await click('取消'); await click('放弃修改'); expect(document.querySelector('[role="dialog"]')).toBeNull();
+ expect([...host.querySelectorAll('button')].find(b => b.textContent === '保存草稿')?.disabled).toBe(true);
+});
+it('offers restore after archiving makes the prompt read only', async () => {
+ serve(); await open(); request.mockResolvedValueOnce({ ...prompt, archived: true, editable: false, revision: 2 });
+ await click('归档方案'); await click('确认归档'); expect(host.textContent).toContain('方案已归档');
+ expect([...host.querySelectorAll('button')].find(b => b.textContent === '恢复方案')?.disabled).toBe(false);
+});
+
+it('uses the business tenant rather than actor ID for an administrator restoring an archived scheme', async () => {
+ mode.role = 'admin'; mode.actorId = 'operator-7'; mode.tenantId = 'tenant-a'; mode.permissions = ['product.prompt.manage'];
+ const archived = { ...prompt, owner_id: 'tenant-a', archived: true, editable: false };
+ request.mockImplementation(async (path: string) => path.startsWith('product/prompts?') ? { items: [archived], total: 1 } : archived);
+ await act(async () => root.render(<PromptsPage />)); await click('查看方案');
+ expect(host.textContent).toContain('租户：tenant-a');
+ expect([...host.querySelectorAll('button')].find(b => b.textContent === '恢复方案')?.disabled).toBe(false);
+});
+
+it.each(['admin', 'dealer'])('does not request schemes for a %s without a valid tenant', async role => {
+ mode.role = role; mode.actorId = ''; mode.permissions = ['product.prompt.manage'];
+ await act(async () => root.render(<PromptsPage />));
+ expect(request).not.toHaveBeenCalled(); expect(host.textContent).toContain('当前身份无权管理提示词方案');
+ expect([...host.querySelectorAll('button')].find(b => b.textContent === '创建方案')?.disabled).toBe(true);
+});
+it('does not request schemes for a tenant admin without the prompt grant', async () => {
+ mode.role = 'admin'; mode.tenantId = 'tenant-a'; mode.permissions = ['other.manage'];
+ await act(async () => root.render(<PromptsPage />)); expect(request).not.toHaveBeenCalled(); expect(host.textContent).toContain('当前身份无权管理提示词方案');
+});
+it('allows the prompt grant from capabilities for a tenant admin', async () => {
+ mode.role = 'admin'; mode.tenantId = 'tenant-a'; mode.capabilities = ['product.prompt.manage']; serve();
+ await act(async () => root.render(<PromptsPage />)); expect(request).toHaveBeenCalled(); expect(host.textContent).toContain('测试方案');
+});
+
+it('uses a dealer actor ID when the session profile has no explicit tenant ID', async () => {
+ mode.role = 'dealer'; mode.actorId = 'dealer-a'; serve();
+ await act(async () => root.render(<PromptsPage />)); expect(request).toHaveBeenCalled(); expect(host.textContent).toContain('测试方案');
+});
+
+it('compares JSON data independently of object key order while preserving actual changes', () => {
+ const variable = { id: 'v1', name: 'name', label: '助手名称', group: '', description: '', type: 'text' as const, source: 'admin' as const, required: false, defaultValue: '小芯 & <助手>' };
+ const before = { ...content, variables: [variable] };
+ const reordered = { configText: '{}', variables: [Object.fromEntries(Object.entries(variable).reverse())], sections: before.sections };
+ expect(samePromptData(before, reordered)).toBe(true);
+ expect(sectionChanges(before, reordered as typeof before)).toEqual([]);
+ expect(samePromptData({ optional: undefined }, {})).toBe(true);
+ expect(samePromptData({ tags: ['甲', '乙'] }, { tags: ['乙', '甲'] })).toBe(false);
+ expect(samePromptData(before, { ...before, variables: [{ ...variable, defaultValue: '小芯' }] })).toBe(false);
+});
+
+it('does not become dirty after publishing a JSONB-reordered variable snapshot', async () => {
+ const variable = { id: 'v1', name: 'name', label: '助手名称', group: '', description: '', type: 'text' as const, source: 'admin' as const, required: false, defaultValue: '小芯 & <助手>' };
+ const source = { ...content, sections: [{ ...section, title: '角色设定', body: '你是 {{name}}。请给出清晰建议。' }], variables: [variable] };
+ const reordered = { ...source, variables: [Object.fromEntries(Object.entries(variable).reverse())] };
+ let published = false;
+ const version = { version: 1, published_at: prompt.updated_at, note: '首次发布', checksum: 'test', renderer_version: 'prompt-v1', content: reordered };
+ request.mockImplementation(async (path: string) => {
+   if (path.startsWith('product/prompts?')) return { items: [{ ...prompt, content: source }], total: 1 };
+   if (path.endsWith('/publish')) { published = true; return { status: 'succeeded', version: 1 }; }
+   if (path.endsWith('/versions')) return { items: [version] };
+   return { ...prompt, latest_version: published ? 1 : null, content: published ? reordered : source };
+ });
+ await open(); expect(host.textContent).toContain('平台方案 · 发布范围：私有');
+ await click('发布库内版本'); await click('确认发布库内版本');
+ expect(host.textContent).toContain('草稿已保存'); expect(host.textContent).not.toContain('有未保存修改');
+ expect([...host.querySelectorAll('button')].find(b => b.textContent === '保存草稿')?.disabled).toBe(true);
+ await click('版本历史'); await click('v1 · ' + [...host.querySelectorAll('button')].find(b => b.textContent?.startsWith('v1 · '))!.textContent!.slice(5));
+ expect(host.textContent).toContain('内容相同。'); expect(host.textContent).not.toContain('变量定义有变化');
+});
+
+it('clears dirty state when a field is edited back to the saved value', async () => {
+ serve(); await open(); const body = host.querySelector<HTMLTextAreaElement>('textarea')!;
+ await act(async () => setInput(body, '临时修改'));
+ expect(host.textContent).toContain('有未保存修改');
+ await act(async () => setInput(body, section.body));
+ expect(host.textContent).not.toContain('有未保存修改');
+ expect([...host.querySelectorAll('button')].find(b => b.textContent === '保存草稿')?.disabled).toBe(true);
+ await click('返回列表'); expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+});
+
+it('downloads the selected published template through its UTF-8 Blob and filename', async () => {
+ const text = '## 角色\n\n你好，小芯 & <助手>。';
+ const filename = 'prompt-p1-v1-template.md';
+ const version = { version: 1, published_at: prompt.updated_at, note: '下载验收', checksum: 'test', renderer_version: 'prompt-v1', content };
+ request.mockImplementation(async (path: string) => {
+   if (path.startsWith('product/prompts?')) return { items: [prompt], total: 1 };
+   if (path.endsWith('/versions')) return { items: [version] };
+   if (path.endsWith('/versions/1/render')) return { text, filename, content_type: 'text/markdown; charset=utf-8', issues: [] };
+   return prompt;
+ });
+ const createDescriptor = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+ const revokeDescriptor = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
+ let artifact: Blob | undefined, clicked: { download: string; href: string } | undefined;
+ const revoke = vi.fn();
+ Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: (blob: Blob) => { artifact = blob; return 'blob:prompt-test'; } });
+ Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: revoke });
+ const anchor = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { clicked = { download: this.download, href: this.href }; });
+ try {
+   await open(); await click('版本历史');
+   await click([...host.querySelectorAll('button')].find(b => b.textContent?.startsWith('v1 · '))!.textContent!);
+   await click('下载模板文件');
+   expect(request.mock.calls.find(([path]) => path.endsWith('/versions/1/render'))?.[1]).toEqual({ format: 'markdown', mode: 'template' });
+   expect(clicked).toEqual({ download: filename, href: 'blob:prompt-test' });
+   expect(artifact?.type).toBe('text/markdown; charset=utf-8');
+   const reader = new FileReader();
+   const blobText = await new Promise(resolve => { reader.onload = () => resolve(reader.result); reader.readAsText(artifact!); });
+   expect(blobText).toBe(text);
+   await new Promise(resolve => setTimeout(resolve, 1100));
+   expect(revoke).toHaveBeenCalledWith('blob:prompt-test');
+ } finally {
+   anchor.mockRestore();
+   if (createDescriptor) Object.defineProperty(URL, 'createObjectURL', createDescriptor); else Reflect.deleteProperty(URL, 'createObjectURL');
+   if (revokeDescriptor) Object.defineProperty(URL, 'revokeObjectURL', revokeDescriptor); else Reflect.deleteProperty(URL, 'revokeObjectURL');
+ }
+});
