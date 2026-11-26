@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { serviceApis, serviceApiRules, validateServiceApiIds, serviceApiDirections } from 'xinyuzhou-api/shared/service-apis';
-import { accessLogPaths } from '../../xinyuzhou-api/src/api/middleware/access-log-paths.js';
+import { accessLogPaths } from 'xinyuzhou-api/api/middleware/access-log-paths';
 // @ts-expect-error The node is plain JavaScript without declarations.
 import { compileAuthorization, authorizedApi } from '../../communication-node/config.mjs';
 // @ts-expect-error The node is plain JavaScript without declarations.
