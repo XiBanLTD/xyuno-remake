@@ -107,9 +107,52 @@
 - 前端：三态复选框（模块、全选）、搜索、关闭检查、保存冲突、结果未知时核实原请求。
 - 整链路：取消一个 API 后，Business 页面调用该 API 收到明确的拒绝提示，重新授权后恢复。
 
-## 3. 待你确认
+## 3. 已确认的决定（2026-11-26）与实现说明
 
-1. 授权按“环境 + 方向”统一设置，而不是按单个 Client（理由见 2.2）。
-2. 新进入目录的 API 默认不授权（更安全），还是默认授权（更省事）。
-3. 本地开发直连模式是否也要做授权检查。
-4. 检测步骤采用“结果返回后逐步揭示”的展示方式，暂不做真实进度推送。
+| 事项 | 决定 |
+|---|---|
+| 授权粒度 | 按“环境 + 方向”统一设置，对本环境所有 Client 生效；任一 Client 行的“授权”打开的是同一份设置 |
+| 新增 API | 进入目录后默认不授权；从未授权过的方向保持现有行为（放行全部已登记 API），首次保存后才按清单拦截 |
+| 生效方式 | 保存后自动测试并启用（弹窗内显示 保存授权 → 测试节点 → 启用 → 已生效）；任一步失败则授权保持“已保存、待生效”，并提示原因，可在“接入配置 → 测试与启用”中继续 |
+| 本地直连 | 提供测试开关 `XYUNO_DIRECT_API_AUTHORIZATION`，见下 |
+| 检测步骤 | 结果返回后逐步揭示，不做真实进度推送 |
+
+### 3.1 实现位置
+
+| 层 | 位置 |
+|---|---|
+| API 目录（编号、模块、功能说明、方法、路径） | `xinyuzhou-api/src/shared/service-apis.ts`（Admin → Client 65 项，Client → Admin 6 项） |
+| 保存与读取 | Service Admin：迁移 `009-service-connection-authorizations.sql`，`GET /api/service-connections/authorization`、`POST /api/service-connections/authorization/{direction}`，仅超级管理员，`revision` 防并发覆盖 |
+| 下发 | 测试 Client 配置时，把目录中每个 API 及是否允许写入连接配置的 `api_authorization`；配置校验要求规则与目录完全一致 |
+| 拦截 | `communication-node`：调用端节点与接收端节点各检查一次，未授权返回 403 `api_not_authorized`；联机探针始终放行；授权格式非法时配置不会被加载 |
+| 界面 | `packages/admin-ui/src/communication/authorization.tsx`，Client 列表操作列“授权”；Business 与 Service 两个管理端共用 |
+
+### 3.2 判定规则
+
+节点收到的规则列出目录里的每个 API 及 `allowed`。判定取**最具体**的匹配规则（字面路径段多者优先），所以只授权 `/accounts/:id` 不会放行 `/accounts/export`；不在目录里的路径一律拒绝；`HEAD` 按 `GET` 判定；查询串不参与匹配。
+
+### 3.3 本地直连测试开关
+
+本地开发时两端直连，不经过节点。设置环境变量 `XYUNO_DIRECT_API_AUTHORIZATION` 指向一个 JSON 文件，接收端服务按与节点相同的规则拒绝未授权请求：
+
+```json
+{ "client-to-business": { "allowed": ["c2b.case.events", "c2b.ingest.settings"] },
+  "business-to-client": { "allowed": [] } }
+```
+
+- 未设置：不影响任何请求。
+- 文件中缺少某个方向：该方向保持默认。
+- 文件不可读或编号无效：全部拒绝（不会放行）。
+- 文件修改后自动重新读取；联机探针始终应答。
+
+### 3.4 上线与使用
+
+1. 在 Service Admin 库执行 `SERVICE_ADMIN_CONFIG=... bun run migrate:service-connections`（新增迁移 009，可重复执行）。
+2. 节点升级到新版本后才能识别 `api_authorization`；旧节点遇到带该字段的配置会拒绝加载，所以先升级所有节点，再保存授权。
+3. 授权界面里的“已授权 X / Y”按当前方向统计；模块和顶部“全选”的方框有三态：全部勾选为 ☑，部分勾选为 —，都没勾为空。
+4. 取消某个正在使用的 API 会立即让相关请求返回 403，保存前请确认影响范围。
+
+### 3.5 已知限制
+
+- 目录中的 Admin → Client 路径是 Business 转发给 Client 的管理接口，其中个别接口由 Business 自己处理时不会经过节点，授权对它们没有影响。
+- 目录与代码用自检测试保持一致：规则被节点接受、每项通过节点路径白名单、只授权自身、产品管理接口全部登记。新增接口时要同步更新目录，否则新接口在启用授权后会被拒绝。

@@ -281,3 +281,4 @@ export type { ManagedClient } from "./clients";
 export { clientStepCompletion } from "./clients";
 export { OnboardingSteps } from "./onboarding-steps";
 export { ClientDiagnostics, type Diagnostic } from "./client-diagnostics";
+export { AuthorizationDialog, triState } from "./authorization";

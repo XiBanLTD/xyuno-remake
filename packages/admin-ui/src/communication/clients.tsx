@@ -10,6 +10,7 @@ import { ClientEditor } from "./client-editor";
 import { ClientCertificate, type Capabilities, type CertificateDelivery, type CertificateGeneration, certificateDeliveryState } from "./client-certificate";
 import { ClientDiagnostics, type Diagnostic } from "./client-diagnostics";
 import { ClientGuideDialog, ClientStepHelp } from "./client-help";
+import { AuthorizationDialog } from "./authorization";
 import { root, time, useRead, type Profile, type Page } from "./model";
 import { Pager, Table, certificateStatus } from "./views";
 
@@ -57,6 +58,8 @@ export function ClientsManager({ client, actor, app = "service", renderToolbar }
   const [pending,setPending] = useState<Pending | null>(() => JSON.parse(sessionStorage.getItem(storageKey) ?? "null"));
   // The Client whose connectivity check was started from the list; its result is shown in a dialog.
   const [diagnosing,setDiagnosing] = useState<string | null>(null);
+  // The Client row whose "授权" was opened; the choice itself applies to the whole environment.
+  const [authorizing,setAuthorizing] = useState<string | null>(null);
   const [busy,setBusy] = useState(false), [notFound,setNotFound] = useState(false);
   const {notify,recovered} = useCommunicationNotices();
   const [view,setView] = useState<View>(), [tick,setTick] = useState(0), [page,setPage] = useState(1), [search,setSearch] = useState(""), [status,setStatus] = useState("");
@@ -187,7 +190,7 @@ export function ClientsManager({ client, actor, app = "service", renderToolbar }
     {id:"certificate",header:"证书状态",cell:certState},
     {id:"status",header:"接入状态",filter:{values:status ? [status]:[],options:["draft","pending_identity","diagnosed","testing","tested","activating","converged","failed","unknown"].map(value => [value,stateLabel(value)]),onChange:values => {setStatus(values.at(-1) ?? "");setPage(1);}},cell:row => stateLabel(row.status)},
     {id:"updated_at",header:"更新时间",cell:row => time(row.updated_at)},
-    {id:"actions",header:"操作",cell:row => <div className="flex flex-wrap gap-1"><Button variant="link" size="sm" disabled={!!pending || busy} onClick={() => {setDiagnosing(row.id);send("diagnostic",clientsRoot+"/"+row.id+"/diagnostics",{},row.id);}}>检测</Button><Button variant="link" size="sm" disabled={!!pending || busy} onClick={() => {open({kind:"detail",id:row.id});}}>接入配置</Button></div>},
+    {id:"actions",header:"操作",cell:row => <div className="flex flex-wrap gap-1"><Button variant="link" size="sm" disabled={!!pending || busy} onClick={() => {setDiagnosing(row.id);send("diagnostic",clientsRoot+"/"+row.id+"/diagnostics",{},row.id);}}>检测</Button><Button variant="link" size="sm" disabled={!!pending || busy} onClick={() => {open({kind:"detail",id:row.id});}}>接入配置</Button><Button variant="link" size="sm" disabled={!!pending || busy} onClick={() => setAuthorizing(row.id)}>授权</Button></div>},
   ]);
   const tools = <><Input className="w-full sm:max-w-64" aria-label="搜索 Client" placeholder="搜索 IP 或说明" value={search} onChange={event => {setSearch(event.target.value);setPage(1);}} />{(search || status) && <Button variant="ghost" size="sm" onClick={() => {setSearch("");setStatus("");setPage(1);}}>清除筛选</Button>}</>;
   const toolbar = {columnEditor:columns.editor,refresh,loading:list.busy,children:tools};
@@ -257,6 +260,8 @@ export function ClientsManager({ client, actor, app = "service", renderToolbar }
     </section></GuardedDialog>}
     {view && view.kind !== "create" && !current && <GuardedDialog title="读取 Client" busy={busy || !!pending} onClose={close}>{detail.error ? <div className="grid justify-items-start gap-3 text-sm">Client 配置暂时无法加载<Button variant="outline" onClick={refresh}>重试</Button></div> : <DeferredLoading>正在读取 Client…</DeferredLoading>}{feedback}</GuardedDialog>}
     {guide && !view && <ClientGuideDialog onClose={() => setGuide(false)}/>}
+    {authorizing && (() => { const row = list.data?.items.find(item => item.id === authorizing); return row && <AuthorizationDialog client={client} clientId={row.id} address={row.address+":"+row.port}
+      onClose={() => setAuthorizing(null)} onApplied={refresh}/>; })()}
     {diagnosingClient && <GuardedDialog wide title={diagnosingClient.address+":"+diagnosingClient.port+" 连通性检测"} busy={diagnosingBusy} onClose={() => setDiagnosing(null)} initialFocus="title">
       <div className="grid gap-4">
         <p className="text-sm text-muted-foreground">依次检查网络、端口、加密连接和应用响应，前一步失败时后面的步骤不再执行。</p>

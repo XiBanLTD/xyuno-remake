@@ -45,7 +45,7 @@ test('default generated Client bundle installs independent identities and publis
   }
   const trustRef='ca-'+publicCertificate(file('data-ca.pem')).fingerprint256.slice(0,24)
   await pool.query("CREATE SCHEMA platform; CREATE TABLE platform.accounts(id text,role text,disabled integer); INSERT INTO platform.accounts VALUES ('op','superadmin',0)")
-  for(const migration of ['006-service-connections.sql','007-service-connection-assets.sql','008-service-connection-agent-identity.sql']) await pool.query(fs.readFileSync(local('../service-admin-server/migrations/'+migration),'utf8'))
+  for(const migration of ['006-service-connections.sql','007-service-connection-assets.sql','008-service-connection-agent-identity.sql','009-service-connection-authorizations.sql']) await pool.query(fs.readFileSync(local('../service-admin-server/migrations/'+migration),'utf8'))
   const token=randomUUID();fs.writeFileSync(file('service.token'),token,{mode:0o600})
   const calls=[]
   const apps={client:adminListener(token,async input=>{calls.push(input);return {tenant_id:input.actor.tenant_id}}),

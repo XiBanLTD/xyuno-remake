@@ -18,7 +18,7 @@ test('generated private delivery is owned, idempotent, recoverable and cannot ro
   const postgres=temporaryPostgres(),pool=new pg.Pool(postgres.config),directory=fs.mkdtempSync(path.join(os.tmpdir(),'xyuno-generated-client-test-'));
   t.after(async()=>{await pool.end();postgres.close();fs.rmSync(directory,{recursive:true,force:true});});
   await pool.query("CREATE SCHEMA platform;CREATE TABLE platform.accounts(id text,role text,disabled integer);INSERT INTO platform.accounts VALUES('op','superadmin',0),('other','superadmin',0)");
-  for(const name of ['006-service-connections.sql','007-service-connection-assets.sql','008-service-connection-agent-identity.sql'])await pool.query(fs.readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
+  for(const name of ['006-service-connections.sql','007-service-connection-assets.sql','008-service-connection-agent-identity.sql','009-service-connection-authorizations.sql'])await pool.query(fs.readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
   let signatures=0;const dataAdapter=fakeCertificateAdapter('a',()=>signatures++),controlAdapter=fakeCertificateAdapter('b',()=>signatures++);
   const store=new ProtectedCertificateDeliveries({directory,retentionMs:60000},dataAdapter,controlAdapter),db=new PgConnections(pool);
   const data=new ConnectionOnboarding(db,dataAdapter),control=new ConnectionOnboarding(db,controlAdapter);

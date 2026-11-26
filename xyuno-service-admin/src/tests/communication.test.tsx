@@ -53,7 +53,7 @@ it("recovers an actor-scoped Client configuration request after a lost response 
     list:async()=>[...connections.values()],
     transaction:fn=>fn({
       online:async()=>[], agent:async()=>undefined, environment:async id=>[...connections.values()].filter(connection=>connection.environment===id),
-      denied:async()=>{}, heartbeat:async()=>{}, authorized:async()=>true,
+      denied:async()=>{}, heartbeat:async()=>{}, authorized:async()=>true, authorizations:async()=>[], saveAuthorization:async()=>undefined,
       get:async id=>connections.get(id),save:async connection=>{connections.set(connection.id,connection);},
       assets:async kind=>[...assets.values()].filter(asset=>!kind||asset.kind===kind),asset:async id=>assets.get(id),saveAsset:async asset=>{assets.set(asset.id,asset);},
       request:async(...scope)=>requests.get(JSON.stringify(scope)),

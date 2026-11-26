@@ -4,7 +4,7 @@
 
 ## 首次安装
 
-1. 在目标 Service Admin 数据库执行 `SERVICE_ADMIN_CONFIG=/path/to/config.json bun run migrate:service-connections`，应用通信元数据、接入资产及控制心跳认证指纹迁移（006–008）。运行中的 API 和节点不会自动创建表。
+1. 在目标 Service Admin 数据库执行 `SERVICE_ADMIN_CONFIG=/path/to/config.json bun run migrate:service-connections`，应用通信元数据、接入资产、控制心跳认证指纹及 API 授权迁移（006–009）。运行中的 API 和节点不会自动创建表。
 2. 通过部署系统准备当前 Admin 固定身份、独立数据／控制 CA、既有应用 Bearer、可达控制地址和监听。配置 `serviceConnections` 的 `adminNodeId`／`adminBindings`、`environment`、`credentialRef`、`bootstrap`、`onboarding`／`controlOnboarding` 和受保护 `certificateDelivery` 目录。管理 API 与独立控制进程读取同一管理配置及 PG 库。Client 的独立数据／控制私钥和证书可由后台生成并下载，或由部署人员本机生成 CSR 后上传；应用 Bearer 不由该功能生成。
 3. 启动 Service Admin 管理进程，再单独启动 `SERVICE_ADMIN_CONFIG=/path/to/config.json bun run connection-control`。源码环境用 Bun 构建入口后启动 Node；发布包通过相同命令运行已打包入口。控制监听要求 Node.js 22 或更新版本，可直接从发布包启动 `SERVICE_ADMIN_CONFIG=/path/to/config.json node connection-control.mjs`。独立控制端口只向登记节点开放。
 4. 使用真实超级管理员会话进入“服务间通信”，保存 Client 的 IP、端口、TLS 名称及超时。证书默认选择后台生成，点击后取得含独立私钥的部署包；只有显式选上传并提交才上传公开 CSR／证书。完整接入流程在宽弹窗中，依次完成服务配置、证书、安装联机、测试启用，数字不能点击跳步。
