@@ -31,6 +31,16 @@ export class PgConnections implements ConnectionRepository {
         async saveAsset(a) {
           await db.query('INSERT INTO platform.service_connection_assets(id,kind,environment,node_id,actor,created_at,state) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(id) DO UPDATE SET state=excluded.state', [a.id,a.kind,a.environment,a.node_id,a.actor,a.created_at,a.state]);
         },
+        async authorizations(environment) {
+          return (await db.query('SELECT environment,direction,revision,apis,updated_by,updated_at FROM platform.service_connection_authorizations WHERE environment=$1 ORDER BY direction', [environment]))
+            .rows.map((r) => ({ ...r, updated_at: r.updated_at.toISOString() }));
+        },
+        async saveAuthorization(environment, direction, apis, revision, actor) {
+          const row = revision === 0
+            ? (await db.query('INSERT INTO platform.service_connection_authorizations(environment,direction,revision,apis,updated_by) VALUES($1,$2,1,$3,$4) ON CONFLICT DO NOTHING RETURNING environment,direction,revision,apis,updated_by,updated_at', [environment, direction, JSON.stringify(apis), actor])).rows[0]
+            : (await db.query('UPDATE platform.service_connection_authorizations SET apis=$3,revision=revision+1,updated_by=$4,updated_at=now() WHERE environment=$1 AND direction=$2 AND revision=$5 RETURNING environment,direction,revision,apis,updated_by,updated_at', [environment, direction, JSON.stringify(apis), actor, revision])).rows[0];
+          return row ? { ...row, updated_at: row.updated_at.toISOString() } : undefined;
+        },
         async completeRequest(actor,environment,kind,key,v) {
           await db.query('UPDATE platform.service_connection_requests SET fingerprint=$5,response=$6 WHERE actor=$1 AND environment=$2 AND kind=$3 AND request_key=$4', [actor,environment,kind,key,v.fingerprint,v.response]);
         },

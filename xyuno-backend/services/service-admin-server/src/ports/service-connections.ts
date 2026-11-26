@@ -15,6 +15,7 @@ export interface Binding {
   trust_ref: string;
   credential_ref: string;
 }
+import type { ServiceApiRule } from 'xinyuzhou-api/shared/service-apis';
 export interface Profile {
   environment: string;
   direction: Direction;
@@ -25,6 +26,8 @@ export interface Profile {
   bindings: Binding[];
   client_names?: Record<string, string>;
   endpoints?: ConfiguredEndpoint[];
+  /** Every catalogued API of the direction with whether it is allowed; absent for connections never authorized. */
+  api_authorization?: { rules: ServiceApiRule[] };
 }
 export interface ConfiguredEndpoint {
   ref: string;
@@ -179,7 +182,18 @@ export interface SavedRequest {
   fingerprint: string;
   response: unknown;
 }
+export interface SavedAuthorization {
+  environment: string;
+  direction: Direction;
+  revision: number;
+  apis: string[];
+  updated_by: string;
+  updated_at: string;
+}
 export interface ConnectionTransaction {
+  authorizations(environment: string): Promise<SavedAuthorization[]>;
+  /** Saves when the stored revision equals `revision` (0 for a direction never saved); undefined when another change won. */
+  saveAuthorization(environment: string, direction: Direction, apis: string[], revision: number, actor: string): Promise<SavedAuthorization | undefined>;
   assets(kind?: ConnectionAsset['kind']): Promise<ConnectionAsset[]>;
   asset(id: string): Promise<ConnectionAsset | undefined>;
   saveAsset(asset: ConnectionAsset): Promise<void>;

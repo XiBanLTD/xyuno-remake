@@ -1,4 +1,5 @@
 import type { ConnectionClients } from './connection-clients.js';
+import { ConnectionAuthorizations } from './connection-authorizations.js';
 import type { ConnectionOnboarding } from './connection-onboarding.js';
 import { randomUUID } from 'node:crypto';
 import type {
@@ -130,7 +131,8 @@ export class ServiceConnections {
     private readonly db: ConnectionRepository,
     private readonly adminConfig: { nodeId?: string; bindings?: AdminBindingSelection[] } = {},
     readonly onboarding?: ConnectionOnboarding
-  ) { this.baseCatalog = structuredClone(catalog); }
+  ) { this.baseCatalog = structuredClone(catalog); this.authorizations = new ConnectionAuthorizations(db); }
+  readonly authorizations: ConnectionAuthorizations;
   denied(actor: string, method: string) {
     return this.db.transaction((tx) => tx.denied(actor, method));
   }
@@ -194,7 +196,7 @@ export class ServiceConnections {
     return readiness(this.catalog, p);
   }
   private clientProfile(value: unknown): Profile {
-    const v = object(value, ['profile_id', 'label', 'environment', 'direction', 'endpoint_refs', 'timeout_profile_ref', 'clients', 'endpoints']);
+    const v = object(value, ['profile_id', 'label', 'environment', 'direction', 'endpoint_refs', 'timeout_profile_ref', 'clients', 'endpoints', 'api_authorization']);
     if (!Array.isArray(v.clients) || !v.clients.length) invalid('至少配置一个 Client 节点。');
     if (v.direction !== 'business-to-client' && v.direction !== 'client-to-business') invalid('通信方向错误。');
     const admin = this.adminIdentity();
@@ -294,6 +296,7 @@ export class ServiceConnections {
   }
   async read(actor: string, path: string[], q: URLSearchParams, key: unknown) {
     await this.syncRegistry();
+    if (path.join('/') === 'authorization') return this.authorizations.read();
     if (path.join('/') === 'capabilities') return this.onboarding ? {...this.onboarding.capabilities(),certificate_generation:this.clientFacade?.generationAvailable()===true} : { diagnostics: false, certificate_issuing: false, certificate_import: false, allow_loopback: false, reason: '通信接入工具尚未配置。' };
     if (path.length === 1 && ['certificates', 'diagnostics'].includes(path[0])) {
       if (!this.onboarding) throw new ConnectionError(503, 'MATERIAL_NOT_READY', '通信接入工具尚未配置。');
@@ -370,6 +373,7 @@ export class ServiceConnections {
       if (!this.onboarding) throw new ConnectionError(503, 'MATERIAL_NOT_READY', '通信接入工具尚未配置。');
       return this.onboarding.write(actor, path[0] === 'diagnostics' ? 'diagnostic' : 'certificate', input, header);
     }
+    if (path.length === 2 && path[0] === 'authorization') return this.authorizations.save(actor, path[1], input);
     const key = keyCheck(header);
     const sub = path.slice(1).join('/');
     const kinds = new Map(

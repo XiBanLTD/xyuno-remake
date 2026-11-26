@@ -16,7 +16,7 @@ import type { ConnectionOnboardingAdapter } from '../src/ports/connection-onboar
 test('Client facade persists real endpoint configuration, two identities, original request results and cross-process control enrollment', async(t)=>{
   const postgres=temporaryPostgres(),pool=new pg.Pool(postgres.config); t.after(async()=>{await pool.end();postgres.close();});
   await pool.query("CREATE SCHEMA platform;CREATE TABLE platform.accounts(id text,role text,disabled integer);INSERT INTO platform.accounts VALUES('op','superadmin',0)");
-  for(const file of ['006-service-connections.sql','007-service-connection-assets.sql','008-service-connection-agent-identity.sql']) await pool.query(readFileSync(new URL('../migrations/'+file,import.meta.url),'utf8'));
+  for(const file of ['006-service-connections.sql','007-service-connection-assets.sql','008-service-connection-agent-identity.sql','009-service-connection-authorizations.sql']) await pool.query(readFileSync(new URL('../migrations/'+file,import.meta.url),'utf8'));
   const repository=new PgConnections(pool);
   const adapter=(character:string):ConnectionOnboardingAdapter=>({
     capabilities:()=>({diagnostics:true,certificate_issuing:true,certificate_import:true,allow_loopback:false}),

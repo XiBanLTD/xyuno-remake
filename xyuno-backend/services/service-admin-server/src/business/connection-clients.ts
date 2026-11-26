@@ -1,4 +1,5 @@
 import type { CertificateDeliveryStore, PreparedCertificateDelivery } from '../ports/certificate-delivery.js';
+import { serviceApiRules } from 'xinyuzhou-api/shared/service-apis';
 import { randomUUID } from 'node:crypto';
 import {isIP} from 'node:net';
 import type { ConnectionAsset, PublicCertificate } from '../ports/connection-onboarding.js';
@@ -521,7 +522,10 @@ XYUNO_CONFIG
           }
           const list = await this.connections.read(actor,[],new URLSearchParams({environment:this.environment,direction}),undefined) as {items:Record<string,unknown>[]};
           const current = list.items[0];
-          const config = {environment:this.environment,direction,profile_id:'clients-'+digest({direction,clients,endpoints}).slice(0,24),label:'内部 Client 通信',timeout_profile_ref:'standard-v1',clients,endpoints};
+          // The operator's API choice for this direction rides in the configuration; a direction never authorized keeps the defaults.
+          const chosen = (await this.db.transaction((tx)=>tx.authorizations(this.environment))).find((row)=>row.direction===direction);
+          const api_authorization = chosen ? {rules:serviceApiRules(direction,chosen.apis)} : undefined;
+          const config = {environment:this.environment,direction,profile_id:'clients-'+digest({direction,clients,endpoints,...(chosen?{apis:chosen.apis}:{})}).slice(0,24),label:'内部 Client 通信',timeout_profile_ref:'standard-v1',clients,endpoints,...(api_authorization?{api_authorization}:{})};
           let c: Record<string,unknown>;
           if (current) {
             const detail = await this.connections.read(actor,[String(current.id)],new URLSearchParams(),undefined) as Record<string,unknown>;

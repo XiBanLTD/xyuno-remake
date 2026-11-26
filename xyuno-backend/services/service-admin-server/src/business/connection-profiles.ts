@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
+import { serviceApiById, type ServiceApiRule } from 'xinyuzhou-api/shared/service-apis';
 import type { Binding, Catalog, Profile } from '../ports/service-connections.js';
 
 export class ConnectionError extends Error {
@@ -141,7 +142,8 @@ export function validateProfile(item: unknown, nodes?: Catalog['nodes'], complet
     'timeout_profile_ref',
     'bindings',
     'client_names',
-    'endpoints'
+    'endpoints',
+    'api_authorization'
   ]);
   const environment = ref(p.environment);
   const d = direction(p.direction);
@@ -223,6 +225,22 @@ export function validateProfile(item: unknown, nodes?: Catalog['nodes'], complet
         ...(e.request_timeout_ms === undefined ? {} : {request_timeout_ms:integer(e.request_timeout_ms)})};
     });
   }
+  let api_authorization: Profile['api_authorization'];
+  if (p.api_authorization !== undefined) {
+    const a = object(p.api_authorization, ['rules']);
+    if (!Array.isArray(a.rules) || a.rules.length > 500) invalid('API 授权格式错误。');
+    const seen = new Set<string>();
+    const rules = a.rules.map((input): ServiceApiRule => {
+      const r = object(input, ['id', 'methods', 'path', 'allowed']);
+      const known = typeof r.id === 'string' ? serviceApiById.get(r.id) : undefined;
+      // Rules always come from the catalog; a hand-written rule cannot widen or rename an API.
+      if (!known || known.direction !== d || seen.has(known.id) || typeof r.allowed !== 'boolean' || r.path !== known.path ||
+        JSON.stringify(r.methods) !== JSON.stringify(known.methods)) invalid('API 授权与目录不一致。');
+      seen.add(known.id);
+      return { id: known.id, methods: [...known.methods], path: known.path, allowed: r.allowed };
+    });
+    api_authorization = { rules };
+  }
   let client_names: Record<string, string> | undefined;
   if (p.client_names !== undefined) {
     const names = object(p.client_names, bindings.map((b) => b.node_id));
@@ -237,6 +255,7 @@ export function validateProfile(item: unknown, nodes?: Catalog['nodes'], complet
     timeout_profile_ref: immutableRef(p.timeout_profile_ref),
     ...(client_names ? { client_names } : {}),
     ...(endpoints ? { endpoints } : {}),
+    ...(api_authorization ? { api_authorization } : {}),
     bindings: bindings.sort((a, b) => a.node_id.localeCompare(b.node_id))
   };
 }
