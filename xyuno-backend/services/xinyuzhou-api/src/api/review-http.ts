@@ -1,4 +1,5 @@
 import express from 'express';
+import { directAuthorization } from './direct-authorization.js';
 import { accountCreditGrantPermission, type CreditOrder } from '../business/product/account-credit-grant.js';
 import { createServer } from 'node:http';
 import { createHmac, timingSafeEqual } from 'node:crypto';
@@ -156,6 +157,8 @@ export function adminListener(token: string, handle: (input: AdminRequest) => Pr
         next();
     });
     app.post('/internal/v1/communication-check', (_req,res)=>res.set('Cache-Control','no-store').json({code:'ok',data:{service:'client',protocol:'mtls-proxy-v1'},message:'成功'}));
+    // Local test switch only; a no-op unless XYUNO_DIRECT_API_AUTHORIZATION is set (see direct-authorization.ts).
+    app.use(directAuthorization('business-to-client'));
     app.use(express.json({limit:'15mb',strict:false}));
     attach?.(app);
     app.use(async (req, res) => {

@@ -5,6 +5,7 @@ import { caseDomains, type CaseArchiveEvent } from '../../shared/case-archive.js
 import { accessLog } from '../middleware/access-log.js';
 import { BusinessError, requireValue } from '../errors.js';
 import { asHttpFailure } from '../failures.js';
+import { directAuthorization } from '../direct-authorization.js';
 
 function validate(input:unknown): asserts input is CaseArchiveEvent {
     const v=input as Record<string,unknown>|null;
@@ -39,6 +40,8 @@ export function caseListener(token:string,receive:(event:CaseArchiveEvent,peerNo
         next();
     });
     app.post('/internal/v1/communication-check', (_req,res)=>res.set('Cache-Control','no-store').json({code:'ok',data:{service:'business-admin',protocol:'mtls-proxy-v1'},message:'成功'}));
+    // Local test switch only; a no-op unless XYUNO_DIRECT_API_AUTHORIZATION is set (see direct-authorization.ts).
+    app.use(directAuthorization('client-to-business'));
     app.post('/internal/v1/case-events',express.json({limit:'32mb'}),async(req,res)=>{
         const node=peerNode(req.get(peerNodeHeader));
         validate(req.body); await receive(req.body,node); res.json({code:'ok',data:{event_id:req.body.event_id},message:'成功'});

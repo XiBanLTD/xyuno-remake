@@ -42,6 +42,7 @@
     "./runtime/server": "./src/runtime/server.ts",
     "./api/route-policy": "./src/api/route-policy.ts",
     "./shared/service-apis": "./src/shared/service-apis.ts",
-    "./api/middleware/access-log-paths": "./src/api/middleware/access-log-paths.ts"
+    "./api/middleware/access-log-paths": "./src/api/middleware/access-log-paths.ts",
+    "./api/direct-authorization": "./src/api/direct-authorization.ts"
   }
 }

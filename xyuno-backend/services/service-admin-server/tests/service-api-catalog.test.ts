@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { serviceApis, serviceApiRules, validateServiceApiIds, serviceApiDirections } from 'xinyuzhou-api/shared/service-apis';
 import { accessLogPaths } from 'xinyuzhou-api/api/middleware/access-log-paths';
+import { authorizedByRules, compileRules } from 'xinyuzhou-api/api/direct-authorization';
 // @ts-expect-error The node is plain JavaScript without declarations.
 import { compileAuthorization, authorizedApi } from '../../communication-node/config.mjs';
 // @ts-expect-error The node is plain JavaScript without declarations.
@@ -60,4 +61,22 @@ test('every product admin route that Business forwards to the Client is in the c
     .map(api => api.path.replace('/internal/v1/business-admin', '/admin/v1').replace(/:[a-z_]+/g, ':id')));
   const missing = accessLogPaths.filter(path => path.startsWith('/admin/v1/product/') && !notForwarded.includes(path) && !catalogued.has(path));
   assert.deepEqual(missing, [], 'add these routes to the service API catalog (or to notForwarded when Business serves them itself)');
+});
+
+test('the local test switch judges every API exactly as the communication node does', () => {
+  const sample = (path: string) => path.replace(/:[a-z_]+/g, 'sample');
+  const probes = ['/internal/v1/business-admin/product/accounts/export', '/internal/v1/business-admin/product/accounts/x/sk', '/internal/v1/unknown/path',
+    '/internal/v1/case-results/review', '/internal/v1/ingest/entities/'];
+  for (const direction of serviceApiDirections) {
+    const catalog = serviceApis.filter(api => api.direction === direction);
+    const choices = [[], catalog.map(api => api.id), ...catalog.map(api => [api.id]), catalog.filter((_, index) => index % 2).map(api => api.id)];
+    for (const ids of choices) {
+      const rules = serviceApiRules(direction, ids);
+      const node = compileAuthorization({ rules }), local = compileRules(rules);
+      for (const api of catalog) for (const method of ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'HEAD'])
+        for (const url of [sample(api.path), sample(api.path) + '?x=1'])
+          assert.equal(authorizedByRules(local, method, url.split('?')[0]!), authorizedApi(node, method, url), `${direction} ${method} ${url}`);
+      for (const url of probes) assert.equal(authorizedByRules(local, 'GET', url), authorizedApi(node, 'GET', url), url);
+    }
+  }
 });
