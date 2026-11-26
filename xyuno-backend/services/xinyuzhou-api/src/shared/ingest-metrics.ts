@@ -1,20 +1,17 @@
 /** Wire contract for the statistics and delivery checkpoints a Client posts to Admin. Shared by both ends. */
 export const metricBatchLimit = 500;
 /**
- * How Admin combines a metric across Client servers that share one database:
- * - `replace`: computed once from the shared database by the single worker; the newest revision wins.
- * - `node_sum`: counted in each server's memory (e.g. its own sessions); every node reports its share
- *   under its verified node ID and Admin adds the shares when reading.
+ * Simple accumulation (2026-11-26, to be revisited): every Client node's report is kept under its verified
+ * node ID and the shares are added when read. A node's newer revision replaces only its own share.
  */
-export type MetricMerge = 'replace' | 'node_sum';
 export const metricTypes = {
-    'users.daily': { grain: 'day', merge: 'replace', keys: ['dau', 'wau', 'mau', 'active_90d', 'new', 'login_users', 'logins'] },
-    'accounts.online': { grain: 'minute', merge: 'node_sum', keys: ['online'] },
-} as const satisfies Record<string, { grain: 'day' | 'minute'; merge: MetricMerge; keys: readonly string[] }>;
+    'users.daily': { grain: 'day', keys: ['dau', 'wau', 'mau', 'active_90d', 'new', 'login_users', 'logins'] },
+    'accounts.online': { grain: 'minute', keys: ['online'] },
+} as const satisfies Record<string, { grain: 'day' | 'minute'; keys: readonly string[] }>;
 export type MetricType = keyof typeof metricTypes;
 /** Retention in days per grain: day values default to 60 days (2026-11-26), minute values 7 days. */
 export const metricRetentionDays = { day: 60, minute: 7 } as const;
-/** One stored cell: `metric = type + '.' + key`, `node_id = '*'` for replace metrics. */
+/** One stored cell: `metric = type + '.' + key`, one row per reporting node. */
 export interface MetricValueChange {
     metric: string;
     metric_version: number;
@@ -88,7 +85,7 @@ export function parseMetricItem(item: unknown, node: string): { ok: true; values
         // null means unknown and is stored as such, never as zero.
         if (value !== null && (typeof value !== 'number' || !Number.isFinite(value) || value < 0)) return bad('invalid_field', 'data.' + key);
         values.push({ metric: v.type + '.' + key, metric_version: v.metric_version, tenant_id: v.tenant_id, grain: spec.grain, period_start: start,
-            node_id: spec.merge === 'node_sum' ? node : '*', value, status: v.status, fact_watermark: watermark, revision });
+            node_id: node, value, status: v.status, fact_watermark: watermark, revision });
     }
     return { ok: true, values };
 }

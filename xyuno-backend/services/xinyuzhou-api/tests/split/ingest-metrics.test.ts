@@ -20,14 +20,16 @@ const online=(revision:number,value:number|null,start='2026-11-25T08:15:00+08:00
     period:{grain:'minute',start},revision,status:'final',fact_watermark:start,data:{online:value}});
 const day={from:new Date('2026-11-24T16:00:00Z'),to:new Date('2026-11-25T16:00:00Z')};
 
-test('replace metrics keep the newest revision once, whichever Client server sends them',async t=>{
+test('each node keeps its newest revision; reports from several nodes accumulate',async t=>{
     const {service}=await setup(t);
     assert.deepEqual(await service.receive([daily(5,{dau:100,new:7})],'client-a'),[{index:0,result:'accepted'}]);
-    assert.deepEqual(await service.receive([daily(5,{dau:100,new:7})],'client-b'),[{index:0,result:'duplicate'}]);
-    assert.deepEqual(await service.receive([daily(4,{dau:1})],'client-b'),[{index:0,result:'stale'}]);
-    assert.deepEqual(await service.receive([daily(6,{dau:120})],'client-b'),[{index:0,result:'accepted'}]);
-    // Computed from the shared database: one value, never added across servers.
+    assert.deepEqual(await service.receive([daily(5,{dau:100,new:7})],'client-a'),[{index:0,result:'duplicate'}]);
+    assert.deepEqual(await service.receive([daily(4,{dau:1})],'client-a'),[{index:0,result:'stale'}]);
+    assert.deepEqual(await service.receive([daily(6,{dau:120})],'client-a'),[{index:0,result:'accepted'}]);
     assert.deepEqual((await service.series('users.daily','dau','dealer-1',day.from,day.to)).map(p=>[p.value,p.nodes]),[[120,1]]);
+    // Simple accumulation: another node's report is added, not de-duplicated.
+    assert.deepEqual(await service.receive([daily(1,{dau:30})],'client-b'),[{index:0,result:'accepted'}]);
+    assert.deepEqual((await service.series('users.daily','dau','dealer-1',day.from,day.to)).map(p=>[p.value,p.nodes]),[[150,2]]);
     assert.deepEqual((await service.series('users.daily','new','dealer-1',day.from,day.to)).map(p=>p.value),[7]);
     await assert.rejects(service.series('users.daily','secret' as never,'dealer-1',day.from,day.to),{code:'unknown_metric'});
 });

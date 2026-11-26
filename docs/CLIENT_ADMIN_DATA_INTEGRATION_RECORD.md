@@ -90,7 +90,7 @@
 7. **读取同步设置（2026-11-26 新增，Admin 侧已实现）**：Client worker 启动时和之后每 60 秒调用 `GET /internal/v1/ingest/settings`，鉴权与案卷事件相同，返回 `{ revision, stats_interval_minutes, batch_items }`。读取失败沿用上次成功的值，从未成功时用默认 15 分钟。运营在 Business 管理端“系统配置 → 数据接入”修改间隔（仅超级管理员，1–1440 分钟，带 revision 防并发覆盖，每次修改记入 `ingest_settings_revisions`），对应管理接口 `GET`／`PATCH /admin/v1/product/data-access/settings`。迁移 `0013-ingest-settings.sql`。
 8. **上报指标与水位（2026-11-26 新增，Admin 侧已实现）**：`POST /internal/v1/ingest/metrics` 与 `POST /internal/v1/ingest/checkpoints`，格式见[数据存储及 API 规格](CLIENT_ADMIN_DATA_API_SPEC.md) §4.3、§4.4，每批 1–500 条，逐条返回 `accepted`／`duplicate`／`stale`／`rejected`，`?dry_run=1` 只校验。
    - 只接收登记过的指标类型和键（`shared/ingest-metrics.ts`）：`users.daily`（日粒度，键 `dau`、`wau`、`mau`、`active_90d`、`new`、`login_users`、`logins`）、`accounts.online`（分钟粒度，键 `online`）。其他类型或键按 `unknown_metric` 拒绝。
-   - 合并方式：从共享库计算的指标（`users.daily`）由 worker 上报一次，按 `revision` 覆盖，不跨节点相加；各服务器内存里的计数（`accounts.online`）每台服务器上报自己的份额，Admin 按节点分别保存、读取时相加，其中任一份为 `null` 时合计为未知。节点 ID 取自通信节点写入的 `x-xyuno-peer-node`，请求体里不能指定；本地直连时记为 `local`。
+   - 合并方式（2026-11-26 先做简单累积，后续再讨论）：每个节点的上报按节点分别保存，同一节点按 `revision` 只保留最新一份，读取时把各节点的值相加；任一份为 `null` 时合计为未知。由共享库计算的指标应只由一个 worker 上报，否则会重复累加。节点 ID 取自通信节点写入的 `x-xyuno-peer-node`，请求体里不能指定；本地直连时记为 `local`。
    - 保留：日粒度 60 天，分钟粒度 7 天，Business 每小时清理一次。
    - 水位只前进，旧的上报不会回退 `acked_through_seq`。“系统配置 → 数据接入”页显示各数据流状态：正常、滞后（积压超过 5 分钟）、阻塞（有阻塞记录）、无响应（3 分钟未上报），管理接口 `GET /admin/v1/product/data-access/status`（仅超级管理员）。
    - 迁移 `0014-ingest-metrics.sql`（`metric_values`、`ingest_checkpoints`）。通信节点只放行这两个路径的 POST。
