@@ -207,19 +207,35 @@ it('saves changed draft before freezing the returned revision with a commit note
  expect(host.textContent).toContain('新版本 v1 已保存'); expect(host.querySelector('[aria-label="段落编辑与创建"]')).toBeNull(); expect(host.textContent).toContain('修改后的提示词');
 });
 
-it('opens published prompts read-only and explicitly copies a selected old version into the draft', async () => {
+it('keeps all versions visible and disabled until the changed draft is saved before switching or copying a version', async () => {
  const oldContent = { ...content, sections: [{ ...section, body: '旧版内容' }] };
  const version = { version: 1, published_at: prompt.updated_at, note: '首版', checksum: 'test', renderer_version: 'prompt-v1', content: oldContent };
- request.mockImplementation(async (path: string) => {
+ let draft = content, revision = 1;
+ request.mockImplementation(async (path: string, data?: Record<string, unknown>) => {
    if (path.startsWith('product/prompts?')) return { items: [{ ...prompt, latest_version: 1 }], total: 1 };
    if (path.endsWith('/versions')) return { items: [version] };
-   if (path.endsWith('/restore-version')) return { ...prompt, revision: 2, latest_version: 1, content: oldContent };
-   return { ...prompt, latest_version: 1 };
+   if (path.endsWith('/save')) { draft = data!.content as typeof content; revision = 2; return { ...prompt, revision, latest_version: 1, content: draft }; }
+   if (path.endsWith('/restore-version')) return { ...prompt, revision: 3, latest_version: 1, content: oldContent };
+   return { ...prompt, revision, latest_version: 1, content: draft };
  });
  await open(); expect(host.querySelector('[aria-label="段落编辑与创建"]')).toBeNull(); expect(host.textContent).toContain('旧版内容');
+ expect(host.querySelector('[aria-label="搜索版本"]')).toBeNull();
+ await click('编辑当前草稿');
+ const body = host.querySelector<HTMLTextAreaElement>('[aria-label="段落编辑与创建"] textarea')!;
+ expect(body.rows).toBe(1);
+ await act(async () => setInput(body, '尚未保存的正文'));
+ const historyButton = [...host.querySelectorAll<HTMLButtonElement>('.prompt-version-list button')][0];
+ expect(historyButton.disabled).toBe(true); expect(host.textContent).toContain('保存草稿后可切换版本');
+ expect([...host.querySelectorAll('button')].find(b => b.textContent === '新版本')?.disabled).toBe(true);
+ expect([...host.querySelectorAll('button')].find(b => b.textContent === '版本历史')?.disabled).toBe(true);
+ await act(async () => historyButton.click()); expect(body.value).toBe('尚未保存的正文');
+ expect(host.querySelector<HTMLButtonElement>('[aria-label="编辑当前草稿"]')!.disabled).toBe(false);
+ await click('保存草稿'); expect(historyButton.disabled).toBe(false);
+ expect(host.textContent).not.toContain('保存草稿后可切换版本');
+ await act(async () => historyButton.click()); expect(host.querySelector('[aria-label="段落编辑与创建"]')).toBeNull(); expect(host.textContent).toContain('旧版内容');
  expect(request.mock.calls.some(([path]) => path.endsWith('/restore-version'))).toBe(false);
  await click('基于此版本创建新版本'); await click('取消'); expect(request.mock.calls.some(([path]) => path.endsWith('/restore-version'))).toBe(false);
  await click('基于此版本创建新版本'); await click('确认并编辑');
- expect(request.mock.calls.find(([path]) => path.endsWith('/restore-version'))?.[1]).toEqual({ revision: 1, version: 1 });
+ expect(request.mock.calls.find(([path]) => path.endsWith('/restore-version'))?.[1]).toEqual({ revision: 2, version: 1 });
  expect(host.querySelector<HTMLTextAreaElement>('[aria-label="段落编辑与创建"] textarea')!.value).toBe('旧版内容'); expect(version.content).toEqual(oldContent);
 });
