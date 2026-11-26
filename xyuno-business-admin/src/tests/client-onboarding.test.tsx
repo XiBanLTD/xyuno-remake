@@ -65,6 +65,8 @@ it('opens the saved service workspace and renders real diagnostic layer failures
   expect(document.querySelector('[aria-label="Client 服务配置"]')?.textContent).toContain('19443');
   expect(document.querySelector('[aria-label="Client 服务配置"]')?.textContent).toContain('15 秒');
   await click('检测连通性');
+  // Results are revealed one step at a time after the answer arrives.
+  await act(async()=>{await new Promise(resolve=>setTimeout(resolve,1300));});
   expect(document.querySelector('[aria-label="连通检测结果"]')?.textContent).toContain('当前主机未提供 Ping 工具');
   expect(document.querySelector('[aria-label="连通检测结果"]')?.textContent).toContain('目标端口拒绝连接');
   await click('下一步');

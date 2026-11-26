@@ -55,6 +55,8 @@ export function ClientsManager({ client, actor, app = "service", renderToolbar }
 }) {
   const storageKey = "client-onboarding:request:" + actor;
   const [pending,setPending] = useState<Pending | null>(() => JSON.parse(sessionStorage.getItem(storageKey) ?? "null"));
+  // The Client whose connectivity check was started from the list; its result is shown in a dialog.
+  const [diagnosing,setDiagnosing] = useState<string | null>(null);
   const [busy,setBusy] = useState(false), [notFound,setNotFound] = useState(false);
   const {notify,recovered} = useCommunicationNotices();
   const [view,setView] = useState<View>(), [tick,setTick] = useState(0), [page,setPage] = useState(1), [search,setSearch] = useState(""), [status,setStatus] = useState("");
@@ -185,11 +187,13 @@ export function ClientsManager({ client, actor, app = "service", renderToolbar }
     {id:"certificate",header:"证书状态",cell:certState},
     {id:"status",header:"接入状态",filter:{values:status ? [status]:[],options:["draft","pending_identity","diagnosed","testing","tested","activating","converged","failed","unknown"].map(value => [value,stateLabel(value)]),onChange:values => {setStatus(values.at(-1) ?? "");setPage(1);}},cell:row => stateLabel(row.status)},
     {id:"updated_at",header:"更新时间",cell:row => time(row.updated_at)},
-    {id:"actions",header:"操作",cell:row => <div className="flex flex-wrap gap-1"><Button variant="link" size="sm" disabled={!!pending || busy} onClick={() => send("diagnostic",clientsRoot+"/"+row.id+"/diagnostics",{},row.id)}>检测</Button><Button variant="link" size="sm" disabled={!!pending || busy} onClick={() => {open({kind:"detail",id:row.id});}}>接入配置</Button></div>},
+    {id:"actions",header:"操作",cell:row => <div className="flex flex-wrap gap-1"><Button variant="link" size="sm" disabled={!!pending || busy} onClick={() => {setDiagnosing(row.id);send("diagnostic",clientsRoot+"/"+row.id+"/diagnostics",{},row.id);}}>检测</Button><Button variant="link" size="sm" disabled={!!pending || busy} onClick={() => {open({kind:"detail",id:row.id});}}>接入配置</Button></div>},
   ]);
   const tools = <><Input className="w-full sm:max-w-64" aria-label="搜索 Client" placeholder="搜索 IP 或说明" value={search} onChange={event => {setSearch(event.target.value);setPage(1);}} />{(search || status) && <Button variant="ghost" size="sm" onClick={() => {setSearch("");setStatus("");setPage(1);}}>清除筛选</Button>}</>;
   const toolbar = {columnEditor:columns.editor,refresh,loading:list.busy,children:tools};
   const current = detail.data;
+  const diagnosingClient = diagnosing ? list.data?.items.find(item => item.id === diagnosing) : undefined;
+  const diagnosingBusy = !!diagnosing && pending?.kind === "diagnostic" && pending.clientId === diagnosing;
   const completion = current ? clientStepCompletion(current) : {configuration:false,certificates:false,installation:false,verification:false};
   const stepIndex = onboardingOrder.indexOf(step);
   const unsettled = !!current && ["testing","activating","unknown"].includes(current.status);
@@ -222,7 +226,7 @@ export function ClientsManager({ client, actor, app = "service", renderToolbar }
         <section className="grid gap-3" aria-label="已保存服务配置"><h3 className="font-medium">服务配置</h3><Table headers={["地址","服务端口","TLS 服务名称","连接超时","响应空闲超时"]} rows={[[current.address,current.port,current.servername,`${current.connect_timeout_ms / 1000} 秒`,`${current.request_timeout_ms / 1000} 秒`]]} empty=""/></section>
         {current.description && <p className="text-sm">{current.description}</p>}
         <div className="flex flex-wrap gap-2"><Button disabled={busy || !!pending || !capabilities.data?.diagnostics} onClick={() => send("diagnostic",clientsRoot+"/"+current.id+"/diagnostics",{},current.id)}>检测连通性</Button></div>
-        <ClientDiagnostics diagnostic={latest(current.diagnostics)}/>
+        <ClientDiagnostics diagnostic={latest(current.diagnostics)} checking={pending?.kind === "diagnostic" && pending.clientId === current.id}/>
       </>}
       {step === "certificates" && <>
         <h3 className="font-medium">证书准备</h3>
@@ -244,7 +248,7 @@ export function ClientsManager({ client, actor, app = "service", renderToolbar }
         <h3 className="font-medium">测试与启用</h3>
         {!current.data_certificate_id || !current.control_certificate_id ? <p className="text-sm text-muted-foreground">完成两份证书并在 Client 本机安装配置后，测试实际节点通信。</p> : null}
         <div className="flex flex-wrap gap-2"><Button disabled={busy || !!pending || !capabilities.data?.diagnostics} onClick={() => send("diagnostic",clientsRoot+"/"+current.id+"/diagnostics",{},current.id)}>重新检测</Button><Button disabled={busy || !!pending || unsettled || !current.data_certificate_id || !current.control_certificate_id} onClick={() => send("test",clientsRoot+"/"+current.id+"/tests",{},current.id)}>测试通信</Button><Button variant="outline" disabled={busy || !!pending || current.status !== "tested"} onClick={() => send("activate",clientsRoot+"/"+current.id+"/activations",{},current.id)}>启用</Button></div>
-        <ClientDiagnostics diagnostic={latest(current.diagnostics)}/>
+        <ClientDiagnostics diagnostic={latest(current.diagnostics)} checking={pending?.kind === "diagnostic" && pending.clientId === current.id}/>
       <section className="grid gap-3" aria-label="执行记录"><h3 className="font-medium">执行记录</h3><Table headers={["时间","操作","配置版本","操作编号"]} rows={current.runs.map(run => [time(run.created_at),({test:"通信测试",activate:"启用配置",reconcile:"核实结果",resume:"继续原操作",restore:"恢复配置"} as Record<string,string>)[run.kind] ?? run.kind,run.children.map(child => child.revision == null ? "—" : "v"+child.revision).join(" / "),run.id])} empty="尚无测试或启用记录"/></section>
       </>}
       {current.links.length > 0 && <section className="grid gap-3" aria-label="通信状态"><h3 className="font-medium">通信状态</h3><Table headers={["链路","状态","期望版本","已确认版本"]} rows={current.links.map(link => [link.direction === "business-to-client" ? "下发" : "回传",stateLabel(link.status),link.desired_revision == null ? "—" : "v"+link.desired_revision,link.last_converged_revision == null ? "—" : "v"+link.last_converged_revision])} empty="尚未测试和启用"/></section>}
@@ -253,6 +257,14 @@ export function ClientsManager({ client, actor, app = "service", renderToolbar }
     </section></GuardedDialog>}
     {view && view.kind !== "create" && !current && <GuardedDialog title="读取 Client" busy={busy || !!pending} onClose={close}>{detail.error ? <div className="grid justify-items-start gap-3 text-sm">Client 配置暂时无法加载<Button variant="outline" onClick={refresh}>重试</Button></div> : <DeferredLoading>正在读取 Client…</DeferredLoading>}{feedback}</GuardedDialog>}
     {guide && !view && <ClientGuideDialog onClose={() => setGuide(false)}/>}
+    {diagnosingClient && <GuardedDialog wide title={diagnosingClient.address+":"+diagnosingClient.port+" 连通性检测"} busy={diagnosingBusy} onClose={() => setDiagnosing(null)} initialFocus="title">
+      <div className="grid gap-4">
+        <p className="text-sm text-muted-foreground">依次检查网络、端口、加密连接和应用响应，前一步失败时后面的步骤不再执行。</p>
+        <ClientDiagnostics diagnostic={latest(diagnosingClient.diagnostics)} checking={diagnosingBusy}/>
+        <div className="flex justify-end gap-2"><Button variant="outline" disabled={diagnosingBusy || busy}
+          onClick={() => send("diagnostic",clientsRoot+"/"+diagnosingClient.id+"/diagnostics",{},diagnosingClient.id)}>重新检测</Button></div>
+      </div>
+    </GuardedDialog>}
     {!view && pending && <GuardedDialog title="核实原请求" busy onClose={() => {}}>{feedback}</GuardedDialog>}
   </>;
 }
