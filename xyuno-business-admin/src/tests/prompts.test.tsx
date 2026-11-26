@@ -31,17 +31,17 @@ it('preserves edits on revision conflict and does not automatically save over se
 it('uses one operation ID after an uncertain publish and resolves it by querying that operation', async () => {
  serve(); await open(); let operation = '';
  request.mockImplementation(async (path: string, data?: { operation_id: string }) => { if (path.endsWith('/publish')) { operation = data!.operation_id; throw new ApiError('结果未知', 0, 'network_error', {}, true); } if (path.endsWith('/operations/' + operation)) return { operation_id: operation, status: 'succeeded', version: 1 }; if (path.endsWith('/versions')) return { items: [] }; if (path === 'product/prompts/p1') return { ...prompt, latest_version: 1 }; throw new Error(path); });
- await click('发布库内版本'); await click('确认发布库内版本'); expect(operation).toBeTruthy(); const publishCall = request.mock.calls.find(([path]) => path.endsWith('/publish'))!; expect(publishCall[2]).toEqual({ token: 'business-session', method: 'POST', operationKey: operation }); expect(host.textContent).toContain(operation); expect([...host.querySelectorAll('button')].find(b => b.textContent === '返回列表')?.disabled).toBe(true);
+ await click('保存新版本'); await click('确认保存新版本'); expect(operation).toBeTruthy(); const publishCall = request.mock.calls.find(([path]) => path.endsWith('/publish'))!; expect(publishCall[2]).toEqual({ token: 'business-session', method: 'POST', operationKey: operation }); expect(host.textContent).toContain(operation); expect([...host.querySelectorAll('button')].find(b => b.textContent === '返回列表')?.disabled).toBe(true);
  await click('核实该次发布'); expect(host.textContent).toContain('已核实：库内版本 v1 已发布'); expect(request.mock.calls.filter(([path]) => path.endsWith('/publish'))).toHaveLength(1);
 });
 it('keeps escaped HTML as preview source and never inserts HTML nodes', async () => {
- request.mockImplementation(async (path: string) => path.startsWith('product/prompts?') ? { items: [prompt], total: 1 } : { ...prompt, content: { ...content, sections: [{ ...section, body: '<img src=x onerror="alert(1)"> & 文本' }] } }); await open(); const preview = host.querySelector('pre[aria-label="提示词源码预览"]')!; expect(preview.textContent).toContain('<img'); expect(preview.querySelector('img')).toBeNull();
+ request.mockImplementation(async (path: string) => path.startsWith('product/prompts?') ? { items: [prompt], total: 1 } : { ...prompt, content: { ...content, sections: [{ ...section, body: '<img src=x onerror="alert(1)"> & 文本' }] } }); await open(); await click('完整预览'); const preview = host.querySelector('pre[aria-label="提示词源码预览"]')!; expect(preview.textContent).toContain('<img'); expect(preview.querySelector('img')).toBeNull();
 });
 
 it('restores an unresolved publish operation after remount and blocks a new publish identity', async () => {
  sessionStorage.setItem('business-prompt-publish:root:null:p1', JSON.stringify({ operation_id: 'original-operation', revision: 1, note: '保留' }));
  serve(); await open(); expect(host.textContent).toContain('original-operation');
- expect([...host.querySelectorAll('button')].find(b => b.textContent === '发布库内版本')?.disabled).toBe(true);
+ expect([...host.querySelectorAll('button')].find(b => b.textContent === '保存新版本')?.disabled).toBe(true);
  expect([...host.querySelectorAll('button')].find(b => b.textContent === '同编号重试')?.disabled).toBe(true);
  expect(request.mock.calls.some(([path]) => path.endsWith('/publish'))).toBe(false);
 });
@@ -113,11 +113,11 @@ it('does not become dirty after publishing a JSONB-reordered variable snapshot',
    return { ...prompt, latest_version: published ? 1 : null, content: published ? reordered : source };
  });
  await open(); expect(host.textContent).toContain('平台方案 · 发布范围：私有');
- await click('发布库内版本'); await click('确认发布库内版本');
+ await click('保存新版本'); await click('确认保存新版本');
  expect(host.textContent).toContain('草稿已保存'); expect(host.textContent).not.toContain('有未保存修改');
  expect([...host.querySelectorAll('button')].find(b => b.textContent === '保存草稿')?.disabled).toBe(true);
- await click('版本历史'); await click('v1 · ' + [...host.querySelectorAll('button')].find(b => b.textContent?.startsWith('v1 · '))!.textContent!.slice(5));
- expect(host.textContent).toContain('内容相同。'); expect(host.textContent).not.toContain('变量定义有变化');
+ await click('编辑当前草稿'); expect(host.textContent).not.toContain('有未保存修改'); await click('版本历史'); await click('v1 · ' + [...host.querySelectorAll('button')].find(b => b.textContent?.startsWith('v1 · '))!.textContent!.slice(5));
+ await click('版本差异'); expect(host.textContent).toContain('内容相同。'); expect(host.textContent).not.toContain('变量定义有变化');
 });
 
 it('clears dirty state when a field is edited back to the saved value', async () => {
@@ -164,4 +164,56 @@ it('downloads the selected published template through its UTF-8 Blob and filenam
    if (createDescriptor) Object.defineProperty(URL, 'createObjectURL', createDescriptor); else Reflect.deleteProperty(URL, 'createObjectURL');
    if (revokeDescriptor) Object.defineProperty(URL, 'revokeObjectURL', revokeDescriptor); else Reflect.deleteProperty(URL, 'revokeObjectURL');
  }
+});
+
+it('edits paragraphs in the canvas with ordering controls on each card and properties on the right', async () => {
+ serve(); await open();
+ expect(host.querySelector('[aria-label="段落列表"]')).toBeNull();
+ const canvas = host.querySelector('[aria-label="段落编辑与创建"]')!;
+ const properties = host.querySelector('[aria-label="段落属性"]')!;
+ expect(canvas.querySelector('textarea')).toBeTruthy(); expect(properties.querySelector('textarea')).toBeNull();
+ await click('添加段落'); expect(canvas.querySelectorAll('li')).toHaveLength(2);
+ await act(async () => setInput(properties.querySelector<HTMLInputElement>('input')!, '任务'));
+ await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="上移 任务"]')!.click());
+ expect(canvas.querySelectorAll('li')[0].textContent).toContain('1. 任务');
+ await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="编辑段落 角色"]')!.click());
+ expect(properties.querySelector<HTMLInputElement>('input')!.value).toBe('角色');
+ expect(canvas.querySelector('textarea')!.value).toBe(section.body);
+});
+
+it('saves changed draft before freezing the returned revision with a commit note', async () => {
+ serve(); await open(); await act(async () => setInput(host.querySelector<HTMLTextAreaElement>('textarea')!, '修改后的提示词'));
+ let changed = prompt.content, savedRevision = 1;
+ const version = { version: 1, published_at: prompt.updated_at, note: '明确回答边界', checksum: 'test', renderer_version: 'prompt-v1', content: changed };
+ request.mockImplementation(async (path: string, data?: Record<string, unknown>) => {
+   if (path.endsWith('/versions')) return { items: savedRevision === 1 ? [] : [{ ...version, content: changed }] };
+   if (path.endsWith('/save')) { changed = data!.content as typeof content; savedRevision = 2; return { ...prompt, revision: savedRevision, content: changed }; }
+   if (path.endsWith('/publish')) return { status: 'succeeded', version: 1 };
+   if (path === 'product/prompts/p1') return { ...prompt, revision: savedRevision, latest_version: 1, content: changed };
+   throw new Error(path);
+ });
+ await click('保存新版本'); expect(document.querySelector('[role="dialog"]')!.textContent).toContain('变更预览');
+ await act(async () => setInput(document.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea')!, '明确回答边界'));
+ await click('确认保存新版本');
+ const writes = request.mock.calls.filter(([path]) => path.endsWith('/save') || path.endsWith('/publish'));
+ expect(writes.map(([path]) => path.split('/').at(-1))).toEqual(['save', 'publish']);
+ expect(writes[1][1]).toMatchObject({ revision: 2, note: '明确回答边界' });
+ expect(host.textContent).toContain('新版本 v1 已保存'); expect(host.querySelector('[aria-label="段落编辑与创建"]')).toBeNull(); expect(host.textContent).toContain('修改后的提示词');
+});
+
+it('opens published prompts read-only and explicitly copies a selected old version into the draft', async () => {
+ const oldContent = { ...content, sections: [{ ...section, body: '旧版内容' }] };
+ const version = { version: 1, published_at: prompt.updated_at, note: '首版', checksum: 'test', renderer_version: 'prompt-v1', content: oldContent };
+ request.mockImplementation(async (path: string) => {
+   if (path.startsWith('product/prompts?')) return { items: [{ ...prompt, latest_version: 1 }], total: 1 };
+   if (path.endsWith('/versions')) return { items: [version] };
+   if (path.endsWith('/restore-version')) return { ...prompt, revision: 2, latest_version: 1, content: oldContent };
+   return { ...prompt, latest_version: 1 };
+ });
+ await open(); expect(host.querySelector('[aria-label="段落编辑与创建"]')).toBeNull(); expect(host.textContent).toContain('旧版内容');
+ expect(request.mock.calls.some(([path]) => path.endsWith('/restore-version'))).toBe(false);
+ await click('基于此版本创建新版本'); await click('取消'); expect(request.mock.calls.some(([path]) => path.endsWith('/restore-version'))).toBe(false);
+ await click('基于此版本创建新版本'); await click('确认并编辑');
+ expect(request.mock.calls.find(([path]) => path.endsWith('/restore-version'))?.[1]).toEqual({ revision: 1, version: 1 });
+ expect(host.querySelector<HTMLTextAreaElement>('[aria-label="段落编辑与创建"] textarea')!.value).toBe('旧版内容'); expect(version.content).toEqual(oldContent);
 });
