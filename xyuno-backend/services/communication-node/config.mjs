@@ -44,12 +44,43 @@ export function identity(identity, ca) {
   requireValue(Date.parse(x509.validFrom) <= now && now < Date.parse(x509.validTo), 'expired local identity')
   return material
 }
+// API authorization carried by a profile: rules expanded by Service Admin from its API catalog.
+// A profile without `api_authorization` keeps the built-in path allowlist only (existing connections).
+const apiMethods = ['GET','POST','PUT','PATCH','DELETE']
+export function compileAuthorization(value) {
+  requireValue(value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).every(key => key === 'rules') &&
+    Array.isArray(value.rules) && value.rules.length <= 500, 'invalid api authorization')
+  const ids = new Set()
+  return value.rules.map(rule => {
+    requireValue(rule && typeof rule === 'object' && Object.keys(rule).every(key => ['id','methods','path'].includes(key)) &&
+      typeof rule.id === 'string' && /^[a-z][a-z0-9.-]{1,80}$/.test(rule.id) && !ids.has(rule.id), 'invalid api authorization rule')
+    ids.add(rule.id)
+    requireValue(Array.isArray(rule.methods) && rule.methods.length > 0 && new Set(rule.methods).size === rule.methods.length &&
+      rule.methods.every(method => apiMethods.includes(method)), 'invalid api authorization methods')
+    requireValue(typeof rule.path === 'string' && rule.path.startsWith('/internal/v1/') && rule.path.length <= 200 &&
+      !rule.path.includes('//') && !rule.path.endsWith('/'), 'invalid api authorization path')
+    const segments = rule.path.slice(1).split('/').map(segment => {
+      if (/^:[a-z][a-z0-9_]*$/.test(segment)) return '[^/]+'
+      requireValue(/^[a-z0-9][\w.~%-]*$/i.test(segment) && !/^\.+$/.test(segment), 'invalid api authorization path')
+      return segment.replace(/[.~]/g,'\\$&')
+    })
+    return {id:rule.id,methods:new Set(rule.methods),pattern:new RegExp('^/'+segments.join('/')+'/?$')}
+  })
+}
+/** True when no authorization is configured (legacy) or a rule allows the method and path; the query string is ignored. */
+export function authorizedApi(rules, method, url) {
+  if (!rules) return true
+  const [path] = url.split('?')
+  const wanted = method === 'HEAD' ? 'GET' : method
+  return rules.some(rule => rule.methods.has(wanted) && rule.pattern.test(path))
+}
 // Authenticated control commands may supply public endpoints and certificate metadata.
 // Keys, trust roots, application credentials and local listeners remain deployment assets.
 export function resolveProfile(config, profile) {
   requireValue(profile && typeof profile === 'object' &&
-    Object.keys(profile).every(key => ['environment','direction','profile_id','label','endpoint_refs','timeout_profile_ref','bindings','client_names','endpoints'].includes(key)), 'profile contains unsupported fields')
+    Object.keys(profile).every(key => ['environment','direction','profile_id','label','endpoint_refs','timeout_profile_ref','bindings','client_names','endpoints','api_authorization'].includes(key)), 'profile contains unsupported fields')
   const direction = profile.direction
+  if (profile.api_authorization !== undefined) compileAuthorization(profile.api_authorization)
   requireValue(profile.environment === config.environment && directions.includes(direction), 'profile scope mismatch')
   requireValue(Array.isArray(profile.bindings) && Array.isArray(profile.endpoint_refs), 'invalid profile inventory')
   for (const binding of profile.bindings) {
@@ -152,5 +183,6 @@ export function loadProfile(config, id, wantedDigest) {
   // must never make a previously confirmed revision load different wire material.
   const stamp = digest({cert:digest(material.cert.toString()),trust:digest(material.ca.toString()),credential:digest(token),
     peers,timeout,...(entry.budget ? {budget:entry.budget} : {}),candidate_port:entry.candidate_port,listener:config.listeners[p.direction]})
-  return {id, timeout, stamp, digest:wantedDigest, direction:p.direction, role, material, token, peers, budget:entry.budget, candidate_port:entry.candidate_port}
+  const authorization = p.api_authorization === undefined ? undefined : compileAuthorization(p.api_authorization)
+  return {id, timeout, stamp, digest:wantedDigest, direction:p.direction, role, material, token, peers, budget:entry.budget, candidate_port:entry.candidate_port, authorization}
 }

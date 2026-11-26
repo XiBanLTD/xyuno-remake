@@ -37,7 +37,15 @@ test('both directions use real mTLS, candidate isolation, activation fencing, in
     profiles[direction]={profile_id:direction,environment:'test',direction,label:direction,
       endpoint_refs:['ingress'],timeout_profile_ref:'probe-5s',bindings:['business','client'].map(node_id=>({
         node_id,role:receiver(direction)===node_id?'receiver':'caller',certificate_ref:node_id,trust_ref:'data-ca',credential_ref:direction
-      }))}
+      })),
+      // Client to Business carries an explicit API authorization that leaves out the checkpoints path.
+      ...(direction==='client-to-business'?{api_authorization:{rules:[
+        {id:'case.events',methods:['POST'],path:'/internal/v1/case-events'},
+        {id:'ingest.entities',methods:['POST'],path:'/internal/v1/ingest/entities'},
+        {id:'ingest.metrics',methods:['POST'],path:'/internal/v1/ingest/metrics'},
+        {id:'ingest.settings',methods:['GET'],path:'/internal/v1/ingest/settings'},
+        {id:'case.results',methods:['GET'],path:'/internal/v1/case-results/:domain/:case_id'},
+      ]}}:{})}
   }
   for(const service of ['business','client']) {
     ports[service]={}
@@ -119,10 +127,17 @@ test('both directions use real mTLS, candidate isolation, activation fencing, in
       await assert.rejects(jsonRequest(http,{host:'127.0.0.1',port:ports[src][direction],path:'/internal/v1/case-results/review/case-1',method:'POST',headers:requestHeaders},{}),/404/)
       assert.deepEqual(await jsonRequest(http,{host:'127.0.0.1',port:ports[src][direction],path:'/internal/v1/ingest/settings',method:'GET',headers:requestHeaders}),{received:true})
       await assert.rejects(jsonRequest(http,{host:'127.0.0.1',port:ports[src][direction],path:'/internal/v1/ingest/settings',method:'POST',headers:requestHeaders},{}),/404/)
-      for(const path of ['/internal/v1/ingest/metrics','/internal/v1/ingest/checkpoints']) {
-        assert.deepEqual(await jsonRequest(http,{host:'127.0.0.1',port:ports[src][direction],path,method:'POST',headers:requestHeaders},{items:[]}),{received:true})
-        await assert.rejects(jsonRequest(http,{host:'127.0.0.1',port:ports[src][direction],path,method:'GET',headers:requestHeaders}),/404/)
-      }
+      const metrics='/internal/v1/ingest/metrics',checkpoints='/internal/v1/ingest/checkpoints'
+      assert.deepEqual(await jsonRequest(http,{host:'127.0.0.1',port:ports[src][direction],path:metrics,method:'POST',headers:requestHeaders},{items:[]}),{received:true})
+      await assert.rejects(jsonRequest(http,{host:'127.0.0.1',port:ports[src][direction],path:metrics,method:'GET',headers:requestHeaders}),/404/)
+      // A known path that is not authorized is refused with 403 on the sending node, before anything is forwarded.
+      const before=businessCalls.length
+      await assert.rejects(jsonRequest(http,{host:'127.0.0.1',port:ports[src][direction],path:checkpoints,method:'POST',headers:requestHeaders},{items:[]}),/403/)
+      assert.equal(businessCalls.length,before)
+      // The receiving node enforces the same rules when a request reaches it directly over mTLS.
+      const target=p.peers[0]
+      await assert.rejects(jsonRequest(https,{...tlsOptions(target,p.material),path:checkpoints,method:'POST',headers:requestHeaders},{items:[]}),/403/)
+      assert.equal(businessCalls.length,before)
       await assert.rejects(jsonRequest(http,{host:'127.0.0.1',port:ports[src][direction],path:'/internal/v1/case-results/review',method:'GET',headers:requestHeaders}),/404/)
     }
     const target=p.peers[0]
@@ -207,6 +222,6 @@ test('both directions use real mTLS, candidate isolation, activation fencing, in
   const delayed=await afterCrash.execute(lost)
   assert.equal(delayed.outcome,'unknown')
   assert.ok(delayed.sequence < checked.sequence)
-  // Five forwarded calls plus the allowed case-results, settings, metrics and checkpoints calls; rejected paths never reach Business.
-  assert.equal(businessCalls.length,9)
+  // Five forwarded calls plus the authorized case-results, settings and metrics calls; unknown and unauthorized paths never reach Business.
+  assert.equal(businessCalls.length,8)
 })

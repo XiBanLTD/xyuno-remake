@@ -4,7 +4,7 @@ import tls from 'node:tls'
 import net from 'node:net'
 import { constants, randomUUID } from 'node:crypto'
 import { pipeline } from 'node:stream'
-import { directions, receiver, requireValue, port } from './config.mjs'
+import { directions, receiver, requireValue, port, authorizedApi } from './config.mjs'
 
 const probe = '/internal/v1/communication-check'
 const tlsPolicy = { minVersion:'TLSv1.2', secureOptions:constants.SSL_OP_NO_TICKET, sessionTimeout:1 }
@@ -71,6 +71,14 @@ function fail(res,status) {
   if (res.headersSent) res.destroy()
   else { res.writeHead(status, {connection:'close'}); res.end() }
 }
+// A request for a known path that the operator has not authorized is refused on both nodes, whoever sent it.
+// Only the direction, method and path prefix are logged, never the request content.
+function forbidApi(res,direction,req) {
+  console.warn('api not authorized',direction,req.method,req.url.split('?')[0].split('/').slice(0,5).join('/'))
+  if (res.headersSent) { res.destroy(); return }
+  res.writeHead(403,{'content-type':'application/json',connection:'close'})
+  res.end(JSON.stringify({code:'api_not_authorized',data:null,message:'该 API 未在服务间通信中授权。'}))
+}
 function forward(req,res,client,options,budget = {},extra = {}) {
   let transfer
   let connectTimer
@@ -128,6 +136,7 @@ export class Transport {
             const selected = this.active.get(direction)
             if (!this.ready(direction)) { fail(res,503); return }
             if (!route(direction,req)) { fail(res,404); return }
+            if (!authorizedApi(selected.profile.authorization,req.method,req.url)) { forbidApi(res,direction,req); return }
             const peer = selected.profile.peers[this.serial++ % selected.profile.peers.length]
             forward(req,res,https,tlsOptions(peer,selected.profile.material),peer)
           })
@@ -199,6 +208,7 @@ export class Transport {
         return
       }
       if (candidate || !route(p.direction,req)) { fail(res,404); return }
+      if (!authorizedApi(p.authorization,req.method,req.url)) { forbidApi(res,p.direction,req); return }
       if (!this.ready(p.direction)) { fail(res,503); return }
       forward(req,res,http,{host:'127.0.0.1',port:this.config.listeners[p.direction].application_port,agent:false},p.budget,{[peerNodeHeader]:peer.node_id})
     })
