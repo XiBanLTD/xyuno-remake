@@ -44,16 +44,19 @@ export function identity(identity, ca) {
   requireValue(Date.parse(x509.validFrom) <= now && now < Date.parse(x509.validTo), 'expired local identity')
   return material
 }
-// API authorization carried by a profile: rules expanded by Service Admin from its API catalog.
+// API authorization carried by a profile: every catalogued API with its `allowed` flag, expanded by Service Admin.
+// The most specific matching rule decides (a literal segment beats a parameter, so /accounts/export is judged on its
+// own and not by /accounts/:id); a request that matches no rule is refused.
 // A profile without `api_authorization` keeps the built-in path allowlist only (existing connections).
 const apiMethods = ['GET','POST','PUT','PATCH','DELETE']
 export function compileAuthorization(value) {
   requireValue(value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).every(key => key === 'rules') &&
     Array.isArray(value.rules) && value.rules.length <= 500, 'invalid api authorization')
   const ids = new Set()
-  return value.rules.map(rule => {
-    requireValue(rule && typeof rule === 'object' && Object.keys(rule).every(key => ['id','methods','path'].includes(key)) &&
+  const compiled = value.rules.map((rule, order) => {
+    requireValue(rule && typeof rule === 'object' && Object.keys(rule).every(key => ['id','methods','path','allowed'].includes(key)) &&
       typeof rule.id === 'string' && /^[a-z][a-z0-9.-]{1,80}$/.test(rule.id) && !ids.has(rule.id), 'invalid api authorization rule')
+    requireValue(typeof rule.allowed === 'boolean', 'invalid api authorization flag')
     ids.add(rule.id)
     requireValue(Array.isArray(rule.methods) && rule.methods.length > 0 && new Set(rule.methods).size === rule.methods.length &&
       rule.methods.every(method => apiMethods.includes(method)), 'invalid api authorization methods')
@@ -64,15 +67,17 @@ export function compileAuthorization(value) {
       requireValue(/^[a-z0-9][\w.~%-]*$/i.test(segment) && !/^\.+$/.test(segment), 'invalid api authorization path')
       return segment.replace(/[.~]/g,'\\$&')
     })
-    return {id:rule.id,methods:new Set(rule.methods),pattern:new RegExp('^/'+segments.join('/')+'/?$')}
+    return {id:rule.id,allowed:rule.allowed,order,literals:segments.filter(segment => segment !== '[^/]+').length,
+      methods:new Set(rule.methods),pattern:new RegExp('^/'+segments.join('/')+'/?$')}
   })
+  return compiled.sort((a, b) => b.literals - a.literals || a.order - b.order)
 }
-/** True when no authorization is configured (legacy) or a rule allows the method and path; the query string is ignored. */
+/** True when no authorization is configured (legacy) or the most specific matching rule allows it; the query string is ignored. */
 export function authorizedApi(rules, method, url) {
   if (!rules) return true
   const [path] = url.split('?')
   const wanted = method === 'HEAD' ? 'GET' : method
-  return rules.some(rule => rule.methods.has(wanted) && rule.pattern.test(path))
+  return rules.find(rule => rule.methods.has(wanted) && rule.pattern.test(path))?.allowed === true
 }
 // Authenticated control commands may supply public endpoints and certificate metadata.
 // Keys, trust roots, application credentials and local listeners remain deployment assets.

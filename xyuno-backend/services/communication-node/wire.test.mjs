@@ -40,11 +40,12 @@ test('both directions use real mTLS, candidate isolation, activation fencing, in
       })),
       // Client to Business carries an explicit API authorization that leaves out the checkpoints path.
       ...(direction==='client-to-business'?{api_authorization:{rules:[
-        {id:'case.events',methods:['POST'],path:'/internal/v1/case-events'},
-        {id:'ingest.entities',methods:['POST'],path:'/internal/v1/ingest/entities'},
-        {id:'ingest.metrics',methods:['POST'],path:'/internal/v1/ingest/metrics'},
-        {id:'ingest.settings',methods:['GET'],path:'/internal/v1/ingest/settings'},
-        {id:'case.results',methods:['GET'],path:'/internal/v1/case-results/:domain/:case_id'},
+        {id:'case.events',methods:['POST'],path:'/internal/v1/case-events',allowed:true},
+        {id:'ingest.entities',methods:['POST'],path:'/internal/v1/ingest/entities',allowed:true},
+        {id:'ingest.metrics',methods:['POST'],path:'/internal/v1/ingest/metrics',allowed:true},
+        {id:'ingest.settings',methods:['GET'],path:'/internal/v1/ingest/settings',allowed:true},
+        {id:'case.results',methods:['GET'],path:'/internal/v1/case-results/:domain/:case_id',allowed:true},
+        {id:'ingest.checkpoints',methods:['POST'],path:'/internal/v1/ingest/checkpoints',allowed:false},
       ]}}:{})}
   }
   for(const service of ['business','client']) {

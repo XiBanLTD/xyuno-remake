@@ -38,7 +38,7 @@ export function jsonRequest(client, options, body, timeout = 10000) {
     req.end(body === undefined ? undefined : JSON.stringify(body))
   })
 }
-function route(direction, request) {
+export function route(direction, request) {
   const [path] = request.url.split('?')
   if (!/^\/internal\/v1\/[\w%./~-]+$/.test(path) || path.includes('//') ||
       /%(?:25|2f|5c|2e)|(?:^|\/)\.{1,2}(?:\/|$)/i.test(path)) return false

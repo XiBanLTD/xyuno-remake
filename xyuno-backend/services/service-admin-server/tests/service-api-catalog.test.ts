@@ -1,0 +1,63 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { serviceApis, serviceApiRules, validateServiceApiIds, serviceApiDirections } from 'xinyuzhou-api/shared/service-apis';
+import { accessLogPaths } from '../../xinyuzhou-api/src/api/middleware/access-log-paths.js';
+// @ts-expect-error The node is plain JavaScript without declarations.
+import { compileAuthorization, authorizedApi } from '../../communication-node/config.mjs';
+// @ts-expect-error The node is plain JavaScript without declarations.
+import { route } from '../../communication-node/transport.mjs';
+
+test('catalog ids are unique, direction-prefixed and every rule is accepted by the communication node', () => {
+  assert.equal(new Set(serviceApis.map(api => api.id)).size, serviceApis.length);
+  for (const api of serviceApis) {
+    assert.ok(api.id.startsWith(api.direction === 'business-to-client' ? 'b2c.' : 'c2b.'), api.id);
+    assert.ok(api.module && api.name && api.methods.length, api.id);
+  }
+  for (const direction of serviceApiDirections) {
+    const ids = serviceApis.filter(api => api.direction === direction).map(api => api.id);
+    assert.equal(compileAuthorization({ rules: serviceApiRules(direction, ids) }).length, ids.length);
+  }
+});
+
+test('every catalogued API passes the node path allowlist and is authorized by its own choice only', () => {
+  const sample = (path: string) => path.replace(/:[a-z_]+/g, 'sample');
+  for (const api of serviceApis) {
+    for (const method of api.methods) assert.ok(route(api.direction, { url: sample(api.path), method }), `${api.id} ${method} is refused by the node allowlist`);
+    const rules = compileAuthorization({ rules: serviceApiRules(api.direction, [api.id]) });
+    for (const method of api.methods) assert.ok(authorizedApi(rules, method, sample(api.path)), `${api.id} ${method}`);
+    assert.equal(authorizedApi(rules, 'TRACE', sample(api.path)), false);
+    // Choosing nothing refuses it; choosing only another API (even one whose pattern also matches) refuses it too.
+    const none = compileAuthorization({ rules: serviceApiRules(api.direction, []) });
+    for (const method of api.methods) assert.equal(authorizedApi(none, method, sample(api.path)), false, `${api.id} with nothing chosen`);
+    for (const other of serviceApis.filter(o => o.direction === api.direction && o.id !== api.id)) {
+      const only = compileAuthorization({ rules: serviceApiRules(api.direction, [other.id]) });
+      for (const method of api.methods) assert.equal(authorizedApi(only, method, sample(api.path)), false, `${other.id} must not authorize ${api.id} ${method}`);
+    }
+  }
+});
+
+test('a list of ids is validated: unknown ids, duplicates and the other direction are refused', () => {
+  assert.equal(validateServiceApiIds('client-to-business', ['c2b.case.events']), true);
+  assert.equal(validateServiceApiIds('client-to-business', ['c2b.case.events', 'c2b.case.events']), false);
+  assert.equal(validateServiceApiIds('client-to-business', ['b2c.accounts.list']), false);
+  assert.equal(validateServiceApiIds('client-to-business', ['c2b.nope']), false);
+  assert.equal(validateServiceApiIds('sideways', []), false);
+  assert.equal(validateServiceApiIds('client-to-business', 'c2b.case.events'), false);
+  // Every catalogued API is listed so that a node can judge a path by its most specific entry.
+  const none = serviceApiRules('client-to-business', []);
+  assert.equal(none.length, serviceApis.filter(api => api.direction === 'client-to-business').length);
+  assert.ok(none.every(rule => rule.allowed === false));
+  assert.deepEqual(serviceApiRules('client-to-business', ['c2b.case.events']).filter(rule => rule.allowed).map(rule => rule.id), ['c2b.case.events']);
+  assert.throws(() => serviceApiRules('client-to-business', ['b2c.accounts.list']));
+});
+
+// Business-owned or Service Admin-owned routes that never cross the communication nodes.
+const notForwarded = [
+  '/admin/v1/product/user-summaries', '/admin/v1/product/data-access/settings', '/admin/v1/product/data-access/status',
+];
+test('every product admin route that Business forwards to the Client is in the catalog', () => {
+  const catalogued = new Set(serviceApis.filter(api => api.direction === 'business-to-client')
+    .map(api => api.path.replace('/internal/v1/business-admin', '/admin/v1').replace(/:[a-z_]+/g, ':id')));
+  const missing = accessLogPaths.filter(path => path.startsWith('/admin/v1/product/') && !notForwarded.includes(path) && !catalogued.has(path));
+  assert.deepEqual(missing, [], 'add these routes to the service API catalog (or to notForwarded when Business serves them itself)');
+});
