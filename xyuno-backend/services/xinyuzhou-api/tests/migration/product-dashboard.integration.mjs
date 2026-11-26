@@ -23,15 +23,19 @@ test('dashboard Drizzle views and event listener preserve scoped reads, arrays a
   const current=await read('overview');
   assert.equal(Date.parse(current.period.to)-Date.parse(current.period.from),86400000);
   assert.deepEqual(current.kpi_samples,{d1_retention:0,api_success_rate:1});
+  // Custom dates are Shanghai natural days and include the end date.
   const empty=await read('overview','&range=custom&from=2020-01-01&to=2020-01-02');
-  assert.deepEqual(empty.period,{from:'2020-01-01T00:00:00.000Z',to:'2020-01-02T00:00:00.000Z'});
+  assert.deepEqual(empty.period,{from:'2019-12-31T16:00:00.000Z',to:'2020-01-02T16:00:00.000Z'});
   assert.deepEqual(empty.kpi_samples,{d1_retention:0,api_success_rate:0});
   const works=await read('works');assert.deepEqual(works.works.map(x=>x.id),['pa']);
   assert(works.works[0].published_at instanceof Date || works.works[0].published_at===null);
   await assert.rejects(read('overview','&tenant_id=tb'),{status:403,code:'permission_denied'});
-  const longRange=await read('overview','&range=custom&from=2020-01-01&to=2026-01-01');
-  assert.deepEqual(longRange.period,{from:'2020-01-01T00:00:00.000Z',to:'2026-01-01T00:00:00.000Z'});
-  for(const end of ['2019-12-31','2020-01-01','invalid'])
+  const longest=await read('overview','&range=custom&from=2020-01-01&to=2020-03-30');
+  assert.equal(Date.parse(longest.period.to)-Date.parse(longest.period.from),90*86400000);
+  await assert.rejects(read('overview','&range=custom&from=2020-01-01&to=2020-03-31'),{code:'range_too_large'});
+  await assert.rejects(read('overview','&range=custom&from=2020-01-01&to=2026-01-01'),{code:'range_too_large'});
+  assert.equal((await read('overview','&range=custom&from=2020-01-01&to=2020-01-01')).period.from,'2019-12-31T16:00:00.000Z');
+  for(const end of ['2019-12-31','2020-02-30','invalid'])
    await assert.rejects(read('overview','&range=custom&from=2020-01-01&to='+end),{code:'invalid_range'});
  });
  await t.test('business dashboard excludes seeded events, accounts and global snapshots before aggregation',async()=>{

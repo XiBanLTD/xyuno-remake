@@ -78,6 +78,14 @@ export async function recordUsage(repository: DashboardRepository, event: UsageE
         // Telemetry must never change the business response or make a request fail.
     }
 }
+/** Version of the heat formula; bump when weights, decay or normalization change. */
+export const HEAT_VERSION = 1;
+const WORK_LIST_LIMIT = 500;
+const MAX_CUSTOM_DAYS = 90, DAY_MS = 86400000, DAY_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+const shanghaiDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' });
+const dayText = (date: Date) => shanghaiDay.format(date);
+/** Start of the current Shanghai natural day. */
+const shanghaiToday = (now = new Date()) => new Date(dayText(now) + 'T00:00:00+08:00');
 export function dashboardRange(query: DashboardQuery): DashboardRange {
     const value = query['range'] || '24h';
     const now = Date.now();
@@ -86,10 +94,15 @@ export function dashboardRange(query: DashboardQuery): DashboardRange {
         return { value, from: new Date(now - hours * 3600000), to: new Date(now) };
     }
     requireValue(value === 'custom', 'invalid_range', '时间范围无效。');
-    const from = new Date(query['from'] || '');
-    const to = new Date(query['to'] || '');
-    requireValue(Number.isFinite(from.getTime()) && Number.isFinite(to.getTime()) && to > from, 'invalid_range', '自定义时间范围无效。');
-    requireValue(to.getTime() - from.getTime() <= 92 * 86400000, 'range_too_large', '自定义时间范围最多92天。');
+    const fromText = query['from'] || '', toText = query['to'] || '';
+    // Dates are Shanghai natural days with an inclusive end; instants (older links, comparison windows) stay as given.
+    const days = DAY_ONLY.test(fromText) && DAY_ONLY.test(toText);
+    const from = new Date(days ? fromText + 'T00:00:00+08:00' : fromText);
+    const to = new Date(days ? toText + 'T00:00:00+08:00' : toText);
+    if (days) to.setTime(to.getTime() + DAY_MS);
+    requireValue(Number.isFinite(from.getTime()) && Number.isFinite(to.getTime()) && to > from && (!days || dayText(from) === fromText && dayText(new Date(+to - DAY_MS)) === toText),
+        'invalid_range', '自定义时间范围无效。');
+    requireValue(to.getTime() - from.getTime() <= MAX_CUSTOM_DAYS * DAY_MS, 'range_too_large', '自定义时间范围最多' + MAX_CUSTOM_DAYS + '天。');
     return { value, from, to };
 }
 function dashboardFilters(query: DashboardQuery, scope: string | null): DashboardFilters {
@@ -130,16 +143,19 @@ async function onlineSeries(repository: DashboardRepository, scope: string | nul
 async function workRows(repository: DashboardRepository, scope: string | null, r: DashboardRange, query: DashboardQuery) {
     const f = dashboardFilters(query, scope);
     const status = query['moderation_status'] || 'approved';
+    // Heat ranks every work in the filtered range, not a candidate subset (heat_version 1).
     const rows = (await repository.workRows(f, status, r.from, r.to)).rows;
-    const normalize = (key: 'conversation_turns' | 'likes' | 'collections', row: WorkMetricRow) => {
-        const values = rows.map(x => Number(x[key] || 0)).sort((a, b) => a - b);
+    const keys = ['conversation_turns', 'likes', 'collections'] as const;
+    const sorted = Object.fromEntries(keys.map(key => [key, rows.map(x => Number(x[key] || 0)).sort((a, b) => a - b)])) as Record<typeof keys[number], number[]>;
+    const normalize = (key: typeof keys[number], row: WorkMetricRow) => {
+        const values = sorted[key];
         if (values.length <= 1)
             return values.length ? 1 : 0;
+        // Share of works whose value does not exceed this one (upper bound by binary search).
         const value = Number(row[key] || 0);
-        let index = 0;
-        while (index < values.length && values[index] <= value)
-            index++;
-        return index / values.length;
+        let low = 0, high = values.length;
+        while (low < high) { const mid = (low + high) >> 1; if (values[mid] <= value) low = mid + 1; else high = mid; }
+        return low / values.length;
     };
     return rows.map(row => {
         const age = Math.max(0, (Date.now() - new Date(row.published_at || Date.now()).getTime()) / 86400000);
@@ -165,9 +181,11 @@ async function enrichWorkRows(repository: DashboardRepository, rows: HeatedWork[
 }
 async function overview(repository: DashboardRepository, scope: string | null, r: DashboardRange, query: DashboardQuery) {
     const online = await onlineSeries(repository, scope, r);
+    // Under 24h, user metrics cover today (Shanghai natural day) rather than a rolling window.
+    const userPeriod = r.value === '24h' ? { from: shanghaiToday(new Date(r.to)), to: r.to } : r;
     const [active, users, usage, durations, features, works, funnel, alerts, retention] = await Promise.all([
         repository.onlineAggregates([scope, r.from, r.to]),
-        repository.userAggregates([scope, r.from, r.to]),
+        repository.userAggregates([scope, userPeriod.from, userPeriod.to]),
         repository.usageAggregates([scope, r.from, r.to]),
         repository.durationAggregates([scope, r.from, r.to]),
         repository.topFeatures([scope, r.from, r.to]),
@@ -177,13 +195,13 @@ async function overview(repository: DashboardRepository, scope: string | null, r
         repository.retention([scope, r.from, r.to]),
     ]);
     const a = active.rows[0] || {}, u = users.rows[0] || {}, q = usage.rows[0] || {}, d = durations.rows[0] || {}, fn = funnel.rows[0] || {}, rt = retention.rows[0] || {};
-    const enrichedWorks = await enrichWorkRows(repository, works, scope);
-    const topWorks = enrichedWorks.sort((x, y) => y.heat - x.heat).slice(0, 10);
+    const topWorks = await enrichWorkRows(repository, [...works].sort((x, y) => y.heat - x.heat || x.id.localeCompare(y.id)).slice(0, 10), scope);
     return {
-        range: r.value, refreshed_at: new Date().toISOString(), freshness: 'near_realtime',
+        range: r.value, refreshed_at: new Date().toISOString(), freshness: 'near_realtime', heat_version: HEAT_VERSION,
         period: { from: r.from.toISOString(), to: r.to.toISOString() },
+        user_period: { from: userPeriod.from.toISOString(), to: userPeriod.to.toISOString(), today: r.value === '24h' },
         kpi_samples: { d1_retention: Number(rt.registered || 0), api_success_rate: Number(q.calls || 0) },
-        kpis: { feature_calls: Number(q.calls || 0), online: online.at(-1)?.logged_in_count || 0, online_peak: Number(a.online_peak || 0), average_online_minutes: Number(d.total_ms || 0) / 60000, dau: Number(u.dau || 0), new_users: Number(u.new_users || 0), d1_retention: Number(rt.registered || 0) ? Number(rt.retained || 0) / Number(rt.registered) : 0, active_works: enrichedWorks.filter(x => x.conversation_turns > 0).length, api_success_rate: q.calls ? Number(q.successes || 0) / Number(q.calls) : 1 },
+        kpis: { feature_calls: Number(q.calls || 0), online: online.at(-1)?.logged_in_count || 0, online_peak: Number(a.online_peak || 0), average_online_minutes: Number(d.total_ms || 0) / 60000, dau: Number(u.dau || 0), new_users: Number(u.new_users || 0), d1_retention: Number(rt.registered || 0) ? Number(rt.retained || 0) / Number(rt.registered) : 0, active_works: works.filter(x => x.conversation_turns > 0).length, api_success_rate: q.calls ? Number(q.successes || 0) / Number(q.calls) : 1 },
         online_series: online, duration_buckets: [{ label: '0–1分钟', value: Number(d.zero_one || 0) }, { label: '1–5分钟', value: Number(d.one_five || 0) }, { label: '5–15分钟', value: Number(d.five_fifteen || 0) }, { label: '15分钟以上', value: Number(d.over_fifteen || 0) }],
         feature_top: features.rows.map(x => ({ ...x, label: featureNames[x.feature] || x.feature })), works_top: topWorks,
         ...relatedRankings(works),
@@ -276,7 +294,7 @@ export async function calculateDashboard(repository: DashboardRepository, {scope
     if (view === 'users')
         return users(repository, scope, r);
     if (view === 'works' || view === 'push') {
-        const rows = await enrichWorkRows(repository, await workRows(repository, scope, r, query), scope);
+        const rows = await workRows(repository, scope, r, query);
         if (view === 'push') {
             const audits = (await repository.recentWeightAudits([scope])).rows;
             const [field,direction] = (query.sort || 'heat:desc').split(':') as ['name'|'published_at'|'heat'|'conversation_turns'|'likes'|'collections'|'multiplier','asc'|'desc'];
@@ -291,9 +309,12 @@ export async function calculateDashboard(repository: DashboardRepository, {scope
             const page = Math.max(1, Math.min(100000, Number.parseInt(query['push_page'] || '1', 10) || 1));
             const pageSize = Number(query.push_limit || 20);
             const start = (page - 1) * pageSize;
-            return { range: r.value, refreshed_at: new Date().toISOString(), works: sorted.slice(start, start + pageSize), push_page: page, push_page_size: pageSize, push_total: sorted.length, push_has_more: start + pageSize < sorted.length, can_write: true, audits };
+            const pageRows = await enrichWorkRows(repository, sorted.slice(start, start + pageSize), scope);
+            return { range: r.value, refreshed_at: new Date().toISOString(), heat_version: HEAT_VERSION, works: pageRows, push_page: page, push_page_size: pageSize, push_total: sorted.length, push_has_more: start + pageSize < sorted.length, can_write: true, audits };
         }
-        return { range: r.value, refreshed_at: new Date().toISOString(), works: rows.sort((a, b) => b.heat - a.heat) };
+        // The list keeps its previous size bound, now taken from the top of the global ranking.
+        const top = rows.sort((a, b) => b.heat - a.heat || a.id.localeCompare(b.id)).slice(0, WORK_LIST_LIMIT);
+        return { range: r.value, refreshed_at: new Date().toISOString(), heat_version: HEAT_VERSION, works: await enrichWorkRows(repository, top, scope) };
     }
     requireValue(false, 'invalid_view', '数据看板页面不存在。', 'missing');
 }

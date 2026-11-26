@@ -96,7 +96,7 @@ export class PgDashboardRepository implements DashboardRepository {
     LEFT JOIN LATERAL (SELECT count(*)::integer AS collections FROM product_collections WHERE publication_id=p.id) k ON true
     LEFT JOIN publication_push_weights x ON x.publication_id=p.id AND (x.expires_at IS NULL OR x.expires_at>now())
     WHERE ${f.where} AND (p.visibility IN ('public','unlisted') OR p.moderation_status='taken_down') AND p.moderation_status=$${statusParam}
-    ORDER BY p.id LIMIT 500`, [...f.values, from, to]));
+    ORDER BY p.id`, [...f.values, from, to]));
     }
     workSources(values: [
         ids: string[],
@@ -117,7 +117,7 @@ export class PgDashboardRepository implements DashboardRepository {
             dau: number;
             active_accounts: number;
         }>(statement(`SELECT (SELECT count(*) FROM accounts WHERE ${dashboardTenant('tenant_id')} AND created_at BETWEEN $2 AND $3)::integer AS new_users,
-      (SELECT count(DISTINCT d.account_id) FROM account_activity_days d JOIN accounts aa ON aa.id=d.account_id WHERE ${dashboardTenant('aa.tenant_id')} AND d.day BETWEEN $2::date AND $3::date)::integer AS dau,
+      (SELECT count(DISTINCT d.account_id) FROM account_activity_days d JOIN accounts aa ON aa.id=d.account_id WHERE ${dashboardTenant('aa.tenant_id')} AND d.day BETWEEN ($2::timestamptz AT TIME ZONE 'Asia/Shanghai')::date AND (($3::timestamptz - interval '1 microsecond') AT TIME ZONE 'Asia/Shanghai')::date)::integer AS dau,
       (SELECT count(*) FROM accounts WHERE ${dashboardTenant('tenant_id')} AND product_status='active')::integer AS active_accounts`, values));
     }
     usageAggregates(values: RangeArgs) {

@@ -3,7 +3,7 @@ import { type TableSort } from "@xinyuzhou/admin-ui";
 import { useReportSort, sortReport } from "./report-sort";
 import { defaultTablePageSize, FilterField } from "@xinyuzhou/admin-ui";
 import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { WorksCharts } from "./works-charts";
 import { useOverviewComparison } from "./overview-comparison";
 import { Button } from "@/components/ui/button";
@@ -28,6 +28,26 @@ const views: [string, string][] = [
   ["users", "用户"],
   ["push", "推流"],
 ];
+const MAX_CUSTOM_DAYS = 90;
+const shanghaiDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" });
+/** Shanghai date of a query value; older links carrying instants map to their Shanghai day. */
+function customDay(value?: string) {
+  if (!value) return "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const instant = new Date(value);
+  return Number.isFinite(+instant) ? shanghaiDay.format(instant) : "";
+}
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / 86400000);
+function shiftDay(day: string, days: number) {
+  return new Date(Date.parse(day + "T00:00:00Z") + days * 86400000).toISOString().slice(0, 10);
+}
+/** The other end bounds each picker so the span never exceeds the limit; no date after today. */
+function customLimits(field: string, from: string, to: string) {
+  const today = shanghaiDay.format(new Date());
+  if (field === "from") return { max: to || today, ...(to ? { min: shiftDay(to, 1 - MAX_CUSTOM_DAYS) } : {}) };
+  const latest = from ? shiftDay(from, MAX_CUSTOM_DAYS - 1) : today;
+  return { max: latest < today ? latest : today, ...(from ? { min: from } : {}) };
+}
 export function Analytics() {
   const { token } = useAdmin();
   const [query, setQuery] = useQuery();
@@ -81,19 +101,15 @@ export function Analytics() {
     if (query[k]) params.set(k, query[k]);
   let validation = "";
   if (range === "custom") {
-    const from = new Date(query.from || ""),
-      to = new Date(query.to || "");
-    if (
-      !Number.isFinite(+from) ||
-      !Number.isFinite(+to) ||
-      +to <= +from
-    )
-      validation = "请选择有效的起止时间，结束时间须晚于开始时间。";
-    else if (+to - +from > 92 * 86400000)
-      validation = "自定义时间范围最多 92 天，请缩短起止时间。";
+    // Custom ranges are Shanghai natural days, end inclusive; the server applies the same rule.
+    const from = customDay(query.from), to = customDay(query.to);
+    if (!from || !to || to < from)
+      validation = "请选择有效的起止日期，结束日期不能早于开始日期。";
+    else if (daysBetween(from, to) + 1 > MAX_CUSTOM_DAYS)
+      validation = `自定义时间范围最多 ${MAX_CUSTOM_DAYS} 天，请缩短起止日期。`;
     else {
-      params.set("from", from.toISOString());
-      params.set("to", to.toISOString());
+      params.set("from", from);
+      params.set("to", to);
     }
   }
   const key = params.toString();
@@ -248,7 +264,12 @@ export function Analytics() {
                   onChange={value => setDraft({ ...draft, [k]: value })}
                 />
               ) : k === "from" || k === "to" ? (
-                <DatePicker withTime key={k} label={k === "from" ? "开始时间" : "结束时间"} value={v} onChange={value => setDraft({ ...draft, [k]: value })} />
+                <Fragment key={k}>
+                  <DatePicker label={k === "from" ? "开始日期" : "结束日期"} value={customDay(v)}
+                    {...customLimits(k, customDay(draft.from), customDay(draft.to))}
+                    onChange={value => setDraft({ ...draft, [k]: value })} />
+                  {k === "to" && <p className="self-center text-xs text-muted-foreground">按北京时间自然日统计，含结束日，最多 {MAX_CUSTOM_DAYS} 天。</p>}
+                </Fragment>
               ) : (
                 <FilterField key={k} label={{ tenant_id: "租户", tag: "标签", author: "作者 / 账号 ID", push_q: "搜索作品" }[k]!}>
                   <Input

@@ -150,13 +150,18 @@ export function DashboardIndicators({view, data, comparison}: {view: string; dat
   const onlineCard = snapshotCard(samples, "logged_in_count", "最近采样在线", "人");
   onlineCard[4] = <MetricSparkline label="最近采样在线" series={{kind:"snapshots", rows:samples, field:"logged_in_count"}} />;
   const cards: MetricCard[] = [onlineCard];
-  for (const [key, label, unit] of periodFields) {
+  // Under 24h the server counts users for today (Shanghai day); a rolling previous window is not comparable.
+  const today = object(data.user_period).today === true;
+  for (const [key, periodLabel, unit] of periodFields) {
+    const todayMetric = today && (key === "dau" || key === "new_users");
+    const label = todayMetric ? "今日" + (key === "dau" ? "活跃用户" : "新增用户") : periodLabel;
     const value = metricValue(data, key);
     const isRate = key === "d1_retention";
     const format = isRate ? percent : count;
-    const previous = comparison.data && metricValue(comparison.data, key);
+    const previous = todayMetric ? null : comparison.data && metricValue(comparison.data, key);
     let note: ReactNode, detail: string | undefined;
-    if (value == null) note = "本期无可比样本";
+    if (todayMetric) note = value == null ? "今日暂无数据" : "北京时间今日 0 点起";
+    else if (value == null) note = "本期无可比样本";
     else if (comparison.loading) note = <DeferredLoading>正在读取前一期…</DeferredLoading>;
     else if (comparison.error) {
       note = "环比暂不可用";
