@@ -16,7 +16,13 @@ const prompt = { id: 'p1', name: '测试方案', purpose: '', tags: [], visibili
 let root: Root, host: HTMLElement;
 beforeEach(() => { (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true; host = document.createElement('div'); document.body.append(host); root = createRoot(host); mode.preview = false; mode.role = 'superadmin'; mode.actorId = 'root'; mode.tenantId = null; mode.permissions = []; mode.capabilities = []; sessionStorage.clear(); request.mockReset(); });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
-async function click(text: string) { const button = [...document.querySelectorAll('button')].find(b => b.textContent === text); expect(button).toBeDefined(); await act(async () => button!.click()); }
+async function more() { const trigger = [...host.querySelectorAll('button')].find(b => b.textContent === '更多')!; await act(async () => trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))); }
+async function click(text: string) {
+ let target = [...document.querySelectorAll<HTMLElement>('button, [role="menuitem"]')].find(b => b.textContent === text || b.getAttribute('aria-label') === text);
+ if (!target && ['方案信息', '归档方案', '恢复方案', '复制为我的方案'].includes(text)) { await more(); target = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(b => b.textContent === text || b.getAttribute('aria-label') === text); }
+ expect(target).toBeDefined();
+ await act(async () => { if (target!.getAttribute('role') === 'tab') target!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); else target!.click(); });
+}
 function setInput(element: HTMLInputElement | HTMLTextAreaElement, value: string) { const proto = element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(element, value); element.dispatchEvent(new Event('input', { bubbles: true })); }
 async function open() { await act(async () => root.render(<PromptsPage />)); await click('进入编辑'); }
 function serve() { request.mockImplementation(async (path: string) => { if (path.startsWith('product/prompts?')) return { items: [prompt], total: 1 }; if (path === 'product/prompts/p1') return prompt; if (path.endsWith('/versions')) return { items: [] }; throw new Error('未预期请求 ' + path); }); }
@@ -57,7 +63,7 @@ it('keeps raw tag separators editable and discards metadata through the shared c
 it('offers restore after archiving makes the prompt read only', async () => {
  serve(); await open(); request.mockResolvedValueOnce({ ...prompt, archived: true, editable: false, revision: 2 });
  await click('归档方案'); await click('确认归档'); expect(host.textContent).toContain('方案已归档');
- expect([...host.querySelectorAll('button')].find(b => b.textContent === '恢复方案')?.disabled).toBe(false);
+ await more(); expect([...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent === '恢复方案')?.getAttribute('aria-disabled')).not.toBe('true');
 });
 
 it('uses the business tenant rather than actor ID for an administrator restoring an archived scheme', async () => {
@@ -66,7 +72,7 @@ it('uses the business tenant rather than actor ID for an administrator restoring
  request.mockImplementation(async (path: string) => path.startsWith('product/prompts?') ? { items: [archived], total: 1 } : archived);
  await act(async () => root.render(<PromptsPage />)); await click('查看方案');
  expect(host.textContent).toContain('租户：tenant-a');
- expect([...host.querySelectorAll('button')].find(b => b.textContent === '恢复方案')?.disabled).toBe(false);
+ await more(); expect([...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent === '恢复方案')?.getAttribute('aria-disabled')).not.toBe('true');
 });
 
 it.each(['admin', 'dealer'])('does not request schemes for a %s without a valid tenant', async role => {
@@ -114,7 +120,7 @@ it('does not become dirty after publishing a JSONB-reordered variable snapshot',
  });
  await open(); expect(host.textContent).toContain('平台方案 · 发布范围：私有');
  await click('保存新版本'); await click('确认保存新版本');
- expect(host.textContent).toContain('草稿已保存'); expect(host.textContent).not.toContain('有未保存修改');
+ await click('编辑当前草稿'); expect(host.textContent).toContain('草稿已保存'); expect(host.textContent).not.toContain('有未保存修改');
  expect([...host.querySelectorAll('button')].find(b => b.textContent === '保存草稿')?.disabled).toBe(true);
  await click('编辑当前草稿'); expect(host.textContent).not.toContain('有未保存修改'); await click('版本历史'); await click('v1 · ' + [...host.querySelectorAll('button')].find(b => b.textContent?.startsWith('v1 · '))!.textContent!.slice(5));
  await click('版本差异'); expect(host.textContent).toContain('内容相同。'); expect(host.textContent).not.toContain('变量定义有变化');

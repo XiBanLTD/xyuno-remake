@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { SelectControl } from '@xinyuzhou/admin-ui';
 import { Button } from '@/components/ui/button';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -10,7 +11,7 @@ import { moveSection, newSection, newVariable, parseExample, type PromptContent,
 const sources = { admin: '管理员配置', user_profile: '用户资料', user_input: '用户本次输入' };
 const types = { text: '文本', long_text: '长文本', number: '数字', boolean: '布尔值', text_list: '文本列表' };
 export type SampleValues = Partial<Record<PromptVariable['source'], Record<string, unknown>>>;
-export function PromptPreview({ content, values, onValues, published, download }: {
+export function PromptPreview({ content, values, onValues, download }: {
   content: PromptContent; values: SampleValues; onValues: (values: SampleValues) => void;
   published?: boolean; download?: (format: 'markdown' | 'xml', mode: 'template' | 'filled') => void;
 }) {
@@ -21,9 +22,8 @@ export function PromptPreview({ content, values, onValues, published, download }
   const rendered = useMemo(() => renderPrompt(content, { format, mode, values }), [content, format, mode, values]);
   const invalid = rendered.issues.some(i => i.severity === 'error') || (mode === 'filled' && Object.values(errors).some(Boolean));
   return <div className="prompt-preview grid min-w-0 content-start gap-3">
-    <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-medium">临时示例与源码预览</h3><Button size="sm" variant="outline" onClick={() => { onValues({}); setRaw({}); setErrors({}); }}>清空示例值</Button></div>
-    <p className="text-xs text-muted-foreground">示例仅供当前预览，不保存为正式变量值。列表使用 JSON 数组，数字和布尔值使用 JSON 值。</p>
-    <details><summary className="cursor-pointer text-sm">填写示例变量（{content.variables.length}）</summary><div className="mt-3 grid gap-3">
+    <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-medium">提示词预览</h3><Button size="sm" variant="outline" onClick={() => { onValues({}); setRaw({}); setErrors({}); }}>清空示例值</Button></div>
+    <details><summary className="cursor-pointer text-sm">示例变量（{content.variables.length}）</summary><p className="mt-2 text-xs text-muted-foreground">仅用于预览。列表使用 JSON 数组，数字和布尔值使用 JSON 值。</p><div className="mt-3 grid gap-3">
       {content.variables.map(v => <label key={v.id} className="grid gap-1 text-sm"><span>{v.label || v.name || '未命名变量'} · {sources[v.source]} · {types[v.type]}{v.required ? '（必填）' : ''}</span>
         <Textarea aria-label={`示例 ${v.name}`} rows={2} value={raw[v.id] ?? ''} placeholder={v.defaultValue === undefined ? '未提供示例，使用默认值' : `默认值：${JSON.stringify(v.defaultValue)}`} onChange={e => {
           const next = e.target.value; setRaw(p => ({ ...p, [v.id]: next }));
@@ -33,9 +33,9 @@ export function PromptPreview({ content, values, onValues, published, download }
         }} /><span className="flex items-center gap-2 text-xs text-muted-foreground">{Object.hasOwn(values[v.source] ?? {}, v.name) ? '已提供显式示例' : '未提供示例'}<Button size="sm" variant="link" onClick={e => { e.preventDefault(); const scoped = { ...values[v.source] }; delete scoped[v.name]; onValues({ ...values, [v.source]: scoped }); setRaw(p => ({ ...p, [v.id]: '' })); setErrors(p => ({ ...p, [v.id]: '' })); }}>使用默认值</Button></span>{errors[v.id] && <span role="alert" className="text-destructive">{errors[v.id]}</span>}
       </label>)}
     </div></details>
-    <div className="flex flex-wrap gap-2"><SelectControl aria-label="输出格式" value={format} onValueChange={v => setFormat(v as typeof format)}><option value="markdown">Markdown</option><option value="xml">XML</option></SelectControl>
-      <SelectControl aria-label="预览模式" value={mode} onValueChange={v => setMode(v as typeof mode)}><option value="template">模板（保留变量）</option><option value="filled">填值结果</option></SelectControl></div>
-    <p className="text-xs text-muted-foreground">{rendered.text.length} 字符 · 只显示源码，不执行 HTML。{published ? '下载来自此已发布版本。' : '草稿仅预览，发布版本后可下载。'}</p>
+    <div className="flex flex-wrap gap-2"><SelectControl aria-label="输出格式" className="w-40 min-w-0" value={format} onValueChange={v => setFormat(v as typeof format)}><option value="markdown">Markdown</option><option value="xml">XML</option></SelectControl>
+      <SelectControl aria-label="预览模式" className="w-48 min-w-0" value={mode} onValueChange={v => setMode(v as typeof mode)}><option value="template">模板（保留变量）</option><option value="filled">填值结果</option></SelectControl></div>
+
     <pre tabIndex={0} aria-label="提示词源码预览" className="max-h-[32rem] min-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-muted/40 p-3 text-xs">{rendered.text}</pre>
     {rendered.issues.length > 0 && <ul className="grid gap-1 text-xs" aria-label="预览校验">{rendered.issues.map((i, n) => <li key={n} className={i.severity === 'error' ? 'text-destructive' : 'text-muted-foreground'}>{i.path}：{i.message}</li>)}</ul>}
     {download && <Button variant="outline" disabled={invalid} onClick={() => download(format, mode)}>下载{mode === 'template' ? '模板文件' : '示例填值文件'}</Button>}
@@ -58,19 +58,19 @@ export function ContentEditor({ content, onChange, readOnly, values, onValues }:
   }
   function locate(id: string, offset?: number) { setSelected(id); setTab('sections'); requestAnimationFrame(() => { body.current?.focus(); if (offset !== undefined) body.current?.setSelectionRange(offset, offset); }); }
   return <div className="grid gap-4">
-    <div role="tablist" aria-label="编辑内容" className="flex flex-wrap gap-2">{[['sections', '段落编辑'], ['variables', '变量定义'], ['config', '配套配置'], ['preview', '完整预览']].map(([id, label]) => <Button key={id} role="tab" aria-selected={tab === id} variant={tab === id ? 'default' : 'outline'} onClick={() => setTab(id)}>{label}</Button>)}</div>
+    <Tabs value={tab} onValueChange={setTab}><TabsList aria-label="编辑内容" className="prompt-tabs">{[['sections', '段落编辑'], ['variables', '变量定义'], ['config', '配套配置'], ['preview', '完整预览']].map(([id, label]) => <TabsTrigger key={id} value={id} className="prompt-tab">{label}</TabsTrigger>)}</TabsList></Tabs>
     {tab === 'sections' && <div className="prompt-columns">
-      <section className="prompt-column prompt-canvas" aria-label="段落编辑与创建">
-        <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-medium">提示词段落</h3><p className="text-xs text-muted-foreground">点击段落编写正文，右侧设置属性。拖动或使用顺序按钮调整位置。</p></div><Button variant="outline" disabled={readOnly} onClick={() => { const section = newSection(); onChange({ ...content, sections: [...content.sections, section] }); setSelected(section.id); }}>添加段落</Button></div>
+      <section className="prompt-canvas" aria-label="段落编辑与创建">
+        <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-medium">提示词段落</h3></div><Button variant="outline" disabled={readOnly} onClick={() => { const section = newSection(); onChange({ ...content, sections: [...content.sections, section] }); setSelected(section.id); }}>添加段落</Button></div>
         <ol className="grid gap-3">{content.sections.map((s, index) => <li key={s.id} draggable={!readOnly && current?.id !== s.id} onDragEnd={() => setDragged('')} onDragStart={e => { setDragged(s.id); e.dataTransfer.setData('text/plain', s.id); }} onDragOver={e => { if (!readOnly) e.preventDefault(); }} onDrop={e => { e.preventDefault(); if (!readOnly && dragged) onChange(moveSection(content, dragged, index)); setDragged(''); }} className={`prompt-section ${current?.id === s.id ? 'prompt-section-selected' : ''}`} onClick={() => setSelected(s.id)}>
           <div className="flex flex-wrap items-center justify-between gap-2"><button type="button" aria-label={`编辑段落 ${s.title || '未命名段落'}`} aria-pressed={current?.id === s.id} className="min-w-0 flex-1 break-words text-start text-sm font-medium focus-visible:outline-2" onClick={() => setSelected(s.id)}>{index + 1}. {s.title || '未命名段落'}{!s.enabled && '（停用）'}</button><div className="flex shrink-0 gap-1"><Button size="sm" variant="ghost" disabled={readOnly || index === 0} aria-label={`上移 ${s.title}`} onClick={e => { e.stopPropagation(); onChange(moveSection(content, s.id, index - 1)); }}>上移</Button><Button size="sm" variant="ghost" disabled={readOnly || index === content.sections.length - 1} aria-label={`下移 ${s.title}`} onClick={e => { e.stopPropagation(); onChange(moveSection(content, s.id, index + 1)); }}>下移</Button></div></div>
           {current?.id === s.id && <fieldset disabled={readOnly} className="mt-3 grid min-w-0 gap-2"><label className="grid gap-1 text-sm">正文<Textarea ref={body} className="min-h-64 font-mono text-sm" value={s.body} onChange={e => updateSection({ body: e.target.value })} /></label><SelectControl aria-label="插入已声明变量" value="" onValueChange={insertVariable}><option value="">插入变量…</option>{content.variables.filter(v => v.name).map(v => <option key={v.id} value={v.name}>{v.label || v.name} · {v.name}</option>)}</SelectControl></fieldset>}
-          <div className="prompt-section-preview"><p className="mb-2 text-xs text-muted-foreground">段落预览 · Markdown 源码{!s.enabled && ' · 当前停用，不参与输出'}</p><pre aria-label={`段落预览 ${s.title}`} className="whitespace-pre-wrap break-words text-sm">{renderPrompt({ ...content, sections: [{ ...s, enabled: true }] }, { format: 'markdown', mode: 'template' }).text || '尚未填写正文'}</pre></div>
+          <div className="prompt-section-preview"><p className="mb-2 text-xs text-muted-foreground">预览{!s.enabled && ' · 当前停用，不参与输出'}</p><pre aria-label={`段落预览 ${s.title}`} className="whitespace-pre-wrap break-words text-sm">{renderPrompt({ ...content, sections: [{ ...s, enabled: true }] }, { format: 'markdown', mode: 'template' }).text || '尚未填写正文'}</pre></div>
         </li>)}</ol>{!content.sections.length && <p className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">添加第一个段落，开始编写提示词。</p>}
       </section>
-      <aside className="prompt-column prompt-properties" aria-label="段落属性"><h3 className="font-medium">段落属性</h3>
+      <aside className="prompt-properties" aria-label="段落属性"><h3 className="font-medium">段落属性</h3>
         {current ? <fieldset disabled={readOnly} className="grid min-w-0 gap-4">
-          <p className="text-xs text-muted-foreground">正在编辑第 {content.sections.findIndex(s => s.id === current.id) + 1} 段</p>
+
           <label className="grid gap-1 text-sm">段落标题<Input value={current.title} onChange={e => updateSection({ title: e.target.value })} /></label>
           <label className="flex items-center gap-2 text-sm"><Checkbox checked={current.enabled} onCheckedChange={v => updateSection({ enabled: v === true })} />启用段落</label>
           <label className="flex items-center gap-2 text-sm"><Checkbox checked={current.includeTitle} onCheckedChange={v => updateSection({ includeTitle: v === true })} />输出标题</label>
@@ -82,7 +82,7 @@ export function ContentEditor({ content, onChange, readOnly, values, onValues }:
     {tab === 'preview' && <div className="prompt-column"><PromptPreview content={content} values={values} onValues={onValues} /></div>}
     {tab === 'variables' && <div className="grid gap-4"><Button className="justify-self-start" variant="outline" disabled={readOnly} onClick={() => onChange({ ...content, variables: [...content.variables, newVariable()] })}>新增变量</Button>{content.variables.map(v => <VariableEditor key={v.id} variable={v} readOnly={readOnly} update={patch => onChange({ ...content, variables: content.variables.map(n => n.id === v.id ? { ...n, ...patch } : n) })} remove={() => onChange({ ...content, variables: content.variables.filter(n => n.id !== v.id) })} references={content.sections.filter(s => s.body.includes(`{{${v.name}}}`))} locate={locate} />)}</div>}
     {tab === 'config' && <div className="admin-form grid gap-4"><label className="admin-form-field"><span>配套 JSON 配置<span className="block text-xs text-muted-foreground">只接受对象，不执行、不下发，不支持变量替换。</span></span><Textarea className="min-h-80 font-mono" readOnly={readOnly} value={content.configText} onChange={e => onChange({ ...content, configText: e.target.value })} /></label><details><summary>只读配置预览</summary><pre className="overflow-auto whitespace-pre-wrap rounded-md bg-muted p-3 text-xs">{prettyJSON(content.configText)}</pre></details></div>}
-    <div className="rounded-md border p-3 text-sm"><h3 className="font-medium">草稿校验（{issues.length}）</h3><p className="text-xs text-muted-foreground">未完成内容可保存为草稿；错误须在发布前修正。</p>{issues.length ? <ul className="mt-2 grid gap-1">{issues.map((i, index) => <li key={index} className={i.severity === 'error' ? 'text-destructive' : 'text-muted-foreground'}>{i.path}：{i.message}{(() => { const match = /^sections\.(\d+)\.body(?::(\d+))?/.exec(i.path); const section = match && content.sections[Number(match[1])]; return section ? <Button size="sm" variant="link" onClick={() => locate(section.id, match?.[2] ? Number(match[2]) : undefined)}>定位段落</Button> : null; })()}</li>)}</ul> : <p className="mt-2">未发现问题。</p>}</div>
+    <div className="text-sm">{issues.length > 0 && <h3 className="font-medium">校验问题（{issues.length}）</h3>}{issues.length ? <ul className="mt-2 grid gap-1">{issues.map((i, index) => <li key={index} className={i.severity === 'error' ? 'text-destructive' : 'text-muted-foreground'}>{i.path}：{i.message}{(() => { const match = /^sections\.(\d+)\.body(?::(\d+))?/.exec(i.path); const section = match && content.sections[Number(match[1])]; return section ? <Button size="sm" variant="link" onClick={() => locate(section.id, match?.[2] ? Number(match[2]) : undefined)}>定位段落</Button> : null; })()}</li>)}</ul> : null}</div>
   </div>;
 }
 function prettyJSON(text: string) { try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return 'JSON 格式无效，请修正后查看。'; } }
