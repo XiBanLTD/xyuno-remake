@@ -63,6 +63,11 @@ export interface WorkloadDetailExtras {
     holding:{id:string;source:WorkflowSource;display_title:string|null;assigned_at:string|null}[];
     recent:{order_id:string;title:string|null;event:string;at:string;conclusion:string|null}[];
 }
+/** The review outcome of one case round as Client may read it back; reviewer identities stay in Business. */
+export interface CaseResultRow {
+    domain:string; case_id:string; attempt_id:string; case_status:string; submitted_at:string;
+    order_id:string|null; state:string|null; conclusion:string|null; action:string|null; reason:string|null; decided_at:string|null;
+}
 export interface WorkflowStore {
     transaction<T>(fn:(tx:WorkflowTransaction)=>Promise<T>):Promise<T>;
     supportCandidateTenants(tenants:string[],actor:string):Promise<string[]>;
@@ -76,4 +81,5 @@ export interface WorkflowStore {
     summary(tenant:string|null,viewer:string|null,actor:string):Promise<{source:WorkflowSource;team:number;mine:number;available:number;unassigned:number;exception:number}[]>;
     order(id:string,tenant:string|null):Promise<WorkOrder|undefined>;
     finish(id:string,state:'failed'|'unknown'|'completed',message:string|null,result:unknown):Promise<void>;
+    caseResult(domain:string,caseId:string,attemptId:string|null):Promise<CaseResultRow|undefined>;
 }

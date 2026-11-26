@@ -113,6 +113,11 @@ test('both directions use real mTLS, candidate isolation, activation fencing, in
       const entities=await jsonRequest(http,{host:'127.0.0.1',port:ports[src][direction],path:'/internal/v1/ingest/entities',method:'POST',headers:requestHeaders},{items:[]})
       assert.deepEqual(entities,{received:true});assert.equal(businessCalls.at(-1).url,'/internal/v1/ingest/entities')
       await assert.rejects(jsonRequest(http,{host:'127.0.0.1',port:ports[src][direction],path:'/internal/v1/ingest/events',method:'POST',headers:requestHeaders},{}),/404/)
+      // Client may read a case's review outcome back; only GET on that path is open.
+      const outcome=await jsonRequest(http,{host:'127.0.0.1',port:ports[src][direction],path:'/internal/v1/case-results/review/case-1?attempt_id=a1',method:'GET',headers:requestHeaders})
+      assert.deepEqual(outcome,{received:true});assert.equal(businessCalls.at(-1).url,'/internal/v1/case-results/review/case-1?attempt_id=a1')
+      await assert.rejects(jsonRequest(http,{host:'127.0.0.1',port:ports[src][direction],path:'/internal/v1/case-results/review/case-1',method:'POST',headers:requestHeaders},{}),/404/)
+      await assert.rejects(jsonRequest(http,{host:'127.0.0.1',port:ports[src][direction],path:'/internal/v1/case-results/review',method:'GET',headers:requestHeaders}),/404/)
     }
     const target=p.peers[0]
     const wire={method:'POST',path:apiPath,headers:requestHeaders}
@@ -196,5 +201,6 @@ test('both directions use real mTLS, candidate isolation, activation fencing, in
   const delayed=await afterCrash.execute(lost)
   assert.equal(delayed.outcome,'unknown')
   assert.ok(delayed.sequence < checked.sequence)
-  assert.equal(businessCalls.length,5)
+  // Five forwarded calls plus the allowed case-results read; rejected paths never reach Business.
+  assert.equal(businessCalls.length,6)
 })

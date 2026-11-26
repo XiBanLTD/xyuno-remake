@@ -105,6 +105,19 @@ function commandFor(order:WorkOrder,a:Principal,b:JsonObject){
 }
 export class WorkflowService {
     constructor(private readonly store:WorkflowStore,private readonly enrich:EnrichCases){}
+    /** Read-only review outcome for Client; Client still receives decisions through the order's command. */
+    async caseResult(domain:string,caseId:string,attemptId?:string){
+        requireValue(['review','creator','report','support','credit_grant'].includes(domain),'invalid_domain','案卷类型无效。');
+        const id=text(caseId,'case_id',512,true),attempt=attemptId===undefined?null:text(attemptId,'attempt_id',512,true);
+        const row=await this.store.caseResult(domain,id,attempt);
+        requireValue(row,'case_not_found','案卷不存在。','missing');
+        const decided=row.order_id!==null && row.conclusion!==null;
+        return {domain:row.domain,case_id:row.case_id,attempt_id:row.attempt_id,case_status:row.case_status,submitted_at:row.submitted_at,
+            work_order:row.order_id===null?null:{id:row.order_id,state:row.state,conclusion:row.conclusion,action:row.action,
+                reason:row.reason,decided_at:row.decided_at},
+            // Confirmed means the decision was applied to Client; unknown or failed rounds must not be shown as final.
+            result_confirmed:decided && row.state==='completed'};
+    }
     private creditReceipt(o:WorkOrder){
         return {account_id:o.account_id,operation_id:o.evidence.operation_id as string,work_order_id:o.id,
             work_order_state:o.state,amount_microcredits:o.evidence.amount_microcredits as number,reason:o.evidence.reason as string};

@@ -82,6 +82,11 @@
 3. **多实例前置条件**：后端约定要求多实例上线前，完成会话吊销、任务取消通知、后台任务归属和连接数预算的设计和验证。其中会话撤销在多台服务器之间是否即时生效，尚未验证。
 4. **后台任务唯一**：在线人数采样、看板刷新、日指标要放在 worker 角色里，同一个库只启动一个 worker。
 5. **计数要带节点 ID**：各服务器内存里的分钟计数、请求缓冲，上报时必须带节点 ID，由 Admin 相加，不能按版本覆盖。
+6. **查询审核结果（可选，2026-11-25 新增）**：审核决定仍由 Admin 通过工单命令推送给 Client，流程不变。Client 需要主动核对时（例如推送超时），可以经通信节点调用 `GET /internal/v1/case-results/{domain}/{case_id}`，可选 `?attempt_id=` 指定轮次，不带时返回最新一轮。鉴权与案卷事件相同。
+   - `domain`：`review`、`creator`、`report`、`support`、`credit_grant`。
+   - 返回 `data`：`domain`、`case_id`、`attempt_id`、`case_status`、`submitted_at`、`work_order`（尚未建单时为 `null`；否则含 `id`、`state`、`conclusion`、`action`、`reason`、`decided_at`）、`result_confirmed`。
+   - 只有 `result_confirmed=true`（工单已完成且有结论）才代表结果已在 Client 生效；`unknown`、`failed`、`executing` 时即使有结论也不能当作最终结果展示。
+   - 不返回审核人身份。案卷不存在 404 `case_not_found`，类型无效 400 `invalid_domain`。通信节点只放行该路径的 GET。
 
 ## 5. 部署与启用
 

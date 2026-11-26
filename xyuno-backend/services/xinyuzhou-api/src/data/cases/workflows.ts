@@ -3,7 +3,7 @@ import {workloadSql,workloadDetailSql} from './workload.js';
 import type {ListSort} from '../../business/list-sort.js';
 import type { PoolClient } from 'pg';
 import type { Database } from '../database.js';
-import type { CreditRequestSnapshot, Workflow, WorkflowSource, WorkflowDomain, WorkflowConfig, SupportOrderLink, WorkOrder, WorkCommand, WorkflowTransaction, WorkflowStore, PersonalWorkbench, WorkloadWindow, WorkloadSnapshot, WorkloadDetailExtras } from '../../business/ports/workflows.js';
+import type { CreditRequestSnapshot, Workflow, WorkflowSource, WorkflowDomain, WorkflowConfig, SupportOrderLink, WorkOrder, WorkCommand, WorkflowTransaction, WorkflowStore, PersonalWorkbench, WorkloadWindow, WorkloadSnapshot, WorkloadDetailExtras, CaseResultRow } from '../../business/ports/workflows.js';
 import type { JsonObject } from '../../business/ports/case-archive.js';
 import { BusinessError } from '../../shared/errors.js';
 const ns='business_archive.';
@@ -183,6 +183,16 @@ export class PgWorkflowStore implements WorkflowStore {
         return (await this.db.query<Workflow>(`SELECT * FROM ${ns}workflows WHERE ($1::text IS NULL OR tenant_id=$1) AND id>$2 ORDER BY id LIMIT $3`,[tenant,cursor,limit])).rows;
     }
     async order(id:string,tenant:string|null){return (await this.db.query<WorkOrder>(readOrder,[id,tenant])).rows[0];}
+    async caseResult(domain:string,caseId:string,attemptId:string|null){
+        // Without an attempt the newest submitted round answers; its order may not exist yet.
+        const {rows:[row]}=await this.db.query<CaseResultRow>(`SELECT f.domain,f.case_id,f.attempt_id,f.status AS case_status,f.submitted_at::text AS submitted_at,
+                o.id AS order_id,o.state,o.conclusion,o.action,o.reason,
+                (SELECT e->>'at' FROM jsonb_array_elements(o.history) WITH ORDINALITY h(e,seq) WHERE e->>'event'='decide' ORDER BY seq DESC LIMIT 1) AS decided_at
+            FROM ${ns}case_files f LEFT JOIN ${ns}work_orders o ON (o.domain,o.case_id,o.attempt_id)=(f.domain,f.case_id,f.attempt_id)
+            WHERE f.domain=$1 AND f.case_id=$2 AND ($3::text IS NULL OR f.attempt_id=$3)
+            ORDER BY f.source_version DESC LIMIT 1`,[domain,caseId,attemptId]);
+        return row;
+    }
     async orders(tenant:string|null,viewer:string|null,domain:string,source:string,queue:string,actor:string,cursor:string,limit:number,order?:ListSort,states='',conclusions=''){
         const filterStart = order ? 9 : 8;
         const facets = `($${filterStart}='' OR o.state=ANY(string_to_array($${filterStart},',')))

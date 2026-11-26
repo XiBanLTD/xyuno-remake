@@ -33,14 +33,29 @@ test('a decision lost before reaching Client stays unknown until its owner recon
  const lose=async id=>{const o=await order(id);intercept=true;
   const result=await product('POST','work-orders/'+o.id+'/decide',{revision:o.revision,conclusion:'approved',age_rating:'general'},{actor:'dealer'});
   assert.equal(intercept,false,'the command was sent and dropped');return result;};
+ const result=async(path,token=f.archivePeer.token)=>{const r=await fetch(f.archiveOrigin+'/internal/v1/case-results/'+path,{headers:{Authorization:'Bearer '+token}});
+  return {status:r.status,body:await r.json()};};
  const a=(await submit('丢失回执')).review_id;
+ const pending=(await result('review/'+a)).body.data;
+ assert.equal(pending.work_order.state,'assigned');assert.equal(pending.work_order.conclusion,null);assert.equal(pending.result_confirmed,false);
  assert.equal((await lose(a)).state,'unknown');assert.deepEqual(await waitStates(a),['unknown']);
+ // Client may read the outcome back, but an unconfirmed decision is never reported as final.
+ const unknown=(await result('review/'+a)).body.data;
+ assert.deepEqual([unknown.work_order.state,unknown.work_order.conclusion,unknown.result_confirmed,unknown.case_status],['unknown','approved',false,'pending']);
+ assert.ok(!JSON.stringify(unknown).includes('tenant-a'),'reviewer identities stay in Business');
  // While the result is unconfirmed, the archive's direct decision route cannot start another decision.
  await f.call('POST','/admin/v1/product/reviews/'+a+'/decision',{status:'approved',age_rating:'general'},
   {actor:'dealer',key:randomUUID(),route:'/admin/v1/product/reviews/:id/decision',status:409,code:'case_decision_pending'});
  let o=await order(a);
  assert.equal((await product('POST','work-orders/'+o.id+'/reconcile',{revision:o.revision},{actor:'dealer'})).state,'completed');
  assert.deepEqual(await waitStates(a),['applied']);
+ const done=(await result('review/'+a)).body.data;
+ assert.deepEqual([done.work_order.state,done.work_order.conclusion,done.result_confirmed,done.case_status],['completed','approved',true,'approved']);
+ assert.ok(Date.parse(done.work_order.decided_at));
+ assert.equal((await result('review/'+a+'?attempt_id='+encodeURIComponent(done.attempt_id))).body.data.attempt_id,done.attempt_id);
+ assert.deepEqual([(await result('review/missing')).status,(await result('review/missing')).body.code],[404,'case_not_found']);
+ assert.deepEqual([(await result('bogus/'+a)).status,(await result('bogus/'+a)).body.code],[400,'invalid_domain']);
+ assert.equal((await result('review/'+a,'x'.repeat(40))).status,401);
  const b=(await submit('路径兼容')).review_id;
  assert.equal((await lose(b)).state,'unknown');assert.deepEqual(await waitStates(b),['unknown']);
  o=await order(b);

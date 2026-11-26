@@ -3,6 +3,7 @@ import { WorkflowService } from '../business/cases/workflows.js';
 import { supportReviewAdmin, supportReviewPath } from '../api/cases/support.js';
 import { creditApplication, creditApplicationPath } from '../api/cases/credit-grants.js';
 import { workflowAdmin,isWorkflowPath } from '../api/cases/workflows.js';
+import { registerCaseResults } from '../api/cases/case-results.js';
 import { reviewerDirectory } from '../infrastructure/auth/workflow-reviewers.js';
 import { PgCaseStore } from '../data/cases/repository.js';
 import { CaseService } from '../business/cases/service.js';
@@ -97,7 +98,7 @@ export function createBusinessAdmin(
         caseListener(token:string) {
             if(!cases || token!==caseArchiveToken) throw Error('Business case archive is not configured');
             return caseListener(token,async event=>{await ensureReady();await cases.receive(event);},
-                app=>registerUserSummaryIngest(app,userSummaries,ensureReady));
+                app=>{registerUserSummaryIngest(app,userSummaries,ensureReady);if(workflows)registerCaseResults(app,workflows,ensureReady);});
         },
         async route(...args: Parameters<typeof ingress>) {
             await ensureReady();
