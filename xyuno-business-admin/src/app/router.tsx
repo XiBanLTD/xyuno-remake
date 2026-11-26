@@ -25,6 +25,7 @@ import { DataStatisticsPage } from "@/live/data-statistics";
 import { ModelUsagePage } from "@/live/model-usage";
 import { SystemInfo } from "@/live/system-info";
 import { BusinessCommunication } from "@/live/business-communication";
+import { DataAccessPage } from "@/live/data-access";
 import { Analytics } from "@/live/dashboard";
 import { getModule, systemInfo } from "@/app/navigation";
 export type Search = {
@@ -119,6 +120,7 @@ function ModulePage() {
   const { module: id } = useParams({ from: "/$module" });
   const search = root.useSearch();
   if (id === "service-connections") return <BusinessCommunication />;
+  if (id === "data-access") return <DataAccessPage />;
   if (id === "system-models") return <ModelUsagePage key={id} />;
   if (id === "billing" && !search.usage_id && (search.view === "wallet" || search.account_id))
     return <BillingWalletPage />;

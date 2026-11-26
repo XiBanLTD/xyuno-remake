@@ -87,6 +87,7 @@
    - 返回 `data`：`domain`、`case_id`、`attempt_id`、`case_status`、`submitted_at`、`work_order`（尚未建单时为 `null`；否则含 `id`、`state`、`conclusion`、`action`、`reason`、`decided_at`）、`result_confirmed`。
    - 只有 `result_confirmed=true`（工单已完成且有结论）才代表结果已在 Client 生效；`unknown`、`failed`、`executing` 时即使有结论也不能当作最终结果展示。
    - 不返回审核人身份。案卷不存在 404 `case_not_found`，类型无效 400 `invalid_domain`。通信节点只放行该路径的 GET。
+7. **读取同步设置（2026-11-26 新增，Admin 侧已实现）**：Client worker 启动时和之后每 60 秒调用 `GET /internal/v1/ingest/settings`，鉴权与案卷事件相同，返回 `{ revision, stats_interval_minutes, batch_items }`。读取失败沿用上次成功的值，从未成功时用默认 15 分钟。运营在 Business 管理端“系统配置 → 数据接入”修改间隔（仅超级管理员，1–1440 分钟，带 revision 防并发覆盖，每次修改记入 `ingest_settings_revisions`），对应管理接口 `GET`／`PATCH /admin/v1/product/data-access/settings`。迁移 `0013-ingest-settings.sql`。
 
 ## 5. 部署与启用
 

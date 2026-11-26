@@ -137,9 +137,21 @@ function dashboard(ctx:DemoContext):Row|undefined {
     genres_top:rank(r=>texts(object(object(r.snapshot).content).tags)[0]||'未分类'),duration_buckets:[],funnel:[],alerts:[]}
 }
 function texts(v:unknown):string[] {return Array.isArray(v)?v.map(str):[]}
+function dataAccess(ctx:DemoContext):Row|undefined {
+  const {db:{tables:t},method,body}=ctx
+  const [settings]=t.dataAccessSettings??=[{stats_interval_minutes:15,revision:0,updated_by:null,updated_at:new Date().toISOString()}]
+  if(method==='GET')return settings
+  if(method!=='PATCH')return
+  const minutes=Number(body.stats_interval_minutes)
+  if(!Number.isInteger(minutes)||minutes<1||minutes>1440)throw new DemoFailure('同步间隔须为 1 至 1440 分钟的整数。',400,'invalid_interval')
+  if(settings.revision!==body.revision)throw new DemoFailure('数据接入设置已变更，请重新读取。',409,'revision_conflict')
+  Object.assign(settings,{stats_interval_minutes:minutes,revision:Number(settings.revision)+1,updated_by:'root',updated_at:new Date().toISOString()})
+  return settings
+}
 export function demoOverviewProduct(ctx:DemoContext):Row|undefined {
   const [name,section,detail]=ctx.segments
   if(name==='dashboard')return dashboard(ctx)
+  if(name==='data-access'&&section==='settings')return dataAccess(ctx)
   if(ctx.method!=='GET')return
   if(name==='overview')return systemOverview(ctx)
   if(name==='accounts'&&detail==='data-statistics')return statistics(ctx,section)

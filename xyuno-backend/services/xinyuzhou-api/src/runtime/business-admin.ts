@@ -4,6 +4,9 @@ import { supportReviewAdmin, supportReviewPath } from '../api/cases/support.js';
 import { creditApplication, creditApplicationPath } from '../api/cases/credit-grants.js';
 import { workflowAdmin,isWorkflowPath } from '../api/cases/workflows.js';
 import { registerCaseResults } from '../api/cases/case-results.js';
+import { dataAccessSettingsAdmin, dataAccessSettingsPath, registerIngestSettings } from '../api/ingest/ingest-settings.js';
+import { IngestSettingsService } from '../business/ingest/ingest-settings.js';
+import { PgIngestSettingsStore } from '../data/ingest/ingest-settings.js';
 import { reviewerDirectory } from '../infrastructure/auth/workflow-reviewers.js';
 import { PgCaseStore } from '../data/cases/repository.js';
 import { CaseService } from '../business/cases/service.js';
@@ -34,6 +37,7 @@ export function createBusinessAdmin(
     const workflows=cases?new WorkflowService(new PgWorkflowStore(db),caseEnrichmentPeer(peer)):undefined;
     const summaryStore=new PgUserSummaryStore(db);
     const userSummaries=new UserSummaries(summaryStore);
+    const ingestSettings=new IngestSettingsService(new PgIngestSettingsStore(db));
     const health=async()=>{
         available=!closed && await db.ping();
         if (available && cases) {
@@ -70,6 +74,7 @@ export function createBusinessAdmin(
     };
     const route=(input:Parameters<Parameters<typeof createAdminIngress>[2]>[0])=>{
             if(userSummaryPath.test(input.path)) return userSummaryAdmin(userSummaries,input);
+            if(dataAccessSettingsPath.test(input.path)) return dataAccessSettingsAdmin(ingestSettings,input);
             // Account lists, exports and details come from the local copy; commands and their panels still go to the Client.
             if(localAccountRead(input)) return accountsLocalAdmin(userSummaries,input);
             if(creditApplicationPath.test(input.path)) return creditApplication(workflows,peer,input);
@@ -98,7 +103,8 @@ export function createBusinessAdmin(
         caseListener(token:string) {
             if(!cases || token!==caseArchiveToken) throw Error('Business case archive is not configured');
             return caseListener(token,async event=>{await ensureReady();await cases.receive(event);},
-                app=>{registerUserSummaryIngest(app,userSummaries,ensureReady);if(workflows)registerCaseResults(app,workflows,ensureReady);});
+                app=>{registerUserSummaryIngest(app,userSummaries,ensureReady);registerIngestSettings(app,ingestSettings,ensureReady);
+                    if(workflows)registerCaseResults(app,workflows,ensureReady);});
         },
         async route(...args: Parameters<typeof ingress>) {
             await ensureReady();

@@ -22,6 +22,7 @@ export const modules = [
   { id: "system-models", title: "系统模型", group: "用量与计费", icon: "bar-chart" },
   { id: "billing", title: "账单查询", group: "用量与计费", icon: "receipt" },
   { id: "service-connections", title: "服务间通信", group: "系统配置", icon: "network-node" },
+  { id: "data-access", title: "数据接入", group: "系统配置", icon: "settings" },
 ];
 export const systemInfo = { id: "system-info", title: "系统信息", group: "系统", icon: "file-text" };
 export const groups = [...new Set(modules.map((m) => m.group))];

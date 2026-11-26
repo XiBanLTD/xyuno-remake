@@ -117,6 +117,8 @@ test('both directions use real mTLS, candidate isolation, activation fencing, in
       const outcome=await jsonRequest(http,{host:'127.0.0.1',port:ports[src][direction],path:'/internal/v1/case-results/review/case-1?attempt_id=a1',method:'GET',headers:requestHeaders})
       assert.deepEqual(outcome,{received:true});assert.equal(businessCalls.at(-1).url,'/internal/v1/case-results/review/case-1?attempt_id=a1')
       await assert.rejects(jsonRequest(http,{host:'127.0.0.1',port:ports[src][direction],path:'/internal/v1/case-results/review/case-1',method:'POST',headers:requestHeaders},{}),/404/)
+      assert.deepEqual(await jsonRequest(http,{host:'127.0.0.1',port:ports[src][direction],path:'/internal/v1/ingest/settings',method:'GET',headers:requestHeaders}),{received:true})
+      await assert.rejects(jsonRequest(http,{host:'127.0.0.1',port:ports[src][direction],path:'/internal/v1/ingest/settings',method:'POST',headers:requestHeaders},{}),/404/)
       await assert.rejects(jsonRequest(http,{host:'127.0.0.1',port:ports[src][direction],path:'/internal/v1/case-results/review',method:'GET',headers:requestHeaders}),/404/)
     }
     const target=p.peers[0]
@@ -201,6 +203,6 @@ test('both directions use real mTLS, candidate isolation, activation fencing, in
   const delayed=await afterCrash.execute(lost)
   assert.equal(delayed.outcome,'unknown')
   assert.ok(delayed.sequence < checked.sequence)
-  // Five forwarded calls plus the allowed case-results read; rejected paths never reach Business.
-  assert.equal(businessCalls.length,6)
+  // Five forwarded calls plus the allowed case-results and settings reads; rejected paths never reach Business.
+  assert.equal(businessCalls.length,7)
 })
