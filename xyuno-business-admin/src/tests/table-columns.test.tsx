@@ -262,7 +262,7 @@ test("表头拖动和键盘仅调整临时列顺序，单元格同步，隐藏�
   await act(async()=>root.render(<Ordered />));
   expect(th("序号").draggable).toBe(false);
   expect(th("操作").draggable).toBe(false);
-  const transfer = {effectAllowed:"",dropEffect:"",setData:vi.fn()};
+  const transfer = {effectAllowed:"",dropEffect:"",setData:vi.fn(),setDragImage:vi.fn()};
   const drag = (el:HTMLElement,type:string) => act(async()=> {
     el.dispatchEvent(Object.assign(new Event(type,{bubbles:true,cancelable:true}),{dataTransfer:transfer}));
   });
@@ -317,4 +317,30 @@ test("列设置只在操作表头右侧显示，无操作列时使用最右表�
   await act(async()=>{button("编辑列").dispatchEvent(start);});
   expect(start.defaultPrevented).toBe(true);
   expect(sort).toBeNull();
+});
+
+test.each(["business", "service"] as const)("%s 隐藏末列后编辑弹层保持打开，恢复默认、Esc 关闭及重新打开可用", async app => {
+  function HeaderEditor() {
+    const prefs = useTableColumns(app, "moving-editor", columns.slice(0, 2));
+    return <DataTable columnEditor={prefs.editor} columns={prefs.visibleColumns} sizing={prefs.sizing}
+      rows={["甲"]} rowKey={r => r} rowOffset={0} />;
+  }
+  await act(async () => root.render(<HeaderEditor />));
+  await click(button("编辑列"));
+  await click(box("状态"));
+  expect(headers()).toEqual(["序号", "名称"]);
+  expect(checked(box("状态"))).toBe(false);
+  await click(button("恢复默认"));
+  expect(headers()).toEqual(["序号", "名称", "状态说明"]);
+  expect(checked(box("状态"))).toBe(true);
+  await act(async () => {
+    box("状态").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await new Promise(resolve => setTimeout(resolve, 10));
+  });
+  expect(document.querySelector('[data-radix-popper-content-wrapper]')).toBeNull();
+  expect(document.activeElement).toBe(button("编辑列"));
+  await click(button("编辑列"));
+  expect(checked(box("状态"))).toBe(true);
+  await click(button("编辑列"));
+  expect(document.querySelector('[data-radix-popper-content-wrapper]')).toBeNull();
 });

@@ -25,6 +25,8 @@ function readPreferences(key: string): Preferences {
 }
 
 export function useTableColumns<T>(app: "business" | "service", tableId: string, columns: readonly DataColumn<T>[], defaults: { hidden?: readonly string[] } = {}) {
+  // Hiding the last column moves the editor to another header and remounts its popover.
+  const [editorOpen, setEditorOpen] = useState(false);
   const sizing = useColumnWidths(`xyuno:${app}:table-widths:v1:${tableId}`);
   const key = `xyuno:${app}:table-columns:v1:${tableId}`;
   const [saved, setSaved] = useState(() => readPreferences(key));
@@ -47,7 +49,7 @@ export function useTableColumns<T>(app: "business" | "service", tableId: string,
     setSaved({ key, hidden: next, message });
   }
 
-  const editor = editable.length > 0 && <Popover.Root>
+  const editor = editable.length > 0 && <Popover.Root open={editorOpen} onOpenChange={setEditorOpen}>
     <Popover.Trigger type="button" data-slot="button" aria-label="编辑列" title="编辑列"
       className="inline-flex size-9 shrink-0 items-center justify-center rounded-md border bg-background shadow-xs transition-all outline-none hover:bg-accent hover:text-accent-foreground focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] dark:border-input dark:bg-input/30 dark:hover:bg-input/50">
       <Columns3 aria-hidden="true" />

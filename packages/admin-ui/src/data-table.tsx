@@ -1,5 +1,6 @@
+import { columnDragPreview } from "./column-drag-preview";
 import { ColumnFilterButton, type ColumnFilter } from "./column-filter";
-import { useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef, type Key, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef, type DragEvent, type Key, type ReactNode } from "react";
 import { ChevronUpDown } from "./icons/chevron-up-down";
 import { ColumnResizer, type ColumnWidths } from "./column-widths";
 import { Table, TableActions, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./table";
@@ -66,6 +67,9 @@ export function DataTable<T>({ columns, rows, rowKey, rowOffset, rowProps, class
   const [columnOrder, setColumnOrder] = useState<{ key: string; ids: string[] }>({ key: sizing.key, ids: [] });
   if (columnOrder.key !== sizing.key) setColumnOrder({ key: sizing.key, ids: [] });
   const [movingColumn, setMovingColumn] = useState<string>();
+  const [dropColumn, setDropColumn] = useState<string>();
+  const dragPreview = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => () => dragPreview.current?.remove(), []);
   const [orderMessage, setOrderMessage] = useState("");
   const ids = columnOrder.key === sizing.key ? columnOrder.ids : [];
   const movable = columns.filter(column => !column.fixed);
@@ -87,6 +91,33 @@ export function DataTable<T>({ columns, rows, rowKey, rowOffset, rowProps, class
     setColumnOrder({ key: sizing.key, ids: next });
     const label = columns.find(column => column.id === source)!;
     setOrderMessage(`${label.label ?? label.header}列顺序已调整，仅在当前页面生效。`);
+  }
+  function finishColumnDrag() {
+    dragPreview.current?.remove();
+    dragPreview.current = null;
+    setMovingColumn(undefined);
+    setDropColumn(undefined);
+  }
+  function dropSide(id: string) {
+    if (!movingColumn || movingColumn === id || dropColumn !== id) return undefined;
+    return sorted.findIndex(column => column.id === movingColumn) < sorted.findIndex(column => column.id === id) ? "after" : "before";
+  }
+  function columnDropHandlers(column: DataColumn<T>) {
+    return {
+      onDragOver(event: DragEvent<HTMLElement>) {
+        if (!movingColumn) return;
+        if (column.fixed || column === rowNumber) { setDropColumn(undefined); return; }
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        setDropColumn(column.id);
+      },
+      onDrop(event: DragEvent<HTMLElement>) {
+        if (!movingColumn || column.fixed || column === rowNumber) return;
+        event.preventDefault();
+        moveColumn(movingColumn, column.id);
+        finishColumnDrag();
+      },
+    };
   }
   const selection = columns.find(column => column.kind === "selection");
   const numberColumn = showRowNumber ? [rowNumber] : [];
@@ -158,7 +189,7 @@ export function DataTable<T>({ columns, rows, rowKey, rowOffset, rowProps, class
 
   return <div className={listTable}>
     {orderMessage && <span className="sr-only" role="status" aria-live="polite">{orderMessage}</span>}
-    <Table ref={table} scrollWithinCard={scrollWithinCard} aria-label={tableLabel} className={className} data-sized={widths ? true : undefined}
+    <Table ref={table} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropColumn(undefined); }} scrollWithinCard={scrollWithinCard} aria-label={tableLabel} className={className} data-sized={widths ? true : undefined}
       style={widths ? { tableLayout: "fixed", minWidth: fillColumn ? "100%" : undefined, width: tableWidth } : undefined}>
       {colWidths && <colgroup>{colWidths.map((width, index) =>
         <col key={index} style={{ width: widths && ordered[index] === fillColumn ? undefined : width }} />
@@ -179,20 +210,20 @@ export function DataTable<T>({ columns, rows, rowKey, rowOffset, rowProps, class
             aria-keyshortcuts={reorderable ? "Alt+ArrowLeft Alt+ArrowRight" : undefined}
             data-column-movable={reorderable || undefined}
             data-column-moving={movingColumn === column.id || undefined}
+            data-column-drop={dropSide(column.id)}
+            {...columnDropHandlers(column)}
             onDragStart={event => {
               if (!reorderable || (event.target as HTMLElement).closest('[role="separator"], [data-column-editor]')) { event.preventDefault(); return; }
               event.dataTransfer.effectAllowed = "move";
               event.dataTransfer.setData("text/plain", column.id);
+              dragPreview.current?.remove();
+              const preview = columnDragPreview(table.current!, event.currentTarget);
+              dragPreview.current = preview;
+              const bounds = event.currentTarget.getBoundingClientRect();
+              event.dataTransfer.setDragImage(preview, event.clientX - bounds.left, event.clientY - bounds.top);
               setMovingColumn(column.id);
             }}
-            onDragOver={event => { if (reorderable && movingColumn) { event.preventDefault(); event.dataTransfer.dropEffect = "move"; } }}
-            onDrop={event => {
-              if (!reorderable || !movingColumn) return;
-              event.preventDefault();
-              moveColumn(movingColumn, column.id);
-              setMovingColumn(undefined);
-            }}
-            onDragEnd={() => setMovingColumn(undefined)}
+            onDragEnd={finishColumnDrag}
             onKeyDown={event => {
               if (!reorderable || event.target !== event.currentTarget || !event.altKey || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
               event.preventDefault();
@@ -222,7 +253,7 @@ export function DataTable<T>({ columns, rows, rowKey, rowOffset, rowProps, class
         {!loading && rows.map((row, index) =>
           <TableRow key={rowKey(row, index)} {...rowProps?.(row, index)}>
             {ordered.map(column =>
-              <TableCell key={column === rowNumber ? "row-number" : "column:" + column.id} className={[column.cellClassName, columnAlignment(column)].join(" ")}>{column.fixed && ["actions", "action", "row-actions"].includes(column.id)
+              <TableCell data-column-moving={movingColumn === column.id || undefined} data-column-drop={dropSide(column.id)} {...columnDropHandlers(column)} key={column === rowNumber ? "row-number" : "column:" + column.id} className={[column.cellClassName, columnAlignment(column)].join(" ")}>{column.fixed && ["actions", "action", "row-actions"].includes(column.id)
                 ? <TableActions>{column.cell(row, index)}</TableActions> : column.cell(row, index)}</TableCell>
             )}
           </TableRow>

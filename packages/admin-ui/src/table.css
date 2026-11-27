@@ -97,3 +97,21 @@ th[aria-sort="descending"] > .admin-table-sort path:first-child { opacity: .25; 
 [data-column-movable] { cursor: grab; }
 [data-column-movable]:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
 [data-column-moving] { opacity: .5; }
+
+[data-column-drop="before"] { box-shadow: inset 3px 0 var(--primary); }
+[data-column-drop="after"] { box-shadow: inset -3px 0 var(--primary); }
+
+.admin-column-drag-preview {
+  position: fixed;
+  left: -10000px;
+  top: 0;
+  overflow: hidden;
+  pointer-events: none;
+  border: 1px solid var(--primary);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--card-foreground);
+  box-shadow: 0 8px 24px rgb(0 0 0 / .2);
+}
+
+.admin-column-drag-preview thead { position: static; }
