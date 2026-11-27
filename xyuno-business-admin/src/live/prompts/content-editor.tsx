@@ -14,10 +14,10 @@ const sources = { admin: '管理员配置', user_profile: '用户资料', user_i
 const issuePathLabel = (path: string) => path.replace(/^sections(?=\.|$)/, '提示词段落');
 const types = { text: '文本', long_text: '长文本', number: '数字', boolean: '布尔值', text_list: '文本列表' };
 export type SampleValues = Partial<Record<PromptVariable['source'], Record<string, unknown>>>;
-export function PromptPreview({ content, values, onValues, download, send,initialFormat='markdown',initialMode='template',onOptionsChange, contentIssues = [] }: {
+export function PromptPreview({ content, values, onValues, download, readAccess,initialFormat='markdown',initialMode='template',onOptionsChange, contentIssues = [] }: {
   contentIssues?: PromptIssue[];
   content: PromptContent; values: SampleValues; onValues: (values: SampleValues) => void;
-  send?: (format: 'markdown' | 'xml', mode: 'template' | 'filled') => void;
+  readAccess?: () => void;
   initialFormat?:'markdown'|'xml';initialMode?:'template'|'filled';onOptionsChange?:(format:'markdown'|'xml',mode:'template'|'filled')=>void;
   published?: boolean; download?: (format: 'markdown' | 'xml', mode: 'template' | 'filled') => void;
 }) {
@@ -45,7 +45,7 @@ export function PromptPreview({ content, values, onValues, download, send,initia
 
     <pre tabIndex={0} aria-label="提示词源码预览" className="max-h-[32rem] min-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-muted/40 p-3 text-xs">{rendered.text}</pre>
     {previewIssues.length > 0 && <ul className="grid gap-1 text-xs" aria-label="预览校验">{previewIssues.map((i, n) => <li key={n} className={i.severity === 'error' ? 'text-destructive' : 'text-muted-foreground'}>{issuePathLabel(i.path)}：{i.message}</li>)}</ul>}
-    {send && <Button disabled={invalid} onClick={() => send(format, mode)}>发送到 Model</Button>}
+    {readAccess && <Button variant="outline" onClick={readAccess}>第三方读取说明</Button>}
     {download && <Button variant="outline" disabled={invalid} onClick={() => download(format, mode)}>下载{mode === 'template' ? '模板文件' : '示例填值文件'}</Button>}
   </div>;
 }

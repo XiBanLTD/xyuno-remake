@@ -4,6 +4,7 @@ export type HttpRole = 'legacy' | 'client' | 'business-admin' | 'service-admin';
 
 export function ownsHttpPath(role: HttpRole, path: string): boolean {
     const client = path.startsWith('/api/v1/') || path === '/v1/models' || path === '/v1/chat/completions';
+    if(path.startsWith('/integrations/v1/prompts'))return role==='business-admin';
     const admin = path.startsWith('/admin/v1/');
     if (role === 'legacy') return client || admin;
     if (role === 'client') return client;
@@ -17,6 +18,7 @@ export function ownsHttpPath(role: HttpRole, path: string): boolean {
 }
 
 export function ownsWebSocketPath(role: HttpRole, path: string): boolean {
+    if(path==='/admin/v1/product/tickets/events/ws') return role==='legacy' || role==='business-admin';
     return (role === 'legacy' || role === 'client') &&
         (path === '/api/v1/ws' || path === '/api/v1/social/ws');
 }

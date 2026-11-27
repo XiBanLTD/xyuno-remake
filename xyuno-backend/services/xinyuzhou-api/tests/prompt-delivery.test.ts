@@ -95,7 +95,7 @@ test('business HTTP ingress authenticates Model requests and rejects cross-site 
     const body={operation_id:'http-model-0001',name:'接收端',json_url:'http://127.0.0.1:19998/json',file_url:'http://127.0.0.1:19998/file',bearer_token:'test-only'};
     assert.equal((await fetch(url,{method:'POST',headers:{authorization:'Bearer prompt-local-root','content-type':'application/json',origin:'http://outside.example'},body:JSON.stringify(body)})).status,403);
     const response=await fetch(url,{method:'POST',headers:{authorization:'Bearer prompt-local-root','content-type':'application/json'},body:JSON.stringify(body)});
-    assert.equal(response.status,200);const result=await response.json() as any;assert.equal(result.code,'ok');assert.equal(result.data.has_credential,true);assert.equal(result.data.bearer_token,undefined);
+    assert.equal(response.status,409);const result=await response.json() as any;assert.equal(result.code,'delivery_direction_changed');
 });
 
 test('commits pending intent before external work and exposes stale intent as unknown without resending',async t=>{
@@ -120,7 +120,7 @@ test('commits pending intent before external work and exposes stale intent as un
     assert.equal((await service.read(root,['model-connections','requests','pending-create-0001']) as any).revision,1);
 });
 
-test('business server accepts its existing non-hex UUID service token and reuses it for destination encryption',async t=>{
+test('business server accepts its existing non-hex UUID service token when managing Model callers',async t=>{
     const temp=temporaryPostgres(),db=new Database(temp.config,'public'),token=randomUUID();
     const auth=createServer((_req,res)=>{res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({principal:root}));});
     await new Promise<void>(resolve=>auth.listen(0,'127.0.0.1',resolve));
@@ -130,8 +130,9 @@ test('business server accepts its existing non-hex UUID service token and reuses
     t.after(async()=>{await runtime.shutdown();auth.closeAllConnections();await new Promise<void>(resolve=>auth.close(()=>resolve()));await db.close();temp.close();});
     await runtime.business.ready;await new Promise<void>(resolve=>runtime.listen(0,'127.0.0.1',resolve));
     const origin=`http://127.0.0.1:${(runtime.address() as {port:number}).port}`;
-    const response=await fetch(origin+'/admin/v1/product/prompts/model-connections',{method:'POST',headers:{authorization:'Bearer test-management-session','content-type':'application/json'},body:JSON.stringify({operation_id:'uuid-token-create-0001',name:'UUID token destination',json_url:'http://127.0.0.1:19998/json',file_url:'http://127.0.0.1:19998/file',bearer_token:'test-receiver-token'})});
+    const response=await fetch(origin+'/admin/v1/product/prompts/model-callers',{method:'POST',headers:{authorization:'Bearer test-management-session','content-type':'application/json'},body:JSON.stringify({operation_id:'uuid-token-create-0001',name:'UUID token caller',prompt_ids:[]})});
     assert.equal(response.status,200);const result=await response.json() as any;assert.equal(result.data.has_credential,true);
-    const saved=(await db.query('SELECT document FROM business_prompt.model_connections')).rows[0].document;
-    assert.equal(credentialFromToken(token).open(saved.credential),'test-receiver-token');
+    const saved=(await db.query('SELECT token_hash FROM business_prompt.model_callers')).rows[0];
+    assert.equal(saved.token_hash,createHash('sha256').update(result.data.token).digest('hex'));
+    assert.equal(credentialFromToken(token).open(credentialFromToken(token).seal('test-only')),'test-only');
 });

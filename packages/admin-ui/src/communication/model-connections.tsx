@@ -1,44 +1,56 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/checkbox";
 import { GuardedDialog } from "@/components/shared/dialog";
 import { SelectControl } from "../select-control";
-import { Field, Table } from "./views";
-import { time } from "./model";
+import { Field } from "./views";
 
 export type ModelClient = { request<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> };
-export type ModelConnection = { id:string; name:string; json_url:string; file_url:string; timeout_ms:number; revision:number; enabled:boolean; has_credential:boolean; updated_at:string };
-export const modelsPath = "/prompts/model-connections";
+export type ModelConnection = { id:string; name:string; prompt_ids?:string[]; revision:number; enabled:boolean; has_credential:boolean; updated_at:string; legacy?:boolean; json_url?:string; file_url?:string };
+export type ReadablePrompt = {id:string;name:string;versions:number[]};
+export const modelsPath = "/prompts/model-callers";
 export function ModelConnections({client, actor, creating, onClose}: {client:ModelClient; actor:string; creating:boolean; onClose:()=>void}) {
-  const [items,setItems] = useState<ModelConnection[]>([]), [error,setError] = useState(""), [loading,setLoading] = useState(false), [tick,setTick] = useState(0);
-  const [editing,setEditing] = useState<ModelConnection>();
-  useEffect(() => {
-    const ctl = new AbortController(); setLoading(true);
-    void client.request<{items:ModelConnection[]}>(modelsPath,undefined,ctl.signal).then(data => {if(!ctl.signal.aborted){setItems(data.items);setError("");}}).catch((e:Error) => {if(!ctl.signal.aborted)setError(e.message);}).finally(() => {if(!ctl.signal.aborted)setLoading(false);});
-    return () => ctl.abort();
-  },[client,tick]);
-  return <section className="grid gap-3 rounded-xl border bg-card p-3 sm:p-5" aria-label="Model 服务"><div className="flex items-center justify-between gap-3"><div><h2 className="font-semibold">Model 服务</h2><p className="text-sm text-muted-foreground">向 Model 主动 POST 已发布的 Prompt；JSON 与文件分别配置接收地址。</p></div><Button variant="outline" disabled={loading} onClick={()=>setTick(n=>n+1)}>刷新 Model</Button></div>{error&&<p role="alert" className="text-sm text-destructive">{error}</p>}<Table headers={["服务名称","JSON 接收地址","文件接收地址","状态","更新时间","操作"]} rows={items.map(item=>[item.name,item.json_url||"未配置",item.file_url||"未配置",item.enabled?"已启用":"已停用",time(item.updated_at),<Button variant="link" size="sm" onClick={()=>setEditing(item)}>编辑 Model</Button>])} empty={loading?"正在读取 Model 服务…":"尚未添加 Model 服务"}/>{(creating||editing)&&<ModelEditor key={editing?.id??"new"} client={client} actor={actor} initial={editing} onClose={()=>{setEditing(undefined);onClose();}} onSaved={()=>{setEditing(undefined);onClose();setTick(n=>n+1);}}/>}</section>;
+  return creating ? <ModelEditor client={client} actor={actor} onClose={onClose} onSaved={onClose}/> : null;
 }
-function ModelEditor({client,actor,initial,onClose,onSaved}: {client:ModelClient;actor:string;initial?:ModelConnection;onClose:()=>void;onSaved:()=>void}) {
-  const baseline={name:initial?.name??"",json_url:initial?.json_url??"",file_url:initial?.file_url??"",timeout_ms:initial?.timeout_ms??30000,enabled:initial?.enabled??true};
-  const [value,setValue]=useState(baseline),[credential,setCredential]=useState("");
-  const storageKey="model-configuration:"+actor+":"+(initial?.id??"new");
-  const [pending,setPending]=useState<Record<string,unknown>|null>(()=>JSON.parse(sessionStorage.getItem(storageKey)??"null"));
+export function ModelEditor({client,actor,initial,onClose,onSaved}: {client:ModelClient;actor:string;initial?:ModelConnection;onClose:()=>void;onSaved:()=>void}) {
+  const baseline={name:initial?.name??"",prompt_ids:[...(initial?.prompt_ids??[])].sort(),enabled:initial?.enabled??true};
+  const [value,setValue]=useState(baseline);
+  const storageKey="model-caller-configuration:"+actor+":"+(initial?.id??"new");
+  const [pending,setPending]=useState<{operation_id:string}|null>(()=>JSON.parse(sessionStorage.getItem(storageKey)??"null"));
   const [busy,setBusy]=useState(false),[error,setError]=useState(""); const lock=useRef(false);
-  const dirty=JSON.stringify(value)!==JSON.stringify(baseline)||!!credential;
-  async function save() {
+  const [prompts,setPrompts]=useState<ReadablePrompt[]>([]),[loading,setLoading]=useState(true);
+  const [issued,setIssued]=useState<(ModelConnection & {token?:string})|null>(null);
+  const dirty=JSON.stringify({...value,name:value.name.trim(),prompt_ids:[...value.prompt_ids].sort()})!==JSON.stringify(baseline);
+  useEffect(()=>{if(initial?.legacy)return;const ctl=new AbortController();void client.request<{items:ReadablePrompt[]}>(modelsPath+"/prompts",undefined,ctl.signal).then(data=>{if(!ctl.signal.aborted)setPrompts(data.items);}).catch((e:Error)=>{if(!ctl.signal.aborted)setError(e.message);}).finally(()=>{if(!ctl.signal.aborted)setLoading(false);});return()=>ctl.abort();},[client,initial?.legacy]);
+  async function save(rotate=false) {
     if(lock.current||pending)return;
-    if(!initial&&!credential.trim()){setError("请填写接收端 Bearer 凭据。");return;}
-    if(!value.name.trim()||(!value.json_url.trim()||!value.file_url.trim())){setError("填写服务名称，以及两种接收地址。");return;}
-    for(const address of [value.json_url,value.file_url].filter(Boolean)){try{const url=new URL(address);if(!["http:","https:"].includes(url.protocol)||url.username||url.password||url.search||url.hash)throw new Error();}catch{setError("接收地址应为完整的 HTTP(S) URL，且不包含用户名密码。");return;}}
-    if(value.timeout_ms<1000||value.timeout_ms>120000){setError("超时应为 1000–120000 毫秒。");return;}
-    const body={...value,name:value.name.trim(),json_url:value.json_url.trim(),file_url:value.file_url.trim(),operation_id:crypto.randomUUID(),...(initial?{revision:initial.revision}:{}),...(credential?{bearer_token:credential}:{})};
-    // Persist identity, never the credential. An ambiguous write is resolved by reading its original operation.
-    try{sessionStorage.setItem(storageKey,JSON.stringify({operation_id:body.operation_id}));}catch{setError("无法保存请求编号，请允许会话存储后再保存。");return;}setPending({operation_id:body.operation_id});lock.current=true;setBusy(true);setError("");
-    try{await client.request(modelsPath+(initial?"/"+encodeURIComponent(initial.id):""),body);sessionStorage.removeItem(storageKey);setPending(null);onSaved();}
-    catch(e){setError((e as Error).message);if(!(e as {uncertain?:boolean}).uncertain||(e as {code?:string}).code==="credential_unavailable"){sessionStorage.removeItem(storageKey);setPending(null);}}
+    if(!rotate&&(!value.name.trim()||value.name.trim().length>100||!value.prompt_ids.length)){setError("请填写 1–100 字的调用方名称，并至少允许读取一个已发布的 Prompt。");return;}
+    const operation_id=crypto.randomUUID();
+    const body=rotate?{operation_id,revision:initial!.revision}:{...value,name:value.name.trim(),operation_id,...(initial?{revision:initial.revision}:{})};
+    // Only the operation identity is durable; plaintext credentials never enter browser storage.
+    try{sessionStorage.setItem(storageKey,JSON.stringify({operation_id}));}catch{setError("无法保存请求编号，请允许会话存储后再保存。");return;}
+    setPending({operation_id});lock.current=true;setBusy(true);setError("");
+    try{
+      const result=await client.request<ModelConnection & {token?:string}>(modelsPath+(initial?"/"+encodeURIComponent(initial.id)+(rotate?"/rotate":""):""),body);
+      sessionStorage.removeItem(storageKey);setPending(null);
+      if(!initial||rotate)setIssued(result);else onSaved();
+    }catch(e){setError((e as Error).message);if(!(e as {uncertain?:boolean}).uncertain||(e as {code?:string}).code==="credential_unavailable"){sessionStorage.removeItem(storageKey);setPending(null);}}
     finally{lock.current=false;setBusy(false);}
   }
-  async function lookup(){setBusy(true);try{await client.request(modelsPath+"/requests/"+encodeURIComponent(String(pending?.operation_id)));sessionStorage.removeItem(storageKey);setPending(null);onSaved();}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
-  return <GuardedDialog wide title={initial?"编辑 Model 服务":"添加 Model 服务"} dirty={dirty} busy={busy||!!pending} onClose={onClose} footer={<Button disabled={busy||!!pending||(!dirty&&!!initial)} onClick={()=>void save()}>保存 Model 配置</Button>}><p className="text-sm text-muted-foreground">两种发送方式可同时配置。保存配置不会向接收端发送请求；请在提示词已发布版本中发起发送。</p><fieldset disabled={busy||!!pending} className="grid gap-4"><Field title="服务名称"><Input value={value.name} onChange={e=>setValue({...value,name:e.target.value})}/></Field><Field title="POST JSON 地址"><Input value={value.json_url} placeholder="https://model.example/prompt/json" onChange={e=>setValue({...value,json_url:e.target.value})}/></Field><Field title="POST 文件地址"><Input value={value.file_url} placeholder="https://model.example/prompt/file" onChange={e=>setValue({...value,file_url:e.target.value})}/></Field><Field title="Bearer 凭据"><Input type="password" autoComplete="new-password" value={credential} placeholder={initial?.has_credential?"已配置；留空保留":"必填：接收端 Bearer 凭据"} onChange={e=>setCredential(e.target.value)}/></Field><Field title="超时（毫秒）"><Input type="number" min={1000} max={120000} value={value.timeout_ms} onChange={e=>setValue({...value,timeout_ms:Number(e.target.value)})}/></Field>{initial&&<Field title="启用状态"><SelectControl value={String(value.enabled)} onValueChange={next=>setValue({...value,enabled:next==="true"})}><option value="true">已启用</option><option value="false">已停用</option></SelectControl></Field>}</fieldset>{error&&<p role="alert" className="text-sm text-destructive">{error}</p>}{pending&&<div className="grid gap-2 text-sm"><p>配置保存结果待确认。请求编号：{String(pending.operation_id)}</p><Button variant="outline" disabled={busy} onClick={()=>void lookup()}>查看原保存结果</Button></div>}</GuardedDialog>;
+  async function lookup(){if(lock.current||!pending)return;lock.current=true;setBusy(true);setError("");try{const result=await client.request<ModelConnection>(modelsPath+"/requests/"+encodeURIComponent(pending.operation_id));sessionStorage.removeItem(storageKey);setPending(null);setIssued(result);}catch(e){setError((e as Error).message);}finally{lock.current=false;setBusy(false);}}
+  async function copy(text:string){try{await navigator.clipboard.writeText(text);}catch{setError("未能复制，请选中文本后手动复制。");}}
+  if(initial?.legacy)return <GuardedDialog wide title="历史 Model 出站配置" onClose={onClose}><p className="text-sm text-muted-foreground">此配置仅保留历史信息，原出站凭据不具备第三方读取 Prompt 的权限。请添加新的 Model 调用方并明确授权。</p><dl className="dialog-fields"><div><dt>服务名称</dt><dd>{initial.name}</dd></div><div><dt>原 JSON 地址</dt><dd className="break-all">{initial.json_url}</dd></div><div><dt>原文件地址</dt><dd className="break-all">{initial.file_url}</dd></div></dl></GuardedDialog>;
+  if(issued)return <GuardedDialog wide title={issued.token?"保存 Model 调用方凭据":"调用方保存结果已确认"} onClose={onSaved} footer={<Button onClick={onSaved}>{issued.token?"我已保存凭据":"完成"}</Button>}><p className="text-sm">{issued.token?"以下 Bearer 凭据仅显示这一次，请交给该调用方妥善保存。关闭后无法重新读取；再次需要新凭据时请明确轮换。":"原操作已完成，凭据不会再次返回。若没有保留原凭据，请重新打开该调用方并明确轮换；不会自动生成新凭据。"}</p>{issued.token&&<Field title="调用方 Bearer"><div className="grid gap-2"><Input aria-label="一次性调用方 Bearer" value={issued.token} readOnly autoComplete="off"/><Button variant="outline" onClick={()=>void copy(issued.token!)}>复制调用方凭据</Button></div></Field>}<CallerReadInstructions prompts={prompts.filter(p=>issued.prompt_ids?.includes(p.id))}/>{error&&<p role="alert" className="text-sm text-destructive">{error}</p>}</GuardedDialog>;
+  const selected=prompts.filter(prompt=>value.prompt_ids.includes(prompt.id));
+  const unavailable=value.prompt_ids.filter(id=>!prompts.some(prompt=>prompt.id===id));
+  return <GuardedDialog wide title={initial?"编辑 Model 调用方":"添加 Model 调用方"} dirty={dirty} busy={busy||!!pending} onClose={onClose} footer={<>{initial&&<Button variant="outline" disabled={busy||!!pending||dirty} onClick={()=>void save(true)}>轮换调用方凭据</Button>}<Button disabled={busy||!!pending||loading||(!dirty&&!!initial)} onClick={()=>void save()}>保存调用方配置</Button></>}><p className="text-sm text-muted-foreground">第三方使用独立 Bearer 主动获取我们已发布的 Prompt JSON 或文件；只允许读取下方明确授权的方案。创建时由系统生成凭据。</p><fieldset disabled={busy||!!pending} className="grid gap-4"><Field title="调用方名称"><Input maxLength={100} value={value.name} onChange={e=>setValue({...value,name:e.target.value})}/></Field><Field title="允许读取的 Prompt"><div className="grid max-h-60 gap-3 overflow-auto rounded-md border p-3">{loading?<p className="text-sm text-muted-foreground">正在读取已发布方案…</p>:!prompts.length&&<p className="text-sm text-muted-foreground">尚无可授权的已发布平台方案。</p>}{prompts.map(prompt=><label key={prompt.id} className="flex items-start gap-2 text-sm"><Checkbox checked={value.prompt_ids.includes(prompt.id)} onCheckedChange={checked=>setValue({...value,prompt_ids:checked===true?[...value.prompt_ids,prompt.id]:value.prompt_ids.filter(id=>id!==prompt.id)})}/><span>{prompt.name}<span className="block text-xs text-muted-foreground">已发布版本：{prompt.versions.map(version=>"v"+version).join("、")}</span></span></label>)}{unavailable.map(id=><label key={id} className="flex items-start gap-2 text-sm"><Checkbox checked onCheckedChange={()=>setValue({...value,prompt_ids:value.prompt_ids.filter(value=>value!==id)})}/><span>已不可读取的方案（{id}）</span></label>)}</div></Field><Field title="启用状态"><SelectControl value={String(value.enabled)} onValueChange={next=>setValue({...value,enabled:next==="true"})}><option value="true">已启用</option><option value="false">已停用</option></SelectControl></Field></fieldset>{initial&&<p className="text-xs text-muted-foreground">当前凭据不会回显；轮换后旧凭据立即失效。修改配置后请先保存，再按需要轮换。</p>}<CallerReadInstructions prompts={selected}/>{error&&<p role="alert" className="text-sm text-destructive">{error}</p>}{pending&&<div className="grid gap-2 text-sm"><p>调用方保存结果待确认。请求编号：{pending.operation_id}</p><Button variant="outline" disabled={busy} onClick={()=>void lookup()}>查看原保存结果</Button></div>}</GuardedDialog>;
+}
+export function CallerReadInstructions({prompts}: {prompts:ReadablePrompt[]}) {
+  const [selected,setSelected]=useState("");
+  const prompt=prompts.find(item=>item.id===selected)??prompts[0];
+  const version=prompt?.versions.length?Math.max(...prompt.versions):undefined;
+  const path=prompt&&version?`/integrations/v1/prompts/${encodeURIComponent(prompt.id)}/versions/${version}`:"/integrations/v1/prompts/{prompt_id}/versions/{version}";
+  const origin=window.location.origin;
+  return <section className="grid gap-3 rounded-md border p-3 text-sm" aria-label="第三方读取接口"><h3 className="font-medium">第三方读取接口</h3><p className="text-xs text-muted-foreground">仅提供已发布的模板内容；填值由调用方完成。Markdown / XML 使用 format 参数选择。</p>{prompts.length>1&&<Field title="调用示例方案"><SelectControl aria-label="调用示例方案" value={prompt?.id??""} onValueChange={setSelected}>{prompts.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</SelectControl></Field>}<dl className="dialog-fields"><div><dt>JSON</dt><dd className="break-all">GET {origin+path}?format=markdown</dd></div><div><dt>文件</dt><dd className="break-all">GET {origin+path}/file?format=xml</dd></div></dl><pre tabIndex={0} aria-label="第三方读取调用示例" className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted/40 p-3 text-xs">{`curl --fail '${origin+path}?format=markdown' \\\n  -H 'Authorization: Bearer <调用方凭据>'\n\ncurl --fail '${origin+path}/file?format=xml' \\\n  -H 'Authorization: Bearer <调用方凭据>' --output prompt.xml`}</pre></section>;
 }

@@ -1,3 +1,6 @@
+import { PgModelCallerRepository } from '../data/model-callers.js';
+import { ModelCallerService } from '../business/prompts/callers.js';
+import { promptIntegration,promptIntegrationPath } from '../api/prompt-integration.js';
 import { PgModelConnectionRepository } from '../data/model-connections.js';
 import { PromptDeliveryService } from '../business/prompts/delivery.js';
 import { HttpPromptDeliveryTransport } from '../infrastructure/prompts-delivery.js';
@@ -44,6 +47,8 @@ export function createBusinessAdmin(
     const promptRepository = new PgPromptRepository(db);
     const prompts = new PromptsService(promptRepository);
     const modelRepository=new PgModelConnectionRepository(db);
+    const callerRepository=new PgModelCallerRepository(db);
+    const callers=new ModelCallerService(promptRepository,callerRepository,modelRepository);
     const delivery=new PromptDeliveryService(promptRepository,modelRepository,promptDelivery?.transport??new HttpPromptDeliveryTransport(),promptDelivery?.credential);
     let available = false;
     let closed = false;
@@ -70,7 +75,7 @@ export function createBusinessAdmin(
     void ready.catch(() => {});
     let promptsReady:Promise<void>|undefined;
     function ensurePromptsReady() {
-        if(!promptsReady) promptsReady=promptRepository.initialize().then(()=>modelRepository.initialize()).catch(error=>{promptsReady=undefined;throw error;});
+        if(!promptsReady) promptsReady=promptRepository.initialize().then(()=>modelRepository.initialize()).then(()=>callerRepository.initialize()).catch(error=>{promptsReady=undefined;throw error;});
         return promptsReady;
     }
     // Copies each user's full data from the Client in the background; page reads never call the Client.
@@ -93,7 +98,7 @@ export function createBusinessAdmin(
         if(typeof id==='string') await refreshAccount(id);
     };
     const route=(input:Parameters<Parameters<typeof createAdminIngress>[2]>[0])=>{
-            if(promptPath.test(input.path)) return ensurePromptsReady().then(()=>promptsAdmin(prompts,input,delivery));
+            if(promptPath.test(input.path)) return ensurePromptsReady().then(()=>promptsAdmin(prompts,input,delivery,callers));
             if(userSummaryPath.test(input.path)) return userSummaryAdmin(userSummaries,input);
             if(dataAccessSettingsPath.test(input.path)) return dataAccessSettingsAdmin(ingestSettings,input);
             if(dataAccessStatusPath.test(input.path)) return dataAccessStatusAdmin(ingestMetrics,input);
@@ -139,6 +144,7 @@ export function createBusinessAdmin(
         },
         async route(...args: Parameters<typeof ingress>) {
             await ensureReady();
+            if(promptIntegrationPath.test(args[1].pathname)){await ensurePromptsReady();return promptIntegration(callers,args[0],args[1],args[3]);}
             return ingress(...args);
         },
         close: async () => { closed = true; available = false; clearInterval(syncTimer); clearInterval(expiryTimer); await syncing; await expiring; return db.close(); },

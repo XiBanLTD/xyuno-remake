@@ -10,7 +10,6 @@ import { ListPagination } from '../list-pagination';
 import { ListEmpty } from '../list-layout';
 import { date as displayChinaTime } from '../workflows/shared';
 import { createPromptClient } from './api';
-import { deliveryStatus } from './send-dialog';
 import { canManagePrompts } from './page';
 
 type FileRecord = {
@@ -20,7 +19,7 @@ type FileRecord = {
   status:string; error:string|null; target_server:{id:string;name:string;address:string}|null;
   operation_id:string|null; verified_at:string|null; content?:string;
 };
-const statuses:Record<string,string> = { ...deliveryStatus, generated:'已生成',pending:'进行中',succeeded:'接收端已确认接收',failed:'失败',unknown:'结果未知' };
+const statuses:Record<string,string> = { received:'接收端已确认接收', generated:'已生成',pending:'进行中',succeeded:'接收端已确认接收',failed:'失败',unknown:'结果未知' };
 export function PromptRecordsPage({ kind }: { kind:'export'|'send' }) {
   const { token, profile } = useAdmin();
   const enabled = !!token && !demoMode && canManagePrompts(profile);
@@ -57,10 +56,10 @@ export function PromptRecordsPage({ kind }: { kind:'export'|'send' }) {
   ];
   const columnPrefs = useTableColumns("business", "prompt-records-"+kind, columns);
   return <section className="grid min-w-0 gap-4"><ListPage title={kind==='export'?'导出记录':'发送记录'}
-    description={kind==='export'?'记录服务端生成的文件，不代表文件已保存到设备。':'记录已发布 Prompt 的真实 POST 发送结果；确认接收不代表模型已应用。'}
+    description={kind==='export'?'记录服务端生成的文件，不代表文件已保存到设备。':'保留原出站发送流程的历史结果。第三方读取 Prompt 不会生成发送记录。'}
     filters={enabled&&<ListToolbar embedded loading={loading} refresh={()=>setReload(n=>n+1)} />}
     pagination={enabled&&<ListPagination page={paging.page} pageSize={paging.pageSize} total={result?.total} hasPrevious={paging.page>1} hasNext={!!result&&paging.page*paging.pageSize<result.total} loading={loading} onPageChange={paging.goToPage} onPageSizeChange={paging.setPageSize} onPrevious={paging.previous} onNext={paging.next} />}>
-    {!enabled?<ListEmpty title="当前身份无权查看提示词记录" />:<>{error&&<p role="alert" className="text-sm text-destructive">{error}</p>}<DataTable columnEditor={columnPrefs.editor} columns={columnPrefs.visibleColumns} sizing={columnPrefs.sizing} rowOffset={(paging.page-1)*paging.pageSize} rows={result?.items??[]} rowKey={r=>r.id} loading={loading&&!result&&<DeferredLoading>正在加载记录…</DeferredLoading>} empty={<ListEmpty title={error?'记录加载失败':kind==='send'?'暂无发送记录':'暂无导出记录'} description={error?'请刷新重试。':kind==='send'?'从提示词的已发布版本发起发送后显示记录。':'从已保存版本下载文件后显示记录。'} />} /></>}
+    {!enabled?<ListEmpty title="当前身份无权查看提示词记录" />:<>{error&&<p role="alert" className="text-sm text-destructive">{error}</p>}<DataTable columnEditor={columnPrefs.editor} columns={columnPrefs.visibleColumns} sizing={columnPrefs.sizing} rowOffset={(paging.page-1)*paging.pageSize} rows={result?.items??[]} rowKey={r=>r.id} loading={loading&&!result&&<DeferredLoading>正在加载记录…</DeferredLoading>} empty={<ListEmpty title={error?'记录加载失败':kind==='send'?'暂无发送记录':'暂无导出记录'} description={error?'请刷新重试。':kind==='send'?'暂无历史出站发送记录。':'从已保存版本下载文件后显示记录。'} />} /></>}
   </ListPage>{detail&&<GuardedDialog title={kind==='export'?'导出记录详情':'发送记录详情'} wide onClose={()=>setDetail(null)}>
     <dl className="dialog-fields"><div><dt>方案版本</dt><dd>{detail.prompt_name} · v{detail.version}</dd></div><div><dt>操作人</dt><dd>{detail.actor_name} · {detail.actor_id}</dd></div><div><dt>时间</dt><dd>{displayChinaTime(detail.created_at)}</dd></div><div><dt>IP（直连对端）</dt><dd>{detail.source_ip||'未知'} · {detail.ip_source==='socket'?'连接对端':'来源未知'}</dd></div><div><dt>文件</dt><dd className="break-all">{detail.filename} · {detail.format.toUpperCase()} · {detail.mode==='template'?'模板':'填值结果'}</dd></div><div><dt>结果</dt><dd>{statuses[detail.status]||detail.status}{detail.error&&' · '+detail.error}</dd></div>{kind==='send'&&<div><dt>发送方式</dt><dd>{detail.delivery==='json'?'POST JSON':detail.delivery==='file'?'POST Prompt 文件':'—'}</dd></div>}{detail.target_server&&<div><dt>目标服务器</dt><dd className="break-all">{detail.target_server.name} · {detail.target_server.id} · {detail.target_server.address}</dd></div>}<div><dt>SHA-256</dt><dd className="break-all">{detail.checksum}</dd></div></dl>
     <h3 className="mt-4 mb-2 text-sm font-medium">文件内容</h3><pre aria-label="记录文件内容" className="max-h-96 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-muted/40 p-3 text-xs">{detail.content}</pre>

@@ -1,0 +1,73 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { createHash,randomBytes,randomUUID } from 'node:crypto';
+import { temporaryPostgres } from './helpers/postgres.mjs';
+import { Database } from '../src/data/database.js';
+import { PgPromptRepository } from '../src/data/prompts.js';
+import { PromptsService } from '../src/business/prompts/service.js';
+import { createXinyuzhouServer } from '../src/runtime/server.js';
+import { serviceConfig } from '../src/runtime/config.js';
+import { ownsHttpPath } from '../src/api/route-policy.js';
+const root={id:'root',role:'superadmin',name:'平台'},dealer={id:'dealer',role:'dealer',tenant_id:'tenant-a'};
+const content={sections:[{id:'one',title:'角色',body:'你好 {{name}}',enabled:true,includeTitle:true,headingLevel:2}],variables:[{id:'name',name:'name',label:'名字',group:'',description:'',type:'text',source:'admin',required:true}],configText:'{"temperature":0.4,"model":"example"}'};
+const body={name:'已发布平台方案',purpose:'test',tags:['tag'],visibility:'private',content};
+test('third parties pull explicit published Prompt JSON/files with independent scoped rotatable credentials',async t=>{
+    const temp=temporaryPostgres(),db=new Database(temp.config,'public');
+    const auth=createServer((req,res)=>{const actor=req.headers.authorization==='Bearer test-management-root'?root:req.headers.authorization==='Bearer test-management-dealer'?dealer:undefined;res.writeHead(actor?200:401,{'content-type':'application/json'});res.end(JSON.stringify(actor?{principal:actor}:{error:{message:'invalid'}}));});
+    await new Promise<void>(resolve=>auth.listen(0,'127.0.0.1',resolve));const management=`http://127.0.0.1:${(auth.address() as {port:number}).port}`;
+    const config={...serviceConfig({BUSINESS_ADMIN_DATABASE_URL:'postgresql://unused'},true),postgres:temp.config,management};
+    let server=createXinyuzhouServer({role:'business-admin',adminToken:randomUUID(),config:config as any});
+    t.after(async()=>{await server.shutdown();auth.closeAllConnections();await new Promise<void>(resolve=>auth.close(()=>resolve()));await db.close();temp.close();});
+    await server.business.ready;await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+    let origin=`http://127.0.0.1:${(server.address() as {port:number}).port}`;
+    const repository=new PgPromptRepository(db);await repository.initialize();const library=new PromptsService(repository);
+    const draft=await library.write(root,[],body) as any;await library.write(root,[draft.id,'publish'],{revision:1,operation_id:'pull-publish-0001',note:''});
+    const privateTenant=await library.write(dealer,[],{...body,name:'租户方案'}) as any;await library.write(dealer,[privateTenant.id,'publish'],{revision:1,operation_id:'tenant-publish-0001',note:''});
+    const unpublished=await library.write(root,[],{...body,name:'仅草稿'}) as any;
+    const api='/admin/v1/product/prompts/model-callers';
+    async function admin(path:string,value?:unknown,actor='test-management-root'){
+        const response=await fetch(origin+api+path,{method:value===undefined?'GET':'POST',headers:{authorization:'Bearer '+actor,'content-type':'application/json'},...(value===undefined?{}:{body:JSON.stringify(value)})});return {response,result:await response.json() as any};
+    }
+    const publicPath=`/integrations/v1/prompts/${draft.id}/versions/1`;
+    async function pull(token?:string,path=publicPath){return fetch(origin+path,{headers:token?{authorization:'Bearer '+token}:{}});}
+    assert.equal((await pull()).status,401);assert.equal((await pull('test-management-root')).status,401);
+    assert.equal((await admin('',undefined,'test-management-dealer')).response.status,403);
+    const choices=(await admin('/prompts')).result.data.items;assert(choices.some((item:any)=>item.id===draft.id));assert(!choices.some((item:any)=>item.id===privateTenant.id||item.id===unpublished.id));
+    for(const id of [privateTenant.id,unpublished.id])assert.equal((await admin('',{operation_id:'invalid-scope-'+id,name:'bad scope',prompt_ids:[id]})).response.status,400);
+    const creation={operation_id:'caller-create-0001',name:'第三方调用方',prompt_ids:[draft.id]};
+    const created=await admin('',creation);assert.equal(created.response.status,200);const caller=created.result.data,token=caller.token;
+    assert.match(token,/^mpc_[A-Za-z0-9_-]{43}$/);assert.equal(caller.has_credential,true);assert.equal(caller.token_hash,undefined);
+    const replay=(await admin('',creation)).result.data;assert.equal(replay.token,undefined);assert.equal(replay.id,caller.id);
+    const lookup=(await admin('/requests/'+creation.operation_id)).result.data;assert.equal(lookup.token,undefined);assert.equal(lookup.revision,1);
+    assert.equal((await admin('',{...creation,name:'conflict'})).response.status,409);
+    const stored=(await db.query('SELECT token_hash,document FROM business_prompt.model_callers')).rows[0];assert.equal(stored.token_hash,createHash('sha256').update(token).digest('hex'));assert(!JSON.stringify(stored).includes(token));
+    assert(!JSON.stringify((await db.query('SELECT result FROM business_prompt.model_caller_operations')).rows).includes(token));
+    const legacyToken='mpc_'+randomBytes(32).toString('base64url');await db.query('INSERT INTO business_prompt.model_connections(id,document) VALUES($1,$2)', ['legacy-model',JSON.stringify({id:'legacy-model',name:'历史出站',json_url:'https://unused.example/json',file_url:'https://unused.example/file',credential:legacyToken,timeout_ms:30000,revision:1,enabled:true,updated_at:new Date().toISOString()})]);
+    assert.equal((await pull(legacyToken)).status,401);assert.equal((await admin('')).result.data.legacy_items.length,1);assert.equal((await admin('')).result.data.items[0].token,undefined);
+    const invalidPrompt=`/integrations/v1/prompts/${privateTenant.id}/versions/1`;assert.equal((await pull(token,invalidPrompt)).status,404);
+    assert.equal((await pull(token,publicPath.replace('/1','/999'))).status,404);
+    for(const query of ['?mode=filled','?format=json','?format=xml&format=markdown'])assert.equal((await pull(token,publicPath+query)).status,400);
+    for(const format of ['markdown','xml']){
+        const response=await pull(token,publicPath+'?format='+format);assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'private, no-store');
+        const result=await response.json() as any;assert.equal(result.prompt_name,body.name);assert.deepEqual(result.definition,content);assert.deepEqual(result.configuration,{temperature:0.4,model:'example'});assert.equal(result.owner_id,undefined);assert.equal(result.editable,undefined);assert.equal(result.token_hash,undefined);
+        const download=await pull(token,publicPath+'/file?format='+format);const bytes=Buffer.from(await download.arrayBuffer());assert.equal(download.status,200);assert.equal(bytes.toString(),result.file.content);assert.equal(download.headers.get('content-type'),result.file.content_type);assert.equal(download.headers.get('x-prompt-sha256'),result.file.checksum);assert.equal(createHash('sha256').update(bytes).digest('hex'),result.file.checksum);assert.match(download.headers.get('content-disposition')!,/attachment; filename="prompt-/);assert.match(result.file.content,/\{\{name\}\}/);
+    }
+    await library.write(root,[draft.id,'save'],{...body,name:'未发布秘密草稿',revision:1,content:{...content,configText:'{"secret":"draft only"}'}});
+    assert.equal((await (await pull(token)).json() as any).prompt_name,body.name);
+    const rotation={operation_id:'caller-rotate-0001',revision:1};const rotated=(await admin('/'+caller.id+'/rotate',rotation)).result.data;
+    assert.notEqual(rotated.token,token);assert.equal((await pull(token)).status,401);assert.equal((await pull(rotated.token)).status,200);
+    assert.equal((await admin('/'+caller.id+'/rotate',rotation)).result.data.token,undefined);
+    assert.equal((await admin('/'+caller.id+'/rotate',{...rotation,revision:2})).response.status,409);
+    const update={operation_id:'caller-scope-0001',revision:2,name:creation.name,prompt_ids:[],enabled:true};assert.equal((await admin('/'+caller.id,update)).response.status,200);assert.equal((await pull(rotated.token)).status,404);
+    assert.equal((await admin('/'+caller.id,{...update,operation_id:'caller-scope-0002',revision:3,prompt_ids:[draft.id]})).response.status,200);assert.equal((await pull(rotated.token)).status,200);
+    assert.equal((await admin('/'+caller.id,{...update,operation_id:'caller-disable-0001',revision:4,prompt_ids:[draft.id],enabled:false})).response.status,200);assert.equal((await pull(rotated.token)).status,401);
+    assert.equal((await admin('/'+caller.id,{...update,operation_id:'caller-enable-0001',revision:5,prompt_ids:[draft.id],enabled:true})).response.status,200);
+    await server.shutdown();server=createXinyuzhouServer({role:'business-admin',adminToken:randomUUID(),config:config as any});await server.business.ready;await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));origin=`http://127.0.0.1:${(server.address() as {port:number}).port}`;
+    assert.equal((await pull(rotated.token)).status,200);
+    await library.write(root,[draft.id,'archive'],{revision:2});assert.equal((await pull(rotated.token)).status,404);
+    assert.equal((await admin('/'+caller.id,{...update,operation_id:'disable-after-archive',revision:6,prompt_ids:[draft.id],enabled:false})).response.status,200);assert.equal((await pull(rotated.token)).status,401);
+    assert(ownsHttpPath('business-admin',publicPath));for(const role of ['client','service-admin','legacy'] as const)assert(!ownsHttpPath(role,publicPath));
+    const oldSend=await fetch(origin+`/admin/v1/product/prompts/${draft.id}/versions/1/send`,{method:'POST',headers:{authorization:'Bearer test-management-root','content-type':'application/json'},body:'{}'});assert.equal(oldSend.status,409);
+    assert.equal((await db.query('SELECT count(*) AS count FROM business_prompt.prompt_file_records')).rows[0].count,'0');
+});

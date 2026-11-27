@@ -14,7 +14,7 @@ import { AuthorizationDialog } from "./authorization";
 import { root, time, useRead, type Profile, type Page } from "./model";
 import { Pager, Table, certificateStatus } from "./views";
 
-import { ModelConnections, type ModelClient } from "./model-connections";
+import { ModelEditor, modelsPath, type ModelConnection, type ModelClient } from "./model-connections";
 
 const clientsRoot = root + "/clients";
 type Certificate = { id: string; created_at: string; purpose: "data" | "control"; status: string; error?: string; certificate_ref: string; trust_ref: string; certificate: Profile["bindings"][number]["certificate"] };
@@ -23,6 +23,7 @@ export type ManagedClient = { id: string; node_id: string; address: string; desc
 type RequestKind = "create" | "update" | "diagnostic" | "certificate" | "generate" | "test" | "activate" | "reconcile" | "resume" | "restore";
 type Pending = { key: string; path: string; kind: RequestKind; clientId?: string; body: Record<string, unknown> };
 type View = { kind: "detail" | "edit" | "certificate"; id: string } | { kind: "create" };
+type ServiceRow = { category:"client"; id:string; client:ManagedClient } | { category:"model"; id:string; model:ModelConnection };
 const stateLabels: Record<string,string> = { draft:"待接入",ready:"已就绪",active:"已启用",converged:"已启用",passed:"通过",failed:"失败",unavailable:"不可用",unknown:"结果待核实",partial:"部分生效",checking:"检测中",preparing:"准备中",activating:"启用中",verifying:"验证中",verification_failed:"验证失败",issued:"已签发",imported:"已导入",pending:"待确认",pending_identity:"待配置证书",diagnosed:"已检测",testing:"通信测试中",tested:"通信测试通过",configured:"已配置",reachable:"可连接",unreachable:"无法连接",connected:"可连接",disconnected:"无法连接",enabled:"已启用",registered:"待检测",error:"异常" };
 const stateLabel = (value: string) => stateLabels[value] ?? value;
 const latest = <T,>(items: T[]) => items[0];
@@ -67,10 +68,35 @@ export function ClientsManager({ client, actor, app = "service", renderToolbar, 
   const [view,setView] = useState<View>(), [tick,setTick] = useState(0), [page,setPage] = useState(1), [search,setSearch] = useState(""), [status,setStatus] = useState("");
   const lock = useRef(false);
   const [modelCreate,setModelCreate] = useState(false);
+  const [modelEdit,setModelEdit] = useState<ModelConnection>();
+  const [category,setCategory] = useState("");
   const [guide,setGuide] = useState(false);
   const [step,setStep] = useState<OnboardingStep>("configuration");
   const query = new URLSearchParams({page:String(page),page_size:"20",q:search,status});
-  const list = useRead<Page<ManagedClient>>(client, clientsRoot + "?" + query,tick);
+  const needClients = category !== "model" && !status.startsWith("model:");
+  const needModels = !!modelClient && category !== "client" && (!status || status.startsWith("model:"));
+  const list = useRead<Page<ManagedClient>>(client, needClients ? clientsRoot + "?" + query : null,tick);
+  const models = useRead<{items:ModelConnection[];legacy_items?:ModelConnection[]}>(modelClient ?? client, needModels ? modelsPath : null,tick);
+  const term = search.trim().toLocaleLowerCase();
+  const allModels = [...(models.data?.items??[]),...(models.data?.legacy_items??[]).map(model=>({...model,legacy:true}))];
+  const filteredModels = allModels.filter(model =>
+    (!term || [model.name,model.json_url??"",model.file_url??"",...(model.prompt_ids??[])].some(value => value.toLocaleLowerCase().includes(term))) &&
+    (!status || (status === "model:legacy" ? model.legacy : !model.legacy && (status === "model:enabled" ? model.enabled : !model.enabled))));
+  const clientTotal = needClients ? list.data?.total ?? 0 : 0;
+  const complete = (!needClients || !!list.data) && (!needModels || !!models.data);
+  const readError = list.error || models.error;
+  const loading = list.busy || models.busy;
+  const total = clientTotal + (needModels ? filteredModels.length : 0);
+  // Client pages retain the server's ordering; Model follows Client in API order.
+  // The global offset only enters Model after all matching Client rows, including their last partial page.
+  const serviceRows: ServiceRow[] = complete ? (list.data?.items ?? []).map(item => ({category:"client",id:"client:"+item.id,client:item})) : [];
+  if (complete && needModels && page * 20 > clientTotal) {
+    const offset = Math.max(0,(page-1)*20-clientTotal);
+    serviceRows.push(...filteredModels.slice(offset,offset+20-serviceRows.length).map(item => ({category:"model" as const,id:"model:"+(item.legacy?"legacy:":"caller:")+item.id,model:item})));
+  }
+  useEffect(() => {
+    if (complete && !loading && !readError && page > Math.max(1,Math.ceil(total/20))) setPage(Math.max(1,Math.ceil(total/20)));
+  },[complete,loading,readError,total,page]);
   const capabilities = useRead<Capabilities>(client,root + "/capabilities",tick);
   const selected = view && view.kind !== "create" ? view.id : undefined;
   const detail = useRead<ManagedClient>(client,selected ? clientsRoot + "/" + encodeURIComponent(selected) : null,tick);
@@ -186,17 +212,20 @@ export function ClientsManager({ client, actor, app = "service", renderToolbar, 
       {notFound && <Button variant="outline" disabled={busy} onClick={() => void execute(pending)}>原请求重送</Button>}
     </div></div>}
   </>;
-  const columns = useTableColumns<ManagedClient>(app,"communication-clients",[
-    {id:"address",header:"Client IP",fixed:true,cell:row => <button className="font-medium hover:underline" onClick={() => open({kind:"detail",id:row.id})}>{row.address}</button>},
-    {id:"description",header:"说明",cell:row => row.description || "—"},
-    {id:"connectivity",header:"连通状态",cell:connectionState},
-    {id:"certificate",header:"证书状态",cell:certState},
-    {id:"status",header:"接入状态",filter:{values:status ? [status]:[],options:["draft","pending_identity","diagnosed","testing","tested","activating","converged","failed","unknown"].map(value => [value,stateLabel(value)]),onChange:values => {setStatus(values.at(-1) ?? "");setPage(1);}},cell:row => stateLabel(row.status)},
-    {id:"updated_at",header:"更新时间",cell:row => time(row.updated_at)},
-    {id:"actions",header:"操作",cell:row => <div className="flex flex-wrap gap-1"><Button variant="link" size="sm" disabled={!!pending || busy} onClick={() => {setDiagnosing(row.id);send("diagnostic",clientsRoot+"/"+row.id+"/diagnostics",{},row.id);}}>检测</Button><Button variant="link" size="sm" disabled={!!pending || busy} onClick={() => {open({kind:"detail",id:row.id});}}>接入配置</Button><Button variant="link" size="sm" disabled={!!pending || busy} onClick={() => setAuthorizing(row.id)}>授权</Button></div>},
+  const columns = useTableColumns<ServiceRow>(app,"communication-services",[
+    {id:"address",header:"服务",fixed:true,cell:row => row.category === "client"
+      ? <button className="font-medium hover:underline" onClick={() => open({kind:"detail",id:row.client.id})}>{row.client.address}</button>
+      : <button className="font-medium hover:underline" disabled={!!pending || busy} onClick={() => setModelEdit(row.model)}>{row.model.name}</button>},
+    {id:"category",header:"服务类别",fixed:true,...(modelClient ? {filter:{values:category ? [category]:[],options:[["client","Client"],["model","Model"]] as [string,string][],onChange:(values:string[]) => {setCategory(values.at(-1) ?? "");setStatus("");setPage(1);}}}:{}),cell:row => row.category === "client" ? "Client" : "Model"},
+    {id:"description",header:"授权范围与说明",cell:row => row.category === "client" ? <span>{row.client.description || "—"}</span> : row.model.legacy ? "历史出站配置，未授权入站读取" : `允许读取 ${row.model.prompt_ids?.length ?? 0} 个 Prompt`},
+    {id:"connectivity",header:"连通状态",cell:row => row.category === "client" ? connectionState(row.client) : row.model.legacy ? "历史配置" : "第三方主动读取"},
+    {id:"certificate",header:"证书状态",cell:row => row.category === "client" ? certState(row.client) : "—"},
+    {id:"status",header:"服务状态",filter:{values:status ? [status]:[],options:[...(category !== "model" ? ["draft","pending_identity","diagnosed","testing","tested","activating","converged","failed","unknown"].map(value => [value,"Client · "+stateLabel(value)] as [string,string]) : []),...(modelClient && category !== "client" ? [["model:enabled","Model · 已启用"],["model:disabled","Model · 已停用"],["model:legacy","Model · 历史出站"]] as [string,string][] : [])],onChange:values => {setStatus(values.at(-1) ?? "");setPage(1);}},cell:row => row.category === "client" ? stateLabel(row.client.status) : row.model.legacy ? "历史出站" : row.model.enabled ? "已启用" : "已停用"},
+    {id:"updated_at",header:"更新时间",cell:row => time(row.category === "client" ? row.client.updated_at : row.model.updated_at)},
+    {id:"actions",header:"操作",cell:row => row.category === "model" ? <Button variant="link" size="sm" disabled={!!pending || busy} onClick={() => setModelEdit(row.model)}>{row.model.legacy ? "查看历史配置" : "编辑 Model"}</Button> : <div className="flex flex-wrap gap-1"><Button variant="link" size="sm" disabled={!!pending || busy} onClick={() => {setDiagnosing(row.client.id);send("diagnostic",clientsRoot+"/"+row.client.id+"/diagnostics",{},row.client.id);}}>检测</Button><Button variant="link" size="sm" disabled={!!pending || busy} onClick={() => open({kind:"detail",id:row.client.id})}>接入配置</Button><Button variant="link" size="sm" disabled={!!pending || busy} onClick={() => setAuthorizing(row.client.id)}>授权</Button></div>},
   ]);
-  const tools = <><Input className="w-full sm:max-w-64" aria-label="搜索 Client" placeholder="搜索 IP 或说明" value={search} onChange={event => {setSearch(event.target.value);setPage(1);}} />{(search || status) && <Button variant="ghost" size="sm" onClick={() => {setSearch("");setStatus("");setPage(1);}}>清除筛选</Button>}</>;
-  const toolbar = {columnEditor:columns.editor,refresh,loading:list.busy,children:tools};
+  const tools = <><Input className="w-full sm:max-w-64" aria-label={modelClient ? "搜索服务" : "搜索 Client"} placeholder={modelClient ? "搜索 IP、说明或调用方名称" : "搜索 IP 或说明"} value={search} onChange={event => {setSearch(event.target.value);setPage(1);}} />{(search || status || category) && <Button variant="ghost" size="sm" onClick={() => {setSearch("");setStatus("");setCategory("");setPage(1);}}>清除筛选</Button>}</>;
+  const toolbar = {columnEditor:columns.editor,refresh,loading,children:tools};
   const current = detail.data;
   const diagnosingClient = diagnosing ? list.data?.items.find(item => item.id === diagnosing) : undefined;
   const diagnosingBusy = !!diagnosing && pending?.kind === "diagnostic" && pending.clientId === diagnosing;
@@ -213,14 +242,15 @@ export function ClientsManager({ client, actor, app = "service", renderToolbar, 
     if (firstIncomplete >= 0 && stepIndex > firstIncomplete) setStep(onboardingOrder[firstIncomplete]);
   },[current?.id,completion.configuration,completion.certificates,completion.installation,completion.verification,stepIndex]);
   return <>
-    <ListPage title="服务间通信" label="Client 列表" actions={<div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setGuide(true)}>接入指引</Button><Button disabled={!!pending || busy} onClick={() => open({kind:"create"})}>添加服务</Button></div>}
-      filters={renderToolbar ? renderToolbar(toolbar) : <div className="flex flex-wrap gap-2">{tools}<Button variant="outline" disabled={list.busy} onClick={refresh}>刷新</Button>{columns.editor}</div>}
-      pagination={list.data && <Pager page={page} total={list.data.total} size={20} onPage={setPage}/>}>
-      <DataTable tableLabel="Client 节点" columns={columns.visibleColumns} sizing={columns.sizing} rows={list.data?.items ?? []} rowKey={row => row.id} rowOffset={(page-1)*20}
-        loading={!list.data && list.busy ? <div className="p-10"><DeferredLoading>正在读取 Client…</DeferredLoading></div> : undefined}
-        empty={<div className="grid justify-items-center gap-3 p-10 text-center text-sm text-muted-foreground">{list.error ? <>Client 列表暂时无法加载<Button variant="outline" onClick={refresh}>重试</Button></> : search || status ? "没有匹配的 Client" : "尚未添加 Client"}</div>}/>
+    <ListPage title="服务间通信" label="服务列表" description={modelClient ? "统一管理 Client 与 Model；列表按 Client、Model 顺序展示。" : undefined} actions={<div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setGuide(true)}>接入指引</Button><Button disabled={!!pending || busy} onClick={() => open({kind:"create"})}>添加服务</Button></div>}
+      filters={renderToolbar ? renderToolbar(toolbar) : <div className="flex flex-wrap gap-2">{tools}<Button variant="outline" disabled={loading} onClick={refresh}>刷新</Button>{columns.editor}</div>}
+      pagination={complete && !readError && <Pager page={page} total={total} size={20} onPage={setPage}/>}>
+      {modelClient && readError && <p role="alert" className="text-sm text-destructive">服务列表尚未完整读取：{readError} 请刷新后再核对总数。</p>}
+      <DataTable tableLabel="服务列表" columns={columns.visibleColumns} sizing={columns.sizing} rows={serviceRows} rowKey={row => row.id} rowOffset={(page-1)*20}
+        loading={!complete && loading ? <div className="p-10"><DeferredLoading>正在读取服务…</DeferredLoading></div> : undefined}
+        empty={<div className="grid justify-items-center gap-3 p-10 text-center text-sm text-muted-foreground">{readError ? <>服务列表暂时无法加载<Button variant="outline" onClick={refresh}>重试</Button></> : search || status || category ? "没有匹配的服务" : "尚未添加服务"}</div>}/>
     </ListPage>
-    {modelClient && <ModelConnections client={modelClient} actor={actor} creating={modelCreate} onClose={()=>setModelCreate(false)}/>}
+    {modelClient && (modelCreate || modelEdit) && <ModelEditor key={modelEdit?.id ?? "new"} client={modelClient} actor={actor} initial={modelEdit} onClose={()=>{setModelCreate(false);setModelEdit(undefined);}} onSaved={()=>{setModelCreate(false);setModelEdit(undefined);refresh();}}/>}
     {view?.kind === "create" && <ClientEditor selectCategory onModel={modelClient ? ()=>{setView(undefined);setModelCreate(true);} : undefined} busy={busy || !!pending} feedback={feedback} onClose={close} onSave={body => send("create",clientsRoot,body)}/>}
     {view?.kind === "edit" && current && <ClientEditor key={current.id} initial={current} busy={busy || !!pending} feedback={feedback} onClose={close} onSave={body => send("update",clientsRoot+"/"+current.id,body,current.id)}/>}
     {view?.kind === "certificate" && current && <ClientCertificate key={current.id} address={current.address} capabilities={capabilities.data} busy={busy || !!pending} feedback={feedback} onClose={close} completed={completion} delivery={current.certificate_delivery} generation={current.certificate_generation} onGenerate={() => send("generate",clientsRoot+"/"+current.id+"/certificates/generate",{},current.id)} onDownloadGenerated={() => {if (current.certificate_delivery) void downloadGenerated(current.id,current.certificate_delivery);}} onDownloadCsr={() => void downloadBundle("csr")} onUpload={body => send("certificate",clientsRoot+"/"+current.id+"/certificates",body,current.id)}/>}
@@ -262,7 +292,7 @@ export function ClientsManager({ client, actor, app = "service", renderToolbar, 
       <div className="flex items-center justify-between gap-3 border-t pt-4"><Button variant="outline" disabled={busy || !!pending || stepIndex === 0} onClick={() => setStep(onboardingOrder[stepIndex-1])}>上一步</Button>{stepIndex < onboardingOrder.length-1 && <Button disabled={busy || !!pending || !completion[step]} onClick={() => {if (completion[step]) setStep(onboardingOrder[stepIndex+1]);}}>下一步</Button>}</div>
       {feedback}
     </section></GuardedDialog>}
-    {view && view.kind !== "create" && !current && <GuardedDialog title="读取 Client" busy={busy || !!pending} onClose={close}>{detail.error ? <div className="grid justify-items-start gap-3 text-sm">Client 配置暂时无法加载<Button variant="outline" onClick={refresh}>重试</Button></div> : <DeferredLoading>正在读取 Client…</DeferredLoading>}{feedback}</GuardedDialog>}
+    {view && view.kind !== "create" && !current && <GuardedDialog title="读取 Client" busy={busy || !!pending} onClose={close}>{detail.error ? <div className="grid justify-items-start gap-3 text-sm">Client 配置暂时无法加载<Button variant="outline" onClick={refresh}>重试</Button></div> : <DeferredLoading>正在读取服务…</DeferredLoading>}{feedback}</GuardedDialog>}
     {guide && !view && <ClientGuideDialog onClose={() => setGuide(false)}/>}
     {authorizing && (() => { const row = list.data?.items.find(item => item.id === authorizing); return row && <AuthorizationDialog client={client} clientId={row.id} address={row.address+":"+row.port}
       onClose={() => setAuthorizing(null)} onApplied={refresh}/>; })()}

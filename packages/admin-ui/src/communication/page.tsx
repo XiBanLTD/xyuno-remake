@@ -283,4 +283,4 @@ export { OnboardingSteps } from "./onboarding-steps";
 export { ClientDiagnostics, type Diagnostic } from "./client-diagnostics";
 export { AuthorizationDialog, triState } from "./authorization";
 
-export { ModelConnections } from "./model-connections";
+export { ModelConnections, ModelEditor, CallerReadInstructions } from "./model-connections";

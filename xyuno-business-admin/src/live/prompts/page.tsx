@@ -25,7 +25,7 @@ import { ArchivePromptDialog,PublishedPromptDialog } from './list-actions';
 import { PromptTags, TagEditor,type TagOption } from './tag-editor';
 import { newTagDraft, tagDraftError, withPendingTag, type TagDraft } from './tag-model';
 import './prompts.css';
-import { PromptSendDialog } from './send-dialog';
+import { PromptAccessDialog } from './access-dialog';
 
 type Metadata = { name: string; purpose: string; tags: string[]; tag_colors?: Record<string,string>; visibility: 'private' | 'public' };
 type Prompt = Metadata & { id: string; owner_id: string | null; archived: boolean; revision: number; updated_at: string; latest_version: number | null; editable: boolean; content?: PromptContent };
@@ -52,7 +52,7 @@ export function PromptsPage() {
   const paging = useNumberedPaging(JSON.stringify([query, ownership, status, selectedTags]), 20);
   const [results, setResults] = useState<Results | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false), [reload, setReload] = useState(0);
   const [selected, setSelected] = useState<string | null>(null), [create, setCreate] = useState(false);
-  const [editSelected,setEditSelected]=useState(false),[rowAction,setRowAction]=useState<{prompt:Prompt;kind:'export'|'send'|'archive'}|null>(null);
+  const [editSelected,setEditSelected]=useState(false),[rowAction,setRowAction]=useState<{prompt:Prompt;kind:'export'|'access'|'archive'}|null>(null);
   function openWorkspace(id:string,edit=false){setEditSelected(edit);setSelected(id);}
   useEffect(() => { setResults(null); }, [enabled, platform, query, ownership, status, selectedTags, paging.page, paging.pageSize]);
   useEffect(() => {
@@ -74,7 +74,7 @@ export function PromptsPage() {
     { id: 'status', header: '状态', cell: p => p.archived ? '已归档' : '使用中' },
     { id: 'actions', header: '操作', cell: p => {
       const canManage=p.editable||(p.archived&&(profile.role==='superadmin'?p.owner_id===null:p.owner_id===(profile.tenant_id||profile.id)));
-      return <div className="flex items-center gap-0.5 whitespace-nowrap"><Button variant="ghost" size="sm" className="px-2" onClick={()=>openWorkspace(p.id,p.editable&&!p.archived)}>{p.editable&&!p.archived?'编辑':'查看方案'}</Button><Button variant="ghost" size="sm" className="px-2" disabled={!p.latest_version} title={!p.latest_version?'尚无已发布版本':undefined} onClick={()=>setRowAction({prompt:p,kind:'export'})}>导出</Button><Button variant="ghost" size="sm" className="px-2" disabled={!p.latest_version||profile.role!=='superadmin'} title={!p.latest_version?'尚无已发布版本':profile.role!=='superadmin'?'仅平台超级管理员可发送':undefined} onClick={()=>setRowAction({prompt:p,kind:'send'})}>发送</Button><Button variant="ghost" size="sm" className="px-2" disabled={!canManage} onClick={()=>setRowAction({prompt:p,kind:'archive'})}>{p.archived?'恢复':'删除'}</Button></div>;
+      return <div className="flex items-center gap-0.5 whitespace-nowrap"><Button variant="ghost" size="sm" className="px-2" onClick={()=>openWorkspace(p.id,p.editable&&!p.archived)}>{p.editable&&!p.archived?'编辑':'查看方案'}</Button><Button variant="ghost" size="sm" className="px-2" disabled={!p.latest_version} title={!p.latest_version?'尚无已发布版本':undefined} onClick={()=>setRowAction({prompt:p,kind:'export'})}>导出</Button><Button variant="ghost" size="sm" className="px-2" disabled={!p.latest_version||profile.role!=='superadmin'} title={!p.latest_version?'尚无已发布版本':profile.role!=='superadmin'?'仅平台超级管理员可配置第三方读取':undefined} onClick={()=>setRowAction({prompt:p,kind:'access'})}>第三方读取</Button><Button variant="ghost" size="sm" className="px-2" disabled={!canManage} onClick={()=>setRowAction({prompt:p,kind:'archive'})}>{p.archived?'恢复':'删除'}</Button></div>;
     } },
   ];
   const columnPrefs = useTableColumns("business", "prompts", columns);
@@ -118,7 +118,7 @@ function PromptWorkspace({ id, client, root, close,startEditing=false }: { start
   const [tab, setTab] = useState('edit'), [versions, setVersions] = useState<Version[]>([]), [version, setVersion] = useState<Version | null>(null), [compareVersion, setCompareVersion] = useState('draft');
   const [railCollapsed, setRailCollapsed] = useState(false);
   const [versionTab, setVersionTab] = useState('prompt');
-  const [sending,setSending] = useState<{format:'markdown'|'xml';mode:'template'|'filled'}|null>(null);
+  const [readAccess,setReadAccess] = useState(false);
   const [copyOpen, setCopyOpen] = useState(false);
   const [metadataOpen, setMetadataOpen] = useState(false), [publishOpen, setPublishOpen] = useState(false), [note, setNote] = useState('');
   const [confirm, setConfirm] = useState<'archive' | 'restore' | 'restore-version' | null>(null);
@@ -219,7 +219,7 @@ function PromptWorkspace({ id, client, root, close,startEditing=false }: { start
       {tab === 'versions' && version && <section className="grid min-w-0 content-start gap-4">
         <div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="font-medium">v{version.version} · {version.note || '无提交说明'}</h3><p className="mt-1 text-xs text-muted-foreground">只读版本 · {displayChinaTime(version.published_at)}</p></div><Button variant="outline" disabled={readonly || dirty} onClick={() => setConfirm('restore-version')}>基于此版本创建新版本</Button></div>
         <Tabs value={versionTab} onValueChange={setVersionTab}><TabsList aria-label="版本详情" className="prompt-tabs">{[['prompt', '提示词'], ['config', '配套配置'], ['diff', '版本差异']].map(([key, title]) => <TabsTrigger key={key} value={key} className="prompt-tab">{title}</TabsTrigger>)}</TabsList></Tabs>
-        {versionTab === 'prompt' && <PromptPreview key={version.version} content={version.content} values={values} onValues={setValues} published send={root ? (format,mode)=>setSending({format,mode}) : undefined} download={(format, mode) => void download(format, mode)} />}
+        {versionTab === 'prompt' && <PromptPreview key={version.version} content={version.content} values={values} onValues={setValues} published readAccess={root ? ()=>setReadAccess(true) : undefined} download={(format, mode) => void download(format, mode)} />}
         {versionTab === 'config' && <div className="grid gap-2"><h4 className="font-medium">此版本配套 JSON</h4><pre className="overflow-auto whitespace-pre-wrap rounded-md border bg-muted/40 p-3 text-xs">{version.content.configText}</pre></div>}
         {versionTab === 'diff' && <div className="grid gap-3"><SelectControl aria-label="版本差异比较目标" value={compareVersion} onValueChange={setCompareVersion}><option value="draft">与当前草稿比较</option>{versions.filter(v => v.version !== version.version).map(v => <option key={v.version} value={String(v.version)}>与 v{v.version} 比较</option>)}</SelectControl><div className="rounded-md border p-3 text-sm"><h4 className="font-medium">差异（选定版本 → 比较目标）</h4>{comparison && <ul>{sectionChanges(version.content, comparison).map((s, i) => <li key={i}>{s}</li>)}{sectionChanges(version.content, comparison).length === 0 && <li>内容相同。</li>}</ul>}{comparison && <details><summary>查看逐字段差异（原值 → 目标值）</summary><div className="grid gap-2">{diffPrompt(version.content, comparison).map((difference, index) => <div key={index} className="rounded border p-2"><strong>{difference.path}</strong><pre className="max-h-60 overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify(difference.before, null, 2)}{'\n↓\n'}{JSON.stringify(difference.after, null, 2)}</pre></div>)}</div></details>}</div></div>}
         <details className="text-xs text-muted-foreground"><summary>版本信息</summary><p className="mt-2 break-all">渲染规则：{version.renderer_version} · 校验值：{version.checksum}</p></details>
@@ -227,7 +227,7 @@ function PromptWorkspace({ id, client, root, close,startEditing=false }: { start
       </div>
     </div>
 
-    {sending && version && <PromptSendDialog client={client} actor={String(profile.id)} promptId={id} version={version.version} {...sending} values={values} onClose={()=>setSending(null)}/>}
+    {readAccess && version && <PromptAccessDialog id={id} name={metadata.name} version={version.version} onClose={()=>setReadAccess(false)}/>}
     {copyOpen && <CreatePrompt client={client} root={root} copyId={id} initialName={metadata.name + ' 副本'} close={() => setCopyOpen(false)} created={() => { setCopyOpen(false); setNotice('方案副本已创建。返回列表可进入副本编辑。'); }} />}
     {metadataOpen && <MetadataDialog client={client} initial={metadata} root={root} close={() => setMetadataOpen(false)} apply={next => { setMetadata(next); setMetadataOpen(false); }} />}
     {publishOpen && <GuardedDialog title="保存新版本" description="检查变更并填写提交说明，保存后生成不可变版本。" dirty={!!note} busy={busy} wide onClose={() => { setPublishOpen(false); setNote(''); }} footer={<Button disabled={busy} onClick={() => void publish()}>确认保存新版本</Button>}><label className="admin-form-field"><span>提交说明</span><Textarea disabled={busy} placeholder="说明本次提示词的修改目的…" value={note} onChange={e => setNote(e.target.value)} /></label><div className="mt-4 grid gap-2 text-sm"><h4 className="font-medium">变更预览 · 相对最新版本</h4>{versions[0] ? <><ul>{sectionChanges(versions[0].content, content).map((change, index) => <li key={index}>{change}</li>)}{sectionChanges(versions[0].content, content).length === 0 && <li>提示词内容相同。</li>}</ul><details><summary>查看逐字段差异</summary><pre className="max-h-64 overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify(diffPrompt(versions[0].content, content), null, 2)}</pre></details></> : <p>首次保存，将创建 v1。</p>}</div></GuardedDialog>}

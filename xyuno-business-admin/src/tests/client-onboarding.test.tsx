@@ -53,7 +53,7 @@ it('opens the saved service workspace and renders real diagnostic layer failures
   });
   vi.stubGlobal('fetch',fetcher);
   await act(async()=>react.render(<Manager actor="test-admin" client={new AdminClient('/api','test')}/>));
-  expect(document.querySelector('table[aria-label="Client 节点"]')).not.toBeNull(); await click('添加服务'); await click('下一步');
+  expect(document.querySelector('table[aria-label="服务列表"]')).not.toBeNull(); await click('添加服务'); await click('下一步');
   await fill('IP 地址','192.168.10.25'); await fill('服务端口','19443'); await fill('连接超时（秒）','2.5'); await fill('响应空闲超时（秒）','15'); await click('保存并下一步');
   const create=fetcher.mock.calls.find(([url,options])=>url==='/api/service-connections/clients'&&options?.method==='POST')!;
   expect(JSON.parse(String(create[1]!.body))).toMatchObject({address:'192.168.10.25',port:19443,connect_timeout_ms:2500,request_timeout_ms:15000});
@@ -87,7 +87,7 @@ it('retains form input when the service records a rejected request instead of cl
 it('notifies a failed list once and never presents it as an empty Client collection',async()=>{
   vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.endsWith('/capabilities')?Response.json({diagnostics:true,certificate_import:true,certificate_issuing:false}):Response.json({error:{message:'找不到指定记录。'}},{status:404})));
   await act(async()=>react.render(<Manager actor="test-admin" client={new AdminClient('/api','test')}/>));
-  expect(host.textContent).toContain('Client 列表暂时无法加载');expect(host.textContent).not.toContain('尚未添加 Client');
+  expect(host.textContent).toContain('服务列表暂时无法加载');expect(host.textContent).not.toContain('尚未添加服务');
   expect(host.querySelector('[role="alert"]')).toBeNull();await click('重试');await click('重试');
   expect(toastErrors.mock.calls.filter(([operation])=>operation==='读取 Client 列表失败')).toHaveLength(1);
   expect(toastErrors).toHaveBeenCalledWith('读取 Client 列表失败',expect.objectContaining({description:'找不到指定记录。'}));

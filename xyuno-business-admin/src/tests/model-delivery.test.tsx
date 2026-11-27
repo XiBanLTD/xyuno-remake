@@ -1,42 +1,43 @@
 // @vitest-environment jsdom
 import './ui-controls';
-import { act, type ReactNode } from 'react';
+import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
-import { PromptSendDialog } from '../live/prompts/send-dialog';
 import { ApiError } from '../live/api';
-import { ModelConnections } from '@xinyuzhou/admin-ui/communication';
-vi.mock('@xinyuzhou/admin-ui',async original=>({...await original<typeof import('@xinyuzhou/admin-ui')>(),SelectControl:({value,onValueChange,children,...props}:{value:string;onValueChange:(v:string)=>void;children:ReactNode})=><select {...props} value={value} onChange={e=>onValueChange(e.target.value)}>{children}</select>}));
+import { ModelConnections, ModelEditor } from '@xinyuzhou/admin-ui/communication';
+const prompt={id:'p1',name:'平台已发布方案',versions:[2,1]};
+const caller={id:'m1',name:'模型调用方',prompt_ids:['p1'],enabled:true,revision:1,has_credential:true,updated_at:'2026-11-27T00:00:00Z'};
 let root:Root,host:HTMLElement;
-beforeEach(()=>{(globalThis as Record<string,unknown>).IS_REACT_ACT_ENVIRONMENT=true;sessionStorage.clear();host=document.createElement('div');document.body.append(host);root=createRoot(host);});
-afterEach(async()=>{await act(async()=>root.unmount());host.remove();});
+beforeEach(()=>{vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);sessionStorage.clear();host=document.createElement('div');document.body.append(host);root=createRoot(host);});
+afterEach(async()=>{await act(async()=>root.unmount());host.remove();vi.unstubAllGlobals();});
 async function click(label:string){const button=[...document.querySelectorAll('button')].find(node=>node.textContent===label);expect(button).toBeDefined();await act(async()=>button!.click());}
-it('keeps an ambiguous delivery identity across remount and only reads its original record',async()=>{
- const request=vi.fn(async(path:string)=>{if(path==='/prompts/model-connections')return {items:[{id:'m1',name:'模型',enabled:true,json_url:'http://model/json',file_url:'http://model/file'}]};if(path.includes('/send'))throw new ApiError('结果未知',0,'network_error',{},true);if(path.includes('/deliveries/'))return {id:'record-1',status:'received',filename:'prompt.md',error:null};throw new Error(path);});
- const close=vi.fn();const render=()=>root.render(<PromptSendDialog client={{request:request as never}} actor="root" promptId="p1" version={2} format="markdown" mode="template" values={{}} onClose={close}/>);
- await act(async()=>render());const select=document.querySelector<HTMLSelectElement>('select[aria-label="发送目标 Model"]')!;
- await act(async()=>{select.value='m1';select.dispatchEvent(new Event('change',{bubbles:true}));});await click('确认发送');
- expect(request.mock.calls.filter(([path])=>path.includes('/send'))).toHaveLength(1);const operation=sessionStorage.getItem('prompt-delivery:root:p1:2');expect(operation).toBeTruthy();
- await act(async()=>root.unmount());root=createRoot(host);await act(async()=>render());
- expect(document.body.textContent).toContain(operation);expect([...document.querySelectorAll('button')].find(b=>b.textContent==='确认发送')?.disabled).toBe(true);
- await click('查看原发送结果');expect(document.body.textContent).toContain('接收端已确认接收');expect(sessionStorage.getItem('prompt-delivery:root:p1:2')).toBeNull();expect(request.mock.calls.filter(([path])=>path.includes('/send'))).toHaveLength(1);
- await click('取消');expect(close).toHaveBeenCalledOnce();
+async function configure(){const name=document.querySelector<HTMLInputElement>('[role="dialog"] input')!;await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(name,'模型调用方');name.dispatchEvent(new Event('input',{bubbles:true}));});await act(async()=>document.querySelector<HTMLButtonElement>('[role="checkbox"]')!.click());}
+it('preserves an ambiguous create identity and only looks up its original result after remount',async()=>{
+ const request=vi.fn(async(path:string,body?:unknown)=>{if(path.endsWith('/prompts'))return {items:[prompt]};if(path.includes('/requests/'))return caller;if(body)throw new ApiError('结果未知',0,'network_error',{},true);throw new Error(path);});
+ const close=vi.fn(),client={request:request as never};const render=()=>root.render(<ModelConnections actor="root" client={client} creating onClose={close}/>);
+ await act(async()=>render());await configure();await click('保存调用方配置');const pending=JSON.parse(sessionStorage.getItem('model-caller-configuration:root:new')!);expect(pending.operation_id).toBeTruthy();
+ await act(async()=>root.unmount());root=createRoot(host);await act(async()=>render());expect(document.body.textContent).toContain(pending.operation_id);expect([...document.querySelectorAll('button')].find(button=>button.textContent==='保存调用方配置')?.disabled).toBe(true);
+ await click('查看原保存结果');expect(document.body.textContent).toContain('凭据不会再次返回');expect(document.querySelector('[aria-label="一次性调用方 Bearer"]')).toBeNull();expect(request.mock.calls.filter(([,body])=>!!body)).toHaveLength(1);expect(sessionStorage.getItem('model-caller-configuration:root:new')).toBeNull();
+ await click('完成');expect(close).toHaveBeenCalledOnce();
 });
-it('protects actual Model edits and allows reverting to the initial value without a discard prompt',async()=>{
- const request=vi.fn(async()=>({items:[]}));const close=vi.fn();await act(async()=>root.render(<ModelConnections actor="root" client={{request:request as never}} creating onClose={close}/>));
- const name=document.querySelector<HTMLInputElement>('[role="dialog"] input')!;
- const set=(value:string)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(name,value);name.dispatchEvent(new Event('input',{bubbles:true}));};
- await act(async()=>set('修改'));await click('取消');expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('有未保存的修改');await click('继续编辑');expect(name.value).toBe('修改');
- await act(async()=>set(''));await click('取消');expect(close).toHaveBeenCalledOnce();expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+it('protects changed caller fields and closes directly after reverting to the initial value',async()=>{
+ const request=vi.fn(async()=>({items:[prompt]}));const close=vi.fn();await act(async()=>root.render(<ModelConnections actor="root" client={{request:request as never}} creating onClose={close}/>));
+ const name=document.querySelector<HTMLInputElement>('[role="dialog"] input')!;const set=(value:string)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(name,value);name.dispatchEvent(new Event('input',{bubbles:true}));};
+ await act(async()=>set('修改'));await click('取消');expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('有未保存的修改');await click('继续编辑');expect(name.value).toBe('修改');await act(async()=>set(''));await click('取消');expect(close).toHaveBeenCalledOnce();
 });
-it('does not adopt another administrator’s pending delivery',async()=>{
- sessionStorage.setItem('prompt-delivery:other:p1:2','other-operation');
- const request=vi.fn(async()=>({items:[]}));await act(async()=>root.render(<PromptSendDialog actor="root" client={{request:request as never}} promptId="p1" version={2} format="xml" mode="template" values={{}} onClose={()=>{}}/>));
- expect(document.body.textContent).not.toContain('other-operation');expect(document.body.textContent).not.toContain('查看原发送结果');
+it('does not adopt another administrator’s pending caller operation',async()=>{
+ sessionStorage.setItem('model-caller-configuration:other:new',JSON.stringify({operation_id:'other-operation'}));const request=vi.fn(async()=>({items:[prompt]}));await act(async()=>root.render(<ModelConnections actor="root" client={{request:request as never}} creating onClose={()=>{}}/>));expect(document.body.textContent).not.toContain('other-operation');expect(document.body.textContent).not.toContain('查看原保存结果');
 });
-it('releases a known preflight rejection without leaving an unresolvable delivery lock',async()=>{
- const request=vi.fn(async(path:string)=>{if(path==='/prompts/model-connections')return {items:[{id:'m1',name:'模型',enabled:true,json_url:'http://model/json',file_url:'http://model/file'}]};throw new ApiError('发送凭据尚未配置',503,'credential_unavailable',{},true);});
- await act(async()=>root.render(<PromptSendDialog actor="root" client={{request:request as never}} promptId="p1" version={2} format="markdown" mode="template" values={{}} onClose={()=>{}}/>));
- const select=document.querySelector<HTMLSelectElement>('select[aria-label="发送目标 Model"]')!;await act(async()=>{select.value='m1';select.dispatchEvent(new Event('change',{bubbles:true}));});await click('确认发送');
- expect(document.body.textContent).toContain('发送凭据尚未配置');expect(sessionStorage.getItem('prompt-delivery:root:p1:2')).toBeNull();expect([...document.querySelectorAll('button')].find(b=>b.textContent==='确认发送')?.disabled).toBe(false);
+it('keeps input and releases a definite preflight rejection',async()=>{
+ const request=vi.fn(async(path:string,body?:unknown)=>{if(!body)return {items:[prompt]};throw new ApiError('凭据服务尚未配置',503,'credential_unavailable',{},true);});await act(async()=>root.render(<ModelConnections actor="root" client={{request:request as never}} creating onClose={()=>{}}/>));await configure();await click('保存调用方配置');expect(document.body.textContent).toContain('凭据服务尚未配置');expect(sessionStorage.getItem('model-caller-configuration:root:new')).toBeNull();expect(document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value).toBe('模型调用方');
+});
+it('shows a newly issued caller token once without persisting it in browser storage',async()=>{
+ const token='caller-one-time-test-secret';const request=vi.fn(async(path:string,body?:unknown)=>body?{...caller,token}:{items:[prompt]});const close=vi.fn();await act(async()=>root.render(<ModelConnections actor="root" client={{request:request as never}} creating onClose={close}/>));await configure();await click('保存调用方配置');expect(document.querySelector<HTMLInputElement>('[aria-label="一次性调用方 Bearer"]')?.value).toBe(token);expect(document.body.textContent).toContain('/integrations/v1/prompts/p1/versions/2');expect(JSON.stringify({...sessionStorage})).not.toContain(token);expect(request.mock.calls.find(([,body])=>!!body)?.[1]).toMatchObject({prompt_ids:['p1'],enabled:true});await click('我已保存凭据');expect(close).toHaveBeenCalledOnce();
+});
+
+it('rotates an unchanged caller only after the explicit action and keeps the new token ephemeral',async()=>{
+ const request=vi.fn(async(path:string,body?:unknown)=>body?{...caller,revision:2,token:'rotated-token'}:{items:[prompt]});const saved=vi.fn();await act(async()=>root.render(<ModelEditor actor="root" client={{request:request as never}} initial={caller} onClose={()=>{}} onSaved={saved}/>));expect(request.mock.calls.every(([,body])=>!body)).toBe(true);await click('轮换调用方凭据');expect(request.mock.calls.filter(([,body])=>!!body)).toHaveLength(1);expect(request.mock.calls.find(([path])=>path.endsWith('/rotate'))?.[1]).toMatchObject({revision:1,operation_id:expect.any(String)});expect(document.querySelector<HTMLInputElement>('[aria-label="一次性调用方 Bearer"]')?.value).toBe('rotated-token');expect(JSON.stringify({...sessionStorage})).not.toContain('rotated-token');await click('我已保存凭据');expect(saved).toHaveBeenCalledOnce();
+});
+it('keeps legacy outbound configurations read-only without creating inbound permissions',async()=>{
+ const request=vi.fn();await act(async()=>root.render(<ModelEditor actor="root" client={{request:request as never}} initial={{...caller,legacy:true,prompt_ids:undefined,json_url:'http://legacy/json',file_url:'http://legacy/file'}} onClose={()=>{}} onSaved={()=>{}}/>));expect(request).not.toHaveBeenCalled();expect(document.body.textContent).toContain('原出站凭据不具备第三方读取');expect(document.body.textContent).not.toContain('轮换调用方凭据');
 });

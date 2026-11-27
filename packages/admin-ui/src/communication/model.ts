@@ -172,14 +172,15 @@ export function time(value: string | null | undefined) {
     : "—";
 }
 
+type ReadClient = Pick<AdminClient, "request">;
 export function useRead<T>(
-  client: AdminClient,
+  client: ReadClient,
   path: string | null,
   tick: number,
 ): { data?: T; error?: string; busy: boolean } {
   const [state, set] = useState<{
     path: string | null;
-    client?: AdminClient;
+    client?: ReadClient;
     tick: number;
     data?: T;
     error?: string;

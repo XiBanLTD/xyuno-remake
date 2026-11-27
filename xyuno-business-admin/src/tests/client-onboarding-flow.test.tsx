@@ -110,7 +110,7 @@ const render = () => act(async () => react.render(<Manager actor="mock-admin" cl
 
 it('walks the five Client onboarding steps against a simulated Client and Service Admin', async () => {
   await render();
-  expect(host.textContent).toContain('尚未添加 Client');
+  expect(host.textContent).toContain('尚未添加服务');
 
   // 1 服务配置
   await click('添加服务'); await click('下一步');

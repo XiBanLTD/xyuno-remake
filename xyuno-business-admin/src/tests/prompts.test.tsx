@@ -302,7 +302,7 @@ it('loads persistent export summaries and fetches exact file contents only in re
 it('queries the persistent send log without manufacturing sends and explains receiving semantics', async () => {
  request.mockResolvedValue({items:[],total:0});
  await act(async () => root.render(<PromptRecordsPage kind="send" />));
- expect(host.textContent).toContain('确认接收不代表模型已应用'); expect(host.textContent).toContain('暂无发送记录');
+ expect(host.textContent).toContain('保留原出站发送流程的历史结果'); expect(host.textContent).toContain('暂无发送记录');
  expect(request.mock.calls[0][0]).toContain('records?kind=send');
  expect(request.mock.calls.every(([, , options])=>options.method==='GET')).toBe(true);
 });
@@ -354,7 +354,7 @@ it('offers shared column settings and guards unpublished and public read-only li
  expect([...draftRow.querySelectorAll('button')].find(b=>b.textContent==='导出')?.disabled).toBe(true);
  const publicRow=rows.find(row=>row.textContent?.includes('公开方案'))!;
  expect([...publicRow.querySelectorAll('button')].find(b=>b.textContent==='导出')?.disabled).toBe(false);
- expect([...publicRow.querySelectorAll('button')].find(b=>b.textContent==='发送')?.disabled).toBe(true);
+ expect([...publicRow.querySelectorAll('button')].find(b=>b.textContent==='第三方读取')?.disabled).toBe(true);
  expect([...publicRow.querySelectorAll('button')].find(b=>b.textContent==='删除')?.disabled).toBe(true);
 });
 
@@ -429,10 +429,10 @@ it('retains preview-specific value errors alongside content validation', async (
 });
 
 it('keeps standalone preview content errors visible and actions blocked', async () => {
- await act(async () => root.render(<PromptPreview content={{ sections: [], variables: [], configText: '{}' }} values={{}} onValues={() => {}} download={() => {}} send={() => {}} />));
+ await act(async () => root.render(<PromptPreview content={{ sections: [], variables: [], configText: '{}' }} values={{}} onValues={() => {}} download={() => {}} readAccess={() => {}} />));
  expect(host.querySelector('[aria-label="预览校验"]')?.textContent).toContain('提示词段落：至少需要一个启用段落。');
  expect([...host.querySelectorAll('button')].find(button => button.textContent === '下载模板文件')?.disabled).toBe(true);
- expect([...host.querySelectorAll('button')].find(button => button.textContent === '发送到 Model')?.disabled).toBe(true);
+ expect([...host.querySelectorAll('button')].find(button => button.textContent === '第三方读取说明')?.disabled).toBe(false);
 });
 
 const sharedVariable = { id: 'v-name', name: 'name', label: '姓名', group: '', description: '称呼用户', type: 'text' as const, source: 'user_profile' as const, required: true };

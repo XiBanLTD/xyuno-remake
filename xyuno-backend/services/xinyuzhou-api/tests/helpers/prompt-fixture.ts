@@ -42,6 +42,7 @@ export async function promptFixture(port=0,authPort=0,promptDelivery?:Parameters
         res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({code:'ok',data:{},message:'隔离验收'}));return;
       }
       const result=await business.route(req,url,await read(req),res);
+      if(res.writableEnded)return;
       res.writeHead(200,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify({code:'ok',data:result,message:'成功'}));
     }catch(error){const failure=error as Error&{status?:number;code?:string};res.writeHead(failure.status??500,{'content-type':'application/json'});res.end(JSON.stringify({code:failure.code??'internal',data:null,message:failure.message}));}
   });

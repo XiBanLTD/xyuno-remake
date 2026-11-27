@@ -3,21 +3,19 @@ import { Button } from '@/components/ui/button';
 import { GuardedDialog } from '@/components/shared/dialog';
 import { downloadPromptFile,isPromptResultUnknown,type PromptClient } from './api';
 import { PromptPreview,type SampleValues } from './content-editor';
-import { PromptSendDialog } from './send-dialog';
+import { PromptAccessDialog } from './access-dialog';
 import { samePromptData } from './editor-model';
 import type { PromptContent } from './editor-model';
-export function PublishedPromptDialog({client,id,name,version,action,actor,onClose}:{client:PromptClient;id:string;name:string;version:number;action:'export'|'send';actor:string;onClose:()=>void}) {
+export function PublishedPromptDialog({client,id,name,version,action,actor,onClose}:{client:PromptClient;id:string;name:string;version:number;action:'export'|'access';actor:string;onClose:()=>void}) {
   const [content,setContent]=useState<PromptContent|null>(null),[values,setValues]=useState<SampleValues>({}),[error,setError]=useState(''),[busy,setBusy]=useState(false);
   const [options,setOptions]=useState<{format:'markdown'|'xml';mode:'template'|'filled'}>({format:'markdown',mode:'template'});
   const [baseline,setBaseline]=useState<object>({format:'markdown',mode:'template',values:{}});
   const submission={...options,values:Object.fromEntries(Object.entries(values).filter(([,scope])=>scope&&Object.keys(scope).length))};
   const dirty=!samePromptData(submission,baseline);
-  const [sending,setSending]=useState<{format:'markdown'|'xml';mode:'template'|'filled'}|null>(null);
-  useEffect(()=>{const ctl=new AbortController();void client.request<{content:PromptContent}>(`/prompts/${encodeURIComponent(id)}/versions/${version}`,undefined,ctl.signal).then(data=>{if(!ctl.signal.aborted)setContent(data.content);}).catch((e:Error)=>{if(!ctl.signal.aborted)setError(e.message);});return()=>ctl.abort();},[client,id,version]);
+  useEffect(()=>{if(action!=='export')return;const ctl=new AbortController();void client.request<{content:PromptContent}>(`/prompts/${encodeURIComponent(id)}/versions/${version}`,undefined,ctl.signal).then(data=>{if(!ctl.signal.aborted)setContent(data.content);}).catch((e:Error)=>{if(!ctl.signal.aborted)setError(e.message);});return()=>ctl.abort();},[client,id,version,action]);
   async function download(format:'markdown'|'xml',mode:'template'|'filled') {setBusy(true);setError('');try{await downloadPromptFile(client,id,version,format,mode,values);setBaseline(submission);}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
-  if(sending)return <PromptSendDialog client={client} actor={actor} promptId={id} version={version} {...sending} values={values} onClose={()=>setSending(null)}/>;
-  return <GuardedDialog wide title={`${action==='export'?'导出':'发送'}「${name}」v${version}`} onClose={onClose} busy={busy} dirty={dirty}>{error&&<p role="alert" className="text-sm text-destructive">{error}</p>}{content?<fieldset disabled={busy}><PromptPreview initialFormat={options.format} initialMode={options.mode} onOptionsChange={(format,mode)=>setOptions({format,mode})} content={content} values={values} onValues={setValues} published download={action==='export'?(format,mode)=>void download(format,mode):undefined} send={action==='send'?setSendingOptions:undefined}/></fieldset>:!error&&<p role="status">正在读取已发布版本…</p>}</GuardedDialog>;
-  function setSendingOptions(format:'markdown'|'xml',mode:'template'|'filled'){setSending({format,mode});}
+  if(action==='access')return <PromptAccessDialog id={id} name={name} version={version} onClose={onClose}/>;
+  return <GuardedDialog wide title={`导出「${name}」v${version}`} onClose={onClose} busy={busy} dirty={dirty}>{error&&<p role="alert" className="text-sm text-destructive">{error}</p>}{content?<fieldset disabled={busy}><PromptPreview initialFormat={options.format} initialMode={options.mode} onOptionsChange={(format,mode)=>setOptions({format,mode})} content={content} values={values} onValues={setValues} published download={(format,mode)=>void download(format,mode)}/></fieldset>:!error&&<p role="status">正在读取已发布版本…</p>}</GuardedDialog>;
 }
 export function ArchivePromptDialog({client,prompt,onClose,onComplete}:{client:PromptClient;prompt:{id:string;name:string;revision:number;archived:boolean};onClose:()=>void;onComplete:()=>void}) {
   const [busy,setBusy]=useState(false),[unknown,setUnknown]=useState(false),[error,setError]=useState('');
