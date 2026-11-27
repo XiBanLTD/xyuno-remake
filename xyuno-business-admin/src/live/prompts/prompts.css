@@ -18,9 +18,16 @@
 .prompt-column { display: grid; min-width: 0; gap: .75rem; align-content: start; }
 .prompt-canvas { display: grid; min-width: 0; gap: 1rem; }
 .prompt-properties { display: grid; gap: 1rem; min-width: 0; position: sticky; top: 1rem; padding-left: 1rem; border-left: 1px solid var(--border); }
-.prompt-section { min-width: 0; padding: .875rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); }
-.prompt-section-selected { border-color: var(--primary); }
-.prompt-page .prompt-section-body { min-height: 2.25rem; height: 2.25rem; field-sizing: fixed; resize: vertical; }
+.prompt-document { min-height: 24rem; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); }
+.prompt-section { position: relative; min-width: 0; padding: 1rem; border-bottom: 1px solid var(--border); }
+.prompt-section-selected { background: var(--muted); box-shadow: inset 3px 0 var(--primary); }
+.prompt-section-dragging { opacity: .5; }
+.prompt-page .prompt-section-body { min-height: 8rem; field-sizing: content; resize: vertical; background: var(--card); }
+.prompt-drag-handle { cursor: grab; }
+.prompt-drag-handle:active { cursor: grabbing; }
+.prompt-insert-section { display: flex; justify-content: center; margin: .5rem 0 -.75rem; }
+.prompt-insert-section > button { color: var(--muted-foreground); font-size: .75rem; }
+.prompt-add-section { display: flex; justify-content: center; padding: 1rem; }
 @media (max-width: 1100px) {
   .prompt-workspace { grid-template-columns: 11rem minmax(0, 1fr); gap: 1rem; }
   .prompt-columns { grid-template-columns: minmax(0, 1.5fr) minmax(11rem, 1fr); gap: 1rem; }

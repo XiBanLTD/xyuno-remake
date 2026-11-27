@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import { chooseSelect } from './ui-controls';
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { PromptRecordsPage } from '../live/prompts/records';
 import { PromptsPage } from '../live/prompts/page';
 import { ContentEditor, PromptPreview } from '../live/prompts/content-editor';
 import { ApiError } from '../live/api';
-import { moveSection, sectionChanges, samePromptData } from '../live/prompts/editor-model';
+import { moveSection, sectionChanges, samePromptData, type PromptContent } from '../live/prompts/editor-model';
 const { request, mode } = vi.hoisted(() => ({ request: vi.fn(), mode: { preview: false, role: 'superadmin', actorId: 'root', tenantId: null as string | null, permissions: [] as string[], capabilities: [] as string[] } }));
 vi.mock('../live/session', () => ({ useAdmin: () => ({ token: 'business-session', profile: { id: mode.actorId, role: mode.role, tenant_id: mode.tenantId, permissions: mode.permissions, capabilities: mode.capabilities } }) }));
 vi.mock('../demo/mode', () => ({ get demoMode() { return mode.preview; } }));
@@ -206,10 +206,11 @@ it('edits paragraphs in the canvas with ordering controls on each card and prope
  expect(canvas.querySelector('textarea')).toBeTruthy(); expect(properties.querySelector('textarea')).toBeNull();
  await click('添加段落'); expect(canvas.querySelectorAll('ol > li')).toHaveLength(2);
  await act(async () => setInput(properties.querySelector<HTMLInputElement>('input')!, '任务'));
- await act(async () => setInput(canvas.querySelector<HTMLTextAreaElement>('textarea')!, '执行任务'));
+ await act(async () => setInput(canvas.querySelector<HTMLTextAreaElement>('[aria-label="段落正文 任务"]')!, '执行任务'));
  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="上移 任务"]')!.click());
  expect(canvas.querySelectorAll('ol > li')[0].textContent).toContain('1. 任务');
  expect(canvas.querySelectorAll('ol > li pre')).toHaveLength(0);
+ await act(async () => canvas.querySelector<HTMLButtonElement>('[data-slot="collapsible-trigger"]')!.click());
  const preview = canvas.querySelector<HTMLElement>('[aria-label="提示词源码预览"]')!;
  expect(canvas.querySelectorAll('[aria-label="提示词源码预览"]')).toHaveLength(1);
  expect(preview.textContent).toContain('执行任务'); expect(preview.textContent).toContain(section.body);
@@ -230,7 +231,7 @@ it('edits paragraphs in the canvas with ordering controls on each card and prope
  expect(canvas.querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('执行任务');
  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="编辑段落 角色"]')!.click());
  expect(properties.querySelector<HTMLInputElement>('input')!.value).toBe('角色');
- expect(canvas.querySelector('textarea')!.value).toBe(section.body);
+ expect(canvas.querySelector<HTMLTextAreaElement>('[aria-label="段落正文 角色"]')!.value).toBe(section.body);
 });
 
 it('saves changed draft before freezing the returned revision with a commit note', async () => {
@@ -268,7 +269,7 @@ it('keeps all versions visible and disabled until the changed draft is saved bef
  expect(host.querySelector('[aria-label="搜索版本"]')).toBeNull();
  await click('编辑当前草稿');
  const body = host.querySelector<HTMLTextAreaElement>('[aria-label="段落编辑与创建"] textarea')!;
- expect(body.rows).toBe(1);
+ expect(body.rows).toBe(3);
  await act(async () => setInput(body, '尚未保存的正文'));
  const historyButton = [...host.querySelectorAll<HTMLButtonElement>('.prompt-version-list button')][0];
  expect(historyButton.disabled).toBe(true); expect(host.textContent).toContain('保存草稿后可切换版本');
@@ -421,6 +422,7 @@ it('shows empty draft content validation once in Chinese on both editor tabs', a
 it('retains preview-specific value errors alongside content validation', async () => {
  const invalid = { ...content, sections: [], variables: [{ id: 'v1', name: 'name', label: '姓名', group: '', description: '', type: 'text' as const, source: 'admin' as const, required: true }] };
  await act(async () => root.render(<ContentEditor content={invalid} onChange={() => {}} readOnly={false} values={{}} onValues={() => {}} />));
+ await click('完整预览');
  await chooseSelect(host.querySelector('[aria-label="预览模式"]')!, 'filled');
  expect(host.textContent?.match(/至少需要一个启用段落。/g)).toHaveLength(1);
  expect(host.querySelector('[aria-label="预览校验"]')?.textContent).toContain('缺少必填值：姓名。');
@@ -431,4 +433,101 @@ it('keeps standalone preview content errors visible and actions blocked', async 
  expect(host.querySelector('[aria-label="预览校验"]')?.textContent).toContain('提示词段落：至少需要一个启用段落。');
  expect([...host.querySelectorAll('button')].find(button => button.textContent === '下载模板文件')?.disabled).toBe(true);
  expect([...host.querySelectorAll('button')].find(button => button.textContent === '发送到 Model')?.disabled).toBe(true);
+});
+
+const sharedVariable = { id: 'v-name', name: 'name', label: '姓名', group: '', description: '称呼用户', type: 'text' as const, source: 'user_profile' as const, required: true };
+const twoSections: PromptContent = { ...content, variables: [sharedVariable], sections: [section, { ...section, id: 'stable-b', title: '任务', body: '帮助 {{name}}，{{name}}' }] };
+function InteractiveEditor({ readOnly = false }: { readOnly?: boolean }) {
+ const [value, setValue] = useState(twoSections);
+ return <ContentEditor content={value} onChange={setValue} readOnly={readOnly} values={{}} onValues={() => {}} />;
+}
+it('selects directly editable blocks and synchronizes the active properties and shared references', async () => {
+ await act(async () => root.render(<InteractiveEditor />));
+ expect(host.querySelectorAll('.prompt-document textarea')).toHaveLength(2);
+ const taskBody = host.querySelector<HTMLTextAreaElement>('[aria-label="段落正文 任务"]')!;
+ await act(async () => taskBody.focus());
+ const properties = host.querySelector('[aria-label="段落属性"]')!;
+ expect(properties.querySelector<HTMLInputElement>('input')!.value).toBe('任务');
+ expect(properties.textContent).toContain('当前段落引用（1）');
+ expect(properties.textContent).toContain('姓名 · 用户资料 · 文本 · 必填');
+ expect(properties.textContent).toContain('称呼用户');
+ await act(async () => setInput(taskBody, '直接修改 {{missing}}'));
+ expect(host.querySelector<HTMLTextAreaElement>('[aria-label="段落正文 角色"]')!.value).toBe(section.body);
+ expect(properties.textContent).toContain('未声明的变量');
+ await chooseSelect(properties.querySelector('[aria-label="插入已声明变量"]')!, 'name');
+ expect(taskBody.value).toContain('{{name}}');
+ expect(properties.textContent).toContain('当前段落引用（2）');
+ await click('管理共享变量定义');
+ expect(host.querySelector('input[value="称呼用户"]')).toBeTruthy();
+ expect(host.querySelectorAll('input[value="name"]')).toHaveLength(1);
+});
+
+it('inserts between blocks, appends, duplicates and deletes without hiding neighboring text', async () => {
+ await act(async () => root.render(<InteractiveEditor />));
+ await click('在第 1 段后插入段落');
+ const blocks = () => [...host.querySelectorAll('.prompt-document ol > li')];
+ expect(blocks()).toHaveLength(3);
+ expect(blocks()[1].textContent).toContain('2. 新段落');
+ expect(host.querySelectorAll('.prompt-document textarea')).toHaveLength(3);
+ await click('复制段落'); expect(blocks()).toHaveLength(4);
+ expect(host.querySelector<HTMLInputElement>('[aria-label="段落属性"] input')!.value).toBe('新段落 副本');
+ await click('删除段落'); expect(blocks()).toHaveLength(3);
+ await click('添加段落'); expect(blocks()).toHaveLength(4);
+ expect(blocks()[3].textContent).toContain('4. 新段落');
+});
+
+it('only starts reordering from the drag handle and preserves selected section identity after a drop', async () => {
+ await act(async () => root.render(<InteractiveEditor />));
+ const blocks = () => [...host.querySelectorAll<HTMLElement>('.prompt-document ol > li')];
+ expect(blocks().every(block => !block.draggable)).toBe(true);
+ expect([...host.querySelectorAll<HTMLButtonElement>('.prompt-drag-handle')].every(handle => handle.draggable)).toBe(true);
+ const transfer = { setData: vi.fn(), effectAllowed: '', dropEffect: '' };
+ const dragEvent = (type: string) => { const event = new Event(type, { bubbles: true, cancelable: true }); Object.defineProperty(event, 'dataTransfer', { value: transfer }); return event; };
+ await act(async () => { host.querySelector('textarea')!.dispatchEvent(dragEvent('dragstart')); });
+ await act(async () => { blocks()[1].dispatchEvent(dragEvent('drop')); });
+ expect(blocks()[0].textContent).toContain('1. 角色');
+ await act(async () => host.querySelector('[aria-label="拖动排序 角色"]')!.dispatchEvent(dragEvent('dragstart')));
+ await act(async () => blocks()[1].dispatchEvent(dragEvent('drop')));
+ expect(transfer.setData).toHaveBeenCalledWith('text/plain', 'stable-a');
+ expect(blocks()[0].textContent).toContain('1. 任务');
+ expect(blocks()[1].querySelector('textarea')!.value).toBe(section.body);
+ expect(blocks()[1].classList.contains('prompt-section-selected')).toBe(true);
+ expect(host.querySelector<HTMLInputElement>('[aria-label="段落属性"] input')!.value).toBe('角色');
+ await click('上移 角色'); expect(blocks()[0].textContent).toContain('1. 角色');
+});
+
+it('collapses preview without losing draft text and keeps a read-only document immutable', async () => {
+ await act(async () => root.render(<InteractiveEditor readOnly />));
+ expect(host.querySelector('[aria-label="提示词源码预览"]')).toBeNull();
+ const trigger = host.querySelector<HTMLButtonElement>('[data-slot="collapsible-trigger"]')!;
+ await act(async () => trigger.click());
+ expect(host.querySelector('[aria-label="提示词源码预览"]')?.textContent).toContain(section.body);
+ await act(async () => trigger.click());
+ expect(host.querySelector('[aria-label="提示词源码预览"]')).toBeNull();
+ expect([...host.querySelectorAll<HTMLTextAreaElement>('.prompt-document textarea')].every(body => body.readOnly)).toBe(true);
+ expect([...host.querySelectorAll<HTMLButtonElement>('.prompt-drag-handle')].every(handle => handle.disabled && !handle.draggable)).toBe(true);
+ expect([...host.querySelectorAll('button')].find(button => button.textContent === '添加段落')?.disabled).toBe(true);
+ expect(host.querySelector<HTMLTextAreaElement>('textarea')!.value).toBe(section.body);
+});
+
+it('saves inline edits and block order with the original revision and restores them when reopened', async () => {
+ let server = { ...prompt, content: twoSections };
+ request.mockImplementation(async (path: string, data?: { content: typeof twoSections; revision: number }) => {
+  if (path.startsWith('product/prompts?')) return { items: [server], total: 1 };
+  if (path === 'product/prompts/p1') return server;
+  if (path.endsWith('/save')) { server = { ...server, content: data!.content, revision: data!.revision + 1 }; return server; }
+  if (path.endsWith('/versions') || path === 'product/prompts/tags') return { items: [] };
+  throw new Error(path);
+ });
+ await open();
+ await act(async () => setInput(host.querySelector<HTMLTextAreaElement>('[aria-label="段落正文 任务"]')!, '已保存的任务 {{name}}'));
+ await click('上移 任务'); await click('保存草稿');
+ const saved = request.mock.calls.find(([path]) => path.endsWith('/save'))![1];
+ expect(saved.revision).toBe(1);
+ expect(saved.content.sections.map((section: { id: string }) => section.id)).toEqual(['stable-b', 'stable-a']);
+ expect(saved.content.sections[0].body).toBe('已保存的任务 {{name}}');
+ await click('返回列表'); await click('编辑');
+ expect(host.querySelector('.prompt-document ol > li')?.textContent).toContain('1. 任务');
+ expect(host.querySelector<HTMLTextAreaElement>('[aria-label="段落正文 任务"]')!.value).toBe('已保存的任务 {{name}}');
+ expect(host.textContent).toContain('草稿已保存');
 });

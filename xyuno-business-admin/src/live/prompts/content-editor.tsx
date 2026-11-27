@@ -2,6 +2,8 @@ import { useMemo, useRef, useState } from 'react';
 import { SelectControl } from '@xinyuzhou/admin-ui';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { GripVertical } from './grip-vertical';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -52,10 +54,17 @@ export function ContentEditor({ content, onChange, readOnly, values, onValues }:
   const [tab, setTab] = useState('sections');
   const [selected, setSelected] = useState(content.sections[0]?.id ?? '');
   const [dragged, setDragged] = useState('');
+  const [previewOpen, setPreviewOpen] = useState(false);
   const body = useRef<HTMLTextAreaElement>(null);
   const current = content.sections.find(s => s.id === selected) ?? content.sections[0];
   const issues = validatePrompt(content);
-  function updateSection(patch: Partial<PromptSection>) { if (current) onChange({ ...content, sections: content.sections.map(s => s.id === current.id ? { ...s, ...patch } : s) }); }
+  const referencedNames = [...new Set(Array.from(current?.body.matchAll(/\{\{([^{}]+)\}\}/g) ?? [], match => match[1]))];
+  function updateSection(patch: Partial<PromptSection>, id = current?.id) { onChange({ ...content, sections: content.sections.map(s => s.id === id ? { ...s, ...patch } : s) }); }
+  function addSection(index = content.sections.length) {
+    const section = newSection();
+    const sections = [...content.sections]; sections.splice(index, 0, section);
+    onChange({ ...content, sections }); locate(section.id);
+  }
   function insertVariable(name: string) {
     if (!current) return;
     const start = body.current?.selectionStart ?? current.body.length, end = body.current?.selectionEnd ?? start;
@@ -67,23 +76,47 @@ export function ContentEditor({ content, onChange, readOnly, values, onValues }:
     <Tabs value={tab} onValueChange={setTab}><TabsList aria-label="编辑内容" className="prompt-tabs">{[['sections', '段落编辑'], ['variables', '变量定义'], ['config', '配套配置'], ['preview', '完整预览']].map(([id, label]) => <TabsTrigger key={id} value={id} className="prompt-tab">{label}</TabsTrigger>)}</TabsList></Tabs>
     {tab === 'sections' && <div className="prompt-columns">
       <section className="prompt-canvas" aria-label="段落编辑与创建">
-        <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-medium">提示词段落</h3></div><Button variant="outline" disabled={readOnly} onClick={() => { const section = newSection(); onChange({ ...content, sections: [...content.sections, section] }); setSelected(section.id); }}>添加段落</Button></div>
-        <ol className="grid gap-3">{content.sections.map((s, index) => <li key={s.id} draggable={!readOnly && current?.id !== s.id} onDragEnd={() => setDragged('')} onDragStart={e => { setDragged(s.id); e.dataTransfer.setData('text/plain', s.id); }} onDragOver={e => { if (!readOnly) e.preventDefault(); }} onDrop={e => { e.preventDefault(); if (!readOnly && dragged) onChange(moveSection(content, dragged, index)); setDragged(''); }} className={`prompt-section ${current?.id === s.id ? 'prompt-section-selected' : ''}`} onClick={() => setSelected(s.id)}>
-          <div className="flex flex-wrap items-center justify-between gap-2"><button type="button" aria-label={`编辑段落 ${s.title || '未命名段落'}`} aria-pressed={current?.id === s.id} className="min-w-0 flex-1 break-words text-start text-sm font-medium focus-visible:outline-2" onClick={() => setSelected(s.id)}>{index + 1}. {s.title || '未命名段落'}{!s.enabled && '（停用）'}</button><div className="flex shrink-0 gap-1"><Button size="sm" variant="ghost" disabled={readOnly || index === 0} aria-label={`上移 ${s.title}`} onClick={e => { e.stopPropagation(); onChange(moveSection(content, s.id, index - 1)); }}>上移</Button><Button size="sm" variant="ghost" disabled={readOnly || index === content.sections.length - 1} aria-label={`下移 ${s.title}`} onClick={e => { e.stopPropagation(); onChange(moveSection(content, s.id, index + 1)); }}>下移</Button></div></div>
-          {current?.id === s.id && <fieldset disabled={readOnly} className="mt-3 grid min-w-0 gap-2"><label className="grid gap-1 text-sm">正文<Textarea ref={body} rows={1} className="prompt-section-body font-mono text-sm" value={s.body} onChange={e => updateSection({ body: e.target.value })} /></label><SelectControl aria-label="插入已声明变量" value="" onValueChange={insertVariable}><option value="">插入变量…</option>{content.variables.filter(v => v.name).map(v => <option key={v.id} value={v.name}>{v.label || v.name} · {v.name}</option>)}</SelectControl></fieldset>}
-
-        </li>)}</ol>{!content.sections.length && <p className="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground">添加第一个段落，开始编写提示词。</p>}
-        <PromptPreview content={content} contentIssues={issues} values={values} onValues={onValues} />
+        <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-medium">提示词段落</h3><span className="text-xs text-muted-foreground">点击正文直接编辑 · 右上角手柄拖动排序</span></div>
+        <div className="prompt-document">
+          <ol>{content.sections.map((s, index) => <li key={s.id} className={`prompt-section ${current?.id === s.id ? 'prompt-section-selected' : ''} ${dragged === s.id ? 'prompt-section-dragging' : ''}`}
+            onClick={() => setSelected(s.id)}
+            onDragOver={e => { if (!readOnly && dragged) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; } }}
+            onDrop={e => { if (!readOnly && dragged) { e.preventDefault(); onChange(moveSection(content, dragged, index)); setDragged(''); } }}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button type="button" aria-label={`编辑段落 ${s.title || '未命名段落'}`} aria-pressed={current?.id === s.id} className="min-w-0 flex-1 break-words text-start text-sm font-medium focus-visible:outline-2" onClick={() => locate(s.id)}>{index + 1}. {s.title || '未命名段落'}{!s.enabled && '（停用）'}</button>
+              <div className="flex shrink-0 items-center gap-1">
+                <Button size="sm" variant="ghost" disabled={readOnly || index === 0} aria-label={`上移 ${s.title}`} onClick={() => { setSelected(s.id); onChange(moveSection(content, s.id, index - 1)); }}>上移</Button>
+                <Button size="sm" variant="ghost" disabled={readOnly || index === content.sections.length - 1} aria-label={`下移 ${s.title}`} onClick={() => { setSelected(s.id); onChange(moveSection(content, s.id, index + 1)); }}>下移</Button>
+                <Button size="icon" variant="ghost" className="prompt-drag-handle" disabled={readOnly} draggable={!readOnly} aria-label={`拖动排序 ${s.title}`} title="拖动调整顺序，也可使用上移、下移按钮"
+                  onDragStart={e => { setSelected(s.id); setDragged(s.id); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', s.id); }} onDragEnd={() => setDragged('')}><GripVertical aria-hidden="true" /></Button>
+              </div>
+            </div>
+            <Textarea ref={current?.id === s.id ? body : undefined} aria-label={`段落正文 ${s.title || '未命名段落'}`} rows={3} className="prompt-section-body mt-3 font-mono text-sm" readOnly={readOnly} value={s.body} placeholder="编写段落正文，可在右侧插入变量…" onFocus={() => setSelected(s.id)} onChange={e => updateSection({ body: e.target.value }, s.id)} />
+            {index < content.sections.length - 1 && <div className="prompt-insert-section"><Button size="sm" variant="ghost" disabled={readOnly} aria-label={`在第 ${index + 1} 段后插入段落`} onClick={e => { e.stopPropagation(); addSection(index + 1); }}>在此插入段落</Button></div>}
+          </li>)}</ol>
+          {!content.sections.length && <p className="p-8 text-center text-sm text-muted-foreground">添加第一个段落，开始编写提示词。</p>}
+          <div className="prompt-add-section"><Button variant="outline" disabled={readOnly} onClick={() => addSection()}>添加段落</Button></div>
+        </div>
+        <Collapsible open={previewOpen} onOpenChange={setPreviewOpen} className="grid gap-3">
+          <CollapsibleTrigger asChild><Button variant="ghost" className="justify-between"><span>完整预览</span><span className="text-xs text-muted-foreground">{previewOpen ? '收起预览' : '展开预览'}</span></Button></CollapsibleTrigger>
+          <CollapsibleContent><PromptPreview content={content} contentIssues={issues} values={values} onValues={onValues} /></CollapsibleContent>
+        </Collapsible>
       </section>
       <aside className="prompt-properties" aria-label="段落属性"><h3 className="font-medium">段落属性</h3>
-        {current ? <fieldset disabled={readOnly} className="grid min-w-0 gap-4">
-
-          <label className="grid gap-1 text-sm">段落标题<Input value={current.title} onChange={e => updateSection({ title: e.target.value })} /></label>
-          <label className="flex items-center gap-2 text-sm"><Checkbox checked={current.enabled} onCheckedChange={v => updateSection({ enabled: v === true })} />启用段落</label>
-          <label className="flex items-center gap-2 text-sm"><Checkbox checked={current.includeTitle} onCheckedChange={v => updateSection({ includeTitle: v === true })} />输出标题</label>
-          <label className="grid gap-1 text-sm">标题层级<SelectControl aria-label="标题层级" disabled={!current.includeTitle} value={String(current.headingLevel)} onValueChange={v => updateSection({ headingLevel: Number(v) })}>{[1, 2, 3, 4, 5, 6].map(n => <option key={n} value={n}>{n} 级标题</option>)}</SelectControl></label>
-          <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => { const copy = { ...current, id: crypto.randomUUID(), title: current.title + ' 副本' }; onChange({ ...content, sections: [...content.sections, copy] }); setSelected(copy.id); }}>复制段落</Button><Button variant="outline" onClick={() => onChange({ ...content, sections: content.sections.filter(s => s.id !== current.id) })}>删除段落</Button></div>
-        </fieldset> : <p className="text-sm text-muted-foreground">添加或选择段落后设置属性。</p>}
+        {current ? <>
+          <fieldset disabled={readOnly} className="grid min-w-0 gap-4">
+            <label className="grid gap-1 text-sm">段落标题<Input value={current.title} onChange={e => updateSection({ title: e.target.value })} /></label>
+            <label className="flex items-center gap-2 text-sm"><Checkbox checked={current.enabled} onCheckedChange={v => updateSection({ enabled: v === true })} />启用段落</label>
+            <label className="flex items-center gap-2 text-sm"><Checkbox checked={current.includeTitle} onCheckedChange={v => updateSection({ includeTitle: v === true })} />输出标题</label>
+            <label className="grid gap-1 text-sm">标题层级<SelectControl aria-label="标题层级" disabled={!current.includeTitle} value={String(current.headingLevel)} onValueChange={v => updateSection({ headingLevel: Number(v) })}>{[1, 2, 3, 4, 5, 6].map(n => <option key={n} value={n}>{n} 级标题</option>)}</SelectControl></label>
+            <SelectControl aria-label="插入已声明变量" value="" onValueChange={insertVariable}><option value="">插入变量…</option>{content.variables.filter(v => v.name).map(v => <option key={v.id} value={v.name}>{v.label || v.name} · {v.name}</option>)}</SelectControl>
+            <div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => { const copy = { ...current, id: crypto.randomUUID(), title: current.title + ' 副本' }; onChange({ ...content, sections: [...content.sections, copy] }); locate(copy.id); }}>复制段落</Button><Button variant="outline" onClick={() => { const index = content.sections.findIndex(s => s.id === current.id); const sections = content.sections.filter(s => s.id !== current.id); onChange({ ...content, sections }); setSelected(sections[Math.min(index, sections.length - 1)]?.id ?? ''); }}>删除段落</Button></div>
+          </fieldset>
+          <section className="grid gap-3 border-t pt-4" aria-label="当前段落引用变量"><h4 className="text-sm font-medium">当前段落引用（{referencedNames.length}）</h4>
+            {referencedNames.length ? <ul className="grid gap-2">{referencedNames.map(name => { const variable = content.variables.find(v => v.name === name); return <li key={name} className="rounded-md border p-3 text-xs"><code className="break-all">{'{{' + name + '}}'}</code>{variable ? <><p className="mt-1">{variable.label || variable.name} · {sources[variable.source]} · {types[variable.type]}{variable.required && ' · 必填'}</p>{variable.description && <p className="mt-1 text-muted-foreground">{variable.description}</p>}</> : <p className="mt-1 text-destructive">未声明的变量，请在变量定义中添加。</p>}</li>; })}</ul> : <p className="text-xs text-muted-foreground">本段尚未引用变量，可从上方插入。</p>}
+            <Button size="sm" variant="link" className="justify-self-start px-0" onClick={() => setTab('variables')}>管理共享变量定义</Button>
+          </section>
+        </> : <p className="text-sm text-muted-foreground">添加或选择段落后设置属性。</p>}
       </aside>
     </div>}
     {tab === 'preview' && <div className="prompt-column"><PromptPreview content={content} contentIssues={issues} values={values} onValues={onValues} /></div>}
