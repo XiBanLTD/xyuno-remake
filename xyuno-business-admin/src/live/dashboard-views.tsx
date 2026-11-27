@@ -2,7 +2,7 @@ import { MetricHelp } from "./metric-help";
 import { ReportTable } from "./report-table";
 import { type DataColumn } from "@xinyuzhou/admin-ui";
 import { useReportSort, sortReport } from "./report-sort";
-import { type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { DashboardTrend, featureTrendSeries } from "./dashboard-trend";
 import { Button } from "@/components/ui/button";
 import { rows, str, type Row } from "./api";
@@ -85,17 +85,25 @@ export function UsersView({ data, chartKey: key, range, detailPanel }: { data: R
   );
 }
 export function TopLists({ data, cardSort, setDetail }: { data: Row; cardSort: ReturnType<typeof useReportSort>; setDetail: (row: Row) => void }) {
+  const [metric,setMetric] = useState<'views'|'uses'>('views');
+  const cards = rows(metric === 'uses' ? data.cards_top_by_usage : data.cards_top);
   return (
       <div className="grid gap-4 @2xl:grid-cols-2 @5xl:grid-cols-3">
         <HeatRanking title="热门作者 Top10" dimension="作者" items={rows(data.authors_top)} />
         <HeatRanking title="热门题材 Top10" dimension="题材" items={rows(data.genres_top)} />
         {Array.isArray(data.cards_top) && <Panel title="热门卡片 Top10">
-          {rows(data.cards_top).length ? <ReportTable<Row> id="dashboard-top-cards" label="热门卡片 Top10" sort={cardSort}
-            rows={sortReport(rows(data.cards_top).map((r,i)=>({...r,rank:i+1} as Row)),cardSort.value,["heat"])}
+          <div className="flex gap-2" aria-label="热门卡片排名指标">
+            <Button size="sm" variant={metric === 'views' ? 'default' : 'outline'} aria-pressed={metric === 'views'} onClick={()=>{setMetric('views');cardSort.onSort(null);}}>浏览量</Button>
+            <Button size="sm" variant={metric === 'uses' ? 'default' : 'outline'} aria-pressed={metric === 'uses'} onClick={()=>{setMetric('uses');cardSort.onSort(null);}}>使用量</Button>
+          </div>
+          <p className="my-2 text-xs text-muted-foreground">已发布角色，按所选周期和租户统计。浏览量为成功记录的浏览次数，历史未采集部分不回填；使用量为有效用户对话消息数。</p>
+          {cards.length ? <ReportTable<Row> id="dashboard-top-cards" label="热门卡片 Top10" sort={cardSort}
+            rows={sortReport(cards.map((r,i)=>({...r,rank:i+1} as Row)),cardSort.value,["views","uses"])}
             rowKey={card=>str(card.id)} columns={[
               {id:"rank",header:"排名",align:"end",cell:r=>str(r.rank)},
               {id:"name",header:"角色卡",sortable:true,cell:r=><Button variant="link" className="h-auto px-0 text-start" onClick={()=>setDetail(r)}>{str(r.name)}</Button>},
-              {id:"heat",header:"热度",align:"end",sortable:true,cell:r=>str(r.heat)},
+              {id:"views",header:"浏览量",align:"end",sortable:true,cell:r=>r.views == null ? "未采集" : str(r.views)},
+              {id:"uses",header:"使用量",align:"end",sortable:true,cell:r=>r.uses == null ? "未采集" : str(r.uses)},
             ]}/> : <p className="py-6 text-center text-sm text-muted-foreground">暂无符合条件的角色卡</p>}
         </Panel>}
       </div>

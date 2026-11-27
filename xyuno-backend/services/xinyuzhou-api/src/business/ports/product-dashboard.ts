@@ -59,6 +59,13 @@ export interface WorkMetricRow extends Record<string, unknown> {
     multiplier_bps: number;
     weight_expires_at: Date | null;
 }
+export interface CardMetricRow extends Record<string, unknown> {
+    id: string;
+    name: string;
+    kind: string;
+    views: number;
+    uses: number;
+}
 export interface WorkSource extends Record<string, unknown> {
     publication_id: string;
     source: string;
@@ -125,6 +132,7 @@ export interface DashboardRepository {
     workRows(input: DashboardFilters, status: string, from: Date, to: Date): Promise<{
         rows: WorkMetricRow[];
     }>;
+    cardRows(input: DashboardFilters, from: Date, to: Date): Promise<{rows: CardMetricRow[]}>;
     workSources(values: [
         ids: string[],
         scope: string | null

@@ -30,9 +30,9 @@ test('dashboard Drizzle views and event listener preserve scoped reads, arrays a
   const works=await read('works');assert.deepEqual(works.works.map(x=>x.id),['pa']);
   assert(works.works[0].published_at instanceof Date || works.works[0].published_at===null);
   await assert.rejects(read('overview','&tenant_id=tb'),{status:403,code:'permission_denied'});
-  const longest=await read('overview','&range=custom&from=2020-01-01&to=2020-03-30');
-  assert.equal(Date.parse(longest.period.to)-Date.parse(longest.period.from),90*86400000);
-  await assert.rejects(read('overview','&range=custom&from=2020-01-01&to=2020-03-31'),{code:'range_too_large'});
+  const longest=await read('overview','&range=custom&from=2020-01-01&to=2020-04-01');
+  assert.equal(Date.parse(longest.period.to)-Date.parse(longest.period.from),92*86400000);
+  await assert.rejects(read('overview','&range=custom&from=2020-01-01&to=2020-04-02'),{code:'range_too_large'});
   await assert.rejects(read('overview','&range=custom&from=2020-01-01&to=2026-01-01'),{code:'range_too_large'});
   assert.equal((await read('overview','&range=custom&from=2020-01-01&to=2020-01-01')).period.from,'2019-12-31T16:00:00.000Z');
   for(const end of ['2019-12-31','2020-02-30','invalid'])

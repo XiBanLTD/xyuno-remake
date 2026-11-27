@@ -97,7 +97,7 @@ function dashboard(ctx:DemoContext):Row|undefined {
   if(action||method!=='GET')return
   const view=query.get('view')||'overview',range=query.get('range')||'30d'
   const end=range==='custom'?Date.parse(query.get('to')||''):Date.now()
-  const start=range==='custom'?Date.parse(query.get('from')||''):end-({ '24h':1,'7d':7,'30d':30,'90d':90 }[range]??30)*dayMs
+  const start=range==='custom'?Date.parse(query.get('from')||''):end-({ '24h':1,'3d':3,'7d':7,'15d':15,'30d':30,'90d':90 }[range]??30)*dayMs
   if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start)throw new DemoFailure('时间范围无效。')
   const scope=(row:Row)=>inScope(row,query,['tenant_id'])
   const during=(row:Row)=>scope(row)&&Date.parse(str(row.created_at))>=start&&Date.parse(str(row.created_at))<=end
@@ -130,10 +130,11 @@ function dashboard(ctx:DemoContext):Row|undefined {
   if(view==='realtime')return {...common,series,online:series.at(-1)??{},task_status:[],errors:[],latency:[]}
   const daily=Array.from(groupBy(requests,r=>dateInChina(Date.parse(str(r.created_at)))),([bucket,list])=>({bucket,users:new Set(list.map(r=>r.user_id)).size}))
   if(view==='users')return {...common,dau:daily,wau:daily,mau:daily,wau_latest:activeUsers,mau_latest:activeUsers,stickiness:activeUsers?1:null,cohorts:[],segments:[],sources:[]}
+  const cards:Row[]=works.filter(w=>w.kind==='character'&&w.status==='published').map(w=>({...w,views:null,uses:w.conversation_turns}));
   const rank=(by:(row:Row)=>string)=>Array.from(groupBy(works,by),([name,list])=>({id:name,name,work_count:list.length,heat:numberSum(list,'heat')})).sort((a,b)=>b.heat-a.heat).slice(0,10)
   return {...common,kpis:{feature_calls:requests.length,online:series.length?1:0,online_peak:series.length?1:0,dau:activeUsers,new_users:(t.accounts||[]).filter(during).length,
     active_works:works.filter(w=>Number(w.conversation_turns)>0).length,api_success_rate:requests.length?requests.filter(r=>r.status==='settled').length/requests.length:null},
-    online_series:series,feature_top:features,works_top:works.slice(0,10),cards_top:works.filter(w=>w.kind==='character').slice(0,10),authors_top:rank(r=>str(r.account_name)),
+    online_series:series,feature_top:features,works_top:works.slice(0,10),cards_top:[...cards].sort((a,b)=>str(a.id).localeCompare(str(b.id))).slice(0,10),cards_top_by_usage:[...cards].sort((a,b)=>Number(b.uses)-Number(a.uses)||str(a.id).localeCompare(str(b.id))).slice(0,10),authors_top:rank(r=>str(r.account_name)),
     genres_top:rank(r=>texts(object(object(r.snapshot).content).tags)[0]||'未分类'),duration_buckets:[],funnel:[],alerts:[]}
 }
 function texts(v:unknown):string[] {return Array.isArray(v)?v.map(str):[]}

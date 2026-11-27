@@ -81,7 +81,7 @@ export async function recordUsage(repository: DashboardRepository, event: UsageE
 /** Version of the heat formula; bump when weights, decay or normalization change. */
 export const HEAT_VERSION = 1;
 const WORK_LIST_LIMIT = 500;
-const MAX_CUSTOM_DAYS = 90, DAY_MS = 86400000, DAY_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_CUSTOM_DAYS = 92, DAY_MS = 86400000, DAY_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const shanghaiDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' });
 const dayText = (date: Date) => shanghaiDay.format(date);
 /** Start of the current Shanghai natural day. */
@@ -89,8 +89,8 @@ const shanghaiToday = (now = new Date()) => new Date(dayText(now) + 'T00:00:00+0
 export function dashboardRange(query: DashboardQuery): DashboardRange {
     const value = query['range'] || '24h';
     const now = Date.now();
-    if (['24h', '7d', '30d', '90d'].includes(value)) {
-        const hours = new Map([['24h', 24], ['7d', 168], ['30d', 720], ['90d', 2160]]).get(value)!;
+    if (['24h', '3d', '7d', '15d', '30d', '90d'].includes(value)) {
+        const hours = new Map([['24h', 24], ['3d', 72], ['7d', 168], ['15d', 360], ['30d', 720], ['90d', 2160]]).get(value)!;
         return { value, from: new Date(now - hours * 3600000), to: new Date(now) };
     }
     requireValue(value === 'custom', 'invalid_range', '时间范围无效。');
@@ -183,7 +183,7 @@ async function overview(repository: DashboardRepository, scope: string | null, r
     const online = await onlineSeries(repository, scope, r);
     // Under 24h, user metrics cover today (Shanghai natural day) rather than a rolling window.
     const userPeriod = r.value === '24h' ? { from: shanghaiToday(new Date(r.to)), to: r.to } : r;
-    const [active, users, usage, durations, features, works, funnel, alerts, retention] = await Promise.all([
+    const [active, users, usage, durations, features, works, funnel, alerts, retention, cards] = await Promise.all([
         repository.onlineAggregates([scope, r.from, r.to]),
         repository.userAggregates([scope, userPeriod.from, userPeriod.to]),
         repository.usageAggregates([scope, r.from, r.to]),
@@ -193,6 +193,7 @@ async function overview(repository: DashboardRepository, scope: string | null, r
         repository.funnelAccounts([scope, r.from, r.to]),
         repository.topErrors([scope, r.from, r.to], businessFailureCodes),
         repository.retention([scope, r.from, r.to]),
+        repository.cardRows(dashboardFilters(query, scope), r.from, r.to),
     ]);
     const a = active.rows[0] || {}, u = users.rows[0] || {}, q = usage.rows[0] || {}, d = durations.rows[0] || {}, fn = funnel.rows[0] || {}, rt = retention.rows[0] || {};
     const topWorks = await enrichWorkRows(repository, [...works].sort((x, y) => y.heat - x.heat || x.id.localeCompare(y.id)).slice(0, 10), scope);
@@ -205,6 +206,10 @@ async function overview(repository: DashboardRepository, scope: string | null, r
         online_series: online, duration_buckets: [{ label: '0–1分钟', value: Number(d.zero_one || 0) }, { label: '1–5分钟', value: Number(d.one_five || 0) }, { label: '5–15分钟', value: Number(d.five_fifteen || 0) }, { label: '15分钟以上', value: Number(d.over_fifteen || 0) }],
         feature_top: features.rows.map(x => ({ ...x, label: featureNames[x.feature] || x.feature })), works_top: topWorks,
         ...relatedRankings(works),
+        cards_top: [...cards.rows].sort((a,b)=>b.views-a.views || a.id.localeCompare(b.id)).slice(0,10),
+        cards_top_by_usage: [...cards.rows].sort((a,b)=>b.uses-a.uses || a.id.localeCompare(b.id)).slice(0,10),
+        card_metrics_version: 1,
+        card_metrics: {views: '所选周期内成功记录的角色卡浏览事件次数，不去重；未采集的历史浏览不回填。', uses: '所选周期内已保存且仍有效的用户对话消息数，每条计一次；按发布角色归属统计。'},
         funnel: [{ label: '注册', value: Number(fn.registered || 0) }, { label: '活跃', value: Number(fn.active || 0) }, { label: '开始会话', value: Number((await repository.startedConversations([scope, r.from, r.to])).rows[0]?.n || 0) }, { label: '完成对话', value: Number((await repository.finishedConversations([scope, r.from, r.to])).rows[0]?.n || 0) }],
         alerts: nameFailures(alerts.rows),
     };

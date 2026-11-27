@@ -28,7 +28,7 @@ const views: [string, string][] = [
   ["users", "用户"],
   ["push", "推流"],
 ];
-const MAX_CUSTOM_DAYS = 90;
+const MAX_CUSTOM_DAYS = 92;
 const shanghaiDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" });
 /** Shanghai date of a query value; older links carrying instants map to their Shanghai day. */
 function customDay(value?: string) {
@@ -361,7 +361,10 @@ export function Analytics() {
               ]} />
               <section><h3 className="mb-2 font-medium">业务异常</h3><FailureReasons items={rows(detail.failure_reasons)} /></section>
             </>
-          ) : <WorkMetrics work={detail} />}
+          ) : 'views' in detail && 'uses' in detail ? <>
+            <MetricCards items={[["浏览量", detail.views == null ? "未采集" : str(detail.views)], ["使用量", detail.uses == null ? "未采集" : str(detail.uses)]]} />
+            <p className="text-sm text-muted-foreground">所选周期内成功记录的浏览次数及有效用户对话消息数。浏览量不去重，未采集的历史浏览不回填。</p>
+          </> : <WorkMetrics work={detail} />}
         </GuardedDialog>
       )}
       {spec && (

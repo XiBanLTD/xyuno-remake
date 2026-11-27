@@ -2,20 +2,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {dashboardRange} from '../../src/business/product/dashboard.js';
 
-test('custom dashboard dates are Shanghai natural days, end inclusive, at most 90 days',()=>{
+test('custom dashboard dates are Shanghai natural days, end inclusive, at most 92 days',()=>{
     const day=86400000;
     const one=dashboardRange({range:'custom',from:'2026-11-01',to:'2026-11-01'});
     assert.deepEqual([one.from.toISOString(),one.to.toISOString()],['2026-10-31T16:00:00.000Z','2026-11-01T16:00:00.000Z']);
-    const longest=dashboardRange({range:'custom',from:'2026-08-01',to:'2026-10-29'});
-    assert.equal(longest.to.getTime()-longest.from.getTime(),90*day);
-    assert.throws(()=>dashboardRange({range:'custom',from:'2026-08-01',to:'2026-10-30'}),{code:'range_too_large'});
+    const longest=dashboardRange({range:'custom',from:'2026-08-01',to:'2026-10-31'});
+    assert.equal(longest.to.getTime()-longest.from.getTime(),92*day);
+    assert.throws(()=>dashboardRange({range:'custom',from:'2026-08-01',to:'2026-11-01'}),{code:'range_too_large'});
     for(const [from,to] of [['2026-11-02','2026-11-01'],['2026-02-30','2026-03-01'],['x','2026-11-01']])
         assert.throws(()=>dashboardRange({range:'custom',from,to}),{code:'invalid_range'},from+'..'+to);
     // Instants from older links and comparison windows keep their exact bounds under the same limit.
-    const instant=dashboardRange({range:'custom',from:'2026-08-01T00:00:00Z',to:'2026-10-30T00:00:00Z'});
-    assert.equal(instant.to.getTime()-instant.from.getTime(),90*day);
-    assert.throws(()=>dashboardRange({range:'custom',from:'2026-08-01T00:00:00Z',to:'2026-10-30T00:00:00.001Z'}),{code:'range_too_large'});
-    for(const value of ['24h','7d','30d','90d']) assert.equal(dashboardRange({range:value}).value,value);
+    const instant=dashboardRange({range:'custom',from:'2026-08-01T00:00:00Z',to:'2026-11-01T00:00:00Z'});
+    assert.equal(instant.to.getTime()-instant.from.getTime(),92*day);
+    assert.throws(()=>dashboardRange({range:'custom',from:'2026-08-01T00:00:00Z',to:'2026-11-01T00:00:00.001Z'}),{code:'range_too_large'});
+    for(const value of ['24h','3d','7d','15d','30d','90d']) assert.equal(dashboardRange({range:value}).value,value);
 });
 
 import {calculateDashboard} from '../../src/business/product/dashboard.js';

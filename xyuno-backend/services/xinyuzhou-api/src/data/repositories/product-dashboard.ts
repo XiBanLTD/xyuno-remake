@@ -10,7 +10,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import type { PoolClient } from 'pg';
 import { Database, databaseError } from '../database.js';
 import { pgResult } from '../pg-results.js';
-import type { DashboardRepository, DashboardFilters, RangeArgs, WorkMetricRow, WorkSource, WeightAudit, WorkTrend, FeatureStat, ActivityMetric, Cohort } from '../../business/ports/product-dashboard.js';
+import type { DashboardRepository, DashboardFilters, RangeArgs, CardMetricRow, WorkMetricRow, WorkSource, WeightAudit, WorkTrend, FeatureStat, ActivityMetric, Cohort } from '../../business/ports/product-dashboard.js';
 function statement(source: string, values: readonly unknown[]): SQL { return sql.join(source.split(/(\$\d+)/g).map(part => /^\$\d+$/.test(part) ? sql `${sql.param(values[Number(part.slice(1)) - 1])}` : sql.raw(part)), sql.raw('')); }
 // Historical local board fixtures have their own tenant. Their synthetic global
 // snapshots have no tenant, but carry the seed's reserved record prefix.
@@ -97,6 +97,25 @@ export class PgDashboardRepository implements DashboardRepository {
     LEFT JOIN publication_push_weights x ON x.publication_id=p.id AND (x.expires_at IS NULL OR x.expires_at>now())
     WHERE ${f.where} AND (p.visibility IN ('public','unlisted') OR p.moderation_status='taken_down') AND p.moderation_status=$${statusParam}
     ORDER BY p.id`, [...f.values, from, to]));
+    }
+    cardRows(input: DashboardFilters, from: Date, to: Date) {
+        const f = filters(input);
+        const start = f.values.length + 1, end = start + 1;
+        return this.run<CardMetricRow>(statement(`SELECT p.id,p.name,p.kind,
+            COALESCE(views.n,0)::integer AS views, COALESCE(uses.n,0)::integer AS uses
+            FROM shared_works p JOIN accounts a ON a.id=p.account_id
+            LEFT JOIN LATERAL (SELECT count(*) AS n FROM product_usage_events e
+                WHERE e.publication_id=p.id AND e.feature='work_view' AND e.result='success'
+                    AND ${dashboardTenant('e.tenant_id')} AND e.created_at BETWEEN $${start} AND $${end}) views ON true
+            LEFT JOIN LATERAL (SELECT count(*) AS n FROM messages m JOIN conversations v ON v.id=m.conversation_id
+                JOIN accounts reader ON reader.id=v.account_id
+                WHERE m.active AND m.role='user' AND ${dashboardTenant('reader.tenant_id')}
+                    AND (v.work_snapshot->>'publication_id'=p.id OR
+                        (NULLIF(v.work_snapshot->>'publication_id','') IS NULL AND v.work_id=p.source_work_id
+                            AND NOT EXISTS (SELECT 1 FROM shared_works sibling WHERE sibling.source_work_id=p.source_work_id AND sibling.id<>p.id)))
+                    AND m.created_at BETWEEN $${start} AND $${end}) uses ON true
+            WHERE ${f.where} AND p.kind='character' AND p.visibility IN ('public','unlisted') AND p.moderation_status='approved'
+            ORDER BY p.id`, [...f.values, from, to]));
     }
     workSources(values: [
         ids: string[],
