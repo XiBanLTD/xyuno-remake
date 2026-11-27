@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { Table as BaseTable, TableHeader, TableRow, TableHead, TableBody, TableCell } from "../table";
+import { ListPagination } from "../list-pagination";
 import { Button } from "@/components/ui/button";
 import {
   changeRows,
@@ -18,77 +20,21 @@ export function Table({
   rows: ReactNode[][];
   empty: string;
 }) {
-  return (
-    <div className="overflow-x-auto rounded-md border">
-      <table className="w-full text-left text-sm">
-        <thead className="bg-muted text-muted-foreground">
-          <tr>
-            {headers.map((h) => (
-              <th scope="col" key={h} className="px-3 py-2 font-medium">
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, i) => (
-            <tr key={i} className="border-t">
-              {row.map((v, j) => (
-                <td key={j} className="px-3 py-2 align-top break-words">
-                  {v ?? "—"}
-                </td>
-              ))}
-            </tr>
-          ))}
-          {!rows.length && (
-            <tr>
-              <td
-                className="px-3 py-6 text-muted-foreground"
-                colSpan={headers.length}
-              >
-                {empty}
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
-    </div>
-  );
+  return <div className="min-w-0 overflow-hidden rounded-lg border-y"><BaseTable>
+    <TableHeader><TableRow>{headers.map(header => <TableHead key={header}>{header}</TableHead>)}</TableRow></TableHeader>
+    <TableBody>{rows.map((row, index) => <TableRow key={index}>{row.map((cell, column) =>
+      <TableCell key={column}>{cell ?? "—"}</TableCell>)}</TableRow>)}
+      {!rows.length && <TableRow><TableCell colSpan={headers.length} className="py-6 text-muted-foreground">{empty}</TableCell></TableRow>}
+    </TableBody>
+  </BaseTable></div>;
 }
-export function Pager({
-  page,
-  total,
-  size,
-  onPage,
-}: {
-  page: number;
-  total: number;
-  size: number;
-  onPage: (n: number) => void;
+export function Pager({ page, total, size, onPage, onSize, loading }: {
+  page: number; total: number; size: number; onPage: (page: number) => void;
+  onSize?: (size: number) => void; loading?: boolean;
 }) {
-  return (
-    <div className="flex items-center justify-end gap-3 text-sm">
-      <span>
-        共 {total} 条 · 第 {page} 页
-      </span>
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={page <= 1}
-        onClick={() => onPage(page - 1)}
-      >
-        上一页
-      </Button>
-      <Button
-        variant="outline"
-        size="sm"
-        disabled={page * size >= total}
-        onClick={() => onPage(page + 1)}
-      >
-        下一页
-      </Button>
-    </div>
-  );
+  return <ListPagination page={page} total={total} pageSize={size} onPageChange={onPage}
+    onPageSizeChange={onSize} loading={loading} hasPrevious={page > 1} hasNext={page * size < total}
+    onPrevious={() => onPage(page - 1)} onNext={() => onPage(page + 1)} />;
 }
 export function Diff({ before, after }: { before?: Profile; after: Profile }) {
   return (

@@ -51,9 +51,10 @@ export function LegacyManager({
   const [direction, setDirection] = useState("");
   const [status, setStatus] = useState("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const query = new URLSearchParams({
     page: String(page),
-    page_size: "20",
+    page_size: String(pageSize),
     environment: env,
     direction,
     status,
@@ -228,10 +229,10 @@ export function LegacyManager({
         label="通信连接列表"
         actions={<Button disabled={Boolean(pending)} onClick={() => open({ kind: "create" })}>新建 Client 连接</Button>}
         filters={renderToolbar ? renderToolbar(toolbarProps) : <div className="flex items-center gap-2">{clearFilters}<div className="ms-auto flex gap-2"><Button variant="outline" disabled={loading} onClick={refresh}>刷新</Button>{columns.editor}</div></div>}
-        pagination={list.data && <Pager page={page} size={20} total={list.data.total} onPage={setPage} />}>
+        pagination={list.data && <Pager page={page} size={pageSize} total={list.data.total} loading={list.busy} onSize={size => {setPageSize(size);setPage(1);}} onPage={setPage} />}>
         {Boolean(list.data?.items.length) && readError && <p role="alert" className="text-sm text-destructive">{readError}</p>}
         <DataTable tableLabel="通信连接" columns={columns.visibleColumns} sizing={columns.sizing}
-          rows={list.data?.items ?? []} rowKey={c => c.id} rowOffset={(page - 1) * 20}
+          rows={list.data?.items ?? []} rowKey={c => c.id} rowOffset={(page - 1) * pageSize}
           loading={!list.data && list.busy ? <div className="p-12 text-center text-sm text-muted-foreground"><DeferredLoading>正在读取通信连接…</DeferredLoading></div> : undefined}
           empty={empty} />
       </ListPage>

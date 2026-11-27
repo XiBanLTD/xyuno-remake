@@ -191,21 +191,21 @@ function MatrixTable({ days, people, metric, sort, onSort, members, open, select
     {view.right && <EdgeButton side="right" onClick={() => step(1)} />}
     <div ref={ref} {...handlers} tabIndex={scrollable ? 0 : undefined} aria-label={scrollable ? "工作量表格，可左右滚动查看其他日期" : undefined}
       onKeyDown={e => { if (e.target === e.currentTarget && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); ref.current?.scrollBy({ left: (e.key === "ArrowLeft" ? -1 : 1) * dayWidth, behavior: "smooth" }); } }}
-      className={cn("overflow-x-auto overscroll-x-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary", scrollable && "select-none", dragging ? "cursor-grabbing" : scrollable && "cursor-grab")}>
+      className={cn("overflow-x-auto rounded-lg border-y overscroll-x-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary", scrollable && "select-none", dragging ? "cursor-grabbing" : scrollable && "cursor-grab")}>
     <table className="table-fixed border-separate border-spacing-0 text-sm" style={{ width: tableWidth }}>
       <caption className="sr-only">人员 × 日期工作量，{metric === "active" ? "活跃时长（估算）" : "处理量"}</caption>
       <colgroup><col style={{ width: personWidth }} />{days.map(d => <col key={d.day} style={{ width: dayWidth }} />)}
         {summaryWidths.map((w, i) => <col key={i} style={{ width: w }} />)}</colgroup>
-      <thead><tr className="text-xs text-muted-foreground">
-        <HeadCell label="人员" id="name" sort={sort} onSort={onSort} className="sticky start-0 z-10 border-b border-e bg-card px-3 py-2 text-start font-medium" />
+      <thead><tr className="h-10 bg-muted text-sm">
+        <HeadCell label="人员" id="name" sort={sort} onSort={onSort} className="sticky start-0 z-10 border-b border-e bg-muted px-2 py-2 text-start font-medium" />
         {days.map(d => <th key={d.day} scope="col" className={cn("border-b py-2 text-center font-medium", isWeekend(d.day) && "bg-muted/40", d.day === today && "bg-primary/10 text-primary")}>
           <span className="block text-[11px]">周{weekday(d.day)}</span><span className="block text-sm font-semibold text-foreground">{dayLabel(d.day)}</span></th>)}
         {([[metric === "active" ? "合计（估）" : "合计", "total"], ["决定", "decided"], ["持有", "holding"], ["用时中位", "duration"]] as const).map(([name, id], i) =>
-          <HeadCell key={id} label={name} id={id} sort={sort} onSort={onSort} style={pinEnd(i)} className={cn("sticky z-10 border-b bg-card px-1 py-2 text-center font-medium", i === 0 && "border-s")} />)}
+          <HeadCell key={id} label={name} id={id} sort={sort} onSort={onSort} style={pinEnd(i)} className={cn("sticky z-10 border-b bg-muted px-1 py-2 text-center font-medium", i === 0 && "border-s")} />)}
       </tr></thead>
       <tbody>{people.map(p => {
         const member = members.get(p.admin_id), name = member?.label ?? p.admin_id, waited = waitHours(p.oldest_holding_since), on = selected === p.admin_id;
-        return <tr key={p.admin_id} onClick={() => open(p.admin_id)} className={cn("group cursor-pointer hover:bg-muted/50", on && "bg-muted/60")}>
+        return <tr key={p.admin_id} onClick={() => open(p.admin_id)} className={cn("group h-12 cursor-pointer hover:bg-muted/50", on && "bg-muted/60")}>
           <th scope="row" className={cn(rowPin(on), "start-0 border-b border-e px-3 py-2 text-start font-normal")}>
             <button type="button" onClick={e => { e.stopPropagation(); open(p.admin_id); }} aria-label={`查看 ${name} 的工作量明细`}
               className="flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded text-start focus-visible:outline-2 focus-visible:outline-primary">

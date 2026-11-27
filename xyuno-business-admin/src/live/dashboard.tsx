@@ -86,7 +86,7 @@ export function Analytics() {
   const epoch = useRef(0);
   const params = new URLSearchParams({ view, range });
   if (view === "push") {
-    params.set("push_limit", String(defaultTablePageSize));
+    params.set("push_limit", query.push_limit || String(defaultTablePageSize));
     if (pushMatch) params.set("sort",pushMatch[0]);
   }
   for (const k of [

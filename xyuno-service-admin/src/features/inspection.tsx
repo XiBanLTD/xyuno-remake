@@ -1,5 +1,5 @@
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
-import { PagePicker } from "@xinyuzhou/admin-ui"
+import { ListPagination } from "@xinyuzhou/admin-ui"
 import { reportRequestError } from "@xinyuzhou/admin-ui/admin"
 import { useState, useEffect } from 'react'
 import { useSession } from '@/api/session'
@@ -19,8 +19,10 @@ export function ActivityDetail({kind,id,onClose}:{kind:string;id:string;onClose:
     {error?<p role="alert">{error}</p>:!data?<DeferredLoading><p>正在读取…</p></DeferredLoading>:<>
     <dl className="dialog-fields">{Object.entries(redact(data.item??{}) as RecordValue).map(([k,v])=><div key={k}><dt>{k}</dt><dd className="break-all">{display(v)}</dd></div>)}</dl>
     <h3 className="font-semibold">相关操作与请求</h3>{Array.isArray(data.items)&&data.items.length?data.items.map((r,i)=><div key={i} className="rounded border p-3 text-sm">{[r.created_at,r.actor_id,r.action,r.target,r.status,r.result?.message].filter(Boolean).join(' · ')}</div>):<p>暂无相关记录</p>}</>}
-    <div className="flex items-center gap-3"><Button variant="outline" disabled={!offset} onClick={()=>setOffset(n=>n-50)}>上一页</Button><PagePicker page={offset/50+1} disabled={!data} lastAvailable={20001}
-      onChange={page=>setOffset((page-1)*50)}/><Button variant="outline" disabled={!data?.has_more || offset >= 1000000} onClick={()=>setOffset(n=>n+50)}>下一页</Button></div>
+    <ListPagination page={offset / 50 + 1} pageSize={50} count={Array.isArray(data?.items) ? data.items.length : undefined}
+      loading={!data} summary="每页固定 50 条" hasPrevious={offset > 0} hasNext={!!data?.has_more && offset < 1000000}
+      lastAvailable={20001} onPageChange={page => setOffset((page - 1) * 50)}
+      onPrevious={() => setOffset(value => value - 50)} onNext={() => setOffset(value => value + 50)} />
   </GuardedDialog>
 }
 

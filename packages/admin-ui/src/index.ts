@@ -15,3 +15,5 @@ export { PagePicker, useNumberedPaging } from "./page-picker";
 export { ProviderIcon } from "./icons/provider-icon";
 
 export { DeferredLoading } from "./deferred-loading";
+
+export { ListPagination, type ListPaginationProps } from "./list-pagination";

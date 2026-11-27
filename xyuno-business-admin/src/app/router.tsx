@@ -79,6 +79,7 @@ const keys = [
   "from",
   "to",
   "push_page",
+  "push_limit",
   "push_q",
 ];
 const root = createRootRoute({

@@ -1,3 +1,4 @@
+import { ListPagination } from "./list-pagination";
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
@@ -125,7 +126,8 @@ function CreditWallet({row, storageKey}: {row: Row; storageKey: string}) {
   const [open, setOpen] = useState(false);
   const [result, setResult] = useState<Row>();
   const [cursors, setCursors] = useState<string[]>([]);
-  const params = new URLSearchParams({account_id:str(row.id),limit:"5"});
+  const [pageSize, setPageSize] = useState(10);
+  const params = new URLSearchParams({account_id:str(row.id),limit:String(pageSize)});
   if (cursors.length) params.set("cursor",cursors[cursors.length-1]);
   const { data, error, code, loading, refresh } = useBillingRead("product/billing?" + params);
   const wallet = object(data?.wallet), ledger = object(data?.ledger);
@@ -154,10 +156,10 @@ function CreditWallet({row, storageKey}: {row: Row; storageKey: string}) {
         <span className="break-words text-xs text-muted-foreground">{str(entry.reason)}</span>
         <time className="text-end text-xs text-muted-foreground">{entry.created_at ? new Date(str(entry.created_at)).toLocaleString("zh-CN") : "—"}</time>
       </li>)}</ul> : <p className="text-muted-foreground">暂无积分流水</p>}
-      {(cursors.length > 0 || ledger.next_cursor) && <div className="flex justify-end gap-2">
-        <Button size="sm" variant="ghost" disabled={!cursors.length} onClick={()=>setCursors(cursors.slice(0,-1))}>上一页</Button>
-        <Button size="sm" variant="ghost" disabled={!ledger.next_cursor} onClick={()=>setCursors([...cursors,str(ledger.next_cursor)])}>下一页</Button>
-      </div>}
+      <ListPagination page={cursors.length + 1} pageSize={pageSize} count={entries.length} loading={loading}
+        hasPrevious={cursors.length > 0} hasNext={!!ledger.next_cursor} lastVisitedPage={cursors.length + 1}
+        onPageSizeChange={size => {setPageSize(size);setCursors([]);}} onPageChange={page => setCursors(cursors.slice(0,page - 1))}
+        onPrevious={() => setCursors(cursors.slice(0,-1))} onNext={() => setCursors([...cursors,str(ledger.next_cursor)])} />
     </div>}
     {open && <GrantDialog account={row} storageKey={storageKey} pending={pending} clearPending={()=>setPending(undefined)} close={()=>setOpen(false)}
       success={receipt=>{setOpen(false);setPending(undefined);setResult(receipt);setCursors([]);refresh();}}/>}

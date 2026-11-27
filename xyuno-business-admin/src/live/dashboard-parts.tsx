@@ -206,12 +206,12 @@ export function FeatureHeatmap({items, featureLabels}: {items: Row[]; featureLab
     const hours = Array.from({length: 24}, (_, hour) => hour);
     const features = [...byFeature.keys()];
     const active = picked && byFeature.has(picked.feature) ? picked : {feature: features[0], hour: 0};
-    return <><div className={cardTableScroll}><table className="w-full text-xs">
-      <thead><tr><th scope="col" className="text-left">功能 / 时</th>
+    return <><div className={cardTableScroll + " rounded-lg border-y"}><table className="w-full text-sm">
+      <thead className="bg-muted/65"><tr className="h-10 border-b"><th scope="col" className="px-2 text-left font-medium">功能 / 时</th>
         {hours.map(hour => <th scope="col" key={hour} className="px-0.5 text-muted-foreground">{hour}</th>)}
       </tr></thead>
       <tbody>{[...byFeature].map(([feature, buckets]) =>
-        <tr key={feature}><th scope="row" className="whitespace-nowrap pe-2 text-left">{featureLabels[feature] || feature}</th>
+        <tr key={feature} className="h-12 border-b last:border-0 hover:bg-muted/50"><th scope="row" className="whitespace-nowrap px-2 text-left font-medium">{featureLabels[feature] || feature}</th>
           {hours.map(hour => {
             const calls = buckets.get(hour) ?? 0;
             const isActive = active.feature === feature && active.hour === hour;

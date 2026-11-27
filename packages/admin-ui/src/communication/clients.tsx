@@ -72,7 +72,8 @@ export function ClientsManager({ client, actor, app = "service", renderToolbar, 
   const [category,setCategory] = useState("");
   const [guide,setGuide] = useState(false);
   const [step,setStep] = useState<OnboardingStep>("configuration");
-  const query = new URLSearchParams({page:String(page),page_size:"20",q:search,status});
+  const [pageSize, setPageSize] = useState(10);
+  const query = new URLSearchParams({page:String(page),page_size:String(pageSize),q:search,status});
   const needClients = category !== "model" && !status.startsWith("model:");
   const needModels = !!modelClient && category !== "client" && (!status || status.startsWith("model:"));
   const list = useRead<Page<ManagedClient>>(client, needClients ? clientsRoot + "?" + query : null,tick);
@@ -90,13 +91,13 @@ export function ClientsManager({ client, actor, app = "service", renderToolbar, 
   // Client pages retain the server's ordering; Model follows Client in API order.
   // The global offset only enters Model after all matching Client rows, including their last partial page.
   const serviceRows: ServiceRow[] = complete ? (list.data?.items ?? []).map(item => ({category:"client",id:"client:"+item.id,client:item})) : [];
-  if (complete && needModels && page * 20 > clientTotal) {
-    const offset = Math.max(0,(page-1)*20-clientTotal);
-    serviceRows.push(...filteredModels.slice(offset,offset+20-serviceRows.length).map(item => ({category:"model" as const,id:"model:"+(item.legacy?"legacy:":"caller:")+item.id,model:item})));
+  if (complete && needModels && page * pageSize > clientTotal) {
+    const offset = Math.max(0,(page-1)*pageSize-clientTotal);
+    serviceRows.push(...filteredModels.slice(offset,offset+pageSize-serviceRows.length).map(item => ({category:"model" as const,id:"model:"+(item.legacy?"legacy:":"caller:")+item.id,model:item})));
   }
   useEffect(() => {
-    if (complete && !loading && !readError && page > Math.max(1,Math.ceil(total/20))) setPage(Math.max(1,Math.ceil(total/20)));
-  },[complete,loading,readError,total,page]);
+    if (complete && !loading && !readError && page > Math.max(1,Math.ceil(total/pageSize))) setPage(Math.max(1,Math.ceil(total/pageSize)));
+  },[complete,loading,readError,total,page,pageSize]);
   const capabilities = useRead<Capabilities>(client,root + "/capabilities",tick);
   const selected = view && view.kind !== "create" ? view.id : undefined;
   const detail = useRead<ManagedClient>(client,selected ? clientsRoot + "/" + encodeURIComponent(selected) : null,tick);
@@ -244,9 +245,9 @@ export function ClientsManager({ client, actor, app = "service", renderToolbar, 
   return <>
     <ListPage title="服务间通信" label="服务列表" description={modelClient ? "统一管理 Client 与 Model；列表按 Client、Model 顺序展示。" : undefined} actions={<div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setGuide(true)}>接入指引</Button><Button disabled={!!pending || busy} onClick={() => open({kind:"create"})}>添加服务</Button></div>}
       filters={renderToolbar ? renderToolbar(toolbar) : <div className="flex flex-wrap gap-2">{tools}<Button variant="outline" disabled={loading} onClick={refresh}>刷新</Button>{columns.editor}</div>}
-      pagination={complete && !readError && <Pager page={page} total={total} size={20} onPage={setPage}/>}>
+      pagination={complete && !readError && <Pager page={page} total={total} size={pageSize} loading={loading} onSize={size => {setPageSize(size);setPage(1);}} onPage={setPage}/>}>
       {modelClient && readError && <p role="alert" className="text-sm text-destructive">服务列表尚未完整读取：{readError} 请刷新后再核对总数。</p>}
-      <DataTable tableLabel="服务列表" columns={columns.visibleColumns} sizing={columns.sizing} rows={serviceRows} rowKey={row => row.id} rowOffset={(page-1)*20}
+      <DataTable tableLabel="服务列表" columns={columns.visibleColumns} sizing={columns.sizing} rows={serviceRows} rowKey={row => row.id} rowOffset={(page-1)*pageSize}
         loading={!complete && loading ? <div className="p-10"><DeferredLoading>正在读取服务…</DeferredLoading></div> : undefined}
         empty={<div className="grid justify-items-center gap-3 p-10 text-center text-sm text-muted-foreground">{readError ? <>服务列表暂时无法加载<Button variant="outline" onClick={refresh}>重试</Button></> : search || status || category ? "没有匹配的服务" : "尚未添加服务"}</div>}/>
     </ListPage>

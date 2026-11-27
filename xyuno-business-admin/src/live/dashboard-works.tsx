@@ -2,7 +2,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { MetricHelp } from "./metric-help";
 import { ReportTable } from "./report-table";
 import { type DataColumn, type TableSort } from "@xinyuzhou/admin-ui";
-import { defaultTablePageSize, PagePicker } from "@xinyuzhou/admin-ui";
+import { defaultTablePageSize, ListPagination } from "@xinyuzhou/admin-ui";
 import { PageSelectionCheckbox } from "./page-selection-checkbox";
 import { TableText } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
@@ -79,35 +79,13 @@ export function WorksPanel({ view, data, works, workSort, setWorkSort, activeSor
               {id:"trend",header:"7日走势",headerAccessory:<MetricHelp label="7日走势"/>,cell:r=><WorkTrend work={r} onDetails={()=>setDetail(r)}/>},
             ]}/>
           {view === "push" && (
-            <nav aria-label="推流作品分页" className="@container mt-3 border-t pt-3 text-sm">
-              <div className="grid items-center gap-2 @3xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
-              <span className="text-start text-muted-foreground">共 {str(data.push_total) || "0"} 个作品{Number(data.push_total) >= 500 && "（本次候选范围）"}</span>
-              <div className="flex flex-wrap items-center justify-center gap-3">
-              <Button
-                disabled={Number(query.push_page || 1) <= 1}
-                onClick={() =>
-                  setQuery({
-                    push_page: String(Number(query.push_page || 1) - 1),
-                  })
-                }
-              >
-                上一页
-              </Button>
-              <PagePicker page={Number(data.push_page || 1)} disabled={loading}
-                totalPages={Math.max(1, Math.ceil(Number(data.push_total || 0) / Number(data.push_page_size || defaultTablePageSize)))}
-                onChange={page => setQuery({push_page:String(page)})}/>
-              <Button
-                disabled={!data.push_has_more}
-                onClick={() =>
-                  setQuery({
-                    push_page: String(Number(query.push_page || 1) + 1),
-                  })
-                }
-              >
-                下一页
-              </Button>
-              </div></div>
-            </nav>
+            <div className="mt-4"><ListPagination page={Number(data.push_page || 1)} pageSize={Number(data.push_page_size || defaultTablePageSize)}
+              total={Number(data.push_total || 0)} summary={Number(data.push_total) >= 500 ? "本次候选范围" : undefined} loading={loading}
+              hasPrevious={Number(data.push_page || 1) > 1} hasNext={!!data.push_has_more}
+              onPageSizeChange={size => setQuery({ push_limit: String(size), push_page: undefined })}
+              onPageChange={page => setQuery({ push_page: String(page) })}
+              onPrevious={() => setQuery({ push_page: String(Number(data.push_page || 1) - 1) })}
+              onNext={() => setQuery({ push_page: String(Number(data.push_page || 1) + 1) })} /></div>
           )}
         </Panel>
   );
