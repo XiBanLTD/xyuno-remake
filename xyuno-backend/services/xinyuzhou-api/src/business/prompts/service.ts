@@ -35,21 +35,24 @@ export function promptContent(value:unknown):PromptContent {
     return structuredClone(content);
 }
 
-function metadata(body:Record<string,unknown>,actor:Principal):Omit<PromptSnapshot,'content'> {
+function metadata(body:Record<string,unknown>,actor:Principal,previousColors:Record<string,string>={}):Omit<PromptSnapshot,'content'> {
     const name=text(body.name,200,'方案名称');if(!name.trim()) return invalid('方案名称不能为空。');
     if(!Array.isArray(body.tags)||body.tags.length>20) return invalid('标签必须是数组且不超过 20 项。');
     const visibility=choice(body.visibility,['public','private'] as const);
     if(actor.role!=='superadmin'&&visibility!=='private') throw new ManagementFailure('forbidden','代理商自有方案必须保持私有。');
-    return {name,purpose:text(body.purpose,2000,'用途'),tags:body.tags.map(value=>text(value,100,'标签')),visibility};
+    const tags=body.tags.map(value=>{const label=text(value,100,'标签');if(!label.trim())return invalid('标签内容不能为空。');return label;});
+    const colors=body.tag_colors===undefined?Object.fromEntries(Object.entries(previousColors).filter(([name])=>tags.includes(name))):object(body.tag_colors,tags,[]);
+    const tag_colors=Object.fromEntries(Object.entries(colors).map(([name,color])=>{if(typeof color!=='string'||!/^#[0-9a-fA-F]{6}$/.test(color))return invalid('标签颜色必须为 #RRGGBB 格式。');return [name,color.toUpperCase()];}));
+    return {name,purpose:text(body.purpose,2000,'用途'),tags,tag_colors,visibility};
 }
-function snapshot(row:PromptSnapshot):PromptSnapshot {return {name:row.name,purpose:row.purpose,tags:row.tags,visibility:row.visibility,content:row.content};}
+function snapshot(row:PromptSnapshot):PromptSnapshot {return {name:row.name,purpose:row.purpose,tags:row.tags,...(row.tag_colors===undefined?{}:{tag_colors:row.tag_colors}),visibility:row.visibility,content:row.content};}
 function editable(actor:Principal,row:PromptRecord) {return actor.role==='superadmin'?row.owner_id===null:row.owner_id===tenant(actor);}
 function readable(actor:Principal,row:PromptRecord) {return editable(actor,row)||(row.owner_id===null&&row.versions.some(version=>version.visibility==='public'));}
 function published(row:PromptRecord) {return row.versions.filter(version=>version.visibility==='public').at(-1);}
 function projected(actor:Principal,row:PromptRecord,includeContent=true) {
     const canEdit=editable(actor,row),version=canEdit?undefined:published(row);
     const source=version??row;
-    return {id:row.id,owner_id:row.owner_id,archived:row.archived,revision:canEdit?row.revision:source===row?0:(source as PromptVersion).revision,updated_at:canEdit?row.updated_at:version!.published_at,latest_version:canEdit?(row.versions.at(-1)?.version??null):(version?.version??null),editable:canEdit&&!row.archived,name:source.name,purpose:source.purpose,tags:source.tags,visibility:source.visibility,...(includeContent?{content:source.content,issues:validatePrompt(source.content)}:{})};
+    return {id:row.id,owner_id:row.owner_id,archived:row.archived,revision:canEdit?row.revision:source===row?0:(source as PromptVersion).revision,updated_at:canEdit?row.updated_at:version!.published_at,latest_version:canEdit?(row.versions.at(-1)?.version??null):(version?.version??null),editable:canEdit&&!row.archived,name:source.name,purpose:source.purpose,tags:source.tags,...(source.tag_colors===undefined?{}:{tag_colors:source.tag_colors}),visibility:source.visibility,...(includeContent?{content:source.content,issues:validatePrompt(source.content)}:{})};
 }
 async function load(store:PromptStore,actor:Principal,id:string,write=false,allowArchived=false) {
     const row=await store.get(id);
@@ -97,7 +100,7 @@ export class PromptsService {
         tenant(actor);
         return this.repository.transaction(async store=>{
             if(!route.length) {
-                const body=object(input,['name','purpose','tags','visibility','content']);
+                const body=object(input,['name','purpose','tags','tag_colors','visibility','content'],['name','purpose','tags','visibility','content']);
                 const row:PromptRecord={...metadata(body,actor),content:promptContent(body.content),id:this.newId(),owner_id:tenant(actor),archived:false,revision:1,updated_at:this.now(),versions:[]};
                 await store.put(row);await store.audit(actor.id,row.id,'prompt.create',row.revision);return projected(actor,row);
             }
@@ -145,11 +148,11 @@ export class PromptsService {
                 await store.saveOperation(actor.id,row.id,{...result,fingerprint});await store.audit(actor.id,row.id,'prompt.publish',row.revision);return result;
             }
             if(action==='save') {
-                const body=object(input,['revision','name','purpose','tags','visibility','content']);revision(body,row);Object.assign(row,metadata(body,actor),{content:promptContent(body.content)});
+                const body=object(input,['revision','name','purpose','tags','tag_colors','visibility','content'],['revision','name','purpose','tags','visibility','content']);revision(body,row);Object.assign(row,metadata(body,actor,row.tag_colors),{content:promptContent(body.content)});
             } else if(action==='archive'||action==='restore') {
                 const body=object(input,['revision']);revision(body,row);row.archived=action==='archive';
             } else if(action==='restore-version') {
-                const body=object(input,['revision','version']);revision(body,row);const version=row.versions.find(version=>version.version===integer(body.version,1,Number.MAX_SAFE_INTEGER));if(!version)throw new ManagementFailure('not_found','版本不存在。');Object.assign(row,structuredClone({name:version.name,purpose:version.purpose,tags:version.tags,visibility:version.visibility,content:version.content}));
+                const body=object(input,['revision','version']);revision(body,row);const version=row.versions.find(version=>version.version===integer(body.version,1,Number.MAX_SAFE_INTEGER));if(!version)throw new ManagementFailure('not_found','版本不存在。');Object.assign(row,structuredClone({name:version.name,purpose:version.purpose,tags:version.tags,tag_colors:version.tag_colors??{},visibility:version.visibility,content:version.content}));
             } else throw new ManagementFailure('not_found','提示词接口不存在。');
             row.revision++;row.updated_at=this.now();await store.put(row);await store.audit(actor.id,row.id,'prompt.'+action,row.revision);return projected(actor,row);
         },route[1]==='preview');

@@ -124,3 +124,27 @@ test('initial database and Prompt initialization failures do not poison unrelate
  assert.equal((await fetch(base+'/admin/v1/product/prompts',{headers})).status,200);
  assert.equal(initialize.mock.calls.length,2);
 });
+
+
+test('colored tags preserve legacy snapshots, copy and restore colors and validate color boundaries',async t=>{
+ const temp=temporaryPostgres(),pool=new Database(temp.config,'public');t.after(async()=>{await pool.close();temp.close();});
+ const repository=new PgPromptRepository(pool);await repository.initialize();const service=new PromptsService(repository);
+ const created=await service.write(root,[],body()) as any,id=created.id;
+ await repository.transaction(async store=>{const row=(await store.get(id))!;delete row.tag_colors;await store.put(row);});
+ await service.write(root,[id,'publish'],{revision:1,operation_id:'legacy-tag-version',note:'旧标签'});
+ const old=await service.read(root,[id,'versions','1'],new Map()) as any;assert.equal(old.tag_colors,undefined);
+ const tags=['中文','__proto__','constructor'],tag_colors=Object.fromEntries([['中文','#123456'],['__proto__','#ABCDEF'],['constructor','#FFFF00']]);
+ await service.write(root,[id,'save'],{...body(),tags,tag_colors,revision:1});
+ await service.write(root,[id,'publish'],{revision:2,operation_id:'colored-tag-version',note:'彩色标签'});
+ const colored=await service.read(root,[id,'versions','2'],new Map()) as any;assert.deepEqual(colored.tag_colors,tag_colors);
+ const copied=await service.write(a,[id,'copy'],{}) as any;assert.deepEqual(copied.tags,tags);assert.deepEqual(copied.tag_colors,tag_colors);
+ const listed=await service.read(a,[],new Map([['q','constructor']])) as any;assert(listed.items.some((row:any)=>row.id===id&&row.tag_colors.constructor==='#FFFF00'));
+ const legacySave=await service.write(root,[id,'save'],{...body(),tags,revision:2}) as any;assert.deepEqual(legacySave.tag_colors,tag_colors);
+ const restored=await service.write(root,[id,'restore-version'],{revision:3,version:1}) as any;assert.deepEqual(restored.tags,old.tags);assert.deepEqual(restored.tag_colors,{});
+ assert.deepEqual(await service.read(root,[id,'versions','1'],new Map()),old);
+ for(const color of ['red','#fff','#GGGGGG'])await assert.rejects(service.write(root,[],{...body(),tag_colors:{中文:color}}),failure('invalid'));
+ await assert.rejects(service.write(root,[],{...body(),tag_colors:{不存在:'#112233'}}),failure('invalid'));
+ await assert.rejects(service.write(root,[],{...body(),tags:['']}),failure('invalid'));
+ await assert.rejects(service.write(root,[],{...body(),tags:['字'.repeat(101)]}),failure('invalid'));
+ await assert.rejects(service.write(root,[],{...body(),tags:Array.from({length:21},(_,i)=>String(i))}),failure('invalid'));
+});

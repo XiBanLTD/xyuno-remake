@@ -1,5 +1,5 @@
 import type { PromptContent } from '@xinyuzhou/contracts/prompt-config';
-export interface PromptSnapshot { name:string; purpose:string; tags:string[]; visibility:'private'|'public'; content:PromptContent }
+export interface PromptSnapshot { name:string; purpose:string; tags:string[]; tag_colors?:Record<string,string>; visibility:'private'|'public'; content:PromptContent }
 export interface PromptVersion extends PromptSnapshot { version:number; published_at:string; note:string; checksum:string; renderer_version:string; revision:number }
 export interface PromptRecord extends PromptSnapshot { id:string; owner_id:string|null; archived:boolean; revision:number; updated_at:string; versions:PromptVersion[] }
 export interface PromptOperation { operation_id:string; fingerprint:string; status:'succeeded'; version:number }

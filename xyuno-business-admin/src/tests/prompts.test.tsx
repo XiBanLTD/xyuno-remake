@@ -52,15 +52,39 @@ it('restores an unresolved publish operation after remount and blocks a new publ
  expect([...host.querySelectorAll('button')].find(b => b.textContent === '同编号重试')?.disabled).toBe(true);
  expect(request.mock.calls.some(([path]) => path.endsWith('/publish'))).toBe(false);
 });
-it('keeps raw tag separators editable and discards metadata through the shared close guard', async () => {
+it('protects pending colored tag inputs and clears dirty state when edited back or discarded', async () => {
  serve(); await open(); await click('方案信息');
- const dialog = document.querySelector('[role="dialog"]')!; const tags = dialog.querySelectorAll<HTMLInputElement>('input')[1];
- await act(async () => setInput(tags, '甲, 乙,')); expect(tags.value).toBe('甲, 乙,');
+ const dialog = document.querySelector('[role="dialog"]')!;
+ const name=dialog.querySelector<HTMLInputElement>('[aria-label="标签内容"]')!;
+ await act(async () => setInput(name, '待添加标签'));
  await click('取消'); expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('有未保存的修改');
- await click('继续编辑'); expect(tags.value).toBe('甲, 乙,');
+ await click('继续编辑'); expect(name.value).toBe('待添加标签');
+ await act(async () => setInput(name, ''));
+ await click('取消'); expect(document.querySelector('[role="alertdialog"]')).toBeNull(); expect(document.querySelector('[role="dialog"]')).toBeNull();
+ await click('方案信息');
+ await act(async () => setInput(document.querySelector<HTMLInputElement>('[aria-label="标签内容"]')!, '恢复输入'));
  await click('取消'); await click('放弃修改'); expect(document.querySelector('[role="dialog"]')).toBeNull();
- expect([...host.querySelectorAll('button')].find(b => b.textContent === '保存草稿')?.disabled).toBe(true);
+ expect([...host.querySelectorAll('button')].find(b=>b.textContent==='保存草稿')?.disabled).toBe(true);
 });
+
+it('adds multiple colored tags, edits and deletes chips and includes a pending tag in the metadata submission', async () => {
+ serve(); await open(); await click('方案信息');
+ const input=()=>document.querySelector<HTMLInputElement>('[aria-label="标签内容"]')!;
+ const color=()=>document.querySelector<HTMLInputElement>('[aria-label="标签颜色 HEX"]')!;
+ await act(async () => {setInput(input(),'运营');setInput(color(),'#112233');});
+ await act(async () => input().dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})));
+ expect(document.querySelector('[aria-label="编辑标签 运营"]')).toBeTruthy();
+ await act(async () => {setInput(input(),'上线');setInput(color(),'#FFFF00');});
+ await click('添加标签');
+ await click('编辑标签 运营'); await act(async () => {setInput(input(),'业务');setInput(color(),'#FF0000');});await click('更新标签');
+ await click('删除标签 上线');
+ await act(async () => {setInput(input(),'待提交');setInput(color(),'#00aa00');});
+ await click('应用到当前草稿');
+ request.mockResolvedValueOnce({...prompt,revision:2,tags:['业务','待提交'],tag_colors:{业务:'#FF0000',待提交:'#00AA00'}});
+ await click('保存草稿');
+ expect(request.mock.calls.find(([path])=>path.endsWith('/save'))?.[1]).toMatchObject({tags:['业务','待提交'],tag_colors:{业务:'#FF0000',待提交:'#00AA00'}});
+});
+
 it('offers restore after archiving makes the prompt read only', async () => {
  serve(); await open(); request.mockResolvedValueOnce({ ...prompt, archived: true, editable: false, revision: 2 });
  await click('归档方案'); await click('确认归档'); expect(host.textContent).toContain('方案已归档');
