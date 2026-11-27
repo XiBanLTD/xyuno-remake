@@ -15,7 +15,9 @@ import type { OverviewComparison } from "./overview-comparison";
 
 const periods = [
   ["24h", "24 小时"],
+  ["3d", "3 天"],
   ["7d", "7 天"],
+  ["15d", "15 天"],
   ["30d", "30 天"],
   ["90d", "90 天"],
 ];
