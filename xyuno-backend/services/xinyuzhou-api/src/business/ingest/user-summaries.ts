@@ -84,12 +84,19 @@ export class UserSummaries {
         };
     }
     /** One user's full data as last copied from the Client. Never reads the Client. */
-    async detail(actor: SummaryActor, accountId: string) {
+    async detail(actor: SummaryActor, accountId: string, before = '') {
         const tenant = this.scope(actor);
         requireValue(accountPattern.test(accountId), 'not_found', '用户不存在或无权查看。', 'missing');
         const row = await this.store.get(accountId);
         // A user without a known tenant is only visible to the superadmin, as in the list.
         requireValue(row && (tenant === null || row.tenant_id === tenant), 'not_found', '用户不存在或无权查看。', 'missing');
+        requireValue(!before || (/^\d{4}-\d{2}-\d{2}$/.test(before) && Number.isFinite(Date.parse(before))),
+            'invalid_date', '日期无效。');
+        if (row.detail && Array.isArray(row.detail.days)) {
+            const days = (row.detail.days as { day: string }[]).filter(day => !before || day.day < before);
+            return { ...row, detail: { ...row.detail, days: days.slice(0, 90),
+                next_day: days.length > 90 ? days[89].day : row.detail.next_day ?? null } };
+        }
         return row;
     }
     async list(actor: SummaryActor, query: AccountQuery) {

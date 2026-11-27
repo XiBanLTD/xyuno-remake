@@ -34,7 +34,7 @@ export function userSummaryAdmin(service: UserSummaries, input: AdminRequest) {
         readOnly(input);
         const segment = userSummaryPath.exec(input.path)?.[1];
         if (segment === 'export') return service.export(input.actor, query(input));
-        if (segment) return service.detail(input.actor, decodeURIComponent(segment));
+        if (segment) return service.detail(input.actor, decodeURIComponent(segment), input.url.searchParams.get('before') || '');
         return service.list(input.actor, query(input));
     });
 }
@@ -58,8 +58,7 @@ function legacyRow(row: AccountRow) {
 /** The full copy when it has arrived, otherwise what the pushed summary says. */
 function legacyDetail(row: AccountDetail) {
     const sync = { synced_at: row.synced_at, sync_state: row.sync_state, sync_error: row.sync_error };
-    // The copy holds the days the Client returned; paging further back would need the Client, so none is offered.
-    if (row.detail) return { ...row.detail, id: row.account_id, ...sync, next_day: null };
+    if (row.detail) return { ...row.detail, id: row.account_id, ...sync };
     return { ...legacyRow(row), email: row.email, phone: row.phone, upstream_user_id: row.upstream_user_id, days: [], next_day: null, actions: [],
         timezone: 'Asia/Shanghai', ...sync };
 }
@@ -68,7 +67,7 @@ export function accountsLocalAdmin(service: UserSummaries, input: AdminRequest) 
     return legacyAsync(async () => {
         const segment = accountsPath.exec(input.path)?.[1];
         if (segment === 'export') return service.export(input.actor, query(input));
-        if (segment) return legacyDetail(await service.detail(input.actor, decodeURIComponent(segment)));
+        if (segment) return legacyDetail(await service.detail(input.actor, decodeURIComponent(segment), input.url.searchParams.get('before') || ''));
         const { items, ...rest } = await service.list(input.actor, query(input));
         return { items: items.map(legacyRow), ...rest };
     });

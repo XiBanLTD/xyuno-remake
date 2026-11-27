@@ -2,12 +2,14 @@ import { localPilotDatabase } from '../helpers/local-pilot-database.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { migrateComponent } from '../../src/data/migrations/runner.js';
 import { Database } from '../../src/data/database.js';
+import { PgProductAccountsRepository } from '../../src/data/repositories/product-accounts.js';
 import { betaAccountsRead,betaAccountsWrite,recordActivity } from '../../backend/product/accounts.mjs';
 import { temporaryPostgres } from '../helpers/postgres.mjs';
 async function fixture(t){
  const pg=process.env.XYUNO_PILOT_LOCAL_PG==='1'?await localPilotDatabase():temporaryPostgres(),db=new Database(pg.config,'product_accounts');t.after(async()=>{await db.close();await pg.close();});await db.migrate();
- await db.query(readFileSync(new URL('../../backend/product/schema.sql',import.meta.url),'utf8'));
+ await db.transaction(c=>migrateComponent(c,'product'));
  await db.query(`CREATE TABLE IF NOT EXISTS browser_sessions (digest text PRIMARY KEY,account_id text NOT NULL REFERENCES accounts(id),credential text NOT NULL,created_at timestamptz NOT NULL DEFAULT now(),idle_until timestamptz NOT NULL,expires_at timestamptz NOT NULL); ALTER TABLE browser_sessions ADD COLUMN IF NOT EXISTS support_only boolean NOT NULL DEFAULT false; CREATE INDEX IF NOT EXISTS browser_sessions_expiry ON browser_sessions(idle_until)`);
  return {db};
 }
@@ -34,6 +36,21 @@ test('account operations keep tenant scoping, status revocation, savepoints, bac
   const csv=await read('export',null,'q=危险公式');assert.ok(csv.csv.startsWith('\uFEFF'));assert.match(csv.csv,/'=危险公式/);
   await assert.rejects(read('missing',null,'status=invalid'),{code:'invalid_status'});
   await assert.rejects(read('missing',null,'before=wrong'),{code:'not_found'});
+ });
+ await t.test('list and CSV project nickname only while account details preserve editable display',async()=>{
+  const display={name:'=危险公式,中文',bio:'完整简介',avatar:'data:image/png;base64,'+'A'.repeat(100000)};
+  await db.query("UPDATE accounts SET display=$1 WHERE id='a'",[display]);
+  const args=['tenant-a','',false,'危险公式',null];
+  const [list,exported]=await db.transaction(async c=>{
+   const repository=new PgProductAccountsRepository(c);
+   return [await repository.listAccounts(args,{field:'name',direction:'asc'},null,10),await repository.exportAccounts(args)];
+  });
+  assert.deepEqual(list.rows.map(row=>row.display),[{name:display.name}]);
+  assert.deepEqual(exported.rows.map(row=>row.display),[{name:display.name}]);
+  assert.deepEqual((await read('a','tenant-a')).display,display);
+  const csv=await read('export','tenant-a','q=危险公式');
+  assert.match(csv.csv,/'=危险公式/);
+  assert.doesNotMatch(csv.csv,/data:image|完整简介/);
  });
  await t.test('beta flag is independent of status and scoped to the tenant',async()=>{
   assert.deepEqual((await read('',null,'beta=true')).items,[]);

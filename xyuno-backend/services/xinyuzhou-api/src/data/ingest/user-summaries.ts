@@ -2,6 +2,7 @@ import type { Database } from '../database.js';
 import { accountSummaryFields, type AccountStatsChange, type AccountSummaryChange, type AccountSummaryField } from '../../shared/ingest.js';
 import type { AccountDetail, AccountFilters, AccountListQuery, AccountOnline, AccountRow, AccountSortField, SummaryOutcome, UserData,
     UserSummaryDerived, UserSummaryStore } from '../../business/ports/user-summaries.js';
+import type { AccountDiscoveryStore, DiscoveredAccount } from '../../business/ingest/account-discovery.js';
 const ns = 'business_archive.';
 // sync_state is derived from the request and read times, never stored.
 const syncState = `CASE WHEN sync_error IS NOT NULL THEN 'failed'
@@ -37,8 +38,27 @@ function where(f: AccountFilters, params: unknown[]) {
     if (f.text) parts.push(`strpos(lower(concat_ws(' ',xiaohongshu_id,display_name,account_id,upstream_user_id)),lower(${add(f.text)}))>0`);
     return parts.join(' AND ');
 }
-export class PgUserSummaryStore implements UserSummaryStore {
+export class PgUserSummaryStore implements UserSummaryStore, AccountDiscoveryStore {
     constructor(private readonly db: Database) {}
+    async discoveryCursor(source: string) {
+        const { rows: [row] } = await this.db.query<{ cursor: string }>(`SELECT cursor FROM ${ns}account_discovery WHERE source=$1`, [source]);
+        return row?.cursor || '';
+    }
+    async saveDiscoveryCursor(source: string, cursor: string) {
+        await this.db.query(`INSERT INTO ${ns}account_discovery(source,cursor) VALUES($1,$2) ON CONFLICT(source) DO UPDATE SET cursor=excluded.cursor,updated_at=clock_timestamp()`, [source,cursor]);
+    }
+    async observeAccount(account: DiscoveredAccount) {
+        await this.db.transaction(async client => {
+            await client.query(`INSERT INTO ${ns}client_accounts(account_id) VALUES($1) ON CONFLICT(account_id) DO NOTHING`, [account.id]);
+            // Do not repeatedly postpone an existing pending read. Explicit ingest tombstones stay authoritative.
+            await client.query(`UPDATE ${ns}client_accounts SET sync_requested_at=clock_timestamp(),sync_next_at=clock_timestamp(),sync_attempts=0,sync_error=NULL
+                WHERE account_id=$1 AND NOT deleted AND (sync_requested_at IS NULL OR sync_requested_at<=synced_at)
+                AND (synced_at IS NULL OR synced_at<clock_timestamp()-interval '24 hours'
+                    OR account_revision IS DISTINCT FROM $2::integer OR status IS DISTINCT FROM $3::text
+                    OR display_name IS DISTINCT FROM $4::text)
+                `, [account.id,account.revision,account.product_status,account.display && typeof account.display === 'object' ? (account.display as Record<string, unknown>).name ?? null : null]);
+        });
+    }
     apply(change: AccountSummaryChange): Promise<SummaryOutcome> {
         return this.db.transaction(async client => {
             await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", ['client-account:' + change.account_id]);
@@ -122,11 +142,13 @@ export class PgUserSummaryStore implements UserSummaryStore {
     async saveData(accountId: string, claimedAt: string, data: UserData, d: UserSummaryDerived) {
         await this.db.query(`UPDATE ${ns}client_accounts SET detail=$3::jsonb,synced_at=$2::timestamptz,sync_attempts=0,sync_error=NULL,
                 sync_next_at=clock_timestamp(),updated_at=clock_timestamp(),
-                tenant_id=coalesce(tenant_id,$4),upstream_user_id=coalesce(upstream_user_id,$5),display_name=coalesce(display_name,$6),
-                status=coalesce(status,$7),registration_source=coalesce(registration_source,$8),created_at=coalesce(created_at,$9::timestamptz),
-                xiaohongshu_id=coalesce(xiaohongshu_id,$10),is_beta=coalesce(is_beta,$11),suspension_reason=coalesce(suspension_reason,$12),
-                account_revision=coalesce(account_revision,$13),email=coalesce(email,$14),phone=coalesce(phone,$15)
-            WHERE account_id=$1 AND NOT deleted`,
+                tenant_id=coalesce($4,tenant_id),upstream_user_id=coalesce($5,upstream_user_id),display_name=$6,
+                status=coalesce($7,status),registration_source=$8,created_at=coalesce($9::timestamptz,created_at),
+                xiaohongshu_id=$10,is_beta=coalesce($11,is_beta),suspension_reason=$12,
+                account_revision=coalesce($13,account_revision),email=$14,phone=$15
+            WHERE account_id=$1 AND NOT deleted AND (synced_at IS NULL OR synced_at<=$2::timestamptz)
+                AND (sync_requested_at IS NULL OR sync_requested_at<=$2::timestamptz)
+                AND ($13::integer IS NULL OR account_revision IS NULL OR account_revision<=$13::integer)`,
             [accountId, claimedAt, JSON.stringify(data), d.tenant_id, d.upstream_user_id, d.display_name, d.status, d.registration_source,
                 d.created_at, d.xiaohongshu_id, d.is_beta, d.suspension_reason, d.account_revision, d.email, d.phone]);
     }

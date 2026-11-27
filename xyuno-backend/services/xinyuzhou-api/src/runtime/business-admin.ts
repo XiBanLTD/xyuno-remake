@@ -29,6 +29,7 @@ import { caseListener } from '../api/cases/archive-listener.js';
 import { accountsLocalAdmin, localAccountRead, registerUserSummaryIngest, userSummaryAdmin, userSummaryPath } from '../api/ingest/user-summaries.js';
 import { UserSummaries } from '../business/ingest/user-summaries.js';
 import { PgUserSummaryStore } from '../data/ingest/user-summaries.js';
+import { AccountDiscovery } from '../business/ingest/account-discovery.js';
 import { UserSync } from '../business/ingest/user-sync.js';
 import { clientUserData } from '../api/ingest/user-data-reader.js';
 import { assertCaseSchema } from '../data/cases/migrations.js';
@@ -79,7 +80,9 @@ export function createBusinessAdmin(
         return promptsReady;
     }
     // Copies each user's full data from the Client in the background; page reads never call the Client.
-    const sync=peer?new UserSync(summaryStore,clientUserData(peer)):undefined;
+    const reader=peer?clientUserData(peer):undefined;
+    const sync=reader?new UserSync(summaryStore,reader):undefined;
+    const discovery=peer && reader?new AccountDiscovery(new URL(peer.origin).origin,summaryStore,reader):undefined;
     // Operator commands change data the Client owns. The account is read again right away so the next page load
     // shows the change; if that fails the background sync retries it.
     const accountCommand=/^\/admin\/v1\/product\/accounts\/([^/]+?)(?:\/sk)?\/?$/;
@@ -120,7 +123,7 @@ export function createBusinessAdmin(
     let syncing:Promise<unknown>|undefined;
     const syncTimer=sync?setInterval(()=>{
         if(syncing||closed) return;
-        syncing=ensureReady().then(()=>sync.tick()).catch(error=>console.error('User data sync failed',error instanceof Error?error.name:'unknown error'))
+        syncing=ensureReady().then(async()=>{await discovery?.tick();return sync.tick();}).catch(error=>console.error('User data sync failed',error instanceof Error?error.name:'unknown error'))
             .finally(()=>{syncing=undefined;});
     },5000):undefined;
     syncTimer?.unref();
