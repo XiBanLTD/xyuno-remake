@@ -148,3 +148,23 @@ test('colored tags preserve legacy snapshots, copy and restore colors and valida
  await assert.rejects(service.write(root,[],{...body(),tags:['字'.repeat(101)]}),failure('invalid'));
  await assert.rejects(service.write(root,[],{...body(),tags:Array.from({length:21},(_,i)=>String(i))}),failure('invalid'));
 });
+
+test('tag facets include all visible candidates and OR filters run before pagination without leaking private draft tags',async t=>{
+ const temp=temporaryPostgres(),pool=new Database(temp.config,'public');t.after(async()=>{await pool.close();temp.close();});
+ const repository=new PgPromptRepository(pool);await repository.initialize();const service=new PromptsService(repository);
+ const publicScheme=await service.write(root,[],{...body('公共方案'),tags:['公共标签']}) as any;
+ await service.write(root,[publicScheme.id,'publish'],{revision:1,operation_id:'facet-public-publish',note:''});
+ await service.write(root,[publicScheme.id,'save'],{...body('未发布草稿'),tags:['未发布秘密'],revision:1});
+ await service.write(a,[],{...body('租户一','private'),tags:['运营']});
+ await service.write(a,[],{...body('租户二','private'),tags:['QA,中文']});
+ await service.write(b,[],{...body('其他租户','private'),tags:['其他租户秘密']});
+ const first=await service.read(a,[],new Map([['page_size','1']])) as any;
+ assert.equal(first.items.length,1);assert.equal(first.total,3);
+ assert.deepEqual(new Set(first.tag_options),new Set(['公共标签','运营','QA,中文']));
+ const filtered=await service.read(a,[],new Map([['tags',JSON.stringify(['运营','QA,中文'])],['page_size','1'],['page','2']])) as any;
+ assert.equal(filtered.total,2);assert.equal(filtered.items.length,1);assert(filtered.items.every((row:any)=>row.tags.some((tag:string)=>['运营','QA,中文'].includes(tag))));
+ assert.deepEqual(new Set(filtered.tag_options),new Set(first.tag_options));
+ assert.equal((await service.read(a,[],new Map([['tags',JSON.stringify(['未发布秘密','其他租户秘密'])]])) as any).total,0);
+ const search=await service.read(a,[],new Map([['q','租户二']])) as any;assert.deepEqual(search.tag_options,['QA,中文']);
+ for(const tags of ['not-json','{}','[null]',JSON.stringify(Array(21).fill('运营'))])await assert.rejects(service.read(a,[],new Map([['tags',tags]])),failure('invalid'));
+});

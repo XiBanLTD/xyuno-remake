@@ -78,8 +78,14 @@ export class PromptsService {
             if(!route.length) {
                 const page=integer(Number(query.get('page')??1),1,1000000),page_size=integer(Number(query.get('page_size')??20),1,100);
                 const ownership=choice(query.get('ownership')??'all',['all','own','public'] as const),status=choice(query.get('status')??'active',['active','archived','all'] as const),q=(query.get('q')??'').toLocaleLowerCase();
-                const items=(await store.all()).filter(row=>readable(actor,row)).filter(row=>ownership==='all'||(ownership==='public'?row.owner_id===null:editable(actor,row))).filter(row=>status==='all'||row.archived===(status==='archived')).map(row=>projected(actor,row,false)).filter(row=>[row.name,row.purpose,...row.tags].join('\n').toLocaleLowerCase().includes(q)).sort((a,b)=>b.updated_at.localeCompare(a.updated_at)||a.id.localeCompare(b.id));
-                return {items:items.slice((page-1)*page_size,page*page_size),total:items.length,page,page_size};
+                let selectedTags:unknown=[];
+                try { selectedTags=JSON.parse(query.get('tags')??'[]'); } catch { return invalid('标签筛选必须是 JSON 数组。'); }
+                if(!Array.isArray(selectedTags)||selectedTags.length>20||selectedTags.some(tag=>typeof tag!=='string'||!tag.trim()||tag.length>100))return invalid('标签筛选最多包含 20 个非空标签，每个不超过 100 字符。');
+                const tags=selectedTags as string[];
+                const candidates=(await store.all()).filter(row=>readable(actor,row)).filter(row=>ownership==='all'||(ownership==='public'?row.owner_id===null:editable(actor,row))).filter(row=>status==='all'||row.archived===(status==='archived')).map(row=>projected(actor,row,false)).filter(row=>[row.name,row.purpose,...row.tags].join('\n').toLocaleLowerCase().includes(q));
+                const tag_options=[...new Set(candidates.flatMap(row=>row.tags))].sort((a,b)=>a.localeCompare(b));
+                const items=candidates.filter(row=>!tags.length||tags.some(tag=>row.tags.includes(tag))).sort((a,b)=>b.updated_at.localeCompare(a.updated_at)||a.id.localeCompare(b.id));
+                return {items:items.slice((page-1)*page_size,page*page_size),total:items.length,page,page_size,tag_options};
             }
             const row=await load(store,actor,route[0]!);
             if(route.length===1)return projected(actor,row);

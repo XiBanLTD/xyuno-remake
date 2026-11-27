@@ -24,8 +24,6 @@ export function tagDraftError(value:TagMetadata,draft:TagDraft):string {
 }
 export function tagStyle(color:unknown) {
   if(!validTagColor(color)) return undefined;
-  const rgb=[1,3,5].map(offset=>parseInt(color.slice(offset,offset+2),16));
-  const luminance=rgb.reduce((sum,channel,index)=>{const c=channel/255;return sum+([.2126,.7152,.0722][index])*(c<=.04045?c/12.92:((c+.055)/1.055)**2.4);},0);
-  return {backgroundColor:color,color:luminance>.179?'#000000':'#FFFFFF'};
+  return {backgroundColor:`color-mix(in srgb, ${color} 9%, var(--card))`,borderColor:`color-mix(in srgb, ${color} 28%, var(--border))`};
 }
 export function ownTagColor(colors:Record<string,string>|undefined,name:string) { return colors&&Object.hasOwn(colors,name)?colors[name]:undefined; }

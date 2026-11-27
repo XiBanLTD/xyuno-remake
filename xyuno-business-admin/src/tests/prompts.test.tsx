@@ -310,3 +310,20 @@ it('does not query file record contents for an administrator without prompt perm
  await act(async () => root.render(<PromptRecordsPage kind="export" />));
  expect(request).not.toHaveBeenCalled();expect(host.textContent).toContain('无权查看提示词记录');
 });
+
+it('offers tags from the server facet and submits multiple OR tag filters with clear and remove controls',async()=>{
+ request.mockImplementation(async(path:string)=>{
+   if(path.startsWith('product/prompts?'))return {items:[{...prompt,tags:['当前页']}],total:1,tag_options:['当前页','其他页标签','QA,中文']};
+   throw new Error(path);
+ });
+ await act(async()=>root.render(<PromptsPage/>));
+ await click('筛选标签');
+ expect(document.querySelector('[aria-label="筛选标签 其他页标签"]')).toBeTruthy();
+ await click('筛选标签 其他页标签');await click('筛选标签 QA,中文');
+ const last=request.mock.calls.at(-1)![0] as string;
+ expect(JSON.parse(new URLSearchParams(last.split('?')[1]).get('tags')!)).toEqual(['其他页标签','QA,中文']);
+ expect(host.querySelector('[aria-label="移除筛选标签 其他页标签"]')).toBeTruthy();
+ await click('移除筛选标签 其他页标签');
+ expect(JSON.parse(new URLSearchParams((request.mock.calls.at(-1)![0] as string).split('?')[1]).get('tags')!)).toEqual(['QA,中文']);
+ await click('清空标签');expect(new URLSearchParams((request.mock.calls.at(-1)![0] as string).split('?')[1]).has('tags')).toBe(false);
+});

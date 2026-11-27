@@ -19,6 +19,7 @@ import { date as displayChinaTime } from '../workflows/shared';
 import { diffPrompt, validatePrompt } from '../../../../xyuno-backend/packages/xinyuzhou-contracts/runtime/prompt-config.mjs';
 import { ContentEditor, PromptPreview, type SampleValues } from './content-editor';
 import { emptyContent, sectionChanges, samePromptData as same, type PromptContent } from './editor-model';
+import { TagFilter } from './tag-filter';
 import { PromptTags, TagEditor } from './tag-editor';
 import { newTagDraft, tagDraftError, withPendingTag, type TagDraft } from './tag-model';
 import './prompts.css';
@@ -29,7 +30,7 @@ type Prompt = Metadata & { id: string; owner_id: string | null; archived: boolea
 type Version = Metadata & { version: number; published_at: string; note: string; checksum: string; renderer_version: string; content: PromptContent };
 type Detail = Prompt & { content: PromptContent };
 type Operation = { operation_id: string; status: string; version?: number };
-type Results = { items: Prompt[]; total: number; page: number; page_size: number };
+type Results = { items: Prompt[]; total: number; page: number; page_size: number; tag_options?:string[] };
 const metadataOf = (p: Metadata): Metadata => ({ name: p.name, purpose: p.purpose, tags: p.tags, tag_colors:p.tag_colors??{}, visibility: p.visibility });
 const pathFor = (id: string) => '/prompts/' + encodeURIComponent(id);
 
@@ -45,17 +46,19 @@ export function PromptsPage() {
   const platform = useMemo(() => token && !demoMode ? createPromptClient(token) : null, [token]);
   const enabled = !!platform && !demoMode && canManagePrompts(profile);
   const [query, setQuery] = useState(''), [ownership, setOwnership] = useState('all'), [status, setStatus] = useState('active');
-  const paging = useNumberedPaging(JSON.stringify([query, ownership, status]), 20);
+  const [selectedTags,setSelectedTags]=useState<string[]>([]);
+  const paging = useNumberedPaging(JSON.stringify([query, ownership, status, selectedTags]), 20);
   const [results, setResults] = useState<Results | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false), [reload, setReload] = useState(0);
   const [selected, setSelected] = useState<string | null>(null), [create, setCreate] = useState(false);
-  useEffect(() => { setResults(null); }, [enabled, platform, query, ownership, status, paging.page, paging.pageSize]);
+  useEffect(() => { setResults(null); }, [enabled, platform, query, ownership, status, selectedTags, paging.page, paging.pageSize]);
   useEffect(() => {
     if (!enabled || !platform) return;
     const ctl = new AbortController(); setBusy(true); setError('');
     const params = new URLSearchParams({ q: query, ownership, status, page: String(paging.page), page_size: String(paging.pageSize) });
+    if(selectedTags.length) params.set('tags',JSON.stringify(selectedTags));
     void platform.request<Results>('/prompts?' + params, undefined, ctl.signal).then(r => { if (!ctl.signal.aborted) setResults(r); }).catch((e: Error) => { if (!ctl.signal.aborted) setError(e.message); }).finally(() => { if (!ctl.signal.aborted) setBusy(false); });
     return () => ctl.abort();
-  }, [enabled, platform, query, ownership, status, paging.page, paging.pageSize, reload]);
+  }, [enabled, platform, query, ownership, status, selectedTags, paging.page, paging.pageSize, reload]);
   const activeWorkspace = enabled && selected && platform ? <PromptWorkspace key={selected} id={selected} client={platform} root={profile.role === 'superadmin'} close={() => { setSelected(null); setReload(v => v + 1); }} /> : null;
   const columns: DataColumn<Prompt>[] = [
     { id: 'name', header: '方案名称', cell: p => <button className="text-start font-medium text-primary underline-offset-4 hover:underline" onClick={() => setSelected(p.id)}>{p.name}</button> },
@@ -71,9 +74,9 @@ export function PromptsPage() {
   if (activeWorkspace) return activeWorkspace;
   return <section className="prompt-page grid min-w-0 gap-4"><ListPage title="提示词方案"
     actions={<Button disabled={!enabled} onClick={() => setCreate(true)}>创建方案</Button>}
-    filters={enabled && <ListToolbar embedded loading={busy} refresh={() => setReload(v => v + 1)}><Input aria-label="搜索提示词方案" placeholder="搜索名称、用途或标签" value={query} onChange={e => setQuery(e.target.value)} className="w-72 max-w-full" /><SelectControl aria-label="归属筛选" className="w-36 min-w-0" value={ownership} onValueChange={setOwnership}><option value="all">全部归属</option><option value="own">我的方案</option><option value="public">平台方案</option></SelectControl><SelectControl aria-label="归档筛选" className="w-32 min-w-0" value={status} onValueChange={setStatus}><option value="active">使用中</option><option value="archived">已归档</option><option value="all">全部状态</option></SelectControl></ListToolbar>}
+    filters={enabled && <ListToolbar embedded loading={busy} refresh={() => setReload(v => v + 1)}><Input aria-label="搜索提示词方案" placeholder="搜索名称、用途或标签" value={query} onChange={e => setQuery(e.target.value)} className="w-72 max-w-full" /><TagFilter options={results?.tag_options??[]} value={selectedTags} onChange={setSelectedTags} /><SelectControl aria-label="归属筛选" className="w-36 min-w-0" value={ownership} onValueChange={setOwnership}><option value="all">全部归属</option><option value="own">我的方案</option><option value="public">平台方案</option></SelectControl><SelectControl aria-label="归档筛选" className="w-32 min-w-0" value={status} onValueChange={setStatus}><option value="active">使用中</option><option value="archived">已归档</option><option value="all">全部状态</option></SelectControl></ListToolbar>}
     pagination={enabled && <ListPagination page={paging.page} pageSize={paging.pageSize} total={results?.total} hasNext={!!results && paging.page * paging.pageSize < results.total} loading={busy} onPageChange={paging.goToPage} onPageSizeChange={paging.setPageSize} onFirst={paging.first} onPrevious={paging.previous} onNext={paging.next} hasPrevious={paging.page > 1} />}>
-    {!enabled ? <ListEmpty title={demoMode ? "演示模式不提供提示词方案管理" : !token ? "登录后管理提示词方案" : "当前身份无权管理提示词方案"} description={demoMode ? "演示模式不加载真实方案数据，也不提供真实写操作。" : !token ? "请使用有权限的业务管理会话登录。" : "提示词方案需要平台超级管理员、有效租户代理商，或已获提示词管理权限的租户管理员身份。"} /> : <>{error && <p role="alert" className="mb-3 text-sm text-destructive">{error}</p>}{busy && results && <p role="status" className="mb-2 text-xs text-muted-foreground">正在刷新方案列表…</p>}<DataTable columns={columnPrefs.visibleColumns} sizing={columnPrefs.sizing} rowOffset={(paging.page - 1) * paging.pageSize} rows={results?.items ?? []} rowKey={p => p.id} loading={busy && !results && <DeferredLoading><p role="status">正在加载提示词方案…</p></DeferredLoading>} empty={error ? <ListEmpty title="无法加载方案" description="请重新加载。" /> : <ListEmpty title={query || ownership !== 'all' ? '没有符合条件的方案' : '暂无提示词方案'} description="可调整筛选或创建新方案。" />} /></>}
+    {!enabled ? <ListEmpty title={demoMode ? "演示模式不提供提示词方案管理" : !token ? "登录后管理提示词方案" : "当前身份无权管理提示词方案"} description={demoMode ? "演示模式不加载真实方案数据，也不提供真实写操作。" : !token ? "请使用有权限的业务管理会话登录。" : "提示词方案需要平台超级管理员、有效租户代理商，或已获提示词管理权限的租户管理员身份。"} /> : <>{error && <p role="alert" className="mb-3 text-sm text-destructive">{error}</p>}{busy && results && <p role="status" className="mb-2 text-xs text-muted-foreground">正在刷新方案列表…</p>}<DataTable columns={columnPrefs.visibleColumns} sizing={columnPrefs.sizing} rowOffset={(paging.page - 1) * paging.pageSize} rows={results?.items ?? []} rowKey={p => p.id} loading={busy && !results && <DeferredLoading><p role="status">正在加载提示词方案…</p></DeferredLoading>} empty={error ? <ListEmpty title="无法加载方案" description="请重新加载。" /> : <ListEmpty title={query || selectedTags.length || ownership !== 'all' ? '没有符合条件的方案' : '暂无提示词方案'} description="可调整筛选或创建新方案。" />} /></>}
   </ListPage>{enabled && create && platform && <CreatePrompt client={platform} root={profile.role === 'superadmin'} close={() => setCreate(false)} created={id => { setCreate(false); setSelected(id); }} />}</section>;
 }
 
