@@ -3,7 +3,7 @@ import type { ResourceAccount } from '../../business/ports/resources.js';
 import { conversationMessageQuery } from '../conversations/message-query.js';
 import { legacyAsync } from '../failures.js';
 function readOperation(path: string, parts: string[]) {
-    const lists: Record<string, string> = { '/works': 'work-list', '/publications': 'publication-list', '/discovery/works': 'discovery', '/personas': 'persona-list', '/profile': 'profile', '/conversations': 'conversation-list' };
+    const lists: Record<string, string> = { '/me/drafts': 'drafts', '/works': 'work-list', '/publications': 'publication-list', '/discovery/works': 'discovery', '/personas': 'persona-list', '/profile': 'profile', '/conversations': 'conversation-list' };
     if (lists[path])
         return lists[path];
     if (parts[0] === 'discovery' && parts[1] === 'works' && parts.length === 3)
@@ -77,7 +77,7 @@ function writeOperation(method: string, path: string, p: string[]) {
 }
 export class ResourceController {
     constructor(private readonly service: ResourceService) { }
-    me(account: ResourceAccount) { return legacyAsync(() => this.service.me(account)); }
+    me(account: ResourceAccount, directory = false) { return legacyAsync(() => this.service.me(account, directory)); }
     route(account: ResourceAccount, method: string, path: string, query: URLSearchParams, body: unknown, key: unknown) { return legacyAsync(() => { const parts = path.split('/').filter(Boolean); if (method === 'GET')
-        return this.service.read(account, { operation: readOperation(path, parts), id: parts[0] === 'discovery' ? parts[2] : parts[1] || '', childId: '', limit: query.get('limit'), cursor: query.get('cursor'), kind: query.get('kind'), q: query.get('q') || '', candidates: query.get('candidates') || 'all', messages: conversationMessageQuery(query) }); return this.service.write(account, key, { operation: writeOperation(method, path, parts), id: parts[0] === 'discovery' ? parts[2] : parts[0] === 'profile' ? parts[2] : parts[1] || '', childId: parts[3] || '', method, path, body }); }); }
+        return this.service.read(account, { operation: readOperation(path, parts), directory: query.get('view') === 'directory', keys: query.getAll('key'), id: parts[0] === 'discovery' ? parts[2] : parts[1] || '', childId: '', limit: query.get('limit'), cursor: query.get('cursor'), kind: query.get('kind'), q: query.get('q') || '', candidates: query.get('candidates') || 'all', messages: conversationMessageQuery(query) }); return this.service.write(account, key, { operation: writeOperation(method, path, parts), id: parts[0] === 'discovery' ? parts[2] : parts[0] === 'profile' ? parts[2] : parts[1] || '', childId: parts[3] || '', method, path, body }); }); }
 }

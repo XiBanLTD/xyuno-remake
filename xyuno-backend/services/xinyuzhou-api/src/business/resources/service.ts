@@ -1,3 +1,4 @@
+import { directoryPreferences, selectedDrafts } from '../accounts/workspace-directory.js';
 import { fields, requireValue, BusinessError } from '../rules.js';
 import { page } from '../pagination.js';
 import type { ResourceUnit, ResourceAccount, ResourceQuery, ResourceCommand } from '../ports/resources.js';
@@ -6,13 +7,26 @@ const owned = <T>(row: T | undefined): T => { requireValue(row, 'not_found', '�
 const missing = () => new BusinessError('missing', 'not_found', '业务接口不存在。');
 export class ResourceService {
     constructor(private readonly unit: ResourceUnit) { }
-    me(account: ResourceAccount) {
-        return this.unit.read(async scope => ({ ...await scope.accountDetails(account.id), grants: account.grants }), true);
+    me(account: ResourceAccount, directory = false) {
+        return this.unit.read(async scope => {
+            const details = await scope.accountDetails(account.id);
+            return { ...details, ...(directory ? { preferences: directoryPreferences(details.preferences) } : {}), grants: account.grants };
+        }, true);
     }
     read(account: ResourceAccount, query: ResourceQuery) {
         return this.unit.read(async (scope) => {
             const id = query.id;
+            if (query.directory && ['work-list', 'publication-list', 'conversation-list'].includes(query.operation)) {
+                const { limit, cursor } = pagination(query);
+                if (query.operation === 'work-list' && query.kind) requireValue(['character', 'story'].includes(query.kind), 'invalid_kind', 'Unknown work type');
+                const kind = query.operation === 'work-list' ? 'works' : query.operation === 'publication-list' ? 'publications' : 'conversations';
+                return page(await scope.directoryList(kind, account.id, cursor, limit + 1, query.kind), limit);
+            }
             switch (query.operation) {
+                case 'drafts': {
+                    const details = await scope.accountDetails(account.id);
+                    return selectedDrafts(details.preferences, details.revision, query.keys || []);
+                }
                 case 'work-list': return scope.workList(account, pagination(query), query.kind);
                 case 'work': return owned(await scope.findWork(account, id));
                 case 'publication-list': {

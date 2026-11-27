@@ -276,7 +276,7 @@ export function createApiRouter(dependencies: ApiDependencies, dispatchAdmin = c
         if (path === '/me/export' && method === 'GET')
             return exportAccount(account.id);
         if (path === '/me' && method === 'GET')
-            return resources.me(account);
+            return resources.me(account, url.searchParams.get('view') === 'directory');
         if (path === '/models' && method === 'GET')
             return application.models(account, url.searchParams.get('configuration_id') || '');
         if (path === '/capabilities' && method === 'GET')

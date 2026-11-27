@@ -49,6 +49,7 @@ export function createResourceController(options: ResourceOptions) {
             findWork: (account, id) => workRepository.findPersonal(account.id, id, false),
             findPublication: (account, id) => workRepository.findPublication(account.id, id, false),
             findConversation: (account, id) => conversationRepository.findOwned(account.id, id, false),
+            directoryList: (...args) => repository.directoryList(...args),
             publications: (...args) => repository.publications(...args), summary: id => repository.summary(id), diagnostics: (account, conversation) => diagnostics.inspect(account, conversation),
             workList: (account, paging, kind) => works.list(account, paging, kind, client), discovery: (account, paging, q) => works.discovery(account, paging, q, client), publicWork: (account, id) => works.publicGet(client, account, id),
             personasList: (accountId, limit, cursor) => personaResult(() => persona({ id: accountId }).list(accountId, limit, cursor)), persona: (accountId, id) => personaResult(() => persona({ id: accountId }).get(accountId, id)),

@@ -1,3 +1,4 @@
+import { directoryPreferences, mergeDraftChanges } from './workspace-directory.js';
 import type { AccountsRepository, ProfileFact } from '../ports/accounts.js';
 export class AccountError extends Error {
   constructor(readonly code: string, message: string, readonly details: Record<string, unknown> = {}) { super(message); }
@@ -24,10 +25,11 @@ export class AccountsService {
     return { settings, revision, facts: await this.repository.listFacts(accountId) };
   }
   async preferences(accountId: string, body: unknown) {
-    fields(body, ['revision', 'preferences', 'display', 'phone']);
+    fields(body, ['revision', 'preferences', 'display', 'phone', 'draft_changes']);
     const fresh = await this.repository.lockAccount(accountId);
     revision(body, fresh.revision);
-    const preferences = body.preferences ?? fresh.preferences;
+    const preferences = body.draft_changes === undefined ? body.preferences ?? fresh.preferences
+      : mergeDraftChanges(body.preferences, fresh.preferences, body.draft_changes);
     const display = body.display ?? fresh.display;
     fields(display, ['name', 'bio', 'avatar']);
     for (const k of Object.keys(display)) text(display[k], k, k === 'bio' ? 2000 : k === 'avatar' ? 300000 : 200);
@@ -47,7 +49,8 @@ export class AccountsService {
         'invalid_phone', '请输入 7 至 15 位数字的联系电话，可带 + 国家区号。');
       await this.repository.setContactPhone(accountId, phone);
     }
-    return this.repository.updatePreferences(accountId, values, display);
+    const result = await this.repository.updatePreferences(accountId, values, display);
+    return body.draft_changes === undefined || !result ? result : { ...result, preferences: directoryPreferences(result.preferences) };
   }
   async settings(accountId: string, body: unknown) {
     fields(body, ['revision', 'extraction_enabled', 'injection_enabled']);

@@ -12,6 +12,8 @@ export interface ResourceAccount extends Record<string, unknown> {
 }
 export interface ResourceQuery {
     operation: string;
+    keys?: string[];
+    directory?: boolean;
     id: string;
     childId: string;
     limit: string | null;
@@ -38,6 +40,7 @@ export interface ResourceScope {
     findWork(account: ResourceAccount, id: unknown): Promise<Work | undefined>;
     findPublication(account: ResourceAccount, id: string): Promise<Publication | undefined>;
     findConversation(account: ResourceAccount, id: string): Promise<Conversation | undefined>;
+    directoryList(kind: 'works' | 'conversations' | 'publications', accountId: string, cursor: string, limit: number, workKind: string | null): Promise<({ id: string } & Record<string, unknown>)[]>;
     publications(accountId: string, cursor: string, limit: number): Promise<Publication[]>;
     summary(conversationId: string): Promise<unknown | undefined>;
     diagnostics(account: ResourceAccount, conversation: Conversation): Promise<unknown>;
@@ -52,7 +55,7 @@ export interface ResourceScope {
     publicWork(account: ResourceAccount, id: string): Promise<unknown>;
     personasList(accountId: string, limit: number, cursor: string): Promise<unknown>;
     persona(accountId: string, id: string): Promise<unknown>;
-    accountDetails(accountId: string): Promise<Record<string, unknown>>;
+    accountDetails(accountId: string): Promise<Record<string, unknown> & { preferences: Record<string, unknown>; revision: number }>;
     profile(account: ResourceAccount): Promise<unknown>;
     conversationList(account: ResourceAccount, paging: {
         limit: number;
