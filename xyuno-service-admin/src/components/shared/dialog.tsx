@@ -33,7 +33,13 @@ export function Dialog({
       <DialogContent
         {...contentProps}
         closeDisabled={busy}
-        onOpenAutoFocus={event => {if (initialFocus === "title") {event.preventDefault();titleRef.current?.focus();}}}
+        onOpenAutoFocus={event => {
+          contentProps.onOpenAutoFocus()
+          if (initialFocus === "title") {
+            event.preventDefault()
+            titleRef.current?.focus()
+          }
+        }}
         className={cn('admin-form max-h-[90dvh] overflow-y-auto text-card-foreground', wide && 'sm:max-w-2xl', themeClassName)}
       >
         <DialogHeader className="pe-6 text-start">

@@ -13,6 +13,7 @@ export function GuardedDialog({ title, description, children, onClose, dirty = f
   return <Dialog open onOpenChange={open => { if (!open) requestClose(); }}>
     <DialogContent {...contentProps} className={`admin-form max-h-[90dvh] overflow-y-auto ${wide ? "sm:max-w-2xl" : ""}`}
       onOpenAutoFocus={event => {
+        contentProps.onOpenAutoFocus();
         if (initialFocus === "title") {
           event.preventDefault();
           titleRef.current?.focus();
