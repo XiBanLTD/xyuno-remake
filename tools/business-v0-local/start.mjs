@@ -1,0 +1,113 @@
+// Local integration harness: executes unchanged legacy sources in place.
+// Management uses the unchanged legacy Python Console/Handler, with isolated SQLite state.
+import { registerHooks, createRequire } from 'node:module';
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
+import { spawn } from 'node:child_process';
+import net from 'node:net';
+import { localAssetStorage } from '../../xyuno-backend/services/xinyuzhou-api/backend/assets/local-storage.mjs';
+import { fileURLToPath } from 'node:url';
+const root = fileURLToPath(new URL('../../', import.meta.url)).replace(/\/$/, '');
+const legacy = fileURLToPath(new URL('../xyuno/', pathToFileURL(root + '/'))).replace(/\/$/, '');
+const runtime = `${root}/.runtime/business-v0-local`;
+// Reject an existing listener before starting Python, migrations or workers.
+for (const port of [18084, 19190]) {
+  const probe = net.createServer();
+  await new Promise((resolve, reject) => {
+    probe.once('error', reject);
+    probe.listen(port, '127.0.0.1', () => probe.close(resolve));
+  });
+}
+const dependencies = createRequire(`${root}/xyuno-backend/services/xinyuzhou-api/package.json`);
+const contractPackage = `${legacy}/packages/xinyuzhou-contracts`;
+const contractExports = JSON.parse(readFileSync(`${contractPackage}/package.json`, 'utf8')).exports;
+registerHooks({ resolve(specifier, context, nextResolve) {
+  if (specifier === '@xinyuzhou/contracts' || specifier.startsWith('@xinyuzhou/contracts/')) {
+    const key = specifier === '@xinyuzhou/contracts' ? '.' : `.${specifier.slice('@xinyuzhou/contracts'.length)}`;
+    if (!contractExports[key]) throw new Error('Unknown legacy contract export');
+    return { url: pathToFileURL(`${contractPackage}/${contractExports[key]}`).href, shortCircuit: true };
+  }
+  if (context.parentURL?.startsWith(pathToFileURL(`${legacy}/`).href) && !specifier.startsWith('.') && !specifier.startsWith('/') && !specifier.startsWith('node:')) {
+    const dependencyParent = specifier === 'parse5' || specifier === 'css-tree' ? `${root}/xyuno-backend/packages/xinyuzhou-contracts/index.mjs` : `${root}/xyuno-backend/services/xinyuzhou-api/server.mjs`;
+    return nextResolve(specifier, { ...context, parentURL: pathToFileURL(dependencyParent).href });
+  }
+  return nextResolve(specifier, context);
+} });
+const { default: pg } = await import(pathToFileURL(dependencies.resolve('pg')).href);
+const local = JSON.parse(readFileSync(`${root}/.runtime/dev-admin/environment.json`, 'utf8'));
+const postgres = new URL(local.WEBAPP2_DATABASE_URL);
+if (postgres.hostname !== 'localhost' || !postgres.searchParams.get('host')?.startsWith('/private/tmp/xyuno-admin-pg-')) throw new Error('Expected verified isolated local PostgreSQL socket');
+const metadataFile = `${runtime}/metadata.json`;
+let metadata;
+if (existsSync(metadataFile)) metadata = JSON.parse(readFileSync(metadataFile, 'utf8'));
+else {
+  metadata = { database: `xyuno_v0_readonly_${randomBytes(6).toString('hex')}`, api: 'http://127.0.0.1:18084', auth: 'http://127.0.0.1:19190', controlPlane: 'legacy-python', legacySource: `${legacy}/services/xinyuzhou-api/server.mjs` };
+  const admin = new pg.Client({ connectionString: postgres.href });
+  await admin.connect();
+  try { await admin.query(`CREATE DATABASE "${metadata.database}"`); } finally { await admin.end(); }
+  writeFileSync(metadataFile, JSON.stringify(metadata, null, 2) + '\n', { mode: 0o600 });
+}
+if (metadata.api !== 'http://127.0.0.1:18084' || metadata.auth !== 'http://127.0.0.1:19190') throw new Error('Expected fixed loopback-only v0 targets');
+if (!/^xyuno_v0_readonly_[0-9a-f]{12}$/.test(metadata.database)) throw new Error('Invalid isolated database identity');
+postgres.pathname = `/${metadata.database}`;
+const tokenFile = `${runtime}/admin.token`;
+const credentialFile = `${runtime}/service.token`;
+for (const file of [tokenFile, credentialFile]) if (!existsSync(file)) writeFileSync(file, `${file === tokenFile ? 'mk-local-v0-' : ''}${randomBytes(32).toString('hex')}\n`, { mode: 0o600 });
+const token = readFileSync(tokenFile, 'utf8').trim();
+const send = (res, status, payload) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(payload)); };
+const control = spawn('python3', [`${root}/tools/business-v0-local/legacy-control-plane.py`], { cwd: root, env: { PATH: process.env.PATH, PYTHONDONTWRITEBYTECODE: '1' }, stdio: ['ignore', 'inherit', 'inherit'] });
+let controlExited = false;
+control.once('exit', () => { controlExited = true; });
+process.once('exit', () => control.kill('SIGTERM'));
+let ready = false;
+for (let attempt = 0; attempt < 80; attempt++) {
+  if (controlExited) throw new Error('Legacy Python control plane exited during startup');
+  try {
+    const response = await fetch(metadata.auth + '/api/bootstrap', { headers: { Authorization: `Bearer ${token}` } });
+    const body = await response.json();
+    if (response.ok && body.principal?.id === 'root' && !body.local_fixture) { ready = true; break; }
+  } catch { /* Connection is not ready yet. Startup deadline below remains bounded. */ }
+  await new Promise(resolve => setTimeout(resolve, 100));
+}
+if (!ready) throw new Error('Legacy Python control plane did not become ready');
+metadata.controlPlane = 'legacy-python';
+metadata.controlPlaneSource = `${legacy}/apps/webui/server.py`;
+writeFileSync(metadataFile, JSON.stringify(metadata, null, 2) + '\n', { mode: 0o600 });
+// No outbound gateway, payment, messaging, media, or model traffic is accepted.
+const actualFetch = globalThis.fetch;
+globalThis.fetch = (input, options) => {
+  const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
+  if (url.origin !== metadata.auth || url.pathname !== '/api/bootstrap') throw new Error('External requests disabled in legacy integration harness');
+  return actualFetch(input, options);
+};
+const { createXinyuzhouServer } = await import(`${legacy}/services/xinyuzhou-api/server.mjs`);
+const assets = localAssetStorage({directory:`${runtime}/private-assets`, origin:metadata.api, secret:readFileSync(credentialFile,'utf8').trim()});
+const server = createXinyuzhouServer({ schema: 'webapp2', assetStorage: assets, config: { postgres: postgres.href, upstream: 'http://127.0.0.1:19998', management: metadata.auth, credentialFile, legacyMode: 'none', emailAuth: null } });
+const handler = server.listeners('request')[0];
+server.removeAllListeners('request');
+server.on('request', async (req, res) => {
+  try { if (await assets.serve(req,res)) return; } catch { return send(res,503,{error:{code:'local_asset_read_failed'}}); }
+  const url = new URL(req.url, metadata.api);
+  const path = url.pathname;
+  const accountWrite = req.method === 'PATCH' && /^\/admin\/v1\/product\/accounts\/[A-Za-z0-9_-]+$/.test(path) && !['create', 'batch-suspend', 'export'].includes(path.split('/').at(-1));
+  const reportWrite = req.method === 'POST' && /^\/admin\/v1\/product\/reports\/[A-Za-z0-9_-]+\/resolve$/.test(path);
+  const creatorWrite = req.method === 'POST' && /^\/admin\/v1\/product\/creators\/[A-Za-z0-9_-]+\/decision$/.test(path);
+  const reviewWrite = req.method === 'POST' && /^\/admin\/v1\/product\/reviews\/[A-Za-z0-9_-]+\/decision$/.test(path);
+  const supportWrite = req.method === 'POST' && /^\/admin\/v1\/product\/tickets\/[A-Za-z0-9_-]+\/messages$/.test(path);
+  if (req.method !== 'GET' && !supportWrite && !accountWrite && !reviewWrite && !creatorWrite && !reportWrite) return send(res, 405, { error: { code: 'legacy_target_write_unavailable', message: '本地目标仅开放已授权的账号、审核、举报与客服操作。' } });
+  // Ticket detail intentionally preserves the original read marker. Cross-tenant dashboard auditing stays disabled.
+  if (req.method === 'GET' && (path.startsWith('/admin/v1/product/dashboard') && url.searchParams.has('tenant_id'))) return send(res, 405, { error: { code: 'legacy_target_mutating_read_unavailable' } });
+  if (!(path.startsWith('/admin/v1/') || ['/healthz', '/readyz'].includes(path))) return send(res, 404, { error: { code: 'legacy_target_route_unavailable' } });
+  return handler(req, res);
+});
+server.removeAllListeners('upgrade');
+server.on('upgrade', (req, socket, head) => {
+  if(new URL(req.url,metadata.api).pathname==='/admin/v1/product/tickets/events/ws')return server.business.upgradeSupport(req,socket,head);
+  socket.end('HTTP/1.1 405 Method Not Allowed\r\nConnection: close\r\n\r\n');
+});
+await new Promise(resolve => server.listen(18084, '127.0.0.1', resolve));
+writeFileSync(`${runtime}/server.pid`, `${process.pid}\n`);
+console.log(JSON.stringify({ ...metadata, allowedWrites: ['PATCH /admin/v1/product/accounts/:id', 'POST /admin/v1/product/reviews/:id/decision', 'POST /admin/v1/product/tickets/:id/messages'], credentialFile: tokenFile, dependencies: 'existing remake dependency installation; legacy contract sources' }));
+for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { control.kill('SIGTERM'); server.close(); });
+control.once('exit', () => { server.close(); });

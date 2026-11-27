@@ -1,3 +1,4 @@
+import { restrictedSupportPath } from './auth/support-path.js';
 import express from 'express';
 import { directAuthorization } from './direct-authorization.js';
 import { accountCreditGrantPermission, type CreditOrder } from '../business/product/account-credit-grant.js';
@@ -8,6 +9,15 @@ import { BusinessError } from './errors.js';
 import { ownsHttpPath } from './route-policy.js';
 import type { AdminRequest } from './router.js';
 
+export async function readRestrictedSupportEvents(peer:AdminPeer|undefined,token:string,after:number|null):Promise<unknown> {
+    if(!peer)throw new BusinessError(503,'admin_peer_required','客服事件源未配置。');
+    const url=new URL('/internal/v1/support-events',peer.origin);
+    if(after!==null)url.searchParams.set('after_seq',String(after));
+    const response=await fetch(url,{headers:{Authorization:'Bearer '+peer.token,'X-Support-Operator-Token':token},redirect:'error',signal:AbortSignal.timeout(peer.timeoutMs??10000)});
+    const body=await response.json() as {data:unknown;code:string;message:string};
+    if(!response.ok)throw new BusinessError(response.status,body.code,body.message);
+    return body.data;
+}
 const publicPrefix = '/admin/v1';
 const reviewPrefix = publicPrefix + '/product/reviews';
 const internalReviews = '/internal/v1/publication-reviews';
@@ -33,7 +43,7 @@ function delegatedGrants(value:unknown):string[]|undefined {
 function delegate(actor: Actor, path: string) {
     return {
         id: actor.id, role: actor.role, tenant_id: actor.tenant_id,
-        permissions: delegatedGrants(actor.permissions), capabilities: delegatedGrants(actor.capabilities),
+        access:actor.access==='review_tickets'?'review_tickets':undefined, permissions: delegatedGrants(actor.permissions), capabilities: delegatedGrants(actor.capabilities),
         registration_app_id: registrationPath.test(path) ? actor.registration_app_id : undefined,
     };
 }
@@ -58,6 +68,7 @@ export function delegatedActor(encoded: string | undefined, path: string): Actor
     if (registrationPath.test(path) && actor.role !== 'superadmin' &&
         (typeof actor.registration_app_id !== 'string' || !actor.registration_app_id))
         throw new BusinessError(403, 'permission_denied', '缺少注册应用管理授权。');
+    if(actor.access==='review_tickets' && !restrictedSupportPath('GET',path) && !restrictedSupportPath('POST',path))throw new BusinessError(403,'permission_denied','此运营身份仅可处理作品审核和客服工单。');
     return delegate(actor, path);
 }
 
@@ -139,7 +150,7 @@ export async function lookupAdminReplay(peer: AdminPeer|undefined,input: AdminRe
 }
 
 export function adminListener(token: string, handle: (input: AdminRequest) => Promise<unknown>,
-    archiveEnabled = false, attach?: (app: express.Express) => void, generationIngress?: (app:express.Express)=>void, creditOrderSecret?:string) {
+    archiveEnabled = false, attach?: (app: express.Express) => void, generationIngress?: (app:express.Express)=>void, creditOrderSecret?:string, restrictedSupportRead?:(token:string,after:number|null)=>Promise<unknown>) {
     if (Buffer.byteLength(token) < 32) throw Error('Internal service token must contain at least 32 bytes');
     const expected = Buffer.from('Bearer ' + token);
     const app = express();
@@ -164,6 +175,11 @@ export function adminListener(token: string, handle: (input: AdminRequest) => Pr
     app.use(async (req, res) => {
         try {
             const url = new URL(req.url, 'http://internal');
+            if(req.method==='GET' && url.pathname==='/internal/v1/support-events' && restrictedSupportRead){
+                const after=url.searchParams.has('after_seq')?Number(url.searchParams.get('after_seq')):null;
+                const data=await restrictedSupportRead(req.get('X-Support-Operator-Token')??'',after);
+                res.json({code:'ok',data,message:'成功'});return;
+            }
             let path:string;
             if(url.pathname===creditPrefix+'execute' || url.pathname===creditPrefix+'receipt') {
                 if(req.method!=='POST' || !creditOrderSecret || creditOrderSecret===token || Buffer.byteLength(creditOrderSecret)<32)
@@ -177,6 +193,7 @@ export function adminListener(token: string, handle: (input: AdminRequest) => Pr
             if (/^\/admin\/v1\/product\/accounts\/[^/]+\/sk\/?$/.test(path)) res.setHeader('Cache-Control','private, no-store');
             url.pathname = path;
             const actor = delegatedActor(req.get('X-Review-Actor'), path);
+            if(actor.access==='review_tickets' && !restrictedSupportPath(req.method,path))throw new BusinessError(403,'permission_denied','此运营身份仅可处理作品审核和客服工单。');
             const replayOnly = req.get('X-Case-Replay-Only')==='1';
             const expectedCaseAttempt = req.get('X-Case-Attempt');
             const decision = caseDecisionPath.test(path) && ['POST','PATCH'].includes(req.method);

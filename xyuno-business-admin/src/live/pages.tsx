@@ -37,7 +37,8 @@ import {
   title,
 } from "./components";
 import { WorkPreview } from "./preview";
-import { TicketMessages } from "./ticket-messages";
+import { TicketConversation, type ConversationState } from "./ticket-conversation";
+import { useTicketEvents, TicketRealtimeStatus } from "./ticket-events";
 import { conclusionNames, stateNames, useCommand, WriteFeedback } from "./workflows/shared";
 import { ExchangeCodeResult, OperationsDetail } from "./operations-detail";
 export function useQuery() {
@@ -147,7 +148,7 @@ function LinkedWorkOrder({ module, row, ensureTicket, locked }: { module: string
   const processing = !!workflowSources[module];
   const source = workflowSources[module] || (module === "publications" ? "publication" : "");
   if (!source || row.can_open_work_order === false || (!processing && !row.work_order_id)) return null;
-  const caption = processing ? "处理审核工单" : "查看发布审核记录";
+  const caption = module === "tickets" ? "关联审核工单" : processing ? "处理审核工单" : "查看发布审核记录";
   if (module === "tickets" && !row.work_order_id) return row.can_create_work_order === true
     ? <Button size="sm" disabled={locked} onClick={() => ensureTicket(str(row.id))}>{caption}</Button> : null;
   if (!row.work_order_id || locked) return <Button size="sm" disabled>{caption}</Button>;
@@ -183,14 +184,16 @@ export function actions(module: string, row: Row): { label: string; enabled: boo
   }
 }
 export function OperationsPage({ module, accountTabs }: { module: string; accountTabs?: ReactNode }) {
-  const { token } = useAdmin();
+  const { token, profile } = useAdmin();
   const [query, updateQuery] = useQuery();
   function setQuery(patch:Record<string,string | undefined>) {
     updateQuery(module === "accounts" && "cursor" in patch && !("page" in patch) ? {...patch,page:undefined} : patch);
   }
   const navigate = useNavigate();
   const [version, refresh] = useState(0);
+  const realtime = useTicketEvents(module === "tickets", () => refresh(value => value + 1));
   const [ticketOrderId, setTicketOrderId] = useState("");
+  const [conversationState, setConversationState] = useState<ConversationState>({ dirty: false, busy: false });
   const ticketCommand = useCommand(result => {
     if (result.can_open_work_order === false) {
       refresh(v => v + 1);
@@ -361,7 +364,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
     const publication =
       detail?.publication_id || (module === "publications" ? detail?.id : null);
     let active = true;
-    if (publication)
+    if (publication && profile.access !== "review_tickets")
       void adminRequest(
         token,
         "product/publications/" +
@@ -377,7 +380,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
     return () => {
       active = false;
     };
-  }, [token, detail, module]);
+  }, [token, detail, module, profile.access]);
   useEffect(
     () =>
       setDraft({
@@ -430,6 +433,8 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
     } else setQuery({ record: str(row.id) });
   }
   function closeDetail() {
+    setConversationState({ dirty: false, busy: false });
+    if (module === "tickets") refresh(value => value + 1);
     setDetail(undefined);
     if (query.record) setQuery({ record: undefined });
     setTimeout(() => lastFocus.current?.focus(), 0);
@@ -572,11 +577,11 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
     cellClassName: operationName ? "min-w-40" : undefined,
     cell: row => {
       const name = <TableText interactive className={module === "accounts" ? "max-w-40" : undefined}>{title(row) || "详情"}</TableText>;
-      if (workflowSources[module] && row.work_order_id && row.can_open_work_order !== false) return <Button variant="link" className={primaryLinkClass} asChild>
+      if (module !== "tickets" && workflowSources[module] && row.work_order_id && row.can_open_work_order !== false) return <Button variant="link" className={primaryLinkClass} asChild>
         <Link to="/$module" params={{ module: "work-orders" }} search={{ source: workflowSources[module], record: str(row.work_order_id) }}>{name}</Link>
       </Button>;
       return <Button variant="link" className={primaryLinkClass} disabled={ticketCommand.locked}
-        onClick={() => module === "tickets" && row.can_create_work_order === true ? ensureTicket(str(row.id)) : open(row)}>{name}</Button>;
+        onClick={() => open(row)}>{name}</Button>;
     },
   });
   for (const field of columns[module] || []) {
@@ -857,11 +862,13 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
         description={module === "accounts" ? "管理客户账号、访问状态与内测资格" : isInviteList ? "管理内测邀请码，查看使用状态与所属规则。" : operationName}
         actions={module === "accounts" || hasPageActions ? pageActions : undefined} tabs={accountTabs}
         filters={filters} pagination={pagination}>
+        {module === "tickets" && <TicketRealtimeStatus status={realtime} />}
         {content}
       </ListPage>}
       {(detail || query.record) && (
         <DetailContainer
-          busy={ticketCommand.locked}
+          busy={ticketCommand.locked || (module === "tickets" && conversationState.busy)}
+          dirty={module === "tickets" && conversationState.dirty}
           wide={!isInviteList}
           title={isInviteList ? "邀请码详情" : module === "accounts" ? "客户账号详情" : detail ? title(detail) : "读取详情"}
           onClose={closeDetail}
@@ -874,7 +881,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
             </div>
           ) : (
             <div className="flex flex-wrap gap-2">
-              {detail && <LinkedWorkOrder module={module} row={detail} ensureTicket={ensureTicket} locked={ticketCommand.locked} />}
+              {detail && <LinkedWorkOrder module={module} row={detail} ensureTicket={ensureTicket} locked={ticketCommand.locked || conversationState.busy || conversationState.dirty} />}
               {detail && ["reviews", "publications"].includes(module) && (
                 <>
                   <Button
@@ -943,7 +950,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
                   <p>{stateNames[str(detail.work_order_state)] || str(detail.work_order_state)} · {conclusionNames[str(detail.work_order_conclusion)] || "尚无结论"}</p>
                   {detail.work_order_reason && <p className="whitespace-pre-wrap break-words">处理意见：{str(detail.work_order_reason)}</p>}
                 </section>}
-                <TicketMessages key={str(detail.id)} ticketId={str(detail.id)} messages={rows(detail.messages)} />
+                <TicketConversation key={str(detail.id)} ticket={detail} onStateChange={setConversationState} onUpdate={setDetail} />
               </>}
               {module === "accounts" && detail.next_day && (
                 <Button onClick={() => void moreDetail()}>

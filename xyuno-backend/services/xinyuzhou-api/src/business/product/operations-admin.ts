@@ -50,6 +50,7 @@ export class ProductAdminOperations {
     constructor(private readonly unit: AdminUnitOfWork) { }
     async adminHandle({ actor, method, path, query: suppliedQuery, body = {}, requestId, expectedCaseAttempt, replayOnly }: AdminHandleRequest) {
         const tenant = operator(actor), query = suppliedQuery;
+        if (/^\/prices(?:\/|$)/.test(path)) requireValue(actor.role === 'superadmin', 'permission_denied', '仅超级管理员可以管理模型价格。', 'forbidden');
         const request = { actor, method, path, body, query, tenant, expectedCaseAttempt };
         return this.unit.transaction(async (c) => {
             const legacyGrant=accountCreditGrantPath.exec(path);
@@ -172,6 +173,28 @@ export class ProductAdminOperations {
         return ranked.page();
     }
     async adminRead(c: AdminScope, { actor, path, query, tenant }: AdminReadRequest): Promise<AdminResult> {
+        if(path==='/tickets/events') {
+            const after=query.after_seq===undefined || query.after_seq===null ? null : Number(query.after_seq);
+            requireValue(after===null || (Number.isSafeInteger(after) && after>=0),'invalid_cursor','无效消息游标。');
+            return {...await c.repository.supportEvents(tenant,after),scope:{tenant_id:tenant,access:'tickets'}};
+        }
+        if (/^\/tickets\/[^/]+\/receipt$/.test(path)) {
+            const ticketId = path.split('/')[2];
+            const requestId = query.request_id;
+            requireValue(typeof requestId === 'string' && /^[a-zA-Z0-9_.:-]{8,160}$/.test(requestId),
+                'idempotency_key_required', '查询回执需要原请求ID。');
+            requireValue(typeof query.text_sha256 === 'string' && /^[a-f0-9]{64}$/.test(query.text_sha256),
+                'invalid_field', '查询回执需要原回复内容的SHA256指纹。');
+            await this.adminOwned(c, actor, 'tickets', ticketId);
+            const replay = (await c.repository.replay([actor.id, requestId])).rows[0];
+            if (!replay) return {found:false};
+            requireValue(typeof replay.result.text === 'string' && createHash('sha256').update(replay.result.text).digest('hex') === query.text_sha256,
+                'idempotency_conflict', '相同请求ID用于不同操作。', 'conflict');
+            const hash = this.unit.fingerprint({method:'POST',path:`/tickets/${ticketId}/messages`,
+                body:{text:replay.result.text},tenant,role:actor.role});
+            requireValue(replay.fingerprint === hash, 'idempotency_conflict', '相同请求ID用于不同操作。', 'conflict');
+            return {found:true,result:replay.result};
+        }
         if (statisticsPath(path)) return readStatistics(c,{actor,path,query,tenant});
         const parts = path.split('/').filter(Boolean);
         const filters = operationFilters(parts[0],query);
@@ -274,7 +297,7 @@ export class ProductAdminOperations {
             return c.related.invitePolicy(targetTenant);
         }
         if (parts[0] === 'prices') {
-            requireValue(['superadmin', 'admin', 'dealer'].includes(actor.role), 'permission_denied', '仅超级管理员可以查看模型价格设置。', 'forbidden');
+            requireValue(actor.role === 'superadmin', 'permission_denied', '仅超级管理员可以查看模型价格设置。', 'forbidden');
             const prices = await (await c.requireBilling()).prices({});
             const {rows: routes} = await c.repository.billingRoutes(tenant);
             return {...prices, routes};
@@ -282,7 +305,9 @@ export class ProductAdminOperations {
         if (parts[0] === 'tickets' && !parts[1]) {
             const after = order ? null : ticketCursor(cursor);
             const status = query.statuses != null ? filters.status : text(query.status || '', 'status', 30);
-            const listed = (await c.repository.tickets([tenant, limit + 1, after?.[0] ?? null, after?.[1] ?? null, after?.[2] ?? null, status],order,filters.facets.is_read)).rows;
+            const requestedTenant = text(query.tenant_id || '', 'tenant_id', 160);
+            requireValue(!tenant || !requestedTenant || tenant === requestedTenant, 'permission_denied', '只能查看本租户工单。', 'forbidden');
+            const listed = (await c.repository.tickets([tenant || requestedTenant || null, limit + 1, after?.[0] ?? null, after?.[1] ?? null, after?.[2] ?? null, status],order,filters.facets.is_read)).rows;
             if (order) {
                 const result=sortedPage(listed,limit,order);
                 return {...result,next_cursor:filters.next(result.next_cursor),items:result.items.map(({cursor_created_at,...row})=>row)};
@@ -393,7 +418,7 @@ export class ProductAdminOperations {
             return rows[0];
         }
         if (parts[0] === 'prices') {
-            requireValue(['superadmin', 'admin', 'dealer'].includes(actor.role), 'permission_denied', '仅超级管理员可以配置模型价格。', 'forbidden');
+            requireValue(actor.role === 'superadmin', 'permission_denied', '仅超级管理员可以配置模型价格。', 'forbidden');
             const { model, ...price } = body as Record<string, unknown>;
             return (await c.requireBilling()).setPrice(model, price, actor, {});
         }

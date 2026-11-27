@@ -1,6 +1,8 @@
+import { getActiveTarget, invalidateTargetRequests, type AdminTarget } from "./target";
 import { createStore } from "zustand/vanilla";
 import { adminRequest, ApiError, object, str, type Row } from "./api";
 import { authRequest, readSession, restoreSession } from "./admin-auth";
+import { normalizeLegacySession } from "./v0/session";
 
 type Session = { token: string; expires?: number; demoSessionId?: string };
 type Phase = "initial" | "restoring" | "guest" | "signing-in" | "checking" | "retry-restore" | "retry-access" | "active" | "signing-out" | "retry-logout";
@@ -15,20 +17,25 @@ async function logoutFingerprint(token: string) {
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
-function clearLogoutMarker() {
-  try { window.sessionStorage.removeItem(logoutMarker); return ""; }
+function clearLogoutMarker(marker = logoutMarker) {
+  try { window.sessionStorage.removeItem(marker); return ""; }
   catch { return "浏览器限制了存储访问，无法清理本标签页的退出标记。"; }
 }
 
 const empty = { entry: "restore" as const, session: undefined, profile: {}, loginMethod: "", error: "", accessFailure: undefined };
 
-export function createAuthStore(legacy: boolean, onLogin?: () => void) {
+export function createAuthStore(legacy: boolean, onLogin?: () => void, target: AdminTarget = getActiveTarget()) {
+  const marker = logoutMarker + ":" + target.id;
+  const scopedMarker = "xyuno:business:scoped-token:" + target.id;
+  const scopedToken = (token: string) => target.version === "v1" && token.startsWith("mk-ops-");
+  legacy = legacy || target.version === "v0";
   const store = createStore<State>(() => ({ ...empty, phase: legacy ? "guest" : "initial" }));
   const { getState, setState } = store;
   let generation = 0;
 
   function guest(error = "") {
     generation++;
+    if (getActiveTarget().id === target.id) invalidateTargetRequests();
     setState({ ...empty, phase: "guest", error });
   }
 
@@ -39,13 +46,16 @@ export function createAuthStore(legacy: boolean, onLogin?: () => void) {
   async function admit(session: Session, attempt: number) {
     setState({ phase: "checking", session, error: "", accessFailure: undefined });
     try {
-      const me = legacy ? {} : await authRequest("me", "GET", session.token);
+      const scoped = scopedToken(session.token);
+      const me = legacy || scoped ? {} : await authRequest("me", "GET", session.token, undefined, target);
       if (generation !== attempt) return;
-      await adminRequest(session.token, "product/overview");
+      const access = await adminRequest(session.token, target.version === "v0" || scoped ? "product/session" : "product/overview", "GET", undefined, undefined, target);
+      const legacyProfile = target.version === "v0" ? normalizeLegacySession(access) : undefined;
+      if (scoped && (access.role !== "admin" || access.access !== "review_tickets" || !access.tenant_id)) throw new ApiError("客服服务返回的管理身份无效。", 403, "invalid_support_session");
       if (generation !== attempt) return;
       if (session.expires && session.expires <= Date.now()) return expire(session.token);
       if (getState().entry === "login") onLogin?.();
-      setState({ phase: "active", profile: { ...object(me.principal), ...object(me.profile) }, loginMethod: str(me.login_method) });
+      setState({ phase: "active", profile: scoped ? access : legacyProfile ?? { ...object(me.principal), ...object(me.profile) }, loginMethod: str(me.login_method) });
     } catch (e) {
       if (generation !== attempt) return;
       if (e instanceof ApiError && e.status === 401) return expire(session.token);
@@ -59,13 +69,25 @@ export function createAuthStore(legacy: boolean, onLogin?: () => void) {
     const attempt = ++generation;
     setState({ phase: "restoring", error: "" });
     try {
+      try { if (window.sessionStorage.getItem(scopedMarker)) return guest(); }
+      catch { /* Existing pending-logout storage checks keep any restored session locked. */ }
       const session = await restoreSession();
       if (generation !== attempt) return;
       if (!session) {
-        return guest(clearLogoutMarker());
+        return guest(clearLogoutMarker(marker));
       }
       let pending: string | null;
-      try { pending = window.sessionStorage.getItem(logoutMarker); }
+      try {
+        pending = window.sessionStorage.getItem(marker);
+        // Preserve an unresolved logout from the pre-target v1 implementation.
+        if (!pending && target.version === "v1") {
+          pending = window.sessionStorage.getItem(logoutMarker);
+          if (pending) {
+            window.sessionStorage.setItem(marker, pending);
+            window.sessionStorage.removeItem(logoutMarker);
+          }
+        }
+      }
       catch {
         setState({ phase: "retry-logout", session, error: "无法读取本标签页的退出状态，请退出后重新登录。" });
         return;
@@ -78,7 +100,7 @@ export function createAuthStore(legacy: boolean, onLogin?: () => void) {
           setState({ phase: "retry-logout", error: "退出结果尚未确认，请重试退出。" });
           return;
         }
-        window.sessionStorage.removeItem(logoutMarker);
+        window.sessionStorage.removeItem(marker);
       }
       await admit(session, attempt);
     } catch (e) {
@@ -88,11 +110,19 @@ export function createAuthStore(legacy: boolean, onLogin?: () => void) {
 
   async function login(mode: LoginMode, credentials: Row) {
     if (getState().phase !== "guest") return;
+    if (target.version === "v0" && mode !== "token") return;
     const attempt = ++generation;
     setState({ phase: "signing-in", entry: "login", error: "" });
     try {
-      const session = legacy ? { token: str(credentials.token) } : readSession(await authRequest("login/" + mode, "POST", undefined, credentials));
-      if (generation === attempt) await admit(session, attempt);
+      const scoped = mode === "token" && scopedToken(str(credentials.token));
+      if (scoped) window.sessionStorage.setItem(scopedMarker, "1");
+      const session = legacy || scoped ? { token: str(credentials.token) } : readSession(await authRequest("login/" + mode, "POST", undefined, credentials));
+      if (generation === attempt) {
+        await admit(session, attempt);
+        if (!scoped && getState().phase === "active") {
+          try { window.sessionStorage.removeItem(scopedMarker); } catch { /* A retained marker keeps refresh signed out. */ }
+        }
+      }
     } catch (e) {
       if (generation !== attempt) return;
       if (!legacy && e instanceof ApiError && e.uncertain) {
@@ -110,11 +140,11 @@ export function createAuthStore(legacy: boolean, onLogin?: () => void) {
     let markerSaved = false;
     setState({ phase: "signing-out", profile: {}, loginMethod: "", error: "" });
     try {
-      if (!legacy) {
+      if (!legacy && !scopedToken(token)) {
         try {
           const fingerprint = await logoutFingerprint(session.demoSessionId ?? token);
           if (generation !== attempt) return;
-          window.sessionStorage.setItem(logoutMarker, fingerprint);
+          window.sessionStorage.setItem(marker, fingerprint);
           markerSaved = true;
         } catch {
           // Still revoke the server session when the browser cannot remember the pending logout.
@@ -129,7 +159,7 @@ export function createAuthStore(legacy: boolean, onLogin?: () => void) {
       }
     }
     if (generation !== attempt) return;
-    guest(legacy ? "" : clearLogoutMarker());
+    guest(legacy ? "" : clearLogoutMarker(marker));
   }
 
   function retry() {
@@ -146,5 +176,7 @@ export function createAuthStore(legacy: boolean, onLogin?: () => void) {
     if (getState().phase === "active" && getState().session?.token === token) setState({ profile });
   }
 
-  return { store, restore, login, expire, logout, retry, passwordSaved, setProfile };
+  function dispose() { generation++; setState({ ...empty, phase: "guest" }); if (getActiveTarget().id === target.id) invalidateTargetRequests(); }
+
+  return { dispose, store, restore, login, expire, logout, retry, passwordSaved, setProfile };
 }

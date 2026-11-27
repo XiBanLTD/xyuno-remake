@@ -1,3 +1,4 @@
+import { localAssetStorage } from '../../../backend/assets/local-storage.mjs';
 import { existsSync, readFileSync } from 'node:fs';
 import OSS from 'ali-oss';
 import { MAX_ASSET_READ_BYTES } from '../../business/assets/normalization.js';
@@ -5,6 +6,14 @@ import { MAX_ASSET_READ_BYTES } from '../../business/assets/normalization.js';
 const legacyModuleUrl = new URL('../../../backend/assets/', import.meta.url);
 // Credentials are loaded only by the backend. No shell evaluation or raw error logging.
 export function assetStorageFromConfig({ allowLegacyFiles = true } = {}) {
+    if (process.env.XINYUZHOU_LOCAL_ASSETS_DIRECTORY) {
+        const database = new URL(process.env.WEBAPP2_DATABASE_URL || process.env.CLIENT_DATABASE_URL || '');
+        if (database.hostname !== 'localhost' || !database.searchParams.get('host')?.startsWith('/private/tmp/xyuno-admin-pg-'))
+            throw Error('Local assets require the isolated local development PostgreSQL socket');
+        return localAssetStorage({directory:process.env.XINYUZHOU_LOCAL_ASSETS_DIRECTORY,
+            origin:process.env.XINYUZHOU_LOCAL_ASSETS_ORIGIN!,
+            secret:readFileSync(process.env.XINYUZHOU_LOCAL_ASSETS_SECRET_FILE!, 'utf8').trim()});
+    }
     const values: Record<string, string | undefined> = {};
     const file = process.env.WEBAPP2_OSS_ENV_FILE ||
         new URL('../../../../.runtime/credentials/osskey', legacyModuleUrl);

@@ -1,10 +1,11 @@
 import { SelectControl } from '@xinyuzhou/admin-ui'
 import { credits } from "../billing-display";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { WorkflowDialog } from "./dialog";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { adminRequest, object, str, type Row } from "../api";
+import { getActiveTarget, getTargetEpoch } from "../target";
 import { useAdmin } from "../session";
 import { ReviewerPicker } from "./reviewers";
 import { actionNames, conclusionNames, selectClass, strings, useCommand, WriteFeedback } from "./shared";
@@ -42,6 +43,7 @@ export function OrderAction({ order, operation, initialConclusion = "", close, s
   const allowed = operation === "decide" ? !!conclusion && reason.trim().length <= 2000 && !(positiveBlocked && ["approved", "upheld"].includes(conclusion)) && !(conclusion === "approved" && order.source === "generation" && !hasOutput) && (!isReport || conclusion !== "upheld" || !!reportAction)
     : operation === "assign" ? !!assignee && assignee !== order.assignee : true;
   const { token } = useAdmin();
+  const origin = useRef({ target: getActiveTarget(), epoch: getTargetEpoch() }).current;
   const [awaiting, setAwaiting] = useState<Row>(), [checking, setChecking] = useState(false), [checkError, setCheckError] = useState("");
   const path = "product/work-orders/" + encodeURIComponent(str(order.id));
   const command = useCommand(result => {
@@ -51,9 +53,12 @@ export function OrderAction({ order, operation, initialConclusion = "", close, s
   const locked = checking || command.locked || !!awaiting;
   async function checkResult() {
     if (checking || command.locked) return;
+    if (origin.epoch !== getTargetEpoch() || origin.target.id !== getActiveTarget().id) {
+      setCheckError("当前管理目标已切换，请重新打开原工单后核实。"); return;
+    }
     setChecking(true); setCheckError("");
     try {
-      const current = await adminRequest(token, path);
+      const current = await adminRequest(token, path, "GET", undefined, undefined, origin.target);
       if (["executing", "unknown"].includes(str(current.state))) {
         setAwaiting(current);
         command.submit(path + "/reconcile", { revision: current.revision });

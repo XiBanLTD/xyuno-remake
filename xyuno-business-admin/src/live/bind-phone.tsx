@@ -41,9 +41,10 @@ export function BindPhone({ token, user, close, saved }: {token: string; user: R
       if (typeof reply.challenge_id !== "string" || !reply.challenge_id ||
           typeof reply.retry_after !== "number" || !Number.isFinite(reply.retry_after) || reply.retry_after < 0)
         throw new ApiError("发码结果尚未确认。", 200, "", {}, true);
-      setNow(Date.now());
+      const sentAt = Date.now();
+      setNow(sentAt);
       update(side, {request: "", unknown: false, id: reply.delivery === "failed" ? "" : str(reply.challenge_id),
-        until: Date.now() + Number(reply.retry_after) * 1000, code: ""});
+        until: sentAt + Number(reply.retry_after) * 1000, code: ""});
       if (reply.delivery === "failed") setMessage("短信发送失败，请在倒计时结束后重试。");
       else if (reply.delivery !== "sent") setMessage("发送结果待确认，收到验证码后即可填写。");
       else if (demoMode) setMessage("本机演示验证码 246810，五分钟内有效。");
@@ -52,7 +53,8 @@ export function BindPhone({ token, user, close, saved }: {token: string; user: R
       if (err.status === 403 && err.code === "reauth_required") setVerify(true);
       const seconds = Number(err.retryAfter);
       if (err.status === 429 && Number.isFinite(seconds) && seconds > 0) {
-        setNow(Date.now()); update(side, {until: Date.now() + seconds * 1000});
+        const receivedAt = Date.now();
+        setNow(receivedAt); update(side, {until: receivedAt + seconds * 1000});
       }
       const unresolved = part.unknown || err.uncertain;
       update(side, {request: unresolved ? request : "", unknown: unresolved});

@@ -1,6 +1,7 @@
 import { PgModelCallerRepository } from '../data/model-callers.js';
 import { ModelCallerService } from '../business/prompts/callers.js';
 import { promptIntegration,promptIntegrationPath } from '../api/prompt-integration.js';
+import { supportSockets,type SupportEventPage } from '../api/product/support-socket.js';
 import { PgModelConnectionRepository } from '../data/model-connections.js';
 import { PromptDeliveryService } from '../business/prompts/delivery.js';
 import { HttpPromptDeliveryTransport } from '../infrastructure/prompts-delivery.js';
@@ -36,7 +37,7 @@ import { assertCaseSchema } from '../data/cases/migrations.js';
 import type { PoolConfig } from 'pg';
 import { createAdminIngress } from '../api/router.js';
 import { BusinessError } from '../api/errors.js';
-import { forwardAdmin, type AdminPeer } from '../api/review-http.js';
+import { readRestrictedSupportEvents,forwardAdmin, type AdminPeer } from '../api/review-http.js';
 import { Database } from '../data/database.js';
 import { createAdminAuthorization } from './admin-authorization.js';
 
@@ -118,7 +119,22 @@ export function createBusinessAdmin(
                 throw new BusinessError(503,'case_archive_required','工单审批需要先启用案卷归档。');
             return cases?caseAdmin(cases,peer,input):forwardAdmin(peer,input);
     };
-    const ingress = createAdminIngress(createAdminAuthorization(management), registrationAppId,
+    const authorization=createAdminAuthorization(management,async token=>{
+        const page=await readRestrictedSupportEvents(peer,token,null) as SupportEventPage;
+        return {id:page.actor_id,role:'admin',tenant_id:page.scope.tenant_id,access:'review_tickets'};
+    });
+    const support=supportSockets(async(token,after)=>{
+        await ensureReady();
+        if(token.startsWith('mk-ops-'))return await readRestrictedSupportEvents(peer,token,after) as SupportEventPage;
+        const actor=await authorization.administrator({headers:{authorization:'Bearer '+token}});
+        const url=new URL('/admin/v1/product/tickets/events','http://localhost');
+        if(after!==null)url.searchParams.set('after_seq',String(after));
+        const page=await forwardAdmin(peer,{actor,method:'GET',path:url.pathname,url,body:{},requestId:undefined,operatorAuthorization:'Bearer '+token});
+        const fresh=await authorization.administrator({headers:{authorization:'Bearer '+token}});
+        if(fresh.id!==actor.id || fresh.role!==actor.role || fresh.tenant_id!==actor.tenant_id)throw new BusinessError(403,'permission_denied','权限已变更。');
+        return {...page as Omit<SupportEventPage,'actor_id'>,actor_id:actor.id};
+    },1);
+    const ingress = createAdminIngress(authorization, registrationAppId,
         async input => {const result=await route(input);await requestAfterCommand(input,result);return result;});
     let syncing:Promise<unknown>|undefined;
     const syncTimer=sync?setInterval(()=>{
@@ -137,6 +153,7 @@ export function createBusinessAdmin(
     expiryTimer?.unref();
     return {
         db, ready,
+        upgradeSupport:support.upgrade,closeSupportSockets:support.close,
         health,
         caseListener(token:string) {
             if(!cases || token!==caseArchiveToken) throw Error('Business case archive is not configured');
@@ -150,6 +167,6 @@ export function createBusinessAdmin(
             if(promptIntegrationPath.test(args[1].pathname)){await ensurePromptsReady();return promptIntegration(callers,args[0],args[1],args[3]);}
             return ingress(...args);
         },
-        close: async () => { closed = true; available = false; clearInterval(syncTimer); clearInterval(expiryTimer); await syncing; await expiring; return db.close(); },
+        close: async () => { support.close(); closed = true; available = false; clearInterval(syncTimer); clearInterval(expiryTimer); await syncing; await expiring; return db.close(); },
     };
 }

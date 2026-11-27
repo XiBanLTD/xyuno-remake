@@ -24,6 +24,11 @@ const order={id:"approved",display_title:"已通过的作品",source:"publicatio
 test("工单列表与详情展示独立的通过时间，未通过的完成工单显示短横线",async()=>{
   vi.stubGlobal("fetch",vi.fn(async()=>Response.json({items:[order,{...order,id:"rejected",conclusion:"rejected",approved_at:null}]})));
   await act(async()=>root.render(<WorkOrdersPage/>));
+  expect([...host.querySelectorAll("th")].map(cell=>cell.textContent)).not.toContain("通过时间");
+  await act(async()=>host.querySelector<HTMLButtonElement>('button[aria-label="编辑列"]')!.click());
+  const approvedColumn=[...document.querySelectorAll('[aria-label="编辑列"] label')].find(node=>node.textContent==="通过时间")!;
+  await act(async()=>approvedColumn.querySelector<HTMLButtonElement>('[role="checkbox"]')!.click());
+  await act(async()=>host.querySelector<HTMLButtonElement>('button[aria-label="编辑列"]')!.click());
   const headers=[...host.querySelectorAll("th")].map(cell=>cell.textContent);
   expect(headers).toContain("通过时间");
   const listRows=[...host.querySelectorAll("tbody tr")];

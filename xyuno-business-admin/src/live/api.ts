@@ -1,3 +1,5 @@
+import { getActiveTarget, getTargetEpoch, beginTargetRead, type AdminTarget } from "./target";
+import { isLegacyAllowedRequest } from "./v0/legacy-routes";
 import { uncertainRequestMessage } from "@xinyuzhou/admin-ui/admin";
 
 export type Value =
@@ -34,14 +36,20 @@ export async function adminRequest(
   method = "GET",
   body?: Row,
   operationKey?: string,
+  target: AdminTarget = getActiveTarget(),
 ): Promise<Row> {
+  const epoch = getTargetEpoch();
+  if (target.id !== getActiveTarget().id) throw new ApiError("当前管理目标已切换。", 0, "stale_target");
+  if (!target.configured) throw new ApiError("此管理目标尚未配置。", 503, "target_unconfigured");
+  if (target.version === "v0" && !isLegacyAllowedRequest(method, path))
+    throw new ApiError("旧环境不支持此操作。", 403, "legacy_unsupported");
   const fingerprint =
-    method === "GET" || operationKey ? "" : JSON.stringify([token.trim(), path, method, body]);
+    method === "GET" || operationKey ? "" : JSON.stringify([target.id, epoch, token.trim(), path, method, body]);
   const requestId = operationKey ?? (fingerprint
     ? pending.get(fingerprint) || crypto.randomUUID()
     : "");
   if (fingerprint) pending.set(fingerprint, requestId);
-  if (import.meta.env.VITE_BUSINESS_DEMO === '1') {
+  if (target.version === 'v1' && import.meta.env.VITE_BUSINESS_DEMO === '1') {
     const { demoProductRequest } = await import('../demo/product');
     try {
       return await demoProductRequest(token.trim(), path, method, body, requestId);
@@ -54,9 +62,10 @@ export async function adminRequest(
       if (fingerprint) pending.delete(fingerprint);
     }
   }
+  const read = method === "GET" ? beginTargetRead() : undefined;
   let response: Response;
   try {
-    response = await fetch("/admin/v1/" + path, {
+    response = await fetch(target.productBase + path, {
       method,
       headers: {
         Authorization: "Bearer " + token.trim(),
@@ -65,7 +74,9 @@ export async function adminRequest(
       },
       body: body === undefined ? undefined : JSON.stringify(body),
       cache: "no-store",
-      signal: AbortSignal.timeout(30000),
+      signal: read?.signal ?? AbortSignal.timeout(30000),
+      credentials: target.version === "v0" ? "omit" : "same-origin",
+      redirect: "error",
     });
   } catch {
     throw new ApiError(
@@ -76,8 +87,10 @@ export async function adminRequest(
       method !== "GET",
     );
   }
+  finally { read?.done(); }
+  if (epoch !== getTargetEpoch() || target.id !== getActiveTarget().id) throw new ApiError("当前管理会话已结束。", 0, "stale_target");
   if (response.status === 401 && typeof window !== "undefined")
-    window.dispatchEvent(new CustomEvent("business-admin-unauthorized", { detail: token }));
+    window.dispatchEvent(new CustomEvent("business-admin-unauthorized", { detail: { token, targetId: target.id, epoch } }));
   let result: Row;
   try {
     result = object(await response.json());
@@ -108,6 +121,7 @@ export async function adminRequest(
       response.headers.get("Retry-After") || "",
     );
   }
+  if (epoch !== getTargetEpoch()) throw new ApiError("当前管理会话已结束。", 0, "stale_target");
   return enveloped ? object(result.data) : result;
 }
 export function decimalUnits(value: string, scale = 6): number {

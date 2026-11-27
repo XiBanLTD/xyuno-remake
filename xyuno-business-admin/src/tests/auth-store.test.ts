@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { webcrypto } from "node:crypto";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { getActiveTarget } from "@/live/target";
 import { createAuthStore } from "@/live/auth-store";
 
 const issued = (token = "ams-example") => Response.json({ session_token: token, expires_at: new Date(Date.now() + 60_000).toISOString() });
@@ -126,7 +127,7 @@ test("退出回执丢失后刷新仍锁定；若服务端证实已撤销则解�
   const reloaded = createAuthStore(false);
   await reloaded.restore();
   expect(reloaded.store.getState().phase).toBe("retry-logout");
-  expect(window.sessionStorage.getItem("xyuno:business:logout-pending")).not.toContain("ams-example");
+  expect(window.sessionStorage.getItem("xyuno:business:logout-pending:" + getActiveTarget().id)).not.toContain("ams-example");
   await reloaded.logout("ams-example");
   expect(reloaded.store.getState().phase).toBe("guest");
   expect(window.sessionStorage.length).toBe(0);
@@ -163,7 +164,7 @@ test("浏览器限制标签页存储时仍可登录并在服务端注销", async
 });
 
 test("恢复等待退出指纹期间会话失效，迟到的相同指纹不会恢复旧账号", async () => {
-  window.sessionStorage.setItem("xyuno:business:logout-pending", "ab");
+  window.sessionStorage.setItem("xyuno:business:logout-pending:" + getActiveTarget().id, "ab");
   let finish!: (digest: ArrayBuffer) => void;
   const digest = vi.fn(() => new Promise<ArrayBuffer>(resolve => { finish = resolve; }));
   vi.stubGlobal("crypto", { subtle: { digest } });
@@ -175,4 +176,28 @@ test("恢复等待退出指纹期间会话失效，迟到的相同指纹不会�
   finish(Uint8Array.of(0xab).buffer);
   await restoration;
   expect(auth.store.getState()).toMatchObject({ phase: "guest", session: undefined });
+});
+
+test("v1受限客服Token仅验证product/session，保留review权限；刷新不恢复另一管理cookie", async () => {
+  const fetcher = vi.fn().mockResolvedValue(Response.json({ role: "admin", access: "review_tickets", id: "scoped-reviewer", tenant_id: "tenant-a" }));
+  vi.stubGlobal("fetch", fetcher);
+  const auth = createAuthStore(false); auth.store.setState({ phase: "guest" });
+  const token = "mk-ops-" + "a".repeat(64); await auth.login("token", { token });
+  expect(auth.store.getState()).toMatchObject({ phase: "active", session: { token }, profile: { access: "review_tickets", tenant_id: "tenant-a" } });
+  expect(fetcher).toHaveBeenCalledTimes(1); expect(fetcher.mock.calls[0][0]).toBe("/admin/v1/product/session");
+  expect(Object.values(sessionStorage)).not.toContain(token);
+  const restored = createAuthStore(false); fetcher.mockClear(); await restored.restore();
+  expect(restored.store.getState().phase).toBe("guest"); expect(fetcher).not.toHaveBeenCalled();
+  await auth.logout(token); expect(auth.store.getState().phase).toBe("guest"); expect(fetcher).not.toHaveBeenCalled();
+});
+test("v1受限Token不能接受扩大权限的profile，切换普通Token仍使用原管理认证", async () => {
+  const fetcher = vi.fn().mockResolvedValueOnce(Response.json({ role: "admin", id: "bad", tenant_id: "tenant-a" }));
+  vi.stubGlobal("fetch", fetcher); const auth = createAuthStore(false); auth.store.setState({ phase: "guest" });
+  await auth.login("token", { token: "mk-ops-" + "b".repeat(64) });
+  expect(auth.store.getState()).toMatchObject({ phase: "retry-access", accessFailure: "permission", profile: {} });
+  await auth.logout(auth.store.getState().session!.token);
+  fetcher.mockReset().mockResolvedValueOnce(issued()).mockResolvedValueOnce(me()).mockResolvedValueOnce(ok());
+  await auth.login("token", { token: "ordinary-admin-token" });
+  expect(auth.store.getState().phase).toBe("active");
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual(["/api/admin-auth/login/token", "/api/admin-auth/me", "/admin/v1/product/overview"]);
 });

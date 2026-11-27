@@ -74,7 +74,7 @@ export function useSmsLogin(active: boolean) {
       setStatus(failure.uncertain ? "未收到发送结果，请核实同一发送请求；不会重复发码。" : failure.message);
     } finally { setSending(false); }
   }
-  return { pending: requests.current.has(normalized), enabled, status, phone, changePhone, code, setCode, sending, seconds, send,
+  return { unresolved: requests.current.size > 0, pending: requests.current.has(normalized), enabled, status, phone, changePhone, code, setCode, sending, seconds, send,
     credentials: enabled && challenge && /^\d{6}$/.test(code) ? { challenge_id: challenge, code } : undefined };
 }
 

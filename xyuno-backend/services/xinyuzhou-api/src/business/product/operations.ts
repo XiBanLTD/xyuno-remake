@@ -78,6 +78,7 @@ export class ProductOperations {
     async creatorReviews(scope: OperationsScope, { account, method, body, query }: OperationRequest) {
         if (method === 'GET') {
             const { limit, cursor } = pagination(query);
+            if (query.get('view') === 'directory') return page((await scope.repository.creatorReviewDirectory([account.id, cursor, limit + 1])).rows, limit);
             return page((await scope.repository.creatorReviews([account.id, cursor, limit + 1])).rows, limit);
         }
         fields(body, ['work_id', 'visibility']);
@@ -130,6 +131,7 @@ export class ProductOperations {
         const messageId = id('support_msg'), attachments = await this.ticketAttachments(scope, account, messageId, body.attachments);
         await scope.repository.createTicketMessage([messageId, ticket.id, account.id, body.text, json(attachments)]);
         await scope.repository.archiveTicket(ticket.id);
+        await scope.core.event(account.id, 'support_ticket_changed', ticket.id, {});
         return ticket;
     }
     async ticketDetail(scope: OperationsScope, { account, params, method, body }: OperationRequest) {
@@ -139,7 +141,10 @@ export class ProductOperations {
             enumValue(body.status, ['open', 'closed'], 'status');
             const previousStatus=ticket.status;
             ticket = (await scope.repository.setTicketStatus([ticket.id, body.status])).rows[0];
-            if(ticket.status !== previousStatus) await scope.repository.archiveTicket(ticket.id,previousStatus==='closed');
+            if(ticket.status !== previousStatus) {
+                await scope.repository.archiveTicket(ticket.id,previousStatus==='closed');
+                await scope.core.event(account.id, 'support_ticket_changed', ticket.id, {});
+            }
         }
         return {
             ...ticket,
@@ -155,6 +160,7 @@ export class ProductOperations {
         const message = (await scope.repository.createTicketReply([messageId, ticket.id, account.id, body.text, json(attachments)])).rows[0];
         await scope.repository.reopenTicket([ticket.id]);
         await scope.repository.archiveTicket(ticket.id);
+        await scope.core.event(account.id, 'support_ticket_changed', ticket.id, {});
         return message;
     }
     async ticketAttachments(scope: OperationsScope, account: OperationRequest['account'], messageId: string, supplied: unknown = []) {

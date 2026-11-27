@@ -1,6 +1,9 @@
+import { getActiveTarget, getTargetEpoch, beginTargetRead, type AdminTarget } from "./target";
 import { ApiError, object, str, type Row } from "./api";
 
-export async function authRequest(path: string, method: "GET" | "POST", token?: string, body?: Row): Promise<Row> {
+export async function authRequest(path: string, method: "GET" | "POST", token?: string, body?: Row, target: AdminTarget = getActiveTarget()): Promise<Row> {
+  const epoch = getTargetEpoch();
+  if (target.version !== "v1" || target.id !== getActiveTarget().id) throw new ApiError("此目标不支持管理账号认证接口。", 403, "target_auth_unsupported");
   if (import.meta.env.VITE_BUSINESS_DEMO === '1') {
     const { demoAuth } = await import("../demo/admin-identity");
     const { DemoFailure } = await import("../demo/state");
@@ -8,14 +11,15 @@ export async function authRequest(path: string, method: "GET" | "POST", token?: 
     catch (error) {
       if (!(error instanceof DemoFailure)) throw error;
       if (error.status === 401 && token && path === "profile")
-        window.dispatchEvent(new CustomEvent("business-admin-unauthorized", { detail: token }));
+        window.dispatchEvent(new CustomEvent("business-admin-unauthorized", { detail: { token, targetId: target.id, epoch } }));
       throw new ApiError(error.message, error.status, error.code);
     }
   }
   const browserSession = method === 'POST' && (path.startsWith('login/') || path === 'me' || path === 'logout' || (path === 'profile' && body?.new_password));
+  const read = method === "GET" ? beginTargetRead() : undefined;
   let response: Response;
   try {
-    response = await fetch("/api/admin-auth/" + path, {
+    response = await fetch(target.authBase + path, {
       method,
       credentials: 'same-origin',
       headers: {
@@ -25,13 +29,15 @@ export async function authRequest(path: string, method: "GET" | "POST", token?: 
       },
       body: body ? JSON.stringify(body) : undefined,
       cache: "no-store",
-      signal: AbortSignal.timeout(30000),
+      signal: read?.signal ?? AbortSignal.timeout(30000),
     });
   } catch {
     throw new ApiError("未收到认证服务响应。", 0, "", {}, method !== "GET");
   }
+  finally { read?.done(); }
+  if (epoch !== getTargetEpoch()) throw new ApiError("当前管理会话已结束。", 0, "stale_target");
   if (response.status === 401 && token && path === "profile")
-    window.dispatchEvent(new CustomEvent("business-admin-unauthorized", { detail: token }));
+    window.dispatchEvent(new CustomEvent("business-admin-unauthorized", { detail: { token, targetId: target.id, epoch } }));
   if (!response.ok) {
     const retry = response.headers.get("Retry-After");
     const message = response.status === 401 ? "凭据无效或已过期。"
@@ -49,6 +55,7 @@ export async function authRequest(path: string, method: "GET" | "POST", token?: 
   } catch {
     throw new ApiError("无法读取认证服务响应。", response.status, "", {}, method !== "GET");
   }
+  if (epoch !== getTargetEpoch()) throw new ApiError("当前管理会话已结束。", 0, "stale_target");
   return typeof result.code === "string" && "data" in result ? object(result.data) : result;
 }
 

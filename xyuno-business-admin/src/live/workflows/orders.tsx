@@ -65,7 +65,7 @@ function OrderDetail({ id, close, changed, selectNext, scope }: { id: string; cl
       <div className="grid min-w-0 content-start gap-4">
         <OrderChecklist order={order} command={checkCommand} canConfirm={own && !readOnly} />
         <section className="rounded-lg border p-4"><div className="flex items-center justify-between"><h2 className="font-semibold">工单处理</h2><Badge>{stateNames[state] || state}</Badge></div>
-          {state === "unconfigured" && <p className="mt-3 text-sm">此工单尚未匹配已发布流程。{!!order.can_manage && <Link to="/$module" params={{ module: "workflows" }} search={{domain:str(order.domain),source:str(order.source),...(order.source === "credit_grant" ? {tenant_id:str(order.tenant_id)} : {})}} className="ml-1 text-primary underline">前往流程配置</Link>}</p>}
+          {state === "unconfigured" && <p className="mt-3 text-sm">此工单尚未匹配已发布流程。{!!order.can_manage && <Link to="/$module" params={{ module: "workflows" }} search={{domain:str(order.domain),source:str(order.source),...(order.tenant_id ? {tenant_id:str(order.tenant_id)} : {})}} className="ml-1 text-primary underline">前往流程配置</Link>}</p>}
           {state === "insufficient" && <p className="mt-3 text-sm">材料不足，暂不能提交审核。</p>}
           {state === "unknown" && <p role="status" className="mt-3 text-sm">审核决定已保存，动作结果待核实。</p>}
           {!readOnly && <div className="mt-4 flex flex-wrap gap-2">
@@ -76,7 +76,7 @@ function OrderDetail({ id, close, changed, selectNext, scope }: { id: string; cl
           </div>}
           <details open={readOnly || undefined} className="mt-4 border-t pt-3"><summary className="cursor-pointer text-sm font-medium">工单信息</summary>
           <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 text-sm [&_dt]:text-muted-foreground [&_dd]:break-all">
-            <dt>流程</dt><dd>{str(config.name) || "等待匹配"}{Number(order.version) > 0 && " · v" + str(order.version)}</dd>
+            <dt>流程</dt><dd>{str(config.name) || "等待匹配"}{Number(order.version) > 0 && " · 流程版本 " + str(order.version)}</dd>
             <dt>当前审核人</dt><dd>{assignee || "未分配"}</dd><dt>租户</dt><dd>{str(order.tenant_id)}</dd><dt>{order.source === "credit_grant" ? "目标账号" : "提交用户"}</dt><dd>{str(order.account_id)}</dd>
             <dt>业务对象</dt><dd>{str(order.case_id)}</dd><dt>提交轮次</dt><dd>{str(order.attempt_id)}</dd><dt>提交时间</dt><dd>{date(order.created_at)}</dd>
             <dt>通过时间</dt><dd>{order.approved_at ? date(order.approved_at) : "-"}</dd>
@@ -101,13 +101,13 @@ function OrderDetail({ id, close, changed, selectNext, scope }: { id: string; cl
     {operation && <OrderAction order={order} operation={operation} initialConclusion={operation === "decide" && (needsChecks || hasIssues) ? earlyConclusion : ""} close={() => setOperation(undefined)} saved={saved} />}</section>;
 }
 
-export function WorkOrdersPage() {
+export function WorkOrdersPage({ fixedSource = "", allowedSources }: { fixedSource?: string; allowedSources?: string[] } = {}) {
   const [query, patch] = useQuery();
-  return <WorkOrderList query={query} patch={patch} />;
+  return <WorkOrderList query={fixedSource ? { ...query, domain: fixedSource, source: fixedSource } : query} patch={patch} fixedSource={fixedSource} allowedSources={allowedSources} />;
 }
-function WorkOrderList({ query, patch }: { query: Record<string, string>; patch: (next: Record<string, string | undefined>) => void }) {
+function WorkOrderList({ query, patch, fixedSource, allowedSources }: { fixedSource: string; allowedSources?: string[]; query: Record<string, string>; patch: (next: Record<string, string | undefined>) => void }) {
   const domain = query.domain || "", source = query.source || "", queue = query.queue || "", selected = query.record || "";
-  const tenant = demoMode ? query.tenant_id || "" : "";
+  const tenant = query.tenant_id || "";
   const [sort,onChange]=useState<TableSort>(null);
   const paging=useListPaging(JSON.stringify([domain,source,queue,tenant,sort,query.states,query.conclusions]));
   const params = new URLSearchParams({ cursor: paging.cursor, limit: String(paging.pageSize) });
@@ -139,28 +139,28 @@ function WorkOrderList({ query, patch }: { query: Record<string, string>; patch:
   ];
   const prefs = useTableColumns("business", "work-orders", columns);
   if (selected) return <OrderDetail key={selected} id={selected} close={() => patch({ record: undefined })} changed={refresh} scope={params} selectNext={record => patch({record, queue:"mine"})} />;
-  return <ListPage description="按队列、类型或来源查看审核工单。"
-      actions={<Button variant="outline" asChild><Link to="/$module" params={{ module: "workflows" }} search={{ domain: domain || undefined, source: source || undefined }}>查看流程配置</Link></Button>}
+  return <ListPage description={fixedSource ? "旧环境" + (fixedSource === "report" ? "举报" : "创作者申请") + "自动进入审核工单；审核决定在旧环境执行，结果待核实时请沿原工单核实。" : "按队列、类型或来源查看审核工单。"}
+      actions={<Button variant="outline" asChild><Link to="/$module" params={{ module: "workflows" }} search={{ domain: domain || undefined, source: source || undefined, tenant_id: tenant || undefined }}>查看流程配置</Link></Button>}
     pagination={page && <ListPagination page={paging.page} lastVisitedPage={paging.lastVisitedPage} onPageChange={paging.goToPage} pageSize={paging.pageSize} onPageSizeChange={paging.setPageSize}
         hasPrevious={paging.hasPrevious} onPrevious={paging.previous}
         hasNext={!!page.next_cursor} onNext={() => paging.next(str(page.next_cursor))}
         count={items.length} total={typeof page.total === "number" ? page.total : undefined} />}
     filters={<ListToolbar embedded refresh={refresh} loading={loading}>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        {demoMode && <FilterField label="租户"><input aria-label="租户 ID" placeholder="全部租户" value={tenant} onChange={e=>patch({tenant_id:e.target.value || undefined})}/></FilterField>}
+        {page?.actor_tenant_id === null && <FilterField label="租户"><input aria-label="租户 ID" placeholder="全部租户" value={tenant} onChange={e=>patch({tenant_id:e.target.value || undefined})}/></FilterField>}
         <FilterField label="队列">
           <SelectControl className={selectClass + " text-foreground"} value={queue} onValueChange={e => patch({ queue: e || undefined })}>
             {Object.entries(queueNames).filter(([key]) => key !== "unassigned" || !!page?.can_manage).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
           </SelectControl>
         </FilterField>
         <FilterField label="类型">
-          <SelectControl className={selectClass + " text-foreground"} value={domain} onValueChange={e => patch({ domain: e || undefined, source: undefined })}>
-            <option value="">全部类型</option>{Object.entries(domainNames).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+          <SelectControl className={selectClass + " text-foreground"} value={domain} disabled={!!fixedSource} onValueChange={e => patch({ domain: e || undefined, source: undefined })}>
+            <option value="">全部类型</option>{Object.entries(domainNames).filter(([key]) => (!fixedSource || key === fixedSource) && (!allowedSources || allowedSources.includes(key))).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
           </SelectControl>
         </FilterField>
         <FilterField label="来源">
-          <SelectControl className={selectClass + " text-foreground"} value={source} onValueChange={e => patch({ source: e || undefined })}>
-            <option value="">全部来源</option>{Object.entries(sourceNames).filter(([key]) => sourceMatchesDomain(key, domain)).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+          <SelectControl className={selectClass + " text-foreground"} value={source} disabled={!!fixedSource} onValueChange={e => patch({ source: e || undefined })}>
+            <option value="">全部来源</option>{Object.entries(sourceNames).filter(([key]) => ((!fixedSource || key === fixedSource) && (!allowedSources || allowedSources.includes(key))) && sourceMatchesDomain(key, domain)).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
           </SelectControl>
         </FilterField>
       </div>

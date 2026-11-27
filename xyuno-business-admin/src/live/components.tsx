@@ -32,9 +32,12 @@ import { actionNames, conclusionNames, targetNames } from "./workflows/labels";
 
 const labels: Record<string, string> = {
   source_id: "来源业务编号",
+  attempt: "申请轮次",
+  attempt_submitted_at: "本轮提交时间",
   source_version: "来源版本",
   reviewed_by: "审核人",
   decided_at: "决定时间",
+  resolved_at: "处理时间",
   approved_at: "通过时间",
   conclusion: "审核结论",
   disposition: "处置方案",
@@ -405,6 +408,7 @@ export function ActionDialog({
   const [value, setValue] = useState(spec.initial),
     [busy, setBusy] = useState(false),
     [unknown, setUnknown] = useState(false),
+    [conflict, setConflict] = useState(false),
     [status, setStatus] = useState<Row>(),
     [error, setError] = useState(""),
     [confirmed, setConfirmed] = useState(false);
@@ -427,7 +431,7 @@ export function ActionDialog({
   const dirty = signature(value) !== signature(spec.initial);
   const finished = useRef(false);
   async function submit() {
-    if (active.current || processingAvatar || (spec.requireChange && !dirty && !unknown)) return;
+    if (active.current || processingAvatar || conflict || (spec.requireChange && !dirty && !unknown)) return;
     active.current = true;
     try {
       if (checkStatus) {
@@ -468,6 +472,7 @@ export function ActionDialog({
       } else {
         setError(message);
       }
+      if (spec.conflictRequiresRefresh && e instanceof ApiError && e.status === 409) setConflict(true);
       if (checkStatus) return;
       if (!(e instanceof ApiError && e.uncertain)) last.current = undefined;
       setUnknown(
@@ -499,7 +504,7 @@ export function ActionDialog({
             finished.current = true;
             onClose();
           }}>已核对状态，关闭</Button>}
-          <Button form="live-action" type="submit" variant={spec.destructive ? "destructive" : "default"} disabled={processingAvatar || busy || (spec.requireChange && !dirty && !unknown)}>
+          <Button form="live-action" type="submit" variant={spec.destructive ? "destructive" : "default"} disabled={processingAvatar || busy || conflict || (spec.requireChange && !dirty && !unknown)}>
             {busy
               ? (checkStatus ? "查询中…" : "提交中…")
               : unknown
@@ -636,6 +641,7 @@ export function ActionDialog({
               ))}
             </div>
           )}
+          {conflict && <p role="alert">记录状态发生冲突。请取消当前编辑，刷新并核对最新记录后重新操作。</p>}
           {confirmed && <p role="status">请确认本次{spec.title}操作。</p>}
           {unknown && (
             <p>

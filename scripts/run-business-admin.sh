@@ -170,7 +170,13 @@ fi
 client_url="postgresql://postgres@localhost/$client_db?host=$socket_dir"
 "${base[@]}" ${email_options[@]+"${email_options[@]}"} WEBAPP2_DATABASE_URL="$client_url" WEBAPP2_SERVICE_TOKEN_FILE="$dev/service.token" XINYUZHOU_LEGACY_MODE=none bun "$services/xinyuzhou-api/src/runtime/migration-main.ts" >"$run/migration.log" 2>&1 || { echo "本地开发库初始化失败：$run/migration.log" >&2; exit 1; }
 start dashboard-refresh CLIENT_DATABASE_URL="$client_url" "${backend[@]}" "$services/xinyuzhou-api/src/runtime/dashboard-preview-main.ts"
-start client ${case_client[@]+"${case_client[@]}"} BUSINESS_ADMIN_REGISTRATION_APP_ID="$app_id" ${origin_options[@]+"${origin_options[@]}"} ${email_options[@]+"${email_options[@]}"} CLIENT_DATABASE_URL="$client_url" WEBAPP2_SERVICE_TOKEN_FILE="$dev/service.token" WEBAPP2_MANAGEMENT_URL=http://127.0.0.1:18086 WEBAPP2_UPSTREAM=http://127.0.0.1:19999 XINYUZHOU_LEGACY_MODE=none CLIENT_SERVER_PORT="$client" ADMIN_INTERNAL_PORT="$peer" ADMIN_SERVICE_TOKEN_FILE="$run/peer.token" "${backend[@]}" -e 'const {main}=await import(process.argv[2]); main(process.argv[1])' client "$services/xinyuzhou-api/src/runtime/server.ts"
+asset_options=()
+if [[ -n ${XINYUZHOU_LOCAL_ASSETS_DIRECTORY:-} ]]; then
+  asset_options=(XINYUZHOU_LOCAL_ASSETS_DIRECTORY="$XINYUZHOU_LOCAL_ASSETS_DIRECTORY"
+    XINYUZHOU_LOCAL_ASSETS_ORIGIN="${XINYUZHOU_LOCAL_ASSETS_ORIGIN:?}"
+    XINYUZHOU_LOCAL_ASSETS_SECRET_FILE="${XINYUZHOU_LOCAL_ASSETS_SECRET_FILE:?}")
+fi
+start client ${asset_options[@]+"${asset_options[@]}"} ${case_client[@]+"${case_client[@]}"} BUSINESS_ADMIN_REGISTRATION_APP_ID="$app_id" ${origin_options[@]+"${origin_options[@]}"} ${email_options[@]+"${email_options[@]}"} CLIENT_DATABASE_URL="$client_url" WEBAPP2_SERVICE_TOKEN_FILE="$dev/service.token" WEBAPP2_MANAGEMENT_URL=http://127.0.0.1:18086 WEBAPP2_UPSTREAM=http://127.0.0.1:19999 XINYUZHOU_LEGACY_MODE=none CLIENT_SERVER_PORT="$client" ADMIN_INTERNAL_PORT="$peer" ADMIN_SERVICE_TOKEN_FILE="$run/peer.token" "${backend[@]}" -e 'const {main}=await import(process.argv[2]); main(process.argv[1])' client "$services/xinyuzhou-api/src/runtime/server.ts"
 start admin ${case_admin[@]+"${case_admin[@]}"} BUSINESS_ADMIN_REGISTRATION_APP_ID="$app_id" BUSINESS_ADMIN_DATABASE_URL="postgresql://postgres@localhost/xyuno_business_admin_local?host=$socket_dir" WEBAPP2_MANAGEMENT_URL=http://127.0.0.1:18086 BUSINESS_ADMIN_SERVER_PORT="$admin" ADMIN_CLIENT_ORIGIN="http://127.0.0.1:$peer" ADMIN_SERVICE_TOKEN_FILE="$run/peer.token" "${backend[@]}" -e 'const {main}=await import(process.argv[2]); main(process.argv[1])' business-admin "$services/xinyuzhou-api/src/runtime/server.ts"
 cd "$root/xyuno-business-admin"
 vite=(node node_modules/vite/bin/vite.js)

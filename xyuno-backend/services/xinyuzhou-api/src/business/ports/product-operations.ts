@@ -81,6 +81,7 @@ export type PrivateResource = 'jobs' | 'conversations' | 'works' | 'personas' | 
 export interface OperationsScope {
     repository: OperationsRepository;
     core: {
+        event(accountId:string,kind:string,resourceId:string,payload:unknown):Promise<unknown>;
         enforce(account: ProductAccount, options: EnforceOptions): Promise<ProductSafety>;
         account(id: unknown): Promise<{
             id: string;
@@ -169,6 +170,7 @@ export interface OperationsRepository {
     ]): Promise<{
         rows: Record<string, unknown>[];
     }>;
+    creatorReviewDirectory(values: [accountId: string, cursor: string, limit: number]): Promise<{ rows: ({ id: string } & Record<string, unknown>)[] }>;
     creatorReviews(values: [
         accountId: string,
         cursor: string,

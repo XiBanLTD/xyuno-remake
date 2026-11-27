@@ -39,7 +39,8 @@ export async function endpointFixture(t,name,options={}){
   });
   return listen(instance.internal);
  };
- const reviewToken=randomUUID(),reviewPeer={origin:"",token:reviewToken}; const splitServers=[]; const splitBases={}; let requestIndex=0;
+ // Valid loopback placeholder until the Client internal listener starts below; never an external target.
+ const reviewToken=randomUUID(),reviewPeer={origin:"http://127.0.0.1:1",token:reviewToken}; const splitServers=[]; const splitBases={}; let requestIndex=0;
  const archiveToken=randomUUID(); let archivePeer,archiveOrigin;
  const actors=['alice','bob','carol','reader','teen'];
  for(const actor of actors)identities.set('sk-endpoint-'+actor,{tenant_id:actor==='carol'?'tenant-b':'tenant-a',user_id:actor,application_id:'app-fixture',token_id:'key-'+actor,scopes:actor==='reader'?['history:read']:['history:read','history:write','chat:text','chat:voice']});

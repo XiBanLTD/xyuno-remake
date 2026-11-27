@@ -53,6 +53,9 @@ import { AssetsService } from './assets.js';
 import { businessSockets } from './conversations-live.js';
 import { BillingService } from './billing.js';
 import { ProductService } from './product.js';
+import { SupportOperatorAuthorization } from '../business/auth/support-operator.js';
+import { PgSupportOperatorStore } from '../data/repositories/support-operator.js';
+import { supportSockets,type SupportEventPage } from '../api/product/support-socket.js';
 import { productSockets } from '../api/product/socket.js';
 import { conversationProduct } from './conversations-product.js';
 import { VoicesService } from './voices.js';
@@ -249,7 +252,27 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
     const dispatchAdmin = (input:AdminRequest) => archive && input.method !== 'GET'
         ? archive.request(()=>typeof input.requestId==='string' ? caseCommandOperation(input.actor,input.requestId,input.method,input.path,input.body) : undefined,()=>executeAdmin(input))
         : executeAdmin(input);
-    const publicRoute = createApiRouter({ adminAuthorization: createAdminAuthorization(adminAuthOrigin || 'http://127.0.0.1:19090'), ready, management, upstream, application, resources, sessions, email, identity,
+    const adminAuthorization=createAdminAuthorization(adminAuthOrigin || 'http://127.0.0.1:19090',token=>generationHttpResult(()=>new SupportOperatorAuthorization(new PgSupportOperatorStore(db)).authenticate(token)));
+    const restrictedSupport=new SupportOperatorAuthorization(new PgSupportOperatorStore(db));
+    const supportEventsForToken=async(token:string,after:number|null)=>{
+        await ready;
+        const actor=await generationHttpResult(()=>restrictedSupport.authenticate(token));
+        const url=new URL('/admin/v1/product/tickets/events','http://localhost');
+        if(after!==null)url.searchParams.set('after_seq',String(after));
+        const page=await dispatchAdmin({actor,method:'GET',path:url.pathname,url,body:{},requestId:undefined});
+        const fresh=await generationHttpResult(()=>restrictedSupport.authenticate(token));
+        if(fresh.id!==actor.id || fresh.tenant_id!==actor.tenant_id)throw new BusinessError(403,'permission_denied','权限已变更。');
+        return {...page as Omit<SupportEventPage,'actor_id'>,actor_id:actor.id};
+    };
+    const support=supportSockets(async(token,after)=>{
+        await ready;
+        const actor=await adminAuthorization.administrator({headers:{authorization:'Bearer '+token}});
+        const url=new URL('/admin/v1/product/tickets/events','http://localhost');
+        if(after!==null)url.searchParams.set('after_seq',String(after));
+        const page=await dispatchAdmin({actor,method:'GET',path:url.pathname,url,body:{},requestId:undefined});
+        return {...page as Omit<SupportEventPage,'actor_id'>,actor_id:actor.id};
+    },1);
+    const publicRoute = createApiRouter({ adminAuthorization, ready, management, upstream, application, resources, sessions, email, identity,
         product: { ...adminProduct, handle: input => product.handle(input as Parameters<typeof product.handle>[0]), enforcesRequestAccess: product.enforcesRequestAccess.bind(product), enforce: product.enforce.bind(product), routes: product.routes },
         control: { ...adminControl, require: (account, capability, configuration) => control.require(account, capability, configuration as string) },
         registry, voices: { stream: voices.stream.bind(voices), handle: input => voices.handle(input as Parameters<typeof voices.handle>[0]) }, works, assets,
@@ -275,6 +298,7 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
         clearInterval(likeTimer);
         sockets.close();
         socialSockets.close();
+        support.close();
         closing = (async () => {
             await ready.catch(() => { });
             await Promise.allSettled([assetSweep, likeSweep, stopDashboardRefresh?.(), product.stopBackground(), socialSockets.drain()]);
@@ -295,6 +319,7 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
     }
     return {
         db,
+        supportEventsForToken,
         submitGeneration:(tenant:string,body:unknown)=>generation.submit(tenant,body,
             archive?(id,run)=>archive.request(()=>archiveRequestId('generation',tenant,id),run):undefined),
         assets,
@@ -306,8 +331,9 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
             await db.ping() && readiness === 'ready',
         route, dispatchAdmin,
         upgrade: sockets.upgrade,
+        upgradeSupport:support.upgrade,
         upgradeSocial: socialSockets.upgrade,
-        closeSockets: () => { sockets.close(); socialSockets.close(); },
+        closeSockets: () => { sockets.close(); socialSockets.close(); support.close(); },
         close,
     };
 }

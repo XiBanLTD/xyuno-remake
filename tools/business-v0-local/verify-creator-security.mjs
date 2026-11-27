@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import{readFileSync,writeFileSync}from'node:fs';
+import{randomBytes}from'node:crypto';
+const root=new URL('../../',import.meta.url),dir=new URL('.runtime/business-v0-local/',root);
+const admin=readFileSync(new URL('admin.token',dir),'utf8').trim();
+const reviewer=readFileSync(new URL('creator-reviewer.token',dir),'utf8').trim();
+const fixture=JSON.parse(readFileSync(new URL('creator-work-orders-verification.json',dir),'utf8')).fixture;
+const results=[];
+const call=async(path,{token=admin,body,method=body?'POST':'GET',origin}={})=>{
+ const res=await fetch('http://127.0.0.1:5175/business-targets/v0/product/'+path,{method,headers:{Authorization:'Bearer '+token,...(origin?{Origin:origin}:{}),'Content-Type':'application/json',...(body?{'Idempotency-Key':'v0-security:'+randomBytes(10).toString('hex')}:{})},...(body?{body:JSON.stringify(body)}:{})});return{status:res.status,body:await res.json()};
+};
+const check=async(name,fn)=>{await fn();results.push(name);};
+await check('actual Vite workflow proxy reads isolated runtime',async()=>{const r=await call('work-orders');assert.equal(r.status,200);assert.equal(r.body.actor_id,'root');assert.ok(r.body.items.some(o=>o.id===fixture.pending[0].order_id));});
+await check('same-origin Vite creator sync write succeeds',async()=>{const r=await call('creators/sync',{origin:'http://127.0.0.1:5175',body:{id:fixture.pending[0].creator_id}});assert.equal(r.status,200);assert.equal(r.body.target_id,'legacy-local-18084-19190');});
+await check('cross-origin Vite work order write rejected',async()=>{const r=await call('creators/sync',{origin:'https://other.invalid',body:{id:fixture.pending[0].creator_id}});assert.equal(r.status,403);});
+await check('real old dealer sees only own tenant work orders',async()=>{const r=await call('work-orders?limit=100',{token:reviewer});assert.equal(r.status,200);assert.ok(r.body.items.length);assert.ok(r.body.items.every(o=>o.tenant_id===fixture.tenant_id));});
+await check('old dealer cannot configure foreign tenant workflow',async()=>{const r=await call('workflows',{token:reviewer,body:{tenant_id:'foreign-tenant',domain:'creator',source:'creator',config:{name:'拒绝跨租户',reviewers:[fixture.reviewer_id],actions:['approve'],reasons:[]}}});assert.equal(r.status,403);});
+await check('direct creator writes stay blocked in Vite proxy',async()=>{const r=await call('creators/'+fixture.pending[0].creator_id+'/decision',{body:{status:'approved',reason:'must be blocked',expectedAttempt:1}});assert.equal(r.status,403);});
+const access=async disabled=>{const r=await fetch('http://127.0.0.1:19190/api/access',{method:'POST',headers:{Authorization:'Bearer '+admin,'Content-Type':'application/json'},body:JSON.stringify({action:'disable_dealer',dealer_id:fixture.reviewer_id,disabled})});assert.equal(r.status,200);};
+await check('old authority deactivation takes effect on next workflow request',async()=>{await access(true);try{const r=await call('work-orders',{token:reviewer});assert.equal(r.status,401);}finally{await access(false);}});
+const value={at:new Date().toISOString(),count:results.length,results};writeFileSync(new URL('creator-security-verification.json',dir),JSON.stringify(value,null,2)+'\n');console.log(JSON.stringify(value));

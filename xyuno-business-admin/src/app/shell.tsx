@@ -1,3 +1,5 @@
+import { legacyCanAccess } from "@/live/v0/legacy-product";
+import { useAdminTarget } from "@/live/target";
 import { demoMode } from '@/demo/mode';
 import { GuardedDialog } from '@/components/shared/dialog';
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -55,8 +57,17 @@ import { ConfigDrawer } from "@/components/config-drawer";
 import { LayoutProvider, useLayout } from "@/context/layout-provider";
 import { getCookie } from "@/lib/cookies";
 
+function TargetWorkbenchProvider({ active, children }: { active: boolean; children: ReactNode }) {
+  const target = useAdminTarget();
+  const { profile } = useAdmin();
+  return target.version === "v0" || profile.access === "review_tickets" ? children : <WorkbenchProvider active={active}>{children}</WorkbenchProvider>;
+}
+
 function BusinessSidebar() {
-  const groups = [...new Set(modules.map(item => item.group))];
+  const { profile } = useAdmin();
+  const target = useAdminTarget();
+  const visibleModules = (target.version === "v0" || profile.access === "review_tickets") ? modules.filter(item => legacyCanAccess(profile, item.id)) : modules;
+  const groups = [...new Set(visibleModules.map(item => item.group))];
   const path = useRouterState({ select: (s) => s.location.pathname });
   const id = path.split("/")[1] || "overview";
   const currentGroup = getModule(id)?.group;
@@ -86,7 +97,7 @@ function BusinessSidebar() {
       </SidebarHeader>
       <SidebarContent>
         {groups.map((group, index) => {
-          const items = modules.filter((m) => m.group === group);
+          const items = visibleModules.filter((m) => m.group === group);
           if (state === "collapsed" && !isMobile)
             return (
               <SidebarGroup key={group}>
@@ -214,7 +225,11 @@ function PageBreadcrumb({ path }: { path: string }) {
 
 export function Shell({ children }: { children: ReactNode }) {
   const { profile } = useAdmin();
-  const groups = [...new Set(modules.map(item => item.group))];
+  const target = useAdminTarget();
+  const isV0 = target.version === "v0";
+  const limitedMenu = isV0 || profile.access === "review_tickets";
+  const visibleModules = limitedMenu ? modules.filter(item => legacyCanAccess(profile, item.id)) : modules;
+  const groups = [...new Set(visibleModules.map(item => item.group))];
   const [confirmReset,setConfirmReset]=useState(false);
   const [resetting,setResetting]=useState(false);
   const [resetError,setResetError]=useState("");
@@ -250,7 +265,7 @@ export function Shell({ children }: { children: ReactNode }) {
     return () => document.removeEventListener("keydown", listener);
   }, []);
   return (
-    <WorkbenchProvider active={["/", "/overview", "/messages"].includes(path)}><LayoutProvider>
+    <TargetWorkbenchProvider active={!isV0 && ["/", "/overview", "/messages"].includes(path)}><LayoutProvider>
       <SidebarProvider defaultOpen={getCookie("sidebar_state") !== "false"}>
         <BusinessSidebar />
         <SidebarInset className="@container/content has-data-[layout=fixed]:h-svh peer-data-[variant=inset]:has-data-[layout=fixed]:h-[calc(100svh-(var(--spacing)*4))]">
@@ -281,9 +296,10 @@ export function Shell({ children }: { children: ReactNode }) {
               </kbd>
             </Button>
             <div className="flex items-center justify-self-end gap-2">
-              <MessageBell />
+              <span className="rounded-md border px-2 py-1 text-xs whitespace-nowrap">{target.label}</span>
+              {!limitedMenu && <MessageBell />}
               <ThemeSwitch />
-              <DropdownMenu>
+              {limitedMenu ? <Button variant="outline" size="sm" onClick={() => void navigate({ to: "/sign-out", search: {} })}>退出并切换版本</Button> : <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button ref={avatarButton} size="icon" variant="ghost" aria-label="用户菜单" className="rounded-full">
                     <ProfileAvatar src={str(profile.avatar)} />
@@ -304,7 +320,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   <DropdownMenuSeparator />
                   <DropdownMenuItem onSelect={() => void navigate({ to: "/sign-out", search: {} })}><Icon name="log-out" />退出</DropdownMenuItem>
                 </DropdownMenuContent>
-              </DropdownMenu>
+              </DropdownMenu>}
               {accountPanel === "profile" && <PersonalProfile close={() => setAccountPanel(null)} />}
               <ConfigDrawer open={accountPanel === "settings"} onClose={() => setAccountPanel(null)}
                 onCloseAutoFocus={event => { event.preventDefault(); avatarButton.current?.focus(); }} />
@@ -321,9 +337,9 @@ export function Shell({ children }: { children: ReactNode }) {
           <CommandInput placeholder="搜索页面…" />
           <CommandList>
             <CommandEmpty>没有找到相关页面。</CommandEmpty>
-            {[...groups, systemInfo.group].map((group) => (
+            {[...groups, ...(limitedMenu ? [] : [systemInfo.group])].map((group) => (
               <CommandGroup heading={group} key={group}>
-                {[...modules, systemInfo]
+                {[...visibleModules, ...(limitedMenu ? [] : [systemInfo])]
                   .filter((m) => m.group === group)
                   .map((m) => (
                     <CommandItem
@@ -348,6 +364,6 @@ export function Shell({ children }: { children: ReactNode }) {
           </CommandList>
         </CommandDialog>
       </SidebarProvider>
-    </LayoutProvider></WorkbenchProvider>
+    </LayoutProvider></TargetWorkbenchProvider>
   );
 }

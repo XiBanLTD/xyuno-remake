@@ -1,3 +1,4 @@
+import { adminTargets, useAdminTarget, selectAdminTarget, getTargetEpoch, type AdminTarget } from "./target";
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { RouteAccess } from "@xinyuzhou/admin-ui/admin";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type FormEvent } from "react";
@@ -16,12 +17,22 @@ import { SessionRecovery } from "./session-recovery";
 
 const handoffMs = 1900;
 const animateHandoff = () => window.matchMedia("(prefers-reduced-motion: no-preference) and (min-width: 64rem)").matches;
-const legacy = !demoMode && import.meta.env.VITE_ADMIN_AUTH_MODE === "legacy";
-const Context = createContext<{ token: string; profile: Row; loginMethod: string; setProfile: (value: Row) => void; logout: () => void; passwordSaved: () => void }>({ token: "", profile: {}, loginMethod: "", setProfile: () => {}, logout: () => {}, passwordSaved: () => {} });
+const configuredLegacy = !demoMode && import.meta.env.VITE_ADMIN_AUTH_MODE === "legacy";
+const Context = createContext<{ target: AdminTarget; token: string; profile: Row; loginMethod: string; setProfile: (value: Row) => void; logout: () => void; passwordSaved: () => void }>({ target: adminTargets[1], token: "", profile: {}, loginMethod: "", setProfile: () => {}, logout: () => {}, passwordSaved: () => {} });
 export const useAdmin = () => useContext(Context);
 
-export function AdminSession({ children, onAuthenticated }: { children: ReactNode; onAuthenticated?: () => void }) {
-  const [auth] = useState(() => createAuthStore(legacy, onAuthenticated));
+export function AdminSession(props: { children: ReactNode; onAuthenticated?: () => void }) {
+  const target = useAdminTarget();
+  return <TargetSession key={target.id} {...props} target={target} />;
+}
+function TargetSession({ children, onAuthenticated, target }: { children: ReactNode; onAuthenticated?: () => void; target: AdminTarget }) {
+  const legacy = target.version === "v0" || configuredLegacy;
+  const [auth] = useState(() => createAuthStore(legacy, onAuthenticated, target));
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; queueMicrotask(() => { if (!mounted.current) auth.dispose(); }); };
+  }, [auth]);
   const { entry, phase, session, profile, loginMethod, error, accessFailure } = useStore(auth.store);
   useEffect(() => {
     if (phase === "guest" && error) toast.error(error, { id: "business-login-error" });
@@ -113,7 +124,11 @@ export function AdminSession({ children, onAuthenticated }: { children: ReactNod
   useEffect(() => {
     if (!session) return;
     const expired = () => auth.expire(session.token);
-    function unauthorized(event: Event) { auth.expire((event as CustomEvent<string>).detail); }
+    function unauthorized(event: Event) {
+      const detail = (event as CustomEvent<string | { token: string; targetId: string; epoch: number }>).detail;
+      if (typeof detail === "string") { if (target.version === "v1") auth.expire(detail); }
+      else if (detail.targetId === target.id && detail.epoch === getTargetEpoch()) auth.expire(detail.token);
+    }
     window.addEventListener("business-admin-unauthorized", unauthorized);
     const timeout = session.expires ? window.setTimeout(expired, Math.max(0, session.expires - Date.now())) : undefined;
     return () => {
@@ -172,7 +187,7 @@ export function AdminSession({ children, onAuthenticated }: { children: ReactNod
     {notice && <p role="status" className="text-sm">{notice}</p>}
     {(phase === "initial" || phase === "restoring" || (phase === "checking" && entry === "restore")) && <DeferredLoading><p role="status">正在恢复管理会话…</p></DeferredLoading>}
     {(showLoginFields || stage || phase === "retry-access" || phase === "retry-restore") &&
-      <Button aria-live="polite" data-bridge="submit" disabled={locked || (showLoginFields && ((mode === "password" && slide !== 100) || (mode === "sms" && !sms.credentials)))}>
+      <Button aria-live="polite" data-bridge="submit" disabled={!target.configured || locked || (showLoginFields && ((mode === "password" && slide !== 100) || (mode === "sms" && !sms.credentials)))}>
         {handoff ? "登录成功，正在进入…" : busy ? "正在登录…" : phase === "retry-restore" ? "核实当前会话" : phase === "retry-access" ? (accessFailure === "permission" ? "重新验证运营权限" : "重试连接") : "登录"}
       </Button>}
     {(phase === "retry-access" || phase === "retry-logout" || phase === "signing-out") &&
@@ -188,6 +203,10 @@ export function AdminSession({ children, onAuthenticated }: { children: ReactNod
     </header>
     <main className="login-panel flex justify-center px-4 py-4 sm:px-6 lg:px-8 lg:py-10">
       <form noValidate className="grid w-full max-w-md gap-5 rounded-3xl border border-foreground/10 bg-card/85 p-6 shadow-xl shadow-foreground/5 supports-[backdrop-filter]:bg-card/60 supports-[backdrop-filter]:backdrop-blur-xl sm:p-9" onSubmit={submit}>
+        <div role="group" aria-label="管理版本" className="flex justify-end gap-1">
+          {adminTargets.map(item => <Button key={item.id} type="button" size="sm" variant={item.id === target.id ? "default" : "outline"}
+            aria-pressed={item.id === target.id} disabled={locked || sms.sending || sms.unresolved || !["guest"].includes(phase)} onClick={() => selectAdminTarget(item)}>{item.label}</Button>)}
+        </div>
         <header className="grid justify-items-center gap-3 text-center">
           <h1 className="flex items-center justify-center gap-3 text-lg font-semibold tracking-tight sm:text-xl">
             <span className="flex items-center gap-2 text-primary">
@@ -198,6 +217,7 @@ export function AdminSession({ children, onAuthenticated }: { children: ReactNod
           </h1>
           <p className="text-sm tracking-wide text-muted-foreground">连接每一份创意</p>
         </header>
+        {!target.configured && <p role="status" className="text-sm text-muted-foreground">{target.label} 尚未配置本地管理服务。</p>}
         {fieldsVisible && <>
           {demoMode && <div className="rounded-md border bg-muted/40 p-3 text-xs leading-6">
             <strong className="block">本机业务管理演示</strong>
@@ -268,6 +288,6 @@ export function AdminSession({ children, onAuthenticated }: { children: ReactNod
     </footer>
   </LoginScene>;
   return <RouteAccess allowed={phase === "active" && !handoff} fallback={entry === "restore" && phase !== "guest" ? recovery : login}>
-    <Context.Provider value={{ ...actions, profile, loginMethod }}><div key={actions.token}>{children}</div></Context.Provider>
+    <Context.Provider value={{ ...actions, target, profile, loginMethod }}><div key={target.id + actions.token}>{children}</div></Context.Provider>
   </RouteAccess>;
 }

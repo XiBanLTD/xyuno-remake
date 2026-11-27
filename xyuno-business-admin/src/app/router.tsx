@@ -1,5 +1,6 @@
+import { LegacyReadonlyApp } from "@/live/v0/legacy-readonly";
 import { ErrorRecovery } from "@xinyuzhou/admin-ui/admin";
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import { useAdmin } from "@/live/session";
 import {
   createRootRoute,
@@ -10,6 +11,7 @@ import {
   Link,
   useParams,
   useNavigate,
+  useRouterState,
 } from "@tanstack/react-router";
 import { Shell } from "./shell";
 import { OperationsPage } from "@/live/pages";
@@ -85,7 +87,7 @@ const keys = [
 const root = createRootRoute({
   component: () => (
     <Shell>
-      <Outlet />
+      <LegacyReadonlyApp><SupportAccess><Outlet /></SupportAccess></LegacyReadonlyApp>
     </Shell>
   ),
   validateSearch: (s: Record<string, unknown>): Search =>
@@ -103,6 +105,17 @@ const root = createRootRoute({
     </div>
   ),
 });
+function SupportAccess({ children }: { children: ReactNode }) {
+  const { profile } = useAdmin();
+  const navigate = useNavigate();
+  const path = useRouterState({ select: state => state.location.pathname });
+  const limited = profile.access === "review_tickets";
+  const allowed = ["/reviews", "/tickets", "/sign-out"].includes(path);
+  useEffect(() => {
+    if (limited && !allowed) void navigate({ to: "/$module", params: { module: "tickets" }, search: {}, replace: true });
+  }, [limited, allowed, navigate]);
+  return limited && !allowed ? <p role="status">正在进入客服工作区…</p> : children;
+}
 const index = createRoute({
   getParentRoute: () => root,
   path: "/",

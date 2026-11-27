@@ -85,7 +85,7 @@ export function createXinyuzhouServer(options: ServerOptions = {}) {
     const internal = role === 'client' && token && dispatcher ? adminListener(token, async input => {
         await dispatcher.ready;
         return dispatcher.dispatchAdmin(input);
-    }, Boolean(options.caseArchivePeer), options.caseArchivePeer ? createCaseEnrichment(dispatcher) : undefined,intake,archiveToken)
+    }, Boolean(options.caseArchivePeer), options.caseArchivePeer ? createCaseEnrichment(dispatcher) : undefined,intake,archiveToken,dispatcher.supportEventsForToken)
       : options.caseArchiveToken && 'caseListener' in business ? business.caseListener(options.caseArchiveToken) : undefined;
     let closing: Promise<void> | undefined;
     async function drain(listener: http.Server) {
@@ -105,6 +105,7 @@ export function createXinyuzhouServer(options: ServerOptions = {}) {
     const shutdown = () => shutdownPromise ??= (async () => {
         draining = true;
         clientRuntime?.closeSockets();
+        if('closeSupportSockets' in business) business.closeSupportSockets();
         await drain(server);
         await closeRuntime();
     })();
@@ -115,6 +116,7 @@ export function createXinyuzhouServer(options: ServerOptions = {}) {
             socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
             return;
         }
+        if(path==='/admin/v1/product/tickets/events/ws' && 'upgradeSupport' in business) {business.upgradeSupport(req,socket,head);return;}
         if (path === '/api/v1/ws') {
             clientRuntime?.upgrade(req, socket, head);
             return;

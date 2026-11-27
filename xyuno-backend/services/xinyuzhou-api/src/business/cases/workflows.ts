@@ -16,7 +16,7 @@ import { digest } from './service.js';
 type Principal=Scope & {permissions?:unknown;capabilities?:unknown};
 import {selected} from '../product/operation-filters.js';
 
-export interface WorkflowRequest {actor:Principal;query:Pick<ProductQuery, 'limit'|'cursor'> & {domain?:string;queue?:string;source?:string;sort?:string;states?:string;conclusions?:string};body:unknown;key:unknown;path:string}
+export interface WorkflowRequest {actor:Principal;query:Pick<ProductQuery, 'limit'|'cursor'> & {domain?:string;queue?:string;source?:string;sort?:string;states?:string;conclusions?:string;tenant_id?:string};body:unknown;key:unknown;path:string}
 export interface WorkloadRequest {actor:Principal;query:{from?:string;to?:string;tenant?:string;source?:string}}
 const dayText=(d:Date)=>d.toISOString().slice(0,10);
 const shanghaiToday=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Shanghai'}).format(new Date());
@@ -159,7 +159,9 @@ export class WorkflowService {
         const source=enumValue(r.query.source||'',['','publication','generation','creator','report','support','credit_grant'],'source');
         const states = selected(r.query.states ?? 'all',['unconfigured','available','assigned','executing','unknown','failed','completed','superseded','insufficient'],'states');
         const conclusions = selected(r.query.conclusions ?? 'all',['undecided','approved','rejected','upheld','dismissed'],'conclusions');
-        const rows=await this.store.orders(scope(r.actor),manage(r.actor)?null:r.actor.id,domain,source,queue,r.actor.id,cursor,limit+1,order,states,conclusions);
+        const tenant=scope(r.actor), requestedTenant=text(r.query.tenant_id || '', 'tenant_id', 160);
+        requireValue(!tenant || !requestedTenant || tenant===requestedTenant, 'permission_denied', '只能查看本租户工单。', 'forbidden');
+        const rows=await this.store.orders(tenant || requestedTenant || null,manage(r.actor)?null:r.actor.id,domain,source,queue,r.actor.id,cursor,limit+1,order,states,conclusions);
         const page=sortedPage(rows,limit,order);
         return {...page,items:page.items.map(orderView),...permissions(r.actor)};
     }

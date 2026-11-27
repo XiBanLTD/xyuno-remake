@@ -35,6 +35,7 @@ export type FormSpec = {
   requireChange?: boolean;
   description?: string;
   destructive?: boolean;
+  conflictRequiresRefresh?: boolean;
 };
 // These writes store their result in the product-admin or invitation replay table.
 export function supportsReplay(method: string, path: string) {

@@ -1,6 +1,6 @@
 import type { WorkOrder } from '../../business/ports/workflows.js';
 import type { CreditOrder } from '../../business/product/account-credit-grant.js';
-import type { WorkflowService, ReviewerDirectory } from '../../business/cases/workflows.js';
+import type { WorkflowService, ReviewerDirectory, Dispatch } from '../../business/cases/workflows.js';
 import type { CaseService } from '../../business/cases/service.js';
 import type { AdminRequest } from '../router.js';
 import { BusinessError } from '../errors.js';
@@ -21,7 +21,7 @@ function approvedCredit(order:WorkOrder):CreditOrder {
 }
 
 export const isWorkflowPath=(p:string)=>/^\/admin\/v1\/product\/(workflows|work-orders)(?:\/|$)/.test(p);
-export function workflowAdmin(service:WorkflowService,cases:CaseService,peer:AdminPeer|undefined,input:AdminRequest,reviewers:ReviewerDirectory,caseArchiveToken?:string){
+export function workflowAdmin(service:WorkflowService,cases:CaseService,peer:AdminPeer|undefined,input:AdminRequest,reviewers:ReviewerDirectory,caseArchiveToken?:string,dispatch?:Dispatch){
     return legacyAsync(async()=>{
         if(input.method==='GET' && input.path.replace(/\/$/,'')==='/admin/v1/product/work-orders/summary')
             return service.summary(input.actor);
@@ -44,7 +44,7 @@ export function workflowAdmin(service:WorkflowService,cases:CaseService,peer:Adm
             sort: search.get('sort') ?? undefined, limit: search.get('limit') ?? undefined, cursor: search.get('cursor') ?? undefined,
             domain: search.get('domain') ?? undefined, queue: search.get('queue') ?? undefined,
             states: search.get('states') ?? undefined, conclusions: search.get('conclusions') ?? undefined,
-            source: search.get('source') ?? undefined,
+            source: search.get('source') ?? undefined, tenant_id: search.get('tenant_id') ?? undefined,
         };
         const request={actor:input.actor,query,body:input.body,key:input.requestId,path:input.path.replace(/\/$/,'')};
         if(kind==='workflows'){
@@ -53,7 +53,7 @@ export function workflowAdmin(service:WorkflowService,cases:CaseService,peer:Adm
         }else{
             if(input.method==='GET'&&!op) return id?service.detail(id,input.actor):service.orders(request);
             if(input.method==='POST'&&id&&['claim','assign','check','decide','reconcile'].includes(op)){
-                return service.changeOrder(request,id,op,{
+                return service.changeOrder(request,id,op,dispatch??{
                     async lookup(o){
                         if(o.domain==='credit_grant')
                             return forwardCreditOrder(peer,caseArchiveToken,input.actor,approvedCredit(o),'receipt',input.parentRequestId);

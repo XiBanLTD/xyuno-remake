@@ -28,6 +28,15 @@ export class PgAdminOperationsRepository implements M.AdminOperationsRepository 
     constructor(private readonly client: PoolClient, private readonly billingSchema: () => string) { this.statistics=new PgStatisticsRepository(client,billingSchema); }
     private query<T>(run: (orm: NodePgDatabase) => Promise<T>): Promise<T> { return withOrm(this.client, run); }
     private async run<T extends Record<string, unknown>>(query: SQL): Promise<QueryResult<T>> { return pgResult(await drizzle({ client: this.client }).execute<T>(query)) as QueryResult<T>; }
+    async supportEvents(tenant:string|null,after:number|null) {
+        const scope=sql`e.kind IN ('support_ticket_changed','support_reply') AND (${tenant}::text IS NULL OR a.tenant_id=${tenant})`;
+        const cursor=Number((await this.run<{cursor:string}>(sql`SELECT COALESCE(MAX(e.seq),0)::text cursor FROM product_events e JOIN accounts a ON a.id=e.account_id WHERE ${scope}`)).rows[0].cursor);
+        if(after===null) return {items:[],cursor,reset:false};
+        const rows=(await this.run<{seq:string;ticket_id:string}>(sql`SELECT e.seq::text seq,e.resource_id ticket_id FROM product_events e JOIN accounts a ON a.id=e.account_id WHERE ${scope} AND e.seq>${after} ORDER BY e.seq LIMIT 1001`)).rows;
+        const reset=after>cursor || rows.length>1000;
+        const items=reset?[]:rows.slice(0,100).map(row=>({...row,seq:Number(row.seq)}));
+        return {items,cursor:reset?cursor:items.at(-1)?.seq??after,reset};
+    }
     async lockGeneration(id:string,tenant:string|null) {
         return (await this.client.query<{id:string;account_id:string;status:string;product_status:string;has_output:boolean}>(
           `SELECT r.id,r.account_id,r.status,a.product_status,

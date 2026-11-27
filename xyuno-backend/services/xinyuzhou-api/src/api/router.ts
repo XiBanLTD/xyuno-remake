@@ -18,6 +18,7 @@ interface ApiRequest extends IncomingMessage {
     __dashboardAccount?: ApplicationAccount;
 }
 interface Actor {
+    access?:string;
     id: string;
     role: string;
     tenant_id?: string | null;
@@ -127,7 +128,8 @@ export function createAdminIngress(
     handle: (request: AdminRequest) => Promise<unknown>,
 ) {
     return async (req: IncomingMessage, url: URL, body: unknown, res: ServerResponse) => {
-        let actor = await authorization.administrator(req);
+        let actor = await authorization.scoped(req,url);
+        if(req.method==='GET' && url.pathname==='/admin/v1/product/session')return {principal:actor};
         if (/^\/admin\/v1\/product\/prompts(?:\/|$)/.test(url.pathname) && req.method !== 'GET') {
             const origin = req.headers.origin, host = req.headers.host, site = req.headers['sec-fetch-site'];
             requireValue((!site || site === 'same-origin') && (!origin || origin === 'https://' + host || origin === 'http://' + host),

@@ -3,6 +3,7 @@ import { useBillingRead } from "../billing-display";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { adminRequest, ApiError, str, type Row } from "../api";
+import { getActiveTarget, getTargetEpoch, type AdminTarget } from "../target";
 import { useAdmin } from "../session";
 
 export const sourceNames: Record<string, string> = { generation: "生成内容审核", publication: "作品发布审核", creator: "创作者申请", report: "举报处理", support: "客服工单审核", credit_grant: "积分发放申请" };
@@ -27,18 +28,22 @@ export function useResource(path: string) {
   return {page, error, refresh, replace, loading};
 }
 
-type Command = { path: string; body: Row; key: string };
+type Command = { path: string; body: Row; key: string; target: AdminTarget; epoch: number; token: string };
 export function useCommand(onSuccess: (result: Row) => void) {
   const { token } = useAdmin();
+  const origin = useRef({ target: getActiveTarget(), epoch: getTargetEpoch(), token }).current;
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<Command>();
   const [error, setError] = useState("");
   const active = useRef(false);
   async function run(command: Command) {
     if (active.current) return;
+    if (command.epoch !== getTargetEpoch() || command.target.id !== getActiveTarget().id || command.token !== token) {
+      setError("当前管理目标或会话已切换，请重新打开原工单后核实。"); return;
+    }
     active.current = true; setBusy(true); setError("");
     try {
-      const result = await adminRequest(token, command.path, "POST", command.body, command.key);
+      const result = await adminRequest(command.token, command.path, "POST", command.body, command.key, command.target);
       setPending(undefined); await onSuccess(result);
     } catch (cause) {
       const err = cause as ApiError;
@@ -49,7 +54,7 @@ export function useCommand(onSuccess: (result: Row) => void) {
     } finally { active.current = false; setBusy(false); }
   }
   return { busy, uncertain: !!pending, locked: busy || !!pending, error,
-    submit: (path: string, body: Row) => { if (!pending) void run({ path, body, key: crypto.randomUUID() }); },
+    submit: (path: string, body: Row) => { if (!pending) void run({ path, body, key: crypto.randomUUID(), ...origin }); },
     retry: () => { if (pending) void run(pending); } };
 }
 export function WriteFeedback({ command }: { command: ReturnType<typeof useCommand> }) {

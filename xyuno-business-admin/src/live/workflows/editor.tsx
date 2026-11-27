@@ -24,8 +24,8 @@ function toggle(values: string[], value: string) {
   return values.includes(value) ? values.filter(v => v !== value) : [...values, value];
 }
 
-function Editor({ item, actor, tenantDefault, preferredSource, canSuspend, close, saved }: {
-  item?: Row; actor: string; tenantDefault: string; preferredSource: string; canSuspend: boolean; close: () => void; saved: () => void;
+function Editor({ item, actor, tenantDefault, preferredSource, allowedSources, allowedReportActions, explicitTenant, canSuspend, close, saved }: {
+  item?: Row; actor: string; tenantDefault: string; preferredSource: string; allowedSources?: string[]; allowedReportActions?: string[]; explicitTenant?: boolean; canSuspend: boolean; close: () => void; saved: () => void;
 }) {
   const base = object(item?.draft), startSource = str(item?.source) || preferredSource || "generation";
   const [source, setSource] = useState(startSource);
@@ -50,12 +50,12 @@ function Editor({ item, actor, tenantDefault, preferredSource, canSuspend, close
       e.preventDefault();
       if (!config.name || !tenant.trim() || checks.some(c => !c.title.trim())) return;
       const path = item ? workflowPath + "/" + encodeURIComponent(str(item.id)) + "/draft" : workflowPath;
-      command.submit(path, item ? { revision: item.revision, config } : { ...(source === "credit_grant" ? {tenant_id:tenant} : {}), domain: ["report", "creator", "support", "credit_grant"].includes(source) ? source : "review", source, config });
+      command.submit(path, item ? { revision: item.revision, config } : { ...(source === "credit_grant" || explicitTenant ? {tenant_id:tenant} : {}), domain: ["report", "creator", "support", "credit_grant"].includes(source) ? source : "review", source, config });
     }}>
       <fieldset disabled={command.locked} className="grid gap-4 text-sm">
-        <label className="admin-form-field"><span className="font-medium">来源业务</span><span className="admin-form-control grid gap-1.5"><SelectControl className={selectClass} disabled={!!item || preferredSource === "credit_grant"} value={source} onValueChange={e => changeSource(e)}>
-          {Object.entries(sourceNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</SelectControl></span></label>
-        {source === "credit_grant" && tenant && <p>流程所属租户　{tenant}</p>}
+        <label className="admin-form-field"><span className="font-medium">来源业务</span><span className="admin-form-control grid gap-1.5"><SelectControl className={selectClass} disabled={!!item || preferredSource === "credit_grant" || allowedSources?.length === 1} value={source} onValueChange={e => changeSource(e)}>
+          {Object.entries(sourceNames).filter(([value]) => !allowedSources || allowedSources.includes(value)).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</SelectControl></span></label>
+        {(source === "credit_grant" || explicitTenant) && tenant && <p>流程所属租户　{tenant}</p>}
         {!tenant && <p role="alert" className="text-destructive">无法确定新流程的归属。请使用有明确归属的管理账号创建流程。</p>}
         <label className="admin-form-field"><span className="font-medium">流程名称</span><span className="admin-form-control grid gap-1.5"><Input required maxLength={80} value={name} onChange={e => setName(e.target.value)} /></span></label>
         <section className="grid gap-2 rounded-lg border p-3"><h3 className="font-semibold">审核人员</h3>
@@ -63,7 +63,7 @@ function Editor({ item, actor, tenantDefault, preferredSource, canSuspend, close
           <p className="text-xs text-muted-foreground">{reviewers.length === 1 ? "新工单将直接分配给此人。" : "选择多人后，由其中一人领取工单。"}</p></section>
         <CheckEditor checks={checks} set={setChecks} />
         <section className="grid gap-2 rounded-lg border p-3"><h3 className="font-semibold">{source === "report" ? "举报成立后的可选处置" : "审核通过后的动作"}</h3>
-          {source === "report" ? reportActions.map(a => <label key={a} className="flex items-center gap-2"><Checkbox  checked={actions.includes(a)}
+          {source === "report" ? (allowedReportActions || reportActions).map(a => <label key={a} className="flex items-center gap-2"><Checkbox  checked={actions.includes(a)}
             disabled={a.includes("suspend") && !canSuspend} onCheckedChange={() => setActions(toggle(actions, a))} />{actionNames[a]}</label>) : <p>{approve}</p>}
           <label className="admin-form-field mt-1"><span className="font-medium">快捷原因（每行一条）</span><span className="admin-form-control grid gap-1.5"><Textarea value={reasonText} onChange={e => setReasonText(e.target.value)} /></span></label></section>
         <section className="rounded-lg bg-muted/50 p-3"><h3 className="font-semibold">流程预览</h3>
@@ -109,7 +109,7 @@ function ConfigSummary({ item }: { item: Row }) {
   </div>;
 }
 
-export function WorkflowPage({ initialDomain = "", initialSource = "", creditTenant = "" }: { initialDomain?: string; initialSource?: string; creditTenant?: string }) {
+export function WorkflowPage({ initialDomain = "", initialSource = "", creditTenant = "", allowedSources, allowedReportActions, createTenant = "" }: { initialDomain?: string; initialSource?: string; creditTenant?: string; allowedSources?: string[]; allowedReportActions?: string[]; createTenant?: string }) {
   const [viewing, setViewing] = useState<Row>();
   const [scope, setScope] = useState(() => {
     if (Object.hasOwn(sourceNames, initialSource)) return "source:" + initialSource;
@@ -132,8 +132,8 @@ export function WorkflowPage({ initialDomain = "", initialSource = "", creditTen
     filters={<ListToolbar embedded refresh={refresh} loading={loading}>
       <FilterField label="本页流程分类">
         <SelectControl className={selectClass} value={scope} onValueChange={e => setScope(e)}><option value="">全部类型与来源</option>
-          <optgroup label="工单类型">{Object.entries(domainNames).map(([id, label]) => <option key={id} value={"domain:" + id}>{label}</option>)}</optgroup>
-          <optgroup label="业务来源">{Object.entries(sourceNames).map(([id, label]) => <option key={id} value={"source:" + id}>{label}</option>)}</optgroup>
+          <optgroup label="工单类型">{Object.entries(domainNames).filter(([id]) => !allowedSources || allowedSources.some(source => sourceMatchesDomain(source, id))).map(([id, label]) => <option key={id} value={"domain:" + id}>{label}</option>)}</optgroup>
+          <optgroup label="业务来源">{Object.entries(sourceNames).filter(([id]) => !allowedSources || allowedSources.includes(id)).map(([id, label]) => <option key={id} value={"source:" + id}>{label}</option>)}</optgroup>
         </SelectControl>
       </FilterField>
     </ListToolbar>}>
@@ -151,6 +151,6 @@ export function WorkflowPage({ initialDomain = "", initialSource = "", creditTen
       })}</div>}
     </ListPage>
     {viewing && <WorkflowDialog title="查看流程配置" onClose={() => setViewing(undefined)} wide><ConfigSummary item={viewing} /></WorkflowDialog>}
-    {editing && <Editor item={editing === "new" ? undefined : editing} actor={str(page?.actor_id)} preferredSource={selected === "credit_grant" ? selected : ""} tenantDefault={str(page?.actor_tenant_id || (selected === "credit_grant" && creditTenant) || page?.create_tenant_id)} canSuspend={page?.can_suspend === true} close={() => setEditing(undefined)} saved={saved} />}
+    {editing && <Editor allowedReportActions={allowedReportActions} explicitTenant={!!createTenant} allowedSources={allowedSources} item={editing === "new" ? undefined : editing} actor={str(page?.actor_id)} preferredSource={allowedSources?.length === 1 ? allowedSources[0] : allowedSources?.includes(selected) || selected === "credit_grant" ? selected : allowedSources?.[0] || ""} tenantDefault={createTenant || str(page?.actor_tenant_id || (selected === "credit_grant" && creditTenant) || page?.create_tenant_id)} canSuspend={page?.can_suspend === true} close={() => setEditing(undefined)} saved={saved} />}
     {change && <ChangeVersion {...change} close={() => setChange(undefined)} saved={saved} />}</>;
 }

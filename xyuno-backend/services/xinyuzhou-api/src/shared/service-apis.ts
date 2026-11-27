@@ -70,6 +70,7 @@ const toClient: Group = [
         ['tickets.list', '读取客服工单列表', ['GET'], admin('/tickets')],
         ['tickets.detail', '读取客服工单详情', ['GET'], admin('/tickets/:id')],
         ['tickets.messages', '回复客服工单', ['POST'], admin('/tickets/:id/messages')],
+        ['tickets.receipt', '核实客服普通回复回执', ['GET'], admin('/tickets/:id/receipt')],
         ['tickets.asset', '读取客服工单附件', ['GET'], admin('/tickets/:id/assets/:asset_id')],
         ['tickets.ensure-review', '为客服工单建立审核工单', ['POST'], admin('/tickets/:id/ensure-review')],
         ['tickets.decision', '提交客服工单决定', ['POST'], admin('/tickets/:id/decision')],

@@ -2,7 +2,8 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { accountsRequest } from "../admin-accounts-api";
-import { rows, str, type Row } from "../api";
+import { adminRequest, rows, str, type Row } from "../api";
+import { useAdminTarget } from "../target";
 import { useAdmin } from "../session";
 
 type Selection = { selected: string[]; set: (ids: string[]) => void; single?: boolean; actor: string; tenant: string };
@@ -13,6 +14,7 @@ function personLabel(person: Row) {
 }
 
 function DirectoryPicker({ selected, set, single, actor, tenant, token }: Selection & { token: string }) {
+  const target = useAdminTarget();
   const [input, setInput] = useState("");
   const [people, setPeople] = useState<Row[]>([]);
   const [labels, setLabels] = useState<Map<string, string>>(() => new Map());
@@ -27,7 +29,7 @@ function DirectoryPicker({ selected, set, single, actor, tenant, token }: Select
     const timer = setTimeout(async () => {
       try {
         const params = new URLSearchParams({ q: request.query, reviewer_tenant: tenant, status: "enabled", cursor: request.cursor, limit: "30" });
-        const page = await accountsRequest(token, "?" + params, undefined, controller.signal);
+        const page = target.version === "v0" ? await adminRequest(token, "product/reviewers?" + params, "GET", undefined, undefined, target) : await accountsRequest(token, "?" + params, undefined, controller.signal);
         if (controller.signal.aborted) return;
         const matches = rows(page.items).filter(person => !person.disabled &&
           (person.role === "superadmin" || !tenant || str(person.tenant_id || person.id) === tenant));
@@ -45,7 +47,7 @@ function DirectoryPicker({ selected, set, single, actor, tenant, token }: Select
       }
     }, request.cursor ? 0 : 150);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [token, tenant, request]);
+  }, [token, tenant, request, target]);
 
   function load(query: string, cursor: string) {
     setError(""); setBusy(true); setRequest({ query, cursor });

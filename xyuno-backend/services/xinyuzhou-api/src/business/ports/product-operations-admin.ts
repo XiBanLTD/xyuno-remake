@@ -6,6 +6,7 @@ export interface AdminActor {
     tenant_id?: string | null;
     permissions?: unknown;
     capabilities?: unknown;
+    access?: string;
 }
 export type AdminQuery = Readonly<Record<string, string | null>>;
 export type AdminResult = Record<string, unknown>;
@@ -182,6 +183,7 @@ export interface AdminUnitOfWork {
     fingerprint(input: unknown): string;
 }
 export interface AdminOperationsRepository {
+    supportEvents(tenant:string|null,after:number|null):Promise<{items:{seq:number;ticket_id:string}[];cursor:number;reset:boolean}>;
     statistics: import('./data-statistics.js').StatisticsRepository;
     lockGeneration(id:string,tenant:string|null):Promise<{id:string;account_id:string;status:string;product_status:string;has_output:boolean}|undefined>;
     decideGeneration(id:string,status:string,reason:string,actor:string):Promise<AdminId>;

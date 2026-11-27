@@ -346,7 +346,7 @@ test("Token 登录遇到 403 保留退出入口，退出结果未知时支持重
   expect(host.textContent).toContain("重新验证运营权限");
   expect(host.textContent).not.toContain("运营首页");
   await click("退出并切换账号");
-  expect(notification).toHaveBeenCalledWith("退出结果尚未确认，请重试退出。", { id: "business-session-recovery" });
+  await vi.waitFor(() => expect(notification).toHaveBeenCalledWith("退出结果尚未确认，请重试退出。", { id: "business-session-recovery" }));
   expect(host.textContent).not.toContain("重新验证运营权限");
   await click("退出并切换账号");
   expect(host.querySelector<HTMLInputElement>('[name="secret"]')?.value).toBe("");
@@ -623,10 +623,14 @@ test("all live routes render and account page navigation queries the server", as
   const timeOption = [...document.querySelectorAll('[aria-label="编辑列"] label')].find(el => el.textContent === "时间")!;
   await act(async () => timeOption.querySelector<HTMLButtonElement>('[role="checkbox"]')!.click());
   const headings = (name: string) => [...walletCard(name).querySelectorAll("th")].map(th => th.textContent);
+  expect(document.querySelector('[aria-label="编辑列"] [role="checkbox"]')).toBeTruthy();
   expect(headings("账号调用记录")).not.toContain("时间");
   expect(headings("账号积分流水")).toContain("时间");
   expect(calls).toHaveLength(requestsBeforeEditing);
   await click("恢复默认");
+  expect(headings("账号调用记录")).toContain("时间");
+  expect(headings("账号调用记录")).not.toContain("预留（积分）");
+  expect(calls).toHaveLength(requestsBeforeEditing);
   await walletPage("账号调用记录", "编辑列");
   await walletPage("账号调用记录", "下一页");
   expect(walletCard("账号调用记录").querySelector("tbody td")?.textContent).toBe("11");
@@ -910,7 +914,7 @@ test("已下架作品保留禁用的下架操作，点击不会打开写入表�
   expect(request).toHaveBeenCalledTimes(calls);
 });
 
-test("历史客服单直接进入审核，响应丢失或回执不完整时复用同一请求；对话只读", async () => {
+test("客服单默认打开会话，显式关联审核保留同请求核实与历史附件", async () => {
   const ticket = { id: "ticket-1", subject: "退款进度", status: "open", can_create_work_order: true, messages: [
     { id: "msg-1", author_role: "user", text: "请核对该订单", attachments: ["asset-1"] },
   ] };
@@ -952,9 +956,9 @@ test("历史客服单直接进入审核，响应丢失或回执不完整时复�
   expect(router.state.location.pathname).toBe("/");
   await act(async () => router.navigate({ to: "/$module", params: { module: "tickets" }, search: {} })); await tick();
   const list = [...host.querySelectorAll("tbody tr")];
-  expect(list[1].textContent).not.toContain("处理审核工单");
+  expect(list[1].textContent).not.toContain("关联审核工单");
   expect(list[1].querySelector("a")).toBeNull();
-  const completed = [...list[2].querySelectorAll("a")].find(a => a.textContent === "处理审核工单")!;
+  const completed = [...list[2].querySelectorAll("a")].find(a => a.textContent === "关联审核工单")!;
   await act(async () => completed.click()); await tick();
   expect(router.state.location.search).toMatchObject({ source: "support", record: "closed-review" });
   const history = host.querySelector('section[aria-label="工单详情"]')!;
@@ -962,21 +966,22 @@ test("历史客服单直接进入审核，响应丢失或回执不完整时复�
   expect(history.textContent).not.toContain("提交审核决定");
   expect(history.querySelector("details")?.open).toBe(true);
   await act(async () => router.navigate({ to: "/$module", params: { module: "tickets" }, search: {} })); await tick();
-  await click("查看对话"); await tick();
+  await click("退款进度"); await tick();
   const dialog = document.querySelector('[role="dialog"]')!;
   expect(dialog.textContent).toContain("请核对该订单");
-  expect(dialog.textContent).not.toMatch(/回复工单|转审核工单/);
+  expect(dialog.textContent).toContain("回复用户");
+  expect(dialog.querySelector("textarea")).not.toBeNull();
   await click("查看附件");
   expect(dialog.querySelector('img[alt="工单附件"]')?.getAttribute("src")).toBe("/fixture/asset-1.png");
   await click("取消"); await tick();
   expect(posts).toHaveLength(0);
-  await click("处理审核工单");
+  await click("关联审核工单");
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   for (const _receipt of incompleteReceipts) {
     await click("核实同一请求"); await tick();
     expect(router.state.location.pathname).toBe("/tickets");
     expect(document.querySelector('[role="alert"]')?.textContent).toContain("回执不完整");
-    const start = [...host.querySelectorAll("button")].find(b => b.textContent === "处理审核工单");
+    const start = [...host.querySelectorAll("button")].find(b => b.textContent === "关联审核工单");
     expect(start?.disabled).toBe(true);
   }
   await click("核实同一请求"); await tick();
@@ -1286,7 +1291,7 @@ test("推流作品支持本页全选，刷新清空选择并应用最新写权�
   expect(boost().disabled).toBe(true);
 });
 
-test("自定义看板范围按北京时间自然日最多 90 天，超出时提示且不发请求", async () => {
+test("自定义看板范围按北京时间自然日最多 92 天，超出时提示且不发请求", async () => {
   const { createRootRoute, createRouter } = await import("@tanstack/react-router");
   const { Analytics } = await import("@/live/dashboard");
   const fetcher = vi.fn(async (_url: unknown) => Response.json({ range: "custom", kpis: {} }));
@@ -1301,13 +1306,13 @@ test("自定义看板范围按北京时间自然日最多 90 天，超出时提�
     await tick();
   };
   const dashboardCalls = () => fetcher.mock.calls.map(([url]) => String(url)).filter(url => url.includes("/dashboard"));
-  await open("2026-08-01", "2026-10-30");
-  expect(host.textContent).toContain("自定义时间范围最多 90 天");
+  await open("2026-08-01", "2026-11-01");
+  expect(host.textContent).toContain("自定义时间范围最多 92 天");
   expect(dashboardCalls()).toEqual([]);
-  await open("2026-08-01", "2026-10-29");
-  expect(host.textContent).not.toContain("自定义时间范围最多 90 天");
+  await open("2026-08-01", "2026-10-31");
+  expect(host.textContent).not.toContain("自定义时间范围最多 92 天");
   expect(host.textContent).toContain("按北京时间自然日统计");
-  expect(dashboardCalls().some(url => url.includes("from=2026-08-01") && url.includes("to=2026-10-29"))).toBe(true);
+  expect(dashboardCalls().some(url => url.includes("from=2026-08-01") && url.includes("to=2026-10-31"))).toBe(true);
   // Older links that carry instants open on their Shanghai dates.
   await open("2026-07-31T16:00:00.000Z", "2026-08-01T15:59:59.000Z");
   expect(dashboardCalls().some(url => url.includes("from=2026-08-01") && url.includes("to=2026-08-01"))).toBe(true);
@@ -1658,6 +1663,11 @@ test("已发布作品大小按服务端字节数排序，分级多选保留排�
   const app=createRouter({routeTree:createRootRoute({validateSearch:s=>s,component:()=> <OperationsPage module="publications"/>}),
     history:createMemoryHistory({initialEntries:["/"]})});
   await act(async()=>root.render(<RouterProvider router={app}/>)); await tick();
+  expect([...host.querySelectorAll("th")].some(el=>el.textContent?.includes("附件大小"))).toBe(false);
+  await act(async()=>host.querySelector<HTMLButtonElement>('button[aria-label="编辑列"]')!.click());
+  const assetColumn = [...document.querySelectorAll('[aria-label="编辑列"] label')].find(el=>el.textContent === "附件大小")!;
+  await act(async()=>assetColumn.querySelector<HTMLButtonElement>('[role="checkbox"]')!.click());
+  await act(async()=>host.querySelector<HTMLButtonElement>('button[aria-label="编辑列"]')!.click());
   const header=[...host.querySelectorAll("th")].find(el=>el.textContent?.includes("附件大小"));
   await act(async()=>header!.querySelector("button")!.click()); await tick();
   expect(requests.at(-1)?.get("sort")).toBe("referenced_asset_bytes:asc");
@@ -1749,6 +1759,11 @@ test("调用账单按用户显示名排序，搜索和筛选从首页查询并�
     expect(requests.at(-1)?.get("sort")).toBe(key + ":asc");
   }
   const heading = (label: string) => [...host.querySelectorAll("th")].find(th => th.textContent === label);
+  expect(heading("预留")).toBeUndefined();
+  await act(async()=>host.querySelector<HTMLButtonElement>('button[aria-label="编辑列"]')!.click());
+  const reservedColumn = [...document.querySelectorAll('[aria-label="编辑列"] label')].find(el=>el.textContent === "预留")!;
+  await act(async()=>reservedColumn.querySelector<HTMLButtonElement>('[role="checkbox"]')!.click());
+  await act(async()=>host.querySelector<HTMLButtonElement>('button[aria-label="编辑列"]')!.click());
   expect(heading("预留")).toBeTruthy();
   expect(heading("输入")).toBeUndefined();
   await click("Token"); await tick();
@@ -1796,19 +1811,24 @@ test("调用账单按用户显示名排序，搜索和筛选从首页查询并�
 });
 
 test("绑定手机号畸形发码结果保留原请求，429按服务端冷却等待", async () => {
-  const sent: Record<string,unknown>[]=[];
-  vi.stubGlobal('fetch',vi.fn(async (_url:string,init:RequestInit) => {
-    sent.push(JSON.parse(String(init.body)));
-    if(sent.length===1)return Response.json({retry_after:60});
-    return Response.json({error:{message:'频控'}},{status:429,headers:{'Retry-After':'23'}});
-  }));
-  const close=vi.fn();
-  await act(async () => root.render(<BindPhone token="ams-test" user={{id:'dealer',revision:2}} close={close} saved={vi.fn()}/>));
-  await fillBoundInput('input[type=tel]','13900000000');await click('获取验证码');
-  await click('取消');expect(close).not.toHaveBeenCalled();
-  await click('核实同一发送请求');expect(sent[1]).toEqual(sent[0]);
-  expect(document.body.textContent).toContain('23 秒后重发');
-  expect([...document.querySelectorAll('button')].find(b=>b.textContent==='23 秒后重发')!.disabled).toBe(true);
+  // Crossing a millisecond between deadline and display updates must not add a second.
+  let clock = Date.now();
+  const now = vi.spyOn(Date, "now").mockImplementation(() => clock++);
+  try {
+    const sent: Record<string,unknown>[]=[];
+    vi.stubGlobal('fetch',vi.fn(async (_url:string,init:RequestInit) => {
+      sent.push(JSON.parse(String(init.body)));
+      if(sent.length===1)return Response.json({retry_after:60});
+      return Response.json({error:{message:'频控'}},{status:429,headers:{'Retry-After':'23'}});
+    }));
+    const close=vi.fn();
+    await act(async () => root.render(<BindPhone token="ams-test" user={{id:'dealer',revision:2}} close={close} saved={vi.fn()}/>));
+    await fillBoundInput('input[type=tel]','13900000000');await click('获取验证码');
+    await click('取消');expect(close).not.toHaveBeenCalled();
+    await click('核实同一发送请求');expect(sent[1]).toEqual(sent[0]);
+    expect(document.body.textContent).toContain('23 秒后重发');
+    expect([...document.querySelectorAll('button')].find(b=>b.textContent==='23 秒后重发')!.disabled).toBe(true);
+  } finally { now.mockRestore(); }
 });
 
 test("绑定手机号会话超过五分钟时在原流程重新认证并保留验证码", async () => {

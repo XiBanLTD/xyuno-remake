@@ -61,6 +61,9 @@ export class PgOperationsRepository implements OperationsRepository {
     markPendingPublication(values: [
         id: unknown
     ]) { return this.query(async orm => orm.update(tables.sharedWorks).set({ moderation_status: sql`'pending'` }).where(sql`${tables.sharedWorks.id}=${sql.param(values[0])}`).execute()); }
+    creatorReviewDirectory(values: [accountId: string, cursor: string, limit: number]) {
+        return this.query(async orm => rowsResult(await orm.select({id:tables.productReviews.id,account_id:tables.productReviews.account_id,work_id:tables.productReviews.work_id,publication_id:tables.productReviews.publication_id,source_revision:tables.productReviews.source_revision,requested_visibility:tables.productReviews.requested_visibility,status:tables.productReviews.status,reason:tables.productReviews.reason,created_at:tables.productReviews.created_at,decided_at:tables.productReviews.decided_at}).from(tables.productReviews).where(sql`${tables.productReviews.account_id}=${values[0]} AND ${tables.productReviews.id}>${values[1]}`).orderBy(asc(tables.productReviews.id)).limit(values[2])));
+    }
     creatorReviews(values: [
         accountId: string,
         cursor: string,
