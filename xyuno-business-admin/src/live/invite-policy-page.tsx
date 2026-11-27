@@ -1,3 +1,4 @@
+import { useTableColumns } from "@/lib/table-columns";
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { useBillingRead } from "./billing-display";
 import { Badge as StatusBadge } from "@/components/shared/ui";
@@ -12,7 +13,7 @@ import { ActionDialog, display } from "./components";
 import { formSpec, type FormSpec } from "./forms";
 import { inviteRuleName } from "./invite-content";
 import { ListPagination, useListPaging } from "./list-pagination";
-import { DataTable, ListPage, type TableSort, useTableColumns } from "@xinyuzhou/admin-ui";
+import { DataTable, ListPage, type TableSort } from "@xinyuzhou/admin-ui";
 import { ListToolbar } from "./list-toolbar";
 
 
@@ -63,7 +64,7 @@ function PolicyCodes({ tenant, close }: { tenant: string; close: () => void }) {
   ]);
   return <GuardedDialog wide title={inviteRuleName(tenant) + "的邀请码"} onClose={close}>
     {page.error && <RecordState page={page} empty="" />}
-    {(page.data || !page.error) && <DataTable empty={<RecordState page={page} empty="此规则下暂无邀请码" />} sorting={page.sorting} rows={page.items} rowOffset={page.rowOffset}
+    {(page.data || !page.error) && <DataTable columnEditor={prefs.editor} empty={<RecordState page={page} empty="此规则下暂无邀请码" />} sorting={page.sorting} rows={page.items} rowOffset={page.rowOffset}
       rowKey={row=>str(row.id)} columns={prefs.visibleColumns} sizing={prefs.sizing} />}
     {page.pagination}
   </GuardedDialog>;
@@ -104,14 +105,14 @@ export function InvitePolicyPage({ tenant }: { tenant: string }) {
         <Button variant="outline" asChild><Link to="/$module" params={{ module: "registration-invites" }} search={{}}>管理内测邀请码</Link></Button>
         <Button disabled={!page.data || Boolean(hasOwnRule)} onClick={() => setEditor(formSpec("invite-policy", "新建", { managed_tenant: managed, tenant_id: tenant }))}>创建规则</Button>
       </>}
-      filters={<ListToolbar columnEditor={columnPrefs.editor} embedded refresh={page.refresh} loading={page.loading}>
+      filters={<ListToolbar embedded refresh={page.refresh} loading={page.loading}>
         {tenant && <div className="flex items-center gap-3 text-sm">查看范围：{inviteRuleName(tenant)}
           <Link to="/$module" params={{ module: "invite-policy" }} search={{}} className="underline">返回规则列表</Link>
         </div>}
       </ListToolbar>}
       pagination={page.pagination}>
       {page.items.length > 0 && page.error && <RecordState page={page} empty="" />}
-      <DataTable sorting={page.sorting} rowOffset={page.rowOffset} rows={page.items} rowKey={rule => str(rule.tenant_id)}
+      <DataTable columnEditor={columnPrefs.editor} sorting={page.sorting} rowOffset={page.rowOffset} rows={page.items} rowKey={rule => str(rule.tenant_id)}
         rowProps={rule => ({ className: "cursor-pointer", onClick: () => setCodes(str(rule.tenant_id)) })}
         loading={!page.data && page.loading && <RecordState page={page} empty="暂无邀请规则" />}
         empty={<RecordState page={page} empty="暂无邀请规则" />}

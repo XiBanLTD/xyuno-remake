@@ -1,8 +1,9 @@
+import { useTableColumns } from "@/lib/table-columns";
 import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { ListPagination } from "@/components/shared/list-pagination";
 import { ListToolbar } from "@/components/shared/list-layout";
-import { defaultTablePageSize, ListPage, DataTable, useTableColumns, type DataColumn, type TableSort } from "@xinyuzhou/admin-ui";
+import { defaultTablePageSize, ListPage, DataTable, type DataColumn, type TableSort } from "@xinyuzhou/admin-ui";
 import { useEffect, useState } from "react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useSession } from "@/api/session";
@@ -123,7 +124,7 @@ export function AuditPage() {
   return (
     <>
       <ListPage description="按发生时间查询 · 北京时间"
-        filters={<ListToolbar editor={columnPrefs.editor} refresh={
+        filters={<ListToolbar refresh={
           <Button
             disabled={busy || preview}
             variant="outline"
@@ -183,7 +184,7 @@ export function AuditPage() {
         {!data && <p className="text-sm text-muted-foreground" aria-live="polite">
           {busy ? <DeferredLoading>正在读取…</DeferredLoading> : preview ? "登录后查看审计记录" : "尚未读取"}
         </p>}
-        <DataTable sorting={{ value:sort,onChange: next => {setCursors([""]);setIndex(0);setSort(next);} }} columns={columnPrefs.visibleColumns} sizing={columnPrefs.sizing} rowOffset={index * pageSize} rows={data?.items ?? []} rowKey={row => String(row.id)}
+        <DataTable columnEditor={columnPrefs.editor} sorting={{ value:sort,onChange: next => {setCursors([""]);setIndex(0);setSort(next);} }} columns={columnPrefs.visibleColumns} sizing={columnPrefs.sizing} rowOffset={index * pageSize} rows={data?.items ?? []} rowKey={row => String(row.id)}
           empty={!busy && data?.total === 0 && <p className="p-6 text-sm text-muted-foreground">所选日期和筛选条件下没有记录。</p>} />
       </ListPage>
       {detail && (

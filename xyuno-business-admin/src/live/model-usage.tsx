@@ -1,8 +1,9 @@
+import { useTableColumns } from "@/lib/table-columns";
 import { Checkbox } from '@/components/ui/checkbox'
 import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { TableText } from "@/components/ui/table";
-import { ProviderIcon, FilterField, DataTable, ListPage, useTableColumns, type DataColumn } from "@xinyuzhou/admin-ui";
+import { ProviderIcon, FilterField, DataTable, ListPage, type DataColumn } from "@xinyuzhou/admin-ui";
 import { ListPagination, useUrlListPaging } from "./list-pagination";
 import { useLocalListPaging } from "./local-list-paging";
 import { MetricHelp } from "./metric-help";
@@ -269,7 +270,7 @@ function BillingRequests() {
     <section className="grid min-w-0 gap-5">
       <ListPage description="按请求核对积分结算和 Token 用量。"
         tabs={<BillingTabs wallet={false} />}
-        filters={<div className="grid gap-3"><ListToolbar embedded columnEditor={prefs.editor} refresh={refresh} loading={loading}>
+        filters={<div className="grid gap-3"><ListToolbar embedded refresh={refresh} loading={loading}>
           <BillingRequestFilters query={effectiveQuery} apply={setQuery} />
         </ListToolbar>
           <div role="group" aria-label="账单指标" className="inline-flex w-fit rounded-lg bg-muted p-0.5">
@@ -291,7 +292,7 @@ function BillingRequests() {
             {error}
           </p>
         )}
-        <DataTable empty={!loading && !error && <ListEmpty title="暂无符合条件的调用账单" />} sorting={{value:apiSort(query.sort,requestSort),onChange:next=>setQuery({sort:sortParam(next,requestSort),cursor:undefined})}} columns={prefs.visibleColumns} sizing={prefs.sizing} rowOffset={paging.page === undefined ? undefined : (paging.page - 1) * paging.pageSize} rows={rows(data?.items)} rowKey={row => str(row.id)} />
+        <DataTable columnEditor={prefs.editor} empty={!loading && !error && <ListEmpty title="暂无符合条件的调用账单" />} sorting={{value:apiSort(query.sort,requestSort),onChange:next=>setQuery({sort:sortParam(next,requestSort),cursor:undefined})}} columns={prefs.visibleColumns} sizing={prefs.sizing} rowOffset={paging.page === undefined ? undefined : (paging.page - 1) * paging.pageSize} rows={rows(data?.items)} rowKey={row => str(row.id)} />
       </ListPage>
     </section>
   );

@@ -5,26 +5,26 @@ import { useColumnWidths } from "./column-widths";
 import { Columns3 } from "./icons/columns-3";
 import type { DataColumn } from "./data-table";
 
-type Preferences = { key: string; hidden: string[]; message?: string };
+type Preferences = { key: string; hidden?: string[]; message?: string };
 
 function readPreferences(key: string): Preferences {
   let saved: string | null;
   try {
     saved = window.localStorage.getItem(key);
   } catch {
-    return { key, hidden: [], message: "无法读取浏览器中的列设置，当前使用默认列。" };
+    return { key, message: "无法读取浏览器中的列设置，当前使用默认列。" };
   }
-  if (saved === null) return { key, hidden: [] };
+  if (saved === null) return { key };
   try {
     const hidden: unknown = JSON.parse(saved);
     if (Array.isArray(hidden) && hidden.every(id => typeof id === "string")) return { key, hidden };
   } catch {
     // An invalid JSON value and an obsolete data format both use the default columns.
   }
-  return { key, hidden: [], message: "保存的列设置格式无效，当前使用默认列。" };
+  return { key, message: "保存的列设置格式无效，当前使用默认列。" };
 }
 
-export function useTableColumns<T>(app: "business" | "service", tableId: string, columns: readonly DataColumn<T>[]) {
+export function useTableColumns<T>(app: "business" | "service", tableId: string, columns: readonly DataColumn<T>[], defaults: { hidden?: readonly string[] } = {}) {
   const sizing = useColumnWidths(`xyuno:${app}:table-widths:v1:${tableId}`);
   const key = `xyuno:${app}:table-columns:v1:${tableId}`;
   const [saved, setSaved] = useState(() => readPreferences(key));
@@ -32,14 +32,14 @@ export function useTableColumns<T>(app: "business" | "service", tableId: string,
   if (saved.key !== key) setSaved(current);
 
   const editable = columns.filter(column => !column.fixed);
-  const hidden = new Set(editable.filter(column => current.hidden.includes(column.id)).map(column => column.id));
+  const hidden = new Set(editable.filter(column => (current.hidden ?? defaults.hidden ?? []).includes(column.id)).map(column => column.id));
   if (editable.length && hidden.size === editable.length) hidden.delete(editable[0].id);
   const visibleColumns = columns.filter(column => !hidden.has(column.id));
 
-  function save(next: string[]) {
+  function save(next: string[] | undefined) {
     let message: string | undefined;
     try {
-      if (next.length) window.localStorage.setItem(key, JSON.stringify(next));
+      if (next !== undefined) window.localStorage.setItem(key, JSON.stringify(next));
       else window.localStorage.removeItem(key);
     } catch {
       message = "浏览器未能保存列设置，本次修改仅在当前页面生效。";
@@ -54,9 +54,9 @@ export function useTableColumns<T>(app: "business" | "service", tableId: string,
     </Popover.Trigger>
     <Popover.Portal>
       <Popover.Content aria-label="编辑列" align="end" sideOffset={5}
-        className="z-50 grid w-56 max-w-[calc(100vw-2rem)] gap-2 rounded-lg border bg-popover p-3 text-sm text-popover-foreground shadow-md">
+        className="z-50 flex max-h-[var(--radix-popover-content-available-height)] w-56 max-w-[calc(100vw-2rem)] flex-col gap-2 rounded-lg border bg-popover p-3 text-sm text-popover-foreground shadow-md">
         <p className="font-medium">显示的列</p>
-        <div className="max-h-[min(45vh,20rem)] overflow-y-auto">
+        <div className="min-h-0 max-h-[min(45vh,20rem)] overflow-y-auto">
           {columns.map(column => <label key={column.id} className="flex items-center gap-2 rounded px-1 py-1.5 has-disabled:text-muted-foreground">
             <Checkbox className="size-4 accent-primary" checked={!hidden.has(column.id)}
               disabled={column.fixed || (!hidden.has(column.id) && editable.length - hidden.size === 1)}
@@ -73,8 +73,8 @@ export function useTableColumns<T>(app: "business" | "service", tableId: string,
         <button type="button" disabled={!sizing.widths.size && !sizing.message} className="justify-self-start rounded px-1 py-1 text-sm text-primary hover:underline disabled:text-muted-foreground disabled:no-underline"
           onClick={sizing.reset}>恢复默认列宽</button>
         {current.message && <p role="status" className="text-xs text-destructive">{current.message}</p>}
-        <button type="button" disabled={!current.hidden.length && !current.message} className="justify-self-start rounded px-1 py-1 text-sm text-primary hover:underline disabled:text-muted-foreground disabled:no-underline"
-          onClick={() => save([])}>恢复默认</button>
+        <button type="button" disabled={current.hidden === undefined && !current.message} className="justify-self-start rounded px-1 py-1 text-sm text-primary hover:underline disabled:text-muted-foreground disabled:no-underline"
+          onClick={() => save(undefined)}>恢复默认</button>
       </Popover.Content>
     </Popover.Portal>
   </Popover.Root>;

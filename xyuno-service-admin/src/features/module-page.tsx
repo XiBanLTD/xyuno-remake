@@ -1,3 +1,4 @@
+import { useTableColumns } from "@/lib/table-columns";
 import { SelectControl } from '@xinyuzhou/admin-ui'
 import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
 import { ListPagination } from '@/components/shared/list-pagination'
@@ -16,7 +17,7 @@ import {Input} from '@/components/ui/input'
 import {StatusBadge} from '@/components/shared/status-badge'
 import { ListToolbar } from "@/components/shared/list-layout";
 import { ListLoading, ListState } from "@/components/shared/list-state";
-import { defaultTablePageSize, FilterField, ProviderIcon, ListPage, ListPageHeader, DataTable, useTableColumns, listTable, type DataColumn, type TableSort } from "@xinyuzhou/admin-ui";
+import { defaultTablePageSize, FilterField, ProviderIcon, ListPage, ListPageHeader, DataTable, listTable, type DataColumn, type TableSort } from "@xinyuzhou/admin-ui";
 import {RightDrawer} from '@/components/shared/right-drawer'
 import {AccessDialog} from './access-dialog'
 const recordOrder = new Intl.Collator('zh-CN', { numeric: true })
@@ -219,7 +220,7 @@ export function ModulePage({module:m}:{module:Module}){
  {auditDay&&<div className="text-sm">{auditDay} · 北京时间 <Button size="sm" variant="link" onClick={()=>{setAuditDay('');setPage(0)}}>查看全部日期</Button></div>}
  {attention&&<div className="text-sm">仅显示工作台待处理记录 <Button size="sm" variant="link" onClick={()=>{setAttention(false);setPage(0)}}>查看全部</Button></div>}
  {m.note&&!['voices','upstream'].includes(m.id)&&<div className="rounded-lg border bg-muted/30 px-4 py-3 text-sm leading-6 text-muted-foreground">{m.note}</div>}
- <ListToolbar refresh={refreshButton} editor={columns.length > 0 && columnPrefs.editor}>
+ <ListToolbar refresh={refreshButton}>
  {m.id==='actions'&&<form className="flex min-w-0 flex-wrap items-center gap-2" onSubmit={e=>{e.preventDefault();setServerFilter(filterDraft);setPage(0)}}><Input aria-label="动作或能力" placeholder="动作或能力，例如 conversation.turn" value={filterDraft} onChange={e=>setFilterDraft(e.target.value)} className="h-8 w-64 min-w-0 max-w-full"/><Button size="sm" variant="outline" disabled={preview}>查询</Button></form>}
  {m.id==='devices'&&<FilterField label="所属应用"><SelectControl className={selectClass} value={appFilter} onValueChange={e=>{setAppFilter(e);setPage(0)}}><option value="">全部应用</option>{appFilter && data && !((data.applications??[]) as RecordValue[]).some(a=>String(a.id)===appFilter) && <option value={appFilter}>该应用不在当前可见范围</option>}{((data?.applications??[]) as RecordValue[]).map(a=><option key={String(a.id)} value={String(a.id)}>{display(a.name)}</option>)}</SelectControl></FilterField>}
  {m.id==='supplier-costs'&&<DatePicker label="成本账期（北京时间）" value={costDay} required onChange={date=>{setCostDay(date);setPage(0)}} />}
@@ -238,11 +239,11 @@ export function ModulePage({module:m}:{module:Module}){
    onPageSize={size => { setPageSize(size); setPage(0) }}
    previous={() => setPage(currentPage - 1)} next={() => setPage(currentPage + 1)} />}>
    {error && data && <p role="alert">{error.message}</p>}
-   {tableState ? <div className={listTable}>{tableState}</div> :
-     <DataTable loading={loading && !data && <ListLoading label="正在读取管理服务…" />} sorting={{ value: sort, onChange: next => {
+   {!columns.length && tableState ? <div className={listTable}>{tableState}</div> :
+     <DataTable columnEditor={columnPrefs.editor} empty={tableState} loading={loading && !data && <ListLoading label="正在读取管理服务…" />} sorting={{ value: sort, onChange: next => {
        setSort(next)
        setPage(0)
-     } }} columns={columnPrefs.visibleColumns} sizing={columnPrefs.sizing} rowOffset={currentPage * pageSize} rows={visible} rowKey={(row,index) => display(row.id ?? row.code ?? row.sn ?? index)} />}
+     } }} columns={columnPrefs.visibleColumns} sizing={columnPrefs.sizing} rowOffset={currentPage * pageSize} rows={tableState ? [] : visible} rowKey={(row,index) => display(row.id ?? row.code ?? row.sn ?? index)} />}
  </ListPage>
  {activity&&<ActivityDetail {...activity} onClose={()=>setActivity(null)}/>}
  {detail&&<RightDrawer open={detailOpen} title={m.title+" · 记录详情"} description="仅展示脱敏数据；密钥须通过专用查看操作获取。" onClose={()=>setDetailOpen(false)}><dl className="dialog-fields">{Object.entries(redact(detail) as RecordValue).map(([k,v])=><div key={k} ><dt className="break-words text-sm text-muted-foreground">{m.columns.find(([key])=>key===k)?.[1]??k}</dt><dd className="break-all whitespace-pre-wrap text-sm">{display(v)}</dd></div>)}</dl></RightDrawer>}

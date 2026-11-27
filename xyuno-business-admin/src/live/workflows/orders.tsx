@@ -1,3 +1,4 @@
+import { useTableColumns } from "@/lib/table-columns";
 import { SelectControl } from '@xinyuzhou/admin-ui'
 import { credits } from "../billing-display";
 import { demoMode } from "@/demo/mode";
@@ -11,7 +12,7 @@ import { Badge } from "@/components/shared/ui";
 import { Button } from "@/components/ui/button";
 import { object, rows, str, type Row } from "../api";
 import { DataView } from "../components";
-import { FilterField, DataTable, ListPage, useTableColumns, type DataColumn, type TableSort } from "@xinyuzhou/admin-ui";
+import { FilterField, DataTable, ListPage, type DataColumn, type TableSort } from "@xinyuzhou/admin-ui";
 import { ListEmpty, ListPageHeader } from "../list-layout";
 import { ListToolbar } from "../list-toolbar";
 import { OrderChecklist, orderChecks, useCheckConfirmation } from "./checklist";
@@ -144,7 +145,7 @@ function WorkOrderList({ query, patch }: { query: Record<string, string>; patch:
         hasPrevious={paging.hasPrevious} onPrevious={paging.previous}
         hasNext={!!page.next_cursor} onNext={() => paging.next(str(page.next_cursor))}
         count={items.length} total={typeof page.total === "number" ? page.total : undefined} />}
-    filters={<ListToolbar embedded columnEditor={prefs.editor} refresh={refresh} loading={loading}>
+    filters={<ListToolbar embedded refresh={refresh} loading={loading}>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         {demoMode && <FilterField label="租户"><input aria-label="租户 ID" placeholder="全部租户" value={tenant} onChange={e=>patch({tenant_id:e.target.value || undefined})}/></FilterField>}
         <FilterField label="队列">
@@ -166,6 +167,6 @@ function WorkOrderList({ query, patch }: { query: Record<string, string>; patch:
     </ListToolbar>}>
     {page && error && <ReadFeedback error={error} refresh={refresh} />}
     {!page ? <ReadFeedback error={error} refresh={refresh} /> :
-      <DataTable sorting={{value:sort,onChange}} className="min-w-[48rem]" rows={items} empty={<ListEmpty title="当前队列没有工单" />} columns={prefs.visibleColumns} sizing={prefs.sizing} rowOffset={(paging.page - 1) * paging.pageSize} rowKey={row => str(row.id)} />}
+      <DataTable columnEditor={prefs.editor} sorting={{value:sort,onChange}} className="min-w-[48rem]" rows={items} empty={<ListEmpty title="当前队列没有工单" />} columns={prefs.visibleColumns} sizing={prefs.sizing} rowOffset={(paging.page - 1) * paging.pageSize} rowKey={row => str(row.id)} />}
   </ListPage>;
 }

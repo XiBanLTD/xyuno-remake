@@ -41,7 +41,7 @@ test("模型表头先排序再分页，切换方向回到首页，清除排序�
     await act(async () => sort.click());
     expect(models()).toEqual(initial);
     expect(host.querySelector("th[aria-sort]")).toBeNull();
-    expect(host.querySelector("th:last-child button")).toBeNull();
+    expect(host.querySelector("th:last-child button.admin-table-sort")).toBeNull();
   } finally {
     await act(async () => root.unmount());
   }

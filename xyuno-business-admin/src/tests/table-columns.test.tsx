@@ -217,3 +217,104 @@ test("最近活跃从首屏采用紧凑宽度，忽略该列旧宽度并保留�
   expect(dateColumn()).toBe("184px");
   expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({name:180,"last_active_at@176":184});
 });
+
+
+test("页面默认隐藏列与初始勾选同步，显式全选可保存，恢复默认按当前页配置", async () => {
+  function Defaults({ id = "default-one", hidden = ["state"] }: { id?: string; hidden?: string[] }) {
+    const prefs = useTableColumns("business", id, columns, { hidden });
+    return <>{prefs.editor}<DataTable columns={prefs.visibleColumns} sizing={prefs.sizing} rows={["甲"]} rowKey={r => r} rowOffset={0} /></>;
+  }
+  await act(async () => root.render(<Defaults />));
+  expect(headers()).toEqual(["序号", "名称", "操作"]);
+  expect(localStorage.getItem("xyuno:business:table-columns:v1:default-one")).toBeNull();
+  await click(button("编辑列"));
+  expect(checked(box("状态"))).toBe(false);
+  await click(box("状态"));
+  expect(headers()).toEqual(["序号", "名称", "状态说明", "操作"]);
+  expect(localStorage.getItem("xyuno:business:table-columns:v1:default-one")).toBe("[]");
+  await act(async () => root.render(<Defaults key="remount" />));
+  expect(headers()).toContain("状态说明");
+  await click(button("编辑列"));
+  await click(button("恢复默认"));
+  expect(headers()).toEqual(["序号", "名称", "操作"]);
+  expect(checked(box("状态"))).toBe(false);
+  expect(localStorage.getItem("xyuno:business:table-columns:v1:default-one")).toBeNull();
+  await act(async () => root.render(<Defaults id="default-two" hidden={["name"]} />));
+  expect(headers()).toEqual(["序号", "状态说明", "操作"]);
+});
+
+test("表头拖动和键盘仅调整临时列顺序，单元格同步，隐藏重显、排序与列宽独立", async () => {
+  const fields: DataColumn<string>[] = [
+    { id:"name", header:"名称", cell: row => row, sortable: true },
+    ...columns.slice(1),
+    {id:"extra",header:"时间",cell:()=>"今天"},
+  ];
+  let sort: TableSort = null;
+  function Ordered({ id = "reorder" }: { id?: string }) {
+    const prefs = useTableColumns("business", id, fields);
+    return <>{prefs.editor}<DataTable columns={prefs.visibleColumns} sizing={prefs.sizing}
+      rows={["甲"]} rowKey={r=>r} rowOffset={0} sorting={{value:sort,onChange:next=>{sort=next;}}} /></>;
+  }
+  const th = (text: string) => [...host.querySelectorAll("th")].find(el => el.textContent === text)!;
+  const keyboard = (el: HTMLElement, key: string) => act(async () => {
+    el.dispatchEvent(new KeyboardEvent("keydown", { key, altKey: true, bubbles: true }));
+  });
+  await act(async()=>root.render(<Ordered />));
+  expect(th("序号").draggable).toBe(false);
+  expect(th("操作").draggable).toBe(false);
+  const transfer = {effectAllowed:"",dropEffect:"",setData:vi.fn()};
+  const drag = (el:HTMLElement,type:string) => act(async()=> {
+    el.dispatchEvent(Object.assign(new Event(type,{bubbles:true,cancelable:true}),{dataTransfer:transfer}));
+  });
+  await drag(th("名称"),"dragstart");
+  await drag(th("状态说明"),"dragover");
+  await drag(th("状态说明"),"drop");
+  expect(headers()).toEqual(["序号","状态说明","名称","操作","时间"]);
+  expect([...host.querySelectorAll("td")].map(td=>td.textContent)).toEqual(["1","可用","甲","查看","今天"]);
+  await keyboard(th("名称"),"ArrowRight");
+  expect(headers()).toEqual(["序号","状态说明","时间","操作","名称"]);
+  await click(button("名称：升序排列"));
+  expect(sort).toEqual({columnId:"name",direction:"asc"});
+  await click(button("编辑列"));
+  await click(box("状态"));
+  expect(headers()).toEqual(["序号","时间","操作","名称"]);
+  await click(box("状态"));
+  expect(headers()).toEqual(["序号","状态说明","时间","操作","名称"]);
+  await click(button("恢复默认"));
+  expect(headers()).toEqual(["序号","状态说明","时间","操作","名称"]);
+  await act(async()=>root.render(<Ordered key="new-visit" />));
+  expect(headers()).toEqual(["序号","名称","状态说明","操作","时间"]);
+  expect(localStorage.getItem("xyuno:business:table-widths:v1:reorder")).toBeNull();
+  await keyboard(th("名称"),"ArrowRight");
+  await act(async()=>root.render(<Ordered id="other-table" />));
+  expect(headers()).toEqual(["序号","名称","状态说明","操作","时间"]);
+});
+
+
+test("列设置只在操作表头右侧显示，无操作列时使用最右表头且点击不触发行排序", async () => {
+  let sort: TableSort = null;
+  function HeaderEditor({ actions = true }: { actions?: boolean }) {
+    const fields: DataColumn<string>[] = [
+      {id:"name",header:"名称",sortable:true,cell:r=>r},
+      ...(actions ? [{id:"actions",header:"操作",fixed:true,cell:()=>"查看"}] : []),
+    ];
+    const prefs = useTableColumns("business", "header-editor", fields);
+    return <DataTable columnEditor={prefs.editor} columns={prefs.visibleColumns} sizing={prefs.sizing}
+      rows={["甲"]} rowKey={r=>r} rowOffset={0} sorting={{value:sort,onChange:next=>{sort=next;}}} />;
+  }
+  await act(async()=>root.render(<HeaderEditor />));
+  expect(host.querySelectorAll('[aria-label="编辑列"]')).toHaveLength(1);
+  const trigger=button("编辑列");
+  expect(trigger.closest("th")?.textContent).toBe("操作");
+  expect(trigger.closest("th")?.draggable).toBe(false);
+  await click(trigger);
+  expect(document.querySelector('[data-radix-popper-content-wrapper]')).not.toBeNull();
+  expect(sort).toBeNull();
+  await click(button("编辑列"));
+  await act(async()=>root.render(<HeaderEditor actions={false} />));
+  expect(button("编辑列").closest("th")).toBe(host.querySelector("th:last-child"));
+  const start = Object.assign(new Event("dragstart",{bubbles:true,cancelable:true}),{dataTransfer:{setData:vi.fn()}});
+  await act(async()=>{button("编辑列").dispatchEvent(start);});
+  expect(start.defaultPrevented).toBe(true);
+  expect(sort).toBeNull();
+});

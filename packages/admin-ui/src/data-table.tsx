@@ -38,7 +38,8 @@ function columnAlignment<T>(column: DataColumn<T>) {
   return alignClasses[column.align ?? (column.kind === "selection" ? "center" : "start")];
 }
 
-export function DataTable<T>({ columns, rows, rowKey, rowOffset, rowProps, className, loading, empty, sizing, sorting, showRowNumber = true, scrollWithinCard, tableLabel }: {
+export function DataTable<T>({ columns, rows, rowKey, rowOffset, rowProps, className, loading, empty, sizing, sorting, showRowNumber = true, scrollWithinCard, tableLabel, columnEditor }: {
+  columnEditor?: ReactNode;
   columns: readonly DataColumn<T>[];
   sizing: ColumnWidths;
   showRowNumber?: boolean;
@@ -61,11 +62,39 @@ export function DataTable<T>({ columns, rows, rowKey, rowOffset, rowProps, class
     cellClassName: "text-muted-foreground",
     cell: (_, index) => (rowOffset ?? 0) + index + 1,
   };
+  // Order is a page-local presentation preference, never saved with column widths.
+  const [columnOrder, setColumnOrder] = useState<{ key: string; ids: string[] }>({ key: sizing.key, ids: [] });
+  if (columnOrder.key !== sizing.key) setColumnOrder({ key: sizing.key, ids: [] });
+  const [movingColumn, setMovingColumn] = useState<string>();
+  const [orderMessage, setOrderMessage] = useState("");
+  const ids = columnOrder.key === sizing.key ? columnOrder.ids : [];
+  const movable = columns.filter(column => !column.fixed);
+  const sorted = [...movable].sort((a, b) => {
+    const left = ids.indexOf(a.id), right = ids.indexOf(b.id);
+    return (left < 0 ? ids.length + movable.indexOf(a) : left) - (right < 0 ? ids.length + movable.indexOf(b) : right);
+  });
+  let position = 0;
+  const arranged = columns.map(column => column.fixed ? column : sorted[position++]);
+  function moveColumn(source: string, target: string) {
+    if (source === target) return;
+    const next = ids.length ? [...ids] : movable.map(column => column.id);
+    // Include columns first seen after an asynchronous schema update.
+    for (const column of movable) if (!next.includes(column.id)) next.push(column.id);
+    const from = next.indexOf(source), to = next.indexOf(target);
+    if (from < 0 || to < 0) return;
+    next.splice(from, 1);
+    next.splice(to, 0, source);
+    setColumnOrder({ key: sizing.key, ids: next });
+    const label = columns.find(column => column.id === source)!;
+    setOrderMessage(`${label.label ?? label.header}列顺序已调整，仅在当前页面生效。`);
+  }
   const selection = columns.find(column => column.kind === "selection");
   const numberColumn = showRowNumber ? [rowNumber] : [];
   const ordered = selection
-    ? [selection, ...numberColumn, ...columns.filter(column => column !== selection)]
-    : [...numberColumn, ...columns];
+    ? [selection, ...numberColumn, ...arranged.filter(column => column !== selection)]
+    : [...numberColumn, ...arranged];
+  const actionsIndex = ordered.findIndex(column => ["actions", "action", "row-actions"].includes(column.id));
+  const editorIndex = actionsIndex < 0 ? ordered.length - 1 : actionsIndex;
   const table = useRef<HTMLTableElement>(null);
   const hasData = !loading && rows.length > 0;
   const [containerWidth, setContainerWidth] = useState<number>();
@@ -128,6 +157,7 @@ export function DataTable<T>({ columns, rows, rowKey, rowOffset, rowProps, class
   }, [layoutKey, measured, containerWidth, sizing.key, hasData]);
 
   return <div className={listTable}>
+    {orderMessage && <span className="sr-only" role="status" aria-live="polite">{orderMessage}</span>}
     <Table ref={table} scrollWithinCard={scrollWithinCard} aria-label={tableLabel} className={className} data-sized={widths ? true : undefined}
       style={widths ? { tableLayout: "fixed", minWidth: fillColumn ? "100%" : undefined, width: tableWidth } : undefined}>
       {colWidths && <colgroup>{colWidths.map((width, index) =>
@@ -141,13 +171,45 @@ export function DataTable<T>({ columns, rows, rowKey, rowOffset, rowProps, class
           const next = direction === "asc" ? "desc" : direction === "desc" ? null : "asc";
           const action = next === "asc" ? "升序排列" : next === "desc" ? "降序排列" : "恢复默认顺序";
           const sortLabel = (sorting?.scope === "page" ? "本页 · " : "") + label + "：" + action;
-          return <TableHead scope="col" key={column === rowNumber ? "row-number" : "column:" + column.id} className={["relative", column.headerClassName, columnAlignment(column)].join(" ")}
+          const reorderable = column !== rowNumber && !column.fixed && movable.length > 1;
+          return <TableHead
+            draggable={reorderable}
+            tabIndex={reorderable ? 0 : undefined}
+            title={reorderable ? "拖动调整列顺序；也可聚焦表头后按 Alt + 左右方向键。刷新后恢复。" : undefined}
+            aria-keyshortcuts={reorderable ? "Alt+ArrowLeft Alt+ArrowRight" : undefined}
+            data-column-movable={reorderable || undefined}
+            data-column-moving={movingColumn === column.id || undefined}
+            onDragStart={event => {
+              if (!reorderable || (event.target as HTMLElement).closest('[role="separator"], [data-column-editor]')) { event.preventDefault(); return; }
+              event.dataTransfer.effectAllowed = "move";
+              event.dataTransfer.setData("text/plain", column.id);
+              setMovingColumn(column.id);
+            }}
+            onDragOver={event => { if (reorderable && movingColumn) { event.preventDefault(); event.dataTransfer.dropEffect = "move"; } }}
+            onDrop={event => {
+              if (!reorderable || !movingColumn) return;
+              event.preventDefault();
+              moveColumn(movingColumn, column.id);
+              setMovingColumn(undefined);
+            }}
+            onDragEnd={() => setMovingColumn(undefined)}
+            onKeyDown={event => {
+              if (!reorderable || event.target !== event.currentTarget || !event.altKey || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+              event.preventDefault();
+              const at = sorted.findIndex(item => item.id === column.id);
+              const target = sorted[at + (event.key === "ArrowLeft" ? -1 : 1)];
+              if (target) moveColumn(column.id, target.id);
+            }}
+            scope="col" key={column === rowNumber ? "row-number" : "column:" + column.id} className={["relative", column.headerClassName, columnAlignment(column)].join(" ")}
             aria-sort={direction === "asc" ? "ascending" : direction === "desc" ? "descending" : undefined}
             style={widths && column === fillColumn ? { width: "auto" } : undefined}>
-            {column.filter ? <ColumnFilterButton label={label} filter={column.filter}>{column.header}</ColumnFilterButton> : sortable ? <button type="button" className="admin-table-sort" title={sortLabel} aria-label={sortLabel}
+            <div className={i === editorIndex && columnEditor ? "flex min-w-0 items-center justify-between gap-2" : undefined}>
+            <div className="min-w-0">{column.filter ? <ColumnFilterButton label={label} filter={column.filter}>{column.header}</ColumnFilterButton> : sortable ? <button type="button" className="admin-table-sort" title={sortLabel} aria-label={sortLabel}
               onClick={() => sorting.onChange(next ? { columnId: column.id, direction: next } : null)}>
               {column.header}<ChevronUpDown aria-hidden="true" />
-            </button> : column.header}{column.headerAccessory}
+            </button> : column.header}{column.headerAccessory}</div>
+            {i === editorIndex && columnEditor && <div data-column-editor draggable={false} onDragStart={event => { event.preventDefault(); event.stopPropagation(); }}>{columnEditor}</div>}
+            </div>
             {column !== rowNumber && column.kind !== "selection" &&
               <ColumnResizer key={layoutKey} label={label}
                 width={colWidths?.[i] ?? 48}

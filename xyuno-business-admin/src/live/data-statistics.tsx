@@ -1,3 +1,4 @@
+import { useTableColumns } from "@/lib/table-columns";
 import { SelectControl } from '@xinyuzhou/admin-ui'
 import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
@@ -9,7 +10,7 @@ import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { FilterField, DataTable, ListPage, useTableColumns, type DataColumn } from "@xinyuzhou/admin-ui";
+import { FilterField, DataTable, ListPage, type DataColumn } from "@xinyuzhou/admin-ui";
 import { object, rows, str, type Row } from "./api";
 import { channels, useBillingRead } from "./billing-display";
 import { display } from "./components";
@@ -117,7 +118,7 @@ function Ranking({data,query,update,paging,refresh,loading}: {loading:boolean; r
   const [metricKey, direction = "desc"] = (query.sort || "total_tokens").split(":");
   const sort = apiSort(query.sort ? metricKey + ":" + direction : undefined, rankFields);
   const prefs = useTableColumns("business", "statistics-users", sortableColumns(columns, rankFields));
-  return <ListPage filters={<ListToolbar embedded refresh={refresh} loading={loading} columnEditor={prefs.editor}>
+  return <ListPage filters={<ListToolbar embedded refresh={refresh} loading={loading}>
     <div className="flex flex-wrap items-center gap-3"><h2 className="font-semibold">用户排行</h2>
       <FilterField label="排序指标">
         <SelectControl className={selectClass} value={query.sort ? metricKey : ""} onValueChange={e => update({sort:e || undefined,cursor:undefined})}>
@@ -130,7 +131,7 @@ function Ranking({data,query,update,paging,refresh,loading}: {loading:boolean; r
         count={items.length} total={typeof data.total === "number" ? data.total : undefined} summary={data.as_of && "统计截至 " + display(data.as_of,"updated_at")} />}>
     {data.ready === false ? <ListEmpty title="历史内容回填中" description="回填完成后显示完整排行。" /> :
       !items.length ? <ListEmpty title="暂无符合条件的用户" /> :
-      <DataTable sorting={{ value:sort, onChange:next => update({sort:sortParam(next,rankFields),cursor:undefined}) }} rows={items} columns={prefs.visibleColumns} sizing={prefs.sizing} rowOffset={paging.page === undefined ? undefined : (paging.page - 1) * paging.pageSize} rowKey={r => JSON.stringify([r.tenant_id, r.account_id, r.user_id])} />}
+      <DataTable columnEditor={prefs.editor} sorting={{ value:sort, onChange:next => update({sort:sortParam(next,rankFields),cursor:undefined}) }} rows={items} columns={prefs.visibleColumns} sizing={prefs.sizing} rowOffset={paging.page === undefined ? undefined : (paging.page - 1) * paging.pageSize} rowKey={r => JSON.stringify([r.tenant_id, r.account_id, r.user_id])} />}
   </ListPage>;
 }
 export function DataStatisticsPage() {

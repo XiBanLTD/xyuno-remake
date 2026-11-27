@@ -1,3 +1,4 @@
+import { useTableColumns } from "@/lib/table-columns";
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { Badge as StatusBadge } from "@/components/shared/ui";
 import { TableText } from "@/components/ui/table";
@@ -7,7 +8,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ProviderIcon, DataTable, ListPage, useTableColumns, type DataColumn, type TableSort } from "@xinyuzhou/admin-ui";
+import { ProviderIcon, DataTable, ListPage, type DataColumn, type TableSort } from "@xinyuzhou/admin-ui";
 import { rows, str, type Row } from "./api";
 import { ModelAccessLink } from "./model-access-link";
 import { ActionDialog } from "./components";
@@ -110,7 +111,7 @@ export function ModelPricesPage({ embedded, summary, channel, model: scopeModel 
           <Button disabled={!unpriced.length} onClick={() => setEditor(priceForm({}, unpriced))}>新建售价</Button>
         </div>}
         pagination={(data || hasUsage) && <ListPagination {...paging.pagination} count={paging.items.length} />}
-        filters={<ListToolbar embedded columnEditor={prefs.editor} refresh={refresh} loading={loading}>
+        filters={<ListToolbar embedded refresh={refresh} loading={loading}>
           <div className="flex flex-wrap items-center gap-3">
             <Input
               aria-label="搜索模型"
@@ -128,7 +129,7 @@ export function ModelPricesPage({ embedded, summary, channel, model: scopeModel 
             {data && "刷新失败，当前显示上次的模型和售价。"}{error}
           </p>
         )}
-        {(data || hasUsage) && <DataTable sorting={{ value: sort, onChange: setSort }} rows={records}
+        {(data || hasUsage) && <DataTable columnEditor={prefs.editor} sorting={{ value: sort, onChange: setSort }} rows={records}
           rowOffset={(paging.pagination.page - 1) * paging.pagination.pageSize}
           columns={prefs.visibleColumns} sizing={prefs.sizing} rowKey={row => row.model}
           empty={<ListEmpty title={models.length ? "没有符合条件的模型" : "暂无模型或售价"} />} />}

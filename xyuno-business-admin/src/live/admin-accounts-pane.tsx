@@ -1,10 +1,11 @@
+import { useTableColumns } from "@/lib/table-columns";
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { Badge as StatusBadge } from "@/components/shared/ui";
 import { TableText } from "@/components/ui/table";
 import { useNumberedPaging, defaultTablePageSize } from "@xinyuzhou/admin-ui";
 import { ListPagination } from "./list-pagination";
 import { ListEmpty, ListIcon, ListSearch } from "./list-layout";
-import { DataTable, ListPage, useTableColumns, type TableSort } from "@xinyuzhou/admin-ui";
+import { DataTable, ListPage, type TableSort } from "@xinyuzhou/admin-ui";
 import { ListToolbar } from "./list-toolbar";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { GuardedDialog } from "@/components/shared/dialog";
@@ -189,7 +190,7 @@ export function AdminAccountsPane({token, tabs}: {token: string; tabs?: ReactNod
       <Button variant="outline" title="导出当前页的管理员账号" disabled={!items.length} onClick={() => exportAdminPage(items)}>导出 CSV</Button>
       {page?.can_create === true && <Button onClick={() => setCreate(true)}><ListIcon name="plus" />创建账号</Button>}
     </>}
-      filters={<ListToolbar columnEditor={columnPrefs.editor} embedded loading={loading} refresh={() => setVersion(v => v + 1)}>
+      filters={<ListToolbar embedded loading={loading} refresh={() => setVersion(v => v + 1)}>
       <form className="flex min-w-0 max-w-full flex-wrap items-center gap-2" onSubmit={event => {
         event.preventDefault();
         paging.first();
@@ -205,7 +206,7 @@ export function AdminAccountsPane({token, tabs}: {token: string; tabs?: ReactNod
         count={items.length} total={typeof page.total === "number" ? page.total : undefined} />}>
     {error ? <p role="alert" className="text-sm text-destructive">{error}</p>
       : !page && <DeferredLoading><p role="status">正在读取管理员账号…</p></DeferredLoading>}
-    <DataTable sorting={{ value:sort, onChange:setSort }} rows={items} rowKey={u => str(u.id)} rowOffset={(paging.page - 1) * paging.pageSize} columns={columnPrefs.visibleColumns} sizing={columnPrefs.sizing} empty={page && <ListEmpty icon={<ListIcon name={query || hasFacets ? "search" : "user"} large />}
+    <DataTable columnEditor={columnPrefs.editor} sorting={{ value:sort, onChange:setSort }} rows={items} rowKey={u => str(u.id)} rowOffset={(paging.page - 1) * paging.pageSize} columns={columnPrefs.visibleColumns} sizing={columnPrefs.sizing} empty={page && <ListEmpty icon={<ListIcon name={query || hasFacets ? "search" : "user"} large />}
         title={query || hasFacets ? "没有符合条件的账号" : "暂无管理员账号"}
         description={query || hasFacets ? "试试其他名称或调整筛选条件。" : "管理员账号会显示在这里。"}
         action={query || hasFacets ? <Button variant="outline" onClick={() => {

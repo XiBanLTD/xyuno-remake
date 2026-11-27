@@ -1,3 +1,4 @@
+import { useTableColumns } from "@/lib/table-columns";
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { sortParam, sortableColumns } from "./billing-sort";
 import { TableText } from "@/components/ui/table";
@@ -6,7 +7,7 @@ import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { defaultTablePageSize, FilterField, DataTable, ListPage, useTableColumns, type TableSort, type DataColumn } from "@xinyuzhou/admin-ui";
+import { defaultTablePageSize, FilterField, DataTable, ListPage, type TableSort, type DataColumn } from "@xinyuzhou/admin-ui";
 import { object, rows, str, type Row } from "./api";
 import { states, channels, ledgerKinds, channelName, credits, Facts, Status, useBillingRead } from "./billing-display";
 import { BillingTabs } from "./billing-tabs";
@@ -133,12 +134,12 @@ function WalletList({
       <CardHeader className="items-center">
         <CardTitle>{execution ? "账号调用记录" : "账号积分流水"}</CardTitle>
         <CardAction>
-          <ListToolbar embedded loading={useInitial ? initialLoading : loading} columnEditor={prefs.editor}
+          <ListToolbar embedded loading={useInitial ? initialLoading : loading}
             refresh={useInitial ? refreshInitial : refresh} />
         </CardAction>
       </CardHeader>
       <CardContent>
-      <DataTable sorting={{value:sort,onChange:setSort}} columns={prefs.visibleColumns} sizing={prefs.sizing} rowOffset={(paging.page - 1) * paging.pageSize} rows={items} rowKey={row => str(row.id)} />
+      <DataTable columnEditor={prefs.editor} sorting={{value:sort,onChange:setSort}} columns={prefs.visibleColumns} sizing={prefs.sizing} rowOffset={(paging.page - 1) * paging.pageSize} rows={items} rowKey={row => str(row.id)} />
       {loading && !data && <DeferredLoading><p role="status">正在读取…</p></DeferredLoading>}
       {page && !items.length && <p className="py-4 text-sm text-muted-foreground">暂无记录</p>}
       {error && <div role="alert">{error} <Button variant="outline" onClick={refresh}>重试</Button></div>}

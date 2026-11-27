@@ -1,9 +1,10 @@
+import { useTableColumns } from "@/lib/table-columns";
 import { SelectControl } from '@xinyuzhou/admin-ui'
 import { StatusBadge } from "@/components/shared/status-badge";
 import { ListPagination } from "@/components/shared/list-pagination";
 import { ListToolbar } from "@/components/shared/list-layout";
 import { ListLoading, ListState } from "@/components/shared/list-state";
-import { useNumberedPaging, defaultTablePageSize, ListPage, DataTable, listTable, useTableColumns, type DataColumn, type TableSort } from "@xinyuzhou/admin-ui";
+import { useNumberedPaging, defaultTablePageSize, ListPage, DataTable, listTable, type DataColumn, type TableSort } from "@xinyuzhou/admin-ui";
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { legacyAuth, useSession } from "@/api/session";
@@ -111,7 +112,7 @@ export function AdminUsers() {
     <section className="grid min-w-0 gap-5">
       <ListPage description="查看平台账号的登录方式、最近登录和管理会话。"
         actions={enabled && <Button variant="outline" asChild><Link to="/$module" params={{ module: "dealers" }}>代理商与权益</Link></Button>}
-        filters={enabled && <ListToolbar editor={columnPrefs.editor} refresh={<Button variant="outline" disabled={busy} onClick={reload}>刷新</Button>}>
+        filters={enabled && <ListToolbar refresh={<Button variant="outline" disabled={busy} onClick={reload}>刷新</Button>}>
             <Input
               className="h-8 w-52 max-w-full"
               aria-label="搜索管理员"
@@ -126,7 +127,7 @@ export function AdminUsers() {
             first={paging.first} previous={paging.previous} next={paging.next} />}>
         {results && error && <p role="alert">{error.message}</p>}
         {state ? <div className={listTable}>{state}</div> :
-          <DataTable sorting={{ value: sort, onChange:setSort }} columns={columnPrefs.visibleColumns} sizing={columnPrefs.sizing} rowOffset={(page - 1) * pageSize}
+          <DataTable columnEditor={columnPrefs.editor} sorting={{ value: sort, onChange:setSort }} columns={columnPrefs.visibleColumns} sizing={columnPrefs.sizing} rowOffset={(page - 1) * pageSize}
             rows={results?.items ?? []} rowKey={a => a.id} className="whitespace-nowrap"
             loading={loading && !results && <ListLoading label="正在加载管理员账号…" />}
             empty={page > 1 ? <ListState title="本页暂无账号" action={<Button size="sm" variant="outline" onClick={paging.first}>回到第一页</Button>} />

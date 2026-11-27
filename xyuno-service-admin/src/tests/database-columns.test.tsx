@@ -49,8 +49,9 @@ it("isolates inspection column preferences by store and table and waits for real
     await act(async () => sort().click());
     expect(ids()).toEqual(["10", "2", "11"]);
     expect(client.request).toHaveBeenCalledTimes(requests + 3);
-    const editor = host.querySelector('[aria-label="列表工具栏"] button[aria-label="编辑列"]')!;
-    expect(editor.previousElementSibling?.textContent).toContain("刷新");
+    const editor = host.querySelector('th:last-child button[aria-label="编辑列"]')!;
+    expect(editor.closest("th")?.textContent).toBe("操作");
+    expect(host.querySelector('[aria-label="列表工具栏"] button[aria-label="编辑列"]')).toBeNull();
     expect(editor.textContent).toBe("");
     expect(editor.querySelector("svg")).not.toBeNull();
     await select("数据表", "devices");

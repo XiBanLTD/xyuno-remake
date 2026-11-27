@@ -1,3 +1,4 @@
+import { useTableColumns } from "@/lib/table-columns";
 import { Checkbox } from '@/components/ui/checkbox'
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import {operationColumnFilters, operationSortFields} from '@xinyuzhou/contracts/operation-sort';
@@ -12,7 +13,7 @@ import { ListToolbar, filterFields } from "./list-toolbar";
 import { ListPagination, useUrlListPaging } from "./list-pagination";
 import { ListEmpty, ListIcon, ListSearch } from "./list-layout";
 import { CustomerAccountDetails, CustomerAccountEditor, SuspensionSwitch, formatOnlineDuration } from "./customer-account";
-import { FilterField, DataTable, ListPage, useTableColumns, type DataColumn, type TableSort } from "@xinyuzhou/admin-ui";
+import { FilterField, DataTable, ListPage, type DataColumn, type TableSort } from "@xinyuzhou/admin-ui";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -693,12 +694,11 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
   });
 
   const columnPrefs = useTableColumns("business", module, tableColumns);
-  const columnEditor = isList && columnPrefs.editor;
-  const filters = operationName ? <OperationsToolbar columnEditor={columnEditor} module={module} options={statusOptions[module]} statuses={selectedStatuses}
+  const filters = operationName ? <OperationsToolbar module={module} options={statusOptions[module]} statuses={selectedStatuses}
         changeStatus={value => setQuery({ statuses: undefined, status: value, cursor: undefined, record: undefined })}
         search={draft.q} appliedSearch={query.q || ""} changeSearch={q => setDraft({ ...draft, q })}
         submitSearch={q => setQuery({ ...draft, q, cursor: undefined, record: undefined })}
-        refresh={refreshPage} busy={busy} /> : <ListToolbar columnEditor={columnEditor} embedded={isList} refresh={refreshPage} loading={busy}>
+        refresh={refreshPage} busy={busy} /> : <ListToolbar embedded={isList} refresh={refreshPage} loading={busy}>
         {(statusOptions[module] || module === "billing") && <form
         className={filterFields}
         onSubmit={(e) => {
@@ -827,7 +827,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
         已知附件（本页去重）{formatBytes(object(data.size_summary).referenced_asset_bytes)}
         {Number(object(data.size_summary).unknown_reference_count)>0 && " · 部分附件大小未知"}
       </p>}
-      {isList && <DataTable sorting={Object.keys(sortableFields).length ? { value: tableSort, onChange: next => setQuery({
+      {isList && <DataTable columnEditor={columnPrefs.editor} sorting={Object.keys(sortableFields).length ? { value: tableSort, onChange: next => setQuery({
         sort: next ? next.columnId + ":" + next.direction : undefined, cursor: undefined, record: undefined,
       }) } : undefined} rowOffset={paging.page === undefined ? undefined : (paging.page - 1) * paging.pageSize} columns={columnPrefs.visibleColumns} sizing={columnPrefs.sizing} rows={items} rowKey={(row, i) => str(row.id || row.model) || i}
         className={operationName ? (["reviews", "publications", "activities"].includes(module) ? "min-w-[58rem]" : "min-w-[45rem]") : undefined}

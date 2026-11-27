@@ -93,3 +93,7 @@ th[aria-sort] > .admin-table-sort svg { color: var(--primary); }
 th[aria-sort] > .admin-table-sort line,
 th[aria-sort="ascending"] > .admin-table-sort path:last-child,
 th[aria-sort="descending"] > .admin-table-sort path:first-child { opacity: .25; }
+
+[data-column-movable] { cursor: grab; }
+[data-column-movable]:focus-visible { outline: 2px solid var(--ring); outline-offset: -2px; }
+[data-column-moving] { opacity: .5; }
