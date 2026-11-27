@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import './ui-controls';
+import { chooseSelect } from './ui-controls';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { PromptRecordsPage } from '../live/prompts/records';
 import { PromptsPage } from '../live/prompts/page';
+import { ContentEditor, PromptPreview } from '../live/prompts/content-editor';
 import { ApiError } from '../live/api';
 import { moveSection, sectionChanges, samePromptData } from '../live/prompts/editor-model';
 const { request, mode } = vi.hoisted(() => ({ request: vi.fn(), mode: { preview: false, role: 'superadmin', actorId: 'root', tenantId: null as string | null, permissions: [] as string[], capabilities: [] as string[] } }));
@@ -402,4 +403,32 @@ it('carries an unmatched catalog search into a new pending tag without retyping 
  expect(request.mock.calls.every(([, , options])=>options.method==='GET')).toBe(true);
  await click('取消');expect(document.querySelector('[role="alertdialog"]')).toBeTruthy();await click('继续编辑');
  expect(document.querySelector<HTMLInputElement>('[aria-label="标签内容"]')!.value).toBe('待创建的新标签');
+});
+
+it('shows empty draft content validation once in Chinese on both editor tabs', async () => {
+ const empty = { sections: [], variables: [], configText: '{}' };
+ await act(async () => root.render(<ContentEditor content={empty} onChange={() => {}} readOnly={false} values={{}} onValues={() => {}} />));
+ const check = () => {
+  expect(host.textContent?.match(/至少需要一个启用段落。/g)).toHaveLength(1);
+  expect(host.textContent).toContain('校验问题（1）');
+  expect(host.textContent).toContain('提示词段落：至少需要一个启用段落。');
+  expect(host.textContent).not.toContain('sections：');
+  expect(host.querySelector('[aria-label="预览校验"]')).toBeNull();
+ };
+ check(); await click('完整预览'); check();
+});
+
+it('retains preview-specific value errors alongside content validation', async () => {
+ const invalid = { ...content, sections: [], variables: [{ id: 'v1', name: 'name', label: '姓名', group: '', description: '', type: 'text' as const, source: 'admin' as const, required: true }] };
+ await act(async () => root.render(<ContentEditor content={invalid} onChange={() => {}} readOnly={false} values={{}} onValues={() => {}} />));
+ await chooseSelect(host.querySelector('[aria-label="预览模式"]')!, 'filled');
+ expect(host.textContent?.match(/至少需要一个启用段落。/g)).toHaveLength(1);
+ expect(host.querySelector('[aria-label="预览校验"]')?.textContent).toContain('缺少必填值：姓名。');
+});
+
+it('keeps standalone preview content errors visible and actions blocked', async () => {
+ await act(async () => root.render(<PromptPreview content={{ sections: [], variables: [], configText: '{}' }} values={{}} onValues={() => {}} download={() => {}} send={() => {}} />));
+ expect(host.querySelector('[aria-label="预览校验"]')?.textContent).toContain('提示词段落：至少需要一个启用段落。');
+ expect([...host.querySelectorAll('button')].find(button => button.textContent === '下载模板文件')?.disabled).toBe(true);
+ expect([...host.querySelectorAll('button')].find(button => button.textContent === '发送到 Model')?.disabled).toBe(true);
 });
