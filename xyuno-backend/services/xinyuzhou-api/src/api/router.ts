@@ -1,4 +1,6 @@
 import { clientAddress } from './auth/client-address.js';
+import { publicLegal } from './legal.js';
+import { defaultWebappLegalVersion } from '../business/legal/service.js';
 import { mayGrantAccountCredit } from '../business/product/account-credit-grant.js';
 import { productQuery } from './product/query.js';
 import type { ProductQuery } from '../business/ports/product-query.js';
@@ -115,8 +117,7 @@ const localClientWrites = new Set(['/api/v1/migration/workspace', '/api/v1/accou
 const localTicketRead = /^\/api\/v1\/support\/tickets(?:\/[^/]+)?$/;
 const localTicketWrite = /^\/api\/v1\/support\/tickets(?:\/[^/]+\/messages)?$/;
 const localPlatformCapabilities = { text: false, audio_input: false, audio_output: false, models: [] };
-// Version of the terms and privacy documents served by the web client at /app2-api/legal.
-const defaultWebappLegalVersion = '2026-11-01-internal-test-1';
+
 const customerCreatePath = '/admin/v1/product/accounts/create';
 
 const invitePath = /^\/admin\/v1\/product\/registration-invites(?:\/|$)/;
@@ -191,6 +192,8 @@ export function createApiRouter(dependencies: ApiDependencies, dispatchAdmin = c
     const { adminAuthorization, ready, management, upstream, application, resources, sessions, email, identity, product, control, registry, voices, works, assets, jobs, exportAccount, conversationExtraRoute, recordRequestUsage } = dependencies;
     const adminRoute = createAdminIngress(adminAuthorization, email?.config.appId, dispatchAdmin);
     async function routeInner(req: ApiRequest, url: URL, body: Record<string, unknown>, res: ServerResponse): Promise<unknown> {
+        const legal = publicLegal(req.method!, url.pathname, email?.config.legalVersion || undefined);
+        if (legal !== undefined) return legal;
         try {
             await ready;
         }
