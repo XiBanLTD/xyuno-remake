@@ -168,3 +168,19 @@ test('tag facets include all visible candidates and OR filters run before pagina
  const search=await service.read(a,[],new Map([['q','租户二']])) as any;assert.deepEqual(search.tag_options,['QA,中文']);
  for(const tags of ['not-json','{}','[null]',JSON.stringify(Array(21).fill('运营'))])await assert.rejects(service.read(a,[],new Map([['tags',tags]])),failure('invalid'));
 });
+
+test('reusable tag catalog uses authorized snapshots and prefers tenant-owned colors deterministically',async t=>{
+ const temp=temporaryPostgres(),pool=new Database(temp.config,'public');t.after(async()=>{await pool.close();temp.close();});
+ const repository=new PgPromptRepository(pool);await repository.initialize();let clock=0;const service=new PromptsService(repository,()=>new Date(1700000000000+clock++).toISOString());
+ const shared=await service.write(root,[],{...body('公共标签源'),tags:['共享','公共'],tag_colors:{共享:'#112233',公共:'#445566'}}) as any;
+ await service.write(root,[shared.id,'publish'],{revision:1,operation_id:'tag-catalog-public',note:''});
+ await service.write(root,[shared.id,'save'],{...body(),tags:['未发布标签'],revision:1});
+ await service.write(a,[],{...body('较早自有','private'),tags:['共享','自有'],tag_colors:{共享:'#AABBCC',自有:'#123456'}});
+ await service.write(a,[],{...body('较新自有','private'),tags:['共享'],tag_colors:{共享:'#ABCDEF'}});
+ await service.write(b,[],{...body('别的租户','private'),tags:['其他租户秘密']});
+ const catalog=await service.read(a,['tags'],new Map()) as any;
+ assert.deepEqual(catalog.items.find((tag:any)=>tag.name==='共享'),{name:'共享',color:'#ABCDEF'});
+ assert(catalog.items.some((tag:any)=>tag.name==='公共'&&tag.color==='#445566'));
+ assert(!catalog.items.some((tag:any)=>['未发布标签','其他租户秘密'].includes(tag.name)));
+ assert(catalog.items.some((tag:any)=>tag.name==='自有'));
+});

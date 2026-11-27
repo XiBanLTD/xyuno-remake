@@ -11,13 +11,14 @@ import { moveSection, newSection, newVariable, parseExample, type PromptContent,
 const sources = { admin: '管理员配置', user_profile: '用户资料', user_input: '用户本次输入' };
 const types = { text: '文本', long_text: '长文本', number: '数字', boolean: '布尔值', text_list: '文本列表' };
 export type SampleValues = Partial<Record<PromptVariable['source'], Record<string, unknown>>>;
-export function PromptPreview({ content, values, onValues, download, send }: {
+export function PromptPreview({ content, values, onValues, download, send,initialFormat='markdown',initialMode='template',onOptionsChange }: {
   content: PromptContent; values: SampleValues; onValues: (values: SampleValues) => void;
   send?: (format: 'markdown' | 'xml', mode: 'template' | 'filled') => void;
+  initialFormat?:'markdown'|'xml';initialMode?:'template'|'filled';onOptionsChange?:(format:'markdown'|'xml',mode:'template'|'filled')=>void;
   published?: boolean; download?: (format: 'markdown' | 'xml', mode: 'template' | 'filled') => void;
 }) {
-  const [format, setFormat] = useState<'markdown' | 'xml'>('markdown');
-  const [mode, setMode] = useState<'template' | 'filled'>('template');
+  const [format, setFormat] = useState<'markdown' | 'xml'>(initialFormat);
+  const [mode, setMode] = useState<'template' | 'filled'>(initialMode);
   const [raw, setRaw] = useState<Record<string, string>>(() => Object.fromEntries(content.variables.filter(v => Object.hasOwn(values[v.source] ?? {}, v.name)).map(v => [v.id, v.type === 'text' || v.type === 'long_text' ? String(values[v.source]?.[v.name]) : JSON.stringify(values[v.source]?.[v.name])])));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const rendered = useMemo(() => renderPrompt(content, { format, mode, values }), [content, format, mode, values]);
@@ -34,8 +35,8 @@ export function PromptPreview({ content, values, onValues, download, send }: {
         }} /><span className="flex items-center gap-2 text-xs text-muted-foreground">{Object.hasOwn(values[v.source] ?? {}, v.name) ? '已提供显式示例' : '未提供示例'}<Button size="sm" variant="link" onClick={e => { e.preventDefault(); const scoped = { ...values[v.source] }; delete scoped[v.name]; onValues({ ...values, [v.source]: scoped }); setRaw(p => ({ ...p, [v.id]: '' })); setErrors(p => ({ ...p, [v.id]: '' })); }}>使用默认值</Button></span>{errors[v.id] && <span role="alert" className="text-destructive">{errors[v.id]}</span>}
       </label>)}
     </div></details>
-    <div className="flex flex-wrap gap-2"><SelectControl aria-label="输出格式" className="w-40 min-w-0" value={format} onValueChange={v => setFormat(v as typeof format)}><option value="markdown">Markdown</option><option value="xml">XML</option></SelectControl>
-      <SelectControl aria-label="预览模式" className="w-48 min-w-0" value={mode} onValueChange={v => setMode(v as typeof mode)}><option value="template">模板（保留变量）</option><option value="filled">填值结果</option></SelectControl></div>
+    <div className="flex flex-wrap gap-2"><SelectControl aria-label="输出格式" className="w-40 min-w-0" value={format} onValueChange={v => {setFormat(v as typeof format);onOptionsChange?.(v as typeof format,mode);}}><option value="markdown">Markdown</option><option value="xml">XML</option></SelectControl>
+      <SelectControl aria-label="预览模式" className="w-48 min-w-0" value={mode} onValueChange={v => {setMode(v as typeof mode);onOptionsChange?.(format,v as typeof mode);}}><option value="template">模板（保留变量）</option><option value="filled">填值结果</option></SelectControl></div>
 
     <pre tabIndex={0} aria-label="提示词源码预览" className="max-h-[32rem] min-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-muted/40 p-3 text-xs">{rendered.text}</pre>
     {rendered.issues.length > 0 && <ul className="grid gap-1 text-xs" aria-label="预览校验">{rendered.issues.map((i, n) => <li key={n} className={i.severity === 'error' ? 'text-destructive' : 'text-muted-foreground'}>{i.path}：{i.message}</li>)}</ul>}

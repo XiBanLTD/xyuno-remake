@@ -17,3 +17,10 @@ export type PromptClient = ReturnType<typeof createPromptClient>;
 export function isPromptResultUnknown(error: unknown) {
   return error instanceof ApiError && error.uncertain && error.status !== 409 && error.status !== 429;
 }
+
+export async function downloadPromptFile(client:PromptClient,id:string,version:number,format:'markdown'|'xml',mode:'template'|'filled',values?:object) {
+  const result=await client.request<{text:string;issues:{severity:string;message:string}[];filename:string;content_type:string}>(`/prompts/${encodeURIComponent(id)}/versions/${version}/render`,{format,mode,...(mode==='filled'?{values}: {})});
+  if(result.issues.some(issue=>issue.severity==='error'))throw new Error(result.issues.map(issue=>issue.message).join('；'));
+  const url=URL.createObjectURL(new Blob([result.text],{type:result.content_type})),anchor=document.createElement('a');
+  anchor.href=url;anchor.download=result.filename;anchor.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}

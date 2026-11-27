@@ -3,7 +3,7 @@ import { DataTable, ListPage, SelectControl, useTableColumns, useNumberedPaging,
 import { useAdmin } from '../session';
 import type { Row } from '../api';
 import { demoMode } from '@/demo/mode';
-import { ApiError, isPromptResultUnknown, createPromptClient, type PromptClient } from './api';
+import { ApiError, isPromptResultUnknown, createPromptClient, downloadPromptFile, type PromptClient } from './api';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -20,7 +20,8 @@ import { diffPrompt, validatePrompt } from '../../../../xyuno-backend/packages/x
 import { ContentEditor, PromptPreview, type SampleValues } from './content-editor';
 import { emptyContent, sectionChanges, samePromptData as same, type PromptContent } from './editor-model';
 import { TagFilter } from './tag-filter';
-import { PromptTags, TagEditor } from './tag-editor';
+import { ArchivePromptDialog,PublishedPromptDialog } from './list-actions';
+import { PromptTags, TagEditor,type TagOption } from './tag-editor';
 import { newTagDraft, tagDraftError, withPendingTag, type TagDraft } from './tag-model';
 import './prompts.css';
 import { PromptSendDialog } from './send-dialog';
@@ -50,6 +51,8 @@ export function PromptsPage() {
   const paging = useNumberedPaging(JSON.stringify([query, ownership, status, selectedTags]), 20);
   const [results, setResults] = useState<Results | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false), [reload, setReload] = useState(0);
   const [selected, setSelected] = useState<string | null>(null), [create, setCreate] = useState(false);
+  const [editSelected,setEditSelected]=useState(false),[rowAction,setRowAction]=useState<{prompt:Prompt;kind:'export'|'send'|'archive'}|null>(null);
+  function openWorkspace(id:string,edit=false){setEditSelected(edit);setSelected(id);}
   useEffect(() => { setResults(null); }, [enabled, platform, query, ownership, status, selectedTags, paging.page, paging.pageSize]);
   useEffect(() => {
     if (!enabled || !platform) return;
@@ -59,29 +62,34 @@ export function PromptsPage() {
     void platform.request<Results>('/prompts?' + params, undefined, ctl.signal).then(r => { if (!ctl.signal.aborted) setResults(r); }).catch((e: Error) => { if (!ctl.signal.aborted) setError(e.message); }).finally(() => { if (!ctl.signal.aborted) setBusy(false); });
     return () => ctl.abort();
   }, [enabled, platform, query, ownership, status, selectedTags, paging.page, paging.pageSize, reload]);
-  const activeWorkspace = enabled && selected && platform ? <PromptWorkspace key={selected} id={selected} client={platform} root={profile.role === 'superadmin'} close={() => { setSelected(null); setReload(v => v + 1); }} /> : null;
+  const activeWorkspace = enabled && selected && platform ? <PromptWorkspace key={selected} id={selected} client={platform} root={profile.role === 'superadmin'} startEditing={editSelected} close={() => { setSelected(null); setReload(v => v + 1); }} /> : null;
   const columns: DataColumn<Prompt>[] = [
-    { id: 'name', header: '方案名称', cell: p => <button className="text-start font-medium text-primary underline-offset-4 hover:underline" onClick={() => setSelected(p.id)}>{p.name}</button> },
+    { id: 'name', header: '方案名称', cell: p => <button className="text-start font-medium text-primary underline-offset-4 hover:underline" onClick={() => openWorkspace(p.id)}>{p.name}</button> },
     { id: 'purpose', header: '用途', cell: p => <span className="block max-w-72 truncate" title={p.purpose}>{p.purpose || '—'}</span> },
     { id: 'owner', header: '归属', cell: p => p.owner_id === null ? '平台' : '租户：' + p.owner_id },
     { id: 'tags', header: '标签', cell: p => <PromptTags tags={p.tags} colors={p.tag_colors} /> },
     { id: 'updated', header: '草稿更新时间', cell: p => displayChinaTime(p.updated_at) },
     { id: 'version', header: '最新已发布版本', cell: p => p.latest_version ? `v${p.latest_version}` : '尚未发布' },
     { id: 'status', header: '状态', cell: p => p.archived ? '已归档' : '使用中' },
-    { id: 'actions', header: '操作', cell: p => <Button variant="outline" size="sm" onClick={() => setSelected(p.id)}>{p.editable && !p.archived ? '进入编辑' : '查看方案'}</Button> },
+    { id: 'actions', header: '操作', cell: p => {
+      const canManage=p.editable||(p.archived&&(profile.role==='superadmin'?p.owner_id===null:p.owner_id===(profile.tenant_id||profile.id)));
+      return <div className="flex items-center gap-0.5 whitespace-nowrap"><Button variant="ghost" size="sm" className="px-2" onClick={()=>openWorkspace(p.id,p.editable&&!p.archived)}>{p.editable&&!p.archived?'编辑':'查看方案'}</Button><Button variant="ghost" size="sm" className="px-2" disabled={!p.latest_version} title={!p.latest_version?'尚无已发布版本':undefined} onClick={()=>setRowAction({prompt:p,kind:'export'})}>导出</Button><Button variant="ghost" size="sm" className="px-2" disabled={!p.latest_version||profile.role!=='superadmin'} title={!p.latest_version?'尚无已发布版本':profile.role!=='superadmin'?'仅平台超级管理员可发送':undefined} onClick={()=>setRowAction({prompt:p,kind:'send'})}>发送</Button><Button variant="ghost" size="sm" className="px-2" disabled={!canManage} onClick={()=>setRowAction({prompt:p,kind:'archive'})}>{p.archived?'恢复':'删除'}</Button></div>;
+    } },
   ];
   const columnPrefs = useTableColumns("business", "prompts", columns);
   if (activeWorkspace) return activeWorkspace;
   return <section className="prompt-page grid min-w-0 gap-4"><ListPage title="提示词方案"
     actions={<Button disabled={!enabled} onClick={() => setCreate(true)}>创建方案</Button>}
-    filters={enabled && <ListToolbar embedded loading={busy} refresh={() => setReload(v => v + 1)}><Input aria-label="搜索提示词方案" placeholder="搜索名称、用途或标签" value={query} onChange={e => setQuery(e.target.value)} className="w-72 max-w-full" /><TagFilter options={results?.tag_options??[]} value={selectedTags} onChange={setSelectedTags} /><SelectControl aria-label="归属筛选" className="w-36 min-w-0" value={ownership} onValueChange={setOwnership}><option value="all">全部归属</option><option value="own">我的方案</option><option value="public">平台方案</option></SelectControl><SelectControl aria-label="归档筛选" className="w-32 min-w-0" value={status} onValueChange={setStatus}><option value="active">使用中</option><option value="archived">已归档</option><option value="all">全部状态</option></SelectControl></ListToolbar>}
+    filters={enabled && <ListToolbar embedded columnEditor={columnPrefs.editor} loading={busy} refresh={() => setReload(v => v + 1)}><Input aria-label="搜索提示词方案" placeholder="搜索名称、用途或标签" value={query} onChange={e => setQuery(e.target.value)} className="w-72 max-w-full" /><TagFilter options={results?.tag_options??[]} value={selectedTags} onChange={setSelectedTags} /><SelectControl aria-label="归属筛选" className="w-36 min-w-0" value={ownership} onValueChange={setOwnership}><option value="all">全部归属</option><option value="own">我的方案</option><option value="public">平台方案</option></SelectControl><SelectControl aria-label="归档筛选" className="w-32 min-w-0" value={status} onValueChange={setStatus}><option value="active">使用中</option><option value="archived">已归档</option><option value="all">全部状态</option></SelectControl></ListToolbar>}
     pagination={enabled && <ListPagination page={paging.page} pageSize={paging.pageSize} total={results?.total} hasNext={!!results && paging.page * paging.pageSize < results.total} loading={busy} onPageChange={paging.goToPage} onPageSizeChange={paging.setPageSize} onFirst={paging.first} onPrevious={paging.previous} onNext={paging.next} hasPrevious={paging.page > 1} />}>
     {!enabled ? <ListEmpty title={demoMode ? "演示模式不提供提示词方案管理" : !token ? "登录后管理提示词方案" : "当前身份无权管理提示词方案"} description={demoMode ? "演示模式不加载真实方案数据，也不提供真实写操作。" : !token ? "请使用有权限的业务管理会话登录。" : "提示词方案需要平台超级管理员、有效租户代理商，或已获提示词管理权限的租户管理员身份。"} /> : <>{error && <p role="alert" className="mb-3 text-sm text-destructive">{error}</p>}{busy && results && <p role="status" className="mb-2 text-xs text-muted-foreground">正在刷新方案列表…</p>}<DataTable columns={columnPrefs.visibleColumns} sizing={columnPrefs.sizing} rowOffset={(paging.page - 1) * paging.pageSize} rows={results?.items ?? []} rowKey={p => p.id} loading={busy && !results && <DeferredLoading><p role="status">正在加载提示词方案…</p></DeferredLoading>} empty={error ? <ListEmpty title="无法加载方案" description="请重新加载。" /> : <ListEmpty title={query || selectedTags.length || ownership !== 'all' ? '没有符合条件的方案' : '暂无提示词方案'} description="可调整筛选或创建新方案。" />} /></>}
-  </ListPage>{enabled && create && platform && <CreatePrompt client={platform} root={profile.role === 'superadmin'} close={() => setCreate(false)} created={id => { setCreate(false); setSelected(id); }} />}</section>;
+  </ListPage>{rowAction&&platform&&(rowAction.kind==='archive'?<ArchivePromptDialog client={platform} prompt={rowAction.prompt} onClose={()=>{setRowAction(null);setReload(n=>n+1);}} onComplete={()=>{setRowAction(null);setReload(n=>n+1);}}/>:rowAction.prompt.latest_version&&<PublishedPromptDialog client={platform} id={rowAction.prompt.id} name={rowAction.prompt.name} version={rowAction.prompt.latest_version} actor={String(profile.id)} action={rowAction.kind} onClose={()=>setRowAction(null)}/>)}{enabled && create && platform && <CreatePrompt client={platform} root={profile.role === 'superadmin'} close={() => setCreate(false)} created={id => { setCreate(false); setSelected(id); }} />}</section>;
 }
 
-function MetadataForm({ value, onChange, tagDraft, onTagDraft, root, disabled = false }: { value: Metadata; onChange: (value: Metadata) => void; tagDraft:TagDraft; onTagDraft:(draft:TagDraft)=>void; root: boolean; disabled?: boolean }) {
-  return <fieldset disabled={disabled} className="admin-form grid gap-3"><label className="admin-form-field"><span>方案名称</span><Input value={value.name} onChange={e => onChange({ ...value, name: e.target.value })} /></label><label className="admin-form-field"><span>用途</span><Textarea rows={2} value={value.purpose} onChange={e => onChange({ ...value, purpose: e.target.value })} /></label><div className="admin-form-field"><span>标签</span><TagEditor value={value} onChange={tags=>onChange({...value,...tags})} draft={tagDraft} onDraft={onTagDraft} disabled={disabled}/></div>{root && <label className="admin-form-field"><span>发布可见范围<span className="block text-xs text-muted-foreground">随版本冻结；私有不会撤销已公开的历史版本。</span></span><SelectControl value={value.visibility} onValueChange={v => onChange({ ...value, visibility: v as Metadata['visibility'] })}><option value="private">私有（仅超级管理员）</option><option value="public">公开（已发布版本对租户可见）</option></SelectControl></label>}</fieldset>;
+function MetadataForm({ client,value, onChange, tagDraft, onTagDraft, root, disabled = false }: { client:PromptClient;value: Metadata; onChange: (value: Metadata) => void; tagDraft:TagDraft; onTagDraft:(draft:TagDraft)=>void; root: boolean; disabled?: boolean }) {
+  const [options,setOptions]=useState<TagOption[]>([]),[loading,setLoading]=useState(true),[tagLoadError,setTagLoadError]=useState(''),[reload,setReload]=useState(0);
+  useEffect(()=>{const ctl=new AbortController();setLoading(true);setTagLoadError('');void client.request<{items:TagOption[]}>('/prompts/tags',undefined,ctl.signal).then(data=>{if(!ctl.signal.aborted)setOptions(data.items);}).catch((e:Error)=>{if(!ctl.signal.aborted)setTagLoadError(e.message);}).finally(()=>{if(!ctl.signal.aborted)setLoading(false);});return()=>ctl.abort();},[client,reload]);
+  return <fieldset disabled={disabled} className="admin-form grid gap-3"><label className="admin-form-field"><span>方案名称</span><Input value={value.name} onChange={e => onChange({ ...value, name: e.target.value })} /></label><label className="admin-form-field"><span>用途</span><Textarea rows={2} value={value.purpose} onChange={e => onChange({ ...value, purpose: e.target.value })} /></label><div className="admin-form-field"><span>标签</span><TagEditor value={value} onChange={tags=>onChange({...value,...tags})} draft={tagDraft} onDraft={onTagDraft} disabled={disabled} options={options} loading={loading}/>{tagLoadError&&<div role="alert" className="text-xs text-destructive">已有标签读取失败：{tagLoadError}<Button type="button" size="sm" variant="link" disabled={disabled} onClick={()=>setReload(n=>n+1)}>重试</Button></div>}</div>{root && <label className="admin-form-field"><span>发布可见范围<span className="block text-xs text-muted-foreground">随版本冻结；私有不会撤销已公开的历史版本。</span></span><SelectControl value={value.visibility} onValueChange={v => onChange({ ...value, visibility: v as Metadata['visibility'] })}><option value="private">私有（仅超级管理员）</option><option value="public">公开（已发布版本对租户可见）</option></SelectControl></label>}</fieldset>;
 }
 function CreatePrompt({ client, root, close, created, copyId, initialName = '' }: { client: PromptClient; root: boolean; close: () => void; created: (id: string) => void; copyId?: string; initialName?: string }) {
   const initial: Metadata = { name: initialName, purpose: '', tags: [], tag_colors:{}, visibility: 'private' };
@@ -97,10 +105,10 @@ function CreatePrompt({ client, root, close, created, copyId, initialName = '' }
     catch (e) { setError((e as Error).message); if (isPromptResultUnknown(e)) setUncertain(true); }
     finally { setBusy(false); }
   }
-  return <GuardedDialog title={copyId ? "复制为我的方案" : "创建提示词方案"} dirty={!same(pendingMetadata, initial)} busy={busy || uncertain} onClose={close} wide footer={<Button disabled={busy || uncertain || !value.name.trim() || !!tagError} onClick={() => void save()}>{busy ? '正在创建…' : copyId ? '确认复制方案' : '创建方案'}</Button>}>{copyId ? <label className="admin-form-field"><span>副本名称</span><Input disabled={busy || uncertain} value={value.name} onChange={e => setValue({ ...value, name: e.target.value })} /></label> : <MetadataForm value={value} onChange={setValue} tagDraft={tagDraft} onTagDraft={setTagDraft} root={root} disabled={busy || uncertain} />}{error && <p role="alert" className="text-sm text-destructive">{error}</p>}{uncertain && <div className="grid gap-2 text-sm"><p role="status">创建结果未确认。请读取方案列表核对，避免重复创建。</p><Button variant="outline" disabled={busy} onClick={() => void verify()}>核实创建结果</Button>{candidates && (candidates.length ? candidates.map(p => <div key={p.id} className="rounded border p-2"><p>{p.name} · {p.id} · {displayChinaTime(p.updated_at)}</p><Button variant="outline" onClick={() => created(p.id)}>确认是该方案并进入</Button></div>) : <p>尚未查到同名方案，请稍后继续核实；不会自动重新创建。</p>)}</div>}</GuardedDialog>;
+  return <GuardedDialog title={copyId ? "复制为我的方案" : "创建提示词方案"} dirty={!same(pendingMetadata, initial)} busy={busy || uncertain} onClose={close} wide footer={<Button disabled={busy || uncertain || !value.name.trim() || !!tagError} onClick={() => void save()}>{busy ? '正在创建…' : copyId ? '确认复制方案' : '创建方案'}</Button>}>{copyId ? <label className="admin-form-field"><span>副本名称</span><Input disabled={busy || uncertain} value={value.name} onChange={e => setValue({ ...value, name: e.target.value })} /></label> : <MetadataForm client={client} value={value} onChange={setValue} tagDraft={tagDraft} onTagDraft={setTagDraft} root={root} disabled={busy || uncertain} />}{error && <p role="alert" className="text-sm text-destructive">{error}</p>}{uncertain && <div className="grid gap-2 text-sm"><p role="status">创建结果未确认。请读取方案列表核对，避免重复创建。</p><Button variant="outline" disabled={busy} onClick={() => void verify()}>核实创建结果</Button>{candidates && (candidates.length ? candidates.map(p => <div key={p.id} className="rounded border p-2"><p>{p.name} · {p.id} · {displayChinaTime(p.updated_at)}</p><Button variant="outline" onClick={() => created(p.id)}>确认是该方案并进入</Button></div>) : <p>尚未查到同名方案，请稍后继续核实；不会自动重新创建。</p>)}</div>}</GuardedDialog>;
 }
 
-function PromptWorkspace({ id, client, root, close }: { id: string; client: PromptClient; root: boolean; close: () => void }) {
+function PromptWorkspace({ id, client, root, close,startEditing=false }: { startEditing?:boolean;id: string; client: PromptClient; root: boolean; close: () => void }) {
   const { profile } = useAdmin();
   const clientOwner = profile.role === 'superadmin' ? null : profile.tenant_id || profile.id;
   const path = pathFor(id);
@@ -129,14 +137,14 @@ function PromptWorkspace({ id, client, root, close }: { id: string; client: Prom
         if (ctl.signal.aborted) return;
         accept(result);
         if (result.latest_version) {
-          setTab('versions');
+          if(!startEditing)setTab('versions');
           const history = await client.request<{ items: Version[] }>(path + '/versions', undefined, ctl.signal);
           if (!ctl.signal.aborted) { setVersions(history.items); setVersion(history.items[0] ?? null); }
         }
       } catch (e) { if (!ctl.signal.aborted) setError((e as Error).message); }
     })();
     return () => ctl.abort();
-  }, [client, path]);
+  }, [client, path,startEditing]);
   async function loadVersions() { const result = await client.request<{ items: Version[] }>(path + '/versions'); setVersions(result.items); }
   async function run(task: () => Promise<void>) { setBusy(true); setError(''); setNotice(''); try { await task(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } }
   async function save() {
@@ -182,10 +190,7 @@ function PromptWorkspace({ id, client, root, close }: { id: string; client: Prom
   }
   async function download(format: 'markdown' | 'xml', mode: 'template' | 'filled') {
     if (!version) return;
-    await run(async () => { const result = await client.request<{ text: string; issues: { severity: string; message: string }[]; filename: string; content_type: string }>(path + '/versions/' + version.version + '/render', { format, mode, ...(mode === 'filled' ? { values } : {}) });
-      if (result.issues.some(i => i.severity === 'error')) throw new Error(result.issues.map(i => i.message).join('；'));
-      const url = URL.createObjectURL(new Blob([result.text], { type: result.content_type })); const anchor = document.createElement('a'); anchor.href = url; anchor.download = result.filename; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-    });
+    await run(()=>downloadPromptFile(client,id,version.version,format,mode,values));
   }
   if (!saved) return <div className="grid gap-3"><Button variant="outline" onClick={close}>返回方案列表</Button>{error ? <p role="alert">{error}</p> : <DeferredLoading><p role="status">正在加载方案…</p></DeferredLoading>}</div>;
   const issues = validatePrompt(content);
@@ -223,15 +228,15 @@ function PromptWorkspace({ id, client, root, close }: { id: string; client: Prom
 
     {sending && version && <PromptSendDialog client={client} actor={String(profile.id)} promptId={id} version={version.version} {...sending} values={values} onClose={()=>setSending(null)}/>}
     {copyOpen && <CreatePrompt client={client} root={root} copyId={id} initialName={metadata.name + ' 副本'} close={() => setCopyOpen(false)} created={() => { setCopyOpen(false); setNotice('方案副本已创建。返回列表可进入副本编辑。'); }} />}
-    {metadataOpen && <MetadataDialog initial={metadata} root={root} close={() => setMetadataOpen(false)} apply={next => { setMetadata(next); setMetadataOpen(false); }} />}
+    {metadataOpen && <MetadataDialog client={client} initial={metadata} root={root} close={() => setMetadataOpen(false)} apply={next => { setMetadata(next); setMetadataOpen(false); }} />}
     {publishOpen && <GuardedDialog title="保存新版本" description="检查变更并填写提交说明，保存后生成不可变版本。" dirty={!!note} busy={busy} wide onClose={() => { setPublishOpen(false); setNote(''); }} footer={<Button disabled={busy} onClick={() => void publish()}>确认保存新版本</Button>}><label className="admin-form-field"><span>提交说明</span><Textarea disabled={busy} placeholder="说明本次提示词的修改目的…" value={note} onChange={e => setNote(e.target.value)} /></label><div className="mt-4 grid gap-2 text-sm"><h4 className="font-medium">变更预览 · 相对最新版本</h4>{versions[0] ? <><ul>{sectionChanges(versions[0].content, content).map((change, index) => <li key={index}>{change}</li>)}{sectionChanges(versions[0].content, content).length === 0 && <li>提示词内容相同。</li>}</ul><details><summary>查看逐字段差异</summary><pre className="max-h-64 overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify(diffPrompt(versions[0].content, content), null, 2)}</pre></details></> : <p>首次保存，将创建 v1。</p>}</div></GuardedDialog>}
     {confirm && <GuardedDialog title={confirm === 'archive' ? '归档方案' : confirm === 'restore' ? '恢复方案' : '基于历史版本继续编辑'} onClose={() => setConfirm(null)} busy={busy} footer={<Button onClick={() => void mutate(confirm)}>{confirm === 'archive' ? '确认归档' : confirm === 'restore' ? '确认恢复' : '确认并编辑'}</Button>}><p className="text-sm">{confirm === 'archive' ? `归档「${metadata.name}」后只读，历史版本保留，可再次恢复。` : confirm === 'restore' ? `恢复「${metadata.name}」后可继续编辑。` : `将 v${version?.version} 复制到当前草稿后继续编辑，再保存为新版本。旧版本保持不变。`}</p></GuardedDialog>}
   </section>;
 }
 
-function MetadataDialog({ initial, root, close, apply }: { initial: Metadata; root: boolean; close: () => void; apply: (value: Metadata) => void }) {
+function MetadataDialog({ client,initial, root, close, apply }: { client:PromptClient;initial: Metadata; root: boolean; close: () => void; apply: (value: Metadata) => void }) {
   const [value, setValue] = useState(initial);
   const [tagDraft,setTagDraft]=useState<TagDraft>(newTagDraft);
   const pendingMetadata=withPendingTag(value,tagDraft);
-  return <GuardedDialog title="方案信息" dirty={!same(pendingMetadata, initial)} onClose={close} wide footer={<Button disabled={!!tagDraftError(value,tagDraft)} onClick={() => apply(pendingMetadata)}>应用到当前草稿</Button>}><MetadataForm value={value} onChange={setValue} tagDraft={tagDraft} onTagDraft={setTagDraft} root={root} /></GuardedDialog>;
+  return <GuardedDialog title="方案信息" dirty={!same(pendingMetadata, initial)} onClose={close} wide footer={<Button disabled={!!tagDraftError(value,tagDraft)} onClick={() => apply(pendingMetadata)}>应用到当前草稿</Button>}><MetadataForm client={client} value={value} onChange={setValue} tagDraft={tagDraft} onTagDraft={setTagDraft} root={root} /></GuardedDialog>;
 }

@@ -69,6 +69,12 @@ export class PromptsService {
     async read(actor:Principal,route:string[],query:Map<string,string>) {
         tenant(actor);
         return this.repository.transaction(async store=>{
+            if(route[0]==='tags'&&route.length===1) {
+                const sources=(await store.all()).filter(row=>readable(actor,row)).map(row=>({own:editable(actor,row),row:projected(actor,row,false)})).sort((a,b)=>Number(b.own)-Number(a.own)||b.row.updated_at.localeCompare(a.row.updated_at)||a.row.id.localeCompare(b.row.id));
+                const tags=new Map<string,{name:string;color?:string}>();
+                for(const {row} of sources)for(const name of row.tags)if(!tags.has(name))tags.set(name,{name,...(row.tag_colors&&Object.hasOwn(row.tag_colors,name)?{color:row.tag_colors[name]}:{})});
+                return {items:[...tags.values()].sort((a,b)=>a.name.localeCompare(b.name))};
+            }
             if(route[0]==='records' && route.length<=2) {
                 const scope=tenant(actor);
                 if(route.length===2) {const record=await store.fileRecord(scope,route[1]!);if(!record)throw new ManagementFailure('not_found','记录不存在。');return record;}

@@ -25,8 +25,8 @@ async function click(text: string) {
  await act(async () => { if (target!.getAttribute('role') === 'tab') target!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); else target!.click(); });
 }
 function setInput(element: HTMLInputElement | HTMLTextAreaElement, value: string) { const proto = element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(element, value); element.dispatchEvent(new Event('input', { bubbles: true })); }
-async function open() { await act(async () => root.render(<PromptsPage />)); await click('进入编辑'); }
-function serve() { request.mockImplementation(async (path: string) => { if (path.startsWith('product/prompts?')) return { items: [prompt], total: 1 }; if (path === 'product/prompts/p1') return prompt; if (path.endsWith('/versions')) return { items: [] }; throw new Error('未预期请求 ' + path); }); }
+async function open() { await act(async () => root.render(<PromptsPage />)); await click('编辑'); }
+function serve() { request.mockImplementation(async (path: string) => { if (path.startsWith('product/prompts?')) return { items: [prompt], total: 1 }; if (path === 'product/prompts/p1') return prompt; if (path.endsWith('/versions')||path==='product/prompts/tags') return { items: [] }; throw new Error('未预期请求 ' + path); }); }
 it('moves sections without changing stable IDs or content and reports meaningful differences', () => { const before = { ...content, sections: [section, { ...section, id: 'stable-b', title: '任务' }] }; const after = moveSection(before, 'stable-b', 0); expect(after.sections.map(s => s.id)).toEqual(['stable-b', 'stable-a']); expect(after.sections[1]).toEqual(section); expect(sectionChanges(before, after)).toContain('段落顺序：角色'); });
 it('skips data and real writes in layout preview', async () => { mode.preview = true; await act(async () => root.render(<PromptsPage />)); expect(request).not.toHaveBeenCalled(); expect(host.textContent).toContain('演示模式不加载真实方案数据'); });
 it('preserves edits on revision conflict and does not automatically save over server changes', async () => {
@@ -37,7 +37,7 @@ it('preserves edits on revision conflict and does not automatically save over se
 });
 it('uses one operation ID after an uncertain publish and resolves it by querying that operation', async () => {
  serve(); await open(); let operation = '';
- request.mockImplementation(async (path: string, data?: { operation_id: string }) => { if (path.endsWith('/publish')) { operation = data!.operation_id; throw new ApiError('结果未知', 0, 'network_error', {}, true); } if (path.endsWith('/operations/' + operation)) return { operation_id: operation, status: 'succeeded', version: 1 }; if (path.endsWith('/versions')) return { items: [] }; if (path === 'product/prompts/p1') return { ...prompt, latest_version: 1 }; throw new Error(path); });
+ request.mockImplementation(async (path: string, data?: { operation_id: string }) => { if (path.endsWith('/publish')) { operation = data!.operation_id; throw new ApiError('结果未知', 0, 'network_error', {}, true); } if (path.endsWith('/operations/' + operation)) return { operation_id: operation, status: 'succeeded', version: 1 }; if (path.endsWith('/versions')||path==='product/prompts/tags') return { items: [] }; if (path === 'product/prompts/p1') return { ...prompt, latest_version: 1 }; throw new Error(path); });
  await click('保存新版本'); await click('确认保存新版本'); expect(operation).toBeTruthy(); const publishCall = request.mock.calls.find(([path]) => path.endsWith('/publish'))!; expect(publishCall[2]).toEqual({ token: 'business-session', method: 'POST', operationKey: operation }); expect(host.textContent).toContain(operation); expect([...host.querySelectorAll('button')].find(b => b.textContent === '返回列表')?.disabled).toBe(true);
  await click('核实该次发布'); expect(host.textContent).toContain('已核实：库内版本 v1 已发布'); expect(request.mock.calls.filter(([path]) => path.endsWith('/publish'))).toHaveLength(1);
 });
@@ -263,7 +263,7 @@ it('keeps all versions visible and disabled until the changed draft is saved bef
    if (path.endsWith('/restore-version')) return { ...prompt, revision: 3, latest_version: 1, content: oldContent };
    return { ...prompt, revision, latest_version: 1, content: draft };
  });
- await open(); expect(host.querySelector('[aria-label="段落编辑与创建"]')).toBeNull(); expect(host.textContent).toContain('旧版内容');
+ await act(async()=>root.render(<PromptsPage/>)); await click('测试方案'); expect(host.querySelector('[aria-label="段落编辑与创建"]')).toBeNull(); expect(host.textContent).toContain('旧版内容');
  expect(host.querySelector('[aria-label="搜索版本"]')).toBeNull();
  await click('编辑当前草稿');
  const body = host.querySelector<HTMLTextAreaElement>('[aria-label="段落编辑与创建"] textarea')!;
@@ -326,4 +326,80 @@ it('offers tags from the server facet and submits multiple OR tag filters with c
  await click('移除筛选标签 其他页标签');
  expect(JSON.parse(new URLSearchParams((request.mock.calls.at(-1)![0] as string).split('?')[1]).get('tags')!)).toEqual(['QA,中文']);
  await click('清空标签');expect(new URLSearchParams((request.mock.calls.at(-1)![0] as string).split('?')[1]).has('tags')).toBe(false);
+});
+
+it('reuses multiple catalog tags with their colors in a new prompt without retyping',async()=>{
+ serve();
+ request.mockImplementation(async(path:string)=>path==='product/prompts/tags'?{items:[{name:'已存在甲',color:'#112233'},{name:'已存在乙',color:'#445566'}]}:{items:[],total:0});
+ await act(async()=>root.render(<PromptsPage/>));await click('创建方案');
+ await click('选择已有标签');await click('选择已有标签 已存在甲');await click('选择已有标签 已存在乙');
+ await act(async()=>document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})));
+ expect(document.querySelector('[aria-label="已添加标签"]')?.textContent).toContain('已存在甲');
+ const dialog=document.querySelector('[role="dialog"]')!;await act(async()=>setInput(dialog.querySelector<HTMLInputElement>('input')!,'复用标签方案'));
+ request.mockRejectedValueOnce(new ApiError('停止在测试边界',400,'test',{},false));
+ await act(async()=>[...dialog.querySelectorAll('button')].find(b=>b.textContent==='创建方案')!.click());
+ expect(request.mock.calls.find(([path,body])=>path==='product/prompts'&&body)?.[1]).toMatchObject({tags:['已存在甲','已存在乙'],tag_colors:{已存在甲:'#112233',已存在乙:'#445566'}});
+});
+
+it('offers shared column settings and guards unpublished and public read-only list actions',async()=>{
+ const publicPrompt={...prompt,id:'public-prompt',name:'公开方案',owner_id:null,editable:false,latest_version:1};
+ mode.role='dealer';mode.tenantId='tenant-a';
+ request.mockResolvedValue({items:[{...prompt,owner_id:'tenant-a'},publicPrompt],total:2});
+ await act(async()=>root.render(<PromptsPage/>));
+ expect(host.querySelector('[aria-label="编辑列"]')).toBeTruthy();
+ const rows=[...host.querySelectorAll('tbody tr')];
+ const draftRow=rows.find(row=>row.textContent?.includes('测试方案'))!;
+ expect([...draftRow.querySelectorAll('button')].find(b=>b.textContent==='导出')?.disabled).toBe(true);
+ const publicRow=rows.find(row=>row.textContent?.includes('公开方案'))!;
+ expect([...publicRow.querySelectorAll('button')].find(b=>b.textContent==='导出')?.disabled).toBe(false);
+ expect([...publicRow.querySelectorAll('button')].find(b=>b.textContent==='发送')?.disabled).toBe(true);
+ expect([...publicRow.querySelectorAll('button')].find(b=>b.textContent==='删除')?.disabled).toBe(true);
+});
+
+it('opens a published list export and confirms recoverable deletion through the archive API',async()=>{
+ request.mockImplementation(async(path:string,body?:Record<string,unknown>)=>{
+  if(path.startsWith('product/prompts?'))return {items:[{...prompt,latest_version:1}],total:1};
+  if(path.endsWith('/versions/1'))return {content:{...content,variables:[{id:'sample',name:'sample',label:'示例',group:'',description:'',type:'text',source:'admin',required:false}]}};
+  if(path.endsWith('/archive'))return {...prompt,archived:true,revision:2};
+  throw new Error(path);
+ });
+ await act(async()=>root.render(<PromptsPage/>));await click('导出');
+ expect(document.querySelector('[role="dialog"]')?.textContent).toContain('导出「测试方案」v1');
+ expect(document.querySelector('[role="dialog"]')?.textContent).toContain('下载模板文件');
+ await act(async()=>setInput(document.querySelector<HTMLTextAreaElement>('[aria-label="示例 sample"]')!,'临时内容'));
+ await click('取消');expect(document.querySelector('[role="alertdialog"]')).toBeTruthy();
+ await click('继续编辑');expect(document.querySelector<HTMLTextAreaElement>('[aria-label="示例 sample"]')!.value).toBe('临时内容');
+ await click('清空示例值');await click('取消');expect(document.querySelector('[role="alertdialog"]')).toBeNull();await click('删除');
+ expect(document.querySelector('[role="dialog"]')?.textContent).toContain('保留历史版本和操作记录');
+ await click('确认删除');expect(request.mock.calls.find(([path])=>path.endsWith('/archive'))?.[1]).toEqual({revision:1});
+});
+
+
+it('locks a list deletion with an unknown result and verifies without repeating the archive request',async()=>{
+ let archived=false;
+ request.mockImplementation(async(path:string)=>{
+  if(path.startsWith('product/prompts?'))return {items:[prompt],total:1};
+  if(path.endsWith('/archive'))throw new ApiError('结果未知',0,'network_error',{},true);
+  if(path==='product/prompts/p1')return {...prompt,archived};
+  throw new Error(path);
+ });
+ await act(async()=>root.render(<PromptsPage/>));await click('删除');await click('确认删除');
+ expect(document.querySelector('[role="dialog"]')?.textContent).toContain('核实操作结果');
+ expect([...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find(button=>button.textContent==='确认删除')?.disabled).toBe(true);
+ archived=true;await click('核实操作结果');expect(document.querySelector('[role="dialog"]')).toBeNull();
+ expect(request.mock.calls.filter(([path])=>path.endsWith('/archive'))).toHaveLength(1);
+});
+
+
+it('carries an unmatched catalog search into a new pending tag without retyping or saving',async()=>{
+ request.mockImplementation(async(path:string)=>path==='product/prompts/tags'?{items:[]}:{items:[],total:0});
+ await act(async()=>root.render(<PromptsPage/>));await click('创建方案');await click('选择已有标签');
+ await act(async()=>setInput(document.querySelector<HTMLInputElement>('[aria-label="搜索已有标签"]')!,'待创建的新标签'));
+ await click('新增「待创建的新标签」');
+ expect(document.querySelector('[aria-label="搜索已有标签"]')).toBeNull();
+ expect(document.querySelector<HTMLInputElement>('[aria-label="标签内容"]')!.value).toBe('待创建的新标签');
+ expect(document.querySelector('[aria-label="已添加标签"]')).toBeNull();
+ expect(request.mock.calls.every(([, , options])=>options.method==='GET')).toBe(true);
+ await click('取消');expect(document.querySelector('[role="alertdialog"]')).toBeTruthy();await click('继续编辑');
+ expect(document.querySelector<HTMLInputElement>('[aria-label="标签内容"]')!.value).toBe('待创建的新标签');
 });
