@@ -18,9 +18,12 @@ export function serviceCredential(file: string) {
     const token = readFileSync(file, 'utf8').trim();
     if (!/^[a-f0-9]{64}$/.test(token))
         throw new Error('Invalid service credential');
+    return {token,...credentialFromToken(token)};
+}
+/** Derive the same envelope cipher from an already validated existing service token. */
+export function credentialFromToken(token:string) {
     const key = createHash('sha256').update(token).digest();
     return {
-        token,
         seal(value: string) {
             return encrypt(value, key, randomBytes(12));
         },

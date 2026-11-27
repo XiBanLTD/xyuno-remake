@@ -1,3 +1,4 @@
+import { credentialFromToken } from '../infrastructure/inference/credentials.js';
 import {generationIngress} from '../api/cases/generation.js';
 import {createCaseEnrichment} from './case-enrichment.js';
 import type {CasePeer} from '../infrastructure/case-delivery/http.js';
@@ -47,8 +48,10 @@ export function createXinyuzhouServer(options: ServerOptions = {}) {
     let business: ReturnType<typeof createBusinessApi> | ReturnType<typeof createBusinessAdmin>;
     try {
         if (role === 'business-admin') {
+            const deliveryToken=config.credentialFile?readFileSync(config.credentialFile,'utf8').trim():options.adminToken??options.adminPeer?.token;
             business = createBusinessAdmin(config.postgres, config.adminAuthOrigin || config.management, options.adminPeer ?? options.reviewPeer,
-                config.registrationAppId ?? config.emailAuth?.appId, options.caseArchiveToken);
+                config.registrationAppId ?? config.emailAuth?.appId, options.caseArchiveToken,
+                deliveryToken?{credential:credentialFromToken(deliveryToken)}:undefined);
         } else {
             clientRuntime = createBusinessApi({
                 role, caseArchivePeer:options.caseArchivePeer, postgres: config.postgres, upstream: config.upstream,

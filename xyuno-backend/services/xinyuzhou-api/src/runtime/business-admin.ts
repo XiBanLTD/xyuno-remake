@@ -1,3 +1,7 @@
+import { PgModelConnectionRepository } from '../data/model-connections.js';
+import { PromptDeliveryService } from '../business/prompts/delivery.js';
+import { HttpPromptDeliveryTransport } from '../infrastructure/prompts-delivery.js';
+import type { DeliveryCredential,PromptDeliveryTransport } from '../business/ports/prompt-delivery.js';
 import { PgWorkflowStore } from '../data/cases/workflows.js';
 import { PromptsService } from '../business/prompts/service.js';
 import { PgPromptRepository } from '../data/prompts.js';
@@ -34,11 +38,13 @@ import { createAdminAuthorization } from './admin-authorization.js';
 
 export function createBusinessAdmin(
     postgres: string | PoolConfig, management: string, peer: AdminPeer | undefined,
-    registrationAppId: string | undefined, caseArchiveToken?:string,
+    registrationAppId: string | undefined, caseArchiveToken?:string, promptDelivery?:{credential:DeliveryCredential;transport?:PromptDeliveryTransport},
 ) {
     const db = new Database(postgres, 'public');
     const promptRepository = new PgPromptRepository(db);
     const prompts = new PromptsService(promptRepository);
+    const modelRepository=new PgModelConnectionRepository(db);
+    const delivery=new PromptDeliveryService(promptRepository,modelRepository,promptDelivery?.transport??new HttpPromptDeliveryTransport(),promptDelivery?.credential);
     let available = false;
     let closed = false;
     const cases=caseArchiveToken?new CaseService(new PgCaseStore(db),caseEnrichmentPeer(peer)):undefined;
@@ -64,7 +70,7 @@ export function createBusinessAdmin(
     void ready.catch(() => {});
     let promptsReady:Promise<void>|undefined;
     function ensurePromptsReady() {
-        if(!promptsReady) promptsReady=promptRepository.initialize().catch(error=>{promptsReady=undefined;throw error;});
+        if(!promptsReady) promptsReady=promptRepository.initialize().then(()=>modelRepository.initialize()).catch(error=>{promptsReady=undefined;throw error;});
         return promptsReady;
     }
     // Copies each user's full data from the Client in the background; page reads never call the Client.
@@ -87,7 +93,7 @@ export function createBusinessAdmin(
         if(typeof id==='string') await refreshAccount(id);
     };
     const route=(input:Parameters<Parameters<typeof createAdminIngress>[2]>[0])=>{
-            if(promptPath.test(input.path)) return ensurePromptsReady().then(()=>promptsAdmin(prompts,input));
+            if(promptPath.test(input.path)) return ensurePromptsReady().then(()=>promptsAdmin(prompts,input,delivery));
             if(userSummaryPath.test(input.path)) return userSummaryAdmin(userSummaries,input);
             if(dataAccessSettingsPath.test(input.path)) return dataAccessSettingsAdmin(ingestSettings,input);
             if(dataAccessStatusPath.test(input.path)) return dataAccessStatusAdmin(ingestMetrics,input);

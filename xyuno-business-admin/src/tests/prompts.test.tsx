@@ -297,10 +297,10 @@ it('loads persistent export summaries and fetches exact file contents only in re
  expect(request.mock.calls.every(([, , options])=>options.method==='GET')).toBe(true);
 });
 
-it('queries the persistent send log without manufacturing sends and states the missing integration', async () => {
+it('queries the persistent send log without manufacturing sends and explains receiving semantics', async () => {
  request.mockResolvedValue({items:[],total:0});
  await act(async () => root.render(<PromptRecordsPage kind="send" />));
- expect(host.textContent).toContain('尚未接入发送流程'); expect(host.textContent).toContain('暂无发送记录');
+ expect(host.textContent).toContain('确认接收不代表模型已应用'); expect(host.textContent).toContain('暂无发送记录');
  expect(request.mock.calls[0][0]).toContain('records?kind=send');
  expect(request.mock.calls.every(([, , options])=>options.method==='GET')).toBe(true);
 });

@@ -9,7 +9,7 @@ export const promptActors = {
   'prompt-local-denied': { id:'limited-operator', name:'本地受限运营', role:'admin', tenant_id:'tenant-a', permissions:[] },
 };
 async function read(req:IncomingMessage) { const chunks:Buffer[]=[]; for await(const chunk of req)chunks.push(Buffer.from(chunk));const raw=Buffer.concat(chunks).toString();return raw?JSON.parse(raw):{}; }
-export async function promptFixture(port=0,authPort=0) {
+export async function promptFixture(port=0,authPort=0,promptDelivery?:Parameters<typeof createBusinessAdmin>[5]) {
   const temporary=temporaryPostgres();
   const auth=createServer(async(req,res)=>{
     const send=(status:number,data:unknown)=>{res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(data));};
@@ -30,7 +30,7 @@ export async function promptFixture(port=0,authPort=0) {
   await new Promise<void>(resolve=>auth.listen(authPort,'127.0.0.1',resolve));
   const address=auth.address();if(!address||typeof address==='string')throw Error('Missing fixture address');
   const management=`http://127.0.0.1:${address.port}`;
-  const business=createBusinessAdmin(temporary.config,management,undefined,undefined);
+  const business=createBusinessAdmin(temporary.config,management,undefined,undefined,undefined,promptDelivery);
   await business.ready;
   const server=createServer(async(req,res)=>{
     try {

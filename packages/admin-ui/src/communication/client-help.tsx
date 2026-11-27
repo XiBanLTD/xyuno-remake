@@ -64,9 +64,10 @@ export function ClientStepHelp({ step }: { step: OnboardingStep }) {
 }
 
 export function ClientGuideDialog({ onClose }: { onClose: () => void }) {
-  return <GuardedDialog wide title="Client 接入指引" description="按顺序完成四个步骤，每步完成后才能进入下一步。" onClose={onClose}>
+  return <GuardedDialog wide title="Client 接入指引" description="先选择 Client 服务类别，再按顺序完成后续四个步骤。" onClose={onClose}>
     <div className="grid gap-5" aria-label="Client 接入指引">
-      {onboardingOrder.map((step,index) => <section key={step} className="grid gap-2"><h3 className="font-medium">{index + 1}. {onboardingSteps[step]}</h3><StepGuide step={step}/></section>)}
+      <section className="grid gap-2"><h3 className="font-medium">1. 服务类别</h3><p className="text-sm text-muted-foreground">点击「添加服务」，选择「Client 服务」后进入服务配置。</p></section>
+      {onboardingOrder.map((step,index) => <section key={step} className="grid gap-2"><h3 className="font-medium">{index + 2}. {onboardingSteps[step]}</h3><StepGuide step={step}/></section>)}
     </div>
   </GuardedDialog>;
 }

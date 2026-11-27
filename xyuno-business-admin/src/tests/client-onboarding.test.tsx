@@ -53,7 +53,7 @@ it('opens the saved service workspace and renders real diagnostic layer failures
   });
   vi.stubGlobal('fetch',fetcher);
   await act(async()=>react.render(<Manager actor="test-admin" client={new AdminClient('/api','test')}/>));
-  expect(document.querySelector('table[aria-label="Client 节点"]')).not.toBeNull(); await click('添加 Client 服务');
+  expect(document.querySelector('table[aria-label="Client 节点"]')).not.toBeNull(); await click('添加服务'); await click('下一步');
   await fill('IP 地址','192.168.10.25'); await fill('服务端口','19443'); await fill('连接超时（秒）','2.5'); await fill('响应空闲超时（秒）','15'); await click('保存并下一步');
   const create=fetcher.mock.calls.find(([url,options])=>url==='/api/service-connections/clients'&&options?.method==='POST')!;
   expect(JSON.parse(String(create[1]!.body))).toMatchObject({address:'192.168.10.25',port:19443,connect_timeout_ms:2500,request_timeout_ms:15000});
@@ -77,7 +77,7 @@ it('opens the saved service workspace and renders real diagnostic layer failures
 });
 it('retains form input when the service records a rejected request instead of claiming configuration success',async()=>{
   vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>Response.json(options?.method==='POST'?{id:'rejected',status:'failed',error:'目标 IP 不允许'}:url.endsWith('/capabilities')?{diagnostics:true,certificate_issuing:false,certificate_import:true}:{items:[],total:0,page:1,page_size:20})));
-  await act(async()=>react.render(<Manager actor="test-admin" client={new AdminClient('/api','test')}/>)); await click('添加 Client 服务'); await fill('IP 地址','192.168.10.25'); await click('保存并下一步');
+  await act(async()=>react.render(<Manager actor="test-admin" client={new AdminClient('/api','test')}/>)); await click('添加服务'); await click('下一步'); await fill('IP 地址','192.168.10.25'); await click('保存并下一步');
   expect(toastErrors).toHaveBeenCalledWith('保存服务配置失败',expect.objectContaining({description:'目标 IP 不允许'}));
   expect(document.querySelector('[role="dialog"]')?.textContent).not.toContain('目标 IP 不允许');
   expect(document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value).toBe('192.168.10.25');
@@ -101,7 +101,7 @@ it('deduplicates the same detail error across automatic polls',async()=>{
 });
 it('keeps the original request and close protection for unknown recovery responses with Client data',async()=>{
   vi.stubGlobal('fetch',vi.fn(async(url:string,options?:RequestInit)=>Response.json(options?.method==='POST'?{...managed,request_status:'unknown',message:'原请求仍在核实'}:url.endsWith('/capabilities')?{diagnostics:true,certificate_issuing:false,certificate_import:true}:{items:[],total:0,page:1,page_size:20})));
-  await act(async()=>react.render(<Manager actor="test-admin" client={new AdminClient('/api','test')}/>));await click('添加 Client 服务');await fill('IP 地址','192.168.10.25');await click('保存并下一步');
+  await act(async()=>react.render(<Manager actor="test-admin" client={new AdminClient('/api','test')}/>));await click('添加服务'); await click('下一步');await fill('IP 地址','192.168.10.25');await click('保存并下一步');
   expect(sessionStorage.getItem('client-onboarding:request:test-admin')).not.toBeNull();
   const closeButton=document.querySelector<HTMLButtonElement>('[data-slot="dialog-close"]')!;await act(async()=>closeButton.click());
   expect(document.querySelector('[role="dialog"]')).not.toBeNull();
@@ -127,9 +127,9 @@ it('checks completion from real certificate, current installation and both conve
 });
 it('renders persistent step numbers with checks underneath and no clickable step shortcuts',async()=>{
   await act(async()=>react.render(<OnboardingSteps current="installation" completed={{configuration:true,certificates:true,installation:false,verification:false}}/>));
-  const steps=[...host.querySelectorAll('li')];expect(steps).toHaveLength(4);expect(host.querySelector('button,a')).toBeNull();
-  expect(steps[0].children[1].textContent).toBe('1');expect(steps[0].children[2].querySelector('svg')).not.toBeNull();
-  expect(steps[2].querySelector('svg')).toBeNull();expect(host.querySelectorAll('[data-flowing="true"]')).toHaveLength(2);
+  const steps=[...host.querySelectorAll('li')];expect(steps).toHaveLength(5);expect(host.querySelector('button,a')).toBeNull();
+  expect(steps[0].children[1].textContent).toBe('1');expect(steps[1].children[1].textContent).toBe('2');expect(steps[1].children[2].querySelector('svg')).not.toBeNull();
+  expect(steps[3].querySelector('svg')).toBeNull();expect(host.querySelectorAll('[data-flowing="true"]')).toHaveLength(3);
 });
 it('restores the first unfinished step, blocks next until the current control node is online and respects going back',async()=>{
   let node:ManagedClient={...certified,installation:{ready:false,reason:'尚未收到当前身份心跳',observed_at:null,control_version:1,verification:'current-control-identity',data_plane_verified:false}};
@@ -139,7 +139,7 @@ it('restores the first unfinished step, blocks next until the current control no
   const next=()=>[...document.querySelectorAll<HTMLButtonElement>('button')].find(button=>button.textContent==='下一步')!;
   expect(next().disabled).toBe(true);
   node={...node,installation:{...node.installation!,ready:true,reason:'控制节点已联机',observed_at:new Date().toISOString()}};
-  await click('检查控制节点联机');expect(next().disabled).toBe(false);await click('下一步');expect(document.querySelector('[aria-label="Client 服务配置"] nav [aria-current="step"]')?.textContent).toContain('4');
+  await click('检查控制节点联机');expect(next().disabled).toBe(false);await click('下一步');expect(document.querySelector('[aria-label="Client 服务配置"] nav [aria-current="step"]')?.textContent).toContain('5');
   await click('上一步');await click('上一步');expect(document.querySelector('[aria-label="Client 证书"]')).not.toBeNull();
   await click('刷新');expect(document.querySelector('[aria-label="Client 证书"]')).not.toBeNull();
 });
@@ -188,7 +188,7 @@ it('generates both certificates once and downloads private material only as a pr
   expect(fetcher.mock.calls.some(([url,options])=>url.includes('file=generated&delivery_id=delivery-1')&&new Headers(options?.headers).get('Authorization')==='Bearer test')).toBe(true);
   expect(createObjectURL).toHaveBeenCalledOnce();expect(sessionStorage.getItem('client-onboarding:request:test-admin')).toBeNull();
   expect(document.body.textContent).not.toContain('test-only-package-material');
-  expect(document.querySelector('[aria-label="Client 服务配置"] nav [aria-current="step"]')?.textContent).toContain('2');
+  expect(document.querySelector('[aria-label="Client 服务配置"] nav [aria-current="step"]')?.textContent).toContain('3');
 });
 
 it('requires explicit generation capability and honors deployment rotation policy without mistaking denied downloads for expiry',async()=>{
@@ -211,7 +211,7 @@ it('keeps generated identities after attachment failure and retries only the pro
   });
   vi.stubGlobal('fetch',fetcher);await act(async()=>react.render(<Manager actor="test-admin" client={new AdminClient('/api','test')}/>));await click('接入配置');await click('生成或上传证书');await click('生成并下载部署包');
   expect(toastErrors).toHaveBeenCalledWith('下载证书部署包失败',expect.objectContaining({description:'下载暂时中断'}));expect(sessionStorage.getItem('client-onboarding:request:test-admin')).toBeNull();
-  expect(document.querySelector('[aria-label="Client 服务配置"] nav [aria-current="step"]')?.textContent).toContain('2');await click('下载部署包');
+  expect(document.querySelector('[aria-label="Client 服务配置"] nav [aria-current="step"]')?.textContent).toContain('3');await click('下载部署包');
   expect(fetcher.mock.calls.filter(([,options])=>options?.method==='POST')).toHaveLength(1);expect(downloads).toBe(2);expect(createObjectURL).toHaveBeenCalledOnce();
 });
 
@@ -224,4 +224,23 @@ it('opens the full four-step workspace in one guarded dialog and returns from ce
   const mode=[...document.querySelectorAll('label')].find(field=>field.firstElementChild?.textContent==='证书准备方式')!.querySelector('button')!;await chooseSelect(mode,'upload');
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain('下载后使用 sh 脚本文件名 运行');await click('取消');
   expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);expect(document.querySelector('[aria-label="Client 服务配置"]')).not.toBeNull();expect(document.activeElement?.textContent).toContain('接入配置');
+});
+
+it('selects a service category before configuration without sending a Client request for Model',async()=>{
+  const onSave=vi.fn(), onClose=vi.fn();
+  await act(async()=>react.render(<ClientEditor selectCategory busy={false} onClose={onClose} onSave={onSave}/>));
+  expect(document.querySelector('[aria-current="step"]')?.textContent).toContain('1');
+  expect(document.querySelector('[role="dialog"] input')).toBeNull();
+  const select=()=>document.querySelector<HTMLButtonElement>('[role="dialog"] [role="combobox"]')!;
+  await chooseSelect(select(),'model');
+  expect(document.body.textContent).toContain('请在业务管理端配置 Model 服务');
+  expect([...document.querySelectorAll<HTMLButtonElement>('button')].find(button=>button.textContent==='下一步')!.disabled).toBe(true);
+  expect(onSave).not.toHaveBeenCalled();
+  await chooseSelect(select(),'client');await click('下一步');
+  expect(document.querySelector('[aria-current="step"]')?.textContent).toContain('2');
+  await fill('IP 地址','192.168.10.25');await click('上一步');await click('取消');
+  expect(document.querySelector('[role="alertdialog"]')).not.toBeNull();await click('继续编辑');
+  await click('下一步');expect(document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value).toBe('192.168.10.25');
+  await fill('IP 地址','');await click('上一步');await click('取消');
+  expect(onClose).toHaveBeenCalledOnce();expect(document.querySelector('[role="alertdialog"]')).toBeNull();
 });

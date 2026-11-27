@@ -76,7 +76,7 @@ it("recovers an actor-scoped Client configuration request after a lost response 
     return Response.json(await facade.read('admin',path,url.searchParams,key));
   });
   vi.stubGlobal('fetch',fetcher); const client=new AdminClient('/platform-api','test-managed-session');
-  await act(async()=>react.render(<Manager actor="admin" client={client}/>)); await click('添加 Client 服务');
+  await act(async()=>react.render(<Manager actor="admin" client={client}/>)); await click('添加服务'); await click('下一步');
   const input=[...document.querySelectorAll('[role="dialog"] label')].find(label=>label.firstElementChild?.textContent==='IP 地址')!.querySelector('input')!;
   await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,'192.168.10.25');input.dispatchEvent(new Event('input',{bubbles:true}));});
   await click('保存并下一步'); expect(assets.size).toBe(1); expect(sessionStorage.getItem('client-onboarding:request:admin')).not.toBeNull();

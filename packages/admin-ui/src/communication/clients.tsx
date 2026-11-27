@@ -14,6 +14,8 @@ import { AuthorizationDialog } from "./authorization";
 import { root, time, useRead, type Profile, type Page } from "./model";
 import { Pager, Table, certificateStatus } from "./views";
 
+import { ModelConnections, type ModelClient } from "./model-connections";
+
 const clientsRoot = root + "/clients";
 type Certificate = { id: string; created_at: string; purpose: "data" | "control"; status: string; error?: string; certificate_ref: string; trust_ref: string; certificate: Profile["bindings"][number]["certificate"] };
 type Link = { direction: string; connection_id: string; status: string; desired_revision: number | null; last_converged_revision: number | null; active_operation_id: string | null };
@@ -50,8 +52,8 @@ function firstIncompleteStep(client: ManagedClient): OnboardingStep {
   const completion = clientStepCompletion(client);
   return onboardingOrder.find(step => !completion[step]) ?? "verification";
 }
-export function ClientsManager({ client, actor, app = "service", renderToolbar }: {
-  client: AdminClient; actor: string; app?: "business" | "service";
+export function ClientsManager({ client, actor, app = "service", renderToolbar, modelClient }: {
+  client: AdminClient; modelClient?: ModelClient; actor: string; app?: "business" | "service";
   renderToolbar?: (props: { columnEditor: ReactNode; refresh: () => void; loading: boolean; children: ReactNode }) => ReactNode;
 }) {
   const storageKey = "client-onboarding:request:" + actor;
@@ -64,6 +66,7 @@ export function ClientsManager({ client, actor, app = "service", renderToolbar }
   const {notify,recovered} = useCommunicationNotices();
   const [view,setView] = useState<View>(), [tick,setTick] = useState(0), [page,setPage] = useState(1), [search,setSearch] = useState(""), [status,setStatus] = useState("");
   const lock = useRef(false);
+  const [modelCreate,setModelCreate] = useState(false);
   const [guide,setGuide] = useState(false);
   const [step,setStep] = useState<OnboardingStep>("configuration");
   const query = new URLSearchParams({page:String(page),page_size:"20",q:search,status});
@@ -210,14 +213,15 @@ export function ClientsManager({ client, actor, app = "service", renderToolbar }
     if (firstIncomplete >= 0 && stepIndex > firstIncomplete) setStep(onboardingOrder[firstIncomplete]);
   },[current?.id,completion.configuration,completion.certificates,completion.installation,completion.verification,stepIndex]);
   return <>
-    <ListPage title="服务间通信" label="Client 列表" actions={<div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setGuide(true)}>接入指引</Button><Button disabled={!!pending || busy} onClick={() => open({kind:"create"})}>添加 Client 服务</Button></div>}
+    <ListPage title="服务间通信" label="Client 列表" actions={<div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setGuide(true)}>接入指引</Button><Button disabled={!!pending || busy} onClick={() => open({kind:"create"})}>添加服务</Button></div>}
       filters={renderToolbar ? renderToolbar(toolbar) : <div className="flex flex-wrap gap-2">{tools}<Button variant="outline" disabled={list.busy} onClick={refresh}>刷新</Button>{columns.editor}</div>}
       pagination={list.data && <Pager page={page} total={list.data.total} size={20} onPage={setPage}/>}>
       <DataTable tableLabel="Client 节点" columns={columns.visibleColumns} sizing={columns.sizing} rows={list.data?.items ?? []} rowKey={row => row.id} rowOffset={(page-1)*20}
         loading={!list.data && list.busy ? <div className="p-10"><DeferredLoading>正在读取 Client…</DeferredLoading></div> : undefined}
         empty={<div className="grid justify-items-center gap-3 p-10 text-center text-sm text-muted-foreground">{list.error ? <>Client 列表暂时无法加载<Button variant="outline" onClick={refresh}>重试</Button></> : search || status ? "没有匹配的 Client" : "尚未添加 Client"}</div>}/>
     </ListPage>
-    {view?.kind === "create" && <ClientEditor busy={busy || !!pending} feedback={feedback} onClose={close} onSave={body => send("create",clientsRoot,body)}/>}
+    {modelClient && <ModelConnections client={modelClient} actor={actor} creating={modelCreate} onClose={()=>setModelCreate(false)}/>}
+    {view?.kind === "create" && <ClientEditor selectCategory onModel={modelClient ? ()=>{setView(undefined);setModelCreate(true);} : undefined} busy={busy || !!pending} feedback={feedback} onClose={close} onSave={body => send("create",clientsRoot,body)}/>}
     {view?.kind === "edit" && current && <ClientEditor key={current.id} initial={current} busy={busy || !!pending} feedback={feedback} onClose={close} onSave={body => send("update",clientsRoot+"/"+current.id,body,current.id)}/>}
     {view?.kind === "certificate" && current && <ClientCertificate key={current.id} address={current.address} capabilities={capabilities.data} busy={busy || !!pending} feedback={feedback} onClose={close} completed={completion} delivery={current.certificate_delivery} generation={current.certificate_generation} onGenerate={() => send("generate",clientsRoot+"/"+current.id+"/certificates/generate",{},current.id)} onDownloadGenerated={() => {if (current.certificate_delivery) void downloadGenerated(current.id,current.certificate_delivery);}} onDownloadCsr={() => void downloadBundle("csr")} onUpload={body => send("certificate",clientsRoot+"/"+current.id+"/certificates",body,current.id)}/>}
     {view?.kind === "detail" && current && <GuardedDialog wide title={current.address+":"+current.port+" 接入配置"} busy={busy || !!pending} onClose={() => setView(undefined)} initialFocus="title"><section className="grid gap-5" aria-label="Client 服务配置">

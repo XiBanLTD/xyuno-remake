@@ -28,8 +28,8 @@ export function StepFlow({ label, steps, current }: { label: string; steps: Flow
   </ol></nav>;
 }
 export function OnboardingSteps({ current, completed = {} }: {
-  current: OnboardingStep; completed?: Partial<StepCompletion>;
+  current: OnboardingStep | "category"; completed?: Partial<StepCompletion>;
 }) {
   return <StepFlow label="Client 接入步骤" current={current}
-    steps={onboardingOrder.map(step => ({ id: step, title: onboardingSteps[step], complete: !!completed[step] }))}/>;
+    steps={[{id:"category",title:"服务类别",complete:current !== "category"},...onboardingOrder.map(step => ({ id: step, title: onboardingSteps[step], complete: !!completed[step] }))]}/>;
 }

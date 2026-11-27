@@ -125,10 +125,8 @@ export class PromptsService {
             if(action==='versions'&&route.length===4&&route[3]==='render') {
                 const version=row.versions.find(version=>version.version===Number(route[2])&&(editable(actor,row)||version.visibility==='public'));
                 if(!version)throw new ManagementFailure('not_found','版本不存在。');
-                if(version.renderer_version!==rendererVersion)throw new ManagementFailure('conflict','当前渲染器不支持此历史版本。');
-                const body=object(input,['format','mode','values'],['format','mode']),options=renderOptions(body),result=renderPrompt(version.content,options);
-                if(result.issues.some(issue=>issue.severity==='error'))throw new ManagementFailure('unprocessable','校验未通过，无法下载。');
-                const filename=`prompt-${row.id}-v${version.version}-${options.mode}.${options.format==='markdown'?'md':'xml'}`,content_type=options.format==='markdown'?'text/markdown; charset=utf-8':'application/xml; charset=utf-8';
+                const body=object(input,['format','mode','values'],['format','mode']),options=renderOptions(body);
+                const {result,filename,content_type}=renderVersionFile(row.id,version,options);
                 const record:PromptFileRecord={id:this.newId(),kind:'export',tenant_id:tenant(actor),actor_id:actor.id,actor_name:typeof actor.name==='string'&&actor.name?actor.name:actor.id,created_at:this.now(),...context,prompt_id:row.id,prompt_name:version.name,version:version.version,format:options.format!,mode:options.mode!,filename,content_type,content:result.text,checksum:createHash('sha256').update(result.text,'utf8').digest('hex'),status:'generated',error:null,target_server:null,operation_id:null,verified_at:null};
                 await store.saveFileRecord(record);
                 return {...result,record_id:record.id,filename:`prompt-${row.id}-v${version.version}-${options.mode}.${options.format==='markdown'?'md':'xml'}`,content_type:options.format==='markdown'?'text/markdown; charset=utf-8':'application/xml; charset=utf-8'};
@@ -158,11 +156,19 @@ export class PromptsService {
         },route[1]==='preview');
     }
 }
-function renderOptions(body:Record<string,unknown>):Parameters<typeof renderPrompt>[1] {
+export function renderOptions(body:Record<string,unknown>):Parameters<typeof renderPrompt>[1] {
     const format=choice(body.format,['markdown','xml'] as const),mode=choice(body.mode,['template','filled'] as const);
     if(body.values!==undefined) {
         const values=object(body.values,['admin','user_profile','user_input'],[]);
         for(const value of Object.values(values))if(!value||typeof value!=='object'||Array.isArray(value)||!jsonValue(value))return invalid('示例值必须按变量来源提供 JSON 对象。');
     }
     return {format,mode,...(body.values===undefined?{}:{values:body.values as NonNullable<Parameters<typeof renderPrompt>[1]['values']>})};
+}
+
+/** The same frozen version renderer supplies downloads and outbound delivery bytes. */
+export function renderVersionFile(id:string,version:PromptVersion,options:Parameters<typeof renderPrompt>[1],action:'下载'|'发送'='下载') {
+    if(version.renderer_version!==rendererVersion)throw new ManagementFailure('conflict','当前渲染器不支持此历史版本。');
+    const result=renderPrompt(version.content,options);
+    if(result.issues.some(issue=>issue.severity==='error'))throw new ManagementFailure('unprocessable',`校验未通过，无法${action}。`);
+    return {result,filename:`prompt-${id}-v${version.version}-${options.mode}.${options.format==='markdown'?'md':'xml'}`,content_type:options.format==='markdown'?'text/markdown; charset=utf-8':'application/xml; charset=utf-8'};
 }

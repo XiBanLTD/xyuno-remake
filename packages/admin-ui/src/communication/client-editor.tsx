@@ -6,13 +6,16 @@ import { Textarea } from "@/components/ui/textarea";
 import { OnboardingSteps } from "./onboarding-steps";
 import { ClientStepHelp } from "./client-help";
 import { Field } from "./views";
+import { SelectControl } from "../select-control";
 
 export type ClientIdentity = { id: string; address: string; description: string; control_version: number; port: number; servername: string; connect_timeout_ms: number; request_timeout_ms: number };
 export type ClientConfiguration = {address:string;description:string;port:number;servername:string;connect_timeout_ms:number;request_timeout_ms:number;control_version?:number};
-export function ClientEditor({ initial, busy, feedback, onClose, onSave }: {
-  initial?: ClientIdentity; busy: boolean; feedback?: ReactNode; onClose: () => void;
+export function ClientEditor({ initial, busy, feedback, onClose, onSave, selectCategory = false, onModel }: {
+  initial?: ClientIdentity; selectCategory?: boolean; onModel?: () => void; busy: boolean; feedback?: ReactNode; onClose: () => void;
   onSave: (body: ClientConfiguration) => void;
 }) {
+  const [choosingCategory,setChoosingCategory] = useState(selectCategory && !initial);
+  const [category,setCategory] = useState("client");
   const [baselineIdentity] = useState(initial);
   const [address, setAddress] = useState(initial?.address ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
@@ -41,8 +44,9 @@ export function ClientEditor({ initial, busy, feedback, onClose, onSave }: {
     if (!(current.request_timeout_ms >= 100 && current.request_timeout_ms <= 120000)) {setValidation({request:"响应空闲超时应为 0.1–120 秒。"});return;}
     onSave({...current,...(baselineIdentity ? {control_version:baselineIdentity.control_version} : {})});
   };
-  return <GuardedDialog wide title={initial ? "编辑服务配置" : "添加 Client 服务"} dirty={dirty} busy={busy} onClose={onClose}
-    footer={<Button disabled={busy || !address.trim() || (!!initial && !dirty)} onClick={save}>{busy ? "等待确认" : initial ? "保存配置" : "保存并下一步"}</Button>}>
+  return <GuardedDialog wide title={initial ? "编辑服务配置" : choosingCategory ? "添加服务" : "添加 Client 服务"} dirty={dirty} busy={busy} onClose={onClose}
+    footer={choosingCategory ? <Button disabled={busy || (category === "model" && !onModel)} onClick={() => category === "model" ? onModel?.() : setChoosingCategory(false)}>下一步</Button> : <>{selectCategory && !initial && <Button variant="outline" disabled={busy} onClick={() => setChoosingCategory(true)}>上一步</Button>}<Button disabled={busy || !address.trim() || (!!initial && !dirty)} onClick={save}>{busy ? "等待确认" : initial ? "保存配置" : "保存并下一步"}</Button></>}>
+    {choosingCategory ? <div className="grid gap-4"><OnboardingSteps current="category"/><Field title="服务类别"><SelectControl value={category} disabled={busy} onValueChange={setCategory}><option value="client">Client 服务</option><option value="model">Model 服务</option></SelectControl></Field><p className="text-sm text-muted-foreground">{category === "client" ? "添加 Client 服务，依次完成服务配置、证书准备、安装联机及测试与启用。" : onModel ? "配置 Model 的 POST JSON 与 POST Prompt 文件接收地址，再从已发布版本主动发送。" : "请在业务管理端配置 Model 服务；当前管理端暂不提供 Model 配置。"}</p></div> : <>
     {!initial && <div className="grid gap-2"><OnboardingSteps current="configuration"/><p className="text-sm text-muted-foreground">保存后准备证书、安装并测试启用。</p><ClientStepHelp step="configuration"/></div>}
     <fieldset className="grid gap-4" disabled={busy}>
       <Field title="IP 地址"><Input autoComplete="off" value={address} placeholder="例如 192.168.1.20" onChange={event => { setAddress(event.target.value); clearValidation("address"); }} />{fieldError("address")}</Field>
@@ -52,6 +56,7 @@ export function ClientEditor({ initial, busy, feedback, onClose, onSave }: {
       <Field title="响应空闲超时（秒）"><Input type="number" min={0.1} max={120} step={0.1} value={requestTimeout} onChange={event => {setRequestTimeout(event.target.value);clearValidation("request");}} />{fieldError("request")}</Field>
       <Field title="说明"><Textarea maxLength={500} value={description} placeholder="可选，便于识别该 Client" onChange={event => setDescription(event.target.value)} /></Field>
     </fieldset>
+    </>}
     {feedback}
   </GuardedDialog>;
 }

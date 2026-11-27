@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { Manager } from "@xinyuzhou/admin-ui/communication";
 import { AdminClient } from "@xinyuzhou/admin-ui/communication/client";
+import { createPromptClient } from "./prompts/api";
 import { useAdmin } from "./session";
 import { demoMode } from "@/demo/mode";
 import { ListToolbar } from "./list-toolbar";
@@ -12,6 +13,7 @@ export function canManageConnections(profile: {role?: unknown; id?: unknown}, to
 
 export function BusinessCommunication() {
   const { token, profile, logout } = useAdmin();
+  const modelClient = useMemo(()=>createPromptClient(token),[token]);
   const client = useMemo(() => new AdminClient("/api", token, () =>
     window.dispatchEvent(new CustomEvent("business-admin-unauthorized", { detail: token }))), [token]);
   if (!canManageConnections(profile, token) || typeof profile.id !== "string") {
@@ -36,6 +38,6 @@ export function BusinessCommunication() {
       </div>
     </section>;
   }
-  return <Manager key={profile.id} actor={profile.id} client={client} app="business"
+  return <Manager key={profile.id} actor={profile.id} client={client} modelClient={modelClient} app="business"
     renderToolbar={props => <ListToolbar embedded {...props} />} />;
 }

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// 全流程 mock：用有状态的假 Service Admin API 模拟 Client 节点，从「添加 Client 服务」走完四步，
+// 全流程 mock：用有状态的假 Service Admin API 模拟 Client 节点，从「添加服务」选择类别后走完后续四步，
 // 只验证管理端自身的请求、幂等、结果未知恢复、步骤门槛与帮助指引，不代表真实 Client 已接入。
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -108,12 +108,12 @@ async function expectStepHelp(text: string) {
 }
 const render = () => act(async () => react.render(<Manager actor="mock-admin" client={new AdminClient('/api', 'mock-token')}/>));
 
-it('walks the four Client onboarding steps against a simulated Client and Service Admin', async () => {
+it('walks the five Client onboarding steps against a simulated Client and Service Admin', async () => {
   await render();
   expect(host.textContent).toContain('尚未添加 Client');
 
   // 1 服务配置
-  await click('添加 Client 服务');
+  await click('添加服务'); await click('下一步');
   expect(currentStep()).toContain('服务配置');
   await expectStepHelp('TLS 服务名称须与证书中的名称一致');
   await fill('IP 地址', '10.20.30.40'); await fill('说明', 'mock Client'); await click('保存并下一步');
@@ -127,7 +127,7 @@ it('walks the four Client onboarding steps against a simulated Client and Servic
   expect(api.calls.some(call => call.path === '/clients/client-1/download?file=generated&delivery_id=delivery-1' && call.auth === 'Bearer mock-token')).toBe(true);
   expect(createObjectURL).toHaveBeenCalledOnce();
   expect(document.body.textContent).not.toContain(privateMarker);
-  expect(currentStep()).toContain('证书准备'); expect(completedSteps()).toBe(2);
+  expect(currentStep()).toContain('证书准备'); expect(completedSteps()).toBe(3);
   await click('下一步');
 
   // 3 安装联机：Client 未上线前不能进入下一步
@@ -146,7 +146,7 @@ it('walks the four Client onboarding steps against a simulated Client and Servic
   await click('测试通信'); await settle();
   expect(dialog()?.textContent).toContain('通信测试通过');
   await click('启用'); await settle();
-  expect(completedSteps()).toBe(4);
+  expect(completedSteps()).toBe(5);
   const links = document.querySelector('[aria-label="通信状态"]')!.textContent!;
   expect(links).toContain('下发'); expect(links).toContain('回传'); expect(links.match(/已启用/g)).toHaveLength(2);
   expect(document.querySelector('[aria-label="执行记录"]')?.textContent).toContain('启用配置');
@@ -164,7 +164,7 @@ it('walks the four Client onboarding steps against a simulated Client and Servic
 it('recovers an unknown test result by looking up the original request instead of resending it', async () => {
   api.unknownOnce.add('test');
   await render();
-  await click('添加 Client 服务'); await fill('IP 地址', '10.20.30.40'); await click('保存并下一步');
+  await click('添加服务'); await click('下一步'); await fill('IP 地址', '10.20.30.40'); await click('保存并下一步');
   await click('生成并下载部署包'); await settle(); await click('下一步');
   api.clientOnline(); await click('检查控制节点联机'); await settle(); await click('下一步');
 
@@ -184,14 +184,14 @@ it('recovers an unknown test result by looking up the original request instead o
   expect(sessionStorage.getItem('client-onboarding:request:mock-admin')).toBeNull();
   expect(dialog()?.textContent).toContain('通信测试通过');
   await click('启用'); await settle();
-  expect(completedSteps()).toBe(4);
+  expect(completedSteps()).toBe(5);
 });
 
 it('opens the read-only onboarding guide from the list and closes it without an unsaved prompt', async () => {
   await render();
   await click('接入指引');
   const guide = document.querySelector('[aria-label="Client 接入指引"]')!;
-  expect([...guide.querySelectorAll('h3')].map(item => item.textContent)).toEqual(['1. 服务配置', '2. 证书准备', '3. 安装联机', '4. 测试与启用']);
+  expect([...guide.querySelectorAll('h3')].map(item => item.textContent)).toEqual(['1. 服务类别', '2. 服务配置', '3. 证书准备', '4. 安装联机', '5. 测试与启用']);
   expect(guide.textContent).toContain('CLIENT_INTERNAL_PORT');
   expect(guide.textContent).toContain('不含 CA 私钥和应用凭据');
   await click('取消');

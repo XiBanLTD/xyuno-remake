@@ -9,7 +9,7 @@ export interface PromptFileRecord {
     created_at:string; source_ip:string|null; ip_source:'socket'|'unknown';
     prompt_id:string; prompt_name:string; version:number; format:'markdown'|'xml'; mode:'template'|'filled';
     filename:string; content_type:string; content:string; checksum:string;
-    status:'generated'|'pending'|'succeeded'|'failed'|'unknown'; error:string|null;
+    status:'generated'|'pending'|'received'|'succeeded'|'failed'|'unknown'; error:string|null;
     target_server:{id:string;name:string;address:string}|null; operation_id:string|null; verified_at:string|null;
 }
 export type PromptFileSummary = Omit<PromptFileRecord,'content'>;

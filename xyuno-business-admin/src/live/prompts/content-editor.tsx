@@ -11,8 +11,9 @@ import { moveSection, newSection, newVariable, parseExample, type PromptContent,
 const sources = { admin: '管理员配置', user_profile: '用户资料', user_input: '用户本次输入' };
 const types = { text: '文本', long_text: '长文本', number: '数字', boolean: '布尔值', text_list: '文本列表' };
 export type SampleValues = Partial<Record<PromptVariable['source'], Record<string, unknown>>>;
-export function PromptPreview({ content, values, onValues, download }: {
+export function PromptPreview({ content, values, onValues, download, send }: {
   content: PromptContent; values: SampleValues; onValues: (values: SampleValues) => void;
+  send?: (format: 'markdown' | 'xml', mode: 'template' | 'filled') => void;
   published?: boolean; download?: (format: 'markdown' | 'xml', mode: 'template' | 'filled') => void;
 }) {
   const [format, setFormat] = useState<'markdown' | 'xml'>('markdown');
@@ -38,6 +39,7 @@ export function PromptPreview({ content, values, onValues, download }: {
 
     <pre tabIndex={0} aria-label="提示词源码预览" className="max-h-[32rem] min-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-muted/40 p-3 text-xs">{rendered.text}</pre>
     {rendered.issues.length > 0 && <ul className="grid gap-1 text-xs" aria-label="预览校验">{rendered.issues.map((i, n) => <li key={n} className={i.severity === 'error' ? 'text-destructive' : 'text-muted-foreground'}>{i.path}：{i.message}</li>)}</ul>}
+    {send && <Button disabled={invalid} onClick={() => send(format, mode)}>发送到 Model</Button>}
     {download && <Button variant="outline" disabled={invalid} onClick={() => download(format, mode)}>下载{mode === 'template' ? '模板文件' : '示例填值文件'}</Button>}
   </div>;
 }
