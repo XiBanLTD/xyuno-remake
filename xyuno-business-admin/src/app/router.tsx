@@ -14,6 +14,7 @@ import {
 import { Shell } from "./shell";
 import { OperationsPage } from "@/live/pages";
 import { PromptsPage } from "@/live/prompts/page";
+import { PromptRecordsPage } from "@/live/prompts/records";
 import { InvitePolicyPage } from "@/live/invite-policy-page";
 import { WorkflowPage } from "@/live/workflows/editor";
 import { MessageCenter } from "@/live/workbench-messages";
@@ -121,6 +122,7 @@ function ModulePage() {
   const { module: id } = useParams({ from: "/$module" });
   const search = root.useSearch();
   if (id === "prompts") return <PromptsPage />;
+  if (id === "prompt-exports" || id === "prompt-sends") return <PromptRecordsPage key={id} kind={id === "prompt-exports" ? "export" : "send"} />;
   if (id === "service-connections") return <BusinessCommunication />;
   if (id === "data-access") return <DataAccessPage />;
   if (id === "system-models") return <ModelUsagePage key={id} />;

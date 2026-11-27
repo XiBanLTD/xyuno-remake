@@ -1,3 +1,4 @@
+import { clientAddress } from './auth/client-address.js';
 import { mayGrantAccountCredit } from '../business/product/account-credit-grant.js';
 import { productQuery } from './product/query.js';
 import type { ProductQuery } from '../business/ports/product-query.js';
@@ -31,6 +32,7 @@ interface DomainRequest {
     requestId: unknown;
 }
 export interface AdminRequest {
+    sourceIp?:string;
     operatorAuthorization?: string;
     replayOnly?: boolean;
     expectedCaseAttempt?: string;
@@ -147,7 +149,7 @@ export function createAdminIngress(
             actor = { ...await authorization.registration(req, actor, registrationAppId), registration_app_id: registrationAppId };
         }
         const result = await handle({
-            actor, operatorAuthorization:req.headers.authorization, method: req.method!, path: url.pathname, url, body,
+            actor, sourceIp:clientAddress(req), operatorAuthorization:req.headers.authorization, method: req.method!, path: url.pathname, url, body,
             requestId: req.headers['idempotency-key'],
             parentRequestId: String(res.getHeader('X-Request-Id') ?? ''),
         });

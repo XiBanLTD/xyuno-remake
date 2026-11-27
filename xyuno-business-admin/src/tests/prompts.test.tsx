@@ -3,6 +3,7 @@ import './ui-controls';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { PromptRecordsPage } from '../live/prompts/records';
 import { PromptsPage } from '../live/prompts/page';
 import { ApiError } from '../live/api';
 import { moveSection, sectionChanges, samePromptData } from '../live/prompts/editor-model';
@@ -258,4 +259,30 @@ it('keeps all versions visible and disabled until the changed draft is saved bef
  await click('基于此版本创建新版本'); await click('确认并编辑');
  expect(request.mock.calls.find(([path]) => path.endsWith('/restore-version'))?.[1]).toEqual({ revision: 2, version: 1 });
  expect(host.querySelector<HTMLTextAreaElement>('[aria-label="段落编辑与创建"] textarea')!.value).toBe('旧版内容'); expect(version.content).toEqual(oldContent);
+});
+
+
+it('loads persistent export summaries and fetches exact file contents only in read-only details', async () => {
+ const record = { id:'record-1', kind:'export', actor_id:'root', actor_name:'操作管理员', created_at:prompt.updated_at, source_ip:'127.0.0.1', ip_source:'socket', prompt_id:'p1', prompt_name:'测试方案', version:1, format:'xml', mode:'filled', filename:'prompt-p1-v1-filled.xml', content_type:'application/xml; charset=utf-8', checksum:'abc', status:'generated', error:null, target_server:null };
+ request.mockImplementation(async (path:string) => path.startsWith('product/prompts/records?')?{items:[record],total:1}:{...record,content:'<prompt>实际文件内容 &amp; 原样留档</prompt>'});
+ await act(async () => root.render(<PromptRecordsPage kind="export" />));
+ expect(host.textContent).toContain('操作管理员'); expect(host.textContent).toContain('已生成'); expect(host.textContent).not.toContain('实际文件内容');
+ await click('查看详情');
+ expect(document.querySelector('[aria-label="记录文件内容"]')!.textContent).toBe('<prompt>实际文件内容 &amp; 原样留档</prompt>');
+ expect(document.querySelector('[role="dialog"]')!.textContent).toContain('直连对端');
+ expect(request.mock.calls.every(([, , options])=>options.method==='GET')).toBe(true);
+});
+
+it('queries the persistent send log without manufacturing sends and states the missing integration', async () => {
+ request.mockResolvedValue({items:[],total:0});
+ await act(async () => root.render(<PromptRecordsPage kind="send" />));
+ expect(host.textContent).toContain('尚未接入发送流程'); expect(host.textContent).toContain('暂无发送记录');
+ expect(request.mock.calls[0][0]).toContain('records?kind=send');
+ expect(request.mock.calls.every(([, , options])=>options.method==='GET')).toBe(true);
+});
+
+it('does not query file record contents for an administrator without prompt permission', async () => {
+ mode.role='admin';mode.tenantId='tenant-a';
+ await act(async () => root.render(<PromptRecordsPage kind="export" />));
+ expect(request).not.toHaveBeenCalled();expect(host.textContent).toContain('无权查看提示词记录');
 });

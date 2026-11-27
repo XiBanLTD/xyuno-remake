@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { renderPrompt, validatePrompt, validatePromptStructure, rendererVersion, type PromptContent } from '@xinyuzhou/contracts/prompt-config';
-type Principal = { id:string; role:string; tenant_id?:string|null; permissions?:unknown; capabilities?:unknown };
-import type { PromptRecord, PromptRepository, PromptSnapshot, PromptStore, PromptVersion } from '../ports/prompts.js';
+type Principal = { id:string; role:string; tenant_id?:string|null; permissions?:unknown; capabilities?:unknown; name?:string };
+import type { PromptRecord, PromptRepository, PromptSnapshot, PromptStore, PromptVersion, PromptFileRecord, PromptRequestContext } from '../ports/prompts.js';
 import { BusinessError, requireValue } from '../rules.js';
 class ManagementFailure extends BusinessError {
     constructor(kind:'invalid'|'forbidden'|'not_found'|'conflict'|'unprocessable',message:string,code?:string) { super(kind==='not_found'?'missing':kind,code??kind,message); }
@@ -66,6 +66,12 @@ export class PromptsService {
     async read(actor:Principal,route:string[],query:Map<string,string>) {
         tenant(actor);
         return this.repository.transaction(async store=>{
+            if(route[0]==='records' && route.length<=2) {
+                const scope=tenant(actor);
+                if(route.length===2) {const record=await store.fileRecord(scope,route[1]!);if(!record)throw new ManagementFailure('not_found','记录不存在。');return record;}
+                const kind=choice(query.get('kind')??'export',['export','send'] as const),page=integer(Number(query.get('page')??1),1,1000000),page_size=integer(Number(query.get('page_size')??20),1,100);
+                return {...await store.fileRecords(scope,kind,page,page_size),page,page_size};
+            }
             if(!route.length) {
                 const page=integer(Number(query.get('page')??1),1,1000000),page_size=integer(Number(query.get('page_size')??20),1,100);
                 const ownership=choice(query.get('ownership')??'all',['all','own','public'] as const),status=choice(query.get('status')??'active',['active','archived','all'] as const),q=(query.get('q')??'').toLocaleLowerCase();
@@ -87,7 +93,7 @@ export class PromptsService {
             throw new ManagementFailure('not_found','提示词接口不存在。');
         },true);
     }
-    async write(actor:Principal,route:string[],input:unknown) {
+    async write(actor:Principal,route:string[],input:unknown,context:PromptRequestContext={source_ip:null,ip_source:'unknown'}) {
         tenant(actor);
         return this.repository.transaction(async store=>{
             if(!route.length) {
@@ -119,7 +125,10 @@ export class PromptsService {
                 if(version.renderer_version!==rendererVersion)throw new ManagementFailure('conflict','当前渲染器不支持此历史版本。');
                 const body=object(input,['format','mode','values'],['format','mode']),options=renderOptions(body),result=renderPrompt(version.content,options);
                 if(result.issues.some(issue=>issue.severity==='error'))throw new ManagementFailure('unprocessable','校验未通过，无法下载。');
-                return {...result,filename:`prompt-${row.id}-v${version.version}-${options.mode}.${options.format==='markdown'?'md':'xml'}`,content_type:options.format==='markdown'?'text/markdown; charset=utf-8':'application/xml; charset=utf-8'};
+                const filename=`prompt-${row.id}-v${version.version}-${options.mode}.${options.format==='markdown'?'md':'xml'}`,content_type=options.format==='markdown'?'text/markdown; charset=utf-8':'application/xml; charset=utf-8';
+                const record:PromptFileRecord={id:this.newId(),kind:'export',tenant_id:tenant(actor),actor_id:actor.id,actor_name:typeof actor.name==='string'&&actor.name?actor.name:actor.id,created_at:this.now(),...context,prompt_id:row.id,prompt_name:version.name,version:version.version,format:options.format!,mode:options.mode!,filename,content_type,content:result.text,checksum:createHash('sha256').update(result.text,'utf8').digest('hex'),status:'generated',error:null,target_server:null,operation_id:null,verified_at:null};
+                await store.saveFileRecord(record);
+                return {...result,record_id:record.id,filename:`prompt-${row.id}-v${version.version}-${options.mode}.${options.format==='markdown'?'md':'xml'}`,content_type:options.format==='markdown'?'text/markdown; charset=utf-8':'application/xml; charset=utf-8'};
             }
             if(route.length!==2)throw new ManagementFailure('not_found','提示词接口不存在。');
             if(action==='publish') {
@@ -143,7 +152,7 @@ export class PromptsService {
                 const body=object(input,['revision','version']);revision(body,row);const version=row.versions.find(version=>version.version===integer(body.version,1,Number.MAX_SAFE_INTEGER));if(!version)throw new ManagementFailure('not_found','版本不存在。');Object.assign(row,structuredClone({name:version.name,purpose:version.purpose,tags:version.tags,visibility:version.visibility,content:version.content}));
             } else throw new ManagementFailure('not_found','提示词接口不存在。');
             row.revision++;row.updated_at=this.now();await store.put(row);await store.audit(actor.id,row.id,'prompt.'+action,row.revision);return projected(actor,row);
-        },route[1]==='preview'||(route[1]==='versions'&&route[3]==='render'));
+        },route[1]==='preview');
     }
 }
 function renderOptions(body:Record<string,unknown>):Parameters<typeof renderPrompt>[1] {

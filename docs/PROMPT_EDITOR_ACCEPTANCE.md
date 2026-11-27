@@ -1,8 +1,43 @@
 # Prompt 编辑首期验收记录
 
-日期：2026-11-26。设计入口：[提示词编排与发布方案](PROMPT_CONFIG_DESIGN.md)。
+更新：2026-11-27。设计入口：[提示词编排与发布方案](PROMPT_CONFIG_DESIGN.md)。下方历史编辑器验收发生于 2026-11-26。
 
-当前状态：**多个段落共用一个完整预览，以及返回列表右侧的版本显隐按钮和无占位隐藏布局，已通过最终真实浏览器验证；最终前端定向 21/21 通过。** 最后整端类型检查因并行任务的 `dashboard-views.tsx` 类型错误失败，不能称最终 typecheck 通过；此前通过记录仅为历史证据。手机窄屏、下载实际落盘等未验项没有计为通过。未部署生产或接入模型服务器。
+当前状态：**本轮导出记录和发送记录读取入口已落地，后端定向 3/3、前端 24/24、后端检查／构建和前端构建通过；真实浏览器导出留档、详情和发送空态验证通过。** 没有真实服务器发送链路。下方编辑器 21/21 及较早类型检查失败等结果保留为历史证据；本轮下载文件实际落盘未另验，手机窄屏等未验项没有计为通过。未部署生产或接入模型服务器。
+
+## 当前新增：导出记录与发送记录
+
+- 「提示词管理」分组新增「导出记录」「发送记录」入口。
+- 导出记录保存实际文件内容、文件元数据、操作人、时间和请求 IP；服务端生成留档不等于浏览器文件落盘。
+- 发送记录保存文件内容、操作上下文和目标服务器的契约与读取能力；当前没有真实发送流程，空态如实说明，不生成已发送成功记录，不擅定 push/pull。
+- 按用户明确要求，导出／发送内容快照可包含当次填值后的正文；普通模型调用日志仍不保存渲染正文。详情只读源码，认证凭据不进入快照，记录按操作租户隔离。
+
+实现负责人已确认后端落盘，`business_prompt.prompt_file_records` 以独立 `content` TEXT 保存实际文件正文，JSONB metadata 保存文件、操作人、IP 和目标等元数据。scope 使用操作租户，平台 scope 为 null；导出公共模板不公开操作记录。校验值为实际文本 UTF-8 SHA-256，不另存原始 values 对象。
+
+已确定接口为 `GET /admin/v1/product/prompts/records?kind=export|send&page&page_size`（列表不含正文）、`GET /admin/v1/product/prompts/records/:id`（同 scope 详情），以及原版本 render POST 在同事务中生成导出记录并返回 `record_id`。导出状态为 `generated`。发送结构预留 `target_server{id,name,address}`、`operation_id`、`verified_at` 等字段，但没有真实发送或记录写入入口。
+
+操作人名称取认证身份，缺失时回退身份 ID。IP 本轮仅取 socket 直连对端，忽略 XFF，`ip_source` 为 `socket` 或 `unknown`；前端明确标为直连对端，不能称为终端用户 IP。前端页面为 `xyuno-business-admin/src/live/prompts/records.tsx`，导航与路由已接入导出／发送两个入口。
+
+### 本轮自动化验证
+
+| 工作目录 | 检查 | 结果 |
+| --- | --- | --- |
+| `xyuno-backend/services/xinyuzhou-api` | `bun run check`、`bun run build` | 均通过 |
+| `xyuno-backend/services/xinyuzhou-api` | 隔离 PostgreSQL `tests/prompts.test.ts` | 3/3 通过：持久内容与 UTF-8 SHA-256、操作租户隔离／跨 scope 详情拒绝、重启保留、伪 XFF 忽略、发送为空且无伪写入口 |
+| `xyuno-business-admin` | Prompt 定向测试 | 24/24 通过 |
+| `xyuno-business-admin` | `bun run build` | 通过，含类型检查；保留既有 chunk 大小警告 |
+
+以上为本轮实现负责人执行并确认，未重新运行完整前端全套。历史类型检查失败记录不代表本轮最终构建失败，也不从本轮定向结果推断其他模块全套测试通过。
+
+### 本轮真实浏览器验证
+
+主任务通过真实 Chrome Computer Use 在 5175 操作；18187 watch 已重载当前源码（当时 PID 59767）。从独立私有验收方案的已发布 v2 导出 Markdown 模板：
+
+- 导出记录新增一条，时间为 2026-11-27 09:49:10（Asia/Shanghai），操作人为本地业务管理员，直连 IP 为 `127.0.0.1`，状态为「已生成」。
+- 只读详情显示方案／版本、actor ID、时间、IP、文件名、格式、模式、SHA-256 和完整原文，内容与 v2 一致；Esc 可直接关闭详情。
+- 发送记录真实为 0 条，显示「尚未接入发送流程」，没有伪造发送成功记录。
+- 返回导出记录仍为 1 条，保留该审计记录供查看；没有更改草稿 revision 6，没有新发布或发送。
+
+本轮确认的是文件生成与留档，未另验浏览器下载文件实际落盘。新增导出审计记录是本轮明确的数据写入，不表述为只读验收。
 
 ## 当前小改：统一预览与版本栏折叠
 
@@ -102,6 +137,7 @@
 | 职责 | 路径 |
 | --- | --- |
 | 前端页面 | `xyuno-business-admin/src/live/prompts/page.tsx` |
+| 导出／发送记录页面 | `xyuno-business-admin/src/live/prompts/records.tsx` |
 | 内容编辑器／模型 | `xyuno-business-admin/src/live/prompts/content-editor.tsx`、`editor-model.ts` |
 | 前端 API／局部样式 | `xyuno-business-admin/src/live/prompts/api.ts`、`prompts.css` |
 | 导航与路由 | `xyuno-business-admin/src/app/navigation.ts`、`router.tsx` |
@@ -114,11 +150,11 @@
 
 权限经过业务管理端真实 `AdminAuthorization`，没有采用服务管理端凭据或单独演示登录。`superadmin` 管理平台方案，并区分私有／公开发布范围；`dealer` 使用有效租户；`admin` 需要有效租户，且 `permissions` 或 `capabilities` 含 `product.prompt.manage`。方案归属按授权后的 `tenant_id` 判断，同一租户的不同管理员可按权限管理，不能以管理员 actor ID 代替租户。私有平台方案即使已发布，其他租户仍不能通过列表、详情、历史或下载访问。
 
-操作审计写入 `business_prompt.prompt_audit`，记录操作身份、动作、revision 等元数据，不记录示例填值。前端布局预览不读取真实数据或执行写操作。
+原有编辑操作审计写入 `business_prompt.prompt_audit`，记录操作身份、动作、revision 等元数据，不记录示例填值。本轮新增导出／发送记录按用户要求另存实际文件内容，不能将原审计约束误表述为所有记录均不保存正文。前端布局预览不读取真实数据或执行写操作。
 
 ### 本地运行与初始化边界
 
-沿用既有 `business-admin-server` 和业务数据库，无需新增功能开关或独立迁移命令。首次已认证的 Prompt 请求惰性初始化 `business_prompt` schema 及 `prompt_schemes`、`prompt_operations`、`prompt_audit` 三张表，数据库身份需要相应 CREATE 权限；初始化使用事务和 schema advisory 锁。失败在当前请求抛出，后续 Prompt 请求可重新初始化，无关业务 API 不等待此过程。
+沿用既有 `business-admin-server` 和业务数据库，无需新增功能开关或独立迁移命令。首次已认证的 Prompt 请求惰性初始化 `business_prompt` schema；原有 `prompt_schemes`、`prompt_operations`、`prompt_audit` 三张表，本轮增加 `prompt_file_records` 保存文件操作记录。数据库身份需要相应 CREATE 权限；初始化使用事务和 schema advisory 锁。失败在当前请求抛出，后续 Prompt 请求可重新初始化，无关业务 API 不等待此过程。
 
 本次验收使用的 5186／18081／18082 测试进程已关闭清理，不保留可用试用链接；使用入口需按项目既有方式启动业务管理端和后端。此初始化说明不是生产执行记录。
 

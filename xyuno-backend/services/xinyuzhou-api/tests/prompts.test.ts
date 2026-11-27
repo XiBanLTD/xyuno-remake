@@ -6,6 +6,7 @@ import { PgPromptRepository } from '../src/data/prompts.js';
 import { PromptsService } from '../src/business/prompts/service.js';
 import { BusinessError as ManagementFailure } from '../src/business/rules.js';
 import type { PromptContent } from '@xinyuzhou/contracts/prompt-config';
+import { createHash } from 'node:crypto';
 import { renderPrompt } from '@xinyuzhou/contracts/prompt-config';
 const root={id:'root',name:'root',role:'superadmin',tenant_id:null} as const,a={id:'dealer-a',name:'a',role:'dealer',tenant_id:'tenant-a'} as const,b={id:'dealer-b',name:'b',role:'dealer',tenant_id:'tenant-b'} as const;
 const content:PromptContent={sections:[{id:'role',title:'角色',body:'你好 {{name}}',enabled:true,includeTitle:true,headingLevel:2}],variables:[{id:'name',name:'name',label:'名称',group:'',description:'',type:'text',source:'admin',required:true}],configText:'{}'};
@@ -38,6 +39,15 @@ const read=(actor:typeof root|typeof a|typeof b,id:string)=>service.read(actor,[
  await assert.rejects(service.write(a,[id,'versions','1','render'],{format:'markdown',mode:'filled'}),failure('unprocessable'));
  await assert.rejects(service.write(a,[id,'versions','1','render'],{format:'xml',mode:'filled',values:{user_input:{name:'override'}}}),failure('unprocessable'));
  const result=await service.write(a,[id,'versions','1','render'],{format:'xml',mode:'filled',values:{admin:{name:'<&'}}}) as any;assert.match(result.text,/&lt;&amp;/);
+ const records=await service.read(a,['records'],new Map([['kind','export']])) as any;
+ assert.equal(records.total,2);assert.equal(records.items[0].content,undefined);
+ const record=await service.read(a,['records',result.record_id],new Map()) as any;
+ assert.equal(record.content,result.text);assert.equal(record.filename,result.filename);assert.equal(record.actor_id,a.id);assert.equal(record.actor_name,a.name);assert.equal(record.tenant_id,a.tenant_id);assert.equal(record.status,'generated');
+ assert.equal(record.checksum,createHash('sha256').update(result.text,'utf8').digest('hex'));
+ assert.equal((await service.read(b,['records'],new Map()) as any).total,0);
+ await assert.rejects(service.read(b,['records',record.id],new Map()),failure('missing'));
+ await assert.rejects(service.read(root,['records',record.id],new Map()),failure('missing'));
+ assert.equal((await service.read(a,['records'],new Map([['kind','send']])) as any).total,0);
  const restored=await service.write(root,[id,'restore-version'],{revision:4,version:1}) as any;assert.equal(restored.revision,5);assert.equal(restored.content.sections[0].body,content.sections[0]!.body);
  const archived=await service.write(root,[id,'archive'],{revision:5}) as any;assert.equal(archived.archived,true);await assert.rejects(service.write(root,[id,'save'],{...body(),revision:6}),failure('conflict'));
  assert.deepEqual(await service.write(root,[id,'publish'],publication),first);
@@ -46,7 +56,7 @@ const read=(actor:typeof root|typeof a|typeof b,id:string)=>service.read(actor,[
  await assert.rejects(service.write(a,[id,'publish'],publication),failure('forbidden'));
  assert.equal((await service.write(root,[id,'restore'],{revision:6}) as any).archived,false);
  const sibling={id:'operator-two',role:'admin',tenant_id:a.tenant_id,permissions:['product.prompt.manage']};assert.equal((await service.read(sibling,[copied.id],new Map()) as any).id,copied.id);
- const restarted=new PromptsService(new PgPromptRepository(pool));assert.equal((await restarted.read(root,[id,'versions'],new Map()) as any).items.length,1);
+ const restarted=new PromptsService(new PgPromptRepository(pool));assert.equal((await restarted.read(a,['records',result.record_id],new Map()) as any).content,result.text);assert.equal((await restarted.read(root,[id,'versions'],new Map()) as any).items.length,1);
  const all=await service.read(a,[],new Map([['page_size','1'],['page','2']])) as any;assert.equal(all.total,2);assert.equal(all.items.length,1);
  assert((await pool.query('SELECT * FROM business_prompt.prompt_audit')).rowCount!>0);
  await assert.rejects(service.write(root,[],{...body(),content:{...content,sections:[{...content.sections[0],unexpected:true}]}}),failure('invalid'));
@@ -73,7 +83,12 @@ test('business runtime uses real admin ingress, scope, origin checks and its res
  assert.equal(frozen.renderer_version,'prompt-v1');assert.match(frozen.checksum,/^[0-9a-f]{64}$/);
  await post(`/${row.id}/save`,{...body('新草稿'),revision:1});
  assert.deepEqual((await (await fetch(prefix+`/${row.id}/versions/1`,{headers})).json() as any).data,frozen);
- const download=await post(`/${row.id}/versions/1/render`,{format:'xml',mode:'filled',values:{admin:{name:'<&'}}});assert.equal(download.status,200);const file=(await download.json() as any).data;assert.match(file.text,/&lt;&amp;/);assert.match(file.filename,/-v1-filled.xml$/);
+ const download=await post(`/${row.id}/versions/1/render`,{format:'xml',mode:'filled',values:{admin:{name:'<&'}}},{'x-forwarded-for':'198.51.100.99'});assert.equal(download.status,200);const file=(await download.json() as any).data;assert.match(file.text,/&lt;&amp;/);assert.match(file.filename,/-v1-filled.xml$/);
+ const recorded=(await (await fetch(prefix+'/records/'+file.record_id,{headers})).json() as any).data;
+ assert.equal(recorded.content,file.text);assert.equal(recorded.source_ip,'127.0.0.1');assert.equal(recorded.ip_source,'socket');assert.equal(recorded.actor_id,'root');
+ assert.equal(recorded.checksum,createHash('sha256').update(file.text,'utf8').digest('hex'));
+ const listed=(await (await fetch(prefix+'/records?kind=export',{headers})).json() as any).data;assert.equal(listed.items[0].content,undefined);
+ assert.equal((await post('/records',{kind:'send',status:'succeeded'})).status,404);
  for(const format of ['markdown','xml'] as const)for(const mode of ['template','filled'] as const){
    const values={admin:{name:'小芯 & <助手> {{name}}'}},response=await post(`/${row.id}/versions/1/render`,{format,mode,values});
    assert.equal(response.status,200);const artifact=(await response.json() as any).data;
