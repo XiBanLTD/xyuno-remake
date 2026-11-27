@@ -2,6 +2,10 @@
 
 当前工作计划：[业务管理前端完善](PLAN.md)。本轮仅完善业务管理，复用当前真实页面的组件与路由，显式接入本地演示数据；用户端方向已暂停，后端新增字段与过滤后置。
 
+2026-11-27 真实旧目标增量：v0 创作者与举报已复用现有工单页面、流程配置和独立 v0 工单服务，旧业务仍由旧目标执行，v1 保持原链路。实际完成和未验证范围分别见[创作者验收](../docs/ADMIN_V0_CREATOR_WORK_ORDER_ACCEPTANCE_20261127.md)、[举报验收](../docs/ADMIN_V0_REPORT_WORK_ORDER_ACCEPTANCE_20261127.md)；其余模块见[剩余集成清单](../docs/ADMIN_V0_REMAINING_INTEGRATION_20261127.md)。本地端口 5175／18084／19190／18188 的启动方式见[联调说明](../tools/business-v0-local/README.md)，不同于下文既有一键启动配置；未部署。
+
+2026-11-27 客服增量：v0／v1 共用会话界面，主链接进入对话，关联审核单单独展示；普通文字回复与用户附件查看的原始交付见[客服会话验收记录](../docs/ADMIN_SUPPORT_CONVERSATION_ACCEPTANCE_20261127.md)。后续已加入独立管理 WebSocket 通知，正常连接时替代原 5 秒会话轮询，断线时重连并每 30 秒 HTTP 同步；回复仍走原 HTTP 幂等／回执链。实时通知、受限权限、游标恢复及本轮浏览器验证进度见[实时客服验收记录](../docs/ADMIN_SUPPORT_REALTIME_ACCEPTANCE_20261127.md)。客服附件上传与用户 HTTP 网关链不在已验范围。
+
 ## 无后端演示
 
 ```sh

@@ -127,3 +127,20 @@
 以旧仓库 `94e1dc126c95a7adc159b3ac85240e7bf8df9785`（2026-11-19）为封包基线，核对当前工作区及已有未提交改动，确认 4 项截止差异和 2 项演示新增能力待真实接入。主要模块已有对应实现，静态核对未见整模块漏迁；本次仅盘点，不表示上述差异已修复或全部分支已验收。
 
 完整模块矩阵、代码证据及环境边界见[封包截止差距审计](docs/CUTOFF_94E1DC1_GAP_AUDIT.md)，优先级、依赖和验收条件见[封包截止 TODO](docs/CUTOFF_94E1DC1_TODO.md)。优先收紧模型计价权限，再补看板周期与 92 天上限；账号列表／CSV 载荷优化和两项新增真实接入分别跟进。本次不修改业务代码、不提交、推送或部署。
+## 11. 工作台视觉与交互调整（2026-11-25）
+对照现有页面与静态提案 `docs/design-proposal/`（`login.html`、`workbench.html`、`theme.css`；该目录被 `.gitignore` 的 `**/docs/` 排除，仅本机可见，页面未接入应用），只改工作台，不改工单口径、权限、租户可见域和队列语义。以下为源码改动，均未提交。
+**已改（源码）**
+- `src/live/workbench.tsx`：「我的工单趋势」移到最上；四项指标合并为一张分格卡，「待我处理」用主色；「我的工单」行加来源标签；「我最近的操作」加状态圆点（通过绿、拒绝／举报成立红、未知琥珀、其余灰）；「昨日工作记录」改为四个小格加审核结论比例条和色块图例，窄面板自动两列，说明改悬停；去掉页面标题、日期和「当前用户」等说明。
+- 趋势图右上角为「7天／30天／自定义」，默认 7 天；自定义使用共享 `@xinyuzhou/admin-ui/date-picker`，范围截至昨日（北京时间）、最长 31 天，与工作量页一致。7 天沿用工作台快照，30 天和自定义读 `product/work-orders/workbench/trend?from=&to=`。已删除「数据明细／选择时间点」及趋势下方口径说明。
+- `src/live/dashboard-trend.tsx`：`description` 可省略，新增 `detail` 开关；默认行为不变，数据看板等其他页面不受影响。
+- `src/live/operations-board.tsx`：「今日待办」改为图标卡片，按队列区分图标和色调，0 值置灰；副标题按来源显示（审核工单／工单队列／客服工单／财务管理）；口径说明改为悬停。
+- `src/demo/workflows.ts`：演示数据增加 `workbench/trend` 日期范围读取，7 天快照与范围读取共用同一套逐日计算。
+- 测试：`workbench.test.tsx`、`operations-board.test.tsx` 已按新行为更新，新增预设切换和范围请求用例。
+**验证现状**：`tsc --noEmit` 通过；全量 vitest 跑过两次，各有 1 项失败——第一次为 operations-board 断言（已修），第二次为 `ui.test.tsx` 的 Token 登录 403 用例，单独运行两次均通过，疑似并发偶发，之后未再做完整重跑。未在浏览器逐项核对：浅色／深色、100% 缩放与 390px、自定义日期选择、加载／错误态、键盘操作。`localhost:5175` 由 `scripts/run-business-admin.sh run` 提供，是构建产物的 `vite preview`，改源码后需重新构建才可见。
+**待办**
+1. **真实后端缺接口**：`GET /admin/v1/product/work-orders/workbench/trend?from=&to=` 仅演示数据实现。真实 `workbench` 的趋势固定为 `generate_series(0,6)`，所以真实模式下选 30 天或自定义会读取失败，当前只有 7 天可用。需按三层边界补接口，沿用 `workbench` 的租户范围和本人／管理者可见域，校验 `to` 不晚于昨日、范围不超过 31 天、按北京时间分日，并补契约和后端测试。补齐前不得称 30 天和自定义已可用。
+2. **图标未走 IconMCP**：`operations-board.tsx` 的 `TodoIcon` 为手绘内联 SVG，不符合工作区图标规范。需用 IconMCP 先 `search_icons` 后 `get_icon`，保存到 `src/assets/icons/` 并更新 `licenses/icon-sources.md`；MCP 不可用时如实记录。
+3. **颜色用硬编码类**：创作者的紫色等写成固定 Tailwind 色，应改用 `theme.css` 的语义 token，并核对浅色和深色对比度。
+4. **「通过时间」行**：「我的工单」仍显示「通过时间：-」，只因 `workbench.test.tsx` 有一条未提交的断言要求它（工单列表和详情的通过时间由 `approval-time.test.tsx` 另测，与工作台无关）。需确认工作台是否保留该行，不保留则同步删除该断言。
+5. **提案未接入**：登录页（单芯片品牌区加右侧无外框表单）、`theme.css` 的新浅色和深色配色、侧栏分组样式仅存在于静态提案，尚未改 `src/`。是否实施，以及与现有 `login-scene` 等动效的取舍，待确认。
+6. **提交**：`workbench.tsx`、`operations-board.tsx`、`demo/workflows.ts`、`workbench.test.tsx` 含其他功能的未提交改动，需先分开改动再按「一个功能一个 commit」提交，并分别推送 GitHub 和 GitLab 的 `mark` 分支。

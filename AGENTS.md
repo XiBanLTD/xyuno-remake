@@ -3,7 +3,7 @@
 - 工作区根目录 `/Users/markqin/xb-project/xyuno-remake`，原 `/Users/markqin/xb-project/xyuno` 仅作旧实现对照，不自动修改。
 - `xyuno-backend/`：当前Express + TypeScript + Drizzle后端及协议/测试/记录；其子树继续遵守 `xyuno-backend/AGENTS.md` 的业务与三层边界约束。
 - `xyuno-business-admin/`：业务运营管理前端；`xyuno-service-admin/`：服务资源与技术控制前端。两个新前端使用React + TypeScript + Vite + shadcn/ui，参考satnaing/shadcn-admin。
-- 两个管理端当前只有功能映射与计划，实施入口见 `docs/ADMIN_REWRITE.md` 以及各目录 `PLAN.md`；不要把目录创建称作页面已经迁完。
+- 两个管理端已有实际页面与共享 UI；实施入口见 `docs/ADMIN_REWRITE.md`、各目录 `README.md` 与 `PLAN.md`，按实际代码与对应验收记录确认完成范围，不把历史规划、目录存在或构建成功称作全量迁移完成。
 - 更换前端不得更改旧业务流程、权限、租户隔离、幂等/revision、分页、异步任务和结果未知时的处理。管理凭据与用户SK分开；不沿用模板fake登录或默认Clerk替换旧认证。
 - service-admin同时面对旧Python控制面与Node技术API，分别适配；Python 管理后端已获追加授权重写，在 xyuno-backend/services/service-admin-server 逐接口实施，未完成前不得替代旧服务或误称全量完成；C++ 与独立 Python 资源适配器保持不动。
 - 保留根Git仓库，不建立嵌套Git，不自动部署，不复制生产凭据。依赖和版本按各应用锁文件管理，前端初始化不自动升级后端依赖。
@@ -34,6 +34,7 @@
 
 ## UI 组件规范
 
+- 新建或修改管理端页面前，先读 `docs/ADMIN_UI_GUIDELINES.md`，选当前路由使用的同类样板，再按其组件选择、CSS 边界、状态与验收清单实施；不从历史原型复制业务逻辑。
 - 新建或修改界面时，优先复用项目现有共享组件及 shadcn/ui 或 Base UI 组件；已有组件能力覆盖的基础交互不重复手写。
 - 上传、选择等控件须统一样式、中文文案和状态展示。原生 input 可作为底层实现，但不得直接露出未适配的浏览器原生控件，例如文件上传的 `Choose File` / `No file chosen`。
 - 交付前检查受影响界面的视觉一致性、语言，以及键盘操作、禁用、加载等必要状态。
