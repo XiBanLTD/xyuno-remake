@@ -15,7 +15,8 @@ const sources = { admin: '管理员配置', user_profile: '用户资料', user_i
 const issuePathLabel = (path: string) => path.replace(/^sections(?=\.|$)/, '提示词段落');
 const types = { text: '文本', long_text: '长文本', number: '数字', boolean: '布尔值', text_list: '文本列表' };
 export type SampleValues = Partial<Record<PromptVariable['source'], Record<string, unknown>>>;
-export function PromptPreview({ content, values, onValues, download, readAccess,initialFormat='markdown',initialMode='template',onOptionsChange, contentIssues = [] }: {
+export function PromptPreview({ content, values, onValues, download, readAccess,initialFormat='markdown',initialMode='template',onOptionsChange, contentIssues = [], context = 'preview' }: {
+  context?: 'preview' | 'export';
   contentIssues?: PromptIssue[];
   content: PromptContent; values: SampleValues; onValues: (values: SampleValues) => void;
   readAccess?: () => void;
@@ -29,25 +30,31 @@ export function PromptPreview({ content, values, onValues, download, readAccess,
   const rendered = useMemo(() => renderPrompt(content, { format, mode, values }), [content, format, mode, values]);
   const previewIssues = rendered.issues.filter(issue => !contentIssues.some(existing => existing.path === issue.path && existing.message === issue.message && existing.severity === issue.severity));
   const invalid = rendered.issues.some(i => i.severity === 'error') || (mode === 'filled' && Object.values(errors).some(Boolean));
+  const exporting = context === 'export';
+  const showValues = !exporting || mode === 'filled';
+  const controls = <div className="flex flex-wrap gap-2">
+    <label className="grid gap-1 text-sm">{exporting && <span>导出格式</span>}<SelectControl aria-label={exporting ? '导出格式' : '输出格式'} className="w-40 min-w-0" value={format} onValueChange={v => {setFormat(v as typeof format);onOptionsChange?.(v as typeof format,mode);}}><option value="markdown">Markdown</option><option value="xml">XML</option></SelectControl></label>
+    <label className="grid gap-1 text-sm">{exporting && <span>导出方式</span>}<SelectControl aria-label={exporting ? '导出方式' : '预览模式'} className="w-48 min-w-0" value={mode} onValueChange={v => {setMode(v as typeof mode);onOptionsChange?.(format,v as typeof mode);}}><option value="template">{exporting ? '保留变量（模板）' : '模板（保留变量）'}</option><option value="filled">{exporting ? '替换变量（填值）' : '填值结果'}</option></SelectControl></label>
+  </div>;
   return <div className="prompt-preview grid min-w-0 content-start gap-3">
-    <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-medium">提示词预览</h3><Button size="sm" variant="outline" onClick={() => { onValues({}); setRaw({}); setErrors({}); }}>清空示例值</Button></div>
-    <details><summary className="cursor-pointer text-sm">示例变量（{content.variables.length}）</summary><p className="mt-2 text-xs text-muted-foreground">仅用于预览。列表使用 JSON 数组，数字和布尔值使用 JSON 值。</p><div className="mt-3 grid gap-3">
+    <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-medium">{exporting ? '导出设置' : '提示词预览'}</h3>{showValues && <Button size="sm" variant="outline" onClick={() => { onValues({}); setRaw({}); setErrors({}); }}>{exporting ? '清空本次变量值' : '清空示例值'}</Button>}</div>
+    {exporting && controls}
+    {showValues && <details open={exporting || undefined}><summary className="cursor-pointer text-sm">{exporting ? '本次导出变量值' : '示例变量'}（{content.variables.length}）</summary><p className="mt-2 text-xs text-muted-foreground">{exporting ? '仅用于本次导出。' : '仅用于预览。'}列表使用 JSON 数组，数字和布尔值使用 JSON 值。</p><div className="mt-3 grid gap-3">
       {content.variables.map(v => <label key={v.id} className="grid gap-1 text-sm"><span>{v.label || v.name || '未命名变量'} · {sources[v.source]} · {types[v.type]}{v.required ? '（必填）' : ''}</span>
-        <Textarea aria-label={`示例 ${v.name}`} rows={2} value={raw[v.id] ?? ''} placeholder={v.defaultValue === undefined ? '未提供示例，使用默认值' : `默认值：${JSON.stringify(v.defaultValue)}`} onChange={e => {
+        <Textarea aria-label={`${exporting ? '导出变量' : '示例'} ${v.name}`} rows={2} value={raw[v.id] ?? ''} placeholder={v.defaultValue === undefined ? (exporting ? '未提供值，使用默认值' : '未提供示例，使用默认值') : `默认值：${JSON.stringify(v.defaultValue)}`} onChange={e => {
           const next = e.target.value; setRaw(p => ({ ...p, [v.id]: next }));
           const scoped = { ...values[v.source] };
           try { scoped[v.name] = parseExample(v, next); onValues({ ...values, [v.source]: scoped }); setErrors(p => ({ ...p, [v.id]: '' })); }
-          catch { scoped[v.name] = next; onValues({ ...values, [v.source]: scoped }); setErrors(p => ({ ...p, [v.id]: '请输入合法 JSON 值；非法示例不会用于下载。' })); }
-        }} /><span className="flex items-center gap-2 text-xs text-muted-foreground">{Object.hasOwn(values[v.source] ?? {}, v.name) ? '已提供显式示例' : '未提供示例'}<Button size="sm" variant="link" onClick={e => { e.preventDefault(); const scoped = { ...values[v.source] }; delete scoped[v.name]; onValues({ ...values, [v.source]: scoped }); setRaw(p => ({ ...p, [v.id]: '' })); setErrors(p => ({ ...p, [v.id]: '' })); }}>使用默认值</Button></span>{errors[v.id] && <span role="alert" className="text-destructive">{errors[v.id]}</span>}
+          catch { scoped[v.name] = next; onValues({ ...values, [v.source]: scoped }); setErrors(p => ({ ...p, [v.id]: exporting ? '请输入合法 JSON 值；无效变量值不能用于导出。' : '请输入合法 JSON 值；非法示例不会用于下载。' })); }
+        }} /><span className="flex items-center gap-2 text-xs text-muted-foreground">{Object.hasOwn(values[v.source] ?? {}, v.name) ? (exporting ? '已提供本次导出值' : '已提供显式示例') : (exporting ? '未提供本次导出值' : '未提供示例')}<Button size="sm" variant="link" onClick={e => { e.preventDefault(); const scoped = { ...values[v.source] }; delete scoped[v.name]; onValues({ ...values, [v.source]: scoped }); setRaw(p => ({ ...p, [v.id]: '' })); setErrors(p => ({ ...p, [v.id]: '' })); }}>使用默认值</Button></span>{errors[v.id] && <span role="alert" className="text-destructive">{errors[v.id]}</span>}
       </label>)}
-    </div></details>
-    <div className="flex flex-wrap gap-2"><SelectControl aria-label="输出格式" className="w-40 min-w-0" value={format} onValueChange={v => {setFormat(v as typeof format);onOptionsChange?.(v as typeof format,mode);}}><option value="markdown">Markdown</option><option value="xml">XML</option></SelectControl>
-      <SelectControl aria-label="预览模式" className="w-48 min-w-0" value={mode} onValueChange={v => {setMode(v as typeof mode);onOptionsChange?.(format,v as typeof mode);}}><option value="template">模板（保留变量）</option><option value="filled">填值结果</option></SelectControl></div>
+    </div></details>}
+    {!exporting && controls}
 
     <pre tabIndex={0} aria-label="提示词源码预览" className="max-h-[32rem] min-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border bg-muted/40 p-3 text-xs">{rendered.text}</pre>
     {previewIssues.length > 0 && <ul className="grid gap-1 text-xs" aria-label="预览校验">{previewIssues.map((i, n) => <li key={n} className={i.severity === 'error' ? 'text-destructive' : 'text-muted-foreground'}>{issuePathLabel(i.path)}：{i.message}</li>)}</ul>}
     {readAccess && <Button variant="outline" onClick={readAccess}>第三方读取说明</Button>}
-    {download && <Button variant="outline" disabled={invalid} onClick={() => download(format, mode)}>下载{mode === 'template' ? '模板文件' : '示例填值文件'}</Button>}
+    {download && <Button variant="outline" disabled={invalid} onClick={() => download(format, mode)}>下载{mode === 'template' ? '模板文件' : exporting ? '填值文件' : '示例填值文件'}</Button>}
   </div>;
 }
 

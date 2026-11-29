@@ -1,15 +1,16 @@
 import { useRef, type ReactNode, type RefObject } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "../ui/button";
-import { useCloseGuard } from "./use-close-guard";
+import { useCloseGuard, type CloseConfirmationCopy } from "./use-close-guard";
 
-export function GuardedDialog({ title, description, children, onClose, dirty = false, busy = false, wide = false, footer, completed, initialFocus }: {
+export function GuardedDialog({ title, description, children, onClose, dirty = false, busy = false, wide = false, footer, completed, closeConfirmation, initialFocus }: {
   title: string; description?: string; children: ReactNode; onClose: () => void;
+  closeConfirmation?: CloseConfirmationCopy;
   dirty?: boolean; busy?: boolean; wide?: boolean; footer?: ReactNode; completed?: RefObject<boolean>;
   initialFocus?: "title";
 }) {
   const titleRef = useRef<HTMLHeadingElement>(null);
-  const { requestClose, contentProps, confirmation } = useCloseGuard(onClose, dirty, busy, undefined, completed);
+  const { requestClose, contentProps, confirmation } = useCloseGuard(onClose, dirty, busy, undefined, completed, closeConfirmation);
   return <Dialog open onOpenChange={open => { if (!open) requestClose(); }}>
     <DialogContent {...contentProps} className={`admin-form max-h-[90dvh] overflow-y-auto ${wide ? "sm:max-w-2xl" : ""}`}
       onOpenAutoFocus={event => {

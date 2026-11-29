@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { PromptRecordsPage } from '../live/prompts/records';
 import { PromptsPage } from '../live/prompts/page';
+import { PublishedPromptDialog } from '../live/prompts/list-actions';
 import { ContentEditor, PromptPreview } from '../live/prompts/content-editor';
 import { ApiError } from '../live/api';
 import { moveSection, sectionChanges, samePromptData, type PromptContent } from '../live/prompts/editor-model';
@@ -368,10 +369,12 @@ it('opens a published list export and confirms recoverable deletion through the 
  await act(async()=>root.render(<PromptsPage/>));await click('导出');
  expect(document.querySelector('[role="dialog"]')?.textContent).toContain('导出「测试方案」v1');
  expect(document.querySelector('[role="dialog"]')?.textContent).toContain('下载模板文件');
- await act(async()=>setInput(document.querySelector<HTMLTextAreaElement>('[aria-label="示例 sample"]')!,'临时内容'));
+ expect(document.querySelector('textarea')).toBeNull();
+ await chooseSelect(document.querySelector('[aria-label="导出方式"]')!, 'filled');
+ await act(async()=>setInput(document.querySelector<HTMLTextAreaElement>('[aria-label="导出变量 sample"]')!,'临时内容'));
  await click('取消');expect(document.querySelector('[role="alertdialog"]')).toBeTruthy();
- await click('继续编辑');expect(document.querySelector<HTMLTextAreaElement>('[aria-label="示例 sample"]')!.value).toBe('临时内容');
- await click('清空示例值');await click('取消');expect(document.querySelector('[role="alertdialog"]')).toBeNull();await click('删除');
+ await click('继续设置');expect(document.querySelector<HTMLTextAreaElement>('[aria-label="导出变量 sample"]')!.value).toBe('临时内容');
+ await chooseSelect(document.querySelector('[aria-label="导出方式"]')!, 'template');await click('取消');expect(document.querySelector('[role="alertdialog"]')).toBeNull();await click('删除');
  expect(document.querySelector('[role="dialog"]')?.textContent).toContain('保留历史版本和操作记录');
  await click('确认删除');expect(request.mock.calls.find(([path])=>path.endsWith('/archive'))?.[1]).toEqual({revision:1});
 });
@@ -530,4 +533,97 @@ it('saves inline edits and block order with the original revision and restores t
  expect(host.querySelector('.prompt-document ol > li')?.textContent).toContain('1. 任务');
  expect(host.querySelector<HTMLTextAreaElement>('[aria-label="段落正文 任务"]')!.value).toBe('已保存的任务 {{name}}');
  expect(host.textContent).toContain('草稿已保存');
+});
+
+const exportContent = { ...content, sections: [{ ...section, body: '你好 {{name}}' }], variables: [{ ...sharedVariable, source: 'admin' as const }] };
+function setupExport(onClose = vi.fn()) {
+ const client = { request: request as never };
+ return { onClose, client, element: <PublishedPromptDialog client={client} id="p1" name="测试方案" version={1} action="export" actor="root" onClose={onClose} /> };
+}
+it('keeps template export free of fill inputs and ignores hidden values while retaining them for filled export', async () => {
+ request.mockResolvedValue({ content: exportContent });
+ const { element, onClose } = setupExport();
+ await act(async () => root.render(element));
+ const dialog = () => document.querySelector('[role="dialog"]')!;
+ expect(dialog().textContent).toContain('不会修改方案草稿或已发布版本');
+ expect(dialog().querySelector('textarea')).toBeNull();
+ expect(dialog().querySelector('[contenteditable="true"]')).toBeNull();
+ expect(dialog().querySelector('[aria-label="提示词源码预览"]')?.tagName).toBe('PRE');
+ await chooseSelect(dialog().querySelector('[aria-label="导出方式"]')!, 'filled');
+ expect(dialog().textContent).toContain('本次导出变量值');
+ await act(async () => setInput(dialog().querySelector<HTMLTextAreaElement>('[aria-label="导出变量 name"]')!, '小明'));
+ await chooseSelect(dialog().querySelector('[aria-label="导出方式"]')!, 'template');
+ expect(dialog().querySelector('textarea')).toBeNull();
+ await chooseSelect(dialog().querySelector('[aria-label="导出方式"]')!, 'filled');
+ expect(dialog().querySelector<HTMLTextAreaElement>('[aria-label="导出变量 name"]')!.value).toBe('小明');
+ await click('取消');
+ expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('放弃本次导出设置？');
+ expect(document.querySelector('[role="alertdialog"]')?.textContent).not.toContain('继续编辑');
+ await click('继续设置');
+ expect(dialog().querySelector<HTMLTextAreaElement>('[aria-label="导出变量 name"]')!.value).toBe('小明');
+ await chooseSelect(dialog().querySelector('[aria-label="导出方式"]')!, 'template');
+ await click('取消'); expect(onClose).toHaveBeenCalledOnce();
+ expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+ expect(request.mock.calls.every(([path]) => path.endsWith('/versions/1'))).toBe(true);
+});
+
+it('protects a pending export, submits only the active export parameters and resets the download baseline', async () => {
+ let resolveRender!: (result: object) => void;
+ request.mockImplementation((path: string) => path.endsWith('/render') ? new Promise(resolve => { resolveRender = resolve; }) : Promise.resolve({ content: exportContent }));
+ const { element, onClose } = setupExport();
+ const createDescriptor = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+ const revokeDescriptor = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
+ Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:export-test') });
+ Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
+ const anchor = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+ try {
+  await act(async () => root.render(element));
+  const dialog = () => document.querySelector('[role="dialog"]')!;
+  await chooseSelect(dialog().querySelector('[aria-label="导出方式"]')!, 'filled');
+  await act(async () => setInput(dialog().querySelector<HTMLTextAreaElement>('[aria-label="导出变量 name"]')!, '小明'));
+  await click('下载填值文件');
+  expect(request.mock.calls.at(-1)?.[1]).toEqual({ format: 'markdown', mode: 'filled', values: { admin: { name: '小明' } } });
+  expect([...dialog().querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === '取消')?.disabled).toBe(true);
+  await act(async () => dialog().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+  expect(onClose).not.toHaveBeenCalled();
+  await act(async () => resolveRender({ text: '你好 小明', issues: [], filename: 'prompt.md', content_type: 'text/markdown' }));
+  await click('取消'); expect(onClose).toHaveBeenCalledOnce();
+  expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+  onClose.mockClear();
+  await chooseSelect(dialog().querySelector('[aria-label="导出方式"]')!, 'template');
+  await click('下载模板文件');
+  expect(request.mock.calls.at(-1)?.[1]).toEqual({ format: 'markdown', mode: 'template' });
+  await act(async () => resolveRender({ text: '你好 {{name}}', issues: [], filename: 'prompt.md', content_type: 'text/markdown' }));
+  await click('取消'); expect(onClose).toHaveBeenCalledOnce();
+  await new Promise(resolve => setTimeout(resolve, 1100));
+ } finally {
+  anchor.mockRestore();
+  if (createDescriptor) Object.defineProperty(URL, 'createObjectURL', createDescriptor); else Reflect.deleteProperty(URL, 'createObjectURL');
+  if (revokeDescriptor) Object.defineProperty(URL, 'revokeObjectURL', revokeDescriptor); else Reflect.deleteProperty(URL, 'revokeObjectURL');
+ }
+});
+
+it('uses the export confirmation for Escape, close button and backdrop, then resets settings when reopened', async () => {
+ request.mockResolvedValue({ content: exportContent });
+ const { element, onClose } = setupExport();
+ await act(async () => root.render(element));
+ await new Promise(resolve => setTimeout(resolve, 0));
+ await chooseSelect(document.querySelector('[aria-label="导出方式"]')!, 'filled');
+ await act(async () => setInput(document.querySelector<HTMLTextAreaElement>('[aria-label="导出变量 name"]')!, '临时值'));
+ for (const close of [
+  () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
+  () => document.querySelector<HTMLButtonElement>('[data-slot="dialog-close"]')!.click(),
+  () => document.querySelector('[data-slot="dialog-overlay"]')!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 })),
+ ]) {
+  await act(async () => { close(); });
+  expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain('放弃本次导出设置？');
+  await click('继续设置');
+  expect(document.querySelector<HTMLTextAreaElement>('[aria-label="导出变量 name"]')!.value).toBe('临时值');
+ }
+ await click('取消'); await click('放弃设置'); expect(onClose).toHaveBeenCalledOnce();
+ await act(async () => root.render(<div />));
+ await act(async () => root.render(setupExport().element));
+ expect(document.querySelector('textarea')).toBeNull();
+ await chooseSelect(document.querySelector('[aria-label="导出方式"]')!, 'filled');
+ expect(document.querySelector<HTMLTextAreaElement>('[aria-label="导出变量 name"]')!.value).toBe('');
 });

@@ -5,17 +5,22 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 
-export function useCloseGuard(onClose: () => void, dirty: boolean, busy: boolean, themeClassName?: string, completed?: RefObject<boolean>) {
+export type CloseConfirmationCopy = { title: string; description: string; continueLabel: string; discardLabel: string }
+const defaultCopy: CloseConfirmationCopy = {
+  title: '放弃未保存的修改？', description: '有未保存的修改，关闭后将放弃这些修改。', continueLabel: '继续编辑', discardLabel: '放弃修改',
+}
+
+export function useCloseGuard(onClose: () => void, dirty: boolean, busy: boolean, themeClassName?: string, completed?: RefObject<boolean>, copy: CloseConfirmationCopy = defaultCopy) {
   return useAdminCloseGuard(onClose, { dirty, busy, completed }, ({ open, cancel, discard }) => (
     <AlertDialog open={open} onOpenChange={next => { if (!next) cancel() }}>
       <AlertDialogContent className={themeClassName}>
         <AlertDialogHeader>
-          <AlertDialogTitle>放弃未保存的修改？</AlertDialogTitle>
-          <AlertDialogDescription>有未保存的修改，关闭后将放弃这些修改。</AlertDialogDescription>
+          <AlertDialogTitle>{copy.title}</AlertDialogTitle>
+          <AlertDialogDescription>{copy.description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel onClick={cancel}>继续编辑</AlertDialogCancel>
-          <AlertDialogAction disabled={busy} onClick={event => { event.preventDefault(); discard() }}>放弃修改</AlertDialogAction>
+          <AlertDialogCancel onClick={cancel}>{copy.continueLabel}</AlertDialogCancel>
+          <AlertDialogAction disabled={busy} onClick={event => { event.preventDefault(); discard() }}>{copy.discardLabel}</AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
