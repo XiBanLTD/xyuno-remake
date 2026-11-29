@@ -10,7 +10,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import type { PoolClient } from 'pg';
 import { Database, databaseError } from '../database.js';
 import { pgResult } from '../pg-results.js';
-import type { DashboardRepository, DashboardFilters, RangeArgs, CardMetricRow, WorkMetricRow, WorkSource, WeightAudit, WorkTrend, FeatureStat, ActivityMetric, Cohort } from '../../business/ports/product-dashboard.js';
+import type { DashboardRepository, DashboardFilters, RangeArgs, CardMetricRow, KpiDailyRow, WorkMetricRow, WorkSource, WeightAudit, WorkTrend, FeatureStat, ActivityMetric, Cohort } from '../../business/ports/product-dashboard.js';
 function statement(source: string, values: readonly unknown[]): SQL { return sql.join(source.split(/(\$\d+)/g).map(part => /^\$\d+$/.test(part) ? sql `${sql.param(values[Number(part.slice(1)) - 1])}` : sql.raw(part)), sql.raw('')); }
 // Historical local board fixtures have their own tenant. Their synthetic global
 // snapshots have no tenant, but carry the seed's reserved record prefix.
@@ -51,6 +51,49 @@ export class PgDashboardRepository implements DashboardRepository {
             client.release();
         }
     } return pgResult(await drizzle({ client: this.connection }).execute<T>(query)); }
+    kpiDaily(input: DashboardFilters, from: Date, to: Date) {
+        const f = filters(input), start = f.values.length + 1, end = start + 1, status = end + 1;
+        // Aggregate the last seven Shanghai days in one query. Duration uses persisted
+        // day facts: lifetime account_activity.total_ms cannot reconstruct past days.
+        return this.run<KpiDailyRow>(statement(`WITH bounds AS (
+            SELECT ($${start}::timestamptz AT TIME ZONE 'Asia/Shanghai')::date AS first_day,
+                (($${end}::timestamptz - interval '1 microsecond') AT TIME ZONE 'Asia/Shanghai')::date AS last_day
+        ), days AS (
+            SELECT generate_series(greatest(first_day,last_day-6),last_day,interval '1 day')::date AS day FROM bounds
+        ), activity AS (
+            SELECT d.day,count(*)::integer AS dau,avg(d.active_ms)::float8/60000 AS average_online_minutes
+            FROM account_activity_days d JOIN accounts a ON a.id=d.account_id
+            WHERE ${dashboardTenant('a.tenant_id')} AND d.day BETWEEN (SELECT min(day) FROM days) AND (SELECT max(day) FROM days)
+            GROUP BY d.day
+        ), registrations AS (
+            SELECT (a.created_at AT TIME ZONE 'Asia/Shanghai')::date AS day,count(*)::integer AS new_users,
+                count(*) FILTER (WHERE EXISTS (SELECT 1 FROM account_activity_days d WHERE d.account_id=a.id
+                    AND d.day=(a.created_at AT TIME ZONE 'Asia/Shanghai')::date+1))::float8/count(*) AS d1_retention
+            FROM accounts a WHERE ${dashboardTenant('a.tenant_id')} AND a.created_at >= $${start} AND a.created_at < $${end}
+                AND (a.created_at AT TIME ZONE 'Asia/Shanghai')::date >= (SELECT min(day) FROM days)
+            GROUP BY day
+        ), usage AS (
+            SELECT (created_at AT TIME ZONE 'Asia/Shanghai')::date AS day,count(*)::integer AS feature_calls
+            FROM product_usage_events WHERE ${dashboardTenant('tenant_id')} AND created_at >= $${start} AND created_at < $${end}
+                AND (created_at AT TIME ZONE 'Asia/Shanghai')::date >= (SELECT min(day) FROM days)
+            GROUP BY day
+        ), active AS (
+            SELECT (m.created_at AT TIME ZONE 'Asia/Shanghai')::date AS day,count(DISTINCT p.id)::integer AS active_works
+            FROM shared_works p JOIN accounts a ON a.id=p.account_id
+            JOIN conversations v ON v.work_id=p.source_work_id OR v.work_snapshot->>'publication_id'=p.id
+            JOIN messages m ON m.conversation_id=v.id AND m.active AND m.role='user'
+            WHERE ${f.where} AND (p.visibility IN ('public','unlisted') OR p.moderation_status='taken_down')
+                AND p.moderation_status=$${status} AND m.created_at >= $${start} AND m.created_at < $${end}
+                AND (m.created_at AT TIME ZONE 'Asia/Shanghai')::date >= (SELECT min(day) FROM days)
+            GROUP BY day
+        ) SELECT days.day::text,activity.average_online_minutes,coalesce(activity.dau,0) AS dau,
+            coalesce(registrations.new_users,0) AS new_users,
+            CASE WHEN days.day+2 <= (now() AT TIME ZONE 'Asia/Shanghai')::date THEN registrations.d1_retention END AS d1_retention,
+            coalesce(active.active_works,0) AS active_works,coalesce(usage.feature_calls,0) AS feature_calls
+            FROM days LEFT JOIN activity USING(day) LEFT JOIN registrations USING(day)
+                LEFT JOIN usage USING(day) LEFT JOIN active USING(day) ORDER BY days.day`,
+            [...f.values, from, to, input.moderation || 'approved']));
+    }
     recordUsage(values: [
         id: string,
         accountId: string | null,

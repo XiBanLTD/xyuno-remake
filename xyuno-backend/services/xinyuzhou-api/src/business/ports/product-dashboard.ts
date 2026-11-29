@@ -66,6 +66,15 @@ export interface CardMetricRow extends Record<string, unknown> {
     views: number;
     uses: number;
 }
+export interface KpiDailyRow extends Record<string, unknown> {
+    day: string;
+    average_online_minutes: number | null;
+    dau: number;
+    new_users: number;
+    d1_retention: number | null;
+    active_works: number;
+    feature_calls: number;
+}
 export interface WorkSource extends Record<string, unknown> {
     publication_id: string;
     source: string;
@@ -112,6 +121,7 @@ export interface Cohort extends Record<string, unknown> {
     d30: number;
 }
 export interface DashboardRepository {
+    kpiDaily(input: DashboardFilters, from: Date, to: Date): Promise<{rows: KpiDailyRow[]}>;
     recordUsage(values: [
         id: string,
         accountId: string | null,

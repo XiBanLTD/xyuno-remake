@@ -1,6 +1,6 @@
 .overview-metric-compact {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(82px, 38%);
+  grid-template-columns: minmax(0, 1fr) minmax(70px, 36%);
   column-gap: 14px;
   align-content: start;
 }
@@ -22,30 +22,29 @@
   align-self: center;
   min-width: 0;
 }
-.overview-mini-chart { display: grid; gap: 10px; }
-.overview-mini-row {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 7px;
-  font-size: 10px;
-  line-height: 1.4;
-  color: var(--muted-foreground);
-}
-.overview-mini-track {
-  height: 6px;
-  border-radius: 3px;
-  background: var(--muted);
-  overflow: hidden;
-}
-.overview-mini-track > i {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: color-mix(in srgb, var(--chart-1) 35%, var(--card));
-}
-.overview-mini-row[data-current="true"] .overview-mini-track > i { background: var(--chart-1); }
+.overview-mini-chart { position: relative; width: 100%; max-width: 132px; margin-left: auto; border-radius: 4px; }
+.overview-mini-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.overview-mini-day:focus-visible { outline: 2px solid var(--ring); outline-offset: 4px; }
+.overview-mini-baseline { stroke: color-mix(in srgb, var(--overview-metric-accent) 24%, var(--border)); stroke-width: 1; }
+.overview-mini-bar, .overview-mini-zero { fill: var(--overview-metric-accent); }
 .overview-mini-empty { color: var(--muted-foreground); font-size: 11px; text-align: center; }
 .overview-metric-title { display: flex; align-items: center; gap: 5px; }
 .overview-metric-icon-current { display: inline-flex; color: var(--chart-1); }
 .overview-metric-icon-peak { display: inline-flex; color: var(--chart-3); }
+
+.overview-metric-compact .overview-metric-number { white-space: normal; overflow-wrap: anywhere; }
+
+/* Relative lightness follows the active theme; fixed hues identify each metric. */
+:is(.overview-metric-compact, .overview-mini-tooltip)[data-metric="average_online_minutes"] { --overview-metric-accent: oklch(from var(--chart-1) l .14 250); }
+:is(.overview-metric-compact, .overview-mini-tooltip)[data-metric="dau"] { --overview-metric-accent: oklch(from var(--chart-1) l .14 305); }
+:is(.overview-metric-compact, .overview-mini-tooltip)[data-metric="new_users"] { --overview-metric-accent: oklch(from var(--chart-1) l .11 210); }
+:is(.overview-metric-compact, .overview-mini-tooltip)[data-metric="d1_retention"] { --overview-metric-accent: oklch(from var(--chart-1) l .15 350); }
+:is(.overview-metric-compact, .overview-mini-tooltip)[data-metric="active_works"] { --overview-metric-accent: oklch(from var(--chart-1) l .15 35); }
+:is(.overview-metric-compact, .overview-mini-tooltip)[data-metric="feature_calls"] { --overview-metric-accent: oklch(from var(--chart-1) l .15 275); }
+.overview-metric-compact .overview-metric-title::before { content: ""; width: 3px; height: 12px; flex-shrink: 0; border-radius: 2px; background: var(--overview-metric-accent); }
+
+.overview-mini-hit-area { position: absolute; inset: 0; display: grid; }
+.overview-mini-day { min-width: 0; width: 100%; height: 100%; border: 0; border-radius: 3px; padding: 0; background: transparent; cursor: default; }
+.overview-mini-day:hover, .overview-mini-day:focus-visible { background: color-mix(in srgb, var(--overview-metric-accent) 8%, transparent); }
+.overview-mini-tooltip { padding: 5px 8px; border: 1px solid var(--overview-metric-accent); border-radius: 6px; background: var(--popover); color: var(--popover-foreground); box-shadow: 0 3px 10px color-mix(in srgb, var(--foreground) 10%, transparent); white-space: nowrap; font-size: 11px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.overview-mini-tooltip [data-slot="tooltip-arrow"] { fill: var(--overview-metric-accent); background: var(--overview-metric-accent); }

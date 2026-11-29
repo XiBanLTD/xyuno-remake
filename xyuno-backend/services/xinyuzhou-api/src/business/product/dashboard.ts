@@ -183,7 +183,7 @@ async function overview(repository: DashboardRepository, scope: string | null, r
     const online = await onlineSeries(repository, scope, r);
     // Under 24h, user metrics cover today (Shanghai natural day) rather than a rolling window.
     const userPeriod = r.value === '24h' ? { from: shanghaiToday(new Date(r.to)), to: r.to } : r;
-    const [active, users, usage, durations, features, works, funnel, alerts, retention, cards] = await Promise.all([
+    const [active, users, usage, durations, features, works, funnel, alerts, retention, cards, daily] = await Promise.all([
         repository.onlineAggregates([scope, r.from, r.to]),
         repository.userAggregates([scope, userPeriod.from, userPeriod.to]),
         repository.usageAggregates([scope, r.from, r.to]),
@@ -194,6 +194,7 @@ async function overview(repository: DashboardRepository, scope: string | null, r
         repository.topErrors([scope, r.from, r.to], businessFailureCodes),
         repository.retention([scope, r.from, r.to]),
         repository.cardRows(dashboardFilters(query, scope), r.from, r.to),
+        repository.kpiDaily(dashboardFilters(query, scope), r.from, r.to),
     ]);
     const a = active.rows[0] || {}, u = users.rows[0] || {}, q = usage.rows[0] || {}, d = durations.rows[0] || {}, fn = funnel.rows[0] || {}, rt = retention.rows[0] || {};
     const topWorks = await enrichWorkRows(repository, [...works].sort((x, y) => y.heat - x.heat || x.id.localeCompare(y.id)).slice(0, 10), scope);
@@ -202,6 +203,8 @@ async function overview(repository: DashboardRepository, scope: string | null, r
         period: { from: r.from.toISOString(), to: r.to.toISOString() },
         user_period: { from: userPeriod.from.toISOString(), to: userPeriod.to.toISOString(), today: r.value === '24h' },
         kpi_samples: { d1_retention: Number(rt.registered || 0), api_success_rate: Number(q.calls || 0) },
+        kpi_daily: daily.rows,
+        kpi_daily_version: 1,
         kpis: { feature_calls: Number(q.calls || 0), online: online.at(-1)?.logged_in_count || 0, online_peak: Number(a.online_peak || 0), average_online_minutes: Number(d.total_ms || 0) / 60000, dau: Number(u.dau || 0), new_users: Number(u.new_users || 0), d1_retention: Number(rt.registered || 0) ? Number(rt.retained || 0) / Number(rt.registered) : 0, active_works: works.filter(x => x.conversation_turns > 0).length, api_success_rate: q.calls ? Number(q.successes || 0) / Number(q.calls) : 1 },
         online_series: online, duration_buckets: [{ label: '0–1分钟', value: Number(d.zero_one || 0) }, { label: '1–5分钟', value: Number(d.one_five || 0) }, { label: '5–15分钟', value: Number(d.five_fifteen || 0) }, { label: '15分钟以上', value: Number(d.over_fifteen || 0) }],
         feature_top: features.rows.map(x => ({ ...x, label: featureNames[x.feature] || x.feature })), works_top: topWorks,

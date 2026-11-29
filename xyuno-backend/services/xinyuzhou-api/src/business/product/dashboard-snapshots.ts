@@ -30,7 +30,8 @@ export async function readDashboardSnapshot(repository: DashboardRepository, sto
     if (spec.query.view === 'push') return calculateDashboard(repository, spec);
     const hasCurrentShape = (payload: DashboardPayload | null): payload is DashboardPayload =>
         payload !== null && (!['overview','realtime'].includes(spec.query.view ?? '') || payload.online_sample_version === 2)
-        && (spec.query.view !== 'overview' || ('authors_top' in payload && 'genres_top' in payload && payload.card_metrics_version === 1));
+        && (spec.query.view !== 'overview' || ('authors_top' in payload && 'genres_top' in payload && payload.card_metrics_version === 1
+            && payload.kpi_daily_version === 1 && Array.isArray(payload.kpi_daily)));
     let payload = await store.read(spec);
     if (!hasCurrentShape(payload)) {
         payload = await store.lockCold(spec);

@@ -33,6 +33,10 @@ test('dashboard snapshots share reads, respect scope and refresh atomically in t
     const upgraded = await read(root, null, {view:'overview', range:'30d'});
     assert.deepEqual(upgraded.authors_top, []);
     assert.deepEqual(upgraded.genres_top, []);
+    await db.query("UPDATE dashboard_read_snapshots SET payload=payload-'kpi_daily'-'kpi_daily_version' WHERE pinned");
+    const dailyUpgrade = await read(root, null, {view:'overview', range:'30d'});
+    assert.equal(dailyUpgrade.kpi_daily_version, 1);
+    assert.equal(dailyUpgrade.kpi_daily.length, 7);
     await insert('a');
     const [one,two] = await Promise.all([a(),a()]);
     assert.equal(one.refreshed_at,two.refreshed_at);
