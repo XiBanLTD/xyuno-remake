@@ -1,0 +1,34 @@
+.admin-sidebar-motion {
+  transition-duration: 250ms;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.business-sidebar-label {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  transition-property: opacity;
+}
+
+.business-sidebar-label[data-visible='false'],
+.business-sidebar-chevron[data-visible='false'] {
+  opacity: 0;
+}
+
+.business-sidebar-section {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition-property: grid-template-rows, opacity;
+}
+
+.business-sidebar-section[data-visible='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-sidebar-motion {
+    transition-duration: 0s;
+  }
+}

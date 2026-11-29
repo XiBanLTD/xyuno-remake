@@ -1,3 +1,16 @@
+export const moduleGroupIcons: Record<string, string> = {
+  "总览": "group-overview",
+  "用户管理": "group-users",
+  "工单管理": "group-work-orders",
+  "内容管理": "group-content",
+  "客服与反馈": "group-support",
+  "商品与活动": "group-commerce",
+  "财务管理": "group-finance",
+  "用量与计费": "group-billing",
+  "系统配置": "group-system",
+  "提示词管理": "group-prompts",
+};
+
 export const modules = [
   { id: "overview", title: "工作台", group: "总览", icon: "layout-dashboard" },
   { id: "dashboard", title: "数据看板", group: "总览", icon: "bar-chart" },

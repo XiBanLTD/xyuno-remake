@@ -2,10 +2,10 @@ import { legacyCanAccess } from "@/live/v0/legacy-product";
 import { useAdminTarget } from "@/live/target";
 import { demoMode } from '@/demo/mode';
 import { GuardedDialog } from '@/components/shared/dialog';
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useRouterState, useNavigate } from "@tanstack/react-router";
-import { Search, ChevronRight } from "lucide-react";
-import { modules, systemInfo, getModule } from "@/app/navigation";
+import { Search, ChevronRight, PanelLeftIcon } from "lucide-react";
+import { modules, moduleGroupIcons, systemInfo, getModule } from "@/app/navigation";
 import { Icon } from "@/components/shared/ui";
 import { Button } from "@/components/ui/button";
 import { PersonalProfile, ProfileAvatar } from "@/live/personal-profile";
@@ -27,7 +27,6 @@ import {
   SidebarContent,
   SidebarFooter,
   SidebarGroup,
-  SidebarGroupLabel,
   SidebarMenu,
   SidebarMenuItem,
   SidebarMenuButton,
@@ -37,7 +36,6 @@ import {
 } from "@/components/ui/sidebar";
 import {
   Collapsible,
-  CollapsibleTrigger,
   CollapsibleContent,
 } from "@/components/ui/collapsible";
 import {
@@ -63,6 +61,8 @@ function TargetWorkbenchProvider({ active, children }: { active: boolean; childr
   return target.version === "v0" || profile.access === "review_tickets" ? children : <WorkbenchProvider active={active}>{children}</WorkbenchProvider>;
 }
 
+const SidebarGroupIcon = memo(Icon);
+
 function BusinessSidebar() {
   const { profile } = useAdmin();
   const target = useAdminTarget();
@@ -72,107 +72,110 @@ function BusinessSidebar() {
   const id = path.split("/")[1] || "overview";
   const currentGroup = getModule(id)?.group;
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  const [menuGroup, setMenuGroup] = useState<string | null>(null);
   useEffect(() => {
     if (currentGroup) setOpenGroups(previous => ({ ...previous, [currentGroup]: true }));
   }, [currentGroup, id]);
   const { collapsible, variant } = useLayout();
-  const { setOpenMobile, state, isMobile } = useSidebar();
+  const { setOpenMobile, state, isMobile, toggleSidebar } = useSidebar();
   const expanded = isMobile || state === "expanded";
-  const toggleLabel = expanded ? "收起侧栏" : "展开侧栏";
+  const toggleLabel = expanded ? "折叠侧边栏" : "展开侧边栏";
+  useEffect(() => {
+    if (expanded) setMenuGroup(null);
+  }, [expanded]);
   return (
     <Sidebar collapsible={collapsible} variant={variant}>
-      <SidebarHeader>
+      <SidebarHeader className="h-16 shrink-0 justify-center">
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton size="lg" asChild>
-              <Link to="/" search={{}}>
-                <img src={`${import.meta.env.BASE_URL}brand/starcore.svg`} alt="" width="32" height="32" className="size-8 shrink-0" />
-                <span className="truncate font-semibold text-base">
-                  芯宇宙管理台
-                </span>
-              </Link>
-            </SidebarMenuButton>
+            <Link to="/" search={{}}
+              className="admin-sidebar-motion flex h-12 items-center gap-2 overflow-hidden rounded-md px-2 outline-none transition-[padding] hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring group-data-[collapsible=icon]:px-0">
+              <img src={`${import.meta.env.BASE_URL}brand/starcore.svg`} alt="" width="32" height="32" className="size-8 shrink-0" />
+              <span className="business-sidebar-label admin-sidebar-motion font-semibold text-base" data-visible={expanded}>
+                芯宇宙管理台
+              </span>
+            </Link>
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent>
         {groups.map((group, index) => {
           const items = visibleModules.filter((m) => m.group === group);
-          if (state === "collapsed" && !isMobile)
-            return (
-              <SidebarGroup key={group}>
-                <SidebarMenu>
-                  <SidebarMenuItem>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <SidebarMenuButton
-                          tooltip={group}
-                          isActive={items.some((m) => m.id === id)}
-                        >
-                          <Icon name={items[0].icon} />
-                          <span>{group}</span>
-                        </SidebarMenuButton>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent side="right" align="start">
-                        <DropdownMenuLabel>{group}</DropdownMenuLabel>
-                        <DropdownMenuSeparator />
-                        {items.map((m) => (
-                          <DropdownMenuItem key={m.id} asChild>
-                            <Link
-                              to="/$module"
-                              params={{ module: m.id }}
-                              search={{}}
-                              className={id === m.id ? "bg-accent" : ""}
-                            >
-                              <Icon name={m.icon} />
-                              {m.title}
-                            </Link>
-                          </DropdownMenuItem>
-                        ))}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </SidebarMenuItem>
-                </SidebarMenu>
-              </SidebarGroup>
-            );
+          const groupOpen = openGroups[group] ?? (group === currentGroup || (!currentGroup && index === 0));
+          const toggleGroup = () => setOpenGroups(previous => ({ ...previous, [group]: !groupOpen }));
           return (
-            <Collapsible
-              key={group}
-              open={openGroups[group] ?? (group === currentGroup || (!currentGroup && index === 0))}
-              onOpenChange={open => setOpenGroups(previous => ({ ...previous, [group]: open }))}
-              className="group/collapsible"
-              asChild
-            >
+            <Collapsible key={group} open={groupOpen}
+              onOpenChange={open => setOpenGroups(previous => ({ ...previous, [group]: open }))} asChild>
               <SidebarGroup>
-                <SidebarGroupLabel asChild>
-                  <CollapsibleTrigger className="w-full cursor-pointer hover:bg-sidebar-accent hover:text-sidebar-accent-foreground">
-                    {group}
-                    <ChevronRight className="ms-auto size-4 transition-transform group-data-[state=open]/collapsible:rotate-90" />
-                  </CollapsibleTrigger>
-                </SidebarGroupLabel>
-                <CollapsibleContent className="CollapsibleContent">
-                  <SidebarMenu className="pt-1">
+                <DropdownMenu open={!expanded && menuGroup === group}
+                  onOpenChange={open => { if (!expanded) setMenuGroup(open ? group : null); }}>
+                  <DropdownMenuTrigger asChild>
+                    <SidebarMenuButton
+                      tooltip={group}
+                      isActive={!expanded && items.some((m) => m.id === id)}
+                      className="admin-sidebar-motion whitespace-nowrap text-xs font-medium text-sidebar-foreground/70"
+                      aria-label={group}
+                      aria-haspopup={expanded ? undefined : "menu"}
+                      aria-expanded={expanded ? groupOpen : menuGroup === group}
+                      aria-controls={expanded ? `sidebar-section-${index}` : undefined}
+                      onPointerDown={event => {
+                        if (expanded) {
+                          event.preventDefault();
+                          event.currentTarget.focus();
+                        }
+                      }}
+                      onKeyDown={event => {
+                        if (expanded && ["Enter", " ", "ArrowDown"].includes(event.key)) {
+                          event.preventDefault();
+                          if (event.key !== "ArrowDown") toggleGroup();
+                        }
+                      }}
+                      onClick={() => { if (expanded) toggleGroup(); }}
+                    >
+                      <SidebarGroupIcon name={moduleGroupIcons[group]} />
+                      <span className="business-sidebar-label admin-sidebar-motion" data-visible={expanded}>{group}</span>
+                      <ChevronRight aria-hidden="true" data-visible={expanded}
+                        className={`business-sidebar-chevron admin-sidebar-motion ms-auto size-4 shrink-0 transition-[transform,opacity] ${groupOpen ? "rotate-90" : ""}`} />
+                    </SidebarMenuButton>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent side="right" align="start">
+                    <DropdownMenuLabel>{group}</DropdownMenuLabel>
+                    <DropdownMenuSeparator />
                     {items.map((m) => (
-                      <SidebarMenuItem key={m.id}>
-                        <SidebarMenuButton
-                          asChild
-                          isActive={id === m.id}
-                          tooltip={m.title}
-                        >
-                          <Link
-                            to="/$module"
-                            params={{ module: m.id }}
-                            search={{}}
-                            onClick={() => setOpenMobile(false)}
-                          >
-                            <Icon name={m.icon} />
-                            <span>{m.title}</span>
-                          </Link>
-                        </SidebarMenuButton>
-                      </SidebarMenuItem>
+                      <DropdownMenuItem key={m.id} asChild>
+                        <Link to="/$module" params={{ module: m.id }} search={{}}
+                          className={id === m.id ? "bg-accent" : ""}>
+                          <Icon name={m.icon} />
+                          {m.title}
+                        </Link>
+                      </DropdownMenuItem>
                     ))}
-                  </SidebarMenu>
-                </CollapsibleContent>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                <div id={`sidebar-section-${index}`}
+                  className="business-sidebar-section admin-sidebar-motion"
+                  data-visible={expanded && groupOpen}
+                  aria-hidden={!expanded || !groupOpen}
+                  inert={!expanded || !groupOpen}>
+                  <div className="min-h-0 overflow-hidden">
+                    <CollapsibleContent forceMount>
+                    <SidebarMenu className="pt-1">
+                      {items.map((m) => (
+                        <SidebarMenuItem key={m.id}>
+                          <SidebarMenuButton asChild isActive={id === m.id} tooltip={m.title}
+                            className="admin-sidebar-motion whitespace-nowrap">
+                            <Link to="/$module" params={{ module: m.id }} search={{}}
+                              onClick={() => setOpenMobile(false)}>
+                              <Icon name={m.icon} />
+                              <span>{m.title}</span>
+                            </Link>
+                          </SidebarMenuButton>
+                        </SidebarMenuItem>
+                      ))}
+                    </SidebarMenu>
+                    </CollapsibleContent>
+                  </div>
+                </div>
               </SidebarGroup>
             </Collapsible>
           );
@@ -182,13 +185,17 @@ function BusinessSidebar() {
         <SidebarMenu>
           {collapsible !== "none" && (
             <SidebarMenuItem>
-              <SidebarTrigger
-                variant="outline"
-                className="size-8 group-data-[collapsible=offcanvas]:fixed group-data-[collapsible=offcanvas]:start-3 group-data-[collapsible=offcanvas]:bottom-3"
+              <button
+                type="button"
+                className="inline-flex h-8 w-fit max-w-full cursor-pointer items-center gap-2 overflow-hidden whitespace-nowrap px-2 text-sm text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring group-data-[collapsible=offcanvas]:fixed group-data-[collapsible=offcanvas]:start-3 group-data-[collapsible=offcanvas]:bottom-3"
+                onClick={toggleSidebar}
                 aria-expanded={expanded}
                 aria-label={toggleLabel}
                 title={toggleLabel}
-              />
+              >
+                <PanelLeftIcon className="size-4 shrink-0" aria-hidden="true" />
+                <span className="business-sidebar-label admin-sidebar-motion" data-visible={expanded}>折叠侧边栏</span>
+              </button>
             </SidebarMenuItem>
           )}
         </SidebarMenu>

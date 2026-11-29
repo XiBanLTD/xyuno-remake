@@ -29,4 +29,21 @@ layout-dashboard, bar-chart, file-check, book-open, fountain-pen, flag, user-cir
 
 2026-11-29：提示词管理导航使用 IconMCP 的 file-edit（files，提示词方案）、download（generic，导出记录）、send（communication，发送记录）。按菜单语义 search_icons 后通过 get_icon 获取 18 px outline、1.5 px 笔画、currentColor 的 SVG，保存为本地图标，沿用现有导航组件。
 
+2026-11-29：侧边栏分组使用独立图标，按分组语义通过 IconMCP search_icons 后调用 get_icon 获取 18 px outline、1.5 px 笔画、currentColor 的 SVG，保存为 `group-*.svg`。展开标题与折叠菜单复用同一分组图标，不随首个可见子项改变。
+
+| 本地文件 | IconMCP name | set | 分组 |
+| --- | --- | --- | --- |
+| group-overview.svg | dashboard | charts | 总览 |
+| group-users.svg | user-group | communication | 用户管理 |
+| group-work-orders.svg | kanban | interface | 工单管理 |
+| group-content.svg | library | files | 内容管理 |
+| group-support.svg | message-question | communication | 客服与反馈 |
+| group-commerce.svg | shopping-bags | commerce | 商品与活动 |
+| group-finance.svg | bank | commerce | 财务管理 |
+| group-billing.svg | invoice | commerce | 用量与计费 |
+| group-system.svg | cog | security | 系统配置 |
+| group-prompts.svg | prompt-card-deck | ai | 提示词管理 |
+
+工具本次仍未返回独立许可证文本，保留来源及元数据，不代其声明其他许可证。
+
 2026-11-29：总览在线指标标题使用 IconMCP 的 activity（charts / charts-data）和 trending-up（charts / charts-charts）。按在线采样和峰值趋势语义调用 search_icons，再用 get_icon 获取 18 px outline、1.5 px 笔画、currentColor 的 SVG，保存为 activity.svg 与 trending-up.svg。工具未附独立许可证文本，保留 IconMCP 来源，不代其声明其他许可证。
