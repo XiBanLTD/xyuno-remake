@@ -2,9 +2,12 @@ import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { ReportTable } from "./report-table";
 import { sortReport,useReportSort } from "./report-sort";
 import { MetricHelp, MetricLabel } from "./metric-help";
+import { metricDescriptions } from "./metric-descriptions";
+import "./overview-metric-comparison.css";
 import { type ReactNode } from "react";
 import { dailyOnlineSamples, MetricSparkline } from "./metric-sparkline";
 import { TableText } from "@/components/ui/table";
+import { Icon } from "@/components/shared/ui";
 import type { OverviewComparison } from "./overview-comparison";
 import { object, rows, str, type Row, type Value } from "./api";
 import { display } from "./components";
@@ -53,7 +56,7 @@ export function WeightHistory({ items, showWork = true }: {items: Row[]; showWor
   return <Records items={items} columns={columns} empty="暂无权重变更" />;
 }
 
-type MetricCard = [label: string, value: string, comparison?: ReactNode, detail?: string, trend?: ReactNode];
+type MetricCard = [label: string, value: string, comparison?: ReactNode, detail?: string, trend?: ReactNode, description?: string];
 export function MetricCards({ items, columns = "sm:grid-cols-4" }: { items: MetricCard[]; columns?: string }) {
   const charted = items.some(item => item[4]);
   return <dl className={`grid gap-3 ${charted ? "grid-cols-1" : "grid-cols-2"} ${columns}`}>
@@ -66,18 +69,19 @@ export function MetricCards({ items, columns = "sm:grid-cols-4" }: { items: Metr
   </dl>;
 }
 
-function OverviewMetricCards({items, samples}: {items: MetricCard[]; samples: Row[]}) {
+function OverviewMetricCards({items, samples, localPreview}: {items: MetricCard[]; samples: Row[]; localPreview: boolean}) {
   const latest = samples.at(-1);
   // Resolve tied peaks to the latest actual sample, matching the emphasized daily point.
   const peak = samples.reduce<Row | undefined>((best, sample) => sample.logged_in_count != null
     && (!best || Number(sample.logged_in_count) >= Number(best.logged_in_count)) ? sample : best, undefined);
   const units = ["人", "人", "分钟", "人", "人", "", "个", "次"];
   return <dl className="overview-metrics">
-    {items.map(([title, value, comparison, detail, trend], index) => {
+    {items.map(([title, value, comparison, detail, trend, description], index) => {
       const wide = index < 2;
       const sample = index === 0 ? latest : peak;
-      return <div key={title} className={`overview-metric${wide ? " overview-metric-wide" : ""}`}>
-        <dt className="text-xs text-muted-foreground"><MetricLabel label={title} /></dt>
+      return <div key={title} className={`overview-metric${wide ? " overview-metric-wide" : " overview-metric-compact"}`}>
+        <dt className="overview-metric-title text-xs text-muted-foreground">{wide && <span className={index === 0 ? "overview-metric-icon-current" : "overview-metric-icon-peak"}><Icon name={index === 0 ? "activity" : "trending-up"} /></span>}<MetricLabel label={title} description={wide && localPreview
+          ? metricDescriptions[title] + " 数据来源：本地演示采样。" : description} /></dt>
         <dd className="overview-metric-reading">
           <span className="overview-metric-number">{value}{value !== "—" && units[index] && <small>{units[index]}</small>}</span>
           {comparison && <span className="overview-metric-comparison" title={detail}>{comparison}</span>}
@@ -86,7 +90,7 @@ function OverviewMetricCards({items, samples}: {items: MetricCard[]; samples: Ro
           ? <>{index === 0 ? "采样于 " : "峰值出现于 "}<time dateTime={str(sample.captured_at)}>{new Date(str(sample.captured_at)).toLocaleString("zh-CN", {
             timeZone:"Asia/Shanghai", year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit", hourCycle:"h23",
           })}</time></> : "暂无采样时间"}</dd>}
-        {trend && <dd className="metric-trend-slot">{trend}</dd>}
+        {trend && <dd className={wide ? "metric-trend-slot" : "overview-compact-chart-slot"}>{trend}</dd>}
       </div>;
     })}
   </dl>;
@@ -165,6 +169,24 @@ function metricValue(response: Row, key: string) {
   return Number(value);
 }
 
+function PeriodMiniChart({label, value, previous, format, unit, today}: {
+  label: string; value: number | null; previous: number | null;
+  format: (value: number | null) => string; unit: string; today: boolean;
+}) {
+  const entries = [
+    ...(previous == null ? [] : [{period: "前期", value: previous, current: false}]),
+    ...(value == null ? [] : [{period: today ? "今日" : "本期", value, current: true}]),
+  ];
+  if (!entries.length) return <div className="overview-mini-empty">暂无可比数据</div>;
+  const max = Math.max(...entries.map(entry => entry.value));
+  return <div className="overview-mini-chart" role="img" aria-label={label + "：" + entries.map(entry => entry.period + " " + format(entry.value) + unit).join("；") + "。条长按已展示数值的最大值同比例显示。"}>
+    {entries.map(entry => <div key={entry.period} className="overview-mini-row" data-current={entry.current} title={entry.period + " " + format(entry.value) + unit} aria-hidden="true">
+      <span>{entry.period}</span>
+      <div className="overview-mini-track"><i style={{width: (max > 0 ? entry.value / max * 100 : 0) + "%"}} /></div>
+    </div>)}
+  </div>;
+}
+
 export function DashboardIndicators({view, data, comparison}: {view: string; data: Row; comparison: OverviewComparison}) {
   if (view === "realtime") {
     const samples = data.sample_status
@@ -185,7 +207,7 @@ export function DashboardIndicators({view, data, comparison}: {view: string; dat
     const value = metricValue(data, key);
     const isRate = key === "d1_retention";
     const format = isRate ? percent : count;
-    const previous = todayMetric ? null : comparison.data && metricValue(comparison.data, key);
+    const previous = todayMetric || comparison.loading || comparison.error ? null : comparison.data && metricValue(comparison.data, key);
     let note: ReactNode, detail: string | undefined;
     if (todayMetric) note = value == null ? "今日暂无数据" : "北京时间今日 0 点起";
     else if (value == null) note = "本期无可比样本";
@@ -201,10 +223,15 @@ export function DashboardIndicators({view, data, comparison}: {view: string; dat
           + " 至 " + snapshotTime.format(comparison.start - 1) + " · " + format(previous) + unit;
       }
     }
-    // Only online samples support a daily series with the same metric definition.
-    const trend = key === "online_peak" && dailyPeaks.length
-      ? <MetricSparkline label={label} points={dailyPeaks} caption="每日在线峰值" emphasis="peak" /> : undefined;
-    cards.push([label, format(value), note, detail, trend]);
+    // Aggregates compare actual period values, never an invented daily time series.
+    const trend = key === "online_peak"
+      ? dailyPeaks.length ? <MetricSparkline label={label} points={dailyPeaks} caption="每日在线峰值" emphasis="peak" /> : undefined
+      : <PeriodMiniChart label={label} value={value} previous={previous} format={format} unit={unit} today={todayMetric} />;
+    const description = key === "online_peak" ? undefined : (metricDescriptions[periodLabel] ?? "")
+      + (todayMetric ? " 仅展示北京时间今日 0 点起的数据，不与前一滚动时段比较。"
+        : " 右侧条形分别展示前期和本期的实际统计值，共用比例尺；缺少样本的时段不画条形。"
+          + (isRate ? " 环比以百分点表示。" : ""));
+    cards.push([label, format(value), note, detail, trend, description]);
   }
-  return <OverviewMetricCards items={cards} samples={samples} />;
+  return <OverviewMetricCards items={cards} samples={samples} localPreview={data.local_online_preview === true} />;
 }

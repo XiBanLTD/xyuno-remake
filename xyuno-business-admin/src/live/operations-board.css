@@ -119,15 +119,20 @@ main:has(.xb-board) {
 .overview-metric-comparison { min-width: 0; padding: 4px 7px; border-radius: 6px; background: var(--muted); font-size: 12px; line-height: 1.5; text-align: right; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
 .overview-metric-time { margin-top: 10px; color: var(--muted-foreground); font-size: 12px; line-height: 1.5; font-variant-numeric: tabular-nums; }
 .overview-metric-time time { display: block; }
-.overview-metric-wide { display: grid; grid-template-columns: fit-content(52%) minmax(0, 1fr); column-gap: 16px; align-content: center; }
+.overview-metric-wide { display: grid; grid-template-columns: fit-content(55%) minmax(0, 1fr); column-gap: 12px; align-content: center; }
 .overview-metric-wide > :not(.metric-trend-slot) { grid-column: 1; }
-.overview-metric-wide .overview-metric-reading { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.overview-metric-wide .overview-metric-reading { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 6px 10px; }
 .overview-metric-wide .overview-metric-number { font-size: 32px; }
-.overview-metric-wide .overview-metric-comparison { padding: 0; border-radius: 0; background: none; text-align: left; }
+.overview-metric-wide .overview-metric-comparison { padding: 3px 6px; border-radius: 5px; background: color-mix(in srgb, var(--chart-1) 9%, var(--card)); text-align: left; font-size: 11px; }
+.overview-metric-wide:has(.metric-sparkline-peak) .overview-metric-comparison { background: color-mix(in srgb, var(--chart-3) 14%, var(--card)); }
+.overview-metric-wide .overview-metric-time time { display: inline; }
 .overview-metric-wide .metric-trend-slot { grid-column: 2; grid-row: 1 / 4; align-self: center; }
-.metric-sparkline { min-width: 0; text-align: center; color: var(--muted-foreground); font-size: 10px; }
-.metric-sparkline-plot { height: 72px; }
-.metric-sparkline > span { white-space: nowrap; }
+.metric-sparkline { min-width: 0; text-align: center; color: var(--muted-foreground); font-size: 11px; }
+.metric-sparkline-latest { --metric-trend-color: color-mix(in oklch, var(--chart-1) 65%, oklch(75% .14 165)); }
+.metric-sparkline-peak { --metric-trend-color: color-mix(in oklch, var(--chart-3) 55%, oklch(78% .16 85)); }
+.metric-sparkline-plot { height: 144px; }
+.metric-sparkline > span { line-height: 1.5; }
+.metric-sparkline .recharts-surface:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 4px; }
 @container (min-width: 40rem) {
   .overview-metrics { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .overview-metric { grid-column: span 3; }

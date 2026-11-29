@@ -110,3 +110,42 @@ test("business failure summaries show a translated reason and disclose the code 
   expect(host.querySelector("details code")?.textContent).toBe("save_limit_reached");
   expect(host.textContent).not.toContain("demo_timeout");
 });
+
+test("compact charts use actual period values on a shared scale and preserve valid zeroes", () => {
+  const host = document.createElement("div");
+  host.innerHTML = renderToStaticMarkup(<DashboardIndicators view="overview"
+    data={{kpis:{average_online_minutes:4,dau:20,new_users:0,d1_retention:0,active_works:5,feature_calls:8},duration_buckets:[{value:3}],kpi_samples:{d1_retention:2}}}
+    comparison={{start,end,loading:false,error:"",data:{kpis:{average_online_minutes:2,dau:10,new_users:2,d1_retention:.5,active_works:0,feature_calls:4},duration_buckets:[{value:1}],kpi_samples:{d1_retention:2}}}} />);
+  const compact = [...host.querySelectorAll(".overview-metric-compact")];
+  expect(compact).toHaveLength(6);
+  expect(compact.every(card => card.querySelectorAll(".overview-mini-row").length === 2)).toBe(true);
+  const dauBars = compact[1].querySelectorAll<HTMLElement>(".overview-mini-track i");
+  expect([...dauBars].map(bar => bar.style.width)).toEqual(["50%", "100%"]);
+  expect(compact[2].querySelector('[data-current="true"] i')?.getAttribute("style")).toContain("width:0%");
+  expect(compact[3].textContent).toContain("−50 个百分点");
+  expect(compact[3].querySelector('[role="img"]')?.getAttribute("aria-label")).toContain("本期 0.0%");
+});
+
+test("compact chart missing samples, pending comparisons and today windows do not fabricate a baseline", () => {
+  const host = document.createElement("div");
+  const render = (data: Row, loading = false, error = "") => {
+    host.innerHTML = renderToStaticMarkup(<DashboardIndicators view="overview" data={data}
+      comparison={{start,end,loading,error,data:{kpis:{dau:99,new_users:88,feature_calls:5}}}} />);
+    return [...host.querySelectorAll(".overview-metric-compact")];
+  };
+  for (const [loading,error] of [[true,""],[false,"unavailable"]] as const) {
+    const cards = render({kpis:{feature_calls:0}},loading,error);
+    expect(cards[0].querySelector(".overview-mini-empty")?.textContent).toBe("暂无可比数据");
+    expect(cards[5].querySelectorAll(".overview-mini-row")).toHaveLength(1);
+    expect(cards[5].querySelector('[role="img"]')?.getAttribute("aria-label")).toContain("本期 0");
+    expect(cards[5].querySelector('[data-current="false"]')).toBeNull();
+  }
+  const cards = render({user_period:{today:true},kpis:{dau:0,new_users:3}});
+  for (const card of cards.slice(1,3)) {
+    expect(card.querySelectorAll(".overview-mini-row")).toHaveLength(1);
+    expect(card.querySelector(".overview-mini-row")?.textContent).toBe("今日");
+    expect(card.querySelector('[data-current="false"]')).toBeNull();
+  }
+  expect(cards[5].querySelector('[role="img"]')?.getAttribute("aria-label")).toContain("前期 5");
+  expect(cards[5].querySelector('[data-current="true"]')).toBeNull();
+});

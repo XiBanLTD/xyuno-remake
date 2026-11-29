@@ -1,0 +1,51 @@
+.overview-metric-compact {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(82px, 38%);
+  column-gap: 14px;
+  align-content: start;
+}
+.overview-metric-compact > dt,
+.overview-metric-compact > .overview-metric-reading { grid-column: 1; }
+.overview-metric-compact .overview-metric-reading {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.overview-metric-compact .overview-metric-comparison {
+  padding: 0;
+  background: none;
+  text-align: left;
+}
+.overview-compact-chart-slot {
+  grid-column: 2;
+  grid-row: 1 / 3;
+  align-self: center;
+  min-width: 0;
+}
+.overview-mini-chart { display: grid; gap: 10px; }
+.overview-mini-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 7px;
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--muted-foreground);
+}
+.overview-mini-track {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--muted);
+  overflow: hidden;
+}
+.overview-mini-track > i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--chart-1) 35%, var(--card));
+}
+.overview-mini-row[data-current="true"] .overview-mini-track > i { background: var(--chart-1); }
+.overview-mini-empty { color: var(--muted-foreground); font-size: 11px; text-align: center; }
+.overview-metric-title { display: flex; align-items: center; gap: 5px; }
+.overview-metric-icon-current { display: inline-flex; color: var(--chart-1); }
+.overview-metric-icon-peak { display: inline-flex; color: var(--chart-3); }
