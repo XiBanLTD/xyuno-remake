@@ -20,6 +20,7 @@ import { type FormSpec } from "./forms";
 import { labels, Panel, Section, ContentHeat, RefreshTime, AnalyticsDetail } from "./dashboard-parts";
 import { RealtimeView, FeaturesView, UsersView, TopLists } from "./dashboard-views";
 import { WorksPanel } from "./dashboard-works";
+import { localOnlinePreviewTenant, needsLocalOnlinePreview, withLocalOnlinePreview } from "./local-online-preview";
 const views: [string, string][] = [
   ["overview", "总览"],
   ["realtime", "实时"],
@@ -49,7 +50,7 @@ function customLimits(field: string, from: string, to: string) {
   return { max: latest < today ? latest : today, ...(from ? { min: from } : {}) };
 }
 export function Analytics() {
-  const { token } = useAdmin();
+  const { token, profile, target } = useAdmin();
   const [query, setQuery] = useQuery();
   const view = query.view || "overview",
     range = query.range || (view === "overview" ? "30d" : "24h");
@@ -113,6 +114,9 @@ export function Analytics() {
     }
   }
   const key = params.toString();
+  const localOnlinePreview = import.meta.env.DEV && import.meta.env.VITE_LOCAL_ANALYTICS_PREVIEW === "1"
+    && ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname) && window.location.port === "5175"
+    && target.version === "v1" && profile.role === "superadmin" && view === "overview" && !query.tenant_id;
   useEffect(() => {
     setData({});
     setSelected([]);
@@ -142,6 +146,15 @@ export function Analytics() {
           }
           setData(r);
           setSelected([]);
+          if (localOnlinePreview && needsLocalOnlinePreview(r)) {
+            const previewParams = new URLSearchParams(key);
+            previewParams.set("tenant_id", localOnlinePreviewTenant);
+            // Optional local presentation only. A missing fixture or failed preview
+            // read must leave the successful real platform report visible.
+            void adminRequest(token, "product/dashboard?" + previewParams).then(fixture => {
+              if (active && n === epoch.current) setData(withLocalOnlinePreview(r, fixture));
+            }).catch(() => { /* The real report already loaded successfully. */ });
+          }
         }
       } catch (e) {
         if (active && n === epoch.current) {
@@ -163,7 +176,7 @@ export function Analytics() {
       clearTimeout(timer);
       window.removeEventListener("dashboard-interval-changed", load);
     };
-  }, [token, key, validation, version, view]);
+  }, [token, key, validation, version, view, localOnlinePreview]);
   useEffect(
     () =>
       setDraft({

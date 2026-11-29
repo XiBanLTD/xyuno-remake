@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { isLegacyAllowedRequest } from './src/live/v0/legacy-routes'
 import { defineConfig, loadEnv, type Connect } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -12,7 +13,7 @@ function localOrigin(value: string | undefined) {
     throw new Error('旧管理目标必须是已确认的本地 HTTP origin。');
   return url.origin;
 }
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ mode, command }) => {
   const local = loadEnv(mode, fileURLToPath(new URL('.', import.meta.url)), 'BUSINESS_ADMIN_');
 const legacyApi = localOrigin(process.env.BUSINESS_ADMIN_V0_API_TARGET || local.BUSINESS_ADMIN_V0_API_TARGET);
 const legacyAuth = localOrigin(process.env.BUSINESS_ADMIN_V0_AUTH_TARGET || local.BUSINESS_ADMIN_V0_AUTH_TARGET);
@@ -37,6 +38,10 @@ const legacyBoundary: Connect.NextHandleFunction = (req, res, next) => {
 };
 return {
   define: {
+    'import.meta.env.VITE_LOCAL_ANALYTICS_PREVIEW': JSON.stringify(command === 'serve'
+      && existsSync(fileURLToPath(new URL('../.runtime/business-admin-local/history-preview.enabled', import.meta.url)))
+      && process.env.BUSINESS_ADMIN_API_TARGET === 'http://127.0.0.1:18187'
+      && (!process.env.BUSINESS_ADMIN_AUTH_TARGET || process.env.BUSINESS_ADMIN_AUTH_TARGET === 'http://127.0.0.1:18086') ? '1' : '0'),
     'import.meta.env.VITE_BUSINESS_V0_CONFIGURED': JSON.stringify(legacyConfigured ? '1' : '0'),
     'import.meta.env.VITE_BUSINESS_V0_TARGET_ID': JSON.stringify(legacyId),
     'import.meta.env.VITE_BUSINESS_V1_TARGET_ID': JSON.stringify('local-remake-v1-' + createHash('sha256').update((process.env.BUSINESS_ADMIN_AUTH_TARGET || 'http://127.0.0.1:18086') + '|' + (process.env.BUSINESS_ADMIN_API_TARGET || 'http://127.0.0.1:18087')).digest('hex').slice(0, 12)),
