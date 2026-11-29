@@ -1,3 +1,4 @@
+import { metricColor } from "./chart-style";
 import { ReportTable } from "./report-table";
 import { sortReport,useReportSort } from "./report-sort";
 import { MetricLabel, MetricHelp } from "./metric-help";
@@ -200,7 +201,7 @@ function UsageTrend({data}: {data: Row}) {
             <TooltipTrigger asChild>
               <div role="img" tabIndex={0} aria-label={description}
                 className="flex h-full min-w-0 flex-1 items-end justify-center rounded-sm hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-ring">
-                <div className="w-full max-w-12 rounded-t-sm bg-primary/75" style={{height: height + "%"}} />
+                <div className="w-full max-w-12 rounded-t-sm" style={{background: metricColor(metric), opacity: .8, height: height + "%"}} />
               </div>
             </TooltipTrigger>
             <TooltipContent sideOffset={4}>{description}</TooltipContent>

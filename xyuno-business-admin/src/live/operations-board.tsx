@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { object, rows, str, type Row } from "./api";
 import "./operations-board.css";
+import { metricColor, seriesColor } from "./chart-style";
 import { SnapshotTrend } from "./snapshot-trend";
 import { SnapshotReading } from "./snapshot-reading";
 import { DurationDistribution } from "./duration-distribution";
@@ -335,7 +336,7 @@ export function BoardCharts({
         {compare && issue && <p role="alert">{issue}</p>}
         <div id="snapshot-trends" className="board-trends">
           {indicators.filter(([metric]) => expanded || metric === selectedMetric).map(([metric, label, unit]) => (
-            <SnapshotTrend key={metric} points={trend(metric)} {...{ label, unit, hourly,
+            <SnapshotTrend key={metric} metric={metric} points={trend(metric)} {...{ label, unit, hourly,
               linked: expanded && linked, compare, comparing, issue, start, end, bucketMs }} />
           ))}
         </div>
@@ -389,6 +390,7 @@ export function BoardCharts({
                   <div className="board-track">
                     <i
                       style={{
+                        background: metricColor(str(r.feature)),
                         width:
                           (Number(r.calls) / Math.max(1, totalCalls)) * 100 + "%",
                       }}
@@ -435,9 +437,9 @@ function FunnelChart({ items }: { items: Row[] }) {
   if (!items.length) return <p className="board-no-data">所选时段暂无转化记录</p>;
   const peak = Math.max(1, ...items.map(row => Number(row.value)));
   return <ol className={cardScroll + " grid gap-3 pt-3"}>
-    {items.map(row => <li key={str(row.label)}>
+    {items.map((row, index) => <li key={str(row.label)}>
       <div className="flex justify-between gap-3 text-sm"><span><MetricLabel label={str(row.label)} /></span><strong>{str(row.value)}</strong></div>
-      <div className="board-track"><i style={{width: Number(row.value) / peak * 100 + "%"}} /></div>
+      <div className="board-track"><i style={{background: seriesColor(index), width: Number(row.value) / peak * 100 + "%"}} /></div>
     </li>)}
   </ol>;
 }

@@ -3,7 +3,7 @@ import { MetricHelp } from "./metric-help";
 import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, ComposedChart, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis, ZIndexLayer, DefaultZIndexes, usePlotArea, useXAxisScale } from "recharts";
 import { str, type Row } from "./api";
-import { chartAxis, chartGrid, chartTooltipStyle, formatCount as count, seriesColor } from "./chart-style";
+import { chartAxis, chartGrid, chartTooltipStyle, formatCount as count, metricColor } from "./chart-style";
 
 const shanghaiTime = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
@@ -64,7 +64,7 @@ export function DashboardTrend({ items, fields, periodField, seriesLabels, units
       return <span key={field} className="inline-flex items-center"><button type="button" aria-pressed={enabled} disabled={enabled && visible.length === 1}
         className="inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs aria-[pressed=false]:opacity-50"
         onClick={() => setHidden(enabled ? [...hiddenFields, field] : hiddenFields.filter(f => f !== field))}>
-        <span aria-hidden="true" className="size-2 rounded-full" style={{background: seriesColor(i)}} />{seriesLabels[field] || field}
+        <span aria-hidden="true" className="size-2 rounded-full" style={{background: metricColor(field, i)}} />{seriesLabels[field] || field}
       </button><MetricHelp label={name} description={description} /></span>;
     })}</div>
     <div className="h-60 min-w-0" aria-hidden="true">
@@ -81,12 +81,12 @@ export function DashboardTrend({ items, fields, periodField, seriesLabels, units
             if (!visible.includes(field)) return null;
             const name = seriesLabels[field] || field;
             if (barFields) return barFields.includes(field)
-              ? <Bar key={field} dataKey={field} name={name} fill={seriesColor(i)} fillOpacity={0.85} radius={[3, 3, 0, 0]} maxBarSize={28} isAnimationActive={false} />
-              : <Line key={field} type="monotone" dataKey={field} name={name} stroke={seriesColor(i)} strokeWidth={2.5}
+              ? <Bar key={field} dataKey={field} name={name} fill={metricColor(field, i)} fillOpacity={0.85} radius={[3, 3, 0, 0]} maxBarSize={28} isAnimationActive={false} />
+              : <Line key={field} type="monotone" dataKey={field} name={name} stroke={metricColor(field, i)} strokeWidth={2.5}
                   dot={items.length === 1} activeDot={{ r: 4 }} isAnimationActive={false} />;
             return bar
-              ? <Bar key={field} dataKey={field} name={name} fill={seriesColor(i)} isAnimationActive={false} />
-              : <Line key={field} dataKey={field} name={name} stroke={seriesColor(i)} strokeWidth={2}
+              ? <Bar key={field} dataKey={field} name={name} fill={metricColor(field, i)} isAnimationActive={false} />
+              : <Line key={field} dataKey={field} name={name} stroke={metricColor(field, i)} strokeWidth={2}
                   strokeDasharray={i >= 10 ? "2 3" : i >= 5 ? "6 3" : undefined}
                   dot={items.length === 1} isAnimationActive={false} />;
           })}

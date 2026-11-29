@@ -1,3 +1,4 @@
+import { metricColor, seriesColor } from "./chart-style";
 import { ReportTable } from "./report-table";
 import { useReportSort, sortReport } from "./report-sort";
 import { MetricLabel } from "./metric-help";
@@ -95,9 +96,9 @@ export function WorkTrend({work, onDetails}: {work: Row; onDetails: () => void})
   const max = Math.max(1, ...days.map(day => Number(day.conversation_turns)));
   return <button type="button" onClick={onDetails} aria-label={str(work.name) + "近 7 天对话轮次明细"}
     className="inline-flex h-8 items-end gap-px rounded-sm p-1 hover:bg-muted">
-    {days.map(day => <span key={str(day.day)} className="w-1.5 rounded-t-sm bg-primary"
+    {days.map(day => <span key={str(day.day)} className="w-1.5 rounded-t-sm"
       title={str(day.day) + " · " + str(day.conversation_turns) + " 轮对话"}
-      style={{height: Math.max(1, Number(day.conversation_turns) / max * 22)}} />)}
+      style={{background: metricColor("conversation_turns"), height: Math.max(1, Number(day.conversation_turns) / max * 22)}} />)}
   </button>;
 }
 
@@ -138,7 +139,7 @@ export function AnalyticsDetail({
                     <TableCell className="text-end tabular-nums">{str(r.registered)}</TableCell>
                     {["d1_rate", "d3_rate", "d7_rate", "d14_rate", "d30_rate"].map((k) => (
                       <TableCell key={k} className="text-end tabular-nums" style={{
-                        backgroundColor: `color-mix(in srgb, var(--chart-1) ${Number(r[k] || 0) * 40}%, var(--card))`,
+                        backgroundColor: `color-mix(in srgb, ${metricColor("d1_retention")} ${Number(r[k] || 0) * 40}%, var(--card))`,
                       }}>
                         {r[k] == null ? "—" : `${(Number(r[k]) * 100).toFixed(1)}%`}
                       </TableCell>
@@ -178,8 +179,8 @@ export function AnalyticsDetail({
             </div>
             <div className="mt-1 h-3 rounded bg-muted">
               <div
-                className="h-3 rounded bg-primary"
-                style={{ width: `${(Number(r[metric] || 0) / max) * 100}%` }}
+                className="h-3 rounded"
+                style={{ background: kind === "feature_top" ? metricColor(str(r.feature)) : seriesColor(i), width: `${(Number(r[metric] || 0) / max) * 100}%` }}
               />
             </div>
           </div>
@@ -211,7 +212,7 @@ export function FeatureHeatmap({items, featureLabels}: {items: Row[]; featureLab
         {hours.map(hour => <th scope="col" key={hour} className="px-0.5 text-muted-foreground">{hour}</th>)}
       </tr></thead>
       <tbody>{[...byFeature].map(([feature, buckets]) =>
-        <tr key={feature} className="h-12 border-b last:border-0 hover:bg-muted/50"><th scope="row" className="whitespace-nowrap px-2 text-left font-medium">{featureLabels[feature] || feature}</th>
+        <tr key={feature} className="h-12 border-b last:border-0 hover:bg-muted/50"><th scope="row" className="whitespace-nowrap px-2 text-left font-medium"><span aria-hidden="true" className="me-1.5 inline-block size-2 rounded-full" style={{background: metricColor(feature)}} />{featureLabels[feature] || feature}</th>
           {hours.map(hour => {
             const calls = buckets.get(hour) ?? 0;
             const isActive = active.feature === feature && active.hour === hour;
@@ -227,7 +228,7 @@ export function FeatureHeatmap({items, featureLabels}: {items: Row[]; featureLab
                 event.preventDefault();
                 event.currentTarget.closest("tbody")?.rows[next[0]]?.cells[next[1] + 1]?.querySelector("button")?.focus();
               }}
-              style={{backgroundColor: `color-mix(in srgb, var(--chart-1) ${calls / maximum * 45}%, var(--muted))`}}
+              style={{backgroundColor: `color-mix(in srgb, ${metricColor(feature)} ${calls / maximum * 45}%, var(--muted))`}}
               title={`${featureLabels[feature] || feature} · ${hour} 时 · ${calls} 次`}>{calls}</button></td>;
           })}
         </tr>)}</tbody>

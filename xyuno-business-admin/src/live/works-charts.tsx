@@ -1,3 +1,4 @@
+import { metricColor } from "./chart-style";
 import { useState } from "react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { rows, str, type Row } from "./api";
@@ -27,7 +28,7 @@ export function WorksCharts({ works }: { works: Row[] }) {
                   onClick={() => setPickedId(str(work.id))}
                   className="grid w-full grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_3rem] items-center gap-3 rounded-md px-2 py-2 text-start text-sm hover:bg-muted/50 aria-pressed:bg-muted/60 focus-visible:outline-2 focus-visible:outline-ring">
                   <span className="flex min-w-0 items-center gap-2"><span className="w-4 shrink-0 text-end text-xs tabular-nums text-muted-foreground">{index + 1}</span><span className="truncate">{str(work.name)}</span></span>
-                  <span aria-hidden="true" className="h-3 overflow-hidden rounded bg-muted"><span className="block h-full rounded bg-[var(--chart-1)]" style={{ width: Number(work.heat) / maximum * 100 + "%" }} /></span>
+                  <span aria-hidden="true" className="h-3 overflow-hidden rounded bg-muted"><span className="block h-full rounded" style={{ background: metricColor("heat"), width: Number(work.heat) / maximum * 100 + "%" }} /></span>
                   <span className="text-end tabular-nums">{str(work.heat)}</span>
                 </button>
               </TooltipTrigger>

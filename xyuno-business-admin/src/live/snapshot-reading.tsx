@@ -2,7 +2,7 @@ import { type CSSProperties } from 'react'
 import { DeferredLoading } from '@xinyuzhou/admin-ui'
 import { type Row } from './api'
 import { MetricHelp } from './metric-help'
-import { seriesColor } from './chart-style'
+import { metricColor } from './chart-style'
 import './snapshot-reading.css'
 
 const shanghaiOffset = 8 * 3600000
@@ -66,7 +66,7 @@ export function SnapshotReading({ metric, label, unit, index, samples, last, las
   const delta = last && lastPrior ? Number(last[metric]) - Number(lastPrior[metric]) : null
   const change = delta === null ? '' : delta === 0 ? '持平' : Number(lastPrior![metric]) === 0 ? `新增 ${delta} ${unit}`
     : (delta > 0 ? '+' : '') + (100 * delta / Number(lastPrior![metric])).toLocaleString('zh-CN', {maximumFractionDigits: 1}) + '%'
-  return <div className="board-snapshot-card snapshot-reading" data-active={selected} style={{'--snapshot-color': seriesColor(index)} as CSSProperties}>
+  return <div className="board-snapshot-card snapshot-reading" data-active={selected} style={{'--snapshot-color': metricColor(metric, index)} as CSSProperties}>
     <button type="button" className="board-snapshot-select snapshot-reading-select"
       aria-label={`查看${label}趋势，最近快照 ${last ? Number(last[metric]).toLocaleString() + ' ' + unit : '未知'}`}
       aria-pressed={selected} aria-controls="snapshot-trends" onClick={onSelect}>
