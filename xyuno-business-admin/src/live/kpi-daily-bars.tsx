@@ -29,8 +29,19 @@ export function KpiDailyBars({label, field, samples, start, end, format, unit}: 
   const definition = field === "average_online_minutes" ? "当天有活动用户的平均在线分钟数。" : "";
   const scope = `所选区间末 ${points.length} 日，按北京时间逐日统计`;
   const width = 112, baseline = 62, step = width / points.length;
+  const runs: {x: number; y: number}[][] = [];
+  let run: {x: number; y: number}[] = [];
+  for (const [index, point] of points.entries()) {
+    if (point.value === null) {
+      run = [];
+      continue;
+    }
+    if (!run.length) runs.push(run);
+    // The curve uses actual values; the bars' 4px minimum is only a visibility aid.
+    run.push({x: step * (index + .5), y: baseline - (max ? point.value / max * 52 : 0)});
+  }
   return <div className="overview-mini-chart" role="group"
-    aria-label={`${label}，${scope}。${definition}圆点表示零值，空位表示无样本。`}>
+    aria-label={`${label}，${scope}。${definition}柱图与曲线展示同一逐日数值，圆点表示零值或独立样本，空位表示无样本，缺日断线。`}>
     <svg viewBox={`0 0 ${width} 66`} aria-hidden="true" focusable="false">
       <line className="overview-mini-baseline" x1="0" x2={width} y1={baseline} y2={baseline} />
       {points.map((point, index) => {
@@ -39,6 +50,18 @@ export function KpiDailyBars({label, field, samples, start, end, format, unit}: 
         if (point.value === 0) return <circle key={point.day} className="overview-mini-zero" cx={x} cy={baseline} r="2" />;
         const height = Math.max(4, point.value / max * 52);
         return <path key={point.day} className="overview-mini-bar" d={`M${x - 4},${baseline} V${baseline - height + 4} a4,4 0 0 1 8,0 V${baseline} Z`} />;
+      })}
+      {runs.map((run, index) => {
+        const first = run[0];
+        if (run.length === 1) return <circle key={index} className="overview-mini-trend-point" cx={first.x} cy={first.y} r="2" />;
+        let path = `M${first.x},${first.y}`;
+        for (let i = 1; i < run.length; i++) {
+          const previous = run[i - 1], current = run[i];
+          const third = (current.x - previous.x) / 3;
+          // Horizontal endpoint tangents join smoothly and keep each segment within its observed values.
+          path += ` C${previous.x + third},${previous.y} ${current.x - third},${current.y} ${current.x},${current.y}`;
+        }
+        return <path key={index} className="overview-mini-trend" d={path} />;
       })}
     </svg>
     <div className="overview-mini-hit-area" style={{gridTemplateColumns: `repeat(${points.length}, minmax(0, 1fr))`}}>

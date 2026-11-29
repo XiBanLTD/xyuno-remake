@@ -27,6 +27,9 @@
 .overview-mini-day:focus-visible { outline: 2px solid var(--ring); outline-offset: 4px; }
 .overview-mini-baseline { stroke: color-mix(in srgb, var(--overview-metric-accent) 24%, var(--border)); stroke-width: 1; }
 .overview-mini-bar, .overview-mini-zero { fill: var(--overview-metric-accent); }
+.overview-mini-bar { opacity: .3; }
+.overview-mini-trend { fill: none; stroke: var(--overview-metric-accent); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.overview-mini-trend-point { fill: var(--overview-metric-accent); }
 .overview-mini-empty { color: var(--muted-foreground); font-size: 11px; text-align: center; }
 .overview-metric-title { display: flex; align-items: center; gap: 5px; }
 .overview-metric-icon-current { display: inline-flex; color: var(--chart-1); }

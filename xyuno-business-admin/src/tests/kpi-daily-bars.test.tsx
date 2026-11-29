@@ -41,6 +41,57 @@ test("exclusive midnight end does not add a new empty day or discard the first d
   expect(points.at(-1)).toEqual({day:"2026-11-07",value:7});
 });
 
+function renderTrend(values: (number | null)[]) {
+  const host = document.createElement("div");
+  host.innerHTML = renderToStaticMarkup(<KpiDailyBars label="DAU" field="dau"
+    samples={values.map((dau, index) => ({day:`2026-11-0${index + 1}`, dau}))}
+    start={at("2026-11-01T00:00:00+08:00")}
+    end={at(`2026-11-0${values.length + 1}T00:00:00+08:00`)}
+    format={value=>String(value)} unit="人" />);
+  return host;
+}
+
+test("smooth curve shares bar dates but preserves actual zero and small values without overshoot", () => {
+  const host = renderTrend([0, 1, 100, 0]);
+  const path = host.querySelector(".overview-mini-trend")!.getAttribute("d")!;
+  const commands = path.split(" C");
+  expect(commands[0]).toBe("M14,62");
+  const expected = [{x:42,y:61.48}, {x:70,y:10}, {x:98,y:62}];
+  let previousY = 62;
+  commands.slice(1).forEach((command, index) => {
+    const [x1,y1,x2,y2,x,y] = command.split(/[ ,]/).map(Number);
+    const target = expected[index];
+    expect(x).toBe(target.x);
+    expect(y).toBeCloseTo(target.y);
+    expect(x1).toBeLessThan(x2);
+    // A cubic stays in its control-point envelope, so no invented negative values or peaks.
+    expect(y1).toBe(previousY);
+    expect(y2).toBe(target.y);
+    previousY = y;
+  });
+  expect(host.querySelectorAll(".overview-mini-bar")).toHaveLength(2);
+  expect(host.querySelectorAll(".overview-mini-zero")).toHaveLength(2);
+});
+
+test("missing days split the curve while isolated samples keep their calendar positions", () => {
+  const host = renderTrend([10, 20, null, 40, null, 0, 20]);
+  const paths = [...host.querySelectorAll(".overview-mini-trend")].map(node=>node.getAttribute("d"));
+  expect(paths).toHaveLength(2);
+  expect(paths[0]).toMatch(/^M8,49 C/);
+  expect(paths[1]).toMatch(/^M88,62 C/);
+  const isolated = host.querySelector(".overview-mini-trend-point")!;
+  expect(isolated.getAttribute("cx")).toBe("56");
+  expect(isolated.getAttribute("cy")).toBe("10");
+});
+
+test("one zero or nonzero sample uses a finite trend point rather than an invented line", () => {
+  for (const value of [0, 7]) {
+    const host = renderTrend([value]);
+    expect(host.querySelector(".overview-mini-trend")).toBeNull();
+    expect(host.querySelector(".overview-mini-trend-point")?.getAttribute("cy")).toBe(value ? "10" : "62");
+  }
+});
+
 test("keyboard focus exposes only one day's compact tooltip and Escape closes it", async () => {
   Object.assign(globalThis, {IS_REACT_ACT_ENVIRONMENT:true});
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });

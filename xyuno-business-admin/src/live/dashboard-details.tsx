@@ -215,7 +215,7 @@ export function DashboardIndicators({view, data, comparison}: {view: string; dat
       : <KpiDailyBars label={label} field={key} samples={rows(data.kpi_daily)} start={dailyStart} end={dailyEnd} format={format} unit={unit} />;
     const description = key === "online_peak" ? undefined : (metricDescriptions[periodLabel] ?? "")
       + (key === "average_online_minutes" ? " 柱图为当天有活动用户的平均在线分钟数，主值沿用累计在线时长的统计口径。" : "")
-      + " 右侧迷你柱图展示所选区间末最多 7 个北京时间自然日的实际统计，边界日期仅统计所选时段。柱高按本图最大日值缩放；圆点表示 0，空位表示无样本。悬停或键盘聚焦可查看日期与数值。"
+      + " 右侧迷你柱图与曲线展示所选区间末最多 7 个北京时间自然日的实际统计，边界日期仅统计所选时段。柱高与曲线按本图最大日值缩放；曲线保留真实零点，缺日断线，独立样本显示圆点。悬停或键盘聚焦可查看日期与数值。"
       + (todayMetric ? " 主值仅展示北京时间今日 0 点起的数据，不与前一滚动时段比较。" : isRate ? " 环比以百分点表示。" : "");
     cards.push([label, format(value), note, detail, trend, description, key]);
   }
