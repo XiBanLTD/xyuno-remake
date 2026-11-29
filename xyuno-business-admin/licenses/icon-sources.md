@@ -26,3 +26,5 @@ layout-dashboard, bar-chart, file-check, book-open, fountain-pen, flag, user-cir
 2026-11-20：工作台铃铛使用 IconMCP 的 bell（generic / status，outline），本地文件 bell.svg。
 
 2026-11-24：头像菜单使用 IconMCP 的 settings、info、log-out（generic，outline），按语义 search_icons 后通过 get_icon 获取 16 px、1.5 px 笔画、currentColor 的本地 SVG。个人信息复用已有 user.svg；菜单内统一显示为 16 px、1.5 px 笔画。
+
+2026-11-29：提示词管理导航使用 IconMCP 的 file-edit（files，提示词方案）、download（generic，导出记录）、send（communication，发送记录）。按菜单语义 search_icons 后通过 get_icon 获取 18 px outline、1.5 px 笔画、currentColor 的 SVG，保存为本地图标，沿用现有导航组件。

@@ -22,9 +22,9 @@ export const modules = [
   { id: "system-models", title: "系统模型", group: "用量与计费", icon: "bar-chart" },
   { id: "billing", title: "账单查询", group: "用量与计费", icon: "receipt" },
   { id: "service-connections", title: "服务间通信", group: "系统配置", icon: "network-node" },
-  { id: "prompts", title: "提示词方案", group: "提示词管理", icon: "file-text" },
-  { id: "prompt-exports", title: "导出记录", group: "提示词管理", icon: "file-text" },
-  { id: "prompt-sends", title: "发送记录", group: "提示词管理", icon: "file-text" },
+  { id: "prompts", title: "提示词方案", group: "提示词管理", icon: "file-edit" },
+  { id: "prompt-exports", title: "导出记录", group: "提示词管理", icon: "download" },
+  { id: "prompt-sends", title: "发送记录", group: "提示词管理", icon: "send" },
   { id: "data-access", title: "数据接入", group: "系统配置", icon: "settings" },
 ];
 export const systemInfo = { id: "system-info", title: "系统信息", group: "系统", icon: "file-text" };
