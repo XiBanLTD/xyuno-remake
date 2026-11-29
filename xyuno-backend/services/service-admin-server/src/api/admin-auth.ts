@@ -36,7 +36,7 @@ export async function handleAdminAuth(
     const url = origin && URL.canParse(origin) ? new URL(origin) : null;
     if (!url || origin !== url.origin || url.host !== req.headers.host ||
         (site !== undefined && site !== 'same-origin') ||
-        !(url.protocol === 'https:' || (url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname))))
+        !(url.protocol === 'https:' || (url.protocol === 'http:' && (['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || url.hostname.endsWith('.localhost')))))
       throw new ManagementFailure('forbidden', '业务后台会话要求同源 HTTPS 或本机开发请求。');
     const scope = createHash('sha256').update(origin!).digest('hex').slice(0, 24);
     cookieName = 'xyuno_biz_session_' + scope;
