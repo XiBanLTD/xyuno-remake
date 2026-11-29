@@ -34,6 +34,8 @@
 
 [两个管理端的共同实施方向](docs/ADMIN_REWRITE.md) · [已暂停的用户端历史方案](docs/CLIENT_MIGRATION_PLAN.md)
 
+2026-11-29 客服本地 P0：[旧用户 SDK → 客服回复 → 用户 HTTP 读回、附件与权限验收](docs/ADMIN_SUPPORT_LOCAL_P0_ACCEPTANCE_20261129.md)。原业务 HTTP／数据库／私有磁盘真实执行，用户 identity 上游为显式契约替身；当前没有线上环境，未部署或新增浏览器验收。[本地试用与回退](tools/business-v0-local/README.md#2026-11-29-旧用户-sdk-与本地-http-试用)保留 v0 独立目标与 v1 隔离。
+
 统计运维规划：[数据保留、压缩归档与备份恢复方案](docs/STATISTICS_RETENTION_BACKUP_DESIGN.md)及[实施计划](docs/STATISTICS_RETENTION_BACKUP_PLAN.md)。先验证备份与恢复，再做统计汇总和归档；新增自动删除保持关闭，不引入 Redis。当前仅完成方案整理。
 
 后端常用入口：

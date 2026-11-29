@@ -75,9 +75,26 @@ metadata.controlPlane = 'legacy-python';
 metadata.controlPlaneSource = `${legacy}/apps/webui/server.py`;
 writeFileSync(metadataFile, JSON.stringify(metadata, null, 2) + '\n', { mode: 0o600 });
 // No outbound gateway, payment, messaging, media, or model traffic is accepted.
+const userHttp = process.env.SUPPORT_USER_HTTP === '1';
+// Explicit contract double, never an authentication authority. Only test-created
+// synthetic SKs in a private local fixture can resolve; all others are rejected.
+const identityFixtures = `${runtime}/support-identity-fixtures.json`;
 const actualFetch = globalThis.fetch;
 globalThis.fetch = (input, options) => {
   const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
+  if (userHttp && url.href === 'http://127.0.0.1:19998/gateway/v1/identity') {
+    const authorization = new Headers(options?.headers).get('authorization') || '';
+    const key = authorization.replace(/^Bearer /, '');
+    const rows = existsSync(identityFixtures) ? JSON.parse(readFileSync(identityFixtures, 'utf8')) : {};
+    const row = key.startsWith('sk-local-support-') ? rows[key] : undefined;
+    const subject = row?.subject;
+    const valid = /^sk-local-support-[a-f0-9]{64}$/.test(key) && row && !row.revoked && Number(row.expires_at) > Date.now()
+      && /^support_http_[a-f0-9]+$/.test(subject?.tenant_id || '')
+      && /^support_user_[a-f0-9]+$/.test(subject?.user_id || '')
+      && /^support_token_[a-f0-9]+$/.test(subject?.token_id || '') && subject.application_id === ''
+      && JSON.stringify(subject.scopes) === JSON.stringify(['history:read','history:write']);
+    return Promise.resolve(Response.json(valid ? row.subject : {error:{code:'authorization_failed'}}, {status:valid ? 200 : 401}));
+  }
   if (url.origin !== metadata.auth || url.pathname !== '/api/bootstrap') throw new Error('External requests disabled in legacy integration harness');
   return actualFetch(input, options);
 };
@@ -90,24 +107,32 @@ server.on('request', async (req, res) => {
   try { if (await assets.serve(req,res)) return; } catch { return send(res,503,{error:{code:'local_asset_read_failed'}}); }
   const url = new URL(req.url, metadata.api);
   const path = url.pathname;
+  const userRoute = userHttp && (
+    ((path === '/api/v1/support/tickets' && ['GET','POST'].includes(req.method)) ||
+      (/^\/api\/v1\/support\/tickets\/[\w-]+$/.test(path) && ['GET','PATCH'].includes(req.method)) ||
+      (/^\/api\/v1\/support\/tickets\/[\w-]+\/messages$/.test(path) && req.method === 'POST')) ||
+    (path === '/api/v1/assets' && req.method === 'POST') ||
+    (/^\/api\/v1\/assets\/[\w-]+(?:\/content)?$/.test(path) && req.method === 'GET') ||
+    (/^\/api\/v1\/social\/(events|inbox)$/.test(path) && req.method === 'GET'));
   const accountWrite = req.method === 'PATCH' && /^\/admin\/v1\/product\/accounts\/[A-Za-z0-9_-]+$/.test(path) && !['create', 'batch-suspend', 'export'].includes(path.split('/').at(-1));
   const reportWrite = req.method === 'POST' && /^\/admin\/v1\/product\/reports\/[A-Za-z0-9_-]+\/resolve$/.test(path);
   const creatorWrite = req.method === 'POST' && /^\/admin\/v1\/product\/creators\/[A-Za-z0-9_-]+\/decision$/.test(path);
   const reviewWrite = req.method === 'POST' && /^\/admin\/v1\/product\/reviews\/[A-Za-z0-9_-]+\/decision$/.test(path);
   const supportWrite = req.method === 'POST' && /^\/admin\/v1\/product\/tickets\/[A-Za-z0-9_-]+\/messages$/.test(path);
-  if (req.method !== 'GET' && !supportWrite && !accountWrite && !reviewWrite && !creatorWrite && !reportWrite) return send(res, 405, { error: { code: 'legacy_target_write_unavailable', message: '本地目标仅开放已授权的账号、审核、举报与客服操作。' } });
+  if (req.method !== 'GET' && !userRoute && !supportWrite && !accountWrite && !reviewWrite && !creatorWrite && !reportWrite) return send(res, 405, { error: { code: 'legacy_target_write_unavailable', message: '本地目标仅开放已授权的账号、审核、举报与客服操作。' } });
   // Ticket detail intentionally preserves the original read marker. Cross-tenant dashboard auditing stays disabled.
   if (req.method === 'GET' && (path.startsWith('/admin/v1/product/dashboard') && url.searchParams.has('tenant_id'))) return send(res, 405, { error: { code: 'legacy_target_mutating_read_unavailable' } });
-  if (!(path.startsWith('/admin/v1/') || ['/healthz', '/readyz'].includes(path))) return send(res, 404, { error: { code: 'legacy_target_route_unavailable' } });
+  if (!(userRoute || path.startsWith('/admin/v1/') || ['/healthz', '/readyz'].includes(path))) return send(res, 404, { error: { code: 'legacy_target_route_unavailable' } });
   return handler(req, res);
 });
 server.removeAllListeners('upgrade');
 server.on('upgrade', (req, socket, head) => {
+  if(userHttp && new URL(req.url,metadata.api).pathname==='/api/v1/social/ws')return server.business.upgradeSocial(req,socket,head);
   if(new URL(req.url,metadata.api).pathname==='/admin/v1/product/tickets/events/ws')return server.business.upgradeSupport(req,socket,head);
   socket.end('HTTP/1.1 405 Method Not Allowed\r\nConnection: close\r\n\r\n');
 });
 await new Promise(resolve => server.listen(18084, '127.0.0.1', resolve));
 writeFileSync(`${runtime}/server.pid`, `${process.pid}\n`);
-console.log(JSON.stringify({ ...metadata, allowedWrites: ['PATCH /admin/v1/product/accounts/:id', 'POST /admin/v1/product/reviews/:id/decision', 'POST /admin/v1/product/tickets/:id/messages'], credentialFile: tokenFile, dependencies: 'existing remake dependency installation; legacy contract sources' }));
+console.log(JSON.stringify({ ...metadata, userHttp, identityBoundary: userHttp ? 'local contract double; not real gateway' : 'disabled', allowedWrites: ['PATCH /admin/v1/product/accounts/:id', 'POST /admin/v1/product/reviews/:id/decision', 'POST /admin/v1/product/tickets/:id/messages'], credentialFile: tokenFile, dependencies: 'existing remake dependency installation; legacy contract sources' }));
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { control.kill('SIGTERM'); server.close(); });
 control.once('exit', () => { server.close(); });

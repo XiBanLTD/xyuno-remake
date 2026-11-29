@@ -1,5 +1,7 @@
 # 真实旧 Python 认证本地联调
 
+2026-11-29 增量：本地可显式开启旧用户 SDK／HTTP 客服验证，见本文末尾[试用步骤](#2026-11-29-旧用户-sdk-与本地-http-试用)与[验收记录](../../docs/ADMIN_SUPPORT_LOCAL_P0_ACCEPTANCE_20261129.md)。该模式仍使用真实旧管理认证，但用户 gateway identity 是进程内契约替身；下文 11 月 27 日脚本的用户侧业务事务边界继续成立。
+
 在当前 remake 实际目录运行，不复制旧仓源码，不读取旧仓运行凭据，不部署。认证入口沿用旧仓原位源码；2026-11-27 经用户授权追加 creator attempt／receipt 最小契约及身份／名称返回字段，具体范围见[创作者工单验收](../../docs/ADMIN_V0_CREATOR_WORK_ORDER_ACCEPTANCE_20261127.md)。入口复用 `.runtime/business-v0-local/metadata.json` 指定的随机隔离 PostgreSQL 库；依赖已有 `.runtime/dev-admin/environment.json` 的本地 Unix socket PostgreSQL、remake 已安装 Node 依赖、支持 registerHooks 的 Node 和 Python cryptography。
 
 ```sh
@@ -99,3 +101,18 @@ node tools/business-v0-local/verify-support-ws.mjs
 ```
 
 该验证经当前 5175 真实代理连接两版管理 WS，并在本地真实业务事务中追加追问，核对通知版本、游标和会话。它会修改隔离本地验收工单，不对生产运行。后端脱敏结果在 `.runtime/business-v0-local/support-realtime-backend-evidence.json`；文件保留的是当次证据，不能将旧结果当作新一轮执行成功。用户 HTTP gateway、真实 OSS 与生产部署仍不在此验证内。
+
+## 2026-11-29 旧用户 SDK 与本地 HTTP 试用
+
+当前没有线上环境，以下仅在 remake 的现有隔离本地 PostgreSQL 与 18084／19190 上运行。先核对父进程 PID、命令、cwd 与端口，再停止属于本套 v0 的进程；启动器拒绝占用端口，不自动接管。v1 与 18188 不在此启动／停止范围。
+
+```sh
+SUPPORT_USER_HTTP=1 python3 tools/business-v0-local/launch.py
+bun tools/business-v0-local/verify-support-user-http.ts
+```
+
+开启后仅放行已列入启动器白名单的用户客服、附件与通知路径／方法及 social WS。脚本原位加载旧 `GatewayApi`／`BusinessWorkspace`，以同源挂载适配访问真实 18084；旧源码保持不变，依赖使用 remake 安装。真实用户 HTTP、管理 HTTP、双 WS、数据库与私有附件参与处理。用户身份由本地进程内 fetch 拦截 `19998/gateway/v1/identity` 提供契约替身，**没有真实 19998 网关监听，也不等于真实用户认证验收**；管理认证仍走原 Python。
+
+脚本创建专用合成 SK、账号、工单与附件，身份 fixture 留在 `.runtime/business-v0-local/support-identity-fixtures.json` 私有文件，运行结束撤销本次 SK 并停用本次受限管理口令。不得复制真实凭据到此 fixture，不把测试身份作为日常登录入口。结果为 `support-user-http-verification.json`，本轮 7 组场景成功；既有 v0／v1 会话回归各 10 组及管理 WS 回归亦通过。WS 最新两版证据是 `support-p0-ws-regression.jsonl`，不是旧 `support-realtime-backend-evidence.json`。具体请求、断线与权限边界见[本轮验收](../../docs/ADMIN_SUPPORT_LOCAL_P0_ACCEPTANCE_20261129.md)。
+
+回退试用配置时，核对并停止该 v0 父进程，取消 `SUPPORT_USER_HTTP=1`，再按原 `python3 tools/business-v0-local/launch.py` 启动；恢复默认管理联调范围。保留 metadata、数据库、附件与回执，不删库重试或换键补发未知操作。v0 数据和目标保持独立，不回落 v1；该本地入口仍依赖旧目录原位源码，不代表独立发行包已完成。无浏览器新验收，无真实 OSS、外部网关或部署验证。

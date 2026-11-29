@@ -20,7 +20,7 @@ if node is None:
     raise RuntimeError('Node is required')
 with (runtime / 'server.log').open('a') as log:
     process = subprocess.Popen([node, str(root / 'tools/business-v0-local/start.mjs')], cwd=root,
-        env={'PATH': os.environ['PATH']}, stdin=subprocess.DEVNULL,
+        env={'PATH': os.environ['PATH'], 'SUPPORT_USER_HTTP': os.environ.get('SUPPORT_USER_HTTP', '')}, stdin=subprocess.DEVNULL,
         stdout=log, stderr=subprocess.STDOUT, start_new_session=True, close_fds=True)
 for attempt in range(100):
     if process.poll() is not None:
