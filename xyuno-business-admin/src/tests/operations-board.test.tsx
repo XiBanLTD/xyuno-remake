@@ -4,6 +4,7 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { BoardCharts, TodoOverview } from "../live/operations-board";
+import { SnapshotTrend } from "../live/snapshot-trend";
 
 vi.mock("@tanstack/react-router", () => ({
   Link: ({children, search, params, ...props}: {children?: ReactNode;search: Record<string,string>;params:{module:string}}) =>
@@ -24,6 +25,25 @@ afterEach(async () => {
   host.remove();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+test("dense snapshot trends keep isolated zero points and selectable details while hiding routine dots", async () => {
+  const start = Date.parse("2026-08-01T00:00:00Z");
+  const points = Array.from({length:90}, (_, index) => ({
+    time:new Date(start + index * 86400000).toISOString(),
+    current:index === 44 || index === 46 ? undefined : index === 45 ? 0 : 5,
+  }));
+  await act(async () => root.render(<SnapshotTrend points={points} label="登录在线" unit="人" hourly={false}
+    linked compare={false} comparing={false} issue="" start={start} end={start + 90 * 86400000 - 1} bucketMs={86400000}/>));
+  expect(host.querySelectorAll('[data-snapshot-dot="current"]')).toHaveLength(1);
+  const select = host.querySelector<HTMLSelectElement>("select")!;
+  expect(select.options).toHaveLength(91);
+  await act(async () => {
+    select.value = points[45].time;
+    select.dispatchEvent(new Event("change", {bubbles:true}));
+  });
+  expect(host.querySelector('[aria-live="polite"]')?.textContent).toContain("本期　0 人");
+  expect(host.querySelector('[role="combobox"]')?.getAttribute("aria-label")).toBe("登录在线快照明细");
 });
 
 test("snapshot readings switch a single trend and retain expanded linked charts, comparisons and date drilldown", async () => {

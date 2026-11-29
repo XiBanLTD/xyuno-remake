@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Area, AreaChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { PeriodTargets } from "./dashboard-trend";
 import { chartAxis, chartGrid, formatCount } from "./chart-style";
+import "./snapshot-trend.css";
 
 type Point = { time: string; current?: number; previous?: number };
 type Props = {
@@ -39,37 +40,44 @@ export function SnapshotTrend({points, label, unit, hourly, linked, compare, com
     </>;
   }
   const selected = byTime.get(pinned);
-  return <section className="board-panel">
+  const dense = points.length > 32;
+  return <section className="snapshot-trend-panel">
     <header><h2>{label}趋势<MetricHelp label={label + "趋势"} description={`每个点取对应${hourly ? "小时" : "日期"}内“${label}”的最高快照值。前一期是紧邻本期的同等时长区间；缺少采样的时段显示为空缺。`} /></h2><small>按{hourly ? "小时" : "日"}显示快照峰值</small></header>
     {currentData || priorData ? <>
-      <div className="board-key">
+      <div className="board-key snapshot-trend-legend">
         <button type="button" aria-pressed={showCurrent} disabled={!currentData || !showPrior}
           onClick={() => setHidden(showCurrent ? "current" : null)}>● 本期{!currentData && "（无快照）"}</button>
         {compare && <button type="button" aria-pressed={showPrior} disabled={!priorData || !showCurrent}
           onClick={() => setHidden(showPrior ? "previous" : null)}>● 前期{comparing ? <DeferredLoading>（读取中）</DeferredLoading> : issue ? "（无法比较）" : !priorData && "（无快照）"}</button>}
       </div>
-      <div className="board-trend" aria-hidden="true">
+      <div className="snapshot-trend-plot" aria-hidden="true">
         <ResponsiveContainer width="100%" height="100%" minWidth={0}>
           <AreaChart key={linked ? "linked" : "independent"} data={points} accessibilityLayer={false}
-            syncId={linked ? "online-snapshots" : undefined} syncMethod="value" margin={{left:0,right:14,top:5,bottom:0}}>
+            syncId={linked ? "online-snapshots" : undefined} syncMethod="value" margin={{left:0,right:12,top:12,bottom:4}}>
             <CartesianGrid {...chartGrid} />
-            <XAxis {...chartAxis} dataKey="time" minTickGap={38} tickFormatter={format} />
+            <XAxis {...chartAxis} dataKey="time" minTickGap={38} interval="preserveStartEnd" tickFormatter={format} tickMargin={8} />
             <YAxis {...chartAxis} allowDecimals={false} width="auto" tickFormatter={formatCount} />
             <Tooltip filterNull={false} isAnimationActive={false} wrapperStyle={{pointerEvents:"none",zIndex:5}}
               content={({active,label: time}) => {
                 const point = active && byTime.get(String(time));
                 return point ? <div className="board-trend-tip">{explain(point)}</div> : null;
               }}/>
-            {showPrior && <Area type="linear" dataKey="previous" name="前期" dot={{r:2}} stroke="var(--muted-foreground)"
+            {showPrior && <Area type="linear" dataKey="previous" name="前期"
+              dot={({cx,cy,payload,index}) => payload.previous == null || (dense && (points[index - 1]?.previous != null || points[index + 1]?.previous != null))
+                ? <g key={payload.time}/> : <circle key={payload.time} cx={cx} cy={cy} r={2} fill="var(--muted-foreground)" data-snapshot-dot="previous"/>}
+              activeDot={{r:4}} stroke="var(--muted-foreground)" connectNulls={false}
               strokeDasharray="4 4" fill="transparent" isAnimationActive={false}/>}
-            {showCurrent && <Area type="linear" dataKey="current" name={"本期" + label} dot={{r:2}} stroke="var(--chart-1)"
+            {showCurrent && <Area type="linear" dataKey="current" name={"本期" + label}
+              dot={({cx,cy,payload,index}) => payload.current == null || (dense && (points[index - 1]?.current != null || points[index + 1]?.current != null))
+                ? <g key={payload.time}/> : <circle key={payload.time} cx={cx} cy={cy} r={2} fill="var(--chart-1)" data-snapshot-dot="current"/>}
+              activeDot={{r:4}} stroke="var(--chart-1)" connectNulls={false}
               fill="var(--chart-1)" fillOpacity={0.06} strokeWidth={2} isAnimationActive={false}/>}
             {selected && <ReferenceLine x={selected.time} stroke="var(--foreground)" strokeDasharray="3 3"/>}
             <PeriodTargets periods={[...byTime.keys()]} onPick={time => setPinned(current => current === time ? "" : time)}/>
           </AreaChart>
         </ResponsiveContainer>
       </div>
-      <label className="flex items-center gap-2">快照明细
+      <label className="snapshot-trend-picker"><span>快照明细</span>
         <SelectControl aria-label={label + "快照明细"} value={selected?.time ?? ""} onValueChange={e => setPinned(e)}>
           <option value="">选择时间点</option>
           {points.map(point => <option key={point.time} value={point.time}>{format(point.time)}</option>)}

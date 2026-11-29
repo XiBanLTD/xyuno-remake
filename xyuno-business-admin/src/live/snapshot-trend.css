@@ -1,0 +1,30 @@
+#snapshot-trends.board-trends {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(27rem, calc((100% - 20px) / 2))), 1fr));
+  gap: 20px;
+}
+.snapshot-trend-panel {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+}
+.snapshot-trend-panel > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+.snapshot-trend-panel h2 { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 650; }
+.snapshot-trend-panel header small,
+.snapshot-trend-panel > p { color: var(--muted-foreground); font-size: 12px; line-height: 1.5; }
+.snapshot-trend-panel .snapshot-trend-legend { justify-content: flex-start; flex-wrap: wrap; gap: 8px 16px; margin: 0; }
+.snapshot-trend-plot { width: 100%; height: 260px; min-width: 0; }
+.snapshot-trend-picker { display: grid; grid-template-columns: max-content minmax(0, 14rem); align-items: center; gap: 12px; color: var(--muted-foreground); font-size: 12px; }
+.snapshot-trend-picker > span { white-space: nowrap; }
+.snapshot-trend-picker [role="combobox"] { width: 100%; min-width: 0; }
+.snapshot-trend-panel > .board-no-data { display: grid; align-items: center; min-height: 260px; text-align: center; }
