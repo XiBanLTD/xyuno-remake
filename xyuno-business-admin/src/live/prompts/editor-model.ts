@@ -37,3 +37,39 @@ export function parseExample(variable: PromptVariable, raw: string): unknown {
   if (variable.type === 'text' || variable.type === 'long_text') return raw;
   return JSON.parse(raw);
 }
+
+export type PromptDiffLine = { before?: string; after?: string; beforeLine?: number; afterLine?: number; kind: 'same' | 'added' | 'removed' | 'changed' };
+// Align unchanged lines first; pair adjacent removals/additions as modifications.
+export function promptLineDiff(before: string, after: string): PromptDiffLine[] {
+  const left = before.split('\n'), right = after.split('\n');
+  let prefix = 0, suffix = 0;
+  while (prefix < left.length && prefix < right.length && left[prefix] === right[prefix]) prefix++;
+  while (suffix < left.length - prefix && suffix < right.length - prefix && left[left.length - 1 - suffix] === right[right.length - 1 - suffix]) suffix++;
+  const a = left.slice(prefix, left.length - suffix), b = right.slice(prefix, right.length - suffix);
+  const anchors: [number, number][] = [];
+  // Bound the alignment matrix for large pasted documents. Common prefix/suffix
+  // remain aligned; the changed middle is still displayed in full.
+  if (a.length * b.length <= 1_000_000) {
+    const rows = Array.from({ length: a.length + 1 }, () => new Uint32Array(b.length + 1));
+    for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) rows[i][j] = a[i] === b[j] ? rows[i + 1][j + 1] + 1 : Math.max(rows[i + 1][j], rows[i][j + 1]);
+    let i = 0, j = 0;
+    while (i < a.length && j < b.length) {
+      if (a[i] === b[j]) { anchors.push([i++, j++]); }
+      else if (rows[i + 1][j] >= rows[i][j + 1]) i++;
+      else j++;
+    }
+  }
+  const result: PromptDiffLine[] = [];
+  for (let n = 0; n < prefix; n++) result.push({ before: left[n], after: right[n], beforeLine: n + 1, afterLine: n + 1, kind: 'same' });
+  let i = 0, j = 0;
+  for (const [nextI, nextJ] of [...anchors, [a.length, b.length]]) {
+    while (i < nextI || j < nextJ) {
+      const hasLeft = i < nextI, hasRight = j < nextJ;
+      result.push({ before: hasLeft ? a[i] : undefined, after: hasRight ? b[j] : undefined, beforeLine: hasLeft ? prefix + i + 1 : undefined, afterLine: hasRight ? prefix + j + 1 : undefined, kind: hasLeft && hasRight ? 'changed' : hasLeft ? 'removed' : 'added' });
+      if (hasLeft) i++; if (hasRight) j++;
+    }
+    if (i < a.length && j < b.length) { result.push({ before: a[i], after: b[j], beforeLine: prefix + i + 1, afterLine: prefix + j + 1, kind: 'same' }); i++; j++; }
+  }
+  for (let n = suffix; n > 0; n--) result.push({ before: left[left.length - n], after: right[right.length - n], beforeLine: left.length - n + 1, afterLine: right.length - n + 1, kind: 'same' });
+  return result;
+}

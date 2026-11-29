@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { GripVertical } from './grip-vertical';
+import { PromptBodyEditor } from './body-editor';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -91,7 +92,7 @@ export function ContentEditor({ content, onChange, readOnly, values, onValues }:
                   onDragStart={e => { setSelected(s.id); setDragged(s.id); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', s.id); }} onDragEnd={() => setDragged('')}><GripVertical aria-hidden="true" /></Button>
               </div>
             </div>
-            <Textarea ref={current?.id === s.id ? body : undefined} aria-label={`段落正文 ${s.title || '未命名段落'}`} rows={3} className="prompt-section-body mt-3 font-mono text-sm" readOnly={readOnly} value={s.body} placeholder="编写段落正文，可在右侧插入变量…" onFocus={() => setSelected(s.id)} onChange={e => updateSection({ body: e.target.value }, s.id)} />
+            <PromptBodyEditor inputRef={current?.id === s.id ? body : undefined} label={`段落正文 ${s.title || '未命名段落'}`} readOnly={readOnly} value={s.body} variables={content.variables} onFocus={() => setSelected(s.id)} onChange={value => updateSection({ body: value }, s.id)} />
             {index < content.sections.length - 1 && <div className="prompt-insert-section"><Button size="sm" variant="ghost" disabled={readOnly} aria-label={`在第 ${index + 1} 段后插入段落`} onClick={e => { e.stopPropagation(); addSection(index + 1); }}>在此插入段落</Button></div>}
           </li>)}</ol>
           {!content.sections.length && <p className="p-8 text-center text-sm text-muted-foreground">添加第一个段落，开始编写提示词。</p>}
