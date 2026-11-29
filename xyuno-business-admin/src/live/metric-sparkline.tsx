@@ -25,15 +25,24 @@ export function dailyOnlineSamples(rows: Row[], mode: "latest" | "peak"): DailyP
   return points;
 }
 
-export function MetricSparkline({ label, points, caption }: { label: string; points: DailyPoint[]; caption: string }) {
+export function MetricSparkline({ label, points, caption, emphasis = "latest" }: { label: string; points: DailyPoint[]; caption: string; emphasis?: "latest" | "peak" }) {
+  const selected = points.reduce<DailyPoint | undefined>((best, point) => point.value != null
+    && (!best || emphasis === "latest" || point.value >= best.value!) ? point : best, undefined);
   return <div className="metric-sparkline" role="img" aria-label={label + " · " + caption}>
     <div className="metric-sparkline-plot" aria-hidden>
-      <ResponsiveContainer width="100%" height="100%" minWidth={0} initialDimension={{width: 80, height: 38}}>
-        <LineChart data={points} accessibilityLayer={false} margin={{left:4, right:4, top:5, bottom:5}}>
+      <ResponsiveContainer width="100%" height="100%" minWidth={0} initialDimension={{width: 160, height: 72}}>
+        <LineChart data={points} accessibilityLayer={false} margin={{left:7, right:7, top:7, bottom:7}}>
           <XAxis hide type="number" dataKey="time" domain={["dataMin", "dataMax"]} />
           <YAxis hide domain={[0, "dataMax"]} />
-          <Line dataKey="value" type="linear" stroke="var(--chart-1)" strokeWidth={1.75}
-            dot={{r:2, fill:"var(--chart-1)", strokeWidth:0}} connectNulls={false}
+          <Line dataKey="value" type="linear" stroke="var(--chart-1)" strokeOpacity={0.55} strokeWidth={1.75}
+            dot={({cx, cy, payload}) => {
+              if (payload.value == null) return <g key={payload.time} />;
+              const highlighted = payload.time === selected?.time;
+              return <circle key={payload.time} cx={cx} cy={cy} r={highlighted ? 4 : 1.75}
+                data-metric-point={highlighted ? emphasis : "ordinary"} data-value={payload.value} data-time={payload.time}
+                fill="var(--chart-1)" fillOpacity={highlighted ? 1 : 0.25}
+                stroke={highlighted ? "var(--card)" : "none"} strokeWidth={2} />;
+            }} connectNulls={false}
             activeDot={false} isAnimationActive={false} />
         </LineChart>
       </ResponsiveContainer>

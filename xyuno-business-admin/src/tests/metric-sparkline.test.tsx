@@ -44,3 +44,13 @@ test("missing days split the line and the caption states the daily metric", asyn
   expect(curve.getAttribute("d")?.match(/M/g)).toHaveLength(2);
   expect(host.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe("最近采样在线 · 每日末次采样");
 });
+
+test("latest and peak highlight one real point, resolving tied peaks to the latest day", async () => {
+  const points = [9,9,0].map((value,time) => ({time,value}));
+  await act(async () => root.render(<MetricSparkline label="在线" points={points} caption="每日峰值" emphasis="peak" />));
+  expect(host.querySelectorAll('[data-metric-point="peak"]')).toHaveLength(1);
+  expect(host.querySelector('[data-metric-point="peak"]')?.getAttribute("data-time")).toBe("1");
+  await act(async () => root.render(<MetricSparkline label="在线" points={points} caption="每日末次采样" emphasis="latest" />));
+  expect(host.querySelectorAll('[data-metric-point="latest"]')).toHaveLength(1);
+  expect(host.querySelector('[data-metric-point="latest"]')?.getAttribute("data-value")).toBe("0");
+});

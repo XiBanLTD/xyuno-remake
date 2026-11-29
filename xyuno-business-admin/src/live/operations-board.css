@@ -111,17 +111,29 @@ main:has(.xb-board) {
 .board-strip strong small {
   font-weight: 400;
 }
-.metric-with-trend {
-  display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
-  column-gap: 10px;
-  align-content: center;
-}
-.metric-with-trend > :not(.metric-trend-slot) { grid-column: 1; overflow-wrap: anywhere; }
-.metric-trend-slot { grid-column: 2; grid-row: 1 / 4; align-self: center; }
+.overview-metrics { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.overview-metric { min-width: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); padding: 16px; }
+.overview-metric-reading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; margin-top: 8px; }
+.overview-metric-number { font-size: 26px; line-height: 1.25; font-weight: 600; font-variant-numeric: tabular-nums; }
+.overview-metric-number small { margin-left: 5px; font-size: 12px; font-weight: 400; color: var(--muted-foreground); }
+.overview-metric-comparison { font-size: 11px; color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.overview-metric-time { margin-top: 10px; color: var(--muted-foreground); font-size: 11px; font-variant-numeric: tabular-nums; }
+.overview-metric-wide { display: grid; grid-template-columns: minmax(0, 1fr) minmax(100px, .8fr); column-gap: 16px; align-content: center; }
+.overview-metric-wide > :not(.metric-trend-slot) { grid-column: 1; }
+.overview-metric-wide .overview-metric-number { font-size: 32px; }
+.overview-metric-wide .metric-trend-slot { grid-column: 2; grid-row: 1 / 4; align-self: center; }
 .metric-sparkline { min-width: 0; text-align: center; color: var(--muted-foreground); font-size: 10px; }
-.metric-sparkline-plot { height: 38px; }
+.metric-sparkline-plot { height: 72px; }
 .metric-sparkline > span { white-space: nowrap; }
+@container (min-width: 40rem) {
+  .overview-metrics { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .overview-metric { grid-column: span 2; }
+  .overview-metric-wide { grid-column: span 3; }
+}
+@container (max-width: 25rem) {
+  .overview-metric-wide { grid-template-columns: minmax(0, 1fr); }
+  .overview-metric-wide .metric-trend-slot { grid-column: 1; grid-row: auto; margin-top: 12px; }
+}
 .board-fixed {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

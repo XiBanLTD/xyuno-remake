@@ -61,6 +61,25 @@ test("missing, loading and unavailable comparisons remain text without fabricate
   }
 });
 
+test("overview dedicates two wide cards to online metrics and reports the latest tied peak time", () => {
+  const host = document.createElement("div");
+  const samples = [
+    {captured_at:"2026-11-03T02:00:00Z",logged_in_count:0},
+    {captured_at:"2026-11-02T02:00:00Z",logged_in_count:9},
+    {captured_at:"2026-11-01T01:00:00Z",logged_in_count:9},
+  ];
+  host.innerHTML = renderToStaticMarkup(<DashboardIndicators view="overview" data={{online_series:samples,kpis:{online_peak:9}}}
+    comparison={{data:null,start,end,error:"",loading:false}} />);
+  const cards = [...host.querySelectorAll(".overview-metric")];
+  expect(cards).toHaveLength(8);
+  expect(cards.slice(0,2).every(card => card.classList.contains("overview-metric-wide"))).toBe(true);
+  expect(cards.slice(2).every(card => !card.classList.contains("overview-metric-wide"))).toBe(true);
+  expect(cards[0].querySelector(".overview-metric-number")?.textContent).toBe("0人");
+  expect(cards[0].querySelector("time")?.dateTime).toBe(samples[0].captured_at);
+  expect(cards[1].querySelector("time")?.dateTime).toBe(samples[1].captured_at);
+  expect(cards[0].querySelector(".overview-metric-reading .overview-metric-comparison")).not.toBeNull();
+});
+
 test("rates use percentage points, zero baselines report counts, live snapshots compare adjacent samples", () => {
   const data = {kpis:{new_users:3,d1_retention:.2,feature_calls:7,online_peak:0},kpi_samples:{d1_retention:10,api_success_rate:0},
     online_series:[{captured_at:period.from,logged_in_count:2},{captured_at:period.to,logged_in_count:3}]};
@@ -68,7 +87,7 @@ test("rates use percentage points, zero baselines report counts, live snapshots 
   expect(cards["最近采样在线"]).toContain("较上次快照 +50%");
   expect(cards["新增用户"]).toContain("+3人（基期为 0）");
   expect(cards["次日留存"]).toContain("+7.5 个百分点");
-  expect(cards["功能使用次数"]).toContain("7前一期无可比样本");
+  expect(cards["功能使用次数"]).toContain("7次前一期无可比样本");
   expect(cards["区间在线峰值"]).toContain("前一期无可比样本");
   expect(cardValues({online:{logged_in_count:0},series:[]}, {}, "realtime")["登录在线"]).toContain("—暂无快照");
 });

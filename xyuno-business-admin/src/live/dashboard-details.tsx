@@ -66,6 +66,32 @@ export function MetricCards({ items, columns = "sm:grid-cols-4" }: { items: Metr
   </dl>;
 }
 
+function OverviewMetricCards({items, samples}: {items: MetricCard[]; samples: Row[]}) {
+  const latest = samples.at(-1);
+  // Resolve tied peaks to the latest actual sample, matching the emphasized daily point.
+  const peak = samples.reduce<Row | undefined>((best, sample) => sample.logged_in_count != null
+    && (!best || Number(sample.logged_in_count) >= Number(best.logged_in_count)) ? sample : best, undefined);
+  const units = ["人", "人", "分钟", "人", "人", "", "个", "次"];
+  return <dl className="overview-metrics">
+    {items.map(([title, value, comparison, detail, trend], index) => {
+      const wide = index < 2;
+      const sample = index === 0 ? latest : peak;
+      return <div key={title} className={`overview-metric${wide ? " overview-metric-wide" : ""}`}>
+        <dt className="text-xs text-muted-foreground"><MetricLabel label={title} /></dt>
+        <dd className="overview-metric-reading">
+          <span className="overview-metric-number">{value}{value !== "—" && units[index] && <small>{units[index]}</small>}</span>
+          {comparison && <span className="overview-metric-comparison" title={detail}>{comparison}</span>}
+        </dd>
+        {wide && <dd className="overview-metric-time">{sample?.captured_at && value !== "—"
+          ? <>{index === 0 ? "采样于 " : "峰值出现于 "}<time dateTime={str(sample.captured_at)}>{new Date(str(sample.captured_at)).toLocaleString("zh-CN", {
+            timeZone:"Asia/Shanghai", year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit", hourCycle:"h23",
+          })}</time></> : "暂无采样时间"}</dd>}
+        {trend && <dd className="metric-trend-slot">{trend}</dd>}
+      </div>;
+    })}
+  </dl>;
+}
+
 export function WorkMetrics({ work }: {work: Row}) {
   const kind = work.kind === "character" ? "角色" : work.kind === "story" ? "故事" : str(work.kind);
   return <div className="grid gap-4">
@@ -146,10 +172,10 @@ export function DashboardIndicators({view, data, comparison}: {view: string; dat
       : rows(data.series);
     return <MetricCards columns="@3xl:grid-cols-4" items={snapshotFields.map(([key, label, unit]) => snapshotCard(samples, key, label, unit))} />;
   }
-  const samples = rows(data.online_series);
+  const samples = [...rows(data.online_series)].sort((a, b) => Date.parse(str(a.captured_at)) - Date.parse(str(b.captured_at)));
   const onlineCard = snapshotCard(samples, "logged_in_count", "最近采样在线", "人");
   const dailyLatest = dailyOnlineSamples(samples, "latest"), dailyPeaks = dailyOnlineSamples(samples, "peak");
-  if (dailyLatest.length) onlineCard[4] = <MetricSparkline label="最近采样在线" points={dailyLatest} caption="每日末次采样" />;
+  if (dailyLatest.length) onlineCard[4] = <MetricSparkline label="最近采样在线" points={dailyLatest} caption="每日末次采样" emphasis="latest" />;
   const cards: MetricCard[] = [onlineCard];
   // Under 24h the server counts users for today (Shanghai day); a rolling previous window is not comparable.
   const today = object(data.user_period).today === true;
@@ -177,8 +203,8 @@ export function DashboardIndicators({view, data, comparison}: {view: string; dat
     }
     // Only online samples support a daily series with the same metric definition.
     const trend = key === "online_peak" && dailyPeaks.length
-      ? <MetricSparkline label={label} points={dailyPeaks} caption="每日在线峰值" /> : undefined;
+      ? <MetricSparkline label={label} points={dailyPeaks} caption="每日在线峰值" emphasis="peak" /> : undefined;
     cards.push([label, format(value), note, detail, trend]);
   }
-  return <MetricCards items={cards} columns="@xl:grid-cols-2 @5xl:grid-cols-4" />;
+  return <OverviewMetricCards items={cards} samples={samples} />;
 }
