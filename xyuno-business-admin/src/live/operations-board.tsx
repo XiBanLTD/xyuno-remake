@@ -3,13 +3,14 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { cardScroll } from "@/components/ui/table";
-import { MetricHelp, MetricLabel } from "./metric-help";
+import { MetricLabel } from "./metric-help";
 import { metricDescriptions } from "./metric-descriptions";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { object, rows, str, type Row } from "./api";
 import "./operations-board.css";
 import { SnapshotTrend } from "./snapshot-trend";
+import { SnapshotReading } from "./snapshot-reading";
 import { DurationDistribution } from "./duration-distribution";
 import type { OverviewComparison } from "./overview-comparison";
 
@@ -253,8 +254,9 @@ export function BoardCharts({
   const [ascending, setAscending] = useState(false);
   const [compare, setCompare] = useState(true);
   const { start, end, loading: comparing, error: issue } = comparison;
-  const samples = rows(data.online_series);
-  const prior = rows(comparison.data?.online_series);
+  const byCapturedTime = (a: Row, b: Row) => Date.parse(str(a.captured_at)) - Date.parse(str(b.captured_at));
+  const samples = [...rows(data.online_series)].sort(byCapturedTime);
+  const prior = [...rows(comparison.data?.online_series)].sort(byCapturedTime);
   const last = samples.at(-1), lastPrior = prior.at(-1);
   const span = end - start;
   const priorOffset = span + 1;
@@ -301,38 +303,10 @@ export function BoardCharts({
             : lastPrior ? "前期最近快照 · " + dateText(lastPrior.captured_at, true) : "前期暂无快照"}</>}
         </p>
         <div className="board-strip">
-          {indicators.map(([key, label, unit]) => {
-            const delta =
-              last && lastPrior
-                ? Number(last[key]) - Number(lastPrior[key])
-                : null;
-            return (
-              <div key={key} className="board-snapshot-card" data-active={selectedMetric === key}>
-                <button type="button" className="board-snapshot-select"
-                  aria-label={"查看" + label + "趋势，最近快照 " + (last ? Number(last[key]).toLocaleString() + " " + unit : "未知")} aria-pressed={selectedMetric === key}
-                  aria-controls="snapshot-trends"
-                  onClick={() => { setSelectedMetric(key); setExpanded(false); }}>
-                  <span>{label}</span>
-                  <strong>
-                    {last ? Number(last[key]).toLocaleString() : "—"}{" "}
-                    <small>{unit}</small>
-                  </strong>
-                  <span className="grid gap-0.5">
-                  {compare && <small>
-                    {comparing ? <DeferredLoading>正在读取前期…</DeferredLoading> : issue ? "前期读取失败"
-                      : !lastPrior ? "前期暂无快照"
-                      : <>前期 {Number(lastPrior[key]).toLocaleString()} {unit}
-                        {delta !== null && <><br />环比 {delta === 0 ? "持平"
-                          : Number(lastPrior[key]) === 0 ? "新增 " + delta + " " + unit
-                          : (delta > 0 ? "+" : "") + (100 * delta / Number(lastPrior[key])).toLocaleString("zh-CN", {maximumFractionDigits: 1}) + "%"}
-                        </>}</>}
-                  </small>}
-                  </span>
-                </button>
-                <MetricHelp label={label} />
-              </div>
-            );
-          })}
+          {indicators.map(([key, label, unit], index) => <SnapshotReading key={key}
+            metric={key} {...{label, unit, index, samples, last, lastPrior, compare, comparing, start, end, bucketMs}}
+            issue={issue} selected={selectedMetric === key}
+            onSelect={() => { setSelectedMetric(key); setExpanded(false); }} />)}
         </div>
         <div className="board-toolbar board-comparison">
           <div className="flex flex-wrap gap-4">
