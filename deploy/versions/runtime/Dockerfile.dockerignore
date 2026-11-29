@@ -1,0 +1,5 @@
+**
+!deploy/
+!deploy/versions/
+!deploy/versions/runtime/
+!deploy/versions/runtime/**

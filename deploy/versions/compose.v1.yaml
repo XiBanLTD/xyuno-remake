@@ -1,0 +1,194 @@
+name: xyuno-v1
+x-client-env: &client-env
+  RELEASE_VERSION: v1
+  RELEASE_ROLE: client
+  RELEASE_DATABASE_IDENTITY: v1_client
+  RELEASE_TARGET_ID: v1-local-docker
+  RELEASE_PUBLIC_ORIGIN: http://v1.localhost:22801
+  WEBAPP2_SERVICE_TOKEN_FILE: /run/secrets/service_token
+  WEBAPP2_UPSTREAM: http://host.docker.internal:18081
+  WEBAPP2_MANAGEMENT_URL: http://127.0.0.1:9190
+  ADMIN_AUTH_ORIGIN: http://127.0.0.1:9190
+  WEBAPP2_PUBLIC_ORIGIN: http://v1.localhost:22801
+  XINYUZHOU_SCHEMA: webapp2
+  XINYUZHOU_LEGACY_MODE: none
+  CLIENT_SERVER_HOST: 0.0.0.0
+  CLIENT_SERVER_PORT: '8187'
+  ADMIN_INTERNAL_HOST: 127.0.0.1
+  ADMIN_INTERNAL_PORT: '8189'
+  ADMIN_SERVICE_TOKEN_FILE: /run/secrets/admin_peer
+  CASE_ARCHIVE_TOKEN_FILE: /run/secrets/case_archive
+  CASE_ARCHIVE_BUSINESS_ORIGIN: http://127.0.0.1:8190
+services:
+  web:
+    image: xyuno-v1-web:local
+    platform: linux/amd64
+    ports: [127.0.0.1:22801:8080, 127.0.0.1:22802:8081]
+    networks: [app]
+    depends_on: [client, business, service-admin]
+  # Relays share one network namespace with the two API processes. Only the
+  # loopback internal listener is used for delegation, never exposed by web.
+  peers:
+    image: xyuno-local-relay:local
+    environment:
+      RELAY_ORIGIN: http://service-admin:8184
+      RELAY_PORT: '9190'
+    extra_hosts: [host.docker.internal:host-gateway]
+    networks: [app, data]
+    depends_on:
+      service-admin:
+        condition: service_healthy
+  client:
+    image: xyuno-v1-client:local
+    platform: linux/amd64
+    network_mode: service:peers
+    environment: *client-env
+    secrets:
+      - source: client_run
+        target: database_password
+      - service_token
+      - admin_peer
+      - asset_signing
+      - case_archive
+    volumes: [client_assets:/data/assets]
+    depends_on: [peers, service-admin]
+    stop_grace_period: 45s
+  worker:
+    image: xyuno-v1-client:local
+    platform: linux/amd64
+    network_mode: service:peers
+    environment:
+      <<: *client-env
+      RELEASE_ROLE: worker
+    secrets:
+      - source: client_run
+        target: database_password
+      - service_token
+      - admin_peer
+      - asset_signing
+      - case_archive
+    volumes: [client_assets:/data/assets]
+    depends_on: [client]
+    stop_grace_period: 45s
+  business:
+    image: xyuno-v1-business:local
+    platform: linux/amd64
+    network_mode: service:peers
+    environment: &business-env
+      RELEASE_VERSION: v1
+      RELEASE_ROLE: business
+      RELEASE_DATABASE_IDENTITY: v1_business
+      RELEASE_TARGET_ID: v1-local-docker
+      WEBAPP2_MANAGEMENT_URL: http://127.0.0.1:9190
+      ADMIN_AUTH_ORIGIN: http://127.0.0.1:9190
+      ADMIN_CLIENT_ORIGIN: http://127.0.0.1:8189
+      ADMIN_SERVICE_TOKEN_FILE: /run/secrets/admin_peer
+      BUSINESS_ADMIN_PREPROVISIONED_SCHEMA: '1'
+      CASE_ARCHIVE_TOKEN_FILE: /run/secrets/case_archive
+      CASE_ARCHIVE_INTERNAL_HOST: 127.0.0.1
+      CASE_ARCHIVE_INTERNAL_PORT: '8190'
+      BUSINESS_ADMIN_SERVER_HOST: 0.0.0.0
+      BUSINESS_ADMIN_SERVER_PORT: '8185'
+    secrets:
+      - source: business_run
+        target: database_password
+      - admin_peer
+      - case_archive
+    depends_on: [client]
+  service-admin:
+    image: xyuno-v1-platform:local
+    platform: linux/amd64
+    environment: &platform-env
+      RELEASE_VERSION: v1
+      RELEASE_ROLE: platform
+      RELEASE_DATABASE_IDENTITY: v1_platform
+      RELEASE_TARGET_ID: v1-local-docker
+      RELEASE_CLIENT_ORIGIN: http://v1.localhost:22801
+      SERVICE_ADMIN_READONLY_SLICE: '1'
+      SERVICE_ADMIN_HOST: 0.0.0.0
+      PORT: '8184'
+    secrets:
+      - source: platform_run
+        target: database_password
+      - root_token
+    networks: [app, data]
+    healthcheck:
+      test: [CMD, bun, -e, "const r=await fetch('http://127.0.0.1:8184/readyz');if(!r.ok)process.exit(1)"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  migrate-client:
+    image: xyuno-v1-client:local
+    platform: linux/amd64
+    profiles: [maintenance]
+    command: [migrate]
+    environment: *client-env
+    networks: [data]
+    secrets:
+      - source: client_migrate
+        target: database_password
+      - service_token
+  initialize-client-archive:
+    image: xyuno-v1-client:local
+    platform: linux/amd64
+    profiles: [maintenance]
+    command: [stage-archive]
+    environment: *client-env
+    networks: [data]
+    secrets:
+      - source: client_migrate
+        target: database_password
+      - service_token
+  migrate-business:
+    image: xyuno-v1-business:local
+    platform: linux/amd64
+    profiles: [maintenance]
+    command: [migrate]
+    environment: *business-env
+    networks: [data]
+    secrets:
+      - source: business_migrate
+        target: database_password
+  migrate-platform:
+    image: xyuno-v1-platform:local
+    platform: linux/amd64
+    profiles: [maintenance]
+    command: [migrate]
+    environment: *platform-env
+    networks: [data]
+    secrets:
+      - source: platform_migrate
+        target: database_password
+      - root_token
+volumes:
+  client_assets:
+    name: xyuno_v1_private_assets
+networks:
+  app:
+    name: xyuno_v1_app
+  data:
+    external: true
+    name: xyuno_v1_data
+secrets:
+  client_run:
+    file: ../../.runtime/docker-versions/secrets/v1_client_run
+  client_migrate:
+    file: ../../.runtime/docker-versions/secrets/v1_client_migrate
+  business_run:
+    file: ../../.runtime/docker-versions/secrets/v1_business_run
+  business_migrate:
+    file: ../../.runtime/docker-versions/secrets/v1_business_migrate
+  platform_run:
+    file: ../../.runtime/docker-versions/secrets/v1_platform_run
+  platform_migrate:
+    file: ../../.runtime/docker-versions/secrets/v1_platform_migrate
+  root_token:
+    file: ../../.runtime/docker-versions/secrets/v1_root_token
+  service_token:
+    file: ../../.runtime/docker-versions/secrets/v1_service_token
+  admin_peer:
+    file: ../../.runtime/docker-versions/secrets/v1_admin_peer
+  asset_signing:
+    file: ../../.runtime/docker-versions/secrets/v1_asset_signing
+  case_archive:
+    file: ../../.runtime/docker-versions/secrets/v1_case_archive

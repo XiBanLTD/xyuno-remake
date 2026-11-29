@@ -1,0 +1,57 @@
+name: xyuno-v0
+x-orders: &orders
+  image: xyuno-v0-orders:local
+  platform: linux/amd64
+  environment: &orders-env
+    RELEASE_VERSION: v0
+    RELEASE_ROLE: orders
+    RELEASE_DATABASE_IDENTITY: v0_orders
+    RELEASE_TARGET_ID: v0-local-docker
+    RELEASE_PUBLIC_ORIGIN: http://v0.localhost:22800
+    V0_LEGACY_API: http://legacy-api:8084
+    V0_LEGACY_AUTH: http://legacy-control:9190
+  networks: [app, data]
+services:
+  web:
+    image: xyuno-v0-web:local
+    platform: linux/amd64
+    ports: [127.0.0.1:22800:8080]
+    networks: [app]
+    depends_on: [legacy-api, legacy-control, orders]
+  legacy-api:
+    image: xyuno-local-relay:local
+    environment:
+      RELAY_ORIGIN: http://host.docker.internal:18084
+      RELAY_PORT: '8084'
+    extra_hosts: [host.docker.internal:host-gateway]
+    networks: [app]
+  legacy-control:
+    image: xyuno-local-relay:local
+    environment:
+      RELAY_ORIGIN: http://host.docker.internal:19190
+      RELAY_PORT: '9190'
+    extra_hosts: [host.docker.internal:host-gateway]
+    networks: [app]
+  orders:
+    <<: *orders
+    secrets:
+      - source: orders_run
+        target: database_password
+  migrate:
+    <<: *orders
+    profiles: [maintenance]
+    command: [migrate]
+    secrets:
+      - source: orders_migrate
+        target: database_password
+networks:
+  app:
+    name: xyuno_v0_app
+  data:
+    external: true
+    name: xyuno_v0_data
+secrets:
+  orders_run:
+    file: ../../.runtime/docker-versions/secrets/v0_orders_run
+  orders_migrate:
+    file: ../../.runtime/docker-versions/secrets/v0_orders_migrate

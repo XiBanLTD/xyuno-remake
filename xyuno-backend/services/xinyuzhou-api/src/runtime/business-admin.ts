@@ -77,7 +77,10 @@ export function createBusinessAdmin(
     void ready.catch(() => {});
     let promptsReady:Promise<void>|undefined;
     function ensurePromptsReady() {
-        if(!promptsReady) promptsReady=promptRepository.initialize().then(()=>modelRepository.initialize()).then(()=>callerRepository.initialize()).catch(error=>{promptsReady=undefined;throw error;});
+        if(!promptsReady) promptsReady=(process.env.BUSINESS_ADMIN_PREPROVISIONED_SCHEMA==='1'
+            ? db.query('SELECT 1 FROM business_prompt.prompt_schemes, business_prompt.prompt_operations, business_prompt.prompt_audit, business_prompt.prompt_file_records, business_prompt.model_connections, business_prompt.model_connection_creations, business_prompt.prompt_deliveries, business_prompt.model_callers, business_prompt.model_caller_operations LIMIT 0').then(()=>{})
+            : promptRepository.initialize().then(()=>modelRepository.initialize()).then(()=>callerRepository.initialize()))
+            .catch(error=>{promptsReady=undefined;throw error;});
         return promptsReady;
     }
     // Copies each user's full data from the Client in the background; page reads never call the Client.

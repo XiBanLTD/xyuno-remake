@@ -12,6 +12,9 @@ COPY services/xinyuzhou-api/backend/db/schema.sql services/xinyuzhou-api/backend
 COPY services/xinyuzhou-api/backend/auth/email-schema.sql services/xinyuzhou-api/backend/auth/email-schema.sql
 COPY services/xinyuzhou-api/backend/billing/002_billing.sql services/xinyuzhou-api/backend/billing/002_billing.sql
 COPY services/xinyuzhou-api/backend/product/schema.sql services/xinyuzhou-api/backend/product/schema.sql
+COPY services/xinyuzhou-api/backend/assets services/xinyuzhou-api/backend/assets
+COPY services/xinyuzhou-api/backend/migrations services/xinyuzhou-api/backend/migrations
+COPY services/service-admin-server/migrations services/service-admin-server/migrations
 COPY packages/xinyuzhou-contracts/package.json packages/xinyuzhou-contracts/index.mjs packages/xinyuzhou-contracts/
 COPY packages/xinyuzhou-contracts/runtime packages/xinyuzhou-contracts/runtime
 RUN bun run scripts/package-server.ts "$SERVICE" /output \

@@ -1,5 +1,5 @@
 import type { Database } from '../database.js';
-import { migrateCaseSchema } from './migrations.js';
+import { assertCaseSchema, migrateCaseSchema } from './migrations.js';
 /** The provisioned archive is permanently bound to one old deployment. */
 export async function initializeV0Archive(db:Database,identity:{targetId:string;origin:string;management:string}){
     await migrateCaseSchema(db);
@@ -10,4 +10,11 @@ export async function initializeV0Archive(db:Database,identity:{targetId:string;
         const {rows:[stored]}=await client.query('SELECT target_id,origin,management FROM business_archive.source_identity');
         if(stored.target_id!==identity.targetId||stored.origin!==identity.origin||stored.management!==identity.management) throw Error('v0 archive target identity mismatch');
     });
+}
+
+/** Runtime checks identity without DDL or first-run source rebinding. */
+export async function assertV0Archive(db:Database,identity:{targetId:string;origin:string;management:string}) {
+    await assertCaseSchema(db);
+    const {rows:[stored]}=await db.query<{target_id:string;origin:string;management:string}>('SELECT target_id,origin,management FROM business_archive.source_identity');
+    if(!stored || stored.target_id!==identity.targetId || stored.origin!==identity.origin || stored.management!==identity.management) throw Error('v0 archive target identity mismatch');
 }

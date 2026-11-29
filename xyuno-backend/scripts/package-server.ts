@@ -40,7 +40,7 @@ try {
     const vendorApi = join(target, 'vendor/xinyuzhou-api');
     const vendorContracts = join(target, 'vendor/xinyuzhou-contracts');
     copyTree(join(api, 'src'), join(vendorApi, 'src'), f => /\.tsx?$/.test(f));
-    for (const path of ['backend/db/schema.sql', 'backend/auth/email-schema.sql', 'backend/billing/002_billing.sql', 'backend/product/schema.sql']) {
+    for (const path of ['backend/db/schema.sql', 'backend/auth/email-schema.sql', 'backend/billing/002_billing.sql', 'backend/product/schema.sql', 'backend/assets/local-storage.mjs', 'backend/assets/local-storage.d.mts']) {
         const destination = join(vendorApi, path);
         mkdirSync(resolve(destination, '..'), { recursive: true });
         cpSync(join(api, path), destination);

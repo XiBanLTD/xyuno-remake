@@ -36,6 +36,8 @@
 
 2026-11-29 客服本地 P0：[旧用户 SDK → 客服回复 → 用户 HTTP 读回、附件与权限验收](docs/ADMIN_SUPPORT_LOCAL_P0_ACCEPTANCE_20261129.md)。原业务 HTTP／数据库／私有磁盘真实执行，用户 identity 上游为显式契约替身；当前没有线上环境，未部署或新增浏览器验收。[本地试用与回退](tools/business-v0-local/README.md#2026-11-29-旧用户-sdk-与本地-http-试用)保留 v0 独立目标与 v1 隔离。
 
+2026-11-29 Docker 本地双版本：[构建、独立入口与数据库隔离验收](docs/DOCKER_V0_V1_LOCAL_ACCEPTANCE_20261129.md) · [发行隔离设计](docs/DOCKER_V0_V1_ISOLATION_DESIGN.md)。v0 接显式外部旧服务，v1 使用独立 Client／Business／平台库；仅本地运行，真实用户认证及外部资源全链路尚未验收。
+
 统计运维规划：[数据保留、压缩归档与备份恢复方案](docs/STATISTICS_RETENTION_BACKUP_DESIGN.md)及[实施计划](docs/STATISTICS_RETENTION_BACKUP_PLAN.md)。先验证备份与恢复，再做统计汇总和归档；新增自动删除保持关闭，不引入 Redis。当前仅完成方案整理。
 
 后端常用入口：

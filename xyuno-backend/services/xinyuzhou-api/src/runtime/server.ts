@@ -133,7 +133,7 @@ export function createXinyuzhouServer(options: ServerOptions = {}) {
     });
     return server;
 }
-export function main(role: HttpRole = 'legacy'): void {
+export function main(role: HttpRole = 'legacy', assetStorage?: ServerOptions['assetStorage']) {
     const databaseUrl=role==='client'?process.env.CLIENT_DATABASE_URL:
         role==='business-admin'?process.env.BUSINESS_ADMIN_DATABASE_URL:undefined;
     const config = serviceConfig(databaseUrl?{...process.env, WEBAPP2_DATABASE_URL:databaseUrl}:process.env, role === 'business-admin');
@@ -159,7 +159,7 @@ export function main(role: HttpRole = 'legacy'): void {
     const generationSubmissionTokens=generationFile?JSON.parse(readFileSync(generationFile,'utf8')):undefined;
     if(generationFile && (!generationSubmissionTokens || Array.isArray(generationSubmissionTokens) || typeof generationSubmissionTokens!=='object'
         || !Object.keys(generationSubmissionTokens).length || !token || !caseOrigin)) throw Error('Incomplete generation submission configuration');
-    const server = createXinyuzhouServer({ role, config, generationSubmissionTokens, adminToken:token, adminPeer:origin&&token?{origin,token}:undefined,
+    const server = createXinyuzhouServer({ role, config, assetStorage, generationSubmissionTokens, adminToken:token, adminPeer:origin&&token?{origin,token}:undefined,
         caseArchiveToken:role==='business-admin'?caseToken:undefined,
         caseArchivePeer:role==='client'&&caseOrigin&&caseToken?{origin:caseOrigin,token:caseToken}:undefined });
     if(server.internal && role==='business-admin')server.internal.listen(Number(process.env.CASE_ARCHIVE_INTERNAL_PORT||18090),process.env.CASE_ARCHIVE_INTERNAL_HOST||'127.0.0.1');
@@ -167,6 +167,7 @@ export function main(role: HttpRole = 'legacy'): void {
     server.listen(config.port, config.host, () => console.log(`${role === 'legacy' ? 'xinyuzhou-api' : role + '-server'} listening on ${config.host}:${config.port}`));
     for (const signal of ['SIGINT', 'SIGTERM'])
         process.once(signal, () => { void server.shutdown().catch(() => { console.error('Server shutdown failed'); process.exitCode = 1; }); });
+    return server;
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
     main();

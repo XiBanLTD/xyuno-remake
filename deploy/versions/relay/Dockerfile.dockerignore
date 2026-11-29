@@ -1,0 +1,5 @@
+**
+!deploy/
+!deploy/versions/
+!deploy/versions/relay/
+!deploy/versions/relay/**

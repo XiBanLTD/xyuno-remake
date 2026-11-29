@@ -1,0 +1,45 @@
+name: xyuno-versions-db
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: xyuno_local_admin
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_admin
+    secrets: [pg_admin, v0_orders_migrate, v0_orders_run, v1_client_migrate, v1_client_run, v1_business_migrate, v1_business_run, v1_platform_migrate, v1_platform_run]
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./postgres/init.sh:/docker-entrypoint-initdb.d/10-isolation.sh:ro
+    networks: [v0_data, v1_data]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U xyuno_local_admin -d postgres"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+volumes:
+  pg_data:
+    name: xyuno_versions_pg_data
+networks:
+  v0_data:
+    name: xyuno_v0_data
+  v1_data:
+    name: xyuno_v1_data
+secrets:
+  pg_admin:
+    file: ../../.runtime/docker-versions/secrets/pg_admin
+  v0_orders_migrate:
+    file: ../../.runtime/docker-versions/secrets/v0_orders_migrate
+  v0_orders_run:
+    file: ../../.runtime/docker-versions/secrets/v0_orders_run
+  v1_client_migrate:
+    file: ../../.runtime/docker-versions/secrets/v1_client_migrate
+  v1_client_run:
+    file: ../../.runtime/docker-versions/secrets/v1_client_run
+  v1_business_migrate:
+    file: ../../.runtime/docker-versions/secrets/v1_business_migrate
+  v1_business_run:
+    file: ../../.runtime/docker-versions/secrets/v1_business_run
+  v1_platform_migrate:
+    file: ../../.runtime/docker-versions/secrets/v1_platform_migrate
+  v1_platform_run:
+    file: ../../.runtime/docker-versions/secrets/v1_platform_run

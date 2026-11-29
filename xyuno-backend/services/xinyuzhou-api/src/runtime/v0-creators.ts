@@ -3,7 +3,7 @@ import type { AdminRequest } from '../api/router.js';
 import { Database } from '../data/database.js';
 import { PgCaseStore } from '../data/cases/repository.js';
 import { PgWorkflowStore } from '../data/cases/workflows.js';
-import { initializeV0Archive } from '../data/cases/v0-source.js';
+import { assertV0Archive, initializeV0Archive } from '../data/cases/v0-source.js';
 import { CaseService } from '../business/cases/service.js';
 import { WorkflowService } from '../business/cases/workflows.js';
 import { V0Reports } from '../business/cases/v0-reports.js';
@@ -13,11 +13,11 @@ import { workflowAdmin,isWorkflowPath } from '../api/cases/workflows.js';
 import { BusinessError } from '../api/errors.js';
 import { asHttpFailure } from '../api/failures.js';
 /** One provisioned database and one authority: v1 sessions, archive and dispatcher never enter this composition. */
-export function createV0Creators(config:{postgres:string|PoolConfig;targetId:string;origin:string;management:string}){
+export function createV0Creators(config:{postgres:string|PoolConfig;targetId:string;origin:string;management:string;archiveMode?:'preprovisioned'}){
     const db=new Database(config.postgres,'public');
     const cases=new CaseService(new PgCaseStore(db),async()=>[]);
     const workflows=new WorkflowService(new PgWorkflowStore(db),async()=>[]);
-    const ready=initializeV0Archive(db,config);
+    const ready=config.archiveMode==='preprovisioned'?assertV0Archive(db,config):initializeV0Archive(db,config);
     return {db,ready,close:()=>db.close(),async handle(input:Omit<AdminRequest,'actor'>){
         await ready;
         if(!input.operatorAuthorization?.startsWith('Bearer ')) throw new BusinessError(401,'unauthorized','请先登录旧管理目标。');
