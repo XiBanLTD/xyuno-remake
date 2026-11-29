@@ -5,6 +5,7 @@ import { downloadPromptFile,isPromptResultUnknown,type PromptClient } from './ap
 import { PromptPreview,type SampleValues } from './content-editor';
 import { PromptAccessDialog } from './access-dialog';
 import { samePromptData } from './editor-model';
+import { renderPrompt } from '../../../../xyuno-backend/packages/xinyuzhou-contracts/runtime/prompt-config.mjs';
 import type { PromptContent } from './editor-model';
 export function PublishedPromptDialog({client,id,name,version,action,actor,onClose}:{client:PromptClient;id:string;name:string;version:number;action:'export'|'access';actor:string;onClose:()=>void}) {
   const [content,setContent]=useState<PromptContent|null>(null),[values,setValues]=useState<SampleValues>({}),[error,setError]=useState(''),[busy,setBusy]=useState(false);
@@ -12,10 +13,11 @@ export function PublishedPromptDialog({client,id,name,version,action,actor,onClo
   const [baseline,setBaseline]=useState<object>({format:'markdown',mode:'template'});
   const submission={...options,...(options.mode==='filled'?{values:Object.fromEntries(Object.entries(values).filter(([,scope])=>scope&&Object.keys(scope).length))}: {})};
   const dirty=!samePromptData(submission,baseline);
+  const invalid = !content || renderPrompt(content, { ...options, values }).issues.some(issue => issue.severity === 'error');
   useEffect(()=>{if(action!=='export')return;const ctl=new AbortController();void client.request<{content:PromptContent}>(`/prompts/${encodeURIComponent(id)}/versions/${version}`,undefined,ctl.signal).then(data=>{if(!ctl.signal.aborted)setContent(data.content);}).catch((e:Error)=>{if(!ctl.signal.aborted)setError(e.message);});return()=>ctl.abort();},[client,id,version,action]);
   async function download(format:'markdown'|'xml',mode:'template'|'filled') {setBusy(true);setError('');try{await downloadPromptFile(client,id,version,format,mode,values);setBaseline(submission);}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
   if(action==='access')return <PromptAccessDialog id={id} name={name} version={version} onClose={onClose}/>;
-  return <GuardedDialog wide title={`导出「${name}」v${version}`} description="设置仅影响本次导出，不会修改方案草稿或已发布版本。正文预览为只读。" onClose={onClose} busy={busy} dirty={dirty} closeConfirmation={{title:"放弃本次导出设置？",description:"本次导出设置尚未用于下载，关闭后将放弃这些设置。",continueLabel:"继续设置",discardLabel:"放弃设置"}}>{error&&<p role="alert" className="text-sm text-destructive">{error}</p>}{content?<fieldset disabled={busy} aria-busy={busy}><PromptPreview busy={busy} context="export" initialFormat={options.format} initialMode={options.mode} onOptionsChange={(format,mode)=>setOptions({format,mode})} content={content} values={values} onValues={setValues} published download={(format,mode)=>void download(format,mode)}/></fieldset>:!error&&<p role="status">正在读取已发布版本…</p>}</GuardedDialog>;
+  return <GuardedDialog wide title={`导出「${name}」v${version}`} description="设置仅影响本次导出，不会修改方案草稿或已发布版本。正文预览为只读。" onClose={onClose} busy={busy} dirty={dirty} footer={<Button disabled={busy || invalid} onClick={() => void download(options.format, options.mode)}>{busy ? '正在导出…' : options.mode === 'template' ? '下载模板文件' : '下载填值文件'}</Button>} closeConfirmation={{title:"放弃本次导出设置？",description:"本次导出设置尚未用于下载，关闭后将放弃这些设置。",continueLabel:"继续设置",discardLabel:"放弃设置"}}>{error&&<p role="alert" className="text-sm text-destructive">{error}</p>}{content?<fieldset disabled={busy} aria-busy={busy}><PromptPreview busy={busy} context="export" initialFormat={options.format} initialMode={options.mode} onOptionsChange={(format,mode)=>setOptions({format,mode})} content={content} values={values} onValues={setValues} published/></fieldset>:!error&&<p role="status">正在读取已发布版本…</p>}</GuardedDialog>;
 }
 export function ArchivePromptDialog({client,prompt,onClose,onComplete}:{client:PromptClient;prompt:{id:string;name:string;revision:number;archived:boolean};onClose:()=>void;onComplete:()=>void}) {
   const [busy,setBusy]=useState(false),[unknown,setUnknown]=useState(false),[error,setError]=useState('');
