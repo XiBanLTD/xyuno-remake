@@ -19,11 +19,12 @@ export type DialogProps = {
   dirty?: boolean
   busy?: boolean
   initialFocus?: "title"
+  scrollBody?: boolean
 }
 
 export function Dialog({
   open = true, onClose, title, description, children, footer, closeLabel = '取消',
-  themeClassName, wide = false, dirty = false, busy = false, initialFocus,
+  themeClassName, wide = false, dirty = false, busy = false, initialFocus, scrollBody = false,
 }: DialogProps) {
   const titleRef = useRef<HTMLHeadingElement>(null)
   const { requestClose, contentProps, confirmation } = useCloseGuard(onClose, open && dirty, open && busy, themeClassName)
@@ -40,14 +41,14 @@ export function Dialog({
             titleRef.current?.focus()
           }
         }}
-        className={cn('admin-form max-h-[90dvh] overflow-y-auto text-card-foreground', wide && 'sm:max-w-2xl', themeClassName)}
+        className={cn('admin-form max-h-[90dvh] text-card-foreground', scrollBody ? 'flex flex-col overflow-hidden' : 'overflow-y-auto', wide && 'sm:max-w-2xl', themeClassName)}
       >
-        <DialogHeader className="pe-6 text-start">
+        <DialogHeader className="shrink-0 pe-6 text-start">
           <DialogTitle ref={titleRef} tabIndex={initialFocus === "title" ? -1 : undefined}>{title}</DialogTitle>
           <DialogDescription className={description ? undefined : 'sr-only'}>{description || title}</DialogDescription>
         </DialogHeader>
-        {children}
-        <DialogFooter>
+        {scrollBody ? <div className="grid min-h-0 gap-4 overflow-y-auto p-1 -m-1">{children}</div> : children}
+        <DialogFooter className="shrink-0">
           <Button type="button" variant="outline" disabled={busy} onClick={requestClose}>{closeLabel}</Button>
           {footer}
         </DialogFooter>

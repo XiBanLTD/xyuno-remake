@@ -32,7 +32,7 @@ it('keeps input and releases a definite preflight rejection',async()=>{
  const request=vi.fn(async(path:string,body?:unknown)=>{if(!body)return {items:[prompt]};throw new ApiError('凭据服务尚未配置',503,'credential_unavailable',{},true);});await act(async()=>root.render(<ModelConnections actor="root" client={{request:request as never}} creating onClose={()=>{}}/>));await configure();await click('保存调用方配置');expect(document.body.textContent).toContain('凭据服务尚未配置');expect(sessionStorage.getItem('model-caller-configuration:root:new')).toBeNull();expect(document.querySelector<HTMLInputElement>('[role="dialog"] input')?.value).toBe('模型调用方');
 });
 it('shows a newly issued caller token once without persisting it in browser storage',async()=>{
- const token='caller-one-time-test-secret';const request=vi.fn(async(path:string,body?:unknown)=>body?{...caller,token}:{items:[prompt]});const close=vi.fn();await act(async()=>root.render(<ModelConnections actor="root" client={{request:request as never}} creating onClose={close}/>));await configure();await click('保存调用方配置');expect(document.querySelector<HTMLInputElement>('[aria-label="一次性调用方 Bearer"]')?.value).toBe(token);expect(document.body.textContent).toContain('/integrations/v1/prompts/p1/versions/2');expect(JSON.stringify({...sessionStorage})).not.toContain(token);expect(request.mock.calls.find(([,body])=>!!body)?.[1]).toMatchObject({prompt_ids:['p1'],enabled:true});await click('我已保存凭据');expect(close).toHaveBeenCalledOnce();
+ const token='caller-one-time-test-secret';const request=vi.fn(async(path:string,body?:unknown)=>body?{...caller,token}:{items:[prompt]});const close=vi.fn();await act(async()=>root.render(<ModelConnections actor="root" client={{request:request as never}} creating onClose={close}/>));await configure();await click('保存调用方配置');expect(document.querySelector<HTMLInputElement>('[aria-label="一次性调用方 Bearer"]')?.value).toBe(token);await click('接入说明查看读取接口与 curl 示例展开');expect(document.body.textContent).toContain('/integrations/v1/prompts/p1/versions/2');expect(JSON.stringify({...sessionStorage})).not.toContain(token);expect(request.mock.calls.find(([,body])=>!!body)?.[1]).toMatchObject({prompt_ids:['p1'],enabled:true});await click('我已保存凭据');expect(close).toHaveBeenCalledOnce();
 });
 
 it('rotates an unchanged caller only after the explicit action and keeps the new token ephemeral',async()=>{
@@ -40,4 +40,12 @@ it('rotates an unchanged caller only after the explicit action and keeps the new
 });
 it('keeps legacy outbound configurations read-only without creating inbound permissions',async()=>{
  const request=vi.fn();await act(async()=>root.render(<ModelEditor actor="root" client={{request:request as never}} initial={{...caller,legacy:true,prompt_ids:undefined,json_url:'http://legacy/json',file_url:'http://legacy/file'}} onClose={()=>{}} onSaved={()=>{}}/>));expect(request).not.toHaveBeenCalled();expect(document.body.textContent).toContain('原出站凭据不具备第三方读取');expect(document.body.textContent).not.toContain('轮换调用方凭据');
+});
+
+it('keeps integration examples collapsed and does not treat reading help as a configuration change',async()=>{
+ const request=vi.fn(async()=>({items:[prompt]}));const close=vi.fn();await act(async()=>root.render(<ModelConnections actor="root" client={{request:request as never}} creating onClose={close}/>));
+ expect(document.querySelector('[aria-label="第三方读取调用示例"]')).toBeNull();
+ await click('接入说明查看读取接口与 curl 示例展开');expect(document.querySelector('[aria-label="第三方读取调用示例"]')).not.toBeNull();
+ await click('接入说明查看读取接口与 curl 示例收起');expect(document.querySelector('[aria-label="第三方读取调用示例"]')).toBeNull();
+ await click('取消');expect(close).toHaveBeenCalledOnce();expect(request.mock.calls).toHaveLength(1);
 });

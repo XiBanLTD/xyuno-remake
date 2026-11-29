@@ -3,16 +3,16 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Button } from "../ui/button";
 import { useCloseGuard, type CloseConfirmationCopy } from "./use-close-guard";
 
-export function GuardedDialog({ title, description, children, onClose, dirty = false, busy = false, wide = false, footer, completed, closeConfirmation, initialFocus }: {
+export function GuardedDialog({ title, description, children, onClose, dirty = false, busy = false, wide = false, footer, completed, closeConfirmation, initialFocus, scrollBody = false }: {
   title: string; description?: string; children: ReactNode; onClose: () => void;
   closeConfirmation?: CloseConfirmationCopy;
   dirty?: boolean; busy?: boolean; wide?: boolean; footer?: ReactNode; completed?: RefObject<boolean>;
-  initialFocus?: "title";
+  initialFocus?: "title"; scrollBody?: boolean;
 }) {
   const titleRef = useRef<HTMLHeadingElement>(null);
   const { requestClose, contentProps, confirmation } = useCloseGuard(onClose, dirty, busy, undefined, completed, closeConfirmation);
   return <Dialog open onOpenChange={open => { if (!open) requestClose(); }}>
-    <DialogContent {...contentProps} className={`admin-form max-h-[90dvh] overflow-y-auto ${wide ? "sm:max-w-2xl" : ""}`}
+    <DialogContent {...contentProps} className={`admin-form max-h-[90dvh] ${scrollBody ? "flex flex-col overflow-hidden" : "overflow-y-auto"} ${wide ? "sm:max-w-2xl" : ""}`}
       onOpenAutoFocus={event => {
         contentProps.onOpenAutoFocus();
         if (initialFocus === "title") {
@@ -20,12 +20,12 @@ export function GuardedDialog({ title, description, children, onClose, dirty = f
           titleRef.current?.focus();
         }
       }}>
-      <DialogHeader className="pe-6">
+      <DialogHeader className="shrink-0 pe-6">
         <DialogTitle ref={titleRef} tabIndex={initialFocus === "title" ? -1 : undefined}>{title}</DialogTitle>
         <DialogDescription className={description ? "" : "sr-only"}>{description || title}</DialogDescription>
       </DialogHeader>
-      {children}
-      <DialogFooter>
+      {scrollBody ? <div className="grid min-h-0 gap-4 overflow-y-auto p-1 -m-1">{children}</div> : children}
+      <DialogFooter className="shrink-0">
         <Button variant="outline" disabled={busy} onClick={requestClose}>取消</Button>
         {footer}
       </DialogFooter>
