@@ -5,7 +5,7 @@ import { MetricHelp, MetricLabel } from "./metric-help";
 import { metricDescriptions } from "./metric-descriptions";
 import "./overview-metric-comparison.css";
 import { type ReactNode } from "react";
-import { dailyOnlineSamples, MetricSparkline } from "./metric-sparkline";
+import { dailyOnlineSamples, dailyOnlineStats, MetricSparkline } from "./metric-sparkline";
 import { KpiDailyBars } from "./kpi-daily-bars";
 import { TableText } from "@/components/ui/table";
 import { Icon } from "@/components/shared/ui";
@@ -180,7 +180,8 @@ export function DashboardIndicators({view, data, comparison}: {view: string; dat
   const samples = [...rows(data.online_series)].sort((a, b) => Date.parse(str(a.captured_at)) - Date.parse(str(b.captured_at)));
   const onlineCard = snapshotCard(samples, "logged_in_count", "最近采样在线", "人");
   const dailyLatest = dailyOnlineSamples(samples, "latest"), dailyPeaks = dailyOnlineSamples(samples, "peak");
-  if (dailyLatest.length) onlineCard[4] = <MetricSparkline label="最近采样在线" points={dailyLatest} caption="每日末次采样" emphasis="latest" />;
+  const dailyStats = dailyOnlineStats(samples);
+  if (dailyLatest.length) onlineCard[4] = <MetricSparkline label="最近采样在线" points={dailyLatest} dailyStats={dailyStats} caption="每日末次采样" emphasis="latest" />;
   const cards: MetricCard[] = [onlineCard];
   const period = object(data.period);
   const dailyStart = period.from ? Date.parse(str(period.from)) : comparison.start;
@@ -211,7 +212,7 @@ export function DashboardIndicators({view, data, comparison}: {view: string; dat
     }
     // Only backend daily samples feed the mini charts; aggregate values remain independent.
     const trend = key === "online_peak"
-      ? dailyPeaks.length ? <MetricSparkline label={label} points={dailyPeaks} caption="每日在线峰值" emphasis="peak" /> : undefined
+      ? dailyPeaks.length ? <MetricSparkline label={label} points={dailyPeaks} dailyStats={dailyStats} caption="每日在线峰值" emphasis="peak" /> : undefined
       : <KpiDailyBars label={label} field={key} samples={rows(data.kpi_daily)} start={dailyStart} end={dailyEnd} format={format} unit={unit} />;
     const description = key === "online_peak" ? undefined : (metricDescriptions[periodLabel] ?? "")
       + (key === "average_online_minutes" ? " 柱图为当天有活动用户的平均在线分钟数，主值沿用累计在线时长的统计口径。" : "")

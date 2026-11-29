@@ -26,7 +26,7 @@ function cardValues(data: Row, previous: Row, view = "overview") {
   return Object.fromEntries(Array.from(host.querySelectorAll("dt"), dt => [dt.textContent, dt.parentElement!.textContent]));
 }
 
-test("only real multi-day online data produces daily card trends; period aggregates never produce a line", () => {
+test("only real online samples produce daily card charts, including a single observed day", () => {
   const host = document.createElement("div");
   const data = {kpis:{online_peak:8,dau:20,new_users:3,feature_calls:10,d1_retention:.2,active_works:2,average_online_minutes:4},
     duration_buckets:[{value:2}],kpi_samples:{d1_retention:5},online_series:[
@@ -38,7 +38,7 @@ test("only real multi-day online data produces daily card trends; period aggrega
       comparison={{data,start,end,error:"",loading:false}} />);
   };
   render(data.online_series);
-  expect(host.querySelectorAll(".metric-trend-slot")).toHaveLength(0);
+  expect(host.querySelectorAll(".metric-trend-slot")).toHaveLength(2);
   render([...data.online_series,{captured_at:"2026-11-02T02:00:00Z",logged_in_count:0}]);
   expect(host.querySelectorAll(".metric-trend-slot")).toHaveLength(2);
   const cards = [...host.querySelectorAll("dl > div")];
