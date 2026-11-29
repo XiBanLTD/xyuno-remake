@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
+import { readReleaseTarget } from './src/live/release-target'
 import { isLegacyAllowedRequest } from './src/live/v0/legacy-routes'
 import { defineConfig, loadEnv, type Connect } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -14,6 +15,7 @@ function localOrigin(value: string | undefined) {
   return url.origin;
 }
 export default defineConfig(({ mode, command }) => {
+  readReleaseTarget({ ...loadEnv(mode, fileURLToPath(new URL('.', import.meta.url)), 'VITE_'), ...process.env });
   const local = loadEnv(mode, fileURLToPath(new URL('.', import.meta.url)), 'BUSINESS_ADMIN_');
 const legacyApi = localOrigin(process.env.BUSINESS_ADMIN_V0_API_TARGET || local.BUSINESS_ADMIN_V0_API_TARGET);
 const legacyAuth = localOrigin(process.env.BUSINESS_ADMIN_V0_AUTH_TARGET || local.BUSINESS_ADMIN_V0_AUTH_TARGET);

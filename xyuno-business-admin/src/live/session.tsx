@@ -1,4 +1,4 @@
-import { adminTargets, useAdminTarget, selectAdminTarget, getTargetEpoch, type AdminTarget } from "./target";
+import { defaultAdminTarget, adminTargets, useAdminTarget, selectAdminTarget, getTargetEpoch, type AdminTarget } from "./target";
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { RouteAccess } from "@xinyuzhou/admin-ui/admin";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type FormEvent } from "react";
@@ -18,7 +18,7 @@ import { SessionRecovery } from "./session-recovery";
 const handoffMs = 1900;
 const animateHandoff = () => window.matchMedia("(prefers-reduced-motion: no-preference) and (min-width: 64rem)").matches;
 const configuredLegacy = !demoMode && import.meta.env.VITE_ADMIN_AUTH_MODE === "legacy";
-const Context = createContext<{ target: AdminTarget; token: string; profile: Row; loginMethod: string; setProfile: (value: Row) => void; logout: () => void; passwordSaved: () => void }>({ target: adminTargets[1], token: "", profile: {}, loginMethod: "", setProfile: () => {}, logout: () => {}, passwordSaved: () => {} });
+const Context = createContext<{ target: AdminTarget; token: string; profile: Row; loginMethod: string; setProfile: (value: Row) => void; logout: () => void; passwordSaved: () => void }>({ target: defaultAdminTarget, token: "", profile: {}, loginMethod: "", setProfile: () => {}, logout: () => {}, passwordSaved: () => {} });
 export const useAdmin = () => useContext(Context);
 
 export function AdminSession(props: { children: ReactNode; onAuthenticated?: () => void }) {
@@ -205,7 +205,7 @@ function TargetSession({ children, onAuthenticated, target }: { children: ReactN
       <form noValidate className="grid w-full max-w-md gap-5 rounded-3xl border border-foreground/10 bg-card/85 p-6 shadow-xl shadow-foreground/5 supports-[backdrop-filter]:bg-card/60 supports-[backdrop-filter]:backdrop-blur-xl sm:p-9" onSubmit={submit}>
         <div role="group" aria-label="管理版本" className="flex justify-end gap-1">
           {adminTargets.map(item => <Button key={item.id} type="button" size="sm" variant={item.id === target.id ? "default" : "outline"}
-            aria-pressed={item.id === target.id} disabled={locked || sms.sending || sms.unresolved || !["guest"].includes(phase)} onClick={() => selectAdminTarget(item)}>{item.label}</Button>)}
+            aria-pressed={item.id === target.id} disabled={adminTargets.length === 1 || locked || sms.sending || sms.unresolved || !["guest"].includes(phase)} onClick={() => selectAdminTarget(item)}>{item.label}</Button>)}
         </div>
         <header className="grid justify-items-center gap-3 text-center">
           <h1 className="flex items-center justify-center gap-3 text-lg font-semibold tracking-tight sm:text-xl">

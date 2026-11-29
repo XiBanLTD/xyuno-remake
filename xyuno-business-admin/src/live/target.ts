@@ -1,16 +1,22 @@
 import { useSyncExternalStore } from "react";
+import { readReleaseTarget } from "./release-target";
 
 export type AdminTarget = Readonly<{ id: string; version: "v0" | "v1"; label: string; configured: boolean; productBase: string; authBase: string; readOnly: boolean }>;
 const config = import.meta.env;
-export const adminTargets: readonly AdminTarget[] = [
+const release = readReleaseTarget(config);
+const targets: readonly AdminTarget[] = [
   { id: config.VITE_BUSINESS_V0_TARGET_ID || "local-xyuno-v0", version: "v0", label: "v0 · xyuno", configured: config.VITE_BUSINESS_V0_CONFIGURED === "1" && config.VITE_BUSINESS_DEMO !== "1", productBase: "/business-targets/v0/", authBase: "/business-targets/v0/auth/", readOnly: false },
   { id: config.VITE_BUSINESS_V1_TARGET_ID || "local-remake-v1", version: "v1", label: "v1 · remake", configured: true, productBase: "/admin/v1/", authBase: "/api/admin-auth/", readOnly: false },
 ];
-const preference = "xyuno:business:target";
+export const adminTargets: readonly AdminTarget[] = release
+  ? targets.filter(target => target.version === release.version).map(target => ({ ...target, id: release.id, configured: true }))
+  : targets;
+export const defaultAdminTarget = adminTargets[release ? 0 : 1];
+const preference = "xyuno:business:target" + (release ? ":" + release.id : "");
 function initialTarget() {
   // A target preference belongs to this tab; other tabs keep their own lifecycle.
-  try { return adminTargets.find(target => target.id === sessionStorage.getItem(preference)) ?? adminTargets[1]; }
-  catch { return adminTargets[1]; }
+  try { return adminTargets.find(target => target.id === sessionStorage.getItem(preference)) ?? defaultAdminTarget; }
+  catch { return defaultAdminTarget; }
 }
 let active = initialTarget();
 let epoch = 0;
@@ -25,6 +31,7 @@ export function invalidateTargetRequests() {
   reads.clear();
 }
 export function selectAdminTarget(target: AdminTarget) {
+  if (release && !adminTargets.includes(target)) throw new Error("当前发行入口不允许切换管理目标。");
   invalidateTargetRequests();
   active = target;
   try { sessionStorage.setItem(preference, target.id); } catch { /* Preference storage is optional. */ }
