@@ -91,12 +91,12 @@ export function TopLists({ data, cardSort, setDetail }: { data: Row; cardSort: R
       <div className="grid gap-4 @2xl:grid-cols-2 @5xl:grid-cols-3">
         <HeatRanking title="热门作者 Top10" dimension="作者" items={rows(data.authors_top)} />
         <HeatRanking title="热门题材 Top10" dimension="题材" items={rows(data.genres_top)} />
-        {Array.isArray(data.cards_top) && <Panel title="热门卡片 Top10">
-          <div className="flex gap-2" aria-label="热门卡片排名指标">
+        {Array.isArray(data.cards_top) && <Panel title="热门卡片 Top10" actions={
+          <div className="ms-auto flex flex-wrap justify-end gap-2" aria-label="热门卡片排名指标">
             <Button size="sm" variant={metric === 'views' ? 'default' : 'outline'} aria-pressed={metric === 'views'} onClick={()=>{setMetric('views');cardSort.onSort(null);}}>浏览量</Button>
             <Button size="sm" variant={metric === 'uses' ? 'default' : 'outline'} aria-pressed={metric === 'uses'} onClick={()=>{setMetric('uses');cardSort.onSort(null);}}>使用量</Button>
           </div>
-          <p className="my-2 text-xs text-muted-foreground">已发布角色，按所选周期和租户统计。浏览量为成功记录的浏览次数，历史未采集部分不回填；使用量为有效用户对话消息数。</p>
+        }>
           {cards.length ? <ReportTable<Row> id="dashboard-top-cards" label="热门卡片 Top10" sort={cardSort}
             rows={sortReport(cards.map((r,i)=>({...r,rank:i+1} as Row)),cardSort.value,["views","uses"])}
             rowKey={card=>str(card.id)} columns={[
