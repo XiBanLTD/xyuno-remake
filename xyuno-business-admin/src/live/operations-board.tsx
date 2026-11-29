@@ -1,12 +1,12 @@
 import { SelectControl } from '@xinyuzhou/admin-ui'
+import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { cardScroll } from "@/components/ui/table";
-import { MetricLabel } from "./metric-help";
+import { MetricHelp, MetricLabel } from "./metric-help";
 import { metricDescriptions } from "./metric-descriptions";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { MetricSparkline } from "./metric-sparkline";
 import { object, rows, str, type Row } from "./api";
 import "./operations-board.css";
 import { SnapshotTrend } from "./snapshot-trend";
@@ -247,12 +247,15 @@ export function BoardCharts({
   filters?: Record<string, string>;
   comparison: OverviewComparison;
 }) {
-  const [linked, setLinked] = useState(false);
+  const [linked, setLinked] = useState(true);
+  const [expanded, setExpanded] = useState(false);
+  const [selectedMetric, setSelectedMetric] = useState("logged_in_count");
   const [ascending, setAscending] = useState(false);
   const [compare, setCompare] = useState(true);
   const { start, end, loading: comparing, error: issue } = comparison;
   const samples = rows(data.online_series);
   const prior = rows(comparison.data?.online_series);
+  const last = samples.at(-1), lastPrior = prior.at(-1);
   const span = end - start;
   const priorOffset = span + 1;
   const peaks = dayPeaks(samples, "logged_in_count");
@@ -292,34 +295,41 @@ export function BoardCharts({
         <header className="board-section-heading">
           <h2 id="snapshot-metrics">在线快照</h2>
         </header>
+        <p className="text-xs text-muted-foreground">
+          {last ? "本期最近快照 · " + dateText(last.captured_at, true) : "本期暂无快照"}
+          {compare && <>；{comparing ? <DeferredLoading>正在读取前期…</DeferredLoading> : issue ? "前期读取失败"
+            : lastPrior ? "前期最近快照 · " + dateText(lastPrior.captured_at, true) : "前期暂无快照"}</>}
+        </p>
         <div className="board-strip">
           {indicators.map(([key, label, unit]) => {
-            const last = samples.at(-1),
-              lastPrior = prior.at(-1);
             const delta =
               last && lastPrior
                 ? Number(last[key]) - Number(lastPrior[key])
                 : null;
             return (
-              <div key={key} className="board-snapshot-card">
-                <span><MetricLabel label={label} /></span>
-                <strong>
-                  {last ? Number(last[key]).toLocaleString() : "—"}{" "}
-                  <small>{unit}</small>
-                </strong>
-                <div className="grid gap-0.5">
-                <small>{last ? "最近快照 · " + dateText(last.captured_at, true) : "本期暂无快照"}</small>
-                {compare && <small>
-                  {comparing ? <DeferredLoading>正在读取前期…</DeferredLoading> : issue ? "前期读取失败"
-                    : !lastPrior ? "前期暂无快照"
-                    : <>前期 {Number(lastPrior[key]).toLocaleString()} {unit} · {dateText(lastPrior.captured_at, true)}
-                      {delta !== null && <><br />环比 {delta === 0 ? "持平"
-                        : Number(lastPrior[key]) === 0 ? "新增 " + delta + " " + unit
-                        : (delta > 0 ? "+" : "") + (100 * delta / Number(lastPrior[key])).toLocaleString("zh-CN", {maximumFractionDigits: 1}) + "%"}
-                      </>}</>}
-                </small>}
-                </div>
-                <MetricSparkline label={label} series={{kind:"snapshots", rows:samples, field:key}} />
+              <div key={key} className="board-snapshot-card" data-active={selectedMetric === key}>
+                <button type="button" className="board-snapshot-select"
+                  aria-label={"查看" + label + "趋势，最近快照 " + (last ? Number(last[key]).toLocaleString() + " " + unit : "未知")} aria-pressed={selectedMetric === key}
+                  aria-controls="snapshot-trends"
+                  onClick={() => { setSelectedMetric(key); setExpanded(false); }}>
+                  <span>{label}</span>
+                  <strong>
+                    {last ? Number(last[key]).toLocaleString() : "—"}{" "}
+                    <small>{unit}</small>
+                  </strong>
+                  <span className="grid gap-0.5">
+                  {compare && <small>
+                    {comparing ? <DeferredLoading>正在读取前期…</DeferredLoading> : issue ? "前期读取失败"
+                      : !lastPrior ? "前期暂无快照"
+                      : <>前期 {Number(lastPrior[key]).toLocaleString()} {unit}
+                        {delta !== null && <><br />环比 {delta === 0 ? "持平"
+                          : Number(lastPrior[key]) === 0 ? "新增 " + delta + " " + unit
+                          : (delta > 0 ? "+" : "") + (100 * delta / Number(lastPrior[key])).toLocaleString("zh-CN", {maximumFractionDigits: 1}) + "%"}
+                        </>}</>}
+                  </small>}
+                  </span>
+                </button>
+                <MetricHelp label={label} />
               </div>
             );
           })}
@@ -334,21 +344,25 @@ export function BoardCharts({
               />{" "}
               对比前一周期
             </label>
-            <label>
+            {expanded && <label>
               <Checkbox
 
                 checked={linked}
                 onCheckedChange={(e) => setLinked((e === true))}
               />{" "}
               联动悬停
-            </label>
+            </label>}
           </div>
+          <Button type="button" variant="outline" size="sm" aria-expanded={expanded}
+            aria-controls="snapshot-trends" onClick={() => setExpanded(value => !value)}>
+            {expanded ? "收起四图" : "展开四图"}
+          </Button>
         </div>
         {compare && issue && <p role="alert">{issue}</p>}
-        <div className="board-trends">
-          {indicators.map(([metric, label, unit]) => (
-            <SnapshotTrend key={metric} points={trend(metric)} {...{ label, unit, hourly, linked,
-              compare, comparing, issue, start, end, bucketMs }} />
+        <div id="snapshot-trends" className="board-trends">
+          {indicators.filter(([metric]) => expanded || metric === selectedMetric).map(([metric, label, unit]) => (
+            <SnapshotTrend key={metric} points={trend(metric)} {...{ label, unit, hourly,
+              linked: expanded && linked, compare, comparing, issue, start, end, bucketMs }} />
           ))}
         </div>
       </section>

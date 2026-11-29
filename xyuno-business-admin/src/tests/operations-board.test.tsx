@@ -26,7 +26,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-test("all snapshot trends appear immediately and preserve comparisons and date drilldown", async () => {
+test("snapshot readings switch a single trend and retain expanded linked charts, comparisons and date drilldown", async () => {
   const start = Date.parse("2026-11-10T16:00:00Z"), end = Date.parse("2026-11-12T16:00:00Z");
   const sample = {captured_at:"2026-11-11T06:00:00Z",logged_in_count:0,guest_count:5,active_sessions:2,voice_playing:3};
   const prior = {...sample,captured_at:"2026-11-09T04:00:00Z",guest_count:0};
@@ -38,6 +38,11 @@ test("all snapshot trends appear immediately and preserve comparisons and date d
   const cards = [...host.querySelectorAll(".board-strip > div")];
   expect(cards.map(card => card.querySelector("span")?.textContent)).toEqual(labels);
   expect(cards[3].textContent).toContain("3");
+  expect(cards[3].querySelector("button")?.getAttribute("aria-label")).toContain("最近快照 3 个");
+  const snapshotSection = host.querySelector('[aria-labelledby="snapshot-metrics"]')!;
+  expect(snapshotSection.textContent?.match(/本期最近快照/g)).toHaveLength(1);
+  expect(snapshotSection.textContent?.match(/前期最近快照/g)).toHaveLength(1);
+  expect(cards.every(card => !card.textContent?.includes("最近快照"))).toBe(true);
   const help = cards[0].querySelector<HTMLButtonElement>('button[aria-label="登录在线的指标说明"]')!;
   await act(async () => help.focus());
   expect(document.querySelector('[role="tooltip"]')?.textContent).toContain("90 秒");
@@ -48,7 +53,15 @@ test("all snapshot trends appear immediately and preserve comparisons and date d
   await act(async () => help.click());
   expect(help.getAttribute("aria-expanded")).toBe("false");
   const trendTitles = () => [...host.querySelectorAll(".board-trends h2")].map(node => node.textContent);
-  expect(trendTitles()).toEqual(labels.map(label => label + "趋势"));
+  expect(trendTitles()).toEqual(["登录在线趋势"]);
+  expect(host.querySelectorAll(".board-strip .metric-sparkline")).toHaveLength(0);
+  for (const label of labels) {
+    const reading = host.querySelector<HTMLButtonElement>(`button[aria-label^="查看${label}趋势"]`)!;
+    await act(async () => reading.click());
+    expect(reading.getAttribute("aria-pressed")).toBe("true");
+    expect(trendTitles()).toEqual([label + "趋势"]);
+  }
+  await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label^="查看登录在线趋势"]')!.click());
   const fixed = host.querySelector<HTMLElement>('[aria-labelledby="business-charts"]')!;
   const headings = () => [...fixed.querySelectorAll(".board-panel h2")].map(node => node.textContent);
   const titles = ["功能调用排行", "每日登录在线峰值", "用户在线时长分布", "转化漏斗"];
@@ -71,8 +84,16 @@ test("all snapshot trends appear immediately and preserve comparisons and date d
   });
   expect(trend.querySelector('[aria-live]')?.textContent).toContain("本期　无快照");
   expect(cards[1].textContent).toContain("新增 5 人");
+  const expand = [...host.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent === "展开四图")!;
+  expect(expand.getAttribute("aria-expanded")).toBe("false");
+  await act(async () => expand.click());
+  expect(expand.getAttribute("aria-expanded")).toBe("true");
+  expect(trendTitles()).toEqual(labels.map(label => label + "趋势"));
   const linked = host.querySelectorAll<HTMLButtonElement>('[role="checkbox"]')[1];
   expect(linked.disabled).toBe(false);
+  expect(checked(linked)).toBe(true);
+  await act(async () => linked.click());
+  expect(checked(linked)).toBe(false);
   await act(async () => linked.click());
   expect(checked(linked)).toBe(true);
   expect(headings()).toEqual(titles);
@@ -91,6 +112,28 @@ test("all snapshot trends appear immediately and preserve comparisons and date d
   expect(trendTitles()).toEqual(labels.map(label => label + "趋势"));
   expect(headings()).toEqual(titles);
   expect(host.querySelector('[aria-label="2026-11-11 · 登录在线峰值 0"]')).not.toBeNull();
+  await act(async () => expand.click());
+  expect(trendTitles()).toEqual(["登录在线趋势"]);
+  expect(host.querySelectorAll('[role="checkbox"]')).toHaveLength(1);
+  await act(async () => expand.click());
+  await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label^="查看游客在线趋势"]')!.click());
+  expect(trendTitles()).toEqual(["游客在线趋势"]);
+  expect(expand.getAttribute("aria-expanded")).toBe("false");
+});
+
+test("an empty online period preserves unknown readings in single and expanded charts", async () => {
+  await act(async () => root.render(<BoardCharts range="24h" data={{online_series:[]}}
+    comparison={{start:Date.parse("2026-11-11T00:00:00Z"),end:Date.parse("2026-11-12T00:00:00Z"),loading:false,error:"",data:{online_series:[]}}} />));
+  const cards = [...host.querySelectorAll(".board-snapshot-card")];
+  expect(cards).toHaveLength(4);
+  for (const card of cards) {
+    expect(card.querySelector("strong")?.textContent).toContain("—");
+    expect(card.querySelector("button")?.getAttribute("aria-label")).toContain("最近快照 未知");
+  }
+  expect(host.textContent).toContain("本期暂无快照；前期暂无快照");
+  expect(host.querySelectorAll(".board-trends .board-no-data")).toHaveLength(1);
+  await act(async () => [...host.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent === "展开四图")!.click());
+  expect(host.querySelectorAll(".board-trends .board-no-data")).toHaveLength(4);
 });
 
 test("todo counts link to the same source, queue and status and omit inaccessible modules", async () => {
