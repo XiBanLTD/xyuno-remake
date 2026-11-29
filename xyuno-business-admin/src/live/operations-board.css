@@ -120,8 +120,7 @@ main:has(.xb-board) {
 .metric-with-trend > :not(.metric-trend-slot) { grid-column: 1; overflow-wrap: anywhere; }
 .metric-trend-slot { grid-column: 2; grid-row: 1 / 4; align-self: center; }
 .metric-sparkline { min-width: 0; text-align: center; color: var(--muted-foreground); font-size: 10px; }
-.metric-sparkline-plot, .metric-sparkline-empty { height: 38px; }
-.metric-sparkline-empty { display: grid; place-content: center; font-size: 11px; }
+.metric-sparkline-plot { height: 38px; }
 .metric-sparkline > span { white-space: nowrap; }
 .board-fixed {
   display: grid;

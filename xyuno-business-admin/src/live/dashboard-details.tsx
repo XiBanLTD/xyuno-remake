@@ -3,7 +3,7 @@ import { ReportTable } from "./report-table";
 import { sortReport,useReportSort } from "./report-sort";
 import { MetricHelp, MetricLabel } from "./metric-help";
 import { type ReactNode } from "react";
-import { MetricSparkline } from "./metric-sparkline";
+import { dailyOnlineSamples, MetricSparkline } from "./metric-sparkline";
 import { TableText } from "@/components/ui/table";
 import type { OverviewComparison } from "./overview-comparison";
 import { object, rows, str, type Row, type Value } from "./api";
@@ -148,7 +148,8 @@ export function DashboardIndicators({view, data, comparison}: {view: string; dat
   }
   const samples = rows(data.online_series);
   const onlineCard = snapshotCard(samples, "logged_in_count", "最近采样在线", "人");
-  onlineCard[4] = <MetricSparkline label="最近采样在线" series={{kind:"snapshots", rows:samples, field:"logged_in_count"}} />;
+  const dailyLatest = dailyOnlineSamples(samples, "latest"), dailyPeaks = dailyOnlineSamples(samples, "peak");
+  if (dailyLatest.length) onlineCard[4] = <MetricSparkline label="最近采样在线" points={dailyLatest} caption="每日末次采样" />;
   const cards: MetricCard[] = [onlineCard];
   // Under 24h the server counts users for today (Shanghai day); a rolling previous window is not comparable.
   const today = object(data.user_period).today === true;
@@ -174,8 +175,10 @@ export function DashboardIndicators({view, data, comparison}: {view: string; dat
           + " 至 " + snapshotTime.format(comparison.start - 1) + " · " + format(previous) + unit;
       }
     }
-    cards.push([label, format(value), note, detail,
-      <MetricSparkline label={label} series={{kind:"periods", previous, current:value}} />]);
+    // Only online samples support a daily series with the same metric definition.
+    const trend = key === "online_peak" && dailyPeaks.length
+      ? <MetricSparkline label={label} points={dailyPeaks} caption="每日在线峰值" /> : undefined;
+    cards.push([label, format(value), note, detail, trend]);
   }
   return <MetricCards items={cards} columns="@xl:grid-cols-2 @5xl:grid-cols-4" />;
 }

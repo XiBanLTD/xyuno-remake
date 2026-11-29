@@ -26,6 +26,41 @@ function cardValues(data: Row, previous: Row, view = "overview") {
   return Object.fromEntries(Array.from(host.querySelectorAll("dt"), dt => [dt.textContent, dt.parentElement!.textContent]));
 }
 
+test("only real multi-day online data produces daily card trends; period aggregates never produce a line", () => {
+  const host = document.createElement("div");
+  const data = {kpis:{online_peak:8,dau:20,new_users:3,feature_calls:10,d1_retention:.2,active_works:2,average_online_minutes:4},
+    duration_buckets:[{value:2}],kpi_samples:{d1_retention:5},online_series:[
+      {captured_at:"2026-11-01T01:00:00Z",logged_in_count:8},
+      {captured_at:"2026-11-01T02:00:00Z",logged_in_count:3},
+    ]};
+  const render = (series: Row[]) => {
+    host.innerHTML = renderToStaticMarkup(<DashboardIndicators view="overview" data={{...data,online_series:series}}
+      comparison={{data,start,end,error:"",loading:false}} />);
+  };
+  render(data.online_series);
+  expect(host.querySelectorAll(".metric-trend-slot")).toHaveLength(0);
+  render([...data.online_series,{captured_at:"2026-11-02T02:00:00Z",logged_in_count:0}]);
+  expect(host.querySelectorAll(".metric-trend-slot")).toHaveLength(2);
+  const cards = [...host.querySelectorAll("dl > div")];
+  expect(cards.filter(card=>card.querySelector(".metric-trend-slot")).map(card=>card.querySelector("dt")?.textContent))
+    .toEqual(["最近采样在线","区间在线峰值"]);
+  expect(host.textContent).toContain("每日末次采样");
+  expect(host.textContent).toContain("每日在线峰值");
+  expect(host.textContent).not.toContain("前期 → 本期");
+});
+
+test("missing, loading and unavailable comparisons remain text without fabricated chart samples", () => {
+  const host = document.createElement("div");
+  for (const state of [{loading:true,error:""},{loading:false,error:"读取失败"},{loading:false,error:""}]) {
+    host.innerHTML = renderToStaticMarkup(<DashboardIndicators view="overview" data={{kpis:{new_users:2}}}
+      comparison={{data:null,start,end,...state}} />);
+    expect(host.querySelectorAll(".metric-trend-slot")).toHaveLength(0);
+    expect(host.textContent).toContain("本期无可比样本");
+    if (state.error) expect(host.textContent).toContain("环比暂不可用");
+    else if (!state.loading) expect(host.textContent).toContain("前一期无可比样本");
+  }
+});
+
 test("rates use percentage points, zero baselines report counts, live snapshots compare adjacent samples", () => {
   const data = {kpis:{new_users:3,d1_retention:.2,feature_calls:7,online_peak:0},kpi_samples:{d1_retention:10,api_success_rate:0},
     online_series:[{captured_at:period.from,logged_in_count:2},{captured_at:period.to,logged_in_count:3}]};

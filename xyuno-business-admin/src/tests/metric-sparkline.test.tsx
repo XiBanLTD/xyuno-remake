@@ -2,7 +2,24 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { MetricSparkline } from "@/live/metric-sparkline";
+import { dailyOnlineSamples, MetricSparkline } from "@/live/metric-sparkline";
+
+test("daily online series use Shanghai days, real daily peaks and chronologically last samples", () => {
+  const samples = [
+    {captured_at:"2026-11-01T18:00:00Z",logged_in_count:4},
+    {captured_at:"2026-11-01T15:59:00Z",logged_in_count:10},
+    {captured_at:"2026-11-01T17:00:00Z",logged_in_count:9},
+    {captured_at:"2026-11-01T15:00:00Z",logged_in_count:12},
+    {captured_at:"2026-11-03T17:00:00Z",logged_in_count:0},
+    {captured_at:"2026-11-03T18:00:00Z",logged_in_count:null},
+  ];
+  const days = ["2026-11-01", "2026-11-02", "2026-11-03", "2026-11-04"].map(day => Date.parse(day));
+  expect(dailyOnlineSamples(samples, "latest")).toEqual(days.map((time, i) => ({time,value:[10,4,null,0][i]})));
+  expect(dailyOnlineSamples(samples, "peak")).toEqual(days.map((time, i) => ({time,value:[12,9,null,0][i]})));
+  expect(dailyOnlineSamples(samples.slice(0, 1), "latest")).toEqual([]);
+  expect(dailyOnlineSamples([], "peak")).toEqual([]);
+});
+
 let host: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
@@ -19,13 +36,11 @@ afterEach(async () => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
-const dotHeights = () => [...host.querySelectorAll("circle")].map(dot => Number(dot.getAttribute("cy")));
-test("period comparison slope reflects the relative change instead of spanning the full height", async () => {
-  await act(async () => root.render(<MetricSparkline label="活跃用户" series={{kind:"periods", previous:100, current:101}} />));
-  const [previous, current] = dotHeights();
-  expect(previous - current).toBeGreaterThan(0);
-  expect(previous - current).toBeLessThan(1);
-  await act(async () => root.render(<MetricSparkline label="活跃用户" series={{kind:"periods", previous:50, current:100}} />));
-  const [half, full] = dotHeights();
-  expect(half - full).toBeGreaterThan(10);
+
+test("missing days split the line and the caption states the daily metric", async () => {
+  const points = [1,2,null,4,5].map((value, time) => ({time,value}));
+  await act(async () => root.render(<MetricSparkline label="最近采样在线" points={points} caption="每日末次采样" />));
+  const curve = host.querySelector(".recharts-line-curve")!;
+  expect(curve.getAttribute("d")?.match(/M/g)).toHaveLength(2);
+  expect(host.querySelector('[role="img"]')?.getAttribute("aria-label")).toBe("最近采样在线 · 每日末次采样");
 });
