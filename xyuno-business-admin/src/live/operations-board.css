@@ -357,12 +357,6 @@ main:has(.xb-board) {
   font-size: 12px;
   color: var(--muted-foreground);
 }
-.board-rank-tools select {
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  padding: 3px 7px;
-}
 
 
 .board-rank li > a { display: block; border-radius: 4px; }

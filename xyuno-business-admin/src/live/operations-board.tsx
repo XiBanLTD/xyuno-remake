@@ -385,6 +385,7 @@ export function BoardCharts({
               <p>调用次数 · TOP 5</p>
               <SelectControl
                 aria-label="功能排行排序"
+                className="w-auto shrink-0 px-2 text-xs data-[size=default]:h-8"
                 value={ascending ? "asc" : "desc"}
                 onValueChange={(e) => setAscending(e === "asc")}
               >
