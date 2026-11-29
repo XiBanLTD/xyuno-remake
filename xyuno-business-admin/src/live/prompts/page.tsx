@@ -9,7 +9,7 @@ import { ApiError, isPromptResultUnknown, createPromptClient, downloadPromptFile
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { GuardedDialog } from '@/components/shared/dialog';
@@ -117,6 +117,7 @@ function PromptWorkspace({ id, client, root, close,startEditing=false }: { start
   const path = pathFor(id);
   const [saved, setSaved] = useState<Detail | null>(null), [content, setContent] = useState<PromptContent>(emptyContent), [metadata, setMetadata] = useState<Metadata>({ name: '', purpose: '', tags: [], tag_colors:{}, visibility: 'private' });
   const [values, setValues] = useState<SampleValues>({}), [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false), [conflict, setConflict] = useState<Detail | null>(null);
+  const [activity, setActivity] = useState('');
   const [tab, setTab] = useState('edit'), [versions, setVersions] = useState<Version[]>([]), [version, setVersion] = useState<Version | null>(null), [compareVersion, setCompareVersion] = useState('draft');
   const [railCollapsed, setRailCollapsed] = useState(false);
   const [versionTab, setVersionTab] = useState('prompt');
@@ -149,19 +150,19 @@ function PromptWorkspace({ id, client, root, close,startEditing=false }: { start
     return () => ctl.abort();
   }, [client, path,startEditing]);
   async function loadVersions() { const result = await client.request<{ items: Version[] }>(path + '/versions'); setVersions(result.items); }
-  async function run(task: () => Promise<void>) { setBusy(true); setError(''); setNotice(''); try { await task(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } }
+  async function run(task: () => Promise<void>, label = '正在处理…') { setBusy(true); setActivity(label); setError(''); setNotice(''); try { await task(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); setActivity(''); } }
   async function save() {
     if (!saved) return;
     await run(async () => {
       try { const result = await client.request<Detail>(path + '/save', { revision: saved.revision, ...metadata, content }); accept(result); setNotice('草稿已保存。发布仍需通过完整校验。'); }
       catch (e) { if (e instanceof ApiError && e.status === 409) setConflict(await client.request<Detail>(path)); if (isPromptResultUnknown(e)) setUnknownWrite('save'); throw e; }
-    });
+    }, '正在保存草稿…');
   }
   async function publish() {
     if (!saved) return;
     let revision = saved.revision;
     if (!pendingPublish && dirty) {
-      setBusy(true); setError('');
+      setBusy(true); setActivity('正在保存草稿…'); setError('');
       try { const result = await client.request<Detail>(path + '/save', { revision, ...metadata, content }); accept(result); revision = result.revision; }
       catch (e) { if (e instanceof ApiError && e.status === 409) setConflict(await client.request<Detail>(path)); if (isPromptResultUnknown(e)) { setUnknownWrite('save'); setPublishOpen(false); } setError((e as Error).message); setBusy(false); return; }
       setBusy(false);
@@ -171,7 +172,7 @@ function PromptWorkspace({ id, client, root, close,startEditing=false }: { start
     await run(async () => {
       try { const result = await client.request<Operation>(path + '/publish', operation); sessionStorage.removeItem(operationKey); setPendingPublish(null); setNotice(`新版本 v${result.version} 已保存。`); const history = await client.request<{ items: Version[] }>(path + '/versions'); setVersions(history.items); setVersion(history.items.find(v => v.version === result.version) ?? null); const detail = await client.request<Detail>(path); setSaved(detail); setTab('versions'); setNote(''); }
       catch (e) { if (!(isPromptResultUnknown(e))) { sessionStorage.removeItem(operationKey); setPendingPublish(null); } throw e; }
-    });
+    }, '正在保存新版本…');
   }
   async function reconcilePublish() {
     if (!pendingPublish) return;
@@ -189,11 +190,11 @@ function PromptWorkspace({ id, client, root, close,startEditing=false }: { start
     await run(async () => {
       try { const result = await client.request<Detail>(path + '/' + action, { revision: saved.revision, ...(action === 'restore-version' ? { version: version?.version } : {}) }); accept(result); if (action === 'restore-version') setTab('edit'); setNotice(action === 'restore-version' ? '历史内容已复制到当前草稿；旧版本保持不变。' : action === 'archive' ? '方案已归档，内容只读。' : '方案已恢复。'); }
       catch (e) { if (isPromptResultUnknown(e)) setUnknownWrite(action); if (e instanceof ApiError && e.status === 409) setConflict(await client.request<Detail>(path)); throw e; }
-    });
+    }, action === 'archive' ? '正在归档方案…' : action === 'restore' ? '正在恢复方案…' : '正在读取历史版本…');
   }
   async function download(format: 'markdown' | 'xml', mode: 'template' | 'filled') {
     if (!version) return;
-    await run(()=>downloadPromptFile(client,id,version.version,format,mode,values));
+    await run(()=>downloadPromptFile(client,id,version.version,format,mode,values), '正在导出文件…');
   }
   if (!saved) return <div className="grid gap-3"><Button variant="outline" onClick={close}>返回方案列表</Button>{error ? <p role="alert">{error}</p> : <DeferredLoading><p role="status">正在加载方案…</p></DeferredLoading>}</div>;
   const issues = validatePrompt(content);
@@ -201,16 +202,17 @@ function PromptWorkspace({ id, client, root, close,startEditing=false }: { start
   return <section className="prompt-page grid min-w-0 gap-4">
     <header className="prompt-workspace-header">
       <div className="flex min-w-0 flex-wrap items-center gap-3"><Button size="sm" variant="ghost" disabled={locked} onClick={guard.requestClose}>返回列表</Button><Button size="sm" variant="ghost" aria-expanded={!railCollapsed} onClick={() => setRailCollapsed(value => !value)}>{railCollapsed ? '显示版本' : '隐藏版本'}</Button><h2 className="truncate text-xl font-semibold">{metadata.name}</h2><span className="prompt-status">{saved.owner_id === null ? `平台方案 · 发布范围：${metadata.visibility === 'public' ? '公开' : '私有'}` : '租户：' + saved.owner_id}</span>{saved.archived ? <span className="prompt-status">已归档</span> : dirty ? <span className="prompt-status">有未保存修改</span> : tab === 'edit' && <span className="prompt-status">草稿已保存</span>}</div>
-      <div className="flex flex-wrap items-center gap-2">{tab === 'edit' && <><Button size="sm" variant="outline" disabled={readonly || !dirty} onClick={() => void save()}>保存草稿</Button><Button size="sm" disabled={readonly || issues.some(i => i.severity === 'error')} onClick={() => void run(async () => { await loadVersions(); setPublishOpen(true); })}>保存新版本</Button></>}<DropdownMenu><DropdownMenuTrigger asChild><Button size="sm" variant="ghost" disabled={locked}>更多</Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem disabled={readonly} onSelect={() => setMetadataOpen(true)}>方案信息</DropdownMenuItem><DropdownMenuItem disabled={locked || dirty} onSelect={() => setCopyOpen(true)}>复制为我的方案</DropdownMenuItem>{(saved.editable || (saved.archived && (root || saved.owner_id === clientOwner))) && <DropdownMenuItem disabled={locked || dirty} onSelect={() => setConfirm(saved.archived ? 'restore' : 'archive')}>{saved.archived ? '恢复方案' : '归档方案'}</DropdownMenuItem>}</DropdownMenuContent></DropdownMenu></div>
+      <div className="flex flex-wrap items-center gap-2">{tab === 'edit' && <><Button size="sm" variant="outline" disabled={readonly || !dirty} onClick={() => void save()}>{busy && activity === '正在保存草稿…' ? '正在保存…' : '保存草稿'}</Button><Button size="sm" disabled={readonly || issues.some(i => i.severity === 'error')} onClick={() => void run(async () => { await loadVersions(); setPublishOpen(true); }, '正在读取版本…')}>{busy && activity === '正在读取版本…' ? '正在读取版本…' : '保存新版本'}</Button></>}<DropdownMenu><DropdownMenuTrigger asChild><Button size="sm" variant="ghost" disabled={locked}>更多</Button></DropdownMenuTrigger><DropdownMenuContent align="end"><DropdownMenuItem disabled={readonly} onSelect={() => setMetadataOpen(true)}>方案信息</DropdownMenuItem><DropdownMenuItem disabled={locked || dirty} onSelect={() => setCopyOpen(true)}>复制为我的方案</DropdownMenuItem>{(saved.editable || (saved.archived && (root || saved.owner_id === clientOwner))) && <DropdownMenuItem disabled={locked || dirty} onSelect={() => setConfirm(saved.archived ? 'restore' : 'archive')}>{saved.archived ? '恢复方案' : '归档方案'}</DropdownMenuItem>}</DropdownMenuContent></DropdownMenu></div>
     </header>
     {guard.confirmation}
+    {busy && <p role="status" className="text-sm text-muted-foreground">{activity}</p>}
     {error && <p role="alert" className="rounded-md border border-destructive/40 p-3 text-sm text-destructive">{error}</p>}{notice && <p role="status" className="rounded-md border p-3 text-sm">{notice}</p>}
     {pendingPublish && <div className="grid gap-2 rounded-md border p-3 text-sm"><p>发布结果未确认。操作编号：<code className="break-all">{pendingPublish.operation_id}</code>。核实前保留当前草稿，禁止新发布。</p><div className="flex gap-2"><Button variant="outline" disabled={busy} onClick={() => void reconcilePublish()}>核实该次发布</Button><Button variant="outline" disabled={busy || !publishRetryAllowed} onClick={() => void publish()}>同编号重试</Button></div></div>}
     {unknownWrite && <div className="grid gap-2 rounded-md border p-3 text-sm"><p>上次写入结果未确认，已保留当前输入。读取服务器草稿后比较，确认结果再继续。</p><Button disabled={busy} variant="outline" onClick={() => void run(async () => { const latest = await client.request<Detail>(path); if (unknownWrite === 'archive' ? latest.archived : unknownWrite === 'restore' ? !latest.archived : unknownWrite === 'save' && same(latest.content, content) && same(metadataOf(latest), metadata)) { accept(latest); setUnknownWrite(null); setNotice('已确认当前草稿已保存。'); } else { setConflict(latest); setNotice('服务器草稿与当前输入不同，请核对差异。'); } })}>核实服务器草稿</Button></div>}
     {conflict && <div className="grid gap-2 rounded-md border p-3 text-sm"><p role="alert">草稿已变化。当前输入保留，服务器修订 {conflict.revision}；不会自动覆盖。</p><ul>{sectionChanges(content, conflict.content).map((s, i) => <li key={i}>{s}</li>)}</ul><details><summary>查看服务器草稿及信息</summary><pre className="max-h-80 overflow-auto whitespace-pre-wrap text-xs">{JSON.stringify({ ...metadataOf(conflict), content: conflict.content }, null, 2)}</pre></details><div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => { setSaved(conflict); setConflict(null); setUnknownWrite(null); setNotice('已采用服务器最新修订，保留当前输入。再次保存会明确提交这些内容。'); }}>以最新修订继续当前输入</Button><Button variant="outline" onClick={() => { accept(conflict); setUnknownWrite(null); }}>采用服务器草稿并放弃当前输入</Button></div></div>}
     <div className={`prompt-workspace ${railCollapsed ? 'prompt-workspace-collapsed' : ''}`}>
       {!railCollapsed && <aside className="prompt-version-rail" aria-label="版本导航">
-        <div className="flex items-center justify-between gap-2"><button type="button" className="text-sm font-medium disabled:text-muted-foreground" disabled={dirty || locked} onClick={() => void run(loadVersions)}>版本历史</button><div className="flex gap-1"><Button size="sm" variant="outline" disabled={readonly || dirty} onClick={() => setTab('edit')}>新版本</Button></div></div>
+        <div className="flex items-center justify-between gap-2"><button type="button" className="text-sm font-medium disabled:text-muted-foreground" disabled={dirty || locked} onClick={() => void run(loadVersions, '正在读取版本…')}>版本历史</button><div className="flex gap-1"><Button size="sm" variant="outline" disabled={readonly || dirty} onClick={() => setTab('edit')}>新版本</Button></div></div>
         <button type="button" aria-label="编辑当前草稿" className={`prompt-version-item ${tab === 'edit' ? 'prompt-version-active' : ''}`} onClick={() => setTab('edit')}><span className="font-medium">编辑当前草稿</span><span className="text-xs text-muted-foreground">修订 {saved.revision}{dirty ? ' · 未保存' : ''}</span></button>
         {dirty && <p role="status" className="text-xs text-muted-foreground">保存草稿后可切换版本</p>}
         <div className="prompt-version-list">{versions.map(v => <button type="button" key={v.version} disabled={dirty || locked} className={`prompt-version-item ${tab === 'versions' && version?.version === v.version ? 'prompt-version-active' : ''}`} onClick={() => { setVersion(v); setTab('versions'); }}><span className="font-medium">v{v.version} · {displayChinaTime(v.published_at)}</span>{v.note && <span className="line-clamp-2 text-xs text-muted-foreground">{v.note}</span>}</button>)}{!versions.length && <p className="px-2 text-xs text-muted-foreground">尚无版本</p>}</div>
@@ -220,10 +222,10 @@ function PromptWorkspace({ id, client, root, close,startEditing=false }: { start
 
       {tab === 'versions' && version && <section className="grid min-w-0 content-start gap-4">
         <div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="font-medium">v{version.version} · {version.note || '无提交说明'}</h3><p className="mt-1 text-xs text-muted-foreground">只读版本 · {displayChinaTime(version.published_at)}</p></div><Button variant="outline" disabled={readonly || dirty} onClick={() => setConfirm('restore-version')}>基于此版本创建新版本</Button></div>
-        <Tabs value={versionTab} onValueChange={setVersionTab}><TabsList aria-label="版本详情" className="prompt-tabs">{[['prompt', '提示词'], ['config', '配套配置'], ['diff', '版本差异']].map(([key, title]) => <TabsTrigger key={key} value={key} className="prompt-tab">{title}</TabsTrigger>)}</TabsList></Tabs>
-        {versionTab === 'prompt' && <PromptPreview key={version.version} content={version.content} values={values} onValues={setValues} published readAccess={root ? ()=>setReadAccess(true) : undefined} download={(format, mode) => void download(format, mode)} />}
-        {versionTab === 'config' && <div className="grid gap-2"><h4 className="font-medium">此版本配套 JSON</h4><pre className="overflow-auto whitespace-pre-wrap rounded-md border bg-muted/40 p-3 text-xs">{version.content.configText}</pre></div>}
-        {versionTab === 'diff' && <div className="grid gap-3"><SelectControl aria-label="版本差异比较目标" value={compareVersion} onValueChange={setCompareVersion}><option value="draft">与当前草稿比较</option>{versions.filter(v => v.version !== version.version).map(v => <option key={v.version} value={String(v.version)}>与 v{v.version} 比较</option>)}</SelectControl>{comparison && <PromptVersionDiff before={version.content} after={comparison} beforeLabel={`v${version.version}`} afterLabel={compareVersion === 'draft' ? '当前草稿' : `v${compareVersion}`} />}</div>}
+        <Tabs value={versionTab} onValueChange={setVersionTab}><TabsList aria-label="版本详情" className="prompt-tabs">{[['prompt', '提示词'], ['config', '配套配置'], ['diff', '版本差异']].map(([key, title]) => <TabsTrigger key={key} value={key} className="prompt-tab">{title}</TabsTrigger>)}</TabsList>
+        <TabsContent value="prompt" forceMount className="data-[state=inactive]:hidden"><PromptPreview key={version.version} content={version.content} values={values} onValues={setValues} published readAccess={root ? ()=>setReadAccess(true) : undefined} busy={busy && activity === '正在导出文件…'} download={(format, mode) => void download(format, mode)} /></TabsContent>
+        <TabsContent value="config" forceMount className="data-[state=inactive]:hidden"><div className="grid gap-2"><h4 className="font-medium">此版本配套 JSON</h4><pre tabIndex={0} className="overflow-auto whitespace-pre-wrap rounded-md border bg-muted/40 p-3 text-xs">{version.content.configText}</pre></div></TabsContent>
+        <TabsContent value="diff" forceMount className="data-[state=inactive]:hidden"><div className="grid gap-3"><SelectControl aria-label="版本差异比较目标" value={compareVersion} onValueChange={setCompareVersion}><option value="draft">与当前草稿比较</option>{versions.filter(v => v.version !== version.version).map(v => <option key={v.version} value={String(v.version)}>与 v{v.version} 比较</option>)}</SelectControl>{comparison && <PromptVersionDiff before={version.content} after={comparison} beforeLabel={`v${version.version}`} afterLabel={compareVersion === 'draft' ? '当前草稿' : `v${compareVersion}`} />}</div></TabsContent></Tabs>
         <details className="text-xs text-muted-foreground"><summary>版本信息</summary><p className="mt-2 break-all">渲染规则：{version.renderer_version} · 校验值：{version.checksum}</p></details>
       </section>}
       </div>
@@ -232,8 +234,8 @@ function PromptWorkspace({ id, client, root, close,startEditing=false }: { start
     {readAccess && version && <PromptAccessDialog id={id} name={metadata.name} version={version.version} onClose={()=>setReadAccess(false)}/>}
     {copyOpen && <CreatePrompt client={client} root={root} copyId={id} initialName={metadata.name + ' 副本'} close={() => setCopyOpen(false)} created={() => { setCopyOpen(false); setNotice('方案副本已创建。返回列表可进入副本编辑。'); }} />}
     {metadataOpen && <MetadataDialog client={client} initial={metadata} root={root} close={() => setMetadataOpen(false)} apply={next => { setMetadata(next); setMetadataOpen(false); }} />}
-    {publishOpen && <GuardedDialog title="保存新版本" description="检查变更并填写提交说明，保存后生成不可变版本。" dirty={!!note} busy={busy} wide onClose={() => { setPublishOpen(false); setNote(''); }} footer={<Button disabled={busy} onClick={() => void publish()}>确认保存新版本</Button>}><label className="admin-form-field"><span>提交说明</span><Textarea disabled={busy} placeholder="说明本次提示词的修改目的…" value={note} onChange={e => setNote(e.target.value)} /></label><div className="mt-4 grid gap-2 text-sm"><h4 className="font-medium">变更预览 · 相对最新版本</h4>{versions[0] ? <PromptVersionDiff before={versions[0].content} after={content} beforeLabel={`最新版本 v${versions[0].version}`} afterLabel="当前草稿" /> : <p>首次保存，将创建 v1。</p>}</div></GuardedDialog>}
-    {confirm && <GuardedDialog title={confirm === 'archive' ? '归档方案' : confirm === 'restore' ? '恢复方案' : '基于历史版本继续编辑'} onClose={() => setConfirm(null)} busy={busy} footer={<Button onClick={() => void mutate(confirm)}>{confirm === 'archive' ? '确认归档' : confirm === 'restore' ? '确认恢复' : '确认并编辑'}</Button>}><p className="text-sm">{confirm === 'archive' ? `归档「${metadata.name}」后只读，历史版本保留，可再次恢复。` : confirm === 'restore' ? `恢复「${metadata.name}」后可继续编辑。` : `将 v${version?.version} 复制到当前草稿后继续编辑，再保存为新版本。旧版本保持不变。`}</p></GuardedDialog>}
+    {publishOpen && <GuardedDialog title="保存新版本" description="检查变更并填写提交说明，保存后生成不可变版本。" dirty={!!note} busy={busy} wide onClose={() => { setPublishOpen(false); setNote(''); }} footer={<Button disabled={busy} onClick={() => void publish()}>{busy ? '正在保存…' : '确认保存新版本'}</Button>}><label className="admin-form-field"><span>提交说明</span><Textarea disabled={busy} placeholder="说明本次提示词的修改目的…" value={note} onChange={e => setNote(e.target.value)} /></label><div className="mt-4 grid gap-2 text-sm"><h4 className="font-medium">变更预览 · 相对最新版本</h4>{versions[0] ? <PromptVersionDiff before={versions[0].content} after={content} beforeLabel={`最新版本 v${versions[0].version}`} afterLabel="当前草稿" /> : <p>首次保存，将创建 v1。</p>}</div></GuardedDialog>}
+    {confirm && <GuardedDialog title={confirm === 'archive' ? '归档方案' : confirm === 'restore' ? '恢复方案' : '基于历史版本继续编辑'} onClose={() => setConfirm(null)} busy={busy} footer={<Button disabled={busy} onClick={() => void mutate(confirm)}>{busy ? '正在处理…' : confirm === 'archive' ? '确认归档' : confirm === 'restore' ? '确认恢复' : '确认并编辑'}</Button>}><p className="text-sm">{confirm === 'archive' ? `归档「${metadata.name}」后只读，历史版本保留，可再次恢复。` : confirm === 'restore' ? `恢复「${metadata.name}」后可继续编辑。` : `将 v${version?.version} 复制到当前草稿后继续编辑，再保存为新版本。旧版本保持不变。`}</p></GuardedDialog>}
   </section>;
 }
 

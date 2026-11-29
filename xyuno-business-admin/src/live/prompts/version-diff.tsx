@@ -1,3 +1,4 @@
+import { promptFieldLabel } from './field-labels';
 import { diffPrompt } from '../../../../xyuno-backend/packages/xinyuzhou-contracts/runtime/prompt-config.mjs';
 import { promptLineDiff, samePromptData, sectionChanges, type PromptContent, type PromptSection } from './editor-model';
 
@@ -37,7 +38,7 @@ export function PromptVersionDiff({ before, after, beforeLabel, afterLabel }: { 
     })}
     <details className="prompt-diff-section" open={configuration.length > 0}>
       <summary><strong>变量定义与配套配置</strong><span>{configuration.length ? `${configuration.length} 项字段变化` : '未变化'}</span></summary>
-      {configuration.map((difference, index) => <div key={index} className="p-3"><h5 className="mb-2 break-all text-xs font-medium">{difference.path === 'configText' ? '配套 JSON 配置' : difference.path.replace(/^variables(?=\.|$)/, '变量定义')}</h5><div className="prompt-diff-pair prompt-config-diff"><div><small>{beforeLabel}</small><pre>{configurationText(difference.before, difference.path)}</pre></div><div><small>{afterLabel}</small><pre>{configurationText(difference.after, difference.path)}</pre></div></div></div>)}
+      {configuration.map((difference, index) => <div key={index} className="p-3"><h5 className="mb-2 break-all text-xs font-medium">{promptFieldLabel(difference.path, after, before)}</h5><details className="mb-2 text-xs text-muted-foreground"><summary>字段路径</summary><code className="break-all">{difference.path}</code></details><div className="prompt-diff-pair prompt-config-diff"><div><small>{beforeLabel}</small><pre tabIndex={0}>{configurationText(difference.before, difference.path)}</pre></div><div><small>{afterLabel}</small><pre tabIndex={0}>{configurationText(difference.after, difference.path)}</pre></div></div></div>)}
       {!configuration.length && <p className="p-3 text-xs text-muted-foreground">变量定义与配套配置未变化。</p>}
     </details>
   </div>;

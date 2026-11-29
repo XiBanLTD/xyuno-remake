@@ -71,3 +71,19 @@ it('labels wholly new and deleted sections accurately', async () => {
  await act(async () => root.render(<PromptVersionDiff before={before} after={{ ...before, sections: [{ ...section, id: 'b', title: '新段落', body: '新正文' }] }} beforeLabel="v1" afterLabel="v2" />));
  expect(host.querySelector('.prompt-diff-added')?.textContent).toContain('新增'); expect(host.querySelector('.prompt-diff-removed')?.textContent).toContain('删除'); expect(host.querySelector('.prompt-diff-changed')).toBeNull();
 });
+
+it('uses readable paragraph and variable field labels while retaining raw paths in collapsed details', async () => {
+ const { promptFieldLabel } = await import('../live/prompts/field-labels');
+ const config: PromptContent = { sections:[{id:'s-id',title:'角色设定',body:'',enabled:true,includeTitle:true,headingLevel:2}],variables:[{...variables[0],id:'d16a1bb7-1111-4444-8888-120000000000'}],configText:'{}' };
+ expect(promptFieldLabel('sections.0.body:4',config)).toBe('第 1 段「角色设定」 · 正文（第 5 个字符）');
+ expect(promptFieldLabel('variables.0.required',config)).toBe('变量「name」 · 必填');
+ expect(promptFieldLabel('variables.'+config.variables[0].id+'.description',config)).toBe('变量「name」 · 说明');
+ expect(promptFieldLabel('values.admin.name',config)).toBe('变量值 · 管理员配置 · name');
+ expect(promptFieldLabel('future.internal.path',config)).toBe('其他字段');
+ const after = { ...config, variables:[{...config.variables[0],description:'新的说明'}] };
+ await act(async () => root.render(<PromptVersionDiff before={config} after={after} beforeLabel="旧版本" afterLabel="当前草稿" />));
+ expect([...host.querySelectorAll('h5')].map(element => element.textContent)).toContain('变量「name」 · 说明');
+ expect([...host.querySelectorAll('h5')].some(element => element.textContent?.includes(config.variables[0].id))).toBe(false);
+ const rawPath = [...host.querySelectorAll('code')].find(element => element.textContent === 'variables.'+config.variables[0].id+'.description');
+ expect(rawPath?.closest('details')?.open).toBe(false);
+});

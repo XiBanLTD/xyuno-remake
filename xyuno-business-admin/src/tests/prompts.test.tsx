@@ -627,3 +627,69 @@ it('uses the export confirmation for Escape, close button and backdrop, then res
  await chooseSelect(document.querySelector('[aria-label="导出方式"]')!, 'filled');
  expect(document.querySelector<HTMLTextAreaElement>('[aria-label="导出变量 name"]')!.value).toBe('');
 });
+
+it('gives record results consistent semantic badges and preserves unknown results while opening details', async () => {
+ const record = { id:'r', kind:'send', actor_id:'root', actor_name:'操作人', created_at:prompt.updated_at, source_ip:null, ip_source:'unknown', prompt_id:'p1', prompt_name:'测试方案', version:1, format:'markdown', mode:'template', filename:'prompt.md', checksum:'abc', error:null, target_server:null };
+ const states = ['generated', 'received', 'succeeded', 'pending', 'failed', 'unknown', 'future_state'];
+ let resolveDetail!: (result: object) => void;
+ request.mockImplementation((path: string) => path.includes('/records?') ? Promise.resolve({ items: states.map(status => ({ ...record, id:status, status })), total: states.length }) : new Promise(resolve => { resolveDetail = resolve; }));
+ await act(async () => root.render(<PromptRecordsPage kind="send" />));
+ const rows = [...host.querySelectorAll('tbody tr')];
+ expect(rows.map(row => row.querySelector('[data-slot="badge"]')?.textContent)).toEqual(['已生成','接收端已确认接收','接收端已确认接收','进行中','失败','结果未知','future_state']);
+ expect(rows.map(row => row.querySelector('[data-slot="badge"]')?.className)).toEqual([
+  expect.stringContaining('text-success'),expect.stringContaining('text-success'),expect.stringContaining('text-success'),expect.stringContaining('text-info'),expect.stringContaining('text-destructive'),expect.stringContaining('text-warning'),expect.stringContaining('text-muted-foreground'),
+ ]);
+ await act(async () => rows[4].querySelector('button')!.click());
+ expect(host.textContent).toContain('正在读取记录详情…');
+ expect([...host.querySelectorAll('tbody button')].every(button => (button as HTMLButtonElement).disabled)).toBe(true);
+ await act(async () => resolveDetail({ ...record, status:'failed', error:'发送失败', content:'保留原文件' }));
+ const dialog = document.querySelector('[role="dialog"]')!;
+ expect(dialog.querySelector('[data-slot="badge"]')?.textContent).toBe('失败');
+ expect(dialog.textContent).toContain('发送失败');
+ expect(request.mock.calls.every(([, , options]) => options.method === 'GET')).toBe(true);
+});
+
+it('shows save progress while preserving revision and close protection until the response arrives', async () => {
+ serve(); await open();
+ await act(async () => setInput(host.querySelector<HTMLTextAreaElement>('[aria-label="段落正文 角色"]')!, '待保存正文'));
+ let resolveSave!: (result: object) => void;
+ request.mockImplementation((path: string) => path.endsWith('/save') ? new Promise(resolve => { resolveSave=resolve; }) : Promise.resolve(prompt));
+ await click('保存草稿');
+ expect(host.textContent).toContain('正在保存草稿…');
+ expect([...host.querySelectorAll('button')].find(button => button.textContent === '正在保存…')?.disabled).toBe(true);
+ expect([...host.querySelectorAll('button')].find(button => button.textContent === '返回列表')?.disabled).toBe(true);
+ expect(request.mock.calls.find(([path]) => path.endsWith('/save'))?.[1]).toMatchObject({ revision:1 });
+ await act(async () => resolveSave({ ...prompt, revision:2, content:{...content, sections:[{...section, body:'待保存正文'}]} }));
+ expect(host.textContent).not.toContain('正在保存草稿…');
+ expect(host.querySelector<HTMLTextAreaElement>('[aria-label="段落正文 角色"]')!.value).toBe('待保存正文');
+});
+
+function PreviewStateEditor() {
+ const [value, setValue] = useState<PromptContent>({ ...twoSections, variables:[{...sharedVariable,type:'number',source:'admin'}] });
+ const [values, setValues] = useState({});
+ return <ContentEditor content={value} onChange={setValue} readOnly={false} values={values} onValues={setValues} />;
+}
+it('associates each tab with its panel and preserves preview format, raw invalid JSON, draft and selected section across tabs', async () => {
+ await act(async () => root.render(<PreviewStateEditor />));
+ for (const tab of host.querySelectorAll('[role="tab"]')) {
+  const panel = document.getElementById(tab.getAttribute('aria-controls')!);
+  expect(panel?.getAttribute('role')).toBe('tabpanel');
+  expect(panel?.getAttribute('aria-labelledby')).toBe(tab.id);
+ }
+ await act(async () => host.querySelector<HTMLTextAreaElement>('[aria-label="段落正文 任务"]')!.focus());
+ await act(async () => setInput(host.querySelector<HTMLTextAreaElement>('[aria-label="段落正文 任务"]')!, '保留选中和正文'));
+ await click('完整预览');
+ const panel = () => host.querySelector<HTMLElement>('[role="tabpanel"][data-state="active"]')!;
+ await chooseSelect(panel().querySelector('[aria-label="输出格式"]')!, 'xml');
+ await chooseSelect(panel().querySelector('[aria-label="预览模式"]')!, 'filled');
+ await act(async () => setInput(panel().querySelector<HTMLTextAreaElement>('[aria-label="示例 name"]')!, '1e'));
+ expect(panel().textContent).toContain('请输入合法 JSON 值');
+ await click('段落编辑');
+ expect(host.querySelector('[aria-label="编辑段落 任务"]')?.getAttribute('aria-pressed')).toBe('true');
+ expect(host.querySelector<HTMLTextAreaElement>('[aria-label="段落正文 任务"]')!.value).toBe('保留选中和正文');
+ await click('完整预览');
+ expect(panel().querySelector<HTMLTextAreaElement>('[aria-label="示例 name"]')!.value).toBe('1e');
+ expect(panel().querySelector('[aria-label="输出格式"]')?.textContent).toContain('XML');
+ expect(panel().querySelector('[aria-label="预览模式"]')?.textContent).toContain('填值结果');
+ expect(panel().textContent).toContain('请输入合法 JSON 值');
+});
