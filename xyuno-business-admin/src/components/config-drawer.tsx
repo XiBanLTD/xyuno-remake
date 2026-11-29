@@ -196,12 +196,12 @@ function ThemeConfig() {
           },
           {
             value: 'light',
-            label: '浅色',
+            label: '云白',
             icon: IconThemeLight,
           },
           {
             value: 'dark',
-            label: '深色',
+            label: '墨蓝',
             icon: IconThemeDark,
           },
           {
@@ -214,7 +214,7 @@ function ThemeConfig() {
         ))}
       </Radio>
       <div id='theme-description' className='sr-only'>
-        选择跟随系统、浅色、深色或炭灰主题，立即生效并保存在当前浏览器。
+        选择跟随系统、云白、墨蓝或炭灰主题，立即生效并保存在当前浏览器。
       </div>
     </div>
   )

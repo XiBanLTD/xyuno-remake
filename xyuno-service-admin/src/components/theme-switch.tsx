@@ -9,8 +9,8 @@ import { Button } from '@/components/ui/button'
 import { RightDrawer } from '@/components/shared/right-drawer'
 
 const themes = [
-  { value: 'light', label: '浅色', Preview: IconThemeLight },
-  { value: 'dark', label: '深色', Preview: IconThemeDark },
+  { value: 'light', label: '冰蓝', Preview: IconThemeLight },
+  { value: 'dark', label: '曜黑', Preview: IconThemeDark },
   { value: 'charcoal', label: '炭灰', Preview: (props: SVGProps<SVGSVGElement>) => <IconThemeDark charcoal {...props} /> },
   { value: 'system', label: '跟随系统', Preview: IconThemeSystem },
 ] as const

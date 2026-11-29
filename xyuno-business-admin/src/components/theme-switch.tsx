@@ -23,14 +23,14 @@ export function ThemeSwitch() {
       </DropdownMenuTrigger>
       <DropdownMenuContent align='end'>
         <DropdownMenuItem onClick={() => setTheme('light')}>
-          浅色{' '}
+          云白{' '}
           <Check
             size={14}
             className={cn('ms-auto', theme !== 'light' && 'hidden')}
           />
         </DropdownMenuItem>
         <DropdownMenuItem onClick={() => setTheme('dark')}>
-          深色
+          墨蓝
           <Check
             size={14}
             className={cn('ms-auto', theme !== 'dark' && 'hidden')}
