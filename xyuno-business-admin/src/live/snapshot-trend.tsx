@@ -1,4 +1,4 @@
-import { SelectControl } from '@xinyuzhou/admin-ui'
+import { SnapshotTimePicker } from "./snapshot-time-picker";
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { MetricHelp } from "./metric-help";
 import { useState } from "react";
@@ -77,12 +77,10 @@ export function SnapshotTrend({points, label, unit, hourly, linked, compare, com
           </AreaChart>
         </ResponsiveContainer>
       </div>
-      <label className="snapshot-trend-picker"><span>快照明细</span>
-        <SelectControl aria-label={label + "快照明细"} value={selected?.time ?? ""} onValueChange={e => setPinned(e)}>
-          <option value="">选择时间点</option>
-          {points.map(point => <option key={point.time} value={point.time}>{format(point.time)}</option>)}
-        </SelectControl>
-      </label>
+      <div className="snapshot-trend-picker"><span>快照明细</span>
+        <SnapshotTimePicker times={points.map(point => point.time)} value={selected?.time ?? ""}
+          hourly={hourly} label={label} onChange={setPinned} />
+      </div>
       {selected && <div className="board-trend-tip mt-2" aria-live="polite">{explain(selected)}</div>}
       <p>空白位置表示缺少快照</p>
     </> : <p className="board-no-data">{compare && comparing ? <DeferredLoading>正在读取前期快照…</DeferredLoading> : "所选时段暂无在线快照"}</p>}

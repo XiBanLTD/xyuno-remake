@@ -36,14 +36,18 @@ test("dense snapshot trends keep isolated zero points and selectable details whi
   await act(async () => root.render(<SnapshotTrend points={points} label="登录在线" unit="人" hourly={false}
     linked compare={false} comparing={false} issue="" start={start} end={start + 90 * 86400000 - 1} bucketMs={86400000}/>));
   expect(host.querySelectorAll('[data-snapshot-dot="current"]')).toHaveLength(1);
-  const select = host.querySelector<HTMLSelectElement>("select")!;
-  expect(select.options).toHaveLength(91);
-  await act(async () => {
-    select.value = points[45].time;
-    select.dispatchEvent(new Event("change", {bubbles:true}));
-  });
+  const picker = host.querySelector<HTMLButtonElement>('button[aria-label="登录在线快照明细：选择日期"]')!;
+  await act(async () => picker.click());
+  // Navigate from the last bucket's month back to the selected September bucket.
+  await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="前往上个月"]')!.click());
+  await act(async () => document.querySelector<HTMLButtonElement>('[data-day="2026-09-15"]:not([data-outside]) button')!.click());
   expect(host.querySelector('[aria-live="polite"]')?.textContent).toContain("本期　0 人");
-  expect(host.querySelector('[role="combobox"]')?.getAttribute("aria-label")).toBe("登录在线快照明细");
+  expect(picker.getAttribute("aria-label")).toBe("登录在线快照明细：2026-09-15");
+  await act(async () => picker.click());
+  await act(async () => document.querySelector<HTMLButtonElement>('[data-day="2026-09-14"]:not([data-outside]) button')!.click());
+  expect(host.querySelector('[aria-live="polite"]')?.textContent).toContain("本期　无快照");
+  await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="清除登录在线快照明细"]')!.click());
+  expect(host.querySelector('[aria-live="polite"]')).toBeNull();
 });
 
 test("snapshot readings switch a single trend and retain expanded linked charts, comparisons and date drilldown", async () => {
@@ -56,7 +60,7 @@ test("snapshot readings switch a single trend and retain expanded linked charts,
     data={{online_series:[sample],feature_top:[{feature:"work_like",label:"作品点赞",calls:5}]}}/>));
   const labels = ["登录在线", "游客在线", "活跃会话", "语音播放中"];
   const cards = [...host.querySelectorAll(".board-strip > div")];
-  expect(cards.map(card => card.querySelector("span")?.textContent)).toEqual(labels);
+  expect(cards.map(card => card.querySelector(".snapshot-reading-label")?.textContent)).toEqual(labels);
   expect(cards[3].textContent).toContain("3");
   expect(cards[3].querySelector("button")?.getAttribute("aria-label")).toContain("最近快照 3 个");
   const snapshotSection = host.querySelector('[aria-labelledby="snapshot-metrics"]')!;
@@ -74,7 +78,9 @@ test("snapshot readings switch a single trend and retain expanded linked charts,
   expect(help.getAttribute("aria-expanded")).toBe("false");
   const trendTitles = () => [...host.querySelectorAll(".board-trends h2")].map(node => node.textContent);
   expect(trendTitles()).toEqual(["登录在线趋势"]);
-  expect(host.querySelectorAll(".board-strip .metric-sparkline")).toHaveLength(0);
+  expect(host.querySelectorAll(".board-strip .snapshot-reading-trend")).toHaveLength(4);
+  expect(host.querySelectorAll(".board-strip button button")).toHaveLength(0);
+  expect(cards[3].querySelector("[data-reading-latest]")?.getAttribute("data-reading-latest")).toBe("3");
   for (const label of labels) {
     const reading = host.querySelector<HTMLButtonElement>(`button[aria-label^="查看${label}趋势"]`)!;
     await act(async () => reading.click());
@@ -97,11 +103,8 @@ test("snapshot readings switch a single trend and retain expanded linked charts,
   expect(priorLegend.disabled).toBe(true);
   expect(trend.querySelector('[aria-live]')?.textContent).not.toContain("本期");
   await act(async () => currentLegend.click());
-  const details = trend.querySelector("select")!;
-  await act(async () => {
-    details.selectedIndex = 2;
-    details.dispatchEvent(new Event("change", {bubbles:true}));
-  });
+  await act(async () => trend.querySelector<HTMLButtonElement>('.snapshot-time-date')!.click());
+  await act(async () => document.querySelector<HTMLButtonElement>('[data-day="2026-11-12"]:not([data-outside]) button')!.click());
   expect(trend.querySelector('[aria-live]')?.textContent).toContain("本期　无快照");
   expect(cards[1].textContent).toContain("新增 5 人");
   const expand = [...host.querySelectorAll<HTMLButtonElement>("button")].find(button => button.textContent === "展开四图")!;

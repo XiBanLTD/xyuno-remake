@@ -24,7 +24,12 @@
 .snapshot-trend-panel > p { color: var(--muted-foreground); font-size: 12px; line-height: 1.5; }
 .snapshot-trend-panel .snapshot-trend-legend { justify-content: flex-start; flex-wrap: wrap; gap: 8px 16px; margin: 0; }
 .snapshot-trend-plot { width: 100%; height: 260px; min-width: 0; }
-.snapshot-trend-picker { display: grid; grid-template-columns: max-content minmax(0, 14rem); align-items: center; gap: 12px; color: var(--muted-foreground); font-size: 12px; }
+.snapshot-trend-picker { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 12px; color: var(--muted-foreground); font-size: 12px; }
 .snapshot-trend-picker > span { white-space: nowrap; }
-.snapshot-trend-picker [role="combobox"] { width: 100%; min-width: 0; }
+.snapshot-time-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.snapshot-time-picker [role="combobox"] { width: 7rem; min-width: 0; }
+.snapshot-time-date { color: var(--foreground); }
+.snapshot-time-clear { border-radius: var(--radius); padding: 4px; color: var(--muted-foreground); }
+.snapshot-time-clear:hover { color: var(--foreground); background: var(--accent); }
+.snapshot-time-clear:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .snapshot-trend-panel > .board-no-data { display: grid; align-items: center; min-height: 260px; text-align: center; }
