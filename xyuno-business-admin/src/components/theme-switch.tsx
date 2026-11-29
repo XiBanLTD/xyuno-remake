@@ -36,6 +36,13 @@ export function ThemeSwitch() {
             className={cn('ms-auto', theme !== 'dark' && 'hidden')}
           />
         </DropdownMenuItem>
+        <DropdownMenuItem onClick={() => setTheme('charcoal')}>
+          炭灰
+          <Check
+            size={14}
+            className={cn('ms-auto', theme !== 'charcoal' && 'hidden')}
+          />
+        </DropdownMenuItem>
         <DropdownMenuItem onClick={() => setTheme('system')}>
           跟随系统
           <Check

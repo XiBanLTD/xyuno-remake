@@ -1,13 +1,13 @@
 import { type SVGProps } from 'react'
 import { cn } from '@/lib/utils'
 
-type ThemePreviewProps = SVGProps<SVGSVGElement> & { theme: 'light' | 'dark' }
+type ThemePreviewProps = SVGProps<SVGSVGElement> & { theme: 'light' | 'dark' | 'charcoal' }
 
 export function ThemePreview({ theme, className, ...props }: ThemePreviewProps) {
   return (
     <svg
       data-name={`icon-theme-${theme}`}
-      className={cn(theme === 'light' ? 'theme-preview-light' : 'theme-preview-dark', className)}
+      className={cn(`theme-preview-${theme}`, className)}
       xmlns='http://www.w3.org/2000/svg'
       viewBox='0 0 79.86 51.14'
       {...props}

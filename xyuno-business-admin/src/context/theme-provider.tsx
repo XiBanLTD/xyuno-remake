@@ -1,8 +1,8 @@
 import { createContext, useContext, useLayoutEffect, useState, useSyncExternalStore } from 'react'
 import { getCookie, setCookie, removeCookie } from '@/lib/cookies'
 
-type Theme = 'dark' | 'light' | 'system'
-type ResolvedTheme = Exclude<Theme, 'system'>
+type Theme = 'dark' | 'light' | 'system' | 'charcoal'
+type ResolvedTheme = 'light' | 'dark'
 
 const DEFAULT_THEME = 'dark'
 const THEME_COOKIE_NAME = 'vite-ui-theme'
@@ -53,15 +53,16 @@ export function ThemeProvider({
   )
 
   const systemIsDark = useSyncExternalStore(subscribeToSystemTheme, isSystemDark)
-  const resolvedTheme = theme === 'system' ? (systemIsDark ? 'dark' : 'light') : theme
+  const resolvedTheme = theme === 'system' ? (systemIsDark ? 'dark' : 'light') : theme === 'charcoal' ? 'dark' : theme
 
   useLayoutEffect(() => {
     const root = document.documentElement
     root.classList.toggle('dark', resolvedTheme === 'dark')
     root.classList.toggle('light', resolvedTheme === 'light')
+    root.classList.toggle('charcoal', theme === 'charcoal')
     const browserColor = getComputedStyle(root).getPropertyValue('--background').trim()
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', browserColor)
-  }, [resolvedTheme])
+  }, [resolvedTheme, theme])
 
   const setTheme = (theme: Theme) => {
     setCookie(storageKey, theme, THEME_COOKIE_MAX_AGE)

@@ -9,6 +9,7 @@ import { IconLayoutFull } from '@/assets/custom/icon-layout-full'
 import { IconSidebarFloating } from '@/assets/custom/icon-sidebar-floating'
 import { IconSidebarInset } from '@/assets/custom/icon-sidebar-inset'
 import { IconSidebarSidebar } from '@/assets/custom/icon-sidebar-sidebar'
+import { ThemePreview } from '@/assets/custom/theme-preview'
 import { IconThemeDark } from '@/assets/custom/icon-theme-dark'
 import { IconThemeLight } from '@/assets/custom/icon-theme-light'
 import { IconThemeSystem } from '@/assets/custom/icon-theme-system'
@@ -183,8 +184,8 @@ function ThemeConfig() {
       <Radio
         value={theme}
         onValueChange={setTheme}
-        className='grid w-full max-w-md grid-cols-3 gap-4'
-        aria-label='Select theme preference'
+        className='grid w-full max-w-md grid-cols-2 gap-4 sm:grid-cols-4'
+        aria-label='界面主题'
         aria-describedby='theme-description'
       >
         {[
@@ -203,12 +204,17 @@ function ThemeConfig() {
             label: '深色',
             icon: IconThemeDark,
           },
+          {
+            value: 'charcoal',
+            label: '炭灰',
+            icon: (props: SVGProps<SVGSVGElement>) => <ThemePreview theme='charcoal' {...props} />,
+          },
         ].map((item) => (
           <RadioGroupItem key={item.value} item={item} isTheme />
         ))}
       </Radio>
       <div id='theme-description' className='sr-only'>
-        Choose between system preference, light mode, or dark mode
+        选择跟随系统、浅色、深色或炭灰主题，立即生效并保存在当前浏览器。
       </div>
     </div>
   )
