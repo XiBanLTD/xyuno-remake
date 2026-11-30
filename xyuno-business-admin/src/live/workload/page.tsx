@@ -84,7 +84,7 @@ const zoomSteps = [1, 1.5, 2, 3, 4];
 const rem = 16, minDay = 3.5 * rem, personWidth = 11 * rem, summaryWidths = [4, 3, 3, 4.5].map(w => w * rem);
 const summaryWidth = summaryWidths.reduce((a, b) => a + b, 0);
 const summaryEnd = summaryWidths.map((_, i) => summaryWidths.slice(i + 1).reduce((a, b) => a + b, 0));
-function useDragScroll() {
+function useDragScroll(dayWidth: (width: number) => number, pan: (days: number) => void) {
   const ref = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; left: number; id: number; moved: boolean } | null>(null);
   const suppress = useRef(false);
@@ -108,7 +108,8 @@ function useDragScroll() {
   }, [measure]);
   const scrollable = view.left || view.right;
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (!scrollable || e.pointerType !== "mouse" || e.button !== 0 || !ref.current) return;
+    if (e.pointerType !== "mouse" || e.button !== 0 || !ref.current) return;
+    suppress.current = false;
     drag.current = { x: e.clientX, left: ref.current.scrollLeft, id: e.pointerId, moved: false };
   };
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
@@ -117,13 +118,18 @@ function useDragScroll() {
     const dx = e.clientX - d.x;
     if (!d.moved && Math.abs(dx) < 5) return;
     if (!d.moved) { d.moved = true; el.setPointerCapture(e.pointerId); setDragging(true); }
-    el.scrollLeft = d.left - dx;
+    if (scrollable) el.scrollLeft = d.left - dx;
   };
   const onPointerUp = (e: PointerEvent<HTMLDivElement>) => {
     const d = drag.current;
     if (!d || d.id !== e.pointerId) return;
     // A drag ends with a click on whatever row is under the pointer; swallow it so panning does not open the drawer.
     suppress.current = d.moved;
+    if (d.moved && !scrollable && e.type !== "pointercancel") {
+      const days = Math.round((d.x - e.clientX) / dayWidth(ref.current!.clientWidth));
+      if (days) pan(days);
+    }
+    if (ref.current?.hasPointerCapture(e.pointerId)) ref.current.releasePointerCapture(e.pointerId);
     drag.current = null; setDragging(false);
   };
   const onClickCapture = (e: MouseEvent) => { if (suppress.current) { e.preventDefault(); e.stopPropagation(); suppress.current = false; } };
@@ -140,13 +146,14 @@ function EdgeButton({ side, onClick }: { side: "left" | "right"; onClick: () => 
       {left ? <ChevronLeft className="size-4" /> : <ChevronRight className="size-4" />}</button>
   </div>;
 }
-function MatrixTable({ days, people, metric, sort, onSort, members, open, selected, zoom, setZoom }: {
+function MatrixTable({ days, people, metric, sort, onSort, members, open, selected, zoom, setZoom, pan }: {
   days: Workload["days"]; people: Person[]; metric: Metric; sort: { key: SortKey; direction: 1 | -1 }; onSort: (key: SortKey) => void;
   label: (id: string) => string; members: Map<string, Member>; open: (id: string) => void; selected: string;
-  zoom: number; setZoom: (update: (z: number) => number) => void;
+  zoom: number; setZoom: (update: (z: number) => number) => void; pan: (days: number) => void;
 }) {
   const today = shanghaiToday();
-  const { ref, dragging, view, scrollable, measure, handlers } = useDragScroll();
+  const { ref, dragging, view, scrollable, measure, handlers } = useDragScroll(
+    width => Math.max(minDay, (width - personWidth - summaryWidth) / days.length) * zoomSteps[zoom], pan);
   const fit = view.width ? (view.width - personWidth - summaryWidth) / days.length : minDay;
   const dayWidth = Math.max(minDay, fit) * zoomSteps[zoom];
   const tableWidth = personWidth + days.length * dayWidth + summaryWidth;
@@ -189,9 +196,9 @@ function MatrixTable({ days, people, metric, sort, onSort, members, open, select
   return <div><div className="relative">
     {view.left && <EdgeButton side="left" onClick={() => step(-1)} />}
     {view.right && <EdgeButton side="right" onClick={() => step(1)} />}
-    <div ref={ref} {...handlers} tabIndex={scrollable ? 0 : undefined} aria-label={scrollable ? "工作量表格，可左右滚动查看其他日期" : undefined}
-      onKeyDown={e => { if (e.target === e.currentTarget && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); ref.current?.scrollBy({ left: (e.key === "ArrowLeft" ? -1 : 1) * dayWidth, behavior: "smooth" }); } }}
-      className={cn("overflow-x-auto rounded-lg border-y overscroll-x-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary", scrollable && "select-none", dragging ? "cursor-grabbing" : scrollable && "cursor-grab")}>
+    <div ref={ref} {...handlers} tabIndex={0} aria-label="工作量表格，可左右拖动查看其他日期"
+      onKeyDown={e => { if (e.target === e.currentTarget && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); if (scrollable) ref.current?.scrollBy({ left: (e.key === "ArrowLeft" ? -1 : 1) * dayWidth, behavior: "smooth" }); else pan(e.key === "ArrowLeft" ? -1 : 1); } }}
+      className={cn("overflow-x-auto rounded-lg border-y overscroll-x-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary", "select-none", dragging ? "cursor-grabbing" : "cursor-grab")}>
     <table className="table-fixed border-separate border-spacing-0 text-sm" style={{ width: tableWidth }}>
       <caption className="sr-only">人员 × 日期工作量，{metric === "active" ? "活跃时长（估算）" : "处理量"}</caption>
       <colgroup><col style={{ width: personWidth }} />{days.map(d => <col key={d.day} style={{ width: dayWidth }} />)}
@@ -241,11 +248,11 @@ function MatrixTable({ days, people, metric, sort, onSort, members, open, select
         <td style={pinEnd(3)} className="sticky z-10 bg-muted px-1 text-center tabular-nums">{formatDuration(durations.length ? durations[Math.floor(durations.length / 2)] : null)}</td>
       </tr></tfoot>
     </table></div></div>
-    {scrollable && <p className="border-t px-3 py-1.5 text-xs text-muted-foreground">按住拖动、横向滑动或用 ← → 键查看其他日期，Ctrl/⌘ + 滚轮缩放。</p>}
+    <p className="border-t px-3 py-1.5 text-xs text-muted-foreground">{scrollable ? "按住拖动、横向滑动或用 ← → 键查看其他日期" : "左右拖动或用 ← → 键按天移动日期范围"}，Ctrl/⌘ + 滚轮缩放。</p>
   </div>;
 }
 function ZoomControl({ zoom, setZoom }: { zoom: number; setZoom: (update: (z: number) => number) => void }) {
-  return <div role="group" aria-label="日期列缩放" title="放大后可按住拖动或横向滚动查看日期" className="hidden items-center rounded-md border p-0.5 md:inline-flex">
+  return <div role="group" aria-label="日期列缩放" title="拖动查看日期，放大后可横向滚动" className="hidden items-center rounded-md border p-0.5 md:inline-flex">
     <Button size="icon" variant="ghost" className="size-7" aria-label="缩小日期列" disabled={zoom === 0} onClick={() => setZoom(z => z - 1)}><ZoomOut /></Button>
     <Button size="sm" variant="ghost" className="h-7 min-w-12 px-1.5 tabular-nums" aria-label="重置日期列缩放" disabled={zoom === 0} onClick={() => setZoom(() => 0)}>
       {zoomSteps[zoom] * 100}%</Button>
@@ -294,6 +301,10 @@ export function WorkloadPage() {
     return () => { toast.dismiss(directoryNotice); };
   }, [directory.failed, directory.retry]);
   const range = (next: { from: string; to: string }) => patch({ from: next.from, to: next.to, record: undefined });
+  const pan = (days: number) => {
+    const nextTo = addDays(to, days) > today ? today : addDays(to, days);
+    if (nextTo !== to) range({ from: addDays(nextTo, -(span - 1)), to: nextTo });
+  };
   const onSort = (key: SortKey) => patch({ sort: key + ":" + (sort.key === key && sort.direction === -1 ? "asc" : "desc") });
   const refresh = () => { current.refresh(); previous.refresh(); };
   const loading = current.loading || previous.loading;
@@ -334,7 +345,7 @@ export function WorkloadPage() {
         : !people.length ? <ListEmpty title="没有符合搜索的人员" />
         : <>
           <div className="hidden md:block"><MatrixTable days={data.days} people={people} metric={metric} sort={sort} onSort={onSort}
-            label={directory.label} members={directory.known} open={open} selected={selected} zoom={zoom} setZoom={setZoom} /></div>
+            label={directory.label} members={directory.known} open={open} selected={selected} zoom={zoom} setZoom={setZoom} pan={pan} /></div>
           <div className="p-3 md:hidden"><PeopleCards people={people} members={directory.known} open={open} /></div>
         </>}
       <p className="border-t px-3 py-2 text-xs text-muted-foreground">统计范围：审核、创作者、举报、客服、额度发放工单的操作记录；客服逐条回复、活动、提现与结算不在其中。日界线为北京时间。</p>

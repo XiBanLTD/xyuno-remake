@@ -117,3 +117,39 @@ test("empty ranges explain that nobody has records or configured reviewers", asy
   await render();
   expect(host.textContent).toContain("该范围内没有处理记录");
 });
+
+test("dragging an unzoomed table shifts the range by days without opening a person", async () => {
+  await render();
+  const table = host.querySelector('[aria-label="工作量表格，可左右拖动查看其他日期"]')!;
+  const pointer = (type: string, x: number) => act(async () => {
+    const event = new MouseEvent(type, { bubbles: true, clientX: x, button: 0 });
+    Object.defineProperties(event, { pointerType: { value: "mouse" }, pointerId: { value: 1 } });
+    table.dispatchEvent(event);
+  });
+  await pointer("pointerdown", 100);
+  await pointer("pointermove", 212);
+  await pointer("pointerup", 212);
+  expect(state.patch).toHaveBeenLastCalledWith({ from: "2026-11-17", to: "2026-11-19", record: undefined });
+  await act(async () => (host.querySelector("tbody tr") as HTMLElement).click());
+  expect(state.patch).toHaveBeenCalledTimes(1);
+  // A cancelled gesture does not navigate.
+  state.patch.mockClear();
+  await pointer("pointerdown", 100);
+  await pointer("pointermove", 212);
+  await pointer("pointercancel", 212);
+  expect(state.patch).not.toHaveBeenCalled();
+});
+
+test("default range stays at seven days and keyboard panning stops at today", async () => {
+  state.query = {};
+  await render();
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai" }).format(new Date());
+  const from = new Date(today + "T00:00:00Z"); from.setUTCDate(from.getUTCDate() - 6);
+  expect(calls.some(url => url.includes("from=" + from.toISOString().slice(0, 10)) && url.includes("to=" + today))).toBe(true);
+  const table = host.querySelector('[aria-label="工作量表格，可左右拖动查看其他日期"]')!;
+  await act(async () => table.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })));
+  expect(state.patch).not.toHaveBeenCalled();
+  await act(async () => table.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })));
+  expect(state.patch).toHaveBeenCalledTimes(1);
+  expect(state.patch.mock.calls[0][0].to).toBe(new Date(new Date(today + "T00:00:00Z").getTime() - 86400000).toISOString().slice(0, 10));
+});
