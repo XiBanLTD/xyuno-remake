@@ -1,3 +1,4 @@
+import type { TaxonomyTerm } from '../../business/ports/taxonomy.js';
 // Bind unvalidated legacy inputs and pre-serialized JSON without a column encoder.
 // Keep undefined as PostgreSQL NULL; typed values below are validated primitives only.
 import * as tables from '../schema/tables.js';
@@ -36,16 +37,20 @@ export class PgLibraryRepository implements M.LibraryRepository {
         accountId: string,
         kind: string,
         youth: boolean
-    ]) {
+    ], terms: TaxonomyTerm[] = []) {
+        const mapping = terms.filter(term => term.kind === 'tag').flatMap(term => [...new Set([term.scope, ...(term.scope_history ?? [])])].flatMap(scope => [term.id, term.name, ...term.aliases].map(value => ({ value, id: term.id, name: term.name, scope }))));
         return this.run<{
             tag: string;
             count: number;
-        }>(statement(`SELECT t.value AS tag,count(DISTINCT p.id)::integer AS count
+        }> (statement(`SELECT COALESCE(m.name,t.value) AS tag,count(DISTINCT p.id)::integer AS count
       FROM shared_works p JOIN accounts a ON a.id=p.account_id
       CROSS JOIN LATERAL jsonb_array_elements_text(CASE WHEN jsonb_typeof(p.catalog_card->'tags')='array' THEN p.catalog_card->'tags' ELSE '[]'::jsonb END) t(value)
+      LEFT JOIN LATERAL (SELECT names.name FROM jsonb_to_recordset($4::jsonb) names(value text,id text,name text,scope text)
+        WHERE lower(btrim(names.value))=lower(btrim(t.value)) AND (names.scope='all' OR names.scope=p.kind)
+        AND (NOT p.content ? 'tag_ids' OR p.content->'tag_ids' ? names.id) LIMIT 1) m ON true
       WHERE ${catalogVisibility(3)} AND ($2='' OR p.kind=$2)
       AND length(btrim(t.value))>0
-      GROUP BY t.value ORDER BY count DESC,t.value COLLATE "C" LIMIT 7`, values));
+      GROUP BY COALESCE(m.name,t.value) ORDER BY count DESC,COALESCE(m.name,t.value) COLLATE "C" LIMIT 7`, [...values,JSON.stringify(mapping)]));
     }
     catalogStatus(values: [
         accountId: string,
@@ -53,7 +58,7 @@ export class PgLibraryRepository implements M.LibraryRepository {
         youth: boolean
     ], stats: boolean) {
         return this.run<M.LibraryCard>(statement(`
-      SELECT p.id,p.account_id AS author_id,p.kind,p.name,p.catalog_card AS content,p.revision,p.updated_at,p.published_at,
+      SELECT p.id,p.account_id AS author_id,p.kind,p.name,(p.catalog_card || jsonb_strip_nulls(jsonb_build_object('category_ids',p.content->'category_ids','tag_ids',p.content->'tag_ids'))) AS content,p.revision,p.updated_at,p.published_at,
         COALESCE(p.author_name,a.display->>'name') AS author_name${stats ? `,
         COALESCE(pw.multiplier_bps,10000)::integer AS push_multiplier_bps,
         ${publicationHeatSql("(SELECT sum(l.like_count) FROM product_likes l WHERE l.target_type='publication' AND l.target_id=p.id)")} AS heat` : ''}
@@ -252,12 +257,12 @@ export class PgLibraryRepository implements M.LibraryRepository {
         offset: number,
         selected: string[],
         tags: string[]
-    ], sort: string, view: string) {
+    ], sort: string, view: string, taxonomy?: M.TaxonomyCatalogFilter[]) {
         // discovery score; expired or absent weights fall back to 1.0x. Keep the
         // complete formula in SQL so pagination and the client use one ranking:
         // ((cumulative likes + counted reads) * 100 + seed) * multiplier.
         const heat = publicationHeatSql("(SELECT sum(l.like_count) FROM product_likes l WHERE l.target_type='publication' AND l.target_id=p.id)");
-        return this.run<M.LibraryCard>(statement(`SELECT p.id,p.account_id AS author_id,p.kind,p.name,${view === 'card' ? 'p.catalog_card' : 'p.content'} AS content,p.revision,p.updated_at,p.published_at,p.age_rating,COALESCE(p.author_name,a.display->>'name') AS author_name,
+        return this.run<M.LibraryCard>(statement(`SELECT p.id,p.account_id AS author_id,p.kind,p.name,${view === 'card' ? "(p.catalog_card || jsonb_strip_nulls(jsonb_build_object('category_ids',p.content->'category_ids','tag_ids',p.content->'tag_ids')))" : 'p.content'} AS content,p.revision,p.updated_at,p.published_at,p.age_rating,COALESCE(p.author_name,a.display->>'name') AS author_name,
       p.read_count::double precision AS read_count,p.heat_seed,COALESCE(pw.multiplier_bps,10000)::integer AS push_multiplier_bps,${heat} AS heat,
       (SELECT COALESCE(sum(l.like_count),0)::integer FROM product_likes l WHERE l.target_type='publication' AND l.target_id=p.id) AS like_count,
       COALESCE((SELECT l.like_count FROM product_likes l WHERE l.account_id=$1 AND l.target_type='publication' AND l.target_id=p.id),0) AS own_like_count,
@@ -272,7 +277,19 @@ export class PgLibraryRepository implements M.LibraryRepository {
       AND (cardinality($10::text[])=0 OR ((COALESCE(p.catalog_card->'categories','[]') || COALESCE(p.catalog_card->'tags','[]') ||
         jsonb_build_array(CASE COALESCE(p.catalog_card->>'cardType','single') WHEN 'single' THEN '单人卡' WHEN 'multi' THEN '多人卡' WHEN 'tool' THEN '工具卡' WHEN 'simulator' THEN '模拟器' ELSE '故事卡' END)) ?& $10::text[]))
       AND (cardinality($11::text[])=0 OR (COALESCE(p.catalog_card->'tags','[]') ?& $11::text[]))
-      ORDER BY ${sort === 'recommend' ? 'heat DESC,' : sort === 'popular' ? 'like_count DESC,' : ''} ${sort === 'published' ? 'COALESCE(p.published_at,p.created_at)' : 'p.updated_at'} DESC,p.id LIMIT $8 OFFSET $9`, values));
+      AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements($12::jsonb) criterion WHERE NOT EXISTS(
+        SELECT 1 FROM (VALUES ('category','categories','category_ids'),('tag','tags','tag_ids')) fields(kind,names,refs)
+        WHERE (criterion->>'type'=fields.kind OR criterion->>'type'='world') AND (
+          EXISTS(SELECT 1 FROM jsonb_array_elements_text(COALESCE(p.catalog_card->fields.names,'[]')) saved(value)
+            WHERE lower(btrim(saved.value))=lower(btrim(criterion->>'input')))
+          OR EXISTS(SELECT 1 FROM jsonb_array_elements(criterion->'terms') term
+            WHERE ((term->'scopes') ? 'all' OR (term->'scopes') ? p.kind) AND (
+              COALESCE(p.content->fields.refs,'[]') ? (term->>'id')
+              OR (NOT p.content ? fields.refs AND EXISTS(
+                SELECT 1 FROM jsonb_array_elements_text(COALESCE(p.catalog_card->fields.names,'[]')) saved(value),
+                  jsonb_array_elements_text(term->'values') choice(value)
+                WHERE lower(btrim(saved.value))=lower(btrim(choice.value)))))))))
+      ORDER BY ${sort === 'recommend' ? 'heat DESC,' : sort === 'popular' ? 'like_count DESC,' : ''} ${sort === 'published' ? 'COALESCE(p.published_at,p.created_at)' : 'p.updated_at'} DESC,p.id LIMIT $8 OFFSET $9`, [...values,JSON.stringify(taxonomy ?? [])]));
     }
     likedWorks(values: [
         accountId: string,

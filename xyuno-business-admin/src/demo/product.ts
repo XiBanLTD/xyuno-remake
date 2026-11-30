@@ -1,3 +1,4 @@
+import {demoTaxonomy} from './taxonomy'
 import {object,type Row} from '../live/api'
 import {demoAccountsProduct, demoCustomerSk, validateDemoToken} from './accounts'
 import {creditReceipt,demoWorkflowsProduct} from './workflows'
@@ -42,7 +43,7 @@ export async function demoProductRequest(token:string,path:string,method:string,
         return structuredClone(earlier.result as Row)
       }
     }
-    const result=await demoAccountsProduct(ctx)??await demoWorkflowsProduct(ctx)??await demoOverviewProduct(ctx)??demoCommerce(ctx)
+    const result=demoTaxonomy(ctx)??await demoAccountsProduct(ctx)??await demoWorkflowsProduct(ctx)??await demoOverviewProduct(ctx)??demoCommerce(ctx)
     if(result===undefined)throw new DemoFailure('此操作尚未接入本机演示数据。',404,'demo_not_available')
     if(fingerprint)history.push({actor:actor.id,key:operationKey,fingerprint,result:structuredClone(result)})
     persistDemo(db)

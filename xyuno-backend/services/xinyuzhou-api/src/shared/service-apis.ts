@@ -110,6 +110,10 @@ const toClient: Group = [
     ]],
 ];
 const toBusiness: Group = [
+    ['作品词库', [
+        ['taxonomy.snapshot', '读取作品词库身份与历史别名（内部）', ['GET'], '/internal/v1/taxonomy/snapshot'],
+        ['taxonomy.read', '读取创作与发现作品词库', ['GET'], '/internal/v1/taxonomy'],
+    ]],
     ['案卷与审核', [
         ['case.events', '上报案卷事件', ['POST'], '/internal/v1/case-events'],
         ['case.results', '查询案卷审核结果', ['GET'], '/internal/v1/case-results/:domain/:case_id'],

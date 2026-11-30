@@ -1,3 +1,4 @@
+import type { TaxonomyTerm } from '../business/ports/taxonomy.js';
 import type { PoolClient } from 'pg';
 import type { Database } from '../data/database.js';
 import type { ProductAccount, ProductSafety, EnforceOptions } from '../business/ports/product-core.js';
@@ -32,12 +33,14 @@ type BoundMixins = {
 export interface ProductService extends BoundMixins {
 }
 export interface ProductOptions {
+    taxonomySnapshot?: () => Promise<TaxonomyTerm[]>;
     background?: boolean;
     billing?: BillingService | null;
     works?: WorksFacade | null;
     sandboxPayments?: boolean;
 }
 export class ProductService {
+    readonly taxonomySnapshot?: () => Promise<TaxonomyTerm[]>;
     readonly db: Database;
     readonly billing: BillingService | null;
     readonly works: WorksFacade | null;
@@ -48,8 +51,9 @@ export class ProductService {
     private sampling: Promise<unknown> = Promise.resolve();
     readonly routes: ProductRoute[];
     private readonly controller: ProductController;
-    constructor(db: Database, { billing = null, works = null, sandboxPayments = true, background = true }: ProductOptions = {}) {
+    constructor(db: Database, { billing = null, works = null, sandboxPayments = true, background = true, taxonomySnapshot }: ProductOptions = {}) {
         this.db = db;
+        this.taxonomySnapshot = taxonomySnapshot;
         this.billing = billing;
         this.works = works;
         this.sandboxPayments = sandboxPayments;

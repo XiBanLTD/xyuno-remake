@@ -1,3 +1,4 @@
+import { taxonomyQuery } from './taxonomy.js';
 import { clientAddress } from './auth/client-address.js';
 import { publicLegal } from './legal.js';
 import { defaultWebappLegalVersion } from '../business/legal/service.js';
@@ -96,6 +97,7 @@ export interface ApiDependencies {
         get(account: ApplicationAccount, id: string): Promise<unknown>;
     };
     announcements(account: ApplicationAccount, id: string | undefined, query: URLSearchParams): Promise<unknown>;
+    taxonomy?(query: URLSearchParams): Promise<unknown>;
     generationInbox(accountId:string,query:ProductQuery):Promise<unknown>;
     exportAccount(id: string): Promise<unknown>;
     conversationExtraRoute(input: DomainRequest): Promise<unknown>;
@@ -111,7 +113,7 @@ export interface ApiDependencies {
 }
 // A local password identity owns its business workspace, but has no gateway resource grant.
 const localClientReads = new Set([
-    '/api/v1/me/generated-results', '/api/v1/me', '/api/v1/capabilities', '/api/v1/works', '/api/v1/personas', '/api/v1/conversations',
+    '/api/v1/taxonomy', '/api/v1/me/generated-results', '/api/v1/me', '/api/v1/capabilities', '/api/v1/works', '/api/v1/personas', '/api/v1/conversations',
     '/api/v1/catalog/works', '/api/v1/catalog/works/status', '/api/v1/catalog/tags', '/api/v1/library/collections',
     '/api/v1/social/relations', '/api/v1/social/threads', '/api/v1/social/inbox',
 ]);
@@ -271,6 +273,12 @@ export function createApiRouter(dependencies: ApiDependencies, dispatchAdmin = c
         // ProductService enforces account status inside the mutation for new writes.
         if (!product.enforcesRequestAccess(req.method!, url.pathname))
             await product.enforce(account, { kind: url.pathname.startsWith('/api/v1/support/') ? 'support' : 'read' });
+        if (url.pathname === '/api/v1/taxonomy') {
+            requireValue(req.method === 'GET', 'method_not_allowed', '不支持此请求方法。', 405);
+            taxonomyQuery(url.searchParams, true);
+            requireValue(dependencies.taxonomy, 'taxonomy_unavailable', '词库服务暂不可用。', 503);
+            return dependencies.taxonomy(url.searchParams);
+        }
         const announcement = /^\/api\/v1\/announcements(?:\/([^/]+))?$/.exec(url.pathname);
         if (announcement) {
             requireValue(req.method === 'GET', 'method_not_allowed', '不支持此请求方法。', 405);

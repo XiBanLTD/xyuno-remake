@@ -15,6 +15,7 @@ import {
 } from "@tanstack/react-router";
 import { Shell } from "./shell";
 import { OperationsPage } from "@/live/pages";
+import { TaxonomyPage } from "@/live/taxonomy-page";
 import { PromptsPage } from "@/live/prompts/page";
 import { PromptRecordsPage } from "@/live/prompts/records";
 import { InvitePolicyPage } from "@/live/invite-policy-page";
@@ -136,6 +137,7 @@ const moduleRoute = createRoute({
 function ModulePage() {
   const { module: id } = useParams({ from: "/$module" });
   const search = root.useSearch();
+  if (id === "work-categories" || id === "recommended-tags") return <TaxonomyPage key={id} kind={id === "work-categories" ? "category" : "tag"} />;
   if (id === "prompts") return <PromptsPage />;
   if (id === "prompt-exports" || id === "prompt-sends") return <PromptRecordsPage key={id} kind={id === "prompt-exports" ? "export" : "send"} />;
   if (id === "service-connections") return <BusinessCommunication />;

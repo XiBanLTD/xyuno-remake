@@ -1,3 +1,4 @@
+import type { TaxonomyTerm } from '../business/ports/taxonomy.js';
 import type { PoolClient } from 'pg';
 import type { Database } from '../data/database.js';
 import { PgLibraryRepository } from '../data/repositories/product-library.js';
@@ -9,6 +10,7 @@ import { legacyAsync } from '../api/failures.js';
 import { ruleAsync } from '../api/conversations/legacy-errors.js';
 type Connection = Database | PoolClient;
 interface LegacyLibraryHost {
+    taxonomySnapshot?: () => Promise<TaxonomyTerm[]>;
     enforce(account: LibraryAccount, options: Parameters<LibraryDependencies['product']['enforce']>[1] & {
         client: Connection;
     }): ReturnType<LibraryDependencies['product']['enforce']>;
@@ -35,6 +37,7 @@ interface LegacyLibraryContext {
 function context(value: LegacyLibraryContext): LibraryContext { return { ...value, query: value.query ? libraryQuery(value.query) : undefined }; }
 function scope(host: LegacyLibraryHost, client: Connection, original?: LegacyLibraryContext): LibraryScope {
     return {
+        taxonomySnapshot: host.taxonomySnapshot,
         library: new PgLibraryRepository(client), featured: new PgFeaturedRepository(client),
         product: { enforce: (account, options) => ruleAsync(() => host.enforce(account, { ...options, client })), publication: (...args) => ruleAsync(() => host.publication(client, ...args)), event: (...args) => ruleAsync(() => host.event(client, ...args)), account: (...args) => ruleAsync(() => host.account(client, ...args)), blocked: (...args) => ruleAsync(() => host.blocked(client, ...args)) },
         works: { publicGet: (...args) => ruleAsync(() => host.works.publicGet(client, ...args)) },

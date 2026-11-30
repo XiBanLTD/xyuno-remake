@@ -47,3 +47,5 @@ layout-dashboard, bar-chart, file-check, book-open, fountain-pen, flag, user-cir
 工具本次仍未返回独立许可证文本，保留来源及元数据，不代其声明其他许可证。
 
 2026-11-29：总览在线指标标题使用 IconMCP 的 activity（charts / charts-data）和 trending-up（charts / charts-charts）。按在线采样和峰值趋势语义调用 search_icons，再用 get_icon 获取 18 px outline、1.5 px 笔画、currentColor 的 SVG，保存为 activity.svg 与 trending-up.svg。工具未附独立许可证文本，保留 IconMCP 来源，不代其声明其他许可证。
+
+2026-11-30：作品分类与推荐标签导航经 IconMCP search_icons 后 get_icon 获取 folder-tag（files）与 tag（generic），outline，currentColor，保存为本地 SVG。工具未附额外许可证文本，保留来源 https://iconmcp.com/。

@@ -1,3 +1,5 @@
+import { taxonomyValues, projectTaxonomyContent } from '../taxonomy/resolver.js';
+import type { WorkContent } from '../ports/works.js';
 import { randomUUID, createHash } from 'node:crypto';
 import { fields, text, requireValue } from '../rules.js';
 import { page } from '../pagination.js';
@@ -12,7 +14,7 @@ export class LibraryService {
     async catalogTags(c: LibraryScope, { account, query, safety }: Pick<Required<LibraryContext>, 'account' | 'query'> & Pick<LibraryContext, 'safety'>) {
         const kind = enumValue(query.kind || '', ['', 'character', 'story'], 'kind');
         safety ||= await c.product.enforce(account, { kind: 'read' });
-        const { rows } = await c.library.catalogTags([account.id, kind, safety.youth_enabled]);
+        const { rows } = await c.library.catalogTags([account.id, kind, safety.youth_enabled], await c.taxonomySnapshot?.());
         return { items: rows };
     }
     async catalogStatus(c: LibraryScope, { account, query, safety }: Pick<Required<LibraryContext>, 'account' | 'query'> & Pick<LibraryContext, 'safety'>) {
@@ -23,6 +25,9 @@ export class LibraryService {
         if (!ids.length)
             return { items: [] };
         const { rows } = await c.library.catalogStatus([account.id, ids, safety!.youth_enabled], stats);
+        const terms = await c.taxonomySnapshot?.();
+        if (terms) for (const row of rows) if (row.content && typeof row.content === 'object')
+            row.content = projectTaxonomyContent(terms, String(row.kind), row.content as WorkContent);
         // Missing ids are intentionally indistinguishable from inaccessible works.
         return { items: await withFeatured(c.featured, rows) };
     }
@@ -202,7 +207,7 @@ export class LibraryService {
     async catalogWorks(c: LibraryScope, { account, query, safety }: Pick<Required<LibraryContext>, 'account' | 'query'> & Pick<LibraryContext, 'safety'>) {
         const view = enumValue(query.view || 'full', ['full', 'card'], 'view');
         const { limit } = pagination(query), offset = nonnegative(Number(query.cursor || 0), 'cursor', 100000);
-        const q = text(query.q || '', 'q', 100), kind = query.kind || '', category = text(query.category || '', 'category', 50), tag = text(query.tag || '', 'tag', 50), author = text(query.author_id || '', 'author_id', 120);
+        const q = text(query.q || '', 'q', 100), kind = query.kind || '', category = text(query.category || '', 'category', 120), tag = text(query.tag || '', 'tag', 120), author = text(query.author_id || '', 'author_id', 120);
         enumValue(kind, ['', 'character', 'story'], 'kind');
         const sort = enumValue(query.sort || 'new', ['new', 'popular', 'recommend', 'published'], 'sort');
         safety ||= await c.product.enforce(account, { kind: 'read' });
@@ -210,29 +215,40 @@ export class LibraryService {
             orientation: ['BG', 'GB', 'GL', 'BL', '全性向', '人外', '其他'],
             preference: ['洁', '不洁', '限左', '限右', '不限左右'],
             gameplay: ['单人卡', '多人卡', '工具卡', '模拟器'],
-            world: ['近代现代', '架空历史', '幻想未来', '仙侠古风'],
         };
         const selected = Object.entries(groups).flatMap(([key, options]) => {
             const value = query[key as 'orientation' | 'preference' | 'gameplay' | 'world'];
             return value ? [enumValue(value, options, key)] : [];
         });
+        const terms = await c.taxonomySnapshot?.();
+        const filter = (type: 'category' | 'tag' | 'world', value: string) => ({
+            type, input: value,
+            terms: (terms ?? []).filter(term => term.kind === (type === 'world' ? 'category' : type) &&
+                (!kind || term.scope === 'all' || term.scope === kind || term.scope_history?.includes(kind as 'character' | 'story')) &&
+                (term.id === value || [term.name, ...term.aliases].some(name => name.trim().toLocaleLowerCase() === value.trim().toLocaleLowerCase())))
+                .map(term => ({ id: term.id, scopes: [...new Set([term.scope, ...(term.scope_history ?? [])])], values: taxonomyValues(term) })),
+        });
+        const world = query.world ? terms ? text(query.world, 'world', 120, true) : enumValue(query.world, ['近代现代', '架空历史', '幻想未来', '仙侠古风'], 'world') : '';
         const selectedTags = [...new Set(query.tags)];
         requireValue(selectedTags.length <= 20, 'invalid_tags', '最多选择20个标签。');
         for (const value of selectedTags)
-            text(value, 'tags', 50, true);
+            text(value, 'tags', 120, true);
         const rows = (await c.library.catalogWorks([
             account.id,
             q,
             kind,
-            category,
-            tag,
+            terms ? '' : category,
+            terms ? '' : tag,
             author,
             safety.youth_enabled,
             limit + 1,
             offset,
-            selected,
-            selectedTags,
-        ], sort, view)).rows;
+            terms ? selected : [...selected, ...(world ? [world] : [])],
+            terms ? [] : selectedTags,
+        ], sort, view, terms ? [...(category ? [filter('category',category)] : []), ...(world ? [filter('world',world)] : []),
+            ...[...(tag ? [tag] : []), ...selectedTags].map(value => filter('tag',value))] : undefined)).rows;
+        if (terms) for (const row of rows) if (row.content && typeof row.content === 'object')
+            row.content = projectTaxonomyContent(terms, String(row.kind), row.content as WorkContent);
         return {
             items: await withFeatured(c.featured, rows.slice(0, limit)),
             next_cursor: rows.length > limit ? String(offset + limit) : null,

@@ -1,3 +1,4 @@
+import { PgTaxonomyRepository } from '../data/taxonomy/repository.js';
 import { pathToFileURL } from 'node:url';
 import { PgPromptRepository } from '../data/prompts.js';
 import { PgModelConnectionRepository } from '../data/model-connections.js';
@@ -9,6 +10,7 @@ export async function migrateBusinessCases(connection: string) {
     const db = new Database(connection, 'public');
     try {
         await migrateCaseSchema(db);
+        await new PgTaxonomyRepository(db).initialize();
         await new PgPromptRepository(db).initialize();
         await new PgModelConnectionRepository(db).initialize();
         await new PgModelCallerRepository(db).initialize();

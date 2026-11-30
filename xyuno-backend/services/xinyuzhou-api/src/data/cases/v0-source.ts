@@ -1,3 +1,4 @@
+import { PgTaxonomyRepository } from '../taxonomy/repository.js';
 import type { Database } from '../database.js';
 import { assertCaseSchema, migrateCaseSchema } from './migrations.js';
 /** The provisioned archive is permanently bound to one old deployment. */
@@ -10,6 +11,7 @@ export async function initializeV0Archive(db:Database,identity:{targetId:string;
         const {rows:[stored]}=await client.query('SELECT target_id,origin,management FROM business_archive.source_identity');
         if(stored.target_id!==identity.targetId||stored.origin!==identity.origin||stored.management!==identity.management) throw Error('v0 archive target identity mismatch');
     });
+    await new PgTaxonomyRepository(db).initialize();
 }
 
 /** Runtime checks identity without DDL or first-run source rebinding. */

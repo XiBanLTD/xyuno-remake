@@ -1,3 +1,4 @@
+import type { TaxonomySnapshotReader } from '../business/taxonomy/resolver.js';
 import type { PoolClient } from 'pg';
 import type { Database } from '../data/database.js';
 import { PgWorksRepository } from '../data/repositories/works.js';
@@ -17,7 +18,7 @@ interface LegacyProduct {
 // The use case itself never receives a database client.
 export class WorksFacade {
     product?: LegacyProduct;
-    constructor(readonly db: Database, readonly assets: AssetsService) { }
+    constructor(readonly db: Database, readonly assets: AssetsService, readonly taxonomy?: TaxonomySnapshotReader) { }
     scope(connection: Database | PoolClient = this.db): WorkScope {
         return { works: new PgWorksRepository(connection), assets: {
                 privateAccess: (account, id) => this.assets.privateAccess(connection, account, id),
@@ -30,22 +31,22 @@ export class WorksFacade {
                     enforce: (account, options) => this.product!.enforce(account, { ...options, client: connection }),
                 } } : {}) };
     }
-    preview(account: WorkAccount, body: unknown, id?: string) { return legacyAsync(() => new WorksService(this.scope()).preview(account, body, id)); }
+    preview(account: WorkAccount, body: unknown, id?: string) { return legacyAsync(() => new WorksService(this.scope(), this.taxonomy).preview(account, body, id)); }
     list(account: WorkAccount, page: {
         limit: number;
         cursor: string;
-    }, kind: string | null, connection: Database | PoolClient = this.db) { return legacyAsync(() => { const scope = this.scope(connection); return new WorksService(scope).list(account, page, kind, scope); }); }
+    }, kind: string | null, connection: Database | PoolClient = this.db) { return legacyAsync(() => { const scope = this.scope(connection); return new WorksService(scope, this.taxonomy).list(account, page, kind, scope); }); }
     discovery(account: WorkAccount, page: {
         limit: number;
         cursor: string;
-    }, query = '', connection: Database | PoolClient = this.db) { return legacyAsync(() => { const scope = this.scope(connection); return new WorksService(scope).discovery(account, page, query, scope); }); }
-    create(connection: Database | PoolClient, account: WorkAccount, body: unknown) { return legacyAsync(() => { const scope = this.scope(connection); return new WorksService(scope).create(scope, account, body); }); }
-    update(connection: Database | PoolClient, account: WorkAccount, id: string, body: unknown) { return legacyAsync(() => { const scope = this.scope(connection); return new WorksService(scope).update(scope, account, id, body); }); }
-    remove(connection: Database | PoolClient, account: WorkAccount, id: string, body: unknown) { return legacyAsync(() => { const scope = this.scope(connection); return new WorksService(scope).remove(scope, account, id, body); }); }
-    snapshot(connection: Database | PoolClient, account: WorkAccount, id: string) { return legacyAsync(() => { const scope = this.scope(connection); return new WorksService(scope).snapshot(scope, account, id); }); }
-    publish(connection: Database | PoolClient, account: WorkAccount, body: unknown) { return legacyAsync(() => { const scope = this.scope(connection); return new WorksService(scope).publish(scope, account, body); }); }
-    publicationAuthorName(connection: Database | PoolClient, account: WorkAccount, id: string) { return legacyAsync(() => { const scope = this.scope(connection); return new WorksService(scope).publicationAuthorName(scope, account, id); }); }
-    publicationUpdate(connection: Database | PoolClient, account: WorkAccount, id: string, body: unknown) { return legacyAsync(() => { const scope = this.scope(connection); return new WorksService(scope).publicationUpdate(scope, account, id, body); }); }
-    publicGet(connection: Database | PoolClient, account: WorkAccount, id: string, lock = false, safety?: Safety) { return legacyAsync(() => { const scope = this.scope(connection); return new WorksService(scope).publicGet(scope, account, id, lock, safety); }); }
-    copy(connection: Database | PoolClient, account: WorkAccount, id: string, body: unknown) { return legacyAsync(() => { const scope = this.scope(connection); return new WorksService(scope).copy(scope, account, id, body); }); }
+    }, query = '', connection: Database | PoolClient = this.db) { return legacyAsync(() => { const scope = this.scope(connection); return new WorksService(scope, this.taxonomy).discovery(account, page, query, scope); }); }
+    create(connection: Database | PoolClient, account: WorkAccount, body: unknown) { return legacyAsync(() => { const scope = this.scope(connection); return new WorksService(scope, this.taxonomy).create(scope, account, body); }); }
+    update(connection: Database | PoolClient, account: WorkAccount, id: string, body: unknown) { return legacyAsync(() => { const scope = this.scope(connection); return new WorksService(scope, this.taxonomy).update(scope, account, id, body); }); }
+    remove(connection: Database | PoolClient, account: WorkAccount, id: string, body: unknown) { return legacyAsync(() => { const scope = this.scope(connection); return new WorksService(scope, this.taxonomy).remove(scope, account, id, body); }); }
+    snapshot(connection: Database | PoolClient, account: WorkAccount, id: string) { return legacyAsync(() => { const scope = this.scope(connection); return new WorksService(scope, this.taxonomy).snapshot(scope, account, id); }); }
+    publish(connection: Database | PoolClient, account: WorkAccount, body: unknown) { return legacyAsync(() => { const scope = this.scope(connection); return new WorksService(scope, this.taxonomy).publish(scope, account, body); }); }
+    publicationAuthorName(connection: Database | PoolClient, account: WorkAccount, id: string) { return legacyAsync(() => { const scope = this.scope(connection); return new WorksService(scope, this.taxonomy).publicationAuthorName(scope, account, id); }); }
+    publicationUpdate(connection: Database | PoolClient, account: WorkAccount, id: string, body: unknown) { return legacyAsync(() => { const scope = this.scope(connection); return new WorksService(scope, this.taxonomy).publicationUpdate(scope, account, id, body); }); }
+    publicGet(connection: Database | PoolClient, account: WorkAccount, id: string, lock = false, safety?: Safety) { return legacyAsync(() => { const scope = this.scope(connection); return new WorksService(scope, this.taxonomy).publicGet(scope, account, id, lock, safety); }); }
+    copy(connection: Database | PoolClient, account: WorkAccount, id: string, body: unknown) { return legacyAsync(() => { const scope = this.scope(connection); return new WorksService(scope, this.taxonomy).copy(scope, account, id, body); }); }
 }

@@ -1,3 +1,6 @@
+import { TaxonomyService } from '../business/taxonomy/service.js';
+import { PgTaxonomyRepository } from '../data/taxonomy/repository.js';
+import { taxonomyPath, taxonomyAdmin } from '../api/taxonomy.js';
 import type { PoolConfig } from 'pg';
 import type { AdminRequest } from '../api/router.js';
 import { Database } from '../data/database.js';
@@ -15,9 +18,13 @@ import { asHttpFailure } from '../api/failures.js';
 /** One provisioned database and one authority: v1 sessions, archive and dispatcher never enter this composition. */
 export function createV0Creators(config:{postgres:string|PoolConfig;targetId:string;origin:string;management:string;archiveMode?:'preprovisioned'}){
     const db=new Database(config.postgres,'public');
+    const taxonomyRepository=new PgTaxonomyRepository(db);
+    const taxonomy=new TaxonomyService(taxonomyRepository);
+    let taxonomyReady:Promise<void>|undefined;
+    const ensureTaxonomyReady=()=>taxonomyReady??=(config.archiveMode === 'preprovisioned' ? taxonomyRepository.assertReady() : taxonomyRepository.initialize()).catch(error=>{taxonomyReady=undefined;throw error;});
     const cases=new CaseService(new PgCaseStore(db),async()=>[]);
     const workflows=new WorkflowService(new PgWorkflowStore(db),async()=>[]);
-    const ready=config.archiveMode==='preprovisioned'?assertV0Archive(db,config):initializeV0Archive(db,config);
+    const ready=config.archiveMode==='preprovisioned'?Promise.all([assertV0Archive(db,config),ensureTaxonomyReady()]).then(()=>{}):initializeV0Archive(db,config);
     return {db,ready,close:()=>db.close(),async handle(input:Omit<AdminRequest,'actor'>){
         await ready;
         if(!input.operatorAuthorization?.startsWith('Bearer ')) throw new BusinessError(401,'unauthorized','请先登录旧管理目标。');
@@ -25,6 +32,7 @@ export function createV0Creators(config:{postgres:string|PoolConfig;targetId:str
         const actor=await authority.actor(),service=new V0Creators(config.targetId,cases,authority),reports=new V0Reports(config.targetId,cases,authority);
         const path=input.path.replace(/\/$/,'');
         try {
+            if(taxonomyPath.test(path)){await ensureTaxonomyReady();return taxonomyAdmin(taxonomy,{...input,actor});}
             if(path==='/admin/v1/product/reviewers'&&input.method==='GET') return {items:(await authority.reviewers()).filter(p=>!p.disabled)};
             if(['/admin/v1/product/creators/sync','/admin/v1/product/reports/sync'].includes(path)&&input.method==='POST'){
                 const body=input.body as {id?:unknown};

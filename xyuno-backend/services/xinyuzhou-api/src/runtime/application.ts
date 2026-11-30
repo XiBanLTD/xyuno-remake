@@ -1,3 +1,4 @@
+import { taxonomyReader, taxonomySnapshotReader } from '../infrastructure/taxonomy/http.js';
 import { AnnouncementsService } from '../business/announcements/service.js';
 import { PgAnnouncementRepository } from '../data/announcements/repository.js';
 import { announcementPath, announcementsAdmin } from '../api/announcements.js';
@@ -102,9 +103,9 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
     const generation=new GenerationReviews(new PgGenerationStore(db),assetStorage?key=>assetStorage.sign(key):undefined);
     const references = assets.references.bind(assets);
     const assetPorts = { references, privateAccess: assets.privateAccess.bind(assets), grant: assets.grant.bind(assets), remove: assets.remove.bind(assets) };
-    const works = new WorksService(db, assets), conversations = new ConversationsService(db, { scope: works.scope.bind(works), publicGet: works.publicGet.bind(works), assets: assetPorts });
+    const works = new WorksService(db, assets, caseArchivePeer ? taxonomySnapshotReader(caseArchivePeer) : undefined), conversations = new ConversationsService(db, { scope: works.scope.bind(works), publicGet: works.publicGet.bind(works), assets: assetPorts });
     const billing = new BillingService(db, { schema: schema === 'webapp2' ? 'billing' : `${schema.slice(0, 54)}_billing` });
-    const product = new ProductService(db, { billing, works, background: role === 'legacy' });
+    const product = new ProductService(db, { taxonomySnapshot: caseArchivePeer ? taxonomySnapshotReader(caseArchivePeer) : undefined, billing, works, background: role === 'legacy' });
     const control = new ControlService(db, { onlineMigration: role === 'legacy' });
     works.product = {
         // These facade result types describe selected columns; SELECT * preserves
@@ -286,6 +287,7 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
         control: { ...adminControl, require: (account, capability, configuration) => control.require(account, capability, configuration as string) },
         registry, voices: { stream: voices.stream.bind(voices), handle: input => voices.handle(input as Parameters<typeof voices.handle>[0]) }, works, assets,
         jobs: { assist: (account, kind, body, key) => jobs.assist(account as RuntimeAccount, kind, body, key), cancel: (account, id, key) => jobs.cancel(account as RuntimeAccount, id, key), get: (account, id) => jobs.get(account as RuntimeAccount, id) },
+        taxonomy: query => generationHttpResult(() => taxonomyReader(caseArchivePeer)(query)),
         announcements: (account, id, query) => generationHttpResult(() => announcements.forClient(account.tenant_id!, id, new Map(query))),
         generationInbox:(account,query)=>generationHttpResult(()=>generation.inbox(account,query)),
         exportAccount: id => exportWorkspace(db, id),

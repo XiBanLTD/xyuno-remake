@@ -13,6 +13,8 @@ export interface WorkContent extends Record<string, unknown> {
     }[];
     tags?: string[];
     categories?: string[];
+    category_ids?: string[];
+    tag_ids?: string[];
     chapters?: Record<string, unknown>[];
     presentation?: RolePresentation;
     variables?: PresentationVariables;

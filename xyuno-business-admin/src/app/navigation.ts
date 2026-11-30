@@ -36,6 +36,8 @@ export const modules = [
   { id: "system-models", title: "系统模型", group: "用量与计费", icon: "bar-chart" },
   { id: "billing", title: "账单查询", group: "用量与计费", icon: "receipt" },
   { id: "service-connections", title: "服务间通信", group: "系统配置", icon: "network-node" },
+  { id: "work-categories", title: "作品分类", group: "内容管理", icon: "folder-tag" },
+  { id: "recommended-tags", title: "推荐标签", group: "内容管理", icon: "tag" },
   { id: "prompts", title: "提示词方案", group: "提示词管理", icon: "file-edit" },
   { id: "prompt-exports", title: "导出记录", group: "提示词管理", icon: "download" },
   { id: "prompt-sends", title: "发送记录", group: "提示词管理", icon: "send" },

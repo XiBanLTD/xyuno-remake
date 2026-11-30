@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Database } from '../../src/data/database.js';
+import { PgTaxonomyRepository } from '../../src/data/taxonomy/repository.js';
+import { TaxonomyService } from '../../src/business/taxonomy/service.js';
+import { temporaryPostgres } from '../helpers/postgres.mjs';
+
+test('business taxonomy initializes once and rolls revision, audit, and operation back together', async t => {
+    const pg = temporaryPostgres(), db = new Database(pg.config, 'public');
+    t.after(async () => { await db.close(); pg.close(); });
+    const repository = new PgTaxonomyRepository(db);
+    await Promise.all([repository.initialize(), repository.initialize()]);
+    const service = new TaxonomyService(repository), actor = { id: 'root', role: 'superadmin' };
+    assert.equal((await service.list({ include_disabled: true })).total, 29);
+    assert.equal((await service.forClient({ scope: 'character', surface: 'create', kind: 'tag' })).total, 8);
+    assert.equal((await service.forClient({ scope: 'story', surface: 'discover', kind: 'category' })).total, 0);
+    const row = (await service.list({ kind: 'category' })).items[0];
+    const { id, revision, created_at, updated_at, ...content } = row;
+    const body = { ...content, name: '分类改名', revision };
+    const race = await Promise.allSettled([service.save(actor, body, 'request-race-1', id), service.save(actor, { ...body, name: '另外改名' }, 'request-race-2', id)]);
+    assert.equal(race.filter(result => result.status === 'fulfilled').length, 1);
+    assert.equal(race.find(result => result.status === 'rejected').reason.code, 'revision_conflict');
+    const current = await service.read(actor, id);
+    assert.ok(current.aliases.includes(row.name));
+    await repository.initialize();
+    assert.equal((await service.read(actor, id)).revision, 2);
+    await db.query("ALTER TABLE business_taxonomy.product_taxonomy_audit ADD CONSTRAINT reject_updates CHECK(action <> 'update') NOT VALID");
+    const retry = { ...content, name: '事务测试', revision: current.revision };
+    await assert.rejects(service.save(actor, retry, 'request-rollback', id));
+    assert.equal((await service.read(actor, id)).revision, current.revision);
+    assert.equal(Number((await db.query("SELECT count(*) n FROM business_taxonomy.product_taxonomy_operations WHERE operation_id='request-rollback'")).rows[0].n), 0);
+    await db.query('ALTER TABLE business_taxonomy.product_taxonomy_audit DROP CONSTRAINT reject_updates');
+    const saved = await service.save(actor, retry, 'request-rollback', id);
+    assert.deepEqual(await service.save(actor, retry, 'request-rollback', id), saved);
+    assert.equal(saved.revision, 3);
+});

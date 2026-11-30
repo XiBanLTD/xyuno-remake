@@ -25,6 +25,10 @@ export function isLegacyWorkflowRequest(method: string, path: string): boolean {
 
 /** Exact old writes and the separately routed workflow namespace. */
 export function isLegacyAllowedRequest(method: string, path: string): boolean {
+  if (/^product\/taxonomy(?:\/[A-Za-z0-9_-]+)?$/.test(path.split("?")[0]) && !/[#%\\\x00-\x20\x7f]/.test(path)) {
+    if (method === "GET") return true;
+    if (!path.includes("?") && (method === "POST" && path === "product/taxonomy" || method === "PATCH" && /^product\/taxonomy\/[A-Za-z0-9_-]+$/.test(path))) return true;
+  }
   if (isLegacyWorkflowRequest(method, path)) return true;
   if (method === "GET") return isLegacyReadPath(path);
   if (/[?#%\\\x00-\x20\x7f]/.test(path) || path.includes("..")) return false;

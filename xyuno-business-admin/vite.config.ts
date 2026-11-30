@@ -98,7 +98,7 @@ return {
   server: { port: 5173, strictPort: true, proxy: {
     ...(legacyConfigured ? {
       '^/business-targets/v0/product/tickets/events/ws$': { target: legacyApi!, changeOrigin: false, ws: true, rewrite: (path: string) => path.replace('/business-targets/v0/product/', '/admin/v1/product/'), configure: (proxy, options) => { managementDiagnostics('v0-business')(proxy, options); proxy.on('proxyReqWs', request => request.removeHeader('cookie')); } },
-      '^/business-targets/v0/product/(?:work-orders|workflows|reviewers|creators/sync|reports/sync)(?:/|\\?|$)': { target: legacyWorkflow!, changeOrigin: false,
+      '^/business-targets/v0/product/(?:taxonomy|work-orders|workflows|reviewers|creators/sync|reports/sync)(?:/|\\?|$)': { target: legacyWorkflow!, changeOrigin: false,
         rewrite: (path: string) => path.replace('/business-targets/v0/product/', '/admin/v1/product/'),
         configure: (proxy, options) => {
           managementDiagnostics('v0-business')(proxy, options);

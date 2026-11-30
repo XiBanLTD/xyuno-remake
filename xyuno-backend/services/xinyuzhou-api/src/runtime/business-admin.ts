@@ -1,3 +1,6 @@
+import { TaxonomyService } from '../business/taxonomy/service.js';
+import { PgTaxonomyRepository } from '../data/taxonomy/repository.js';
+import { taxonomyPath, taxonomyAdmin, registerTaxonomy } from '../api/taxonomy.js';
 import { PgModelCallerRepository } from '../data/model-callers.js';
 import { ModelCallerService } from '../business/prompts/callers.js';
 import { promptIntegration,promptIntegrationPath } from '../api/prompt-integration.js';
@@ -46,6 +49,10 @@ export function createBusinessAdmin(
     registrationAppId: string | undefined, caseArchiveToken?:string, promptDelivery?:{credential:DeliveryCredential;transport?:PromptDeliveryTransport},
 ) {
     const db = new Database(postgres, 'public');
+    const taxonomyRepository = new PgTaxonomyRepository(db);
+    const taxonomy = new TaxonomyService(taxonomyRepository);
+    let taxonomyReady: Promise<void> | undefined;
+    const ensureTaxonomyReady = () => taxonomyReady ??= (process.env.BUSINESS_ADMIN_PREPROVISIONED_SCHEMA === '1' ? taxonomyRepository.assertReady() : taxonomyRepository.initialize()).catch(error => { taxonomyReady = undefined; throw error; });
     const promptRepository = new PgPromptRepository(db);
     const prompts = new PromptsService(promptRepository);
     const modelRepository=new PgModelConnectionRepository(db);
@@ -62,6 +69,9 @@ export function createBusinessAdmin(
     const ingestMetrics=new IngestMetrics(new PgIngestMetricsStore(db));
     const health=async()=>{
         available=!closed && await db.ping();
+        if (available && process.env.BUSINESS_ADMIN_PREPROVISIONED_SCHEMA === '1') {
+            try { await ensureTaxonomyReady(); } catch { available = false; }
+        }
         if (available && cases) {
             try { await assertCaseSchema(db); }
             catch { available=false; }
@@ -105,6 +115,7 @@ export function createBusinessAdmin(
         if(typeof id==='string') await refreshAccount(id);
     };
     const route=(input:Parameters<Parameters<typeof createAdminIngress>[2]>[0])=>{
+            if(taxonomyPath.test(input.path)) return ensureTaxonomyReady().then(() => taxonomyAdmin(taxonomy,input));
             if(promptPath.test(input.path)) return ensurePromptsReady().then(()=>promptsAdmin(prompts,input,delivery,callers));
             if(userSummaryPath.test(input.path)) return userSummaryAdmin(userSummaries,input);
             if(dataAccessSettingsPath.test(input.path)) return dataAccessSettingsAdmin(ingestSettings,input);
@@ -161,7 +172,7 @@ export function createBusinessAdmin(
         caseListener(token:string) {
             if(!cases || token!==caseArchiveToken) throw Error('Business case archive is not configured');
             return caseListener(token,async event=>{await ensureReady();await cases.receive(event);},
-                app=>{registerUserSummaryIngest(app,userSummaries,ensureReady);registerIngestSettings(app,ingestSettings,ensureReady);
+                app=>{registerTaxonomy(app,taxonomy,async()=>{await ensureReady();await ensureTaxonomyReady();});registerUserSummaryIngest(app,userSummaries,ensureReady);registerIngestSettings(app,ingestSettings,ensureReady);
                     registerIngestMetrics(app,ingestMetrics,ensureReady);
                     if(workflows)registerCaseResults(app,workflows,ensureReady);});
         },

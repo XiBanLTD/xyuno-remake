@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { hasTaxonomyContent, projectTaxonomyContent, resolveTaxonomyWrite, taxonomyContentChanged, type TaxonomySnapshotReader } from '../taxonomy/resolver.js';
 import type { Work, WorkContent, Snapshot, WorkScope, WorkAccount, Safety, Preferences, DraftRow, Publication, Draft } from '../ports/works.js';
 const id = (prefix: string) => `${prefix}_${randomUUID()}`;
 async function owned(scope: WorkScope, account: WorkAccount, table: 'personal_works', id: unknown, lock?: boolean): Promise<Work>;
@@ -92,6 +93,8 @@ export function validateContent(kind: string, input: unknown, name = ''): WorkCo
         'variables',
         'contextPolicy',
         'tags',
+        'tag_ids',
+        'category_ids',
         ...(kind === 'character' ? ['categories', 'presentation', ...CHARACTER_EXTRA_FIELDS] : []),
         'allowStories',
         'chapters',
@@ -107,6 +110,8 @@ export function validateContent(kind: string, input: unknown, name = ''): WorkCo
             content.cover.startsWith('/webapp2/artwork/') ||
             content.cover.startsWith('/artwork/') ||
             /^https:\/\//.test(content.cover), 'invalid_cover', '封面必须是授权素材或 HTTPS 图片。');
+    for (const field of ['category_ids', 'tag_ids'] as const) if (field in content)
+        requireValue(Array.isArray(content[field]) && content[field]!.length <= (field === 'category_ids' ? 6 : 20) && content[field]!.every(value => typeof value === 'string' && value.length > 0 && value.length <= 160 && !value.includes('\0')), 'invalid_taxonomy_reference', '作品词条引用无效。');
     if ('tags' in content)
         requireValue(Array.isArray(content.tags) &&
             content.tags.length <= 20 &&
@@ -181,7 +186,21 @@ const publicContent = (content: WorkContent): WorkContent => {
     return copy;
 };
 export class WorksService {
-    constructor(private readonly db: WorkScope) { }
+    constructor(private readonly db: WorkScope, private readonly taxonomy?: TaxonomySnapshotReader) { }
+    private async taxonomyWrite(kind: string, content: WorkContent, previous?: WorkContent) {
+        if (!this.taxonomy) return content;
+        if (!taxonomyContentChanged(content, previous)) return { ...content, ...(previous?.category_ids ? { category_ids: previous.category_ids } : {}), ...(previous?.tag_ids ? { tag_ids: previous.tag_ids } : {}) };
+        return resolveTaxonomyWrite(await this.taxonomy(), kind, content, previous);
+    }
+    private async taxonomyRows<T extends { kind?: string; content: WorkContent }>(rows: T[]): Promise<T[]> {
+        if (!this.taxonomy || !rows.some(row => hasTaxonomyContent(row.content))) return rows;
+        const terms = await this.taxonomy();
+        return rows.map(row => ({ ...row, content: projectTaxonomyContent(terms, row.kind ?? 'character', row.content) }));
+    }
+    private async taxonomyRead<T extends { kind?: string; content: WorkContent }>(row: T): Promise<T> {
+        if (!this.taxonomy || !hasTaxonomyContent(row.content)) return row;
+        return { ...row, content: projectTaxonomyContent(await this.taxonomy(), row.kind ?? 'character', row.content) };
+    }
     async preview(account: WorkAccount, body: unknown, workId?: string) {
         fields(body, ['kind', 'name', 'content', 'values', 'text']);
         const work = workId ? await owned(this.db, account, 'personal_works', workId) : null;
@@ -189,7 +208,7 @@ export class WorksService {
         requireValue(kind === 'character' && (!work || work.kind === 'character'), 'invalid_kind', '展示预览仅适用于角色卡。');
         const name = text('name' in body ? body.name : work?.name, 'name', 100, true);
         const supplied = structuredClone('content' in body ? body.content : work?.content ?? {});
-        fields(supplied, [...stringFields, ...CHARACTER_EXTRA_FIELDS, 'categories', 'presentation', 'variables', 'contextPolicy', 'tags', 'allowStories', 'chapters', 'castIds', 'cast']);
+        fields(supplied, [...stringFields, ...CHARACTER_EXTRA_FIELDS, 'categories', 'presentation', 'variables', 'contextPolicy', 'tags', 'category_ids', 'tag_ids', 'allowStories', 'chapters', 'castIds', 'cast']);
         const presentation = supplied.presentation as WorkContent['presentation'];
         delete supplied.presentation;
         // Validate ordinary card fields normally, but return presentation errors
@@ -221,13 +240,14 @@ export class WorksService {
         if (kind)
             requireValue(['character', 'story'].includes(kind), 'invalid_kind', 'Unknown work type');
         const { rows } = await client.works.listPersonal([account.id, cursor, kind || null, limit + 1]);
-        return page(rows, limit);
+        const projected = await this.taxonomyRows(rows);
+        return page(projected, limit);
     }
     async create(c: WorkScope, account: WorkAccount, body: unknown) {
         fields(body, ['kind', 'name', 'content', 'client_id']);
         requireValue(typeof body.kind === 'string' && ['character', 'story'].includes(body.kind), 'invalid_kind', 'kind must be character or story');
         const name = text(body.name, 'name', 100, true);
-        const content = validateContent(body.kind, body.content || {}, name);
+        const content = await this.taxonomyWrite(body.kind, validateContent(body.kind, body.content || {}, name));
         await resolveCast(c, account, content);
         const { rows } = await c.works.createPersonal([
             id('work'),
@@ -247,7 +267,7 @@ export class WorksService {
         const work = await owned(c, account, 'personal_works', workId, true);
         revision(body, work.revision);
         const name = 'name' in body ? text(body.name, 'name', 100, true) : work.name;
-        const content = validateContent(work.kind, 'content' in body ? body.content : work.content, name);
+        const content = await this.taxonomyWrite(work.kind, validateContent(work.kind, 'content' in body ? body.content : work.content, name), work.content);
         await resolveCast(c, account, content);
         await c.assets.references(account, 'work', workId, content);
         return (await c.works.updatePersonal([workId, account.id, name, JSON.stringify(content)])).rows[0];
@@ -423,10 +443,12 @@ export class WorksService {
         if (client.product) {
             const safety = await client.product.enforce(account, {});
             const { rows } = await client.works.discoverModerated([cursor, query, limit + 1, safety.youth_enabled, account.id]);
-            return page(rows, limit);
+            const projected = await this.taxonomyRows(rows);
+            return page(projected, limit);
         }
         const { rows } = await client.works.discoverPublic([cursor, query, limit + 1]);
-        return page(rows, limit);
+        const projected = await this.taxonomyRows(rows);
+        return page(projected, limit);
     }
     async publicGet(c: WorkScope, account: WorkAccount, pubId: string, lock = false, safety?: Safety) {
         if (c.product) {
@@ -436,13 +458,13 @@ export class WorksService {
             const checked = await c.product.enforce(account, { kind: row.kind === 'story' ? 'story' : 'read', work: row, safety: lock ? undefined : safety });
             requireValue(!checked.youth_enabled || row.age_rating === 'general', 'youth_restricted', '该作品尚未通过适龄审核。', 'forbidden');
             const { account_id, ...publication } = row;
-            return { ...publication, author_id: account_id };
+            return this.taxonomyRead({ ...publication, author_id: account_id });
         }
         const { rows } = await c.works.findVisiblePublication([pubId, account.id], lock);
         if (!rows.length)
             throw new BusinessError('missing', 'not_found', '公开作品不存在或已撤回。');
         const { account_id, ...pub } = rows[0];
-        return pub;
+        return this.taxonomyRead(pub);
     }
     async copy(c: WorkScope, account: WorkAccount, pubId: string, body: unknown) {
         fields(body, []);

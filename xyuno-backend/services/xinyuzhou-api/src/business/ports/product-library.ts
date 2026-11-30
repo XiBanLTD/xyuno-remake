@@ -1,3 +1,4 @@
+import type { TaxonomyTerm } from './taxonomy.js';
 import type { ProductAccount, ProductSafety, ProductPublication, EnforceOptions } from './product-core.js';
 import type { FeaturedRepository } from './product-featured.js';
 export interface LibraryAccount extends ProductAccount {
@@ -107,6 +108,7 @@ export interface LibraryStats extends Record<string, unknown> {
     like_count: number;
 }
 export interface LibraryDependencies {
+    taxonomySnapshot?: () => Promise<TaxonomyTerm[]>;
     product: {
         enforce(account: LibraryAccount, options?: EnforceOptions): Promise<ProductSafety>;
         publication(account: LibraryAccount, id: unknown, options?: {
@@ -136,12 +138,13 @@ export interface LibraryScope extends LibraryDependencies {
     library: LibraryRepository;
     featured: FeaturedRepository;
 }
+export interface TaxonomyCatalogFilter { type: 'category' | 'tag' | 'world'; input: string; terms: {id:string;scopes:string[];values:string[]}[] }
 export interface LibraryRepository {
     catalogTags(values: [
         accountId: string,
         kind: string,
         youth: boolean
-    ]): Promise<{
+    ], terms?: TaxonomyTerm[]): Promise<{
         rows: {
             tag: string;
             count: number;
@@ -355,7 +358,7 @@ export interface LibraryRepository {
         offset: number,
         selected: string[],
         tags: string[]
-    ], sort: string, view: string): Promise<{
+    ], sort: string, view: string, taxonomy?: TaxonomyCatalogFilter[]): Promise<{
         rows: LibraryCard[];
     }>;
     likedWorks(values: [
