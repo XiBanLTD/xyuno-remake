@@ -542,7 +542,11 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
   const operationName = operationListName(module);
   const primaryLinkClass = "h-8 justify-start px-0 text-start";
   const filteredAccounts = Boolean(query.sources || query.q || status || query.beta || query.missing || query.cursor || (numbered && accountPage>1));
-  const hasPageActions = !!workflowSources[module] || ["catalog", "activities", "prices", "registration-invites", "cdk"].includes(module);
+  const hasPageActions = !!workflowSources[module] || ["catalog", "activities", "prices", "cdk"].includes(module);
+  const inviteCreationActions = isInviteList && <>
+    <Button variant="outline" disabled={inviteCreationDisabled} onClick={() => act("添加邀请码", data)}>添加邀请码</Button>
+    <Button disabled={inviteCreationDisabled} onClick={() => act("批量生成", data)}>批量生成</Button>
+  </>;
   const pageActions = <>
     {workflowSources[module] && <Button variant="outline" asChild>
       <Link to="/$module" params={{ module: "work-orders" }} search={{ source: workflowSources[module] }}>查看审核工单</Link>
@@ -555,10 +559,6 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
       </Button>
     </>}
     {["catalog", "activities", "prices"].includes(module) && <Button onClick={() => act("新建")}>新建</Button>}
-    {module === "registration-invites" && <>
-      <Button variant="outline" disabled={inviteCreationDisabled} onClick={() => act("添加邀请码", data)}>添加邀请码</Button>
-      <Button disabled={inviteCreationDisabled} onClick={() => act("批量生成", data)}>批量生成</Button>
-    </>}
     {module === "cdk" && <Button onClick={() => act("生成兑换码")}>生成兑换码</Button>}
   </>;
   const tableColumns: DataColumn<Row>[] = [];
@@ -703,7 +703,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
         changeStatus={value => setQuery({ statuses: undefined, status: value, cursor: undefined, record: undefined })}
         search={draft.q} appliedSearch={query.q || ""} changeSearch={q => setDraft({ ...draft, q })}
         submitSearch={q => setQuery({ ...draft, q, cursor: undefined, record: undefined })}
-        refresh={refreshPage} busy={busy} /> : <ListToolbar embedded={isList} refresh={refreshPage} loading={busy}>
+        refresh={refreshPage} busy={busy} /> : <ListToolbar embedded={isList} actions={inviteCreationActions} refresh={refreshPage} loading={busy}>
         {(statusOptions[module] || module === "billing") && <form
         className={filterFields}
         onSubmit={(e) => {

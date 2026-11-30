@@ -1214,8 +1214,8 @@ test("邀请码搜索回到首页，翻页保留组合条件，重置清空查�
   await tick();
   const search = host.querySelector<HTMLInputElement>('input[aria-label="搜索"]')!;
   const toolbar = host.querySelector('[aria-label="筛选与操作"]')!;
-  expect(toolbar.textContent).not.toContain("批量生成");
-  expect(host.querySelector("header")?.textContent).toContain("批量生成");
+  expect(toolbar.textContent).toContain("批量生成");
+  expect(host.querySelector("header")?.textContent).not.toContain("批量生成");
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "  abcd  ");
     search.dispatchEvent(new Event("input", { bubbles: true }));
