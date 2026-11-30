@@ -1,0 +1,10 @@
+{
+  "listen": "127.0.0.1:18380",
+  "token_file": "../../.runtime/gin-test-server/server.token",
+  "transport": {"mode": "plain"},
+  "business": {
+    "origin": "http://127.0.0.1:18090",
+    "token_file": "../../.runtime/gin-test-server/business.token",
+    "transport": {"mode": "plain"}
+  }
+}
