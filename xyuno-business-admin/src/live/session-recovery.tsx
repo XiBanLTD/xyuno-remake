@@ -33,7 +33,10 @@ export function SessionRecovery({ phase, permissionDenied, hasSession, onRetry, 
     <main aria-label="恢复管理会话" className="session-recovery-main">
       <section className="session-recovery-content" aria-labelledby="session-recovery-title" aria-busy={busy}>
         <div className="session-recovery-anchor" aria-hidden="true" data-busy={busy}>
-          <span className="session-recovery-orbit"><span className="session-recovery-indicator" /></span>
+          <svg className="session-recovery-orbit" viewBox="0 0 72 72" fill="none">
+            <circle className="session-recovery-track" cx="36" cy="36" r="32" />
+            <circle className="session-recovery-arc" cx="36" cy="36" r="32" pathLength="100" strokeDasharray="24 76" strokeLinecap="round" />
+          </svg>
           <span className="session-recovery-symbol"><Icon name="network-node" /></span>
         </div>
         <p className="session-recovery-eyebrow">{logout ? "会话管理" : "连接与会话"}</p>
