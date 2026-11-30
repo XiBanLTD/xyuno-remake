@@ -43,6 +43,7 @@ export function workflowAdmin(service:WorkflowService,cases:CaseService,peer:Adm
         const query = {
             sort: search.get('sort') ?? undefined, limit: search.get('limit') ?? undefined, cursor: search.get('cursor') ?? undefined,
             domain: search.get('domain') ?? undefined, queue: search.get('queue') ?? undefined,
+            activity_date: search.get('activity_date') ?? undefined,
             states: search.get('states') ?? undefined, conclusions: search.get('conclusions') ?? undefined,
             source: search.get('source') ?? undefined, tenant_id: search.get('tenant_id') ?? undefined,
         };

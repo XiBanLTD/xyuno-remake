@@ -77,3 +77,17 @@ test('人员工作量演示接口按北京时间汇总本人的检查与决定�
   expect(() => request('work-orders/workload?from=2026-01-01&to=2026-12-31')).toThrow('1 至 31 天')
   expect(rows(request('work-orders/workload?source=creator').people).every(p => p.admin_id !== 'root' || p.handled === 0)).toBe(true)
 })
+
+test('个人处理和审核队列以本人审计事件及北京时间筛选，工单去重且不受当前归属影响',()=>{
+  const {request,tables}=fixture()
+  request('work-orders')
+  tables['work-orders']=tables['work-orders'].slice(0,4).map((o,i)=>({...o,id:String(i),state:'superseded',assignee:'other',history:[
+    {event:i===0?'check_issue':i===1?'decide':i===2?'check_resolved':'decide',actor:i===3?'other':'root',at:i===2?'2026-11-19T16:00:00Z':'2026-11-19T15:59:59Z'},
+    ...(i===0?[{event:'check',actor:'root',at:'2026-11-19T15:59:59Z'}]:[]),
+  ]}))
+  const ids=(queue:string,day:string)=>rows(request(`work-orders?queue=${queue}&activity_date=${day}`).items).map(o=>o.id)
+  expect(ids('handled','2026-11-19')).toEqual(['0','1'])
+  expect(ids('reviewed','2026-11-19')).toEqual(['1'])
+  expect(ids('handled','2026-11-20')).toEqual(['2'])
+  expect(ids('reviewed','2026-11-20')).toEqual([])
+})

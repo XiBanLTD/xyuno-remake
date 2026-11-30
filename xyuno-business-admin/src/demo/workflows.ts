@@ -82,7 +82,7 @@ export function ensureSupportOrder(ctx:DemoContext,ticket:Row):Row {
   Object.assign(ticket,{work_order_id:order.id,review_attempt_id:order.attempt_id,can_open_work_order:true})
   return {...order,...actor}
 }
-function inQueue(o:Row,q:string|null) {
+function inQueue(o:Row,q:string|null,activityDate="") {
   switch(q) {
     case 'team': return ['unconfigured','assigned','available'].includes(str(o.state))
     case 'mine': return o.state==='assigned'&&o.assignee==='root'
@@ -90,6 +90,10 @@ function inQueue(o:Row,q:string|null) {
     case 'exception': return ['unknown','failed','insufficient','executing'].includes(str(o.state))
     case 'unassigned': return o.state==='unconfigured'
     case 'completed': return o.state==='completed'
+    case 'handled':
+    case 'reviewed': return rows(o.history).some(e=>e.actor==='root'
+      && (q==='reviewed' ? e.event==='decide' : ['check','check_issue','check_resolved','decide'].includes(str(e.event)))
+      && (!activityDate || shanghaiDay(Date.parse(str(e.at)))===activityDate))
     default:return true
   }
 }
@@ -253,7 +257,8 @@ export function demoWorkflowsProduct(ctx:DemoContext):Row|undefined {
     if(id==='workbench'&&op==='trend')return rangeTrend(orders,query)
     if(id==='workbench')return workbench(orders)
     if(id)return {...demoOrderApproval(detail(orders,id)),...actor}
-    return {...operationPage('work-orders',orders.map(demoOrderApproval).filter(o=>inQueue(o,query.get('queue'))&&(!query.get('states')||query.get('states')!.split(',').includes(String(o.state)))&&(!query.get('conclusions')||query.get('conclusions')!.split(',').includes(String(o.conclusion||'undecided')))&&['domain','source','tenant_id'].every(k=>!query.get(k)||o[k]===query.get(k))),query),...actor}
+    if(query.get('activity_date')) requireState(isDay(query.get('activity_date')),'请选择有效操作日期。')
+    return {...operationPage('work-orders',orders.map(demoOrderApproval).filter(o=>inQueue(o,query.get('queue'),query.get('activity_date')||'')&&(!query.get('states')||query.get('states')!.split(',').includes(String(o.state)))&&(!query.get('conclusions')||query.get('conclusions')!.split(',').includes(String(o.conclusion||'undecided')))&&['domain','source','tenant_id'].every(k=>!query.get(k)||o[k]===query.get(k))),query),...actor}
   }
   if(method!=='POST'||!id)return
   const o=detail(orders,id)

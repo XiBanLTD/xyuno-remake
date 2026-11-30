@@ -1,4 +1,5 @@
 import { useTableColumns } from "@/lib/table-columns";
+import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
 import { SelectControl } from '@xinyuzhou/admin-ui'
 import { credits } from "../billing-display";
 import { demoMode } from "@/demo/mode";
@@ -22,7 +23,7 @@ import { OrderAction, type Operation } from "./decision";
 import { actionNames, conclusionNames, date, domainNames, sourceMatchesDomain, ReadFeedback, selectClass, sourceNames, stateNames, strings, useResource } from "./shared";
 
 const orderPath = "product/work-orders";
-const queueNames = { "": "全部工单", available: "待领取", mine: "我的待办", team: "团队待办", unassigned: "待配置", exception: "执行异常", completed: "已完成" };
+const queueNames = { "": "全部工单", available: "待领取", mine: "我的待办", team: "团队待办", unassigned: "待配置", exception: "执行异常", completed: "已完成", handled: "我已处理", reviewed: "我已审核" };
 function titleFor(order: Row) {
   return str(order.display_title).trim() || sourceNames[str(order.source)] || "审核工单";
 }
@@ -36,7 +37,7 @@ function OrderDetail({ id, close, changed, selectNext, scope }: { id: string; cl
   async function findNext() {
     setFinding(true); setNextNotice("");
     const params = new URLSearchParams(scope);
-    params.set("queue","mine"); params.set("limit","1"); params.delete("cursor"); params.delete("sort");
+    params.set("queue","mine"); params.set("limit","1"); params.delete("cursor"); params.delete("sort"); params.delete("activity_date");
     try {
       const result = await adminRequest(token, orderPath + "?" + params);
       const [next] = rows(result.items);
@@ -109,14 +110,14 @@ function WorkOrderList({ query, patch, fixedSource, allowedSources }: { fixedSou
   const domain = query.domain || "", source = query.source || "", queue = query.queue || "", selected = query.record || "";
   const tenant = query.tenant_id || "";
   const [sort,onChange]=useState<TableSort>(null);
-  const paging=useListPaging(JSON.stringify([domain,source,queue,tenant,sort,query.states,query.conclusions]));
+  const paging=useListPaging(JSON.stringify([domain,source,queue,tenant,sort,query.states,query.conclusions,query.activity_date]));
   const params = new URLSearchParams({ cursor: paging.cursor, limit: String(paging.pageSize) });
   if(sort) params.set("sort",sort.columnId+":"+sort.direction);
   function facet(key: "states" | "conclusions", names: Record<string,string>) {
     return { options: Object.entries(names), values: query[key]?.split(",") ?? [],
       onChange: (values: string[]) => patch({[key]: values.join(",") || undefined, record: undefined}) };
   }
-  for (const key of ["states","conclusions"]) if (query[key]) params.set(key, query[key]);
+  for (const key of ["states","conclusions","activity_date"]) if (query[key]) params.set(key, query[key]);
   if (domain) params.set("domain", domain);
   if (source) params.set("source", source);
   if (queue) params.set("queue", queue);
@@ -138,7 +139,7 @@ function WorkOrderList({ query, patch, fixedSource, allowedSources }: { fixedSou
     { id: "approved_at", header: "通过时间", cell: row => row.approved_at ? date(row.approved_at) : "-" },
   ];
   const prefs = useTableColumns("business", "work-orders", columns);
-  if (selected) return <OrderDetail key={selected} id={selected} close={() => patch({ record: undefined })} changed={refresh} scope={params} selectNext={record => patch({record, queue:"mine"})} />;
+  if (selected) return <OrderDetail key={selected} id={selected} close={() => patch({ record: undefined })} changed={refresh} scope={params} selectNext={record => patch({record, queue:"mine", activity_date: undefined})} />;
   return <ListPage
     pagination={page && <ListPagination page={paging.page} lastVisitedPage={paging.lastVisitedPage} onPageChange={paging.goToPage} pageSize={paging.pageSize} onPageSizeChange={paging.setPageSize}
         hasPrevious={paging.hasPrevious} onPrevious={paging.previous}
@@ -148,10 +149,11 @@ function WorkOrderList({ query, patch, fixedSource, allowedSources }: { fixedSou
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         {page?.actor_tenant_id === null && <FilterField label="租户"><input aria-label="租户 ID" placeholder="全部租户" value={tenant} onChange={e=>patch({tenant_id:e.target.value || undefined})}/></FilterField>}
         <FilterField label="队列">
-          <SelectControl className={selectClass + " text-foreground"} value={queue} onValueChange={e => patch({ queue: e || undefined })}>
+          <SelectControl className={selectClass + " text-foreground"} value={queue} onValueChange={e => patch({ queue: e || undefined, activity_date: ["handled", "reviewed"].includes(e) ? query.activity_date : undefined })}>
             {Object.entries(queueNames).filter(([key]) => key !== "unassigned" || !!page?.can_manage).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
           </SelectControl>
         </FilterField>
+        {["handled", "reviewed"].includes(queue) && <FilterField label="操作日期（北京时间）"><DatePicker label="操作日期（北京时间）" value={query.activity_date || ""} onChange={value => patch({ activity_date: value || undefined })} /></FilterField>}
         <FilterField label="类型">
           <SelectControl className={selectClass + " text-foreground"} value={domain} disabled={!!fixedSource} onValueChange={e => patch({ domain: e || undefined, source: undefined })}>
             <option value="">全部类型</option>{Object.entries(domainNames).filter(([key]) => (!fixedSource || key === fixedSource) && (!allowedSources || allowedSources.includes(key))).map(([key, name]) => <option key={key} value={key}>{name}</option>)}

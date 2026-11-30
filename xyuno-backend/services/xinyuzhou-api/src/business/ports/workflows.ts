@@ -73,7 +73,7 @@ export interface WorkflowStore {
     supportCandidateTenants(tenants:string[],actor:string):Promise<string[]>;
     supportLinks(ids:string[],tenant:string|null,viewer:string|null,attempt?:string):Promise<SupportOrderLink[]>;
     flows(tenant:string|null,cursor:string,limit:number):Promise<Workflow[]>;
-    orders(scope:string|null,viewer:string|null,domain:string,source:string,queue:string,actor:string,cursor:string,limit:number,order?:ListSort,states?:string,conclusions?:string):Promise<WorkOrder[]>;
+    orders(scope:string|null,viewer:string|null,domain:string,source:string,queue:string,actor:string,cursor:string,limit:number,order?:ListSort,states?:string,conclusions?:string,activityDate?:string):Promise<WorkOrder[]>;
     workbench(tenant:string|null,viewer:string|null,actor:string):Promise<PersonalWorkbench>;
     workbenchTrend(tenant:string|null,viewer:string|null,actor:string,window:WorkloadWindow):Promise<PersonalWorkbench['trend']>;
     workload(tenant:string|null,window:WorkloadWindow,source:string):Promise<WorkloadSnapshot>;

@@ -54,6 +54,12 @@ test("personal queues stay distinct and link to the matching order, messages and
   expect(host.querySelector('a[href="/work-orders?queue=available&record=a"]')?.textContent).toContain("申请材料");
   expect(host.querySelector('a[href="/work-orders?record=m"]')).toBeNull();
   expect(host.querySelector('a[href="/work-orders?record=r"]')?.textContent).toContain("举报成立");
+  const stats = host.querySelector('[aria-label="我的工单统计"]')!;
+  for (const [label, search] of [
+    ["待我处理", "queue=mine"], ["我可领取", "queue=available"],
+    ["昨日已处理", "queue=handled&activity_date=2026-11-19"],
+    ["昨日已审核", "queue=reviewed&activity_date=2026-11-19"],
+  ]) expect(stats.querySelector(`a[aria-label="查看${label}工单"]`)?.getAttribute("href")).toBe("/work-orders?" + search);
   const figures = host.querySelector('[aria-label="昨日工作记录"]')!;
   expect(figures.textContent).toContain("新分配给我0");
   expect(figures.textContent).toContain("我已处理4");

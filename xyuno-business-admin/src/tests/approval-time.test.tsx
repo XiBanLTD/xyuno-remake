@@ -47,3 +47,16 @@ test("关联业务详情始终显示通过时间，缺失审计时间显示短�
     expect(field?.nextElementSibling?.textContent).toBe("-");
   }
 });
+
+test("工作台操作队列的日期传给服务端，筛选呈现实际口径",async()=>{
+  for(const queue of ["handled","reviewed"]){
+    state.query={queue,activity_date:"2026-11-19"};
+    const fetcher=vi.fn(async(_url:string)=>Response.json({items:[]}));
+    vi.stubGlobal("fetch",fetcher);
+    await act(async()=>root.render(<WorkOrdersPage/>));
+    const url=new URL(fetcher.mock.calls[0][0] as string,"http://local");
+    expect(url.searchParams.get("queue")).toBe(queue);
+    expect(url.searchParams.get("activity_date")).toBe("2026-11-19");
+    expect(host.querySelector('[aria-label="操作日期（北京时间）：2026-11-19"]')).not.toBeNull();
+  }
+});

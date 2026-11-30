@@ -52,16 +52,17 @@ function MyTrend({ snapshot }: { snapshot: Row[] }) {
 function WorkloadStats({ data }: { data: Row }) {
   const yesterday = object(data.yesterday);
   const metrics = [
-    { label: "待我处理", value: data.mine_count, lead: true },
-    { label: "我可领取", value: data.available_count },
-    { label: "昨日已处理", value: yesterday.handled },
-    { label: "昨日已审核", value: yesterday.reviewed },
+    { label: "待我处理", value: data.mine_count, lead: true, search: { queue: "mine" } },
+    { label: "我可领取", value: data.available_count, search: { queue: "available" } },
+    { label: "昨日已处理", value: yesterday.handled, search: { queue: "handled", activity_date: str(yesterday.date) } },
+    { label: "昨日已审核", value: yesterday.reviewed, search: { queue: "reviewed", activity_date: str(yesterday.date) } },
   ];
   return <section aria-label="我的工单统计" className={kpiCard}>
     <dl className="grid grid-cols-2 sm:grid-cols-4">
-      {metrics.map(({ label, value, lead }, i) => <div key={label} className={"px-4 py-3 sm:px-5" + (i > 0 ? " border-l" : "")}>
-        <dt className="text-sm text-muted-foreground"><MetricLabel label={label} /></dt>
-        <dd className={"mt-1 text-3xl font-semibold tracking-tight tabular-nums" + (lead ? " text-primary" : "")}>{value == null ? "—" : str(value)}</dd>
+      {metrics.map(({ label, value, lead, search }, i) => <div key={label} className={"relative px-4 py-3 sm:px-5" + (i > 0 ? " border-l" : "")}>
+        <dt className="text-sm text-muted-foreground [&_button]:relative [&_button]:z-10"><MetricLabel label={label} /></dt>
+        <dd className={"mt-1 text-3xl font-semibold tracking-tight tabular-nums" + (lead ? " text-primary" : "")}><Link to="/$module" params={{ module: "work-orders" }} search={search}
+          aria-label={`查看${label}工单`} className="rounded-sm outline-offset-4 hover:text-primary focus-visible:outline-2 focus-visible:outline-ring after:absolute after:inset-0 after:rounded-lg">{value == null ? "—" : str(value)}</Link></dd>
       </div>)}
     </dl>
   </section>;

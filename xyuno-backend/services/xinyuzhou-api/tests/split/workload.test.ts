@@ -37,6 +37,23 @@ test('crew workload counts audit events per Shanghai day, splits active time at 
     await order('o7','other','completed','zed',[claim('zed','2026-11-19T02:00:00Z'),act('decide','zed','2026-11-19T02:10:00Z','approved')]);
     const store=new PgWorkflowStore(db),service=new WorkflowService(store,async()=>[]);
     const dealer={id:'mgr',role:'dealer',tenant_id:'shop'} as Scope;
+    // Workbench drill-down uses actor events, including superseded orders, rather than current assignment/state.
+    const personal=async(queue:string,activity_date:string,extra:Record<string,string>={})=>service.orders({
+        actor:{id:'alice',role:'admin',tenant_id:'shop'},query:{queue,activity_date,...extra},body:null,key:null,path:'/test'});
+    const ids=(page:Awaited<ReturnType<typeof personal>>)=>page.items.map(o=>o.case_id).sort();
+    assert.deepEqual(ids(await personal('handled','2026-11-19')),['o1','o2','o6']);
+    assert.deepEqual(ids(await personal('reviewed','2026-11-19')),['o1','o2']);
+    assert.deepEqual(ids(await personal('handled','2026-11-20')),['o3']);
+    assert.deepEqual(ids(await personal('reviewed','2026-11-20')),['o3']);
+    assert.deepEqual(ids(await personal('handled','2026-11-19',{states:'superseded'})),['o6']);
+    assert.deepEqual(ids(await personal('handled','2026-11-19',{sort:'created_at:asc'})),['o1','o2','o6']);
+    const first=await personal('handled','2026-11-19',{limit:'1'});
+    assert.equal(first.items.length,1); assert.ok(first.next_cursor);
+    assert.equal((await personal('handled','2026-11-19',{limit:'1',cursor:first.next_cursor!})).items.length,1);
+    assert.deepEqual(ids(await personal('reviewed','')),['o1','o2','o3']);
+    await assert.rejects(personal('handled','2026-02-30'),{code:'invalid_range'});
+    await assert.rejects(personal('reviewed','not-a-date'),{code:'invalid_range'});
+
     const result=await service.workload({actor:dealer,query:{from:window.from,to:window.to}});
     assert.deepEqual(result.people.map(p=>p.admin_id),['alice','bob','carol']);
     const [alice,bob,carol]=result.people;

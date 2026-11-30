@@ -193,9 +193,17 @@ export class PgWorkflowStore implements WorkflowStore {
             ORDER BY f.source_version DESC LIMIT 1`,[domain,caseId,attemptId]);
         return row;
     }
-    async orders(tenant:string|null,viewer:string|null,domain:string,source:string,queue:string,actor:string,cursor:string,limit:number,order?:ListSort,states='',conclusions=''){
+    async orders(tenant:string|null,viewer:string|null,domain:string,source:string,queue:string,actor:string,cursor:string,limit:number,order?:ListSort,states='',conclusions='',activityDate=''){
         const filterStart = order ? 9 : 8;
-        const facets = `($${filterStart}='' OR o.state=ANY(string_to_array($${filterStart},',')))
+        const activityQueue = ['handled','reviewed'].includes(queue);
+        const activityArgs = activityQueue ? [activityDate] : [];
+        const activityFilter = activityQueue ? `EXISTS (
+            SELECT FROM jsonb_array_elements(o.history) e
+            WHERE e->>'actor'=$3 AND e->>'event' IN (${queue==='reviewed' ? "'decide'" : "'check','check_issue','check_resolved','decide'"})
+                AND ($${filterStart+2}='' OR ((e->>'at')::timestamptz >= (nullif($${filterStart+2},'')::date::timestamp AT TIME ZONE 'Asia/Shanghai')
+                    AND (e->>'at')::timestamptz < ((nullif($${filterStart+2},'')::date+1)::timestamp AT TIME ZONE 'Asia/Shanghai')))
+        )` : 'true';
+        const facets = `${activityFilter} AND ($${filterStart}='' OR o.state=ANY(string_to_array($${filterStart},',')))
             AND ($${filterStart+1}='' OR COALESCE(o.conclusion,'undecided')=ANY(string_to_array($${filterStart+1},',')))`;
         if(order) {
             const field = {state:'o.state',conclusion:'o.conclusion',created_at:'o.created_at'}[order.field];
@@ -207,12 +215,12 @@ export class PgWorkflowStore implements WorkflowStore {
             return (await this.db.query<WorkOrder>(`SELECT ${orderColumns},${field}::text AS sort_value FROM ${ordersFrom}
                 WHERE ${scopeFilter} AND $3::text IS NOT NULL AND ($4='' OR o.domain=$4) AND ($5='' OR o.source=$5)
                 AND ${facets} AND (${queues[queue]??'true'}) AND ${seek} ORDER BY ${field} ${direction} NULLS LAST,o.id ${direction} LIMIT $8`,
-                [tenant,viewer,actor,domain,source,order.after?.id??null,order.after?.value??null,limit,states,conclusions])).rows;
+                [tenant,viewer,actor,domain,source,order.after?.id??null,order.after?.value??null,limit,states,conclusions,...activityArgs])).rows;
         }
         return (await this.db.query<WorkOrder>(`SELECT ${orderColumns} FROM ${ordersFrom}
             WHERE ${scopeFilter} AND $3::text IS NOT NULL AND ($4='' OR o.domain=$4) AND ($5='' OR o.source=$5)
             AND o.id>$6 AND ${facets} AND (${queues[queue]??'true'}) ORDER BY o.id LIMIT $7`,
-            [tenant,viewer,actor,domain,source,cursor,limit,states,conclusions])).rows;
+            [tenant,viewer,actor,domain,source,cursor,limit,states,conclusions,...activityArgs])).rows;
     }
     async summary(tenant:string|null,viewer:string|null,actor:string){
         type Counts={source:WorkflowSource;team:number;mine:number;available:number;unassigned:number;exception:number};
