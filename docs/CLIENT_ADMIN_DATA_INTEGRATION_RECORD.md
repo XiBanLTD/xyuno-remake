@@ -6,6 +6,8 @@
 
 上面的日期及下文第 1–7 节保留当时记录。本节按当前源码和本轮隔离验收更新数据流现状。Business 页面读取的数据同时来自 Client 查询、Business 后台拉取的本地副本，以及 Client 可靠投递的案卷。服务间通信的六条反向接口覆盖案卷和数据接入协议，账号、看板、内容、模型和账务还有各自的查询路径。分库入口按请求选择本地服务或委托 Client，具体见[Business 运行入口](../xyuno-backend/services/xinyuzhou-api/src/runtime/business-admin.ts)和[完整授权目录](SERVICE_COMMUNICATION_AUTHORIZATION_DESIGN.md#4-当前可配置-api-清单)。
 
+剩余五项反向接口的真实生产端接入、事务入口、稳定指标来源、重试和分段验收见[Client → Business 自动接入实施方案](CLIENT_REVERSE_API_INTEGRATION_PLAN.md)。该方案为待开发计划，不改变本节的已完成状态。
+
 ### 数据产生、传输与页面用途
 
 表中 `/admin/v1/product/...` 是 Business 管理入口；委托 Client 时映射为 `/internal/v1/business-admin/product/...`。下面的“自动”表示当前运行代码已有调用或调度，还需满足对应 peer、数据库迁移和唯一后台任务配置。
