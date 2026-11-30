@@ -32,6 +32,10 @@
         "transport": {
           "mode": "plain"
         }
+      },
+      "auto_sync": {
+        "state_file": "/state/v1-sync.json",
+        "count": 1
       }
     }
   }

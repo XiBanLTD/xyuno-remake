@@ -3,7 +3,7 @@ FROM --platform=$BUILDPLATFORM golang:1.25-bookworm AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
-COPY main.go ./
+COPY main.go auto-sync.go ./
 ARG TARGETOS
 ARG TARGETARCH
 ARG TARGETVARIANT

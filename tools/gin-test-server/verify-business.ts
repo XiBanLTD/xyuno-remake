@@ -16,6 +16,12 @@ import {UserSync} from '../../xyuno-backend/services/xinyuzhou-api/src/business/
 import {caseListener} from '../../xyuno-backend/services/xinyuzhou-api/src/api/cases/archive-listener.ts';
 import {registerUserSummaryIngest} from '../../xyuno-backend/services/xinyuzhou-api/src/api/ingest/user-summaries.ts';
 import {clientUserData} from '../../xyuno-backend/services/xinyuzhou-api/src/api/ingest/user-data-reader.ts';
+import {IngestSettingsService} from '../../xyuno-backend/services/xinyuzhou-api/src/business/ingest/ingest-settings.ts';
+import {PgIngestSettingsStore} from '../../xyuno-backend/services/xinyuzhou-api/src/data/ingest/ingest-settings.ts';
+import {IngestMetrics} from '../../xyuno-backend/services/xinyuzhou-api/src/business/ingest/ingest-metrics.ts';
+import {PgIngestMetricsStore} from '../../xyuno-backend/services/xinyuzhou-api/src/data/ingest/ingest-metrics.ts';
+import {registerIngestSettings} from '../../xyuno-backend/services/xinyuzhou-api/src/api/ingest/ingest-settings.ts';
+import {registerIngestMetrics,dataAccessStatusAdmin} from '../../xyuno-backend/services/xinyuzhou-api/src/api/ingest/ingest-metrics.ts';
 const directory=fileURLToPath(new URL('.',import.meta.url));
 const temp=await mkdtemp(join(tmpdir(),'xyuno-gin-verify-'));
 const token=randomBytes(32).toString('hex');
@@ -40,7 +46,13 @@ try {
  }
  await migrateCaseSchema(db);
  const store=new PgUserSummaryStore(db),summaries=new UserSummaries(store);
- listener=caseListener(token,async()=>{},app=>registerUserSummaryIngest(app,summaries,async()=>{}));
+ const settings=new IngestSettingsService(new PgIngestSettingsStore(db));
+ const metrics=new IngestMetrics(new PgIngestMetricsStore(db));
+ listener=caseListener(token,async()=>{},app=>{
+  registerUserSummaryIngest(app,summaries,async()=>{});registerIngestSettings(app,settings,async()=>{});registerIngestMetrics(app,metrics,async()=>{});
+  // Test-only authenticated HTTP wrapper invokes the exact production admin status handler.
+  app.get('/admin/v1/product/data-access/status',async(_req,res)=>res.json({code:'ok',data:await dataAccessStatusAdmin(metrics,{method:'GET',actor:{id:'verify',role:'superadmin'}} as Parameters<typeof dataAccessStatusAdmin>[1])}));
+ });
  await new Promise<void>(done=>listener!.listen(0,'127.0.0.1',done));
  const businessPort=(listener.address() as {port:number}).port;
  const reservation=createServer();await new Promise<void>(done=>reservation.listen(0,'127.0.0.1',done));const ginPort=(reservation.address() as {port:number}).port;await new Promise<void>((done,fail)=>reservation.close(e=>e?fail(e):done()));
@@ -48,15 +60,38 @@ try {
  const configFile=join(temp,'config.json');await writeFile(configFile,JSON.stringify({listen:`127.0.0.1:${ginPort}`,token_file:tokenFile,transport:{mode:'plain'},business:{origin:`http://127.0.0.1:${businessPort}`,token_file:tokenFile,transport:{mode:'plain'}}}));
  const build=spawn('go',['build','-o',join(temp,'gin-test-server'),'.'],{cwd:directory,env:{...process.env,GOCACHE:process.env.GOCACHE||'/tmp/xyuno-gin-go-cache'},stdio:'inherit'});
  assert.equal(await new Promise(done=>build.once('exit',done)),0,'Go build failed');
- child=spawn(join(temp,'gin-test-server'),['-config',configFile],{cwd:directory,stdio:['ignore','ignore','pipe']});let childError='';child.stderr!.on('data',b=>{childError+=b});
  const origin=`http://127.0.0.1:${ginPort}`;
- let ready=false;for(let i=0;i<100;i++){if(child.exitCode!==null)throw Error(childError);try{ready=(await fetch(origin+'/healthz')).ok}catch{}if(ready)break;await new Promise(done=>setTimeout(done,50))};assert.ok(ready,'Gin did not start');
+ const launch=async()=>{
+  child=spawn(join(temp,'gin-test-server'),['-config',configFile],{cwd:directory,stdio:['ignore','ignore','pipe']});let childError='';child.stderr!.on('data',b=>{childError+=b});
+  let ready=false;for(let i=0;i<100;i++){if(child.exitCode!==null)throw Error(childError);try{ready=(await fetch(origin+'/healthz')).ok}catch{}if(ready)break;await new Promise(done=>setTimeout(done,50))};assert.ok(ready,'Gin did not start');
+ };
+ await launch();
  const push=async(dry_run?:boolean)=>{const res=await fetch(origin+'/test/push',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({count:3,...(dry_run===undefined?{}:{dry_run})})});const result=await res.json() as {code:string;dry_run:boolean;account_ids:string[];receipt:{data:{results:{result:string}[]}}};assert.equal(res.status,200,JSON.stringify(result));assert.equal(result.code,'ok');assert.ok(result.receipt.data.results.every(r=>r.result==='accepted'));return result};
  const dry=await push();assert.equal(dry.dry_run,true);assert.equal((await summaries.list({role:'superadmin'},{})).total,0);
  const real=await push(false);assert.equal(real.dry_run,false);assert.equal(real.account_ids.length,3);assert.equal(new Set(real.account_ids).size,3);
  const peer={origin,token};const sync=new UserSync(store,clientUserData(peer));let refreshed=0;
  for(const id of real.account_ids){assert.match(id,/^demo-gin-[a-f0-9]{32}$/);assert.equal(await sync.refresh(id),true);refreshed++;const detail=await summaries.detail({role:'superadmin'},id);assert.equal(detail.detail?.id,id);assert.equal(detail.display_name?.startsWith('[Gin 假数据]'),true);assert.equal(detail.tenant_id,'demo-gin');assert.equal(detail.sync_state,'synced');}
- const result={passed:true,transport:'plain',business_ingress:'real caseListener + registerUserSummaryIngest',database:'new isolated database, removed on exit',dry_run_accepted:dry.receipt.data.results.length,stored_accounts:real.account_ids.length,readback_accounts:refreshed,account_ids:real.account_ids};
+ // Enable the optional sender only after checking the unchanged manual dry-run contract.
+ child!.kill('SIGTERM');await new Promise(done=>child!.once('exit',done));
+ await writeFile(configFile,JSON.stringify({listen:`127.0.0.1:${ginPort}`,token_file:tokenFile,transport:{mode:'plain'},business:{origin:`http://127.0.0.1:${businessPort}`,token_file:tokenFile,transport:{mode:'plain'}},auto_sync:{state_file:join(temp,'auto-sync.json'),count:1}}));
+ await launch();
+ const statusUrl=`http://127.0.0.1:${businessPort}/admin/v1/product/data-access/status`;
+ const readStatus=async()=>{const res=await fetch(statusUrl,{headers:{Authorization:'Bearer '+token}});assert.equal(res.status,200);return await res.json() as {data:{streams:{stream:string;state:string;acked_through_seq:string;pending:number;blocked:number}[]}}};
+ let status=await readStatus();
+ for(let i=0;i<100 && status.data.streams.length<2;i++){await new Promise(done=>setTimeout(done,50));status=await readStatus()}
+ assert.equal(status.data.streams.length,2);
+ assert.deepEqual(status.data.streams.map(s=>s.stream),['account.stats','account.summary']);
+ assert.ok(status.data.streams.every(s=>s.state==='healthy' && s.acked_through_seq==='1' && s.pending===0 && s.blocked===0));
+ const autoRows=(await summaries.list({role:'superadmin'},{})).items.filter(row=>!real.account_ids.includes(row.account_id));
+ assert.equal(autoRows.length,1);const autoId=autoRows[0]!.account_id;
+ assert.equal(await sync.refresh(autoId),true);
+ assert.equal((await summaries.detail({role:'superadmin'},autoId)).detail?.id,autoId);
+ // A real process restart restores reverse-readable state and does not create another user.
+ child!.kill('SIGTERM');await new Promise(done=>child!.once('exit',done));await launch();
+ await summaries.requestSync(autoId,true);assert.equal(await sync.refresh(autoId),true);
+ assert.equal((await summaries.list({role:'superadmin'},{})).total,4);
+ status=await readStatus();assert.ok(status.data.streams.every(s=>s.acked_through_seq==='1'));
+ const result={passed:true,transport:'plain',business_ingress:'real caseListener + registerUserSummaryIngest',database:'new isolated database, removed on exit',dry_run_accepted:dry.receipt.data.results.length,stored_accounts:real.account_ids.length,readback_accounts:refreshed,account_ids:real.account_ids,auto_sync:{account_id:autoId,restart_readback:true,status:status.data.streams}};
  const output=resolve(directory,'../../.runtime/gin-test-server');await mkdir(output,{recursive:true});await writeFile(join(output,'business-verification.json'),JSON.stringify(result,null,2)+'\n');console.log(JSON.stringify(result,null,2));
 } finally {
  if(child&&child.exitCode===null){child.kill('SIGTERM');await new Promise(done=>child!.once('exit',done))}

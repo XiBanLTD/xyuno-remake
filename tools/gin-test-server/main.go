@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"crypto/tls"
@@ -24,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -40,9 +42,10 @@ type BusinessConfig struct {
 	Transport Transport `json:"transport"`
 }
 type TargetConfig struct {
-	TokenFile      string         `json:"token_file"`
-	ReadbackListen string         `json:"readback_listen"`
-	Business       BusinessConfig `json:"business"`
+	TokenFile      string          `json:"token_file"`
+	ReadbackListen string          `json:"readback_listen"`
+	Business       BusinessConfig  `json:"business"`
+	AutoSync       *AutoSyncConfig `json:"auto_sync,omitempty"`
 }
 type Config struct {
 	AllowRemote bool                    `json:"allow_remote"`
@@ -51,6 +54,7 @@ type Config struct {
 	Transport   Transport               `json:"transport"`
 	Business    BusinessConfig          `json:"business"`
 	Targets     map[string]TargetConfig `json:"targets,omitempty"`
+	AutoSync    *AutoSyncConfig         `json:"auto_sync,omitempty"`
 }
 type App struct {
 	config               Config
@@ -59,6 +63,7 @@ type App struct {
 	client               *http.Client
 	mu                   sync.RWMutex
 	accounts             map[string]map[string]any
+	syncFailed           atomic.Bool
 }
 type FakeRequest struct {
 	Count  int   `json:"count"`
@@ -160,6 +165,9 @@ func newApp(c Config) (*App, *tls.Config, error) {
 		}
 		a.client = &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{TLSClientConfig: outbound, Proxy: nil}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	}
+	if err := validateAutoSync(c.AutoSync, a.client != nil); err != nil {
+		return nil, nil, err
+	}
 	a.targets = make(map[string]*App)
 	for name, target := range c.Targets {
 		if name != "v0" && name != "v1" {
@@ -177,7 +185,7 @@ func newApp(c Config) (*App, *tls.Config, error) {
 				return nil, nil, errors.New("target readback listeners must be distinct")
 			}
 		}
-		child, _, err := newApp(Config{AllowRemote: c.AllowRemote, Listen: target.ReadbackListen, TokenFile: target.TokenFile, Transport: Transport{Mode: "plain"}, Business: target.Business})
+		child, _, err := newApp(Config{AllowRemote: c.AllowRemote, Listen: target.ReadbackListen, TokenFile: target.TokenFile, Transport: Transport{Mode: "plain"}, Business: target.Business, AutoSync: target.AutoSync})
 		if err != nil {
 			return nil, nil, fmt.Errorf("target %s: %w", name, err)
 		}
@@ -193,6 +201,16 @@ func newApp(c Config) (*App, *tls.Config, error) {
 			}
 		}
 		a.targets[name] = child
+	}
+	paths := make(map[string]bool)
+	for _, candidate := range append([]*App{a}, targetApps(a)...) {
+		if candidate.config.AutoSync != nil {
+			p := candidate.config.AutoSync.StateFile
+			if paths[p] {
+				return nil, nil, errors.New("auto_sync state files must be distinct")
+			}
+			paths[p] = true
+		}
 	}
 	return a, listener, nil
 }
@@ -236,6 +254,16 @@ func (a *App) router() *gin.Engine {
 	r := gin.New()
 	r.Use(gin.Recovery())
 	r.GET("/healthz", func(c *gin.Context) {
+		if a.syncFailed.Load() {
+			c.JSON(503, gin.H{"status": "auto_sync_stopped", "service": "gin-test-client"})
+			return
+		}
+		for _, target := range a.targets {
+			if target.syncFailed.Load() {
+				c.JSON(503, gin.H{"status": "auto_sync_stopped", "service": "gin-test-client"})
+				return
+			}
+		}
 		c.JSON(200, gin.H{"status": "ok", "service": "gin-test-client", "transport": a.config.Transport.Mode, "business_transport": a.config.Business.Transport.Mode})
 	})
 	r.Use(func(c *gin.Context) {
@@ -434,34 +462,15 @@ func (a *App) fake(c *gin.Context) {
 	status := 502
 	code := "upstream_rejected"
 	if response.StatusCode >= 200 && response.StatusCode < 300 {
-		var reply struct {
-			Code string `json:"code"`
-			Data struct {
-				Results []struct {
-					Index  *int   `json:"index"`
-					Result string `json:"result"`
-				} `json:"results"`
-			} `json:"data"`
-		}
-		if json.Unmarshal(receipt, &reply) != nil || reply.Code != "ok" || len(reply.Data.Results) != len(batch.Items) {
-			unknown("Business Admin 回执缺少逐项确认；结果未知，未自动重发。")
+		results, err := confirmedResults(receipt, len(batch.Items))
+		if err != nil {
+			unknown("Business Admin 回执缺项或无效；结果未知，未自动重发。")
 			return
 		}
-		seen := make(map[int]bool)
 		accepted := true
-		for _, result := range reply.Data.Results {
-			if result.Index == nil || *result.Index < 0 || *result.Index >= len(batch.Items) || seen[*result.Index] {
-				unknown("Business Admin 回执索引无效；结果未知，未自动重发。")
-				return
-			}
-			seen[*result.Index] = true
-			switch result.Result {
-			case "accepted", "duplicate":
-			case "stale", "rejected":
+		for _, result := range results {
+			if result.Result == "stale" || result.Result == "rejected" {
 				accepted = false
-			default:
-				unknown("Business Admin 回执结果无效；结果未知，未自动重发。")
-				return
 			}
 		}
 		if accepted {
@@ -490,6 +499,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	stopSync, err := a.startAutoSync(context.Background())
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer stopSync()
 	gin.SetMode(gin.ReleaseMode)
 	server := &http.Server{Addr: config.Listen, Handler: a.router(), TLSConfig: t, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 30 * time.Second}
 	for name, target := range a.targets {
