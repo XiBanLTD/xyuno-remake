@@ -1,3 +1,5 @@
+import { legacyDisplayData } from "./v0/legacy-product";
+import { legacyOperationAmounts } from "./v0/shared-operations";
 import { Button } from "@/components/ui/button";
 import { download, rows, str, type Row } from "./api";
 import { DataView, display, label } from "./components";
@@ -21,7 +23,7 @@ const fieldNames: Record<string, string> = {
   expires_at: "到期时间",
 };
 
-export function OperationsDetail({ module, row }: { module: string; row: Row }) {
+export function OperationsDetail({ module, row, legacy = false }: { module: string; row: Row; legacy?: boolean }) {
   const fields = detailFields[module];
   if (!fields) return <DataView data={row} />;
   const remaining = Object.fromEntries(Object.entries(row).filter(([key]) =>
@@ -41,16 +43,16 @@ export function OperationsDetail({ module, row }: { module: string; row: Row }) 
         const value = row[key];
         const long = ["statement", "reason", "resolution", "description", "evidence", "review_reason", "config"].includes(key);
         return <div key={key} className={`grid min-w-0 grid-cols-[5em_minmax(0,1fr)] items-baseline gap-x-2 bg-card px-3 py-1.5 ${long ? "sm:col-span-2" : ""}`}>
-          <dt className="text-xs text-muted-foreground">{fieldNames[key] || label(key)}</dt>
+          <dt className="text-xs text-muted-foreground">{legacy && legacyOperationAmounts.has(key) ? label(key).replace("（积分）", "") + "（旧单位）" : fieldNames[key] || label(key)}</dt>
           <dd className="min-w-0 whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]">
-            {value && typeof value === "object" ? <DataView data={value} /> : display(value, key) || "—"}
+            {legacy && legacyOperationAmounts.has(key) ? str(value) || "—" : value && typeof value === "object" ? <DataView data={legacy ? legacyDisplayData(value) : value} /> : display(value, key) || "—"}
           </dd>
         </div>;
       })}
     </dl>
     {Object.keys(remaining).length > 0 && <details className="rounded-lg border">
       <summary className="cursor-pointer px-3 py-2 text-sm font-medium">更多记录信息</summary>
-      <div className="border-t p-3"><DataView data={remaining} /></div>
+      <div className="border-t p-3"><DataView data={legacy ? legacyDisplayData(remaining) : remaining} /></div>
     </details>}
   </div>;
 }

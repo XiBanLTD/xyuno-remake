@@ -1,11 +1,13 @@
 import { Link } from "@tanstack/react-router";
 import { AdminAccountsPane } from "./admin-accounts-pane";
 import { OperationsPage, useQuery } from "./pages";
+import { useAdminTarget } from "./target";
 import { useAdmin } from "./session";
 export function AccountsPage() {
   const { token } = useAdmin();
   const [query] = useQuery();
-  const admins = query.account_type === "admin";
+  const legacy = useAdminTarget().version === "v0";
+  const admins = !legacy && query.account_type === "admin";
   const tabs = (
       <nav aria-label="账号类型" className="flex gap-2">
         {(["customer", "admin"] as const).map((kind) => {
@@ -21,6 +23,6 @@ export function AccountsPage() {
   );
   // The customer list, export and detail are answered from the data Business keeps locally.
   return <section className="grid min-w-0 gap-5" aria-label="账号管理">
-    {admins ? <AdminAccountsPane token={token} tabs={tabs} /> : <OperationsPage module="accounts" accountTabs={tabs} />}
+    {admins ? <AdminAccountsPane token={token} tabs={tabs} /> : <OperationsPage module="accounts" accountTabs={legacy ? undefined : tabs} />}
   </section>;
 }

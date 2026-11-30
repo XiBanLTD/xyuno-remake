@@ -1,3 +1,8 @@
+import { useAdminTarget } from "./target";
+import { legacyWriteSpec } from "./v0/legacy-write-actions";
+import { LegacyWriteActions } from "./v0/legacy-write-actions";
+import { legacyStatusModules } from "./v0/legacy-product";
+import { adaptLegacyOperationList, legacyOperationActions, legacyOperationAmounts, legacyOperationListPath, legacyOperationRow } from "./v0/shared-operations";
 import { useTableColumns } from "@/lib/table-columns";
 import { Checkbox } from '@/components/ui/checkbox'
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
@@ -185,6 +190,9 @@ export function actions(module: string, row: Row): { label: string; enabled: boo
 }
 export function OperationsPage({ module, accountTabs }: { module: string; accountTabs?: ReactNode }) {
   const { token, profile } = useAdmin();
+  const target = useAdminTarget();
+  const legacy = target.version === "v0";
+  const rowActions = (row: Row) => legacy ? legacyOperationActions(module, row) : actions(module, row);
   const [query, updateQuery] = useQuery();
   function setQuery(patch:Record<string,string | undefined>) {
     updateQuery(module === "accounts" && "cursor" in patch && !("page" in patch) ? {...patch,page:undefined} : patch);
@@ -248,16 +256,16 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
       : module === "publications"
         ? "published"
         : "");
-  const hasStatusFilter = Boolean(operationListName(module) && statusOptions[module]);
+  const hasStatusFilter = !legacy && Boolean(operationListName(module) && statusOptions[module]);
   const statusField = module === "participations" ? "review_status" : "status";
-  const selectedStatuses = query.statuses === "all" ? [] : (query.statuses ?? status).split(",").filter(Boolean);
+  const selectedStatuses = legacy ? status.split(",").filter(Boolean) : query.statuses === "all" ? [] : (query.statuses ?? status).split(",").filter(Boolean);
   const selectedVisibilities = query.visibilities?.split(",").filter(Boolean) ?? [];
   function changeFilter(key: "statuses" | "visibilities", values: string[]) {
     setQuery({ [key]: values.length ? [...values].sort().join(",") : key === "statuses" ? "all" : undefined,
       ...(key === "statuses" && {status: undefined}), cursor: undefined, record: undefined });
   }
-  const sortableFields=module==="accounts" ? {name:true,online_ms:true,last_active_at:true,used_data_bytes:true} : operationSortFields[module] ?? {};
-  const facetOptions = operationColumnFilters[module] ?? {};
+  const sortableFields=legacy ? {} : module==="accounts" ? {name:true,online_ms:true,last_active_at:true,used_data_bytes:true} : operationSortFields[module] ?? {};
+  const facetOptions = legacy ? {} : operationColumnFilters[module] ?? {};
   const match=/^([a-z_]+):(asc|desc)$/.exec(query.sort || "");
   const tableSort:TableSort=match && Object.hasOwn(sortableFields,match[1]) && !Object.hasOwn(facetOptions,match[1]) && !(isInviteList && match[1] === "state") && !(hasStatusFilter && match[1] === statusField) && !(module === "reviews" && match[1] === "requested_visibility")
     ? {columnId:match[1], direction:match[2] as "asc"|"desc"} : null;
@@ -275,7 +283,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
   if (query.account_id) params.set("account_id", query.account_id);
   if (query.tenant_id) params.set("tenant_id", query.tenant_id);
   const cursorPaging = useUrlListPaging(module + "?" + params.toString(), query, setQuery);
-  const numbered = module === "accounts" && !query.cursor;
+  const numbered = !legacy && module === "accounts" && !query.cursor;
   const requestedPage = Number(query.page ?? 1);
   const accountPage = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
   function goToAccountPage(page:number) {
@@ -290,7 +298,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
   useEffect(() => {
     setSpec(undefined);
   }, [key, query.record]);
-  const listPath =
+  const listPath = legacy ? legacyOperationListPath(module, { ...query, status }, paging.cursor, paging.pageSize) :
     "product/" + (module === "cdk" ? "overview" : module) + "?" + key;
   useEffect(() => {
     setData({});
@@ -303,7 +311,8 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
     if (module === "billing" && !query.account_id) return;
     setBusy(true);
     void adminRequest(token, listPath)
-      .then((result) => {
+      .then((response) => {
+        const result = legacy ? adaptLegacyOperationList(response) : response;
         if (n === epoch.current) {
           const actualPage = result.page;
           if (numbered && typeof actualPage === "number" && actualPage !== accountPage) {
@@ -311,7 +320,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
             return;
           }
           setData(result);
-          setItems(rows(result.items || result.prices));
+          setItems(rows(result.items || result.prices).map(row => legacy ? legacyOperationRow(module, row) : row));
         }
       })
       .catch((e) => {
@@ -341,7 +350,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
     )
       .then((result) => {
         if (n === detailEpoch.current) {
-          setDetail(result);
+          setDetail(legacy ? legacyOperationRow(module, result) : result);
           if (module === "tickets")
             setItems((previous) =>
               previous.map((r) =>
@@ -364,7 +373,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
     const publication =
       detail?.publication_id || (module === "publications" ? detail?.id : null);
     let active = true;
-    if (publication && profile.access !== "review_tickets")
+    if (!legacy && publication && profile.access !== "review_tickets")
       void adminRequest(
         token,
         "product/publications/" +
@@ -380,7 +389,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
     return () => {
       active = false;
     };
-  }, [token, detail, module, profile.access]);
+  }, [token, detail, module, profile.access, legacy]);
   useEffect(
     () =>
       setDraft({
@@ -440,7 +449,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
     setTimeout(() => lastFocus.current?.focus(), 0);
   }
   function act(action: string, row: Row = {}) {
-    setSpec({ ...formSpec(module, action, row, selected), statusPath: listPath });
+    setSpec(legacy && module === "accounts" && action !== "批量停用" ? legacyWriteSpec(action === "停用账号" ? "suspend" : "activate", row) : { ...formSpec(module, action, row, selected), statusPath: listPath });
   }
   function saved(result: Row) {
     const prior = spec;
@@ -477,7 +486,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
     setBusy(true);
     setError("");
     try {
-      const p = new URLSearchParams(key);
+      const p = new URLSearchParams(legacy ? legacyOperationListPath("accounts", { ...query, status }, "", paging.pageSize).split("?")[1] : key);
       p.delete("cursor");
       p.delete("page");
       const r = await adminRequest(token, "product/accounts/export?" + p);
@@ -542,8 +551,8 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
   const operationName = operationListName(module);
   const primaryLinkClass = "h-8 justify-start px-0 text-start";
   const filteredAccounts = Boolean(query.sources || query.q || status || query.beta || query.missing || query.cursor || (numbered && accountPage>1));
-  const hasPageActions = !!workflowSources[module] || ["catalog", "activities", "prices", "cdk"].includes(module);
-  const inviteCreationActions = isInviteList && <>
+  const hasPageActions = !legacy && (!!workflowSources[module] || ["catalog", "activities", "prices", "cdk"].includes(module));
+  const inviteCreationActions = !legacy && isInviteList && <>
     <Button variant="outline" disabled={inviteCreationDisabled} onClick={() => act("添加邀请码", data)}>添加邀请码</Button>
     <Button disabled={inviteCreationDisabled} onClick={() => act("批量生成", data)}>批量生成</Button>
   </>;
@@ -553,7 +562,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
     </Button>}
     {module === "accounts" && <>
       <Button variant="outline" disabled={busy || !!error} onClick={() => void exportAccounts()}>导出 CSV</Button>
-      <Button disabled={busy || !!error} onClick={() => act("创建账号")}><ListIcon name="plus" />创建账号</Button>
+      {!legacy && <Button disabled={busy || !!error} onClick={() => act("创建账号")}><ListIcon name="plus" />创建账号</Button>}
       <Button variant="outline" disabled={busy || !selected.length} onClick={() => act("批量停用")}>
         {selected.length ? "停用选中账号（" + selected.length + "）" : "停用选中账号"}
       </Button>
@@ -589,12 +598,13 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
     },
   });
   for (const field of columns[module] || []) {
+    if (legacy && (field === "size_summary" || module === "accounts" && ["is_beta", "used_data_bytes"].includes(field))) continue;
     if (["reviews","publications"].includes(module) && field === "size_summary") {
       for (const [id, name] of [
         ["total_known_bytes", "总大小"], ["structured_bytes", "正文大小"], ["referenced_asset_bytes", "附件大小"],
       ] as const) {
         tableColumns.push({
-          id, label: name, sortable:true,
+          id, label: name, sortable:!legacy,
           header: name, headerAccessory: id === "total_known_bytes" ? <MetricHelp label={name} description={metricDescriptions["内容大小"]} /> : undefined,
           align: "end",
           cell: row => {
@@ -622,7 +632,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
       });
       continue;
     }
-    const accountFacet = module === "accounts" && accountFacets[field];
+    const accountFacet = !legacy && module === "accounts" && accountFacets[field];
     const filter = facetOptions[field] ? {
       options:facetOptions[field], values:query["filter_"+field]?.split(",") ?? [],
       onChange:(values:string[]) => setQuery({["filter_"+field]:values.join(",") || undefined,cursor:undefined,record:undefined}),
@@ -635,12 +645,12 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
     } : hasStatusFilter && field === statusField ? {
       options: statusOptions[module].filter(([value]) => value), values: selectedStatuses,
       onChange: (next: string[]) => changeFilter("statuses", next),
-    } : module === "reviews" && field === "requested_visibility" ? {
+    } : !legacy && module === "reviews" && field === "requested_visibility" ? {
       options: [["public", "公开"], ["unlisted", "链接可见"]] as const, values: selectedVisibilities,
       onChange: (next: string[]) => changeFilter("visibilities", next),
     } : undefined;
     const numeric = isOperationNumber(field);
-    const fieldLabel = field === "size_summary" ? "内容大小" : field === "online_ms" ? "累计在线"
+    const fieldLabel = legacy && legacyOperationAmounts.has(field) ? label(field).replace("（积分）", "") + "（旧单位）" : field === "size_summary" ? "内容大小" : field === "online_ms" ? "累计在线"
       : field === "is_beta" ? "内测资格" : module === "accounts" && field === "product_status" ? "停用账号" : label(field);
     tableColumns.push({
       id: field, label: fieldLabel, filter,
@@ -667,7 +677,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
           return <Badge>{labels[Number(row[field])]}</Badge>;
         }
         if (field === "online_ms" && typeof row[field] === "number") return formatOnlineDuration(row[field]);
-        return facetOptions[field]?.find(([value])=>value===str(row[field]))?.[1] ?? display(row[field], field);
+        return legacy && legacyOperationAmounts.has(field) ? str(row[field]) || "—" : facetOptions[field]?.find(([value])=>value===str(row[field]))?.[1] ?? display(row[field], field);
       },
     });
   }
@@ -677,7 +687,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
         <LinkedWorkOrder module={module} row={row} ensureTicket={ensureTicket} locked={ticketCommand.locked} />
         {workflowSources[module] && <Button size="sm" variant="outline" onClick={() => open(row)}>{module === "reviews" ? "查看快照" : module === "tickets" ? "查看对话" : "查看详情"}</Button>}
         {module === "registration-invites" && <InviteCopy row={row} disabled={row.state !== "active" || !!row.used_by} />}
-        {module === "accounts" ? <>
+        {module === "accounts" && !legacy ? <>
           <Button size="sm" variant="link" className="px-0" disabled={row.product_status === "deactivated"} onClick={() => setEditAccount(str(row.id))}>编辑</Button>
           <Button size="sm" variant="link" className="px-0 text-destructive" onClick={() => act("删除客户账号", row)}>删除</Button>
         </> : module === "registration-invites" ? <DropdownMenu>
@@ -688,7 +698,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
               variant={action === "停用账号" || action === "删除邀请码" ? "destructive" : "default"}
               onSelect={() => act(action, row)}>{action}</DropdownMenuItem>)}
           </DropdownMenuContent>
-        </DropdownMenu> : actions(module, row).map(({ label: action, enabled }) => (
+        </DropdownMenu> : rowActions(row).map(({ label: action, enabled }) => (
           <Button
             key={action}
             disabled={!enabled}
@@ -703,7 +713,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
   });
 
   const columnPrefs = useTableColumns("business", module, tableColumns);
-  const filters = operationName ? <OperationsToolbar module={module} options={statusOptions[module]} statuses={selectedStatuses}
+  const filters = operationName ? <OperationsToolbar module={module} options={legacy && !legacyStatusModules.has(module) ? undefined : legacy && module === "earnings" ? statusOptions[module]?.filter(([value]) => value !== "ready") : statusOptions[module]} statuses={selectedStatuses}
         changeStatus={value => setQuery({ statuses: undefined, status: value, cursor: undefined, record: undefined })}
         search={draft.q} appliedSearch={query.q || ""} changeSearch={q => setDraft({ ...draft, q })}
         submitSearch={q => setQuery({ ...draft, q, cursor: undefined, record: undefined })}
@@ -718,7 +728,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
       >
         {isInviteList && <ListSearch value={draft.q} onChange={q => setDraft({ ...draft, q })} placeholder="搜索邀请码、邀请文案或使用者…" />}
         {module === "accounts" && <ListSearch value={draft.q} onChange={q => setDraft({ ...draft, q })} placeholder="搜索名称或账号 ID…" />}
-        {module !== "accounts" && !isInviteList && statusOptions[module] && (
+        {(module !== "accounts" || legacy) && !isInviteList && statusOptions[module] && (
           <Choice
             inline
             label={module === "accounts" ? "账号状态" : "状态"}
@@ -765,11 +775,13 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
       </form>}
       </ListToolbar>;
   const pagination = isList && <ListPagination page={paging.page} pageSize={paging.pageSize}
-        onPageChange={module==="accounts" ? goToAccountPage : paging.goToPage} lastVisitedPage={module==="accounts" ? undefined : paging.lastVisitedPage} onPageSizeChange={paging.setPageSize} onPrevious={paging.previous} onFirst={paging.first}
+        onPageChange={numbered ? goToAccountPage : paging.goToPage} lastVisitedPage={numbered ? undefined : paging.lastVisitedPage} onPageSizeChange={paging.setPageSize} onPrevious={paging.previous} onFirst={paging.first}
         hasPrevious={paging.hasPrevious} hasNext={numbered && typeof data.total==="number" ? accountPage * paging.pageSize < data.total : !!data.next_cursor} onNext={() => paging.next(str(data.next_cursor))}
         total={data.total != null ? Number(data.total) : undefined} count={Array.isArray(data.items) ? items.length : undefined}
         summary={module === "accounts" && data.online != null ? `在线 ${str(data.online)}` : undefined} loading={busy} />;
   const content = <>
+      {legacy && ["catalog", "activities", "participations", "earnings", "withdrawals"].includes(module) &&
+        <p role="note" className="rounded-md border bg-muted/30 p-3 text-sm">{module === "withdrawals" ? "沙箱记录，不代表真实付款；金额沿用旧服务单位。" : "金额沿用旧服务单位。"}</p>}
       {module === "registration-invites" && !busy && !error && Array.isArray(data.policies) && !invitePolicies.length &&
         <p className="text-sm text-muted-foreground">暂无可选的邀请规则。请先在<Link to="/$module" params={{ module: "invite-policy" }} search={{}} className="mx-1 underline">邀请规则</Link>中启用规则。</p>}
       {module === "tickets" && !query.record && <WriteFeedback command={ticketCommand} />}
@@ -884,6 +896,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
             </div>
           ) : (
             <div className="flex flex-wrap gap-2">
+              {detail && legacy && <LegacyWriteActions module={module} row={detail} profile={profile} onSaved={() => { closeDetail(); refresh(value => value + 1); }} />}
               {detail && <LinkedWorkOrder module={module} row={detail} ensureTicket={ensureTicket} locked={ticketCommand.locked || conversationState.busy || conversationState.dirty} />}
               {detail && ["reviews", "publications"].includes(module) && (
                 <>
@@ -907,7 +920,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
                 </>
               )}
               {detail &&
-                actions(module, detail).map(({ label: a, enabled }) => (
+                rowActions(detail).map(({ label: a, enabled }) => (
                   <Button key={a} disabled={!enabled} onClick={() => act(a, detail)}>
                     {a}
                   </Button>
@@ -928,14 +941,14 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
               {["reviews", "publications"].includes(module) ? (
                 <div className="grid min-w-0 gap-3">
                   {module === "reviews" && <dl className="grid grid-cols-[7rem_1fr] gap-2 rounded-lg border bg-muted/30 p-3 text-sm"><dt className="font-medium">通过时间</dt><dd>{display(detail.approved_at, "approved_at")}</dd></dl>}
-                  <section className="grid gap-2 rounded-lg border bg-muted/30 p-3 sm:grid-cols-[7rem_1fr]">
+                  {!legacy && <section className="grid gap-2 rounded-lg border bg-muted/30 p-3 sm:grid-cols-[7rem_1fr]">
                     <h3 className="text-sm font-medium"><MetricLabel label="内容大小" /></h3>
                     <ContentSize value={detail.size_summary} detail />
-                  </section>
+                  </section>}
                   <WorkPreview row={detail} module={module} />
                 </div>
               ) : (
-                module === "accounts" ? <CustomerAccountDetails row={detail} /> : isInviteList ? <InviteDetails row={detail} /> : <OperationsDetail module={module} row={detail} />
+                module === "accounts" ? <CustomerAccountDetails row={detail} legacy={legacy} /> : isInviteList ? <InviteDetails row={detail} /> : <OperationsDetail module={module} row={detail} legacy={legacy} />
               )}
               {stats && (
                 <Panel title="作品统计">

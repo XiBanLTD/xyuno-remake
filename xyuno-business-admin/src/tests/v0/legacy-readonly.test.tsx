@@ -43,34 +43,35 @@ test("v0 creator and work-order routes reuse the scoped workflow UI while restri
   state.path = "/work-orders"; state.profile = { role: "admin", access: "review_tickets" }; await mount(); expect(host.textContent).toContain("无法访问");
   state.path = "/accounts"; state.profile = { role: "admin", access: "review_tickets" }; await mount(); expect(state.request).not.toHaveBeenCalled();
 });
-test("old account list preserves cursor navigation and reads detail/history using only old paths", async () => {
-  state.request.mockImplementation(async (_token: string, path: string) => path.includes("/old_1") ? { id: "old_1", display: { name: "旧昵称" }, next_day: "2026-01-01", days: [{ day: "2026-01-02", active_ms: 60000 }] } : { items: [{ id: "old_1", display: { name: "旧昵称" }, product_status: "active", online_ms: 120000 }], next_cursor: "opaque/+=" });
-  await mount(); expect(host.textContent).toContain("旧昵称"); expect(host.textContent).not.toContain("v1 原页面");
+test("legacy invitation list preserves cursor navigation and displays row detail", async () => {
+  state.path = "/registration-invites";
+  state.request.mockResolvedValue({ items: [{ id: "old_1", code: "OLD_CODE", status: "active" }], next_cursor: "opaque/+=" });
+  await mount(); expect(host.textContent).toContain("OLD_CODE"); expect(host.textContent).not.toContain("v1 原页面");
   await act(async () => button("下一页").click()); expect(state.request.mock.calls.at(-1)?.[1]).toContain("cursor=opaque%2F%2B%3D");
   await act(async () => button("上一页").click()); expect(state.request.mock.calls.at(-1)?.[1]).not.toContain("cursor=");
-  await act(async () => button("查看").click()); expect(state.request.mock.calls.at(-1)?.[1]).toBe("product/accounts/old_1?limit=10");
-  await act(async () => button("查看更早的每日活跃记录").click()); expect(state.request.mock.calls.at(-1)?.[1]).toContain("before=2026-01-01");
+  await act(async () => button("查看").click()); expect(host.querySelector("aside")?.textContent).toContain("OLD_CODE");
   await act(async () => button("关闭详情").click()); expect(host.querySelector("aside")).toBeNull();
-  expect(state.request.mock.calls.every(call => call.length === 2 && String(call[1]).startsWith("product/accounts"))).toBe(true);
+  expect(state.request.mock.calls.every(call => call.length === 2 && String(call[1]).startsWith("product/registration-invites"))).toBe(true);
 });
-test("old support queue opens the shared conversation with authorized detail read", async () => {
-  state.path = "/tickets"; state.profile = { role: "admin", access: "review_tickets" };
-  state.request.mockResolvedValue({ items: [{ id: "ticket_1", subject: "客服问题" }], next_cursor: null }); await mount();
-  expect(host.textContent).toContain("标记已读"); expect([...host.querySelectorAll("button")].some(item => item.textContent === "查看")).toBe(false);
-  expect(state.request.mock.calls).toEqual([["old-token", "product/tickets?limit=10"]]);
-  state.request.mockResolvedValue({ id: "ticket_1", messages: [] });
-  await act(async () => button("查看对话").click());
-  expect(state.request.mock.calls.at(-1)?.[1]).toBe("product/tickets/ticket_1?limit=10");
-  expect(host.textContent).toContain("共享客服会话 ticket_1");
+test("compatible v0 operation routes mount the original complete page rather than the simplified legacy list", async () => {
+  for (const module of ["accounts", "tickets", "reviews", "publications", "catalog", "activities", "participations", "earnings", "withdrawals"]) {
+    state.path = "/" + module; await mount();
+    expect(host.textContent).toBe("v1 原页面");
+  }
+  expect(state.request).not.toHaveBeenCalled();
+  state.profile = { role: "admin", access: "review_tickets" };
+  state.path = "/tickets"; await mount(); expect(host.textContent).toBe("v1 原页面");
+  state.path = "/catalog"; await mount(); expect(host.textContent).toContain("无法访问");
 });
 
 test("v0 page-size changes send limit, clear cursor history and start from the first page", async () => {
+  state.path = "/registration-invites";
   state.request.mockResolvedValue({items:[{id:"old_1"}],next_cursor:"next-old"});
   await mount();
   await act(async () => button("下一页").click());
   expect(state.request.mock.calls.at(-1)?.[1]).toContain("cursor=next-old");
   await chooseSelect(host.querySelector('[role="combobox"]')!, "20");
-  expect(state.request.mock.calls.at(-1)?.[1]).toBe("product/accounts?limit=20");
+  expect(state.request.mock.calls.at(-1)?.[1]).toBe("product/registration-invites?limit=20");
   expect(host.textContent).toContain("第 1 页");
   expect(button("上一页").disabled).toBe(true);
 });

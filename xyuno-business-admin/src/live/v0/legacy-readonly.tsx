@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { WorkloadPage } from "../workload/page";
+import { sharedLegacyOperationModules } from "./shared-operations";
 import { useRouterState, useNavigate } from "@tanstack/react-router";
 import { DataTable, DeferredLoading, FilterField, ListPage, SelectControl, type DataColumn } from "@xinyuzhou/admin-ui";
 import { ListToolbar } from "../list-toolbar";
@@ -24,7 +25,7 @@ export function LegacyReadonlyApp({ children }: { children: ReactNode }) {
   const path = useRouterState({ select: state => state.location.pathname });
   const { profile } = useAdmin();
   const module = path.split("/")[1];
-  const shared = module === "messages" && legacyCanAccess(profile, module);
+  const shared = (sharedLegacyOperationModules.has(module) || module === "messages") && legacyCanAccess(profile, module);
   return target.version === "v0" && path !== "/sign-out" && !shared ? <LegacyRoute /> : children;
 }
 function LegacyRoute() {
@@ -40,11 +41,11 @@ function LegacyRoute() {
     <p className="text-sm text-muted-foreground">当前身份无法访问此入口。创作者审核通过现有审核工单处理。</p>
     <Button variant="outline" onClick={() => void navigate({ to: "/$module", params: { module: legacyHome(profile) }, search: {} })}>返回可访问首页</Button>
   </ListPage>;
+  if (module === "workload") return <WorkloadPage allowedSources={["creator", "report"]} />;
   if (module === "creators") return <LegacyCreatorOrders />;
   if (module === "reports") return <LegacyReportOrders />;
   if (module === "work-orders") return <LegacyWorkOrders />;
   if (module === "workflows") return <LegacyCreatorWorkflows />;
-  if (module === "workload") return <WorkloadPage allowedSources={["creator", "report"]} />;
   return <LegacyReadonlyPage key={module} module={module} title={supported.title} />;
 }
 const statusOptions: Record<string, [string, string][]> = {

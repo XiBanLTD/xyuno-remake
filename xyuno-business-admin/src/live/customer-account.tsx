@@ -49,7 +49,8 @@ const operationNames: Record<string, string> = {
   account_xiaohongshu_update: "修改小红书号", account_create: "创建账号",
 };
 
-export function CustomerAccountDetails({ row, editing = false }: { row: Row; editing?: boolean }) {
+export function CustomerAccountDetails({ row, editing = false, legacy = false }: { row: Row; editing?: boolean; legacy?: boolean }) {
+  if (legacy) return <CustomerProfile row={row} legacy />;
   if (editing) return <CustomerProfile row={row} editing />;
   return <CustomerDetailTabs key={str(row.id)} row={row} />;
 }
@@ -61,25 +62,25 @@ function CustomerDetailTabs({ row }: { row: Row }) {
     <TabsContent value="statistics" className="pt-3"><AccountStatistics row={row} /></TabsContent>
   </Tabs>;
 }
-function CustomerProfile({row, editing = false}: {row: Row; editing?: boolean}) {
+function CustomerProfile({row, editing = false, legacy = false}: {row: Row; editing?: boolean; legacy?: boolean}) {
   const days = rows(row.days), operations = rows(row.actions);
   return <div className="grid min-w-0 gap-5">
     <Identity row={row} editing={editing} />
-    {!editing && <CustomerSk row={row} />}
-    {!editing && <CustomerCredit row={row} />}
-    {!editing && <section className="grid gap-2">
+    {!editing && !legacy && <CustomerSk row={row} />}
+    {!editing && !legacy && <CustomerCredit row={row} />}
+    {!editing && !legacy && <section className="grid gap-2">
       <h3 className="text-sm font-semibold">个人资料</h3>
       {object(row.display).avatar && <img src={str(object(row.display).avatar)} alt="客户头像" referrerPolicy="no-referrer" className="size-14 rounded-full object-cover" />}
       <p className="whitespace-pre-wrap break-words text-sm">{str(object(row.display).bio) || "暂无个人简介"}</p>
     </section>}
     {editing ? <FieldGroup heading="绑定信息" fields={[
       ["上游用户 ID", str(row.upstream_user_id)],
-    ]} /> : <FieldGroup heading="联系方式与资格" fields={[
+    ]} /> : <FieldGroup heading={legacy ? "绑定信息" : "联系方式与资格"} fields={legacy ? [["小红书号", str(row.xiaohongshu_id)]] : [
       ["登录邮箱", str(row.email)], ["手机号", str(row.phone)], ["小红书号", str(row.xiaohongshu_id)],
       ["内测资格", display(row.is_beta, "is_beta")], ["上游用户 ID", str(row.upstream_user_id)],
     ]} />}
     <FieldGroup heading="活跃情况" fields={[
-      ["累计在线", formatOnlineDuration(Number(row.online_ms || 0))],
+      ["累计在线", legacy ? (typeof row.online_ms === "number" ? formatOnlineDuration(row.online_ms) : "未提供") : formatOnlineDuration(Number(row.online_ms || 0))],
       ["最近活跃", display(row.last_active_at, "last_active_at")],
     ]} />
     <CustomerOnlineTrend days={days} />
