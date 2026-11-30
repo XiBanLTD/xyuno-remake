@@ -34,7 +34,8 @@ async function change(value: string, selector = "input") {
 test("old request allowlist is exact; writes never admit old/new adjacent operations", () => {
   expect(isLegacyAllowedRequest("PATCH", "product/accounts/old_1")).toBe(true);
   expect(isLegacyAllowedRequest("POST", "product/reviews/old_1/decision")).toBe(true);
-  for (const [method, path] of [["PATCH", "product/accounts/create"], ["PATCH", "product/accounts/export"], ["POST", "product/accounts/batch-suspend"], ["DELETE", "product/accounts/old_1"], ["POST", "product/work-orders/ensure-review"], ["POST", "product/reviews/a/decision?x=1"], ["PATCH", "product/accounts/a%2fb"], ["PATCH", "product/accounts/a\\b"]]) expect(isLegacyAllowedRequest(method, path)).toBe(false);
+  expect(isLegacyAllowedRequest("POST", "product/accounts/batch-suspend")).toBe(true);
+  for (const [method, path] of [["PATCH", "product/accounts/create"], ["PATCH", "product/accounts/export"], ["PATCH", "product/accounts/batch-suspend"], ["POST", "product/accounts/batch-suspend?x=1"], ["POST", "product/accounts/batch-suspend/old_1"], ["DELETE", "product/accounts/old_1"], ["POST", "product/work-orders/ensure-review"], ["POST", "product/reviews/a/decision?x=1"], ["PATCH", "product/accounts/a%2fb"], ["PATCH", "product/accounts/a\\b"]]) expect(isLegacyAllowedRequest(method, path)).toBe(false);
 });
 test("old form contracts retain expected status and old age grading without inventing revision/profile support", () => {
   const row = { id: "a", product_status: "active" };

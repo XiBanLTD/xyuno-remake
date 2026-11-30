@@ -7,6 +7,7 @@ export function isLegacyReadPath(path: string): boolean {
   if (pathname === "product/tickets/events/ws") return true;
   // Authorized conversation reads also mark the current ticket read.
   if (/^product\/tickets\/[A-Za-z0-9_-]+(?:\/assets\/[A-Za-z0-9_-]+|\/receipt)?$/.test(pathname)) return true;
+  if (pathname === "product/accounts/export") return true;
   return /^product\/(reviews|publications|creators|reports|withdrawals|participations|earnings|accounts)\/[A-Za-z0-9_-]+$/.test(pathname)
     && pathname !== "product/accounts/export";
 }
@@ -32,6 +33,7 @@ export function isLegacyAllowedRequest(method: string, path: string): boolean {
   if (isLegacyWorkflowRequest(method, path)) return true;
   if (method === "GET") return isLegacyReadPath(path);
   if (/[?#%\\\x00-\x20\x7f]/.test(path) || path.includes("..")) return false;
+  if (method === "POST" && path === "product/accounts/batch-suspend") return true;
   if (method === "PATCH") return /^product\/accounts\/[A-Za-z0-9_-]+$/.test(path)
     && !/^product\/accounts\/(create|batch-suspend|export)$/.test(path);
   if (method === "POST" && /^product\/tickets\/[A-Za-z0-9_-]+\/messages$/.test(path)) return true;

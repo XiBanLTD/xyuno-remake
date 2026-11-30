@@ -13,8 +13,8 @@ describe("old read-only product boundary", () => {
     expect(legacyCanAccess({}, "overview")).toBe(false);
   });
   it("allows exact authorized conversation reads and rejects unrelated paths", () => {
-    for (const path of ["product/session", "product/registration-invites?cursor=123", "product/accounts/account_1?before=2026-01-01", "product/reviews/review-1", "product/dashboard?view=features", "product/tickets/events/ws", "product/tickets/t1", "product/tickets/t1/assets/a1", "product/tickets/t1/receipt?request_id=key&text_sha256=abc"]) expect(isLegacyReadPath(path)).toBe(true);
-    for (const path of ["product/tickets/t1/delete", "product/work-orders", "product/work-orders/ensure-review", "api/admin-users", "admin-users", "product/cdk", "registration-invites", "product/reviews/r1/decision", "product/accounts/export", "product/accounts/a%2Fb", "product/accounts/../billing", "/product/accounts", "product/session#x"]) expect(isLegacyReadPath(path)).toBe(false);
+    for (const path of ["product/accounts/export", "product/session", "product/registration-invites?cursor=123", "product/accounts/account_1?before=2026-01-01", "product/reviews/review-1", "product/dashboard?view=features", "product/tickets/events/ws", "product/tickets/t1", "product/tickets/t1/assets/a1", "product/tickets/t1/receipt?request_id=key&text_sha256=abc"]) expect(isLegacyReadPath(path)).toBe(true);
+    for (const path of ["product/tickets/t1/delete", "product/work-orders", "product/work-orders/ensure-review", "api/admin-users", "admin-users", "product/cdk", "registration-invites", "product/reviews/r1/decision", "product/accounts/a%2Fb", "product/accounts/../billing", "/product/accounts", "product/session#x"]) expect(isLegacyReadPath(path)).toBe(false);
   });
   it("keeps opaque cursor and old query names instead of introducing arbitrary page jumps", () => {
     const path = legacyResourcePath("accounts", { q: "名字+空格", status: "active", missing: "true", page: "9", account_type: "admin" }, "opaque/+==");

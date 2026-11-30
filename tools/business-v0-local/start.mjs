@@ -114,7 +114,7 @@ server.on('request', async (req, res) => {
     (path === '/api/v1/assets' && req.method === 'POST') ||
     (/^\/api\/v1\/assets\/[\w-]+(?:\/content)?$/.test(path) && req.method === 'GET') ||
     (/^\/api\/v1\/social\/(events|inbox)$/.test(path) && req.method === 'GET'));
-  const accountWrite = req.method === 'PATCH' && /^\/admin\/v1\/product\/accounts\/[A-Za-z0-9_-]+$/.test(path) && !['create', 'batch-suspend', 'export'].includes(path.split('/').at(-1));
+  const accountWrite = (req.method === 'POST' && path === '/admin/v1/product/accounts/batch-suspend') || req.method === 'PATCH' && /^\/admin\/v1\/product\/accounts\/[A-Za-z0-9_-]+$/.test(path) && !['create', 'batch-suspend', 'export'].includes(path.split('/').at(-1));
   const reportWrite = req.method === 'POST' && /^\/admin\/v1\/product\/reports\/[A-Za-z0-9_-]+\/resolve$/.test(path);
   const creatorWrite = req.method === 'POST' && /^\/admin\/v1\/product\/creators\/[A-Za-z0-9_-]+\/decision$/.test(path);
   const reviewWrite = req.method === 'POST' && /^\/admin\/v1\/product\/reviews\/[A-Za-z0-9_-]+\/decision$/.test(path);
@@ -133,6 +133,6 @@ server.on('upgrade', (req, socket, head) => {
 });
 await new Promise(resolve => server.listen(18084, '127.0.0.1', resolve));
 writeFileSync(`${runtime}/server.pid`, `${process.pid}\n`);
-console.log(JSON.stringify({ ...metadata, userHttp, identityBoundary: userHttp ? 'local contract double; not real gateway' : 'disabled', allowedWrites: ['PATCH /admin/v1/product/accounts/:id', 'POST /admin/v1/product/reviews/:id/decision', 'POST /admin/v1/product/tickets/:id/messages'], credentialFile: tokenFile, dependencies: 'existing remake dependency installation; legacy contract sources' }));
+console.log(JSON.stringify({ ...metadata, userHttp, identityBoundary: userHttp ? 'local contract double; not real gateway' : 'disabled', allowedWrites: ['POST /admin/v1/product/accounts/batch-suspend', 'PATCH /admin/v1/product/accounts/:id', 'POST /admin/v1/product/reviews/:id/decision', 'POST /admin/v1/product/tickets/:id/messages'], credentialFile: tokenFile, dependencies: 'existing remake dependency installation; legacy contract sources' }));
 for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { control.kill('SIGTERM'); server.close(); });
 control.once('exit', () => { server.close(); });
