@@ -222,7 +222,7 @@ function SystemModels() {
         <label className="inline-flex items-center gap-2 text-sm"><Checkbox
           checked={autoRefresh} onCheckedChange={event => setAutoRefresh((event === true))} />每分钟刷新</label>
         <Button size="sm" variant="outline" asChild><Link to="/$module" params={{module:"data-statistics"}}
-          search={{...filterSearch(effectiveQuery), view:"users", sort:"total_tokens"}}>用户用量排行</Link></Button>
+          search={{...filterSearch(effectiveQuery), view:"users", sort:"total_tokens"}}>用户用量明细</Link></Button>
         <Button size="sm" variant="outline" disabled={summary.loading} onClick={summary.refresh}>
           <ListIcon name="refresh" />{summary.loading && summary.data ? "刷新中…" : "刷新"}
         </Button>

@@ -1,3 +1,4 @@
+import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { metricColor } from "./chart-style";
 import { ReportTable } from "./report-table";
 import { sortReport,useReportSort } from "./report-sort";
@@ -48,8 +49,8 @@ function ReportTime({data}: {data: Row}) {
   return <p className="text-xs text-muted-foreground">{str(window.date_from)} 至 {str(window.date_to)}（北京时间） · 业务计费执行记录</p>;
 }
 const overviewPanel = "grid min-w-0 content-start overflow-hidden rounded-xl border bg-card";
-const overviewHeading = "grid gap-1 border-b px-4 py-3";
-const overviewMetrics = "grid grid-cols-1 gap-px bg-border min-[370px]:grid-cols-2 [&>div]:rounded-none [&>div]:border-0 [&>div]:px-4 [&>div]:py-3";
+const overviewHeading = "flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b px-4 py-2.5";
+const overviewMetrics = "grid grid-cols-1 gap-px bg-border min-[370px]:grid-cols-2 @min-[56rem]:grid-cols-4 [&>div]:rounded-none [&>div]:border-0 [&>div]:px-4 [&>div]:py-3";
 
 export function ModelMetrics({data, dashboard = false, overview = false}: {data: Row; dashboard?: boolean; overview?: boolean}) {
   const model = object(data.model);
@@ -62,7 +63,7 @@ export function ModelMetrics({data, dashboard = false, overview = false}: {data:
     ["期间最早请求",display(model.first_request_at,"created_at")],["最近用量更新",display(model.updated_at,"updated_at")],
   ];
   const audit = (
-      <dl className="grid gap-1 text-muted-foreground sm:grid-cols-2">
+      <dl className={"grid gap-x-5 gap-y-1 text-muted-foreground sm:grid-cols-2 " + (overview ? "@min-[56rem]:grid-cols-4" : "")}>
         {auditMetrics.map(([key,value,attention])=><div key={key} className="flex justify-between gap-2 py-0.5 sm:pe-3"><dt><MetricLabel label={key} /></dt><dd className={(attention ? "font-semibold text-warning" : "text-foreground") + " tabular-nums"}>{value}</dd></div>)}
       </dl>
   );
@@ -106,21 +107,28 @@ export function ModelMetrics({data, dashboard = false, overview = false}: {data:
 export function ContentMetrics({data, overview = false}: {data: Row; overview?: boolean}) {
   const content = object(data.content);
   return <section className={overview ? overviewPanel : "grid gap-3"} aria-label="当前保留内容">
-    <div className={overview ? overviewHeading : ""}><h2 className={overview ? "font-semibold" : "mb-1 font-semibold"}>当前保留内容</h2>
-      <p className="text-xs text-muted-foreground">{content.complete === false && "历史内容回填中，当前为已测部分 · "}截至 {display(data.as_of, "updated_at")}（北京时间）{!overview && " · 日期与模型筛选仅影响期间用量"}</p></div>
+    <div className={overview ? overviewHeading : ""}><h2 className={overview ? "font-semibold" : "mb-1 font-semibold"}>{overview ? "当前内容存量" : "当前保留内容"}</h2>
+      <p className="text-xs text-muted-foreground">{content.complete === false && "历史内容回填中，当前为已测部分 · "}截至 {display(data.as_of, "updated_at")}（北京时间）{!overview && " · 日期、模型与渠道仅影响期间用量"}</p></div>
     <dl className={overview ? overviewMetrics : "grid gap-2 sm:grid-cols-2 xl:grid-cols-4"}>
       <Metric label="会话 / 消息" value={numberText(content.conversation_count) + " / " + numberText(content.message_count)} />
       <Metric label="私人及发布作品" value={numberText(content.work_count)} note={"私人 " + numberText(content.personal_work_count) + " · 发布 " + numberText(content.shared_work_count)} />
       <Metric label="已覆盖内容逻辑量" value={<Bytes value={content.total_bytes} />} note={content.complete === false ? "已测下界，历史内容回填中" : "结构化内容与用户拥有的附件"} />
       <Metric label="去重附件量" value={<Bytes value={content.asset_bytes} />} note="仅计已登记且就绪的对象" />
     </dl>
-    {overview && <p className="border-t px-4 py-2.5 text-xs text-muted-foreground">当前存量按租户汇总。日期和模型筛选仅影响模型用量。</p>}
+    {overview && <p className="border-t px-4 py-2.5 text-xs text-muted-foreground">当前存量按租户汇总，不受日期、模型与渠道筛选影响。</p>}
   </section>;
 }
 export function Bytes({value}: {value: unknown}) {
   return value == null ? <>—</> : <span title={numberText(value) + " B"}>{formatBytes(str(value))}</span>;
 }
-export function ContentBreakdown({data}: {data: Row}) {
+function StatisticsPanel({title, controls, compact, children}: {title: string; controls?: ReactNode; compact?: boolean; children: ReactNode}) {
+  if (!compact) return <Panel title={title}>{controls}{children}</Panel>;
+  return <Card className="min-w-0 gap-3 py-4">
+    <CardHeader className="flex flex-wrap items-center justify-between gap-2 px-4"><CardTitle className="text-sm">{title}</CardTitle>{controls}</CardHeader>
+    <CardContent className="min-w-0 px-4">{children}</CardContent>
+  </Card>;
+}
+export function ContentBreakdown({data, compact = false}: {data: Row; compact?: boolean}) {
   const c = object(data.content);
   const categories = new Map(rows(c.categories).map(row => [str(row.category),row]));
   const pending = Array.isArray(c.pending_categories) ? c.pending_categories.map(str) : [];
@@ -132,8 +140,8 @@ export function ContentBreakdown({data}: {data: Row}) {
     return {item_count:fallback, structured_bytes:fallback, asset_bytes:fallback,...categories.get(category),category,name,waiting};
   });
   const dimensions = rows(c.dimensions).filter(row => row.dimension && (row.category !== "assets" || row.dimension === "ready"));
-  return <Panel title="当前内容构成">
-    <p className="mb-3 text-xs text-muted-foreground">按实际保留副本计正文；附件按所有者去重。<MetricLabel label="待就绪" /> {numberText(c.pending_asset_count)} 个，<MetricLabel label="删除中" /> {numberText(c.deleting_asset_count)} 个。</p>
+  return <StatisticsPanel title="当前内容构成" compact={compact} controls={compact && <div className="flex flex-wrap items-center gap-x-3 text-xs text-muted-foreground"><span><MetricLabel label="待就绪" /> {numberText(c.pending_asset_count)} 个</span><span><MetricLabel label="删除中" /> {numberText(c.deleting_asset_count)} 个</span><MetricHelp label="内容统计口径" description="按当前实际保留副本计正文；附件按所有者去重。历史回填中的类别显示已测部分，尚未测量的数值显示为破折号。" /></div>}>
+    {!compact && <p className="mb-3 text-xs text-muted-foreground">按实际保留副本计正文；附件按所有者去重。<MetricLabel label="待就绪" /> {numberText(c.pending_asset_count)} 个，<MetricLabel label="删除中" /> {numberText(c.deleting_asset_count)} 个。</p>}
     <ReportTable id="content-breakdown" label="当前内容构成" sort={sort}
       rows={sortReport(contentRows,sort.value,["item_count","structured_bytes","asset_bytes"])} rowKey={r=>r.category} columns={[
         {id:"name",header:"已覆盖类别",sortable:true,headerAccessory:<MetricHelp label="已覆盖类别"/>,cell:r=><>{r.name}{r.waiting && <small className="ms-2 text-muted-foreground">回填中</small>}</>},
@@ -147,26 +155,26 @@ export function ContentBreakdown({data}: {data: Row}) {
         <dd className="tabular-nums">{numberText(r.item_count)} 条 · <Bytes value={r.category === "assets" ? r.asset_bytes : r.structured_bytes} /></dd>
       </div>)}</dl>
     </details>}
-  </Panel>;
+  </StatisticsPanel>;
 }
-function UsageDistribution({data}: {data: Row}) {
+function UsageDistribution({data, compact}: {data: Row; compact?: boolean}) {
   const [group, setGroup] = useState("by_model");
   const sort = useReportSort();
   const items = sortReport(rows(data[group]), sort.value,["total_tokens","request_count","coverage_pct"]);
   const name = (key: string) => group === "by_channel" ? channelName(key) : group === "by_purpose" ? purposes[key] || key : key;
-  return <Panel title="用量分布">
-    <Tabs value={group} onValueChange={setGroup} className="mb-3"><TabsList aria-label="用量分组">
+  const controls = <Tabs value={group} onValueChange={setGroup} className={compact ? "" : "mb-3"}><TabsList aria-label="用量分组">
       <TabsTrigger value="by_model">公开模型</TabsTrigger><TabsTrigger value="by_channel">接入渠道</TabsTrigger><TabsTrigger value="by_purpose">请求用途</TabsTrigger>
-    </TabsList></Tabs>
+    </TabsList></Tabs>;
+  return <StatisticsPanel title="用量分布" compact={compact} controls={controls}>
     {!items.length ? <p className="text-sm text-muted-foreground">所选期间无记录</p> :
       <ReportTable<Row> id={"usage-" + group} label="用量分布" rows={items} rowKey={r=>str(r.key)} sort={sort}
         columns={[["key","分组"],["total_tokens","已知 Token"],["request_count","请求数"],["coverage_pct","覆盖率"]].map(([id,header])=>({
           id,header,sortable:true,align:id==="key" ? "start" : "end",headerAccessory:<MetricHelp label={header}/>,
           cell:r=>id==="key" ? name(str(r.key)) : id==="coverage_pct" ? percent(r[id]) : numberText(r[id]),
         }))}/>}
-  </Panel>;
+  </StatisticsPanel>;
 }
-function UsageTrend({data}: {data: Row}) {
+function UsageTrend({data, compact}: {data: Row; compact?: boolean}) {
   const [selectedMetric, setMetric] = useState<string>();
   const observed = rows(data.trend);
   const hasTokenData = observed.some(row => row.total_tokens != null);
@@ -181,10 +189,10 @@ function UsageTrend({data}: {data: Row}) {
   }
   const max = points.reduce((a, row) => { const n = BigInt(str(row[metric] ?? 0)); return n > a ? n : a; }, 0n);
   const label = metric === "total_tokens" ? "已知 Token" : "已记录请求数";
-  return <Panel title="每日趋势">
-    <div className="mb-3 flex items-center gap-1"><Tabs value={metric} onValueChange={setMetric}><TabsList aria-label="每日指标">
+  const controls = <div className={"flex items-center gap-1 " + (compact ? "" : "mb-3")}><Tabs value={metric} onValueChange={setMetric}><TabsList aria-label="每日指标">
       <TabsTrigger value="total_tokens">已知 Token</TabsTrigger><TabsTrigger value="request_count">请求数</TabsTrigger>
-    </TabsList></Tabs><MetricHelp label={metric === "total_tokens" ? "已知 Token" : "请求数"} /></div>
+    </TabsList></Tabs><MetricHelp label={metric === "total_tokens" ? "已知 Token" : "请求数"} /></div>;
+  return <StatisticsPanel title="每日趋势" compact={compact} controls={controls}>
     {observed.length && points.length ? <>{metric === "total_tokens" && !hasTokenData ? (
       <p className="grid h-32 place-items-center rounded-lg bg-muted/30 px-3 text-center text-sm text-muted-foreground">所选期间的请求尚无完整 Token 记录</p>
     ) : <div className="flex h-32 gap-2" role="group" aria-label={label + "每日趋势"}>
@@ -211,8 +219,8 @@ function UsageTrend({data}: {data: Row}) {
       </div>
     </div>}<div className="mt-1 flex justify-between gap-2 text-xs text-muted-foreground"><span>{str(points[0].day)}</span>{points.length > 1 && <span>{str(points[points.length - 1].day)}</span>}</div>
     </> : <p className="text-sm text-muted-foreground">所选期间无记录</p>}
-  </Panel>;
+  </StatisticsPanel>;
 }
-export function ModelBreakdown({data}: {data: Row}) {
-  return <div className="grid min-w-0 gap-4 lg:grid-cols-2"><UsageTrend data={data} /><UsageDistribution data={data} /></div>;
+export function ModelBreakdown({data, compact = false}: {data: Row; compact?: boolean}) {
+  return <div className={"grid min-w-0 items-start gap-4 " + (compact ? "@min-[56rem]:grid-cols-2" : "lg:grid-cols-2")}><UsageTrend data={data} compact={compact} /><UsageDistribution data={data} compact={compact} /></div>;
 }
