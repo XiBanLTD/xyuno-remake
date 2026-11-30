@@ -89,7 +89,7 @@ export function MessageCenter() {
     (filter === "all" || (filter === "unread" ? isUnread(item) : item.event === filter)) &&
     [item.title, item.order_id, noticeLabels[str(item.event)]].some(value => str(value).toLowerCase().includes(search)));
   const paging = useLocalListPaging(items, JSON.stringify([query, filter]));
-  return <ListPage description="已读状态保留在当前页面会话，刷新页面后会重置。" actions={<>
+  return <ListPage actions={<>
       <Button variant="outline" asChild><Link to="/" search={{}}>返回工作台</Link></Button>
       <Button disabled={!notices.some(isUnread)} onClick={() => markRead(notices)}>全部标为已读</Button>
     </>}
@@ -103,6 +103,7 @@ export function MessageCenter() {
         <Input className="h-8 w-56 min-w-0 max-w-full" type="search" aria-label="搜索工单消息" placeholder="搜索标题、工单编号或提醒" value={query} onChange={e => setQuery(e.target.value)} />
         </div>
       </ListToolbar>}>
+      <p role="note" className="rounded-md border bg-muted/30 p-3 text-sm">已读状态保留在当前页面会话，刷新页面后会重置。</p>
       {resource.page && resource.error && <ReadFeedback error={resource.error} refresh={resource.refresh} />}
       {!resource.page ? <ReadFeedback error={resource.error} refresh={resource.refresh} /> : items.length
         ? <NoticeList items={paging.items} /> : <p className="py-6 text-sm text-muted-foreground">{notices.length ? "没有符合条件的消息。" : "暂无与你有关的工单提醒。"}</p>}

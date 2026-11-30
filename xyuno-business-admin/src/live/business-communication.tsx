@@ -21,7 +21,6 @@ export function BusinessCommunication() {
     return <section className="grid justify-items-start gap-4">
       <header className="space-y-2">
         <h1 className="text-2xl font-semibold tracking-tight">服务间通信</h1>
-        <p className="text-sm text-muted-foreground">配置业务服务与资源服务之间的连接、测试和启用版本。</p>
       </header>
       <div role="status" className="grid justify-items-start gap-3 rounded-lg border bg-card p-5 text-sm">
         <p>服务间通信需要平台超级管理员使用管理会话登录。</p>

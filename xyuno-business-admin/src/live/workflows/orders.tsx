@@ -139,7 +139,7 @@ function WorkOrderList({ query, patch, fixedSource, allowedSources }: { fixedSou
   ];
   const prefs = useTableColumns("business", "work-orders", columns);
   if (selected) return <OrderDetail key={selected} id={selected} close={() => patch({ record: undefined })} changed={refresh} scope={params} selectNext={record => patch({record, queue:"mine"})} />;
-  return <ListPage description={fixedSource ? "旧环境" + (fixedSource === "report" ? "举报" : "创作者申请") + "自动进入审核工单；审核决定在旧环境执行，结果待核实时请沿原工单核实。" : "按队列、类型或来源查看审核工单。"}
+  return <ListPage
       actions={<Button variant="outline" asChild><Link to="/$module" params={{ module: "workflows" }} search={{ domain: domain || undefined, source: source || undefined, tenant_id: tenant || undefined }}>查看流程配置</Link></Button>}
     pagination={page && <ListPagination page={paging.page} lastVisitedPage={paging.lastVisitedPage} onPageChange={paging.goToPage} pageSize={paging.pageSize} onPageSizeChange={paging.setPageSize}
         hasPrevious={paging.hasPrevious} onPrevious={paging.previous}
@@ -165,6 +165,7 @@ function WorkOrderList({ query, patch, fixedSource, allowedSources }: { fixedSou
         </FilterField>
       </div>
     </ListToolbar>}>
+    {fixedSource && <p role="note" className="rounded-md border bg-muted/30 p-3 text-sm">旧环境{fixedSource === "report" ? "举报" : "创作者申请"}自动进入审核工单；审核决定在旧环境执行，结果待核实时请沿原工单核实。</p>}
     {page && error && <ReadFeedback error={error} refresh={refresh} />}
     {!page ? <ReadFeedback error={error} refresh={refresh} /> :
       <DataTable columnEditor={prefs.editor} sorting={{value:sort,onChange}} className="min-w-[48rem]" rows={items} empty={<ListEmpty title="当前队列没有工单" />} columns={prefs.visibleColumns} sizing={prefs.sizing} rowOffset={(paging.page - 1) * paging.pageSize} rowKey={row => str(row.id)} />}

@@ -76,7 +76,7 @@ export function AnnouncementsPage() {
   const openAction = (kind: AnnouncementAction) => { if (detail) { setSelected(undefined); setAction({ kind, row: detail }); } };
   if (target.version !== "v1") return <ListPage title="公告管理"><p>当前版本不支持公告管理。</p></ListPage>;
   return <>
-    <ListPage title="公告管理" description={superadmin ? "管理各租户用户可见的公告，草稿保存与线上发布独立。" : "管理本租户用户可见的公告，草稿保存与线上发布独立。"}
+    <ListPage title="公告管理"
       actions={<Button disabled={!allowed || loading || !!error} onClick={() => setAction({ kind: "create" })}>新建公告</Button>}
       filters={<ListToolbar embedded refresh={reload} loading={loading}>
         <Choice inline label="状态" value={query.status} options={[["", "全部状态"], ...Object.entries(announcementStates)]} onChange={status => setQuery({ ...query, status, page: 1 })} />

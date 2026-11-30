@@ -31,7 +31,7 @@ function LegacyRoute() {
   useEffect(() => {
     if (path === "/") void navigate({ to: "/$module", params: { module: legacyHome(profile) }, search: {}, replace: true });
   }, [path, profile, navigate]);
-  if (!supported || !legacyCanAccess(profile, module)) return <ListPage title={supported?.title || "该版本不支持"} description="当前旧版身份或版本不支持此入口。">
+  if (!supported || !legacyCanAccess(profile, module)) return <ListPage title={supported?.title || "该版本不支持"}>
     <p className="text-sm text-muted-foreground">当前身份无法访问此入口。创作者审核通过现有审核工单处理。</p>
     <Button variant="outline" onClick={() => void navigate({ to: "/$module", params: { module: legacyHome(profile) }, search: {} })}>返回可访问首页</Button>
   </ListPage>;
@@ -135,7 +135,7 @@ function LegacyReadonlyPage({ module, title: pageTitle }: { module: string; titl
     <Button variant="outline" disabled={busy}>{busy ? "正在查询…" : "查询"}</Button>
   </form>;
   return <>
-    <ListPage title={pageTitle} description={`旧环境${["accounts", "reviews", "tickets"].includes(module) ? "" : "只读接入"}${module === "withdrawals" ? " · 沙箱记录，不代表真实付款" : ""}。金额与统计沿用旧服务口径。`}
+    <ListPage title={pageTitle}
       actions={!unsupported && <Button variant="outline" disabled={busy || awaitingQuery} onClick={() => setRefresh(value => value + 1)}>刷新</Button>}
       filters={filters}
       pagination={listed && <ListPagination page={page + 1} pageSize={pageSize} total={listed.total} count={listed.items.length}
@@ -144,6 +144,7 @@ function LegacyReadonlyPage({ module, title: pageTitle }: { module: string; titl
         onPageSizeChange={size => { setPageSize(size); setPage(0); setCursors([""]); setData(undefined); }}
         onPrevious={() => { setPage(value => value - 1); setData(undefined); }}
         onNext={() => { setCursors(previous => [...previous.slice(0, page + 1), listed.nextCursor]); setPage(value => value + 1); setData(undefined); }} />}>
+      <p role="note" className="rounded-md border bg-muted/30 p-3 text-sm">{!["accounts", "reviews", "tickets"].includes(module) && "旧环境只读接入。"}{module === "withdrawals" && "沙箱记录，不代表真实付款。"}金额与统计沿用旧服务口径。</p>
       {unsupported && <p className="text-sm text-muted-foreground">旧版兑换码仅提供生成和下载，没有只读历史接口。本批不支持生成操作。</p>}
       {module === "tickets" && <TicketRealtimeStatus status={realtime} />}
       {module === "tickets" && <p className="text-sm text-muted-foreground">打开会话即标记已读；回复后可继续接收用户消息。</p>}

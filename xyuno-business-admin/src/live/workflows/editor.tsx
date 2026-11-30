@@ -123,7 +123,7 @@ export function WorkflowPage({ initialDomain = "", initialSource = "", creditTen
   const visible = items.filter(row => (!creditTenant || selected !== "credit_grant" || row.tenant_id === creditTenant) &&
     (scopeKind === "source" ? row.source === selected : sourceMatchesDomain(str(row.source), selected)));
   const saved = () => { setChange(undefined); setEditing(undefined); refresh(); };
-  return <><ListPage description="按工单来源管理流程草稿和已发布版本。"
+  return <><ListPage
       actions={canManage && <Button onClick={() => setEditing("new")}>新建流程</Button>}
     pagination={page && <ListPagination page={paging.page} lastVisitedPage={paging.lastVisitedPage} onPageChange={paging.goToPage} pageSize={paging.pageSize} onPageSizeChange={paging.setPageSize}
         hasPrevious={paging.hasPrevious} onPrevious={paging.previous}

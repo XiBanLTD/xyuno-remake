@@ -100,7 +100,7 @@ export function InvitePolicyPage({ tenant }: { tenant: string }) {
               }}>编辑</Button> },
         ]);
   return <>
-    <ListPage label="邀请规则列表" description="点击规则查看对应的邀请码。"
+    <ListPage label="邀请规则列表"
       actions={<>
         <Button variant="outline" asChild><Link to="/$module" params={{ module: "registration-invites" }} search={{}}>管理内测邀请码</Link></Button>
         <Button disabled={!page.data || Boolean(hasOwnRule)} onClick={() => setEditor(formSpec("invite-policy", "新建", { managed_tenant: managed, tenant_id: tenant }))}>创建规则</Button>

@@ -186,7 +186,7 @@ export function AdminAccountsPane({token, tabs}: {token: string; tabs?: ReactNod
       { id: "actions", fixed: true, header: "操作", cell: u => <Button variant="outline" size="sm" onClick={() => setDetail(u)}>查看详情</Button> },
     ]);
   return <>
-    <ListPage description="管理管理员账号、登录方式与访问范围" tabs={tabs} actions={<>
+    <ListPage tabs={tabs} actions={<>
       <Button variant="outline" title="导出当前页的管理员账号" disabled={!items.length} onClick={() => exportAdminPage(items)}>导出 CSV</Button>
       {page?.can_create === true && <Button onClick={() => setCreate(true)}><ListIcon name="plus" />创建账号</Button>}
     </>}

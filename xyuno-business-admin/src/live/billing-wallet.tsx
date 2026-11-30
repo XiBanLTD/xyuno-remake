@@ -33,7 +33,6 @@ export function BillingWalletPage() {
   return (
     <section className="grid min-w-0 gap-5">
       <ListPage
-        description="查询账号余额、预留积分及对应流水。"
         tabs={<BillingTabs wallet />}
         filters={<ListToolbar embedded loading={loading || !path} refresh={refresh}>
           <form

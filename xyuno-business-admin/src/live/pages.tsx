@@ -859,7 +859,6 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
   return (
     <>
       {module === "billing" ? <>{filters}{content}</> : <ListPage
-        description={module === "accounts" ? "管理客户账号、访问状态与内测资格" : isInviteList ? "管理内测邀请码，查看使用状态与所属规则。" : operationName}
         actions={module === "accounts" || hasPageActions ? pageActions : undefined} tabs={accountTabs}
         filters={filters} pagination={pagination}>
         {module === "tickets" && <TicketRealtimeStatus status={realtime} />}

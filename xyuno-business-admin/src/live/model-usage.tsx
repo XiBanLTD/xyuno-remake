@@ -268,7 +268,7 @@ function BillingRequests() {
     return <RequestDetail query={query} data={data} loading={loading} error={error} refresh={refresh} />;
   return (
     <section className="grid min-w-0 gap-5">
-      <ListPage description="按请求核对积分结算和 Token 用量。"
+      <ListPage
         tabs={<BillingTabs wallet={false} />}
         filters={<div className="grid gap-3"><ListToolbar embedded refresh={refresh} loading={loading}>
           <BillingRequestFilters query={effectiveQuery} apply={setQuery} />

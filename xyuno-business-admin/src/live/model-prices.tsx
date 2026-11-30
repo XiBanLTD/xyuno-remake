@@ -105,7 +105,6 @@ export function ModelPricesPage({ embedded, summary, channel, model: scopeModel 
   return (
     <section className="grid min-w-0 gap-5">
       <ListPage
-        description="管理公开模型向客户收取的积分。未配置或未启用售价时，调用按免费结算。"
         actions={<div className="flex flex-wrap items-center gap-2">
           {data && !unpriced.length && <span className="text-sm text-muted-foreground">暂无待定价模型</span>}
           <Button disabled={!unpriced.length} onClick={() => setEditor(priceForm({}, unpriced))}>新建售价</Button>
@@ -123,6 +122,7 @@ export function ModelPricesPage({ embedded, summary, channel, model: scopeModel 
 
           </div>
         </ListToolbar>}>
+        <p role="note" className="rounded-md border bg-muted/30 p-3 text-sm">未配置或未启用售价时，调用按免费结算。</p>
         {loading && !data && <DeferredLoading><p role="status">正在读取售价…</p></DeferredLoading>}
         {error && (
           <p role="alert" className="text-destructive">

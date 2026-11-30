@@ -59,7 +59,7 @@ export function DataAccessPage() {
   }
   const updatedAt = settings?.updated_at ? stamp.format(new Date(str(settings.updated_at))) : "";
   return <>
-    <ListPageHeader title="数据接入" description="设置账号数据的同步周期，并查看各数据流的送达与积压情况。" />
+    <ListPageHeader title="数据接入" />
     <ListPanel label="账号统计同步设置">
       <header className="grid gap-1.5 border-b pb-4">
         <h2 className="font-semibold">账号统计同步</h2>

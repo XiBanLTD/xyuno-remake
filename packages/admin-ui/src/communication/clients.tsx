@@ -243,7 +243,7 @@ export function ClientsManager({ client, actor, app = "service", renderToolbar, 
     if (firstIncomplete >= 0 && stepIndex > firstIncomplete) setStep(onboardingOrder[firstIncomplete]);
   },[current?.id,completion.configuration,completion.certificates,completion.installation,completion.verification,stepIndex]);
   return <>
-    <ListPage title="服务间通信" label="服务列表" description={modelClient ? "统一管理 Client 与 Model；列表按 Client、Model 顺序展示。" : undefined} actions={<div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setGuide(true)}>接入指引</Button><Button disabled={!!pending || busy} onClick={() => open({kind:"create"})}>添加服务</Button></div>}
+    <ListPage title="服务间通信" label="服务列表" description={app === "service" && modelClient ? "统一管理 Client 与 Model；列表按 Client、Model 顺序展示。" : undefined} actions={<div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setGuide(true)}>接入指引</Button><Button disabled={!!pending || busy} onClick={() => open({kind:"create"})}>添加服务</Button></div>}
       filters={renderToolbar ? renderToolbar(toolbar) : <div className="flex flex-wrap gap-2">{tools}<Button variant="outline" disabled={loading} onClick={refresh}>刷新</Button>{columns.editor}</div>}
       pagination={complete && !readError && <Pager page={page} total={total} size={pageSize} loading={loading} onSize={size => {setPageSize(size);setPage(1);}} onPage={setPage}/>}>
       {modelClient && readError && <p role="alert" className="text-sm text-destructive">服务列表尚未完整读取：{readError} 请刷新后再核对总数。</p>}
