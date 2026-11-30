@@ -23,3 +23,13 @@
 浏览器证据（本机临时文件）：`/tmp/xyuno-statistics-review/verification.json`。真实截图为 `real-desktop-dark.png`、`real-desktop-light.png`、`real-desktop-tooltip.png`、`real-mobile-light.png`、`real-mobile-dark.png`、`real-users-header-sort.png`；模拟截图为 `fixture-desktop-tooltip.png`、`fixture-mobile-long-label.png`，均在同目录。认证临时文件不纳入仓库。
 
 `npm run build` 与 `npm test -- src/tests/data-statistics.test.tsx` 通过（2项）。构建已有大包提示；本次没有扩大代码分包范围。
+
+## 趋势与分布固定高度修正
+
+2026-11-30 追加：仅统计总览的 compact 每日趋势与用量分布卡统一固定为 **340px**；趋势图与 Token 缺数提示填充剩余内容空间。公开模型、接入渠道、请求用途切换、无记录时均不随内容条数改变卡片高度。分布内容超过可用高度时由原表格容器内部滚动，保留粘性表头和窄屏表格内部横向滚动。当前内容构成、模型用量页和其他非 compact 调用不应用固定高度。
+
+- 重新核对5175 Vite 进程 cwd，当前实际目录正确；构建及浏览器读取的均为本次本地源码。无业务数据写入。
+- 真实11月记录在1440px桌面及390px窄屏下，三种分布维度的两张卡测量均为340px；缺完整 Token 提示、真实11月30日无记录及三维度切换也均为340px。浅色／深色截图已检查，无整页横向溢出，无页面 JavaScript 异常。
+- 独立浏览器响应 fixture 补测20条长模型标签：内部表格可见高度256px，内容高度1000px；纵向滚动150px后表头仍贴合容器顶部。fixture未写入数据库或应用源码。
+- `npm run build` 与 `npm test -- src/tests/data-statistics.test.tsx` 通过（2项），构建保留既有大包提示。
+- 证据：`/tmp/xyuno-statistics-review/fixed-height-verification.json`；截图同目录 `fixed-real-desktop-dark.png`、`fixed-real-desktop-light.png`、`fixed-real-mobile-light.png`、`fixed-real-mobile-dark.png`、`fixed-real-empty-desktop.png`、`fixed-real-empty-mobile.png`；滚动 fixture 为 `fixed-fixture-desktop-scroll.png`、`fixed-fixture-mobile-scroll.png`。

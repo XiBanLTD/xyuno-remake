@@ -1,3 +1,4 @@
+import "./statistics-summary.css";
 import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { metricColor } from "./chart-style";
 import { ReportTable } from "./report-table";
@@ -120,9 +121,9 @@ export function ContentMetrics({data, overview = false}: {data: Row; overview?: 
 export function Bytes({value}: {value: unknown}) {
   return value == null ? <>—</> : <span title={numberText(value) + " B"}>{formatBytes(str(value))}</span>;
 }
-function StatisticsPanel({title, controls, compact, children}: {title: string; controls?: ReactNode; compact?: boolean; children: ReactNode}) {
+function StatisticsPanel({title, controls, compact, fixedHeight, children}: {title: string; controls?: ReactNode; compact?: boolean; fixedHeight?: boolean; children: ReactNode}) {
   if (!compact) return <Panel title={title}>{controls}{children}</Panel>;
-  return <Card className="min-w-0 gap-3 py-4">
+  return <Card className={"min-w-0 gap-3 py-4" + (fixedHeight ? " statistics-usage-panel" : "")}>
     <CardHeader className="flex flex-wrap items-center justify-between gap-2 px-4"><CardTitle className="text-sm">{title}</CardTitle>{controls}</CardHeader>
     <CardContent className="min-w-0 px-4">{children}</CardContent>
   </Card>;
@@ -164,7 +165,7 @@ function UsageDistribution({data, compact}: {data: Row; compact?: boolean}) {
   const controls = <Tabs value={group} onValueChange={setGroup} className={compact ? "" : "mb-3"}><TabsList aria-label="用量分组">
       <TabsTrigger value="by_model">公开模型</TabsTrigger><TabsTrigger value="by_channel">接入渠道</TabsTrigger><TabsTrigger value="by_purpose">请求用途</TabsTrigger>
     </TabsList></Tabs>;
-  return <StatisticsPanel title="用量分布" compact={compact} controls={controls}>
+  return <StatisticsPanel title="用量分布" compact={compact} fixedHeight={compact} controls={controls}>
     {!items.length ? <p className="text-sm text-muted-foreground">所选期间无记录</p> :
       <ReportTable<Row> id={"usage-" + group} label="用量分布" rows={items} rowKey={r=>str(r.key)} sort={sort}
         columns={[["key","分组"],["total_tokens","已知 Token"],["request_count","请求数"],["coverage_pct","覆盖率"]].map(([id,header])=>({
@@ -191,10 +192,10 @@ function UsageTrend({data, compact}: {data: Row; compact?: boolean}) {
   const controls = <div className={"flex items-center gap-1 " + (compact ? "" : "mb-3")}><Tabs value={metric} onValueChange={setMetric}><TabsList aria-label="每日指标">
       <TabsTrigger value="total_tokens">已知 Token</TabsTrigger><TabsTrigger value="request_count">请求数</TabsTrigger>
     </TabsList></Tabs><MetricHelp label={metric === "total_tokens" ? "已知 Token" : "请求数"} /></div>;
-  return <StatisticsPanel title="每日趋势" compact={compact} controls={controls}>
+  return <StatisticsPanel title="每日趋势" compact={compact} fixedHeight={compact} controls={controls}>
     {observed.length && points.length ? <>{metric === "total_tokens" && !hasTokenData ? (
-      <p className="grid h-32 place-items-center rounded-lg bg-muted/30 px-3 text-center text-sm text-muted-foreground">所选期间的请求尚无完整 Token 记录</p>
-    ) : <div className="flex h-32 gap-2" role="group" aria-label={label + "每日趋势"}>
+      <p className="statistics-usage-trend grid h-32 place-items-center rounded-lg bg-muted/30 px-3 text-center text-sm text-muted-foreground">所选期间的请求尚无完整 Token 记录</p>
+    ) : <div className="statistics-usage-trend flex h-32 gap-2" role="group" aria-label={label + "每日趋势"}>
       <div aria-hidden="true" className="flex flex-col items-end justify-between text-[10px] tabular-nums text-muted-foreground">
         <span>{numberText(max)}</span><span>0</span>
       </div>

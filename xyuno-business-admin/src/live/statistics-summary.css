@@ -1,0 +1,32 @@
+/* Keep overview charts stable while metrics and distribution dimensions change. */
+.statistics-usage-panel {
+  height: 340px;
+  overflow: hidden;
+}
+
+.statistics-usage-panel > [data-slot='card-header'] {
+  flex-shrink: 0;
+}
+
+.statistics-usage-panel > [data-slot='card-content'] {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.statistics-usage-panel .statistics-usage-trend {
+  height: auto;
+  min-height: 0;
+  flex: 1;
+}
+
+.statistics-usage-panel > [data-slot='card-content'] > div:has(> [data-slot='table-container']) {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.statistics-usage-panel [data-slot='table-container'] {
+  max-height: 100%;
+}
