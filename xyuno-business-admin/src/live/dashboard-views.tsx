@@ -11,7 +11,7 @@ import { MetricCards, percent } from "./dashboard-details";
 import { labels, Panel, Section, HeatRanking } from "./dashboard-parts";
 type Detail = (kind: string) => ReactNode;
 type SetQuery = ReturnType<typeof useQuery>[1];
-export function RealtimeView({ data, chartKey: key, detailPanel }: { data: Row; chartKey: string; detailPanel: Detail }) {
+export function RealtimeView({ data, chartKey: key }: { data: Row; chartKey: string }) {
   return <>
         <Section id="realtime-trend" title="在线趋势">
           <Panel title="报表快照内的近 60 分钟在线曲线">
@@ -20,7 +20,6 @@ export function RealtimeView({ data, chartKey: key, detailPanel }: { data: Row; 
               description="每个时间点显示采样时在线的用户、游客和活跃会话数。" />
           </Panel>
         </Section>
-        {data.errors !== undefined && <Section id="realtime-errors" title="异常明细">{detailPanel("errors")}</Section>}
         </>;
 }
 export function FeaturesView({ data, chartKey: key, range, query, setQuery, detail, featureLabels, featureSort, detailPanel }: {

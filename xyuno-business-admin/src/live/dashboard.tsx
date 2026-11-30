@@ -348,7 +348,7 @@ export function Analytics() {
         </section>
         <BoardCharts data={data} range={range} filters={query} comparison={comparison}/>
       </>}
-      {view === "realtime" && <RealtimeView data={data} chartKey={key} detailPanel={detailPanel} />}
+      {view === "realtime" && <RealtimeView data={data} chartKey={key} />}
       {view === "features" && <FeaturesView {...{data, range, query, setQuery, detail, featureLabels, featureSort, detailPanel}} chartKey={key} />}
       {view === "users" && <UsersView data={data} chartKey={key} range={range} detailPanel={detailPanel} />}
       {view === "works" && <WorksCharts key={key} works={workRows} />}
@@ -356,7 +356,7 @@ export function Analytics() {
       {["overview", "works", "push"].includes(view) && <WorksPanel {...{view, data, works, workSort, setWorkSort, activeSort, changeWorkSort, selected, setSelected, loading, query, setQuery, pushOffset, setDetail, setSpec}} />}
       {view === "overview" && data.authors_top && <TopLists data={data} cardSort={cardSort} setDetail={setDetail} />}
       </ContentHeat>
-      {view === "overview" && data.alerts !== undefined && <Section id="overview-alerts" title="待处理明细">{detailPanel("alerts")}</Section>}
+      {view === "overview" && data.alerts !== undefined && <Section id="overview-alerts" title="业务异常统计">{detailPanel("alerts")}</Section>}
       {view === "push" && detailPanel("audits")}
       </TabsContent>
       {detail && (
