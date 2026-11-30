@@ -10,7 +10,7 @@ import { Link } from "@tanstack/react-router";
 import { object, rows, str, type Row } from "./api";
 import "./operations-board.css";
 import { metricColor, seriesColor } from "./chart-style";
-import { SnapshotTimePicker } from "./snapshot-time-picker";
+import { SnapshotRangePicker, emptySnapshotRange } from "./snapshot-time-picker";
 import { SnapshotTrend } from "./snapshot-trend";
 import { SnapshotReading } from "./snapshot-reading";
 import { DurationDistribution } from "./duration-distribution";
@@ -251,6 +251,7 @@ export function BoardCharts({
   comparison: OverviewComparison;
 }) {
   const [linked, setLinked] = useState(true);
+  const [sharedRange, setSharedRange] = useState(emptySnapshotRange);
   const [sharedTime, setSharedTime] = useState("");
   const [hovering, setHovering] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -293,7 +294,7 @@ export function BoardCharts({
   }
   const sharedTimes = trend("logged_in_count").map(point => point.time);
   const selectedTime = sharedTimes.includes(sharedTime) ? sharedTime : "";
-  useEffect(() => { setSharedTime(""); setHovering(false); }, [start, end, bucketMs]);
+  useEffect(() => { setSharedTime(""); setSharedRange(emptySnapshotRange); setHovering(false); }, [start, end, bucketMs]);
   const top = rows(data.feature_top).sort(
       (a, b) => (Number(a.calls) - Number(b.calls)) * (ascending ? 1 : -1),
     ),
@@ -334,9 +335,9 @@ export function BoardCharts({
               联动悬停
             </label>}
           </div>
-          {expanded && linked && <div className="snapshot-trend-picker"><span>统一日期</span>
-            <SnapshotTimePicker times={sharedTimes} value={selectedTime} hourly={hourly} label="四图"
-              onChange={time => { setSharedTime(time); setHovering(false); }} />
+          {expanded && linked && <div className="snapshot-trend-picker"><span>统一范围</span>
+            <SnapshotRangePicker times={sharedTimes} value={sharedRange} hourly={hourly} label="四图"
+              onChange={next => { setSharedRange(next); setSharedTime(""); setHovering(false); }} />
           </div>}
           <Button type="button" variant="outline" size="sm" aria-expanded={expanded}
             aria-controls="snapshot-trends" onClick={() => setExpanded(value => !value)}>
@@ -347,7 +348,7 @@ export function BoardCharts({
         <div id="snapshot-trends" className="board-trends">
           {indicators.filter(([metric]) => expanded || metric === selectedMetric).map(([metric, label, unit]) => (
             <SnapshotTrend key={`${metric}:${start}:${end}:${linked && expanded}`}
-              {...(expanded && linked ? {selectedTime, onSelectTime:setSharedTime, hovering, onHoverChange:setHovering} : {})} metric={metric} points={trend(metric)} {...{ label, unit, hourly,
+              {...(expanded && linked ? {viewRange:sharedRange, onRangeChange:setSharedRange, selectedTime, onSelectTime:setSharedTime, hovering, onHoverChange:setHovering} : {})} metric={metric} points={trend(metric)} {...{ label, unit, hourly,
               linked: expanded && linked, compare, comparing, issue, start, end, bucketMs }} />
           ))}
         </div>

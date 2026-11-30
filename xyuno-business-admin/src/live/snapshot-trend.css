@@ -39,3 +39,10 @@
 .snapshot-trend-panel [data-period="previous"] { color: var(--muted-foreground); }
 
 .snapshot-trend-selection { position: absolute; top: 12px; right: 12px; max-width: calc(100% - 24px); pointer-events: none; z-index: 5; }
+
+.snapshot-range-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-width: 0; }
+.snapshot-range-endpoint { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.snapshot-range-endpoint > span { color: var(--muted-foreground); font-size: 12px; }
+@media (max-width: 540px) {
+  .snapshot-trend-picker { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+}

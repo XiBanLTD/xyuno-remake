@@ -2,7 +2,7 @@
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { beforeEach, afterEach, test, expect, vi } from "vitest";
-import { SnapshotTimePicker } from "../live/snapshot-time-picker";
+import { SnapshotTimePicker, SnapshotRangePicker, emptySnapshotRange } from "../live/snapshot-time-picker";
 let host: HTMLDivElement, root: Root;
 const changed = vi.fn();
 const times = ["2026-11-27T15:00:00Z", "2026-11-27T16:00:00Z", "2026-11-27T17:00:00Z"];
@@ -35,7 +35,7 @@ test("calendar bounds and Shanghai dates map to original chart buckets; keyboard
   expect(document.activeElement).toBe(day("2026-11-27"));
   await act(async () => document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", {key:"Escape",bubbles:true})));
   expect(document.querySelector(".admin-calendar")).toBeNull();
-  await click(host.querySelector<HTMLButtonElement>('button[aria-label="清除登录在线快照明细"]')!);
+  await click(host.querySelector<HTMLButtonElement>('button[aria-label="清除登录在线"]')!);
   expect(changed).toHaveBeenLastCalledWith("");
   await click(trigger());
   expect(document.querySelector('[data-selected="true"]')).toBeNull();
@@ -55,4 +55,28 @@ test("hourly calendar restricts hours to the Shanghai day and retains external c
   select = host.querySelector<HTMLSelectElement>("select")!;
   expect(trigger().textContent).toContain("2026-11-28");
   expect(select.value).toBe(times[2]);
+});
+
+
+test("range endpoints constrain reversed selections and choose the full end day; clear restores open bounds", async () => {
+  function Range() {
+    const [value, setValue] = useState(emptySnapshotRange);
+    return <><SnapshotRangePicker times={times} value={value} hourly label="四图" onChange={setValue} /><output>{JSON.stringify(value)}</output></>;
+  }
+  await act(async () => root.render(<Range />));
+  const pickers = () => host.querySelectorAll<HTMLButtonElement>(".snapshot-time-date");
+  await click(pickers()[1]); await click(day("2026-11-28"));
+  await vi.waitFor(() => expect(document.querySelector(".admin-calendar")).toBeNull());
+  await vi.waitFor(() => expect(document.activeElement).toBe(pickers()[1]));
+  expect(host.querySelector("output")!.textContent).toContain(times[2]);
+  await click(pickers()[0]);
+  await vi.waitFor(() => expect(day("2026-11-28")).not.toBeNull());
+  await click(day("2026-11-28"));
+  await vi.waitFor(() => expect(document.activeElement).toBe(pickers()[0]));
+  expect(host.querySelector("output")!.textContent).toContain(times[1]);
+  await click(pickers()[1]);
+  expect(document.querySelector('[data-day="2026-11-27"] button:not([disabled])')).toBeNull();
+  await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", {key:"Escape", bubbles:true})));
+  await click(host.querySelector<HTMLButtonElement>('[aria-label="清除四图查看范围"]')!);
+  expect(host.querySelector("output")!.textContent).toBe(JSON.stringify(emptySnapshotRange));
 });
