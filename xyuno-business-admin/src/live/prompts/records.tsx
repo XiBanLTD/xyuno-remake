@@ -67,7 +67,7 @@ export function PromptRecordsPage({ kind }: { kind:'export'|'send' }) {
     {id:'actions',header:'操作',cell:r=><Button size="sm" variant="ghost" disabled={!!opening} onClick={()=>void open(r.id)}>{opening === r.id ? '正在读取…' : '查看详情'}</Button>},
   ];
   const columnPrefs = useTableColumns("business", "prompt-records-"+kind, columns);
-  return <section className="grid min-w-0 gap-4"><ListPage title={kind==='export'?'导出记录':'发送记录'}
+  return <section className="grid min-w-0 gap-4"><ListPage label={kind==='export'?'导出记录':'发送记录'}
     filters={enabled&&<ListToolbar embedded loading={loading} refresh={()=>setReload(n=>n+1)} />}
     pagination={enabled&&<ListPagination page={paging.page} pageSize={paging.pageSize} total={result?.total} hasPrevious={paging.page>1} hasNext={!!result&&paging.page*paging.pageSize<result.total} loading={loading} onPageChange={paging.goToPage} onPageSizeChange={paging.setPageSize} onPrevious={paging.previous} onNext={paging.next} />}>
     <p role="note" className="rounded-md border bg-muted/30 p-3 text-sm">{kind==='export'?'记录服务端生成的文件，不代表文件已保存到设备。':'保留原出站发送流程的历史结果。第三方读取 Prompt 不会生成发送记录。'}</p>

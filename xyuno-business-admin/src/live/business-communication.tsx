@@ -19,9 +19,6 @@ export function BusinessCommunication() {
   if (!canManageConnections(profile, token) || typeof profile.id !== "string") {
     const legacy = import.meta.env.VITE_ADMIN_AUTH_MODE === "legacy";
     return <section className="grid justify-items-start gap-4">
-      <header className="space-y-2">
-        <h1 className="text-2xl font-semibold tracking-tight">服务间通信</h1>
-      </header>
       <div role="status" className="grid justify-items-start gap-3 rounded-lg border bg-card p-5 text-sm">
         <p>服务间通信需要平台超级管理员使用管理会话登录。</p>
         <p className="text-muted-foreground">{demoMode

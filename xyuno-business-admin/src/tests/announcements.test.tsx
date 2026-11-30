@@ -53,7 +53,7 @@ test("preview uses plain text, offline confirms actual published snapshot and ta
   const create = [...toolbar.querySelectorAll("button")].find(button => button.textContent === "新建公告")!;
   const refresh = toolbar.querySelector('[aria-label="刷新"]')!;
   expect(create.compareDocumentPosition(refresh) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(host.querySelector("header")?.textContent).not.toContain("新建公告");
+  expect(host.querySelector("header")?.textContent ?? "").not.toContain("新建公告");
   await click("详情与操作");
   expect(document.querySelector('[aria-label="当前草稿预览"]')?.textContent).toContain("<script>文本</script>");
   expect(document.querySelector("script")).toBeNull();

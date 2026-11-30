@@ -1,4 +1,4 @@
-import { DeferredLoading, ListPageHeader, ListPanel } from "@xinyuzhou/admin-ui";
+import { DeferredLoading, ListPanel } from "@xinyuzhou/admin-ui";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -34,7 +34,6 @@ export function DataAccessPage() {
     return () => { active = false; };
   }, [token, reload, allowed]);
   if (!allowed) return <>
-    <ListPageHeader title="数据接入" />
     <p role="alert" className="text-sm text-muted-foreground">只有超级管理员可以查看和修改数据接入设置。</p>
   </>;
   const current = Number(settings?.stats_interval_minutes);
@@ -60,7 +59,6 @@ export function DataAccessPage() {
   }
   const updatedAt = settings?.updated_at ? stamp.format(new Date(str(settings.updated_at))) : "";
   return <>
-    <ListPageHeader title="数据接入" />
     <ListPanel label="账号统计同步设置">
       <header className="grid gap-1.5 border-b pb-4">
         <h2 className="font-semibold">账号统计同步</h2>

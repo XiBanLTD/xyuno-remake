@@ -32,7 +32,7 @@ function LegacyRoute() {
   useEffect(() => {
     if (path === "/") void navigate({ to: "/$module", params: { module: legacyHome(profile) }, search: {}, replace: true });
   }, [path, profile, navigate]);
-  if (!supported || !legacyCanAccess(profile, module)) return <ListPage title={supported?.title || "该版本不支持"}>
+  if (!supported || !legacyCanAccess(profile, module)) return <ListPage label={supported?.title || "该版本不支持"}>
     <p className="text-sm text-muted-foreground">当前身份无法访问此入口。创作者审核通过现有审核工单处理。</p>
     <Button variant="outline" onClick={() => void navigate({ to: "/$module", params: { module: legacyHome(profile) }, search: {} })}>返回可访问首页</Button>
   </ListPage>;
@@ -136,7 +136,7 @@ function LegacyReadonlyPage({ module, title: pageTitle }: { module: string; titl
     <Button variant="outline" disabled={busy}>{busy ? "正在查询…" : "查询"}</Button>
   </form>;
   return <>
-    <ListPage title={pageTitle}
+    <ListPage label={pageTitle}
       filters={!unsupported && <ListToolbar embedded refresh={() => setRefresh(value => value + 1)} loading={busy || awaitingQuery}>{filters}</ListToolbar>}
       pagination={listed && <ListPagination page={page + 1} pageSize={pageSize} total={listed.total} count={listed.items.length}
         loading={busy} hasPrevious={page > 0} hasNext={!!listed.nextCursor} lastVisitedPage={cursors.length}

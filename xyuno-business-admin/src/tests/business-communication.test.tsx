@@ -16,7 +16,8 @@ it("opens the business management page with the signed-in administrator's manage
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   try {
     await act(async () => root.render(<BusinessCommunication />));
-    expect(host.textContent).toContain("服务间通信");
+    expect(host.querySelector("h1")).toBeNull();
+    expect(host.querySelector('table[aria-label="服务列表"]')).not.toBeNull();
     for (const path of ["/api/service-connections/clients?", "/api/service-connections/capabilities"])
       expect(fetch).toHaveBeenCalledWith(expect.stringContaining(path),
         expect.objectContaining({ headers: { Authorization: "Bearer ams-ui-test" } }));

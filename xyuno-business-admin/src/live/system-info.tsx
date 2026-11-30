@@ -32,7 +32,6 @@ export function SystemInfo() {
   const mode = payments.mode === "sandbox" ? "沙箱" : payments.mode;
   return (
     <>
-      <h1 className="text-2xl font-bold">系统信息</h1>
       <section aria-labelledby="feature-status" className="space-y-4">
         <div className="flex items-center justify-between gap-3">
           <div>

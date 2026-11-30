@@ -245,7 +245,7 @@ export function ClientsManager({ client, actor, app = "service", renderToolbar, 
     if (firstIncomplete >= 0 && stepIndex > firstIncomplete) setStep(onboardingOrder[firstIncomplete]);
   },[current?.id,completion.configuration,completion.certificates,completion.installation,completion.verification,stepIndex]);
   return <>
-    <ListPage title="服务间通信" label="服务列表" description={app === "service" && modelClient ? "统一管理 Client 与 Model；列表按 Client、Model 顺序展示。" : undefined} actions={app === "service" ? actions : undefined}
+    <ListPage title={app === "service" ? "服务间通信" : undefined} label="服务列表" description={app === "service" && modelClient ? "统一管理 Client 与 Model；列表按 Client、Model 顺序展示。" : undefined} actions={app === "service" ? actions : undefined}
       filters={renderToolbar ? renderToolbar(toolbar) : <div className={app === "business" ? "flex min-w-0 flex-wrap items-center gap-2" : "flex flex-wrap gap-2"}>{tools}<div className={app === "business" ? "ms-auto flex flex-wrap items-center justify-end gap-2" : "contents"}>{listActions}<Button variant="outline" disabled={loading} onClick={refresh}>刷新</Button>{columns.editor}</div></div>}
       pagination={complete && !readError && <Pager page={page} total={total} size={pageSize} loading={loading} onSize={size => {setPageSize(size);setPage(1);}} onPage={setPage}/>}>
       <DataTable tableLabel="服务列表" columns={columns.visibleColumns} sizing={columns.sizing} rows={serviceRows} rowKey={row => row.id} rowOffset={(page-1)*pageSize}
