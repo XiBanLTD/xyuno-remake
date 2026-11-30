@@ -1,5 +1,7 @@
 # 真实旧 Python 认证本地联调
 
+2026-11-30：常用 Docker v0 入口改由根目录 `./start-v0.sh` 启动和检查，访问 `http://v0.localhost:22800`。该命令复用已初始化本地数据和镜像；参数、依赖、停止方式及共享 remake 功能进度见 [新运行说明](../../docs/V0_REMAKE_SHARED_FEATURES_20261130.md)。下文 `launch.py` 仍是旧 18084 / 19190 服务的底层启动入口，不单独启动 Docker 前端。
+
 2026-11-29 增量：本地可显式开启旧用户 SDK／HTTP 客服验证，见本文末尾[试用步骤](#2026-11-29-旧用户-sdk-与本地-http-试用)与[验收记录](../../docs/ADMIN_SUPPORT_LOCAL_P0_ACCEPTANCE_20261129.md)。该模式仍使用真实旧管理认证，但用户 gateway identity 是进程内契约替身；下文 11 月 27 日脚本的用户侧业务事务边界继续成立。
 
 在当前 remake 实际目录运行，不复制旧仓源码，不读取旧仓运行凭据，不部署。认证入口沿用旧仓原位源码；2026-11-27 经用户授权追加 creator attempt／receipt 最小契约及身份／名称返回字段，具体范围见[创作者工单验收](../../docs/ADMIN_V0_CREATOR_WORK_ORDER_ACCEPTANCE_20261127.md)。入口复用 `.runtime/business-v0-local/metadata.json` 指定的随机隔离 PostgreSQL 库；依赖已有 `.runtime/dev-admin/environment.json` 的本地 Unix socket PostgreSQL、remake 已安装 Node 依赖、支持 registerHooks 的 Node 和 Python cryptography。
