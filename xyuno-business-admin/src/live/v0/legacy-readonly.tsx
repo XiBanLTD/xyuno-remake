@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { WorkloadPage } from "../workload/page";
 import { useRouterState, useNavigate } from "@tanstack/react-router";
 import { DataTable, DeferredLoading, FilterField, ListPage, SelectControl, type DataColumn } from "@xinyuzhou/admin-ui";
 import { ListToolbar } from "../list-toolbar";
@@ -40,6 +41,7 @@ function LegacyRoute() {
   if (module === "reports") return <LegacyReportOrders />;
   if (module === "work-orders") return <LegacyWorkOrders />;
   if (module === "workflows") return <LegacyCreatorWorkflows />;
+  if (module === "workload") return <WorkloadPage allowedSources={["creator", "report"]} />;
   return <LegacyReadonlyPage key={module} module={module} title={supported.title} />;
 }
 const statusOptions: Record<string, [string, string][]> = {

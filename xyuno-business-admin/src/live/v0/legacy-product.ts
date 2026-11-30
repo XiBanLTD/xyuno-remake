@@ -3,6 +3,7 @@ import { object, str, type Row, type Value } from "../api";
 export const legacyModules = [
   { id: "work-categories", title: "作品分类" }, { id: "recommended-tags", title: "推荐标签" },
   { id: "overview", title: "概览" }, { id: "dashboard", title: "数据看板" },
+  { id: "workload", title: "人员工作量" },
   { id: "work-orders", title: "审核工单" }, { id: "workflows", title: "流程配置" },
   { id: "reviews", title: "作品审核" }, { id: "creators", title: "创作者" },
   { id: "reports", title: "举报" }, { id: "tickets", title: "客服工单" },
@@ -18,6 +19,7 @@ export function legacyCanAccess(profile: Row, module: string): boolean {
   if (profile.access === "review_tickets") return module === "reviews" || module === "tickets";
   if (!["superadmin", "dealer", "admin"].includes(str(profile.role))) return false;
   if (["work-categories", "recommended-tags"].includes(module)) return profile.role === "superadmin";
+  if (module === "workload") return profile.role === "superadmin" || profile.role === "dealer";
   return module !== "system-models" || profile.role === "superadmin";
 }
 export const legacyHome = (profile: Row) => profile.access === "review_tickets" ? "reviews" : "overview";

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { accountsRequest } from "../admin-accounts-api";
-import { object, str, type Row } from "../api";
+import { adminRequest, object, rows, str, type Row } from "../api";
 import { useAdmin } from "../session";
+import { getActiveTarget } from "../target";
 export interface Member { id: string; label: string; username: string; role: string; tenant: string; disabled: boolean }
 const limit = 6;
 const roleNames: Record<string, string> = { superadmin: "超级管理员", dealer: "经销商", admin: "审核员" };
@@ -29,10 +30,16 @@ export function useAdminDirectory(ids: string[]) {
     const mine = [...queue];
     mine.forEach(id => requested.current.add(id));
     const controller = new AbortController();
+    const legacyDirectory = getActiveTarget().version === "v0"
+      ? adminRequest(token, "product/reviewers/directory").then(result => new Map(rows(result.items).map(row => [str(row.id), row])))
+      : undefined;
     async function worker() {
       for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
         try {
-          const row = object(await accountsRequest(token, "/" + encodeURIComponent(id), undefined, controller.signal));
+          const row = legacyDirectory
+            ? (await legacyDirectory).get(id)
+            : object(await accountsRequest(token, "/" + encodeURIComponent(id), undefined, controller.signal));
+          if (!row) throw new Error("人员不在旧管理目录的可见范围内。");
           if (controller.signal.aborted) return;
           resolved.current.add(id);
           setKnown(previous => new Map(previous).set(id, member(id, row)));

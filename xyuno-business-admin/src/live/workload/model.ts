@@ -31,15 +31,19 @@ export function parseWorkload(page: Row): Workload {
 }
 export function parsePerson(row: Row): Person {
   const c = object(row.conclusions);
+  const daily = rows(row.daily).map(d => ({ day: str(d.day), handled: num(d.handled), decided: num(d.decided),
+    active_seconds: num(d.active_seconds), holding_end: num(d.holding_end) }));
   return {
-    admin_id: str(row.admin_id), handled: num(row.handled), decided: num(row.decided), active_seconds: num(row.active_seconds),
+    admin_id: str(row.admin_id),
+    handled: row.handled == null ? daily.reduce((total, day) => total + day.handled, 0) : num(row.handled),
+    decided: row.decided == null ? daily.reduce((total, day) => total + day.decided, 0) : num(row.decided),
+    active_seconds: row.active_seconds == null ? daily.reduce((total, day) => total + day.active_seconds, 0) : num(row.active_seconds),
     holding: num(row.holding), exception: num(row.exception), check_issues: num(row.check_issues),
     transferred_in: num(row.transferred_in), transferred_out: num(row.transferred_out),
     oldest_holding_since: row.oldest_holding_since ? str(row.oldest_holding_since) : null,
     duration_median_seconds: optional(row.duration_median_seconds), duration_p90_seconds: optional(row.duration_p90_seconds),
     conclusions: { approved: num(c.approved), rejected: num(c.rejected), upheld: num(c.upheld), dismissed: num(c.dismissed) },
-    daily: rows(row.daily).map(d => ({ day: str(d.day), handled: num(d.handled), decided: num(d.decided),
-      active_seconds: num(d.active_seconds), holding_end: num(d.holding_end) })),
+    daily,
   };
 }
 // ---- dates ----

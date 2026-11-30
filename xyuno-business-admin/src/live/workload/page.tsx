@@ -274,7 +274,7 @@ function PeopleCards({ people, members, open }: { people: Person[]; members: Map
     </button></li>;
   })}</ul>;
 }
-export function WorkloadPage() {
+export function WorkloadPage({ allowedSources }: { allowedSources?: string[] } = {}) {
   const [query, patch] = useQuery();
   const today = shanghaiToday();
   const { from, to } = resolveRange(query.from, query.to, today);
@@ -322,7 +322,7 @@ export function WorkloadPage() {
               {spans.map(n => <option key={n} value={n}>近 {n} 天</option>)}{preset === "custom" && <option value="custom">{from} 至 {to}</option>}
             </SelectControl>
             <SelectControl aria-label="来源" className={selectClass + " text-foreground"} value={source} onValueChange={v => patch({ source: v || undefined, record: undefined })}>
-              <option value="">全部来源</option>{Object.entries(sourceNames).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+              <option value="">全部来源</option>{Object.entries(sourceNames).filter(([key]) => !allowedSources || allowedSources.includes(key)).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
             </SelectControl>
             <div role="group" aria-label="日期格显示" className="inline-flex rounded-md border p-0.5">
               {([["handled", "处理量"], ["active", "活跃时长（估算）"]] as const).map(([key, name]) =>
@@ -348,7 +348,7 @@ export function WorkloadPage() {
             label={directory.label} members={directory.known} open={open} selected={selected} zoom={zoom} setZoom={setZoom} pan={pan} /></div>
           <div className="p-3 md:hidden"><PeopleCards people={people} members={directory.known} open={open} /></div>
         </>}
-      <p className="border-t px-3 py-2 text-xs text-muted-foreground">统计范围：审核、创作者、举报、客服、额度发放工单的操作记录；客服逐条回复、活动、提现与结算不在其中。日界线为北京时间。</p>
+      <p className="border-t px-3 py-2 text-xs text-muted-foreground">{allowedSources ? "统计范围：创作者与举报处理工单的操作记录。" : "统计范围：审核、创作者、举报、客服、额度发放工单的操作记录；客服逐条回复、活动、提现与结算不在其中。"}日界线为北京时间。</p>
     </section>
     {selected && data && <PersonDrawer key={selected} id={selected} from={from} to={to} source={source}
       member={directory.known.get(selected)} summary={data.people.find(p => p.admin_id === selected)} close={() => patch({ record: undefined })} />}

@@ -16,7 +16,7 @@ export function isLegacyWorkflowRequest(method: string, path: string): boolean {
   if (/[#\\\x00-\x20\x7f]/.test(path)) return false;
   const [pathname] = path.split("?");
   if (pathname.includes("%") || pathname.includes("..")) return false;
-  if (method === "GET") return /^product\/(?:work-orders(?:\/[A-Za-z0-9_-]+)?|workflows|reviewers)$/.test(pathname);
+  if (method === "GET") return /^product\/(?:work-orders(?:\/[A-Za-z0-9_-]+)?|work-orders\/workload\/[A-Za-z0-9_-]+|workflows|reviewers(?:\/directory)?)$/.test(pathname);
   if (method !== "POST" || path.includes("?")) return false;
   return /^product\/work-orders\/[A-Za-z0-9_-]+\/(claim|assign|check|decide|reconcile)$/.test(path)
     || /^product\/workflows(?:\/[A-Za-z0-9_-]+\/(draft|publish|disable))?$/.test(path)

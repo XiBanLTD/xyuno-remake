@@ -151,6 +151,8 @@ test('creator workflow routes reach only the isolated runtime; other namespaces 
     ['POST', 'workflows'], ['POST', 'workflows/flow-1/publish'],
   ]) {
     const result = await send('/business-targets/v0/product/' + suffix, method, method === 'POST' ? '{"revision":2}' : undefined);
+    ['GET', 'work-orders/workbench'], ['GET', 'work-orders/workload?source=creator'],
+    ['GET', 'work-orders/workload/old-admin?source=report'], ['GET', 'reviewers/directory'],
     expect(result.status).toBe(200); expect(JSON.parse(result.body).upstream).toBe(4);
     expect(result.headers['set-cookie']).toBeUndefined();
     expect(hits[4].at(-1)).toMatchObject({ cookie: undefined, path: '/admin/v1/product/' + suffix });

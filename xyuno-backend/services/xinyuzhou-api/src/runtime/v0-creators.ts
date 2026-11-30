@@ -33,7 +33,10 @@ export function createV0Creators(config:{postgres:string|PoolConfig;targetId:str
         const path=input.path.replace(/\/$/,'');
         try {
             if(taxonomyPath.test(path)){await ensureTaxonomyReady();return taxonomyAdmin(taxonomy,{...input,actor});}
+            if(path==='/admin/v1/product/reviewers/directory'&&input.method==='GET') return {items:await authority.reviewers()};
             if(path==='/admin/v1/product/reviewers'&&input.method==='GET') return {items:(await authority.reviewers()).filter(p=>!p.disabled)};
+            if(path.startsWith('/admin/v1/product/work-orders/workload') && input.url.searchParams.get('source') && !['creator','report'].includes(input.url.searchParams.get('source')!))
+                throw new BusinessError(403,'legacy_source_unavailable','旧目标当前仅接入创作者与举报处理流程。');
             if(['/admin/v1/product/creators/sync','/admin/v1/product/reports/sync'].includes(path)&&input.method==='POST'){
                 const body=input.body as {id?:unknown};
                 if(body?.id!==undefined&&typeof body.id!=='string') throw new BusinessError(400,'invalid_id','申请编号无效。');
