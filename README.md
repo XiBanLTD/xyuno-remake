@@ -22,6 +22,7 @@
 ## 从哪里开始
 
 - **了解业务管理页面**：阅读[业务管理端说明](xyuno-business-admin/README.md)，可按其中的无后端演示步骤预览现有页面；演示模式与真实服务模式显式区分。
+- **启动 v0 旧业务兼容管理端**：在已初始化本地环境的工作区根运行 `./start-v0.sh`，访问 `http://v0.localhost:22800`；源码变更后用 `./start-v0.sh --build-web` 更新前端。依赖、停止与功能适配进度见 [v0 共享 remake 功能](docs/V0_REMAKE_SHARED_FEATURES_20261130.md)。
 - **本地联调真实服务**：从[业务系统启动说明](docs/BUSINESS_STARTUP.md)开始，准备开发数据库与配置；首次启用管理认证时查看[管理认证首用指南](docs/ADMIN_AUTH_STARTUP.md)。
 - **开发后端或核对迁移范围**：阅读[后端说明](xyuno-backend/README.md)及[三服务运行与验收入口](xyuno-backend/docs/records/server-split/ENTRIES.md)。
 - **了解服务管理端规划**：查看[服务管理端计划](xyuno-service-admin/PLAN.md)，并结合 [Python 管理后端重写进度](#python-管理后端重写进度)区分前端规划和后端已实现接口。
@@ -33,6 +34,8 @@
 **当前实施入口：[业务管理端前端完善计划](xyuno-business-admin/PLAN.md)。** 本轮仅完善业务管理，不开发用户发现／创作。
 
 [两个管理端的共同实施方向](docs/ADMIN_REWRITE.md) · [已暂停的用户端历史方案](docs/CLIENT_MIGRATION_PLAN.md)
+
+2026-11-30 方向与实施：[v0 复用 remake / v1 页面和功能](docs/V0_REMAKE_SHARED_FEATURES_20261130.md)，旧 xyuno 差异收敛到 API / 数据适配，保留旧权威数据与独立 v0 扩展库。功能齐平是目标，具体已适配和未完成项按矩阵确认。 后续继续接入账号客户页、工作量与消息；按 29 个规范管理入口区分页面复用与子能力差距。[旧 xyuno 与 remake v1 全产品差异](docs/XYUNO_V1_FUNCTION_GAPS_20261130.md)另行区分源码、当前 Docker 装配及普通用户端范围。
 
 2026-11-29 客服本地 P0：[旧用户 SDK → 客服回复 → 用户 HTTP 读回、附件与权限验收](docs/ADMIN_SUPPORT_LOCAL_P0_ACCEPTANCE_20261129.md)。原业务 HTTP／数据库／私有磁盘真实执行，用户 identity 上游为显式契约替身；当前没有线上环境，未部署或新增浏览器验收。[本地试用与回退](tools/business-v0-local/README.md#2026-11-29-旧用户-sdk-与本地-http-试用)保留 v0 独立目标与 v1 隔离。
 
