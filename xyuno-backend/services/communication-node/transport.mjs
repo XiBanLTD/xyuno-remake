@@ -198,6 +198,15 @@ export class Transport {
       if (req.url === probe && req.method === 'POST') {
         try {
           requireValue(!req.headers['transfer-encoding'] && Number(req.headers['content-length'] || 0) === 0, 'probe accepts no body')
+          if (req.headers['x-communication-challenge'] === undefined && req.headers['x-communication-digest'] === undefined) {
+            // The normal installation diagnostic uses the application's protocol,
+            // not the candidate challenge protocol. Preserve its actual response.
+            requireValue(!candidate && req.headers.authorization === 'Bearer '+p.token, 'diagnostic credentials differ')
+            if (!this.ready(p.direction)) { fail(res,503); return }
+            forward(req,res,http,{host:'127.0.0.1',port:this.config.listeners[p.direction].application_port,agent:false},
+              {connect_timeout_ms:p.timeout,request_timeout_ms:p.timeout}, {[peerNodeHeader]:peer.node_id})
+            return
+          }
           const challenge = req.headers['x-communication-challenge']
           requireValue(typeof challenge === 'string' && /^[0-9a-f-]{36}$/.test(challenge) &&
             req.headers['x-communication-digest'] === p.digest && req.headers.authorization === 'Bearer '+p.token, 'probe credentials or profile differ')

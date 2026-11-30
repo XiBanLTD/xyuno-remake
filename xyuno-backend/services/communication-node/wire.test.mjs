@@ -30,6 +30,7 @@ test('both directions use real mTLS, candidate isolation, activation fencing, in
   const ports={}
   const candidates={}
   const secrets={}
+  const appProbeResponses={}
   for(const direction of directions) {
     secrets[direction]=randomUUID()
     fs.writeFileSync(file(direction),secrets[direction],{mode:0o600})
@@ -55,7 +56,9 @@ test('both directions use real mTLS, candidate isolation, activation fencing, in
       const direction=directions.find(d=>receiver(d)===service)
       if(req.headers.authorization!=='Bearer '+secrets[direction]) {res.writeHead(401);res.end();return}
       if(req.url==='/internal/v1/communication-check') {
-        res.end(JSON.stringify({code:'ok',data:{service:service==='client'?'client':'business-admin',protocol:'mtls-proxy-v1'}}));return
+        const response=appProbeResponses[service]
+        res.writeHead(response?.status ?? 200,{'content-type':'application/json'})
+        res.end(JSON.stringify(response?.body ?? {code:'ok',data:{service:service==='client'?'client':'business-admin',protocol:'mtls-proxy-v1'},source:service+'-application'}));return
       }
       if (req.headers['x-test-drop']) { req.socket.destroy();return }
       if (req.headers['x-test-stream']) {
@@ -125,6 +128,27 @@ test('both directions use real mTLS, candidate isolation, activation fencing, in
     const admissions=directions.map(d=>({direction:d,revision:1,digest:digest(profiles[d])}))
     for (const node of [dst,src]) await transports[node].updateAdmissions(admissions)
     const p=loadProfile(configs[src],direction,digest(profiles[direction]))
+    const diagnostic={...tlsOptions(p.peers[0],p.material),method:'POST',path:'/internal/v1/communication-check',
+      headers:{authorization:'Bearer '+secrets[direction],'content-length':'0'}}
+    const appDiagnostic=await jsonRequest(https,diagnostic)
+    assert.equal(appDiagnostic.source,dst+'-application','ordinary diagnostic returns the actual backend response')
+    assert.equal(appDiagnostic.data.service,dst==='client'?'client':'business-admin')
+    await assert.rejects(jsonRequest(https,{...diagnostic,headers:{...diagnostic.headers,authorization:'Bearer invalid'}}),/403/)
+    await assert.rejects(jsonRequest(https,{...diagnostic,port:p.peers[0].candidate_port}),/403/,
+      'candidate port never accepts ordinary application diagnostics')
+    for(const extra of [{'x-communication-challenge':randomUUID()},{'x-communication-digest':p.digest}])
+      await assert.rejects(jsonRequest(https,{...diagnostic,headers:{...diagnostic.headers,...extra}}),/403/,
+        'partial challenge headers cannot fall back to ordinary diagnostics')
+    await assert.rejects(jsonRequest(https,{...diagnostic,...tlsOptions(p.peers[0],identity(certs.stranger,file('data-ca.pem')))}),/403/,
+      'a CA trusted but unregistered identity cannot diagnose the application')
+    appProbeResponses[dst]={status:401,body:{code:'real_backend_rejection'}}
+    await assert.rejects(jsonRequest(https,diagnostic),/401/,'actual application failure status is preserved')
+    appProbeResponses[dst]={body:{code:'ok',data:{service:'wrong-service',protocol:'mtls-proxy-v1'}}}
+    assert.equal((await jsonRequest(https,diagnostic)).data.service,'wrong-service','the node cannot invent the expected application identity')
+    delete appProbeResponses[dst]
+    await transports[dst].updateAdmissions([])
+    await assert.rejects(jsonRequest(https,diagnostic),/503/,'ordinary diagnostics require active admission')
+    await transports[dst].updateAdmissions(admissions)
     const apiPath=dst==='client'?'/internal/v1/business-admin/products?limit=1':'/internal/v1/case-events'
     const requestHeaders={authorization:'Bearer '+secrets[direction],'x-review-actor':'delegated','idempotency-key':'id-1','x-forwarded-for':'untrusted',
       'x-xyuno-peer-node':'forged'}
