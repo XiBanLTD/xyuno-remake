@@ -22,7 +22,10 @@ import { legacyCanAccess, legacyDashboardViews, legacyDetailModules, legacyDispl
 export function LegacyReadonlyApp({ children }: { children: ReactNode }) {
   const target = useAdminTarget();
   const path = useRouterState({ select: state => state.location.pathname });
-  return target.version === "v0" && path !== "/sign-out" ? <LegacyRoute /> : children;
+  const { profile } = useAdmin();
+  const module = path.split("/")[1];
+  const shared = module === "messages" && legacyCanAccess(profile, module);
+  return target.version === "v0" && path !== "/sign-out" && !shared ? <LegacyRoute /> : children;
 }
 function LegacyRoute() {
   const { profile } = useAdmin();

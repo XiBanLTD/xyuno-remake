@@ -3,7 +3,7 @@ import { object, str, type Row, type Value } from "../api";
 export const legacyModules = [
   { id: "work-categories", title: "作品分类" }, { id: "recommended-tags", title: "推荐标签" },
   { id: "overview", title: "概览" }, { id: "dashboard", title: "数据看板" },
-  { id: "workload", title: "人员工作量" },
+  { id: "workload", title: "人员工作量" }, { id: "messages", title: "消息中心" },
   { id: "work-orders", title: "审核工单" }, { id: "workflows", title: "流程配置" },
   { id: "reviews", title: "作品审核" }, { id: "creators", title: "创作者" },
   { id: "reports", title: "举报" }, { id: "tickets", title: "客服工单" },

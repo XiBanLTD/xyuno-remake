@@ -56,9 +56,8 @@ import { LayoutProvider, useLayout } from "@/context/layout-provider";
 import { getCookie } from "@/lib/cookies";
 
 function TargetWorkbenchProvider({ active, children }: { active: boolean; children: ReactNode }) {
-  const target = useAdminTarget();
   const { profile } = useAdmin();
-  return target.version === "v0" || profile.access === "review_tickets" ? children : <WorkbenchProvider active={active}>{children}</WorkbenchProvider>;
+  return profile.access === "review_tickets" ? children : <WorkbenchProvider active={active}>{children}</WorkbenchProvider>;
 }
 
 const SidebarGroupIcon = memo(Icon);
@@ -272,7 +271,7 @@ export function Shell({ children }: { children: ReactNode }) {
     return () => document.removeEventListener("keydown", listener);
   }, []);
   return (
-    <TargetWorkbenchProvider active={!isV0 && ["/", "/overview", "/messages"].includes(path)}><LayoutProvider>
+    <TargetWorkbenchProvider active={["/", "/overview", "/messages"].includes(path)}><LayoutProvider>
       <SidebarProvider defaultOpen={getCookie("sidebar_state") !== "false"}>
         <BusinessSidebar />
         <SidebarInset className="@container/content has-data-[layout=fixed]:h-svh peer-data-[variant=inset]:has-data-[layout=fixed]:h-[calc(100svh-(var(--spacing)*4))]">
@@ -304,7 +303,7 @@ export function Shell({ children }: { children: ReactNode }) {
             </Button>
             <div className="flex items-center justify-self-end gap-2">
               <span className="rounded-md border px-2 py-1 text-xs whitespace-nowrap">{target.label}</span>
-              {!limitedMenu && <MessageBell />}
+              {profile.access !== "review_tickets" && <MessageBell />}
               <ThemeSwitch />
               {limitedMenu ? <Button variant="outline" size="sm" onClick={() => void navigate({ to: "/sign-out", search: {} })}>退出并切换版本</Button> : <DropdownMenu>
                 <DropdownMenuTrigger asChild>
