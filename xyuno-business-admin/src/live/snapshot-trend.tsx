@@ -82,7 +82,6 @@ export function SnapshotTrend({points, metric = "logged_in_count", label, unit, 
           hourly={hourly} label={label} onChange={setPinned} />
       </div>
       {selected && <div className="board-trend-tip mt-2" aria-live="polite">{explain(selected)}</div>}
-      <p>空白位置表示缺少快照</p>
     </> : <p className="board-no-data">{compare && comparing ? <DeferredLoading>正在读取前期快照…</DeferredLoading> : "所选时段暂无在线快照"}</p>}
   </section>;
 }
