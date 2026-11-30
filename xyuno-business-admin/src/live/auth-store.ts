@@ -51,11 +51,12 @@ export function createAuthStore(legacy: boolean, onLogin?: () => void, target: A
       if (generation !== attempt) return;
       const access = await adminRequest(session.token, target.version === "v0" || scoped ? "product/session" : "product/overview", "GET", undefined, undefined, target);
       const legacyProfile = target.version === "v0" ? normalizeLegacySession(access) : undefined;
-      if (scoped && (access.role !== "admin" || access.access !== "review_tickets" || !access.tenant_id)) throw new ApiError("客服服务返回的管理身份无效。", 403, "invalid_support_session");
+      const scopedProfile = scoped ? object("principal" in access ? access.principal : access) : undefined;
+      if (scopedProfile && (scopedProfile.role !== "admin" || scopedProfile.access !== "review_tickets" || !scopedProfile.tenant_id)) throw new ApiError("客服服务返回的管理身份无效。", 403, "invalid_support_session");
       if (generation !== attempt) return;
       if (session.expires && session.expires <= Date.now()) return expire(session.token);
       if (getState().entry === "login") onLogin?.();
-      setState({ phase: "active", profile: scoped ? access : legacyProfile ?? { ...object(me.principal), ...object(me.profile) }, loginMethod: str(me.login_method) });
+      setState({ phase: "active", profile: scopedProfile ?? legacyProfile ?? { ...object(me.principal), ...object(me.profile) }, loginMethod: str(me.login_method) });
     } catch (e) {
       if (generation !== attempt) return;
       if (e instanceof ApiError && e.status === 401) return expire(session.token);

@@ -178,8 +178,9 @@ test("恢复等待退出指纹期间会话失效，迟到的相同指纹不会�
   expect(auth.store.getState()).toMatchObject({ phase: "guest", session: undefined });
 });
 
-test("v1受限客服Token仅验证product/session，保留review权限；刷新不恢复另一管理cookie", async () => {
-  const fetcher = vi.fn().mockResolvedValue(Response.json({ role: "admin", access: "review_tickets", id: "scoped-reviewer", tenant_id: "tenant-a" }));
+test.each(["principal", "flat"])("v1受限客服Token接受%s身份，仅验证product/session；刷新不恢复另一管理cookie", async shape => {
+  const principal = { role: "admin", access: "review_tickets", id: "scoped-reviewer", tenant_id: "tenant-a" };
+  const fetcher = vi.fn().mockResolvedValue(Response.json(shape === "principal" ? { code: "ok", message: "", data: { principal } } : principal));
   vi.stubGlobal("fetch", fetcher);
   const auth = createAuthStore(false); auth.store.setState({ phase: "guest" });
   const token = "mk-ops-" + "a".repeat(64); await auth.login("token", { token });
@@ -189,6 +190,17 @@ test("v1受限客服Token仅验证product/session，保留review权限；刷新�
   const restored = createAuthStore(false); fetcher.mockClear(); await restored.restore();
   expect(restored.store.getState().phase).toBe("guest"); expect(fetcher).not.toHaveBeenCalled();
   await auth.logout(token); expect(auth.store.getState().phase).toBe("guest"); expect(fetcher).not.toHaveBeenCalled();
+});
+test.each([
+  { principal: { role: "superadmin", access: "review_tickets", tenant_id: "tenant-a" } },
+  { principal: { role: "admin", access: "all", tenant_id: "tenant-a" } },
+  { principal: { role: "admin", access: "review_tickets", tenant_id: null } },
+  { principal: null, role: "admin", access: "review_tickets", tenant_id: "tenant-a" },
+])("v1受限客服拒绝无效包装身份，不回退顶层权限：%j", async response => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(response)));
+  const auth = createAuthStore(false); auth.store.setState({ phase: "guest" });
+  await auth.login("token", { token: "mk-ops-" + "c".repeat(64) });
+  expect(auth.store.getState()).toMatchObject({ phase: "retry-access", accessFailure: "permission", profile: {} });
 });
 test("v1受限Token不能接受扩大权限的profile，切换普通Token仍使用原管理认证", async () => {
   const fetcher = vi.fn().mockResolvedValueOnce(Response.json({ role: "admin", id: "bad", tenant_id: "tenant-a" }));
