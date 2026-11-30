@@ -48,7 +48,13 @@ test("draft update preserves instant precision, revision and immutable tenant, a
   expect(canDeleteAnnouncement({ status: "offline", published: item.published })).toBe(false);
 });
 test("preview uses plain text, offline confirms actual published snapshot and target tenant", async () => {
-  await render(); await click("详情与操作");
+  await render();
+  const toolbar = host.querySelector('[aria-label="筛选与操作"]')!;
+  const create = [...toolbar.querySelectorAll("button")].find(button => button.textContent === "新建公告")!;
+  const refresh = toolbar.querySelector('[aria-label="刷新"]')!;
+  expect(create.compareDocumentPosition(refresh) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(host.querySelector("header")?.textContent).not.toContain("新建公告");
+  await click("详情与操作");
   expect(document.querySelector('[aria-label="当前草稿预览"]')?.textContent).toContain("<script>文本</script>");
   expect(document.querySelector("script")).toBeNull();
   await click("下线");

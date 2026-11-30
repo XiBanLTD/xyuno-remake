@@ -186,11 +186,11 @@ export function AdminAccountsPane({token, tabs}: {token: string; tabs?: ReactNod
       { id: "actions", fixed: true, header: "操作", cell: u => <Button variant="outline" size="sm" onClick={() => setDetail(u)}>查看详情</Button> },
     ]);
   return <>
-    <ListPage tabs={tabs} actions={<>
+    <ListPage tabs={tabs}
+      filters={<ListToolbar actions={<>
       <Button variant="outline" title="导出当前页的管理员账号" disabled={!items.length} onClick={() => exportAdminPage(items)}>导出 CSV</Button>
       {page?.can_create === true && <Button onClick={() => setCreate(true)}><ListIcon name="plus" />创建账号</Button>}
-    </>}
-      filters={<ListToolbar embedded loading={loading} refresh={() => setVersion(v => v + 1)}>
+    </>} embedded loading={loading} refresh={() => setVersion(v => v + 1)}>
       <form className="flex min-w-0 max-w-full flex-wrap items-center gap-2" onSubmit={event => {
         event.preventDefault();
         paging.first();

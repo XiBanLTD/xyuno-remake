@@ -140,12 +140,11 @@ function WorkOrderList({ query, patch, fixedSource, allowedSources }: { fixedSou
   const prefs = useTableColumns("business", "work-orders", columns);
   if (selected) return <OrderDetail key={selected} id={selected} close={() => patch({ record: undefined })} changed={refresh} scope={params} selectNext={record => patch({record, queue:"mine"})} />;
   return <ListPage
-      actions={<Button variant="outline" asChild><Link to="/$module" params={{ module: "workflows" }} search={{ domain: domain || undefined, source: source || undefined, tenant_id: tenant || undefined }}>查看流程配置</Link></Button>}
     pagination={page && <ListPagination page={paging.page} lastVisitedPage={paging.lastVisitedPage} onPageChange={paging.goToPage} pageSize={paging.pageSize} onPageSizeChange={paging.setPageSize}
         hasPrevious={paging.hasPrevious} onPrevious={paging.previous}
         hasNext={!!page.next_cursor} onNext={() => paging.next(str(page.next_cursor))}
         count={items.length} total={typeof page.total === "number" ? page.total : undefined} />}
-    filters={<ListToolbar embedded refresh={refresh} loading={loading}>
+    filters={<ListToolbar actions={<Button variant="outline" asChild><Link to="/$module" params={{ module: "workflows" }} search={{ domain: domain || undefined, source: source || undefined, tenant_id: tenant || undefined }}>查看流程配置</Link></Button>} embedded refresh={refresh} loading={loading}>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         {page?.actor_tenant_id === null && <FilterField label="租户"><input aria-label="租户 ID" placeholder="全部租户" value={tenant} onChange={e=>patch({tenant_id:e.target.value || undefined})}/></FilterField>}
         <FilterField label="队列">

@@ -124,12 +124,11 @@ export function WorkflowPage({ initialDomain = "", initialSource = "", creditTen
     (scopeKind === "source" ? row.source === selected : sourceMatchesDomain(str(row.source), selected)));
   const saved = () => { setChange(undefined); setEditing(undefined); refresh(); };
   return <><ListPage
-      actions={canManage && <Button onClick={() => setEditing("new")}>新建流程</Button>}
     pagination={page && <ListPagination page={paging.page} lastVisitedPage={paging.lastVisitedPage} onPageChange={paging.goToPage} pageSize={paging.pageSize} onPageSizeChange={paging.setPageSize}
         hasPrevious={paging.hasPrevious} onPrevious={paging.previous}
         hasNext={!!page.next_cursor} onNext={() => paging.next(str(page.next_cursor))}
         count={items.length} total={typeof page.total === "number" ? page.total : undefined} />}
-    filters={<ListToolbar embedded refresh={refresh} loading={loading}>
+    filters={<ListToolbar actions={canManage && <Button onClick={() => setEditing("new")}>新建流程</Button>} embedded refresh={refresh} loading={loading}>
       <FilterField label="本页流程分类">
         <SelectControl className={selectClass} value={scope} onValueChange={e => setScope(e)}><option value="">全部类型与来源</option>
           <optgroup label="工单类型">{Object.entries(domainNames).filter(([id]) => !allowedSources || allowedSources.some(source => sourceMatchesDomain(source, id))).map(([id, label]) => <option key={id} value={"domain:" + id}>{label}</option>)}</optgroup>

@@ -7,7 +7,7 @@ import { ProviderIcon, FilterField, DataTable, ListPage, type DataColumn } from 
 import { ListPagination, useUrlListPaging } from "./list-pagination";
 import { useLocalListPaging } from "./local-list-paging";
 import { MetricHelp } from "./metric-help";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -120,7 +120,8 @@ function FilterForm({
     </form>
   );
 }
-function UsageScope({ query, apply }: {
+function UsageScope({ query, apply, actions }: {
+  actions?: ReactNode;
   query: Record<string, string>;
   apply: (patch: Record<string, string | undefined>) => void;
 }) {
@@ -148,6 +149,7 @@ function UsageScope({ query, apply }: {
           </div>
           <Button size="sm" variant="outline" aria-expanded={expanded} aria-controls="usage-filters"
             onClick={() => setExpanded(open => !open)}>{expanded ? "收起筛选" : "筛选"}{active.length > 0 && " · " + active.length}</Button>
+          {actions}
         </div>
       </div>
       {active.length > 0 && <ul aria-label="已应用的筛选" className="mt-2 flex flex-wrap gap-1.5">
@@ -216,19 +218,15 @@ function SystemModels() {
     return () => window.clearTimeout(timer);
   }, [autoRefresh, summary.loading, summary.refresh]);
   return <section className="grid min-w-0 gap-5">
-      <ListPageHeader
-        actions={<>
-          <Button size="sm" variant="outline" asChild><Link to="/$module" params={{module:"data-statistics"}}
-            search={{...filterSearch(effectiveQuery), view:"users", sort:"total_tokens"}}>用户用量排行</Link></Button>
-          <Button size="sm" variant="outline" disabled={summary.loading} onClick={summary.refresh}>
-            <ListIcon name="refresh" />{summary.loading && summary.data ? "刷新中…" : "刷新"}
-          </Button>
-          <label className="inline-flex items-center gap-2 text-sm"><Checkbox
-            checked={autoRefresh} onCheckedChange={event => setAutoRefresh((event === true))} />每分钟刷新</label>
-        </>}
-      />
-
-        <UsageScope query={effectiveQuery} apply={setQuery} />
+      <UsageScope query={effectiveQuery} apply={setQuery} actions={<>
+        <label className="inline-flex items-center gap-2 text-sm"><Checkbox
+          checked={autoRefresh} onCheckedChange={event => setAutoRefresh((event === true))} />每分钟刷新</label>
+        <Button size="sm" variant="outline" asChild><Link to="/$module" params={{module:"data-statistics"}}
+          search={{...filterSearch(effectiveQuery), view:"users", sort:"total_tokens"}}>用户用量排行</Link></Button>
+        <Button size="sm" variant="outline" disabled={summary.loading} onClick={summary.refresh}>
+          <ListIcon name="refresh" />{summary.loading && summary.data ? "刷新中…" : "刷新"}
+        </Button>
+      </>} />
         {summary.loading && !summary.data && <DeferredLoading><p role="status">正在汇总模型用量…</p></DeferredLoading>}
         {summary.error && <p role="alert" className="text-destructive">{summary.data && "刷新失败，当前显示上次的统计。"}{summary.error}</p>}
         {summary.data && <><ProviderMonitor data={summary.data} channel={query.channel} select={channel => setQuery({channel, cursor: undefined})} /><ModelMetrics data={summary.data} dashboard /><ModelBreakdown data={summary.data} /></>}

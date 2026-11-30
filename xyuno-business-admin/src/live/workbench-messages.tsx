@@ -89,12 +89,12 @@ export function MessageCenter() {
     (filter === "all" || (filter === "unread" ? isUnread(item) : item.event === filter)) &&
     [item.title, item.order_id, noticeLabels[str(item.event)]].some(value => str(value).toLowerCase().includes(search)));
   const paging = useLocalListPaging(items, JSON.stringify([query, filter]));
-  return <ListPage actions={<>
+  return <ListPage
+    pagination={resource.page && <ListPagination {...paging.pagination} count={paging.items.length} />}
+    filters={<ListToolbar actions={<>
       <Button variant="outline" asChild><Link to="/" search={{}}>返回工作台</Link></Button>
       <Button disabled={!notices.some(isUnread)} onClick={() => markRead(notices)}>全部标为已读</Button>
-    </>}
-    pagination={resource.page && <ListPagination {...paging.pagination} count={paging.items.length} />}
-    filters={<ListToolbar embedded refresh={resource.refresh} loading={resource.loading}>
+    </>} embedded refresh={resource.refresh} loading={resource.loading}>
         <div className="flex flex-wrap items-center gap-2">
         <SelectControl aria-label="筛选工单消息" className={selectClass} value={filter} onValueChange={e => setFilter(e)}>
           <option value="all">全部消息</option><option value="unread">未读消息</option>

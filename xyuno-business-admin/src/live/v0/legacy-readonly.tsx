@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useRouterState, useNavigate } from "@tanstack/react-router";
 import { DataTable, DeferredLoading, FilterField, ListPage, SelectControl, type DataColumn } from "@xinyuzhou/admin-ui";
+import { ListToolbar } from "../list-toolbar";
 import { ListPagination } from "../list-pagination";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -136,8 +137,7 @@ function LegacyReadonlyPage({ module, title: pageTitle }: { module: string; titl
   </form>;
   return <>
     <ListPage title={pageTitle}
-      actions={!unsupported && <Button variant="outline" disabled={busy || awaitingQuery} onClick={() => setRefresh(value => value + 1)}>刷新</Button>}
-      filters={filters}
+      filters={!unsupported && <ListToolbar embedded refresh={() => setRefresh(value => value + 1)} loading={busy || awaitingQuery}>{filters}</ListToolbar>}
       pagination={listed && <ListPagination page={page + 1} pageSize={pageSize} total={listed.total} count={listed.items.length}
         loading={busy} hasPrevious={page > 0} hasNext={!!listed.nextCursor} lastVisitedPage={cursors.length}
         onPageChange={target => { setPage(target - 1); setData(undefined); }}

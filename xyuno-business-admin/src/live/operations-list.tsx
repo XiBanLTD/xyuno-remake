@@ -27,14 +27,14 @@ const primaryColumns: Record<string, string> = {
 export const operationPrimaryColumn = (module: string) => primaryColumns[module];
 
 export function OperationsToolbar({ module, options, statuses, changeStatus, search, appliedSearch, changeSearch,
-  submitSearch, refresh, columnEditor, busy }: {
+  submitSearch, actions, refresh, columnEditor, busy }: {
   module: string; options?: [string, string][]; statuses: string[]; changeStatus: (value: string) => void;
   search: string; appliedSearch: string; changeSearch: (value: string) => void; submitSearch: (value: string) => void;
-  refresh: () => void; columnEditor?: ReactNode; busy: boolean;
+  actions?: ReactNode; refresh: () => void; columnEditor?: ReactNode; busy: boolean;
 }) {
   const [expanded, setExpanded] = useState(Boolean(appliedSearch));
   const searchable = module === "reviews" || module === "publications";
-  return <ListToolbar embedded columnEditor={columnEditor} refresh={refresh} loading={busy}
+  return <ListToolbar embedded actions={actions} columnEditor={columnEditor} refresh={refresh} loading={busy}
     below={searchable && expanded && <form id="operation-search" role="search" className="flex flex-wrap items-center gap-2 border-t mt-2 pt-2"
       onSubmit={event => { event.preventDefault(); submitSearch(search); }}>
       <Input aria-label="搜索作品" placeholder="搜索作品" value={search} onChange={event => changeSearch(event.target.value)}

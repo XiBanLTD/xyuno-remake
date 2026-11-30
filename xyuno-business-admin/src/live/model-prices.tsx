@@ -105,12 +105,11 @@ export function ModelPricesPage({ embedded, summary, channel, model: scopeModel 
   return (
     <section className="grid min-w-0 gap-5">
       <ListPage
-        actions={<div className="flex flex-wrap items-center gap-2">
+        pagination={(data || hasUsage) && <ListPagination {...paging.pagination} count={paging.items.length} />}
+        filters={<ListToolbar actions={<div className="flex flex-wrap items-center gap-2">
           {data && !unpriced.length && <span className="text-sm text-muted-foreground">暂无待定价模型</span>}
           <Button disabled={!unpriced.length} onClick={() => setEditor(priceForm({}, unpriced))}>新建售价</Button>
-        </div>}
-        pagination={(data || hasUsage) && <ListPagination {...paging.pagination} count={paging.items.length} />}
-        filters={<ListToolbar embedded refresh={refresh} loading={loading}>
+        </div>} embedded refresh={refresh} loading={loading}>
           <div className="flex flex-wrap items-center gap-3">
             <Input
               aria-label="搜索模型"

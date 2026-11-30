@@ -101,11 +101,10 @@ export function InvitePolicyPage({ tenant }: { tenant: string }) {
         ]);
   return <>
     <ListPage label="邀请规则列表"
-      actions={<>
+      filters={<ListToolbar actions={<>
         <Button variant="outline" asChild><Link to="/$module" params={{ module: "registration-invites" }} search={{}}>管理内测邀请码</Link></Button>
         <Button disabled={!page.data || Boolean(hasOwnRule)} onClick={() => setEditor(formSpec("invite-policy", "新建", { managed_tenant: managed, tenant_id: tenant }))}>创建规则</Button>
-      </>}
-      filters={<ListToolbar embedded refresh={page.refresh} loading={page.loading}>
+      </>} embedded refresh={page.refresh} loading={page.loading}>
         {tenant && <div className="flex items-center gap-3 text-sm">查看范围：{inviteRuleName(tenant)}
           <Link to="/$module" params={{ module: "invite-policy" }} search={{}} className="underline">返回规则列表</Link>
         </div>}

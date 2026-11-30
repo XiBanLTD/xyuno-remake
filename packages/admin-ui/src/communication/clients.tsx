@@ -55,7 +55,7 @@ function firstIncompleteStep(client: ManagedClient): OnboardingStep {
 }
 export function ClientsManager({ client, actor, app = "service", renderToolbar, modelClient }: {
   client: AdminClient; modelClient?: ModelClient; actor: string; app?: "business" | "service";
-  renderToolbar?: (props: { columnEditor: ReactNode; refresh: () => void; loading: boolean; children: ReactNode }) => ReactNode;
+  renderToolbar?: (props: { columnEditor: ReactNode; refresh: () => void; loading: boolean; children: ReactNode; actions?: ReactNode }) => ReactNode;
 }) {
   const storageKey = "client-onboarding:request:" + actor;
   const [pending,setPending] = useState<Pending | null>(() => JSON.parse(sessionStorage.getItem(storageKey) ?? "null"));
@@ -226,7 +226,9 @@ export function ClientsManager({ client, actor, app = "service", renderToolbar, 
     {id:"actions",header:"操作",defaultWidth:240,cellClassName:"whitespace-nowrap",cell:row => row.category === "model" ? <Button variant="link" size="sm" disabled={!!pending || busy} onClick={() => setModelEdit(row.model)}>{row.model.legacy ? "查看历史配置" : "编辑 Model"}</Button> : <div className="inline-flex flex-nowrap items-center gap-1"><Button variant="link" size="sm" disabled={!!pending || busy} onClick={() => {setDiagnosing(row.client.id);send("diagnostic",clientsRoot+"/"+row.client.id+"/diagnostics",{},row.client.id);}}>检测</Button><Button variant="link" size="sm" disabled={!!pending || busy} onClick={() => open({kind:"detail",id:row.client.id})}>接入配置</Button><Button variant="link" size="sm" disabled={!!pending || busy} onClick={() => setAuthorizing(row.client.id)}>授权</Button></div>},
   ]);
   const tools = <><Input className="w-full sm:max-w-64" aria-label={modelClient ? "搜索服务" : "搜索 Client"} placeholder={modelClient ? "搜索 IP、说明或调用方名称" : "搜索 IP 或说明"} value={search} onChange={event => {setSearch(event.target.value);setPage(1);}} />{(search || status || category) && <Button variant="ghost" size="sm" onClick={() => {setSearch("");setStatus("");setCategory("");setPage(1);}}>清除筛选</Button>}</>;
-  const toolbar = {columnEditor:columns.editor,refresh,loading,children:tools};
+  const actions = <><Button variant="outline" onClick={() => setGuide(true)}>接入指引</Button><Button disabled={!!pending || busy} onClick={() => open({kind:"create"})}>添加服务</Button></>;
+  const listActions = app === "business" ? actions : undefined;
+  const toolbar = {columnEditor:columns.editor,refresh,loading,children:tools,actions:listActions};
   const current = detail.data;
   const diagnosingClient = diagnosing ? list.data?.items.find(item => item.id === diagnosing) : undefined;
   const diagnosingBusy = !!diagnosing && pending?.kind === "diagnostic" && pending.clientId === diagnosing;
@@ -243,8 +245,8 @@ export function ClientsManager({ client, actor, app = "service", renderToolbar, 
     if (firstIncomplete >= 0 && stepIndex > firstIncomplete) setStep(onboardingOrder[firstIncomplete]);
   },[current?.id,completion.configuration,completion.certificates,completion.installation,completion.verification,stepIndex]);
   return <>
-    <ListPage title="服务间通信" label="服务列表" description={app === "service" && modelClient ? "统一管理 Client 与 Model；列表按 Client、Model 顺序展示。" : undefined} actions={<div className="flex flex-wrap gap-2"><Button variant="outline" onClick={() => setGuide(true)}>接入指引</Button><Button disabled={!!pending || busy} onClick={() => open({kind:"create"})}>添加服务</Button></div>}
-      filters={renderToolbar ? renderToolbar(toolbar) : <div className="flex flex-wrap gap-2">{tools}<Button variant="outline" disabled={loading} onClick={refresh}>刷新</Button>{columns.editor}</div>}
+    <ListPage title="服务间通信" label="服务列表" description={app === "service" && modelClient ? "统一管理 Client 与 Model；列表按 Client、Model 顺序展示。" : undefined} actions={app === "service" ? actions : undefined}
+      filters={renderToolbar ? renderToolbar(toolbar) : <div className={app === "business" ? "flex min-w-0 flex-wrap items-center gap-2" : "flex flex-wrap gap-2"}>{tools}<div className={app === "business" ? "ms-auto flex flex-wrap items-center justify-end gap-2" : "contents"}>{listActions}<Button variant="outline" disabled={loading} onClick={refresh}>刷新</Button>{columns.editor}</div></div>}
       pagination={complete && !readError && <Pager page={page} total={total} size={pageSize} loading={loading} onSize={size => {setPageSize(size);setPage(1);}} onPage={setPage}/>}>
       {modelClient && readError && <p role="alert" className="text-sm text-destructive">服务列表尚未完整读取：{readError} 请刷新后再核对总数。</p>}
       <DataTable tableLabel="服务列表" columns={columns.visibleColumns} sizing={columns.sizing} rows={serviceRows} rowKey={row => row.id} rowOffset={(page-1)*pageSize}

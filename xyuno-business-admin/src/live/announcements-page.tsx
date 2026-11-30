@@ -77,8 +77,7 @@ export function AnnouncementsPage() {
   if (target.version !== "v1") return <ListPage title="公告管理"><p>当前版本不支持公告管理。</p></ListPage>;
   return <>
     <ListPage title="公告管理"
-      actions={<Button disabled={!allowed || loading || !!error} onClick={() => setAction({ kind: "create" })}>新建公告</Button>}
-      filters={<ListToolbar embedded refresh={reload} loading={loading}>
+      filters={<ListToolbar actions={<Button disabled={!allowed || loading || !!error} onClick={() => setAction({ kind: "create" })}>新建公告</Button>} embedded refresh={reload} loading={loading}>
         <Choice inline label="状态" value={query.status} options={[["", "全部状态"], ...Object.entries(announcementStates)]} onChange={status => setQuery({ ...query, status, page: 1 })} />
         <form className="flex max-w-full flex-wrap items-center gap-2" role="search" onSubmit={event => { event.preventDefault(); setQuery({ ...query, q: search.trim(), tenant: tenantSearch.trim(), page: 1 }); }}>
           <Input aria-label="搜索公告" placeholder="搜索公告标题或正文" className="w-56 max-w-full" value={search} onChange={event => setSearch(event.target.value)} />

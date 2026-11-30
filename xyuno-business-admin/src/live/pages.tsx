@@ -561,6 +561,10 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
     {["catalog", "activities", "prices"].includes(module) && <Button onClick={() => act("新建")}>新建</Button>}
     {module === "cdk" && <Button onClick={() => act("生成兑换码")}>生成兑换码</Button>}
   </>;
+  const tableActions = <>
+    {(module === "accounts" || hasPageActions) && pageActions}
+    {inviteCreationActions}
+  </>;
   const tableColumns: DataColumn<Row>[] = [];
   if (module === "accounts") tableColumns.push({
     id: "select", kind: "selection", fixed: true, label: "选择", headerClassName: "w-12",
@@ -703,7 +707,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
         changeStatus={value => setQuery({ statuses: undefined, status: value, cursor: undefined, record: undefined })}
         search={draft.q} appliedSearch={query.q || ""} changeSearch={q => setDraft({ ...draft, q })}
         submitSearch={q => setQuery({ ...draft, q, cursor: undefined, record: undefined })}
-        refresh={refreshPage} busy={busy} /> : <ListToolbar embedded={isList} actions={inviteCreationActions} refresh={refreshPage} loading={busy}>
+        actions={tableActions} refresh={refreshPage} busy={busy} /> : <ListToolbar embedded={isList} actions={tableActions} refresh={refreshPage} loading={busy}>
         {(statusOptions[module] || module === "billing") && <form
         className={filterFields}
         onSubmit={(e) => {
@@ -859,7 +863,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
   return (
     <>
       {module === "billing" ? <>{filters}{content}</> : <ListPage
-        actions={module === "accounts" || hasPageActions ? pageActions : undefined} tabs={accountTabs}
+        tabs={accountTabs}
         filters={filters} pagination={pagination}>
         {module === "tickets" && <TicketRealtimeStatus status={realtime} />}
         {content}
