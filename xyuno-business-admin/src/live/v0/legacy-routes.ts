@@ -34,6 +34,10 @@ export function isLegacyAllowedRequest(method: string, path: string): boolean {
   if (method === "GET") return isLegacyReadPath(path);
   if (/[?#%\\\x00-\x20\x7f]/.test(path) || path.includes("..")) return false;
   if (method === "POST" && path === "product/accounts/batch-suspend") return true;
+  if (method === "PATCH" && /^product\/(catalog|activities)\/[A-Za-z0-9_-]+$/.test(path)) return true;
+  if (method === "POST" && (/^product\/(participations|withdrawals)\/[A-Za-z0-9_-]+\/decision$/.test(path)
+    || /^product\/publications\/[A-Za-z0-9_-]+\/takedown$/.test(path)
+    || /^product\/earnings\/[A-Za-z0-9_-]+\/settle$/.test(path))) return true;
   if (method === "PATCH") return /^product\/accounts\/[A-Za-z0-9_-]+$/.test(path)
     && !/^product\/accounts\/(create|batch-suspend|export)$/.test(path);
   if (method === "POST" && /^product\/tickets\/[A-Za-z0-9_-]+\/messages$/.test(path)) return true;

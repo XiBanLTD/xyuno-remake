@@ -74,6 +74,12 @@ test('v0 writes use only the independent API target and preserve revisions, idem
     ['PATCH', '/business-targets/v0/product/accounts/account_1', 200],
     ['POST', '/business-targets/v0/product/reviews/review-2/decision', 200],
     ['PATCH', '/business-targets/v0/product/accounts/conflict', 409],
+    ['PATCH', '/business-targets/v0/product/catalog/item_1', 200],
+    ['PATCH', '/business-targets/v0/product/activities/activity_1', 200],
+    ['POST', '/business-targets/v0/product/participations/part_1/decision', 200],
+    ['POST', '/business-targets/v0/product/withdrawals/withdrawal_1/decision', 200],
+    ['POST', '/business-targets/v0/product/earnings/earning_1/settle', 200],
+    ['POST', '/business-targets/v0/product/publications/publication_1/takedown', 200],
   ] as const) {
     const result = await send(path, method, body);
     expect(result.status).toBe(status);
@@ -145,14 +151,14 @@ test('creator workflow routes reach only the isolated runtime; other namespaces 
   const before = hits.map(list => list.length);
   for (const [method, suffix] of [
     ['GET', 'work-orders?source=creator'], ['GET', 'work-orders/order-1'],
+    ['GET', 'work-orders/workbench'], ['GET', 'work-orders/workload?source=creator'],
+    ['GET', 'work-orders/workload/old-admin?source=report'], ['GET', 'reviewers/directory'],
     ['GET', 'workflows'], ['GET', 'reviewers?q=old'], ['POST', 'creators/sync'],
     ['POST', 'work-orders/order-1/claim'], ['POST', 'work-orders/order-1/check'],
     ['POST', 'work-orders/order-1/decide'], ['POST', 'work-orders/order-1/reconcile'],
     ['POST', 'workflows'], ['POST', 'workflows/flow-1/publish'],
   ]) {
     const result = await send('/business-targets/v0/product/' + suffix, method, method === 'POST' ? '{"revision":2}' : undefined);
-    ['GET', 'work-orders/workbench'], ['GET', 'work-orders/workload?source=creator'],
-    ['GET', 'work-orders/workload/old-admin?source=report'], ['GET', 'reviewers/directory'],
     expect(result.status).toBe(200); expect(JSON.parse(result.body).upstream).toBe(4);
     expect(result.headers['set-cookie']).toBeUndefined();
     expect(hits[4].at(-1)).toMatchObject({ cookie: undefined, path: '/admin/v1/product/' + suffix });
