@@ -36,7 +36,8 @@ test('both directions use real mTLS, candidate isolation, activation fencing, in
     candidates[direction]=await freePort()
     profiles[direction]={profile_id:direction,environment:'test',direction,label:direction,
       endpoint_refs:['ingress'],timeout_profile_ref:'probe-5s',bindings:['business','client'].map(node_id=>({
-        node_id,role:receiver(direction)===node_id?'receiver':'caller',certificate_ref:node_id,trust_ref:'data-ca',credential_ref:direction
+        node_id,role:receiver(direction)===node_id?'receiver':'caller',certificate_ref:node_id,trust_ref:'data-ca',
+        credential_ref:node_id==='business'?'shared-catalog-v1':direction
       })),
       // Client to Business carries an explicit API authorization that leaves out the checkpoints path.
       ...(direction==='client-to-business'?{api_authorization:{rules:[
@@ -77,6 +78,9 @@ test('both directions use real mTLS, candidate isolation, activation fencing, in
     configs[service]={node_id:service,environment:'test',service,listeners,profiles:{},state_dir:file(service+'-state'),
       identities:{[service]:certs[service]},trust:{'data-ca':file('data-ca.pem')},timeouts:{'probe-5s':5000},
       credentials:Object.fromEntries(directions.map(d=>[d,file(d)]))}
+    // Business uses one catalog reference in both directions but distinct local
+    // application credentials. Client retains the legacy ref mapping format.
+    if(service==='business') configs[service].credentials_by_direction=Object.fromEntries(directions.map(d=>[d,{'shared-catalog-v1':file(d)}]))
   }
   for (const service of ['business','client']) {
     const other=service==='business'?'client':'business'
@@ -95,6 +99,20 @@ test('both directions use real mTLS, candidate isolation, activation fencing, in
   }
   let activateCommand
   for(const direction of directions) {
+    const mapped=loadProfile(configs.business,direction,digest(profiles[direction]))
+    assert.ok(mapped.token===secrets[direction],'direction resolves its own application credential')
+    const missingRef=structuredClone(configs.business)
+    missingRef.credentials['shared-catalog-v1']=file(direction)
+    missingRef.credentials_by_direction[direction]={}
+    assert.throws(()=>loadProfile(missingRef,direction,digest(profiles[direction])),/material path must be absolute/,
+      'a configured direction cannot fall back to a legacy reference')
+    const invalidFile=structuredClone(configs.business)
+    invalidFile.credentials_by_direction[direction]['shared-catalog-v1']=file('data-ca.pem')
+    assert.throws(()=>loadProfile(invalidFile,direction,digest(profiles[direction])),/invalid material file permissions/)
+    const otherCredential=structuredClone(configs.business)
+    otherCredential.credentials_by_direction[direction]['shared-catalog-v1']=file(directions.find(d=>d!==direction))
+    assert.notEqual(loadProfile(otherCredential,direction,digest(profiles[direction])).stamp,mapped.stamp,
+      'the material stamp pins the resolved direction credential')
     const dst=receiver(direction),src=dst==='client'?'business':'client'
     for(const phase of ['check','prepare','activate','live']) for(const node of [dst,src]){
       const c=command(node,direction,phase==='live'?'check':phase,phase==='live'?{epoch:1,mode:'live'}:{})
@@ -225,4 +243,8 @@ test('both directions use real mTLS, candidate isolation, activation fencing, in
   assert.ok(delayed.sequence < checked.sequence)
   // Five forwarded calls plus the authorized case-results, settings and metrics calls; unknown and unauthorized paths never reach Business.
   assert.equal(businessCalls.length,8)
+  const drifted=structuredClone(configs.business)
+  drifted.credentials_by_direction[directions[0]]['shared-catalog-v1']=file(directions[1])
+  assert.throws(()=>new Controller(drifted,transports.business),/installed material differs from confirmed selection/,
+    'recovery refuses a direction credential changed under a confirmed profile')
 })

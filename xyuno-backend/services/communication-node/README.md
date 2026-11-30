@@ -84,6 +84,19 @@ Client 侧将 `service` 设为 `client`，并填写自己的 `node_id`、控制�
 
 Business 的 `ADMIN_CLIENT_ORIGIN` 指向本机 `http://127.0.0.1:18091`。后台为反方向组合 `client-to-business` profile 和节点角色，Client 的 `CASE_ARCHIVE_BUSINESS_ORIGIN` 指向其本机出站监听，Business 的 `application_port` 对应 `CASE_ARCHIVE_INTERNAL_PORT`（默认 18090）。两方向保留既有服务 Bearer，由部署系统对齐代理与应用的凭据。页面固定使用后端凭据引用，不要求用户选择或填写 Bearer，生成部署包也不包含应用 Token。
 
+当两个方向使用同一个公开凭据引用但实际应用 Bearer 不同时，本机配置可按方向登记凭据文件：
+
+```json
+{
+  "credentials_by_direction": {
+    "business-to-client": { "service-v1": "/etc/xyuno/communication/data/client-in.token" },
+    "client-to-business": { "service-v1": "/etc/xyuno/communication/data/business-in.token" }
+  }
+}
+```
+
+该方向已登记映射时，节点只查找其中与 `credential_ref` 对应的文件；缺失引用、文件权限错误或无效内容均拒绝加载，不回退至其他凭据。未登记该方向映射时继续兼容原 `credentials[credential_ref]`。方向映射只接受本机部署配置，不接受控制命令下发路径；实际凭据内容仍计入已测试材料摘要，改动后不能沿用已确认版本。
+
 独立控制面必须登记对应节点的控制证书指纹，节点固定连接配置中的 IP，并验证控制证书的链、SNI 主机名及指纹。应用与控制面使用各自证书及信任包。私钥和凭据文件权限设为 0600 或 0400，状态目录设为 0700。每个副本使用自己的本地持久卷和固定监听地址。目录中包含已确认选择、按 digest 保存的公开配置快照、阶段、命令回执和用于核对已测试材料的本地摘要，应作为该节点的受保护状态备份。将材料安装到新版本路径并重新登记引用，避免原地覆盖已测试的文件。节点在启动时读取本地资产和材料映射，新增这些映射后通过部署通道有序重启节点；通过后台组合既有资产的新 profile 随命令下发并持久化，无需重启。
 
 ## 运行顺序

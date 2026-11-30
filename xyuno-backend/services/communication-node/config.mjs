@@ -166,7 +166,13 @@ export function loadProfile(config, id, wantedDigest) {
     const pin = new X509Certificate(material.cert).fingerprint256.replaceAll(':','').toLowerCase()
     requireValue(!binding.certificate.revoked && binding.certificate.fingerprint256 === pin, 'local certificate differs from catalog')
   }
-  const token = secret(config.credentials[binding.credential_ref], true).toString().trimEnd()
+  // Direction mappings are deployment assets, never supplied by a control profile.
+  // An explicitly configured mapping must pass the same file/material checks;
+  // an invalid mapping cannot silently fall back to a legacy reference.
+  const directional = config.credentials_by_direction?.[p.direction]
+  const credentialPath = Object.hasOwn(config.credentials_by_direction ?? {}, p.direction) ?
+    directional?.[binding.credential_ref] : config.credentials?.[binding.credential_ref]
+  const token = secret(credentialPath, true).toString().trimEnd()
   requireValue(token.length >= 32 && /^[\x21-\x7e]+$/.test(token), 'invalid credential material')
   const peers = entry.peers
   const required = p.bindings.filter(b => b.role !== role)
