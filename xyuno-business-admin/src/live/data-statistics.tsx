@@ -22,7 +22,6 @@ import { Bytes, ContentBreakdown, ContentMetrics, dateRange, filterSearch, Model
 
 import { apiSort, sortParam, sortableColumns } from "./billing-sort";
 const rankFields = { requests:"request_count", total_tokens:"total_tokens", coverage:"coverage_pct", average:"tokens_per_request", bytes:"total_bytes", assets:"asset_bytes", last_request:"last_request_at" };
-const sortLabels: Record<string,string> = {total_tokens: "期间已知 Token", total_bytes: "当前内容逻辑量", asset_bytes: "去重附件量", message_count: "当前消息数", work_count: "当前作品数", request_count:"请求数", coverage_pct:"完整覆盖率", tokens_per_request:"单次平均 Token", last_request_at:"最近模型请求", input_tokens:"输入 Token", output_tokens:"输出 Token"};
 const selectClass = "h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground";
 
 function Filters({query, onApply, views, refreshControl}: {
@@ -92,14 +91,14 @@ function Filters({query, onApply, views, refreshControl}: {
 function Ranking({data,query,update,paging,refresh,loading}: {loading:boolean; refresh: () => void; paging: ReturnType<typeof useUrlListPaging>; data: Row; query: Record<string,string>; update: (patch: Record<string,string|undefined>)=>void}) {
   const items = rows(data.items);
   const filters = {...filterSearch(query), date_from:str(object(data.window).date_from), date_to:str(object(data.window).date_to)};
-  const account: DataColumn<Row> = { id: "user", header: "用户 / 租户", cell: row => {
+  const account: DataColumn<Row> = { id: "user", header: "用户", cell: row => {
     const id = str(row.account_id), tenant = str(row.tenant_id), uid = str(row.user_id);
     return <>
       {id ? <Link className="font-medium text-primary hover:underline" to="/$module" params={{module:"accounts"}}
         search={{...filters, tenant_id:tenant, record:id, view:"statistics"}}><TableText interactive>{str(row.account_name) || id}</TableText></Link> :
         <Link className="font-medium text-primary hover:underline" to="/$module" params={{module:"system-models"}}
           search={{...filters,tenant_id:tenant,user_id:uid}}><TableText interactive>{uid} · 未关联账号</TableText></Link>}
-      <small className="ms-2 text-muted-foreground"><TableText>{tenant}{row.product_status ? " · " + display(row.product_status) : ""}</TableText></small>
+      {row.product_status && <small className="ms-2 text-muted-foreground"><TableText>{display(row.product_status)}</TableText></small>}
     </>;
   } };
   const metric = (id: string, label: string, cell: DataColumn<Row>["cell"]): DataColumn<Row> => ({
@@ -107,6 +106,7 @@ function Ranking({data,query,update,paging,refresh,loading}: {loading:boolean; r
   });
   const columns = [
     account,
+    { id: "tenant", header: "租户", cell: (row: Row) => <TableText>{str(row.tenant_id)}</TableText> },
     metric("requests", "期间请求数", row => numberText(row.request_count)),
     metric("token_io", "期间输入 / 输出 Token", row => numberText(row.input_tokens) + " / " + numberText(row.output_tokens)),
     metric("total_tokens", "期间已知 Token", row => numberText(row.total_tokens)),
@@ -123,10 +123,6 @@ function Ranking({data,query,update,paging,refresh,loading}: {loading:boolean; r
   const prefs = useTableColumns("business", "statistics-users", sortableColumns(columns, rankFields));
   return <ListPage filters={<ListToolbar embedded refresh={refresh} loading={loading}>
     <div className="flex flex-wrap items-center gap-3"><h2 className="font-semibold">用户明细</h2><MetricHelp label="用户明细" description="请求数、Token 和覆盖率按所选期间统计；消息、作品、内容逻辑量和附件为当前保留存量，仅受租户范围影响。可通过列设置查看完整指标。" />
-      <FilterField label="排序指标">
-        <SelectControl className={selectClass} value={query.sort ? metricKey : ""} onValueChange={e => update({sort:e || undefined,cursor:undefined})}>
-        <option value="">默认：期间已知 Token（降序）</option>
-        {Object.entries(sortLabels).map(([key,name])=><option key={key} value={key}>{name}（{key === metricKey && direction === "asc" ? "升序" : "降序"}）</option>)}</SelectControl></FilterField>
     </div></ListToolbar>}
     pagination={<ListPagination page={paging.page} lastVisitedPage={paging.lastVisitedPage} onPageChange={paging.goToPage} pageSize={paging.pageSize} onPageSizeChange={paging.setPageSize}
         hasPrevious={paging.hasPrevious} onPrevious={paging.previous} onFirst={paging.first}
@@ -159,7 +155,6 @@ export function DataStatisticsPage() {
       <Filters key={JSON.stringify([tab,filterSearch(query)])} query={query} onApply={patch => update({...patch,cursor:undefined})}
         views={<TabsList aria-label="用户统计视图"><TabsTrigger value="overview">总览</TabsTrigger><TabsTrigger value="users">用户明细</TabsTrigger></TabsList>}
         refreshControl={(tab !== "users" || !data) && <Button size="sm" variant="outline" disabled={loading || content.loading} onClick={refreshAll}>刷新</Button>} />
-      <p className="-mt-2 text-xs text-muted-foreground">日期、模型与渠道仅筛选期间模型用量；租户范围同时影响用量和当前内容存量。</p>
       <TabsContent value={tab} className="grid min-w-0 gap-4">
         {loading && !data && <DeferredLoading><p role="status">正在读取{tab === "users" ? "用户明细" : "期间模型用量"}…</p></DeferredLoading>}
         {error && <div role="alert" className="flex flex-wrap items-center gap-3 text-destructive">

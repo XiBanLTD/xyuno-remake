@@ -108,14 +108,13 @@ export function ContentMetrics({data, overview = false}: {data: Row; overview?: 
   const content = object(data.content);
   return <section className={overview ? overviewPanel : "grid gap-3"} aria-label="当前保留内容">
     <div className={overview ? overviewHeading : ""}><h2 className={overview ? "font-semibold" : "mb-1 font-semibold"}>{overview ? "当前内容存量" : "当前保留内容"}</h2>
-      <p className="text-xs text-muted-foreground">{content.complete === false && "历史内容回填中，当前为已测部分 · "}截至 {display(data.as_of, "updated_at")}（北京时间）{!overview && " · 日期、模型与渠道仅影响期间用量"}</p></div>
+      <p className="text-xs text-muted-foreground">{content.complete === false && "历史内容回填中，当前为已测部分 · "}截至 {display(data.as_of, "updated_at")}（北京时间）</p></div>
     <dl className={overview ? overviewMetrics : "grid gap-2 sm:grid-cols-2 xl:grid-cols-4"}>
       <Metric label="会话 / 消息" value={numberText(content.conversation_count) + " / " + numberText(content.message_count)} />
       <Metric label="私人及发布作品" value={numberText(content.work_count)} note={"私人 " + numberText(content.personal_work_count) + " · 发布 " + numberText(content.shared_work_count)} />
       <Metric label="已覆盖内容逻辑量" value={<Bytes value={content.total_bytes} />} note={content.complete === false ? "已测下界，历史内容回填中" : "结构化内容与用户拥有的附件"} />
       <Metric label="去重附件量" value={<Bytes value={content.asset_bytes} />} note="仅计已登记且就绪的对象" />
     </dl>
-    {overview && <p className="border-t px-4 py-2.5 text-xs text-muted-foreground">当前存量按租户汇总，不受日期、模型与渠道筛选影响。</p>}
   </section>;
 }
 export function Bytes({value}: {value: unknown}) {
