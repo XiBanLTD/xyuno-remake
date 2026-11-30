@@ -1,6 +1,7 @@
 import { PromptVersionDiff } from './version-diff';
 import { useTableColumns } from "@/lib/table-columns";
 import { useEffect, useMemo, useState } from 'react';
+import { toast } from 'sonner';
 import { DataTable, ListPage, SelectControl, useNumberedPaging, type DataColumn } from '@xinyuzhou/admin-ui';
 import { useAdmin } from '../session';
 import type { Row } from '../api';
@@ -153,7 +154,7 @@ function PromptWorkspace({ id, client, root, close,startEditing=false }: { start
   async function save() {
     if (!saved) return;
     await run(async () => {
-      try { const result = await client.request<Detail>(path + '/save', { revision: saved.revision, ...metadata, content }); accept(result); setNotice('草稿已保存。发布仍需通过完整校验。'); }
+      try { const result = await client.request<Detail>(path + '/save', { revision: saved.revision, ...metadata, content }); accept(result); toast.success('草稿已保存。发布仍需通过完整校验。'); }
       catch (e) { if (e instanceof ApiError && e.status === 409) setConflict(await client.request<Detail>(path)); if (isPromptResultUnknown(e)) setUnknownWrite('save'); throw e; }
     }, '正在保存草稿…');
   }

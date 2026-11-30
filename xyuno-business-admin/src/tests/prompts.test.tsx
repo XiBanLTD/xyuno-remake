@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { chooseSelect } from './ui-controls';
 import { act, useState } from 'react';
+import { toast } from 'sonner';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { PromptRecordsPage } from '../live/prompts/records';
@@ -692,4 +693,34 @@ it('associates each tab with its panel and preserves preview format, raw invalid
  expect(panel().querySelector('[aria-label="输出格式"]')?.textContent).toContain('XML');
  expect(panel().querySelector('[aria-label="预览模式"]')?.textContent).toContain('填值结果');
  expect(panel().textContent).toContain('请输入合法 JSON 值');
+});
+
+it('notifies once after a confirmed draft save without repeating the success message in the page', async () => {
+ const success = vi.spyOn(toast, 'success').mockReturnValue('draft-save-test');
+ try {
+  serve(); await open();
+  await act(async () => setInput(host.querySelector<HTMLTextAreaElement>('[aria-label="段落正文 角色"]')!, '成功保存内容'));
+  request.mockResolvedValue({ ...prompt, revision:2, content:{...content, sections:[{...section,body:'成功保存内容'}]} });
+  await click('保存草稿');
+  expect(success).toHaveBeenCalledExactlyOnceWith('草稿已保存。发布仍需通过完整校验。');
+  expect(host.textContent).not.toContain('草稿已保存。发布仍需通过完整校验。');
+  expect(host.querySelector<HTMLTextAreaElement>('[aria-label="段落正文 角色"]')!.value).toBe('成功保存内容');
+ } finally { success.mockRestore(); }
+});
+
+it.each([
+ ['明确失败', new ApiError('保存被拒绝', 400, 'invalid_input', {}, false), false],
+ ['结果未知', new ApiError('结果未知', 0, 'network_error', {}, true), true],
+] as const)('does not emit a success notification when draft save has %s', async (_name, failure, unknown) => {
+ const success = vi.spyOn(toast, 'success').mockReturnValue('draft-save-test');
+ try {
+  serve(); await open();
+  await act(async () => setInput(host.querySelector<HTMLTextAreaElement>('[aria-label="段落正文 角色"]')!, '保留当前输入'));
+  request.mockRejectedValue(failure);
+  await click('保存草稿');
+  expect(success).not.toHaveBeenCalled();
+  expect(host.querySelector<HTMLTextAreaElement>('[aria-label="段落正文 角色"]')!.value).toBe('保留当前输入');
+  expect(host.textContent).toContain(failure.message);
+  expect(host.textContent?.includes('上次写入结果未确认')).toBe(unknown);
+ } finally { success.mockRestore(); }
 });
