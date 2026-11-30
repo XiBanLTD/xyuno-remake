@@ -95,6 +95,7 @@ export interface ApiDependencies {
         cancel(account: ApplicationAccount, id: string, key: unknown): Promise<unknown>;
         get(account: ApplicationAccount, id: string): Promise<unknown>;
     };
+    announcements(account: ApplicationAccount, id: string | undefined, query: URLSearchParams): Promise<unknown>;
     generationInbox(accountId:string,query:ProductQuery):Promise<unknown>;
     exportAccount(id: string): Promise<unknown>;
     conversationExtraRoute(input: DomainRequest): Promise<unknown>;
@@ -262,7 +263,7 @@ export function createApiRouter(dependencies: ApiDependencies, dispatchAdmin = c
             return response.json();
         }
         if (local) {
-            const permitted = req.method === 'GET' ? localClientReads.has(url.pathname) || localTicketRead.test(url.pathname)
+            const permitted = req.method === 'GET' ? localClientReads.has(url.pathname) || localTicketRead.test(url.pathname) || /^\/api\/v1\/announcements(?:\/[^/]+)?$/.test(url.pathname)
                 : req.method === 'POST' && (localClientWrites.has(url.pathname) || localTicketWrite.test(url.pathname));
             requireValue(permitted, 'resource_not_granted', '当前账号未获授权使用此功能。', 403);
         }
@@ -270,6 +271,11 @@ export function createApiRouter(dependencies: ApiDependencies, dispatchAdmin = c
         // ProductService enforces account status inside the mutation for new writes.
         if (!product.enforcesRequestAccess(req.method!, url.pathname))
             await product.enforce(account, { kind: url.pathname.startsWith('/api/v1/support/') ? 'support' : 'read' });
+        const announcement = /^\/api\/v1\/announcements(?:\/([^/]+))?$/.exec(url.pathname);
+        if (announcement) {
+            requireValue(req.method === 'GET', 'method_not_allowed', '不支持此请求方法。', 405);
+            return dependencies.announcements(account, announcement[1], url.searchParams);
+        }
         if (url.pathname === '/v1/models' && req.method! === 'GET')
             return application.standardModels(account, (req.headers['x-xinban-configuration'] as string) || '');
         if (url.pathname === '/v1/chat/completions' && req.method! === 'POST')

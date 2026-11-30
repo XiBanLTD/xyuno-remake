@@ -23,6 +23,7 @@ import { MessageCenter } from "@/live/workbench-messages";
 import { Workbench } from "@/live/workbench";
 import { WorkOrdersPage } from "@/live/workflows/orders";
 import { WorkloadPage } from "@/live/workload/page";
+import { AnnouncementsPage } from "@/live/announcements-page";
 import { AccountsPage } from "@/live/accounts-page";
 import { BillingWalletPage } from "@/live/billing-wallet";
 import { DataStatisticsPage } from "@/live/data-statistics";
@@ -154,6 +155,7 @@ function ModulePage() {
   if (id === "workload") return <WorkloadPage />;
   if (id === "data-statistics") return <DataStatisticsPage />;
   if (id === "accounts") return <AccountsPage />;
+  if (id === "announcements") return <AnnouncementsPage />;
   if (id === systemInfo.id) return <SystemInfo />;
   return id === "dashboard" ? (
     <Analytics />

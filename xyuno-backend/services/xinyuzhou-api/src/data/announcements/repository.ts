@@ -1,0 +1,45 @@
+import { sql } from 'drizzle-orm';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import type { Database } from '../database.js';
+import type { Announcement, AnnouncementOperation, AnnouncementRepository } from '../../business/ports/announcements.js';
+export class PgAnnouncementRepository implements AnnouncementRepository {
+    constructor(private readonly database: Database) { }
+    transaction<T>(tenant: string | null, write: boolean, run: Parameters<AnnouncementRepository['transaction']>[2]): Promise<T> {
+        return this.database.transaction(async (client) => {
+            const db = drizzle({ client });
+            if (write)
+                await db.execute(sql`SELECT pg_advisory_xact_lock(hashtext('business_announcement.write'))`);
+            return await run({
+                list: async (tenant, query) => {
+                    const status = sql`CASE
+                        WHEN document->'published'='null'::jsonb THEN 'draft'
+                        WHEN NOT (document->>'online')::boolean THEN 'offline'
+                        WHEN document->'published'->>'expires_at' IS NOT NULL
+                            AND document->'published'->>'expires_at'<=${query.now} THEN 'expired'
+                        ELSE 'published' END`;
+                    const where = sql`(${tenant}::text IS NULL OR tenant_id=${tenant})
+                        AND (${query.status}='all' OR ${status}=${query.status})
+                        AND position(lower(${query.q}) in lower((document->>'title')||chr(10)||(document->>'content')))>0`;
+                    const total = Number((await db.execute(sql`SELECT count(*) AS n FROM product_announcements WHERE ${where}`)).rows[0]!.n);
+                    const order = query.client ? sql`document->'published'->>'published_at' DESC,id` : sql`document->>'updated_at' DESC,id`;
+                    const items = (await db.execute(sql`SELECT document FROM product_announcements WHERE ${where} ORDER BY ${order} LIMIT ${query.page_size} OFFSET ${(query.page - 1) * query.page_size}`)).rows.map(row => row.document as Announcement);
+                    return { items, total };
+                },
+                get: async (tenant, id) => (await db.execute(sql`SELECT document FROM product_announcements WHERE (${tenant}::text IS NULL OR tenant_id=${tenant}) AND id=${id}`)).rows[0]?.document as Announcement | undefined,
+                put: async (row) => {
+                    await db.execute(sql`INSERT INTO product_announcements(tenant_id,id,document) VALUES(${row.tenant_id},${row.id},${JSON.stringify(row)}::jsonb) ON CONFLICT(tenant_id,id) DO UPDATE SET document=excluded.document`);
+                },
+                remove: async (tenant, id) => {
+                    await db.execute(sql`DELETE FROM product_announcements WHERE (${tenant}::text IS NULL OR tenant_id=${tenant}) AND id=${id}`);
+                },
+                operation: async (tenant, actor, key) => (await db.execute(sql`SELECT result FROM product_announcement_operations WHERE tenant_id=${tenant} AND actor_id=${actor} AND operation_id=${key}`)).rows[0]?.result as AnnouncementOperation | undefined,
+                saveOperation: async (tenant, actor, key, result) => {
+                    await db.execute(sql`INSERT INTO product_announcement_operations(tenant_id,actor_id,operation_id,result) VALUES(${tenant},${actor},${key},${JSON.stringify(result)}::jsonb)`);
+                },
+                audit: async (tenant, actor, action, row) => {
+                    await db.execute(sql`INSERT INTO product_announcement_audit(tenant_id,actor_id,action,announcement_id,revision) VALUES(${tenant},${actor},${action},${row.id},${row.revision})`);
+                },
+            }) as T;
+        }, { readOnlySnapshot: !write });
+    }
+}

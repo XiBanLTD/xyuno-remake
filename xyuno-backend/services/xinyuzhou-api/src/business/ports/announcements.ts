@@ -1,0 +1,43 @@
+export interface AnnouncementContent {
+    title: string;
+    content: string;
+    expires_at: string | null;
+}
+export interface Announcement extends AnnouncementContent {
+    id: string;
+    tenant_id: string;
+    revision: number;
+    online: boolean;
+    published: (AnnouncementContent & {
+        published_at: string;
+        revision: number;
+    }) | null;
+    created_at: string;
+    updated_at: string;
+}
+export interface AnnouncementOperation {
+    fingerprint: string;
+    result: Record<string, unknown>;
+}
+export interface AnnouncementStore {
+    list(tenant: string | null, query: {
+        page: number;
+        page_size: number;
+        status: string;
+        q: string;
+        now: string;
+        client: boolean;
+    }): Promise<{
+        items: Announcement[];
+        total: number;
+    }>;
+    get(tenant: string | null, id: string): Promise<Announcement | undefined>;
+    put(row: Announcement): Promise<void>;
+    remove(tenant: string, id: string): Promise<void>;
+    operation(tenant: string, actor: string, key: string): Promise<AnnouncementOperation | undefined>;
+    saveOperation(tenant: string, actor: string, key: string, operation: AnnouncementOperation): Promise<void>;
+    audit(tenant: string, actor: string, action: string, row: Announcement): Promise<void>;
+}
+export interface AnnouncementRepository {
+    transaction<T>(tenant: string | null, write: boolean, run: (store: AnnouncementStore) => Promise<T>): Promise<T>;
+}

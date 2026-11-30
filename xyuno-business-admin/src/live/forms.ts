@@ -43,13 +43,16 @@ export function supportsReplay(method: string, path: string) {
   if (resource === path) return false;
   switch (method) {
     case "POST":
+      if (/^announcements(?:\/[^/]+\/(?:publish|offline))?$/.test(resource)) return true;
       return /^(catalog|activities|cdk|prices|invite-policy(?:\/records)?|registration-invites|dashboard\/push-weights|accounts\/(?:create|batch-suspend))$/.test(resource)
         || /^(reviews|creators|withdrawals|participations)\/[^/]+\/decision$/.test(resource)
         || /^(publications\/[^/]+\/takedown|reports\/[^/]+\/resolve|earnings\/[^/]+\/settle)$/.test(resource);
     case "PATCH":
+      if (/^announcements\/[^/]+$/.test(resource)) return true;
       return /^(accounts|activities|catalog)\/[^/]+$/.test(resource)
         || /^registration-invites\/[1-9]\d{0,17}$/.test(resource);
     case "DELETE":
+      if (/^announcements\/[^/]+$/.test(resource)) return true;
       return /^registration-invites\/[1-9]\d{0,17}$/.test(resource) || /^accounts\/[^/]+$/.test(resource);
     default:
       return false;

@@ -1,0 +1,113 @@
+// @vitest-environment jsdom
+import "./ui-controls";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { beforeEach, afterEach, test, expect, vi } from "vitest";
+import { announcementSpec, canDeleteAnnouncement } from "@/live/announcements";
+import { supportsReplay } from "@/live/forms";
+import { AnnouncementsPage } from "@/live/announcements-page";
+const state = vi.hoisted(() => ({ profile: { role: "superadmin", tenant_id: "" } }));
+vi.mock("@/live/session", () => ({ useAdmin: () => ({ token: "t", profile: state.profile }) }));
+vi.mock("@tanstack/react-router", () => ({ useRouter: () => undefined }));
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), dismiss: vi.fn() } }));
+const item = { id: "a1", tenant_id: "tenant-a", title: "新标题", content: "新正文<script>文本</script>", expires_at: null, revision: 4, status: "published", draft_changed: true,
+  published: { title: "线上标题", content: "线上正文", expires_at: null } };
+let host: HTMLDivElement, root: Root;
+let writes: RequestInit[];
+beforeEach(() => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  state.profile = { role: "superadmin", tenant_id: "" }; writes = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+    if (init.method !== "GET") { writes.push(init); return Response.json(item); }
+    return Response.json(url.includes("/announcements/a1") ? item : { items: [item], total: 1, page: 1, page_size: 20, can_write: true, tenant_id: null });
+  }));
+  host = document.createElement("div"); document.body.append(host); root = createRoot(host);
+});
+afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); });
+const render = () => act(async () => { root.render(<AnnouncementsPage />); });
+const click = async (text: string) => act(async () => {
+  const node = [...document.querySelectorAll("button")].find(button => button.textContent === text);
+  if (!node) throw new Error("找不到按钮：" + text);
+  node.click();
+});
+const fill = (name: string, value: string) => act(async () => {
+  const input = [...document.querySelectorAll("label")].find(label => label.textContent?.includes(name))?.querySelector("input,textarea") as HTMLInputElement;
+  Object.getOwnPropertyDescriptor(input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, "value")!.set!.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+});
+test("draft update preserves instant precision, revision and immutable tenant, all writes can replay", () => {
+  const original = { ...item, expires_at: "2026-12-15T01:02:33.123Z" };
+  const spec = announcementSpec("edit", original);
+  expect(spec.body({ ...spec.initial, title: " 修改 " })).toEqual({ revision: 4, title: "修改", content: item.content, expires_at: original.expires_at });
+  expect(spec.fields.some(field => field.key === "tenant_id")).toBe(false);
+  for (const action of ["create", "edit", "publish", "offline", "delete"] as const) {
+    const form = announcementSpec(action, action === "create" ? {} : item);
+    expect(supportsReplay(form.method, form.path)).toBe(true);
+  }
+  expect(canDeleteAnnouncement({ status: "draft", published: null })).toBe(true);
+  expect(canDeleteAnnouncement({ status: "offline", published: item.published })).toBe(false);
+});
+test("preview uses plain text, offline confirms actual published snapshot and target tenant", async () => {
+  await render(); await click("详情与操作");
+  expect(document.querySelector('[aria-label="当前草稿预览"]')?.textContent).toContain("<script>文本</script>");
+  expect(document.querySelector("script")).toBeNull();
+  await click("下线");
+  const preview = document.querySelector('[aria-label="即将下线的线上版本"]');
+  expect(preview?.textContent).toContain("线上正文"); expect(preview?.textContent).not.toContain("新正文");
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("tenant-a");
+  await click("提交"); await click("确认执行");
+  expect(writes[0].body).toBe(JSON.stringify({ revision: 4 }));
+});
+test("superadmin must choose target tenant; unchanged or restored fields close directly, changed fields confirm", async () => {
+  await render(); await click("新建公告");
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("目标租户 ID");
+  await fill("公告标题", "草稿"); await click("取消");
+  expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain("有未保存的修改");
+  await click("继续编辑");
+  expect(([...document.querySelectorAll("label")].find(label => label.textContent === "公告标题")?.querySelector("input") as HTMLInputElement).value).toBe("草稿");
+  await fill("公告标题", ""); await click("取消");
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  await click("新建公告");
+  expect(([...document.querySelectorAll("label")].find(label => label.textContent === "公告标题")?.querySelector("input") as HTMLInputElement).value).toBe("");
+  await fill("目标租户 ID", "tenant-z"); await fill("公告标题", "新公告"); await fill("公告正文", "内容");
+  await act(async () => document.querySelector("form#live-action")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  expect(JSON.parse(String(writes[0].body))).toEqual({ tenant_id: "tenant-z", title: "新公告", content: "内容", expires_at: null });
+});
+test("uncertain write locks close, retries exact body and idempotency key", async () => {
+  let attempts = 0;
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+    if (init.method === "GET") return Response.json(url.includes("/announcements/a1") ? item : { items: [item], total: 1, can_write: true, tenant_id: "tenant-a" });
+    writes.push(init); if (++attempts === 1) throw new Error("network"); return Response.json(item);
+  }));
+  await render(); await click("详情与操作"); await click("编辑草稿"); await fill("公告标题", "修改标题");
+  await act(async () => document.querySelector("form#live-action")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  expect([...document.querySelectorAll("button")].find(button => button.textContent === "取消")?.disabled).toBe(true);
+  await click("重试原请求");
+  expect(writes).toHaveLength(2); expect(writes[1].body).toBe(writes[0].body); expect(writes[1].headers).toEqual(writes[0].headers);
+});
+test("published unchanged records cannot publish twice or delete", async () => {
+  const unchanged = { ...item, draft_changed: false };
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json(url.includes("/announcements/a1") ? unchanged : { items: [unchanged], total: 1, can_write: true, tenant_id: null })));
+  await render(); await click("详情与操作");
+  expect([...document.querySelectorAll("button")].find(button => button.textContent === "发布更新")?.disabled).toBe(true);
+  expect([...document.querySelectorAll("button")].some(button => button.textContent === "删除草稿")).toBe(false);
+});
+test("revision conflict keeps input and blocks resubmission until refresh", async () => {
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+    if (init.method !== "GET") { writes.push(init); return Response.json({ error: { code: "revision_conflict", message: "公告版本发生变化" } }, { status: 409 }); }
+    return Response.json(url.includes("/announcements/a1") ? item : { items: [item], total: 1, can_write: true, tenant_id: null });
+  }));
+  await render(); await click("详情与操作"); await click("编辑草稿"); await fill("公告标题", "保留输入");
+  await act(async () => document.querySelector("form#live-action")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain("记录状态发生冲突");
+  expect([...document.querySelectorAll("button")].find(button => button.textContent === "保存修改")?.disabled).toBe(true);
+  expect(([...document.querySelectorAll("label")].find(label => label.textContent === "公告标题")?.querySelector("input") as HTMLInputElement).value).toBe("保留输入");
+  expect(writes).toHaveLength(1);
+});
+test("permission failure is explicit and does not expose write actions", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: { code: "permission_denied", message: "没有公告管理权限" } }, { status: 403 })));
+  await render();
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("没有公告管理权限");
+  expect([...host.querySelectorAll("button")].find(button => button.textContent === "新建公告")?.disabled).toBe(true);
+  expect(host.querySelector("tbody")).toBeNull();
+});

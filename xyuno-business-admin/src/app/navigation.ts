@@ -22,6 +22,7 @@ export const modules = [
   { id: "workflows", title: "流程配置", group: "工单管理", icon: "flow-branch" },
   { id: "reviews", title: "作品审核", group: "内容管理", icon: "file-check" },
   { id: "publications", title: "已发布作品", group: "内容管理", icon: "book-open" },
+  { id: "announcements", title: "公告管理", group: "内容管理", icon: "megaphone" },
   { id: "creators", title: "创作者", group: "内容管理", icon: "fountain-pen" },
   { id: "data-statistics", title: "用户数据统计", group: "内容管理", icon: "file-chart" },
   { id: "tickets", title: "客服工单", group: "客服与反馈", icon: "call-headset" },

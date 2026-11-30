@@ -26,6 +26,23 @@ npm run dev:demo
 
 2026-11-17：18 个业务入口已从本地原型切换到真实 `business-admin-server`。使用原运营管理令牌，所有业务读取、写入、租户授权及状态流转由服务端处理。旧 `xyuno` 保持只读；本次没有部署。
 
+## 公告管理与 client-server 对接
+
+v1 的「公告管理」支持新建草稿、列表搜索与状态筛选、详情预览、编辑草稿、发布、下线及删除从未发布的草稿。标题必填且最多 200 字，正文必填且最多 20000 字，以纯文本展示。截止时间留空表示长期有效。保存草稿后需点击发布，用户才能读取此次内容。已发布公告可继续编辑草稿，详情同时展示草稿与最近发布版本。下线后可再次发布。发布时截止时间必须晚于当前时间。
+
+`superadmin` 可跨租户查看，创建时指定一个目标租户。`dealer`、`admin` 管理自身租户的公告。管理接口前缀为 `/admin/v1/product/announcements`，集合支持 GET 列表、POST 创建，`/{id}` 支持 GET 详情、PATCH 草稿、DELETE 从未发布的草稿，`/{id}/publish` 与 `/{id}/offline` 支持 POST。写操作携带 `Idempotency-Key`，修改、发布、下线和删除携带当前 `revision`。遇到版本冲突需刷新核对，超时后保留原请求标识核实结果。
+
+client-server 沿用现有用户认证与账号访问校验，从当前账号取得租户范围。对接方使用以下读取接口。
+
+| 接口 | 参数及返回业务数据 |
+| --- | --- |
+| `GET /api/v1/announcements` | `page` 默认 1，范围 1–1000000。`page_size` 默认 20，范围 1–100。返回 `items`、`total`、`page`、`page_size`，按发布时间倒序排列，同时间按 ID 排序。 |
+| `GET /api/v1/announcements/{id}` | 返回单条有效公告。不存在、跨租户、未发布、已下线或已到期的公告返回 404。 |
+
+列表每项与详情字段相同，包含 `id`、`title`、`content`、`expires_at`、`published_at`、`revision`。时间采用 ISO 格式，`expires_at` 可为 `null`。这里的 `revision` 是发布版本号，可用于识别公告更新。用户读取的是最近发布内容，草稿修改在再次发布后生效。每次读取依据服务端时间过滤有效公告，达到截止时间即失效。客户端应在进入或刷新公告列表时重新拉取，并按截止时间处理已缓存内容。
+
+当前交付提供 HTTP 拉取能力。已读回执、未读数量、阅读统计和实时推送尚未实现，读取接口的成功响应仅表示取得内容。最终用户页面的展示入口仍待接入。实现入口见 [`announcements-page.tsx`](src/live/announcements-page.tsx)、[公告业务服务](../xyuno-backend/services/xinyuzhou-api/src/business/announcements/service.ts)与 [client 路由](../xyuno-backend/services/xinyuzhou-api/src/api/router.ts)。
+
 ## 一键启动
 
 在工作区根目录首次复制 `scripts/business.env.example` 为 `.env.business.local`，填写独立开发数据库连接和现有开发服务密钥文件路径，然后运行：

@@ -1,3 +1,6 @@
+import { AnnouncementsService } from '../business/announcements/service.js';
+import { PgAnnouncementRepository } from '../data/announcements/repository.js';
+import { announcementPath, announcementsAdmin } from '../api/announcements.js';
 import {legacyAsync as generationHttpResult} from '../api/failures.js';
 import {GenerationReviews} from '../business/product/generation-reviews.js';
 import {PgGenerationStore} from '../data/repositories/generation-reviews.js';
@@ -246,9 +249,15 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
         assetsEnabled: !!assetStorage, emailEnabled: !!email,
     });
     const resources = createResourceController({ db, works, conversations, control, product, assets: assetPorts, executor, readLegacy, legacyAbsent });
+    const announcementRepository = new PgAnnouncementRepository(db);
+    const announcements = new AnnouncementsService(announcementRepository);
     const adminProduct = { adminHandle: (input: AdminRequest) => product.adminHandle(input as Parameters<typeof product.adminHandle>[0]) };
     const adminControl = { adminHandle: (input: AdminRequest) => control.adminHandle(input as Parameters<typeof control.adminHandle>[0]) };
-    const executeAdmin = createAdminDispatcher(adminProduct, adminControl, email);
+    const existingAdmin = createAdminDispatcher(adminProduct, adminControl, email);
+    const executeAdmin = async (input: AdminRequest) => {
+        if (announcementPath.test(input.path)) return announcementsAdmin(announcements, input);
+        return existingAdmin(input);
+    };
     const dispatchAdmin = (input:AdminRequest) => archive && input.method !== 'GET'
         ? archive.request(()=>typeof input.requestId==='string' ? caseCommandOperation(input.actor,input.requestId,input.method,input.path,input.body) : undefined,()=>executeAdmin(input))
         : executeAdmin(input);
@@ -277,6 +286,7 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
         control: { ...adminControl, require: (account, capability, configuration) => control.require(account, capability, configuration as string) },
         registry, voices: { stream: voices.stream.bind(voices), handle: input => voices.handle(input as Parameters<typeof voices.handle>[0]) }, works, assets,
         jobs: { assist: (account, kind, body, key) => jobs.assist(account as RuntimeAccount, kind, body, key), cancel: (account, id, key) => jobs.cancel(account as RuntimeAccount, id, key), get: (account, id) => jobs.get(account as RuntimeAccount, id) },
+        announcements: (account, id, query) => generationHttpResult(() => announcements.forClient(account.tenant_id!, id, new Map(query))),
         generationInbox:(account,query)=>generationHttpResult(()=>generation.inbox(account,query)),
         exportAccount: id => exportWorkspace(db, id),
         conversationExtraRoute: async (input) => conversationProduct({ db, product, ...input }),
