@@ -5,6 +5,7 @@ import pg from 'pg';
 import { temporaryPostgres } from './helpers/postgres.js';
 import { PgConnections } from '../src/data/service-connections.js';
 import { ServiceConnections } from '../src/business/service-connections.js';
+import { configuredConnections } from '../src/runtime/connection-control.js';
 import { validateCatalog, validateProfile } from '../src/business/connection-profiles.js';
 import { serviceApiRules, serviceApisOf } from 'xinyuzhou-api/shared/service-apis';
 import type { Connection } from '../src/ports/service-connections.js';
@@ -20,6 +21,21 @@ async function setup(t: test.TestContext) {
 }
 type Read = { catalog: { id: string; direction: string; module: string; name: string; path: string }[];
   directions: Record<string, { configured: boolean; state: string; revision: number; allowed: string[]; updated_by: string | null; connected: boolean }> };
+
+test('runtime authorization uses the configured environment and isolates default choices', async t => {
+  const { pool, service: defaultService } = await setup(t);
+  await defaultService.write('op', ['authorization', 'client-to-business'], { apis: ['c2b.case.events'], revision: 0 }, undefined);
+  const service = configuredConnections(pool, { environment: 'qa50' });
+  const read = () => service.read('op', ['authorization'], new URLSearchParams(), undefined) as Promise<Read & { environment: string }>;
+  const before = await read();
+  assert.equal(before.environment, 'qa50');
+  assert.equal(before.directions['client-to-business']!.configured, false);
+  await service.write('op', ['authorization', 'client-to-business'], { apis: ['c2b.ingest.entities'], revision: 0 }, undefined);
+  assert.deepEqual((await read()).directions['client-to-business']!.allowed, ['c2b.ingest.entities']);
+  const rows = await pool.query('SELECT environment,apis FROM platform.service_connection_authorizations ORDER BY environment');
+  assert.deepEqual(rows.rows, [{ environment: 'default', apis: ['c2b.case.events'] }, { environment: 'qa50', apis: ['c2b.ingest.entities'] }]);
+  assert.deepEqual((await defaultService.read('op', ['authorization'], new URLSearchParams(), undefined) as Read).directions['client-to-business']!.allowed, ['c2b.case.events']);
+});
 
 test('a direction never authorized lists every API as allowed and keeps the node defaults', async t => {
   const { service } = await setup(t);

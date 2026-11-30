@@ -33,7 +33,7 @@ export function configuredConnections(db: Pool, options: ConnectionControlOption
   const service = new ServiceConnections(
     validateCatalog(options.catalogFile ? JSON.parse(readFileSync(options.catalogFile, 'utf8')) : { nodes: [], profiles: [] }),
     repository,
-    { nodeId: options.adminNodeId, bindings: options.adminBindings },
+    { nodeId: options.adminNodeId, bindings: options.adminBindings, environment: options.environment },
     onboarding,
     options.localDirectAuthorizationFile ? new LocalDirectAuthorizationSync(repository, options.localDirectAuthorizationFile) : undefined
   );
