@@ -510,11 +510,11 @@ test("all live routes render and account page navigation queries the server", as
   await tick();
   await submitLogin("ui", "example");
   await tick();
-  const footerToggle = host.querySelector<HTMLButtonElement>('[data-sidebar="footer"] [data-sidebar="trigger"]')!;
+  const footerToggle = host.querySelector<HTMLButtonElement>('[data-sidebar="footer"] button[aria-expanded]')!;
   await act(async () => footerToggle.click());
-  expect(footerToggle.getAttribute("aria-label")).toBe("展开侧栏");
+  expect(footerToggle.getAttribute("aria-label")).toBe("展开侧边栏");
   await act(async () => footerToggle.click());
-  expect(footerToggle.getAttribute("aria-label")).toBe("收起侧栏");
+  expect(footerToggle.getAttribute("aria-label")).toBe("折叠侧边栏");
   for (const module of modules) {
     await act(async () => {
       await router.navigate({
