@@ -125,3 +125,44 @@ test("v0 不借用 v1 用户端地址，查询失败也不生成公开链接", a
     vi.unstubAllEnvs();
   }
 });
+
+test("待审作品在管理端打开本轮快照，长设定默认折叠且不展示原始数据", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  vi.stubEnv("VITE_CLIENT_APP_URL", "");
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<WorkPreview module="reviews" row={{
+      id: "pending-review", status: "pending", publication_id: "publication",
+      internal_metadata: "不应显示的内部数据",
+      snapshot: { name: "送审新版本", content: {
+        subtitle: "本轮摘要", opening: "你好，这是本轮开场白。", identity: "详细角色设定",
+        presentation: { showcase: "<div>本轮展示卡</div>" },
+      } },
+    }} />));
+    expect(host.textContent).not.toContain("不应显示的内部数据");
+    expect(host.textContent).not.toContain("完整送审快照与元数据");
+    expect(host.textContent).not.toContain('"showcase"');
+    const settings = [...host.querySelectorAll("details")].find(node => node.textContent?.includes("详细角色设定"));
+    expect(settings?.open).toBe(false);
+    const trigger = [...host.querySelectorAll("button")].find(node => node.textContent === "打开送审作品")!;
+    await act(async () => trigger.click());
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("本轮送审快照 · 用户视角只读预览");
+    expect(dialog.textContent).toContain("送审新版本");
+    const frame = dialog.querySelector("iframe")!;
+    expect(frame.getAttribute("srcdoc")).toContain("本轮展示卡");
+    expect(frame.getAttribute("srcdoc")).toContain("你好，这是本轮开场白。");
+    expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
+    expect(dialog.querySelector("a[target='_blank']")).toBeNull();
+    await act(async () => dialog.querySelector<HTMLButtonElement>('[data-slot="dialog-close"]')!.click());
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await act(async () => trigger.click());
+    expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllEnvs();
+  }
+});
