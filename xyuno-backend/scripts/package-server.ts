@@ -58,7 +58,9 @@ try {
     manifest.scripts = { start: manifest.scripts.start };
     if (name === 'service-admin-server') {
         copyTree(join(source,'migrations'),join(target,'migrations'), filename => filename.endsWith('.sql'));
-        execFileSync(process.execPath,['build',join(source,'src/runtime/connection-control-main.ts'),'--target=node','--packages=external','--outfile='+join(target,'connection-control.mjs')]);
+        // Shared workspace exports point at TypeScript. Bundle them into the
+        // native Node entry; Node cannot strip TypeScript inside node_modules.
+        execFileSync(process.execPath,['build',join(source,'src/runtime/connection-control-main.ts'),'--target=node','--packages=bundle','--external=pg','--outfile='+join(target,'connection-control.mjs')]);
         manifest.scripts['connection-control']='node connection-control.mjs';
         manifest.scripts['migrate:service-connections']='bun run src/runtime/connection-migration.ts';
         manifest.scripts['admin-auth']='bun run src/runtime/admin-auth-main.ts';
