@@ -5,7 +5,7 @@ import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { TableText } from "@/components/ui/table";
 import { ListPagination, useUrlListPaging } from "./list-pagination";
 import { MetricLabel } from "./metric-help";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,7 +24,10 @@ const rankFields = { requests:"request_count", total_tokens:"total_tokens", cove
 const sortLabels: Record<string,string> = {total_tokens: "期间已知 Token", total_bytes: "当前内容逻辑量", asset_bytes: "去重附件量", message_count: "当前消息数", work_count: "当前作品数", request_count:"请求数", coverage_pct:"完整覆盖率", tokens_per_request:"单次平均 Token", last_request_at:"最近模型请求", input_tokens:"输入 Token", output_tokens:"输出 Token"};
 const selectClass = "h-9 rounded-md border border-input bg-background px-2 text-sm text-foreground";
 
-function Filters({query, onApply, contentOnly}: {query: Record<string,string>; onApply: (patch: Record<string,string | undefined>) => void; contentOnly: boolean}) {
+function Filters({query, onApply, contentOnly, views, refreshControl}: {
+  query: Record<string,string>; onApply: (patch: Record<string,string | undefined>) => void; contentOnly: boolean;
+  views: ReactNode; refreshControl: ReactNode;
+}) {
   const applied = {...dateRange(7), model:"", channel:"", tenant_id:"", ...filterSearch(query)};
   const [draft, setDraft] = useState(applied);
   const [open, setOpen] = useState(false);
@@ -45,15 +48,16 @@ function Filters({query, onApply, contentOnly}: {query: Record<string,string>; o
     setOpen(false);
   };
   return <section aria-label="统计筛选" className="min-w-0 rounded-xl border bg-card">
-    <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2.5">
-      <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
+      {views}
+      <div className="flex min-w-0 flex-1 basis-72 flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
         <span className="font-medium">{contentOnly ? "内容范围" : "用量周期"}</span>
         <span className="text-xs text-muted-foreground tabular-nums">
           {contentOnly ? scope || "全部租户" : applied.date_from + " 至 " + applied.date_to + "（北京时间）"}
         </span>
         {!contentOnly && scope && <span className="break-all text-xs text-muted-foreground">{scope}</span>}
       </div>
-      <div className="flex flex-wrap items-center gap-1">
+      <div className="ms-auto flex flex-wrap items-center gap-1">
         {!contentOnly && [1,7,30].map(days => {
           const range = dateRange(days);
           const selected = applied.date_from === range.date_from && applied.date_to === range.date_to;
@@ -61,6 +65,7 @@ function Filters({query, onApply, contentOnly}: {query: Record<string,string>; o
             onClick={() => onApply(range)}>{days === 1 ? "今日" : `近 ${days} 日`}</Button>;
         })}
         <Button size="sm" variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? "收起筛选" : "筛选"}</Button>
+        {refreshControl}
       </div>
     </div>
     {open && <form className="flex min-w-0 flex-wrap items-center gap-2 border-t bg-muted/15 px-4 py-2"
@@ -148,15 +153,14 @@ export function DataStatisticsPage() {
   const {data, loading, error, refresh} = useBillingRead("product/data-statistics/" + (tab === "users" ? "users" : "overview") + "?" + params);
   return <section className="@container min-w-0" aria-label="用户数据统计">
     <Tabs value={tab} onValueChange={view => update({view,cursor:undefined})} className="grid min-w-0 gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2"><TabsList aria-label="用户统计视图"><TabsTrigger value="overview">总览</TabsTrigger><TabsTrigger value="users">用户排行</TabsTrigger><TabsTrigger value="content">内容分布</TabsTrigger></TabsList>
-        {(tab !== "users" || !data) && <Button size="sm" variant="outline" disabled={loading} onClick={refresh}>刷新</Button>}
-      </div>
-      <Filters key={JSON.stringify([tab,filterSearch(query)])} query={query} contentOnly={tab === "content"} onApply={patch => update({...patch,cursor:undefined})} />
+      <Filters key={JSON.stringify([tab,filterSearch(query)])} query={query} contentOnly={tab === "content"} onApply={patch => update({...patch,cursor:undefined})}
+        views={<TabsList aria-label="用户统计视图"><TabsTrigger value="overview">总览</TabsTrigger><TabsTrigger value="users">用户排行</TabsTrigger><TabsTrigger value="content">内容分布</TabsTrigger></TabsList>}
+        refreshControl={(tab !== "users" || !data) && <Button size="sm" variant="outline" disabled={loading} onClick={refresh}>刷新</Button>} />
       {loading && !data && <DeferredLoading><p role="status">正在读取统计…</p></DeferredLoading>}{error && <div role="alert" className="flex items-center gap-3 text-destructive">
         {error}{tab === "users" && query.cursor && <Button size="sm" variant="outline" onClick={() => update({cursor:undefined})}>返回排行首页</Button>}</div>}
       {data && <TabsContent value={tab} className="grid min-w-0 gap-4">
         {tab === "users" ? <Ranking data={data} query={query} update={update} paging={paging} refresh={refresh} loading={loading} /> : tab === "content" ? <><ContentMetrics data={data} /><ContentBreakdown data={data} /></> :
-          <><div className="grid min-w-0 items-start gap-4 @min-[56rem]:grid-cols-2">
+          <><div className="grid min-w-0 gap-4 @min-[56rem]:grid-cols-2">
             <ContentMetrics data={data} overview /><ModelMetrics data={data} overview />
           </div><ModelBreakdown data={data}/></>}
       </TabsContent>}
