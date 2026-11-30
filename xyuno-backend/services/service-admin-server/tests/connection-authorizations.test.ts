@@ -52,6 +52,22 @@ test('saving records the choice with revision CAS; invalid lists and stale revis
   assert.equal((await service.read('op', ['authorization'], new URLSearchParams(), undefined) as Read).directions['business-to-client']!.configured, false);
 });
 
+test('saved Business to Client choices acquire announcement APIs only after explicit selection', async t => {
+  const { service } = await setup(t);
+  const save = (apis: string[], revision: number) => service.write('op', ['authorization', 'business-to-client'], {apis, revision}, undefined) as Promise<Read['directions'][string]>;
+  await save(['b2c.accounts.list'], 0);
+  const read = await service.read('op', ['authorization'], new URLSearchParams(), undefined) as Read;
+  const announcements = read.catalog.filter(api => api.id.startsWith('b2c.announcements.'));
+  assert.equal(announcements.length, 7);
+  assert.ok(announcements.every(api => api.direction === 'business-to-client' && api.module === '公告管理'));
+  assert.deepEqual(read.directions['business-to-client']!.allowed, ['b2c.accounts.list']);
+  const chosen = ['b2c.accounts.list', 'b2c.announcements.list', 'b2c.announcements.publish'];
+  const saved = await save(chosen, 1);
+  assert.deepEqual(saved.allowed, chosen.slice().sort());
+  assert.deepEqual([saved.state, saved.revision], ['pending', 2]);
+  await assert.rejects(save(chosen, 1), {code: 'REVISION_CONFLICT'});
+});
+
 test('the state is applied only when the converged revision carries exactly the saved choice', async t => {
   const { service, repository } = await setup(t);
   const ids = ['c2b.case.events', 'c2b.case.results'];

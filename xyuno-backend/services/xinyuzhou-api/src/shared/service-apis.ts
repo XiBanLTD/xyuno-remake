@@ -99,6 +99,15 @@ const toClient: Group = [
         ['registration-invites.list', '读取与生成内测邀请码', ['GET', 'POST'], admin('/registration-invites')],
         ['registration-invites.detail', '读取、修改与作废内测邀请码', ['GET', 'PATCH', 'DELETE'], admin('/registration-invites/:id')],
     ]],
+    ['公告管理', [
+        ['announcements.list', '读取公告列表', ['GET'], admin('/announcements')],
+        ['announcements.detail', '读取公告详情', ['GET'], admin('/announcements/:id')],
+        ['announcements.create', '创建公告', ['POST'], admin('/announcements')],
+        ['announcements.update', '修改公告', ['PATCH'], admin('/announcements/:id')],
+        ['announcements.delete', '删除公告草稿', ['DELETE'], admin('/announcements/:id')],
+        ['announcements.publish', '发布公告', ['POST'], admin('/announcements/:id/publish')],
+        ['announcements.offline', '下线公告', ['POST'], admin('/announcements/:id/offline')],
+    ]],
 ];
 const toBusiness: Group = [
     ['案卷与审核', [

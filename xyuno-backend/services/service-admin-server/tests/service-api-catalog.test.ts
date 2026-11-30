@@ -20,6 +20,34 @@ test('catalog ids are unique, direction-prefixed and every rule is accepted by t
   }
 });
 
+test('announcement authorization registers each real operation separately and keeps old configured choices closed', () => {
+  const base = '/internal/v1/business-admin/product/announcements';
+  const expected = [
+    ['list', 'GET', base], ['detail', 'GET', base + '/:id'], ['create', 'POST', base],
+    ['update', 'PATCH', base + '/:id'], ['delete', 'DELETE', base + '/:id'],
+    ['publish', 'POST', base + '/:id/publish'], ['offline', 'POST', base + '/:id/offline'],
+  ];
+  assert.deepEqual(serviceApis.filter(api => api.module === '公告管理').map(api => [api.id, api.methods[0], api.path]),
+    expected.map(([suffix, method, path]) => ['b2c.announcements.' + suffix, method, path]));
+  const previous = serviceApiRules('business-to-client', ['b2c.accounts.list']);
+  assert.equal(previous.filter(rule => rule.id.startsWith('b2c.announcements.')).length, 7);
+  assert.ok(previous.filter(rule => rule.id.startsWith('b2c.announcements.')).every(rule => !rule.allowed));
+  const oldProfile = previous.filter(rule => !rule.id.startsWith('b2c.announcements.'));
+  for (const [suffix, method, path] of expected) {
+    const url = path!.replace(':id', 'announcement-1');
+    assert.equal(authorizedApi(compileAuthorization({rules: previous}), method, url), false);
+    assert.equal(authorizedApi(compileAuthorization({rules: oldProfile}), method, url), false, 'old activated profiles do not acquire new APIs');
+    assert.equal(authorizedByRules(compileRules(previous), method!, url), false);
+    const selected = serviceApiRules('business-to-client', ['b2c.announcements.' + suffix]);
+    assert.equal(authorizedApi(compileAuthorization({rules: selected}), method, url), true);
+    assert.equal(authorizedByRules(compileRules(selected), method!, url), true);
+    assert.equal(authorizedApi(compileAuthorization({rules: selected}), 'PUT', url), false);
+    assert.equal(authorizedApi(compileAuthorization({rules: selected}), method, url + '/extra'), false);
+  }
+  assert.equal(authorizedApi(undefined, 'GET', base), true, 'never-configured nodes keep their established defaults');
+  assert.equal(authorizedByRules(undefined, 'GET', base), true, 'unconfigured direct directions keep their established defaults');
+});
+
 test('every catalogued API passes the node path allowlist and is authorized by its own choice only', () => {
   const sample = (path: string) => path.replace(/:[a-z_]+/g, 'sample');
   for (const api of serviceApis) {
