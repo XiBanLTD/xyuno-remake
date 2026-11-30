@@ -4,7 +4,7 @@ import vue from '@vitejs/plugin-vue';
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'CLIENT_');
   const clientApi = {
-    target: env.CLIENT_API_ORIGIN || 'http://127.0.0.1:18085',
+    target: process.env.CLIENT_API_ORIGIN || env.CLIENT_API_ORIGIN || 'http://127.0.0.1:18085',
     rewrite: (path: string) => path.replace(/^\/webapp2/, ''),
   };
   return {
@@ -12,7 +12,7 @@ export default defineConfig(({ mode }) => {
     plugins: [vue()],
     server: {
       host: '127.0.0.1',
-      port: 18083,
+      port: 5188,
       strictPort: true,
       proxy: {
         '/webapp2/api/': { ...clientApi, ws: true },

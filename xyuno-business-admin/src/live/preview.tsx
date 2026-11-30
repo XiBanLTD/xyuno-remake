@@ -4,13 +4,13 @@ import {
   type RolePresentation,
   type PresentationVariables,
 } from "@xinyuzhou/contracts/role-presentation";
-import { adminRequest, object, rows, str, type Row } from "./api";
+import { adminRequest, ApiError, object, rows, str, type Row } from "./api";
 import { useAdmin } from "./session";
 import { useTheme } from "@/context/theme-provider";
 import { DataView, label, Panel } from "./components";
 export function WorkPreview({ row, module }: { row: Row; module: string }) {
   const { resolvedTheme } = useTheme();
-  const { token } = useAdmin();
+  const { token, target } = useAdmin();
   const [assets, setAssets] = useState(object(row.review_assets)),
     [error, setError] = useState("");
   const snapshot = object(row.snapshot),
@@ -74,8 +74,33 @@ export function WorkPreview({ row, module }: { row: Row; module: string }) {
   const cover = str(content.cover) || urls[str(content.imageId)];
   const publicationId =
     row.publication_id || (module === "publications" ? row.id : null);
-  const clientAddress = import.meta.env.VITE_CLIENT_APP_URL ??
-    (import.meta.env.DEV ? "http://127.0.0.1:18083/webapp2/" : "");
+  const clientAddress = (target.version === "v0"
+    ? import.meta.env.VITE_CLIENT_APP_V0_URL
+    : import.meta.env.VITE_CLIENT_APP_V1_URL ?? import.meta.env.VITE_CLIENT_APP_URL)?.trim() || "";
+  const [publicationRead, setPublication] = useState<{ id: string; targetId: string; value: Row } | null>(null);
+  const [publicationError, setPublicationError] = useState("");
+  useEffect(() => {
+    let active = true;
+    setPublication(null);
+    setPublicationError("");
+    const id = str(publicationId);
+    const receive = (value: Row) => { if (active) setPublication({ id, targetId: target.id, value }); };
+    if (module === "publications") receive(row);
+    else if (publicationId && clientAddress) {
+      void adminRequest(token, `product/publications/${encodeURIComponent(str(publicationId))}`, "GET", undefined, undefined, target)
+        .then(receive)
+        .catch(error => {
+          if (active) setPublicationError(error instanceof ApiError && error.status === 404
+            ? "此作品当前不提供公开访问，请以送审快照审核。"
+            : "暂时无法确认用户端作品的公开状态，请以送审快照审核。");
+        });
+    }
+    return () => { active = false; };
+  }, [publicationId, clientAddress, module, row, token, target]);
+  const publication = publicationRead?.id === str(publicationId) && publicationRead.targetId === target.id
+    ? publicationRead.value : null;
+  const publiclyAvailable = publication?.moderation_status === "approved" &&
+    ["public", "unlisted"].includes(str(publication.visibility));
   const clientUrl = new URL(
     clientAddress || "/webapp2/",
     window.location.origin,
@@ -89,7 +114,17 @@ export function WorkPreview({ row, module }: { row: Row; module: string }) {
     "&tab=public";
   return (
     <div className="grid gap-5">
+      {publicationId && !clientAddress && (
+        <p className="text-sm text-muted-foreground">
+          用户端入口尚未配置，可在此查看送审快照。
+        </p>
+      )}
+      {publicationId && clientAddress && publication && !publiclyAvailable && (
+        <p className="text-sm text-muted-foreground">此作品尚未公开，请以送审快照审核。</p>
+      )}
+      {publicationError && <p className="text-sm text-muted-foreground">{publicationError}</p>}
       {publicationId &&
+        publiclyAvailable &&
         clientAddress &&
         ["http:", "https:"].includes(clientUrl.protocol) && (
           <a

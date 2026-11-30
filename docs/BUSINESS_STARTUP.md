@@ -24,7 +24,9 @@ chmod 600 .env.business.local
 - `WEBAPP2_PUBLIC_ORIGIN`：客户端浏览器同源入口，涉及 cookie 会话时按既有部署填写。
 - `WEBAPP2_EMAIL_AUTH_CONFIG_FILE`：若使用后台创建客户账号、邮箱注册或注册邀请码，按现有服务要求提供私有 JSON 配置文件（含注册 APP/邮件/管理配置）。未配置时相关接口按后端既有规则拒绝，不由前端伪造结果。
 - `WEBAPP2_OSS_ENV_FILE`：需要私有作品素材/工单附件时显式指向开发 OSS 配置；不自动复制旧项目配置。
-- `VITE_CLIENT_APP_URL`：用户端入口，本地开发默认 `http://127.0.0.1:18083/webapp2/`，显式置空可隐藏链接。先启动 [xyuno-client](../xyuno-client/README.md)，运营后台的已发布作品或关联过发布记录的审核详情即可打开角色或小说公开页面。生产构建时填写对用户开放的 URL。跳转只携带公开作品 ID 和展示标签，访问权限由用户端自己的会话决定。
+- 用户端入口按管理端当前版本配置。v1 使用 `VITE_CLIENT_APP_V1_URL`，未设置时兼容 `VITE_CLIENT_APP_URL`；v0 使用独立的 `VITE_CLIENT_APP_V0_URL`。将对应变量写入 `xyuno-business-admin/.env.local` 或提供给前端启动、构建进程。入口为空时，详情提示尚未配置，并保留送审快照。
+- 本机 v1 用户端可从仓库根目录执行 `./scripts/start-v1-client.sh`，启动 `xyuno-client/legacy`，访问地址为 `http://127.0.0.1:5188/webapp2/`，将 `VITE_CLIENT_APP_V1_URL` 配为该地址。脚本默认代理到本机 v1 API `http://127.0.0.1:18185`，可通过 `CLIENT_API_ORIGIN` 指定实际 API 地址；使用本文 `start-business.sh` 的默认端口时，执行 `CLIENT_API_ORIGIN=http://127.0.0.1:18085 ./scripts/start-v1-client.sh`。首次启动缺少依赖时按锁文件安装。
+- 「打开用户端作品」仅在关联发布记录审核通过且可见性为 `public` 或 `unlisted` 时显示。审核详情读取关联发布记录的当前状态，复审期间仍可打开已公开版本；尚未公开或状态查询失败时提示使用送审快照。生产构建时填写对应环境对用户开放的 URL。跳转携带公开作品 ID 和展示标签，访问权限由用户端自己的会话决定。
 
 配置是当前用户的 shell 环境文件，只加载你自己维护的可信文件；密钥配置和运行目录已被 Git 忽略。脚本不创建管理员或改写已有业务数据；`--migrate` 是显式选择的开发库迁移。
 
