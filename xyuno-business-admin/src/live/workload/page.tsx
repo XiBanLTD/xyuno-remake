@@ -304,7 +304,7 @@ export function WorkloadPage() {
     <section aria-label="人员工作量" className={cn(panel, "overflow-hidden")}>
       <div className="border-b p-3">
         <ListToolbar embedded refresh={refresh} loading={loading}>
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
             <Button variant="outline" size="icon" aria-label="上一周期" onClick={() => range(shiftRange(from, to, -1, today))}>‹</Button>
             <Button variant="outline" size="icon" aria-label="下一周期" disabled={nextDisabled} onClick={() => range(shiftRange(from, to, 1, today))}>›</Button>
             <SelectControl aria-label="时间范围" className={selectClass + " text-foreground"} value={preset} onValueChange={v => v !== "custom" && range({ from: addDays(today, -(Number(v) - 1)), to: today })}>
@@ -319,7 +319,7 @@ export function WorkloadPage() {
                   onClick={() => patch({ metric: key === "handled" ? undefined : key })}>{name}</Button>)}
             </div>
             {metric === "active" && <span className="text-xs text-muted-foreground"><MetricLabel label="口径说明" description={activeHelp} /></span>}
-            <form className="relative w-52 min-w-0" onSubmit={e => { e.preventDefault(); patch({ q: draft.trim() || undefined }); }}>
+            <form className="relative min-w-32 max-w-52 flex-1" onSubmit={e => { e.preventDefault(); patch({ q: draft.trim() || undefined }); }}>
               <button type="submit" aria-label="搜索人员" className="absolute inset-y-0 start-0 grid w-9 place-items-center text-muted-foreground hover:text-foreground"><ListIcon name="search" /></button>
               <Input aria-label="搜索人员" placeholder="搜索姓名或账号" value={draft} className="h-8 ps-9"
                 onChange={e => { setDraft(e.target.value); if (!e.target.value) patch({ q: undefined }); }} />
