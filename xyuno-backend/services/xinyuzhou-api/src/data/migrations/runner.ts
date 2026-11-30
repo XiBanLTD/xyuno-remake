@@ -66,11 +66,11 @@ export async function assertMigrations(db:Database,{email=false,billing='billing
  const client=await db.connect();
  try{
   for(const schema of new Set([db.schema,namespace(billing)])){
-   if(!await journalExists(client,schema))throw new Error(`Schema ${schema} has no migration history; run migration first`);
+   if(!await journalExists(client,schema))throw Object.assign(new Error(`Schema ${schema} has no migration history; run migration first`),{code:'MIGRATION_HISTORY_MISSING'});
    const entries=(await client.query<Entry>(`SELECT component,version,checksum,mode FROM ${qualified(schema)} ORDER BY component,version`)).rows;
    const required=components.filter(c=>(c==='billing'?schema===billing:schema===db.schema)&&(c!=='email'||email));
    const all=components.flatMap(c=>componentMigrations(c,schema));validateEntries(entries,all);
-   for(const c of required)for(const m of componentMigrations(c,schema))if(!entries.some(e=>e.component===c&&e.version===m.version))throw new Error(`Missing migration ${c}/${m.version}; run migration first`);
+   for(const c of required)for(const m of componentMigrations(c,schema))if(!entries.some(e=>e.component===c&&e.version===m.version))throw Object.assign(new Error(`Missing migration ${c}/${m.version}; run migration first`),{code:`MIGRATION_REQUIRED_${c.toUpperCase()}_${m.version}`});
   }
  }finally{client.release()}
 }

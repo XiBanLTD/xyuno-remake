@@ -5,6 +5,7 @@ import { accountCreditGrantPermission, type CreditOrder } from '../business/prod
 import { createServer } from 'node:http';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { accessLog } from './middleware/access-log.js';
+import { failureDiagnostic } from './middleware/failure-diagnostic.js';
 import { BusinessError } from './errors.js';
 import { ownsHttpPath } from './route-policy.js';
 import type { AdminRequest } from './router.js';
@@ -213,6 +214,7 @@ export function adminListener(token: string, handle: (input: AdminRequest) => Pr
             res.json({code:'ok',data,message:'成功'});
         } catch (error) {
             const failure = error instanceof BusinessError ? error : new BusinessError(500,'internal_error','操作未完成，请稍后重试。');
+            if (failure.status >= 500) res.locals.failureDiagnostic = failureDiagnostic(error);
             const details = failure.extra ?? failure.details;
             if (Number.isSafeInteger(details.retry_after)) res.setHeader('Retry-After',String(details.retry_after));
             if (Number.isSafeInteger(details.revision)) res.setHeader('X-Current-Revision',String(details.revision));

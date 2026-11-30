@@ -1,8 +1,8 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { readReleaseTarget } from './src/live/release-target'
 import { isLegacyAllowedRequest } from './src/live/v0/legacy-routes'
-import { defineConfig, loadEnv, type Connect } from 'vite'
+import { defineConfig, loadEnv, createLogger, type Connect, type ProxyOptions } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { fileURLToPath, URL } from 'node:url'
@@ -13,6 +13,37 @@ function localOrigin(value: string | undefined) {
   if (url.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) || url.username || url.password || url.pathname !== '/' || url.search || url.hash)
     throw new Error('旧管理目标必须是已确认的本地 HTTP origin。');
   return url.origin;
+}
+// Authentication recovery requests go straight to management and never reach
+// the business API access logger. Record transport/status only, never credentials.
+function managementDiagnostics(service: 'auth' | 'business' | 'v0-auth' | 'v0-business'): NonNullable<ProxyOptions['configure']> {
+  return proxy => {
+    const requests = new WeakMap<object, { started: number; id: string }>();
+    function apiId(method: string | undefined, rawUrl: string | undefined) {
+      const path = (rawUrl || '').split('?')[0];
+      const auth = /^\/api\/admin-auth\/(config|me|profile|logout|reauth|login\/(?:token|password|sms)|sms\/challenges)$/.exec(path);
+      const admission = /^(?:\/admin\/v1|\/business-targets\/v0)\/product\/(session|overview)$/.exec(path);
+      return `${method || 'UNKNOWN'} ${auth ? '/api/admin-auth/' + auth[1] : admission ? path : '/[management-route]'}`;
+    }
+    proxy.on('proxyReq', (_outgoing, req) => {
+      const id = randomUUID();
+      requests.set(req, { started: performance.now(), id });
+      console.log(JSON.stringify({ timestamp: new Date().toISOString(), level: 'INFO', event: 'admin_proxy_start', service, request_id: id, api_id: apiId(req.method, req.url) }));
+    });
+    proxy.on('proxyRes', (res, req) => {
+      const request = requests.get(req);
+      const upstreamId = res.headers['x-request-id'];
+      const level = (res.statusCode || 0) >= 500 ? 'ERROR' : (res.statusCode || 0) >= 400 ? 'WARN' : 'INFO';
+      const write = level === 'ERROR' ? console.error : level === 'WARN' ? console.warn : console.log;
+      write(JSON.stringify({ timestamp: new Date().toISOString(), level, event: 'admin_proxy', service, api_id: apiId(req.method, req.url),
+        status: res.statusCode, ...(request ? { request_id: request.id, duration_ms: Math.round(performance.now() - request.started) } : {}),
+        ...(typeof upstreamId === 'string' && /^[a-f0-9-]{36}$/i.test(upstreamId) ? { upstream_request_id: upstreamId } : {}) }));
+    });
+    proxy.on('error', (error, req) => {
+      const code = 'code' in error && typeof error.code === 'string' && /^[A-Z0-9_]+$/.test(error.code) ? error.code : 'PROXY_ERROR';
+      console.error(JSON.stringify({ timestamp: new Date().toISOString(), level: 'ERROR', event: 'admin_proxy_error', service, request_id: requests.get(req)?.id, api_id: apiId(req.method, req.url), code }));
+    });
+  };
 }
 export default defineConfig(({ mode, command }) => {
   readReleaseTarget({ ...loadEnv(mode, fileURLToPath(new URL('.', import.meta.url)), 'VITE_'), ...process.env });
@@ -38,7 +69,17 @@ const legacyBoundary: Connect.NextHandleFunction = (req, res, next) => {
         delete req.headers.cookie;
         next();
 };
+const logger = createLogger();
+const viteError = logger.error.bind(logger);
+logger.error = (message, options) => {
+  // Vite's default proxy error includes the raw URL and Error.stack. Our proxy
+  // events above retain the safe route, code and request ID instead.
+  if (message.includes('http proxy error:') || message.includes('ws proxy error:')) return;
+  if (message.includes('ws proxy socket error:')) return viteError('[ERROR] WebSocket proxy socket failed', { timestamp: true });
+  viteError(message, options);
+};
 return {
+  customLogger: logger,
   define: {
     'import.meta.env.VITE_LOCAL_ANALYTICS_PREVIEW': JSON.stringify(command === 'serve'
       && existsSync(fileURLToPath(new URL('../.runtime/business-admin-local/history-preview.enabled', import.meta.url)))
@@ -56,20 +97,21 @@ return {
   resolve: { dedupe: ['@radix-ui/react-select', '@radix-ui/react-checkbox', 'lucide-react', 'react', 'react-dom', 'sonner', '@tanstack/react-router', '@radix-ui/react-popover', 'tailwind-merge', 'react-day-picker'], alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   server: { port: 5173, strictPort: true, proxy: {
     ...(legacyConfigured ? {
-      '^/business-targets/v0/product/tickets/events/ws$': { target: legacyApi!, changeOrigin: false, ws: true, rewrite: (path: string) => path.replace('/business-targets/v0/product/', '/admin/v1/product/'), configure: proxy => { proxy.on('proxyReqWs', request => request.removeHeader('cookie')); } },
+      '^/business-targets/v0/product/tickets/events/ws$': { target: legacyApi!, changeOrigin: false, ws: true, rewrite: (path: string) => path.replace('/business-targets/v0/product/', '/admin/v1/product/'), configure: (proxy, options) => { managementDiagnostics('v0-business')(proxy, options); proxy.on('proxyReqWs', request => request.removeHeader('cookie')); } },
       '^/business-targets/v0/product/(?:work-orders|workflows|reviewers|creators/sync|reports/sync)(?:/|\\?|$)': { target: legacyWorkflow!, changeOrigin: false,
         rewrite: (path: string) => path.replace('/business-targets/v0/product/', '/admin/v1/product/'),
-        configure: (proxy) => {
+        configure: (proxy, options) => {
+          managementDiagnostics('v0-business')(proxy, options);
           proxy.on('proxyReq', proxyReq => { proxyReq.setHeader('X-Business-Target-Id', legacyId); });
           proxy.on('proxyRes', response => { delete response.headers['set-cookie']; });
         } },
-      '/business-targets/v0/product/': { target: legacyApi!, changeOrigin: false, rewrite: (path: string) => path.replace('/business-targets/v0/product/', '/admin/v1/product/'), configure: (proxy: { on: (event: 'proxyRes', listener: (response: { headers: Record<string, unknown> }) => void) => void }) => { proxy.on('proxyRes', response => { delete response.headers['set-cookie']; }); } },
-      '/business-targets/v0/auth/': { target: legacyAuth!, changeOrigin: false, rewrite: (path: string) => path.replace('/business-targets/v0/auth/', '/api/'), configure: (proxy: { on: (event: 'proxyRes', listener: (response: { headers: Record<string, unknown> }) => void) => void }) => { proxy.on('proxyRes', response => { delete response.headers['set-cookie']; }); } },
+      '/business-targets/v0/product/': { target: legacyApi!, changeOrigin: false, rewrite: (path: string) => path.replace('/business-targets/v0/product/', '/admin/v1/product/'), configure: (proxy, options) => { managementDiagnostics('v0-business')(proxy, options); proxy.on('proxyRes', response => { delete response.headers['set-cookie']; }); } },
+      '/business-targets/v0/auth/': { target: legacyAuth!, changeOrigin: false, rewrite: (path: string) => path.replace('/business-targets/v0/auth/', '/api/'), configure: (proxy, options) => { managementDiagnostics('v0-auth')(proxy, options); proxy.on('proxyRes', response => { delete response.headers['set-cookie']; }); } },
     } : {}),
     "^/api/(?:service-connections(?:/capabilities|/diagnostics|/certificates(?:/[A-Za-z0-9_-]+/download)?|/clients(?:/requests/lookup|/[A-Za-z0-9_-]+(?:/diagnostics|/certificates(?:/generate)?|/tests|/activations|/reconcile|/resume|/restorations|/download)?)?|/authorization(?:/(?:business-to-client|client-to-business))?|/catalog|/requests/lookup|/[0-9a-f-]+(?:/audit|/revisions(?:/[1-9][0-9]*/discard)?|/tests(?:/[0-9a-f-]+)?|/activations|/restorations|/operations/[0-9a-f-]+(?:/reconcile|/resume)?)?)?|admin-auth/(?:config|login/(?:password|token|sms)|sms/challenges|me|profile|logout|reauth)|admin-users(?:/[A-Za-z0-9_.-]+(?:/phone/(?:challenges|confirm(?:/[a-fA-F0-9-]{36})?))?)?)(?:\\?.*)?$": {
-      target: process.env.BUSINESS_ADMIN_AUTH_TARGET || "http://127.0.0.1:18086", changeOrigin: false,
+      target: process.env.BUSINESS_ADMIN_AUTH_TARGET || "http://127.0.0.1:18086", changeOrigin: false, configure: managementDiagnostics('auth'),
     },
-    "/integrations/v1": { target: process.env.BUSINESS_ADMIN_API_TARGET || "http://127.0.0.1:18087", changeOrigin: false },
-    "/admin/v1": { target: process.env.BUSINESS_ADMIN_API_TARGET || "http://127.0.0.1:18087", changeOrigin: false, ws: true } } },
+    "/integrations/v1": { target: process.env.BUSINESS_ADMIN_API_TARGET || "http://127.0.0.1:18087", changeOrigin: false, configure: managementDiagnostics('business') },
+    "/admin/v1": { target: process.env.BUSINESS_ADMIN_API_TARGET || "http://127.0.0.1:18087", changeOrigin: false, configure: managementDiagnostics('business'), ws: true } } },
 };
 })

@@ -131,11 +131,13 @@ done
 [[ -s "$run/peer.token" ]] || openssl rand -hex 32 > "$run/peer.token"
 base=(env -i PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}")
 if [[ -f "$run/history-preview.enabled" ]]; then
-  "${base[@]}" BUSINESS_ADMIN_DATABASE_URL="postgresql://postgres@localhost/xyuno_business_admin_local?host=$socket_dir" bun "$services/xinyuzhou-api/src/runtime/business-case-migration.ts" >"$run/case-migration.log" 2>&1 || { echo "本地案卷库迁移失败：$run/case-migration.log" >&2; exit 1; }
+  "${base[@]}" BUSINESS_ADMIN_DATABASE_URL="postgresql://postgres@localhost/xyuno_business_admin_local?host=$socket_dir" node "$root/scripts/local-service-output.mjs" case-migration "$run/case-migration.log" bun "$services/xinyuzhou-api/src/runtime/business-case-migration.ts" || { echo "本地案卷库迁移失败：$run/case-migration.log" >&2; exit 1; }
 fi
 start() {
   local name="$1"; shift
-  "${base[@]}" "$@" >"$run/$name.log" 2>&1 &
+  local options=()
+  while (( $# )) && [[ "$1" == *=* ]]; do options+=("$1"); shift; done
+  "${base[@]}" ${options[@]+"${options[@]}"} node "$root/scripts/local-service-output.mjs" "$name" "$run/$name.log" "$@" &
   pids+=("$!")
 }
 # Keep SMS credentials scoped to the authentication process, never browser or business services.
@@ -150,8 +152,11 @@ for name in ADMIN_SMS_ENABLED ADMIN_SMS_ALIYUN_ACCESS_KEY_ID ADMIN_SMS_ALIYUN_AC
 done
 if ! curl -fsS --max-time 1 http://127.0.0.1:18086/healthz >/dev/null 2>&1 && ! lsof -nP -iTCP:18086 -sTCP:LISTEN >/dev/null; then
   start auth ${sms_options[@]+"${sms_options[@]}"} SERVICE_ADMIN_CONFIG="$dev/service-admin.json" SERVICE_ADMIN_READONLY_SLICE=1 PORT=18086 "${backend[@]}" "$services/service-admin-server/src/runtime/main.ts"
-elif (( ${#sms_options[@]} )); then
-  echo '认证服务 18086 已在运行，本次 ADMIN_SMS_* 配置未加载；请通过该服务所属启动器重启认证服务后生效。' >&2
+else
+  echo '[auth] 复用已运行的认证服务 http://127.0.0.1:18086；其内部日志仍由原启动器输出。'
+  if (( ${#sms_options[@]} )); then
+    echo '[auth] WARN 认证服务已在运行，本次 ADMIN_SMS_* 配置未加载；请通过该服务所属启动器重启后生效。' >&2
+  fi
 fi
 email_options=()
 # Dedicated app scope for this verified local development database only.
@@ -168,7 +173,7 @@ if [[ -n "${WEBAPP2_PUBLIC_ORIGIN:-}" || -z "${WEBAPP2_EMAIL_AUTH_CONFIG_FILE:-}
   origin_options+=("WEBAPP2_PUBLIC_ORIGIN=${WEBAPP2_PUBLIC_ORIGIN:-http://127.0.0.1:5188}")
 fi
 client_url="postgresql://postgres@localhost/$client_db?host=$socket_dir"
-"${base[@]}" ${email_options[@]+"${email_options[@]}"} WEBAPP2_DATABASE_URL="$client_url" WEBAPP2_SERVICE_TOKEN_FILE="$dev/service.token" XINYUZHOU_LEGACY_MODE=none bun "$services/xinyuzhou-api/src/runtime/migration-main.ts" >"$run/migration.log" 2>&1 || { echo "本地开发库初始化失败：$run/migration.log" >&2; exit 1; }
+"${base[@]}" ${email_options[@]+"${email_options[@]}"} WEBAPP2_DATABASE_URL="$client_url" WEBAPP2_SERVICE_TOKEN_FILE="$dev/service.token" XINYUZHOU_LEGACY_MODE=none node "$root/scripts/local-service-output.mjs" migration "$run/migration.log" bun "$services/xinyuzhou-api/src/runtime/migration-main.ts" || { echo "本地开发库初始化失败：$run/migration.log" >&2; exit 1; }
 start dashboard-refresh CLIENT_DATABASE_URL="$client_url" "${backend[@]}" "$services/xinyuzhou-api/src/runtime/dashboard-preview-main.ts"
 asset_options=()
 if [[ -n ${XINYUZHOU_LOCAL_ASSETS_DIRECTORY:-} ]]; then
@@ -182,7 +187,7 @@ cd "$root/xyuno-business-admin"
 vite=(node node_modules/vite/bin/vite.js)
 if [[ "$mode" == run ]]; then
   dist="$run/frontend-dist"
-  "${base[@]}" "${vite[@]}" build --outDir "$dist" --emptyOutDir >"$run/frontend-build.log" 2>&1 || {
+  "${base[@]}" node "$root/scripts/local-service-output.mjs" frontend-build "$run/frontend-build.log" "${vite[@]}" build --outDir "$dist" --emptyOutDir || {
     echo "前端构建失败：$run/frontend-build.log" >&2; exit 1
   }
   vite+=(preview --outDir "$dist")
@@ -199,6 +204,7 @@ for ((i=0;i<60;i++)); do
   sleep 1
 done
 [[ "$ready" == 1 ]] || { echo "管理 API 或运营前端未就绪，查看 $run/*.log" >&2; exit 1; }
+printf '实时日志使用 [服务名] 前缀，同时保存在：%s/*.log\n' "$run"
 printf '启动模式：%s\n运营管理台：http://127.0.0.1:%s/\n另开终端执行：pbcopy < "%s/service.token"\n选择「Token 登录」，粘贴到「管理令牌」并点击「登录」。Ctrl-C 停止本次应用。\n' "$mode" "$ui" "$dev"
 while :; do
   for pid in "${pids[@]}"; do kill -0 "$pid" 2>/dev/null || { echo "服务已退出，查看 $run/*.log" >&2; exit 1; }; done

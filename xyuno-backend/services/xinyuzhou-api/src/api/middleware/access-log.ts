@@ -33,6 +33,7 @@ export function accessLog(role: 'client' | 'business-admin'): RequestHandler {
         event: 'api_access', service: role + '-server', timestamp,
         ...(res.locals.parentRequestId ? { parent_request_id: res.locals.parentRequestId } : {}),
         request_id: requestId, api_id: apiId, method, status, outcome,
+        ...(res.locals.failureDiagnostic ? { failure: res.locals.failureDiagnostic } : {}),
         duration_ms: Math.round((performance.now() - started) * 100) / 100,
       }));
     }

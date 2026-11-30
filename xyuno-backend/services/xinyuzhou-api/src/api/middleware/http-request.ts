@@ -2,6 +2,7 @@ import type { RequestHandler } from 'express';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { BusinessHttpPort, IdentifyHttpFailure, HttpFailure } from '../business-http-port.js';
 import { ownsHttpPath, type HttpRole } from '../route-policy.js';
+import { failureDiagnostic } from './failure-diagnostic.js';
 
 const MAX_BODY = 15 * 1024 * 1024;
 class TransportError extends Error {
@@ -37,6 +38,10 @@ export interface PreparedRequest {
 
 export function sendFailure(res: ServerResponse, error: unknown, identifyFailure: IdentifyHttpFailure, role: HttpRole): void {
   const failure: HttpFailure | undefined = error instanceof TransportError ? error : identifyFailure(error);
+  if ((failure?.status ?? 500) >= 500) {
+    const response = res as ServerResponse & { locals?: Record<string, unknown> };
+    if (response.locals) response.locals.failureDiagnostic = failureDiagnostic(error);
+  }
   const retryAfter = failure?.details?.retry_after;
   if (typeof retryAfter === 'number' && Number.isSafeInteger(retryAfter) && retryAfter > 0)
     res.setHeader('Retry-After', String(retryAfter));
