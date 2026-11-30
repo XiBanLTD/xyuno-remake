@@ -61,11 +61,11 @@ export function RefreshTime({ timestamp, interval }: { timestamp: string; interv
 }
 export function Panel({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) {
   return <section className="min-w-0 rounded-xl border bg-card text-card-foreground">
-    <header className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3 sm:px-5">
-      <h2 className="text-base font-semibold"><MetricLabel label={title} /></h2>
+    <header className="flex flex-wrap items-center justify-between gap-2 px-4 pt-4 sm:px-5 sm:pt-5">
+      <h2 className="text-sm font-semibold"><MetricLabel label={title} /></h2>
       {actions}
     </header>
-    <div className="min-w-0 p-4 sm:p-5">{children}</div>
+    <div className="min-w-0 p-4 pt-3 sm:p-5 sm:pt-3">{children}</div>
   </section>;
 }
 export function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {

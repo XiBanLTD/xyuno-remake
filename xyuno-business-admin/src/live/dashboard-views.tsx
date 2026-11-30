@@ -14,11 +14,9 @@ type SetQuery = ReturnType<typeof useQuery>[1];
 export function RealtimeView({ data, chartKey: key }: { data: Row; chartKey: string }) {
   return <>
         <Section id="realtime-trend" title="在线趋势">
-          <Panel title="报表快照内的近 60 分钟在线曲线">
-            <DashboardTrend key={key} items={rows(data.series)} fields={["logged_in_count", "guest_count", "active_sessions"]}
+            <DashboardTrend title="报表快照内的近 60 分钟在线曲线" key={key} items={rows(data.series)} fields={["logged_in_count", "guest_count", "active_sessions"]}
               periodField="captured_at" seriesLabels={labels} units={{logged_in_count:"人",guest_count:"人",active_sessions:"个"}}
               description="每个时间点显示采样时在线的用户、游客和活跃会话数。" />
-          </Panel>
         </Section>
         </>;
 }
@@ -32,10 +30,8 @@ export function FeaturesView({ data, chartKey: key, range, query, setQuery, deta
             所选范围内没有该功能的调用记录。<Button variant="link" onClick={() => setQuery({feature:undefined})}>清除选择</Button>
           </p>}
           <Section id="features-trend" title="调用趋势">
-          <Panel title="功能趋势">
-            <DashboardTrend key={key} {...featureTrendSeries(rows(data.trends))} periodField="bucket" seriesLabels={featureLabels}
+            <DashboardTrend title="功能趋势" key={key} {...featureTrendSeries(rows(data.trends))} periodField="bucket" seriesLabels={featureLabels}
               units="次" bar={range === "7d"} description={`按${range === "24h" ? "小时" : ["30d","7d"].includes(range) ? "日" : "周"}汇总各功能调用次数，横轴为各时段起点。`} />
-          </Panel>
           {detailPanel("heatmap")}
           </Section>
           <Section id="features-usage" title="使用明细">
@@ -63,8 +59,7 @@ export function UsersView({ data, chartKey: key, range, detailPanel }: { data: R
               ["周活跃用户", str(data.wau_latest) || "—"],
               ["月活跃用户", str(data.mau_latest) || "—"],
             ]} />
-          <Panel title="DAU / WAU / MAU">
-            <DashboardTrend key={key} periodField="day" seriesLabels={labels} units="人"
+            <DashboardTrend title="DAU / WAU / MAU" key={key} periodField="day" seriesLabels={labels} units="人"
               description="日、周、月活跃用户分别统计截至当天的 1 天、7 天、30 天内有活跃记录的去重用户数。"
               items={rows(data.dau).map((r) => ({
                 ...r,
@@ -74,7 +69,6 @@ export function UsersView({ data, chartKey: key, range, detailPanel }: { data: R
               fields={["dau", "wau", "mau"]}
               bar={range === "7d"}
             />
-          </Panel>
           </Section>
           {(data.sources !== undefined || data.segments !== undefined) && <Section id="users-sources" title="来源与分群">
             <div className="grid gap-4 @2xl:grid-cols-2">{detailPanel("sources")}{detailPanel("segments")}</div>

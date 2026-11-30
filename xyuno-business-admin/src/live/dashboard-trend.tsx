@@ -31,7 +31,8 @@ export function PeriodTargets({ periods, onPick }: { periods: string[]; onPick: 
   })}</g></ZIndexLayer>;
 }
 
-export function DashboardTrend({ items, fields, periodField, seriesLabels, units, description, bar = false, barFields, detail = true }: {
+export function DashboardTrend({ title, items, fields, periodField, seriesLabels, units, description, bar = false, barFields, detail = true }: {
+  title?: string;
   items: Row[];
   fields: string[];
   periodField: "day" | "captured_at" | "bucket";
@@ -46,7 +47,10 @@ export function DashboardTrend({ items, fields, periodField, seriesLabels, units
 }) {
   const [pinned, setPinned] = useState("");
   const [hidden, setHidden] = useState<string[]>([]);
-  if (!items.length) return <p className="grid min-h-32 place-items-center text-sm text-muted-foreground">暂无趋势数据</p>;
+  if (!items.length) return <div className={title ? "min-w-0 rounded-xl border bg-card p-4 text-card-foreground sm:p-5" : "min-w-0"}>
+    {(title || description) && <h3 className="inline-flex items-center text-sm font-semibold">{title}<MetricHelp label={title || "统计口径"} description={description} /></h3>}
+    <p className="grid min-h-32 place-items-center text-sm text-muted-foreground">暂无趋势数据</p>
+  </div>;
 
   const periods = items.map(item => str(item[periodField]));
   const selected = pinned ? items.find(item => item[periodField] === pinned) : undefined;
@@ -54,8 +58,9 @@ export function DashboardTrend({ items, fields, periodField, seriesLabels, units
   const hiddenFields = fields.every(field => hidden.includes(field)) ? [] : hidden;
   const visible = fields.filter(field => !hiddenFields.includes(field));
   const Chart = barFields ? ComposedChart : bar ? BarChart : LineChart;
-  return <div className="grid gap-3">
-    {description && <p className="text-sm text-muted-foreground">{description}</p>}
+  return <div className={title ? "min-w-0 rounded-xl border bg-card p-4 text-card-foreground sm:p-5" : "min-w-0"}>
+    <div className="mb-3 flex flex-wrap items-center gap-x-5 gap-y-2">
+    {(title || description) && <h3 className="inline-flex items-center text-sm font-semibold">{title}<MetricHelp label={title || "统计口径"} description={description} /></h3>}
     <div className="flex flex-wrap gap-1.5" aria-label="显示的指标">{fields.map((field, i) => {
       const enabled = !hiddenFields.includes(field);
       const name = seriesLabels[field] || field;
@@ -67,6 +72,14 @@ export function DashboardTrend({ items, fields, periodField, seriesLabels, units
         <span aria-hidden="true" className="size-2 rounded-full" style={{background: metricColor(field, i)}} />{seriesLabels[field] || field}
       </button><MetricHelp label={name} description={description} /></span>;
     })}</div>
+    {detail && <label className="ms-auto flex min-w-0 items-center gap-2 text-xs text-muted-foreground"><span className="sr-only">数据明细</span>
+      <SelectControl aria-label="选择时间点" value={selected ? pinned : ""} onValueChange={e => setPinned(e)}
+        className="w-auto max-w-full text-xs data-[size=default]:h-8">
+        <option value="">选择时间点</option>
+        {periods.map(period => <option key={period} value={period}>{periodLabel(period)}</option>)}
+      </SelectControl>
+    </label>}
+    </div>
     <div className="h-60 min-w-0" aria-hidden="true">
       <ResponsiveContainer minWidth={0} initialDimension={{width:400,height:240}}>
         <Chart data={items} accessibilityLayer={false}>
@@ -95,14 +108,7 @@ export function DashboardTrend({ items, fields, periodField, seriesLabels, units
         </Chart>
       </ResponsiveContainer>
     </div>
-    {detail && <label className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">数据明细
-      <SelectControl value={selected ? pinned : ""} onValueChange={e => setPinned(e)}
-        className="max-w-full rounded-md border bg-card p-1.5 text-foreground">
-        <option value="">选择时间点</option>
-        {periods.map(period => <option key={period} value={period}>{periodLabel(period)}</option>)}
-      </SelectControl>
-    </label>}
-    {selected && <dl aria-live="polite" className="flex flex-wrap gap-x-4 gap-y-2 rounded-md bg-muted px-3 py-2 text-sm">
+    {selected && <dl aria-live="polite" className="mt-3 flex flex-wrap gap-x-4 gap-y-2 rounded-md bg-muted px-3 py-2 text-sm">
       {visible.map(field => <div key={field} className="flex gap-1.5">
         <dt className="text-muted-foreground">{seriesLabels[field] || field}</dt>
         <dd className="tabular-nums">{selected[field] == null ? "无记录" : count(selected[field]) + " " + unit(field)}</dd>
