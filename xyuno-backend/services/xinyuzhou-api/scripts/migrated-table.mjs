@@ -8,6 +8,7 @@ const column = (name, type, extra = {}) => ({name, type, not_null: false, defaul
 const addedColumns = {
   provider_executions: [column('observed_usage', 'jsonb')],
   registration_invites: [column('policy_tenant_id', 'text'), column('share_text', 'text', {not_null: true, default: "'欢迎参加内测 🎉'::text"})],
+  product_tickets: [column('review_attempt_id', 'text')],
   product_reports: [column('target_revision', 'integer'), column('target_review_id', 'text'), column('conclusion', 'text'), column('disposition', 'text')],
 };
 const check = (name, definition) => ({name, kind: 'c', definition, deferrable: false, deferred: false});
@@ -34,6 +35,11 @@ export function migratedTable(table) {
   if (table.schema !== 'inventory') return table;
   const columns = table.columns.map(c => nullable[table.name]?.includes(c.name) ? {...c, not_null:false} : c);
   const triggers = [...table.triggers];
+  const indexes = [...table.indexes];
+  if (table.name === 'product_reviews') indexes.push({name:'product_approved_publication_review', definition:
+    "CREATE INDEX product_approved_publication_review ON inventory.product_reviews USING btree (publication_id, decided_at) WHERE (status = 'approved'::text)", primary:false, unique:false});
+  if (table.name === 'product_likes') indexes.push({name:'product_likes_target_cover', definition:
+    'CREATE INDEX product_likes_target_cover ON inventory.product_likes USING btree (target_type, target_id) INCLUDE (like_count)', primary:false, unique:false});
   if (measurementColumns[table.name]) triggers.push({name:'content_statistics_sync', definition:
     `CREATE TRIGGER content_statistics_sync AFTER INSERT OR DELETE OR UPDATE OF ${measurementColumns[table.name]} ON inventory.${table.name} FOR EACH ROW EXECUTE FUNCTION sync_statistics_${table.name}()`});
   const domain = archiveDomains[table.name];
@@ -50,5 +56,5 @@ export function migratedTable(table) {
     triggers.push({name:'bind_reported_publication', definition:"CREATE TRIGGER bind_reported_publication BEFORE INSERT ON inventory.product_reports FOR EACH ROW WHEN ((new.target_type = 'publication'::text)) EXECUTE FUNCTION bind_reported_publication()"});
   }
   return {...table, columns:[...columns, ...(addedColumns[table.name] ?? [])],
-    constraints:[...table.constraints, ...(addedChecks[table.name] ?? [])].sort(byName), triggers:triggers.sort(byName)};
+    indexes:indexes.sort(byName), constraints:[...table.constraints, ...(addedChecks[table.name] ?? [])].sort(byName), triggers:triggers.sort(byName)};
 }

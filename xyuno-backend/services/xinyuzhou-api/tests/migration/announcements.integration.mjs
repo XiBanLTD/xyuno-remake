@@ -8,7 +8,7 @@ import {announcementsAdmin} from '../../src/api/announcements.js';
 import {temporaryPostgres} from '../helpers/postgres.mjs';
 test('tenant announcements keep drafts separate, publish atomic snapshots, enforce revision and replay deletion',async t=>{
  const pg=temporaryPostgres(),db=new Database(pg.config,'public');t.after(async()=>{await db.close();pg.close();});
- const migration=componentMigrations('product','public').at(-1);assert.equal(migration.version,10);
+ const migration=componentMigrations('product','public').find(m=>m.version===10);assert.equal(migration.version,10);
  await db.query(migration.statements[0]);
  // Runtime role can use the migrated data but cannot create schemas/tables.
  await db.query('CREATE ROLE announcement_runtime LOGIN; REVOKE CREATE ON SCHEMA public FROM PUBLIC; GRANT USAGE ON SCHEMA public TO announcement_runtime; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO announcement_runtime; GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO announcement_runtime');

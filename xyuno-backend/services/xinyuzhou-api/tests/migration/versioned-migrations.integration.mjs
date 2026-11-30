@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {Database} from '../../src/data/database.js';
 import {applyMigrations,migrateComponent,withMigrationLock,assertMigrations} from '../../src/data/migrations/runner.js';
-import {componentMigrations} from '../../src/data/migrations/manifest.js';
+import {components,componentMigrations} from '../../src/data/migrations/manifest.js';
 import {migratedTable} from '../../scripts/migrated-table.mjs';
 import {readCatalog,catalogDifferences} from '../../src/data/migrations/catalog.js';
 import {temporaryPostgres} from '../helpers/postgres.mjs';
@@ -96,11 +96,11 @@ test('versioned migrations preserve legacy catalog, adoption and component trans
   });
   await t.test('same-schema billing adoption preserves function and FK definitions',async()=>{
    const d=db('combined');await oldInstall(d,'combined');await install(d,{billing:'combined'});await assertMigrations(d,{email:true,billing:'combined'});
-   assert.equal((await d.query('SELECT count(*)::int n FROM __xyuno_migrations')).rows[0].n,20);
+   assert.equal((await d.query('SELECT count(*)::int n FROM __xyuno_migrations')).rows[0].n,components.reduce((n,c)=>n+componentMigrations(c,d.schema).length,0));
   });
   await t.test('concurrent complete migrations do not exhaust the component pool; readiness only checks',async()=>{
    const d=db('parallel');await Promise.all(Array.from({length:6},()=>install(d,{billing:'bill_parallel'})));
-   assert.equal((await d.query('SELECT count(*)::int n FROM __xyuno_migrations')).rows[0].n,19);
+   assert.equal((await d.query('SELECT count(*)::int n FROM __xyuno_migrations')).rows[0].n,components.filter(c=>c!=='billing').reduce((n,c)=>n+componentMigrations(c,d.schema).length,0));
    const empty=db('uninitialized');await assert.rejects(()=>assertMigrations(empty,{billing:'bill_parallel'}),/no migration history/);
    assert.equal((await empty.query("SELECT to_regclass('uninitialized.accounts') relation")).rows[0].relation,null);
    await d.query("UPDATE __xyuno_migrations SET checksum='changed' WHERE component='core'");await assert.rejects(()=>assertMigrations(d,{billing:'bill_parallel'}),/checksum mismatch/);
