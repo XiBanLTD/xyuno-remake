@@ -70,14 +70,17 @@ test('checkpoints move forward only and their health is reported for superadmins
     const cp=(stream:string,seq:number,extra:Record<string,unknown>={})=>({stream,acked_through_seq:seq,acked_through_occurred_at:new Date().toISOString(),pending:0,blocked:0,oldest_pending_at:null,...extra});
     await service.receiveCheckpoints([cp('account.stats',10),cp('auth.login.succeeded',5,{pending:3,blocked:1}),
         cp('users.daily',1,{pending:2,oldest_pending_at:new Date(Date.now()-10*60000).toISOString()})],'client-a');
-    await service.receiveCheckpoints([cp('account.stats',8)],'client-b');
+    await service.receiveCheckpoints([cp('account.stats',8,{pending:2})],'client-b');
+    await service.receiveCheckpoints([cp('account.stats',7)],'client-a');
     const rejected=await service.receiveCheckpoints([cp('BAD',1),cp('x.y',1,{pending:1,blocked:2}),cp('x.y',-1)],'client-a');
     assert.deepEqual(rejected.map(r=>r.field),['stream','blocked','acked_through_seq']);
     await assert.rejects(service.status({id:'d',role:'dealer'}),{code:'permission_denied'});
     const status=await service.status({id:'r',role:'superadmin'});
-    const by=Object.fromEntries(status.streams.map(s=>[s.stream,s]));
+    const by=Object.fromEntries(status.streams.filter(s=>s.client_node==='client-a').map(s=>[s.stream,s]));
+    const other=status.streams.find(s=>s.client_node==='client-b'&&s.stream==='account.stats')!;
+    assert.deepEqual([other.acked_through_seq,other.pending],['8',2]);
     assert.equal(by['account.stats'].acked_through_seq,'10','an older report never rewinds the watermark');
-    assert.equal(by['account.stats'].client_node,'client-b');
+    assert.equal(by['account.stats'].client_node,'client-a');
     assert.deepEqual([by['account.stats'].state,by['auth.login.succeeded'].state,by['users.daily'].state],['healthy','blocked','lagging']);
     now=new Date(Date.now()+4*60000);
     assert.ok((await service.status({id:'r',role:'superadmin'})).streams.every(s=>s.state==='silent'));
@@ -113,4 +116,30 @@ test('the internal listener takes the node from the verified header, never from 
     const minute={from:new Date('2026-11-25T00:00:00Z'),to:new Date('2026-11-25T01:00:00Z')};
     assert.deepEqual((await service.series('accounts.online','online','*',minute.from,minute.to)).map(p=>[p.value,p.nodes]),[[12,2]],'client-a plus local');
     assert.equal((await post('/internal/v1/ingest/checkpoints',{items:[{stream:'account.stats',acked_through_seq:1,pending:0,blocked:0}]})).body.data.results[0].result,'accepted');
+});
+
+test('checkpoint upgrade retains NULL history as local and managed nodes own separate watermarks',async t=>{
+    const {db,service}=await setup(t);
+    // Recreate the previous release shape and journal, then run the actual incremental migration.
+    await db.query(`ALTER TABLE business_archive.ingest_checkpoints DROP CONSTRAINT ingest_checkpoints_pkey;
+        ALTER TABLE business_archive.ingest_checkpoints ALTER COLUMN client_node DROP NOT NULL;
+        ALTER TABLE business_archive.ingest_checkpoints ADD PRIMARY KEY(stream);
+        DELETE FROM business_archive.migrations WHERE version=16;
+        INSERT INTO business_archive.ingest_checkpoints(stream,acked_through_seq,pending,blocked,client_node)
+        VALUES('account.summary',100,2,1,NULL),('account.stats',200,0,0,'local')`);
+    await migrateCaseSchema(db);
+    const cp={stream:'account.summary',acked_through_seq:'3',pending:0,blocked:0};
+    await service.receiveCheckpoints([cp],'managed-a');
+    await service.receiveCheckpoints([{...cp,acked_through_seq:'8',pending:5,blocked:2}],'gin-node');
+    await service.receiveCheckpoints([{...cp,acked_through_seq:'2',pending:1}],'managed-a');
+    const rows=(await db.query(`SELECT client_node,stream,acked_through_seq::text,pending,blocked
+        FROM business_archive.ingest_checkpoints ORDER BY client_node,stream`)).rows;
+    assert.deepEqual(rows,[
+        {client_node:'gin-node',stream:'account.summary',acked_through_seq:'8',pending:5,blocked:2},
+        {client_node:'local',stream:'account.stats',acked_through_seq:'200',pending:0,blocked:0},
+        {client_node:'local',stream:'account.summary',acked_through_seq:'100',pending:2,blocked:1},
+        {client_node:'managed-a',stream:'account.summary',acked_through_seq:'3',pending:1,blocked:0},
+    ]);
+    const status=await service.status({id:'r',role:'superadmin'});
+    assert.deepEqual(status.streams.map(row=>[row.client_node,row.stream]),rows.map(row=>[row.client_node,row.stream]));
 });

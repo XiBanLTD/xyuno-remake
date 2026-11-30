@@ -73,6 +73,7 @@ export interface BusinessApiOptions {
     caseArchivePeer?:CasePeer;
     workerMode?: 'full' | 'ingest-only';
     clientIngestEnabled?: boolean;
+    clientReportingNodeId?: string;
     role?: RuntimeRole;
     postgres: string | PoolConfig;
     schema?: string;
@@ -88,7 +89,7 @@ export interface BusinessApiOptions {
     emailAuth?: Parameters<typeof createEmail>[2] | null;
     browserSession?: Parameters<typeof createBrowserSessions>[3];
 }
-export function createBusinessApi({ postgres, schema = 'webapp2', upstream, credentialFile, inference, readLegacy, legacyAbsent = false, assetStorage, management, adminAuthOrigin = management, registrationAppId, emailAuth, browserSession, caseArchivePeer, workerMode = 'full', clientIngestEnabled = true, role = 'legacy', }: BusinessApiOptions) {
+export function createBusinessApi({ postgres, schema = 'webapp2', upstream, credentialFile, inference, readLegacy, legacyAbsent = false, assetStorage, management, adminAuthOrigin = management, registrationAppId, emailAuth, browserSession, caseArchivePeer, workerMode = 'full', clientIngestEnabled = true, clientReportingNodeId, role = 'legacy', }: BusinessApiOptions) {
     if (role === 'worker' && workerMode === 'ingest-only' && clientIngestEnabled && !caseArchivePeer) throw new Error('ingest-only worker requires a Business peer');
     const maxRunning = Number(process.env.XINYUZHOU_JOB_CONCURRENCY || 16);
     if (!Number.isSafeInteger(maxRunning) || maxRunning < 1 || maxRunning > 100)
@@ -145,7 +146,7 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
         maxRunning,
     });
     const archive = role === 'client' ? new ClientCaseDelivery(db,caseArchivePeer) : undefined;
-    const reporting = role === 'worker' && clientIngestEnabled && caseArchivePeer ? new ClientReportingRuntime(db, caseArchivePeer) : undefined;
+    const reporting = role === 'worker' && clientIngestEnabled && caseArchivePeer ? new ClientReportingRuntime(db, caseArchivePeer, clientReportingNodeId) : undefined;
 
     let readiness = 'starting';
     let stopDashboardRefresh: (() => Promise<void>) | undefined;

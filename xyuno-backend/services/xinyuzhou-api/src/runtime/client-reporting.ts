@@ -12,8 +12,8 @@ export class ClientReportingRuntime {
     private timer?: NodeJS.Timeout;
     private active?: Promise<void>;
     private stopped = false;
-    constructor(db: Database, peer: CasePeer) {
-        this.service = new ClientReporting(new PgClientReportingStore(db), new HttpClientReporting(peer, this.abort.signal), randomUUID(),
+    constructor(db: Database, peer: CasePeer, expectedNode?: string) {
+        this.service = new ClientReporting(new PgClientReportingStore(db), new HttpClientReporting(peer, this.abort.signal, expectedNode), randomUUID(),
             (event, code) => console.error(JSON.stringify({ event, code })));
     }
     start() {

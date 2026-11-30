@@ -22,6 +22,7 @@ test("superadmin saves a valid interval with the current revision and reloads af
   let stored: Record<string, unknown> = { stats_interval_minutes: 15, revision: 2, updated_by: null, updated_at: "2026-11-25T08:00:00Z" };
   const patches: unknown[] = [];
   vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+    if (String(_url).includes("/service-connections/clients")) return Response.json({items:[],total:0});
     if (init.method === "PATCH") {
       const body = JSON.parse(String(init.body)); patches.push(body);
       if (body.revision !== stored.revision) return Response.json({ error: { code: "revision_conflict", message: "冲突" } }, { status: 409 });
@@ -55,7 +56,7 @@ test("other roles see that the page is reserved for superadmins and nothing is r
   expect(fetcher).not.toHaveBeenCalled();
 });
 test("sync status lists each Client data stream with its health in Chinese", async () => {
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json(String(url).endsWith("/status") ? { checked_at: "2026-11-26T02:00:00Z", streams: [
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json(String(url).includes("/service-connections/clients") ? {items:[],total:0} : String(url).endsWith("/status") ? { checked_at: "2026-11-26T02:00:00Z", streams: [
     { stream: "account.stats", state: "healthy", acked_through_occurred_at: "2026-11-26T01:59:00Z", pending: 0, blocked: 0, received_at: "2026-11-26T01:59:30Z", client_node: "client-01" },
     { stream: "auth.login.succeeded", state: "blocked", acked_through_occurred_at: null, pending: 4, blocked: 1, received_at: "2026-11-26T01:59:30Z", client_node: null },
   ] } : { stats_interval_minutes: 15, revision: 0, updated_by: null, updated_at: "2026-11-26T00:00:00Z" })));
@@ -63,6 +64,46 @@ test("sync status lists each Client data stream with its health in Chinese", asy
   const table = host.querySelector('[aria-label="同步状态"]')!;
   const cells = [...table.querySelectorAll("tbody tr")].map(row => [...row.querySelectorAll("td")].map(cell => cell.textContent));
   expect(cells[0].slice(0, 2)).toEqual(["account.stats", "正常"]);
-  expect(cells[0][5]).toBe("client-01");
+  expect(cells[0][5]).toBe("未登记节点client-01");
   expect(cells[1].slice(1, 4)).toEqual(["阻塞", "—", "4（1）"]);
+});
+
+test("exact node identity across registry pages never lends healthy status to an unreported Gin", async () => {
+  const requests: string[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    const path=String(url);requests.push(path);
+    if(path.includes("/service-connections/clients"))return Response.json({items:new URL(path,"http://localhost").searchParams.get("page")==="1"
+      ?[{id:"gin",node_id:"gin-node",address:"Gin 测试服务",description:"独立验证接入"}]
+      :[{id:"actual",node_id:"actual-node",address:"正式 Client",description:"正式用户同步"}],total:2});
+    if(path.endsWith("/status"))return Response.json({streams:[
+      {stream:"account.summary",client_node:"actual-node",state:"healthy",pending:0,blocked:0},
+      {stream:"account.summary",client_node:"local",state:"blocked",pending:2,blocked:1},
+      {stream:"account.summary",client_node:"unknown-node",state:"lagging",pending:3,blocked:0},
+    ]});
+    return Response.json({stats_interval_minutes:15,revision:0});
+  }));
+  await act(async()=>root.render(<DataAccessPage/>));await tick();await tick();
+  const rows=[...host.querySelectorAll('[aria-label="同步状态"] tbody tr')].map(row=>row.textContent);
+  expect(rows.find(row=>row?.includes("actual-node"))).toContain("正式 Client正式用户同步");
+  expect(rows.find(row=>row?.includes("actual-node"))).toContain("正常");
+  expect(rows.find(row=>row?.includes("gin-node"))).toContain("尚未上报");
+  expect(rows.find(row=>row?.includes("gin-node"))).not.toContain("正常");
+  expect(rows.find(row=>row?.includes("local"))).toContain("历史直连（未关联）");
+  expect(rows.find(row=>row?.includes("unknown-node"))).toContain("未登记节点");
+  expect(requests.some(path=>path.includes("page=2"))).toBe(true);
+});
+
+test("registry error preserves observed health and retry never invents a registration",async()=>{
+  let failed=true;
+  vi.stubGlobal("fetch",vi.fn(async(url:string)=>{
+    const path=String(url);
+    if(path.includes("/service-connections/clients"))return failed?Response.json({message:"暂不可用"},{status:503})
+      :Response.json({items:[{id:"c",node_id:"client-node",address:"恢复的 Client",description:""}],total:1});
+    return Response.json(path.endsWith("/status")?{streams:[{stream:"account.stats",client_node:"client-node",state:"healthy",pending:0,blocked:0}]}:{stats_interval_minutes:15,revision:0});
+  }));
+  await act(async()=>root.render(<DataAccessPage/>));await tick();
+  expect(host.textContent).toContain("接入列表读取失败");expect(host.textContent).toContain("接入信息未确认");
+  expect(host.textContent).toContain("正常");expect(host.textContent).not.toContain("未登记节点");
+  failed=false;await act(async()=>button("重新读取接入列表").click());await tick();
+  expect(host.textContent).toContain("恢复的 Client");expect(host.textContent).not.toContain("接入列表读取失败");
 });

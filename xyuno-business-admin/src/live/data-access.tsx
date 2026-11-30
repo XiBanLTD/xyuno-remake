@@ -1,9 +1,10 @@
 import { DeferredLoading, ListPageHeader, ListPanel } from "@xinyuzhou/admin-ui";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { adminRequest, ApiError, rows, str, type Row } from "./api";
+import { AdminClient } from "@xinyuzhou/admin-ui/communication/client";
 import { useBillingRead } from "./billing-display";
 import { useAdmin } from "./session";
 const path = "product/data-access/settings";
@@ -110,33 +111,75 @@ export function DataAccessPage() {
   </>;
 }
 const stateNames: Record<string, [string, string]> = {
-  healthy: ["正常", "text-success"], lagging: ["滞后", "text-warning"], blocked: ["阻塞", "text-destructive"], silent: ["无响应", "text-destructive"],
+  unreported: ["尚未上报", "text-muted-foreground"], healthy: ["正常", "text-success"], lagging: ["滞后", "text-warning"], blocked: ["阻塞", "text-destructive"], silent: ["无响应", "text-destructive"],
 };
 const when = (value: unknown) => value ? stamp.format(new Date(str(value))) : "—";
 const columns: [string, (row: Row) => ReactNode][] = [
   ["数据流", row => <span className="font-mono text-xs">{str(row.stream)}</span>],
   ["状态", row => { const [name, tone] = stateNames[str(row.state)] ?? [str(row.state), ""]; return <span className={tone}>{name}</span>; }],
   ["已送达至", row => when(row.acked_through_occurred_at)],
-  ["积压（其中阻塞）", row => <span className="tabular-nums">{str(row.pending)}（{str(row.blocked)}）</span>],
+  ["积压（其中阻塞）", row => row.state === "unreported" ? "—" : <span className="tabular-nums">{str(row.pending)}（{str(row.blocked)}）</span>],
   ["最近上报", row => when(row.received_at)],
-  ["上报节点", row => str(row.client_node) || "—"],
+  ["接入来源", row => <span className="grid gap-1"><span>{str(row.source_name)}</span>{row.source_description && <span className="text-xs text-muted-foreground">{str(row.source_description)}</span>}<span className="break-all font-mono text-xs text-muted-foreground">{str(row.client_node)}</span></span>],
 ];
+type ReportingClient = { id: string; node_id: string; address: string; description: string };
+/** Exact verified node identity is the only relationship between registry and reporting. */
+function reportingRows(streams: Row[], clients: ReportingClient[] | undefined): Row[] {
+  const named = (row: Row) => {
+    const node = str(row.client_node) || "local";
+    const client = node === "local" ? undefined : clients?.find(client => client.node_id === node);
+    return { ...row, client_node: node, source_name: node === "local" ? "历史直连（未关联）" : client?.address ||
+      (clients ? "未登记节点" : "接入信息未确认"), source_description: client?.description };
+  };
+  return [...streams.map(named), ...(clients ?? []).filter(client => client.node_id !== "local" && !streams.some(row => row.client_node === client.node_id))
+    .map(client => named({ stream: "—", state: "unreported", client_node: client.node_id }))];
+}
 /** Delivery checkpoints the Client worker reports every 60 seconds. */
 function SyncStatus() {
+  const { token } = useAdmin();
   const { data, loading, error, refresh } = useBillingRead("product/data-access/status");
+  const client = useMemo(() => new AdminClient("/api", token, () =>
+    window.dispatchEvent(new CustomEvent("business-admin-unauthorized", { detail: token }))), [token]);
+  const [registry, setRegistry] = useState<{token: string; clients?: ReportingClient[]; error?: string}>();
+  const [registryLoading, setRegistryLoading] = useState(true);
+  const [registryReload, setRegistryReload] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    setRegistryLoading(true);
+    void (async () => {
+      const clients: ReportingClient[] = [];
+      for (let page = 1; ; page++) {
+        const result = await client.request<{items: ReportingClient[]; total: number}>(
+          `/service-connections/clients?page=${page}&page_size=100`, undefined, controller.signal);
+        if (!Array.isArray(result.items) || !Number.isSafeInteger(result.total) || result.total < 0 ||
+          (!result.items.length && clients.length < result.total)) throw new Error("接入列表响应不完整，请重新读取。");
+        clients.push(...result.items);
+        if (clients.length >= result.total) break;
+      }
+      if (!controller.signal.aborted) setRegistry({token, clients});
+    })().catch((failure: Error) => {
+      if (!controller.signal.aborted) setRegistry(previous => ({token, clients: previous?.token === token ? previous.clients : undefined, error: failure.message}));
+    }).finally(() => { if (!controller.signal.aborted) setRegistryLoading(false); });
+    return () => controller.abort();
+  }, [client, token, registryReload]);
+  const currentRegistry = registry?.token === token ? registry : undefined;
+  const entries = reportingRows(rows(data?.streams), currentRegistry?.clients);
+  const refreshAll = () => { refresh(); setRegistryReload(value => value + 1); };
   return <ListPanel label="同步状态">
     <header className="flex flex-wrap items-start justify-between gap-3">
       <div className="grid gap-1.5">
         <h2 className="font-semibold">同步状态</h2>
-        <p className="text-sm text-muted-foreground">查看各数据流的送达进度、积压数量与最近上报节点。</p>
+        <p className="text-sm text-muted-foreground">按接入节点查看数据流的送达进度与积压；登记服务与上报状态仅按节点 ID 关联。</p>
       </div>
-      <Button variant="outline" size="sm" disabled={loading} onClick={refresh}>{loading ? "刷新中…" : "刷新"}</Button>
+      <Button variant="outline" size="sm" disabled={loading || registryLoading} onClick={refreshAll}>{loading || registryLoading ? "刷新中…" : "刷新"}</Button>
     </header>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    {currentRegistry?.error && <div className="flex flex-wrap items-center gap-2"><p role="alert" className="text-sm text-destructive">接入列表读取失败：{currentRegistry.error}</p>
+      <Button variant="outline" size="sm" disabled={registryLoading} onClick={() => setRegistryReload(value => value + 1)}>重新读取接入列表</Button></div>}
     {!data && !error ? <DeferredLoading><p role="status" className="text-sm text-muted-foreground">正在读取同步状态…</p></DeferredLoading>
-      : data && (rows(data.streams).length ? <div className="min-w-0 overflow-hidden rounded-lg border"><Table aria-label="同步状态">
+      : data && (entries.length ? <div className="min-w-0 overflow-hidden rounded-lg border"><Table aria-label="同步状态">
         <TableHeader className="bg-muted/65"><TableRow>{columns.map(([title]) => <TableHead key={title}>{title}</TableHead>)}</TableRow></TableHeader>
-        <TableBody>{rows(data.streams).map(row => <TableRow className="h-12" key={str(row.stream)}>
+        <TableBody>{entries.map(row => <TableRow className="h-12" key={str(row.client_node) + ":" + str(row.stream)}>
           {columns.map(([title, cell]) => <TableCell key={title}>{cell(row)}</TableCell>)}</TableRow>)}</TableBody>
       </Table></div> : <p role="status" className="rounded-lg border border-dashed px-4 py-10 text-center text-sm text-muted-foreground">Client 尚未上报同步状态。</p>)}
     <p className="text-xs leading-5 text-muted-foreground">Client 每 60 秒上报一次。积压超过 5 分钟为“滞后”，3 分钟未上报为“无响应”。</p>

@@ -39,6 +39,8 @@ export function caseListener(token:string,receive:(event:CaseArchiveEvent,peerNo
         }
         next();
     });
+    // Echo the source already verified by the receiving communication node. Direct loopback stays local.
+    app.use((req,res,next)=>{ res.set('X-Xyuno-Verified-Peer-Node',peerNode(req.get(peerNodeHeader))??'local'); next(); });
     app.post('/internal/v1/communication-check', (_req,res)=>res.set('Cache-Control','no-store').json({code:'ok',data:{service:'business-admin',protocol:'mtls-proxy-v1'},message:'成功'}));
     // Local test switch only; a no-op unless XYUNO_DIRECT_API_AUTHORIZATION is set (see direct-authorization.ts).
     app.use(directAuthorization('client-to-business'));

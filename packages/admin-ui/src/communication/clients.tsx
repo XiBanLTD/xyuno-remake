@@ -214,7 +214,7 @@ export function ClientsManager({ client, actor, app = "service", renderToolbar, 
   </>;
   const columns = useTableColumns<ServiceRow>(app,"communication-services",[
     {id:"address",header:"服务",fixed:true,cell:row => row.category === "client"
-      ? <button className="font-medium hover:underline" onClick={() => open({kind:"detail",id:row.client.id})}>{row.client.address}</button>
+      ? <span className="grid gap-1"><button className="text-left font-medium hover:underline" onClick={() => open({kind:"detail",id:row.client.id})}>{row.client.address}</button><span className="break-all font-mono text-xs text-muted-foreground">节点 ID：{row.client.node_id}</span></span>
       : <button className="font-medium hover:underline" disabled={!!pending || busy} onClick={() => setModelEdit(row.model)}>{row.model.name}</button>},
     {id:"category",header:"服务类别",fixed:true,...(modelClient ? {filter:{values:category ? [category]:[],options:[["client","Client"],["model","Model"]] as [string,string][],onChange:(values:string[]) => {setCategory(values.at(-1) ?? "");setStatus("");setPage(1);}}}:{}),cell:row => row.category === "client" ? "Client" : "Model"},
     {id:"description",header:"授权范围与说明",cell:row => row.category === "client" ? <span>{row.client.description || "—"}</span> : row.model.legacy ? "历史出站配置，未授权入站读取" : `允许读取 ${row.model.prompt_ids?.length ?? 0} 个 Prompt`},

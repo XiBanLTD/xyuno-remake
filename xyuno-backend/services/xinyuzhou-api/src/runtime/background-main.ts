@@ -12,10 +12,12 @@ export async function backgroundMain(role: 'worker' | 'migration') {
     if (Boolean(origin) !== Boolean(file)) throw new Error('Incomplete Client reporting peer configuration');
     const token = file ? readFileSync(file, 'utf8').trim() : undefined;
     if (file && (!token || Buffer.byteLength(token) < 32)) throw new Error('Invalid Client reporting token');
+    const reportingNodeId = process.env.CLIENT_INGEST_NODE_ID;
+    if (reportingNodeId !== undefined && (!/^[A-Za-z0-9_.:-]{1,160}$/.test(reportingNodeId) || reportingNodeId === 'local')) throw new Error('CLIENT_INGEST_NODE_ID must identify the registered managed Client');
     const enabled = process.env.CLIENT_INGEST_ENABLED;
     if (enabled !== undefined && enabled !== '0' && enabled !== '1') throw new Error('CLIENT_INGEST_ENABLED must be 0 or 1');
     const application = createBusinessApi({ ...config, schema: process.env.XINYUZHOU_SCHEMA || 'webapp2',
-        role, workerMode: mode, clientIngestEnabled: enabled !== '0', caseArchivePeer: origin && token ? { origin, token } : undefined,
+        role, workerMode: mode, clientIngestEnabled: enabled !== '0', clientReportingNodeId: reportingNodeId, caseArchivePeer: origin && token ? { origin, token } : undefined,
         assetStorage: role === 'worker' && mode === 'full' ? assetStorageFromConfig({ allowLegacyFiles: false }) : null });
     const shutdown = () => { void application.close().catch(() => { process.exitCode = 1; }); };
     for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, shutdown);

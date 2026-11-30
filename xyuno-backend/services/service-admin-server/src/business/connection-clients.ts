@@ -9,6 +9,7 @@ import type { ConnectionOnboarding } from './connection-onboarding.js';
 import { ConnectionError, conflict, digest, integer, invalid, notFound, object, string } from './connection-profiles.js';
 
 type ClientState = {
+  credential_ref?: string;
   address: string; description: string; port: number; servername: string; candidate_port: number;
   connect_timeout_ms: number; request_timeout_ms: number; control_version: number; updated_at: string;
   diagnostics: Record<string, unknown>[]; certificates: Record<string, unknown>[];
@@ -23,10 +24,10 @@ export class ConnectionClients {
   constructor(private readonly db: ConnectionRepository, private readonly connections: ServiceConnections,
     private readonly onboarding: ConnectionOnboarding, private readonly controlOnboarding: ConnectionOnboarding,
     readonly environment = 'default', readonly credentialRef = 'bootstrap-service-v1', private readonly bootstrap?: {control:{address:string;port:number;servername:string;fingerprint:string};allowLoopback?:boolean},private readonly deliveries?:CertificateDeliveryStore) {}
-  private view(a: ConnectionAsset): Record<string,unknown> & {id:string;node_id:string} { const {active_request,generating_delivery,certificate_delivery,...state}=a.state; return { id: a.id, node_id: a.node_id, ...state, authentication: { status: a.state.data_certificate_id && a.state.control_certificate_id ? 'registered' : 'pending', message: a.state.data_certificate_id && a.state.control_certificate_id ? '数据及控制公开证书已登记，仍须通过节点 mTLS 完整测试确认本机私钥和服务凭据。' : '请登记独立的数据与控制证书，私钥保留在 Client 本机。' } }; }
+  private view(a: ConnectionAsset): Record<string,unknown> & {id:string;node_id:string} { const {active_request,generating_delivery,certificate_delivery,...state}=a.state; return { id: a.id, node_id: a.node_id, environment: a.environment, ...state, authentication: { status: a.state.data_certificate_id && a.state.control_certificate_id ? 'registered' : 'pending', message: a.state.data_certificate_id && a.state.control_certificate_id ? '数据及控制公开证书已登记，仍须通过节点 mTLS 完整测试确认本机私钥和服务凭据。' : '请登记独立的数据与控制证书，私钥保留在 Client 本机。' } }; }
   private async get(id: string) {
     const a = await this.db.transaction((tx) => tx.asset(id));
-    if (!a || a.kind !== 'client') notFound();
+    if (!a || a.kind !== 'client' || a.environment !== this.environment) notFound();
     return a as ConnectionAsset & { state: ClientState };
   }
   private async save(a: ConnectionAsset) {
@@ -149,7 +150,7 @@ export class ConnectionClients {
     }
     if (path.length) return this.refresh(await this.get(path[0]!),actor);
     const query = (q.get('q') ?? '').toLowerCase();
-    const rows = await this.db.transaction((tx) => tx.assets('client'));
+    const rows = (await this.db.transaction((tx) => tx.assets('client'))).filter(a => a.environment === this.environment);
     const items = [];
     for (const a of rows) items.push(await this.refresh(a as ConnectionAsset & { state: ClientState },actor));
     const filtered = items.filter((a) => (!query || `${a.address} ${a.description}`.toLowerCase().includes(query)) && (!q.get('status') || a.status === q.get('status')));
@@ -292,6 +293,7 @@ export class ConnectionClients {
   }
   async download(id: string, file = 'bundle') {
     const a = await this.get(id);
+    const credentialRef = a.state.credential_ref ?? this.credentialRef;
     const materials: Record<string,PublicCertificate> = {};
     for (const [purpose,id] of [['data',a.state.data_certificate_id],['control',a.state.control_certificate_id]] as const) {
       if (!id) continue;
@@ -318,7 +320,7 @@ printf '%s\n' 'Upload data.csr and control.csr separately. Never upload .key fil
       listeners:{'business-to-client':{address:isIP(a.state.address)===6?'::':'0.0.0.0',port:a.state.port,application_port:0},'client-to-business':{port:0}},profiles:{},
       assets:{peers:{},candidate_ports:{'business-to-client':a.state.candidate_port}},
       identities:{[data.certificate_ref]:{cert:base+'/data.pem',key:base+'/data.key'}},trust:{[data.trust_ref]:base+'/data-ca.pem'},
-      credentials:{[this.credentialRef]:base+'/service.token'},timeouts:{'standard-v1':5000},
+      credentials:{[credentialRef]:base+'/service.token'},timeouts:{'standard-v1':5000},
       control:{...this.bootstrap.control,cert:base+'/control.pem',key:base+'/control.key',ca:base+'/control-ca.pem'}};
     const installer=`#!/bin/sh
 set -eu
@@ -343,7 +345,7 @@ config.identities[${JSON.stringify(data.certificate_ref)}]={cert:root+'/data.pem
 config.trust[${JSON.stringify(data.trust_ref)}]=root+'/data-ca.pem';
 config.control={...config.control,cert:root+'/control.pem',key:root+'/control.key',ca:root+'/control-ca.pem'};
 if(fs.statSync(process.env.TOKEN_FILE).mode&0o077)throw Error('Service token file must be private');
-config.credentials[${JSON.stringify(this.credentialRef)}]=process.env.TOKEN_FILE;
+config.credentials[${JSON.stringify(credentialRef)}]=process.env.TOKEN_FILE;
 fs.writeFileSync('communication-node.json',JSON.stringify(config,null,2),{mode:0o600,flag:'wx'});
 console.log('Generated communication-node.json. Run: node /path/to/communication-node/main.mjs communication-node.json');
 XYUNO_CONFIG
@@ -370,7 +372,7 @@ XYUNO_CONFIG
       const id = path[0] ?? randomUUID();
       if (path.length) {
         const current=await tx.asset(id);
-        if (!current || current.kind!=='client') notFound();
+        if (!current || current.kind!=='client' || current.environment!==this.environment) notFound();
         const state=current.state as unknown as ClientState;
         if(state.generating_delivery && ['update','certificate','generate','test','activate'].includes(kind))conflict('OPERATION_UNKNOWN','原生成请求尚未确认，请先核实原请求。');
         if (state.active_request) conflict('OPERATION_IN_PROGRESS','原请求仍在处理，请先使用原请求标识核实。');
@@ -407,7 +409,7 @@ XYUNO_CONFIG
         if (!Number.isInteger(candidate_port) || candidate_port < 1 || candidate_port > 65535 || candidate_port === target.port) invalid('候选端口必须有效且不同于服务端口。');
         const timeout = (value: unknown, fallback: number, max: number) => { const n = value === undefined ? fallback : value; if (typeof n !== 'number' || !Number.isInteger(n) || n < 100 || n > max) invalid('超时配置超出允许范围。'); return n; };
         a = { id, kind:'client',environment:this.environment,node_id:previous?.node_id ?? 'client-'+id,actor,created_at:previous?.created_at ?? new Date().toISOString(),state:{
-          ...target, candidate_port, description: b.description === undefined ? old?.description ?? '' : String(b.description).slice(0,500),
+          ...target, candidate_port, credential_ref: old?.credential_ref ?? this.credentialRef, description: b.description === undefined ? old?.description ?? '' : String(b.description).slice(0,500),
           connect_timeout_ms:timeout(b.connect_timeout_ms,old?.connect_timeout_ms ?? 3000,10000), request_timeout_ms:timeout(b.request_timeout_ms,old?.request_timeout_ms ?? 10000,120000),
           control_version:(old?.control_version ?? 0)+1,updated_at:new Date().toISOString(),diagnostics:old?.address===target.address && old?.port===target.port && old?.servername===target.servername ? old.diagnostics : [],certificates:old?.certificates ?? [],active_request:old?.active_request,
           certificate_delivery:old?.address===target.address && old?.servername===target.servername ? old.certificate_delivery : undefined,
@@ -467,7 +469,8 @@ XYUNO_CONFIG
     return response;
   }
   private async operation(actor: string, a: ConnectionAsset & {state: ClientState}, kind: string, b: Record<string,unknown>, key: string) {
-    const all = (await this.db.transaction((tx)=>tx.assets('client'))) as (ConnectionAsset & {state:ClientState})[];
+    // Different environments may point at different authoritative Client databases. Never combine their peer lists.
+    const all = (await this.db.transaction((tx)=>tx.assets('client'))).filter(client => client.environment === this.environment) as (ConnectionAsset & {state:ClientState})[];
     if (kind === 'reconcile' || kind === 'resume') {
       for (const original of [...a.state.runs].reverse()) {
         const children=original.children as Record<string,unknown>[]|undefined;
@@ -517,7 +520,7 @@ XYUNO_CONFIG
           for (const c of all) {
             const asset = await this.db.transaction((tx)=>tx.asset(c.state.data_certificate_id!));
             const cert = asset?.state.result as unknown as PublicCertificate;
-            clients.push({node_id:c.node_id,name:c.state.description||c.state.address,certificate_ref:cert.certificate_ref,trust_ref:cert.trust_ref,credential_ref:this.credentialRef});
+            clients.push({node_id:c.node_id,name:c.state.description||c.state.address,certificate_ref:cert.certificate_ref,trust_ref:cert.trust_ref,credential_ref:c.state.credential_ref ?? this.credentialRef});
             endpoints.push({node_id:c.node_id,address:c.state.address,port:c.state.port,servername:c.state.servername,candidate_port:c.state.candidate_port,connect_timeout_ms:c.state.connect_timeout_ms,request_timeout_ms:c.state.request_timeout_ms});
           }
           const list = await this.connections.read(actor,[],new URLSearchParams({environment:this.environment,direction}),undefined) as {items:Record<string,unknown>[]};

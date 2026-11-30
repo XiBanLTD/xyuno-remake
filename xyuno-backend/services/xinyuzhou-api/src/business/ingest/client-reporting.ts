@@ -35,6 +35,7 @@ export class ClientReporting {
         if (this.stopped) return;
         if (this.settings) await this.store.produceStats(100, this.settings.stats_interval_minutes, now);
         if (this.stopped) return;
+        if (this.transport.ready?.() === false) return;
         const claimOwner = `${this.owner}:${++this.claims}`;
         const records = await this.store.claim(claimOwner, this.settings?.batch_items ?? 100, 30000);
         if (this.stopped) return;

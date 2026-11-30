@@ -3,7 +3,10 @@ import type { CasePeer } from '../case-delivery/http.js';
 
 /** Existing Client -> Business service credentials, with no trusted peer header supplied by the app. */
 export class HttpClientReporting implements ClientReportingTransport {
-    constructor(private readonly peer: CasePeer, private readonly signal?: AbortSignal) {
+    private verified = false;
+    ready() { return !this.expectedNode || this.verified; }
+    constructor(private readonly peer: CasePeer, private readonly signal?: AbortSignal, private readonly expectedNode?: string) {
+        if (expectedNode !== undefined && (!/^[A-Za-z0-9_.:-]{1,160}$/.test(expectedNode) || expectedNode === 'local')) throw new Error('Expected managed Client node identity is invalid');
         const url = new URL(peer.origin);
         if (Buffer.byteLength(peer.token) < 32 || url.username || url.password || url.search || url.hash ||
             (url.pathname !== '' && url.pathname !== '/') || (url.protocol !== 'https:' &&
@@ -25,6 +28,10 @@ export class HttpClientReporting implements ClientReportingTransport {
             const delay = header && /^\d+$/.test(header) ? Number(header) * 1000 : header ? Math.max(0, Date.parse(header) - Date.now()) : undefined;
             await response.body?.cancel();
             throw new ClientReportingTransportError('http_' + response.status, response.status, Number.isFinite(delay) ? delay : undefined);
+        }
+        if (this.expectedNode && response.headers.get('x-xyuno-verified-peer-node') !== this.expectedNode) {
+            this.verified = false; await response.body?.cancel();
+            throw new ClientReportingTransportError('managed_identity_mismatch', 403, 60000);
         }
         let value: { code?: unknown; data?: unknown };
         try {
@@ -49,6 +56,7 @@ export class HttpClientReporting implements ClientReportingTransport {
         if (!v || !Number.isSafeInteger(v.revision) || Number(v.revision) < 0 || !Number.isInteger(v.stats_interval_minutes) ||
             Number(v.stats_interval_minutes) < 1 || Number(v.stats_interval_minutes) > 1440 || !Number.isInteger(v.batch_items) || Number(v.batch_items) < 1 || Number(v.batch_items) > 500)
             throw new ClientReportingTransportError('settings_invalid');
+        this.verified = true;
         return { revision: Number(v.revision), stats_interval_minutes: Number(v.stats_interval_minutes), batch_items: Number(v.batch_items) };
     }
     private results(data: unknown, count: number): ClientReportingResult[] {
@@ -63,8 +71,11 @@ export class HttpClientReporting implements ClientReportingTransport {
         return rows.map(row => ({ index: row.index, result: row.result,
             ...(typeof row.reason === 'string' ? { reason: row.reason.slice(0, 200) } : {}), ...(typeof row.field === 'string' ? { field: row.field.slice(0, 200) } : {}) }));
     }
-    async entities(items: ClientEntity[]) { return this.results(await this.request('entities', items), items.length); }
+    async entities(items: ClientEntity[]) {
+        if (!this.ready()) throw new ClientReportingTransportError('managed_identity_unverified', 403, 60000);
+        return this.results(await this.request('entities', items), items.length); }
     async checkpoints(items: ClientReportingCheckpoint[]) {
+        if (!this.ready()) throw new ClientReportingTransportError('managed_identity_unverified', 403, 60000);
         const results = this.results(await this.request('checkpoints', items), items.length);
         if (results.some(r => r.result !== 'accepted')) throw new ClientReportingTransportError('checkpoint_rejected');
     }

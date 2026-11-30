@@ -51,6 +51,8 @@ export class ClientReportingTransportError extends Error {
     constructor(readonly code: string, readonly status?: number, readonly retryAfterMs?: number) { super(code); }
 }
 export interface ClientReportingTransport {
+    /** Managed transports stay closed until the receiver confirms the expected mTLS source. */
+    ready?(): boolean;
     settings(): Promise<Omit<ClientReportingSettings, 'fetched_at'>>;
     entities(items: ClientEntity[]): Promise<ClientReportingResult[]>;
     checkpoints(items: ClientReportingCheckpoint[]): Promise<void>;

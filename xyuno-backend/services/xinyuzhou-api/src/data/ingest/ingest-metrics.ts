@@ -23,17 +23,17 @@ export class PgIngestMetricsStore implements IngestMetricsStore {
         await this.db.query(`INSERT INTO ${ns}ingest_checkpoints
                 (stream,acked_through_seq,acked_through_occurred_at,pending,blocked,oldest_pending_at,client_node)
             VALUES($1,$2,$3,$4,$5,$6,$7)
-            ON CONFLICT (stream) DO UPDATE SET
+            ON CONFLICT (client_node,stream) DO UPDATE SET
                 acked_through_seq=GREATEST(${ns}ingest_checkpoints.acked_through_seq,EXCLUDED.acked_through_seq),
                 acked_through_occurred_at=CASE WHEN EXCLUDED.acked_through_seq>=${ns}ingest_checkpoints.acked_through_seq
                     THEN EXCLUDED.acked_through_occurred_at ELSE ${ns}ingest_checkpoints.acked_through_occurred_at END,
                 pending=EXCLUDED.pending,blocked=EXCLUDED.blocked,oldest_pending_at=EXCLUDED.oldest_pending_at,
-                client_node=EXCLUDED.client_node,received_at=clock_timestamp()`,
+                received_at=clock_timestamp()`,
             [v.stream, v.acked_through_seq.toString(), v.acked_through_occurred_at, v.pending, v.blocked, v.oldest_pending_at, node]);
     }
     async checkpoints() {
         const { rows } = await this.db.query<CheckpointRow>(`SELECT stream,acked_through_seq::text,acked_through_occurred_at::text,pending,blocked,
-            oldest_pending_at::text,client_node,received_at::text FROM ${ns}ingest_checkpoints ORDER BY stream`);
+            oldest_pending_at::text,client_node,received_at::text FROM ${ns}ingest_checkpoints ORDER BY client_node,stream`);
         return rows;
     }
     async series(metric: string, metricVersion: number, tenant: string, grain: 'day' | 'minute', from: Date, to: Date) {

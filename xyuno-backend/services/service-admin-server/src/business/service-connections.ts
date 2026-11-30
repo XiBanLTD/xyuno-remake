@@ -152,6 +152,7 @@ export class ServiceConnections {
     const records = await this.db.transaction((tx) => tx.assets());
     const nodes = [...this.baseCatalog.nodes];
     const assets = catalogAssets(this.baseCatalog);
+    const connectionsByEnvironment = new Map<string, Connection[]>();
     for (const client of records.filter((a) => a.kind === 'client')) {
       const data = records.find((a) => a.id === client.state.data_certificate_id && a.state.status === 'complete');
       const control = records.find((a) => a.id === client.state.control_certificate_id && a.state.status === 'complete');
@@ -159,8 +160,23 @@ export class ServiceConnections {
       const identity = control?.state.result as import('../ports/connection-onboarding.js').PublicCertificate | undefined;
       if (identity) nodes.push({node_id:client.node_id,environment:client.environment,fingerprint256:identity.certificate.fingerprint256,label:String(client.state.description||client.state.address)});
       if (!material) continue;
+      // The facade's deployment credential belongs only to its own environment.
+      // Preserve older environments' references from their confirmed profile snapshots.
+      let credentialRef = typeof client.state.credential_ref === 'string' ? client.state.credential_ref : undefined;
+      if (!credentialRef && client.environment === this.clientFacade.environment) credentialRef = this.clientFacade.credentialRef;
+      if (!credentialRef) {
+        let existing = connectionsByEnvironment.get(client.environment);
+        if (!existing) { existing = await this.db.transaction(tx => tx.environment(client.environment)); connectionsByEnvironment.set(client.environment, existing); }
+        const refs = new Set(existing.flatMap(connection => {
+          const selected = connection.revisions.find(r => r.revision === (connection.last_converged_revision ?? connection.desired_revision)) ?? connection.revisions.at(-1);
+          return selected?.profile.bindings.filter(b => b.node_id === client.node_id).map(b => b.credential_ref) ?? [];
+        }));
+        if (refs.size === 1) credentialRef = [...refs][0];
+      }
+      // No prior data profile means there is no proven credential mapping to project for a foreign environment.
+      if (!credentialRef) continue;
       for (const direction of ['business-to-client','client-to-business'] as const) {
-        assets.bindings.push({node_id:client.node_id,environment:client.environment,direction,role:direction==='business-to-client'?'receiver':'caller',certificate_ref:material.certificate_ref,certificate:material.certificate,trust_ref:material.trust_ref,credential_ref:this.clientFacade.credentialRef});
+        assets.bindings.push({node_id:client.node_id,environment:client.environment,direction,role:direction==='business-to-client'?'receiver':'caller',certificate_ref:material.certificate_ref,certificate:material.certificate,trust_ref:material.trust_ref,credential_ref:credentialRef});
         assets.timeouts.push({ref:'standard-v1',environment:client.environment,direction});
       }
     }
@@ -178,6 +194,7 @@ export class ServiceConnections {
     const node_id = this.adminConfig.nodeId ?? (ids.length === 1 ? ids[0] : undefined);
     if (!node_id) return null;
     const candidates = bindings.filter((b) => b.node_id === node_id &&
+      (!this.adminConfig.environment || b.environment === this.adminConfig.environment) &&
       (!this.adminConfig.bindings || this.adminConfig.bindings.some((s) =>
         s.environment === b.environment && s.direction === b.direction &&
         s.certificate_ref === b.certificate_ref && s.trust_ref === b.trust_ref && s.credential_ref === b.credential_ref)));
