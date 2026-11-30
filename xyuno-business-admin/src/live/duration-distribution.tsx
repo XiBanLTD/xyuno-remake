@@ -8,7 +8,11 @@ export function DurationDistribution({ groups }: { groups: Row[] }) {
   const [preview, setPreview] = useState<string>();
   const total = groups.reduce((sum, row) => sum + Number(row.value), 0);
   const current = groups.find(row => row.label === (preview ?? selected));
-  const percent = (n: number) => (n / total * 100).toLocaleString("zh-CN", { maximumFractionDigits: 1 }) + "%";
+  const percent = (n: number) => {
+    if (!total) return "—";
+    const value = n / total * 100;
+    return value > 0 && value < 0.1 ? "<0.1%" : value.toLocaleString("zh-CN", { maximumFractionDigits: 1 }) + "%";
+  };
   function toggle(label: string) {
     setSelected(previous => previous === label ? undefined : label);
     setPreview(undefined);
@@ -19,10 +23,10 @@ export function DurationDistribution({ groups }: { groups: Row[] }) {
     <div className="board-donut" data-empty={!total} onKeyDown={e => {
       if (e.key === "Escape") { setSelected(undefined); setPreview(undefined); }
     }}>
-      <div aria-hidden="true">
+      <div className="board-donut-chart" aria-hidden="true">
         {total > 0 && <ResponsiveContainer width="100%" height="100%" minWidth={0}>
           <PieChart accessibilityLayer={false}>
-            <Pie data={groups} dataKey="value" nameKey="label" innerRadius="63%" outerRadius="89%"
+            <Pie data={groups} dataKey="value" nameKey="label" innerRadius="68%" outerRadius="94%" stroke="none"
               rootTabIndex={-1} isAnimationActive={false}
               onMouseEnter={(_, i) => setPreview(str(groups[i].label))}
               onMouseLeave={() => setPreview(undefined)}
@@ -42,14 +46,16 @@ export function DurationDistribution({ groups }: { groups: Row[] }) {
             onMouseEnter={() => setPreview(label)} onMouseLeave={() => setPreview(undefined)}
             onFocus={() => setPreview(label)} onBlur={() => setPreview(undefined)}
             onClick={() => toggle(label)}>
-            <i style={{background: seriesColor(i)}} />
-            {label}<b>{Number(r.value).toLocaleString()} 人</b>
+            <i aria-hidden="true" style={{background: seriesColor(i)}} />
+            <span className="board-donut-label">{label}</span>
+            <b>{Number(r.value).toLocaleString()} 人</b>
+            <span className="board-donut-percent">{percent(Number(r.value))}</span>
           </button></li>;
         })}
       </ul>
     </div>
     <p className="board-duration-detail" aria-live="polite">{current
       ? str(current.label) + " · " + Number(current.value).toLocaleString() + " 人，占 " + total.toLocaleString() + " 人的 " + percent(Number(current.value))
-      : total ? "共 " + total.toLocaleString() + " 人，选择分组可查看占比。" : "所选时段暂无符合条件的用户。"}</p>
+      : total ? "共 " + total.toLocaleString() + " 人，点击分组锁定，按 Esc 恢复全部。" : "所选时段暂无符合条件的用户。"}</p>
   </>;
 }

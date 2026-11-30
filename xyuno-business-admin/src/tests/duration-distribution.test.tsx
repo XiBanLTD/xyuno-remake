@@ -28,6 +28,9 @@ test("a sector pins its data, legend focus previews another bucket, and Escape r
   const detail = host.querySelector('[aria-live]')!;
   const sector = host.querySelector(".recharts-pie-sector path")!;
   expect(sector).not.toBeNull();
+  expect(first.textContent).toContain("3 人75%");
+  expect(next.textContent).toContain("1 人25%");
+  expect(empty.textContent).toContain("0 人0%");
   await act(async () => sector.dispatchEvent(new MouseEvent("click", {bubbles:true})));
   expect(first.getAttribute("aria-pressed")).toBe("true");
   expect(detail.textContent).toContain("3 人，占 4 人的 75%");
@@ -46,5 +49,13 @@ test("an empty period has an explicit empty state without a fictitious sector", 
   await act(async () => root.render(<DurationDistribution groups={[{label:"0–1分钟", value:0}]}/>));
   expect(host.querySelector(".recharts-pie-sector")).toBeNull();
   expect(host.querySelector("button")?.disabled).toBe(true);
+  expect(host.querySelector(".board-donut-percent")?.textContent).toBe("—");
   expect(host.textContent).toContain("暂无符合条件的用户");
+});
+
+test("a small nonzero bucket remains distinguishable from zero in the legend", async () => {
+  await act(async () => root.render(<DurationDistribution groups={[
+    {label:"0–1分钟",value:9999}, {label:"1–5分钟",value:1},
+  ]}/>));
+  expect(host.querySelectorAll(".board-donut-percent")[1].textContent).toBe("<0.1%");
 });

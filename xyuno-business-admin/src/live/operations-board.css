@@ -228,14 +228,17 @@ main:has(.xb-board) {
 .board-donut {
   flex: 1;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-around;
-  gap: 12px;
+  justify-content: center;
+  gap: 12px 16px;
+  padding: 8px 0;
 }
-.board-donut > div {
+.board-donut-chart {
   position: relative;
-  width: 46%;
-  height: 155px;
+  flex: 0 0 168px;
+  width: 168px;
+  height: 168px;
 }
 .board-donut strong {
   position: absolute;
@@ -245,8 +248,9 @@ main:has(.xb-board) {
   justify-items: center;
   pointer-events: none;
   font-size: 23px;
+  font-variant-numeric: tabular-nums;
 }
-.board-donut[data-empty="true"] > div::before {
+.board-donut[data-empty="true"] .board-donut-chart::before {
   content: "";
   position: absolute;
   width: min(80%, 120px);
@@ -258,21 +262,33 @@ main:has(.xb-board) {
   border-radius: 50%;
 }
 .board-donut ul {
+  flex: 1 1 180px;
+  min-width: 0;
   display: grid;
-  gap: 7px;
+  gap: 4px;
   font-size: 12px;
 }
 .board-donut li button {
   width: 100%;
-  padding: 3px 6px;
-  border-radius: 4px;
-  display: flex;
+  min-height: 32px;
+  padding: 6px;
+  border-radius: 6px;
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) max-content 46px;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  text-align: left;
 }
+.board-donut-label { overflow-wrap: anywhere; }
 .board-donut li b {
-  margin-left: auto;
-  padding-left: 10px;
+  font-weight: 600;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.board-donut-percent {
+  color: var(--muted-foreground);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 .board-donut li i {
   width: 10px;
