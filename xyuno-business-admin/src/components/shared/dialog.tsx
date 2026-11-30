@@ -3,11 +3,11 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { Button } from "../ui/button";
 import { useCloseGuard, type CloseConfirmationCopy } from "./use-close-guard";
 
-export function GuardedDialog({ title, description, children, onClose, dirty = false, busy = false, wide = false, footer, completed, closeConfirmation, initialFocus, scrollBody = false }: {
+export function GuardedDialog({ title, description, children, onClose, dirty = false, busy = false, wide = false, footer, completed, closeConfirmation, initialFocus, scrollBody = false, showCloseButton = true }: {
   title: string; description?: string; children: ReactNode; onClose: () => void;
   closeConfirmation?: CloseConfirmationCopy;
   dirty?: boolean; busy?: boolean; wide?: boolean; footer?: ReactNode; completed?: RefObject<boolean>;
-  initialFocus?: "title"; scrollBody?: boolean;
+  initialFocus?: "title"; scrollBody?: boolean; showCloseButton?: boolean;
 }) {
   const titleRef = useRef<HTMLHeadingElement>(null);
   const { requestClose, contentProps, confirmation } = useCloseGuard(onClose, dirty, busy, undefined, completed, closeConfirmation);
@@ -25,10 +25,10 @@ export function GuardedDialog({ title, description, children, onClose, dirty = f
         <DialogDescription className={description ? "" : "sr-only"}>{description || title}</DialogDescription>
       </DialogHeader>
       {scrollBody ? <div className="grid min-h-0 gap-4 overflow-y-auto p-1 -m-1">{children}</div> : children}
-      <DialogFooter className="shrink-0">
-        <Button variant="outline" disabled={busy} onClick={requestClose}>取消</Button>
+      {(showCloseButton || footer) && <DialogFooter className="shrink-0">
+        {showCloseButton && <Button variant="outline" disabled={busy} onClick={requestClose}>取消</Button>}
         {footer}
-      </DialogFooter>
+      </DialogFooter>}
       {confirmation}
     </DialogContent>
   </Dialog>;

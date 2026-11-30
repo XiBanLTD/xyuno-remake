@@ -71,6 +71,7 @@ export function ClientsManager({ client, actor, app = "service", renderToolbar, 
   const [modelEdit,setModelEdit] = useState<ModelConnection>();
   const [category,setCategory] = useState("");
   const [guide,setGuide] = useState(false);
+  const [maintenance,setMaintenance] = useState(false);
   const [step,setStep] = useState<OnboardingStep>("configuration");
   const [pageSize, setPageSize] = useState(10);
   const query = new URLSearchParams({page:String(page),page_size:String(pageSize),q:search,status});
@@ -150,8 +151,7 @@ export function ClientsManager({ client, actor, app = "service", renderToolbar, 
       if (result.readiness_error) notify(operation,result.readiness_error); else recovered(operation);
       if (result.id || request.clientId) {
         if (request.kind === "create" || request.kind === "certificate" || request.kind === "generate") setStep("certificates");
-        if (request.kind === "diagnostic" && (!view || view.kind === "create" || view.id !== result.id)) setStep(firstIncompleteStep(result));
-        setView({kind:request.kind === "create" ? "certificate" : "detail",id:result.id || request.clientId!});
+        if (request.kind !== "diagnostic") setView({kind:request.kind === "create" ? "certificate" : "detail",id:result.id || request.clientId!});
         if (request.kind === "generate" && result.certificate_delivery?.download_available) await downloadGenerated(result.id,result.certificate_delivery);
       } else setView(undefined);
     } catch (reason) {
@@ -171,6 +171,7 @@ export function ClientsManager({ client, actor, app = "service", renderToolbar, 
   function open(next: View) {
     if (pending || lock.current) return;
     if (next.kind === "detail") {
+      setMaintenance(false);
       const record = list.data?.items.find(item => item.id === next.id);
       if (record) setStep(firstIncompleteStep(record));
     }
@@ -231,6 +232,7 @@ export function ClientsManager({ client, actor, app = "service", renderToolbar, 
   const diagnosingClient = diagnosing ? list.data?.items.find(item => item.id === diagnosing) : undefined;
   const diagnosingBusy = !!diagnosing && pending?.kind === "diagnostic" && pending.clientId === diagnosing;
   const completion = current ? clientStepCompletion(current) : {configuration:false,certificates:false,installation:false,verification:false};
+  const enabled = !!current && (current.status === "converged" || ["business-to-client","client-to-business"].every(direction => current.links.some(link => link.direction === direction && link.status === "converged")));
   const stepIndex = onboardingOrder.indexOf(step);
   const unsettled = !!current && ["testing","activating","unknown"].includes(current.status);
   const close = () => {
@@ -254,42 +256,42 @@ export function ClientsManager({ client, actor, app = "service", renderToolbar, 
     {view?.kind === "create" && <ClientEditor selectCategory onModel={modelClient ? ()=>{setView(undefined);setModelCreate(true);} : undefined} busy={busy || !!pending} feedback={feedback} onClose={close} onSave={body => send("create",clientsRoot,body)}/>}
     {view?.kind === "edit" && current && <ClientEditor key={current.id} initial={current} busy={busy || !!pending} feedback={feedback} onClose={close} onSave={body => send("update",clientsRoot+"/"+current.id,body,current.id)}/>}
     {view?.kind === "certificate" && current && <ClientCertificate key={current.id} address={current.address} capabilities={capabilities.data} busy={busy || !!pending} feedback={feedback} onClose={close} completed={completion} delivery={current.certificate_delivery} generation={current.certificate_generation} onGenerate={() => send("generate",clientsRoot+"/"+current.id+"/certificates/generate",{},current.id)} onDownloadGenerated={() => {if (current.certificate_delivery) void downloadGenerated(current.id,current.certificate_delivery);}} onDownloadCsr={() => void downloadBundle("csr")} onUpload={body => send("certificate",clientsRoot+"/"+current.id+"/certificates",body,current.id)}/>}
-    {view?.kind === "detail" && current && <GuardedDialog wide title={current.address+":"+current.port+" 接入配置"} busy={busy || !!pending} onClose={() => setView(undefined)} initialFocus="title"><section className="grid gap-5" aria-label="Client 服务配置">
-      <header className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-sm text-muted-foreground">{stateLabel(current.status)} · {time(current.updated_at)}</p></div><div className="flex gap-2">{step === "configuration" && <Button disabled={busy || !!pending || unsettled} onClick={() => open({kind:"edit",id:current.id})}>编辑服务配置</Button>}</div></header>
-      <OnboardingSteps current={step} completed={completion}/>
-      <ClientStepHelp key={step} step={step}/>
+    {view?.kind === "detail" && current && <GuardedDialog wide title={current.address+":"+current.port+" 接入配置"} busy={busy || !!pending} showCloseButton={!enabled} onClose={() => setView(undefined)} initialFocus="title"><section className="grid gap-5" aria-label="Client 服务配置">
+      <header className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-sm text-muted-foreground">{stateLabel(current.status)} · {time(current.updated_at)}</p></div><div className="flex gap-2">{enabled && <Button variant="outline" disabled={busy || !!pending} onClick={() => setMaintenance(value => !value)}>{maintenance ? "收起维护配置" : "维护接入配置"}</Button>}{(enabled ? maintenance : step === "configuration") && <Button disabled={busy || !!pending || unsettled} onClick={() => open({kind:"edit",id:current.id})}>编辑服务配置</Button>}</div></header>
+      {enabled && !maintenance && !completion.installation && <p role="status" className="text-sm">双向配置已启用；{current.installation?.reason || "当前控制节点联机待确认。"}可在维护接入配置中检查联机并下载安装文件。</p>}
+      {!enabled && <><OnboardingSteps current={step} completed={completion}/><ClientStepHelp key={step} step={step}/></>}
       {unsettled && <section className="grid gap-2" aria-label="原操作核实"><p className="text-sm">通信操作尚未完成，请核实原操作。</p><div className="flex gap-2"><Button variant="outline" disabled={busy || !!pending} onClick={() => send("reconcile",clientsRoot+"/"+current.id+"/reconcile",{},current.id)}>核实结果</Button><Button variant="outline" disabled={busy || !!pending || !current.links.length || current.status !== "unknown"} onClick={() => send("resume",clientsRoot+"/"+current.id+"/resume",{},current.id)}>继续原操作</Button></div></section>}
-      {step === "configuration" && <>
+      {(enabled ? maintenance : step === "configuration") && <>
         <section className="grid gap-3" aria-label="已保存服务配置"><h3 className="font-medium">服务配置</h3><Table headers={["地址","服务端口","TLS 服务名称","连接超时","响应空闲超时"]} rows={[[current.address,current.port,current.servername,`${current.connect_timeout_ms / 1000} 秒`,`${current.request_timeout_ms / 1000} 秒`]]} empty=""/></section>
         {current.description && <p className="text-sm">{current.description}</p>}
-        <div className="flex flex-wrap gap-2"><Button disabled={busy || !!pending || !capabilities.data?.diagnostics} onClick={() => send("diagnostic",clientsRoot+"/"+current.id+"/diagnostics",{},current.id)}>检测连通性</Button></div>
-        <ClientDiagnostics diagnostic={latest(current.diagnostics)} checking={pending?.kind === "diagnostic" && pending.clientId === current.id}/>
+        {!enabled && <><div className="flex flex-wrap gap-2"><Button disabled={busy || !!pending || !capabilities.data?.diagnostics} onClick={() => send("diagnostic",clientsRoot+"/"+current.id+"/diagnostics",{},current.id)}>检测连通性</Button></div>
+        <ClientDiagnostics diagnostic={latest(current.diagnostics)} checking={pending?.kind === "diagnostic" && pending.clientId === current.id}/></>}
       </>}
-      {step === "certificates" && <>
+      {(enabled ? maintenance : step === "certificates") && <>
         <h3 className="font-medium">证书准备</h3>
         <div className="flex flex-wrap gap-2"><Button disabled={busy || !!pending || unsettled} onClick={() => open({kind:"certificate",id:current.id})}>生成或上传证书</Button>{certificateDeliveryState(current.certificate_delivery).downloadable && <Button variant="outline" disabled={busy || !!pending} onClick={() => void downloadGenerated(current.id,current.certificate_delivery!)}>下载部署包</Button>}</div>
       {current.certificate_delivery && <p className="text-sm text-muted-foreground">{certificateDeliveryState(current.certificate_delivery).downloadable ? "部署包可下载至 "+time(current.certificate_delivery.expires_at) : certificateDeliveryState(current.certificate_delivery).reason}</p>}
       <section aria-label="认证状态" className="grid gap-2"><h3 className="font-medium">认证状态</h3><p className="text-sm">{current.authentication.message}</p></section>
       <section className="grid gap-3" aria-label="Client 证书"><h3 className="font-medium">证书</h3><Table headers={["用途","状态","有效期至","下载"]} rows={current.certificates.map(cert => [cert.purpose === "control" ? "控制证书" : "数据证书",cert.error || (cert.status === "complete" ? certificateStatus(cert.certificate) : stateLabel(cert.status)),time(cert.certificate?.not_after),<div className="flex flex-wrap gap-1">{([['certificate','证书'],['chain','证书链'],['ca','CA证书']] as const).map(([file,title]) => <Button key={file} size="sm" variant="link" disabled={busy || cert.status !== "complete"} onClick={() => void download(cert,file)}>{title}</Button>)}</div>])} empty="尚未配置证书"/></section>
       </>}
-      {step === "installation" && <section className="grid gap-3" aria-label="安装配置">
+      {(enabled ? maintenance : step === "installation") && <section className="grid gap-3" aria-label="安装配置">
         <h3 className="font-medium">安装联机</h3>
         <p className="text-sm text-muted-foreground">{current.data_certificate_id && current.control_certificate_id ? "下载配置和脚本，在 Client 本机安装。" : "先完成业务通信与节点管理两份证书，才能生成安装配置。"}</p>
         {current.certificate_delivery && <section className="grid gap-2 rounded-md border p-3" aria-label="证书部署包"><div className="flex flex-wrap items-center justify-between gap-2"><span className="text-sm font-medium">证书与私钥部署包</span><Button disabled={busy || !!pending || !certificateDeliveryState(current.certificate_delivery).downloadable} onClick={() => void downloadGenerated(current.id,current.certificate_delivery!)}>下载部署包</Button></div><p className="text-sm text-muted-foreground">{certificateDeliveryState(current.certificate_delivery).downloadable ? "有效期至 "+time(current.certificate_delivery.expires_at) : certificateDeliveryState(current.certificate_delivery).reason}</p></section>}
         {current.status === "converged" && !completion.installation && <p className="text-sm">双向最近已确认生效，当前控制节点联机待确认。</p>}
         <p role="status" className="text-sm">{current.installation?.reason || "尚未确认当前控制节点联机。"}</p>
-        <p className="text-sm text-muted-foreground">观察时间：{time(current.installation?.observed_at)}。数据证书、监听和服务凭据在下一步验证。</p>
+        <p className="text-sm text-muted-foreground">观察时间：{time(current.installation?.observed_at)}。{enabled ? "数据证书、监听和服务凭据可通过连通性检测核对。" : "数据证书、监听和服务凭据在下一步验证。"}</p>
         <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy || !!pending} onClick={refresh}>检查控制节点联机</Button><Button variant="outline" disabled={busy || !!pending || !current.data_certificate_id || !current.control_certificate_id} onClick={() => void downloadBundle("installer")}>下载安装脚本</Button><Button variant="outline" disabled={busy || !!pending || !current.data_certificate_id || !current.control_certificate_id} onClick={() => void downloadBundle()}>下载接入配置</Button></div>
       </section>}
-      {step === "verification" && <>
-        <h3 className="font-medium">测试与启用</h3>
+      {(enabled ? !maintenance : step === "verification") && <>
+        <h3 className="font-medium">{enabled ? "连通性检测" : "测试与启用"}</h3>
         {!current.data_certificate_id || !current.control_certificate_id ? <p className="text-sm text-muted-foreground">完成两份证书并在 Client 本机安装配置后，测试实际节点通信。</p> : null}
-        <div className="flex flex-wrap gap-2"><Button disabled={busy || !!pending || !capabilities.data?.diagnostics} onClick={() => send("diagnostic",clientsRoot+"/"+current.id+"/diagnostics",{},current.id)}>重新检测</Button><Button disabled={busy || !!pending || unsettled || !current.data_certificate_id || !current.control_certificate_id} onClick={() => send("test",clientsRoot+"/"+current.id+"/tests",{},current.id)}>测试通信</Button><Button variant="outline" disabled={busy || !!pending || current.status !== "tested"} onClick={() => send("activate",clientsRoot+"/"+current.id+"/activations",{},current.id)}>启用</Button></div>
-        <ClientDiagnostics diagnostic={latest(current.diagnostics)} checking={pending?.kind === "diagnostic" && pending.clientId === current.id}/>
+        <div className="flex flex-wrap gap-2">{enabled ? <Button disabled={busy || !!pending || !capabilities.data?.diagnostics} onClick={() => send("diagnostic",clientsRoot+"/"+current.id+"/diagnostics",{},current.id)}>重新检测</Button> : <><Button disabled={busy || !!pending || unsettled || !current.data_certificate_id || !current.control_certificate_id} onClick={() => send("test",clientsRoot+"/"+current.id+"/tests",{},current.id)}>测试通信</Button><Button variant="outline" disabled={busy || !!pending || current.status !== "tested"} onClick={() => send("activate",clientsRoot+"/"+current.id+"/activations",{},current.id)}>启用</Button></>}</div>
+        {enabled && <ClientDiagnostics diagnostic={latest(current.diagnostics)} checking={pending?.kind === "diagnostic" && pending.clientId === current.id}/>}
       <section className="grid gap-3" aria-label="执行记录"><h3 className="font-medium">执行记录</h3><Table headers={["时间","操作","配置版本","操作编号"]} rows={current.runs.map(run => [time(run.created_at),({test:"通信测试",activate:"启用配置",reconcile:"核实结果",resume:"继续原操作",restore:"恢复配置"} as Record<string,string>)[run.kind] ?? run.kind,run.children.map(child => child.revision == null ? "—" : "v"+child.revision).join(" / "),run.id])} empty="尚无测试或启用记录"/></section>
       </>}
       {current.links.length > 0 && <section className="grid gap-3" aria-label="通信状态"><h3 className="font-medium">通信状态</h3><Table headers={["链路","状态","期望版本","已确认版本"]} rows={current.links.map(link => [link.direction === "business-to-client" ? "下发" : "回传",stateLabel(link.status),link.desired_revision == null ? "—" : "v"+link.desired_revision,link.last_converged_revision == null ? "—" : "v"+link.last_converged_revision])} empty="尚未测试和启用"/></section>}
-      <div className="flex items-center justify-between gap-3 border-t pt-4"><Button variant="outline" disabled={busy || !!pending || stepIndex === 0} onClick={() => setStep(onboardingOrder[stepIndex-1])}>上一步</Button>{stepIndex < onboardingOrder.length-1 && <Button disabled={busy || !!pending || !completion[step]} onClick={() => {if (completion[step]) setStep(onboardingOrder[stepIndex+1]);}}>下一步</Button>}</div>
+      {!enabled && <div className="flex items-center justify-between gap-3 border-t pt-4"><Button variant="outline" disabled={busy || !!pending || stepIndex === 0} onClick={() => setStep(onboardingOrder[stepIndex-1])}>上一步</Button>{stepIndex < onboardingOrder.length-1 && <Button disabled={busy || !!pending || !completion[step]} onClick={() => {if (completion[step]) setStep(onboardingOrder[stepIndex+1]);}}>下一步</Button>}</div>}
       {feedback}
     </section></GuardedDialog>}
     {view && view.kind !== "create" && !current && <GuardedDialog title="读取 Client" busy={busy || !!pending} onClose={close}>{detail.error ? <div className="grid justify-items-start gap-3 text-sm">Client 配置暂时无法加载<Button variant="outline" onClick={refresh}>重试</Button></div> : <DeferredLoading>正在读取服务…</DeferredLoading>}{feedback}</GuardedDialog>}
@@ -302,8 +304,9 @@ export function ClientsManager({ client, actor, app = "service", renderToolbar, 
         <ClientDiagnostics diagnostic={latest(diagnosingClient.diagnostics)} checking={diagnosingBusy}/>
         <div className="flex justify-end gap-2"><Button variant="outline" disabled={diagnosingBusy || busy}
           onClick={() => send("diagnostic",clientsRoot+"/"+diagnosingClient.id+"/diagnostics",{},diagnosingClient.id)}>重新检测</Button></div>
+        {feedback}
       </div>
     </GuardedDialog>}
-    {!view && pending && <GuardedDialog title="核实原请求" busy onClose={() => {}}>{feedback}</GuardedDialog>}
+    {!view && pending && !diagnosingClient && <GuardedDialog title="核实原请求" busy onClose={() => {}}>{feedback}</GuardedDialog>}
   </>;
 }

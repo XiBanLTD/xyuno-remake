@@ -13,6 +13,7 @@ export type DialogProps = {
   description?: string
   children: ReactNode
   footer?: ReactNode
+  showCloseButton?: boolean
   closeLabel?: string
   themeClassName?: string
   wide?: boolean
@@ -23,7 +24,7 @@ export type DialogProps = {
 }
 
 export function Dialog({
-  open = true, onClose, title, description, children, footer, closeLabel = '取消',
+  open = true, onClose, title, description, children, footer, closeLabel = '取消', showCloseButton = true,
   themeClassName, wide = false, dirty = false, busy = false, initialFocus, scrollBody = false,
 }: DialogProps) {
   const titleRef = useRef<HTMLHeadingElement>(null)
@@ -48,10 +49,10 @@ export function Dialog({
           <DialogDescription className={description ? undefined : 'sr-only'}>{description || title}</DialogDescription>
         </DialogHeader>
         {scrollBody ? <div className="grid min-h-0 gap-4 overflow-y-auto p-1 -m-1">{children}</div> : children}
-        <DialogFooter className="shrink-0">
-          <Button type="button" variant="outline" disabled={busy} onClick={requestClose}>{closeLabel}</Button>
+        {(showCloseButton || footer) && <DialogFooter className="shrink-0">
+          {showCloseButton && <Button type="button" variant="outline" disabled={busy} onClick={requestClose}>{closeLabel}</Button>}
           {footer}
-        </DialogFooter>
+        </DialogFooter>}
         {confirmation}
       </DialogContent>
     </DialogRoot>
