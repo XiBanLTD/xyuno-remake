@@ -34,7 +34,7 @@
 .session-recovery-orbit { position: absolute; inset: 0; border: 1px solid color-mix(in srgb, var(--primary) 15%, var(--border)); border-radius: 50%; }
 .session-recovery-orbit::after { content: ""; position: absolute; inset: -1px; border: 2px solid transparent; border-top-color: color-mix(in srgb, var(--primary) 60%, transparent); border-right-color: color-mix(in srgb, var(--primary) 20%, transparent); border-radius: inherit; }
 .session-recovery-symbol { display: grid; width: 5.25rem; height: 5.25rem; place-items: center; border: 1px solid color-mix(in srgb, var(--primary) 16%, var(--border)); border-radius: 1.6rem; color: var(--primary); background: var(--card); box-shadow: 0 8px 32px color-mix(in srgb, var(--primary) 6%, transparent); }
-.session-recovery-symbol svg { width: 2.25rem !important; height: 2.25rem !important; }
+.session-recovery-symbol svg { width: 2.25rem !important; height: 2.25rem !important; transform-origin: center; }
 .session-recovery-indicator { position: absolute; right: .5rem; bottom: .9rem; width: .85rem; height: .85rem; border: 3px solid var(--background); border-radius: 50%; background: var(--muted-foreground); }
 .session-recovery-eyebrow { margin-bottom: .85rem; color: var(--muted-foreground); font-size: .75rem; letter-spacing: .16em; }
 .session-recovery-content h1 { font-size: clamp(1.5rem, 3vw, 1.875rem); font-weight: 600; line-height: 1.4; letter-spacing: -.025em; }
@@ -47,15 +47,16 @@
 .session-recovery-footer { padding: 1.25rem; text-align: center; color: var(--muted-foreground); font-size: .6875rem; letter-spacing: .04em; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .session-recovery-orbit { animation: session-recovery-spin 8s linear infinite; }
-  .session-recovery-symbol { animation: session-recovery-breathe 3.2s ease-in-out infinite; }
+  .session-recovery-orbit { animation: session-recovery-spin 5s linear infinite; }
+  .session-recovery-symbol { animation: session-recovery-breathe 2.6s ease-in-out infinite; }
+  .session-recovery-symbol svg { animation: session-recovery-spin 4s linear infinite reverse; }
   .session-recovery-anchor[data-busy="true"] .session-recovery-orbit { animation-duration: 1.8s; }
+  .session-recovery-anchor[data-busy="true"] .session-recovery-symbol { animation-duration: 1.4s; }
+  .session-recovery-anchor[data-busy="true"] .session-recovery-symbol svg { animation-duration: 1.6s; }
   .session-recovery-retry-icon[data-busy="true"] { animation: session-recovery-spin 1.4s linear infinite; }
-  .session-recovery-anchor[data-busy="true"] .session-recovery-indicator { animation: session-recovery-pulse 1.8s ease-in-out infinite; }
 }
 @keyframes session-recovery-spin { to { transform: rotate(360deg); } }
-@keyframes session-recovery-breathe { 50% { transform: scale(.96); } }
-@keyframes session-recovery-pulse { 50% { opacity: .35; } }
+@keyframes session-recovery-breathe { 50% { transform: scale(.84); } }
 
 @media (max-width: 35rem) {
   .session-recovery-header { padding: 1rem; }
