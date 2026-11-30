@@ -89,8 +89,8 @@ it('notifies a failed list once and never presents it as an empty Client collect
   await act(async()=>react.render(<Manager actor="test-admin" client={new AdminClient('/api','test')}/>));
   expect(host.textContent).toContain('服务列表暂时无法加载');expect(host.textContent).not.toContain('尚未添加服务');
   expect(host.querySelector('[role="alert"]')).toBeNull();await click('重试');await click('重试');
-  expect(toastErrors.mock.calls.filter(([operation])=>operation==='读取 Client 列表失败')).toHaveLength(1);
-  expect(toastErrors).toHaveBeenCalledWith('读取 Client 列表失败',expect.objectContaining({description:'找不到指定记录。'}));
+  expect(toastErrors.mock.calls.filter(([operation])=>operation==='读取服务配置失败')).toHaveLength(1);
+  expect(toastErrors).toHaveBeenCalledWith('读取服务配置失败',expect.objectContaining({description:'找不到指定记录。'}));
 });
 it('deduplicates the same detail error across automatic polls',async()=>{
   let missing=false;vi.useFakeTimers();

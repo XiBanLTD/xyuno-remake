@@ -102,13 +102,11 @@ export function ClientsManager({ client, actor, app = "service", renderToolbar, 
   const selected = view && view.kind !== "create" ? view.id : undefined;
   const detail = useRead<ManagedClient>(client,selected ? clientsRoot + "/" + encodeURIComponent(selected) : null,tick);
   useEffect(() => {
-    if (list.error) notify("读取 Client 列表",list.error,"list");
-    else if (list.data && !list.busy) recovered("list");
-  },[list.error,list.data,list.busy,notify,recovered]);
-  useEffect(() => {
-    if (capabilities.error) notify("读取接入能力",capabilities.error,"capabilities");
-    else if (capabilities.data && !capabilities.busy) recovered("capabilities");
-  },[capabilities.error,capabilities.data,capabilities.busy,notify,recovered]);
+    if (loading || capabilities.busy) return;
+    const errors = [...new Set([list.error,models.error,capabilities.error].filter(Boolean))];
+    if (errors.length) notify("读取服务配置",errors.join("；"),"services");
+    else recovered("services");
+  },[loading,capabilities.busy,list.error,models.error,capabilities.error,notify,recovered]);
   useEffect(() => {
     if (!selected) return;
     const scope = "detail:"+selected;
@@ -248,7 +246,6 @@ export function ClientsManager({ client, actor, app = "service", renderToolbar, 
     <ListPage title="服务间通信" label="服务列表" description={app === "service" && modelClient ? "统一管理 Client 与 Model；列表按 Client、Model 顺序展示。" : undefined} actions={app === "service" ? actions : undefined}
       filters={renderToolbar ? renderToolbar(toolbar) : <div className={app === "business" ? "flex min-w-0 flex-wrap items-center gap-2" : "flex flex-wrap gap-2"}>{tools}<div className={app === "business" ? "ms-auto flex flex-wrap items-center justify-end gap-2" : "contents"}>{listActions}<Button variant="outline" disabled={loading} onClick={refresh}>刷新</Button>{columns.editor}</div></div>}
       pagination={complete && !readError && <Pager page={page} total={total} size={pageSize} loading={loading} onSize={size => {setPageSize(size);setPage(1);}} onPage={setPage}/>}>
-      {modelClient && readError && <p role="alert" className="text-sm text-destructive">服务列表尚未完整读取：{readError} 请刷新后再核对总数。</p>}
       <DataTable tableLabel="服务列表" columns={columns.visibleColumns} sizing={columns.sizing} rows={serviceRows} rowKey={row => row.id} rowOffset={(page-1)*pageSize}
         loading={!complete && loading ? <div className="p-10"><DeferredLoading>正在读取服务…</DeferredLoading></div> : undefined}
         empty={<div className="grid justify-items-center gap-3 p-10 text-center text-sm text-muted-foreground">{readError ? <>服务列表暂时无法加载<Button variant="outline" onClick={refresh}>重试</Button></> : search || status || category ? "没有匹配的服务" : "尚未添加服务"}</div>}/>
