@@ -1,0 +1,7 @@
+# Only source and dependency manifests enter the build context.
+**
+!Dockerfile
+!.dockerignore
+!go.mod
+!go.sum
+!main.go
