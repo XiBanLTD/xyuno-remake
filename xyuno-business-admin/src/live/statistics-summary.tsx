@@ -53,14 +53,17 @@ const overviewMetrics = "grid grid-cols-1 gap-px bg-border min-[370px]:grid-cols
 
 export function ModelMetrics({data, dashboard = false, overview = false}: {data: Row; dashboard?: boolean; overview?: boolean}) {
   const model = object(data.model);
+  const auditMetrics: [string, string, boolean?][] = [
+    ["完整记录用户人均 Token",numberText(model.tokens_per_known_user) + (model.known_user_count == null ? "" : "（" + numberText(model.known_user_count) + " 人）")],
+    ["记录冲突请求",numberText(model.conflict_count),Number(model.conflict_count) > 0],
+    ["待补用量",numberText(model.pending_usage_count),Number(model.pending_usage_count) > 0],
+    ["结果待核对",numberText(model.pending_reconcile_count),Number(model.pending_reconcile_count) > 0],
+    ["处理中（已预留）",numberText(model.reserved_count)],["账本实扣（积分）",credits(model.charged_microcredits)],
+    ["期间最早请求",display(model.first_request_at,"created_at")],["最近用量更新",display(model.updated_at,"updated_at")],
+  ];
   const audit = (
-      <dl className="grid gap-1 rounded-lg bg-muted/60 p-3 text-muted-foreground sm:grid-cols-2">
-        {[
-          ["完整记录用户人均 Token",numberText(model.tokens_per_known_user) + (model.known_user_count == null ? "" : "（" + numberText(model.known_user_count) + " 人）")],["记录冲突请求",numberText(model.conflict_count)],
-          ["待补用量",numberText(model.pending_usage_count)],["结果待核对",numberText(model.pending_reconcile_count)],
-          ["处理中（已预留）",numberText(model.reserved_count)],["账本实扣（积分）",credits(model.charged_microcredits)],
-          ["期间最早请求",display(model.first_request_at,"created_at")],["最近用量更新",display(model.updated_at,"updated_at")],
-        ].map(([key,value])=><div key={key} className="flex justify-between gap-2 py-0.5 sm:pe-3"><dt><MetricLabel label={key} /></dt><dd className="text-foreground tabular-nums">{value}</dd></div>)}
+      <dl className="grid gap-1 text-muted-foreground sm:grid-cols-2">
+        {auditMetrics.map(([key,value,attention])=><div key={key} className="flex justify-between gap-2 py-0.5 sm:pe-3"><dt><MetricLabel label={key} /></dt><dd className={(attention ? "font-semibold text-warning" : "text-foreground") + " tabular-nums"}>{value}</dd></div>)}
       </dl>
   );
   return <section className={overview ? overviewPanel : "grid gap-3"} aria-label="期间模型用量">
@@ -95,10 +98,8 @@ export function ModelMetrics({data, dashboard = false, overview = false}: {data:
         <span className="font-medium text-foreground"><MetricLabel label="Token 记录覆盖率" /> {percent(model.coverage_pct)}</span>
         <span><MetricLabel label="完整" /> {numberText(model.complete_count)} 次 · <MetricLabel label="部分" /> {numberText(model.partial_count)} 次 · <MetricLabel label="缺失" /> {numberText(model.missing_count)} 次</span>
       </p>
-      {overview ? <details>
-        <summary className="w-fit cursor-pointer font-medium text-foreground">用量核对</summary>
-        <div className="mt-2">{audit}</div>
-      </details> : <><h3 className="font-medium text-foreground">用量核对</h3>{audit}</>}
+      <h3 className="font-medium text-foreground">用量核对</h3>
+      {audit}
     </div>
   </section>;
 }
