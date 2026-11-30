@@ -68,8 +68,11 @@ import { startDashboardRefresh } from './dashboard-refresh.js';
 import { recordUsage } from './product-dashboard.js';
 import type { RuntimeRole } from './role.js';
 import { WorkerLease } from './worker-lease.js';
+import { ClientReportingRuntime } from './client-reporting.js';
 export interface BusinessApiOptions {
     caseArchivePeer?:CasePeer;
+    workerMode?: 'full' | 'ingest-only';
+    clientIngestEnabled?: boolean;
     role?: RuntimeRole;
     postgres: string | PoolConfig;
     schema?: string;
@@ -85,7 +88,8 @@ export interface BusinessApiOptions {
     emailAuth?: Parameters<typeof createEmail>[2] | null;
     browserSession?: Parameters<typeof createBrowserSessions>[3];
 }
-export function createBusinessApi({ postgres, schema = 'webapp2', upstream, credentialFile, inference, readLegacy, legacyAbsent = false, assetStorage, management, adminAuthOrigin = management, registrationAppId, emailAuth, browserSession, caseArchivePeer, role = 'legacy', }: BusinessApiOptions) {
+export function createBusinessApi({ postgres, schema = 'webapp2', upstream, credentialFile, inference, readLegacy, legacyAbsent = false, assetStorage, management, adminAuthOrigin = management, registrationAppId, emailAuth, browserSession, caseArchivePeer, workerMode = 'full', clientIngestEnabled = true, role = 'legacy', }: BusinessApiOptions) {
+    if (role === 'worker' && workerMode === 'ingest-only' && clientIngestEnabled && !caseArchivePeer) throw new Error('ingest-only worker requires a Business peer');
     const maxRunning = Number(process.env.XINYUZHOU_JOB_CONCURRENCY || 16);
     if (!Number.isSafeInteger(maxRunning) || maxRunning < 1 || maxRunning > 100)
         throw new Error('Job execution concurrency must be between 1 and 100');
@@ -141,6 +145,8 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
         maxRunning,
     });
     const archive = role === 'client' ? new ClientCaseDelivery(db,caseArchivePeer) : undefined;
+    const reporting = role === 'worker' && clientIngestEnabled && caseArchivePeer ? new ClientReportingRuntime(db, caseArchivePeer) : undefined;
+
     let readiness = 'starting';
     let stopDashboardRefresh: (() => Promise<void>) | undefined;
     let assetTimer: NodeJS.Timeout | undefined, likeTimer: NodeJS.Timeout | undefined;
@@ -148,6 +154,7 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
     let closing: Promise<void> | undefined;
     const workerLease = role === 'worker' ? new WorkerLease(postgres, schema, () => {
         readiness = 'failed';
+        reporting?.stop();
         jobs.executionEnabled = false;
         jobs.stopped = true;
         clearInterval(assetTimer);
@@ -180,6 +187,7 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
         if (workerLease) {
             await workerLease.acquire();
             if (readiness === 'closing' || !workerLease.held) return;
+            if (workerMode === 'full') {
             jobs.executionEnabled = true;
             product.startBackground();
             likeTimer = setInterval(() => {
@@ -187,8 +195,9 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
                 likeSweep = product.flushLikeNotifications().catch(() => { }).finally(() => { likeSweep = undefined; });
             }, 1500);
             likeTimer.unref();
+            }
         }
-        if (role === 'legacy' || role === 'worker') {
+        if (role === 'legacy' || role === 'worker' && workerMode === 'full') {
         stopDashboardRefresh = startDashboardRefresh(db);
         jobs.start();
         assetTimer = setInterval(() => {
@@ -206,6 +215,7 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
         assetTimer.unref();
         }
         await archive?.start();
+        reporting?.start();
         if (readiness === 'starting')
             readiness = 'ready';
     })();
@@ -304,6 +314,7 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
     function close(): Promise<void> {
         if (closing) return closing;
         readiness = 'closing';
+        reporting?.stop();
         jobs.executionEnabled = false;
         jobs.stopped = true;
         clearInterval(assetTimer);
@@ -318,6 +329,7 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
             const release = async (operation: () => Promise<unknown>) => {
                 try { await operation(); } catch (error) { failures.push(error); }
             };
+            await release(async () => reporting?.close());
             await release(async () => archive?.close());
             await release(() => jobs.close());
             await release(() => product.events.close());
@@ -339,7 +351,7 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
         billing,
         ready,
         health: async () => readiness === 'ready' &&
-            (!(role === 'legacy' || role === 'worker') || (!jobs.stopped && !!jobs.timer && (!workerLease || workerLease.held))) &&
+            (!(role === 'legacy' || role === 'worker' && workerMode === 'full') || (!jobs.stopped && !!jobs.timer && (!workerLease || workerLease.held))) &&
             await db.ping() && readiness === 'ready',
         route, dispatchAdmin,
         upgrade: sockets.upgrade,

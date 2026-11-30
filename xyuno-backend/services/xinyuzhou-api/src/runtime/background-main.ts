@@ -1,11 +1,22 @@
+import { readFileSync } from 'node:fs';
 import { createBusinessApi } from './application.js';
 import { serviceConfig } from './config.js';
 import { assetStorageFromConfig } from './asset-storage.js';
 
 export async function backgroundMain(role: 'worker' | 'migration') {
     const config = serviceConfig(process.env.CLIENT_DATABASE_URL ? {...process.env, WEBAPP2_DATABASE_URL:process.env.CLIENT_DATABASE_URL} : process.env);
+    const mode = process.env.CLIENT_WORKER_MODE || 'full';
+    if (mode !== 'full' && mode !== 'ingest-only') throw new Error('CLIENT_WORKER_MODE must be full or ingest-only');
+    const origin = role === 'worker' ? process.env.CASE_ARCHIVE_BUSINESS_ORIGIN : undefined;
+    const file = role === 'worker' ? process.env.CASE_ARCHIVE_TOKEN_FILE : undefined;
+    if (Boolean(origin) !== Boolean(file)) throw new Error('Incomplete Client reporting peer configuration');
+    const token = file ? readFileSync(file, 'utf8').trim() : undefined;
+    if (file && (!token || Buffer.byteLength(token) < 32)) throw new Error('Invalid Client reporting token');
+    const enabled = process.env.CLIENT_INGEST_ENABLED;
+    if (enabled !== undefined && enabled !== '0' && enabled !== '1') throw new Error('CLIENT_INGEST_ENABLED must be 0 or 1');
     const application = createBusinessApi({ ...config, schema: process.env.XINYUZHOU_SCHEMA || 'webapp2',
-        role, assetStorage: role === 'worker' ? assetStorageFromConfig({ allowLegacyFiles: false }) : null });
+        role, workerMode: mode, clientIngestEnabled: enabled !== '0', caseArchivePeer: origin && token ? { origin, token } : undefined,
+        assetStorage: role === 'worker' && mode === 'full' ? assetStorageFromConfig({ allowLegacyFiles: false }) : null });
     const shutdown = () => { void application.close().catch(() => { process.exitCode = 1; }); };
     for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, shutdown);
     try {

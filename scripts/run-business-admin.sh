@@ -175,6 +175,9 @@ fi
 client_url="postgresql://postgres@localhost/$client_db?host=$socket_dir"
 "${base[@]}" ${email_options[@]+"${email_options[@]}"} WEBAPP2_DATABASE_URL="$client_url" WEBAPP2_SERVICE_TOKEN_FILE="$dev/service.token" XINYUZHOU_LEGACY_MODE=none node "$root/scripts/local-service-output.mjs" migration "$run/migration.log" bun "$services/xinyuzhou-api/src/runtime/migration-main.ts" || { echo "本地开发库初始化失败：$run/migration.log" >&2; exit 1; }
 start dashboard-refresh CLIENT_DATABASE_URL="$client_url" "${backend[@]}" "$services/xinyuzhou-api/src/runtime/dashboard-preview-main.ts"
+if (( ${#case_client[@]} )); then
+  start client-ingest ${case_client[@]+"${case_client[@]}"} CLIENT_WORKER_MODE=ingest-only CLIENT_DATABASE_URL="$client_url" WEBAPP2_SERVICE_TOKEN_FILE="$dev/service.token" XINYUZHOU_LEGACY_MODE=none "${backend[@]}" "$services/xinyuzhou-api/src/runtime/worker-main.ts"
+fi
 asset_options=()
 if [[ -n ${XINYUZHOU_LOCAL_ASSETS_DIRECTORY:-} ]]; then
   asset_options=(XINYUZHOU_LOCAL_ASSETS_DIRECTORY="$XINYUZHOU_LOCAL_ASSETS_DIRECTORY"
