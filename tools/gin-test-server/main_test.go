@@ -268,3 +268,125 @@ func TestTLSAndMTLSBothDirections(t *testing.T) {
 		})
 	}
 }
+
+func TestTargetIsolation(t *testing.T) {
+	c := testConfig(t)
+	c.Targets = map[string]TargetConfig{}
+	received := map[string]int{}
+	for _, name := range []string{"v0", "v1"} {
+		name := name
+		upstreamToken := "outbound-" + name + "-01234567890123456789012345678901"
+		upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") != "Bearer "+upstreamToken {
+				t.Error("wrong outbound credential")
+			}
+			if r.URL.Path != "/internal/v1/ingest/entities" {
+				t.Error("wrong path")
+			}
+			var batch Batch
+			if err := json.NewDecoder(r.Body).Decode(&batch); err != nil {
+				t.Error(err)
+			}
+			if r.URL.Query().Get("dry_run") != "1" {
+				received[name] += len(batch.Items)
+			}
+			results := []map[string]any{}
+			for i := range batch.Items {
+				results = append(results, map[string]any{"index": i, "result": "accepted"})
+			}
+			json.NewEncoder(w).Encode(map[string]any{"code": "ok", "data": map[string]any{"results": results}})
+		}))
+		defer upstream.Close()
+		target := TargetConfig{ReadbackListen: map[string]string{"v0": "127.0.0.1:18401", "v1": "127.0.0.1:18291"}[name], Business: BusinessConfig{Origin: upstream.URL, Transport: Transport{Mode: "plain"}}}
+		target.TokenFile = filepath.Join(t.TempDir(), "read.token")
+		target.Business.TokenFile = filepath.Join(t.TempDir(), "out.token")
+		os.WriteFile(target.TokenFile, []byte("read-"+name+"-01234567890123456789012345678901"), 0600)
+		os.WriteFile(target.Business.TokenFile, []byte(upstreamToken), 0600)
+		c.Targets[name] = target
+	}
+	a, _, err := newApp(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"v0", "v1"} {
+		dry := call(t, a, "/test/push/"+name, `{"count":1}`, true)
+		if dry.Code != 200 || len(a.targets[name].accounts) != 0 || received[name] != 0 {
+			t.Fatal("dry run changed data", dry.Body.String())
+		}
+		result := call(t, a, "/test/push/"+name, `{"count":1,"dry_run":false}`, true)
+		if result.Code != 200 || received[name] != 2 {
+			t.Fatal(result.Body.String())
+		}
+		var receipt struct {
+			IDs []string `json:"account_ids"`
+		}
+		json.Unmarshal(result.Body.Bytes(), &receipt)
+		for other, target := range a.targets {
+			read := func(token string, path string) *httptest.ResponseRecorder {
+				r := httptest.NewRequest("GET", path, nil)
+				r.Header.Set("Authorization", "Bearer "+token)
+				r.Header.Set("X-Review-Actor", base64.RawURLEncoding.EncodeToString([]byte(`{"id":"system:user-sync","role":"superadmin","tenant_id":null}`)))
+				w := httptest.NewRecorder()
+				target.readbackRouter().ServeHTTP(w, r)
+				return w
+			}
+			path := "/internal/v1/business-admin/product/accounts/" + receipt.IDs[0]
+			want := 404
+			if other == name {
+				want = 200
+			}
+			if w := read(target.token, path); w.Code != want {
+				t.Fatalf("%s read %s: %d %s", other, name, w.Code, w.Body.String())
+			}
+			if read(a.token, path).Code != 401 {
+				t.Fatal("management bearer accepted by readback")
+			}
+			if read(a.targets[name].token, path).Code != map[bool]int{true: want, false: 401}[other == name] {
+				t.Fatal("target bearer isolation")
+			}
+			if read(target.token, "/test/push").Code != 404 {
+				t.Fatal("readback exposed test endpoint")
+			}
+		}
+	}
+	if len(a.accounts) != 0 {
+		t.Fatal("target accounts leaked into default")
+	}
+	if call(t, a, "/test/push/missing", `{"count":1}`, true).Code != 404 {
+		t.Fatal("unknown target")
+	}
+	if call(t, a, "/test/push/v0", `{"count":1,"origin":"http://evil.invalid"}`, true).Code != 400 {
+		t.Fatal("arbitrary target override")
+	}
+	r := httptest.NewRequest("POST", "/test/push/v0", bytes.NewBufferString(`{"count":1}`))
+	r.Header.Set("Authorization", "Bearer "+a.targets["v0"].token)
+	w := httptest.NewRecorder()
+	a.router().ServeHTTP(w, r)
+	if w.Code != 401 {
+		t.Fatal("readback bearer triggered push")
+	}
+}
+
+func TestTargetConfigurationBoundaries(t *testing.T) {
+	c := testConfig(t)
+	token := filepath.Join(t.TempDir(), "read.token")
+	os.WriteFile(token, []byte("read-only-01234567890123456789012345678901"), 0600)
+	for _, address := range []string{"0.0.0.0:18401", "localhost:18401", "192.0.2.1:18401", c.Listen} {
+		c.Targets = map[string]TargetConfig{"v0": {TokenFile: token, ReadbackListen: address}}
+		if _, _, err := newApp(c); err == nil {
+			t.Errorf("accepted readback address %s", address)
+		}
+	}
+	c.Targets = map[string]TargetConfig{"other": {TokenFile: token, ReadbackListen: "127.0.0.1:18401"}}
+	if _, _, err := newApp(c); err == nil {
+		t.Error("accepted unknown target")
+	}
+	c.Targets = map[string]TargetConfig{"v0": {TokenFile: c.TokenFile, ReadbackListen: "127.0.0.1:18401"}}
+	if _, _, err := newApp(c); err == nil {
+		t.Error("accepted management bearer as readback bearer")
+	}
+	c.Targets = map[string]TargetConfig{"v0": {TokenFile: token, ReadbackListen: "127.0.0.1:18401"}, "v1": {TokenFile: token, ReadbackListen: "127.0.0.1:18401"}}
+	if _, _, err := newApp(c); err == nil {
+		t.Error("accepted shared readback listener")
+	}
+}

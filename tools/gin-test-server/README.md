@@ -104,3 +104,13 @@ Gin 向启用 mTLS 的 Business 测试接收端上报时，设置 `business.orig
 现有受管通信使用独立 Node 节点、控制面证书、数据面证书和双方向启用流程。可将 Gin 的 `plain` 回环监听作为 Client 节点的 `CLIENT_INTERNAL_PORT`，将 `business.origin` 指向 Client 节点的本机出站监听。两个应用凭据分别与节点对应方向的配置对齐。
 
 跨机器连接由通信节点执行 HTTPS + mTLS。证书签发、控制心跳、通信测试和启用按现有「系统配置 → 服务间通信」流程完成，操作说明见[通信节点手册](../../xyuno-backend/services/communication-node/README.md)。
+
+## 同一进程的双目标测试
+
+可选配置 `targets.v0` / `targets.v1` 分别填写 `business`、`token_file` 和 `readback_listen`（见 config.multi-target.example.json）。未配置 targets 时保留原行为。已有 `business` 与 `/test/push` 继续使用原单目标及独立内存仓。
+
+`POST /test/push/v0`、`POST /test/push/v1` 仍使用 Gin 顶层管理 Bearer，正文与原 `/test/push` 相同，默认 `dry_run:true`。请求不能指定地址或凭据，未知目标拒绝。每个目标的 `business.token_file` 仅用于向该固定业务目标出站上报；目标 `token_file` 仅供该目标反向读取，不具备触发生成、上报的管理权限。三个反读 Bearer 必须各不相同。
+
+目标 `readback_listen` 只能配置数字回环地址。该 HTTP 监听仅开放既有两条 `GET /internal/v1/business-admin/product/accounts[/:id]`，需要对应目标的反读 Bearer 和 `X-Review-Actor` 平台超级管理员委托身份；不开放测试写入或其它业务路由。v0 / v1 只读取各自生成的账号，不共享主监听的旧账号仓。非 dry-run 的原请求即使回执未知也保留账号，以支持核对原请求；不会自动重发。
+
+这些配置仅提供测试 Client 合约；业务目标须独立实现接收端，不能由 Gin 配置推定 v0 已支持新协议。示例回环端口为 v0 接收 18400 / 反读 18401、v1 接收 18290 / 反读 18291。容器使用这些回环连接时应共享对应主机网络，不能把仅回环监听误当作对外发布端口。

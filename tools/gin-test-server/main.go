@@ -34,19 +34,27 @@ type Transport struct {
 	CA         string `json:"ca_file"`
 	ServerName string `json:"server_name"`
 }
+type BusinessConfig struct {
+	Origin    string    `json:"origin"`
+	TokenFile string    `json:"token_file"`
+	Transport Transport `json:"transport"`
+}
+type TargetConfig struct {
+	TokenFile      string         `json:"token_file"`
+	ReadbackListen string         `json:"readback_listen"`
+	Business       BusinessConfig `json:"business"`
+}
 type Config struct {
-	AllowRemote bool      `json:"allow_remote"`
-	Listen      string    `json:"listen"`
-	TokenFile   string    `json:"token_file"`
-	Transport   Transport `json:"transport"`
-	Business    struct {
-		Origin    string    `json:"origin"`
-		TokenFile string    `json:"token_file"`
-		Transport Transport `json:"transport"`
-	} `json:"business"`
+	AllowRemote bool                    `json:"allow_remote"`
+	Listen      string                  `json:"listen"`
+	TokenFile   string                  `json:"token_file"`
+	Transport   Transport               `json:"transport"`
+	Business    BusinessConfig          `json:"business"`
+	Targets     map[string]TargetConfig `json:"targets,omitempty"`
 }
 type App struct {
 	config               Config
+	targets              map[string]*App
 	token, businessToken string
 	client               *http.Client
 	mu                   sync.RWMutex
@@ -152,6 +160,40 @@ func newApp(c Config) (*App, *tls.Config, error) {
 		}
 		a.client = &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{TLSClientConfig: outbound, Proxy: nil}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	}
+	a.targets = make(map[string]*App)
+	for name, target := range c.Targets {
+		if name != "v0" && name != "v1" {
+			return nil, nil, errors.New("target must be v0 or v1")
+		}
+		host, _, err := net.SplitHostPort(target.ReadbackListen)
+		if err != nil || !localHost(host) {
+			return nil, nil, errors.New("target readback_listen requires a numeric loopback address")
+		}
+		if target.ReadbackListen == c.Listen {
+			return nil, nil, errors.New("target readback listener must be separate")
+		}
+		for _, existing := range a.targets {
+			if existing.config.Listen == target.ReadbackListen {
+				return nil, nil, errors.New("target readback listeners must be distinct")
+			}
+		}
+		child, _, err := newApp(Config{AllowRemote: c.AllowRemote, Listen: target.ReadbackListen, TokenFile: target.TokenFile, Transport: Transport{Mode: "plain"}, Business: target.Business})
+		if err != nil {
+			return nil, nil, fmt.Errorf("target %s: %w", name, err)
+		}
+		if child.businessToken == child.token || child.businessToken == a.token {
+			return nil, nil, errors.New("target outbound bearer must differ from readback and management bearers")
+		}
+		if child.token == a.token {
+			return nil, nil, errors.New("target bearer must differ from default bearer")
+		}
+		for _, existing := range a.targets {
+			if existing.token == child.token {
+				return nil, nil, errors.New("target bearers must be distinct")
+			}
+		}
+		a.targets[name] = child
+	}
 	return a, listener, nil
 }
 func randomHex() (string, error) {
@@ -197,7 +239,8 @@ func (a *App) router() *gin.Engine {
 		c.JSON(200, gin.H{"status": "ok", "service": "gin-test-client", "transport": a.config.Transport.Mode, "business_transport": a.config.Business.Transport.Mode})
 	})
 	r.Use(func(c *gin.Context) {
-		if subtle.ConstantTimeCompare([]byte(c.GetHeader("Authorization")), []byte("Bearer "+a.token)) != 1 {
+		token := a.token
+		if subtle.ConstantTimeCompare([]byte(c.GetHeader("Authorization")), []byte("Bearer "+token)) != 1 {
 			failure(c, 401, "unauthorized", "测试服务身份无效。")
 			return
 		}
@@ -218,9 +261,29 @@ func (a *App) router() *gin.Engine {
 	})
 	r.POST("/test/fake-data", a.fake)
 	r.POST("/test/push", a.fake)
+	r.POST("/test/push/:target", func(c *gin.Context) {
+		target := a.targets[c.Param("target")]
+		if target == nil {
+			failure(c, 404, "target_not_configured", "未配置此测试目标。")
+			return
+		}
+		target.fake(c)
+	})
 	r.GET("/internal/v1/business-admin/product/accounts", a.readAccounts)
 	r.GET("/internal/v1/business-admin/product/accounts/:id", a.readAccounts)
 	return r
+}
+
+// Reverse delegation listeners expose only the existing read contract, never test writes.
+func (a *App) readbackRouter() http.Handler {
+	router := a.router()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || (r.URL.Path != "/internal/v1/business-admin/product/accounts" && !strings.HasPrefix(r.URL.Path, "/internal/v1/business-admin/product/accounts/")) {
+			http.NotFound(w, r)
+			return
+		}
+		router.ServeHTTP(w, r)
+	})
 }
 
 // Only generated accounts are exposed. A delegated administrator is still required,
@@ -429,6 +492,15 @@ func main() {
 	}
 	gin.SetMode(gin.ReleaseMode)
 	server := &http.Server{Addr: config.Listen, Handler: a.router(), TLSConfig: t, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 30 * time.Second}
+	for name, target := range a.targets {
+		reverse := &http.Server{Addr: target.config.Listen, Handler: target.readbackRouter(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 30 * time.Second}
+		listener, err := net.Listen("tcp", target.config.Listen)
+		if err != nil {
+			log.Fatal(err)
+		}
+		log.Printf("Gin %s readback listening on %s", name, target.config.Listen)
+		go func() { log.Fatal(reverse.Serve(listener)) }()
+	}
 	log.Printf("Gin test client listening on %s (%s)", config.Listen, config.Transport.Mode)
 	if t == nil {
 		err = server.ListenAndServe()

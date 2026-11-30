@@ -1,0 +1,38 @@
+{
+  "listen": "127.0.0.1:18380",
+  "token_file": "../../.runtime/gin-test-server/server.token",
+  "transport": {
+    "mode": "plain"
+  },
+  "business": {
+    "origin": "http://127.0.0.1:18090",
+    "token_file": "../../.runtime/gin-test-server/business.token",
+    "transport": {
+      "mode": "plain"
+    }
+  },
+  "targets": {
+    "v0": {
+      "token_file": "/config/v0-readback.token",
+      "readback_listen": "127.0.0.1:18401",
+      "business": {
+        "origin": "http://127.0.0.1:18400",
+        "token_file": "/config/v0-ingest.token",
+        "transport": {
+          "mode": "plain"
+        }
+      }
+    },
+    "v1": {
+      "token_file": "/config/v1-readback.token",
+      "readback_listen": "127.0.0.1:18291",
+      "business": {
+        "origin": "http://127.0.0.1:18290",
+        "token_file": "/config/v1-ingest.token",
+        "transport": {
+          "mode": "plain"
+        }
+      }
+    }
+  }
+}
