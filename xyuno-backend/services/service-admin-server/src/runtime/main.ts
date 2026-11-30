@@ -11,11 +11,19 @@ if (!filename)
 const config: unknown = parseLegacyJson(readFileSync(filename, 'utf8'));
 if (!config || typeof config !== 'object' || !('postgres' in config) || !('rootToken' in config) || !('bootstrap' in config) || !('secrets' in config))
     throw Error('Explicit isolated service configuration is incomplete');
-const app = createManagementServer(config as ManagementServerOptions);
+const host = process.env.SERVICE_ADMIN_HOST || '127.0.0.1';
+const options = config as ManagementServerOptions;
+const localFile = process.env.XYUNO_LOCAL_DIRECT_AUTHORIZATION_SYNC || options.serviceConnections?.localDirectAuthorizationFile;
+if (localFile) {
+    if (!['127.0.0.1', '::1', 'localhost'].includes(host)) throw Error('Local direct authorization sync requires a loopback management listener');
+    if (!options.serviceConnections) throw Error('Local direct authorization sync requires serviceConnections');
+    options.serviceConnections.localDirectAuthorizationFile = localFile;
+}
+const app = createManagementServer(options);
 const port = Number(process.env.PORT ?? 18086);
 if (!Number.isSafeInteger(port) || port < 1 || port > 65535)
     throw Error('Invalid PORT');
-const host = process.env.SERVICE_ADMIN_HOST || '127.0.0.1';
+try { await app.ready; } catch (error) { await app.close(); throw error; }
 app.server.listen(port, host, () => console.log('service-admin-server read-only slice on ' + host + ':' + port));
 for (const signal of ['SIGTERM', 'SIGINT'] as const)
     process.once(signal, () => { void app.close(); });

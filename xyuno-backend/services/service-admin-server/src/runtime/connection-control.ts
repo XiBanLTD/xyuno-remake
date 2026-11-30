@@ -1,3 +1,4 @@
+import { LocalDirectAuthorizationSync } from '../infrastructure/local-direct-authorization.js';
 import {ProtectedCertificateDeliveries,type CertificateDeliveryOptions} from '../infrastructure/certificate-delivery.js';
 import { ConnectionClients } from '../business/connection-clients.js';
 import { ConnectionOnboarding } from '../business/connection-onboarding.js';
@@ -13,6 +14,7 @@ import type { AdminBindingSelection } from '../ports/service-connections.js';
 import { PgConnections } from '../data/service-connections.js';
 
 export interface ConnectionControlOptions {
+  localDirectAuthorizationFile?: string;
   certificateDelivery?:CertificateDeliveryOptions;
   catalogFile?: string;
   adminNodeId?: string;
@@ -32,7 +34,8 @@ export function configuredConnections(db: Pool, options: ConnectionControlOption
     validateCatalog(options.catalogFile ? JSON.parse(readFileSync(options.catalogFile, 'utf8')) : { nodes: [], profiles: [] }),
     repository,
     { nodeId: options.adminNodeId, bindings: options.adminBindings },
-    onboarding
+    onboarding,
+    options.localDirectAuthorizationFile ? new LocalDirectAuthorizationSync(repository, options.localDirectAuthorizationFile) : undefined
   );
   service.clientFacade = new ConnectionClients(repository, service, onboarding, controlOnboarding, options.environment, options.credentialRef, options.bootstrap,options.certificateDelivery?new ProtectedCertificateDeliveries(options.certificateDelivery,onboarding.adapter,controlOnboarding.adapter):undefined);
   return service;

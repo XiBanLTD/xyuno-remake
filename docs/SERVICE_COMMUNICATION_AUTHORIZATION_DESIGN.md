@@ -114,14 +114,14 @@
 | 授权粒度 | 按“环境 + 方向”统一设置，对本环境所有 Client 生效；任一 Client 行的“授权”打开的是同一份设置 |
 | 新增 API | 进入目录后默认不授权；从未授权过的方向保持现有行为（放行全部已登记 API），首次保存后才按清单拦截 |
 | 生效方式 | 保存后自动测试并启用（弹窗内显示 保存授权 → 测试节点 → 启用 → 已生效）；任一步失败则授权保持“已保存、待生效”，并提示原因，可在“接入配置 → 测试与启用”中继续 |
-| 本地直连 | 提供测试开关 `XYUNO_DIRECT_API_AUTHORIZATION`，见下 |
+| 本地直连 | 接收端使用 `XYUNO_DIRECT_API_AUTHORIZATION`，Service Admin 使用 `XYUNO_LOCAL_DIRECT_AUTHORIZATION_SYNC` 自动同步同一文件，见第 3.3 节 |
 | 检测步骤 | 结果返回后逐步揭示，不做真实进度推送 |
 
 ### 3.1 实现位置
 
 | 层 | 位置 |
 |---|---|
-| API 目录（编号、模块、功能说明、方法、路径） | `xinyuzhou-api/src/shared/service-apis.ts`（Admin → Client 65 项，Client → Admin 6 项） |
+| API 目录（编号、模块、功能说明、方法、路径） | `xinyuzhou-api/src/shared/service-apis.ts`（2026-11-30 核对为 Admin → Client 73 项，Client → Admin 6 项，完整清单见第 4 节） |
 | 保存与读取 | Service Admin：迁移 `009-service-connection-authorizations.sql`，`GET /api/service-connections/authorization`、`POST /api/service-connections/authorization/{direction}`，仅超级管理员，`revision` 防并发覆盖 |
 | 下发 | 测试 Client 配置时，把目录中每个 API 及是否允许写入连接配置的 `api_authorization`；配置校验要求规则与目录完全一致 |
 | 拦截 | `communication-node`：调用端节点与接收端节点各检查一次，未授权返回 403 `api_not_authorized`；联机探针始终放行；授权格式非法时配置不会被加载 |
@@ -131,19 +131,30 @@
 
 节点收到的规则列出目录里的每个 API 及 `allowed`。判定取**最具体**的匹配规则（字面路径段多者优先），所以只授权 `/accounts/:id` 不会放行 `/accounts/export`；不在目录里的路径一律拒绝；`HEAD` 按 `GET` 判定；查询串不参与匹配。
 
-### 3.3 本地直连测试开关
+### 3.3 本地直连授权自动同步
 
-本地开发时两端直连，不经过节点。设置环境变量 `XYUNO_DIRECT_API_AUTHORIZATION` 指向一个 JSON 文件，接收端服务按与节点相同的规则拒绝未授权请求：
+本机通过文件把 Service Admin 保存的授权同步给接收端。两端均需配置同一个绝对 JSON 文件路径。
+
+| 进程 | 环境变量 | 作用 |
+| --- | --- | --- |
+| Service Admin | `XYUNO_LOCAL_DIRECT_AUTHORIZATION_SYNC` | 从本环境的授权数据库读取当前选择并原子更新文件 |
+| Client Server，或接收 Client 请求的 Business Server | `XYUNO_DIRECT_API_AUTHORIZATION` | 在内部请求入口读取文件并执行对应方向的放行规则 |
+
+Service Admin 的本地同步开关要求管理监听地址为 loopback，并已配置 `serviceConnections`。服务启动、读取授权和保存授权后都会同步文件。数据库提交成功后才写入文件，写入过程中使用独立临时文件并原子替换，保存和同步共用数据库锁。文件保存已配置方向的 `allowed` 和 `revision`，示例采用同一环境的两个方向。
 
 ```json
-{ "client-to-business": { "allowed": ["c2b.case.events", "c2b.ingest.settings"] },
-  "business-to-client": { "allowed": [] } }
+{ "client-to-business": { "allowed": ["c2b.case.events", "c2b.ingest.settings"], "revision": 2 },
+  "business-to-client": { "allowed": ["b2c.announcements.list"], "revision": 3 } }
 ```
 
-- 未设置：不影响任何请求。
-- 文件中缺少某个方向：该方向保持默认。
-- 文件不可读或编号无效：全部拒绝（不会放行）。
-- 文件修改后自动重新读取；联机探针始终应答。
+- 接收端未设置 `XYUNO_DIRECT_API_AUTHORIZATION` 时，沿用原有直连行为。
+- 数据库尚未配置的方向在文件中省略，该方向沿用默认行为。
+- 接收端遇到文件不可读或编号无效时拒绝请求，联机探针始终应答。
+- 接收端在后续请求中检测文件变化并自动重新读取，Client Server 可保持运行。
+- 保存已提交到数据库但文件同步失败时，保存接口返回 `503 DIRECT_AUTHORIZATION_SYNC_FAILED`，数据库中的选择保留。
+- 读取授权会再次尝试同步。同步失败时，GET 仍返回数据库中的当前选择，并标记 `local_direct_sync_status: "failed"`；同步成功时标记 `"synced"`。可重新读取授权恢复同步并核实状态，Service Admin 重启也会从数据库恢复文件。
+
+Business Admin 打开「系统配置 → 服务间通信 → 授权」时，会从服务端得知当前启用了本地同步。按钮显示「保存并同步到本机直连」，保存后重新读取授权，核对清单及 `synced` 状态，再提示「本机直连授权快照已同步」。配置了同一文件的接收服务在后续请求中自动读取新规则。通信节点的配置状态独立记录，后续使用节点通信时按其测试、启用流程生效。
 
 ### 3.4 上线与使用
 
@@ -156,3 +167,170 @@
 
 - 目录中的 Admin → Client 路径是 Business 转发给 Client 的管理接口，其中个别接口由 Business 自己处理时不会经过节点，授权对它们没有影响。
 - 目录与代码用自检测试保持一致：规则被节点接受、每项通过节点路径白名单、只授权自身、产品管理接口全部登记。新增接口时要同步更新目录，否则新接口在启用授权后会被拒绝。
+
+## 4. 当前可配置 API 清单
+
+核对日期为 2026-11-30。本节按实际授权目录列出 Admin → Client 的 73 个授权项，展开方法后为 95 个方法与路径组合。一个授权项可以同时包含多个方法，保存时以稳定编号为粒度。公告管理的七个操作各占一个授权项。源目录与节点转发入口分别见 [service-apis.ts](../xyuno-backend/services/xinyuzhou-api/src/shared/service-apis.ts)和 [transport.mjs](../xyuno-backend/services/communication-node/transport.mjs)。
+
+平台超级管理员可在 Business Admin 的「系统配置 → 服务间通信 → Client 行的授权 → Admin → Client」查看这些项。路径中的 `:id`、`:grant_id` 等为路径参数。`/internal/v1/business-admin/product` 前缀对应 Business 收到的 `/admin/v1/product` 管理请求，委托到 Client 时使用下表内部路径。实际执行还要通过原有管理员、租户、revision 和幂等校验。目录中的个别能力由 Business 本地处理时，调用不会经过 Client 通信授权。
+
+| 模块 | 授权项数 | 方法与路径组合数 |
+| --- | --- | --- |
+| 账号管理 | 8 | 12 |
+| 积分发放 | 4 | 5 |
+| 数据看板与统计 | 9 | 10 |
+| 计费与价格 | 3 | 5 |
+| 作品审核与发布 | 14 | 14 |
+| 举报与客服 | 10 | 10 |
+| 商品与活动 | 8 | 15 |
+| 收益与提现 | 6 | 6 |
+| 邀请与注册 | 4 | 11 |
+| 公告管理 | 7 | 7 |
+| 合计 | 73 | 95 |
+
+### 4.1 账号管理
+
+| 授权编号 | 方法 | 内部路径 | 用途 |
+| --- | --- | --- | --- |
+| `b2c.accounts.list` | GET | `/internal/v1/business-admin/product/accounts` | 读取客户账号列表 |
+| `b2c.accounts.export` | GET | `/internal/v1/business-admin/product/accounts/export` | 导出客户账号 |
+| `b2c.accounts.detail` | GET | `/internal/v1/business-admin/product/accounts/:id` | 读取客户账号详情 |
+| `b2c.accounts.create` | POST | `/internal/v1/business-admin/product/accounts/create` | 创建客户账号 |
+| `b2c.accounts.update` | PATCH / PUT / DELETE | `/internal/v1/business-admin/product/accounts/:id` | 修改资料或停用客户账号 |
+| `b2c.accounts.batch-suspend` | POST | `/internal/v1/business-admin/product/accounts/batch-suspend` | 批量停用客户账号 |
+| `b2c.accounts.sk` | GET / POST / DELETE | `/internal/v1/business-admin/product/accounts/:id/sk` | 查看与重置账号 SK |
+| `b2c.accounts.statistics` | GET | `/internal/v1/business-admin/product/accounts/:id/data-statistics` | 读取账号数据统计 |
+
+### 4.2 积分发放
+
+| 授权编号 | 方法 | 内部路径 | 用途 |
+| --- | --- | --- | --- |
+| `b2c.credit.grants` | GET / POST | `/internal/v1/business-admin/product/accounts/:id/credit-grants` | 查询与发放账号积分 |
+| `b2c.credit.grant-detail` | GET | `/internal/v1/business-admin/product/accounts/:id/credit-grants/:grant_id` | 读取积分发放详情 |
+| `b2c.credit.execute` | POST | `/internal/v1/credit-grant-orders/execute` | 执行积分发放工单 |
+| `b2c.credit.receipt` | POST | `/internal/v1/credit-grant-orders/receipt` | 核对积分发放回执 |
+
+### 4.3 数据看板与统计
+
+| 授权编号 | 方法 | 内部路径 | 用途 |
+| --- | --- | --- | --- |
+| `b2c.overview` | GET | `/internal/v1/business-admin/product/overview` | 读取运营概览 |
+| `b2c.dashboard.read` | GET | `/internal/v1/business-admin/product/dashboard` | 读取数据看板 |
+| `b2c.dashboard.settings` | GET / PATCH | `/internal/v1/business-admin/product/dashboard/settings` | 读取与修改看板更新间隔 |
+| `b2c.dashboard.push-weights` | POST | `/internal/v1/business-admin/product/dashboard/push-weights` | 作品推流加精与撤销 |
+| `b2c.statistics.overview` | GET | `/internal/v1/business-admin/product/data-statistics/overview` | 读取用户数据统计概览 |
+| `b2c.statistics.users` | GET | `/internal/v1/business-admin/product/data-statistics/users` | 读取用户数据统计明细 |
+| `b2c.statistics.trends` | GET | `/internal/v1/business-admin/product/data-statistics/trends` | 读取用户数据统计趋势 |
+| `b2c.model-usage.list` | GET | `/internal/v1/business-admin/product/model-usage` | 读取模型用量明细 |
+| `b2c.model-usage.summary` | GET | `/internal/v1/business-admin/product/model-usage/summary` | 读取模型用量汇总 |
+
+### 4.4 计费与价格
+
+| 授权编号 | 方法 | 内部路径 | 用途 |
+| --- | --- | --- | --- |
+| `b2c.billing.list` | GET | `/internal/v1/business-admin/product/billing` | 读取账单与钱包 |
+| `b2c.billing.request` | GET | `/internal/v1/business-admin/product/billing/request` | 读取账单请求详情 |
+| `b2c.prices` | GET / POST / PATCH | `/internal/v1/business-admin/product/prices` | 读取与配置模型价格 |
+
+### 4.5 作品审核与发布
+
+| 授权编号 | 方法 | 内部路径 | 用途 |
+| --- | --- | --- | --- |
+| `b2c.reviews.list` | GET | `/internal/v1/business-admin/product/reviews` | 读取作品审核列表 |
+| `b2c.reviews.detail` | GET | `/internal/v1/business-admin/product/reviews/:id` | 读取作品审核详情 |
+| `b2c.reviews.decision` | POST | `/internal/v1/business-admin/product/reviews/:id/decision` | 提交作品审核决定 |
+| `b2c.publications.list` | GET | `/internal/v1/business-admin/product/publications` | 读取已发布作品列表 |
+| `b2c.publications.detail` | GET | `/internal/v1/business-admin/product/publications/:id` | 读取已发布作品详情 |
+| `b2c.publications.stats` | GET | `/internal/v1/business-admin/product/publications/:id/stats` | 读取已发布作品统计 |
+| `b2c.publications.takedown` | POST | `/internal/v1/business-admin/product/publications/:id/takedown` | 下架已发布作品 |
+| `b2c.creators.list` | GET | `/internal/v1/business-admin/product/creators` | 读取创作者申请列表 |
+| `b2c.creators.detail` | GET | `/internal/v1/business-admin/product/creators/:id` | 读取创作者申请详情 |
+| `b2c.creators.decision` | POST | `/internal/v1/business-admin/product/creators/:id/decision` | 提交创作者申请决定 |
+| `b2c.publication-reviews.list` | GET | `/internal/v1/publication-reviews` | 读取待审作品案卷 |
+| `b2c.publication-reviews.detail` | GET | `/internal/v1/publication-reviews/:id` | 读取待审作品案卷详情 |
+| `b2c.publication-reviews.decision` | POST | `/internal/v1/publication-reviews/:id/decision` | 推送作品审核决定 |
+| `b2c.case-display` | POST | `/internal/v1/case-display` | 读取案卷展示数据 |
+
+### 4.6 举报与客服
+
+| 授权编号 | 方法 | 内部路径 | 用途 |
+| --- | --- | --- | --- |
+| `b2c.reports.list` | GET | `/internal/v1/business-admin/product/reports` | 读取举报列表 |
+| `b2c.reports.detail` | GET | `/internal/v1/business-admin/product/reports/:id` | 读取举报详情 |
+| `b2c.reports.resolve` | POST | `/internal/v1/business-admin/product/reports/:id/resolve` | 处理举报 |
+| `b2c.tickets.list` | GET | `/internal/v1/business-admin/product/tickets` | 读取客服工单列表 |
+| `b2c.tickets.detail` | GET | `/internal/v1/business-admin/product/tickets/:id` | 读取客服工单详情 |
+| `b2c.tickets.messages` | POST | `/internal/v1/business-admin/product/tickets/:id/messages` | 回复客服工单 |
+| `b2c.tickets.receipt` | GET | `/internal/v1/business-admin/product/tickets/:id/receipt` | 核实客服普通回复回执 |
+| `b2c.tickets.asset` | GET | `/internal/v1/business-admin/product/tickets/:id/assets/:asset_id` | 读取客服工单附件 |
+| `b2c.tickets.ensure-review` | POST | `/internal/v1/business-admin/product/tickets/:id/ensure-review` | 为客服工单建立审核工单 |
+| `b2c.tickets.decision` | POST | `/internal/v1/business-admin/product/tickets/:id/decision` | 提交客服工单决定 |
+
+### 4.7 商品与活动
+
+| 授权编号 | 方法 | 内部路径 | 用途 |
+| --- | --- | --- | --- |
+| `b2c.catalog.list` | GET / POST | `/internal/v1/business-admin/product/catalog` | 读取与创建商品 |
+| `b2c.catalog.detail` | GET / PATCH / DELETE | `/internal/v1/business-admin/product/catalog/:id` | 读取、修改与删除商品 |
+| `b2c.cdk` | GET / POST | `/internal/v1/business-admin/product/cdk` | 读取与生成兑换码 |
+| `b2c.activities.list` | GET / POST | `/internal/v1/business-admin/product/activities` | 读取与创建推广活动 |
+| `b2c.activities.detail` | GET / PATCH / DELETE | `/internal/v1/business-admin/product/activities/:id` | 读取、修改与删除推广活动 |
+| `b2c.participations.list` | GET | `/internal/v1/business-admin/product/participations` | 读取活动参与列表 |
+| `b2c.participations.detail` | GET | `/internal/v1/business-admin/product/participations/:id` | 读取活动参与详情 |
+| `b2c.participations.decision` | POST | `/internal/v1/business-admin/product/participations/:id/decision` | 提交活动参与审核 |
+
+### 4.8 收益与提现
+
+| 授权编号 | 方法 | 内部路径 | 用途 |
+| --- | --- | --- | --- |
+| `b2c.earnings.list` | GET | `/internal/v1/business-admin/product/earnings` | 读取收益列表 |
+| `b2c.earnings.detail` | GET | `/internal/v1/business-admin/product/earnings/:id` | 读取收益详情 |
+| `b2c.earnings.settle` | POST | `/internal/v1/business-admin/product/earnings/:id/settle` | 结算收益 |
+| `b2c.withdrawals.list` | GET | `/internal/v1/business-admin/product/withdrawals` | 读取提现列表 |
+| `b2c.withdrawals.detail` | GET | `/internal/v1/business-admin/product/withdrawals/:id` | 读取提现详情 |
+| `b2c.withdrawals.decision` | POST | `/internal/v1/business-admin/product/withdrawals/:id/decision` | 提交提现审核 |
+
+### 4.9 邀请与注册
+
+| 授权编号 | 方法 | 内部路径 | 用途 |
+| --- | --- | --- | --- |
+| `b2c.invite-policy` | GET / POST / PATCH | `/internal/v1/business-admin/product/invite-policy` | 读取与配置邀请规则 |
+| `b2c.invite-policy.records` | GET / POST / PATCH | `/internal/v1/business-admin/product/invite-policy/records` | 读取与配置租户邀请规则 |
+| `b2c.registration-invites.list` | GET / POST | `/internal/v1/business-admin/product/registration-invites` | 读取与生成内测邀请码 |
+| `b2c.registration-invites.detail` | GET / PATCH / DELETE | `/internal/v1/business-admin/product/registration-invites/:id` | 读取、修改与作废内测邀请码 |
+
+### 4.10 公告管理
+
+| 授权编号 | 方法 | 内部路径 | 用途 |
+| --- | --- | --- | --- |
+| `b2c.announcements.list` | GET | `/internal/v1/business-admin/product/announcements` | 读取公告列表 |
+| `b2c.announcements.detail` | GET | `/internal/v1/business-admin/product/announcements/:id` | 读取公告详情 |
+| `b2c.announcements.create` | POST | `/internal/v1/business-admin/product/announcements` | 创建公告 |
+| `b2c.announcements.update` | PATCH | `/internal/v1/business-admin/product/announcements/:id` | 修改公告 |
+| `b2c.announcements.delete` | DELETE | `/internal/v1/business-admin/product/announcements/:id` | 删除公告草稿 |
+| `b2c.announcements.publish` | POST | `/internal/v1/business-admin/product/announcements/:id/publish` | 发布公告 |
+| `b2c.announcements.offline` | POST | `/internal/v1/business-admin/product/announcements/:id/offline` | 下线公告 |
+
+### 4.11 Client → Business 的六项授权
+
+反向调用用于 Client 上报数据和读取同步、审核结果，配置入口的方向为「Client → Admin」。
+
+| 授权编号 | 方法 | 内部路径 | 用途 |
+| --- | --- | --- | --- |
+| `c2b.case.events` | POST | `/internal/v1/case-events` | 上报案卷事件 |
+| `c2b.case.results` | GET | `/internal/v1/case-results/:domain/:case_id` | 查询案卷审核结果 |
+| `c2b.ingest.entities` | POST | `/internal/v1/ingest/entities` | 上报用户摘要与统计 |
+| `c2b.ingest.settings` | GET | `/internal/v1/ingest/settings` | 读取同步设置 |
+| `c2b.ingest.metrics` | POST | `/internal/v1/ingest/metrics` | 上报统计指标 |
+| `c2b.ingest.checkpoints` | POST | `/internal/v1/ingest/checkpoints` | 上报送达水位 |
+
+### 4.12 用户读取公告的入口
+
+用户请求由 Client Server 从已认证账号取得租户范围，并返回当前有效的发布快照。公告保存、发布等管理操作使用前述 Admin → Client 授权。用户读取使用以下两个独立的用户 API。
+
+| 方法 | 用户路径 | 用途 |
+| --- | --- | --- |
+| GET | `/api/v1/announcements` | 按当前用户租户分页读取有效公告列表 |
+| GET | `/api/v1/announcements/:id` | 读取本租户有效公告详情 |
+
+这两个用户 API 不出现在服务间通信授权目录中。Client Server 按用户登录状态、账号访问权限、租户、发布状态和截止时间校验请求。`/internal/v1/communication-check` 是始终应答的通信探针，也独立于上述可勾选清单。公告字段与分页规则见[业务后台对接说明](../xyuno-business-admin/README.md#公告管理与-client-server-对接)。

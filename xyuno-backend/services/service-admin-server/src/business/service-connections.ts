@@ -130,8 +130,9 @@ export class ServiceConnections {
     readonly catalog: Catalog,
     private readonly db: ConnectionRepository,
     private readonly adminConfig: { nodeId?: string; bindings?: AdminBindingSelection[] } = {},
-    readonly onboarding?: ConnectionOnboarding
-  ) { this.baseCatalog = structuredClone(catalog); this.authorizations = new ConnectionAuthorizations(db); }
+    readonly onboarding?: ConnectionOnboarding,
+    directSync?: import('../ports/service-connections.js').DirectAuthorizationSync
+  ) { this.baseCatalog = structuredClone(catalog); this.authorizations = new ConnectionAuthorizations(db, 'default', directSync); }
   readonly authorizations: ConnectionAuthorizations;
   denied(actor: string, method: string) {
     return this.db.transaction((tx) => tx.denied(actor, method));

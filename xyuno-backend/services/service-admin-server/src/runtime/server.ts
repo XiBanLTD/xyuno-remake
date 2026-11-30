@@ -87,6 +87,11 @@ export function createManagementServer(options: ManagementServerOptions) {
         if (options.serviceConnections) reads.serviceConnections = configuredConnections(pool, options.serviceConnections);
         if (options.control) { control = createControlPlane(pool, options.control, cleaner); Object.assign(reads, control.reads); }
     } catch (error) { void pool.end(); snapshots?.close(); throw error; }
+    const localAuthorizationReady = reads.serviceConnections?.authorizations.syncLocal().catch(() => {
+        // Keep management available for inspecting committed choices and retrying the projection via GET.
+        console.error('service-admin local direct authorization snapshot sync failed; read authorization to retry');
+    });
+    const ready = Promise.all([control?.ready, localAuthorizationReady]).then(() => undefined);
     const management = createManagementApp(bootstrap, cleaner, reads);
     let technical: ReturnType<typeof createXinyuzhouServer> | undefined;
     try {
@@ -98,7 +103,7 @@ export function createManagementServer(options: ManagementServerOptions) {
     }
     let draining = false;
     const server = http.createServer(async (req, res) => {
-        try { await control?.ready; }
+        try { await ready; }
         catch {
             res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
             res.end(JSON.stringify({ error: { message: '管理服务暂时不可用。' } })); return;
@@ -132,7 +137,7 @@ export function createManagementServer(options: ManagementServerOptions) {
     return {
         server,
         technical,
-        ready: control?.ready ?? Promise.resolve(),
+        ready,
         close: async () => {
             draining = true;
             if (server.listening)

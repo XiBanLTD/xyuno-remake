@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { caseListener } from '../../src/api/cases/archive-listener.js';
-import { directAuthorizationVariable } from '../../src/api/direct-authorization.js';
+import { directAuthorization, directAuthorizationVariable } from '../../src/api/direct-authorization.js';
 
 test('the local test switch refuses unauthorized APIs on the receiving server and does nothing when unset', async t => {
     const dir = mkdtempSync(join(tmpdir(), 'xyuno-direct-auth-'));
@@ -51,4 +51,34 @@ test('the local test switch refuses unauthorized APIs on the receiving server an
     process.env[directAuthorizationVariable] = join(dir, 'missing.json');
     assert.equal((await call('POST', '/internal/v1/case-events', event)).status, 403);
     assert.deepEqual(received, ['e1', 'e1'], 'only the two permitted case events reached the handler');
+});
+
+
+test('atomic replacement reloads even with identical mtime and size', t => {
+    const dir = mkdtempSync(join(tmpdir(), 'xyuno-direct-atomic-'));
+    const previous = process.env[directAuthorizationVariable];
+    t.after(() => {
+        if (previous === undefined) delete process.env[directAuthorizationVariable];
+        else process.env[directAuthorizationVariable] = previous;
+        rmSync(dir, { recursive: true, force: true });
+    });
+    const file = join(dir, 'authorization.json'), next = join(dir, 'next.json');
+    process.env[directAuthorizationVariable] = file;
+    const permitted = JSON.stringify({ 'client-to-business': { allowed: ['c2b.case.events'] } });
+    const denied = JSON.stringify({ 'client-to-business': { allowed: [] } }).padEnd(permitted.length, ' ');
+    writeFileSync(file, permitted);
+    const stamp = new Date(1700000000000); utimesSync(file, stamp, stamp);
+    const original = statSync(file);
+    const middleware = directAuthorization('client-to-business');
+    const allowed = () => {
+        let passed = false;
+        middleware({ originalUrl: '/internal/v1/case-events', method: 'POST' } as never,
+            { status: () => ({ json: () => undefined }) } as never, () => { passed = true; });
+        return passed;
+    };
+    assert.equal(allowed(), true);
+    writeFileSync(next, denied); utimesSync(next, stamp, stamp); renameSync(next, file);
+    assert.equal(statSync(file).mtimeMs, original.mtimeMs);
+    assert.equal(statSync(file).size, original.size);
+    assert.equal(allowed(), false);
 });

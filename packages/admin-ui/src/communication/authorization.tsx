@@ -11,7 +11,7 @@ export type DirectionAuthorization = {
   direction: string; name: string; configured: boolean; state: "default" | "pending" | "applied"; revision: number;
   allowed: string[]; updated_by: string | null; updated_at: string | null; connected: boolean;
 };
-export type AuthorizationPayload = { environment: string; catalog: AuthorizationApi[]; directions: Record<string, DirectionAuthorization> };
+export type AuthorizationPayload = { environment: string; local_direct_sync?: boolean; local_direct_sync_status?: "synced" | "failed"; catalog: AuthorizationApi[]; directions: Record<string, DirectionAuthorization> };
 const authorizationPath = root + "/authorization";
 const clientsPath = root + "/clients";
 const directionOrder = ["business-to-client", "client-to-business"];
@@ -67,7 +67,8 @@ export function AuthorizationDialog({ client, clientId, address, onClose, onAppl
   }, [visible]);
   const chosen = selection[direction] ?? new Set<string>();
   const changed = directionOrder.filter(key => payload?.directions[key] && !same(selection[key] ?? new Set(), payload.directions[key].allowed));
-  const pending = directionOrder.some(key => payload?.directions[key]?.state === "pending");
+  const localDirect = payload?.local_direct_sync === true;
+  const pending = !localDirect && directionOrder.some(key => payload?.directions[key]?.state === "pending");
   const busy = !!progress && !progress.failed && progress.stage !== "done";
   function set(ids: string[], on: boolean) {
     setSelection(previous => {
@@ -105,6 +106,19 @@ export function AuthorizationDialog({ client, clientId, address, onClose, onAppl
           return;
         }
       }
+      if (localDirect) {
+        const current = await client.request<AuthorizationPayload>(authorizationPath);
+        if (current.local_direct_sync !== true || current.local_direct_sync_status !== "synced" || changed.some(key => !same(selection[key] ?? new Set(), current.directions[key]!.allowed))) {
+          setProgress({ stage: "save", failed: true, message: "保存结果尚未确认，请重新读取后核对。" });
+          setReload(value => value + 1);
+          return;
+        }
+        setPayload(current);
+        setSelection(Object.fromEntries(Object.entries(current.directions).map(([key, value]) => [key, new Set(value.allowed)])));
+        setProgress({ stage: "done", message: "本机直连授权快照已同步。正式节点仍按原测试与启用流程生效。" });
+        onApplied();
+        return;
+      }
       setProgress({ stage: "test", message: "授权已保存，正在测试节点通信…" });
       const tested = await client.request<{ status: string; readiness_error?: string }>(clientsPath + "/" + encodeURIComponent(clientId) + "/tests", {}, undefined, { idempotency: crypto.randomUUID() });
       if (tested.readiness_error) {
@@ -128,18 +142,18 @@ export function AuthorizationDialog({ client, clientId, address, onClose, onAppl
     } catch (reason) {
       setReload(value => value + 1);
       setProgress(previous => ({ stage: previous?.stage ?? "save", failed: true, message: reason instanceof ApiError && reason.uncertain
-        ? "结果尚未确认，请在“接入配置 → 测试与启用”中核实原操作。" : (reason as Error).message }));
+        ? localDirect ? "本机授权保存结果尚未确认，请重新读取后核对。" : "结果尚未确认，请在“接入配置 → 测试与启用”中核实原操作。" : (reason as Error).message }));
     } finally { running.current = false; }
   }
-  const steps: FlowStep[] | undefined = progress && (["save", "test", "activate", "done"] as const).map((stage, index, all) => {
-    const at = all.indexOf(progress.stage);
+  const steps: FlowStep[] | undefined = progress && (localDirect ? ["save", "done"] as const : ["save", "test", "activate", "done"] as const).map((stage, index, all) => {
+    const at = (all as readonly Stage[]).indexOf(progress.stage);
     return { id: stage, title: { save: "保存授权", test: "测试节点", activate: "启用", done: "已生效" }[stage],
       complete: index < at || (stage === "done" && progress.stage === "done"), failed: !!progress.failed && stage === progress.stage };
   });
   const dirty = changed.length > 0;
   const info = payload?.directions[direction];
   return <GuardedDialog wide title={address + " 授权"} description="选择允许通过服务间通信互相调用的 API，未勾选的 API 会被通信节点拒绝。" dirty={dirty} busy={busy} onClose={onClose}
-    footer={<Button disabled={busy || !payload || (!dirty && !pending)} onClick={() => void apply()}>{busy ? "正在生效…" : "保存并生效"}</Button>}>
+    footer={<Button disabled={busy || !payload || (!dirty && !pending)} onClick={() => void apply()}>{busy ? "正在生效…" : localDirect ? "保存并同步到本机直连" : "保存并生效"}</Button>}>
     {!payload ? error ? <div className="grid justify-items-start gap-2">
         <p role="alert" className="text-sm text-destructive">{error}</p>
         <Button variant="outline" size="sm" onClick={() => setReload(value => value + 1)}>重新读取</Button>
@@ -149,8 +163,10 @@ export function AuthorizationDialog({ client, clientId, address, onClose, onAppl
         {directionOrder.map(key => <Button key={key} type="button" size="sm" variant={key === direction ? "default" : "outline"} aria-pressed={key === direction}
           disabled={busy} onClick={() => setDirection(key)}>{payload.directions[key]?.name}{changed.includes(key) ? " ·已修改" : ""}</Button>)}
       </div>
-      {info && <p className="text-sm text-muted-foreground">授权对本环境所有 Client 生效。{info.connected ? stateText[info.state]
-        : "此方向尚未建立通信配置，保存后将在下一次“测试与启用”时生效。"}</p>}
+      {info && <p className="text-sm text-muted-foreground">{localDirect
+        ? "当前为本机直连授权，保存后同步至本机授权快照，由已启用直连授权的接收服务读取。正式节点仍按原测试与启用流程生效。"
+        : <>授权对本环境所有 Client 生效。{info.connected ? stateText[info.state]
+          : "此方向尚未建立通信配置，保存后将在下一次“测试与启用”时生效。"}</>}</p>}
       <div className="flex flex-wrap items-center gap-3">
         <label className="flex items-center gap-2 text-sm font-medium">
           <Checkbox aria-label="授权全部 API" checked={triState(visible.map(api => api.id), chosen)} disabled={busy || !visible.length}

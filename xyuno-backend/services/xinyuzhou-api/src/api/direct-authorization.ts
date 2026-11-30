@@ -24,19 +24,21 @@ export function authorizedByRules(rules: Compiled[] | undefined, method: Service
     const wanted = method === 'HEAD' ? 'GET' : method;
     return rules.find(rule => rule.methods.has(wanted) && rule.pattern.test(path))?.allowed === true;
 }
-type Loaded = { mtime: number; directions: Partial<Record<ServiceApiDirection, Compiled[]>> } | 'invalid';
+type Loaded = { version: string; directions: Partial<Record<ServiceApiDirection, Compiled[]>> } | 'invalid';
 let cache: { file: string; loaded: Loaded } | undefined;
 function load(file: string): Loaded {
     try {
-        const mtime = statSync(file).mtimeMs;
-        if (cache?.file === file && cache.loaded !== 'invalid' && cache.loaded.mtime === mtime) return cache.loaded;
+        const stat = statSync(file);
+        // Atomic snapshot replacement may preserve timestamp precision; inode identity still changes.
+        const version = [stat.dev, stat.ino, stat.mtimeMs, stat.ctimeMs, stat.size].join(':');
+        if (cache?.file === file && cache.loaded !== 'invalid' && cache.loaded.version === version) return cache.loaded;
         const parsed = JSON.parse(readFileSync(file, 'utf8')) as Record<string, { allowed?: unknown }>;
         const directions: Partial<Record<ServiceApiDirection, Compiled[]>> = {};
         for (const [direction, value] of Object.entries(parsed)) {
             if (!value || typeof value !== 'object' || !validateServiceApiIds(direction, value.allowed)) return 'invalid';
             directions[direction as ServiceApiDirection] = compileRules(serviceApiRules(direction as ServiceApiDirection, value.allowed));
         }
-        const loaded: Loaded = { mtime, directions };
+        const loaded: Loaded = { version, directions };
         cache = { file, loaded };
         return loaded;
     } catch { return 'invalid'; }

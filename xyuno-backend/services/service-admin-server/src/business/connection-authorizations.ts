@@ -1,18 +1,30 @@
 import { serviceApiDirections, serviceApis, serviceApisOf, validateServiceApiIds, directionNames, type ServiceApiDirection } from 'xinyuzhou-api/shared/service-apis';
-import type { Connection, ConnectionRepository, SavedAuthorization } from '../ports/service-connections.js';
+import type { Connection, ConnectionRepository, DirectAuthorizationSync, SavedAuthorization } from '../ports/service-connections.js';
 import { ConnectionError, invalid, object } from './connection-profiles.js';
 export type AuthorizationState = 'default' | 'applied' | 'pending';
 /**
  * Which catalogued APIs may cross the communication nodes, per environment and direction.
  * Saving only records the choice; the choice reaches the nodes with the next connection revision
  * (test, then activation), so it takes effect for every Client of the environment at once.
+ * An explicitly injected local projection additionally updates the direct-development receivers.
  */
 export class ConnectionAuthorizations {
-  constructor(private readonly db: ConnectionRepository, readonly environment = 'default') {}
-  async read() {
-    const { saved, connections } = await this.db.transaction(async tx => ({ saved: await tx.authorizations(this.environment), connections: await tx.environment(this.environment) }));
+  constructor(private readonly db: ConnectionRepository, readonly environment = 'default', private readonly directSync?: DirectAuthorizationSync) {}
+  async syncLocal() {
+    if (!this.directSync) return;
+    try { return await this.directSync.sync(this.environment); }
+    catch { throw new ConnectionError(503, 'DIRECT_AUTHORIZATION_SYNC_FAILED', '本地直连授权同步失败；数据库中已保存的选择不会回滚，请重新读取授权核实并重试同步。'); }
+  }
+  async read(synchronize = true) {
+    let synced: SavedAuthorization[] | undefined;
+    let syncStatus: 'synced' | 'failed' = 'synced';
+    if (synchronize) {
+      try { synced = await this.syncLocal(); } catch { syncStatus = 'failed'; }
+    }
+    const { saved, connections } = await this.db.transaction(async tx => ({ saved: synced ?? await tx.authorizations(this.environment), connections: await tx.environment(this.environment) }));
     return {
       environment: this.environment,
+      ...(this.directSync ? { local_direct_sync: true, local_direct_sync_status: syncStatus } : {}),
       catalog: serviceApis.map(api => ({ ...api, methods: [...api.methods] })),
       directions: Object.fromEntries(serviceApiDirections.map(direction => [direction, this.direction(direction,
         saved.find(row => row.direction === direction), connections.find(connection => connection.direction === direction))])),
@@ -27,7 +39,8 @@ export class ConnectionAuthorizations {
     const apis = (body.apis as string[]).slice().sort();
     const row = await this.db.transaction(tx => tx.saveAuthorization(this.environment, direction as ServiceApiDirection, apis, revision, actor));
     if (!row) throw new ConnectionError(409, 'REVISION_CONFLICT', 'API 授权已被其他管理员修改，请重新读取。');
-    return (await this.read()).directions[direction as ServiceApiDirection];
+    await this.syncLocal();
+    return (await this.read(false)).directions[direction as ServiceApiDirection];
   }
   private direction(direction: ServiceApiDirection, row: SavedAuthorization | undefined, connection: Connection | undefined) {
     const all = serviceApisOf(direction).map(api => api.id);

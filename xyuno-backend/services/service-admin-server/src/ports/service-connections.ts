@@ -182,6 +182,10 @@ export interface SavedRequest {
   fingerprint: string;
   response: unknown;
 }
+/** Optional local development projection; authoritative choices remain in the database. */
+export interface DirectAuthorizationSync {
+  sync(environment: string): Promise<SavedAuthorization[]>;
+}
 export interface SavedAuthorization {
   environment: string;
   direction: Direction;

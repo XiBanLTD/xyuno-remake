@@ -143,3 +143,38 @@ test("unsaved changes ask before closing, and a saved-but-pending direction can 
   expect(document.body.textContent).toContain("有未保存的修改，关闭后将放弃这些修改。");
   expect(button("继续编辑")).toBeDefined();
 });
+
+test("local direct saving reads back the choice without testing or activating remote nodes", async () => {
+  let allowed = catalog.filter(api => api.direction === "business-to-client").map(api => api.id);
+  const { client, calls } = fake(({ path, body }) => {
+    if (path.endsWith("/authorization")) return { ...payload({ "business-to-client": { allowed, revision: 2 } }), local_direct_sync: true, local_direct_sync_status: "synced" };
+    if (path.includes("/authorization/")) { allowed = (body as { apis: string[] }).apis; return {}; }
+    throw Error("Local save must not contact nodes");
+  });
+  const onApplied = await open(client);
+  expect(document.body.textContent).toContain("当前为本机直连授权");
+  await act(async () => box("授权 导出客户账号").click());
+  await act(async () => button("保存并同步到本机直连").click());
+  await tick();
+  expect(calls.filter(call => call.body !== undefined).map(call => call.path)).toEqual(["/service-connections/authorization/business-to-client"]);
+  expect(document.body.textContent).toContain("本机直连授权快照已同步");
+  expect(document.body.textContent).not.toContain("测试节点");
+  expect(button("保存并同步到本机直连").disabled).toBe(true);
+  expect(onApplied).toHaveBeenCalledOnce();
+});
+
+test("failed local synchronization readback never reports success", async () => {
+  let reads = 0;
+  const { client, calls } = fake(({ path }) => {
+    if (path.endsWith("/authorization")) return { ...payload(), local_direct_sync: true, local_direct_sync_status: reads++ ? "failed" : "synced" };
+    return {};
+  });
+  const onApplied = await open(client);
+  await act(async () => box("授权 导出客户账号").click());
+  await act(async () => button("保存并同步到本机直连").click());
+  await tick();
+  expect(document.body.textContent).toContain("保存结果尚未确认");
+  expect(document.body.textContent).not.toContain("本机直连授权快照已同步");
+  expect(calls.some(call => call.path.includes("/clients/"))).toBe(false);
+  expect(onApplied).not.toHaveBeenCalled();
+});
