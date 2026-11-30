@@ -147,13 +147,13 @@ export function AuthorizationDialog({ client, clientId, address, onClose, onAppl
   }
   const steps: FlowStep[] | undefined = progress && (localDirect ? ["save", "done"] as const : ["save", "test", "activate", "done"] as const).map((stage, index, all) => {
     const at = (all as readonly Stage[]).indexOf(progress.stage);
-    return { id: stage, title: { save: "保存授权", test: "测试节点", activate: "启用", done: "已生效" }[stage],
+    return { id: stage, title: { save: "保存授权", test: "测试节点", activate: "启用", done: localDirect ? "同步完成" : "已生效" }[stage],
       complete: index < at || (stage === "done" && progress.stage === "done"), failed: !!progress.failed && stage === progress.stage };
   });
   const dirty = changed.length > 0;
   const info = payload?.directions[direction];
-  return <GuardedDialog wide title={address + " 授权"} description="选择允许通过服务间通信互相调用的 API，未勾选的 API 会被通信节点拒绝。" dirty={dirty} busy={busy} onClose={onClose}
-    footer={<Button disabled={busy || !payload || (!dirty && !pending)} onClick={() => void apply()}>{busy ? "正在生效…" : localDirect ? "保存并同步到本机直连" : "保存并生效"}</Button>}>
+  return <GuardedDialog wide scrollBody title={address + " 授权"} description="选择允许通过服务间通信互相调用的 API，未勾选的 API 会被通信节点拒绝。" dirty={dirty} busy={busy} onClose={onClose}
+    footer={<Button disabled={busy || !payload || (!dirty && !pending)} onClick={() => void apply()}>{busy ? localDirect ? "正在同步…" : "正在生效…" : localDirect ? "保存并同步到本机直连" : "保存并生效"}</Button>}>
     {!payload ? error ? <div className="grid justify-items-start gap-2">
         <p role="alert" className="text-sm text-destructive">{error}</p>
         <Button variant="outline" size="sm" onClick={() => setReload(value => value + 1)}>重新读取</Button>
