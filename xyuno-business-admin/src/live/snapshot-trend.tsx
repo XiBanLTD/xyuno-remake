@@ -12,14 +12,20 @@ type Props = {
   points: Point[]; metric?: string; label: string; unit: string; hourly: boolean;
   linked: boolean; compare: boolean; comparing: boolean; issue: string;
   start: number; end: number; bucketMs: number;
+  selectedTime?: string; onSelectTime?: (time: string) => void;
+  hovering?: boolean; onHoverChange?: (hovering: boolean) => void;
 };
 
 const dayFormat = new Intl.DateTimeFormat("zh-CN", { timeZone:"Asia/Shanghai", month:"2-digit", day:"2-digit" });
 const timeFormat = new Intl.DateTimeFormat("zh-CN", { timeZone:"Asia/Shanghai", month:"2-digit", day:"2-digit",
   hour:"2-digit", minute:"2-digit", hour12:false });
 
-export function SnapshotTrend({points, metric = "logged_in_count", label, unit, hourly, linked, compare, comparing, issue, start, end, bucketMs}: Props) {
+export function SnapshotTrend({points, metric = "logged_in_count", label, unit, hourly, linked, compare, comparing, issue, start, end, bucketMs, selectedTime, onSelectTime, hovering, onHoverChange}: Props) {
   const [pinned, setPinned] = useState("");
+  const [localHovering, setLocalHovering] = useState(false);
+  const isHovering = hovering ?? localHovering;
+  const selectTime = onSelectTime ?? setPinned;
+  const changeHover = onHoverChange ?? setLocalHovering;
   const [hidden, setHidden] = useState<"current" | "previous" | null>(null);
   const format = (date: string) => (hourly ? timeFormat : dayFormat).format(Date.parse(date));
   const byTime = new Map(points.map(point => [point.time, point]));
@@ -39,7 +45,7 @@ export function SnapshotTrend({points, metric = "logged_in_count", label, unit, 
       </div>}
     </>;
   }
-  const selected = byTime.get(pinned);
+  const selected = byTime.get(selectedTime ?? pinned);
   const dense = points.length > 32;
   return <section className="snapshot-trend-panel" data-metric={metric} style={{"--snapshot-color": metricColor(metric)} as CSSProperties}>
     <header><h2>{label}趋势<MetricHelp label={label + "趋势"} description={`每个点取对应${hourly ? "小时" : "日期"}内“${label}”的最高快照值。前一期是紧邻本期的同等时长区间；缺少采样的时段显示为空缺。`} /></h2><small>按{hourly ? "小时" : "日"}显示快照峰值</small></header>
@@ -50,14 +56,14 @@ export function SnapshotTrend({points, metric = "logged_in_count", label, unit, 
         {compare && <button type="button" aria-pressed={showPrior} disabled={!priorData || !showCurrent}
           onClick={() => setHidden(showPrior ? "previous" : null)}>● 前期{comparing ? <DeferredLoading>（读取中）</DeferredLoading> : issue ? "（无法比较）" : !priorData && "（无快照）"}</button>}
       </div>
-      <div className="snapshot-trend-plot" aria-hidden="true">
+      <div className="snapshot-trend-plot" onMouseEnter={() => changeHover(true)} onMouseLeave={() => changeHover(false)}>
         <ResponsiveContainer width="100%" height="100%" minWidth={0}>
           <AreaChart key={linked ? "linked" : "independent"} data={points} accessibilityLayer={false}
             syncId={linked ? "online-snapshots" : undefined} syncMethod="value" margin={{left:0,right:12,top:12,bottom:4}}>
             <CartesianGrid {...chartGrid} />
             <XAxis {...chartAxis} dataKey="time" minTickGap={38} interval="preserveStartEnd" tickFormatter={format} tickMargin={8} />
             <YAxis {...chartAxis} allowDecimals={false} width="auto" tickFormatter={formatCount} />
-            <Tooltip filterNull={false} isAnimationActive={false} wrapperStyle={{pointerEvents:"none",zIndex:5}}
+            <Tooltip active={selected && !isHovering ? false : undefined} filterNull={false} isAnimationActive={false} wrapperStyle={{pointerEvents:"none",zIndex:5}}
               content={({active,label: time}) => {
                 const point = active && byTime.get(String(time));
                 return point ? <div className="board-trend-tip">{explain(point)}</div> : null;
@@ -72,16 +78,16 @@ export function SnapshotTrend({points, metric = "logged_in_count", label, unit, 
                 ? <g key={payload.time}/> : <circle key={payload.time} cx={cx} cy={cy} r={2} fill="var(--snapshot-color)" data-snapshot-dot="current"/>}
               activeDot={{r:4}} stroke="var(--snapshot-color)" connectNulls={false}
               fill="var(--snapshot-color)" fillOpacity={0.06} strokeWidth={2} isAnimationActive={false}/>}
-            {selected && <ReferenceLine x={selected.time} stroke="var(--foreground)" strokeDasharray="3 3"/>}
-            <PeriodTargets periods={[...byTime.keys()]} onPick={time => setPinned(current => current === time ? "" : time)}/>
+            {selected && !isHovering && <ReferenceLine x={selected.time} stroke="var(--foreground)" strokeDasharray="3 3"/>}
+            <PeriodTargets periods={[...byTime.keys()]} onPick={time => { selectTime(selected?.time === time ? "" : time); changeHover(false); }}/>
           </AreaChart>
         </ResponsiveContainer>
+        {selected && !isHovering && <div className="board-trend-tip snapshot-trend-selection" aria-live="polite">{explain(selected)}</div>}
       </div>
-      <div className="snapshot-trend-picker"><span>快照明细</span>
+      {!linked && <div className="snapshot-trend-picker"><span>快照明细</span>
         <SnapshotTimePicker times={points.map(point => point.time)} value={selected?.time ?? ""}
-          hourly={hourly} label={label} onChange={setPinned} />
-      </div>
-      {selected && <div className="board-trend-tip mt-2" aria-live="polite">{explain(selected)}</div>}
+          hourly={hourly} label={label} onChange={time => { selectTime(time); changeHover(false); }} />
+      </div>}
     </> : <p className="board-no-data">{compare && comparing ? <DeferredLoading>正在读取前期快照…</DeferredLoading> : "所选时段暂无在线快照"}</p>}
   </section>;
 }

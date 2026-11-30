@@ -23,7 +23,7 @@
 .snapshot-trend-panel header small,
 .snapshot-trend-panel > p { color: var(--muted-foreground); font-size: 12px; line-height: 1.5; }
 .snapshot-trend-panel .snapshot-trend-legend { color: var(--snapshot-color); justify-content: flex-start; flex-wrap: wrap; gap: 8px 16px; margin: 0; }
-.snapshot-trend-plot { width: 100%; height: 260px; min-width: 0; }
+.snapshot-trend-plot { position: relative; width: 100%; height: 260px; min-width: 0; }
 .snapshot-trend-picker { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 12px; color: var(--muted-foreground); font-size: 12px; }
 .snapshot-trend-picker > span { white-space: nowrap; }
 .snapshot-time-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
@@ -37,3 +37,5 @@
 .snapshot-trend-panel h2::before { content: ""; width: 3px; height: 14px; border-radius: 2px; background: var(--snapshot-color); }
 .snapshot-trend-panel [data-period="current"] { color: var(--snapshot-color); }
 .snapshot-trend-panel [data-period="previous"] { color: var(--muted-foreground); }
+
+.snapshot-trend-selection { position: absolute; top: 12px; right: 12px; max-width: calc(100% - 24px); pointer-events: none; z-index: 5; }

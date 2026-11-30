@@ -34,7 +34,7 @@ test("dense snapshot trends keep isolated zero points and selectable details whi
     current:index === 44 || index === 46 ? undefined : index === 45 ? 0 : 5,
   }));
   await act(async () => root.render(<SnapshotTrend points={points} label="登录在线" unit="人" hourly={false}
-    linked compare={false} comparing={false} issue="" start={start} end={start + 90 * 86400000 - 1} bucketMs={86400000}/>));
+    linked={false} compare={false} comparing={false} issue="" start={start} end={start + 90 * 86400000 - 1} bucketMs={86400000}/>));
   expect(host.querySelectorAll('[data-snapshot-dot="current"]')).toHaveLength(1);
   const picker = host.querySelector<HTMLButtonElement>('button[aria-label="登录在线快照明细：选择日期"]')!;
   await act(async () => picker.click());
@@ -115,8 +115,26 @@ test("snapshot readings switch a single trend and retain expanded linked charts,
   const linked = host.querySelectorAll<HTMLButtonElement>('[role="checkbox"]')[1];
   expect(linked.disabled).toBe(false);
   expect(checked(linked)).toBe(true);
+  expect(host.querySelectorAll('.snapshot-time-date')).toHaveLength(1);
+  const sharedPicker = host.querySelector<HTMLButtonElement>('.snapshot-time-date')!;
+  expect(sharedPicker.getAttribute('aria-label')).toBe('四图快照明细：选择日期');
+  await act(async () => sharedPicker.click());
+  await act(async () => document.querySelector<HTMLButtonElement>('[data-day="2026-11-11"]:not([data-outside]) button')!.click());
+  expect(host.querySelectorAll('.snapshot-trend-selection')).toHaveLength(4);
+  expect([...host.querySelectorAll('.snapshot-trend-selection')].every(tip => tip.parentElement?.className === 'snapshot-trend-plot')).toBe(true);
+  expect([...host.querySelectorAll('.snapshot-trend-selection')].map(tip => tip.textContent)).toEqual(expect.arrayContaining([
+    expect.stringContaining('本期　0 人'), expect.stringContaining('本期　5 人'),
+  ]));
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="清除四图快照明细"]')!.click());
+  expect(host.querySelectorAll('.snapshot-trend-selection')).toHaveLength(0);
   await act(async () => linked.click());
   expect(checked(linked)).toBe(false);
+  expect(host.querySelectorAll('.snapshot-time-date')).toHaveLength(4);
+  const independentPickers = host.querySelectorAll<HTMLButtonElement>('.snapshot-time-date');
+  await act(async () => independentPickers[0].click());
+  await act(async () => document.querySelector<HTMLButtonElement>('[data-day="2026-11-11"]:not([data-outside]) button')!.click());
+  expect(host.querySelectorAll('.snapshot-trend-selection')).toHaveLength(1);
+  expect(independentPickers[1].getAttribute('aria-label')).toContain('选择日期');
   await act(async () => linked.click());
   expect(checked(linked)).toBe(true);
   expect(headings()).toEqual(titles);
