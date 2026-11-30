@@ -358,27 +358,26 @@ export function BoardCharts({
           <section className="board-panel">
             <header>
               <h2><MetricLabel label="功能调用排行" /></h2>
-              <Link
-                className={more}
-                to="/$module"
-                params={{ module: "dashboard" }}
-                search={{ ...filters, view: "features", range }}
-              >
-                功能明细
-              </Link>
+              <div className="board-rank-tools">
+                <SelectControl
+                  aria-label="功能排行排序"
+                  className="w-auto shrink-0 px-2 text-xs data-[size=default]:h-8"
+                  value={ascending ? "asc" : "desc"}
+                  onValueChange={(e) => setAscending(e === "asc")}
+                >
+                  <option value="desc">降序</option>
+                  <option value="asc">升序</option>
+                </SelectControl>
+                <Link
+                  className={more}
+                  to="/$module"
+                  params={{ module: "dashboard" }}
+                  search={{ ...filters, view: "features", range }}
+                >
+                  功能明细
+                </Link>
+              </div>
             </header>
-            <div className="board-rank-tools">
-              <p>调用次数 · TOP 5</p>
-              <SelectControl
-                aria-label="功能排行排序"
-                className="w-auto shrink-0 px-2 text-xs data-[size=default]:h-8"
-                value={ascending ? "asc" : "desc"}
-                onValueChange={(e) => setAscending(e === "asc")}
-              >
-                <option value="desc">降序</option>
-                <option value="asc">升序</option>
-              </SelectControl>
-            </div>
             <ol className={cardScroll + " board-rank"}>
               {top.map((r, i) => (
                 <li key={str(r.feature)}>
