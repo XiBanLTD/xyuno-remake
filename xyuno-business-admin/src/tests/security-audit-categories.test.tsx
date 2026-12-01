@@ -18,15 +18,17 @@ const all = { selected_dimension: "all", total: 10, risk_count: 3, linked_count:
 const content = { ...all, selected_dimension: "contentModeration", total: 4, risk_count: 1, top_labels: [{ label: "合规标签", count: 1 }], trend: [{ date: "2026-12-01", total: 4, risk_count: 1, observed: true, complete: false }] };
 const sensitive = { ...all, selected_dimension: "sensitiveData", total: 2, risk_count: 1, top_labels: [{ label: "敏感标签", count: 1 }], trend: [{ date: "2026-12-01", total: 2, risk_count: 1, observed: true, complete: false }] };
 let host: HTMLDivElement, root: Root, calls: string[];
-let respond: (dimension: string) => Promise<Response>;
+let respond: (dimension: string, scenario: string) => Promise<Response>;
+let parameters: { dimension: string; scenario: string }[];
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  calls = [];
+  calls = []; parameters = [];
   vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
   respond = async dimension => Response.json(dimension === "contentModeration" ? content : dimension === "sensitiveData" ? sensitive : all);
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-    const dimension = new URL(url, "http://localhost").searchParams.get("dimension")!;
-    calls.push(dimension); return respond(dimension);
+    const query = new URL(url, "http://localhost").searchParams;
+    const dimension = query.get("dimension")!, scenario = query.get("scenario")!;
+    calls.push(dimension); parameters.push({ dimension, scenario }); return respond(dimension, scenario);
   }));
   host = document.createElement("div"); document.body.append(host); root = createRoot(host);
 });
@@ -88,6 +90,7 @@ test("无凭据仍有关系动效，未接入卡片链路静止；暂停与重�
   expect(host.querySelector('.audit-source-node-0')?.textContent).toContain("未接入");
   await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="暂停动效"]')!.click());
   expect(host.querySelector(".audit-overview")?.getAttribute("data-motion")).toBe("off");
+  expect(host.querySelectorAll(".audit-flow-base")).toHaveLength(11);
   await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="开启动效"]')!.click());
   expect(host.querySelector(".audit-overview")?.getAttribute("data-motion")).toBe("on");
   expect(calls).toEqual(["all"]);
@@ -103,4 +106,61 @@ test("系统减少动态时默认静止且图表过渡关闭，分类仍可键�
   button.focus(); expect(document.activeElement).toBe(button);
   await clickDimension("内容合规");
   expect(metric("已同步检测记录")).toBe("4");
+});
+
+const inputResult = { ...all, selected_scenario: "input", scenario_available: true, total: 7, risk_count: 2, top_labels: [{ label: "输入标签", count: 2 }], trend: [{ date: "2026-12-01", total: 7, risk_count: 2, observed: true, complete: false }] };
+const inputContentResult = { ...content, selected_scenario: "input", scenario_available: true, total: 2, top_labels: [{ label: "输入合规标签", count: 1 }], trend: [{ date: "2026-12-01", total: 2, risk_count: 1, observed: true, complete: false }] };
+const outputContentResult = { ...content, selected_scenario: "output", scenario_available: true, total: 1, top_labels: [{ label: "输出合规标签", count: 1 }], trend: [{ date: "2026-12-01", total: 1, risk_count: 1, observed: true, complete: false }] };
+const cardResult = { ...all, selected_scenario: "card", scenario_available: false, total: 0, risk_count: 0, top_labels: [], trend: [{ date: "2026-12-01", total: null, risk_count: null, observed: false, complete: false }] };
+const scenarioButton = (name: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="筛选${name}场景"]`)!;
+const clickScenario = (name: string) => act(async () => scenarioButton(name).click());
+const allScenarios = () => act(async () => host.querySelector<HTMLButtonElement>('[aria-label="全部审核场景"]')!.click());
+test("审核场景按钮与维度组成真实联合查询，更新数字/趋势/TOP5并可单独取消场景", async () => {
+  respond = async (dimension, scenario) => Response.json(scenario === "input" ? dimension === "contentModeration" ? inputContentResult : inputResult : scenario === "output" ? outputContentResult : dimension === "contentModeration" ? content : all);
+  await render();
+  expect(parameters[0]).toEqual({ dimension: "all", scenario: "all" });
+  await clickScenario("用户输入");
+  expect(parameters.at(-1)).toEqual({ dimension: "all", scenario: "input" });
+  expect(scenarioButton("用户输入").getAttribute("aria-pressed")).toBe("true");
+  expect(metric("已同步检测记录")).toBe("7"); expect(host.textContent).toContain("输入标签");
+  expect(JSON.parse(host.querySelector('[data-testid="sparkline"]')!.getAttribute("data-points")!)[0].total).toBe(7);
+  await chooseSelect(select(), "contentModeration");
+  expect(parameters.at(-1)).toEqual({ dimension: "contentModeration", scenario: "input" });
+  expect(metric("已同步检测记录")).toBe("2"); expect(host.textContent).toContain("输入合规标签");
+  await allScenarios();
+  expect(parameters.at(-1)).toEqual({ dimension: "contentModeration", scenario: "all" });
+  expect(metric("已同步检测记录")).toBe("4");
+  expect(host.querySelector('[aria-label="全部审核场景"]')?.getAttribute("aria-pressed")).toBe("true");
+  expect(scenarioButton("用户输入").getAttribute("aria-pressed")).toBe("false");
+  await clickScenario("模型输出");
+  expect(parameters.at(-1)).toEqual({ dimension: "contentModeration", scenario: "output" });
+  expect(metric("已同步检测记录")).toBe("1"); expect(host.textContent).toContain("输出合规标签");
+});
+test("卡片内容可选中但呈未接入空态，不拿卡片上下文或零记录冒充已完成检测", async () => {
+  respond = async (_dimension, scenario) => Response.json(scenario === "card" ? cardResult : all);
+  await render();
+  const card = scenarioButton("卡片内容");
+  expect(card.type).toBe("button"); card.focus(); expect(document.activeElement).toBe(card);
+  await clickScenario("卡片内容");
+  expect(parameters.at(-1)).toEqual({ dimension: "all", scenario: "card" });
+  expect(scenarioButton("卡片内容").getAttribute("aria-pressed")).toBe("true");
+  expect(metric("已同步检测记录")).toBe("—"); expect(metric("检出风险")).toBe("—");
+  expect(host.querySelector('[aria-label="风险标签 TOP 5"]')?.textContent).toContain("卡片内容审核尚未接入");
+  expect(host.querySelector('[data-testid="sparkline"]')).toBeNull();
+  await allScenarios(); expect(metric("已同步检测记录")).toBe("10");
+});
+test("切场景清旧结果，输出场景错误不会显示成功空结果；取消后恢复全量", async () => {
+  let release!: (value: Response) => void;
+  await render();
+  respond = async (_dimension, scenario) => scenario === "input" ? new Promise(resolve => { release = resolve; }) : scenario === "output" ? Response.json({ error: { code: "forbidden", message: "没有输出场景权限" } }, { status: 403 }) : Response.json(all);
+  await clickScenario("用户输入");
+  expect(host.querySelector(".audit-overview")?.getAttribute("aria-busy")).toBe("true");
+  expect(metric("已同步检测记录")).toBe("—"); expect(host.textContent).not.toContain("全部标签");
+  await act(async () => release(Response.json(inputResult)));
+  expect(metric("已同步检测记录")).toBe("7");
+  await clickScenario("模型输出");
+  expect(parameters.at(-1)).toEqual({ dimension: "all", scenario: "output" });
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("没有输出场景权限");
+  expect(metric("已同步检测记录")).toBe("—");
+  await allScenarios(); expect(metric("已同步检测记录")).toBe("10");
 });

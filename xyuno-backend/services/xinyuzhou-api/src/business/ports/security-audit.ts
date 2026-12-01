@@ -1,5 +1,6 @@
 import type {AuditDimensionId} from '../../shared/security-audit-results.js';
 export type AuditDimension='all'|AuditDimensionId;
+export type AuditScenario='all'|'input'|'output'|'card';
 export interface AuditState {
  revision:number; enabled:boolean; start_at:string; interval_minutes:number; watermark:string|null;
  window_start:string|null; window_end:string|null; window_target_end:string|null; next_page:number; status:string; last_error:string|null; last_success_at:string|null; next_run_at:string;
@@ -22,7 +23,7 @@ export interface AuditStore {
  fail(lease:AuditLease,code:string):Promise<void>;
  list(scope:AuditScope,filter:AuditFilter):Promise<{items:AuditRecord[];total:number;page:number;page_size:number}>;
  detail(scope:AuditScope,id:string):Promise<AuditRecord|undefined>;
- dashboard(scope:AuditScope,period:AuditPeriod,dimension?:AuditDimension):Promise<AuditDashboard>;
+ dashboard(scope:AuditScope,period:AuditPeriod,dimension?:AuditDimension,scenario?:AuditScenario):Promise<AuditDashboard>;
  users(scope:AuditScope):Promise<{items:{account_id:string;tenant_id:string;record_count:number;risk_count:number}[];total:number}>;
 }
 export interface ScanPage {items:Record<string,unknown>[];total:number;query_request_id:string|null}
@@ -37,6 +38,7 @@ export interface AuditDashboard {
  by_service:{name:string;count:number;risk_count:number}[];by_risk:{name:string;count:number}[];
  trend:{date:string;total:number|null;risk_count:number|null;observed:boolean;complete:boolean}[];top_labels:{label:string;count:number}[];
  dimensions:{id:string;name:string;total:number|null;risk_count:number|null}[];
+ stages:{id:string;name:string;total:number|null;risk_count:number|null;available:boolean}[];
  observed_start:string|null;observed_end:string|null;with_content_count:number;missing_content_count:number;invalid_scan_result_count:number;
  association:{linked_count:number;unlinked_count:number;card_context_count:number;conversation_count:number;card_content_count:number};
 }

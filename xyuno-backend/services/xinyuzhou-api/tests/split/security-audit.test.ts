@@ -137,3 +137,27 @@ test('dashboard dimension selection attributes counts, risks and labels to the s
  const response=await service.dashboard(root,'promptAttack');assert.equal(response.selected_dimension,'promptAttack');assert.deepEqual([response.total,response.risk_count],[3,2]);
  await assert.rejects(service.dashboard(root,'not-a-dimension'),{code:'invalid_dimension'});
 });
+
+test('dashboard scene and dimension combine without inferring unknown services or treating card context as content review',async t=>{
+ const {auditDashboardPeriod}=await import('../../src/business/security-audit/service.js');const period=auditDashboardPeriod(),from=Date.parse(period.start_at);
+ const pg=await localCaseDatabase(),db=new Database(pg.config,'public');t.after(async()=>{await db.close();await pg.close();});await migrateCaseSchema(db);const store=new PgAuditStore(db);
+ const record=(id:string,service:string,day:number,contentRisk:string,attackRisk:string,label:string)=>{
+  const value=normalizeAuditRecord({...raw,RequestId:id,ServiceCode:service,RequestTime:new Date(from+day*86400000+3600000).toISOString(),Labels:'global-label',ScanResult:JSON.stringify({data:{detail:[{type:'contentModeration',level:contentRisk,result:[{label,level:contentRisk}]},{type:'promptAttack',level:attackRisk,result:[{label:'attack-'+label,level:attackRisk}]}]}})});
+  Object.assign(value,{account_id:'account-a',tenant_id:'tenant-a'});return value;
+ };
+ const records=[record('scene-input-pro','query_security_check_pro',0,'none','high','input-safe'),record('scene-output','response_security_check',1,'high','none','output-content'),record('scene-unknown','query_custom_not_confirmed',2,'high','high','unknown-content'),record('scene-input-standard','query_security_check',3,'high','none','input-content'),record('scene-other-tenant','query_security_check_pro',4,'high','high','tenant-b-content')];
+ Object.assign(records[1],{card_id:'card-context',conversation_id:'conversation-a'});Object.assign(records[4],{account_id:'account-b',tenant_id:'tenant-b'});
+ await store.change({revision:0,enabled:false,start_at:period.start_at,interval_minutes:5},'root');const lease=await store.claim(true);assert.ok(lease);await store.finish(lease,records,true);
+ await db.query('UPDATE business_archive.security_audit_settings SET watermark=$1',[period.end_at]);
+ const all=await store.dashboard({superadmin:true},period);assert.deepEqual(all,await store.dashboard({superadmin:true},period,'all','all'),'default remains all dimensions and scenes');assert.equal(all.total,5);
+ const input=await store.dashboard({superadmin:true},period,'contentModeration','input');assert.deepEqual([input.total,input.risk_count],[3,2]);assert.ok(!input.top_labels.some(label=>label.label==='unknown-content'||label.label==='output-content'));
+ const output=await store.dashboard({superadmin:true},period,'contentModeration','output');assert.deepEqual([output.total,output.risk_count],[1,1]);assert.deepEqual(output.top_labels,[{label:'output-content',count:1}]);
+ assert.deepEqual(input.stages,output.stages,'scene navigation stays within the dimension across all scenes');assert.deepEqual(input.dimensions,output.dimensions,'dimension navigation keeps the full period/tenant scope');assert.equal(input.stages.find(stage=>stage.id==='unknown')?.total,1,'unknown services are classified only as unknown');
+ const scoped=await store.dashboard({superadmin:false,tenant_id:'tenant-a'},period,'contentModeration','input');assert.deepEqual([scoped.total,scoped.risk_count],[2,1]);assert.deepEqual(scoped.top_labels,[{label:'input-content',count:1}]);
+ assert.deepEqual([scoped.trend[0].total,scoped.trend[0].risk_count],[1,0],'input attack risk must not become content risk');
+ const outputAttack=await store.dashboard({superadmin:true},period,'promptAttack','output');assert.deepEqual([outputAttack.total,outputAttack.risk_count],[1,0]);assert.deepEqual(outputAttack.top_labels,[]);
+ const card=await store.dashboard({superadmin:true},period,'all','card');assert.deepEqual([card.total,card.risk_count,card.association.card_context_count],[0,0,0]);assert.ok(card.trend.every(day=>day.total===null&&day.risk_count===null&&!day.complete),'unsupported card content must never inherit a safe zero line from the cloud query watermark');assert.equal(card.stages.find(stage=>stage.id==='card')?.available,false);
+ const service=new SecurityAudit(store,{configured:()=>false,read:async()=>{throw Error('must not query cloud');}});
+ const response=await service.dashboard(root,'all','card');assert.equal(response.selected_scenario,'card');assert.equal(response.scenario_available,false);assert.equal(response.risk_rate,null);assert.equal(response.navigation_scope.stages,'period_tenant_dimension');
+ await assert.rejects(service.dashboard(root,'all','unknown'),{code:'invalid_scenario'});
+});

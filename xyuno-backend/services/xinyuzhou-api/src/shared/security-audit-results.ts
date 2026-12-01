@@ -81,3 +81,10 @@ export function auditResultEvidence(row: { labels: string | null; scan_result: s
     }
     return { labels: [...labels], dimensions, dimension_labels: dimensionLabels, invalid_scan_result: invalid };
 }
+
+/** Only documented service codes establish an input/output scene; all other services stay unclassified. */
+export function auditRequestStage(serviceCode:string):'input'|'output'|'unknown' {
+    if (['query_security_check_pro','query_security_check'].includes(serviceCode)) return 'input';
+    if (['response_security_check_pro','response_security_check'].includes(serviceCode)) return 'output';
+    return 'unknown';
+}

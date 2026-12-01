@@ -1,7 +1,7 @@
-import {auditDimensions,auditResultEvidence} from '../../shared/security-audit-results.js';
+import {auditDimensions,auditResultEvidence,auditRequestStage} from '../../shared/security-audit-results.js';
 import {randomUUID} from 'node:crypto';
 import type {Database} from '../database.js';
-import type {AuditState,AuditRecord,AuditScope,AuditStore,AuditFilter,AuditLease,AuditPeriod,AuditDimension} from '../../business/ports/security-audit.js';
+import type {AuditState,AuditRecord,AuditScope,AuditStore,AuditFilter,AuditLease,AuditPeriod,AuditDimension,AuditScenario} from '../../business/ports/security-audit.js';
 const stateColumns=`revision,enabled,start_at::text,interval_minutes,watermark::text,window_start::text,window_end::text,window_target_end::text,next_page,status,last_error,last_success_at::text,next_run_at::text`;
 const recordColumns=`id,detection_request_id,service_code,bailian_request_id,data_id,provider_account_id,request_time::text,risk_level,labels,suggestion,content,scan_result,raw,account_id,tenant_id,card_id,conversation_id,link_evidence`;
 export class PgAuditStore implements AuditStore {
@@ -25,7 +25,7 @@ export class PgAuditStore implements AuditStore {
  private filter(scope:AuditScope,filter?:AuditFilter){const args:unknown[]=[];const conditions:string[]=[];const add=(sql:string,value:unknown)=>{args.push(value);conditions.push(sql.replaceAll('?',String(args.length)));};if(!scope.superadmin)add('tenant_id=$?',scope.tenant_id);if(filter){if(filter.kind==='card')conditions.push('FALSE');if(filter.kind==='card_context')conditions.push('card_id IS NOT NULL');if(filter.kind==='conversation')conditions.push('conversation_id IS NOT NULL');if(filter.q)add(`(detection_request_id ILIKE '%'||$?||'%' OR bailian_request_id ILIKE '%'||$?||'%' OR account_id ILIKE '%'||$?||'%')`,filter.q);if(filter.risk_level)add('risk_level=$?',filter.risk_level);if(filter.linked==='true')conditions.push('account_id IS NOT NULL');if(filter.linked==='false')conditions.push('account_id IS NULL');}return {where:conditions.length?'WHERE '+conditions.join(' AND '):'',args};}
  async list(scope:AuditScope,filter:AuditFilter){const {where,args}=this.filter(scope,filter);const total=Number((await this.db.query(`SELECT count(*) FROM business_archive.security_audit_records ${where}`,args)).rows[0].count);const values=[...args,filter.page_size,(filter.page-1)*filter.page_size];const items=(await this.db.query<AuditRecord>(`SELECT ${recordColumns} FROM business_archive.security_audit_records ${where} ORDER BY request_time DESC,id LIMIT $${args.length+1} OFFSET $${args.length+2}`,values)).rows;return {items,total,page:filter.page,page_size:filter.page_size};}
  async detail(scope:AuditScope,id:string){return (await this.db.query<AuditRecord>(`SELECT ${recordColumns} FROM business_archive.security_audit_records WHERE id=$1 AND ($2 OR tenant_id=$3)`,[id,scope.superadmin,scope.tenant_id??null])).rows[0];}
- async dashboard(scope:AuditScope,period:AuditPeriod,dimension:AuditDimension='all'){
+ async dashboard(scope:AuditScope,period:AuditPeriod,dimension:AuditDimension='all',scenario:AuditScenario='all'){
   return this.db.transaction(async client=>{
    const args=[period.start_at,period.end_at,scope.superadmin,scope.tenant_id??null];
    const where="WHERE request_time >= $1::timestamptz AND request_time < $2::timestamptz AND ($3 OR tenant_id=$4)";
@@ -36,6 +36,7 @@ export class PgAuditStore implements AuditStore {
    const daily=new Map<string,{date:string;total:number;risk_count:number}>();
    const services=new Map<string,{name:string;count:number;risk_count:number}>();
    const risks=new Map<string,number>();
+   const stageCounts=new Map(['input','output','unknown'].map(id=>[id,{total:0,risk_count:0}]));
    let total=0,risk_count=0,linked_count=0,card_context_count=0,conversation_count=0,with_content_count=0;
    let observed_start:string|null=null,observed_end:string|null=null;
    let cursorTime:string|null=null,cursorId='',invalid_scan_result_count=0;
@@ -48,6 +49,9 @@ export class PgAuditStore implements AuditStore {
      const dimensionRisk=dimension==='all'?undefined:evidence.dimensions.get(dimension);
      if(dimension!=='all'&&dimensionRisk===undefined)continue;
      const risk=dimension==='all'?['high','medium','low'].includes(row.risk_level??''):dimensionRisk===true;
+     const stage=auditRequestStage(row.service_code),stageCount=stageCounts.get(stage)!;
+     stageCount.total++;if(risk)stageCount.risk_count++;
+     if(scenario==='card'||(scenario!=='all'&&stage!==scenario))continue;
      total++;if(risk)risk_count++;if(row.account_id)linked_count++;if(row.card_id)card_context_count++;if(row.conversation_id)conversation_count++;if(row.content)with_content_count++;
      observed_start??=row.request_time;observed_end=row.request_time;
      if(evidence.invalid_scan_result)invalid_scan_result_count++;
@@ -65,14 +69,15 @@ export class PgAuditStore implements AuditStore {
    const trend=Array.from({length:period.days},(_,i)=>{
     const start=Date.parse(period.start_at)+i*86400000,end=start+86400000;
     const date=new Date(start+8*3600000).toISOString().slice(0,10),day=daily.get(date);
-    const complete=coveredStart<=start&&coveredEnd>=end,observed=!!day||complete;
+    const complete=scenario!=='card'&&coveredStart<=start&&coveredEnd>=end,observed=!!day||complete;
     return {date,total:observed?day?.total??0:null,risk_count:observed?day?.risk_count??0:null,observed,complete};
    });
    const dimensions=auditDimensions.map(item=>{const count=dimensionCounts.get(item.id)!;return {...item,total:count.total||null,risk_count:count.total?count.risk_count:null};});
    const top_labels=[...labels].map(([label,count])=>({label,count})).sort((a,b)=>b.count-a.count||a.label.localeCompare(b.label)).slice(0,5);
    const by_service=[...services.values()].sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name));
    const by_risk=[...risks].map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name));
-   return {total,risk_count,linked_count,unlinked_count:total-linked_count,by_service,by_risk,trend,top_labels,dimensions,observed_start,observed_end,with_content_count,missing_content_count:total-with_content_count,invalid_scan_result_count,association:{linked_count,unlinked_count:total-linked_count,card_context_count,conversation_count,card_content_count:0}};
+   const stages=[{id:'input',name:'输入检测'},{id:'output',name:'输出检测'},{id:'unknown',name:'其他检测阶段'}].map(item=>({...item,...stageCounts.get(item.id)!,available:true}));
+   return {stages:[...stages,{id:'card',name:'卡片内容审核',total:null,risk_count:null,available:false}],total,risk_count,linked_count,unlinked_count:total-linked_count,by_service,by_risk,trend,top_labels,dimensions,observed_start,observed_end,with_content_count,missing_content_count:total-with_content_count,invalid_scan_result_count,association:{linked_count,unlinked_count:total-linked_count,card_context_count,conversation_count,card_content_count:0}};
   },{readOnlySnapshot:true});
  }
  async users(scope:AuditScope){const {where,args}=this.filter(scope);const items=(await this.db.query<{account_id:string;tenant_id:string;record_count:number;risk_count:number}>(`SELECT account_id,tenant_id,count(*)::integer record_count,count(*) FILTER(WHERE risk_level IN ('high','medium','low'))::integer risk_count FROM business_archive.security_audit_records ${where?where+' AND':'WHERE'} account_id IS NOT NULL GROUP BY account_id,tenant_id ORDER BY record_count DESC LIMIT 100`,args)).rows;return {items,total:items.length};}

@@ -9,7 +9,7 @@ export function securityAuditAdmin(service:SecurityAudit,input:AdminRequest){ret
  if(path==='/settings'&&input.method==='PATCH')return service.change(input.actor,input.body);
  if(path==='/connection-check'&&input.method==='POST')return service.connection(input.actor);
  if(path==='/sync'&&input.method==='POST')return service.sync(input.actor);
- if(path==='/dashboard'&&input.method==='GET')return service.dashboard(input.actor,input.url.searchParams.get('dimension')??'all');
+ if(path==='/dashboard'&&input.method==='GET')return service.dashboard(input.actor,input.url.searchParams.get('dimension')??'all',input.url.searchParams.get('scenario')??'all');
  if(path==='/users'&&input.method==='GET')return service.users(input.actor);
  if(path==='/records'&&input.method==='GET'){
   const p=input.url.searchParams;const page=Number(p.get('page')??1),size=Number(p.get('page_size')??25),kind=p.get('kind')??'all',linked=p.get('linked')??'',risk=p.get('risk_level')??'',q=p.get('q')??'';

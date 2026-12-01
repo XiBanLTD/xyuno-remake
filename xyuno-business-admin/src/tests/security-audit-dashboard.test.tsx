@@ -80,3 +80,16 @@ test("统计口径默认折叠，主界面不堆叠说明行且关键只读/未�
   expect(host.querySelector('[aria-label="安全审计覆盖"]')?.textContent).toContain("只读审计");
   expect(host.querySelector('[aria-label="服务容量"]')?.textContent).toContain("未接入");
 });
+
+test("水平零高度路径使用用户空间渐变，所有段保留独立纯色底线而非仅动画亮点", () => {
+  const host = render();
+  const gradient = host.querySelector(".audit-flow-lines linearGradient")!;
+  expect(gradient.getAttribute("gradientUnits")).toBe("userSpaceOnUse");
+  expect(gradient.getAttribute("x2")).toBe("900");
+  expect(host.querySelectorAll(".audit-flow-base")).toHaveLength(11);
+  for (const d of ["M 130 220 C 160 220, 155 220, 190 220", "M 290 220 C 340 220, 340 220, 390 220"]) {
+    const path = [...host.querySelectorAll(".audit-flow-base")].find(path => path.getAttribute("d") === d)!;
+    expect(path).toBeTruthy(); expect(path.getAttribute("stroke")).toBe("var(--primary)");
+    expect(path.getAttribute("class")).not.toContain("pulse");
+  }
+});
