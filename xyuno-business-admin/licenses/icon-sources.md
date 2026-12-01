@@ -1,5 +1,7 @@
 # 图标来源
 
+2026-12-01：安全审计导航与空态按语义调用 IconMCP search_icons 后 get_icon，新增 shield-search（security）、message-search（communication）、user-shield（security）本地 SVG，均为 18 px outline、1.5 px 笔画、currentColor。卡片审计与接入设置复用 file-check、settings，本次也经搜索及获取核对。工具未附独立许可证文本，保留来源，不代其声明其他许可证。
+
 2026-11-16，通过 IconMCP（https://iconmcp.com/，MCP 端点 https://iconmcp.com/mcp）调用 search_icons 后调用 get_icon 获得下列本地 SVG。均使用 outline、20 px、currentColor。同一来源保持一致风格。
 
 | 文件 / name | 搜索语义 | set |

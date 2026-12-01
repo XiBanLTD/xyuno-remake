@@ -9,6 +9,7 @@ export const moduleGroupIcons: Record<string, string> = {
   "用量与计费": "group-billing",
   "系统配置": "group-system",
   "提示词管理": "group-prompts",
+  "安全审计": "shield-search",
 };
 
 export const modules = [
@@ -25,6 +26,10 @@ export const modules = [
   { id: "announcements", title: "公告管理", group: "内容管理", icon: "megaphone" },
   { id: "creators", title: "创作者", group: "内容管理", icon: "fountain-pen" },
   { id: "data-statistics", title: "用户数据统计", group: "内容管理", icon: "file-chart" },
+  { id: "card-audits", title: "卡片审计", group: "安全审计", icon: "file-check" },
+  { id: "conversation-audits", title: "用户对话审计", group: "安全审计", icon: "message-search" },
+  { id: "user-safety", title: "用户安全分析", group: "安全审计", icon: "user-shield" },
+  { id: "audit-settings", title: "接入设置", group: "安全审计", icon: "settings" },
   { id: "tickets", title: "客服工单", group: "客服与反馈", icon: "call-headset" },
   { id: "reports", title: "举报处理", group: "客服与反馈", icon: "flag" },
   { id: "catalog", title: "商品与会员", group: "商品与活动", icon: "bag" },
