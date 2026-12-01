@@ -1231,6 +1231,8 @@ export const profileWatermarks = pgTable("profile_watermarks", {
 ]);
 
 export const providerExecutions = pgTable("provider_executions", {
+  supplier_request_id: text(),
+  supplier_response_id: text(),
   account_id: text().notNull(),
   request_id: text().notNull(),
   fingerprint: text().notNull(),
@@ -1245,6 +1247,7 @@ export const providerExecutions = pgTable("provider_executions", {
 }, t => [
   foreignKey({ name: "provider_executions_account_id_fkey", columns: [t.account_id], foreignColumns: [accounts.id] }),
   primaryKey({ name: "provider_executions_pkey", columns: [t.account_id, t.request_id] }),
+  index("provider_executions_supplier_request").using("btree", t.supplier_request_id).where(sql`${t.supplier_request_id} IS NOT NULL`),
   foreignKey({ name: "provider_executions_route_id_fkey", columns: [t.route_id], foreignColumns: [modelRoutes.id] }),
   check("provider_executions_status_check", sql.raw("((status = ANY (ARRAY['prepared'::text, 'submitted'::text, 'completed'::text, 'failed'::text])))")),
 ]);

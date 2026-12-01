@@ -141,6 +141,7 @@ export interface Execution extends Record<string, unknown> {
     error_code: string | null;
 }
 export interface ProviderReply {
+    id?: unknown;
     choices?: {
         finish_reason?: unknown;
         message?: {
@@ -150,6 +151,7 @@ export interface ProviderReply {
     usage?: unknown;
 }
 export interface ProviderResponse {
+    supplierRequestId?: string | null;
     ok: boolean;
     rateLimited: boolean;
     readErrorUsage(): Promise<unknown>;

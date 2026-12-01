@@ -1,3 +1,7 @@
+import {SecurityAudit} from '../business/security-audit/service.js';
+import {PgAuditStore} from '../data/security-audit/repository.js';
+import {AliyunScanReader} from '../infrastructure/security-audit/aliyun.js';
+import {securityAuditAdmin,securityAuditPath} from '../api/security-audit/admin.js';
 import { TaxonomyService } from '../business/taxonomy/service.js';
 import { PgTaxonomyRepository } from '../data/taxonomy/repository.js';
 import { taxonomyPath, taxonomyAdmin, registerTaxonomy } from '../api/taxonomy.js';
@@ -67,6 +71,12 @@ export function createBusinessAdmin(
     const userSummaries=new UserSummaries(summaryStore);
     const ingestSettings=new IngestSettingsService(new PgIngestSettingsStore(db));
     const ingestMetrics=new IngestMetrics(new PgIngestMetricsStore(db));
+    const securityAudit=new SecurityAudit(new PgAuditStore(db),new AliyunScanReader(),peer?async ids=>{
+        const path='/admin/v1/product/security-audit-links';
+        const result=await forwardAdmin(peer,{actor:{id:'system:security-audit',role:'superadmin',tenant_id:null},method:'POST',path,url:new URL(path,peer.origin),body:{bailian_request_ids:ids},requestId:undefined}) as {items:import('../business/ports/security-audit.js').AuditLink[]};
+        if(!Array.isArray(result.items)||result.items.some(item=>!ids.includes(item.bailian_request_id)||!item.account_id||!item.tenant_id||!item.evidence)||new Set(result.items.map(item=>item.bailian_request_id)).size!==result.items.length)throw new BusinessError(502,'invalid_audit_links','审计关联响应无效，未推进同步水位。');
+        return result.items;
+    }:undefined);
     const health=async()=>{
         available=!closed && await db.ping();
         if (available && process.env.BUSINESS_ADMIN_PREPROVISIONED_SCHEMA === '1') {
@@ -115,6 +125,7 @@ export function createBusinessAdmin(
         if(typeof id==='string') await refreshAccount(id);
     };
     const route=(input:Parameters<Parameters<typeof createAdminIngress>[2]>[0])=>{
+            if(securityAuditPath.test(input.path)) return securityAuditAdmin(securityAudit,input);
             if(taxonomyPath.test(input.path)) return ensureTaxonomyReady().then(() => taxonomyAdmin(taxonomy,input));
             if(promptPath.test(input.path)) return ensurePromptsReady().then(()=>promptsAdmin(prompts,input,delivery,callers));
             if(userSummaryPath.test(input.path)) return userSummaryAdmin(userSummaries,input);
@@ -165,6 +176,12 @@ export function createBusinessAdmin(
             .finally(()=>{expiring=undefined;});
     },3600000):undefined;
     expiryTimer?.unref();
+    let auditSyncing:Promise<unknown>|undefined;
+    const auditTimer=setInterval(()=>{
+        if(auditSyncing||closed)return;
+        auditSyncing=ensureReady().then(()=>securityAudit.sync()).catch(error=>console.error('Security audit sync failed',error instanceof Error?error.name:'unknown error')).finally(()=>{auditSyncing=undefined;});
+    },1000);
+    auditTimer.unref();
     return {
         db, ready,
         upgradeSupport:support.upgrade,closeSupportSockets:support.close,
@@ -181,6 +198,6 @@ export function createBusinessAdmin(
             if(promptIntegrationPath.test(args[1].pathname)){await ensurePromptsReady();return promptIntegration(callers,args[0],args[1],args[3]);}
             return ingress(...args);
         },
-        close: async () => { support.close(); closed = true; available = false; clearInterval(syncTimer); clearInterval(expiryTimer); await syncing; await expiring; return db.close(); },
+        close: async () => { support.close(); closed = true; available = false; clearInterval(syncTimer); clearInterval(expiryTimer); clearInterval(auditTimer); await auditSyncing; await syncing; await expiring; return db.close(); },
     };
 }

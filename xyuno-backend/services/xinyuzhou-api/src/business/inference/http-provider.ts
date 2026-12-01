@@ -166,6 +166,7 @@ export class HttpProviderInference {
         let usage: Record<string, number> | null = null;
         let observedUsage: TokenUsage | null = null;
         let transportComplete = false;
+        let supplierRequestId: string | null = null, supplierResponseId: string | null = null;
         try {
             const response = await this.transport.send(route.base_url + '/chat/completions', this.credential.open(route.credential), {
                 model: route.upstream_model,
@@ -177,6 +178,7 @@ export class HttpProviderInference {
                     : {}),
                 ...(request.top_p !== undefined ? { top_p: request.top_p } : {}),
             }, bounded);
+            supplierRequestId = response.supplierRequestId ?? null;
             if (!response.ok) {
                 transportComplete = true;
                 observedUsage = reportedTokenUsage(await response.readErrorUsage());
@@ -186,6 +188,7 @@ export class HttpProviderInference {
             }
             const result = await response.read();
             transportComplete = true;
+            supplierResponseId = typeof result.id === 'string' ? result.id : null;
             observedUsage = reportedTokenUsage(result.usage);
             // The gateway's billing payload preserves its original validation
             // and three-counter contract. Partial counters remain measurable.
@@ -198,7 +201,7 @@ export class HttpProviderInference {
             if (typeof choice.message?.content !== 'string' || !choice.message.content.trim())
                 throw new BusinessError('upstream', typeof choice.message?.content === 'string' ? 'upstream_empty_response' : 'empty_response', '模型未返回有效文字。');
             saved.response = { text: choice.message.content, usage };
-            await this.unit.repository.saveResponse([account.id, requestId, JSON.stringify(saved.response), observedUsage]);
+            await this.unit.repository.saveResponse([account.id, requestId, JSON.stringify(saved.response), observedUsage, supplierRequestId, supplierResponseId]);
             return await recoverResult();
         }
         catch (e) {
@@ -207,7 +210,7 @@ export class HttpProviderInference {
             if (saved.response)
                 throw e;
             const code = e instanceof BusinessError ? e.code : 'provider_result_unknown';
-            await this.unit.repository.fail([account.id, requestId, code, observedUsage]);
+            await this.unit.repository.fail([account.id, requestId, code, observedUsage, supplierRequestId, supplierResponseId]);
             const failureUsage = observedUsage && Object.fromEntries(
                 Object.entries(observedUsage).filter(([key]) => ['prompt_tokens', 'completion_tokens', 'total_tokens'].includes(key))
             );

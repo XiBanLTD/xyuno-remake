@@ -51,8 +51,17 @@ export class ProductAdminOperations {
     async adminHandle({ actor, method, path, query: suppliedQuery, body = {}, requestId, expectedCaseAttempt, replayOnly }: AdminHandleRequest) {
         const tenant = operator(actor), query = suppliedQuery;
         if (/^\/prices(?:\/|$)/.test(path)) requireValue(actor.role === 'superadmin', 'permission_denied', '仅超级管理员可以管理模型价格。', 'forbidden');
+        const auditLinks = method === 'POST' && path === '/security-audit-links';
+        if (auditLinks) {
+            requireValue(actor.role === 'superadmin', 'permission_denied', '仅超级管理员可以查询安全审计关联。', 'forbidden');
+            fields(body, ['bailian_request_ids']);
+            requireValue(Array.isArray(body.bailian_request_ids) && body.bailian_request_ids.length > 0 && body.bailian_request_ids.length <= 100
+                && body.bailian_request_ids.every(value => typeof value === 'string' && value.length > 0 && value.length <= 512 && !value.includes('\0')),
+                'invalid_request_ids', '每次需要 1 到 100 个有效的百炼请求 ID。');
+        }
         const request = { actor, method, path, body, query, tenant, expectedCaseAttempt };
         return this.unit.transaction(async (c) => {
+            if (auditLinks) return { items: await c.repository.securityAuditLinks((body as {bailian_request_ids:string[]}).bailian_request_ids) };
             const legacyGrant=accountCreditGrantPath.exec(path);
             if(method==='GET' && legacyGrant?.[2])
                 return legacyCreditReceipt(c,actor,tenant,legacyGrant[1],legacyGrant[2],query.check_reuse==='1');
@@ -95,7 +104,7 @@ export class ProductAdminOperations {
                 ]);
             await c.repository.saveReplay([actor.id, requestId, hash, json(result)]);
             return result;
-        }, {readOnlySnapshot:method==='GET' && (statisticsPath(path) || (path==='/accounts' && query.page != null) || (['/reviews','/publications'].includes(path) && needsAssetMeasurement(query.sort?.split(':')[0])))});
+        }, {readOnlySnapshot:auditLinks || method==='GET' && (statisticsPath(path) || (path==='/accounts' && query.page != null) || (['/reviews','/publications'].includes(path) && needsAssetMeasurement(query.sort?.split(':')[0])))});
     }
     async adminOwned<R extends AdminResource>(c: AdminScope, actor: AdminActor, resourceKind: R, resource: string): Promise<AdminOwned<R>> {
         requireValue(adminResources.includes(resourceKind), 'invalid_resource', '不支持的运营资源。');

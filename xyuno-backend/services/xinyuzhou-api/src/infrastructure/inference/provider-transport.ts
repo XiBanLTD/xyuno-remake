@@ -33,6 +33,8 @@ export class HttpProviderTransport implements ProviderTransport {
             body: JSON.stringify(body),
         });
         return {
+            // The provider HTTP request ID is distinct from body.id and our local request key.
+            supplierRequestId: response.headers.get('x-request-id'),
             ok: response.ok,
             rateLimited: response.status === 429,
             read: () => responseJson(response, signal),

@@ -182,7 +182,16 @@ export interface AdminUnitOfWork {
     transaction<T>(run: (scope: AdminScope) => Promise<T>, options?: {readOnlySnapshot: boolean}): Promise<T>;
     fingerprint(input: unknown): string;
 }
+export interface SecurityAuditLink extends Record<string, unknown> {
+    bailian_request_id: string;
+    account_id: string;
+    tenant_id: string;
+    conversation_id: string | null;
+    card_id: string | null;
+    evidence: Record<string, unknown>;
+}
 export interface AdminOperationsRepository {
+    securityAuditLinks(requestIds: string[]): Promise<SecurityAuditLink[]>;
     supportEvents(tenant:string|null,after:number|null):Promise<{items:{seq:number;ticket_id:string}[];cursor:number;reset:boolean}>;
     statistics: import('./data-statistics.js').StatisticsRepository;
     lockGeneration(id:string,tenant:string|null):Promise<{id:string;account_id:string;status:string;product_status:string;has_output:boolean}|undefined>;

@@ -12,6 +12,7 @@ export function adminRequest(input: LegacyAdminRequest): AdminHandleRequest | un
     const path = input.path.replace(/^\/admin\/v1\/product(?=\/|$)/, '').replace(/\/$/, '') || '/';
     const readPaths = /^\/(?:(overview|reviews|publications|creators|reports|tickets|withdrawals|activities|catalog|accounts|participations|earnings|prices|billing|invite-policy|dashboard)(\/[^/]+){0,2}|data-statistics\/(overview|users|trends)|model-usage(?:\/summary)?|tickets\/[^/]+\/assets\/[^/]+)$/;
     const writePaths = /^\/(publications\/[^/]+\/takedown|reviews\/[^/]+\/decision|creators\/[^/]+\/decision|reports\/[^/]+\/resolve|tickets\/[^/]+\/(?:messages|decision|ensure-review)|withdrawals\/[^/]+\/decision|participations\/[^/]+\/decision|earnings\/[^/]+\/settle|activities(?:\/[^/]+)?|catalog(?:\/[^/]+)?|cdk|prices|invite-policy|accounts\/[^/]+|dashboard\/(?:push-weights|settings))$/;
+    if (input.method === 'POST' && path === '/security-audit-links') return { ...input, path, query: {} };
     const grant=accountCreditGrantPath.exec(path);
     if (grant) return input.method==='GET' && grant[2] ? {...input,path,query:adminQuery(input.url?.searchParams||new URLSearchParams())} : undefined;
     if(input.method==='POST' && input.path===path && /^\/internal\/v1\/credit-grant-orders\/(?:execute|receipt)$/.test(path)) return {...input,path,query:{}};

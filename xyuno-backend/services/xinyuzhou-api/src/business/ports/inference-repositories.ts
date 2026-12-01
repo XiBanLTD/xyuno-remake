@@ -87,10 +87,10 @@ export interface ProviderExecutionsRepository {
     complete(values: [p1: string, p2: string | undefined]): Promise<{
         rows: (Empty)[];
     }>;
-    saveResponse(values: [p1: string, p2: string | undefined, p3: string, usage: TokenUsage | null]): Promise<{
+    saveResponse(values: [p1: string, p2: string | undefined, p3: string, usage: TokenUsage | null, supplierRequestId?: string | null, supplierResponseId?: string | null]): Promise<{
         rows: (Empty)[];
     }>;
-    fail(values: [p1: string, p2: string | undefined, p3: string, observedUsage: TokenUsage | null]): Promise<{
+    fail(values: [p1: string, p2: string | undefined, p3: string, observedUsage: TokenUsage | null, supplierRequestId?: string | null, supplierResponseId?: string | null]): Promise<{
         rows: (Empty)[];
     }>;
     exists(values: [p1: string, p2: string | undefined]): Promise<{

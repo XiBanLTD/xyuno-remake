@@ -185,7 +185,12 @@ if [[ -n ${XINYUZHOU_LOCAL_ASSETS_DIRECTORY:-} ]]; then
     XINYUZHOU_LOCAL_ASSETS_SECRET_FILE="${XINYUZHOU_LOCAL_ASSETS_SECRET_FILE:?}")
 fi
 start client ${asset_options[@]+"${asset_options[@]}"} ${case_client[@]+"${case_client[@]}"} BUSINESS_ADMIN_REGISTRATION_APP_ID="$app_id" ${origin_options[@]+"${origin_options[@]}"} ${email_options[@]+"${email_options[@]}"} CLIENT_DATABASE_URL="$client_url" WEBAPP2_SERVICE_TOKEN_FILE="$dev/service.token" WEBAPP2_MANAGEMENT_URL=http://127.0.0.1:18086 WEBAPP2_UPSTREAM=http://127.0.0.1:19999 XINYUZHOU_LEGACY_MODE=none CLIENT_SERVER_PORT="$client" ADMIN_INTERNAL_PORT="$peer" ADMIN_SERVICE_TOKEN_FILE="$run/peer.token" "${backend[@]}" -e 'const {main}=await import(process.argv[2]); main(process.argv[1])' client "$services/xinyuzhou-api/src/runtime/server.ts"
-start admin ${case_admin[@]+"${case_admin[@]}"} BUSINESS_ADMIN_REGISTRATION_APP_ID="$app_id" BUSINESS_ADMIN_DATABASE_URL="postgresql://postgres@localhost/xyuno_business_admin_local?host=$socket_dir" WEBAPP2_MANAGEMENT_URL=http://127.0.0.1:18086 BUSINESS_ADMIN_SERVER_PORT="$admin" ADMIN_CLIENT_ORIGIN="http://127.0.0.1:$peer" ADMIN_SERVICE_TOKEN_FILE="$run/peer.token" "${backend[@]}" -e 'const {main}=await import(process.argv[2]); main(process.argv[1])' business-admin "$services/xinyuzhou-api/src/runtime/server.ts"
+# Forward only dedicated Aliyun read credentials to Business; env -i otherwise drops them.
+audit_options=()
+for name in ALIBABA_CLOUD_ACCESS_KEY_ID ALIBABA_CLOUD_ACCESS_KEY_SECRET ALIBABA_CLOUD_SECURITY_TOKEN ALIBABA_CLOUD_ACCESS_KEY_ID_FILE ALIBABA_CLOUD_ACCESS_KEY_SECRET_FILE ALIBABA_CLOUD_SECURITY_TOKEN_FILE; do
+  if [[ ${!name+x} ]]; then audit_options+=("$name=${!name}"); fi
+done
+start admin ${audit_options[@]+"${audit_options[@]}"} ${case_admin[@]+"${case_admin[@]}"} BUSINESS_ADMIN_REGISTRATION_APP_ID="$app_id" BUSINESS_ADMIN_DATABASE_URL="postgresql://postgres@localhost/xyuno_business_admin_local?host=$socket_dir" WEBAPP2_MANAGEMENT_URL=http://127.0.0.1:18086 BUSINESS_ADMIN_SERVER_PORT="$admin" ADMIN_CLIENT_ORIGIN="http://127.0.0.1:$peer" ADMIN_SERVICE_TOKEN_FILE="$run/peer.token" "${backend[@]}" -e 'const {main}=await import(process.argv[2]); main(process.argv[1])' business-admin "$services/xinyuzhou-api/src/runtime/server.ts"
 cd "$root/xyuno-business-admin"
 vite=(node node_modules/vite/bin/vite.js)
 if [[ "$mode" == run ]]; then

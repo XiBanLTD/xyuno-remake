@@ -133,10 +133,13 @@ test('provider management, APP policy, grants, task persistence and unknown-resu
       res.once('close', released);
       res.once('finish', released);
       const last = body.messages.at(-1).content;
-      if (last === 'rejected with usage') return reply({error:{message:'rejected'},usage:{prompt_tokens:8,completion_tokens:0}},400);
+      if (last === 'rejected with usage') { res.setHeader('x-request-id', 'supplier-request-' + requests.length); return reply({error:{message:'rejected'},usage:{prompt_tokens:8,completion_tokens:0}},400); }
       if (last === 'network unknown') return res.destroy();
+      res.setHeader('x-request-id', 'supplier-request-' + requests.length);
+      if (last === 'truncated json') return res.end('{');
       const complete = () =>
         reply({
+          id: 'chatcmpl-response-' + requests.length,
           choices: [
             {
               message: last === 'missing text' ? { role: 'assistant' }
@@ -217,6 +220,8 @@ test('provider management, APP policy, grants, task persistence and unknown-resu
     JSON.stringify(provider.body).includes('provider-secret'),
     false,
   );
+  assert.equal((await call(adminPath + '/procurement', {id:'qwen-audit-fixture',name:'审计测试',vendor:'qwen',unit:'CNY',threshold:'0'}, 'mk-superadmin-test')).status,200);
+  assert.equal((await call(adminPath + '/procurement/qwen-audit-fixture/connections', {provider_id:provider.body.id}, 'mk-superadmin-test')).status,200);
   const routeBody = {
     id: 'standard-text',
     provider_id: provider.body.id,
@@ -304,6 +309,20 @@ test('provider management, APP policy, grants, task persistence and unknown-resu
   const adminActions = await call(adminPath + '/actions', undefined, 'mk-superadmin-test');
   assert.ok(adminActions.body.items.some((item) => item.task_id === task.id && item.status === 'completed'));
   assert.equal(requests.length, 1);
+  const auditPath='/admin/v1/product/security-audit-links';
+  const auditInput={bailian_request_ids:['supplier-request-1']};
+  const linked=await call(auditPath,auditInput,'mk-superadmin-test');
+  assert.equal(linked.status,200,JSON.stringify(linked.body));
+  assert.equal(linked.body.items.length,1);
+  assert.equal(linked.body.items[0].conversation_id,conversation.id);
+  assert.equal(linked.body.items[0].card_id,work.id);
+  assert.equal(linked.body.items[0].tenant_id,'tenant');
+  assert.equal(linked.body.items[0].evidence.job_id,task.id);
+  assert.equal(linked.body.items[0].evidence.supplier_response_id,'chatcmpl-response-1');
+  assert.equal((await call(auditPath,auditInput,'mk-dealer-test')).status,403);
+  assert.equal((await call(auditPath,{bailian_request_ids:[]},'mk-superadmin-test')).status,400);
+  assert.deepEqual((await call(auditPath,{bailian_request_ids:['chatcmpl-response-1']},'mk-superadmin-test')).body.items,[]);
+
   assert.equal(requests[0].model, 'upstream-real-name');
   assert.equal(requests[0].max_completion_tokens, 2048);
   assert.equal(requests[0].messages[0].content, 'APP固定规则');
@@ -395,6 +414,13 @@ test('provider management, APP policy, grants, task persistence and unknown-resu
     result.text,
   );
   assert.equal(requests.length, count);
+  const identifiers=async rid=>(await db.query('SELECT supplier_request_id,supplier_response_id FROM provider_executions WHERE account_id=$1 AND request_id=$2',[account.id,rid])).rows[0];
+  assert.deepEqual(await identifiers(first.requestId),{supplier_request_id:'supplier-request-'+count,supplier_response_id:'chatcmpl-response-'+count});
+  // Equal supplier IDs across separate local requests are ambiguous and never attributed.
+  await db.query('UPDATE provider_executions SET supplier_request_id=$1 WHERE account_id=$2 AND request_id=$3',['supplier-request-1',account.id,first.requestId]);
+  assert.deepEqual((await call(auditPath,auditInput,'mk-superadmin-test')).body.items,[]);
+  await db.query('UPDATE provider_executions SET supplier_request_id=$1 WHERE account_id=$2 AND request_id=$3',['supplier-request-'+count,account.id,first.requestId]);
+
   await assert.rejects(
     adapter().generate(account, request('不同输入'), first),
     { code: 'idempotency_conflict' },
@@ -409,6 +435,11 @@ test('provider management, APP policy, grants, task persistence and unknown-resu
   await assert.rejects(adapter().generate(account, request('rejected with usage'), rejected), {code:'provider_rejected'});
   assert.deepEqual(await readObservation(rejected.requestId), {prompt_tokens:8,completion_tokens:0});
   assert.deepEqual(reservations.get(rejected.requestId).usage, {prompt_tokens:8,completion_tokens:0});
+  assert.deepEqual(await identifiers(rejected.requestId),{supplier_request_id:'supplier-request-'+requests.length,supplier_response_id:null});
+  const truncated=options();
+  await assert.rejects(adapter().generate(account,request('truncated json'),truncated),{code:'invalid_model_response'});
+  assert.deepEqual(await identifiers(truncated.requestId),{supplier_request_id:'supplier-request-'+requests.length,supplier_response_id:null});
+
   await assert.rejects(
     adapter().generate(account, request('length limit'), options()),
     { code: 'incomplete_response' },
@@ -481,6 +512,7 @@ test('provider management, APP policy, grants, task persistence and unknown-resu
   };
   // Deterministically advance the old uncertain lease, without a real 33s wait.
   await expire(unknown.requestId);
+  await expire(truncated.requestId);
   assert.equal((await capacity(2)).concurrency_limit, 2);
   assert.equal(
     (

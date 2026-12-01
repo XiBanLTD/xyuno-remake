@@ -1,0 +1,121 @@
+// @vitest-environment jsdom
+import "./ui-controls";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { AuditDashboardPage, AuditSettingsPage, ConversationAuditsPage, UserSafetyPage } from "@/live/security-audit";
+vi.mock("@/live/session", () => ({ useAdmin: () => ({ token: "audit-test", target: { version: "v1" } }) }));
+vi.mock("@tanstack/react-router", () => ({ useRouter: () => undefined, Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a> }));
+const config = { revision: 1, enabled: false, start_at: "2026-12-01 16:29:38.185605+08", interval_minutes: 10, credential_configured: true, region: "cn-shanghai", resource_type: "multiModal", state: { status: "idle", next_page: 1, last_success_at: null, watermark: null } };
+let host: HTMLDivElement, root: Root;
+let calls: { url: string; init: RequestInit }[];
+let writeFailure: "" | "network" | "conflict";
+beforeEach(() => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  calls = []; writeFailure = "";
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+    calls.push({ url, init });
+    if (init.method !== "GET") {
+      if (writeFailure === "network") throw new Error("offline");
+      if (writeFailure === "conflict") return Response.json({ error: { code: "revision_conflict", message: "配置已变化" } }, { status: 409 });
+      return Response.json({ ...config, ...JSON.parse(String(init.body)) });
+    }
+    if (url.includes("/settings")) return Response.json(config);
+    if (url.includes("/records/")) return Response.json({ id: "r1", detection_request_id: "supplier-001", request_time: config.start_at, service_code: "query_security_check", risk_level: "high", content: "<script>用户文本</script>", scan_result: "{}", account_id: null, raw: {} });
+    if (url.includes("/records?")) return Response.json({ items: [{ id: "r1", detection_request_id: "supplier-001", request_time: config.start_at, service_code: "query_security_check", risk_level: "high", account_id: null }], total: 1, page: 1, page_size: 20 });
+    if (url.includes("/users")) return Response.json({ items: [], total: 0 });
+    return Response.json({ total: 7, risk_count: 2, linked_count: 0, unlinked_count: 7, by_service: [], by_risk: [], state: config.state });
+  }));
+  host = document.createElement("div"); document.body.append(host); root = createRoot(host);
+});
+afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); });
+const render = (page: React.ReactNode) => act(async () => { root.render(page); });
+const click = (text: string) => act(async () => {
+  const button = [...document.querySelectorAll("button")].find(node => node.textContent === text);
+  if (!button) throw new Error("找不到按钮：" + text);
+  button.click();
+});
+const fill = (label: string, value: string) => act(async () => {
+  const input = [...document.querySelectorAll("label")].find(node => node.textContent?.includes(label))!.querySelector("input")!;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+});
+test("对话默认展示所有结果；未关联身份留空，详情纯文本显示供应商证据", async () => {
+  await render(<ConversationAuditsPage />);
+  expect(calls[0].url).toContain("kind=all");
+  expect(host.textContent).toContain("未关联");
+  expect(host.textContent).toContain("不等同于已拦截");
+  await click("查看详情");
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("supplier-001");
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("<script>用户文本</script>");
+  expect(document.querySelector("script")).toBeNull();
+  await click("取消");
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+});
+test("看板使用真实汇总，缺失趋势不伪造；用户未关联明确空态", async () => {
+  await render(<AuditDashboardPage />);
+  expect(host.textContent).toContain("已同步检测记录7");
+  expect(host.textContent).toContain("未关联记录7");
+  expect(host.textContent).toContain("趋势统计尚未开放");
+  await render(<UserSafetyPage />);
+  expect(host.textContent).toContain("前 100");
+  expect(host.textContent).toContain("暂无可可靠关联的用户检测记录");
+});
+test("设置未改直接关闭、改动继续编辑、改回原值直接关闭及放弃后重开", async () => {
+  await render(<AuditSettingsPage />); await click("编辑同步设置"); await click("取消");
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  await click("编辑同步设置"); await fill("同步间隔", "11"); await click("取消");
+  expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain("有未保存的修改");
+  await click("继续编辑");
+  expect((document.querySelector('input[type="number"]') as HTMLInputElement).value).toBe("11");
+  await fill("同步间隔", "10"); await click("取消");
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  await click("编辑同步设置"); await fill("同步间隔", "11"); await click("取消"); await click("放弃修改");
+  await click("编辑同步设置");
+  expect((document.querySelector('input[type="number"]') as HTMLInputElement).value).toBe("10");
+});
+test("设置保存使用revision且无凭据；冲突保留输入并停止重复提交", async () => {
+  await render(<AuditSettingsPage />); await click("编辑同步设置"); await fill("同步间隔", "11");
+  writeFailure = "conflict"; await click("保存设置");
+  const write = calls.find(call => call.init.method === "PATCH")!;
+  expect(JSON.parse(String(write.init.body))).toEqual({ revision: 1, enabled: false, start_at: config.start_at, interval_minutes: 11 });
+  expect((document.querySelector('input[type="number"]') as HTMLInputElement).value).toBe("11");
+  expect([...document.querySelectorAll("button")].find(node => node.textContent === "保存设置")?.disabled).toBe(true);
+});
+test("同步结果未知关闭受限，核实时只读取状态，不重复同步", async () => {
+  await render(<AuditSettingsPage />); await click("同步一批历史结果");
+  writeFailure = "network"; await click("确认执行");
+  expect([...document.querySelectorAll("button")].find(node => node.textContent === "取消")?.disabled).toBe(true);
+  await click("核实同步状态");
+  expect(calls.filter(call => call.init.method === "POST")).toHaveLength(1);
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(host.textContent).toContain("此次未再次触发同步");
+});
+test("读取无权限不能变成成功空列表", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: { code: "forbidden", message: "没有审计查看权限" } }, { status: 403 })));
+  await render(<ConversationAuditsPage />);
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("没有审计查看权限");
+  expect(host.textContent).not.toContain("暂无已同步的检测记录");
+});
+
+test("历史起始时间按北京时间展示，数据库微秒不造成初始脏态；保存成功直接关闭", async () => {
+  await render(<AuditSettingsPage />); await click("编辑同步设置");
+  const input = document.querySelector('input[aria-describedby="audit-start-help"]') as HTMLInputElement;
+  expect(input.value).toBe("2026-12-01 16:29:38");
+  expect([...document.querySelectorAll("button")].find(node => node.textContent === "保存设置")?.disabled).toBe(true);
+  await fill("同步间隔", "12"); await click("保存设置");
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+  const write = calls.find(call => call.init.method === "PATCH")!;
+  expect(JSON.parse(String(write.init.body)).start_at).toBe(config.start_at);
+});
+
+test("北京时间文本严格校验日期，恢复显示原值保留原始精度且不算修改", async () => {
+  await render(<AuditSettingsPage />); await click("编辑同步设置");
+  await fill("历史起始时间", "2026-02-30 16:29:38"); await click("保存设置");
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain("请输入有效的历史起始时间");
+  expect(calls.some(call => call.init.method === "PATCH")).toBe(false);
+  await fill("历史起始时间", "2026-12-01 16:29:38"); await click("取消");
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+});

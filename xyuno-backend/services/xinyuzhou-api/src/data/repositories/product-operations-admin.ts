@@ -28,6 +28,38 @@ export class PgAdminOperationsRepository implements M.AdminOperationsRepository 
     constructor(private readonly client: PoolClient, private readonly billingSchema: () => string) { this.statistics=new PgStatisticsRepository(client,billingSchema); }
     private query<T>(run: (orm: NodePgDatabase) => Promise<T>): Promise<T> { return withOrm(this.client, run); }
     private async run<T extends Record<string, unknown>>(query: SQL): Promise<QueryResult<T>> { return pgResult(await drizzle({ client: this.client }).execute<T>(query)) as QueryResult<T>; }
+    async securityAuditLinks(requestIds: string[]): Promise<M.SecurityAuditLink[]> {
+        // A procurement call fixes the supplier account at submission. Do not use
+        // the current route configuration or response IDs to guess historical ownership.
+        const { rows } = await this.client.query<M.SecurityAuditLink>(`
+          WITH candidates AS (
+            SELECT DISTINCT p.supplier_request_id bailian_request_id,p.account_id,a.tenant_id,
+              context.conversation_id,CASE WHEN conv.kind='character' THEN conv.work_id END card_id,
+              jsonb_build_object('source','provider_executions.supplier_request_id',
+                'request_id',p.request_id,'job_id',context.job_id,'step_name',context.step_name,
+                'supplier_response_id',p.supplier_response_id,'procurement_account_id',pa.id) evidence
+            FROM provider_executions p
+            JOIN accounts a ON a.id=p.account_id
+            JOIN procurement_calls pc ON pc.user_account=p.account_id AND pc.request_id=p.request_id
+            JOIN procurement_accounts pa ON pa.id=pc.account_id AND pa.vendor='qwen'
+            LEFT JOIN LATERAL (
+              SELECT j.id job_id,j.conversation_id,s.name step_name
+              FROM generation_steps s JOIN generation_jobs j ON j.id=s.job_id
+              WHERE s.request_id=p.request_id AND j.account_id=p.account_id
+              UNION
+              SELECT j.id,j.conversation_id,NULL::text FROM generation_jobs j
+              WHERE j.request_id=p.request_id AND j.account_id=p.account_id
+                AND NOT EXISTS (SELECT FROM generation_steps s WHERE s.job_id=j.id AND s.request_id=p.request_id)
+            ) context ON true
+            LEFT JOIN conversations conv ON conv.id=context.conversation_id AND conv.account_id=p.account_id
+            WHERE p.supplier_request_id=ANY($1::text[])
+          ), unambiguous AS (
+            SELECT bailian_request_id FROM candidates GROUP BY bailian_request_id HAVING count(*)=1
+          )
+          SELECT c.* FROM candidates c JOIN unambiguous USING(bailian_request_id)
+          ORDER BY c.bailian_request_id`, [requestIds]);
+        return rows;
+    }
     async supportEvents(tenant:string|null,after:number|null) {
         const scope=sql`e.kind IN ('support_ticket_changed','support_reply') AND (${tenant}::text IS NULL OR a.tenant_id=${tenant})`;
         const cursor=Number((await this.run<{cursor:string}>(sql`SELECT COALESCE(MAX(e.seq),0)::text cursor FROM product_events e JOIN accounts a ON a.id=e.account_id WHERE ${scope}`)).rows[0].cursor);
