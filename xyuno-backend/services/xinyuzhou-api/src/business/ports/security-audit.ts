@@ -1,6 +1,6 @@
 export interface AuditState {
  revision:number; enabled:boolean; start_at:string; interval_minutes:number; watermark:string|null;
- window_start:string|null; window_end:string|null; window_target_end:string|null; next_page:number; status:string; last_error:string|null; last_success_at:string|null;
+ window_start:string|null; window_end:string|null; window_target_end:string|null; next_page:number; status:string; last_error:string|null; last_success_at:string|null; next_run_at:string;
 }
 export interface AuditRecord {
  id:string; detection_request_id:string; service_code:string; bailian_request_id:string|null; data_id:string|null;
@@ -20,7 +20,7 @@ export interface AuditStore {
  fail(lease:AuditLease,code:string):Promise<void>;
  list(scope:AuditScope,filter:AuditFilter):Promise<{items:AuditRecord[];total:number;page:number;page_size:number}>;
  detail(scope:AuditScope,id:string):Promise<AuditRecord|undefined>;
- dashboard(scope:AuditScope):Promise<{total:number;risk_count:number;linked_count:number;unlinked_count:number;by_service:{name:string;count:number}[];by_risk:{name:string;count:number}[]}>;
+ dashboard(scope:AuditScope,period:AuditPeriod):Promise<AuditDashboard>;
  users(scope:AuditScope):Promise<{items:{account_id:string;tenant_id:string;record_count:number;risk_count:number}[];total:number}>;
 }
 export interface ScanPage {items:Record<string,unknown>[];total:number;query_request_id:string|null}
@@ -28,3 +28,13 @@ export interface ScanReader {configured():boolean;read(input:{start:string;end:s
 
 export interface AuditLink {bailian_request_id:string;account_id:string;tenant_id:string;card_id:string|null;conversation_id:string|null;evidence:Record<string,unknown>}
 export type AuditLinkReader=(ids:string[])=>Promise<AuditLink[]>;
+
+export interface AuditPeriod {days:number;time_zone:'Asia/Shanghai';start_at:string;end_at:string;grain:'day';counting_unit:'scan_record'}
+export interface AuditDashboard {
+ total:number; risk_count:number; linked_count:number; unlinked_count:number;
+ by_service:{name:string;count:number;risk_count:number}[];by_risk:{name:string;count:number}[];
+ trend:{date:string;total:number|null;risk_count:number|null;observed:boolean;complete:boolean}[];top_labels:{label:string;count:number}[];
+ dimensions:{id:string;name:string;total:number|null;risk_count:number|null}[];
+ observed_start:string|null;observed_end:string|null;with_content_count:number;missing_content_count:number;invalid_scan_result_count:number;
+ association:{linked_count:number;unlinked_count:number;card_context_count:number;conversation_count:number;card_content_count:number};
+}

@@ -22,7 +22,7 @@ test('security audit: idempotent page writes, verified association, tenant isola
  const filter={kind:'all',q:'',risk_level:'',linked:'',page:1,page_size:25};
  const all=await service.list(root,filter);assert.equal(all.total,2);const linked=all.items.find(x=>x.account_id)!;assert.equal(linked.content,null);assert.deepEqual(linked.raw,raw);assert.equal(linked.scan_result,raw.ScanResult);assert.equal(linked.detection_request_id,'detection-one');
  assert.equal((await service.list(tenant,filter)).total,1);assert.equal((await service.list({...tenant,tenant_id:'other'},filter)).total,0);
- assert.equal((await service.list(root,{...filter,q:'bailian-one'})).total,1);assert.equal((await service.list(root,{...filter,kind:'card'})).total,1);
+ assert.equal((await service.list(root,{...filter,q:'bailian-one'})).total,1);assert.equal((await service.list(root,{...filter,kind:'card_context'})).total,1);
  await assert.rejects(service.detail(tenant,all.items.find(x=>!x.account_id)!.id),{code:'record_not_found'});
  await service.sync(root);assert.equal((await service.list(root,filter)).total,2,'overlap does not duplicate records');
  const dash=await service.dashboard(root);assert.equal(dash.total,2);assert.equal(dash.risk_count,1);assert.equal(dash.linked_count,1);assert.equal(dash.unlinked_count,1);
@@ -59,4 +59,46 @@ test('security audit rejects incomplete final pages and traverses split overlap 
  const small=await store.claim(true);assert.ok(small);await store.finish(small,[],true);
  const state=await store.read();assert.equal(Date.parse(state.watermark!),Date.parse(before));assert.equal(Date.parse(state.window_start!),Date.parse(smallEnd));assert.equal(Date.parse(state.window_end!),Date.parse(target));
  const rest=await store.claim(true);assert.ok(rest);await store.finish(rest,[],true);assert.equal(Date.parse((await store.read()).watermark!),Date.parse(target));assert.equal((await store.read()).window_target_end,null);
+});
+
+test('audit dashboard uses one China-time period, real labels and dimension denominators, gap semantics and tenant isolation',async t=>{
+ const {auditDashboardPeriod}=await import('../../src/business/security-audit/service.js');
+ const period=auditDashboardPeriod(new Date('2026-12-01T17:00:00Z'));
+ assert.equal(period.start_at,'2026-11-02T16:00:00.000Z');assert.equal(period.end_at,'2026-12-02T16:00:00.000Z');
+ const pg=await localCaseDatabase(),db=new Database(pg.config,'public');t.after(async()=>{await db.close();await pg.close();});await migrateCaseSchema(db);const store=new PgAuditStore(db);
+ const from=Date.parse(period.start_at),at=(day:number)=>new Date(from+day*86400000+3600000).toISOString();
+ const details=(Detail:unknown[])=>JSON.stringify({Data:{Detail}});
+ const fixtures=[
+  {...raw,RequestId:'dash-a',RequestTime:at(0),Labels:'political,political',ScanResult:details([{Type:'contentModeration',Level:'high',Result:[{Label:'political',Level:'high'},{Label:'harmless',Level:'none'}]},{Type:'promptAttack',Level:'none',Result:[]}])},
+  {...raw,RequestId:'dash-b',RequestTime:at(1),RiskLevel:'none',Labels:'',ScanResult:details([{Type:'contentModeration',Level:'none',Result:[]},{Type:'promptAttack',Level:'none',Result:[]}])},
+  {...raw,RequestId:'dash-c',RequestTime:at(2),ServiceCode:'response_security_check_pro',Labels:'political',ScanResult:'invalid-json'},
+  {...raw,RequestId:'dash-d',RequestTime:at(3),ServiceCode:'custom-service',RiskLevel:'low',Labels:'',ScanResult:details([{Type:'sensitiveData',Level:'S2',Result:[{Label:'1814',Level:'S2'}]},{Type:'maliciousUrl',Level:'high',Result:[{Label:'Phishing',Level:'high'}]},{Type:'modelHallucination',Level:'none',Result:[]}])},
+  {...raw,RequestId:'dash-e',RequestTime:at(4),ServiceCode:'custom-service',RiskLevel:'none',Labels:'',ScanResult:'{}'},
+  {...raw,RequestId:'dash-before',RequestTime:new Date(from-1).toISOString()},
+  {...raw,RequestId:'dash-end',RequestTime:period.end_at},
+ ];
+ const records=fixtures.map(normalizeAuditRecord);Object.assign(records[0],{account_id:'account-a',tenant_id:'tenant-a',card_id:'card-context',conversation_id:'conversation-a',link_evidence:{source:'verified-test'}});
+ await store.change({revision:0,enabled:false,start_at:'2026-11-01T00:00:00Z',interval_minutes:5},'root');const lease=await store.claim(true);assert.ok(lease);await store.finish(lease,records,true);
+ // Completion range is explicit: the first day is covered; unvisited days with no stored data remain gaps.
+ await db.query('UPDATE business_archive.security_audit_settings SET start_at=$1,watermark=$2',[period.start_at,new Date(from+86400000).toISOString()]);
+ const dashboard=await store.dashboard({superadmin:true},period);
+ assert.deepEqual([dashboard.total,dashboard.risk_count,dashboard.linked_count,dashboard.unlinked_count],[5,3,1,4]);
+ assert.deepEqual(dashboard.top_labels,[{label:'political',count:2},{label:'1814',count:1},{label:'Phishing',count:1}]);
+ assert.equal(dashboard.invalid_scan_result_count,1);assert.equal(dashboard.trend.length,30);assert.equal(dashboard.trend[0].complete,true);assert.equal(dashboard.trend[5].total,null);assert.equal(dashboard.trend[5].observed,false);
+ assert.deepEqual(dashboard.dimensions.map(d=>[d.id,d.total,d.risk_count]),[['contentModeration',2,1],['promptAttack',2,0],['sensitiveData',1,1],['maliciousUrl',1,1],['modelHallucination',1,0]]);
+ assert.equal(dashboard.association.card_context_count,1);assert.equal(dashboard.association.card_content_count,0);
+ const scoped=await store.dashboard({superadmin:false,tenant_id:'tenant-a'},period);assert.equal(scoped.total,1);assert.equal(scoped.top_labels[0].count,1);
+ const empty=await store.dashboard({superadmin:false,tenant_id:'other-tenant'},period);assert.equal(empty.total,0);assert.equal(empty.dimensions[0].total,null);assert.equal(empty.trend[0].total,0,'covered empty tenant day is a real zero');assert.equal(empty.trend[5].total,null);
+ const filter={kind:'card',q:'',risk_level:'',linked:'',page:1,page_size:25};assert.equal((await store.list({superadmin:true},filter)).total,0);assert.equal((await store.list({superadmin:true},{...filter,kind:'card_context'})).total,1);
+ await db.query('UPDATE business_archive.security_audit_settings SET watermark=$1',[new Date(from+5*86400000+3600000).toISOString()]);const partial=await store.dashboard({superadmin:true},period);assert.equal(partial.trend[5].total,null,'partially scanned empty historical day must not appear as a full-day zero');assert.equal(partial.trend[5].complete,false);
+});
+
+test('audit evidence reads real lowerCamel legacy and MultiModal fields without inventing dimension coverage',async()=>{
+ const {auditResultEvidence}=await import('../../src/shared/security-audit-results.js');
+ const legacy=auditResultEvidence({labels:null,risk_level:'high',raw:{RiskLevel:'high'},scan_result:JSON.stringify({code:200,data:{riskLevel:'none',result:[],attackLevel:'high',attackResult:[{label:'Indirect Prompt Injection',attackLevel:'high'}],sensitiveLevel:'S0',sensitiveResult:[]}})});
+ assert.deepEqual([...legacy.dimensions],[['contentModeration',false],['promptAttack',true],['sensitiveData',false]]);
+ assert.deepEqual(legacy.labels,['Indirect Prompt Injection']);assert.equal(legacy.dimensions.has('modelHallucination'),false);assert.equal(legacy.dimensions.has('maliciousUrl'),false);
+ const multi=auditResultEvidence({labels:null,risk_level:'high',raw:{},scan_result:JSON.stringify({code:200,data:{detail:[{type:'contentModeration',level:'none',result:[]},{type:'promptAttack',level:'high',result:[{label:'jailbreak',level:'high'}]},{type:'modelHallucination',level:'none',result:[]}]}})});
+ assert.deepEqual([...multi.dimensions],[['contentModeration',false],['promptAttack',true],['modelHallucination',false]]);assert.deepEqual(multi.labels,['jailbreak']);
+ const overall=auditResultEvidence({labels:null,risk_level:'high',raw:{RiskLevel:'high',Result:[]},scan_result:null});assert.equal(overall.dimensions.size,0,'overall history risk alone is not a dimension denominator');
 });

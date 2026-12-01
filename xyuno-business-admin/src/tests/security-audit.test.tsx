@@ -3,7 +3,7 @@ import "./ui-controls";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { AuditDashboardPage, AuditSettingsPage, ConversationAuditsPage, UserSafetyPage } from "@/live/security-audit";
+import { AuditDashboardPage, AuditSettingsPage, ConversationAuditsPage, CardAuditsPage, UserSafetyPage } from "@/live/security-audit";
 vi.mock("@/live/session", () => ({ useAdmin: () => ({ token: "audit-test", target: { version: "v1" } }) }));
 vi.mock("@tanstack/react-router", () => ({ useRouter: () => undefined, Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a> }));
 const config = { revision: 1, enabled: false, start_at: "2026-12-01 16:29:38.185605+08", interval_minutes: 10, credential_configured: true, region: "cn-shanghai", resource_type: "multiModal", state: { status: "idle", next_page: 1, last_success_at: null, watermark: null } };
@@ -55,8 +55,8 @@ test("对话默认展示所有结果；未关联身份留空，详情纯文本�
 test("看板使用真实汇总，缺失趋势不伪造；用户未关联明确空态", async () => {
   await render(<AuditDashboardPage />);
   expect(host.textContent).toContain("已同步检测记录7");
-  expect(host.textContent).toContain("未关联记录7");
-  expect(host.textContent).toContain("趋势统计尚未开放");
+  expect(host.textContent).toContain("7 条未关联");
+  expect(host.textContent).toContain("暂无可展示的检测趋势");
   await render(<UserSafetyPage />);
   expect(host.textContent).toContain("前 100");
   expect(host.textContent).toContain("暂无可可靠关联的用户检测记录");
@@ -64,18 +64,18 @@ test("看板使用真实汇总，缺失趋势不伪造；用户未关联明确�
 test("设置未改直接关闭、改动继续编辑、改回原值直接关闭及放弃后重开", async () => {
   await render(<AuditSettingsPage />); await click("编辑同步设置"); await click("取消");
   expect(document.querySelector('[role="dialog"]')).toBeNull();
-  await click("编辑同步设置"); await fill("同步间隔", "11"); await click("取消");
+  await click("编辑同步设置"); await fill("追平后检查间隔", "11"); await click("取消");
   expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain("有未保存的修改");
   await click("继续编辑");
   expect((document.querySelector('input[type="number"]') as HTMLInputElement).value).toBe("11");
-  await fill("同步间隔", "10"); await click("取消");
+  await fill("追平后检查间隔", "10"); await click("取消");
   expect(document.querySelector('[role="dialog"]')).toBeNull();
-  await click("编辑同步设置"); await fill("同步间隔", "11"); await click("取消"); await click("放弃修改");
+  await click("编辑同步设置"); await fill("追平后检查间隔", "11"); await click("取消"); await click("放弃修改");
   await click("编辑同步设置");
   expect((document.querySelector('input[type="number"]') as HTMLInputElement).value).toBe("10");
 });
 test("设置保存使用revision且无凭据；冲突保留输入并停止重复提交", async () => {
-  await render(<AuditSettingsPage />); await click("编辑同步设置"); await fill("同步间隔", "11");
+  await render(<AuditSettingsPage />); await click("编辑同步设置"); await fill("追平后检查间隔", "11");
   writeFailure = "conflict"; await click("保存设置");
   const write = calls.find(call => call.init.method === "PATCH")!;
   expect(JSON.parse(String(write.init.body))).toEqual({ revision: 1, enabled: false, start_at: config.start_at, interval_minutes: 11 });
@@ -103,7 +103,7 @@ test("历史起始时间按北京时间展示，数据库微秒不造成初始�
   const input = document.querySelector('input[aria-describedby="audit-start-help"]') as HTMLInputElement;
   expect(input.value).toBe("2026-12-01 16:29:38");
   expect([...document.querySelectorAll("button")].find(node => node.textContent === "保存设置")?.disabled).toBe(true);
-  await fill("同步间隔", "12"); await click("保存设置");
+  await fill("追平后检查间隔", "12"); await click("保存设置");
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   expect(document.querySelector('[role="alertdialog"]')).toBeNull();
   const write = calls.find(call => call.init.method === "PATCH")!;
@@ -118,4 +118,26 @@ test("北京时间文本严格校验日期，恢复显示原值保留原始精�
   await fill("历史起始时间", "2026-12-01 16:29:38"); await click("取消");
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+});
+
+test("设置展示后台调度、凭据状态和只读范围；未配置不冒充连接成功", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...config, credential_configured: false, health: { scheduler_enabled: false } })));
+  await render(<AuditSettingsPage />);
+  expect(host.querySelector('[aria-label="连接概况"]')).not.toBeNull();
+  expect(host.querySelector('[aria-label="同步调度"]')).not.toBeNull();
+  expect(host.querySelector('[aria-label="运行健康"]')).not.toBeNull();
+  expect(host.textContent).toContain("尚未配置凭据");
+  expect(host.textContent).toContain("页面关闭后仍由服务端执行");
+  expect(host.textContent).toContain("不支持扫描全部用户卡片或重新送审历史对话");
+  expect(host.textContent).not.toContain("本次连接已验证");
+  expect(host.querySelector("details")?.open).toBe(false);
+  expect([...host.querySelectorAll("button")].find(node => node.textContent === "验证连接")?.disabled).toBe(true);
+});
+test("卡片内容审核与上下文检测分开查询，默认不把对话检测说成卡片已审", async () => {
+  await render(<CardAuditsPage />);
+  expect(calls[0].url).toContain("kind=card&");
+  expect(host.textContent).toContain("卡片内容审核尚未接入");
+  await click("查看卡片上下文检测");
+  expect(calls.some(call => call.url.includes("kind=card_context&"))).toBe(true);
+  expect(host.textContent).toContain("不代表卡片图文已完成审核");
 });
