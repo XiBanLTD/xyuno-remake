@@ -1,5 +1,7 @@
 # 两个管理平台的实施方向
 
+> 2026-12-01 业务端结构更新：当前运行页面位于 `xyuno-business-admin/src/live/`，按 `auth/`（管理认证）、`infra/`（请求与读取基础）、`shared/`（跨领域组合）、`domains/`（业务领域）和 `compat/v0/`（旧目标适配）组织。运营页拆为控制器、列、工具栏、结果区与详情弹窗，由 `shared/operations/page.tsx` 组合；业务动作和表单归各领域。旧 `src/features/`、`src/mock/` 保留为历史原型，显式演示入口仍为 `src/demo/`。具体路径与未解除的 client UI／样式依赖见[业务端代码入口](../xyuno-business-admin/README.md#代码入口)。本次结构整理不代表全部页面已独立、全量测试通过或新增浏览器验收。
+
 > 2026-11-27 客服会话增量：Business Admin 的 v0／v1 已共用会话界面，补普通文字回复及 5 秒轮询，关联审核工单保留独立入口。定向测试、两版真实管理 HTTP／业务事务与当前浏览器核心闭环通过；实际测试、适配和剩余边界见[客服会话验收记录](ADMIN_SUPPORT_CONVERSATION_ACCEPTANCE_20261127.md)。未部署，不代表全部 v0 业务已迁移。
 
 > 2026-11-26 页面装修规范：两端已有实际页面和 `packages/admin-ui` 共享组件。后续页面统一遵循[管理端页面装修规范](ADMIN_UI_GUIDELINES.md)，先选当前页面样板，再复用组件与样式；下文早期“原型／后续抽共享 UI”属于历史方案。当前进展以各端 README、PLAN、源码及对应验收记录为准。本次只整理规范，没有批量改造或重新验收页面。
@@ -61,7 +63,9 @@ xyuno-remake/                     # 同一个Git仓库
 - https://github.com/satnaing/shadcn-admin/blob/main/src/routes/__root.tsx
 - https://github.com/satnaing/shadcn-admin/blob/main/LICENSE
 
-## 每个前端内部结构（实施目标）
+## 每个前端内部结构（2026-11-16 历史实施目标）
+
+以下目录树保留早期设计，不作为当前搬迁或新增文件的模板。业务端按上方当前入口和领域目录实施，服务端以自身 README 与路由为准；QueryClient、React Hook Form 等规划项也不代表现有页面均已采用。
 
 ```text
 src/

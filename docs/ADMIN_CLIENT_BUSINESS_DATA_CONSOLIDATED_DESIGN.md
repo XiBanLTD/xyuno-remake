@@ -665,7 +665,7 @@ Client 已锁定账号活跃记录处理，同一 visit 的旧 sequence 忽略�
 | --- | --- | --- |
 | `billing.executions`：租户、用户 UID、request_id、模型、purpose、parent_request_id、usage、状态、创建/更新时间、金额 | 已记录计费执行的请求数、模型分布、已知 Token、结算状态 | 所有网关调用、每次上游重试、供应商真实采购账单 |
 | `provider_executions`：account_id/request_id 主键，执行状态、route_id、response；迁移新增 observed_usage | 同一业务请求关联供应商观测值 | 完整 attempt 历史、每次重试的实际消耗 |
-| `/product/model-usage` 与 `live/model-usage.tsx` 已实现 | 复用模型、渠道、日期、用户、租户筛选和请求下钻 | 当前分页列表不能在前端求全量统计 |
+| `/product/model-usage` 与 `live/domains/billing/model-usage.tsx` 已实现 | 复用模型、渠道、日期、用户、租户筛选和请求下钻 | 当前分页列表不能在前端求全量统计 |
 | `personal_works`、`shared_works`、`product_reviews.snapshot` | 私人作品、发布内容、审核快照的当前逻辑大小 | 已删除内容的历史创建总量、完整版本历史 |
 | 会话、消息、候选、记忆、摘要、存档、画像等表 | 当前持有量、各类内容逻辑字节 | 从现存记录重建已删除数据和过去每日存量 |
 | `assets.bytes`、状态、owner、唯一 object_key 与 `asset_references` | 已登记附件大小、单对象去重、引用归属 | OSS 实存容量、对象版本、缩略图或未登记对象占用 |
@@ -852,7 +852,7 @@ Client 已锁定账号活跃记录处理，同一 visit 的旧 sequence 忽略�
 ### 10. 源码证据索引
 
 - `xyuno-business-admin/src/app/navigation.ts`：当前菜单及内容管理、模型用量入口。
-- `xyuno-business-admin/src/live/model-usage.tsx`：模型用量、账单请求详情与北京时间筛选。
+- `xyuno-business-admin/src/live/domains/billing/model-usage.tsx`：模型用量、账单请求详情与北京时间筛选。
 - `xyuno-backend/services/xinyuzhou-api/src/business/product/operations-admin.ts`：模型用量路由、权限范围、审核/发布详情。
 - `xyuno-backend/services/xinyuzhou-api/src/data/repositories/product-operations-admin.ts`：modelUsage 查询、usage 来源优先级及租户/UID 联接。
 - `xyuno-backend/services/xinyuzhou-api/backend/db/schema.sql`：账号、内容、消息、快照、资产引用与 provider_executions。

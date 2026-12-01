@@ -232,7 +232,7 @@ people   = 4.2 的并集
 
 ### 9.1 已完成
 - 后端：`GET /admin/v1/product/work-orders/workload` 与 `.../workload/:admin_id`。SQL 在 `src/data/cases/workload.ts`，范围校验与汇总在 `WorkflowService.workload / workloadDetail`，路由在 `src/api/cases/workflows.ts`。活跃时长的 15 分钟和 5 分钟常量位于 `business/ports/workflows.ts`。
-- 前端：`/workload`（导航“工单管理 → 人员工作量”），代码在 `xyuno-business-admin/src/live/workload/`：指标卡含上一周期对比、人员×日期矩阵、指标切换、来源/周期筛选、搜索、列排序、团队合计行、明细抽屉、小屏卡片、加载/空/错误状态。筛选与排序写入 URL（`from / to / source / metric / q / sort / record`）。
+- 前端：`/workload`（导航“工单管理 → 人员工作量”），代码在 `xyuno-business-admin/src/live/domains/workload/`：指标卡含上一周期对比、人员×日期矩阵、指标切换、来源/周期筛选、搜索、列排序、团队合计行、明细抽屉、小屏卡片、加载/空/错误状态。筛选与排序写入 URL（`from / to / source / metric / q / sort / record`）。
 - 演示模式：`src/demo/workload.ts` 只从演示工单自身的操作记录汇总，没有虚构人员。
 
 ### 9.2 与设计稿的差异

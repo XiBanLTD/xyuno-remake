@@ -14,7 +14,7 @@
 
 再后续完成[Dialog 与 v1 真实认证、双版本隔离回归](ADMIN_V1_AUTH_DIALOG_ACCEPTANCE_20261127.md)：真实 HTTP 认证／隔离矩阵 32/32，Service Admin 全套 57/57、Business Admin 全套 300/300 通过；当前 5175 页面已验证真实 v1 密码登录、刷新恢复、退出及 v1 → v0 → v1 重新登录。未发送真实短信，不能将此表述为全部登录方式或完整浏览器矩阵均已验收。
 
-当前代码按版本归属整理：旧协议业务适配与身份校验集中在 `xyuno-business-admin/src/live/v0/`，对应测试位于 `src/tests/v0/`；v1 保留现有 `src/live/` 实现。共享 UI、关闭 guard、目标选择和 transport 继续共用。新增版本专属逻辑沿此边界放置，不再混入共享状态层；原位置与迁移范围见上述后续验收记录。
+当前代码按版本归属整理：旧协议业务适配与身份校验集中在 `xyuno-business-admin/src/live/compat/v0/`，对应测试位于 `src/tests/v0/`；v1 保留现有 `src/live/` 实现。共享 UI、关闭 guard、目标选择和 transport 继续共用。新增版本专属逻辑沿此边界放置，不再混入共享状态层；2026-12-01 目录整理后的入口见[业务端代码结构](../xyuno-business-admin/README.md#代码入口)；上述验收记录保留当时路径和执行结果。
 
 Business Admin 登录页增加 `v0 · xyuno` 与 `v1 · remake` 选择。**v0 管理旧 xyuno 的实际业务，v1 保留当前 remake 管理链路**。选择必须同时决定认证、业务 API、能力范围和会话归属，不能只改变界面标签，也不能把新管理会话发送给旧控制面。
 
@@ -60,7 +60,7 @@ Business Admin 登录页
 | 当前事实 | 接入要求 |
 | --- | --- |
 | `VITE_ADMIN_AUTH_MODE=legacy` 是构建期认证选择 | 不把它当运行时 v0/v1；新增 target context，v0 为 legacy Token，v1 保留现有目标的认证配置（默认 session，既有显式 legacy 兼容不强改） |
-| `live/api.ts` 使用 `/admin/v1`，认证使用 `/api/admin-auth`，管理员目录使用 `/api/admin-users` | 三个边界都必须 target-aware，不能只改运营 API |
+| `live/infra/api.ts` 使用 `/admin/v1`，认证使用 `/api/admin-auth`，管理员目录使用 `/api/admin-users` | 三个边界都必须 target-aware，不能只改运营 API |
 | Vite 当前固定两个代理 target | 保留 v1，新增独立 v0 认证／运营映射；禁止浏览器自选 origin |
 | 旧 `product/session` 支持受限运营能力 | v0 先以 session 准入；普通 Token 的 bootstrap、邀请码的 `/api/access` 仍由旧权威校验 |
 | 新内容页已使用 `work-orders/ensure-review` | v0 使用独立旧决策动作，不能让新工单调用落入旧后端 |
@@ -68,7 +68,7 @@ Business Admin 登录页
 
 建议 target context 在一次登录生命周期内固定 `{targetId, version, authMode, authBase, productBase, capabilities}`。切换完成后创建新的会话代次；读取结果必须同时匹配 target 和代次才可写入状态。退出未确认标记、pending fingerprint、列表缓存、下载和演示状态也按目标分区；演示模式是独立开关，不等同 v0。
 
-证据：[旧登录与入口](../../xyuno/webapp2/src/views/ProductAdmin.vue)、[旧管理鉴权](../../xyuno/services/xinyuzhou-api/backend/product/admin-auth.mjs)、[当前业务请求](../xyuno-business-admin/src/live/api.ts)、[会话](../xyuno-business-admin/src/live/session.tsx)、[认证状态](../xyuno-business-admin/src/live/auth-store.ts)、[代理](../xyuno-business-admin/vite.config.ts)。
+证据：[旧登录与入口](../../xyuno/webapp2/src/views/ProductAdmin.vue)、[旧管理鉴权](../../xyuno/services/xinyuzhou-api/backend/product/admin-auth.mjs)、[当前业务请求](../xyuno-business-admin/src/live/infra/api.ts)、[会话](../xyuno-business-admin/src/live/auth/session.tsx)、[认证状态](../xyuno-business-admin/src/live/auth/auth-store.ts)、[代理](../xyuno-business-admin/vite.config.ts)。
 
 ## 3 登录页与切换交互
 

@@ -107,6 +107,8 @@ XINYUZHOU_TEST_PG_BIN=/opt/homebrew/opt/postgresql/bin bun test --timeout 30000 
 
 `xyuno-client` 仍通过 Vite 别名使用业务管理端 `src` 中的 UI，并直接引入业务管理端全局样式，同时依赖 `packages/admin-ui`。本轮结构整理未解除应用耦合；修改共享 UI、主题或全局样式时仍须评估用户端影响。
 
+历史方案和验收记录保留当时路径与行号。查找现实现时，原 `live/pages.tsx` 对应 `live/shared/operations/` 中的页面组合，原 `forms.ts` 已拆到领域表单与 `shared/forms/`，原 `components.tsx` 对应 `shared/` 下的展示组件和 `action-dialog.tsx`；原 `workflows/`、`prompts/`、`workload/` 已移入 `domains/`，原 `v0/` 已移入 `compat/v0/`。旧行号不能直接套到新文件，历史验收结果也不能替代本次验证。
+
 ## 参考与来源
 
 参考 [satnaing/shadcn-admin](https://github.com/satnaing/shadcn-admin)，核验提交 `e16c87f213a5ba5e45964e9b67c792105ec74d26`。直接复制其 Sidebar、Header、Main、主题、布局设置、DataTable 和底层 UI 依赖，共 46 个源码文件（清单见 `licenses/template-files.json`）；保留原版主题变量、字号和间距，并将文案与数据适配为业务模块。Users 的表格结构用于业务列表，Apps 的卡片结构用于商品与活动，Dashboard 的统计卡片与柱状图结构用于工作台。没有复制 Clerk 或 fake 登录。依赖版本固定在 `package.json`，独立 `package-lock.json` 锁定实际安装树，未改后端依赖。

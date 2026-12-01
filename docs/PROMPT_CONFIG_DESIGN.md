@@ -218,7 +218,7 @@ XML 模板示例：
 - `GET /admin/v1/product/prompts/records?kind=export|send&page&page_size` 返回无正文的分页列表；`GET /admin/v1/product/prompts/records/:id` 返回同归属权限下的详情。
 - 已有版本 `render` POST 接口在同一事务内生成并留存导出记录，响应额外返回 `record_id`。导出状态为 `generated`，当前发送契约没有写入口。
 
-前端记录页面位于 `xyuno-business-admin/src/live/prompts/records.tsx`，使用「已生成」「IP（直连对端）」「尚未接入发送流程」等文案。以上契约及本轮已验证范围见验收记录；预留发送字段不表示服务器已接入。
+前端记录页面位于 `xyuno-business-admin/src/live/domains/prompts/records.tsx`，使用「已生成」「IP（直连对端）」「尚未接入发送流程」等文案。以上契约及本轮已验证范围见验收记录；预留发送字段不表示服务器已接入。
 
 ## 5. 配套配置与版本管理
 
@@ -252,7 +252,7 @@ XML 模板示例：
 
 首期接入业务管理端既有 `AdminAuthorization`，服务端对列表、详情、草稿、发布、下载和归档逐项执行授权；隐藏按钮不能代替权限检查。当前 `superadmin` 管理平台方案，平台归属与发布范围分开：平台方案可为私有或公开，不能因归属平台就显示为公共。`dealer` 管理其有效 `tenant_id` 下的自有方案；`admin` 必须具有有效 `tenant_id`，且 `permissions` 或 `capabilities` 包含 `product.prompt.manage`。归属使用授权后的租户标识，不把普通管理员 actor ID 当作租户。公开方案可按授权复制，代理商不能修改公共源；私有平台方案即使已发布也不向其他租户开放。不沿用服务管理端凭据，不因页面归属改变放宽隔离。
 
-前端归属 `xyuno-business-admin/src/live/prompts/`，由 `src/app/navigation.ts` 和 `src/app/router.tsx` 接入。`xyuno-backend/services/business-admin-server` 是启动入口；实际装配位于 `xyuno-backend/services/xinyuzhou-api/src/runtime/business-admin.ts`，经真实管理入口接入 `/admin/v1/product/prompts`。API 为 `src/api/prompts.ts`，业务层为 `src/business/prompts/service.ts`，存储端口为 `src/business/ports/prompts.ts`，数据层为 `src/data/prompts.ts`，持久化使用 `business_prompt` schema。共享校验／渲染位于 `xyuno-backend/packages/xinyuzhou-contracts/runtime/prompt-config.mjs`（类型声明为同目录 `prompt-config.d.mts`），包导出为 `@xinyuzhou/contracts/prompt-config`。具体文件与验证见验收记录。
+前端归属 `xyuno-business-admin/src/live/domains/prompts/`，由 `src/app/navigation.ts` 和 `src/app/router.tsx` 接入。`xyuno-backend/services/business-admin-server` 是启动入口；实际装配位于 `xyuno-backend/services/xinyuzhou-api/src/runtime/business-admin.ts`，经真实管理入口接入 `/admin/v1/product/prompts`。API 为 `src/api/prompts.ts`，业务层为 `src/business/prompts/service.ts`，存储端口为 `src/business/ports/prompts.ts`，数据层为 `src/data/prompts.ts`，持久化使用 `business_prompt` schema。共享校验／渲染位于 `xyuno-backend/packages/xinyuzhou-contracts/runtime/prompt-config.mjs`（类型声明为同目录 `prompt-config.d.mts`），包导出为 `@xinyuzhou/contracts/prompt-config`。具体文件与验证见验收记录。
 
 后续修改继续遵守后端子树 `AGENTS.md` 的业务与分层约束，沿用业务管理端当前客户端、错误码、分页、审计、revision 和幂等习惯，不直接让浏览器访问数据库或模型服务器。最初服务管理端方向的改动已撤回，不作为本次交付。
 

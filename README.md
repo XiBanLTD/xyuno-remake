@@ -23,6 +23,7 @@
 
 - **了解当前 remake v1**：阅读[架构、API、Client 对接与数据库参考](docs/REMAKE_V1_CURRENT_REFERENCE.md)，区分当前源码、固定 Docker 装配和已验收范围。
 - **了解业务管理页面**：阅读[业务管理端说明](xyuno-business-admin/README.md)，可按其中的无后端演示步骤预览现有页面；演示模式与真实服务模式显式区分。
+- **修改业务管理端代码**：从[当前代码入口](xyuno-business-admin/README.md#代码入口)和[管理端 UI 规范](docs/ADMIN_UI_GUIDELINES.md)定位路由、领域与共享组件。`src/live/` 已按 `auth/infra/shared/domains/compat` 收拢；历史记录中的旧路径与行号保留为当时证据。
 - **启动 v0 旧业务兼容管理端**：在已初始化本地环境的工作区根运行 `./start-v0.sh`，访问 `http://v0.localhost:22800`；源码变更后用 `./start-v0.sh --build-web` 更新前端。依赖、停止与功能适配进度见 [v0 共享 remake 功能](docs/V0_REMAKE_SHARED_FEATURES_20261130.md)。
 - **本地联调真实服务**：从[业务系统启动说明](docs/BUSINESS_STARTUP.md)开始，准备开发数据库与配置；首次启用管理认证时查看[管理认证首用指南](docs/ADMIN_AUTH_STARTUP.md)。
 - **开发后端或核对迁移范围**：阅读[后端说明](xyuno-backend/README.md)及[三服务运行与验收入口](xyuno-backend/docs/records/server-split/ENTRIES.md)。

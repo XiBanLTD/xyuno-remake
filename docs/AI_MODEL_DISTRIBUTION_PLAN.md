@@ -19,7 +19,7 @@
 | [服务管理端模型与供应商表单](../xyuno-service-admin/src/features/module-actions.tsx) | 可配置地址、密钥、并发上限、模型映射、启停和授权范围。 | 给连接绑定采购账户；一个账户可关联多把 Key 或多条路由。余额按采购账户读取一次。 |
 | [外部推理执行](../xyuno-backend/services/xinyuzhou-api/src/business/inference/http-provider.ts) | 同步非流式文本、请求指纹、执行记录、供应商并发租约、响应持久化及恢复结算。 | 收到上游响应时，在校验回复完整性之前提取计量字段、上游请求 ID 和实际模型。分别记录供应商执行结果与用户交付结果，覆盖输出截断、空回复、超时和缺失用量。 |
 | [用户计费 SQL](../xyuno-backend/services/xinyuzhou-api/backend/billing/002_billing.sql)、[业务计价](../xyuno-backend/services/xinyuzhou-api/src/business/billing/service.ts) | 钱包以租户和上游用户 ID 归属；已有按请求预留、成交价快照、幂等结算、释放及到期核对。用户价格支持免费、按成功次数、字符或 Token。价格更新校验 revision。 | 将用量详情关联现有执行和流水，补齐供应商采购价与成本记录。现有 cost_microcredits 按用户售价计算，平台采购成本另以实际币种表示。 |
-| [业务端实接账单页](../xyuno-business-admin/src/live/pages.tsx)、[计价表单](../xyuno-business-admin/src/live/forms.ts) | 指定账户后可查钱包、账本和执行记录，账本与执行各有分页游标。 | 新增租户范围内跨账号汇总，以及从用量明细到账单详情的跳转。保留原账号查询与游标协议。 |
+| [业务端实接账单页](../xyuno-business-admin/src/live/domains/billing/billing-wallet.tsx)、[计价表单](../xyuno-business-admin/src/live/domains/billing/price-form.ts) | 指定账户后可查钱包、账本和执行记录，账本与执行各有分页游标。 | 新增租户范围内跨账号汇总，以及从用量明细到账单详情的跳转。保留原账号查询与游标协议。 |
 
 ## 各通道接入和计量
 
