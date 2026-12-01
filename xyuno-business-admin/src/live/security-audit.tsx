@@ -12,6 +12,7 @@ import { useAdmin } from "./auth/session";
 import { ListToolbar } from "./shared/lists/list-toolbar";
 import { ListPagination } from "./shared/lists/list-pagination";
 import { AuditOverview, type AuditDimension, type AuditScenario } from "./security-audit-dashboard";
+import { AuditUsersPage } from "./security-audit-users";
 
 const base = "product/security-audit";
 const display = (value: unknown) => value == null || value === "" ? "—" : str(value);
@@ -27,6 +28,8 @@ const syncErrors: Record<string, string> = {
   invalid_audit_links: "本地关联证据存在冲突，请联系管理员核实，避免错误归属。",
 };
 const riskNames: Record<string, string> = { none: "无风险", low: "低风险", medium: "中风险", high: "高风险" };
+const auditServiceName = (code: unknown) => ["query_security_check", "query_security_check_pro", "response_security_check", "response_security_check_pro"].includes(str(code)) ? "AI 安全护栏" : "其他检测";
+const auditSceneName = (code: unknown) => ["query_security_check", "query_security_check_pro"].includes(str(code)) ? "用户输入" : ["response_security_check", "response_security_check_pro"].includes(str(code)) ? "模型输出" : "环节未确认";
 const riskName = (value: unknown) => riskNames[str(value)] || display(value);
 function SettingsLink() {
   return <Button variant="outline" size="sm" asChild><Link to="/$module" params={{ module: "audit-settings" }} search={{}}>查看接入设置</Link></Button>;
@@ -54,9 +57,9 @@ function RecordDetail({ id, close }: { id: string; close: () => void }) {
   const read = useAuditRead("/records/" + encodeURIComponent(id));
   const record = read.data;
   return <GuardedDialog title="检测结果详情" onClose={close} wide initialFocus="title"><ReadState read={read} />{record && <>
-    <dl className="dialog-fields">{[["记录编号", record.id], ["检测服务", record.service_code], ["供应商请求编号", record.detection_request_id], ["供应商数据编号", record.data_id], ["检测时间", time(record.request_time)], ["风险等级", riskName(record.risk_level)], ["关联状态", record.account_id ? "已可靠关联" : "未关联"], ["用户", record.account_id], ["租户", record.tenant_id], ["卡片", record.card_id], ["会话", record.conversation_id], ["百炼请求编号", record.bailian_request_id]].map(([label, value]) => <div key={str(label)}><dt>{str(label)}</dt><dd className="break-all">{display(value)}</dd></div>)}</dl>
+    <dl className="dialog-fields">{[["记录编号", record.id], ["检测服务", auditServiceName(record.service_code)], ["审核场景", auditSceneName(record.service_code)], ["服务编号", record.service_code], ["供应商请求编号", record.detection_request_id], ["供应商数据编号", record.data_id], ["检测时间", time(record.request_time)], ["风险等级", riskName(record.risk_level)], ["关联状态", record.account_id ? "已可靠关联" : "未关联"], ["用户", record.account_id], ["租户", record.tenant_id], ["卡片", record.card_id], ["会话", record.conversation_id], ["百炼请求编号", record.bailian_request_id]].map(([label, value]) => <div key={str(label)}><dt>{str(label)}</dt><dd className="break-all">{display(value)}</dd></div>)}</dl>
     <section className="grid gap-2"><h3 className="text-sm font-medium">检测内容与风险证据</h3><pre className="max-h-80 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted p-3 text-xs">{JSON.stringify({ labels: record.labels, content: record.content, suggestion: record.suggestion, scan_result: record.scan_result, link_evidence: record.link_evidence, raw: record.raw }, null, 2)}</pre></section>
-    <p className="text-xs text-muted-foreground">记录只反映供应商检测结果。未可靠关联的记录不能用于判断某个用户的风险。</p>
+
   </>}</GuardedDialog>;
 }
 function AuditRecords({ kind }: { kind: "card" | "conversation" }) {
@@ -74,33 +77,31 @@ function AuditRecords({ kind }: { kind: "card" | "conversation" }) {
   if (risk) params.set("risk_level", risk);
   const read = useAuditRead("/records?" + params);
   const items = rows(read.data?.items);
+  const unsupportedCard = kind === "card" && scope === "card";
   return <>
     <ListToolbar refresh={read.refresh} loading={read.loading} actions={<SettingsLink />}>
       <form className="flex flex-wrap items-end gap-2" onSubmit={event => { event.preventDefault(); setSearch(q.trim()); setPage(1); }}>
         <FilterField label="记录搜索"><Input value={q} onChange={event => setQ(event.target.value)} placeholder="请求编号或关联对象" /></FilterField><Button type="submit" variant="outline">查询</Button>
       </form>
-      {kind === "card" && <FilterField label="记录范围"><SelectControl value={scope} onValueChange={value => { setScope(value); setPage(1); }}><option value="card">卡片内容审核</option><option value="card_context">卡片会话上下文检测</option></SelectControl></FilterField>}
-      {kind === "conversation" && <FilterField label="记录范围"><SelectControl value={scope} onValueChange={value => { setScope(value as typeof scope); setPage(1); }}><option value="conversation">已识别的对话</option><option value="all">全部检测结果（含未关联）</option></SelectControl></FilterField>}
+      {kind === "card" && <FilterField label="记录范围"><SelectControl value={scope} onValueChange={value => { setScope(value); setPage(1); }}><option value="card">卡片内容</option><option value="card_context">相关对话</option></SelectControl></FilterField>}
+      {kind === "conversation" && <FilterField label="记录范围"><SelectControl value={scope} onValueChange={value => { setScope(value as typeof scope); setPage(1); }}><option value="conversation">已关联对话</option><option value="all">全部记录</option></SelectControl></FilterField>}
       <FilterField label="关联状态"><SelectControl value={linked} onValueChange={value => { setLinked(value); setPage(1); }}><option value="">全部</option><option value="true">已关联</option><option value="false">未关联</option></SelectControl></FilterField>
       <FilterField label="风险等级"><SelectControl value={risk} onValueChange={value => { setRisk(value); setPage(1); }}><option value="">全部</option><option value="none">无风险</option><option value="low">低风险</option><option value="medium">中风险</option><option value="high">高风险</option></SelectControl></FilterField>
     </ListToolbar>
-    <ListPanel label="检测记录"><ReadState read={read} />{kind === "card" && scope === "card" && <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/20 p-4"><div><h2 className="text-sm font-medium">卡片内容审核尚未接入</h2><p className="mt-1 text-xs text-muted-foreground">当前可查询的是关联到卡片的会话请求检测，不能用来证明卡片图文已通过审核。</p></div><Button size="sm" variant="outline" onClick={() => { setScope("card_context"); setPage(1); }}>查看卡片上下文检测</Button></div>}<p className="text-xs leading-5 text-muted-foreground">{kind === "card" ? scope === "card_context" ? "仅展示检测请求可可靠关联的卡片上下文，不代表卡片图文已完成审核。" : "卡片内容审核结果尚未接入；可切换范围查看关联的会话请求检测。" : "默认展示全部检测结果（含未关联），可切换为已识别的对话。"} 检出风险不等同于已拦截。</p>
+    <ListPanel label="检测记录"><ReadState read={read} />
+      {unsupportedCard ? <div role="status" className="grid min-h-56 justify-items-center content-center gap-4 text-center"><h2 className="text-sm font-medium">卡片内容审核未接入</h2><Button size="sm" variant="outline" onClick={() => { setScope("card_context"); setPage(1); }}>查看相关对话</Button></div> : <>
       <div className="overflow-x-auto rounded-lg border"><Table aria-label="检测记录"><TableHeader className="bg-muted/65"><TableRow>{["检测时间", "检测服务", "用户 / 对象", "风险等级", "关联状态", "操作"].map(label => <TableHead key={label} className="whitespace-nowrap">{label}</TableHead>)}</TableRow></TableHeader><TableBody>
-        {items.map(item => <TableRow key={str(item.id)}><TableCell className="whitespace-nowrap">{time(item.request_time)}</TableCell><TableCell>{display(item.service_code)}</TableCell><TableCell className="max-w-56 break-all">{display(item.account_id)}<span className="block text-xs text-muted-foreground">{display(item.card_id || item.conversation_id || item.data_id)}</span></TableCell><TableCell><Badge>{riskName(item.risk_level)}</Badge></TableCell><TableCell>{item.account_id ? "已可靠关联" : "未关联"}</TableCell><TableCell><Button variant="ghost" size="sm" onClick={() => setSelected(str(item.id))}>查看详情</Button></TableCell></TableRow>)}
-        {read.data && !items.length && <TableRow><TableCell colSpan={6}><p role="status" className="py-16 text-center text-muted-foreground">{kind === "card" && scope === "card" ? "当前尚不提供卡片内容审核结果" : search || linked || risk ? "没有符合条件的检测记录" : "暂无已同步的检测记录"}</p></TableCell></TableRow>}
+        {items.map(item => <TableRow key={str(item.id)}><TableCell className="whitespace-nowrap">{time(item.request_time)}</TableCell><TableCell><span className="block">{auditServiceName(item.service_code)}</span><span className="text-xs text-muted-foreground">{auditSceneName(item.service_code)}</span></TableCell><TableCell className="max-w-56 break-all">{display(item.account_id)}<span className="block text-xs text-muted-foreground">{display(item.card_id || item.conversation_id || item.data_id)}</span></TableCell><TableCell><Badge>{riskName(item.risk_level)}</Badge></TableCell><TableCell>{item.account_id ? "已可靠关联" : "未关联"}</TableCell><TableCell><Button variant="ghost" size="sm" onClick={() => setSelected(str(item.id))}>查看详情</Button></TableCell></TableRow>)}
+        {read.data && !items.length && <TableRow><TableCell colSpan={6}><p role="status" className="py-16 text-center text-muted-foreground">{search || linked || risk ? "没有符合条件的检测记录" : "暂无已同步的检测记录"}</p></TableCell></TableRow>}
       </TableBody></Table></div>
-      <ListPagination page={page} pageSize={size} count={items.length} total={read.data ? Number(read.data.total) : undefined} loading={read.loading} hasPrevious={page > 1} hasNext={!!read.data && page * size < Number(read.data.total)} onPageChange={setPage} onPageSizeChange={value => { setSize(value); setPage(1); }} onPrevious={() => setPage(page - 1)} onNext={() => setPage(page + 1)} />
+      <ListPagination page={page} pageSize={size} count={items.length} total={read.data ? Number(read.data.total) : undefined} loading={read.loading} hasPrevious={page > 1} hasNext={!!read.data && page * size < Number(read.data.total)} onPageChange={setPage} onPageSizeChange={value => { setSize(value); setPage(1); }} onPrevious={() => setPage(page - 1)} onNext={() => setPage(page + 1)} />      </>}
+
     </ListPanel>{selected && <RecordDetail id={selected} close={() => setSelected("")} />}
   </>;
 }
 export function CardAuditsPage() { return <AuditRecords kind="card" />; }
 export function ConversationAuditsPage() { return <AuditRecords kind="conversation" />; }
-export function UserSafetyPage() {
-  const read = useAuditRead("/users");
-  return <><ListToolbar refresh={read.refresh} loading={read.loading} actions={<SettingsLink />} /><ListPanel label="用户安全分析"><ReadState read={read} /><p className="text-sm leading-6 text-muted-foreground">仅展示前 100 个已可靠关联的账号汇总，按租户与账号分开统计。风险次数不代表已拦截或已确认违规；未关联记录不计入用户分析。</p>
-    <div className="overflow-x-auto rounded-lg border"><Table><TableHeader className="bg-muted/65"><TableRow>{["账号", "租户", "关联检测记录", "检出风险"].map(label => <TableHead key={label}>{label}</TableHead>)}</TableRow></TableHeader><TableBody>{rows(read.data?.items).map(item => <TableRow key={str(item.tenant_id) + ":" + str(item.account_id)}><TableCell className="break-all">{display(item.account_id)}</TableCell><TableCell className="break-all">{display(item.tenant_id)}</TableCell><TableCell>{display(item.record_count)}</TableCell><TableCell>{display(item.risk_count)}</TableCell></TableRow>)}{read.data && !rows(read.data.items).length && <TableRow><TableCell colSpan={4}><p role="status" className="py-16 text-center text-muted-foreground">暂无可可靠关联的用户检测记录</p></TableCell></TableRow>}</TableBody></Table></div>
-  </ListPanel></>;
-}
+export function UserSafetyPage() { return <AuditUsersPage />; }
 
 type AuditConfig = { enabled: boolean; start_at: string; interval_minutes: number };
 function configOf(data: Row): AuditConfig { return { enabled: data.enabled === true, start_at: str(data.start_at), interval_minutes: Number(data.interval_minutes) }; }
@@ -194,25 +195,25 @@ export function AuditSettingsPage() {
     <div className="grid min-w-0 items-start gap-4 xl:grid-cols-3">
       <div className="grid min-w-0 gap-4 xl:col-span-2">
         <ListPanel label="连接概况">
-          <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-semibold">连接概况</h2><p className="mt-1 text-xs text-muted-foreground">同步云端已完成的检测结果，用于本地追溯与分析</p></div><Badge>{!data ? "状态待读取" : checkedAt ? "本次连接已验证" : configured ? "凭据已配置 · 待验证" : "尚未配置凭据"}</Badge></div>
-          <div className="grid gap-4 rounded-lg border bg-muted/15 p-4 sm:grid-cols-2"><div className="grid gap-1"><span className="text-xs text-muted-foreground">检测服务</span><span className="text-sm font-medium">阿里云 AI 安全护栏</span></div><div className="grid gap-1"><span className="text-xs text-muted-foreground">服务地域</span><span className="text-sm font-medium">华东 2（上海）</span></div><div className="grid gap-1"><span className="text-xs text-muted-foreground">服务端凭据</span><span className="text-sm font-medium">{!data ? "—" : configured ? "已配置，不在页面显示密钥" : "未配置，暂无法读取检测日志"}</span></div><div className="grid gap-1"><span className="text-xs text-muted-foreground">本次连接验证</span><span className="text-sm font-medium">{checkedAt ? time(checkedAt) : "尚未验证"}</span></div></div>
+          <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-semibold">连接概况</h2></div><Badge>{!data ? "状态待读取" : checkedAt ? "已验证" : configured ? "已配置" : "未配置"}</Badge></div>
+          <div className="grid gap-4 rounded-lg border bg-muted/15 p-4 sm:grid-cols-2"><div className="grid gap-1"><span className="text-xs text-muted-foreground">检测服务</span><span className="text-sm font-medium">阿里云 AI 安全护栏</span></div><div className="grid gap-1"><span className="text-xs text-muted-foreground">服务地域</span><span className="text-sm font-medium">华东 2（上海）</span></div></div>
           {data && !configured && <div className="grid gap-3 rounded-lg border border-warning/25 bg-warning/5 p-4"><p className="text-sm font-medium">完成服务端配置后即可开始同步</p><ol className="grid gap-2 text-xs text-muted-foreground sm:grid-cols-3">{["配置只读访问凭据", "重新启动审计服务", "验证连接并启用调度"].map((step, index) => <li key={step} className="flex items-center gap-2"><span className="grid size-5 shrink-0 place-items-center rounded-full border bg-background text-foreground">{index + 1}</span>{step}</li>)}</ol><details className="text-xs"><summary className="cursor-pointer text-primary">查看配置指引</summary><div className="mt-3 grid gap-2 leading-6 text-muted-foreground"><p>请管理员在服务端配置阿里云只读访问凭据，重启服务后点击「验证连接」。凭据不通过此页面录入。</p><p className="break-all font-mono">ALIBABA_CLOUD_ACCESS_KEY_ID / ALIBABA_CLOUD_ACCESS_KEY_SECRET</p><p>临时凭据还需配置 ALIBABA_CLOUD_SECURITY_TOKEN；也可使用对应的 _FILE 文件配置。仅需历史结果查询权限。</p></div></details></div>}
-          <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-xs text-muted-foreground">凭据已配置不代表连接验证成功</p><Button size="sm" variant="outline" disabled={!canAct} onClick={() => { setAction("connection-check"); setMessage(""); }}>验证连接</Button></div>
+          <div className="flex flex-wrap items-center justify-end gap-3">{checkedAt && <span className="text-xs text-muted-foreground">{time(checkedAt)}</span>}<Button size="sm" variant="outline" disabled={!canAct} onClick={() => { setAction("connection-check"); setMessage(""); }}>验证连接</Button></div>
         </ListPanel>
         <ListPanel label="同步调度">
-          <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-semibold">同步调度</h2><p className="mt-1 text-xs text-muted-foreground">后台自动追赶历史记录，页面关闭后仍由服务端执行</p></div><Button size="sm" variant="outline" disabled={!data} onClick={() => setEditing(true)}>编辑同步设置</Button></div>
-          <div className="grid gap-3 sm:grid-cols-3"><div className="rounded-lg bg-muted/30 p-4"><p className="text-xs text-muted-foreground">自动同步</p><p className="mt-2 text-base font-semibold">{!data ? "—" : data.enabled ? "已启用" : "已暂停"}</p><p className="mt-1 text-xs text-muted-foreground">{!data ? "读取调度状态中" : !configured ? "等待凭据配置" : scheduler ? "后台调度运行中" : "等待后台调度状态"}</p></div><div className="rounded-lg bg-muted/30 p-4"><p className="text-xs text-muted-foreground">追平后检查间隔</p><p className="mt-2 text-base font-semibold">{display(data?.interval_minutes)}<span className="ml-1 text-xs font-normal">分钟</span></p><p className="mt-1 text-xs text-muted-foreground">追平后按此间隔检查新结果</p></div><div className="rounded-lg bg-muted/30 p-4"><p className="text-xs text-muted-foreground">历史起点 · 北京时间</p><p className="mt-2 break-words text-sm font-semibold">{data ? beijingInput(str(data.start_at)) : "—"}</p><p className="mt-1 text-xs text-muted-foreground">首次同步或调整起点时使用</p></div></div>
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3 text-xs text-muted-foreground"><span>{!data ? "同步设置待读取。" : data.enabled ? "开启自动同步后逐页追赶历史，每次最多 100 条；追平后按设定间隔检查新结果。" : "自动同步已暂停；手动操作仅读取一批，完成后不会自动继续。"}</span><span>下次调度：{data?.enabled && configured && scheduler && health.next_run_at ? time(health.next_run_at) : "—"}</span></div>
+          <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-semibold">同步调度</h2></div><Button size="sm" variant="outline" disabled={!data} onClick={() => setEditing(true)}>编辑同步设置</Button></div>
+          <div className="grid gap-3 sm:grid-cols-3"><div className="rounded-lg bg-muted/30 p-4"><p className="text-xs text-muted-foreground">自动同步</p><p className="mt-2 text-base font-semibold">{!data ? "—" : data.enabled ? "已启用" : "已暂停"}</p></div><div className="rounded-lg bg-muted/30 p-4"><p className="text-xs text-muted-foreground">追平后检查间隔</p><p className="mt-2 text-base font-semibold">{display(data?.interval_minutes)}<span className="ml-1 text-xs font-normal">分钟</span></p></div><div className="rounded-lg bg-muted/30 p-4"><p className="text-xs text-muted-foreground">历史起点 · 北京时间</p><p className="mt-2 break-words text-sm font-semibold">{data ? beijingInput(str(data.start_at)) : "—"}</p></div></div>
+          <div className="border-t pt-3 text-xs text-muted-foreground">下次调度：{data?.enabled && configured && scheduler && health.next_run_at ? time(health.next_run_at) : "—"}</div>
         </ListPanel>
       </div>
       <ListPanel label="运行健康"><div className="flex items-center justify-between gap-2"><h2 className="font-semibold">运行健康</h2><Badge>{syncStatus}</Badge></div>
         <dl className="grid gap-4">{[["最近成功同步", time(state.last_success_at)], ["历史同步至", time(state.watermark)], ["当前追赶区间", state.window_start && state.window_end ? time(state.window_start) + " — " + time(state.window_end) : "尚未开始"], ["当前读取批次", state.window_start ? "第 " + display(state.next_page) + " 页" : "—"]].map(([label, value]) => <div key={label} className="border-b pb-3 last:border-0"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-2 break-words text-sm font-medium">{value}</dd></div>)}</dl>
-        {state.last_error ? <div role="status" className="rounded-lg border border-destructive/25 bg-destructive/5 p-3 text-xs leading-6 text-destructive">{syncErrors[str(state.last_error)] || "同步未完成，请稍后刷新或检查接入配置。"}</div> : <p className="text-xs text-muted-foreground">{!data ? "尚未读取运行状态。" : state.last_success_at ? "最近一次同步未记录异常。" : "尚无同步运行记录，不代表内容已通过检测。"}</p>}
-        <Button disabled={!canAct || state.status === "running"} onClick={() => { setAction("sync"); setMessage(""); }}>同步一批历史结果</Button><p className="text-xs leading-5 text-muted-foreground">每次最多读取 100 条。自动同步关闭时，手动完成后不会继续读取下一批。</p>
+        {state.last_error && <div role="status" className="rounded-lg border border-destructive/25 bg-destructive/5 p-3 text-xs leading-6 text-destructive">{syncErrors[str(state.last_error)] || "同步未完成，请稍后刷新或检查接入配置。"}</div>}
+        <Button disabled={!canAct || state.status === "running"} onClick={() => { setAction("sync"); setMessage(""); }}>同步一批历史结果</Button>
       </ListPanel>
     </div>
     {message && !action && <p role="status" className="rounded-lg border bg-muted/20 px-4 py-3 text-sm">{message}</p>}
-    <div className="grid gap-3 rounded-xl border bg-card px-4 py-3 text-xs leading-6 text-muted-foreground sm:grid-cols-2"><p><strong className="font-medium text-foreground">数据同步范围　</strong>读取供应商已有检测日志；当前不支持扫描全部用户卡片或重新送审历史对话。</p><p><strong className="font-medium text-foreground">关联与防护　</strong>卡片关联仅指请求上下文；检出风险与处置建议不代表本地已实际拦截。</p></div>
+    <details className="rounded-xl border bg-card px-4 py-3 text-xs text-muted-foreground"><summary className="cursor-pointer">高级说明</summary><div className="mt-3 grid gap-2 leading-6"><p>仅读取云端已有检测结果，不重新送审卡片或历史对话。风险不代表实际拦截。</p><p>自动同步开启后逐页追赶，每次最多 100 条；追平后按设定间隔检查。暂停时手动操作只同步一批。</p><p>凭据由服务端管理，配置完成后需要单独验证连接。</p></div></details>
     {editing && data && <SettingsDialog data={data} close={() => setEditing(false)} saved={() => { setEditing(false); read.refresh(); }} />}
     {action && <GuardedDialog title={action === "sync" ? "同步历史检测结果" : "验证阿里云连接"} busy={busy || unknown} onClose={() => setAction(undefined)} footer={<Button disabled={busy} onClick={run}>{busy ? "处理中…" : unknown ? "核实同步状态" : "确认执行"}</Button>}><p className="text-sm leading-6">{unknown ? "请求结果待确认。请先核实服务端同步状态；系统不会自动重试。" : action === "sync" ? "从服务端保存的同步位置读取一批历史结果，不改变供应商规则，也不触发内容检测。" : "通过只读查询验证服务端凭据与访问权限，不发起内容检测。"}</p>{message && <p role="alert" className="text-sm text-destructive">{message}</p>}</GuardedDialog>}
   </>;

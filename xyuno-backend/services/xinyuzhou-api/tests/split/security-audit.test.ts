@@ -161,3 +161,42 @@ test('dashboard scene and dimension combine without inferring unknown services o
  const response=await service.dashboard(root,'all','card');assert.equal(response.selected_scenario,'card');assert.equal(response.scenario_available,false);assert.equal(response.risk_rate,null);assert.equal(response.navigation_scope.stages,'period_tenant_dimension');
  await assert.rejects(service.dashboard(root,'all','unknown'),{code:'invalid_scenario'});
 });
+
+test('user safety analysis has full-scope summaries, true pagination, scoped behavior and tenant-qualified detail',async t=>{
+ const {auditDashboardPeriod}=await import('../../src/business/security-audit/service.js');const period=auditDashboardPeriod(),start=Date.parse(period.start_at);
+ const pg=await localCaseDatabase(),db=new Database(pg.config,'public');t.after(async()=>{await db.close();await pg.close();});await migrateCaseSchema(db);const store=new PgAuditStore(db);
+ const record=(id:string,day:number,hour:number,service:string,risk:string,label:string,account:string|null,tenantId:string|null)=>{
+  const value=normalizeAuditRecord({...raw,RequestId:id,RequestTime:new Date(start+day*86400000+hour*3600000).toISOString(),ServiceCode:service,RiskLevel:risk,Labels:risk==='none'?'':label+','+label,ScanResult:JSON.stringify({Data:{Detail:[{Type:'contentModeration',Level:risk,Result:[{Label:label,Level:risk}]}]}})});
+  Object.assign(value,{account_id:account,tenant_id:tenantId,link_evidence:account?{source:'verified-test-id'}:null});return value;
+ };
+ const records=[
+  record('user-a1',0,1,'query_security_check_pro','high','content-hit','account-a','tenant-a'),
+  record('user-a2',0,2,'response_security_check_pro','none','no-risk','account-a','tenant-a'),
+  record('user-a3',1,1,'query_security_check','low','content-hit','account-a','tenant-a'),
+  record('user-b1',2,1,'query_custom_unclassified','none','no-risk','account-b','tenant-a'),
+  record('user-b2',3,1,'query_security_check','none','no-risk','account-b','tenant-a'),
+  record('user-a-other-tenant',4,1,'response_security_check','high','private-label','account-a','tenant-b'),
+  record('user-unlinked',5,1,'query_security_check_pro','high','unlinked-only',null,null),
+  record('user-outside',-1,1,'query_security_check_pro','high','outside-period','outside','tenant-a'),
+ ];
+ records[4].scan_result=JSON.stringify({Data:{Detail:[{Type:'contentModeration',Level:'high',Result:[{Label:'contradictory-safe-label',Level:'high'}]}]}});
+ await store.change({revision:0,enabled:false,start_at:period.start_at,interval_minutes:5},'root');const lease=await store.claim(true);assert.ok(lease);await store.finish(lease,records,true);
+ const service=new SecurityAudit(store,{configured:()=>false,read:async()=>{throw Error('must not query cloud');}});
+ const filter={page:1,page_size:1,q:'',risk:'all' as const};
+ const first=await service.users(root,filter);assert.equal(first.items.length,1);assert.equal(first.total,3,'total counts all tenant+account identities, not the current page');
+ assert.deepEqual(first.summary,{record_count:7,linked_count:6,unlinked_count:1,participant_count:3,linked_risk_count:3,risk_rate:.5});
+ assert.deepEqual([first.items[0].account_id,first.items[0].tenant_id,first.items[0].record_count,first.items[0].risk_count,first.items[0].active_days,first.items[0].input_count,first.items[0].output_count],['account-a','tenant-a',3,2,2,2,1]);assert.equal(first.items[0].risk_rate,2/3);assert.deepEqual(first.items[0].top_labels,[{label:'content-hit',count:2}]);
+ const second=await service.users(root,{...filter,page:2});assert.equal(second.total,3);assert.equal(second.items[0].account_id,'account-b');assert.equal(second.items[0].unknown_count,1);assert.deepEqual(second.items[0].top_labels,[],'a non-risk record cannot create a user risk label even when its nested detail contradicts it');assert.deepEqual(second.summary,first.summary,'pagination never changes aggregate summary');
+ const searched=await service.users(root,{...filter,q:'account-a'});assert.equal(searched.total,2);assert.deepEqual(searched.summary,first.summary,'table search does not distort overall coverage');
+ const literal=await service.users(root,{...filter,q:'%'});assert.equal(literal.total,0,'search treats wildcard characters literally');
+ const risky=await service.users(root,{...filter,risk:'risk'});assert.equal(risky.total,2);assert.equal(risky.items[0].record_count,3,'risk user filter must preserve that account’s safe records in its denominator');
+ assert.equal(first.trend.length,30);assert.deepEqual([first.trend[0].total,first.trend[0].risk_count,first.trend[0].active_users],[2,1,1]);assert.equal(first.trend[5].total,null,'unlinked-only day cannot become user activity');assert.equal(first.stages.find(stage=>stage.id==='unknown')?.total,1);
+ const scoped=await service.users(tenant,{...filter,page_size:10});assert.deepEqual([scoped.total,scoped.summary.record_count,scoped.summary.unlinked_count,scoped.summary.linked_risk_count],[2,5,undefined,2]);assert.equal(scoped.visibility.unlinked,false);assert.equal('unlinked_count' in JSON.parse(JSON.stringify(scoped.summary)),false);
+ const detail=await service.user(tenant,'account-a');assert.equal(detail.user.record_count,3);assert.deepEqual(detail.top_labels,[{label:'content-hit',count:2}]);assert.equal(detail.by_risk.find(item=>item.name==='none')?.count,1);assert.ok(!detail.top_labels.some(item=>item.label==='private-label'));
+ const other=await service.user(root,'account-a','tenant-b');assert.equal(other.user.record_count,1);assert.equal(other.user.output_count,1);
+ await assert.rejects(service.user(tenant,'account-a','tenant-b'),{code:'user_audit_not_found'});await assert.rejects(service.user(root,'account-a'),{code:'tenant_required'});await assert.rejects(service.user(root,'missing','tenant-a'),{code:'user_audit_not_found'});
+ const empty=await service.users({...tenant,tenant_id:'no-data'},filter);assert.equal(empty.total,0);assert.equal(empty.summary.record_count,0);assert.equal(empty.summary.risk_rate,null);assert.equal(empty.items.length,0);
+ const {securityAuditAdmin}=await import('../../src/api/security-audit/admin.js');const request=(query:string)=>({actor:root,method:'GET',path:'/admin/v1/product/security-audit/users',url:new URL('http://localhost/admin/v1/product/security-audit/users'+query),body:{},requestId:undefined});
+ for(const query of ['?page=0','?page_size=101','?risk=unknown'])await assert.rejects(securityAuditAdmin(service,request(query)),{status:400,code:'invalid_query'});
+ const malformed=request('');malformed.path='/admin/v1/product/security-audit/users/%ZZ';malformed.url=new URL('http://localhost'+malformed.path+'?tenant_id=tenant-a');await assert.rejects(securityAuditAdmin(service,malformed),{status:400,code:'invalid_account'});
+});

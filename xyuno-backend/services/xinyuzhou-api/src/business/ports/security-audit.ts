@@ -24,7 +24,8 @@ export interface AuditStore {
  list(scope:AuditScope,filter:AuditFilter):Promise<{items:AuditRecord[];total:number;page:number;page_size:number}>;
  detail(scope:AuditScope,id:string):Promise<AuditRecord|undefined>;
  dashboard(scope:AuditScope,period:AuditPeriod,dimension?:AuditDimension,scenario?:AuditScenario):Promise<AuditDashboard>;
- users(scope:AuditScope):Promise<{items:{account_id:string;tenant_id:string;record_count:number;risk_count:number}[];total:number}>;
+ users(scope:AuditScope,period:AuditPeriod,filter:AuditUserFilter):Promise<AuditUsers>;
+ user(scope:AuditScope,period:AuditPeriod,accountId:string,tenantId:string):Promise<AuditUserDetail|undefined>;
 }
 export interface ScanPage {items:Record<string,unknown>[];total:number;query_request_id:string|null}
 export interface ScanReader {configured():boolean;read(input:{start:string;end:string;page:number;page_size:number}):Promise<ScanPage>}
@@ -42,3 +43,17 @@ export interface AuditDashboard {
  observed_start:string|null;observed_end:string|null;with_content_count:number;missing_content_count:number;invalid_scan_result_count:number;
  association:{linked_count:number;unlinked_count:number;card_context_count:number;conversation_count:number;card_content_count:number};
 }
+
+export interface AuditUserFilter {page:number;page_size:number;q:string;risk:'all'|'risk'}
+export interface AuditUserStats {
+ account_id:string;tenant_id:string;record_count:number;risk_count:number;risk_rate:number;
+ active_days:number;last_detected_at:string;input_count:number;output_count:number;unknown_count:number;
+ top_labels:{label:string;count:number}[];
+}
+export interface AuditUserTrend {date:string;total:number|null;risk_count:number|null;active_users:number|null;observed:boolean;complete:boolean}
+export interface AuditUserActivity {trend:AuditUserTrend[];stages:{id:string;name:string;total:number;risk_count:number}[]}
+export interface AuditUsers extends AuditUserActivity {
+ items:AuditUserStats[];total:number;page:number;page_size:number;
+ summary:{record_count:number;linked_count:number;unlinked_count:number;participant_count:number;linked_risk_count:number;risk_rate:number|null};
+}
+export interface AuditUserDetail extends AuditUserActivity {user:AuditUserStats;by_risk:{name:string;count:number}[];top_labels:{label:string;count:number}[]}

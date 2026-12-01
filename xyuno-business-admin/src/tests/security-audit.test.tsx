@@ -23,7 +23,7 @@ beforeEach(() => {
     if (url.includes("/settings")) return Response.json(config);
     if (url.includes("/records/")) return Response.json({ id: "r1", detection_request_id: "supplier-001", request_time: config.start_at, service_code: "query_security_check", risk_level: "high", content: "<script>用户文本</script>", scan_result: "{}", account_id: null, raw: {} });
     if (url.includes("/records?")) return Response.json({ items: [{ id: "r1", detection_request_id: "supplier-001", request_time: config.start_at, service_code: "query_security_check", risk_level: "high", account_id: null }], total: 1, page: 1, page_size: 20 });
-    if (url.includes("/users")) return Response.json({ items: [], total: 0 });
+    if (url.includes("/users")) return Response.json({ items: [], total: 0, page: 1, page_size: 20, summary: { record_count: 0, linked_count: 0, unlinked_count: 0, participant_count: 0, linked_risk_count: 0, risk_rate: null }, trend: [], stages: [] });
     return Response.json({ total: 7, risk_count: 2, linked_count: 0, unlinked_count: 7, by_service: [], by_risk: [], state: config.state });
   }));
   host = document.createElement("div"); document.body.append(host); root = createRoot(host);
@@ -44,7 +44,7 @@ test("对话默认展示所有结果；未关联身份留空，详情纯文本�
   await render(<ConversationAuditsPage />);
   expect(calls[0].url).toContain("kind=all");
   expect(host.textContent).toContain("未关联");
-  expect(host.textContent).toContain("不等同于已拦截");
+  expect(host.textContent).not.toContain("默认展示全部检测结果");
   await click("查看详情");
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain("supplier-001");
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain("<script>用户文本</script>");
@@ -58,8 +58,8 @@ test("看板使用真实汇总，缺失趋势不伪造；用户未关联明确�
   expect(host.textContent).toContain("未关联日志 7");
   expect(host.textContent).toContain("等待同步数据");
   await render(<UserSafetyPage />);
-  expect(host.textContent).toContain("前 100");
-  expect(host.textContent).toContain("暂无可可靠关联的用户检测记录");
+  expect(host.textContent).toContain("安全行为画像");
+  expect(host.textContent).toContain("暂无已关联用户数据");
 });
 test("设置未改直接关闭、改动继续编辑、改回原值直接关闭及放弃后重开", async () => {
   await render(<AuditSettingsPage />); await click("编辑同步设置"); await click("取消");
@@ -126,9 +126,9 @@ test("设置展示后台调度、凭据状态和只读范围；未配置不冒�
   expect(host.querySelector('[aria-label="连接概况"]')).not.toBeNull();
   expect(host.querySelector('[aria-label="同步调度"]')).not.toBeNull();
   expect(host.querySelector('[aria-label="运行健康"]')).not.toBeNull();
-  expect(host.textContent).toContain("尚未配置凭据");
-  expect(host.textContent).toContain("页面关闭后仍由服务端执行");
-  expect(host.textContent).toContain("不支持扫描全部用户卡片或重新送审历史对话");
+  expect(host.textContent).toContain("未配置");
+  expect(host.textContent).not.toContain("页面关闭后仍由服务端执行");
+  expect(host.querySelector("details")?.open).toBe(false);
   expect(host.textContent).not.toContain("本次连接已验证");
   expect(host.querySelector("details")?.open).toBe(false);
   expect([...host.querySelectorAll("button")].find(node => node.textContent === "验证连接")?.disabled).toBe(true);
@@ -136,8 +136,23 @@ test("设置展示后台调度、凭据状态和只读范围；未配置不冒�
 test("卡片内容审核与上下文检测分开查询，默认不把对话检测说成卡片已审", async () => {
   await render(<CardAuditsPage />);
   expect(calls[0].url).toContain("kind=card&");
-  expect(host.textContent).toContain("卡片内容审核尚未接入");
-  await click("查看卡片上下文检测");
+  expect(host.textContent).toContain("卡片内容审核未接入");
+  expect(host.querySelector("table")).toBeNull();
+  await click("查看相关对话");
   expect(calls.some(call => call.url.includes("kind=card_context&"))).toBe(true);
-  expect(host.textContent).toContain("不代表卡片图文已完成审核");
+  expect(host.querySelector("table")).not.toBeNull();
+});
+
+test.each([
+  ["query_security_check", "用户输入"], ["query_security_check_pro", "用户输入"],
+  ["response_security_check", "模型输出"], ["response_security_check_pro", "模型输出"],
+])("标准及pro检测服务使用一致中文场景（%s）", async (service, scene) => {
+  const record = { id: "r1", service_code: service, request_time: config.start_at, risk_level: "none", account_id: null };
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json(url.includes("/records/") ? record : { items: [record], total: 1, page: 1, page_size: 20 })));
+  await render(<ConversationAuditsPage />);
+  expect(host.querySelector("table")?.textContent).toContain("AI 安全护栏");
+  expect(host.querySelector("table")?.textContent).toContain(scene);
+  expect(host.querySelector("table")?.textContent).not.toContain(service);
+  await click("查看详情");
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain(service);
 });

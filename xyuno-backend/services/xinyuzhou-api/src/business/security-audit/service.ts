@@ -1,7 +1,7 @@
 import {auditDimensions} from '../../shared/security-audit-results.js';
 import {createHash} from 'node:crypto';
 import {BusinessError,fields,requireValue} from '../rules.js';
-import type {AuditRecord,AuditScope,AuditStore,ScanReader,AuditFilter,AuditLinkReader,AuditPeriod,AuditState,AuditDimension,AuditScenario} from '../ports/security-audit.js';
+import type {AuditRecord,AuditScope,AuditStore,ScanReader,AuditFilter,AuditLinkReader,AuditPeriod,AuditState,AuditDimension,AuditScenario,AuditUserFilter} from '../ports/security-audit.js';
 type Actor={id:string;role:string;tenant_id?:string|null};
 export const auditCoverage={resource_type:'multiModal',services:'供应商返回的 AI 护栏历史结果',time_zone:'Asia/Shanghai（查询采用中国标准时间；供应商文档未明确边界包含性）',content:'供应商可能不返回原文',association:'仅按已验证的供应商请求 ID 关联；未匹配记录保留为未关联',enforcement:'检出风险及处置建议不代表本地实际拦截',lag_seconds:120,overlap_seconds:120,card_content_supported:false,card_context:'卡片关联仅表示检测请求来自该卡片的会话，不等于卡片内容已审核'};
 export class SecurityAudit {
@@ -32,7 +32,19 @@ export class SecurityAudit {
  ...(state?{state,health:auditSyncHealth(state,configured)}:{}),
  coverage:{...auditCoverage,observed_start,observed_end,with_content_count,missing_content_count,invalid_scan_result_count}};
 }
- users(actor:Actor){return this.store.users(this.scope(actor));}
+ async users(actor:Actor,filter:AuditUserFilter={page:1,page_size:25,q:'',risk:'all'}){
+  const period=auditDashboardPeriod(),scope=this.scope(actor),result=await this.store.users(scope,period,filter);
+  return {...result,summary:{...result.summary,unlinked_count:scope.superadmin?result.summary.unlinked_count:undefined},visibility:{unlinked:scope.superadmin},period};
+ }
+ async user(actor:Actor,accountId:string,tenantId?:string){
+  const scope=this.scope(actor),period=auditDashboardPeriod();
+  requireValue(accountId.length>0&&accountId.length<=160&&!accountId.includes('\0'),'invalid_account','账号标识无效。');
+  const tenant=tenantId??scope.tenant_id;
+  requireValue(typeof tenant==='string'&&tenant.length>0&&tenant.length<=160&&!tenant.includes('\0'),'tenant_required','请选择对应租户的账号。');
+  const detail=await this.store.user(scope,period,accountId,tenant);
+  requireValue(detail,'user_audit_not_found','该账号没有可访问的关联检测记录。','missing');
+  return {...detail,period};
+ }
 }
 function string(raw:Record<string,unknown>,key:string){return typeof raw[key]==='string'?raw[key] as string:null;}
 export function normalizeAuditRecord(raw:Record<string,unknown>):AuditRecord {

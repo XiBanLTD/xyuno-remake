@@ -1,0 +1,64 @@
+import type {PoolClient} from 'pg';
+import type {Database} from '../database.js';
+import type {AuditScope,AuditPeriod,AuditUserFilter,AuditUserStats,AuditUsers,AuditUserDetail,AuditRecord,AuditUserActivity} from '../../business/ports/security-audit.js';
+import {auditResultEvidence,auditRequestStage} from '../../shared/security-audit-results.js';
+const risk="r.risk_level IN ('high','medium','low')";
+const linked='r.account_id IS NOT NULL AND r.tenant_id IS NOT NULL';
+const input="r.service_code IN ('query_security_check_pro','query_security_check')";
+const output="r.service_code IN ('response_security_check_pro','response_security_check')";
+function scopeQuery(scope:AuditScope,period:AuditPeriod){
+ return {args:[period.start_at,period.end_at,scope.superadmin,scope.tenant_id??null] as unknown[],where:`WHERE r.request_time >= $1::timestamptz AND r.request_time < $2::timestamptz AND ($3 OR (r.tenant_id=$4 AND ${linked}))`};
+}
+const stats=`r.account_id,r.tenant_id,count(*)::integer record_count,count(*) FILTER(WHERE ${risk})::integer risk_count,
+ count(DISTINCT (r.request_time AT TIME ZONE 'Asia/Shanghai')::date)::integer active_days,max(r.request_time)::text last_detected_at,
+ count(*) FILTER(WHERE ${input})::integer input_count,count(*) FILTER(WHERE ${output})::integer output_count,
+ count(*) FILTER(WHERE NOT(${input}) AND NOT(${output}))::integer unknown_count`;
+type StatsRow=Omit<AuditUserStats,'risk_rate'|'top_labels'>;
+const identity=(tenant:string,account:string)=>JSON.stringify([tenant,account]);
+const top=(labels:Map<string,number>)=>[...labels].map(([label,count])=>({label,count})).sort((a,b)=>b.count-a.count||a.label.localeCompare(b.label)).slice(0,5);
+async function labelsFor(client:PoolClient,where:string,args:unknown[]){
+ const grouped=new Map<string,Map<string,number>>();let cursor:string|null=null,id='';
+ for(;;){
+  const records:Pick<AuditRecord,'id'|'request_time'|'labels'|'scan_result'|'raw'|'risk_level'|'tenant_id'|'account_id'>[]=(await client.query(`SELECT r.id,r.request_time::text,r.labels,r.scan_result,r.raw,r.risk_level,r.tenant_id,r.account_id FROM business_archive.security_audit_records r ${where} AND (${risk}) AND ($${args.length+1}::timestamptz IS NULL OR (r.request_time,r.id)>($${args.length+1}::timestamptz,$${args.length+2}::text)) ORDER BY r.request_time,r.id LIMIT 1000`,[...args,cursor,id])).rows;
+  for(const record of records){const key=identity(record.tenant_id!,record.account_id!),labels=grouped.get(key)??new Map<string,number>();for(const label of auditResultEvidence(record).labels)labels.set(label,(labels.get(label)??0)+1);grouped.set(key,labels);}
+  if(records.length<1000)break;cursor=records.at(-1)!.request_time;id=records.at(-1)!.id;
+ }
+ return grouped;
+}
+async function activity(client:PoolClient,where:string,args:unknown[],period:AuditPeriod):Promise<AuditUserActivity>{
+ const daily=(await client.query<{date:string;total:number;risk_count:number;active_users:number}>(`SELECT to_char(r.request_time AT TIME ZONE 'Asia/Shanghai','YYYY-MM-DD') date,count(*)::integer total,count(*) FILTER(WHERE ${risk})::integer risk_count,count(DISTINCT (r.tenant_id,r.account_id))::integer active_users FROM business_archive.security_audit_records r ${where} GROUP BY 1`,args)).rows;
+ const days=new Map(daily.map(row=>[row.date,row]));
+ const range=(await client.query<{start_at:string;watermark:string|null}>('SELECT start_at::text,watermark::text FROM business_archive.security_audit_settings WHERE singleton')).rows[0];
+ const start=Date.parse(range.start_at),end=range.watermark?Date.parse(range.watermark):NaN;
+ const trend=Array.from({length:period.days},(_,index)=>{const stamp=Date.parse(period.start_at)+index*86400000,date=new Date(stamp+8*3600000).toISOString().slice(0,10),day=days.get(date),complete=start<=stamp&&end>=stamp+86400000,observed=!!day||complete;return {date,total:observed?day?.total??0:null,risk_count:observed?day?.risk_count??0:null,active_users:observed?day?.active_users??0:null,observed,complete};});
+ const services=(await client.query<{service_code:string;total:number;risk_count:number}>(`SELECT r.service_code,count(*)::integer total,count(*) FILTER(WHERE ${risk})::integer risk_count FROM business_archive.security_audit_records r ${where} GROUP BY r.service_code`,args)).rows;
+ const stages=[{id:'input',name:'输入检测',total:0,risk_count:0},{id:'output',name:'输出检测',total:0,risk_count:0},{id:'unknown',name:'其他检测阶段',total:0,risk_count:0}];
+ for(const service of services){const stage=stages.find(item=>item.id===auditRequestStage(service.service_code))!;stage.total+=service.total;stage.risk_count+=service.risk_count;}
+ return {trend,stages};
+}
+export function readAuditUsers(db:Database,scope:AuditScope,period:AuditPeriod,filter:AuditUserFilter):Promise<AuditUsers>{
+ return db.transaction(async client=>{
+  const {where,args}=scopeQuery(scope,period);
+  const summary=(await client.query<{record_count:number;linked_count:number;unlinked_count:number;participant_count:number;linked_risk_count:number}>(`SELECT count(*)::integer record_count,count(*) FILTER(WHERE ${linked})::integer linked_count,count(*) FILTER(WHERE NOT(${linked}))::integer unlinked_count,count(DISTINCT (r.tenant_id,r.account_id)) FILTER(WHERE ${linked})::integer participant_count,count(*) FILTER(WHERE ${linked} AND ${risk})::integer linked_risk_count FROM business_archive.security_audit_records r ${where}`,args)).rows[0];
+  const grouped=`SELECT ${stats} FROM business_archive.security_audit_records r ${where} AND ${linked} AND ($5='' OR strpos(lower(r.account_id),lower($5))>0) GROUP BY r.account_id,r.tenant_id HAVING ($6='all' OR count(*) FILTER(WHERE ${risk})>0)`;
+  const filtered=[...args,filter.q,filter.risk];
+  const total=Number((await client.query(`SELECT count(*)::integer total FROM (${grouped}) accounts`,filtered)).rows[0].total);
+  const page=(await client.query<StatsRow>(`${grouped} ORDER BY record_count DESC,risk_count DESC,r.tenant_id,r.account_id LIMIT $7 OFFSET $8`,[...filtered,filter.page_size,(filter.page-1)*filter.page_size])).rows;
+  const wanted=JSON.stringify(page.map(row=>({tenant_id:row.tenant_id,account_id:row.account_id})));
+  const pageWhere=`${where} AND ${linked} AND EXISTS(SELECT FROM jsonb_to_recordset($5::jsonb) AS wanted(tenant_id text,account_id text) WHERE wanted.tenant_id=r.tenant_id AND wanted.account_id=r.account_id)`;
+  const labels=page.length?await labelsFor(client,pageWhere,[...args,wanted]):new Map();
+  const items=page.map(row=>({...row,risk_rate:row.risk_count/row.record_count,top_labels:top(labels.get(identity(row.tenant_id,row.account_id))??new Map())}));
+  return {items,total,page:filter.page,page_size:filter.page_size,summary:{...summary,risk_rate:summary.linked_count?summary.linked_risk_count/summary.linked_count:null},...await activity(client,`${where} AND ${linked}`,args,period)};
+ },{readOnlySnapshot:true});
+}
+export function readAuditUser(db:Database,scope:AuditScope,period:AuditPeriod,accountId:string,tenantId:string):Promise<AuditUserDetail|undefined>{
+ return db.transaction(async client=>{
+  const query=scopeQuery(scope,period),where=`${query.where} AND ${linked} AND r.account_id=$5 AND r.tenant_id=$6`,args=[...query.args,accountId,tenantId];
+  const row=(await client.query<StatsRow>(`SELECT ${stats} FROM business_archive.security_audit_records r ${where} GROUP BY r.account_id,r.tenant_id`,args)).rows[0];
+  if(!row)return;
+  const labels=await labelsFor(client,where,args),top_labels=top(labels.get(identity(tenantId,accountId))??new Map());
+  const user={...row,risk_rate:row.risk_count/row.record_count,top_labels};
+  const by_risk=(await client.query<{name:string;count:number}>(`SELECT COALESCE(r.risk_level,'unknown') name,count(*)::integer count FROM business_archive.security_audit_records r ${where} GROUP BY r.risk_level ORDER BY count DESC,name`,args)).rows;
+  return {user,top_labels,by_risk,...await activity(client,where,args,period)};
+ },{readOnlySnapshot:true});
+}
