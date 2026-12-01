@@ -1,5 +1,5 @@
 import {demoTaxonomy} from './taxonomy'
-import {object,type Row} from '../live/api'
+import {object,type Row} from '../live/infra/api'
 import {demoAccountsProduct, demoCustomerSk, validateDemoToken} from './accounts'
 import {creditReceipt,demoWorkflowsProduct} from './workflows'
 import {demoOverviewProduct} from './overview'

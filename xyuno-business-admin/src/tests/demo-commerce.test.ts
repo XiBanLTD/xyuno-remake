@@ -3,7 +3,7 @@ import { webcrypto } from 'node:crypto'
 import {beforeEach,afterEach,test,expect,vi} from 'vitest'
 import { demoAuth,demoCredentials } from '../demo/admin-identity'
 import { demoProductRequest } from '../demo/product'
-import { rows, str } from '../live/api'
+import { rows, str } from '../live/infra/api'
 
 let token:string
 beforeEach(async()=>{

@@ -6,11 +6,11 @@ import { GuardedDialog } from "@/components/shared/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { ApiError, adminRequest, object, rows, str, type Row } from "./api";
-import { useResourceRead as useBillingRead } from "./resource";
-import { useAdmin } from "./session";
-import { ListToolbar } from "./list-toolbar";
-import { ListPagination } from "./list-pagination";
+import { ApiError, adminRequest, object, rows, str, type Row } from "./infra/api";
+import { useResourceRead as useBillingRead } from "./infra/resource";
+import { useAdmin } from "./auth/session";
+import { ListToolbar } from "./shared/lists/list-toolbar";
+import { ListPagination } from "./shared/lists/list-pagination";
 import { AuditOverview } from "./security-audit-dashboard";
 
 const base = "product/security-audit";

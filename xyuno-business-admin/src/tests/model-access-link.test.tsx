@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-import { ModelAccessLink } from "../live/model-access-link";
+import { ModelAccessLink } from "../live/domains/billing/model-access-link";
 
 it("模型接入仅向独立服务端传递模型 ID", async () => {
   Object.assign(globalThis, {IS_REACT_ACT_ENVIRONMENT: true});

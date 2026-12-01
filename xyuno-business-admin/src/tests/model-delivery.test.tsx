@@ -3,7 +3,7 @@ import './ui-controls';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { beforeEach, afterEach, it, expect, vi } from 'vitest';
-import { ApiError } from '../live/api';
+import { ApiError } from '../live/infra/api';
 import { ModelConnections, ModelEditor } from '@xinyuzhou/admin-ui/communication';
 const prompt={id:'p1',name:'平台已发布方案',versions:[2,1]};
 const caller={id:'m1',name:'模型调用方',prompt_ids:['p1'],enabled:true,revision:1,has_credential:true,updated_at:'2026-11-27T00:00:00Z'};

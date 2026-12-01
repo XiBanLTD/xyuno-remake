@@ -1,5 +1,5 @@
 import { demoSort } from "./report-sort";
-import {object, rows, str, type Row} from '../live/api'
+import {object, rows, str, type Row} from '../live/infra/api'
 import {DemoFailure, page, type DemoContext} from './state'
 
 const dayMs=86400_000

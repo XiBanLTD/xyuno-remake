@@ -2,10 +2,10 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ApiError } from '../live/api';
-import { useSmsLogin } from '../live/sms-login';
+import { ApiError } from '../live/infra/api';
+import { useSmsLogin } from '../live/auth/sms-login';
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
-vi.mock('../live/admin-auth', () => ({ authRequest: request }));
+vi.mock('../live/auth/admin-auth', () => ({ authRequest: request }));
 let root: Root, host: HTMLElement, sms: ReturnType<typeof useSmsLogin>;
 function Probe() { sms = useSmsLogin(true); return <p>{sms.status}</p>; }
 beforeEach(() => {

@@ -9,9 +9,9 @@ import {
   str,
   ApiError,
   type Row,
-} from "../src/live/api";
-import { inviteMessage } from "../src/live/invite-content";
-import { formSpec, type FormSpec } from "../src/live/forms";
+} from "../src/live/infra/api";
+import { inviteMessage } from "../src/live/domains/invitations/invite-content";
+import { formSpec, type FormSpec } from "../src/live/shared/operations/forms";
 test("18 modules: real business-admin HTTP with frontend form bodies and legacy state transitions", async (t) => {
   const emailAuth = {
     appId: "pa_fixture",

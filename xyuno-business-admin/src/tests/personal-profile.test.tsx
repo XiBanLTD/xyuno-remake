@@ -3,10 +3,10 @@ import './ui-controls'
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { PersonalProfile } from "@/live/personal-profile";
+import { PersonalProfile } from "@/live/auth/personal-profile";
 
 const { setProfile, passwordSaved, logout } = vi.hoisted(() => ({ setProfile: vi.fn(), passwordSaved: vi.fn(), logout: vi.fn() }));
-vi.mock("@/live/session", () => ({ useAdmin: () => ({ token: "test-session", loginMethod: "password", setProfile, passwordSaved, logout }) }));
+vi.mock("@/live/auth/session", () => ({ useAdmin: () => ({ token: "test-session", loginMethod: "password", setProfile, passwordSaved, logout }) }));
 let host: HTMLDivElement, root: Root;
 const initial = { id: "account-a", revision: 2, name: "运营人员", username: "staff", email: "old@example.test", avatar: null,
   phone: null, phone_masked: "+86 139****0001", role: "dealer", password_enabled: true, phone_verified: false, last_login_at: "2026-01-01T16:30:00Z" };

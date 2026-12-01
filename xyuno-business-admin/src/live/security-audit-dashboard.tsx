@@ -2,8 +2,8 @@ import { Link } from "@tanstack/react-router";
 import { ListPanel } from "@xinyuzhou/admin-ui";
 import { Badge } from "@/components/shared/ui";
 import { Button } from "@/components/ui/button";
-import { object, rows, str, type Row } from "./api";
-import { DashboardTrend } from "./dashboard-trend";
+import { object, rows, str, type Row } from "./infra/api";
+import { DashboardTrend } from "./domains/analytics/dashboard-trend";
 
 const value = (raw: unknown) => raw == null ? "—" : Number(raw).toLocaleString("zh-CN");
 const percent = (part: unknown, total: unknown) => part != null && Number(total) > 0 ? (Number(part) / Number(total) * 100).toFixed(1) + "%" : "—";

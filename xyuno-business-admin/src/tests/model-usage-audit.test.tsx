@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
-import { ModelMetrics } from "@/live/statistics-summary";
+import { ModelMetrics } from "@/live/domains/analytics/statistics-summary";
 
 test.each(["0", "2", undefined])("用量核对仅突出非零待处理异常（%s）", count => {
   const host = document.createElement("div");

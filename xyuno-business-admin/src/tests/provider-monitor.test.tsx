@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-import { ProviderMonitor } from "../live/provider-monitor";
+import { ProviderMonitor } from "../live/domains/billing/provider-monitor";
 
 it("保留未知渠道和缺失 Token，按实际执行渠道查看明细", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });

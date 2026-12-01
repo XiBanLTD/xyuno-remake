@@ -2,9 +2,9 @@
 import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { PromptBodyEditor } from '../live/prompts/body-editor';
-import { PromptVersionDiff } from '../live/prompts/version-diff';
-import { promptLineDiff, type PromptContent, type PromptVariable } from '../live/prompts/editor-model';
+import { PromptBodyEditor } from '../live/domains/prompts/body-editor';
+import { PromptVersionDiff } from '../live/domains/prompts/version-diff';
+import { promptLineDiff, type PromptContent, type PromptVariable } from '../live/domains/prompts/editor-model';
 let root: Root, host: HTMLElement;
 beforeEach(() => { (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true; host = document.createElement('div'); document.body.append(host); root = createRoot(host); });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
@@ -73,7 +73,7 @@ it('labels wholly new and deleted sections accurately', async () => {
 });
 
 it('uses readable paragraph and variable field labels while retaining raw paths in collapsed details', async () => {
- const { promptFieldLabel } = await import('../live/prompts/field-labels');
+ const { promptFieldLabel } = await import('../live/domains/prompts/field-labels');
  const config: PromptContent = { sections:[{id:'s-id',title:'角色设定',body:'',enabled:true,includeTitle:true,headingLevel:2}],variables:[{...variables[0],id:'d16a1bb7-1111-4444-8888-120000000000'}],configText:'{}' };
  expect(promptFieldLabel('sections.0.body:4',config)).toBe('第 1 段「角色设定」 · 正文（第 5 个字符）');
  expect(promptFieldLabel('variables.0.required',config)).toBe('变量「name」 · 必填');

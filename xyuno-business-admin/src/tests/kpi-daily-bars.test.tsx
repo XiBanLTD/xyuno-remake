@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { dailyMetricPoints, KpiDailyBars } from "@/live/kpi-daily-bars";
+import { dailyMetricPoints, KpiDailyBars } from "@/live/shared/charts/kpi-daily-bars";
 
 const at = (time: string) => Date.parse(time);
 

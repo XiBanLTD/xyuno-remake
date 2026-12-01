@@ -3,10 +3,10 @@ import './ui-controls'
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test, vi } from "vitest";
-import { ModelPricesPage } from "../live/model-prices";
+import { ModelPricesPage } from "../live/domains/billing/model-prices";
 
-vi.mock("../live/resource", async importOriginal => ({
-  ...await importOriginal<typeof import("../live/resource")>(),
+vi.mock("../live/infra/resource", async importOriginal => ({
+  ...await importOriginal<typeof import("../live/infra/resource")>(),
   useResourceRead: () => ({
     data: {
       routes: Array.from({ length: 26 }, (_, i) => ({ model: "model-" + (i + 1), channel: i === 25 ? "deepseek" : "qwen" })),

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { parsePerson } from '@/live/workload/model';
+import { parsePerson } from '@/live/domains/workload/model';
 const daily=[{day:'2026-11-29',handled:2,decided:1,active_seconds:300,holding_end:1},{day:'2026-11-30',handled:3,decided:2,active_seconds:600,holding_end:2}];
 test('both v0 and v1 shared-engine detail contract derives missing summary fields from its real daily rows',()=>{
  const person=parsePerson({admin_id:'operator',daily,holding:2});

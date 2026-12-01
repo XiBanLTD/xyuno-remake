@@ -2,13 +2,13 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, expect, test, vi } from "vitest";
-import { WorkPreview } from "../live/preview";
-import { adminRequest } from "../live/api";
-import * as session from "../live/session";
-import { adminTargets } from "../live/target";
+import { WorkPreview } from "../live/domains/content/preview";
+import { adminRequest } from "../live/infra/api";
+import * as session from "../live/auth/session";
+import { adminTargets } from "../live/infra/target";
 
-vi.mock("../live/api", async importOriginal => ({
-  ...await importOriginal<typeof import("../live/api")>(),
+vi.mock("../live/infra/api", async importOriginal => ({
+  ...await importOriginal<typeof import("../live/infra/api")>(),
   adminRequest: vi.fn(async () => ({moderation_status: "approved", visibility: "public"})),
 }));
 

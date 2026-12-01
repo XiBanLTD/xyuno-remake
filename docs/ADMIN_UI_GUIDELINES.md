@@ -2,6 +2,8 @@
 
 更新：2026-11-26。适用于 `xyuno-business-admin` 与 `xyuno-service-admin` 的新页面及本次触及的旧页面。目标是让后续页面沿用同一套视觉、组件与交互规则，减少逐页返工。本文依据当前源码整理；本次交付为规范与入口整理，没有批量改造页面，也没有完成新的浏览器视觉验收。
 
+2026-12-01 同步业务端领域目录、共享组件与样板路径；本次路径更新不代表新增浏览器验收或全部页面已完成组件化。
+
 用户端 `xyuno-client` 的实施仍按其暂停范围处理；本文不授权恢复用户端开发。业务权限、租户隔离、认证、幂等、revision、服务端分页、异步任务及结果未知处理，继续以现有业务契约为准。
 
 注意现有影响面：`xyuno-client` 依赖共享包，Vite 别名引用业务管理端 `src`，样式也直接引入业务管理端样式。修改业务端全局样式或共享包时需评估此依赖；这不代表用户端已独立，也不要求本次重构用户端。
@@ -20,7 +22,7 @@
 
 共享基础设施是 UI 能力，不接管业务状态。不要为统一外观增加通用权限引擎、重试框架或重新定义 API。
 
-当前业务端页面主要在 `src/live/`，服务端页面主要在 `src/features/`，路由以各端 `src/app/router.tsx` 为准。不要为了匹配早期目标目录移动现有页面。历史方案列出的 TanStack Query、React Hook Form、Zod 等不等于当前已接入；例如业务端 `live/pages.tsx` 的 `useQuery` 是自身 URL 查询 hook，不能按 TanStack Query 使用。
+当前业务端 `src/live/` 按 `auth/`、`infra/`、`shared/`、`domains/`、`compat/` 组织认证、基础请求、共享组合、业务领域与旧目标适配；服务端页面主要在 `src/features/`，路由以各端 `src/app/router.tsx` 为准。业务端具体结构见其 [README](../xyuno-business-admin/README.md#代码入口)，不要按早期目标目录判断现有实现。历史方案列出的 TanStack Query、React Hook Form、Zod 等不等于当前已接入；例如业务端 `live/infra/query.ts` 的 `useQuery` 是自身 URL 查询 hook，不能按 TanStack Query 使用。
 
 ## 2. 组件选择与职责
 
@@ -78,7 +80,7 @@
 - 动态宽度、图表数据相关尺寸可以保留必要 inline style；固定视觉值放组件或样式层。
 - 任何主题或共享 CSS 改动都检查两个管理端；仅构建通过不能证明未发生视觉回归。
 
-业务图表优先使用 `xyuno-business-admin/src/live/chart-style.ts` 已有的网格、坐标、tooltip 和 `seriesColor`。特色看板的局部视觉不是全站样式模板。
+业务图表优先使用 `xyuno-business-admin/src/live/shared/charts/chart-style.ts` 已有的网格、坐标、tooltip 和 `seriesColor`。特色看板的局部视觉不是全站样式模板。
 
 ## 5. 表单与弹层
 
@@ -153,10 +155,10 @@ dirty 比较实际提交数据与初始化快照。异步初始化、只读详�
 | --- | --- | --- |
 | 通用列表与表格 | `packages/admin-ui/src/list-page.tsx`、`data-table.tsx`、`table-columns.tsx` | 公共视觉与交互来源 |
 | 服务管理列表 | `xyuno-service-admin/src/features/admin-users.tsx` | 列表、工具栏、加载／错误／空态、分页、GuardedDialog 组合 |
-| 业务运营列表 | `xyuno-business-admin/src/live/operations-list.tsx`、`list-toolbar.tsx`、`pages.tsx` | 先定位当前路由使用的组件，保留对应 API 语义 |
-| 筛选与统计列表组合 | `xyuno-business-admin/src/live/workload/page.tsx` | 参考组合关系，不复制工单权限和指标口径 |
-| 双列表单与关闭保护 | `xyuno-business-admin/src/live/customer-credit.tsx` | 参考字段对齐和保护，不复用其业务命令 |
-| 写操作状态 | 业务端 `src/live/components.tsx` 的 `ActionDialog`；服务端 `src/features/command-dialog.tsx` | 参考提交、结果未知和幂等状态；不是可随意复制的通用表单 |
+| 业务运营列表 | `xyuno-business-admin/src/live/shared/operations/page.tsx`、同目录 `list.tsx`、`toolbar.tsx`、`results.tsx`；通用工具栏在 `src/live/shared/lists/list-toolbar.tsx` | 先定位当前路由及 `domains/` 中的领域配置，保留对应 API 语义 |
+| 筛选与统计列表组合 | `xyuno-business-admin/src/live/domains/workload/page.tsx` | 参考组合关系，不复制工单权限和指标口径 |
+| 双列表单与关闭保护 | `xyuno-business-admin/src/live/domains/accounts/customer-credit.tsx` | 参考字段对齐和保护，不复用其业务命令 |
+| 写操作状态 | 业务端 `src/live/shared/action-dialog.tsx` 的 `ActionDialog`；服务端 `src/features/command-dialog.tsx` | 参考提交、结果未知和幂等状态；不是可随意复制的通用表单 |
 | 多模块列表／详情 | `xyuno-service-admin/src/features/module-page.tsx` | 多种 API 与本地／服务分页混合，只参考相同业务场景，不整体照抄 |
 
 ## 10. 已知差异与后续治理顺序

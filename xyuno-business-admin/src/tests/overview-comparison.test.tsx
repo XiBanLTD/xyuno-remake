@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
-import { DashboardIndicators, FailureReasons } from "@/live/dashboard-details";
-import { comparisonWindow } from "@/live/overview-comparison";
-import type { Row } from "@/live/api";
+import { DashboardIndicators, FailureReasons } from "@/live/domains/analytics/dashboard-details";
+import { comparisonWindow } from "@/live/domains/analytics/overview-comparison";
+import type { Row } from "@/live/infra/api";
 
 const period = { from: "2026-11-01T00:00:00.000Z", to: "2026-11-07T23:59:59.999Z" };
 const start = Date.parse(period.from), end = Date.parse(period.to);

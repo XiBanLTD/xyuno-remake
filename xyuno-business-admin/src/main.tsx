@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { RouterProvider } from "@tanstack/react-router";
 import { AdminToaster } from "./components/ui/admin-toaster";
 import { router } from "./app/router";
-import { AdminSession } from "./live/session";
+import { AdminSession } from "./live/auth/session";
 import "./styles/index.css";
 import { ThemeProvider } from "./context/theme-provider";
 import { DirectionProvider } from "./context/direction-provider";

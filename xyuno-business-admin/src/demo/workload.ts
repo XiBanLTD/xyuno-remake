@@ -1,4 +1,4 @@
-import { object, rows, str, type Row } from '../live/api'
+import { object, rows, str, type Row } from '../live/infra/api'
 import { DemoFailure } from './state'
 // Local demo of GET /admin/v1/product/work-orders/workload[/:admin_id], derived from the demo orders' own audit history.
 // Only actors that appear in that history are listed; there is no invented crew.

@@ -3,11 +3,11 @@ import "./ui-controls";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { beforeEach, afterEach, test, expect, vi } from "vitest";
-import { announcementSpec, canDeleteAnnouncement } from "@/live/announcements";
-import { supportsReplay } from "@/live/forms";
-import { AnnouncementsPage } from "@/live/announcements-page";
+import { announcementSpec, canDeleteAnnouncement } from "@/live/domains/content/announcements";
+import { supportsReplay } from "@/live/shared/operations/forms";
+import { AnnouncementsPage } from "@/live/domains/content/announcements-page";
 const state = vi.hoisted(() => ({ profile: { role: "superadmin", tenant_id: "" } }));
-vi.mock("@/live/session", () => ({ useAdmin: () => ({ token: "t", profile: state.profile }) }));
+vi.mock("@/live/auth/session", () => ({ useAdmin: () => ({ token: "t", profile: state.profile }) }));
 vi.mock("@tanstack/react-router", () => ({ useRouter: () => undefined }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), dismiss: vi.fn() } }));
 const item = { id: "a1", tenant_id: "tenant-a", title: "新标题", content: "新正文<script>文本</script>", expires_at: null, revision: 4, status: "published", draft_changed: true,

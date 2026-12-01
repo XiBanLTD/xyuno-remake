@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { snapshotReadingPoints } from '../live/snapshot-reading'
+import { snapshotReadingPoints } from '../live/domains/analytics/snapshot-reading'
 
 const hour = 3600000
 const start = Date.parse('2026-11-11T00:00:00+08:00')

@@ -1,7 +1,7 @@
-import { LegacyReadonlyApp } from "@/live/v0/legacy-readonly";
+import { LegacyReadonlyApp } from "@/live/compat/v0/legacy-readonly";
 import { ErrorRecovery } from "@xinyuzhou/admin-ui/admin";
 import { useEffect, type ReactNode } from "react";
-import { useAdmin } from "@/live/session";
+import { useAdmin } from "@/live/auth/session";
 import {
   createRootRoute,
   createRoute,
@@ -14,26 +14,26 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { Shell } from "./shell";
-import { OperationsPage } from "@/live/pages";
-import { TaxonomyPage } from "@/live/taxonomy-page";
-import { PromptsPage } from "@/live/prompts/page";
-import { PromptRecordsPage } from "@/live/prompts/records";
-import { InvitePolicyPage } from "@/live/invite-policy-page";
-import { WorkflowPage } from "@/live/workflows/editor";
-import { MessageCenter } from "@/live/workbench-messages";
-import { Workbench } from "@/live/workbench";
-import { WorkOrdersPage } from "@/live/workflows/orders";
-import { WorkloadPage } from "@/live/workload/page";
-import { AnnouncementsPage } from "@/live/announcements-page";
-import { AccountsPage } from "@/live/accounts-page";
-import { BillingWalletPage } from "@/live/billing-wallet";
-import { DataStatisticsPage } from "@/live/data-statistics";
-import { ModelUsagePage } from "@/live/model-usage";
-import { SystemInfo } from "@/live/system-info";
-import { BusinessCommunication } from "@/live/business-communication";
-import { DataAccessPage } from "@/live/data-access";
+import { OperationsPage } from "@/live/shared/operations/page";
+import { TaxonomyPage } from "@/live/domains/content/taxonomy-page";
+import { PromptsPage } from "@/live/domains/prompts/page";
+import { PromptRecordsPage } from "@/live/domains/prompts/records";
+import { InvitePolicyPage } from "@/live/domains/invitations/invite-policy-page";
+import { WorkflowPage } from "@/live/domains/workflows/editor";
+import { MessageCenter } from "@/live/domains/workbench/workbench-messages";
+import { Workbench } from "@/live/domains/workbench/workbench";
+import { WorkOrdersPage } from "@/live/domains/workflows/orders";
+import { WorkloadPage } from "@/live/domains/workload/page";
+import { AnnouncementsPage } from "@/live/domains/content/announcements-page";
+import { AccountsPage } from "@/live/domains/accounts/accounts-page";
+import { BillingWalletPage } from "@/live/domains/billing/billing-wallet";
+import { DataStatisticsPage } from "@/live/domains/analytics/data-statistics";
+import { ModelUsagePage } from "@/live/domains/billing/model-usage";
+import { SystemInfo } from "@/live/domains/system/system-info";
+import { BusinessCommunication } from "@/live/domains/system/business-communication";
+import { DataAccessPage } from "@/live/domains/system/data-access";
 import { AuditDashboardPage, CardAuditsPage, ConversationAuditsPage, UserSafetyPage, AuditSettingsPage } from "@/live/security-audit";
-import { Analytics } from "@/live/dashboard";
+import { Analytics } from "@/live/domains/analytics/dashboard";
 import { getModule, systemInfo } from "@/app/navigation";
 export type Search = {
   q?: string;

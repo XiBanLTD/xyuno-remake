@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
 import { AuditOverview } from "@/live/security-audit-dashboard";
 vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a> }));
-vi.mock("@/live/dashboard-trend", () => ({ DashboardTrend: ({ items }: { items: unknown[] }) => <div data-testid="trend" data-points={JSON.stringify(items)} /> }));
+vi.mock("@/live/domains/analytics/dashboard-trend", () => ({ DashboardTrend: ({ items }: { items: unknown[] }) => <div data-testid="trend" data-points={JSON.stringify(items)} /> }));
 const fixture = {
   total: 10, risk_count: 2, linked_count: 4, unlinked_count: 6,
   association: { card_context_count: 3, conversation_count: 4 },

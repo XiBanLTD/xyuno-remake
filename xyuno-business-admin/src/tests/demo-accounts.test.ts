@@ -4,7 +4,7 @@ import { beforeEach, afterEach, expect, test, vi } from 'vitest'
 import { demoAuth, demoDirectory, demoCredentials } from '../demo/admin-identity'
 import { demoAccountsProduct, validateDemoToken } from '../demo/accounts'
 import { demoDatabase, persistDemo } from '../demo/state'
-import { rows, str, type Row } from '../live/api'
+import { rows, str, type Row } from '../live/infra/api'
 
 beforeEach(()=>{
   window.sessionStorage.clear()

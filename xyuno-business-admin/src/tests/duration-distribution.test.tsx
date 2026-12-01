@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { DurationDistribution } from "../live/duration-distribution";
+import { DurationDistribution } from "../live/domains/analytics/duration-distribution";
 
 let host: HTMLDivElement, root: Root;
 beforeEach(() => {

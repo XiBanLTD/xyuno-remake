@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { needsLocalOnlinePreview, withLocalOnlinePreview } from "@/live/local-online-preview";
+import { needsLocalOnlinePreview, withLocalOnlinePreview } from "@/live/domains/analytics/local-online-preview";
 
 test("保留已有真实在线趋势（包括全零读数），缺少采样才允许本地预览", () => {
   expect(needsLocalOnlinePreview({ online_series: [{ logged_in_count: 1 }] })).toBe(false);

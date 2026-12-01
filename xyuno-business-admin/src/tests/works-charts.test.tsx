@@ -3,8 +3,8 @@ import { chooseSelect } from "./ui-controls";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { WorksCharts } from "@/live/works-charts";
-import type { Row } from "@/live/api";
+import { WorksCharts } from "@/live/domains/analytics/works-charts";
+import type { Row } from "@/live/infra/api";
 
 let root: Root, host: HTMLDivElement;
 beforeEach(() => {

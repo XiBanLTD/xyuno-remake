@@ -3,12 +3,12 @@ import { webcrypto } from "node:crypto";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { CustomerCredit } from "../live/customer-credit";
-import { grantMicrocredits } from "../live/credit-grant-amount";
-import type { Row } from "../live/api";
+import { CustomerCredit } from "../live/domains/accounts/customer-credit";
+import { grantMicrocredits } from "../live/domains/accounts/credit-grant-amount";
+import type { Row } from "../live/infra/api";
 
 vi.mock("@tanstack/react-router",async(importOriginal)=>({...await importOriginal<typeof import("@tanstack/react-router")>(),Link:({search,children}:{search:{record:string};children:React.ReactNode})=><a href={"/work-orders?record="+search.record}>{children}</a>}));
-vi.mock("../live/session",()=>({useAdmin:()=>({token:"operator-token",profile:{id:"admin-a"}})}));
+vi.mock("../live/auth/session",()=>({useAdmin:()=>({token:"operator-token",profile:{id:"admin-a"}})}));
 const account = {id:"account",tenant_id:"tenant",display:{name:"客户甲"}};
 const path="/admin/v1/product/accounts/account/credit-grants";
 let host:HTMLDivElement, root:Root;

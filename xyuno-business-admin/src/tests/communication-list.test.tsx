@@ -5,7 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Manager, Editor, type Catalog, type Profile } from '@xinyuzhou/admin-ui/communication';
 import { AdminClient } from '@xinyuzhou/admin-ui/communication/client';
-import { ListToolbar } from '@/live/list-toolbar';
+import { ListToolbar } from '@/live/shared/lists/list-toolbar';
 
 let react: Root, host: HTMLDivElement;
 beforeEach(() => {

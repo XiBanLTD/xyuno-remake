@@ -47,7 +47,7 @@ client-server 沿用现有用户认证与账号访问校验，从当前账号取
 
 列表每项与详情字段相同，包含 `id`、`title`、`content`、`expires_at`、`published_at`、`revision`。时间采用 ISO 格式，`expires_at` 可为 `null`。这里的 `revision` 是发布版本号，可用于识别公告更新。用户读取的是最近发布内容，草稿修改在再次发布后生效。每次读取依据服务端时间过滤有效公告，达到截止时间即失效。客户端应在进入或刷新公告列表时重新拉取，并按截止时间处理已缓存内容。
 
-当前交付提供 HTTP 拉取能力。已读回执、未读数量、阅读统计和实时推送尚未实现，读取接口的成功响应仅表示取得内容。最终用户页面的展示入口仍待接入。实现入口见 [`announcements-page.tsx`](src/live/announcements-page.tsx)、[公告业务服务](../xyuno-backend/services/xinyuzhou-api/src/business/announcements/service.ts)与 [client 路由](../xyuno-backend/services/xinyuzhou-api/src/api/router.ts)。
+当前交付提供 HTTP 拉取能力。已读回执、未读数量、阅读统计和实时推送尚未实现，读取接口的成功响应仅表示取得内容。最终用户页面的展示入口仍待接入。实现入口见 [`announcements-page.tsx`](src/live/domains/content/announcements-page.tsx)、[公告业务服务](../xyuno-backend/services/xinyuzhou-api/src/business/announcements/service.ts)与 [client 路由](../xyuno-backend/services/xinyuzhou-api/src/api/router.ts)。
 
 ## 一键启动
 
@@ -93,16 +93,14 @@ XINYUZHOU_TEST_PG_BIN=/opt/homebrew/opt/postgresql/bin bun test --timeout 30000 
 
 当前运行入口以 `src/app/router.tsx` 和 `src/app/navigation.ts` 为准；目录保留不代表仍在当前页面链路使用。新增或修改页面先阅读 [管理端页面装修规范](../docs/ADMIN_UI_GUIDELINES.md)，从当前路由选择同类样板。
 
-- `src/live/session.tsx`：验证后保存管理员会话，与用户 SK 分离。
-- `src/live/api.ts`：真实 HTTP、精确金额、幂等键、错误与结果未知处理。
-- `src/live/query.ts`：共享 URL 查询参数更新 hook；`src/live/resource.ts`：共享读取状态与刷新生命周期。计费显示组件保留在 `src/live/billing-display.tsx`，其他领域读取不再依赖它。
-- `src/live/operations/`：按客户（`customers`）、内容（`content`）、客服（`support`）、经营（`commerce`）、邀请（`invitations`）和计价（`pricing`）组织领域配置、业务编排及表单。各领域 `config.ts` 定义列、状态和动作；仅在需要时设置 `controller`、`forms` 或详情组件，不要求每个目录具有相同层次。
-- `src/live/operations/list-api.ts`、`list-resource.ts`：分别负责关键列表响应结构、记录标识和分页字段校验，以及共享列表请求生命周期；领域元数据由 `model.ts`、`config.ts` 汇总，通用表单结构和请求回放位于 `form-model.ts`、`form-replay.ts`。
-- `src/live/forms.ts`：保留既有调用的兼容分发和字段展示入口，具体业务表单位于对应领域目录。
-- `src/live/pages.tsx`：共享列表／详情 UI 组合、查询与列组合、保存反馈协调；仍承担跨领域页面组合，不能据此称所有页面已独立。`dashboard.tsx`、`preview.tsx` 分别承载看板与共享角色卡渲染、授权图片。
-- `src/live/components.tsx`：字段展示、统一操作弹窗及未保存/进行中保护。
+- `src/live/auth/`：管理员登录、会话恢复、本人资料和手机号绑定；`session.tsx` 验证后保存管理会话，与用户 SK 分离。
+- `src/live/infra/`：`api.ts` 负责真实 HTTP、精确金额、幂等键、错误与结果未知处理；`query.ts` 是 URL 查询参数更新 hook，`resource.ts` 管理共享读取状态与刷新生命周期。
+- `src/live/domains/`：业务配置、编排、表单与页面按账号（`accounts`）、内容（`content`）、客服（`support`）、经营（`commerce`）、邀请（`invitations`）、计费和计价（`billing`）、统计（`analytics`）、工作台（`workbench`）、系统（`system`）收拢；工单（`workflows`）、提示词（`prompts`）、工作量（`workload`）保留各自模块。仅在需要时设置 controller、表单或详情组件，不要求各目录具有相同层次。
+- `src/live/shared/operations/`：跨领域运营页面组合。`page.tsx` 组合 controller、列、工具栏、结果和详情弹窗；`list-api.ts` 校验关键列表响应结构、记录标识和分页字段，`list-resource.ts` 维护列表请求生命周期；`model.ts`、`config.ts` 汇总领域元数据，`forms.ts` 分发领域表单。这里仍有跨领域协调，不代表所有业务页面已经独立。
+- `src/live/shared/forms/`：通用表单结构、字段展示和请求回放；`shared/lists/`、`shared/charts/`、`shared/metrics/` 分别提供列表、图表与指标展示组合。
+- `src/live/shared/action-dialog.tsx`：统一操作弹窗、幂等与结果未知状态、未保存和进行中关闭保护；`display.ts`、`data-view.tsx`、`choice.tsx`、`panel.tsx` 分别提供基础字段展示、详情视图、选择控件与面板。
 - `src/app/`：路由、真实导航、布局；退出也经过导航关闭保护。
-- `src/live/v0/`：真实旧目标的兼容适配，保留既有接口和流程边界；不属于历史原型。
+- `src/live/compat/v0/`：真实旧目标的兼容适配，保留既有接口和流程边界；不属于历史原型。
 - `src/demo/`：显式演示模式，适配当前 API 边界和真实页面；正式请求失败不回落演示数据。
 - `src/mock/`、`src/features/`：保留的早期原型，不是当前路由或显式演示入口。其 `RecordDialog` 与浏览器存储迁移测试单独放在 `src/tests/legacy-prototype.test.tsx`；`src/tests/ui.test.tsx` 的核心真实路由烟测使用当前 `app/navigation` 元数据，不以原型菜单代表现有导航，也不代表所有业务分支已验收。
 - `scripts/live-api.integration.ts`：18 模块真实 API 联调；`scripts/preview-fixture.ts`：可复现的隔离浏览器验收环境，普通启动脚本不会调用它。

@@ -1,7 +1,7 @@
 import {applyApprovedCredit} from './credit-wallet'
 import {operationPage} from './operation-sort'
 import {demoWorkload} from './workload'
-import {object, rows, str, type Row} from '../live/api'
+import {object, rows, str, type Row} from '../live/infra/api'
 import {DemoFailure, page, type DemoContext} from './state'
 
 const actor = {actor_id:'root', actor_tenant_id:null, can_manage:true, can_suspend:true}

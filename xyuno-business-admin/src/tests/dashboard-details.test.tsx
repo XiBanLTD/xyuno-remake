@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { GuardedDialog } from "@/components/shared/dialog";
-import { WorkMetrics } from "@/live/dashboard-details";
+import { WorkMetrics } from "@/live/domains/analytics/dashboard-details";
 
 let root: Root, host: HTMLDivElement;
 beforeEach(() => {

@@ -2,8 +2,8 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, test } from 'vitest';
-import { TopLists } from '@/live/dashboard-views';
-import { useReportSort } from '@/live/report-sort';
+import { TopLists } from '@/live/domains/analytics/dashboard-views';
+import { useReportSort } from '@/live/shared/lists/report-sort';
 
 test('card metric switches choose the corresponding global Top10 and detail retains both counts', async () => {
  Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});

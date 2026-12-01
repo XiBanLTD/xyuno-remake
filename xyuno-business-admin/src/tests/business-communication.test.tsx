@@ -2,11 +2,11 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-import { BusinessCommunication, canManageConnections } from "@/live/business-communication";
+import { BusinessCommunication, canManageConnections } from "@/live/domains/system/business-communication";
 import { modules } from "@/app/navigation";
 
 const session = vi.hoisted(() => ({ token: "ams-ui-test", profile: { id: "test-admin", role: "superadmin" }, logout: vi.fn() }));
-vi.mock("@/live/session", () => ({ useAdmin: () => session }));
+vi.mock("@/live/auth/session", () => ({ useAdmin: () => session }));
 
 it("opens the business management page with the signed-in administrator's management session", async () => {
   const host = document.createElement("div");

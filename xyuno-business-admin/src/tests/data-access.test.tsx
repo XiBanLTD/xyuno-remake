@@ -2,9 +2,9 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { DataAccessPage } from "../live/data-access";
+import { DataAccessPage } from "../live/domains/system/data-access";
 let role = "superadmin";
-vi.mock("../live/session", () => ({ useAdmin: () => ({ token: "t", profile: { id: "root", role } }) }));
+vi.mock("../live/auth/session", () => ({ useAdmin: () => ({ token: "t", profile: { id: "root", role } }) }));
 let host: HTMLDivElement, root: Root;
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });

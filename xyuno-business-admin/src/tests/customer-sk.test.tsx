@@ -4,10 +4,10 @@ import { webcrypto } from "node:crypto";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { CustomerSk } from "../live/customer-sk";
-import { type Row } from "../live/api";
+import { CustomerSk } from "../live/domains/accounts/customer-sk";
+import { type Row } from "../live/infra/api";
 
-vi.mock("../live/session",()=>({useAdmin:()=>({token:"admin-test-token",profile:{id:"operator-a"}})}));
+vi.mock("../live/auth/session",()=>({useAdmin:()=>({token:"admin-test-token",profile:{id:"operator-a"}})}));
 let host:HTMLDivElement,root:Root;
 beforeEach(()=>{
   sessionStorage.clear();

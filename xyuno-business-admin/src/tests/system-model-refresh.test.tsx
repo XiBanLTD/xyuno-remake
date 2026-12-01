@@ -2,11 +2,11 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-import { useResourceRead } from "../live/resource";
+import { useResourceRead } from "../live/infra/resource";
 
 const {request, identity} = vi.hoisted(() => ({ request: vi.fn(), identity: {token: "alice"} }));
-vi.mock("../live/api", async original => ({...await original<typeof import("../live/api")>(), adminRequest: request}));
-vi.mock("../live/session", () => ({useAdmin: () => identity}));
+vi.mock("../live/infra/api", async original => ({...await original<typeof import("../live/infra/api")>(), adminRequest: request}));
+vi.mock("../live/auth/session", () => ({useAdmin: () => identity}));
 
 function View({path}: {path: string}) {
   const {data,loading,error,refresh} = useResourceRead(path);

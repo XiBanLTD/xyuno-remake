@@ -4,7 +4,7 @@ import {endpointFixture} from '../helpers/endpoint-fixture.mjs';
 test('business admin frontend reads accounts and handles rejected access over HTTP',async t=>{
  const f=await endpointFixture(t,'admin-webapp');
  assert.ok(f.adminBase);
- const {adminRequest,ApiError}=await import(new URL('../../../../../xyuno-business-admin/src/live/api.ts',import.meta.url).href);
+ const {adminRequest,ApiError}=await import(new URL('../../../../../xyuno-business-admin/src/live/infra/api.ts',import.meta.url).href);
  const original=globalThis.fetch;
  // Resolve browser-relative URLs against the isolated admin listener.
  globalThis.fetch=(url,init)=>original(typeof url==='string' && url.startsWith('/admin/v1/')?new URL(url,f.adminBase):url,init);

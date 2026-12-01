@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { dailyOnlineSamples, dailyOnlineStats, MetricSparkline } from "@/live/metric-sparkline";
+import { dailyOnlineSamples, dailyOnlineStats, MetricSparkline } from "@/live/shared/metrics/metric-sparkline";
 
 test("daily online series use Shanghai days, real daily peaks and chronologically last samples", () => {
   const samples = [

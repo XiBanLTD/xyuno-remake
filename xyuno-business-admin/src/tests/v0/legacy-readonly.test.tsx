@@ -4,15 +4,16 @@ import { chooseSelect } from "../ui-controls";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 const state = vi.hoisted(() => ({ version: "v0", path: "/accounts", profile: { role: "superadmin" } as Record<string, string>, request: vi.fn(), navigate: vi.fn() }));
-vi.mock("@/live/target", () => ({ useAdminTarget: () => ({ id: "old-local", version: state.version }) }));
-vi.mock("@/live/session", () => ({ useAdmin: () => ({ token: "old-token", profile: state.profile }) }));
+vi.mock("@/live/infra/target", () => ({ useAdminTarget: () => ({ id: "old-local", version: state.version }) }));
+vi.mock("@/live/auth/session", () => ({ useAdmin: () => ({ token: "old-token", profile: state.profile }) }));
 vi.mock("@tanstack/react-router", () => ({ useRouterState: ({ select }: { select: (value: unknown) => unknown }) => select({ location: { pathname: state.path } }), useNavigate: () => state.navigate }));
-vi.mock("@/live/api", async importOriginal => ({ ...await importOriginal<typeof import("@/live/api")>(), adminRequest: state.request }));
-vi.mock("@/live/ticket-conversation", () => ({ TicketConversation: ({ ticket }: { ticket: { id: string } }) => <p>共享客服会话 {ticket.id}</p> }));
-vi.mock("@/live/query", () => ({ useQuery: () => [{}, vi.fn()] }));
-vi.mock("@/live/workflows/orders", () => ({ WorkOrdersPage: ({ fixedSource }: { fixedSource: string }) => <p>共享工单 {fixedSource}</p> }));
-vi.mock("@/live/workflows/editor", () => ({ WorkflowPage: () => <p>共享流程</p> }));
-vi.mock("@/live/components", () => ({ title: (row: Record<string, unknown>) => row.name || row.id, DataView: ({ data }: { data: unknown }) => <pre>{JSON.stringify(data)}</pre> }));
+vi.mock("@/live/infra/api", async importOriginal => ({ ...await importOriginal<typeof import("@/live/infra/api")>(), adminRequest: state.request }));
+vi.mock("@/live/domains/support/ticket-conversation", () => ({ TicketConversation: ({ ticket }: { ticket: { id: string } }) => <p>共享客服会话 {ticket.id}</p> }));
+vi.mock("@/live/infra/query", () => ({ useQuery: () => [{}, vi.fn()] }));
+vi.mock("@/live/domains/workflows/orders", () => ({ WorkOrdersPage: ({ fixedSource }: { fixedSource: string }) => <p>共享工单 {fixedSource}</p> }));
+vi.mock("@/live/domains/workflows/editor", () => ({ WorkflowPage: () => <p>共享流程</p> }));
+vi.mock("@/live/shared/display", () => ({ title: (row: Record<string, unknown>) => row.name || row.id }));
+vi.mock("@/live/shared/data-view", () => ({ DataView: ({ data }: { data: unknown }) => <pre>{JSON.stringify(data)}</pre> }));
 vi.mock("@/lib/table-columns", () => ({ useTableColumns: (_app: string, _id: string, columns: unknown[]) => ({ visibleColumns: columns, sizing: {}, editor: null }) }));
 vi.mock("@/components/shared/right-drawer", () => ({ RightDrawer: ({ children, onClose }: { children: React.ReactNode; onClose: () => void }) => <aside>{children}<button onClick={onClose}>关闭详情</button></aside> }));
 vi.mock("@xinyuzhou/admin-ui", async importOriginal => ({
@@ -23,7 +24,7 @@ vi.mock("@xinyuzhou/admin-ui", async importOriginal => ({
   ListPage: ({ title, children, filters, pagination }: { title: string; children: React.ReactNode; filters: React.ReactNode; pagination: React.ReactNode }) => <section><h1>{title}</h1>{filters}{children}{pagination}</section>,
   SelectControl: ({ children, value, onValueChange, ...rest }: { children: React.ReactNode; value: string; onValueChange: (value: string) => void }) => <select {...rest} value={value} onChange={event => onValueChange(event.target.value)}>{children}</select>,
 }));
-import { LegacyReadonlyApp } from "@/live/v0/legacy-readonly";
+import { LegacyReadonlyApp } from "@/live/compat/v0/legacy-readonly";
 let host: HTMLDivElement, root: Root;
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });

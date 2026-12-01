@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { isLegacyReadPath } from "@/live/v0/legacy-routes";
-import { legacyCanAccess, legacyDisplayData, legacyHome, legacyPage, legacyResourcePath, mapLegacyAccount } from "@/live/v0/legacy-product";
+import { isLegacyReadPath } from "@/live/compat/v0/legacy-routes";
+import { legacyCanAccess, legacyDisplayData, legacyHome, legacyPage, legacyResourcePath, mapLegacyAccount } from "@/live/compat/v0/legacy-product";
 
 describe("old read-only product boundary", () => {
   it("limited review_tickets identities land on an allowed queue without overview admission", () => {

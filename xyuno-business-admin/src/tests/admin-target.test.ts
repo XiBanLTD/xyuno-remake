@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, expect, test, vi } from "vitest";
-import { adminTargets, getTargetEpoch, selectAdminTarget } from "@/live/target";
-import { createAuthStore } from "@/live/auth-store";
-import { adminRequest } from "@/live/api";
-import { accountsRequest } from "@/live/admin-accounts-api";
-import { authRequest } from "@/live/admin-auth";
+import { adminTargets, getTargetEpoch, selectAdminTarget } from "@/live/infra/target";
+import { createAuthStore } from "@/live/auth/auth-store";
+import { adminRequest } from "@/live/infra/api";
+import { accountsRequest } from "@/live/domains/accounts/admin-accounts-api";
+import { authRequest } from "@/live/auth/admin-auth";
 
 const v0 = { ...adminTargets[0], configured: true };
 afterEach(() => { selectAdminTarget(adminTargets[1]); sessionStorage.clear(); vi.unstubAllGlobals(); });

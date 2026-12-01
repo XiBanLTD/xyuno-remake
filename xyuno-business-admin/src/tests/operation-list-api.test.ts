@@ -1,9 +1,9 @@
 import { expect, test, vi } from "vitest";
-import { adminRequest } from "../live/api";
-import { readCustomerExport } from "../live/operations/customers/controller";
-import { decodeOperationList, readOperationPage } from "../live/operations/list-api";
-vi.mock("../live/api", async original => ({
-  ...await original<typeof import("../live/api")>(),
+import { adminRequest } from "../live/infra/api";
+import { readCustomerExport } from "../live/domains/accounts/controller";
+import { decodeOperationList, readOperationPage } from "../live/shared/operations/list-api";
+vi.mock("../live/infra/api", async original => ({
+  ...await original<typeof import("../live/infra/api")>(),
   adminRequest: vi.fn(),
 }));
 

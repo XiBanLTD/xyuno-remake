@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { TicketEventClient } from "@/live/ticket-events";
-import type { AdminTarget } from "@/live/target";
+import { TicketEventClient } from "@/live/domains/support/ticket-events";
+import type { AdminTarget } from "@/live/infra/target";
 class Socket {
   static all: Socket[] = [];
   onopen?: () => void; onmessage?: (event: { data: string }) => void; onclose?: (event: { code: number }) => void;

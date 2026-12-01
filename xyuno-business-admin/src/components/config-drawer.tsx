@@ -1,4 +1,4 @@
-import { DashboardSettings } from '@/live/dashboard-settings'
+import { DashboardSettings } from '@/live/domains/analytics/dashboard-settings'
 import { useState, type SVGProps } from 'react'
 import { Root as Radio, Item } from '@radix-ui/react-radio-group'
 import { CircleCheck, RotateCcw } from 'lucide-react'

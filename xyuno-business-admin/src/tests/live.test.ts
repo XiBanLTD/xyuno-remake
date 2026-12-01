@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { adminRequest, ApiError, decimal, decimalUnits } from "@/live/api";
-import { inviteMessage } from "@/live/invite-content";
-import { formSpec, visibleFields } from "@/live/forms";
+import { adminRequest, ApiError, decimal, decimalUnits } from "@/live/infra/api";
+import { inviteMessage } from "@/live/domains/invitations/invite-content";
+import { formSpec, visibleFields } from "@/live/shared/operations/forms";
 afterEach(() => vi.unstubAllGlobals());
 test("decimal amounts preserve six digits and reject unsafe or imprecise input", () => {
   expect(decimalUnits("9007199254.740991")).toBe(Number.MAX_SAFE_INTEGER);

@@ -3,11 +3,11 @@ import "./ui-controls";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { WorkloadPage } from "@/live/workload/page";
+import { WorkloadPage } from "@/live/domains/workload/page";
 const state = vi.hoisted(() => ({ query: {} as Record<string, string>, patch: vi.fn(), error: vi.fn(), dismiss: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { error: state.error, dismiss: state.dismiss } }));
-vi.mock("@/live/session", () => ({ useAdmin: () => ({ token: "t", profile: {} }) }));
-vi.mock("@/live/query", () => ({ useQuery: () => [state.query, state.patch] }));
+vi.mock("@/live/auth/session", () => ({ useAdmin: () => ({ token: "t", profile: {} }) }));
+vi.mock("@/live/infra/query", () => ({ useQuery: () => [state.query, state.patch] }));
 vi.mock("@tanstack/react-router", () => ({
   useRouter: () => undefined,
   Link: ({ children, search, params, ...props }: { children: ReactNode; search: Record<string, string>; params: { module: string } }) =>
@@ -18,7 +18,7 @@ const directory: Record<string, object> = {
   b: { id: "b", name: "李明远", username: "limy", role: "admin", tenant_id: "shop", disabled: true },
   c: { id: "c", name: "黄若溪", username: "huangrx", role: "admin", tenant_id: "shop", disabled: false },
 };
-vi.mock("@/live/admin-accounts-api", () => ({
+vi.mock("@/live/domains/accounts/admin-accounts-api", () => ({
   accountsRequest: vi.fn(async (_token: string, path: string) => {
     const id = decodeURIComponent(path.slice(1));
     if (id === "c") throw new Error("directory down");

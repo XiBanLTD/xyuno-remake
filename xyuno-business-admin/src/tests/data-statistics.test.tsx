@@ -2,15 +2,15 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { DataStatisticsPage } from '@/live/data-statistics';
+import { DataStatisticsPage } from '@/live/domains/analytics/data-statistics';
 let query: Record<string,string>;
 const update = vi.fn((patch: Record<string,string|undefined>) => {
   for (const [key, value] of Object.entries(patch)) {
     if (value === undefined) delete query[key]; else query[key] = value;
   }
 });
-vi.mock('@/live/query', () => ({useQuery: () => [query, update]}));
-vi.mock('@/live/session', () => ({useAdmin: () => ({token:'statistics-test'})}));
+vi.mock('@/live/infra/query', () => ({useQuery: () => [query, update]}));
+vi.mock('@/live/auth/session', () => ({useAdmin: () => ({token:'statistics-test'})}));
 const period = {date_from:'2026-11-02',date_to:'2026-11-08'};
 const payload = {window:period,model:{total_tokens:null,request_count:'2'},content:{complete:false,categories:[],pending_categories:['messages'],message_count:'7'},trend:[{day:'2026-11-03',request_count:'2',total_tokens:null}],as_of:'2026-11-30T00:00:00Z'};
 let host: HTMLDivElement, root: Root, calls: URL[];

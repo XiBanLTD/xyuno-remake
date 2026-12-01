@@ -3,7 +3,7 @@ import { demoCommerce, seedOperations } from '../demo/commerce'
 import { demoOverviewProduct } from '../demo/overview'
 import { demoOrderApproval, demoWorkflowsProduct } from '../demo/workflows'
 import type { DemoContext, DemoDb } from '../demo/state'
-import { rows, type Row } from '../live/api'
+import { rows, type Row } from '../live/infra/api'
 
 function fixture() {
   const db: DemoDb = { tables: {} }

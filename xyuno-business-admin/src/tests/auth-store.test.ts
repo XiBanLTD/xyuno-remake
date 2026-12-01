@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { webcrypto } from "node:crypto";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { getActiveTarget } from "@/live/target";
-import { createAuthStore } from "@/live/auth-store";
+import { getActiveTarget } from "@/live/infra/target";
+import { createAuthStore } from "@/live/auth/auth-store";
 
 const issued = (token = "ams-example") => Response.json({ session_token: token, expires_at: new Date(Date.now() + 60_000).toISOString() });
 const me = () => Response.json({ principal: { id: "reviewer" }, profile: { name: "运营" }, login_method: "password" });

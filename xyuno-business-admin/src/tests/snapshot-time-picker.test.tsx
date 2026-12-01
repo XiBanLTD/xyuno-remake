@@ -2,7 +2,7 @@
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { beforeEach, afterEach, test, expect, vi } from "vitest";
-import { SnapshotTimePicker, SnapshotRangePicker, emptySnapshotRange } from "../live/snapshot-time-picker";
+import { SnapshotTimePicker, SnapshotRangePicker, emptySnapshotRange } from "../live/domains/analytics/snapshot-time-picker";
 let host: HTMLDivElement, root: Root;
 const changed = vi.fn();
 const times = ["2026-11-27T15:00:00Z", "2026-11-27T16:00:00Z", "2026-11-27T17:00:00Z"];

@@ -5,9 +5,9 @@ import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { GuardedDialog } from "@/components/shared/dialog";
-import { BindPhone } from "@/live/bind-phone";
-import { AdminSession } from "@/live/session";
-import * as adminAuth from "@/live/admin-auth";
+import { BindPhone } from "@/live/auth/bind-phone";
+import { AdminSession } from "@/live/auth/session";
+import * as adminAuth from "@/live/auth/admin-auth";
 import { ThemeProvider } from "@/context/theme-provider";
 import { DirectionProvider } from "@/context/direction-provider";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
@@ -671,8 +671,8 @@ test("core live routes render and account page navigation queries the server", a
 test.each([0, 502, 504])("replay after %i keeps the original request and protects the dialog", async (status) => {
   const { createRootRoute, createRouter } =
     await import("@tanstack/react-router");
-  const { ActionDialog } = await import("@/live/components");
-  const { formSpec } = await import("@/live/forms");
+  const { ActionDialog } = await import("@/live/shared/action-dialog");
+  const { formSpec } = await import("@/live/shared/operations/forms");
   let count = 0;
   const requests: RequestInit[] = [];
   vi.stubGlobal(
@@ -730,8 +730,8 @@ test.each([0, 502, 504])("replay after %i keeps the original request and protect
 
 test.each([502, 504])("unclassified write after %i requires a successful status lookup and manual confirmation", async (status) => {
   const { createRootRoute, createRouter } = await import("@tanstack/react-router");
-  const { ActionDialog } = await import("@/live/components");
-  const { formSpec } = await import("@/live/forms");
+  const { ActionDialog } = await import("@/live/shared/action-dialog");
+  const { formSpec } = await import("@/live/shared/operations/forms");
   const saved = vi.fn();
   const fetch = vi.fn()
     .mockResolvedValueOnce(Response.json({code: "invalid_admin_response", message: "响应异常", data: null}, {status}))
@@ -767,8 +767,8 @@ test.each([502, 504])("unclassified write after %i requires a successful status 
 test("live form compares submitted values: amount formatting alone is not dirty", async () => {
   const { createRootRoute, createRouter } =
     await import("@tanstack/react-router");
-  const { ActionDialog } = await import("@/live/components");
-  const { formSpec } = await import("@/live/forms");
+  const { ActionDialog } = await import("@/live/shared/action-dialog");
+  const { formSpec } = await import("@/live/shared/operations/forms");
   function Page() {
     const [open, setOpen] = useState(true);
     return open ? (
@@ -805,7 +805,7 @@ test("邀请码权限读取失败时用通知提示并禁用发码，刷新成�
   const { toast } = await import("sonner");
   const notification = vi.spyOn(toast, "error").mockImplementation(() => "invite-error");
   const { createRootRoute, createRouter } = await import("@tanstack/react-router");
-  const { OperationsPage } = await import("@/live/pages");
+  const { OperationsPage } = await import("@/live/shared/operations/page");
   const message = "管理授权服务暂不可用，请稍后刷新。";
   const fetcher = vi.fn()
     .mockResolvedValueOnce(Response.json({ code: "management_unavailable", message, data: null }, { status: 503 }))
@@ -833,7 +833,7 @@ test("邀请码权限读取失败时用通知提示并禁用发码，刷新成�
 
 test("已下架作品保留禁用的下架操作，点击不会打开写入表单", async () => {
   const { createRootRoute, createRouter } = await import("@tanstack/react-router");
-  const { OperationsPage } = await import("@/live/pages");
+  const { OperationsPage } = await import("@/live/shared/operations/page");
   const items = [{ id: "online", name: "在线作品", status: "published", work_order_id: "published-attempt-2" }, { id: "offline", name: "历史作品", status: "removed" }];
   const request = vi.fn(async () => Response.json({ items }));
   vi.stubGlobal("fetch", request);
@@ -937,7 +937,7 @@ test("客服单默认打开会话，显式关联审核保留同请求核实与�
 
 test("内测邀请码复制当前文案与原码，编辑内容后重新读取列表", async () => {
   const { createRootRoute, createRouter } = await import("@tanstack/react-router");
-  const { OperationsPage } = await import("@/live/pages");
+  const { OperationsPage } = await import("@/live/shared/operations/page");
   const code = "ABCD-2345-EFGH-6789-JKLM";
   let row = { id: "1", code, state: "active", share_text: "欢迎 🎉", policy_tenant_id: "t1", revision: 0 };
   const writeText = vi.fn().mockResolvedValue(undefined);
@@ -1140,7 +1140,7 @@ test("绑定手机号发送和提交期间限制关闭，发码响应丢失后�
 
 test("邀请码搜索回到首页，翻页保留组合条件，重置清空查询", async () => {
   const { createRootRoute, createRouter } = await import("@tanstack/react-router");
-  const { OperationsPage } = await import("@/live/pages");
+  const { OperationsPage } = await import("@/live/shared/operations/page");
   const requests: URLSearchParams[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     requests.push(new URL(url, "http://local").searchParams);
@@ -1201,7 +1201,7 @@ test("邀请码搜索回到首页，翻页保留组合条件，重置清空查�
 
 test("推流作品支持本页全选，刷新清空选择并应用最新写权限", async () => {
   const { createRootRoute, createRouter } = await import("@tanstack/react-router");
-  const { Analytics } = await import("@/live/dashboard");
+  const { Analytics } = await import("@/live/domains/analytics/dashboard");
   let writable = true;
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({
     works: ["甲", "乙"].map(id => ({id, name: id})), can_write: writable,
@@ -1233,7 +1233,7 @@ test("推流作品支持本页全选，刷新清空选择并应用最新写权�
 
 test("自定义看板范围按北京时间自然日最多 92 天，超出时提示且不发请求", async () => {
   const { createRootRoute, createRouter } = await import("@tanstack/react-router");
-  const { Analytics } = await import("@/live/dashboard");
+  const { Analytics } = await import("@/live/domains/analytics/dashboard");
   const fetcher = vi.fn(async (_url: unknown) => Response.json({ range: "custom", kpis: {} }));
   vi.stubGlobal("fetch", fetcher);
   const open = async (from: string, to: string) => {
@@ -1260,7 +1260,7 @@ test("自定义看板范围按北京时间自然日最多 92 天，超出时提�
 
 test("客户批量停用仅提交本页选中的正常账号，翻页会清空选择", async () => {
   const { createRootRoute, createRouter } = await import("@tanstack/react-router");
-  const { OperationsPage } = await import("@/live/pages");
+  const { OperationsPage } = await import("@/live/shared/operations/page");
   const writes: unknown[] = [];
   const account = (id: string, product_status = "active") => ({id, display: {name: id}, product_status});
   vi.stubGlobal("fetch", vi.fn(async (url, init) => {
@@ -1306,8 +1306,8 @@ test("客户批量停用仅提交本页选中的正常账号，翻页会清空�
 
 test("创建客户账号时可录入完整资料，取消及改回原值按实际提交数据判断", async () => {
   const { createRootRoute, createRouter } = await import("@tanstack/react-router");
-  const { OperationsPage } = await import("@/live/pages");
-  const upload = await import("@/live/account-avatar");
+  const { OperationsPage } = await import("@/live/shared/operations/page");
+  const upload = await import("@/live/shared/account-avatar");
   const avatar = "data:image/webp;base64,AAAA";
   const readAvatar = vi.spyOn(upload, "avatarFromFile").mockResolvedValue(avatar);
   const writes: unknown[] = [];
@@ -1356,7 +1356,7 @@ test("创建客户账号时可录入完整资料，取消及改回原值按实�
 
 test("客户账号：姓名只读详情、抽屉保存保护、停用开关仅操作当前行", async () => {
   const { createRootRoute, createRouter } = await import("@tanstack/react-router");
-  const { OperationsPage } = await import("@/live/pages");
+  const { OperationsPage } = await import("@/live/shared/operations/page");
   const account = {id:"current",revision:3,display:{name:"测试客户",bio:"原简介",avatar:"/fixture.png"},is_beta:false,product_status:"active",online_ms:60000,xiaohongshu_id:null};
   let detailEmail = "customer@example.test", detailPhone = "13800138000", failDetail = false;
   const other = {...account,id:"other",display:{name:"其他客户"}};
@@ -1553,7 +1553,7 @@ test("统计排行保留筛选下钻账号，区分未采集 Token 和已知大�
 
 test("送审状态与可见范围表头可多选，切换条件从首页读取，清除状态后查询全部", async () => {
   const {createRootRoute, createRouter} = await import("@tanstack/react-router");
-  const {OperationsPage} = await import("@/live/pages");
+  const {OperationsPage} = await import("@/live/shared/operations/page");
   const requests: URLSearchParams[] = [];
   vi.stubGlobal("fetch", vi.fn(async url => {
     requests.push(new URL(String(url), "http://local").searchParams);
@@ -1594,7 +1594,7 @@ test("送审状态与可见范围表头可多选，切换条件从首页读取�
 
 test("已发布作品大小按服务端字节数排序，分级多选保留排序并重置游标", async () => {
   const {createRootRoute,createRouter} = await import("@tanstack/react-router");
-  const {OperationsPage} = await import("@/live/pages");
+  const {OperationsPage} = await import("@/live/shared/operations/page");
   const requests: URLSearchParams[] = [];
   vi.stubGlobal("fetch", vi.fn(async url => {
     requests.push(new URL(String(url),"http://local").searchParams);
@@ -1626,7 +1626,7 @@ test("已发布作品大小按服务端字节数排序，分级多选保留排�
 
 test("模型渠道和结算状态可组合多选，空结果仍可从表头恢复", async () => {
   const {createRootRoute,createRouter}=await import("@tanstack/react-router");
-  const {ModelUsagePage}=await import("@/live/model-usage");
+  const {ModelUsagePage}=await import("@/live/domains/billing/model-usage");
   const reads:URL[]=[];
   vi.stubGlobal("fetch",vi.fn(async url=>{
     reads.push(new URL(String(url),"http://local"));
@@ -1657,7 +1657,7 @@ test("模型渠道和结算状态可组合多选，空结果仍可从表头恢�
 
 test("客户账号直接从指定页读取，返回上一页和改变排序使用正确的页码", async () => {
   const {createRootRoute,createRouter}=await import("@tanstack/react-router");
-  const {OperationsPage}=await import("@/live/pages");
+  const {OperationsPage}=await import("@/live/shared/operations/page");
   const reads:URLSearchParams[]=[];
   vi.stubGlobal("fetch",vi.fn(async url=>{
     const params=new URL(String(url),"http://local").searchParams;
@@ -1684,7 +1684,7 @@ test("客户账号直接从指定页读取，返回上一页和改变排序使�
 
 test("调用账单按用户显示名排序，搜索和筛选从首页查询并保留排序", async () => {
   const { createRootRoute, createRouter } = await import("@tanstack/react-router");
-  const { ModelUsagePage } = await import("@/live/model-usage");
+  const { ModelUsagePage } = await import("@/live/domains/billing/model-usage");
   const requests: URLSearchParams[] = [];
   vi.stubGlobal("fetch", vi.fn(async url => {
     requests.push(new URL(String(url), "http://local").searchParams);

@@ -3,11 +3,11 @@ import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { createRootRoute, createRoute, createRouter, createMemoryHistory, RouterProvider, type AnyRouter } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { adminTargets, selectAdminTarget } from "@/live/target";
-import { legacyWriteSpec, LegacyWriteActions } from "@/live/v0/legacy-write-actions";
-import { ActionDialog } from "@/live/components";
-import { isLegacyAllowedRequest } from "@/live/v0/legacy-routes";
-vi.mock("@/live/session", () => ({ useAdmin: () => ({ token: "isolated-v0-token", profile: { role: "admin" } }) }));
+import { adminTargets, selectAdminTarget } from "@/live/infra/target";
+import { legacyWriteSpec, LegacyWriteActions } from "@/live/compat/v0/legacy-write-actions";
+import { ActionDialog } from "../../live/shared/action-dialog";
+import { isLegacyAllowedRequest } from "@/live/compat/v0/legacy-routes";
+vi.mock("@/live/auth/session", () => ({ useAdmin: () => ({ token: "isolated-v0-token", profile: { role: "admin" } }) }));
 let host: HTMLDivElement, root: Root, router: AnyRouter;
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });

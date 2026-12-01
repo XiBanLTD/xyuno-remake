@@ -2,12 +2,12 @@
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { Workbench } from "../live/workbench";
+import { Workbench } from "../live/domains/workbench/workbench";
 import { HeaderActionTarget } from "../components/layout/header-action";
-import { WorkbenchProvider, MessageCenter } from "../live/workbench-messages";
-import { addDays, shanghaiToday } from "../live/workload/model";
+import { WorkbenchProvider, MessageCenter } from "../live/domains/workbench/workbench-messages";
+import { addDays, shanghaiToday } from "../live/domains/workload/model";
 
-vi.mock("../live/session", () => ({ useAdmin: () => ({token:"",profile:{name:"王审核"}}) }));
+vi.mock("../live/auth/session", () => ({ useAdmin: () => ({token:"",profile:{name:"王审核"}}) }));
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, search, params, ...props }: { children: ReactNode; search: Record<string, string>; params: { module: string } }) =>
     <a {...props} href={params ? "/" + params.module + "?" + new URLSearchParams(search) : "/"}>{children}</a>,

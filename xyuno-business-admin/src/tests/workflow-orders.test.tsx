@@ -3,11 +3,11 @@ import './ui-controls'
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { WorkflowPage } from "@/live/workflows/editor";
-import { OrderAction } from "@/live/workflows/decision";
-import { OrderChecklist, useCheckConfirmation } from "@/live/workflows/checklist";
-import { Evidence } from "@/live/workflows/evidence";
-import type { Row } from "@/live/api";
+import { WorkflowPage } from "@/live/domains/workflows/editor";
+import { OrderAction } from "@/live/domains/workflows/decision";
+import { OrderChecklist, useCheckConfirmation } from "@/live/domains/workflows/checklist";
+import { Evidence } from "@/live/domains/workflows/evidence";
+import type { Row } from "@/live/infra/api";
 
 let host: HTMLDivElement, root: Root;
 beforeEach(() => {

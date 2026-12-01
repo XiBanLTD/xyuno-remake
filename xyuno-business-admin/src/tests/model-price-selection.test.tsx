@@ -2,14 +2,14 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test, vi } from "vitest";
-import { ModelPricesPage } from "../live/model-prices";
+import { ModelPricesPage } from "../live/domains/billing/model-prices";
 
 const submit = vi.hoisted(() => vi.fn().mockResolvedValue({}));
-vi.mock("../live/api", async original => ({
-  ...await original<typeof import("../live/api")>(), adminRequest: submit,
+vi.mock("../live/infra/api", async original => ({
+  ...await original<typeof import("../live/infra/api")>(), adminRequest: submit,
 }));
-vi.mock("../live/resource", async original => ({
-  ...await original<typeof import("../live/resource")>(),
+vi.mock("../live/infra/resource", async original => ({
+  ...await original<typeof import("../live/infra/resource")>(),
   useResourceRead: () => ({
     data: {
       routes: [

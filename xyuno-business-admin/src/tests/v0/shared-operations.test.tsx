@@ -4,12 +4,12 @@ import { webcrypto } from "node:crypto";
 import { createRoot, type Root } from "react-dom/client";
 import { createRootRoute, createRouter, createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { adminTargets, defaultAdminTarget, selectAdminTarget } from "@/live/target";
-vi.mock("@/live/session", () => ({ useAdmin: () => ({ token: "isolated-old-token", profile: { role: "superadmin" } }) }));
-vi.mock("@/live/ticket-events", () => ({ useTicketEvents: () => "live", TicketRealtimeStatus: () => <p>实时消息已连接</p> }));
-vi.mock("@/live/preview", () => ({ WorkPreview: ({row}: {row:{snapshot?:{name?:string}}}) => <p>共享作品预览 {row.snapshot?.name}</p> }));
-import { OperationsPage } from "@/live/pages";
-import { adaptLegacyOperationList, legacyOperationActions, legacyOperationListPath, legacyOperationRow } from "@/live/v0/shared-operations";
+import { adminTargets, defaultAdminTarget, selectAdminTarget } from "@/live/infra/target";
+vi.mock("@/live/auth/session", () => ({ useAdmin: () => ({ token: "isolated-old-token", profile: { role: "superadmin" } }) }));
+vi.mock("@/live/domains/support/ticket-events", () => ({ useTicketEvents: () => "live", TicketRealtimeStatus: () => <p>实时消息已连接</p> }));
+vi.mock("@/live/domains/content/preview", () => ({ WorkPreview: ({row}: {row:{snapshot?:{name?:string}}}) => <p>共享作品预览 {row.snapshot?.name}</p> }));
+import { OperationsPage } from "@/live/shared/operations/page";
+import { adaptLegacyOperationList, legacyOperationActions, legacyOperationListPath, legacyOperationRow } from "@/live/compat/v0/shared-operations";
 let host: HTMLDivElement, root: Root;
 const calls: {path:string; method:string; body:unknown; key:string|null}[]=[];
 beforeEach(() => {

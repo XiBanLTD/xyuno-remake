@@ -1,5 +1,5 @@
-import { legacyCanAccess } from "@/live/v0/legacy-product";
-import { useAdminTarget } from "@/live/target";
+import { legacyCanAccess } from "@/live/compat/v0/legacy-product";
+import { useAdminTarget } from "@/live/infra/target";
 import { demoMode } from '@/demo/mode';
 import { GuardedDialog } from '@/components/shared/dialog';
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
@@ -8,9 +8,9 @@ import { Search, ChevronRight, PanelLeftIcon } from "lucide-react";
 import { modules, moduleGroupIcons, systemInfo, getModule } from "@/app/navigation";
 import { Icon } from "@/components/shared/ui";
 import { Button } from "@/components/ui/button";
-import { PersonalProfile, ProfileAvatar } from "@/live/personal-profile";
-import { useAdmin } from "@/live/session";
-import { str } from "@/live/api";
+import { PersonalProfile, ProfileAvatar } from "@/live/auth/personal-profile";
+import { useAdmin } from "@/live/auth/session";
+import { str } from "@/live/infra/api";
 import {
   CommandDialog,
   CommandInput,
@@ -46,7 +46,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuItem,
 } from "@/components/ui/dropdown-menu";
-import { MessageBell, WorkbenchProvider } from "@/live/workbench-messages";
+import { MessageBell, WorkbenchProvider } from "@/live/domains/workbench/workbench-messages";
 import { Header } from "@/components/layout/header";
 import { HeaderActionTarget } from "@/components/layout/header-action";
 import { Main } from "@/components/layout/main";

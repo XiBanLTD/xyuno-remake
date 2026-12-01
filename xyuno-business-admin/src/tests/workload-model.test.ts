@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import {
   addDays, change, formatDuration, formatWait, heatLevel, isWeekend, matchesQuery, previousRange, resolveRange, shiftRange, sortPeople,
   spanOf, waitHours, type Person,
-} from "@/live/workload/model";
+} from "@/live/domains/workload/model";
 const today = "2026-11-25";
 test("ranges stay valid, bounded by today and 31 days, and shift by their own length", () => {
   expect(resolveRange(undefined, undefined, today)).toEqual({ from: "2026-11-19", to: today });

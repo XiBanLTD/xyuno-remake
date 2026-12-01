@@ -3,7 +3,7 @@ import { chooseSelect } from "./ui-controls";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { DashboardTrend, featureTrendSeries } from "@/live/dashboard-trend";
+import { DashboardTrend, featureTrendSeries } from "@/live/domains/analytics/dashboard-trend";
 
 let host: HTMLDivElement;
 let root: Root;

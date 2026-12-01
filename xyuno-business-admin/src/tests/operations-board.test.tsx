@@ -3,8 +3,8 @@ import { checked } from './ui-controls'
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { BoardCharts, TodoOverview } from "../live/operations-board";
-import { SnapshotTrend } from "../live/snapshot-trend";
+import { BoardCharts, TodoOverview } from "../live/domains/workbench/operations-board";
+import { SnapshotTrend } from "../live/domains/analytics/snapshot-trend";
 
 vi.mock("@tanstack/react-router", () => ({
   Link: ({children, search, params, ...props}: {children?: ReactNode;search: Record<string,string>;params:{module:string}}) =>
