@@ -55,8 +55,8 @@ test("对话默认展示所有结果；未关联身份留空，详情纯文本�
 test("看板使用真实汇总，缺失趋势不伪造；用户未关联明确空态", async () => {
   await render(<AuditDashboardPage />);
   expect(host.textContent).toContain("已同步检测记录7");
-  expect(host.textContent).toContain("7 条未关联");
-  expect(host.textContent).toContain("暂无可展示的检测趋势");
+  expect(host.textContent).toContain("未关联日志 7");
+  expect(host.textContent).toContain("等待同步数据");
   await render(<UserSafetyPage />);
   expect(host.textContent).toContain("前 100");
   expect(host.textContent).toContain("暂无可可靠关联的用户检测记录");
