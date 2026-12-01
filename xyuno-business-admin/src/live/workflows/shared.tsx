@@ -1,5 +1,5 @@
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
-import { useBillingRead } from "../billing-display";
+import { useResourceRead } from "../resource";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { adminRequest, ApiError, str, type Row } from "../api";
@@ -24,7 +24,7 @@ export const date = (value: unknown) => value ? new Date(str(value)).toLocaleStr
 export const selectClass = "h-9 rounded-md border bg-background px-2 text-sm disabled:opacity-50";
 
 export function useResource(path: string) {
-  const {data: page, error, refresh, replace, loading} = useBillingRead(path);
+  const {data: page, error, refresh, replace, loading} = useResourceRead(path);
   return {page, error, refresh, replace, loading};
 }
 

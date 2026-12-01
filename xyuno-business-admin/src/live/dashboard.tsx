@@ -13,7 +13,7 @@ import { GuardedDialog } from "@/components/shared/dialog";
 import { adminRequest, rows, str, type Row } from "./api";
 import { BoardCharts, PeriodSelector } from "./operations-board";
 import { useAdmin } from "./session";
-import { useQuery } from "./pages";
+import { useQuery } from "./query";
 import { ActionDialog, Choice } from "./components";
 import { DashboardIndicators, FailureReasons, MetricCards, WorkMetrics } from "./dashboard-details";
 import { type FormSpec } from "./forms";

@@ -5,9 +5,9 @@ import { createRoot } from "react-dom/client";
 import { expect, test, vi } from "vitest";
 import { ModelPricesPage } from "../live/model-prices";
 
-vi.mock("../live/billing-display", async importOriginal => ({
-  ...await importOriginal<typeof import("../live/billing-display")>(),
-  useBillingRead: () => ({
+vi.mock("../live/resource", async importOriginal => ({
+  ...await importOriginal<typeof import("../live/resource")>(),
+  useResourceRead: () => ({
     data: {
       routes: Array.from({ length: 26 }, (_, i) => ({ model: "model-" + (i + 1), channel: i === 25 ? "deepseek" : "qwen" })),
       items: [

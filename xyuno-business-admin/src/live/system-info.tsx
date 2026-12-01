@@ -1,5 +1,5 @@
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
-import { useBillingRead } from "./billing-display";
+import { useResourceRead } from "./resource";
 import { Button } from "@/components/ui/button";
 import { object, type Value } from "./api";
 import { Panel } from "./components";
@@ -25,7 +25,7 @@ function Fields({ title, items }: { title: string; items: [string, string][] }) 
 }
 
 export function SystemInfo() {
-  const {data: result, loading, error, refresh} = useBillingRead("product/overview");
+  const {data: result, loading, error, refresh} = useResourceRead("product/overview");
   const data = result && object(result.capabilities);
   const payments = object(data?.payments);
   const identity = object(data?.identity_verification);

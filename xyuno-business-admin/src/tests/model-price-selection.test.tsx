@@ -8,9 +8,9 @@ const submit = vi.hoisted(() => vi.fn().mockResolvedValue({}));
 vi.mock("../live/api", async original => ({
   ...await original<typeof import("../live/api")>(), adminRequest: submit,
 }));
-vi.mock("../live/billing-display", async original => ({
-  ...await original<typeof import("../live/billing-display")>(),
-  useBillingRead: () => ({
+vi.mock("../live/resource", async original => ({
+  ...await original<typeof import("../live/resource")>(),
+  useResourceRead: () => ({
     data: {
       routes: [
         { model: "qwen3.7-plus", channel: "lingxin" }, { model: "other", channel: "qwen" },

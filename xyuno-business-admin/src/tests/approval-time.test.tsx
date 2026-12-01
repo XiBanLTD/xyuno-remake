@@ -6,10 +6,11 @@ import {afterEach,beforeEach,expect,test,vi} from "vitest";
 import {WorkOrdersPage} from "../live/workflows/orders";
 import {OperationsDetail} from "../live/operations-detail";
 import {date} from "../live/workflows/shared";
+import { defaultAdminTarget } from "../live/target";
 
 const state=vi.hoisted(()=>({query:{} as Record<string,string>}));
-vi.mock("../live/pages",()=>({useQuery:()=>[state.query,vi.fn()]}));
-vi.mock("../live/session",()=>({useAdmin:()=>({token:"fixture"})}));
+vi.mock("../live/query",()=>({useQuery:()=>[state.query,vi.fn()]}));
+vi.mock("../live/session",()=>({useAdmin:()=>({token:"fixture",target:defaultAdminTarget})}));
 vi.mock("@tanstack/react-router",()=>({Link:({children}:{children:ReactNode})=><span>{children}</span>}));
 let host:HTMLDivElement,root:Root;
 beforeEach(()=>{

@@ -5,7 +5,7 @@ import { GuardedDialog } from "@/components/shared/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { adminRequest, ApiError, object, rows, str, type Row } from "./api";
-import { useBillingRead } from "./billing-display";
+import { useResourceRead } from "./resource";
 import { useAdmin } from "./session";
 import { numberText, percent } from "./statistics-summary";
 
@@ -93,7 +93,7 @@ function CredentialDialog({ row, operation, storageKey, close }: {row: Row; oper
 }
 
 function TokenSummary({ path }: {path: string}) {
-  const {data,error,loading,refresh} = useBillingRead(path + "/data-statistics");
+  const {data,error,loading,refresh} = useResourceRead(path + "/data-statistics");
   const model = object(data?.model), window = object(data?.window);
   return <section className="grid gap-2" aria-label="账号 Token 用量">
     <div className="flex flex-wrap items-baseline justify-between gap-2"><h4 className="text-sm font-medium">账号 Token 用量</h4>
@@ -109,7 +109,7 @@ function TokenSummary({ path }: {path: string}) {
 export function CustomerSk({row}: {row: Row}) {
   const {profile,token} = useAdmin();
   const path = "product/accounts/" + encodeURIComponent(str(row.id));
-  const {data,error,loading,refresh} = useBillingRead(path + "/sk");
+  const {data,error,loading,refresh} = useResourceRead(path + "/sk");
   const [operation,setOperation] = useState<Operation>();
   const [receipt, setReceipt] = useState<{key: string; pending?: Receipt}>();
   const [storageError, setStorageError] = useState("");

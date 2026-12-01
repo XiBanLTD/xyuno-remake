@@ -1,13 +1,17 @@
+import { customerQueryPatch, getCustomerPaging, readCustomerExport, readEarlierCustomerDays } from "./operations/customers/controller";
+import { operationDefinitions, operationActions } from "./operations/config";
+import { accountFacets } from "./operations/customers/config";
+import { useOperationList } from "./operations/list-resource";
+import { InviteDetails, InviteCopy } from "./operations/invitations/details";
 import { useAdminTarget } from "./target";
 import { legacyWriteSpec } from "./v0/legacy-write-actions";
 import { LegacyWriteActions } from "./v0/legacy-write-actions";
 import { legacyStatusModules } from "./v0/legacy-product";
-import { adaptLegacyOperationList, legacyOperationActions, legacyOperationAmounts, legacyOperationListPath, legacyOperationRow } from "./v0/shared-operations";
+import { legacyOperationActions, legacyOperationAmounts, legacyOperationListPath, legacyOperationRow } from "./v0/shared-operations";
 import { useTableColumns } from "@/lib/table-columns";
 import { Checkbox } from '@/components/ui/checkbox'
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import {operationColumnFilters, operationSortFields} from '@xinyuzhou/contracts/operation-sort';
-import { reportRequestError } from "@xinyuzhou/admin-ui/admin";
 import { PageSelectionCheckbox } from "./page-selection-checkbox";
 import { TableText } from "@/components/ui/table";
 import { MetricHelp, MetricLabel } from "./metric-help";
@@ -22,14 +26,14 @@ import { FilterField, DataTable, ListPage, type DataColumn, type TableSort } fro
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { defaultInviteText, inviteMessage, inviteRuleName, inviteStatusName } from "./invite-content";
-import { Link, useBlocker, useNavigate, useSearch } from "@tanstack/react-router";
+import { inviteMessage, inviteRuleName, inviteStatusName } from "./invite-content";
+import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/shared/ui";
 import { Input } from "@/components/ui/input";
 import { GuardedDialog } from "@/components/shared/dialog";
 import { RightDrawer } from "@/components/shared/right-drawer";
-import { adminRequest, ApiError, download, object, rows, str, type Row } from "./api";
+import { adminRequest, download, object, rows, str, type Row } from "./api";
 import { useAdmin } from "./session";
 import { formSpec, type FormSpec } from "./forms";
 import {
@@ -41,153 +45,15 @@ import {
   Panel,
   title,
 } from "./components";
-import { WorkPreview } from "./preview";
-import { TicketConversation, type ConversationState } from "./ticket-conversation";
-import { useTicketEvents, TicketRealtimeStatus } from "./ticket-events";
-import { conclusionNames, stateNames, useCommand, WriteFeedback } from "./workflows/shared";
+import { ContentPreview, LinkedWorkOrder, useContentOperations, workflowSources } from "./operations/content/controller";
+import { TicketDetails, useTicketOperations } from "./operations/support/controller";
+import { TicketRealtimeStatus } from "./ticket-events";
+import { WriteFeedback } from "./workflows/shared";
 import { ExchangeCodeResult, OperationsDetail } from "./operations-detail";
-export function useQuery() {
-  const search = useSearch({ strict: false }) as Record<string, string>;
-  const navigate = useNavigate();
-  return [
-    search,
-    (patch: Record<string, string | undefined>) =>
-      void navigate({ to: ".", search: (prev) => ({ ...prev, ...patch }) }),
-  ] as const;
-}
-const statusOptions: Record<string, [string, string][]> = {
-  reviews: [
-    ["pending", "待审"],
-    ["approved", "通过"],
-    ["rejected", "驳回"],
-    ["cancelled", "撤回"],
-  ],
-  publications: [
-    ["published", "已上架"],
-    ["withdrawn", "已下架"],
-  ],
-  "registration-invites": [
-    ["", "全部"], ["active", "可用"], ["used", "已使用"], ["paused", "已暂停"], ["deleted", "已删除"],
-  ],
-  accounts: [
-    ["", "全部"],
-    ["active", "正常"],
-    ["suspended", "已停用"],
-    ["deactivated", "已注销"],
-  ],
-  creators: [
-    ["", "全部"],
-    ["pending", "待审"],
-    ["approved", "通过"],
-    ["rejected", "驳回"],
-  ],
-  tickets: [["", "全部"], ["open", "待处理"], ["answered", "已回复"], ["closed", "已关闭"]],
-  reports: [
-    ["", "全部"],
-    ["open", "待处理"],
-    ["resolved", "已处理"],
-  ],
-  withdrawals: [
-    ["", "全部"],
-    ["pending", "待审"],
-    ["completed", "已完成"],
-    ["rejected", "驳回"],
-  ],
-  participations: [
-    ["", "全部"],
-    ["pending", "待审"],
-    ["approved", "通过"],
-    ["rejected", "驳回"],
-  ],
-  earnings: [
-    ["", "全部"],
-    ["ready", "可结算"],
-    ["pending", "待结算"],
-    ["settled", "已结算"],
-    ["cancelled", "已撤销"],
-  ],
-};
-const accountFacets: Record<string, [string, readonly (readonly [string,string])[]]> = {
-  product_status: ["status", statusOptions.accounts.filter(([value]) => value)],
-  is_beta: ["beta", [["true","内测"],["false","普通"]]],
-  registration_source: ["sources", [["xiaohongshu","小红书"],["invitation","邀请码"],["admin","后台创建"],["unknown","未填写"]]],
-};
-const columns: Record<string, string[]> = {
-  reviews: ["account_name", "size_summary", "status", "requested_visibility", "created_at", "approved_at"],
-  publications: ["account_name", "size_summary", "status", "age_rating", "revision"],
-  creators: ["account_name", "statement", "status", "created_at", "approved_at"],
-  reports: ["target_type", "reason", "status", "created_at", "approved_at"],
-  tickets: ["account_name", "status", "is_read", "updated_at", "approved_at"],
-  catalog: ["kind", "price", "enabled"],
-  activities: [
-    "primary_reward",
-    "secondary_reward",
-    "starts_at",
-    "ends_at",
-    "enabled",
-  ],
-  participations: ["activity_id", "account_name", "review_status"],
-  earnings: ["account_id", "amount", "available_at", "status"],
-  withdrawals: ["account_id", "amount", "status"],
-  prices: [
-    "mode",
-    "unit_price",
-    "input_price",
-    "output_price",
-    "max_charge",
-    "enabled",
-  ],
-  accounts: [
-    "is_beta",
-    "xiaohongshu_id",
-    "product_status",
-    "registration_source",
-    "used_data_bytes",
-    "online_ms",
-    "last_active_at",
-  ],
-  "registration-invites": ["share_text", "policy_tenant_id", "state", "used_by", "created_at", "used_at"],
-};
-const workflowSources: Record<string, string> = { reviews: "publication", creators: "creator", reports: "report", tickets: "support" };
-function LinkedWorkOrder({ module, row, ensureTicket, locked }: { module: string; row: Row; ensureTicket: (id: string) => void; locked: boolean }) {
-  const processing = !!workflowSources[module];
-  const source = workflowSources[module] || (module === "publications" ? "publication" : "");
-  if (!source || row.can_open_work_order === false || (!processing && !row.work_order_id)) return null;
-  const caption = module === "tickets" ? "关联审核工单" : processing ? "处理审核工单" : "查看发布审核记录";
-  if (module === "tickets" && !row.work_order_id) return row.can_create_work_order === true
-    ? <Button size="sm" disabled={locked} onClick={() => ensureTicket(str(row.id))}>{caption}</Button> : null;
-  if (!row.work_order_id || locked) return <Button size="sm" disabled>{caption}</Button>;
-  return <Button size="sm" variant={processing ? "default" : "outline"} asChild><Link to="/$module" params={{ module: "work-orders" }}
-    search={{ source, record: str(row.work_order_id) }}>{caption}</Link></Button>;
-}
-export function actions(module: string, row: Row): { label: string; enabled: boolean }[] {
-  const state = str(row.review_status || row.status);
-  switch (module) {
-    case "catalog":
-    case "activities":
-      return [{ label: "编辑", enabled: true }, { label: "上架", enabled: !row.enabled }, { label: "下架", enabled: !!row.enabled }];
-    case "prices":
-      return [{ label: "编辑", enabled: true }];
-    case "participations":
-    case "withdrawals":
-      return [{ label: module === "withdrawals" ? "沙箱通过" : "通过审核", enabled: state === "pending" }, { label: "驳回", enabled: state === "pending" }];
-    case "publications":
-      return [{ label: "下架作品", enabled: state === "published" }];
-    case "earnings":
-      return [{ label: "确认结算", enabled: state === "pending" }];
-    case "registration-invites": {
-      const editable = !row.used_by && (row.state === "active" || row.state === "paused");
-      return [
-        { label: "编辑内容", enabled: editable },
-        { label: "暂停邀请码", enabled: editable && row.state === "active" },
-        { label: "恢复邀请码", enabled: editable && row.state === "paused" },
-        { label: "删除邀请码", enabled: row.state !== "deleted" },
-      ];
-    }
-    default:
-      return [];
-  }
-}
+import { useQuery } from "./query";
+const statusOptions = Object.fromEntries(Object.entries(operationDefinitions).filter(([, definition]) => definition.statuses)
+  .map(([module, definition]) => [module, definition.statuses!])) as Record<string, [string, string][]>;
+export const actions = operationActions;
 export function OperationsPage({ module, accountTabs }: { module: string; accountTabs?: ReactNode }) {
   const { token, profile } = useAdmin();
   const target = useAdminTarget();
@@ -195,49 +61,17 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
   const rowActions = (row: Row) => legacy ? legacyOperationActions(module, row) : actions(module, row);
   const [query, updateQuery] = useQuery();
   function setQuery(patch:Record<string,string | undefined>) {
-    updateQuery(module === "accounts" && "cursor" in patch && !("page" in patch) ? {...patch,page:undefined} : patch);
+    updateQuery(module === "accounts" ? customerQueryPatch(patch) : patch);
   }
-  const navigate = useNavigate();
   const [version, refresh] = useState(0);
-  const realtime = useTicketEvents(module === "tickets", () => refresh(value => value + 1));
-  const [ticketOrderId, setTicketOrderId] = useState("");
-  const [conversationState, setConversationState] = useState<ConversationState>({ dirty: false, busy: false });
-  const ticketCommand = useCommand(result => {
-    if (result.can_open_work_order === false) {
-      refresh(v => v + 1);
-      toast.info("此客服工单已进入审核，当前账号无权查看。");
-      return;
-    }
-    const id = result.work_order_id;
-    if (result.can_open_work_order !== true || typeof id !== "string" || !id.trim()) {
-      throw new ApiError("审核工单回执不完整，请核实原请求。", 0, "invalid_response", {}, true);
-    }
-    setTicketOrderId(id.trim());
-  });
-  useBlocker({ shouldBlockFn: () => ticketCommand.locked, enableBeforeUnload: () => ticketCommand.locked });
-  useEffect(() => {
-    if (!ticketOrderId || ticketCommand.locked) return;
-    setTicketOrderId("");
-    void navigate({ to: "/$module", params: { module: "work-orders" }, search: { source: "support", record: ticketOrderId } });
-  }, [navigate, ticketOrderId, ticketCommand.locked]);
-  const ensureTicket = (id: string) => ticketCommand.submit("product/tickets/" + encodeURIComponent(id) + "/ensure-review", {});
-  const [data, setData] = useState<Row>({}),
-    [items, setItems] = useState<Row[]>([]),
-    [detail, setDetail] = useState<Row | undefined>(),
+  const { realtime, conversationState, setConversationState, ticketCommand, ensureTicket } =
+    useTicketOperations(module === "tickets", () => refresh(value => value + 1));
+  const [detail, setDetail] = useState<Row | undefined>(),
     [editAccount, setEditAccount] = useState<string>(),
-    [stats, setStats] = useState<Row | undefined>(),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState(""),
     [notice, setNotice] = useState<Row | undefined>(),
     [selected, setSelected] = useState<string[]>([]),
     [spec, setSpec] = useState<FormSpec | undefined>();
-  useEffect(() => {
-    // Registration invites report request failures through reportRequestError already.
-    if (error && module !== "registration-invites") toast.error(error, { id: "business-list-error" });
-    else toast.dismiss("business-list-error");
-  }, [error, module]);
-  const epoch = useRef(0),
-    detailEpoch = useRef(0);
+  const detailEpoch = useRef(0);
   const lastFocus = useRef<HTMLElement | null>(null);
   const [draft, setDraft] = useState({
     q: query.q || "",
@@ -283,14 +117,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
   if (query.account_id) params.set("account_id", query.account_id);
   if (query.tenant_id) params.set("tenant_id", query.tenant_id);
   const cursorPaging = useUrlListPaging(module + "?" + params.toString(), query, setQuery);
-  const numbered = !legacy && module === "accounts" && !query.cursor;
-  const requestedPage = Number(query.page ?? 1);
-  const accountPage = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
-  function goToAccountPage(page:number) {
-    setQuery({page:page===1 ? undefined : String(page),cursor:undefined,record:undefined});
-  }
-  const paging = numbered ? {...cursorPaging, page:accountPage, hasPrevious:accountPage>1,
-    previous:()=>goToAccountPage(accountPage-1), next:()=>goToAccountPage(accountPage+1),first:()=>goToAccountPage(1)} : cursorPaging;
+  const { numbered, accountPage, goToAccountPage, paging } = getCustomerPaging(module === "accounts", legacy, query, setQuery, cursorPaging);
   if(numbered) params.set("page",String(accountPage));
   if (paging.cursor) params.set("cursor", paging.cursor);
   if (!["billing", "cdk"].includes(module)) params.set("limit", String(paging.pageSize));
@@ -300,45 +127,17 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
   }, [key, query.record]);
   const listPath = legacy ? legacyOperationListPath(module, { ...query, status }, paging.cursor, paging.pageSize) :
     "product/" + (module === "cdk" ? "overview" : module) + "?" + key;
+  const { data, setData, items, setItems, busy, setBusy, error, setError, epoch } = useOperationList({
+    token, module, listPath, legacy, version, numbered, accountPage, accountId: query.account_id,
+    onReload: () => setSelected([]),
+  });
   useEffect(() => {
-    setData({});
-    setItems([]);
-  }, [token, listPath]);
-  useEffect(() => {
-    const n = ++epoch.current;
-    setSelected([]);
-    setError("");
-    if (module === "billing" && !query.account_id) return;
-    setBusy(true);
-    void adminRequest(token, listPath)
-      .then((response) => {
-        const result = legacy ? adaptLegacyOperationList(response) : response;
-        if (n === epoch.current) {
-          const actualPage = result.page;
-          if (numbered && typeof actualPage === "number" && actualPage !== accountPage) {
-            void navigate({to:".",replace:true,search:prev=>({...prev,page:actualPage===1 ? undefined : actualPage})});
-            return;
-          }
-          setData(result);
-          setItems(rows(result.items || result.prices).map(row => legacy ? legacyOperationRow(module, row) : row));
-        }
-      })
-      .catch((e) => {
-        if (n !== epoch.current) return;
-        if (e.status === 401 || e.status === 403) { setData({}); setItems([]); }
-        setError(e.message);
-        if (module === "registration-invites") reportRequestError(e, toast.error);
-      })
-      .finally(() => {
-        if (n === epoch.current) setBusy(false);
-      });
-    return () => {
-      epoch.current++;
-    };
-  }, [token, listPath, module, version]);
+    // Registration invites report request failures through reportRequestError already.
+    if (error && module !== "registration-invites") toast.error(error, { id: "business-list-error" });
+    else toast.dismiss("business-list-error");
+  }, [error, module]);
   useEffect(() => {
     setDetail(undefined);
-    setStats(undefined);
   }, [token, module, query.record]);
   useEffect(() => {
     const n = ++detailEpoch.current;
@@ -361,7 +160,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
       })
       .catch((e) => {
         if (n === detailEpoch.current) {
-          if (e.status === 401 || e.status === 403) { setDetail(undefined); setStats(undefined); }
+          if (e.status === 401 || e.status === 403) { setDetail(undefined); }
           setError(e.message);
         }
       });
@@ -369,27 +168,6 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
       detailEpoch.current++;
     };
   }, [token, module, query.record, version]);
-  useEffect(() => {
-    const publication =
-      detail?.publication_id || (module === "publications" ? detail?.id : null);
-    let active = true;
-    if (!legacy && publication && profile.access !== "review_tickets")
-      void adminRequest(
-        token,
-        "product/publications/" +
-          encodeURIComponent(str(publication)) +
-          "/stats",
-      )
-        .then((r) => {
-          if (active) setStats(r);
-        })
-        .catch((e) => {
-          if (active) setError(e.message);
-        });
-    return () => {
-      active = false;
-    };
-  }, [token, detail, module, profile.access, legacy]);
   useEffect(
     () =>
       setDraft({
@@ -399,38 +177,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
       }),
     [query.q, query.account_id, query.tenant_id],
   );
-  function move(delta: number) {
-    const at = items.findIndex((r) => r.id === detail?.id),
-      next = items[at + delta];
-    if (next) setQuery({ record: str(next.id) });
-  }
-  useEffect(() => {
-    if (!["reviews", "publications"].includes(module) || spec) return;
-    const listener = (event: KeyboardEvent) => {
-      if (
-        event.defaultPrevented ||
-        event.ctrlKey ||
-        event.metaKey ||
-        event.altKey ||
-        event.shiftKey ||
-        event.isComposing ||
-        (event.target as HTMLElement)?.closest(
-          "input,textarea,select,[contenteditable=true]",
-        )
-      )
-        return;
-      if (event.key === "j") {
-        event.preventDefault();
-        move(1);
-      }
-      if (event.key === "k") {
-        event.preventDefault();
-        move(-1);
-      }
-    };
-    window.addEventListener("keydown", listener);
-    return () => window.removeEventListener("keydown", listener);
-  }, [module, spec, detail, items]);
+  const { stats, move } = useContentOperations({ module, legacy, detail, items, spec, record: query.record, setQuery, setError });
   function open(row: Row) {
     lastFocus.current = document.activeElement as HTMLElement;
     if (
@@ -486,12 +233,8 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
     setBusy(true);
     setError("");
     try {
-      const p = new URLSearchParams(legacy ? legacyOperationListPath("accounts", { ...query, status }, "", paging.pageSize).split("?")[1] : key);
-      p.delete("cursor");
-      p.delete("page");
-      const r = await adminRequest(token, "product/accounts/export?" + p);
-      if (n === epoch.current)
-        download(str(r.filename), str(r.csv), "text/csv;charset=utf-8");
+      const result = await readCustomerExport(token, legacy, query, status, key, paging.pageSize);
+      if (n === epoch.current) download(result.filename, result.csv, "text/csv;charset=utf-8");
     } catch (e) {
       if (n === epoch.current) setError((e as Error).message);
     } finally {
@@ -502,15 +245,8 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
     if (!detail) return;
     const n = detailEpoch.current;
     try {
-      const r = await adminRequest(
-        token,
-        "product/accounts/" +
-          encodeURIComponent(str(detail.id)) +
-          "?before=" +
-          encodeURIComponent(str(detail.next_day)),
-      );
-      if (n === detailEpoch.current)
-        setDetail({ ...r, days: [...rows(detail.days), ...rows(r.days)] });
+      const result = await readEarlierCustomerDays(token, detail);
+      if (n === detailEpoch.current) setDetail(result);
     } catch (e) {
       if (n === detailEpoch.current) setError((e as Error).message);
     }
@@ -597,7 +333,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
         onClick={() => open(row)}>{name}</Button>;
     },
   });
-  for (const field of columns[module] || []) {
+  for (const field of operationDefinitions[module]?.columns || []) {
     if (legacy && (field === "size_summary" || module === "accounts" && ["is_beta", "used_data_bytes"].includes(field))) continue;
     if (["reviews","publications"].includes(module) && field === "size_summary") {
       for (const [id, name] of [
@@ -939,14 +675,7 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
           ) : (
             <>
               {["reviews", "publications"].includes(module) ? (
-                <div className="grid min-w-0 gap-3">
-                  {module === "reviews" && <dl className="grid grid-cols-[7rem_1fr] gap-2 rounded-lg border bg-muted/30 p-3 text-sm"><dt className="font-medium">通过时间</dt><dd>{display(detail.approved_at, "approved_at")}</dd></dl>}
-                  {!legacy && <section className="grid gap-2 rounded-lg border bg-muted/30 p-3 sm:grid-cols-[7rem_1fr]">
-                    <h3 className="text-sm font-medium"><MetricLabel label="内容大小" /></h3>
-                    <ContentSize value={detail.size_summary} detail />
-                  </section>}
-                  <WorkPreview row={detail} module={module} />
-                </div>
+                <ContentPreview module={module as "reviews" | "publications"} row={detail} legacy={legacy} />
               ) : (
                 module === "accounts" ? <CustomerAccountDetails row={detail} legacy={legacy} /> : isInviteList ? <InviteDetails row={detail} /> : <OperationsDetail module={module} row={detail} legacy={legacy} />
               )}
@@ -959,15 +688,8 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
                   }} />
                 </Panel>
               )}
-              {module === "tickets" && <>
-                <WriteFeedback command={ticketCommand} />
-                {detail.work_order_state && <section aria-label="关联审核" className="grid gap-1 rounded-md border px-3 py-2 text-sm">
-                  <h3 className="font-medium">关联审核</h3>
-                  <p>{stateNames[str(detail.work_order_state)] || str(detail.work_order_state)} · {conclusionNames[str(detail.work_order_conclusion)] || "尚无结论"}</p>
-                  {detail.work_order_reason && <p className="whitespace-pre-wrap break-words">处理意见：{str(detail.work_order_reason)}</p>}
-                </section>}
-                <TicketConversation key={str(detail.id)} ticket={detail} onStateChange={setConversationState} onUpdate={setDetail} />
-              </>}
+              {module === "tickets" && <TicketDetails row={detail} command={ticketCommand}
+                onStateChange={setConversationState} onUpdate={setDetail} />}
               {module === "accounts" && detail.next_day && (
                 <Button onClick={() => void moreDetail()}>
                   更早的活跃记录
@@ -992,61 +714,4 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
       )}
     </>
   );
-}
-function InviteDetails({ row }: { row: Row }) {
-  return <div className="grid min-w-0 gap-4">
-    <section className="min-w-0 rounded-lg border bg-muted/30 p-4">
-      <div className="mb-2 flex flex-wrap items-center gap-2">
-        <h3 className="text-sm font-medium">邀请码</h3>
-        <Badge>{inviteStatusName(row)}</Badge>
-        <div className="ms-auto"><InviteCopy row={row} disabled={row.state !== "active" || !!row.used_by} /></div>
-      </div>
-      <code className="block wrap-anywhere font-mono text-base font-semibold tracking-wide">{str(row.code)}</code>
-      <p className="mt-2 whitespace-pre-wrap wrap-anywhere text-sm leading-relaxed text-muted-foreground">{str(row.share_text ?? defaultInviteText)}</p>
-    </section>
-    <InviteFields row={row} fields={["policy_tenant_id", "created_at", ...(row.used_by || row.used_at ? ["used_by", "used_at"] : [])]} />
-    <section className="space-y-3 border-t pt-3">
-      <h3 className="text-sm font-medium">记录信息</h3>
-      <InviteFields row={row} fields={["id", "revision"]} />
-    </section>
-  </div>;
-}
-
-function InviteFields({ row, fields }: { row: Row; fields: string[] }) {
-  return <dl className="grid min-w-0 gap-x-5 gap-y-3 text-sm min-[480px]:grid-cols-2">
-    {fields.map(key => (
-      <div key={key} className="grid min-w-0 grid-cols-[5rem_minmax(0,1fr)] items-baseline min-[480px]:block">
-        <dt className="text-xs text-muted-foreground">{label(key)}</dt>
-        <dd className="wrap-anywhere min-[480px]:mt-0.5">{display(row[key], key)}</dd>
-      </div>
-    ))}
-  </dl>;
-}
-
-function InviteCopy({ row, disabled = false }: { row: Row; disabled?: boolean }) {
-  async function copy() {
-    const message = inviteMessage(row);
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(message);
-      } else {
-        const field = document.createElement("textarea");
-        const focus = document.activeElement as HTMLElement | null;
-        field.value = message;
-        field.style.cssText = "position:fixed;opacity:0";
-        (document.querySelector("[role=dialog]") ?? document.body).append(field);
-        try {
-          field.select();
-          if (!document.execCommand("copy")) throw Error();
-        } finally {
-          field.remove();
-          focus?.focus();
-        }
-      }
-      toast.success("已复制邀请文案和邀请码");
-    } catch {
-      toast.error("复制失败，可在邀请码详情中手动复制。");
-    }
-  }
-  return <Button size="sm" variant="outline" disabled={disabled} onClick={() => void copy()}>一键复制</Button>;
 }

@@ -8,7 +8,7 @@ vi.mock('@/live/target',()=>({getActiveTarget:()=>({version:state.version})}));
 vi.mock('@/live/session',()=>({useAdmin:()=>({token:'old-token'})}));
 vi.mock('@/live/api',async original=>({...await original<typeof import('@/live/api')>(),adminRequest:state.request}));
 vi.mock('@/live/admin-accounts-api',()=>({accountsRequest:state.accounts}));
-vi.mock('@/live/pages',()=>({useQuery:()=>[state.query,vi.fn()]}));
+vi.mock('@/live/query',()=>({useQuery:()=>[state.query,vi.fn()]}));
 vi.mock('@/live/workflows/shared',async original=>({...await original<typeof import('@/live/workflows/shared')>(),useResource:(path:string)=>{state.paths.push(path);return {page:undefined,loading:false,error:'',refresh:vi.fn()};}}));
 vi.mock('sonner',()=>({toast:{error:vi.fn(),dismiss:vi.fn()}}));
 import { useAdminDirectory } from '@/live/workload/directory';

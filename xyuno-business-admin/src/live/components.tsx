@@ -25,7 +25,9 @@ import {
   type Row,
   type Value,
 } from "./api";
-import { supportsReplay, visibleFields, type FormSpec } from "./forms";
+import { supportsReplay } from "./operations/form-replay";
+import { visibleFields } from "./operations/form-fields";
+import type { FormSpec } from "./operations/form-model";
 import { useAdmin } from "./session";
 import { inviteRuleName } from "./invite-content";
 import { actionNames, conclusionNames, targetNames } from "./workflows/labels";

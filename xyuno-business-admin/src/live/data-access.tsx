@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { adminRequest, ApiError, rows, str, type Row } from "./api";
 import { AdminClient } from "@xinyuzhou/admin-ui/communication/client";
-import { useBillingRead } from "./billing-display";
+import { useResourceRead } from "./resource";
 import { useAdmin } from "./session";
 const path = "product/data-access/settings";
 const stamp = new Intl.DateTimeFormat("zh-CN", {
@@ -135,7 +135,7 @@ function reportingRows(streams: Row[], clients: ReportingClient[] | undefined): 
 /** Delivery checkpoints the Client worker reports every 60 seconds. */
 function SyncStatus() {
   const { token } = useAdmin();
-  const { data, loading, error, refresh } = useBillingRead("product/data-access/status");
+  const { data, loading, error, refresh } = useResourceRead("product/data-access/status");
   const client = useMemo(() => new AdminClient("/api", token, () =>
     window.dispatchEvent(new CustomEvent("business-admin-unauthorized", { detail: token }))), [token]);
   const [registry, setRegistry] = useState<{token: string; clients?: ReportingClient[]; error?: string}>();

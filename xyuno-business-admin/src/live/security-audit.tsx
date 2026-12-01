@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ApiError, adminRequest, object, rows, str, type Row } from "./api";
-import { useBillingRead } from "./billing-display";
+import { useResourceRead as useBillingRead } from "./resource";
 import { useAdmin } from "./session";
 import { ListToolbar } from "./list-toolbar";
 import { ListPagination } from "./list-pagination";

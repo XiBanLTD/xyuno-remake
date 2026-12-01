@@ -9,7 +9,7 @@ import { OrderAction } from '@/live/workflows/decision';
 import { adminTargets, selectAdminTarget } from '@/live/target';
 import type { Row } from '@/live/api';
 const queryState = vi.hoisted(() => ({ value: { source: 'report', domain: 'report', tenant_id: 'old-team' } }));
-vi.mock('@/live/pages', () => ({ useQuery: () => [queryState.value, vi.fn()] }));
+vi.mock('@/live/query', () => ({ useQuery: () => [queryState.value, vi.fn()] }));
 vi.mock('@/live/session', () => ({ useAdmin: () => ({ token: 'old-creator-token', profile: { role: 'admin' } }) }));
 let host: HTMLDivElement, root: Root;
 const order: Row = { id: 'old-order', source: 'creator', domain: 'creator', revision: 7, attempt_id: 'attempt-2', account_id: 'old-user', config: { actions: ['approve'] } };

@@ -7,7 +7,7 @@ import { WorkloadPage } from "@/live/workload/page";
 const state = vi.hoisted(() => ({ query: {} as Record<string, string>, patch: vi.fn(), error: vi.fn(), dismiss: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { error: state.error, dismiss: state.dismiss } }));
 vi.mock("@/live/session", () => ({ useAdmin: () => ({ token: "t", profile: {} }) }));
-vi.mock("@/live/pages", () => ({ useQuery: () => [state.query, state.patch] }));
+vi.mock("@/live/query", () => ({ useQuery: () => [state.query, state.patch] }));
 vi.mock("@tanstack/react-router", () => ({
   useRouter: () => undefined,
   Link: ({ children, search, params, ...props }: { children: ReactNode; search: Record<string, string>; params: { module: string } }) =>

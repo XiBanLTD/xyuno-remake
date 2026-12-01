@@ -1,6 +1,6 @@
 import { useTableColumns } from "@/lib/table-columns";
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
-import { useBillingRead } from "./billing-display";
+import { useResourceRead } from "./resource";
 import { Badge as StatusBadge } from "@/components/shared/ui";
 import { TableText } from "@/components/ui/table";
 import { useState } from "react";
@@ -27,7 +27,7 @@ function useRecordPage(resource: string, filters: Record<string, string>) {
   const cursor = paging.cursor;
   if (cursor) params.set("cursor", cursor);
   const path = resource + (params.size ? "?" + params : "");
-  const current = useBillingRead(path);
+  const current = useResourceRead(path);
   const {refresh, loading} = current;
   const next = str(current.data?.next_cursor);
   return {

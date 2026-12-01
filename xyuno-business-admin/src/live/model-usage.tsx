@@ -17,26 +17,15 @@ import { ListEmpty, ListIcon, ListPageHeader } from "./list-layout";
 import { ListToolbar } from "./list-toolbar";
 import { object, rows, str, type Row } from "./api";
 import { Panel, display } from "./components";
-import { useQuery } from "./pages";
+import { useQuery } from "./query";
 import { dateRange, filterSearch, numberText, ModelMetrics, ModelBreakdown } from "./statistics-summary";
 import { BillingUser } from "./billing-user";
 import { BillingRequestFilters } from "./billing-request-filters";
 import { ModelPricesPage } from "./model-prices";
 import { ProviderMonitor } from "./provider-monitor";
 import { BillingTabs } from "./billing-tabs";
-import {
-  channels,
-  channelName,
-  ledgerKinds,
-  credits,
-  Facts,
-  Meter,
-  modes,
-  priceText,
-  states,
-  Status,
-  useBillingRead,
-} from "./billing-display";
+import { channels, channelName, ledgerKinds, credits, Facts, Meter, modes, priceText, states, Status } from "./billing-display";
+import { useResourceRead } from "./resource";
 
 import { apiSort, sortParam, sortableColumns } from "./billing-sort";
 const identitySort = { request: "request_id", created_at: "created_at", model: "model" };
@@ -211,7 +200,7 @@ function SystemModels() {
   const effectiveQuery: Record<string, string> = {...period, ...query, date_from:query.date_from || period.date_from, date_to:query.date_to || period.date_to};
   const params = new URLSearchParams();
   for (const key of filterKeys) if (effectiveQuery[key]) params.set(key, effectiveQuery[key]);
-  const summary = useBillingRead("product/model-usage/summary?" + params);
+  const summary = useResourceRead("product/model-usage/summary?" + params);
   useEffect(() => {
     if (!autoRefresh || summary.loading) return;
     const timer = window.setTimeout(summary.refresh, 60_000);
@@ -258,7 +247,7 @@ function BillingRequests() {
     if (apiSort(query.sort,requestSort) || legacyIdSort) params.set("sort", query.sort);
     if (paging.cursor) params.set("cursor", paging.cursor);
   }
-  const { data, loading, error, refresh } = useBillingRead(
+  const { data, loading, error, refresh } = useResourceRead(
     "product/" + (detail ? "billing/request" : "model-usage") + "?" + params,
   );
   const prefs = useTableColumns("business", tokens ? "billing-request-tokens" : "billing-requests", sortableColumns(requestColumns(effectiveQuery, setQuery),requestSort));

@@ -18,7 +18,7 @@ import { ListEmpty, ListPageHeader } from "../list-layout";
 import { ListToolbar } from "../list-toolbar";
 import { OrderChecklist, orderChecks, useCheckConfirmation } from "./checklist";
 import { Evidence } from "./evidence";
-import { useQuery } from "../pages";
+import { useQuery } from "../query";
 import { OrderAction, type Operation } from "./decision";
 import { actionNames, conclusionNames, date, domainNames, sourceMatchesDomain, ReadFeedback, selectClass, sourceNames, stateNames, strings, useResource } from "./shared";
 

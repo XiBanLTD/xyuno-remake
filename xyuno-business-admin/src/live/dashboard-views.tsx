@@ -6,7 +6,7 @@ import { useState, type ReactNode } from "react";
 import { DashboardTrend, featureTrendSeries } from "./dashboard-trend";
 import { Button } from "@/components/ui/button";
 import { rows, str, type Row } from "./api";
-import { useQuery } from "./pages";
+import { useQuery } from "./query";
 import { MetricCards, percent } from "./dashboard-details";
 import { labels, Panel, Section, HeatRanking } from "./dashboard-parts";
 type Detail = (kind: string) => ReactNode;

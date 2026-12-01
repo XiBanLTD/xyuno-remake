@@ -2,14 +2,14 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-import { useBillingRead } from "../live/billing-display";
+import { useResourceRead } from "../live/resource";
 
 const {request, identity} = vi.hoisted(() => ({ request: vi.fn(), identity: {token: "alice"} }));
 vi.mock("../live/api", async original => ({...await original<typeof import("../live/api")>(), adminRequest: request}));
 vi.mock("../live/session", () => ({useAdmin: () => identity}));
 
 function View({path}: {path: string}) {
-  const {data,loading,error,refresh} = useBillingRead(path);
+  const {data,loading,error,refresh} = useResourceRead(path);
   return <><button onClick={refresh} disabled={loading}>刷新</button>{error && <p role="alert">{error}</p>}
     {data && <table><tbody><tr><td>{String(data.model)}</td></tr></tbody></table>}</>;
 }

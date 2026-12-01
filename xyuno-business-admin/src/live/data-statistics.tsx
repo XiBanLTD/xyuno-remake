@@ -13,11 +13,12 @@ import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { FilterField, DataTable, ListPage, type DataColumn } from "@xinyuzhou/admin-ui";
 import { object, rows, str, type Row } from "./api";
-import { channels, useBillingRead } from "./billing-display";
+import { channels } from "./billing-display";
+import { useResourceRead } from "./resource";
 import { display } from "./components";
 import { ListToolbar } from "./list-toolbar";
 import { ListEmpty } from "./list-layout";
-import { useQuery } from "./pages";
+import { useQuery } from "./query";
 import { Bytes, ContentBreakdown, ContentMetrics, dateRange, filterSearch, ModelBreakdown, ModelMetrics, numberText, percent } from "./statistics-summary";
 
 import { apiSort, sortParam, sortableColumns } from "./billing-sort";
@@ -144,11 +145,11 @@ export function DataStatisticsPage() {
     if (query.sort) params.set("sort",query.sort);
     if (paging.cursor) params.set("cursor",paging.cursor);
   }
-  const {data, loading, error, refresh} = useBillingRead("product/data-statistics/" + (tab === "users" ? "users" : "overview") + "?" + params);
+  const {data, loading, error, refresh} = useResourceRead("product/data-statistics/" + (tab === "users" ? "users" : "overview") + "?" + params);
   const contentParams = new URLSearchParams({include:"content"});
   if (query.tenant_id) contentParams.set("tenant_id", query.tenant_id);
   // Content remains readable independently when billing is unavailable.
-  const content = useBillingRead(tab === "overview" ? "product/data-statistics/overview?" + contentParams : "");
+  const content = useResourceRead(tab === "overview" ? "product/data-statistics/overview?" + contentParams : "");
   const refreshAll = () => { refresh(); if (tab === "overview") content.refresh(); };
   return <section className="@container min-w-0" aria-label="用户数据统计">
     <Tabs value={tab} onValueChange={view => update({view,cursor:undefined})} className="grid min-w-0 gap-4">
@@ -176,7 +177,7 @@ export function AccountStatistics({row}: {row: Row}) {
   const [tab, setTab] = useState("summary");
   const filters = filterSearch(query);
   const params = tab === "content" ? new URLSearchParams({include:"content"}) : new URLSearchParams(filters);
-  const {data,loading,error,refresh} = useBillingRead("product/accounts/" + encodeURIComponent(str(row.id)) + "/data-statistics?" + params);
+  const {data,loading,error,refresh} = useResourceRead("product/accounts/" + encodeURIComponent(str(row.id)) + "/data-statistics?" + params);
   const window = object(data?.window);
   return <Tabs value={tab} onValueChange={setTab}><TabsList aria-label="账号统计视图"><TabsTrigger value="summary">概览</TabsTrigger>
     <TabsTrigger value="model">模型用量</TabsTrigger><TabsTrigger value="content">内容构成</TabsTrigger></TabsList>

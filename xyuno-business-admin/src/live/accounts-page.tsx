@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { AdminAccountsPane } from "./admin-accounts-pane";
-import { OperationsPage, useQuery } from "./pages";
+import { OperationsPage } from "./pages";
+import { useQuery } from "./query";
 import { useAdminTarget } from "./target";
 import { useAdmin } from "./session";
 export function AccountsPage() {

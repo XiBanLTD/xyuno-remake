@@ -15,7 +15,8 @@ import { ActionDialog } from "./components";
 import { priceForm, type FormSpec } from "./forms";
 import { ListEmpty } from "./list-layout";
 import { ListToolbar } from "./list-toolbar";
-import { channels, channelName, credits, modes, priceText, useBillingRead } from "./billing-display";
+import { channels, channelName, credits, modes, priceText } from "./billing-display";
+import { useResourceRead } from "./resource";
 
 const modelOrder = new Intl.Collator("zh-CN", { numeric: true });
 
@@ -27,7 +28,7 @@ interface ModelPricesProps {
 }
 
 export function ModelPricesPage({ embedded, summary, channel, model: scopeModel }: ModelPricesProps = {}) {
-  const { data, loading, error, refresh } = useBillingRead("product/prices");
+  const { data, loading, error, refresh } = useResourceRead("product/prices");
   const [search, setSearch] = useState("");
   const [selectedChannels, setChannels] = useState<string[]>([]);
   const [selectedModes, setModes] = useState<string[]>([]);

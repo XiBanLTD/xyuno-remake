@@ -9,13 +9,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { defaultTablePageSize, FilterField, DataTable, ListPage, type TableSort, type DataColumn } from "@xinyuzhou/admin-ui";
 import { object, rows, str, type Row } from "./api";
-import { states, channels, ledgerKinds, channelName, credits, Facts, Status, useBillingRead } from "./billing-display";
+import { states, channels, ledgerKinds, channelName, credits, Facts, Status } from "./billing-display";
+import { useResourceRead } from "./resource";
 import { BillingTabs } from "./billing-tabs";
 import { Card, CardHeader, CardTitle, CardAction, CardContent } from "@/components/ui/card";
 import { display } from "./components";
 import { ListEmpty } from "./list-layout";
 import { ListToolbar } from "./list-toolbar";
-import { useQuery } from "./pages";
+import { useQuery } from "./query";
 import { ListPagination, useListPaging } from "./list-pagination";
 
 const initialPageSize = defaultTablePageSize;
@@ -27,7 +28,7 @@ export function BillingWalletPage() {
   const path = query.account_id
     ? "product/billing?" + new URLSearchParams({ account_id: query.account_id, limit: String(initialPageSize) })
     : "";
-  const { data, loading, error, refresh } = useBillingRead(path);
+  const { data, loading, error, refresh } = useResourceRead(path);
   const wallet = object(data?.wallet),
     owner = object(data?.account);
   return (
@@ -104,7 +105,7 @@ function WalletList({
   if (paging.cursor) params.set(execution ? "execution_cursor" : "cursor", paging.cursor);
   params.set("limit", String(paging.pageSize));
   const useInitial = !Object.values(filters).some(Boolean) && !sort && !paging.cursor && paging.pageSize === initialPageSize;
-  const { data, loading, error, refresh } = useBillingRead(useInitial ? "" : "product/billing?" + params);
+  const { data, loading, error, refresh } = useResourceRead(useInitial ? "" : "product/billing?" + params);
   const page = useInitial ? initial : data ? object(data[kind]) : undefined;
   const items = rows(page?.items);
   const time: DataColumn<Row> = { id: "time", header: "时间", cell: row => display(row.created_at, "created_at") };

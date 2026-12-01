@@ -1,8 +1,7 @@
 import { Badge as StatusBadge } from "@/components/shared/ui";
 import { MetricLabel } from "./metric-help";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { adminRequest, decimal, object, str, type Row } from "./api";
-import { useAdmin } from "./session";
+import { type ReactNode } from "react";
+import { decimal, object, str, type Row } from "./api";
 
 export const channels: Record<string, string> = {
   qwen: "阿里云百炼",
@@ -83,45 +82,4 @@ export function Facts({ entries }: { entries: [string, ReactNode][] }) {
       ))}
     </dl>
   );
-}
-export function useBillingRead(path: string) {
-  const { token } = useAdmin();
-  const [version, setVersion] = useState(0);
-  const refresh = useCallback(() => setVersion(n => n + 1), []);
-  const [result, setResult] = useState<{
-    path: string;
-    token: string;
-    version: number;
-    data?: Row;
-    error?: string;
-    code?: string;
-  }>();
-  useEffect(() => {
-    if (!path) return;
-    let active = true;
-    adminRequest(token, path)
-      .then((data) => {
-        if (active) setResult({ path, token, version, data });
-      })
-      .catch((error) => {
-        if (active) setResult(previous => ({
-          path, token, version, error: error.message, code: error.code,
-          data: previous?.path === path && previous.token === token &&
-            (!error.status || error.status >= 500 || error.status === 429) ? previous.data : undefined,
-        }));
-      });
-    return () => {
-      active = false;
-    };
-  }, [path, token, version]);
-  const current =
-    result?.path === path && result.token === token ? result : undefined;
-  return {
-    replace: (data: Row) => setResult({ path, token, version, data }),
-    data: current?.data,
-    error: current?.version === version ? current.error : undefined,
-    code: current?.version === version ? current.code : undefined,
-    loading: !!path && current?.version !== version,
-    refresh,
-  };
 }

@@ -9,7 +9,7 @@ vi.mock("@/live/session", () => ({ useAdmin: () => ({ token: "old-token", profil
 vi.mock("@tanstack/react-router", () => ({ useRouterState: ({ select }: { select: (value: unknown) => unknown }) => select({ location: { pathname: state.path } }), useNavigate: () => state.navigate }));
 vi.mock("@/live/api", async importOriginal => ({ ...await importOriginal<typeof import("@/live/api")>(), adminRequest: state.request }));
 vi.mock("@/live/ticket-conversation", () => ({ TicketConversation: ({ ticket }: { ticket: { id: string } }) => <p>共享客服会话 {ticket.id}</p> }));
-vi.mock("@/live/pages", () => ({ useQuery: () => [{}, vi.fn()] }));
+vi.mock("@/live/query", () => ({ useQuery: () => [{}, vi.fn()] }));
 vi.mock("@/live/workflows/orders", () => ({ WorkOrdersPage: ({ fixedSource }: { fixedSource: string }) => <p>共享工单 {fixedSource}</p> }));
 vi.mock("@/live/workflows/editor", () => ({ WorkflowPage: () => <p>共享流程</p> }));
 vi.mock("@/live/components", () => ({ title: (row: Record<string, unknown>) => row.name || row.id, DataView: ({ data }: { data: unknown }) => <pre>{JSON.stringify(data)}</pre> }));

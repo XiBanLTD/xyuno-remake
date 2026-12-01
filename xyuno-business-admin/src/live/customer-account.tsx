@@ -10,7 +10,7 @@ import { CustomerOnlineTrend } from "./customer-online-trend";
 import { CustomerCredit } from "./customer-credit";
 import { CustomerSk } from "./customer-sk";
 import { AccountStatistics } from "./data-statistics";
-import { useQuery } from "./pages";
+import { useQuery } from "./query";
 import { ActionDialog, display, title } from "./components";
 import { formSpec } from "./forms";
 

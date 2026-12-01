@@ -91,14 +91,23 @@ XINYUZHOU_TEST_PG_BIN=/opt/homebrew/opt/postgresql/bin bun test --timeout 30000 
 
 ## 代码入口
 
+当前运行入口以 `src/app/router.tsx` 和 `src/app/navigation.ts` 为准；目录保留不代表仍在当前页面链路使用。新增或修改页面先阅读 [管理端页面装修规范](../docs/ADMIN_UI_GUIDELINES.md)，从当前路由选择同类样板。
+
 - `src/live/session.tsx`：验证后保存管理员会话，与用户 SK 分离。
 - `src/live/api.ts`：真实 HTTP、精确金额、幂等键、错误与结果未知处理。
-- `src/live/forms.ts`：旧字段到请求体的显式映射。
-- `src/live/pages.tsx`、`dashboard.tsx`、`preview.tsx`：业务页面、六看板、共享角色卡渲染与授权图片。
+- `src/live/query.ts`：共享 URL 查询参数更新 hook；`src/live/resource.ts`：共享读取状态与刷新生命周期。计费显示组件保留在 `src/live/billing-display.tsx`，其他领域读取不再依赖它。
+- `src/live/operations/`：按客户（`customers`）、内容（`content`）、客服（`support`）、经营（`commerce`）、邀请（`invitations`）和计价（`pricing`）组织领域配置、业务编排及表单。各领域 `config.ts` 定义列、状态和动作；仅在需要时设置 `controller`、`forms` 或详情组件，不要求每个目录具有相同层次。
+- `src/live/operations/list-api.ts`、`list-resource.ts`：分别负责关键列表响应结构、记录标识和分页字段校验，以及共享列表请求生命周期；领域元数据由 `model.ts`、`config.ts` 汇总，通用表单结构和请求回放位于 `form-model.ts`、`form-replay.ts`。
+- `src/live/forms.ts`：保留既有调用的兼容分发和字段展示入口，具体业务表单位于对应领域目录。
+- `src/live/pages.tsx`：共享列表／详情 UI 组合、查询与列组合、保存反馈协调；仍承担跨领域页面组合，不能据此称所有页面已独立。`dashboard.tsx`、`preview.tsx` 分别承载看板与共享角色卡渲染、授权图片。
 - `src/live/components.tsx`：字段展示、统一操作弹窗及未保存/进行中保护。
 - `src/app/`：路由、真实导航、布局；退出也经过导航关闭保护。
-- `src/demo/`：本轮显式演示模式，适配当前 API 边界和真实页面；`src/mock/` 和旧 `src/features/` 仍是早期原型，不是本轮演示入口。
+- `src/live/v0/`：真实旧目标的兼容适配，保留既有接口和流程边界；不属于历史原型。
+- `src/demo/`：显式演示模式，适配当前 API 边界和真实页面；正式请求失败不回落演示数据。
+- `src/mock/`、`src/features/`：保留的早期原型，不是当前路由或显式演示入口。其 `RecordDialog` 与浏览器存储迁移测试单独放在 `src/tests/legacy-prototype.test.tsx`；`src/tests/ui.test.tsx` 的核心真实路由烟测使用当前 `app/navigation` 元数据，不以原型菜单代表现有导航，也不代表所有业务分支已验收。
 - `scripts/live-api.integration.ts`：18 模块真实 API 联调；`scripts/preview-fixture.ts`：可复现的隔离浏览器验收环境，普通启动脚本不会调用它。
+
+`xyuno-client` 仍通过 Vite 别名使用业务管理端 `src` 中的 UI，并直接引入业务管理端全局样式，同时依赖 `packages/admin-ui`。本轮结构整理未解除应用耦合；修改共享 UI、主题或全局样式时仍须评估用户端影响。
 
 ## 参考与来源
 

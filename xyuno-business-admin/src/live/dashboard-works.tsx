@@ -7,7 +7,7 @@ import { PageSelectionCheckbox } from "./page-selection-checkbox";
 import { TableText } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { str, type Row } from "./api";
-import { useQuery } from "./pages";
+import { useQuery } from "./query";
 import { Choice } from "./components";
 import { formSpec, type FormSpec } from "./forms";
 import { labels, Panel, WorkTrend } from "./dashboard-parts";

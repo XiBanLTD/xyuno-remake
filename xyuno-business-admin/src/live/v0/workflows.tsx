@@ -1,4 +1,4 @@
-import { useQuery } from "../pages";
+import { useQuery } from "../query";
 import { WorkOrdersPage } from "../workflows/orders";
 import { WorkflowPage } from "../workflows/editor";
 

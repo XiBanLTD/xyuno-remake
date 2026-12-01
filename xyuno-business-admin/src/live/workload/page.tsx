@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { ListEmpty, ListIcon } from "../list-layout";
 import { ListToolbar } from "../list-toolbar";
 import { MetricLabel } from "../metric-help";
-import { useQuery } from "../pages";
+import { useQuery } from "../query";
 import { sourceNames, ReadFeedback, selectClass, useResource } from "../workflows/shared";
 import { useAdminDirectory, roleName, type Member } from "./directory";
 import { PersonDrawer } from "./drawer";
