@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { DeferredLoading, FilterField, ListPanel, SelectControl } from "@xinyuzhou/admin-ui";
 import { Badge } from "@/components/shared/ui";
@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ApiError, adminRequest, object, rows, str, type Row } from "./infra/api";
-import { useResourceRead as useBillingRead } from "./infra/resource";
+import { AuditDataMode, useAuditData, useAuditDemo } from "./security-audit-data";
 import { useAdmin } from "./auth/session";
 import { ListToolbar } from "./shared/lists/list-toolbar";
 import { ListPagination } from "./shared/lists/list-pagination";
@@ -28,26 +28,26 @@ const syncErrors: Record<string, string> = {
   invalid_audit_links: "本地关联证据存在冲突，请联系管理员核实，避免错误归属。",
 };
 const riskNames: Record<string, string> = { none: "无风险", low: "低风险", medium: "中风险", high: "高风险" };
-const auditServiceName = (code: unknown) => ["query_security_check", "query_security_check_pro", "response_security_check", "response_security_check_pro"].includes(str(code)) ? "AI 安全护栏" : "其他检测";
-const auditSceneName = (code: unknown) => ["query_security_check", "query_security_check_pro"].includes(str(code)) ? "用户输入" : ["response_security_check", "response_security_check_pro"].includes(str(code)) ? "模型输出" : "环节未确认";
+const auditServiceName = (code: unknown) => str(code) === "demo_card_scan" ? "演示卡片审核" : ["query_security_check", "query_security_check_pro", "response_security_check", "response_security_check_pro"].includes(str(code)) ? "AI 安全护栏" : "其他检测";
+const auditSceneName = (code: unknown) => str(code) === "demo_card_scan" ? "卡片内容" : ["query_security_check", "query_security_check_pro"].includes(str(code)) ? "用户输入" : ["response_security_check", "response_security_check_pro"].includes(str(code)) ? "模型输出" : "环节未确认";
 const riskName = (value: unknown) => riskNames[str(value)] || display(value);
 function SettingsLink() {
   return <Button variant="outline" size="sm" asChild><Link to="/$module" params={{ module: "audit-settings" }} search={{}}>查看接入设置</Link></Button>;
 }
-function useAuditRead(path: string) {
-  const { target } = useAdmin();
-  const read = useBillingRead(target.version === "v1" ? base + path : "");
-  return { ...read, error: target.version !== "v1" ? "此功能仅在 v1 管理环境提供。" : read.error };
-}
+function useAuditRead(path: string) { return useAuditData(path, path === "/settings"); }
+
 function ReadState({ read }: { read: ReturnType<typeof useAuditRead> }) {
   return <>{read.error && <p role="alert" className="text-sm text-destructive">{read.error}</p>}
     {read.loading && <DeferredLoading><p role="status" className="text-sm text-muted-foreground">正在读取审计数据…</p></DeferredLoading>}</>;
 }
 export function AuditDashboardPage() {
+  const demo = useAuditDemo();
   const [dimension, setDimension] = useState<AuditDimension>("all");
   const [scenario, setScenario] = useState<AuditScenario>("all");
+  useEffect(() => { setDimension("all"); setScenario("all"); }, [demo]);
   const read = useAuditRead("/dashboard?dimension=" + encodeURIComponent(dimension) + "&scenario=" + encodeURIComponent(scenario));
   return <>
+    <AuditDataMode />
     <ListToolbar refresh={read.refresh} loading={read.loading} actions={<SettingsLink />}><span className="text-sm font-medium">最近 30 天</span><span className="text-xs text-muted-foreground">北京时间 · 已同步检测结果</span></ListToolbar>
     <ReadState read={read} /><AuditOverview data={read.data} dimension={dimension} onDimensionChange={setDimension} scenario={scenario} onScenarioChange={setScenario} loading={read.loading} />
   </>;
@@ -63,6 +63,7 @@ function RecordDetail({ id, close }: { id: string; close: () => void }) {
   </>}</GuardedDialog>;
 }
 function AuditRecords({ kind }: { kind: "card" | "conversation" }) {
+  const demo = useAuditDemo();
   const [scope, setScope] = useState<string>(kind === "conversation" ? "all" : kind);
   const [q, setQ] = useState("");
   const [search, setSearch] = useState("");
@@ -71,14 +72,17 @@ function AuditRecords({ kind }: { kind: "card" | "conversation" }) {
   const [page, setPage] = useState(1);
   const [size, setSize] = useState(20);
   const [selected, setSelected] = useState("");
+  const [detailMode, setDetailMode] = useState(demo);
+  useEffect(() => { setSelected(""); setPage(1); setQ(""); setSearch(""); setLinked(""); setRisk(""); setScope(kind === "conversation" ? "all" : "card"); }, [demo, kind]);
   const params = new URLSearchParams({ kind: scope, page: String(page), page_size: String(size) });
   if (search) params.set("q", search);
   if (linked) params.set("linked", linked);
   if (risk) params.set("risk_level", risk);
   const read = useAuditRead("/records?" + params);
   const items = rows(read.data?.items);
-  const unsupportedCard = kind === "card" && scope === "card";
+  const unsupportedCard = kind === "card" && scope === "card" && !demo;
   return <>
+    <AuditDataMode />
     <ListToolbar refresh={read.refresh} loading={read.loading} actions={<SettingsLink />}>
       <form className="flex flex-wrap items-end gap-2" onSubmit={event => { event.preventDefault(); setSearch(q.trim()); setPage(1); }}>
         <FilterField label="记录搜索"><Input value={q} onChange={event => setQ(event.target.value)} placeholder="请求编号或关联对象" /></FilterField><Button type="submit" variant="outline">查询</Button>
@@ -91,12 +95,12 @@ function AuditRecords({ kind }: { kind: "card" | "conversation" }) {
     <ListPanel label="检测记录"><ReadState read={read} />
       {unsupportedCard ? <div role="status" className="grid min-h-56 justify-items-center content-center gap-4 text-center"><h2 className="text-sm font-medium">卡片内容审核未接入</h2><Button size="sm" variant="outline" onClick={() => { setScope("card_context"); setPage(1); }}>查看相关对话</Button></div> : <>
       <div className="overflow-x-auto rounded-lg border"><Table aria-label="检测记录"><TableHeader className="bg-muted/65"><TableRow>{["检测时间", "检测服务", "用户 / 对象", "风险等级", "关联状态", "操作"].map(label => <TableHead key={label} className="whitespace-nowrap">{label}</TableHead>)}</TableRow></TableHeader><TableBody>
-        {items.map(item => <TableRow key={str(item.id)}><TableCell className="whitespace-nowrap">{time(item.request_time)}</TableCell><TableCell><span className="block">{auditServiceName(item.service_code)}</span><span className="text-xs text-muted-foreground">{auditSceneName(item.service_code)}</span></TableCell><TableCell className="max-w-56 break-all">{display(item.account_id)}<span className="block text-xs text-muted-foreground">{display(item.card_id || item.conversation_id || item.data_id)}</span></TableCell><TableCell><Badge>{riskName(item.risk_level)}</Badge></TableCell><TableCell>{item.account_id ? "已可靠关联" : "未关联"}</TableCell><TableCell><Button variant="ghost" size="sm" onClick={() => setSelected(str(item.id))}>查看详情</Button></TableCell></TableRow>)}
+        {items.map(item => <TableRow key={str(item.id)}><TableCell className="whitespace-nowrap">{time(item.request_time)}</TableCell><TableCell><span className="block">{auditServiceName(item.service_code)}</span><span className="text-xs text-muted-foreground">{auditSceneName(item.service_code)}</span></TableCell><TableCell className="max-w-56 break-all">{display(item.account_id)}<span className="block text-xs text-muted-foreground">{display(item.card_id || item.conversation_id || item.data_id)}</span></TableCell><TableCell><Badge>{riskName(item.risk_level)}</Badge></TableCell><TableCell>{item.account_id ? "已可靠关联" : "未关联"}</TableCell><TableCell><Button variant="ghost" size="sm" onClick={() => { setDetailMode(demo); setSelected(str(item.id)); }}>查看详情</Button></TableCell></TableRow>)}
         {read.data && !items.length && <TableRow><TableCell colSpan={6}><p role="status" className="py-16 text-center text-muted-foreground">{search || linked || risk ? "没有符合条件的检测记录" : "暂无已同步的检测记录"}</p></TableCell></TableRow>}
       </TableBody></Table></div>
       <ListPagination page={page} pageSize={size} count={items.length} total={read.data ? Number(read.data.total) : undefined} loading={read.loading} hasPrevious={page > 1} hasNext={!!read.data && page * size < Number(read.data.total)} onPageChange={setPage} onPageSizeChange={value => { setSize(value); setPage(1); }} onPrevious={() => setPage(page - 1)} onNext={() => setPage(page + 1)} />      </>}
 
-    </ListPanel>{selected && <RecordDetail id={selected} close={() => setSelected("")} />}
+    </ListPanel>{selected && detailMode === demo && <RecordDetail key={String(demo) + selected} id={selected} close={() => setSelected("")} />}
   </>;
 }
 export function CardAuditsPage() { return <AuditRecords kind="card" />; }
@@ -154,6 +158,7 @@ function SettingsDialog({ data, close, saved }: { data: Row; close: () => void; 
   </GuardedDialog>;
 }
 export function AuditSettingsPage() {
+  const demo = useAuditDemo();
   const read = useAuditRead("/settings");
   const { token, target } = useAdmin();
   const [editing, setEditing] = useState(false);
@@ -164,7 +169,7 @@ export function AuditSettingsPage() {
   const [checkedAt, setCheckedAt] = useState("");
   const lock = useRef(false);
   async function run() {
-    if (!action || lock.current) return;
+    if (demo || !action || lock.current) return;
     lock.current = true; setBusy(true); setMessage("");
     try {
       if (unknown) {
@@ -189,8 +194,10 @@ export function AuditSettingsPage() {
   const configured = data?.credential_configured === true;
   const scheduler = health.scheduler_enabled === true;
   const syncStatus = !data ? "状态待读取" : !configured ? "等待配置凭据" : state.status === "running" ? "同步中" : state.status === "failed" ? "同步失败" : !data.enabled ? "自动同步已暂停" : state.last_success_at ? "等待下次调度" : "等待首次同步";
-  const canAct = configured && target.version === "v1";
+  const canAct = configured && target.version === "v1" && !demo;
+  if (demo) return <><AuditDataMode settings /><ListPanel label="演示接入状态"><Badge>演示数据无需接入</Badge></ListPanel></>;
   return <>
+    <AuditDataMode settings />
     <ListToolbar refresh={read.refresh} loading={read.loading}><span className="text-sm font-medium">阿里云 AI 安全护栏</span><Badge>只读结果同步</Badge></ListToolbar><ReadState read={read} />
     <div className="grid min-w-0 items-start gap-4 xl:grid-cols-3">
       <div className="grid min-w-0 gap-4 xl:col-span-2">
@@ -201,7 +208,7 @@ export function AuditSettingsPage() {
           <div className="flex flex-wrap items-center justify-end gap-3">{checkedAt && <span className="text-xs text-muted-foreground">{time(checkedAt)}</span>}<Button size="sm" variant="outline" disabled={!canAct} onClick={() => { setAction("connection-check"); setMessage(""); }}>验证连接</Button></div>
         </ListPanel>
         <ListPanel label="同步调度">
-          <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-semibold">同步调度</h2></div><Button size="sm" variant="outline" disabled={!data} onClick={() => setEditing(true)}>编辑同步设置</Button></div>
+          <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-semibold">同步调度</h2></div><Button size="sm" variant="outline" disabled={!data || demo} onClick={() => { if (!demo) setEditing(true); }}>编辑同步设置</Button></div>
           <div className="grid gap-3 sm:grid-cols-3"><div className="rounded-lg bg-muted/30 p-4"><p className="text-xs text-muted-foreground">自动同步</p><p className="mt-2 text-base font-semibold">{!data ? "—" : data.enabled ? "已启用" : "已暂停"}</p></div><div className="rounded-lg bg-muted/30 p-4"><p className="text-xs text-muted-foreground">追平后检查间隔</p><p className="mt-2 text-base font-semibold">{display(data?.interval_minutes)}<span className="ml-1 text-xs font-normal">分钟</span></p></div><div className="rounded-lg bg-muted/30 p-4"><p className="text-xs text-muted-foreground">历史起点 · 北京时间</p><p className="mt-2 break-words text-sm font-semibold">{data ? beijingInput(str(data.start_at)) : "—"}</p></div></div>
           <div className="border-t pt-3 text-xs text-muted-foreground">下次调度：{data?.enabled && configured && scheduler && health.next_run_at ? time(health.next_run_at) : "—"}</div>
         </ListPanel>
@@ -214,7 +221,7 @@ export function AuditSettingsPage() {
     </div>
     {message && !action && <p role="status" className="rounded-lg border bg-muted/20 px-4 py-3 text-sm">{message}</p>}
     <details className="rounded-xl border bg-card px-4 py-3 text-xs text-muted-foreground"><summary className="cursor-pointer">高级说明</summary><div className="mt-3 grid gap-2 leading-6"><p>仅读取云端已有检测结果，不重新送审卡片或历史对话。风险不代表实际拦截。</p><p>自动同步开启后逐页追赶，每次最多 100 条；追平后按设定间隔检查。暂停时手动操作只同步一批。</p><p>凭据由服务端管理，配置完成后需要单独验证连接。</p></div></details>
-    {editing && data && <SettingsDialog data={data} close={() => setEditing(false)} saved={() => { setEditing(false); read.refresh(); }} />}
-    {action && <GuardedDialog title={action === "sync" ? "同步历史检测结果" : "验证阿里云连接"} busy={busy || unknown} onClose={() => setAction(undefined)} footer={<Button disabled={busy} onClick={run}>{busy ? "处理中…" : unknown ? "核实同步状态" : "确认执行"}</Button>}><p className="text-sm leading-6">{unknown ? "请求结果待确认。请先核实服务端同步状态；系统不会自动重试。" : action === "sync" ? "从服务端保存的同步位置读取一批历史结果，不改变供应商规则，也不触发内容检测。" : "通过只读查询验证服务端凭据与访问权限，不发起内容检测。"}</p>{message && <p role="alert" className="text-sm text-destructive">{message}</p>}</GuardedDialog>}
+    {editing && data && !demo && <SettingsDialog data={data} close={() => setEditing(false)} saved={() => { setEditing(false); read.refresh(); }} />}
+    {action && !demo && <GuardedDialog title={action === "sync" ? "同步历史检测结果" : "验证阿里云连接"} busy={busy || unknown} onClose={() => setAction(undefined)} footer={<Button disabled={busy} onClick={run}>{busy ? "处理中…" : unknown ? "核实同步状态" : "确认执行"}</Button>}><p className="text-sm leading-6">{unknown ? "请求结果待确认。请先核实服务端同步状态；系统不会自动重试。" : action === "sync" ? "从服务端保存的同步位置读取一批历史结果，不改变供应商规则，也不触发内容检测。" : "通过只读查询验证服务端凭据与访问权限，不发起内容检测。"}</p>{message && <p role="alert" className="text-sm text-destructive">{message}</p>}</GuardedDialog>}
   </>;
 }
