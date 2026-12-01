@@ -32,7 +32,7 @@ import { ModelUsagePage } from "@/live/model-usage";
 import { SystemInfo } from "@/live/system-info";
 import { BusinessCommunication } from "@/live/business-communication";
 import { DataAccessPage } from "@/live/data-access";
-import { CardAuditsPage, ConversationAuditsPage, UserSafetyPage, AuditSettingsPage } from "@/live/security-audit";
+import { AuditDashboardPage, CardAuditsPage, ConversationAuditsPage, UserSafetyPage, AuditSettingsPage } from "@/live/security-audit";
 import { Analytics } from "@/live/dashboard";
 import { getModule, systemInfo } from "@/app/navigation";
 export type Search = {
@@ -143,6 +143,7 @@ function ModulePage() {
   if (id === "prompt-exports" || id === "prompt-sends") return <PromptRecordsPage key={id} kind={id === "prompt-exports" ? "export" : "send"} />;
   if (id === "service-connections") return <BusinessCommunication />;
   if (id === "data-access") return <DataAccessPage />;
+  if (id === "audit-dashboard") return <AuditDashboardPage />;
   if (id === "card-audits") return <CardAuditsPage />;
   if (id === "conversation-audits") return <ConversationAuditsPage />;
   if (id === "user-safety") return <UserSafetyPage />;

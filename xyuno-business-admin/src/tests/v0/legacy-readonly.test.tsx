@@ -37,6 +37,13 @@ test("v1 mounts the original page and never reads the old product", async () => 
   state.version = "v1"; await mount();
   expect(host.textContent).toBe("v1 原页面"); expect(state.request).not.toHaveBeenCalled();
 });
+test.each(["audit-dashboard", "card-audits", "conversation-audits", "user-safety", "audit-settings"])("v0 blocks the v1 security audit route %s without requesting data", async module => {
+  state.path = "/" + module;
+  await mount();
+  expect(host.textContent).toContain("无法访问");
+  expect(host.textContent).not.toContain("v1 原页面");
+  expect(state.request).not.toHaveBeenCalled();
+});
 test("v0 creator and work-order routes reuse the scoped workflow UI while restricted identities remain blocked", async () => {
   for (const path of ["/work-orders", "/creators"]) { state.path = path; await mount(); expect(host.textContent).toContain(path === "/creators" ? "共享工单 creator" : "共享工单 "); expect(host.textContent).not.toContain("v1 原页面"); }
   state.path = "/workflows"; await mount(); expect(host.textContent).toContain("共享流程");

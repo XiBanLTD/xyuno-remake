@@ -26,6 +26,7 @@ export const modules = [
   { id: "announcements", title: "公告管理", group: "内容管理", icon: "megaphone" },
   { id: "creators", title: "创作者", group: "内容管理", icon: "fountain-pen" },
   { id: "data-statistics", title: "用户数据统计", group: "内容管理", icon: "file-chart" },
+  { id: "audit-dashboard", title: "审计总览", group: "安全审计", icon: "layout-dashboard" },
   { id: "card-audits", title: "卡片审计", group: "安全审计", icon: "file-check" },
   { id: "conversation-audits", title: "用户对话审计", group: "安全审计", icon: "message-search" },
   { id: "user-safety", title: "用户安全分析", group: "安全审计", icon: "user-shield" },

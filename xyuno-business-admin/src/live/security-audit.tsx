@@ -10,6 +10,96 @@ function SettingsLink() {
   </Button>;
 }
 
+export function AuditDashboardPage() {
+  return <>
+    <ListPanel label="审计数据状态">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3"><h2 className="font-semibold">审计数据状态</h2><Badge>尚未接入</Badge></div>
+        <SettingsLink />
+      </div>
+      <p className="text-sm leading-6 text-muted-foreground">本系统尚未接入检测渠道与审计结果，暂时无法统计审核量、风险和待处理事项。「—」表示暂无数据，不代表零风险或内容已通过审核。</p>
+    </ListPanel>
+    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {[
+        { label: "检测请求总量", value: "—", description: "最近30天 · 尚无检测统计" },
+        { label: "检出风险", value: "—", description: "最近30天 · 不等同于已拦截" },
+        { label: "待处理事项", value: "—", description: "尚未建立审计待处理队列" },
+        { label: "检测服务", value: "未接入", description: "阿里云内容安全 · 待接入" },
+      ].map(metric => <ListPanel key={metric.label} label={metric.label}>
+        <h2 className="text-sm font-medium text-muted-foreground">{metric.label}</h2>
+        <p className="text-2xl font-semibold tracking-tight">{metric.value}{metric.value === "—" && <span className="sr-only">暂无数据</span>}</p>
+        <p className="text-xs leading-5 text-muted-foreground">{metric.description}</p>
+      </ListPanel>)}
+    </div>
+    <ListPanel label="审计覆盖范围">
+      <h2 className="font-semibold">审计覆盖范围</h2>
+      <div className="grid gap-4 md:grid-cols-2">
+        {[
+          { module: "card-audits", title: "卡片审计", description: "查看卡片内容的检测结论、风险标签与审计记录。" },
+          { module: "conversation-audits", title: "用户对话审计", description: "覆盖用户输入（Prompt）与模型输出，按用户、会话与消息追溯。" },
+        ].map(item => <div key={item.module} className="flex min-w-0 flex-col gap-3 rounded-lg border p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-medium">{item.title}</h3><Badge>尚未接入</Badge></div>
+          <p className="text-sm leading-6 text-muted-foreground">{item.description}</p>
+          <dl className="grid grid-cols-2 gap-3 text-sm">
+            <div><dt className="text-muted-foreground">覆盖率</dt><dd className="mt-1">—<span className="sr-only">暂无数据</span></dd></div>
+            <div><dt className="text-muted-foreground">最近检测</dt><dd className="mt-1">—<span className="sr-only">暂无数据</span></dd></div>
+          </dl>
+          <Button variant="outline" size="sm" className="mt-auto self-start" asChild>
+            <Link to="/$module" params={{ module: item.module }} search={{}}>查看{item.title}</Link>
+          </Button>
+        </div>)}
+      </div>
+      <p className="text-xs leading-5 text-muted-foreground">灵芯（lingxin）、千问等模型渠道的调用不代表已受到审计防护。卡片、用户输入与模型输出的实际检测范围，需在接入阿里云审计结果后核实。</p>
+    </ListPanel>
+    <ListPanel label="防护维度">
+      <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold">防护维度</h2><span className="text-xs text-muted-foreground">最近30天 · 等待检测数据</span></div>
+      <div className="overflow-x-auto rounded-lg border">
+        <Table aria-label="防护维度覆盖状态">
+          <TableHeader className="bg-muted/65"><TableRow>
+            <TableHead>检测维度</TableHead><TableHead>本系统状态</TableHead><TableHead className="text-right">请求数</TableHead><TableHead className="text-right">检出风险</TableHead>
+          </TableRow></TableHeader>
+          <TableBody>{["内容合规", "敏感数据", "提示词攻击", "恶意 URL", "模型幻觉"].map(dimension => <TableRow key={dimension}>
+            <TableCell className="whitespace-nowrap font-medium">{dimension}</TableCell><TableCell><Badge>尚未接入</Badge></TableCell><TableCell className="text-right">—</TableCell><TableCell className="text-right">—</TableCell>
+          </TableRow>)}</TableBody>
+        </Table>
+      </div>
+      <p className="text-xs leading-5 text-muted-foreground">以上为待接入的防护范围。恶意 URL、模型幻觉为公测能力；模型幻觉检测还需提供参考内容。实际启用范围须在接入后确认。</p>
+    </ListPanel>
+    <div className="grid gap-4 lg:grid-cols-2">
+      <ListPanel label="请求与风险趋势">
+        <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold">请求与风险趋势</h2><span className="text-xs text-muted-foreground">最近30天</span></div>
+        <div role="status" className="flex min-h-40 flex-col justify-center gap-2 rounded-lg bg-muted/30 p-5 text-center">
+          <p className="text-sm font-medium">暂无可展示的趋势</p>
+          <p className="text-sm leading-6 text-muted-foreground">检测结果与时间记录接入后，才能对比请求总量与检出风险的变化。</p>
+        </div>
+      </ListPanel>
+      <ListPanel label="风险标签排行">
+        <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-semibold">风险标签 TOP 5</h2>
+          <Button variant="outline" size="sm" asChild><Link to="/$module" params={{ module: "user-safety" }} search={{}}>查看用户安全分析</Link></Button>
+        </div>
+        <div role="status" className="flex min-h-40 flex-col justify-center gap-2 rounded-lg bg-muted/30 p-5 text-center">
+          <p className="text-sm font-medium">暂无风险标签排行</p>
+          <p className="text-sm leading-6 text-muted-foreground">等待最近30天的真实风险标签与命中次数，当前无法识别主要风险或待关注用户。</p>
+        </div>
+      </ListPanel>
+    </div>
+    <ListPanel label="服务容量与数据同步">
+      <h2 className="font-semibold">服务容量与数据同步</h2>
+      <dl className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {[
+          ["QPS 使用 / 容量", "— / —", "近24小时 · 容量数据尚未接入"],
+          ["历史结果同步", "待接入", "尚未同步历史检测结果"],
+          ["最近同步时间", "—", "尚未同步"],
+          ["审计追溯", "待接入", "暂无法按卡片、消息与用户追溯"],
+        ].map(([label, value, description]) => <div key={label} className="grid content-start gap-2 rounded-lg border p-4">
+          <dt className="text-sm text-muted-foreground">{label}</dt><dd className="font-medium">{value}</dd><dd className="text-xs leading-5 text-muted-foreground">{description}</dd>
+        </div>)}
+      </dl>
+      <p className="text-xs leading-5 text-muted-foreground">统计范围尚待接入后核实。阿里云检测统计仅计成功检测请求，不等同于全部业务调用；检出风险不代表已完成拦截或人工处置。</p>
+    </ListPanel>
+  </>;
+}
+
 function AuditRecords({ kind, icon, description, columns }: {
   kind: string; icon: string; description: string; columns: string[];
 }) {
