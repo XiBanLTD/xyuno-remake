@@ -161,6 +161,6 @@ v1 Compose 将 `WEBAPP2_UPSTREAM` 指向宿主机 `18081`，SK 身份查询仍�
 | 同步、草稿与操作核实 | 配置上游和持久状态；当前 AuditPage 提供详情查看，未知创建的核实动作仍需接回前端。审计展示 ID 为 `operation:<id>`，核实接口按原始 `operation_id` 查 journal，接线时需传正确编号 | [控制面](../xyuno-backend/services/service-admin-server/src/runtime/control-plane.ts) · [审计页面](../xyuno-service-admin/src/features/audit-page.tsx) · [审计 ID](../xyuno-backend/services/service-admin-server/src/data/audit-range-repository.ts) · [操作查询](../xyuno-backend/services/service-admin-server/src/business/synchronization/operations.ts) |
 | 音色管理 | 接通已有动作，补齐状态 SQLite、上游、ffprobe/ffmpeg、克隆开关与共享 SN 锁；OSS 按文件上传链路配置 | [音色装配](../xyuno-backend/services/service-admin-server/src/runtime/business-voices.ts) · [控制面](../xyuno-backend/services/service-admin-server/src/runtime/control-plane.ts) |
 | 审计、数据库、压测与指南 | 工作台读取已有压测报告；指南 HTML 可独立接入。审计与数据库检查需完整表结构及 PostgreSQL、SQLite 双库 | [检查服务](../xyuno-backend/services/service-admin-server/src/business/inspection.ts) · [指南](../xyuno-backend/services/service-admin-server/src/infrastructure/legacy-guide.ts) |
-| 供应商与模型 | 配置 technical 连接 Client 权威库、同一 service token 及超级管理员认证，复用现有查询、创建、修改接口；按已有联调用例验证管理会话贯通 | [启动联调用例](../scripts/start-business.integration.mjs) · [technical 装配](../xyuno-backend/services/service-admin-server/src/runtime/server.ts) |
+| 供应商与模型 | 配置 technical 连接 Client 权威库、同一 service token 及超级管理员认证，复用现有查询、创建、修改接口；按已有联调用例验证管理会话贯通 | [启动联调用例](../scripts/tests/start-business.integration.mjs) · [technical 装配](../xyuno-backend/services/service-admin-server/src/runtime/server.ts) |
 
 本节记录待实施范围，修复完成状态以各组实际读写、重启恢复及权限验证结果更新。

@@ -27,7 +27,44 @@
 - **开发后端或核对迁移范围**：阅读[后端说明](xyuno-backend/README.md)及[三服务运行与验收入口](xyuno-backend/docs/records/server-split/ENTRIES.md)。
 - **了解服务管理端规划**：查看[服务管理端计划](xyuno-service-admin/PLAN.md)，并结合 [Python 管理后端重写进度](#python-管理后端重写进度)区分前端规划和后端已实现接口。
 
+- **查找启动、测试和部署脚本**：查看[工作区脚本索引](scripts/README.md)，按用途选择入口；本地开发数据与服务器部署文件分别存放。
+
 各应用依赖与命令以对应目录的 `package.json`、锁文件和 README 为准。
+
+## 工作区脚本
+
+根 `scripts/` 保留常用启动入口；辅助实现、开发配置与数据、测试、部署文件已按用途分类。命令从本仓库根目录执行，完整说明见 [scripts/README.md](scripts/README.md)。
+
+| 位置 | 用途 |
+| --- | --- |
+| `scripts/start-business.sh` | 按显式开发配置启动 Business、Client、worker 和运营前端 |
+| `scripts/run-business-admin.sh` | 使用已有 `.runtime/dev-admin` 隔离环境，以 `dev`、`run` 或 `stop` 管理本地服务 |
+| `scripts/start-v1-client.sh` | 启动 v1 用户端，默认访问 `http://127.0.0.1:5188/webapp2/` |
+| `scripts/watch-local-service.mjs` | Node watch/Bun 稳定运行入口，供本地启动器使用 |
+| `scripts/lib/` | supervisor 与日志辅助实现 |
+| `scripts/local/` | 开发环境示例、本地看板演示数据及独立 SQL 片段 |
+| `scripts/tests/` | 启动集成与日志辅助程序测试 |
+| [scripts/deploy/business-admin-server/](scripts/deploy/business-admin-server/README.md) | Linux 部署与预部署脚本、环境及 Nginx 示例、部署说明 |
+
+显式配置启动先复制示例，按[业务系统启动说明](docs/BUSINESS_STARTUP.md)填写开发数据库及密钥路径，再检查配置：
+
+```sh
+cp scripts/local/business.env.example .env.business.local
+./scripts/start-business.sh --check
+# 首次迁移并启动指定开发数据库
+./scripts/start-business.sh --migrate
+```
+
+已有隔离本地环境可使用 `./scripts/run-business-admin.sh dev` 开启热更新，或使用 `run` 构建并预览；`stop` 只停止该启动器管理的进程。两个 Business 启动器使用不同配置，按现有环境选择。用户端另开终端执行 `./scripts/start-v1-client.sh`。
+
+不依赖数据库的日志测试与部署用法检查：
+
+```sh
+node --test scripts/tests/local-service-output.test.mjs
+bash scripts/deploy/business-admin-server/deploy-business-admin-server.sh --help
+```
+
+完整启动集成测试的依赖与命令见[脚本索引](scripts/README.md#本地数据与检查)。看板 seed 会写入隔离演示租户，仅在明确需要本地演示数据时手动执行；部署按目标环境说明单独执行。
 
 ## 当前工作与验证入口
 

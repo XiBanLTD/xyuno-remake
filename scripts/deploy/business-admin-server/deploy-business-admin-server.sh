@@ -139,7 +139,7 @@ read -r expected _ < "$archive.sha256"
 [[ "$expected" =~ ^[a-fA-F0-9]{64}$ ]] || fail '无效 SHA256 文件。'
 actual="$(sha256sum "$archive")"; actual="${actual%% *}"
 [[ "$actual" == "$expected" ]] || fail '发布包 SHA256 不匹配。'
-# Only consume archives produced by scripts/package-server.ts, never arbitrary tar files.
+# Only consume archives produced by xyuno-backend/scripts/package-server.ts, never arbitrary tar files.
 tar -tzf "$archive" | while IFS= read -r entry; do
   [[ "$entry" == business-admin-server || "$entry" == business-admin-server/* ]] || exit 1
   [[ "/$entry/" != *'/../'* ]] || exit 1

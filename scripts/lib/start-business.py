@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Development supervisor. Own process groups only; never reads old project config."""
 import argparse, os, pathlib, secrets, shutil, signal, socket, subprocess, sys, tempfile, time, urllib.request
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+ROOT = pathlib.Path(__file__).resolve().parents[2]
 BACKEND = ROOT / 'xyuno-backend'
 API = BACKEND / 'services/xinyuzhou-api'
 UI = ROOT / 'xyuno-business-admin'

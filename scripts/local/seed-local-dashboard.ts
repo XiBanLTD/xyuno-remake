@@ -1,12 +1,12 @@
-/** Local analytics fixtures only. Run with: bun scripts/seed-local-dashboard.ts */
+/** Local analytics fixtures only. Run with: bun scripts/local/seed-local-dashboard.ts */
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
-import { Database } from '../xyuno-backend/services/xinyuzhou-api/src/data/database.ts';
-import { refreshDueDashboards } from '../xyuno-backend/services/xinyuzhou-api/src/runtime/dashboard-refresh.ts';
+import { Database } from '../../xyuno-backend/services/xinyuzhou-api/src/data/database.ts';
+import { refreshDueDashboards } from '../../xyuno-backend/services/xinyuzhou-api/src/runtime/dashboard-refresh.ts';
 
-const root = fileURLToPath(new URL('..', import.meta.url));
+const root = fileURLToPath(new URL('../..', import.meta.url));
 const runtime = resolve(root, '.runtime/business-admin-local');
 assert(existsSync(resolve(runtime, 'history-preview.enabled')), 'Local history preview must be enabled');
 const host = readFileSync(resolve(root, '.runtime/dev-admin/socket-path'), 'utf8').trim();

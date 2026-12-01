@@ -4,10 +4,10 @@
 
 ## 仅准备测试服务器依赖（手动执行）
 
-[`predeploy-business-admin-server.sh`](./predeploy-business-admin-server.sh) 用于 Ubuntu 24.04 x86_64、systemd 环境的独立内网测试。手动将该脚本和 [`business-admin-server.nginx.conf.example`](./business-admin-server.nginx.conf.example) 复制到目标服务器的同一目录；若在服务器保留 `scripts/` 目录结构，在其父目录执行：
+[`predeploy-business-admin-server.sh`](./predeploy-business-admin-server.sh) 用于 Ubuntu 24.04 x86_64、systemd 环境的独立内网测试。手动将该脚本和 [`business-admin-server.nginx.conf.example`](./business-admin-server.nginx.conf.example) 复制到目标服务器的同一目录；若在服务器保留仓库目录结构，在仓库根目录执行：
 
 ```sh
-sudo bash scripts/predeploy-business-admin-server.sh \
+sudo bash scripts/deploy/business-admin-server/predeploy-business-admin-server.sh \
   --public-ip 10.1.20.50 --disable-ubuntu-default-site
 ```
 
@@ -35,7 +35,7 @@ sudo bash scripts/predeploy-business-admin-server.sh \
 
 ```sh
 bun run xyuno-backend/scripts/package-server.ts business-admin-server /tmp/xyuno-business-release
-bash scripts/deploy-business-admin-server.sh --help
+bash scripts/deploy/business-admin-server/deploy-business-admin-server.sh --help
 ```
 
 将生成的 `business-admin-server.tgz`、`business-admin-server.tgz.sha256` 和部署脚本复制到目标服务器。使用 Nginx 时同时复制并修改 [`business-admin-server.nginx.conf.example`](./business-admin-server.nginx.conf.example)。发布包包含源码、锁文件、必要 SQL 和本地 vendor 依赖，不包含凭据、数据库及 node_modules。只接收自己通过现有打包器生成的可信发布包；SHA256 校验用于传输完整性，不代表发布者身份验证。依赖在目标 OS/CPU/libc 安装，不复制开发机的原生模块。
@@ -142,7 +142,7 @@ sudo bash ./deploy-business-admin-server.sh deploy \
   --init-admin your_admin_username
 ```
 
-用户名须为 3–64 位小写 ASCII 字母、数字、点、下划线或短横线。配置 JSON 结构沿用 [管理认证启动说明](../docs/ADMIN_AUTH_STARTUP.md)，`postgres` 指向已有平台库，`rootToken` 是原管理口令；配置文件仅 root/专用服务用户可读，不将凭据放入命令行或提交仓库。
+用户名须为 3–64 位小写 ASCII 字母、数字、点、下划线或短横线。配置 JSON 结构沿用 [管理认证启动说明](../../../docs/ADMIN_AUTH_STARTUP.md)，`postgres` 指向已有平台库，`rootToken` 是原管理口令；配置文件仅 root/专用服务用户可读，不将凭据放入命令行或提交仓库。
 
 流程在 Business 和指定认证进程完全停止后复用 `admin-auth migrate`，追加已有认证表，再读取原 root。未绑定时调用既有业务 `initializeRoot`（现有 `admin-auth init-root` CLI）；已绑定同名且启用时视为已完成，不重设密码、不新增初始化审计。root 不存在、已停用、角色不符或用户名不同都会失败，不覆盖已有账号。认证失败会保留可能已成功的 Business schema 迁移，需要核实两库状态后继续。任何外部平台写进程也须事先停用。
 
@@ -153,7 +153,7 @@ sudo bash ./deploy-business-admin-server.sh deploy \
 目标主机和用户名由调用者提供，不在脚本预设；使用 SSH 自身的密码交互或已配置密钥，不把密码放入参数、环境文件或仓库。先在目标准备上述私有配置和依赖，再上传受信任的包与脚本：
 
 ```sh
-scp scripts/deploy-business-admin-server.sh scripts/business-admin-server.nginx.conf.example \
+scp scripts/deploy/business-admin-server/deploy-business-admin-server.sh scripts/deploy/business-admin-server/business-admin-server.nginx.conf.example \
   /tmp/xyuno-business-release/business-admin-server.tgz \
   /tmp/xyuno-business-release/business-admin-server.tgz.sha256 \
   your_user@your_internal_server:/srv/releases/

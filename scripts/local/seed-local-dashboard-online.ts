@@ -1,5 +1,5 @@
 /** Synthetic online chart samples for the isolated local analytics tenant only.
- * Run: bun scripts/seed-local-dashboard-online.ts
+ * Run: bun scripts/local/seed-local-dashboard-online.ts
  * Open: http://127.0.0.1:5175/dashboard?view=overview&range=30d&tenant_id=local-analytics-fixture
  * These are demonstration readings, never real online presence or global totals.
  */
@@ -7,9 +7,9 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Database } from '../xyuno-backend/services/xinyuzhou-api/src/data/database.ts';
+import { Database } from '../../xyuno-backend/services/xinyuzhou-api/src/data/database.ts';
 
-const root = fileURLToPath(new URL('..', import.meta.url));
+const root = fileURLToPath(new URL('../..', import.meta.url));
 assert(existsSync(resolve(root, '.runtime/business-admin-local/history-preview.enabled')), 'Local history preview must be enabled');
 const host = readFileSync(resolve(root, '.runtime/dev-admin/socket-path'), 'utf8').trim();
 assert.match(host, /^\/private\/tmp\/xyuno-admin-pg-[a-zA-Z0-9]+$/);
@@ -20,7 +20,7 @@ try {
     assert.equal(state.name, 'xyuno_client_admin_history_20261117');
     assert.equal(realpathSync(state.directory), realpathSync(resolve(root, '.runtime/dev-admin/pgdata')));
     assert(Number((await db.query('SELECT count(*) AS n FROM accounts WHERE tenant_id=$1', [tenant])).rows[0].n) > 0,
-        'Seed the local analytics accounts first with scripts/seed-local-dashboard.ts');
+        'Seed the local analytics accounts first with scripts/local/seed-local-dashboard.ts');
     await db.transaction(async tx => {
         // Hourly timestamps make 24h and multi-day charts useful; daily and weekly
         // waves put the peak before the last reading and cover the previous 30d.

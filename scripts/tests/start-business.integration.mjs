@@ -6,7 +6,7 @@ import { tmpdir, userInfo } from "node:os";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import net from "node:net";
-import { temporaryPostgres } from "../xyuno-backend/services/xinyuzhou-api/dist/tests/helpers/postgres.mjs";
+import { temporaryPostgres } from "../../xyuno-backend/services/xinyuzhou-api/dist/tests/helpers/postgres.mjs";
 const freePort = () =>
   new Promise((resolve) => {
     const s = net.createServer();
@@ -67,7 +67,7 @@ test("one command migrates isolated development DB, starts four processes, check
     { mode: 0o600 },
   );
   child = spawn("bash", ["scripts/start-business.sh", config, "--migrate"], {
-    cwd: new URL("..", import.meta.url),
+    cwd: new URL("../..", import.meta.url),
     env: { ...process.env, XINYUZHOU_LEGACY_DATABASE: "" },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -119,7 +119,7 @@ test("one command migrates isolated development DB, starts four processes, check
     INSERT INTO platform.accounts(id,name,role) VALUES('root','Root','superadmin');
   `], {stdio:"pipe"});
   const managementOptions = {
-    cwd: new URL("../xyuno-backend/services/service-admin-server/", import.meta.url),
+    cwd: new URL("../../xyuno-backend/services/service-admin-server/", import.meta.url),
     env: {...process.env, SERVICE_ADMIN_CONFIG:cfgPath, SERVICE_ADMIN_READONLY_SLICE:"1", PORT:String(managementPort)},
   };
   execFileSync("bun", ["run", "admin-auth", "migrate"], {...managementOptions, stdio:"pipe"});
@@ -145,7 +145,7 @@ test("one command migrates isolated development DB, starts four processes, check
   const duplicate = spawn(
     "bash",
     ["scripts/start-business.sh", config, "--check"],
-    { cwd: new URL("..", import.meta.url), stdio: "ignore" },
+    { cwd: new URL("../..", import.meta.url), stdio: "ignore" },
   );
   assert.equal(
     await new Promise((resolve) => duplicate.once("exit", resolve)),

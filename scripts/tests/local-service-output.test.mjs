@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
 
-const runner = new URL('./local-service-output.mjs', import.meta.url);
+const runner = new URL('../lib/local-service-output.mjs', import.meta.url);
 test('streams both outputs, redacts credentials in terminal and file, preserves exit status', { timeout: 10000 }, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'xyuno-log-test-'));
   try {

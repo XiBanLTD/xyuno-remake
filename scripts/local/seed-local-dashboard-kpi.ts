@@ -1,14 +1,14 @@
 /** Seven-day business facts for the isolated local analytics tenant.
- * Run after seed-local-dashboard.ts: bun scripts/seed-local-dashboard-kpi.ts
+ * Run after seed-local-dashboard.ts: bun scripts/local/seed-local-dashboard-kpi.ts
  * Reuses demo accounts/publications, never changes existing day facts or messages.
  */
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Database } from '../xyuno-backend/services/xinyuzhou-api/src/data/database.ts';
+import { Database } from '../../xyuno-backend/services/xinyuzhou-api/src/data/database.ts';
 
-const root = fileURLToPath(new URL('..', import.meta.url));
+const root = fileURLToPath(new URL('../..', import.meta.url));
 assert(existsSync(resolve(root, '.runtime/business-admin-local/history-preview.enabled')), 'Local history preview must be enabled');
 const host = readFileSync(resolve(root, '.runtime/dev-admin/socket-path'), 'utf8').trim();
 assert.match(host, /^\/private\/tmp\/xyuno-admin-pg-[a-zA-Z0-9]+$/);

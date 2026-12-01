@@ -8,7 +8,7 @@
 
 ```sh
 cd /Users/markqin/xb-project/xyuno-remake
-cp scripts/business.env.example .env.business.local
+cp scripts/local/business.env.example .env.business.local
 chmod 600 .env.business.local
 ```
 
@@ -69,7 +69,7 @@ Ctrl-C 或 SIGTERM 只停止该次启动的进程组。一个子服务退出会�
 先在 `xyuno-backend/services/xinyuzhou-api` 执行 `npm run build`，回到工作区根目录：
 
 ```sh
-XINYUZHOU_TEST_PG_BIN=/opt/homebrew/opt/postgresql/bin node --test scripts/start-business.integration.mjs
+XINYUZHOU_TEST_PG_BIN=/opt/homebrew/opt/postgresql/bin node --test scripts/tests/start-business.integration.mjs
 ```
 
 测试在独立临时库中启动四个业务进程及认证服务，验证真实会话通过运营概览、控制能力、模型与供应商接口，再检查退出后的拒绝、重复端口拒绝和 SIGTERM 清理。如果本机新建 PostgreSQL 实例受共享内存限制，设置 `XYUNO_TEST_LOCAL_PG=1` 可在本机 Unix socket 的现有 PostgreSQL 中创建三个随机测试库并于结束时清理。

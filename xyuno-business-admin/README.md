@@ -51,7 +51,7 @@ client-server 沿用现有用户认证与账号访问校验，从当前账号取
 
 ## 一键启动
 
-在工作区根目录首次复制 `scripts/business.env.example` 为 `.env.business.local`，填写独立开发数据库连接和现有开发服务密钥文件路径，然后运行：
+在工作区根目录首次复制 `scripts/local/business.env.example` 为 `.env.business.local`，填写独立开发数据库连接和现有开发服务密钥文件路径，然后运行：
 
 ```sh
 cd /Users/markqin/xb-project/xyuno-remake

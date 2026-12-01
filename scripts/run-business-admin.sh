@@ -131,13 +131,13 @@ done
 [[ -s "$run/peer.token" ]] || openssl rand -hex 32 > "$run/peer.token"
 base=(env -i PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}")
 if [[ -f "$run/history-preview.enabled" ]]; then
-  "${base[@]}" BUSINESS_ADMIN_DATABASE_URL="postgresql://postgres@localhost/xyuno_business_admin_local?host=$socket_dir" node "$root/scripts/local-service-output.mjs" case-migration "$run/case-migration.log" bun "$services/xinyuzhou-api/src/runtime/business-case-migration.ts" || { echo "本地案卷库迁移失败：$run/case-migration.log" >&2; exit 1; }
+  "${base[@]}" BUSINESS_ADMIN_DATABASE_URL="postgresql://postgres@localhost/xyuno_business_admin_local?host=$socket_dir" node "$root/scripts/lib/local-service-output.mjs" case-migration "$run/case-migration.log" bun "$services/xinyuzhou-api/src/runtime/business-case-migration.ts" || { echo "本地案卷库迁移失败：$run/case-migration.log" >&2; exit 1; }
 fi
 start() {
   local name="$1"; shift
   local options=()
   while (( $# )) && [[ "$1" == *=* ]]; do options+=("$1"); shift; done
-  "${base[@]}" ${options[@]+"${options[@]}"} node "$root/scripts/local-service-output.mjs" "$name" "$run/$name.log" "$@" &
+  "${base[@]}" ${options[@]+"${options[@]}"} node "$root/scripts/lib/local-service-output.mjs" "$name" "$run/$name.log" "$@" &
   pids+=("$!")
 }
 # Keep SMS credentials scoped to the authentication process, never browser or business services.
@@ -173,7 +173,7 @@ if [[ -n "${WEBAPP2_PUBLIC_ORIGIN:-}" || -z "${WEBAPP2_EMAIL_AUTH_CONFIG_FILE:-}
   origin_options+=("WEBAPP2_PUBLIC_ORIGIN=${WEBAPP2_PUBLIC_ORIGIN:-http://127.0.0.1:5188}")
 fi
 client_url="postgresql://postgres@localhost/$client_db?host=$socket_dir"
-"${base[@]}" ${email_options[@]+"${email_options[@]}"} WEBAPP2_DATABASE_URL="$client_url" WEBAPP2_SERVICE_TOKEN_FILE="$dev/service.token" XINYUZHOU_LEGACY_MODE=none node "$root/scripts/local-service-output.mjs" migration "$run/migration.log" bun "$services/xinyuzhou-api/src/runtime/migration-main.ts" || { echo "本地开发库初始化失败：$run/migration.log" >&2; exit 1; }
+"${base[@]}" ${email_options[@]+"${email_options[@]}"} WEBAPP2_DATABASE_URL="$client_url" WEBAPP2_SERVICE_TOKEN_FILE="$dev/service.token" XINYUZHOU_LEGACY_MODE=none node "$root/scripts/lib/local-service-output.mjs" migration "$run/migration.log" bun "$services/xinyuzhou-api/src/runtime/migration-main.ts" || { echo "本地开发库初始化失败：$run/migration.log" >&2; exit 1; }
 start dashboard-refresh CLIENT_DATABASE_URL="$client_url" "${backend[@]}" "$services/xinyuzhou-api/src/runtime/dashboard-preview-main.ts"
 if (( ${#case_client[@]} )); then
   start client-ingest ${case_client[@]+"${case_client[@]}"} CLIENT_WORKER_MODE=ingest-only CLIENT_DATABASE_URL="$client_url" WEBAPP2_SERVICE_TOKEN_FILE="$dev/service.token" XINYUZHOU_LEGACY_MODE=none "${backend[@]}" "$services/xinyuzhou-api/src/runtime/worker-main.ts"
@@ -190,7 +190,7 @@ cd "$root/xyuno-business-admin"
 vite=(node node_modules/vite/bin/vite.js)
 if [[ "$mode" == run ]]; then
   dist="$run/frontend-dist"
-  "${base[@]}" node "$root/scripts/local-service-output.mjs" frontend-build "$run/frontend-build.log" "${vite[@]}" build --outDir "$dist" --emptyOutDir || {
+  "${base[@]}" node "$root/scripts/lib/local-service-output.mjs" frontend-build "$run/frontend-build.log" "${vite[@]}" build --outDir "$dist" --emptyOutDir || {
     echo "前端构建失败：$run/frontend-build.log" >&2; exit 1
   }
   vite+=(preview --outDir "$dist")

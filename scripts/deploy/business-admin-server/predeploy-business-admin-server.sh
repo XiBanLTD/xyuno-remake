@@ -142,4 +142,4 @@ fi
 openssl x509 -in "$cert" -noout -checkip "$public_ip" >/dev/null || fail '已有证书 IP 不匹配。'
 [[ "$(openssl pkey -in "$key" -pubout 2>/dev/null | sha256sum)" == "$(openssl x509 -in "$cert" -pubkey -noout | sha256sum)" ]] || fail '已有证书与私钥不匹配。'
 runuser -u xyuno -- /usr/local/bin/bun --version
-printf '基础设施已准备。凭据仅保存在 /etc/xyuno 私有文件；未输出。\n两个库为空或保留已有内容，未创建 platform schema/root、未启动认证/Business/Client。\n站点候选：/srv/releases/business-admin-site.conf（尚未启用）。发布后入口：https://%s:8443\n自签证书需要浏览器手动信任。继续步骤见 DEPLOY_BUSINESS_ADMIN_SERVER.md。\n' "$public_ip"
+printf '基础设施已准备。凭据仅保存在 /etc/xyuno 私有文件；未输出。\n两个库为空或保留已有内容，未创建 platform schema/root、未启动认证/Business/Client。\n站点候选：/srv/releases/business-admin-site.conf（尚未启用）。发布后入口：https://%s:8443\n自签证书需要浏览器手动信任。继续步骤见同目录 README.md。\n' "$public_ip"
