@@ -1,3 +1,5 @@
+import type {AuditDimensionId} from '../../shared/security-audit-results.js';
+export type AuditDimension='all'|AuditDimensionId;
 export interface AuditState {
  revision:number; enabled:boolean; start_at:string; interval_minutes:number; watermark:string|null;
  window_start:string|null; window_end:string|null; window_target_end:string|null; next_page:number; status:string; last_error:string|null; last_success_at:string|null; next_run_at:string;
@@ -20,7 +22,7 @@ export interface AuditStore {
  fail(lease:AuditLease,code:string):Promise<void>;
  list(scope:AuditScope,filter:AuditFilter):Promise<{items:AuditRecord[];total:number;page:number;page_size:number}>;
  detail(scope:AuditScope,id:string):Promise<AuditRecord|undefined>;
- dashboard(scope:AuditScope,period:AuditPeriod):Promise<AuditDashboard>;
+ dashboard(scope:AuditScope,period:AuditPeriod,dimension?:AuditDimension):Promise<AuditDashboard>;
  users(scope:AuditScope):Promise<{items:{account_id:string;tenant_id:string;record_count:number;risk_count:number}[];total:number}>;
 }
 export interface ScanPage {items:Record<string,unknown>[];total:number;query_request_id:string|null}

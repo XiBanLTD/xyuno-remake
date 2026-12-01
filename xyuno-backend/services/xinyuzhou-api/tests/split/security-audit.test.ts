@@ -100,5 +100,40 @@ test('audit evidence reads real lowerCamel legacy and MultiModal fields without 
  assert.deepEqual(legacy.labels,['Indirect Prompt Injection']);assert.equal(legacy.dimensions.has('modelHallucination'),false);assert.equal(legacy.dimensions.has('maliciousUrl'),false);
  const multi=auditResultEvidence({labels:null,risk_level:'high',raw:{},scan_result:JSON.stringify({code:200,data:{detail:[{type:'contentModeration',level:'none',result:[]},{type:'promptAttack',level:'high',result:[{label:'jailbreak',level:'high'}]},{type:'modelHallucination',level:'none',result:[]}]}})});
  assert.deepEqual([...multi.dimensions],[['contentModeration',false],['promptAttack',true],['modelHallucination',false]]);assert.deepEqual(multi.labels,['jailbreak']);
+ const comma=auditResultEvidence({labels:null,risk_level:'high',raw:{},scan_result:JSON.stringify({data:{detail:[{type:'promptAttack',level:'high',result:[{label:'Attack, one label',level:'high'}]}]}})});assert.deepEqual([...comma.dimension_labels.get('promptAttack')!],['Attack, one label']);
  const overall=auditResultEvidence({labels:null,risk_level:'high',raw:{RiskLevel:'high',Result:[]},scan_result:null});assert.equal(overall.dimensions.size,0,'overall history risk alone is not a dimension denominator');
+});
+
+test('dashboard dimension selection attributes counts, risks and labels to the selected dimension without multiplying requests',async t=>{
+ const {auditDashboardPeriod}=await import('../../src/business/security-audit/service.js');
+ const period=auditDashboardPeriod(),from=Date.parse(period.start_at),at=(day:number)=>new Date(from+day*86400000+3600000).toISOString();
+ const pg=await localCaseDatabase(),db=new Database(pg.config,'public');t.after(async()=>{await db.close();await pg.close();});await migrateCaseSchema(db);const store=new PgAuditStore(db);
+ const result=(id:string,day:number,details:unknown[])=>normalizeAuditRecord({...raw,RequestId:id,RequestTime:at(day),Labels:'global-only',ScanResult:JSON.stringify({data:{detail:details}})});
+ const content=(level:string,label='content-hit')=>({type:'contentModeration',level,result:[{label,level}]});
+ const attack=(level:string,label='attack-hit')=>({type:'promptAttack',level,result:[{label,level}]});
+ const fixtures=[
+  result('filter-attack-only',0,[content('none'),attack('high')]),
+  result('filter-content-only',1,[content('high'),attack('none')]),
+  result('filter-both',2,[content('high'),attack('high')]),
+  result('filter-unattributed',3,[]),
+  result('filter-unknown-level',4,[{type:'contentModeration',result:[]}]),
+  result('filter-other-tenant',5,[content('high','other-tenant-label')]),
+ ];
+ for(const record of fixtures)Object.assign(record,{account_id:'account-a',tenant_id:'tenant-a'});
+ Object.assign(fixtures[5],{account_id:'account-b',tenant_id:'tenant-b'});
+ await store.change({revision:0,enabled:false,start_at:period.start_at,interval_minutes:5},'root');const lease=await store.claim(true);assert.ok(lease);await store.finish(lease,fixtures,true);
+ const all=await store.dashboard({superadmin:true},period);
+ assert.equal(all.total,6,'a request evaluated by two dimensions is still one record');assert.equal(all.risk_count,6);
+ const selected=await store.dashboard({superadmin:true},period,'contentModeration');
+ assert.equal(selected.total,4,'unknown dimension outcomes are excluded, not counted as safe');assert.equal(selected.risk_count,3,'attack-only risk cannot become content risk');
+ assert.deepEqual(selected.top_labels,[{label:'content-hit',count:2},{label:'other-tenant-label',count:1}]);assert.ok(!selected.top_labels.some(item=>item.label==='attack-hit'||item.label==='global-only'));
+ assert.deepEqual([selected.trend[0].total,selected.trend[0].risk_count],[1,0]);assert.equal(selected.trend[3].total,null,'unobserved non-target result does not make a safe target-dimension day');
+ const prompt=await store.dashboard({superadmin:true},period,'promptAttack');assert.deepEqual([prompt.total,prompt.risk_count],[3,2]);assert.deepEqual(prompt.top_labels,[{label:'attack-hit',count:2}]);
+ assert.deepEqual(prompt.dimensions,selected.dimensions,'left-side dimension counts remain full-period scope');
+ assert.equal(selected.dimensions.find(d=>d.id==='contentModeration')?.total,4);
+ const scoped=await store.dashboard({superadmin:false,tenant_id:'tenant-a'},period,'contentModeration');assert.deepEqual([scoped.total,scoped.risk_count],[3,2]);assert.ok(!scoped.top_labels.some(item=>item.label==='other-tenant-label'));
+ const empty=await store.dashboard({superadmin:true},period,'modelHallucination');assert.equal(empty.total,0);assert.equal(empty.risk_count,0);assert.equal(empty.top_labels.length,0);
+ const service=new SecurityAudit(store,{configured:()=>false,read:async()=>{throw Error('must not query cloud');}});
+ const response=await service.dashboard(root,'promptAttack');assert.equal(response.selected_dimension,'promptAttack');assert.deepEqual([response.total,response.risk_count],[3,2]);
+ await assert.rejects(service.dashboard(root,'not-a-dimension'),{code:'invalid_dimension'});
 });

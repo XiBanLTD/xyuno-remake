@@ -11,7 +11,7 @@ import { useResourceRead as useBillingRead } from "./infra/resource";
 import { useAdmin } from "./auth/session";
 import { ListToolbar } from "./shared/lists/list-toolbar";
 import { ListPagination } from "./shared/lists/list-pagination";
-import { AuditOverview } from "./security-audit-dashboard";
+import { AuditOverview, type AuditDimension } from "./security-audit-dashboard";
 
 const base = "product/security-audit";
 const display = (value: unknown) => value == null || value === "" ? "—" : str(value);
@@ -41,10 +41,11 @@ function ReadState({ read }: { read: ReturnType<typeof useAuditRead> }) {
     {read.loading && <DeferredLoading><p role="status" className="text-sm text-muted-foreground">正在读取审计数据…</p></DeferredLoading>}</>;
 }
 export function AuditDashboardPage() {
-  const read = useAuditRead("/dashboard");
+  const [dimension, setDimension] = useState<AuditDimension>("all");
+  const read = useAuditRead("/dashboard?dimension=" + encodeURIComponent(dimension));
   return <>
     <ListToolbar refresh={read.refresh} loading={read.loading} actions={<SettingsLink />}><span className="text-sm font-medium">最近 30 天</span><span className="text-xs text-muted-foreground">北京时间 · 已同步检测结果</span></ListToolbar>
-    <ReadState read={read} /><AuditOverview data={read.data} />
+    <ReadState read={read} /><AuditOverview data={read.data} dimension={dimension} onDimensionChange={setDimension} loading={read.loading} />
   </>;
 }
 

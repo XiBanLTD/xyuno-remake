@@ -1,7 +1,7 @@
 import {auditDimensions,auditResultEvidence} from '../../shared/security-audit-results.js';
 import {randomUUID} from 'node:crypto';
 import type {Database} from '../database.js';
-import type {AuditState,AuditRecord,AuditScope,AuditStore,AuditFilter,AuditLease,AuditPeriod} from '../../business/ports/security-audit.js';
+import type {AuditState,AuditRecord,AuditScope,AuditStore,AuditFilter,AuditLease,AuditPeriod,AuditDimension} from '../../business/ports/security-audit.js';
 const stateColumns=`revision,enabled,start_at::text,interval_minutes,watermark::text,window_start::text,window_end::text,window_target_end::text,next_page,status,last_error,last_success_at::text,next_run_at::text`;
 const recordColumns=`id,detection_request_id,service_code,bailian_request_id,data_id,provider_account_id,request_time::text,risk_level,labels,suggestion,content,scan_result,raw,account_id,tenant_id,card_id,conversation_id,link_evidence`;
 export class PgAuditStore implements AuditStore {
@@ -25,36 +25,54 @@ export class PgAuditStore implements AuditStore {
  private filter(scope:AuditScope,filter?:AuditFilter){const args:unknown[]=[];const conditions:string[]=[];const add=(sql:string,value:unknown)=>{args.push(value);conditions.push(sql.replaceAll('?',String(args.length)));};if(!scope.superadmin)add('tenant_id=$?',scope.tenant_id);if(filter){if(filter.kind==='card')conditions.push('FALSE');if(filter.kind==='card_context')conditions.push('card_id IS NOT NULL');if(filter.kind==='conversation')conditions.push('conversation_id IS NOT NULL');if(filter.q)add(`(detection_request_id ILIKE '%'||$?||'%' OR bailian_request_id ILIKE '%'||$?||'%' OR account_id ILIKE '%'||$?||'%')`,filter.q);if(filter.risk_level)add('risk_level=$?',filter.risk_level);if(filter.linked==='true')conditions.push('account_id IS NOT NULL');if(filter.linked==='false')conditions.push('account_id IS NULL');}return {where:conditions.length?'WHERE '+conditions.join(' AND '):'',args};}
  async list(scope:AuditScope,filter:AuditFilter){const {where,args}=this.filter(scope,filter);const total=Number((await this.db.query(`SELECT count(*) FROM business_archive.security_audit_records ${where}`,args)).rows[0].count);const values=[...args,filter.page_size,(filter.page-1)*filter.page_size];const items=(await this.db.query<AuditRecord>(`SELECT ${recordColumns} FROM business_archive.security_audit_records ${where} ORDER BY request_time DESC,id LIMIT $${args.length+1} OFFSET $${args.length+2}`,values)).rows;return {items,total,page:filter.page,page_size:filter.page_size};}
  async detail(scope:AuditScope,id:string){return (await this.db.query<AuditRecord>(`SELECT ${recordColumns} FROM business_archive.security_audit_records WHERE id=$1 AND ($2 OR tenant_id=$3)`,[id,scope.superadmin,scope.tenant_id??null])).rows[0];}
- async dashboard(scope:AuditScope,period:AuditPeriod){
+ async dashboard(scope:AuditScope,period:AuditPeriod,dimension:AuditDimension='all'){
   return this.db.transaction(async client=>{
    const args=[period.start_at,period.end_at,scope.superadmin,scope.tenant_id??null];
    const where="WHERE request_time >= $1::timestamptz AND request_time < $2::timestamptz AND ($3 OR tenant_id=$4)";
-   const summary=(await client.query<{total:number;risk_count:number;linked_count:number;unlinked_count:number;card_context_count:number;conversation_count:number;with_content_count:number;missing_content_count:number;observed_start:string|null;observed_end:string|null}>(`SELECT count(*)::integer total,count(*) FILTER(WHERE risk_level IN ('high','medium','low'))::integer risk_count,count(*) FILTER(WHERE account_id IS NOT NULL)::integer linked_count,count(*) FILTER(WHERE account_id IS NULL)::integer unlinked_count,count(*) FILTER(WHERE card_id IS NOT NULL)::integer card_context_count,count(*) FILTER(WHERE conversation_id IS NOT NULL)::integer conversation_count,count(*) FILTER(WHERE content IS NOT NULL AND content<>'')::integer with_content_count,count(*) FILTER(WHERE content IS NULL OR content='')::integer missing_content_count,min(request_time)::text observed_start,max(request_time)::text observed_end FROM business_archive.security_audit_records ${where}`,args)).rows[0];
-   const by_service=(await client.query<{name:string;count:number;risk_count:number}>(`SELECT service_code name,count(*)::integer count,count(*) FILTER(WHERE risk_level IN ('high','medium','low'))::integer risk_count FROM business_archive.security_audit_records ${where} GROUP BY service_code ORDER BY count DESC,service_code`,args)).rows;
-   const by_risk=(await client.query<{name:string;count:number}>(`SELECT COALESCE(risk_level,'unknown') name,count(*)::integer count FROM business_archive.security_audit_records ${where} GROUP BY risk_level ORDER BY count DESC,name`,args)).rows;
-   const daily=(await client.query<{date:string;total:number;risk_count:number}>(`SELECT to_char(request_time AT TIME ZONE 'Asia/Shanghai','YYYY-MM-DD') date,count(*)::integer total,count(*) FILTER(WHERE risk_level IN ('high','medium','low'))::integer risk_count FROM business_archive.security_audit_records ${where} GROUP BY 1 ORDER BY 1`,args)).rows;
-   const days=new Map(daily.map(day=>[day.date,day]));
    const range=(await client.query<{start_at:string;watermark:string|null}>('SELECT start_at::text,watermark::text FROM business_archive.security_audit_settings WHERE singleton')).rows[0];
    const coveredStart=Date.parse(range.start_at),coveredEnd=range.watermark?Date.parse(range.watermark):NaN;
-   const trend=Array.from({length:period.days},(_,i)=>{
-    const start=Date.parse(period.start_at)+i*86400000,end=start+86400000;
-    const date=new Date(start+8*3600000).toISOString().slice(0,10),day=days.get(date);
-    const complete=coveredStart<=start&&coveredEnd>=end,observed=!!day||complete;
-    return {date,total:observed?day?.total??0:null,risk_count:observed?day?.risk_count??0:null,observed,complete};
-   });
    const labels=new Map<string,number>();
-   const dimensionCounts=new Map(auditDimensions.map(item=>[item.id,{total:0,risk_count:0,unknown:0}]));
+   const dimensionCounts=new Map(auditDimensions.map(item=>[item.id,{total:0,risk_count:0}]));
+   const daily=new Map<string,{date:string;total:number;risk_count:number}>();
+   const services=new Map<string,{name:string;count:number;risk_count:number}>();
+   const risks=new Map<string,number>();
+   let total=0,risk_count=0,linked_count=0,card_context_count=0,conversation_count=0,with_content_count=0;
+   let observed_start:string|null=null,observed_end:string|null=null;
    let cursorTime:string|null=null,cursorId='',invalid_scan_result_count=0;
+   // Parse each stored result once within one tenant-scoped snapshot. A dimension is never inferred from another dimension's risk.
    for(;;){
-    const rows:Pick<AuditRecord,'id'|'request_time'|'labels'|'scan_result'|'raw'|'risk_level'>[]=(await client.query<Pick<AuditRecord,'id'|'request_time'|'labels'|'scan_result'|'raw'|'risk_level'>>(`SELECT id,request_time::text,labels,scan_result,raw,risk_level FROM business_archive.security_audit_records ${where} AND ($5::timestamptz IS NULL OR (request_time,id)>($5::timestamptz,$6::text)) ORDER BY request_time,id LIMIT 1000`,[...args,cursorTime,cursorId])).rows;
-    for(const row of rows){const evidence=auditResultEvidence(row);if(evidence.invalid_scan_result)invalid_scan_result_count++;for(const label of evidence.labels)labels.set(label,(labels.get(label)??0)+1);for(const [id,risk] of evidence.dimensions){const count=dimensionCounts.get(id)!;count.total++;if(risk===true)count.risk_count++;if(risk===undefined)count.unknown++;}}
+    const rows:AuditRecord[]=(await client.query<AuditRecord>(`SELECT ${recordColumns} FROM business_archive.security_audit_records ${where} AND ($5::timestamptz IS NULL OR (request_time,id)>($5::timestamptz,$6::text)) ORDER BY request_time,id LIMIT 1000`,[...args,cursorTime,cursorId])).rows;
+    for(const row of rows){
+     const evidence=auditResultEvidence(row);
+     for(const [id,risk] of evidence.dimensions){if(risk===undefined)continue;const count=dimensionCounts.get(id)!;count.total++;if(risk)count.risk_count++;}
+     const dimensionRisk=dimension==='all'?undefined:evidence.dimensions.get(dimension);
+     if(dimension!=='all'&&dimensionRisk===undefined)continue;
+     const risk=dimension==='all'?['high','medium','low'].includes(row.risk_level??''):dimensionRisk===true;
+     total++;if(risk)risk_count++;if(row.account_id)linked_count++;if(row.card_id)card_context_count++;if(row.conversation_id)conversation_count++;if(row.content)with_content_count++;
+     observed_start??=row.request_time;observed_end=row.request_time;
+     if(evidence.invalid_scan_result)invalid_scan_result_count++;
+     const day=new Date(Date.parse(row.request_time)+8*3600000).toISOString().slice(0,10);
+     const bucket=daily.get(day)??{date:day,total:0,risk_count:0};bucket.total++;if(risk)bucket.risk_count++;daily.set(day,bucket);
+     const service=services.get(row.service_code)??{name:row.service_code,count:0,risk_count:0};service.count++;if(risk)service.risk_count++;services.set(row.service_code,service);
+     // Selected-dimension distribution intentionally reports risk/none, not the unrelated overall severity.
+     const severity=dimension==='all'?row.risk_level??'unknown':risk?'risk':'none';risks.set(severity,(risks.get(severity)??0)+1);
+     const selectedLabels=dimension==='all'?evidence.labels:[...(evidence.dimension_labels.get(dimension)??[])];
+     for(const label of selectedLabels)labels.set(label,(labels.get(label)??0)+1);
+    }
     if(rows.length<1000)break;
     cursorTime=rows.at(-1)!.request_time;cursorId=rows.at(-1)!.id;
    }
-   const dimensions=auditDimensions.map(item=>{const count=dimensionCounts.get(item.id)!;return {...item,total:count.total||null,risk_count:count.total&&!count.unknown?count.risk_count:null};});
+   const trend=Array.from({length:period.days},(_,i)=>{
+    const start=Date.parse(period.start_at)+i*86400000,end=start+86400000;
+    const date=new Date(start+8*3600000).toISOString().slice(0,10),day=daily.get(date);
+    const complete=coveredStart<=start&&coveredEnd>=end,observed=!!day||complete;
+    return {date,total:observed?day?.total??0:null,risk_count:observed?day?.risk_count??0:null,observed,complete};
+   });
+   const dimensions=auditDimensions.map(item=>{const count=dimensionCounts.get(item.id)!;return {...item,total:count.total||null,risk_count:count.total?count.risk_count:null};});
    const top_labels=[...labels].map(([label,count])=>({label,count})).sort((a,b)=>b.count-a.count||a.label.localeCompare(b.label)).slice(0,5);
-   const {card_context_count,conversation_count,...values}=summary;
-   return {...values,by_service,by_risk,trend,top_labels,dimensions,invalid_scan_result_count,association:{linked_count:summary.linked_count,unlinked_count:summary.unlinked_count,card_context_count,conversation_count,card_content_count:0}};
+   const by_service=[...services.values()].sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name));
+   const by_risk=[...risks].map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name));
+   return {total,risk_count,linked_count,unlinked_count:total-linked_count,by_service,by_risk,trend,top_labels,dimensions,observed_start,observed_end,with_content_count,missing_content_count:total-with_content_count,invalid_scan_result_count,association:{linked_count,unlinked_count:total-linked_count,card_context_count,conversation_count,card_content_count:0}};
   },{readOnlySnapshot:true});
  }
  async users(scope:AuditScope){const {where,args}=this.filter(scope);const items=(await this.db.query<{account_id:string;tenant_id:string;record_count:number;risk_count:number}>(`SELECT account_id,tenant_id,count(*)::integer record_count,count(*) FILTER(WHERE risk_level IN ('high','medium','low'))::integer risk_count FROM business_archive.security_audit_records ${where?where+' AND':'WHERE'} account_id IS NOT NULL GROUP BY account_id,tenant_id ORDER BY record_count DESC LIMIT 100`,args)).rows;return {items,total:items.length};}

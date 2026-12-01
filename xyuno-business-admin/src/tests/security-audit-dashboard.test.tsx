@@ -13,20 +13,21 @@ const fixture = {
   total: 10, risk_count: 2, linked_count: 4, unlinked_count: 6,
   association: { card_context_count: 3, conversation_count: 4 },
   stages: [{ id: "input", total: 7 }, { id: "output", total: 2 }, { id: "unknown", total: 1 }],
-  dimensions: [{ name: "内容合规", total: 8, risk_count: 2 }, { name: "模型幻觉", total: null, risk_count: null }],
+  dimensions: [{ id: "contentModeration", name: "内容合规", total: 8, risk_count: 2 }, { id: "modelHallucination", name: "模型幻觉", total: null, risk_count: null }],
   top_labels: [{ label: "敏感信息", count: 2 }, { label: "提示词注入", count: 1 }],
   trend: [{ date: "2026-11-30", total: null, risk_count: null, observed: false, complete: false }, { date: "2026-12-01", total: 10, risk_count: 2, observed: true, complete: false }],
 };
 function render(data = fixture) {
   const host = document.createElement("div"); host.innerHTML = renderToStaticMarkup(<AuditOverview data={data} />); return host;
 }
-test("fixture：图形流向连接3个已证实阶段和5维度，计数及关联语义真实", () => {
+test("fixture：图形流向包含卡片未接入场景和已证实输入输出及5维度，计数及关联语义真实", () => {
   const host = render();
   expect(host.querySelectorAll(".audit-source-node")).toHaveLength(3);
   expect(host.querySelectorAll(".audit-dimension-row")).toHaveLength(5);
-  expect(host.querySelectorAll(".audit-flow-lines path")).toHaveLength(16);
+  expect(host.querySelectorAll(".audit-flow-pulse")).toHaveLength(9);
+  expect(host.querySelector(".audit-flow-scenario-unavailable .audit-flow-pulse")).toBeNull();
   expect(host.querySelector(".audit-flow-hub")?.textContent).toContain("安全审计");
-  expect([...host.querySelectorAll(".audit-source-node > div")].map(node => node.textContent)).toEqual(["用户输入7 次", "模型输出2 次", "环节未确认1 次"]);
+  expect([...host.querySelectorAll(".audit-source-node > div")].map(node => node.textContent)).toEqual(["卡片内容未接入", "用户输入7 次", "模型输出2 次"]);
   expect(host.querySelector(".audit-dimension-row")?.textContent).toContain("内容合规82");
   expect(host.querySelectorAll(".audit-dimension-row")[4].textContent).toContain("模型幻觉——");
   expect(host.textContent).toContain("检出率 20.0%");

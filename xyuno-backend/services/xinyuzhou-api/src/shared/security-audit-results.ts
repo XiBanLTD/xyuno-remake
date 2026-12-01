@@ -18,6 +18,7 @@ function risk(level: unknown): boolean | undefined {
 export function auditResultEvidence(row: { labels: string | null; scan_result: string | null; raw: Record<string, unknown>; risk_level: string | null }) {
     const labels = new Set<string>();
     const dimensions = new Map<AuditDimensionId, boolean | undefined>();
+    const dimensionLabels = new Map<AuditDimensionId, Set<string>>();
     let invalid = false;
     let parsed: Record<string, unknown> | undefined;
     if (row.scan_result) {
@@ -26,24 +27,33 @@ export function auditResultEvidence(row: { labels: string | null; scan_result: s
     }
     const parsedData = parsed ? object(field(parsed, 'Data')) : undefined;
     const roots = [...new Set([row.raw, object(field(row.raw, 'Data')), parsed, parsedData].filter((value): value is Record<string, unknown> => !!value))];
-    const add = (label: unknown) => { if (typeof label === 'string') for (const value of label.split(',')) if (value.trim()) labels.add(value.trim()); };
+    const add = (label: unknown) => { if (typeof label === 'string' && label.trim()) labels.add(label.trim()); };
+    const addDelimited = (value: unknown) => { if (typeof value === 'string') for (const label of value.split(',')) add(label); };
     const observe = (id: AuditDimensionId, detected: boolean | undefined) => {
         if (!dimensions.has(id) || detected === true) dimensions.set(id, detected);
         else if (detected === undefined && dimensions.get(id) !== true) dimensions.set(id, undefined);
     };
-    const resultLabels = (results: unknown, parentRisk: boolean | undefined, levelKey = 'Level') => {
+    const resultLabels = (results: unknown, parentRisk: boolean | undefined, levelKey = 'Level', dimension?: AuditDimensionId) => {
         if (!Array.isArray(results)) return;
         for (const result of results) {
             const item = object(result);
             if (!item) continue;
             const level = field(item, levelKey);
-            if (risk(level) === true || (level === undefined && parentRisk === true)) add(field(item, 'Label'));
+            if (risk(level) === true || (level === undefined && parentRisk === true)) {
+                const label = field(item, 'Label');
+                add(label);
+                if (dimension && typeof label === 'string') {
+                    const values = dimensionLabels.get(dimension) ?? new Set<string>();
+                    if (label.trim()) values.add(label.trim());
+                    dimensionLabels.set(dimension, values);
+                }
+            }
         }
     };
     // Historical Labels is a returned list of hits, never text extracted from Content.
-    if (risk(row.risk_level) === true) add(row.labels);
+    if (risk(row.risk_level) === true) addDelimited(row.labels);
     for (const root of roots) {
-        if (risk(row.risk_level) === true) add(field(root, 'Labels'));
+        if (risk(row.risk_level) === true) addDelimited(field(root, 'Labels'));
         const detail = field(root, 'Detail');
         if (Array.isArray(detail)) for (const value of detail) {
             const item = object(value);
@@ -51,13 +61,14 @@ export function auditResultEvidence(row: { labels: string | null; scan_result: s
             const id = auditDimensions.find(dimension => dimension.id === field(item, 'Type'))?.id;
             const detected = risk(field(item, 'Level'));
             if (id) observe(id, detected);
-            resultLabels(field(item, 'Result'), detected);
+            resultLabels(field(item, 'Result'), detected, 'Level', id);
         }
         const rootRisk = risk(field(root, 'RiskLevel'));
-        resultLabels(field(root, 'Result'), rootRisk ?? risk(row.risk_level));
         // Only the parsed legacy response's Result + RiskLevel pair certifies content compliance.
         // GetScanResult's top-level overall RiskLevel must not be used as its denominator.
-        if ((root === parsed || root === parsedData) && !Array.isArray(detail) && Array.isArray(field(root, 'Result')) && rootRisk !== undefined) observe('contentModeration', rootRisk);
+        const legacyContent = (root === parsed || root === parsedData) && !Array.isArray(detail) && Array.isArray(field(root, 'Result')) && rootRisk !== undefined;
+        if (legacyContent) observe('contentModeration', rootRisk);
+        resultLabels(field(root, 'Result'), rootRisk ?? risk(row.risk_level), 'Level', legacyContent ? 'contentModeration' : undefined);
         for (const [levelKey, resultKey, id] of [
             ['AttackLevel', 'AttackResult', 'promptAttack'],
             ['SensitiveLevel', 'SensitiveResult', 'sensitiveData'],
@@ -65,8 +76,8 @@ export function auditResultEvidence(row: { labels: string | null; scan_result: s
         ] as const) {
             const detected = risk(field(root, levelKey));
             if (!dimensions.has(id) && detected !== undefined) observe(id, detected);
-            resultLabels(field(root, resultKey), detected, levelKey);
+            resultLabels(field(root, resultKey), detected, levelKey, id);
         }
     }
-    return { labels: [...labels], dimensions, invalid_scan_result: invalid };
+    return { labels: [...labels], dimensions, dimension_labels: dimensionLabels, invalid_scan_result: invalid };
 }

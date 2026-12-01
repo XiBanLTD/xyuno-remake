@@ -1,6 +1,7 @@
+import {auditDimensions} from '../../shared/security-audit-results.js';
 import {createHash} from 'node:crypto';
 import {BusinessError,fields,requireValue} from '../rules.js';
-import type {AuditRecord,AuditScope,AuditStore,ScanReader,AuditFilter,AuditLinkReader,AuditPeriod,AuditState} from '../ports/security-audit.js';
+import type {AuditRecord,AuditScope,AuditStore,ScanReader,AuditFilter,AuditLinkReader,AuditPeriod,AuditState,AuditDimension} from '../ports/security-audit.js';
 type Actor={id:string;role:string;tenant_id?:string|null};
 export const auditCoverage={resource_type:'multiModal',services:'供应商返回的 AI 护栏历史结果',time_zone:'Asia/Shanghai（查询采用中国标准时间；供应商文档未明确边界包含性）',content:'供应商可能不返回原文',association:'仅按已验证的供应商请求 ID 关联；未匹配记录保留为未关联',enforcement:'检出风险及处置建议不代表本地实际拦截',lag_seconds:120,overlap_seconds:120,card_content_supported:false,card_context:'卡片关联仅表示检测请求来自该卡片的会话，不等于卡片内容已审核'};
 export class SecurityAudit {
@@ -17,15 +18,16 @@ export class SecurityAudit {
  const last=lease.page*100>=page.total;requireValue(items.length===Math.max(0,Math.min(100,page.total-(lease.page-1)*100)),'incomplete_provider_page','供应商分页结果不完整。','upstream');await this.store.finish(lease,items,last);return {processed:items.length,status:last?'window_complete':'page_complete',watermark:(await this.store.read()).watermark};}catch(error){const code=error instanceof BusinessError?error.code:'scan_sync_failed';await this.store.fail(lease,code);throw error;}}
  list(actor:Actor,filter:AuditFilter){return this.store.list(this.scope(actor),filter);}
  async detail(actor:Actor,id:string){const item=await this.store.detail(this.scope(actor),id);requireValue(item,'record_not_found','审核记录不存在。','missing');return item;}
- async dashboard(actor:Actor){
+ async dashboard(actor:Actor,dimension='all'){
  const scope=this.scope(actor),period=auditDashboardPeriod();
- const projection=await this.store.dashboard(scope,period);
+ requireValue(dimension==='all'||auditDimensions.some(item=>item.id===dimension),'invalid_dimension','检测维度无效。');
+ const projection=await this.store.dashboard(scope,period,dimension as AuditDimension);
  const {observed_start,observed_end,with_content_count,missing_content_count,invalid_scan_result_count,...metrics}=projection;
  const state=scope.superadmin?await this.store.read():undefined;
  const configured=this.reader.configured();
  const stages=[{id:'input',name:'输入检测',codes:['query_security_check_pro','query_security_check']},{id:'output',name:'输出检测',codes:['response_security_check_pro','response_security_check']}].map(stage=>({id:stage.id,name:stage.name,total:projection.by_service.filter(item=>stage.codes.includes(item.name)).reduce((n,item)=>n+item.count,0),risk_count:projection.by_service.filter(item=>stage.codes.includes(item.name)).reduce((n,item)=>n+item.risk_count,0)}));
  stages.push({id:'unknown',name:'其他检测阶段',total:projection.total-stages.reduce((n,item)=>n+item.total,0),risk_count:projection.risk_count-stages.reduce((n,item)=>n+item.risk_count,0)});
- return {...metrics,period,risk_rate:projection.total?projection.risk_count/projection.total:null,association_rate:projection.total?projection.linked_count/projection.total:null,
+ return {...metrics,period,selected_dimension:dimension,risk_rate:projection.total?projection.risk_count/projection.total:null,association_rate:projection.total?projection.linked_count/projection.total:null,
  sources:[{id:'aliyun_ai_guardrail',name:'阿里云 AI 护栏',total:projection.total,risk_count:projection.risk_count}],stages,
  ...(state?{state,health:auditSyncHealth(state,configured)}:{}),
  coverage:{...auditCoverage,observed_start,observed_end,with_content_count,missing_content_count,invalid_scan_result_count}};

@@ -1,7 +1,7 @@
-import { useId } from "react";
+import { useEffect, useId, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis } from "recharts";
-import { ListPanel } from "@xinyuzhou/admin-ui";
+import { ListPanel, SelectControl } from "@xinyuzhou/admin-ui";
 import { Badge } from "@/components/shared/ui";
 import { Button } from "@/components/ui/button";
 import { object, rows, str, type Row } from "./infra/api";
@@ -12,7 +12,25 @@ import "./security-audit-dashboard.css";
 const value = (raw: unknown) => raw == null ? "—" : Number(raw).toLocaleString("zh-CN");
 const percent = (part: unknown, total: unknown) => part != null && Number(total) > 0 ? (Number(part) / Number(total) * 100).toFixed(1) + "%" : "—";
 const at = (raw: unknown) => raw ? new Date(str(raw)).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false }) : "尚无记录";
-const dimensionNames = ["内容合规", "敏感数据", "提示词攻击", "恶意 URL", "模型幻觉"];
+export const auditDimensions = [
+  { id: "contentModeration", name: "内容合规" },
+  { id: "sensitiveData", name: "敏感内容" },
+  { id: "promptAttack", name: "提示词攻击" },
+  { id: "maliciousUrl", name: "恶意 URL" },
+  { id: "modelHallucination", name: "模型幻觉" },
+] as const;
+export type AuditDimension = "all" | typeof auditDimensions[number]["id"];
+function useReducedMotion() {
+  const [reduced, setReduced] = useState(() => typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true);
+  useEffect(() => {
+    const media = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    if (!media) return;
+    const update = () => setReduced(media.matches);
+    update(); media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
+  return reduced;
+}
 function RouteButton({ module, children }: { module: string; children: string }) {
   return <Button size="sm" variant="ghost" asChild><Link to="/$module" params={{ module }} search={{}}>{children}</Link></Button>;
 }
@@ -21,7 +39,7 @@ function SectionTitle({ title, note }: { title: string; note?: string }) {
 }
 
 /** No zero filling: unobserved days remain null all the way into Recharts. */
-export function AuditSparkline({ items, field, label, color }: { items: Row[]; field: string; label: string; color: string }) {
+export function AuditSparkline({ items, field, label, color, motion = true }: { items: Row[]; field: string; label: string; color: string; motion?: boolean }) {
   const id = "audit-spark-" + useId().replace(/:/g, "");
   const available = items.some(item => item[field] != null && (item.observed === true || item.complete === true));
   return <div className="audit-sparkline" aria-label={`${label}近30天趋势`}>
@@ -31,58 +49,76 @@ export function AuditSparkline({ items, field, label, color }: { items: Row[]; f
         <CartesianGrid {...chartGrid} horizontalCoordinatesGenerator={({ height }) => [height - 5]} />
         <XAxis dataKey="date" hide />
         <Tooltip isAnimationActive={false} contentStyle={chartTooltipStyle} labelFormatter={label => str(label)} formatter={raw => [value(raw) + " 次", label]} />
-        <Area type="linear" dataKey={field} name={label} stroke={color} strokeWidth={2} fill={`url(#${id})`} connectNulls={false} isAnimationActive={false} dot={items.filter(item => item[field] != null).length === 1 ? { r: 3 } : false} activeDot={{ r: 3 }} />
+        <Area type="linear" dataKey={field} name={label} stroke={color} strokeWidth={2} fill={`url(#${id})`} connectNulls={false} isAnimationActive={motion} animationDuration={650} animationEasing="ease-out" dot={items.filter(item => item[field] != null).length === 1 ? { r: 3 } : false} activeDot={{ r: 3 }} />
       </AreaChart>
     </ResponsiveContainer> : <div className="audit-spark-empty"><span>等待同步数据</span><i /></div>}
   </div>;
 }
 
-function AuditFlow({ data }: { data?: Row }) {
+function AuditFlow({ data, dimension, onDimensionChange, motion, toggleMotion, reduced }: {
+  data?: Row; dimension: AuditDimension; onDimensionChange: (value: AuditDimension) => void;
+  motion: boolean; toggleMotion: () => void; reduced: boolean;
+}) {
   const id = "audit-flow-" + useId().replace(/:/g, "");
-  const state = object(data?.state);
-  const health = object(data?.health);
-  const stages = rows(data?.stages);
-  const dimensions = rows(data?.dimensions);
-  const ordered = dimensionNames.map(name => dimensions.find(item => item.name === name) ?? { name });
-  const sources = [["用户输入", "input"], ["模型输出", "output"], ["环节未确认", "unknown"]];
-  const status = !data ? "状态待读取" : health.credential_configured === false ? "等待接入凭据" : state.status === "running" ? "正在同步结果" : state.status === "failed" ? "最近同步失败" : Number(data.total) > 0 ? "已有审计记录" : "等待首次数据";
+  const [hovered, setHovered] = useState<AuditDimension>();
+  const active = hovered ?? dimension;
+  const state = object(data?.state), health = object(data?.health);
+  const stages = rows(data?.stages), dimensions = rows(data?.dimensions);
+  const ordered: (Row & { id: AuditDimension; name: string })[] = auditDimensions.map(dimension => ({ ...dimensions.find(item => item.id === dimension.id), ...dimension }));
+  const scenarios = [{ name: "卡片内容", id: "card", mark: "卡", count: undefined },
+    { name: "用户输入", id: "input", mark: "入", count: stages.find(item => item.id === "input")?.total },
+    { name: "模型输出", id: "output", mark: "出", count: stages.find(item => item.id === "output")?.total }];
+  const unknown = stages.find(item => item.id === "unknown")?.total;
+  const status = !data ? "状态待读取" : health.credential_configured === false ? "待接入" : state.status === "running" ? "同步中" : state.status === "failed" ? "同步失败" : state.enabled === false ? "同步暂停" : Number(data.total) > 0 ? "已归集" : "待同步";
   return <ListPanel label="安全审计覆盖">
-    <div className="audit-section-title"><h2>安全审计覆盖</h2><Badge>只读审计</Badge></div>
+    <div className="audit-section-title"><h2>安全审计覆盖</h2><div className="audit-flow-controls"><Badge>只读审计</Badge><Button size="sm" variant="ghost" disabled={reduced} aria-pressed={motion} aria-label={reduced ? "系统已减少动态效果" : motion ? "暂停动效" : "开启动效"} onClick={toggleMotion}>{reduced ? "动效已关闭" : motion ? "暂停动效" : "开启动效"}</Button></div></div>
     <div className="audit-flow-container">
-      <div className="audit-flow" aria-label="云端检测记录经本地审计收集，按检测维度展示请求与风险">
+      <div className="audit-flow audit-flow-grouped" aria-label="接入来源、审核场景、安全审计与检测维度">
         <svg className="audit-flow-lines" viewBox="0 0 900 440" preserveAspectRatio="none" aria-hidden="true">
-          <defs><linearGradient id={id} x1="0" y1="0" x2="1" y2="0"><stop stopColor="var(--primary)" stopOpacity="0.13" /><stop offset="55%" stopColor="var(--primary)" stopOpacity="0.6" /><stop offset="100%" stopColor="var(--chart-2)" stopOpacity="0.18" /></linearGradient></defs>
-          {[120, 220, 320].map(y => <g key={y}><path d={`M 170 ${y} C 250 ${y}, 255 220, 329 220`} stroke={y === 320 ? "var(--border)" : `url(#${id})`} strokeWidth="8" opacity={y === 320 ? .12 : .2} fill="none" /><path d={`M 170 ${y} C 250 ${y}, 255 220, 329 220`} stroke={y === 320 ? "var(--border)" : `url(#${id})`} strokeWidth="1.2" fill="none" /><circle cx="170" cy={y} r="3" fill="var(--primary)" opacity=".45" /></g>)}
-          {[85, 155, 225, 295, 365].map(y => <g key={y}><path d={`M 403 220 C 460 220, 460 ${y}, 527 ${y}`} stroke={`url(#${id})`} strokeWidth="8" opacity=".18" fill="none" /><path d={`M 403 220 C 460 220, 460 ${y}, 527 ${y}`} stroke={`url(#${id})`} strokeWidth="1.2" fill="none" /><circle cx="527" cy={y} r="3" fill="var(--primary)" opacity=".4" /></g>)}
+          <defs><linearGradient id={id} x1="0" y1="0" x2="1" y2="0"><stop stopColor="var(--primary)" stopOpacity="0.15" /><stop offset="55%" stopColor="var(--primary)" stopOpacity="0.65" /><stop offset="100%" stopColor="var(--chart-2)" stopOpacity="0.2" /></linearGradient></defs>
+          {[120, 220, 320].map((y, index) => {
+            const incoming = `M 130 220 C 160 220, 155 ${y}, 190 ${y}`;
+            const outgoing = `M 290 ${y} C 340 ${y}, 340 220, 390 220`;
+            return <g key={y} className={index === 0 ? "audit-flow-scenario-unavailable" : "audit-flow-scenario"}>
+              {[incoming, outgoing].map((d, path) => <g key={path}><path d={d} className="audit-flow-band" stroke={index === 0 ? "var(--border)" : `url(#${id})`} strokeWidth="7" opacity=".24" fill="none" /><path d={d} stroke={index === 0 ? "var(--border)" : `url(#${id})`} strokeWidth="1.2" fill="none" />{index > 0 && <path d={d} className="audit-flow-pulse" pathLength="100" style={{ animationDelay: `${index * .45 + path * .3}s` }} />}</g>)}
+            </g>;
+          })}
+          {[85, 155, 225, 295, 365].map((y, index) => {
+            const d = `M 460 220 C 515 220, 515 ${y}, 590 ${y}`;
+            const highlighted = active === "all" || active === auditDimensions[index].id;
+            return <g key={y} className="audit-flow-dimension-path" data-active={highlighted} data-dimension={auditDimensions[index].id}><path d={d} className="audit-flow-band" stroke={`url(#${id})`} strokeWidth="8" opacity=".22" fill="none" /><path d={d} className="audit-flow-branch" stroke={`url(#${id})`} strokeWidth="1.2" fill="none" /><path d={d} className="audit-flow-pulse" pathLength="100" style={{ animationDelay: `${.9 + index * .3}s` }} /><circle cx="590" cy={y} r="3" fill="var(--primary)" opacity=".45" /></g>;
+          })}
         </svg>
-        <div className="audit-flow-source-heading"><span className="audit-eyebrow">检测来源</span><strong>阿里云 AI 安全护栏</strong></div>
-        <div className="audit-flow-sources">{sources.map(([name, stage], index) => <div key={stage} className={`audit-source-node audit-source-node-${index}`}><span className="audit-source-mark" aria-hidden="true">{stage === "input" ? "入" : stage === "output" ? "出" : "?"}</span><div><span>{name}</span><strong>{value(stages.find(item => item.id === stage)?.total)}<small> 次</small></strong></div></div>)}</div>
-        <div className="audit-flow-hub"><div className="audit-shield-orbit"><div className="audit-shield" aria-hidden="true" dangerouslySetInnerHTML={{ __html: shield }} /></div><strong>安全审计</strong><span>云端检测结果</span><Badge>{status}</Badge></div>
-        <section className="audit-flow-dimensions" aria-label="防护维度请求与风险"><div className="audit-dimension-heading"><span>检测维度</span><span>请求</span><span>风险</span></div>{ordered.map((item, index) => <div className="audit-dimension-row" key={str(item.name)}><span className={`audit-dimension-mark audit-dimension-mark-${index}`} aria-hidden="true">{String(index + 1).padStart(2, "0")}</span><span>{str(item.name)}</span><strong className={item.total == null ? "audit-unknown" : ""}>{value(item.total)}</strong><strong className={item.risk_count == null ? "audit-unknown" : Number(item.risk_count) > 0 ? "audit-risk-count" : ""}>{value(item.risk_count)}</strong></div>)}</section>
+        <section className="audit-flow-provider" aria-label="检测来源"><span className="audit-eyebrow">接入来源</span><div className="audit-provider-node"><strong>阿里云</strong><span>AI 安全护栏</span><Badge>{health.credential_configured === false ? "待接入" : "检测日志"}</Badge></div></section>
+        <section className="audit-flow-sources" aria-label="审核场景"><h3>审核场景</h3>{scenarios.map((scenario, index) => <div key={scenario.id} className={`audit-source-node audit-source-node-${index}`}><div><span>{scenario.name}</span>{scenario.id === "card" ? <Badge>未接入</Badge> : <strong>{value(scenario.count)}<small> 次</small></strong>}</div></div>)}<span className="audit-scenario-unknown">未分类 {value(unknown)}</span></section>
+        <div className="audit-flow-hub"><div className="audit-shield-orbit"><div className="audit-shield" aria-hidden="true" dangerouslySetInnerHTML={{ __html: shield }} /></div><strong>安全审计</strong><span>结果归集</span><Badge>{status}</Badge></div>
+        <section className="audit-flow-dimensions" aria-label="防护维度请求与风险"><div className="audit-dimension-heading"><span>检测维度</span><span>请求</span><span>风险</span></div>{ordered.map((item, index) => <button type="button" className="audit-dimension-row" key={item.id} aria-label={`查看${item.name}检测结果`} aria-pressed={dimension === item.id} onClick={() => onDimensionChange(item.id)} onMouseEnter={() => setHovered(item.id)} onMouseLeave={() => setHovered(undefined)} onFocus={() => setHovered(item.id)} onBlur={() => setHovered(undefined)}><span className={`audit-dimension-mark audit-dimension-mark-${index}`} aria-hidden="true">{String(index + 1).padStart(2, "0")}</span><span>{item.name}</span><strong className={item.total == null ? "audit-unknown" : ""}>{value(item.total)}</strong><strong className={item.risk_count == null ? "audit-unknown" : Number(item.risk_count) > 0 ? "audit-risk-count" : ""}>{value(item.risk_count)}</strong></button>)}</section>
       </div>
     </div>
     <div className="audit-flow-legend" aria-hidden="true"><span>检测结果接入</span><i /><span>本地审计关联</span><i /><span>维度与风险分析</span></div>
-
   </ListPanel>;
 }
 
-function AuditDashboardCard({ data }: { data?: Row }) {
+function AuditDashboardCard({ data, dimension, onDimensionChange, motion }: { data?: Row; dimension: AuditDimension; onDimensionChange: (value: AuditDimension) => void; motion: boolean }) {
   const trend = rows(data?.trend);
   const labels = rows(data?.top_labels).slice(0, 5);
   const highest = Math.max(...labels.map(item => Number(item.count)), 1);
   return <ListPanel label="审计数据看板">
-    <SectionTitle title="数据看板" note="最近 30 天" />
-    <section className="audit-metric-row" aria-label="已同步检测记录"><div><span>已同步检测记录</span><strong>{value(data?.total)}</strong></div><AuditSparkline items={trend} field="total" label="检测请求" color={seriesColor(1)} /></section>
-    <section className="audit-metric-row" aria-label="检出风险"><div><span>检出风险</span><strong className={Number(data?.risk_count) > 0 ? "text-warning" : ""}>{value(data?.risk_count)}</strong><small>检出率 {percent(data?.risk_count, data?.total)}</small></div><AuditSparkline items={trend} field="risk_count" label="检出风险" color={seriesColor(1)} /></section>
+    <div className="audit-section-title"><h2>数据看板</h2><SelectControl aria-label="检测分类" value={dimension} onValueChange={value => onDimensionChange(value as AuditDimension)}><option value="all">全部检测项</option>{auditDimensions.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</SelectControl></div>
+    <section className="audit-metric-row" aria-label="已同步检测记录"><div><span>已同步检测记录</span><strong>{value(data?.total)}</strong></div><AuditSparkline items={trend} field="total" label="检测请求" color={seriesColor(1)} motion={motion} /></section>
+    <section className="audit-metric-row" aria-label="检出风险"><div><span>检出风险</span><strong className={Number(data?.risk_count) > 0 ? "text-warning" : ""}>{value(data?.risk_count)}</strong><small>检出率 {percent(data?.risk_count, data?.total)}</small></div><AuditSparkline items={trend} field="risk_count" label="检出风险" color={seriesColor(1)} motion={motion} /></section>
     <section className="audit-ranking" aria-label="风险标签 TOP 5"><SectionTitle title="风险标签 TOP 5" />{labels.length ? <ol>{labels.map((item, index) => <li key={str(item.label)}><div className="audit-ranking-label"><span className="audit-ranking-position">{index + 1}</span><span title={str(item.label)}>{str(item.label)}</span><strong>{value(item.count)}<small> 次</small></strong></div><div className="audit-ranking-track"><div style={{ width: `${Number(item.count) / highest * 100}%`, background: seriesColor(index + 1) }} /></div></li>)}</ol> : <div className="audit-ranking-empty"><span className="audit-empty-bars" aria-hidden="true"><i /><i /><i /></span><p>{Number(data?.total) > 0 && Number(data?.risk_count) === 0 ? "当前已同步范围未检出风险标签" : "暂无风险标签"}</p></div>}</section>
   </ListPanel>;
 }
 
-export function AuditOverview({ data }: { data?: Row }) {
+export function AuditOverview({ data, dimension = "all", onDimensionChange = () => {}, loading = false }: { data?: Row; dimension?: AuditDimension; onDimensionChange?: (value: AuditDimension) => void; loading?: boolean }) {
+  const reduced = useReducedMotion();
+  const [motionEnabled, setMotionEnabled] = useState(true);
+  const motion = motionEnabled && !reduced;
   const state = object(data?.state), health = object(data?.health), association = object(data?.association);
   const task = state.enabled == null ? "调度状态未提供" : !state.enabled ? "自动同步已暂停" : health.scheduler_enabled ? "后台自动同步" : "等待调度就绪";
-  return <div className="audit-overview">
-    <div className="audit-overview-main"><AuditFlow data={data} /><AuditDashboardCard data={data} /></div>
+  return <div className="audit-overview" data-motion={motion ? "on" : "off"} aria-busy={loading}>
+    <div className="audit-overview-main"><AuditFlow data={data} dimension={dimension} onDimensionChange={onDimensionChange} motion={motion} toggleMotion={() => setMotionEnabled(value => !value)} reduced={reduced} /><AuditDashboardCard key={dimension} data={data} dimension={dimension} onDimensionChange={onDimensionChange} motion={motion} /></div>
     <div className="audit-overview-bottom"><ListPanel label="服务容量"><SectionTitle title="服务容量" note="未接入" /><div className="audit-capacity"><div><span>当前 QPS</span><strong>—</strong></div><div><span>QPS 容量</span><strong>—</strong></div><div className="audit-capacity-placeholder" aria-hidden="true" /></div></ListPanel>
       <ListPanel label="日志同步状态"><SectionTitle title="日志同步状态" note={task} /><dl className="audit-sync-facts"><div><dt>最近成功同步</dt><dd>{at(state.last_success_at)}</dd></div><div><dt>历史同步至</dt><dd>{at(state.watermark)}</dd></div></dl><div className="audit-sync-footer"><RouteButton module="audit-settings">管理接入与同步</RouteButton></div></ListPanel></div>
     <div className="audit-association-strip"><span>业务关联率 <strong>{percent(data?.linked_count, data?.total)}</strong></span><span>卡片上下文 <strong>{value(association.card_context_count)}</strong></span><span>已关联对话 <strong>{value(association.conversation_count)}</strong></span><span>未关联日志 <strong>{value(data?.unlinked_count)}</strong></span><RouteButton module="conversation-audits">查看检测记录</RouteButton></div>
