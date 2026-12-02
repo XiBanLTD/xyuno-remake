@@ -12,7 +12,7 @@ let calls: { url: string; init: RequestInit }[];
 let writeFailure: "" | "network" | "conflict";
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  calls = []; writeFailure = "";
+  calls = []; writeFailure = ""; route.query = {}; route.patch.mockClear();
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
     calls.push({ url, init });
     if (init.method !== "GET") {
@@ -55,10 +55,10 @@ test("对话默认展示所有结果；未关联身份留空，详情纯文本�
 test("看板使用真实汇总，缺失趋势不伪造；用户未关联明确空态", async () => {
   await render(<AuditDashboardPage />);
   expect(host.textContent).toContain("已同步检测记录7");
-  expect(host.textContent).toContain("未关联日志 7");
+  expect(host.querySelector('[aria-label="业务关联"]')).toBeNull();
   expect(host.textContent).toContain("等待同步数据");
   await render(<UserSafetyPage />);
-  expect(host.textContent).toContain("安全行为画像");
+  expect(host.textContent).toContain("已关联行为趋势");
   expect(host.textContent).toContain("暂无已关联用户数据");
 });
 test("设置未改直接关闭、改动继续编辑、改回原值直接关闭及放弃后重开", async () => {
@@ -155,4 +155,49 @@ test.each([
   expect(host.querySelector("table")?.textContent).not.toContain(service);
   await click("查看详情");
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain(service);
+});
+
+
+test("日期范围按北京时间传真实查询，改变日期保留场景和维度并限制未来日期", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-02T17:00:00Z"));
+  try {
+    await render(<AuditDashboardPage />);
+    expect(calls.at(-1)?.url).toContain("start_date=2026-11-04&end_date=2026-12-03");
+    expect(host.textContent).not.toContain("最近 30 天");
+    expect(host.textContent).not.toContain("查看接入设置");
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="筛选用户输入场景"]')!.click());
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="查看内容合规检测结果"]')!.click());
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label^="开始日期："]')!.click());
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-day="2026-11-05"]:not([data-outside]) button')!.click());
+    let query = new URL(calls.at(-1)!.url, "http://localhost").searchParams;
+    expect(query.get("start_date")).toBe("2026-11-05"); expect(query.get("end_date")).toBe("2026-12-03");
+    expect(query.get("scenario")).toBe("input"); expect(query.get("dimension")).toBe("contentModeration");
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label^="结束日期："]')!.click());
+    expect(document.querySelector<HTMLButtonElement>('[data-day="2026-12-04"]:not([data-outside]) button')!.disabled).toBe(true);
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-day="2026-12-02"]:not([data-outside]) button')!.click());
+    query = new URL(calls.at(-1)!.url, "http://localhost").searchParams;
+    expect(query.get("end_date")).toBe("2026-12-02"); expect(query.get("scenario")).toBe("input"); expect(query.get("dimension")).toBe("contentModeration");
+  } finally { vi.useRealTimers(); }
+});
+
+test("设置用真实汇总显示紧凑关联质量，缺失值不伪造成功", async () => {
+  await render(<AuditSettingsPage />);
+  expect(calls.some(call => call.url.includes("/dashboard?dimension=all&scenario=all"))).toBe(true);
+  const association = host.querySelector('[aria-label="数据关联"]')!;
+  expect(association.textContent).toContain("待关联日志7"); expect(association.textContent).toContain("关联覆盖0.0%");
+  expect(association.textContent).toContain("对话关联—");
+});
+
+const route = vi.hoisted(() => ({ query: {} as Record<string, string>, patch: vi.fn() }));
+vi.mock("@/live/infra/query", () => ({ useQuery: () => [route.query, route.patch] }));
+
+test("record_id深链直接读取具体详情，关闭仅清除详情参数", async () => {
+  route.query = { record_id: "r1", q: "保留条件" };
+  await render(<ConversationAuditsPage />);
+  expect(calls.some(call => call.url.endsWith("/records/r1"))).toBe(true);
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("supplier-001");
+  await click("取消");
+  expect(route.patch).toHaveBeenCalledWith({ record_id: undefined });
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
 });

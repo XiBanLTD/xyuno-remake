@@ -164,3 +164,5 @@ test("切场景清旧结果，输出场景错误不会显示成功空结果；�
   expect(metric("已同步检测记录")).toBe("—");
   await allScenarios(); expect(metric("已同步检测记录")).toBe("10");
 });
+
+vi.mock("@/live/infra/query", () => ({ useQuery: () => [{}, () => {}] }));

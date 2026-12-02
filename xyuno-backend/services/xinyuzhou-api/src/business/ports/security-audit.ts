@@ -24,6 +24,8 @@ export interface AuditStore {
  list(scope:AuditScope,filter:AuditFilter):Promise<{items:AuditRecord[];total:number;page:number;page_size:number}>;
  detail(scope:AuditScope,id:string):Promise<AuditRecord|undefined>;
  dashboard(scope:AuditScope,period:AuditPeriod,dimension?:AuditDimension,scenario?:AuditScenario):Promise<AuditDashboard>;
+ exportRecords(scope:AuditScope,filter:AuditFilter,limit:number):Promise<{items:AuditRecordExport[];total:number}>;
+ exportUsers(scope:AuditScope,period:AuditPeriod,filter:AuditUserFilter,limit:number):Promise<{items:AuditUserExport[];total:number}>;
  users(scope:AuditScope,period:AuditPeriod,filter:AuditUserFilter):Promise<AuditUsers>;
  user(scope:AuditScope,period:AuditPeriod,accountId:string,tenantId:string):Promise<AuditUserDetail|undefined>;
 }
@@ -52,8 +54,16 @@ export interface AuditUserStats {
 }
 export interface AuditUserTrend {date:string;total:number|null;risk_count:number|null;active_users:number|null;observed:boolean;complete:boolean}
 export interface AuditUserActivity {trend:AuditUserTrend[];stages:{id:string;name:string;total:number;risk_count:number}[]}
+export interface AuditSummaryPoint {date:string;record_count:number|null;linked_count:number|null;unlinked_count:number|null;participant_count:number|null;observed:boolean;complete:boolean}
+export interface AuditMetricComparison {current:number|null;previous:number|null;delta:number|null;ratio:number|null;state:'up'|'down'|'same'|'new'|'unavailable'}
+export interface AuditSummaryComparison {period:{current_start:string;current_end:string;previous_start:string;previous_end:string;time_zone:'Asia/Shanghai'};record_count:AuditMetricComparison;linked_count:AuditMetricComparison;unlinked_count:AuditMetricComparison;participant_count:AuditMetricComparison}
 export interface AuditUsers extends AuditUserActivity {
+ summary_trend:AuditSummaryPoint[];summary_comparison:AuditSummaryComparison;
  items:AuditUserStats[];total:number;page:number;page_size:number;
  summary:{record_count:number;linked_count:number;unlinked_count:number;participant_count:number;linked_risk_count:number;risk_rate:number|null};
 }
-export interface AuditUserDetail extends AuditUserActivity {user:AuditUserStats;by_risk:{name:string;count:number}[];top_labels:{label:string;count:number}[]}
+export interface AuditRecentRecord {id:string;request_time:string;service_code:string;risk_level:string|null;input_summary:string|null;conversation_id:string|null}
+export interface AuditUserDetail extends AuditUserActivity {recent_records:AuditRecentRecord[];user:AuditUserStats;by_risk:{name:string;count:number}[];top_labels:{label:string;count:number}[]}
+
+export type AuditRecordExport=Pick<AuditRecord,'id'|'request_time'|'service_code'|'risk_level'|'labels'|'suggestion'|'account_id'|'tenant_id'|'card_id'|'conversation_id'>;
+export type AuditUserExport=Omit<AuditUserStats,'top_labels'>;

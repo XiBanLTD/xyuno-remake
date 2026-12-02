@@ -1,3 +1,4 @@
+import {auditExportLimit,recordAuditCsv,userAuditCsv} from './csv.js';
 import {auditDimensions} from '../../shared/security-audit-results.js';
 import {createHash} from 'node:crypto';
 import {BusinessError,fields,requireValue} from '../rules.js';
@@ -18,8 +19,8 @@ export class SecurityAudit {
  const last=lease.page*100>=page.total;requireValue(items.length===Math.max(0,Math.min(100,page.total-(lease.page-1)*100)),'incomplete_provider_page','供应商分页结果不完整。','upstream');await this.store.finish(lease,items,last);return {processed:items.length,status:last?'window_complete':'page_complete',watermark:(await this.store.read()).watermark};}catch(error){const code=error instanceof BusinessError?error.code:'scan_sync_failed';await this.store.fail(lease,code);throw error;}}
  list(actor:Actor,filter:AuditFilter){return this.store.list(this.scope(actor),filter);}
  async detail(actor:Actor,id:string){const item=await this.store.detail(this.scope(actor),id);requireValue(item,'record_not_found','审核记录不存在。','missing');return item;}
- async dashboard(actor:Actor,dimension='all',scenario='all'){
- const scope=this.scope(actor),period=auditDashboardPeriod();
+ async dashboard(actor:Actor,dimension='all',scenario='all',startDate?:string,endDate?:string){
+ const scope=this.scope(actor),period=auditDashboardPeriod(new Date(),startDate,endDate);
  requireValue(dimension==='all'||auditDimensions.some(item=>item.id===dimension),'invalid_dimension','检测维度无效。');
  requireValue(['all','input','output','card'].includes(scenario),'invalid_scenario','审核场景无效。');
  const projection=await this.store.dashboard(scope,period,dimension as AuditDimension,scenario as AuditScenario);
@@ -32,9 +33,19 @@ export class SecurityAudit {
  ...(state?{state,health:auditSyncHealth(state,configured)}:{}),
  coverage:{...auditCoverage,observed_start,observed_end,with_content_count,missing_content_count,invalid_scan_result_count}};
 }
+ async exportRecords(actor:Actor,filter:AuditFilter){
+  const result=await this.store.exportRecords(this.scope(actor),filter,auditExportLimit);
+  requireValue(result.total<=auditExportLimit,'export_limit_exceeded','导出最多支持 5000 条，请缩小筛选范围。','unprocessable');
+  return recordAuditCsv(result.items);
+ }
+ async exportUsers(actor:Actor,filter:AuditUserFilter){
+  const result=await this.store.exportUsers(this.scope(actor),auditDashboardPeriod(),filter,auditExportLimit);
+  requireValue(result.total<=auditExportLimit,'export_limit_exceeded','导出最多支持 5000 个账号，请缩小筛选范围。','unprocessable');
+  return userAuditCsv(result.items);
+ }
  async users(actor:Actor,filter:AuditUserFilter={page:1,page_size:25,q:'',risk:'all'}){
   const period=auditDashboardPeriod(),scope=this.scope(actor),result=await this.store.users(scope,period,filter);
-  return {...result,summary:{...result.summary,unlinked_count:scope.superadmin?result.summary.unlinked_count:undefined},visibility:{unlinked:scope.superadmin},period};
+  return {...result,summary_trend:result.summary_trend.map(point=>({...point,unlinked_count:scope.superadmin?point.unlinked_count:undefined})),summary_comparison:{...result.summary_comparison,unlinked_count:scope.superadmin?result.summary_comparison.unlinked_count:undefined},summary:{...result.summary,unlinked_count:scope.superadmin?result.summary.unlinked_count:undefined},visibility:{unlinked:scope.superadmin},period};
  }
  async user(actor:Actor,accountId:string,tenantId?:string){
   const scope=this.scope(actor),period=auditDashboardPeriod();
@@ -55,10 +66,17 @@ export function normalizeAuditRecord(raw:Record<string,unknown>):AuditRecord {
  return {id:createHash('sha256').update(JSON.stringify([request,service])).digest('hex'),detection_request_id:request,service_code:service,request_time:new Date(parsed).toISOString(),bailian_request_id:string(raw,'BailianRequestId'),data_id:string(raw,'DataId'),provider_account_id:string(raw,'AccountId'),risk_level:string(raw,'RiskLevel'),labels:string(raw,'Labels'),suggestion:string(raw,'Suggestion'),content:string(raw,'Content'),scan_result:string(raw,'ScanResult'),raw,account_id:null,tenant_id:null,card_id:null,conversation_id:null,link_evidence:null};
 }
 
-export function auditDashboardPeriod(now=new Date()):AuditPeriod {
+export function auditDashboardPeriod(now=new Date(),startDate?:string,endDate?:string):AuditPeriod {
  const chinaDay=new Date(now.getTime()+8*3600000).toISOString().slice(0,10);
  const today=Date.parse(chinaDay+'T00:00:00+08:00');
- return {days:30,time_zone:'Asia/Shanghai',start_at:new Date(today-29*86400000).toISOString(),end_at:new Date(today+86400000).toISOString(),grain:'day',counting_unit:'scan_record'};
+ let start=today-29*86400000,end=today+86400000;
+ if(startDate!==undefined||endDate!==undefined){
+  requireValue(startDate!==undefined&&endDate!==undefined,'invalid_date_range','开始和结束日期须同时提供。');
+  const parse=(value:string)=>{const timestamp=Date.parse(value+'T00:00:00+08:00');requireValue(/^\d{4}-\d{2}-\d{2}$/.test(value)&&Number.isFinite(timestamp)&&new Date(timestamp+8*3600000).toISOString().slice(0,10)===value,'invalid_date_range','请选择有效的日期。');return timestamp;};
+  start=parse(startDate!);end=parse(endDate!)+86400000;
+  requireValue(start<end&&end<=today+86400000&&(end-start)/86400000<=90,'invalid_date_range','日期范围须为过去至今天的 1 至 90 天。');
+ }
+ return {days:(end-start)/86400000,time_zone:'Asia/Shanghai',start_at:new Date(start).toISOString(),end_at:new Date(end).toISOString(),grain:'day',counting_unit:'scan_record'};
 }
 
 function auditSyncHealth(state:AuditState,configured:boolean) {

@@ -34,10 +34,11 @@ const top = (records: DemoRecord[], dimension = "all") => {
   records.filter(r => risky(r, dimension)).forEach(r => { const label = dimension === "all" ? str(r.labels) : labels[dimensions.indexOf(dimension)]; if (label) counts.set(label, (counts.get(label) ?? 0) + 1); });
   return [...counts].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label)).slice(0, 5);
 };
-const trend = (records: DemoRecord[], dimension = "all") => Array.from({ length: 30 }, (_, day) => {
-  const date = new Date(start + day * 86400000 + 8 * 3600000).toISOString().slice(0, 10);
+const trend = (records: DemoRecord[], dimension = "all", period=demoPeriod) => Array.from({ length: period.days }, (_, day) => {
+  const timestamp=Date.parse(period.start_at)+day*86400000,observed=timestamp>=start&&timestamp<start+30*86400000;
+  const date = new Date(timestamp + 8 * 3600000).toISOString().slice(0, 10);
   const items = records.filter(r => new Date(Date.parse(r.request_time) + 8 * 3600000).toISOString().slice(0, 10) === date);
-  return { date, total: items.length, risk_count: items.filter(r => risky(r, dimension)).length, active_users: new Set(items.map(r => r.account_id).filter(Boolean)).size, observed: true, complete: true };
+  return { date, total: observed?items.length:null, risk_count: observed?items.filter(r => risky(r, dimension)).length:null, active_users: observed?new Set(items.map(r => r.account_id).filter(Boolean)).size:null, observed, complete: observed };
 });
 const stages = (records: DemoRecord[], dimension = "all") => ["card", "input", "output", "unknown"].map(id => ({ id, name: id, total: records.filter(r => stageOf(r) === id).length, risk_count: records.filter(r => stageOf(r) === id && risky(r, dimension)).length }));
 function participant(records: DemoRecord[], account: string): Row {
@@ -48,32 +49,65 @@ function paginate(items: Row[], query: URLSearchParams): Row {
   const page = Number(query.get("page") || 1), size = Number(query.get("page_size") || 20);
   return { items: items.slice((page - 1) * size, page * size), total: items.length, page, page_size: size };
 }
+const demoPeriod={days:30,time_zone:'Asia/Shanghai',start_at:new Date(start).toISOString(),end_at:new Date(start+30*86400000).toISOString()};
+function dashboardPeriod(query:URLSearchParams){
+ const from=query.get('start_date'),to=query.get('end_date');
+ if(from===null&&to===null)return demoPeriod;
+ if(from===null||to===null)throw new Error('开始和结束日期须同时提供。');
+ const parse=(value:string)=>{const timestamp=Date.parse(value+'T00:00:00+08:00');if(!/^\d{4}-\d{2}-\d{2}$/.test(value)||!Number.isFinite(timestamp)||new Date(timestamp+8*3600000).toISOString().slice(0,10)!==value)throw new Error('请选择有效的日期。');return timestamp;};
+ const begin=parse(from),end=parse(to)+86400000,days=(end-begin)/86400000;
+ if(days<1||days>90||end>start+30*86400000)throw new Error('日期范围须为过去至今天的 1 至 90 天。');
+ return {...demoPeriod,days,start_at:new Date(begin).toISOString(),end_at:new Date(end).toISOString()};
+}
+function summarySeries(records:DemoRecord[]){return trend(records).map(day=>{const items=records.filter(r=>new Date(Date.parse(r.request_time)+8*3600000).toISOString().slice(0,10)===day.date);return {date:day.date,record_count:items.length,linked_count:linked(items).length,unlinked_count:items.length-linked(items).length,participant_count:new Set(linked(items).map(r=>r.account_id)).size,observed:true,complete:true};});}
+function summaryComparison(records:DemoRecord[]){
+ const end=start+29*86400000,currentStart=end-7*86400000,previousStart=end-14*86400000;
+ const totals=(from:number,to:number)=>{const items=records.filter(r=>Date.parse(r.request_time)>=from&&Date.parse(r.request_time)<to),associated=linked(items);return {record_count:items.length,linked_count:associated.length,unlinked_count:items.length-associated.length,participant_count:new Set(associated.map(r=>r.account_id)).size};};
+ const current=totals(currentStart,end),previous=totals(previousStart,currentStart);
+ const compare=(key:keyof typeof current)=>{const delta=current[key]-previous[key];return {current:current[key],previous:previous[key],delta,ratio:previous[key]?delta/previous[key]:null,state:delta===0?'same':previous[key]===0?'new':delta>0?'up':'down'};};
+ return {period:{current_start:new Date(currentStart).toISOString(),current_end:new Date(end).toISOString(),previous_start:new Date(previousStart).toISOString(),previous_end:new Date(currentStart).toISOString(),time_zone:'Asia/Shanghai'},record_count:compare('record_count'),linked_count:compare('linked_count'),unlinked_count:compare('unlinked_count'),participant_count:compare('participant_count')};
+}
+function filteredRecords(query:URLSearchParams){
+ const kind=query.get('kind'),q=query.get('q')||'';
+ return auditDemoRecords.filter(r=>kind==='card'?r.object_type==='card':kind==='card_context'||kind==='conversation'?r.object_type==='conversation'&&!!r.account_id:true).filter(r=>(!q||JSON.stringify(r).includes(q))&&(!query.get('risk_level')||r.risk_level===query.get('risk_level'))&&(!query.get('linked')||!!r.account_id===(query.get('linked')==='true'))).sort((a,b)=>b.request_time.localeCompare(a.request_time));
+}
+function filteredUsers(query:URLSearchParams){return [...new Set(linked(auditDemoRecords).map(r=>r.account_id!))].map(account=>participant(auditDemoRecords,account)).filter(user=>(!query.get('q')||str(user.account_id).toLowerCase().includes(query.get('q')!.toLowerCase()))&&(query.get('risk')!=='risk'||Number(user.risk_count)>0));}
+function demoCsv(kind:'records'|'users',items:Row[]):Row{
+ if(items.length>5000)throw new Error('导出最多支持5000条，请缩小筛选范围。');
+ const cell=(value:unknown)=>'"'+str(value).replace(/^[\s\u0000-\u001f]*[=+@-]/,match=>"'"+match).replaceAll('"','""')+'"';
+ const headers=kind==='records'?['记录编号','检测时间','检测服务','风险等级','风险标签','供应商建议','关联账号','租户','关联卡片','关联对话']:['账号','租户','检测请求','检出风险','风险检出率','检测活跃天','最近检测','输入检测','输出检测','未分类'];
+ const fields=kind==='records'?['id','request_time','service_code','risk_level','labels','suggestion','account_id','tenant_id','card_id','conversation_id']:['account_id','tenant_id','record_count','risk_count','risk_rate','active_days','last_detected_at','input_count','output_count','unknown_count'];
+ return {filename:kind==='records'?'演示-安全审计记录.csv':'演示-用户安全行为.csv',csv:'\uFEFF'+[headers.map(cell).join(','),...items.map(item=>fields.map(field=>cell(item[field])).join(','))].join('\r\n')+'\r\n',content_type:'text/csv;charset=utf-8',record_count:items.length,limit:5000};
+}
 export function auditDemoRead(path: string): Row {
   const url = new URL(path, "https://audit-demo.invalid");
   const query = url.searchParams, route = url.pathname;
   const records = auditDemoRecords;
+  if(route==="/records/export")return demoCsv("records",filteredRecords(query));
+  if(route==="/users/export")return demoCsv("users",filteredUsers(query));
   if (route === "/dashboard") {
     const dimension = query.get("dimension") || "all", scenario = query.get("scenario") || "all";
-    const dimensionItems = records.filter(r => dimension === "all" || dimension in r.checks);
+    const period=dashboardPeriod(query),periodRecords=records.filter(r=>Date.parse(r.request_time)>=Date.parse(period.start_at)&&Date.parse(r.request_time)<Date.parse(period.end_at));
+    const qps_trend=trend([], 'all',period).map(point=>{const index=Math.round((Date.parse(point.date+'T00:00:00+08:00')-start)/86400000);return {date:point.date,qps:point.observed?Math.round((25+15*Math.sin(index*.6)+index%7)*10)/10:null,qps_limit:point.observed?100:null,observed:point.observed};});
+    const capacity={current_qps:qps_trend.at(-1)?.qps??null,qps_limit:qps_trend.some(point=>point.observed)?100:null};
+    const dimensionItems = periodRecords.filter(r => dimension === "all" || dimension in r.checks);
     const items = dimensionItems.filter(r => scenario === "all" || stageOf(r) === scenario);
     const associated = linked(items), risks = items.filter(r => risky(r, dimension)).length;
-    return { selected_dimension: dimension, selected_scenario: scenario, is_demo: true, scenario_available: true, total: items.length, risk_count: risks, linked_count: associated.length, unlinked_count: items.length - associated.length, risk_rate: items.length ? risks / items.length : null, trend: trend(items, dimension), top_labels: top(items, dimension), stages: stages(dimensionItems, dimension), dimensions: dimensions.map((id, index) => ({ id, name: names[index], total: records.filter(r => id in r.checks).length, risk_count: records.filter(r => r.checks[id] === true).length })), association: { card_context_count: associated.filter(r => r.object_type === "conversation" && r.card_id).length, conversation_count: associated.filter(r => r.conversation_id).length, card_content_count: associated.filter(r => r.object_type === "card").length }, state: { enabled: false, status: "idle", last_success_at: null, watermark: null }, health: { credential_configured: false, scheduler_enabled: false } };
+    return { period,capacity,qps_trend,selected_dimension: dimension, selected_scenario: scenario, is_demo: true, scenario_available: true, total: items.length, risk_count: risks, linked_count: associated.length, unlinked_count: items.length - associated.length, risk_rate: items.length ? risks / items.length : null, trend: trend(items, dimension,period), top_labels: top(items, dimension), stages: stages(dimensionItems, dimension), dimensions: dimensions.map((id, index) => ({ id, name: names[index], total: periodRecords.filter(r => id in r.checks).length, risk_count: periodRecords.filter(r => r.checks[id] === true).length })), association: { card_context_count: associated.filter(r => r.object_type === "conversation" && r.card_id).length, conversation_count: associated.filter(r => r.conversation_id).length, card_content_count: associated.filter(r => r.object_type === "card").length }, state: { enabled: false, status: "idle", last_success_at: null, watermark: null }, health: { credential_configured: false, scheduler_enabled: false } };
   }
   if (route === "/users") {
     const associated = linked(records), accounts = [...new Set(associated.map(r => r.account_id!))];
-    const allUsers = accounts.map(account => participant(associated, account));
-    const items = allUsers.filter(user => (!query.get("q") || str(user.account_id).includes(query.get("q")!)) && (query.get("risk") !== "risk" || Number(user.risk_count) > 0));
-    return { ...paginate(items, query), visibility: { unlinked: true }, summary: { record_count: records.length, linked_count: associated.length, unlinked_count: records.length - associated.length, participant_count: accounts.length, linked_risk_count: associated.filter(r => risky(r)).length, risk_rate: associated.filter(r => risky(r)).length / associated.length }, trend: trend(associated), stages: stages(associated) };
+    const items = filteredUsers(query);
+    return { ...paginate(items, query),period:demoPeriod,summary_trend:summarySeries(records),summary_comparison:summaryComparison(records), visibility: { unlinked: true }, summary: { record_count: records.length, linked_count: associated.length, unlinked_count: records.length - associated.length, participant_count: accounts.length, linked_risk_count: associated.filter(r => risky(r)).length, risk_rate: associated.filter(r => risky(r)).length / associated.length }, trend: trend(associated), stages: stages(associated) };
   }
   if (route.startsWith("/users/")) {
     const account = decodeURIComponent(route.slice(7));
     const items = records.filter(r => r.account_id === account && r.tenant_id === query.get("tenant_id"));
     if (!items.length) throw new Error("演示用户不存在。");
-    return { user: participant(items, account), trend: trend(items), stages: stages(items), top_labels: top(items), recent_records: [...items].sort((a, b) => b.request_time.localeCompare(a.request_time)).slice(0, 8), by_risk: byRisk(items) };
+    return { user: participant(items, account), trend: trend(items), stages: stages(items), top_labels: top(items), recent_records: [...items].sort((a, b) => b.request_time.localeCompare(a.request_time)||a.id.localeCompare(b.id)).slice(0, 8).map(item=>({id:item.id,request_time:item.request_time,service_code:item.service_code,risk_level:item.risk_level,conversation_id:item.conversation_id,input_summary:stageOf(item)==='input'?Array.from(str(item.content).replace(/\s+/g,' ')).slice(0,120).join('')||null:null})), by_risk: byRisk(items) };
   }
   if (route === "/records") {
-    const kind = query.get("kind"), q = query.get("q") || "";
-    const items = records.filter(r => kind === "card" ? r.object_type === "card" : kind === "card_context" || kind === "conversation" ? r.object_type === "conversation" && !!r.account_id : true).filter(r => (!q || JSON.stringify(r).includes(q)) && (!query.get("risk_level") || r.risk_level === query.get("risk_level")) && (!query.get("linked") || !!r.account_id === (query.get("linked") === "true"))).sort((a, b) => b.request_time.localeCompare(a.request_time));
+    const items=filteredRecords(query);
     return paginate(items, query);
   }
   if (route.startsWith("/records/")) {

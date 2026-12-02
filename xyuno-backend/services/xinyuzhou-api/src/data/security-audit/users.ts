@@ -1,6 +1,6 @@
 import type {PoolClient} from 'pg';
 import type {Database} from '../database.js';
-import type {AuditScope,AuditPeriod,AuditUserFilter,AuditUserStats,AuditUsers,AuditUserDetail,AuditRecord,AuditUserActivity} from '../../business/ports/security-audit.js';
+import type {AuditScope,AuditPeriod,AuditUserFilter,AuditUserStats,AuditUsers,AuditUserDetail,AuditRecord,AuditUserActivity,AuditMetricComparison,AuditSummaryComparison,AuditSummaryPoint,AuditUserExport,AuditRecentRecord} from '../../business/ports/security-audit.js';
 import {auditResultEvidence,auditRequestStage} from '../../shared/security-audit-results.js';
 const risk="r.risk_level IN ('high','medium','low')";
 const linked='r.account_id IS NOT NULL AND r.tenant_id IS NOT NULL';
@@ -36,6 +36,26 @@ async function activity(client:PoolClient,where:string,args:unknown[],period:Aud
  for(const service of services){const stage=stages.find(item=>item.id===auditRequestStage(service.service_code))!;stage.total+=service.total;stage.risk_count+=service.risk_count;}
  return {trend,stages};
 }
+function compareActivity(current:number|null,previous:number|null):AuditMetricComparison {
+ if(current===null||previous===null)return {current,previous,delta:null,ratio:null,state:'unavailable'};
+ const delta=current-previous;
+ return {current,previous,delta,ratio:previous?delta/previous:null,state:delta===0?'same':previous===0?'new':delta>0?'up':'down'};
+}
+async function summaryActivity(client:PoolClient,where:string,args:unknown[],period:AuditPeriod):Promise<{summary_trend:AuditSummaryPoint[];summary_comparison:AuditSummaryComparison}>{
+ const columns=`count(*)::integer record_count,count(*) FILTER(WHERE ${linked})::integer linked_count,count(*) FILTER(WHERE NOT(${linked}))::integer unlinked_count,count(DISTINCT (r.tenant_id,r.account_id)) FILTER(WHERE ${linked})::integer participant_count`;
+ const daily=(await client.query<{date:string;record_count:number;linked_count:number;unlinked_count:number;participant_count:number}>(`SELECT to_char(r.request_time AT TIME ZONE 'Asia/Shanghai','YYYY-MM-DD') date,${columns} FROM business_archive.security_audit_records r ${where} GROUP BY 1`,args)).rows;
+ const days=new Map(daily.map(row=>[row.date,row]));
+ const range=(await client.query<{start_at:string;watermark:string|null}>('SELECT start_at::text,watermark::text FROM business_archive.security_audit_settings WHERE singleton')).rows[0];
+ const coveredStart=Date.parse(range.start_at),coveredEnd=range.watermark?Date.parse(range.watermark):NaN;
+ const summary_trend=Array.from({length:period.days},(_,index)=>{const stamp=Date.parse(period.start_at)+index*86400000,date=new Date(stamp+8*3600000).toISOString().slice(0,10),day=days.get(date),complete=coveredStart<=stamp&&coveredEnd>=stamp+86400000,observed=!!day||complete;return {date,record_count:observed?day?.record_count??0:null,linked_count:observed?day?.linked_count??0:null,unlinked_count:observed?day?.unlinked_count??0:null,participant_count:observed?day?.participant_count??0:null,observed,complete};});
+ // Compare seven complete Beijing calendar days ending yesterday, never 30-day retained totals.
+ const end=Date.parse(period.end_at)-86400000,currentStart=end-7*86400000,previousStart=end-14*86400000;
+ const windows=(await client.query<{period_key:string;record_count:number;linked_count:number;unlinked_count:number;participant_count:number}>(`SELECT CASE WHEN r.request_time>=$5::timestamptz THEN 'current' ELSE 'previous' END AS period_key,${columns} FROM business_archive.security_audit_records r ${where} AND r.request_time>=$6::timestamptz AND r.request_time<$7::timestamptz GROUP BY 1`,[...args,new Date(currentStart).toISOString(),new Date(previousStart).toISOString(),new Date(end).toISOString()])).rows;
+ const current=windows.find(row=>row.period_key==='current'),previous=windows.find(row=>row.period_key==='previous');
+ const currentComplete=coveredStart<=currentStart&&coveredEnd>=end,previousComplete=coveredStart<=previousStart&&coveredEnd>=currentStart;
+ const metric=(key:'record_count'|'linked_count'|'unlinked_count'|'participant_count')=>compareActivity(currentComplete?current?.[key]??0:null,previousComplete?previous?.[key]??0:null);
+ return {summary_trend,summary_comparison:{period:{current_start:new Date(currentStart).toISOString(),current_end:new Date(end).toISOString(),previous_start:new Date(previousStart).toISOString(),previous_end:new Date(currentStart).toISOString(),time_zone:'Asia/Shanghai'},record_count:metric('record_count'),linked_count:metric('linked_count'),unlinked_count:metric('unlinked_count'),participant_count:metric('participant_count')}};
+}
 export function readAuditUsers(db:Database,scope:AuditScope,period:AuditPeriod,filter:AuditUserFilter):Promise<AuditUsers>{
  return db.transaction(async client=>{
   const {where,args}=scopeQuery(scope,period);
@@ -48,7 +68,7 @@ export function readAuditUsers(db:Database,scope:AuditScope,period:AuditPeriod,f
   const pageWhere=`${where} AND ${linked} AND EXISTS(SELECT FROM jsonb_to_recordset($5::jsonb) AS wanted(tenant_id text,account_id text) WHERE wanted.tenant_id=r.tenant_id AND wanted.account_id=r.account_id)`;
   const labels=page.length?await labelsFor(client,pageWhere,[...args,wanted]):new Map();
   const items=page.map(row=>({...row,risk_rate:row.risk_count/row.record_count,top_labels:top(labels.get(identity(row.tenant_id,row.account_id))??new Map())}));
-  return {items,total,page:filter.page,page_size:filter.page_size,summary:{...summary,risk_rate:summary.linked_count?summary.linked_risk_count/summary.linked_count:null},...await activity(client,`${where} AND ${linked}`,args,period)};
+  return {...await summaryActivity(client,where,args,period),items,total,page:filter.page,page_size:filter.page_size,summary:{...summary,risk_rate:summary.linked_count?summary.linked_risk_count/summary.linked_count:null},...await activity(client,`${where} AND ${linked}`,args,period)};
  },{readOnlySnapshot:true});
 }
 export function readAuditUser(db:Database,scope:AuditScope,period:AuditPeriod,accountId:string,tenantId:string):Promise<AuditUserDetail|undefined>{
@@ -59,6 +79,19 @@ export function readAuditUser(db:Database,scope:AuditScope,period:AuditPeriod,ac
   const labels=await labelsFor(client,where,args),top_labels=top(labels.get(identity(tenantId,accountId))??new Map());
   const user={...row,risk_rate:row.risk_count/row.record_count,top_labels};
   const by_risk=(await client.query<{name:string;count:number}>(`SELECT COALESCE(r.risk_level,'unknown') name,count(*)::integer count FROM business_archive.security_audit_records r ${where} GROUP BY r.risk_level ORDER BY count DESC,name`,args)).rows;
-  return {user,top_labels,by_risk,...await activity(client,where,args,period)};
+  const recent_records=(await client.query<AuditRecentRecord>(`SELECT r.id,r.request_time::text,r.service_code,r.risk_level,r.conversation_id,CASE WHEN ${input} THEN NULLIF(left(regexp_replace(r.content,'[[:space:]]+',' ','g'),120),'') ELSE NULL END AS input_summary FROM business_archive.security_audit_records r ${where} ORDER BY r.request_time DESC,r.id LIMIT 8`,args)).rows;
+  return {user,top_labels,by_risk,recent_records,...await activity(client,where,args,period)};
+ },{readOnlySnapshot:true});
+}
+
+export function readAuditUserExport(db:Database,scope:AuditScope,period:AuditPeriod,filter:AuditUserFilter,limit:number):Promise<{items:AuditUserExport[];total:number}>{
+ return db.transaction(async client=>{
+  const {where,args}=scopeQuery(scope,period);
+  const grouped=`SELECT ${stats} FROM business_archive.security_audit_records r ${where} AND ${linked} AND ($5='' OR strpos(lower(r.account_id),lower($5))>0) GROUP BY r.account_id,r.tenant_id HAVING ($6='all' OR count(*) FILTER(WHERE ${risk})>0)`;
+  const values=[...args,filter.q,filter.risk];
+  const total=Number((await client.query(`SELECT count(*)::integer total FROM (${grouped}) accounts`,values)).rows[0].total);
+  if(total>limit)return {items:[],total};
+  const rows=(await client.query<StatsRow>(`${grouped} ORDER BY record_count DESC,risk_count DESC,r.tenant_id,r.account_id`,values)).rows;
+  return {items:rows.map(row=>({...row,risk_rate:row.risk_count/row.record_count})),total};
  },{readOnlySnapshot:true});
 }

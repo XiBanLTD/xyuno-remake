@@ -66,3 +66,23 @@ test("sparse feature aggregates show zero calls only inside reported buckets", (
     {bucket:"2026-11-16",a:0,b:4}, {bucket:"2026-11-18",a:2,b:0},
   ]});
 });
+
+test("custom header keeps the interactive legend and at least one series visible", async () => {
+  await act(async () => root.render(<DashboardTrend items={[{ day: "2026-12-01", total: 6, risk_count: 2 }]}
+    periodField="day" fields={["total", "risk_count"]} seriesLabels={{ total: "检测请求", risk_count: "检出风险" }} units="次" detail={false}
+    renderHeader={legend => <header><div><h2>已关联行为趋势</h2>{legend}</div><p>6 次检测 · 2 次风险</p></header>} />));
+  const header = host.querySelector("header")!;
+  const buttons = header.querySelectorAll("button");
+  expect(buttons).toHaveLength(2);
+  expect(header.querySelector("h2")?.parentElement?.contains(buttons[0])).toBe(true);
+  expect(header.querySelector("p")?.textContent).toBe("6 次检测 · 2 次风险");
+  await act(async () => buttons[0].click());
+  expect(buttons[0].getAttribute("aria-pressed")).toBe("false");
+  expect(buttons[1].disabled).toBe(true);
+  await act(async () => buttons[0].click());
+  expect(buttons[0].getAttribute("aria-pressed")).toBe("true");
+  expect(buttons[1].disabled).toBe(false);
+  await act(async () => buttons[1].click());
+  expect(buttons[0].disabled).toBe(true);
+  expect(buttons[1].getAttribute("aria-pressed")).toBe("false");
+});

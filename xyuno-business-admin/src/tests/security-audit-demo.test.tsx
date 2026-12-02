@@ -10,7 +10,7 @@ vi.mock("@/live/auth/session", () => ({ useAdmin: () => ({ token: "demo-audit-te
 vi.mock("@tanstack/react-router", () => ({ useRouter: () => undefined, Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a> }));
 vi.mock("@/live/domains/analytics/dashboard-trend", () => ({ DashboardTrend: () => <div data-testid="demo-trend" /> }));
 let root: Root, host: HTMLDivElement;
-beforeEach(() => { Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true }); setAuditDemo(true); vi.stubGlobal("fetch", vi.fn(async () => Response.json({ items: [], total: 0, visibility: { unlinked: true }, summary: { record_count: 4, linked_count: 0, unlinked_count: 4, participant_count: 0 } }))); host = document.createElement("div"); document.body.append(host); root = createRoot(host); });
+beforeEach(() => { detailRoute.query = {}; detailRoute.patch.mockClear(); Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true }); setAuditDemo(true); vi.stubGlobal("fetch", vi.fn(async () => Response.json({ items: [], total: 0, visibility: { unlinked: true }, summary: { record_count: 4, linked_count: 0, unlinked_count: 4, participant_count: 0 } }))); host = document.createElement("div"); document.body.append(host); root = createRoot(host); });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); setAuditDemo(false); vi.unstubAllGlobals(); });
 const render = (page: React.ReactNode) => act(async () => root.render(page));
 test("同一fixture驱动总览、用户、场景和真正独立的模拟卡片，不写真实数据", () => {
@@ -29,21 +29,24 @@ test("同一fixture驱动总览、用户、场景和真正独立的模拟卡片�
   const user = items[0], detail = auditDemoRead(`/users/${encodeURIComponent(String(user.account_id))}?tenant_id=${encodeURIComponent(String(user.tenant_id))}`);
   expect((detail.user as Record<string, unknown>).record_count).toBe(user.record_count);
   expect((detail.recent_records as unknown[]).length).toBeGreaterThan(0);
+  for(const record of detail.recent_records as Record<string,unknown>[]){expect(record).not.toHaveProperty('content');expect(record).not.toHaveProperty('raw');if(String(record.service_code).startsWith('query_'))expect(String(record.input_summary).length).toBeLessThanOrEqual(120);else expect(record.input_summary).toBeNull();}
   expect((detail.by_risk as Record<string, number>[]).reduce((sum, item) => sum + item.count, 0)).toBe(user.record_count);
 });
 test("演示用户页面丰富并可看详情，所有审计读取不发真实fetch", async () => {
   await render(<UserSafetyPage />);
-  expect(host.textContent).toContain("演示数据"); expect(host.textContent).toContain("演示用户01");
+  expect(host.textContent).not.toContain("演示数据"); expect(host.textContent).toContain("演示用户01");
   expect(host.querySelectorAll("tbody tr")).toHaveLength(10);
   await act(async () => [...host.querySelectorAll("button")].find(button => button.textContent === "查看画像")!.click());
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain("最近记录");
   expect(fetch).not.toHaveBeenCalled();
 });
-test("模拟卡片默认范围可看独立样例，设置不读取真实配置且无操作入口", async () => {
-  await render(<CardAuditsPage />); expect(host.textContent).toContain("演示卡片"); expect(host.textContent).toContain("演示卡片审核");
+test("模拟卡片可看独立样例，设置完整展示只读任务且不读取真实配置", async () => {
+  await render(<CardAuditsPage />); expect(host.textContent).toContain("演示卡片"); expect(host.textContent).toContain("卡片内容审核");
   await render(<AuditSettingsPage />);
-  expect(host.textContent).toContain("演示数据无需接入"); expect(host.textContent).not.toContain("已配置");
-  expect([...host.querySelectorAll("button")].some(button => button.textContent === "验证连接" || button.textContent === "同步一批历史结果")).toBe(false);
+  expect(host.textContent).not.toContain("演示数据"); expect(host.textContent).not.toContain("演示连接");
+  for (const name of ["连接概况", "同步调度", "运行健康", "同步任务", "审计能力"]) expect(host.querySelector(`[aria-label="${name}"]`)).not.toBeNull();
+  for (const text of ["验证连接", "编辑同步设置", "同步一批历史结果"]) expect([...host.querySelectorAll("button")].find(button => button.textContent === text)?.disabled).toBe(true);
+  expect(host.textContent).not.toContain("已配置");
   expect(fetch).not.toHaveBeenCalled();
 });
 test("切回真实重新读取并清掉演示列表和详情，真实错误不回落fixture", async () => {
@@ -68,4 +71,36 @@ test("退出演示记录详情不会向真实API发送模拟检测ID", async () 
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   expect((fetch as ReturnType<typeof vi.fn>).mock.calls.every(([url]) => !new URL(String(url), "http://localhost").pathname.includes("/records/demo-"))).toBe(true);
   expect(host.textContent).toContain("卡片内容审核未接入");
+});
+
+test('演示日期范围统一裁剪指标和趋势，覆盖外为缺失，QPS只给模拟观测',()=>{
+ const full=auditDemoRead('/dashboard'),period=full.period as {start_at:string;end_at:string};
+ const first=Date.parse(period.start_at),date=(timestamp:number)=>new Date(timestamp+8*3600000).toISOString().slice(0,10);
+ const from=date(first+3*86400000),to=date(first+6*86400000);
+ const selected=auditDemoRead(`/dashboard?start_date=${from}&end_date=${to}&dimension=contentModeration&scenario=input`);
+ const expected=auditDemoRecords.filter(r=>Date.parse(r.request_time)>=first+3*86400000&&Date.parse(r.request_time)<first+7*86400000&&'contentModeration' in r.checks&&r.service_code.startsWith('query_'));
+ expect(selected.total).toBe(expected.length);expect(selected.linked_count).toBe(expected.filter(r=>r.account_id).length);
+ expect(selected.trend).toHaveLength(4);expect(selected.qps_trend).toHaveLength(4);
+ expect((selected.trend as {total:number}[]).reduce((sum,p)=>sum+p.total,0)).toBe(expected.length);
+ const outside=auditDemoRead(`/dashboard?start_date=${date(first-2*86400000)}&end_date=${date(first-86400000)}`);
+ expect(outside.total).toBe(0);expect((outside.trend as {total:number|null}[]).every(p=>p.total===null)).toBe(true);
+ expect((outside.qps_trend as {qps:number|null;observed:boolean}[]).every(p=>p.qps===null&&!p.observed)).toBe(true);
+ expect(outside.capacity).toEqual({current_qps:null,qps_limit:null});
+ expect(()=>auditDemoRead('/dashboard?start_date=2026-02-30&end_date=2026-03-01')).toThrow();
+ expect(()=>auditDemoRead(`/dashboard?start_date=${from}`)).toThrow();
+});
+
+const detailRoute = vi.hoisted(() => ({ query: {} as Record<string, string>, patch: vi.fn() }));
+vi.mock("@/live/infra/query", () => ({ useQuery: () => [detailRoute.query, detailRoute.patch] }));
+
+test("卡片深链使用fixture详情，切换来源不向真实接口发送样例ID", async () => {
+  const card = auditDemoRecords.find(row => row.object_type === "card")!;
+  detailRoute.query = { record_id: String(card.id) };
+  await render(<CardAuditsPage />);
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain(String(card.id));
+  expect(fetch).not.toHaveBeenCalled();
+  await act(async () => setAuditDemo(false));
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(detailRoute.patch).toHaveBeenCalledWith({ record_id: undefined });
+  expect(vi.mocked(fetch).mock.calls.some(call => String(call[0]).includes(String(card.id)))).toBe(false);
 });

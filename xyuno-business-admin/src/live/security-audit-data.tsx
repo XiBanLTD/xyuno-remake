@@ -1,6 +1,4 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Badge } from "@/components/shared/ui";
-import { Button } from "@/components/ui/button";
 import { useAdmin } from "./auth/session";
 import { useResourceRead } from "./infra/resource";
 import type { Row } from "./infra/api";
@@ -22,10 +20,6 @@ export function setAuditDemo(value: boolean) {
   const url = new URL(window.location.href); if (value) url.searchParams.set("audit_demo", "1"); else url.searchParams.delete("audit_demo");
   window.history.replaceState(window.history.state, "", url);
   for (const callback of listeners) callback();
-}
-export function AuditDataMode({ settings = false }: { settings?: boolean }) {
-  const demo = useAuditDemo();
-  return <div className="flex flex-wrap items-center justify-end gap-2 text-xs">{demo && <Badge>演示数据</Badge>}<Button size="sm" variant="ghost" onClick={() => setAuditDemo(!demo)}>{demo ? "切回真实数据" : "查看演示数据"}</Button></div>;
 }
 export function useAuditData(path: string, settings = false) {
   const demo = useAuditDemo();

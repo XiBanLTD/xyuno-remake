@@ -179,6 +179,7 @@ test('user safety analysis has full-scope summaries, true pagination, scoped beh
   record('user-unlinked',5,1,'query_security_check_pro','high','unlinked-only',null,null),
   record('user-outside',-1,1,'query_security_check_pro','high','outside-period','outside','tenant-a'),
  ];
+ records[0].content='输入摘要'.repeat(60);records[1].content='不得作为用户输入的模型输出';records[5].content='其他租户私有输入';
  records[4].scan_result=JSON.stringify({Data:{Detail:[{Type:'contentModeration',Level:'high',Result:[{Label:'contradictory-safe-label',Level:'high'}]}]}});
  await store.change({revision:0,enabled:false,start_at:period.start_at,interval_minutes:5},'root');const lease=await store.claim(true);assert.ok(lease);await store.finish(lease,records,true);
  const service=new SecurityAudit(store,{configured:()=>false,read:async()=>{throw Error('must not query cloud');}});
@@ -193,10 +194,64 @@ test('user safety analysis has full-scope summaries, true pagination, scoped beh
  assert.equal(first.trend.length,30);assert.deepEqual([first.trend[0].total,first.trend[0].risk_count,first.trend[0].active_users],[2,1,1]);assert.equal(first.trend[5].total,null,'unlinked-only day cannot become user activity');assert.equal(first.stages.find(stage=>stage.id==='unknown')?.total,1);
  const scoped=await service.users(tenant,{...filter,page_size:10});assert.deepEqual([scoped.total,scoped.summary.record_count,scoped.summary.unlinked_count,scoped.summary.linked_risk_count],[2,5,undefined,2]);assert.equal(scoped.visibility.unlinked,false);assert.equal('unlinked_count' in JSON.parse(JSON.stringify(scoped.summary)),false);
  const detail=await service.user(tenant,'account-a');assert.equal(detail.user.record_count,3);assert.deepEqual(detail.top_labels,[{label:'content-hit',count:2}]);assert.equal(detail.by_risk.find(item=>item.name==='none')?.count,1);assert.ok(!detail.top_labels.some(item=>item.label==='private-label'));
+ assert.equal(detail.recent_records.length,3);assert.equal(detail.recent_records.find(item=>item.id===records[0].id)?.input_summary,'输入摘要'.repeat(30));assert.equal(detail.recent_records.find(item=>item.id===records[1].id)?.input_summary,null);assert.ok(detail.recent_records.every(item=>!('content' in item)&&!('raw' in item)&&item.id!==records[5].id));
  const other=await service.user(root,'account-a','tenant-b');assert.equal(other.user.record_count,1);assert.equal(other.user.output_count,1);
  await assert.rejects(service.user(tenant,'account-a','tenant-b'),{code:'user_audit_not_found'});await assert.rejects(service.user(root,'account-a'),{code:'tenant_required'});await assert.rejects(service.user(root,'missing','tenant-a'),{code:'user_audit_not_found'});
  const empty=await service.users({...tenant,tenant_id:'no-data'},filter);assert.equal(empty.total,0);assert.equal(empty.summary.record_count,0);assert.equal(empty.summary.risk_rate,null);assert.equal(empty.items.length,0);
  const {securityAuditAdmin}=await import('../../src/api/security-audit/admin.js');const request=(query:string)=>({actor:root,method:'GET',path:'/admin/v1/product/security-audit/users',url:new URL('http://localhost/admin/v1/product/security-audit/users'+query),body:{},requestId:undefined});
  for(const query of ['?page=0','?page_size=101','?risk=unknown'])await assert.rejects(securityAuditAdmin(service,request(query)),{status:400,code:'invalid_query'});
  const malformed=request('');malformed.path='/admin/v1/product/security-audit/users/%ZZ';malformed.url=new URL('http://localhost'+malformed.path+'?tenant_id=tenant-a');await assert.rejects(securityAuditAdmin(service,malformed),{status:400,code:'invalid_account'});
+});
+
+test('summary metric trends and seven complete-day comparisons preserve coverage, distinct participants and zero bases',async t=>{
+ const {auditDashboardPeriod}=await import('../../src/business/security-audit/service.js');const period=auditDashboardPeriod(),start=Date.parse(period.start_at);
+ const pg=await localCaseDatabase(),db=new Database(pg.config,'public');t.after(async()=>{await db.close();await pg.close();});await migrateCaseSchema(db);const store=new PgAuditStore(db);
+ const make=(id:string,day:number,account:string|null,tenantId:string|null)=>Object.assign(normalizeAuditRecord({...raw,RequestId:id,RequestTime:new Date(start+day*86400000+3600000).toISOString()}),{account_id:account,tenant_id:tenantId});
+ const records=[make('cmp-prev-a',15,'prev-a','tenant-a'),make('cmp-prev-b',16,'prev-b','tenant-a'),make('cmp-prev-unlinked',17,null,null),make('cmp-now-a1',22,'now-a','tenant-a'),make('cmp-now-a2',28,'now-a','tenant-a'),make('cmp-now-unlinked1',23,null,null),make('cmp-now-unlinked2',24,null,null),make('cmp-new-b',25,'new-b','tenant-b')];
+ await store.change({revision:0,enabled:false,start_at:period.start_at,interval_minutes:5},'root');const lease=await store.claim(true);assert.ok(lease);await store.finish(lease,records,true);
+ await db.query('UPDATE business_archive.security_audit_settings SET watermark=$1',[period.end_at]);
+ const service=new SecurityAudit(store,{configured:()=>false,read:async()=>{throw Error('no cloud');}});
+ const rootData=await service.users(root);assert.equal(rootData.summary.record_count,8);assert.equal(rootData.summary_trend[23].record_count,1);assert.equal(rootData.summary_trend[23].linked_count,0);assert.equal(rootData.summary_trend[23].unlinked_count,1);
+ assert.deepEqual(rootData.summary_comparison.record_count,{current:5,previous:3,delta:2,ratio:2/3,state:'up'});assert.equal(rootData.summary_comparison.participant_count.current,2,'current participants are distinct across seven days');
+ const scoped=await service.users(tenant);assert.deepEqual(scoped.summary_comparison.participant_count,{current:1,previous:2,delta:-1,ratio:-.5,state:'down'});assert.equal(scoped.summary_comparison.linked_count.state,'same');assert.ok(scoped.summary_trend.every(day=>!('unlinked_count' in JSON.parse(JSON.stringify(day)))));assert.equal('unlinked_count' in JSON.parse(JSON.stringify(scoped.summary_comparison)),false);
+ const newTenant=await service.users({...tenant,tenant_id:'tenant-b'});assert.equal(newTenant.summary_comparison.record_count.state,'new');assert.equal(newTenant.summary_comparison.record_count.ratio,null);
+ const empty=await service.users({...tenant,tenant_id:'no-data'});assert.equal(empty.summary_comparison.record_count.state,'same');assert.equal(empty.summary_comparison.record_count.ratio,null);
+ await db.query('UPDATE business_archive.security_audit_settings SET watermark=NULL');const incomplete=await service.users(root);assert.equal(incomplete.summary_comparison.record_count.state,'unavailable');assert.equal(incomplete.summary_comparison.record_count.current,null);assert.equal(incomplete.summary_comparison.record_count.ratio,null);assert.equal(incomplete.summary_trend[0].record_count,null);
+});
+
+test('CSV exports include all filtered rows, isolate tenants, neutralize formulas, exclude raw content and reject over-limit results',async t=>{
+ const {auditDashboardPeriod}=await import('../../src/business/security-audit/service.js');const period=auditDashboardPeriod();
+ const pg=await localCaseDatabase(),db=new Database(pg.config,'public');t.after(async()=>{await db.close();await pg.close();});await migrateCaseSchema(db);const store=new PgAuditStore(db);
+ const make=(id:string,account:string|null,tenantId:string|null,riskLevel='high')=>Object.assign(normalizeAuditRecord({...raw,RequestId:id,RequestTime:new Date().toISOString(),RiskLevel:riskLevel,Labels:' \t=SUM(1,2)',Content:'SECRET_PROMPT',ScanResult:'SECRET_SCAN',Extra:{private:'SECRET_RAW'}}),{account_id:account,tenant_id:tenantId,conversation_id:account?'conversation-'+id:null});
+ const records=[make('export-a1','=HYPERLINK("bad")','tenant-a'),make('export-a2','account-a2','tenant-a'),make('export-b','tenant-b-account','tenant-b','medium'),make('export-unlinked',null,null)];
+ await store.change({revision:0,enabled:false,start_at:period.start_at,interval_minutes:5},'root');const lease=await store.claim(true);assert.ok(lease);await store.finish(lease,records,true);
+ const service=new SecurityAudit(store,{configured:()=>false,read:async()=>{throw Error('no cloud');}}),filter={kind:'all',q:'',risk_level:'high',linked:'true',page:1,page_size:1};
+ const all=await service.exportRecords(root,filter);assert.equal(all.record_count,2,'export ignores current-page size');assert.ok(all.csv.startsWith('\uFEFF'));assert.ok(all.csv.includes("' \t=SUM(1,2)"));assert.ok(all.csv.includes("'=HYPERLINK("));for(const secret of ['SECRET_PROMPT','SECRET_SCAN','SECRET_RAW'])assert.ok(!all.csv.includes(secret));
+ const scoped=await service.exportRecords(tenant,{...filter,risk_level:''});assert.equal(scoped.record_count,2);assert.ok(!scoped.csv.includes('tenant-b-account'));
+ assert.equal((await service.exportRecords(tenant,{...filter,linked:'false',risk_level:''})).record_count,0);assert.equal((await service.exportRecords(root,{...filter,linked:'false',risk_level:''})).record_count,1);
+ assert.equal((await service.exportRecords(root,{...filter,q:'account-a2',kind:'conversation'})).record_count,1);
+ const users=await service.exportUsers(root,{page:1,page_size:1,q:'',risk:'risk'});assert.equal(users.record_count,3);assert.ok(users.csv.includes("'=HYPERLINK("));assert.equal((await service.exportUsers(tenant,{page:1,page_size:1,q:'tenant-b-account',risk:'all'})).record_count,0);
+ await db.query(`INSERT INTO business_archive.security_audit_records(id,detection_request_id,service_code,request_time,risk_level,raw,account_id,tenant_id) SELECT 'bulk-'||n,'bulk-'||n,'query_security_check_pro',now(),'none','{}'::jsonb,'bulk-user-'||n,'tenant-a' FROM generate_series(1,5001) n`);
+ await assert.rejects(service.exportRecords(root,{...filter,risk_level:'',linked:''}),{code:'export_limit_exceeded'});await assert.rejects(service.exportUsers(root,{page:1,page_size:25,q:'bulk-user-',risk:'all'}),{code:'export_limit_exceeded'});
+ const {securityAuditAdmin}=await import('../../src/api/security-audit/admin.js');await assert.rejects(securityAuditAdmin(service,{actor:root,method:'GET',path:'/admin/v1/product/security-audit/records/export',url:new URL('http://localhost/admin/v1/product/security-audit/records/export'),body:{},requestId:undefined}),{status:422,code:'export_limit_exceeded'});
+});
+
+test('dashboard date range validates inclusive Beijing dates without changing default period',async()=>{
+ const {auditDashboardPeriod}=await import('../../src/business/security-audit/service.js');
+ const now=new Date('2026-12-02T02:00:00Z');
+ assert.equal(auditDashboardPeriod(now).days,30);
+ assert.deepEqual(auditDashboardPeriod(now,'2026-11-30','2026-12-02'),{days:3,time_zone:'Asia/Shanghai',start_at:'2026-11-29T16:00:00.000Z',end_at:'2026-12-02T16:00:00.000Z',grain:'day',counting_unit:'scan_record'});
+ assert.equal(auditDashboardPeriod(now,'2026-09-04','2026-12-02').days,90);
+ for(const [from,to] of [['2026-12-01',undefined],[undefined,'2026-12-02'],['2026-02-30','2026-03-01'],['2026-12-02','2026-12-01'],['2026-09-03','2026-12-02'],['2026-12-02','2026-12-03'],['',''],['2026-1-01','2026-01-02']])assert.throws(()=>auditDashboardPeriod(now,from,to),{code:'invalid_date_range'});
+});
+
+test('dashboard API forwards selected dates and maps invalid range to HTTP 400 before reading data',async()=>{
+ const {securityAuditAdmin}=await import('../../src/api/security-audit/admin.js');
+ const path='/admin/v1/product/security-audit/dashboard';
+ const input=(query:string)=>({path,method:'GET',url:new URL('http://test'+path+query),actor:tenant}) as Parameters<typeof securityAuditAdmin>[1];
+ let received:unknown[]=[];
+ await securityAuditAdmin({dashboard:async(...args:unknown[])=>{received=args;return {};}} as unknown as SecurityAudit,input('?dimension=promptAttack&scenario=input&start_date=2026-11-29&end_date=2026-11-30'));
+ assert.deepEqual(received,[tenant,'promptAttack','input','2026-11-29','2026-11-30']);
+ const service=new SecurityAudit({} as ConstructorParameters<typeof SecurityAudit>[0],{configured:()=>false,read:async()=>{throw Error('must not read cloud');}});
+ await assert.rejects(securityAuditAdmin(service,input('?start_date=2026-11-30')),{status:400,code:'invalid_date_range'});
 });

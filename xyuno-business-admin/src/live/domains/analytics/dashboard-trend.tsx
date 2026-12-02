@@ -1,6 +1,6 @@
 import { SelectControl } from '@xinyuzhou/admin-ui'
 import { MetricHelp } from "../../shared/metrics/metric-help";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Bar, BarChart, CartesianGrid, ComposedChart, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis, ZIndexLayer, DefaultZIndexes, usePlotArea, useXAxisScale } from "recharts";
 import { str, type Row } from "../../infra/api";
 import { chartAxis, chartGrid, chartTooltipStyle, formatCount as count, metricColor } from "../../shared/charts/chart-style";
@@ -31,8 +31,10 @@ export function PeriodTargets({ periods, onPick }: { periods: string[]; onPick: 
   })}</g></ZIndexLayer>;
 }
 
-export function DashboardTrend({ title, items, fields, periodField, seriesLabels, units, description, bar = false, barFields, detail = true }: {
+export function DashboardTrend({ title, items, fields, periodField, seriesLabels, units, description, bar = false, barFields, detail = true, renderHeader }: {
   title?: string;
+  /** Compose a custom heading around the interactive series legend. */
+  renderHeader?: (legend: ReactNode) => ReactNode;
   items: Row[];
   fields: string[];
   periodField: "day" | "captured_at" | "bucket";
@@ -48,6 +50,7 @@ export function DashboardTrend({ title, items, fields, periodField, seriesLabels
   const [pinned, setPinned] = useState("");
   const [hidden, setHidden] = useState<string[]>([]);
   if (!items.length) return <div className={title ? "min-w-0 rounded-xl border bg-card p-4 text-card-foreground sm:p-5" : "min-w-0"}>
+    {renderHeader?.(null)}
     {(title || description) && <h3 className="inline-flex items-center text-sm font-semibold">{title}<MetricHelp label={title || "统计口径"} description={description} /></h3>}
     <p className="grid min-h-32 place-items-center text-sm text-muted-foreground">暂无趋势数据</p>
   </div>;
@@ -58,10 +61,7 @@ export function DashboardTrend({ title, items, fields, periodField, seriesLabels
   const hiddenFields = fields.every(field => hidden.includes(field)) ? [] : hidden;
   const visible = fields.filter(field => !hiddenFields.includes(field));
   const Chart = barFields ? ComposedChart : bar ? BarChart : LineChart;
-  return <div className={title ? "min-w-0 rounded-xl border bg-card p-4 text-card-foreground sm:p-5" : "min-w-0"}>
-    <div className="mb-3 flex flex-wrap items-center gap-x-5 gap-y-2">
-    {(title || description) && <h3 className="inline-flex items-center text-sm font-semibold">{title}<MetricHelp label={title || "统计口径"} description={description} /></h3>}
-    <div className="flex flex-wrap gap-1.5" aria-label="显示的指标">{fields.map((field, i) => {
+  const legend = <div className="flex flex-wrap gap-1.5" aria-label="显示的指标">{fields.map((field, i) => {
       const enabled = !hiddenFields.includes(field);
       const name = seriesLabels[field] || field;
       const description = periodField === "bucket" ? `这个时间段内“${name}”记录的调用次数，重复使用分别计数。`
@@ -71,7 +71,11 @@ export function DashboardTrend({ title, items, fields, periodField, seriesLabels
         onClick={() => setHidden(enabled ? [...hiddenFields, field] : hiddenFields.filter(f => f !== field))}>
         <span aria-hidden="true" className="size-2 rounded-full" style={{background: metricColor(field, i)}} />{seriesLabels[field] || field}
       </button><MetricHelp label={name} description={description} /></span>;
-    })}</div>
+    })}</div>;
+  return <div className={title ? "min-w-0 rounded-xl border bg-card p-4 text-card-foreground sm:p-5" : "min-w-0"}>
+    {renderHeader ? renderHeader(legend) : <div className="mb-3 flex flex-wrap items-center gap-x-5 gap-y-2">
+    {(title || description) && <h3 className="inline-flex items-center text-sm font-semibold">{title}<MetricHelp label={title || "统计口径"} description={description} /></h3>}
+    {legend}
     {detail && <label className="ms-auto flex min-w-0 items-center gap-2 text-xs text-muted-foreground"><span className="sr-only">数据明细</span>
       <SelectControl aria-label="选择时间点" value={selected ? pinned : ""} onValueChange={e => setPinned(e)}
         className="w-auto max-w-full text-xs data-[size=default]:h-8">
@@ -79,7 +83,7 @@ export function DashboardTrend({ title, items, fields, periodField, seriesLabels
         {periods.map(period => <option key={period} value={period}>{periodLabel(period)}</option>)}
       </SelectControl>
     </label>}
-    </div>
+    </div>}
     <div className="h-60 min-w-0" aria-hidden="true">
       <ResponsiveContainer minWidth={0} initialDimension={{width:400,height:240}}>
         <Chart data={items} accessibilityLayer={false}>

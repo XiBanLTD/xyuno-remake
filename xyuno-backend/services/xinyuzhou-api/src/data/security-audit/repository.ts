@@ -1,8 +1,8 @@
-import {readAuditUsers,readAuditUser} from './users.js';
+import {readAuditUsers,readAuditUser,readAuditUserExport} from './users.js';
 import {auditDimensions,auditResultEvidence,auditRequestStage} from '../../shared/security-audit-results.js';
 import {randomUUID} from 'node:crypto';
 import type {Database} from '../database.js';
-import type {AuditState,AuditRecord,AuditScope,AuditStore,AuditFilter,AuditLease,AuditPeriod,AuditDimension,AuditScenario,AuditUserFilter} from '../../business/ports/security-audit.js';
+import type {AuditState,AuditRecord,AuditScope,AuditStore,AuditFilter,AuditLease,AuditPeriod,AuditDimension,AuditScenario,AuditUserFilter,AuditRecordExport} from '../../business/ports/security-audit.js';
 const stateColumns=`revision,enabled,start_at::text,interval_minutes,watermark::text,window_start::text,window_end::text,window_target_end::text,next_page,status,last_error,last_success_at::text,next_run_at::text`;
 const recordColumns=`id,detection_request_id,service_code,bailian_request_id,data_id,provider_account_id,request_time::text,risk_level,labels,suggestion,content,scan_result,raw,account_id,tenant_id,card_id,conversation_id,link_evidence`;
 export class PgAuditStore implements AuditStore {
@@ -81,6 +81,14 @@ export class PgAuditStore implements AuditStore {
    return {stages:[...stages,{id:'card',name:'卡片内容审核',total:null,risk_count:null,available:false}],total,risk_count,linked_count,unlinked_count:total-linked_count,by_service,by_risk,trend,top_labels,dimensions,observed_start,observed_end,with_content_count,missing_content_count:total-with_content_count,invalid_scan_result_count,association:{linked_count,unlinked_count:total-linked_count,card_context_count,conversation_count,card_content_count:0}};
   },{readOnlySnapshot:true});
  }
+ exportRecords(scope:AuditScope,filter:AuditFilter,limit:number){return this.db.transaction(async client=>{
+  const {where,args}=this.filter(scope,filter);
+  const total=Number((await client.query(`SELECT count(*)::integer total FROM business_archive.security_audit_records ${where}`,args)).rows[0].total);
+  if(total>limit)return {items:[],total};
+  const items=(await client.query<AuditRecordExport>(`SELECT id,request_time::text,service_code,risk_level,labels,suggestion,account_id,tenant_id,card_id,conversation_id FROM business_archive.security_audit_records ${where} ORDER BY request_time DESC,id`,args)).rows;
+  return {items,total};
+ },{readOnlySnapshot:true});}
+ exportUsers(scope:AuditScope,period:AuditPeriod,filter:AuditUserFilter,limit:number){return readAuditUserExport(this.db,scope,period,filter,limit);}
  users(scope:AuditScope,period:AuditPeriod,filter:AuditUserFilter){return readAuditUsers(this.db,scope,period,filter);}
  user(scope:AuditScope,period:AuditPeriod,accountId:string,tenantId:string){return readAuditUser(this.db,scope,period,accountId,tenantId);}
 }

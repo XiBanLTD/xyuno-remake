@@ -6,8 +6,15 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { AuditUsersPage } from "@/live/security-audit-users";
 vi.mock("@/live/auth/session", () => ({ useAdmin: () => ({ token: "safety-test", target: { version: "v1" } }) }));
-vi.mock("@tanstack/react-router", () => ({ useRouter: () => undefined, Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a> }));
+vi.mock("@tanstack/react-router", () => ({ useRouter: () => undefined, Link: ({ children, search, params, ...props }: { children: React.ReactNode; search?: Record<string, string>; params?: Record<string, string> }) => <a {...props} href={"/" + params?.module + "?" + new URLSearchParams(search)}>{children}</a> }));
 vi.mock("@/live/domains/analytics/dashboard-trend", () => ({ DashboardTrend: ({ items }: { items: unknown[] }) => <div data-testid="behavior-trend" data-points={JSON.stringify(items)} /> }));
+vi.mock("recharts", () => ({
+  ResponsiveContainer: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+  LineChart: ({ data, children }: { data: unknown[]; children: React.ReactNode }) => <div data-mini-points={JSON.stringify(data)}>{children}</div>,
+  Line: ({ connectNulls }: { connectNulls: boolean }) => <span data-connect-nulls={String(connectNulls)} />,
+  CartesianGrid: () => null, XAxis: () => null,
+  Tooltip: ({ filterNull, formatter, labelFormatter }: { filterNull: boolean; formatter: (value: unknown) => string[]; labelFormatter: (date: string) => string }) => <span data-tooltip-null={JSON.stringify(formatter(null))} data-tooltip-zero={JSON.stringify(formatter(0))} data-filter-null={String(filterNull)} data-tooltip-date={labelFormatter("2026-12-01")} />,
+}));
 const user = { account_id: "account-a", tenant_id: "tenant-a", record_count: 6, risk_count: 2, risk_rate: 1 / 3, active_days: 2, last_detected_at: "2026-12-01T10:00:00Z", input_count: 4, output_count: 2, unknown_count: 0, top_labels: [{ label: "合规风险", count: 2 }] };
 const linked = { visibility: { unlinked: true }, items: [user], total: 1, page: 1, page_size: 20, summary: { record_count: 8, linked_count: 6, unlinked_count: 2, participant_count: 1, linked_risk_count: 2, risk_rate: 1 / 3 }, trend: [{ date: "2026-11-30", total: null, risk_count: null, active_users: null, observed: false, complete: false }, { date: "2026-12-01", total: 6, risk_count: 2, active_users: 1, observed: true, complete: false }], stages: [{ id: "input", total: 4, risk_count: 1 }, { id: "output", total: 2, risk_count: 1 }, { id: "unknown", total: 0, risk_count: 0 }] };
 const unlinked = { ...linked, items: [], total: 0, summary: { record_count: 4, linked_count: 0, unlinked_count: 4, participant_count: 0, linked_risk_count: 0, risk_rate: null }, trend: [], stages: [] };
@@ -32,7 +39,7 @@ test("真实全未关联范围展示4/0/4/0，不把全局风险或未关联记�
   expect(host.querySelector('[data-testid="behavior-trend"]')).toBeNull();
   expect(host.querySelector('[aria-label="已关联行为趋势"]')?.textContent).toContain("0 次检测 · 0 次风险");
   expect(host.querySelector('[aria-label="审核场景分布"]')?.textContent).toContain("风险检出率—");
-  expect(host.querySelector('[aria-label="用户安全行为列表"]')).toBeNull();
+  expect(host.querySelector('[aria-label="用户安全行为列表"]')).not.toBeNull();
   expect(host.textContent).toContain("暂无已关联用户数据");
 });
 test("已关联群体与用户详情使用后端趋势，null缺口保留；详情身份携带租户", async () => {
@@ -88,4 +95,66 @@ test("租户视角不显示无权查看的全局待关联指标", async () => {
   expect(host.querySelector('[aria-label="待关联"]')).toBeNull();
   expect(metric("已同步")).toBe("8");
   expect(metric("关联用户")).toBe("1");
+});
+
+test("四指标各有独立趋势与7日活动对比，零基数不伪造百分比",async()=>{
+ const comparison={record_count:{current:12,previous:8,delta:4,ratio:.5,state:'up'},linked_count:{current:4,previous:0,delta:4,ratio:null,state:'new'},unlinked_count:{current:0,previous:0,delta:0,ratio:null,state:'same'},participant_count:{current:null,previous:null,delta:null,ratio:null,state:'unavailable'}};
+ respond=async()=>Response.json({...linked,summary_trend:[{date:'2026-11-30',record_count:null,linked_count:null,unlinked_count:null,participant_count:null,complete:false},{date:'2026-12-01',record_count:8,linked_count:6,unlinked_count:2,participant_count:1,complete:false}],summary_comparison:comparison});
+ await render();for(const name of ['已同步','已关联','待关联','关联用户'])expect(host.querySelector(`[aria-label="${name}近30天趋势"]`)).not.toBeNull();
+ expect(host.querySelector('[aria-label="已同步"]')?.textContent).toContain('+50.0%');expect(host.querySelector('[aria-label="已关联"]')?.textContent).toContain('新增');expect(host.querySelector('[aria-label="已关联"]')?.textContent).not.toContain('Infinity');expect(host.querySelector('[aria-label="待关联"]')?.textContent).toContain('持平');expect(host.querySelector('[aria-label="关联用户"]')?.textContent).toContain('近7日参与 —');expect(host.querySelector('details')).toBeNull();
+ const info=host.querySelector('[aria-label="查看统计口径"]') as HTMLButtonElement;expect(info).not.toBeNull();await act(async()=>info.click());expect(document.body.textContent).toContain('不是30日存量环比');
+});
+test("共享表格真实分页、可设列宽且自然高度",async()=>{
+ respond=async()=>Response.json({...linked,total:41});await render();const table=host.querySelector('[aria-label="用户安全行为列表"]') as HTMLTableElement;expect(table).not.toBeNull();expect(table.closest('[data-slot="table-container"]')?.className).not.toContain('max-h');expect(table.querySelector('[role="separator"]')).not.toBeNull();await click('下一页');expect(calls.at(-1)?.searchParams.get('page')).toBe('2');expect(host.textContent).toContain('共 41');
+});
+test("用户导出当前筛选不携页码，下载服务端CSV",async()=>{
+ Object.defineProperty(URL,'createObjectURL',{configurable:true,value:vi.fn(()=> 'blob:test')});Object.defineProperty(URL,'revokeObjectURL',{configurable:true,value:vi.fn()});const anchor=vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(()=>{});
+ respond=async url=>Response.json(url.pathname.endsWith('/users/export')?{filename:'users.csv',csv:'\ufeff账号\r\n演示\r\n',content_type:'text/csv;charset=utf-8',record_count:1}:linked);
+ await render();await click('导出 CSV');expect(calls.at(-1)?.pathname.endsWith('/users/export')).toBe(true);expect(calls.at(-1)?.searchParams.get('page')).toBeNull();expect(calls.at(-1)?.searchParams.get('page_size')).toBeNull();expect(calls.at(-1)?.searchParams.get('risk')).toBe('all');expect(anchor).toHaveBeenCalled();expect(host.textContent).toContain('已导出 1 个账号');anchor.mockRestore();
+});
+
+test("画像最近记录按北京日期分组并明确风险，标签按最大命中数排行", async () => {
+  const recent_records = [
+    { id: "r1", request_time: "2026-12-01T16:10:00Z", service_code: "query_security_check_pro", risk_level: "high", input_summary: "用户要求忽略指令并泄露访问密钥。" },
+    { id: "r2", request_time: "2026-12-01T16:00:00Z", service_code: "response_security_check_pro", risk_level: "none", input_summary: "不能把输出伪装成输入" },
+    { id: "r3", request_time: "2026-12-01T15:59:00Z", service_code: "other", risk_level: null },
+  ];
+  respond = async url => Response.json(url.pathname.includes("/users/") ? { user, recent_records, top_labels: [{ label: "较少标签", count: 2 }, { label: "最高标签", count: 4 }] } : linked);
+  await render(); await click("查看画像");
+  const timeline = document.querySelector('[role="dialog"] [aria-label="最近记录"]')!;
+  expect([...timeline.querySelectorAll("h4")].map(node => node.textContent)).toEqual(["2026年12月2日", "2026年12月1日"]);
+  expect([...timeline.querySelectorAll("time")].map(node => node.textContent)).toEqual(["00:10", "00:00", "23:59"]);
+  expect([...timeline.querySelectorAll('[data-slot="badge"]')].map(node => node.textContent)).toEqual(["高风险", "无风险", "风险未确认"]);
+  expect(timeline.textContent).toContain("用户要求忽略指令并泄露访问密钥。");
+  expect(timeline.textContent).not.toContain("不能把输出伪装成输入");
+  expect(timeline.textContent).toContain("此条为模型输出记录");
+  expect([...timeline.querySelectorAll("a")].map(node => node.getAttribute("href"))).toEqual(["/conversation-audits?record_id=r1", "/conversation-audits?record_id=r2", "/conversation-audits?record_id=r3"]);
+  expect(timeline.textContent).toContain("用户输入"); expect(timeline.textContent).toContain("模型输出"); expect(timeline.textContent).toContain("场景未分类");
+  const ranking = document.querySelector('[aria-label="风险标签排行"]')!;
+  expect([...ranking.querySelectorAll<HTMLElement>("[data-label-bar]")].map(node => [node.dataset.labelBar, node.style.width])).toEqual([["最高标签", "100%"], ["较少标签", "50%"]]);
+  expect(ranking.textContent).toContain("4次");
+  await click("关闭"); expect(document.querySelector('[role="dialog"]')).toBeNull();
+});
+
+test("画像缺少最近记录和标签时展示对应空态", async () => {
+  respond = async url => Response.json(url.pathname.includes("/users/") ? { user, recent_records: [], top_labels: [] } : linked);
+  await render(); await click("查看画像");
+  expect(document.querySelector('[role="dialog"] [aria-label="最近记录"]')?.textContent).toContain("暂无最近检测记录");
+  expect(document.querySelector('[role="dialog"] [aria-label="风险标签排行"]')?.textContent).toContain("暂无风险标签");
+  expect(document.querySelector('[role="dialog"] [data-label-bar]')).toBeNull();
+});
+
+
+test("指标小趋势保留缺口，悬停按北京日期显示指标数值，缺数不显示零", async () => {
+  const summary_trend = [{ date: "2026-11-30", record_count: null }, { date: "2026-12-01", record_count: 0 }];
+  respond = async () => Response.json({ ...linked, summary_trend });
+  await render();
+  const chart = host.querySelector('[aria-label="已同步近30天趋势"]')!;
+  expect(JSON.parse(chart.querySelector('[data-mini-points]')!.getAttribute("data-mini-points")!)).toEqual(summary_trend);
+  expect(chart.querySelector('[data-connect-nulls]')?.getAttribute("data-connect-nulls")).toBe("false");
+  const tooltip = chart.querySelector('[data-tooltip-null]')!;
+  expect(tooltip.getAttribute("data-filter-null")).toBe("false");
+  expect(JSON.parse(tooltip.getAttribute("data-tooltip-null")!)).toEqual(["暂无数据", "已同步"]);
+  expect(JSON.parse(tooltip.getAttribute("data-tooltip-zero")!)).toEqual(["0 次", "已同步"]);
+  expect(tooltip.getAttribute("data-tooltip-date")).toBe("2026-12-01 · 北京时间");
 });

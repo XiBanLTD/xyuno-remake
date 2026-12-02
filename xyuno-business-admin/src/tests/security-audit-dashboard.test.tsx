@@ -1,13 +1,16 @@
 // @vitest-environment jsdom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
+import type { Row } from "@/live/infra/api";
 import { AuditOverview, AuditSparkline } from "@/live/security-audit-dashboard";
 vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a> }));
 vi.mock("recharts", () => ({
   ResponsiveContainer: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   AreaChart: ({ data, children }: { data: unknown[]; children: React.ReactNode }) => <svg data-testid="sparkline" data-points={JSON.stringify(data)}>{children}</svg>,
   Area: ({ connectNulls, dataKey }: { connectNulls: boolean; dataKey: string }) => <g data-series={dataKey} data-connect-nulls={String(connectNulls)} />,
-  CartesianGrid: () => null, XAxis: () => null, Tooltip: () => null,
+  CartesianGrid: () => null, XAxis: () => null, YAxis: () => null, Tooltip: () => null,
 }));
 const fixture = {
   total: 10, risk_count: 2, linked_count: 4, unlinked_count: 6,
@@ -17,7 +20,7 @@ const fixture = {
   top_labels: [{ label: "敏感信息", count: 2 }, { label: "提示词注入", count: 1 }],
   trend: [{ date: "2026-11-30", total: null, risk_count: null, observed: false, complete: false }, { date: "2026-12-01", total: 10, risk_count: 2, observed: true, complete: false }],
 };
-function render(data = fixture) {
+function render(data: Row = fixture) {
   const host = document.createElement("div"); host.innerHTML = renderToStaticMarkup(<AuditOverview data={data} />); return host;
 }
 test("fixture：图形流向包含卡片未接入场景和已证实输入输出及5维度，计数及关联语义真实", () => {
@@ -31,9 +34,6 @@ test("fixture：图形流向包含卡片未接入场景和已证实输入输出�
   expect(host.querySelector(".audit-dimension-row")?.textContent).toContain("内容合规82");
   expect(host.querySelectorAll(".audit-dimension-row")[4].textContent).toContain("模型幻觉——");
   expect(host.textContent).toContain("检出率 20.0%");
-  expect(host.textContent).toContain("业务关联率 40.0%");
-  expect(host.textContent).toContain("连线表示结果归集关系，不代表实时拦截已启用");
-  expect(host.textContent).toContain("卡片上下文关联不代表卡片图文已审核");
 });
 test("fixture：双指标微趋势使用原始日期和null，不跨未同步日期连线", () => {
   const host = render();
@@ -42,14 +42,12 @@ test("fixture：双指标微趋势使用原始日期和null，不跨未同步日
   for (const chart of charts) expect(JSON.parse(chart.getAttribute("data-points")!)).toEqual(fixture.trend);
   expect(host.querySelector('[data-series="total"]')?.getAttribute("data-connect-nulls")).toBe("false");
   expect(host.querySelector('[data-series="risk_count"]')?.getAttribute("data-connect-nulls")).toBe("false");
-  expect(host.textContent).toContain("未同步日期留空，未完整同步的日期仅展示已获取的数据");
 });
 test("fixture：TOP5横条按最大命中数相对长度，缺失容量保留—", () => {
   const host = render();
   expect([...host.querySelectorAll<HTMLElement>(".audit-ranking-track > div")].map(bar => bar.style.width)).toEqual(["100%", "50%"]);
   expect(host.textContent).toContain("敏感信息2 次");
   expect(host.textContent).toContain("提示词注入1 次");
-  expect(host.textContent).toContain("横条按命中次数对比");
   expect(host.textContent).toContain("当前 QPS—QPS 容量—");
 });
 test("fixture：未同步日期不画全零趋势，零分母不显示0%安全结论", () => {
@@ -57,7 +55,6 @@ test("fixture：未同步日期不画全零趋势，零分母不显示0%安全�
   expect(host.querySelector('[data-testid="sparkline"]')).toBeNull();
   expect(host.querySelectorAll(".audit-spark-empty")).toHaveLength(2);
   expect(host.textContent).toContain("检出率 —");
-  expect(host.textContent).toContain("业务关联率 —");
   expect(host.textContent).not.toContain("0.0%");
   expect(host.querySelectorAll(".audit-ranking-track > div")).toHaveLength(0);
 });
@@ -70,15 +67,33 @@ test("fixture：真实已同步零值允许绘图；长标签保留完整内容"
   expect(result.querySelector(".audit-ranking-label")?.textContent).toContain(label);
 });
 
-test("统计口径默认折叠，主界面不堆叠说明行且关键只读/未接入状态可见", () => {
-  const host = render();
-  expect(host.querySelectorAll(".audit-note")).toHaveLength(0);
-  const details = host.querySelector("details")!;
-  expect(details.open).toBe(false);
-  expect(details.querySelector("summary")?.textContent).toBe("统计口径");
-  expect(details.textContent).toContain("不代表实时拦截已启用");
-  expect(host.querySelector('[aria-label="安全审计覆盖"]')?.textContent).toContain("只读审计");
-  expect(host.querySelector('[aria-label="服务容量"]')?.textContent).toContain("未接入");
+test("统计口径通过圆形按钮展开，Esc 关闭并返回焦点，主界面保留必要状态", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div"); document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<AuditOverview data={fixture} />));
+    const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="查看统计口径"]')!;
+    expect(trigger).toBeTruthy();
+    expect(trigger.textContent).toBe("!");
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(document.querySelector('[role="dialog"][aria-label="统计口径"]')).toBeNull();
+    expect(host.querySelectorAll(".audit-note, details")).toHaveLength(0);
+    expect(host.querySelector('[aria-label="安全审计覆盖"]')?.textContent).not.toContain("只读审计");
+    expect(host.querySelector('[aria-label="服务容量"]')?.textContent).toContain("未接入");
+    trigger.focus();
+    await act(async () => trigger.click());
+    const popover = document.querySelector('[role="dialog"][aria-label="统计口径"]')!;
+    expect(popover.textContent).toContain("不代表实时拦截已启用");
+    expect(popover.textContent).toContain("未同步日期留空，未完整同步的日期仅展示已获取的数据");
+    expect(popover.textContent).toContain("卡片上下文关联不代表卡片图文已审核");
+    expect(popover.textContent).toContain("横条按命中次数对比");
+    await act(async () => document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    expect(document.querySelector('[role="dialog"][aria-label="统计口径"]')).toBeNull();
+    await vi.waitFor(() => expect(document.activeElement).toBe(trigger));
+  } finally {
+    await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals();
+  }
 });
 
 test("水平零高度路径使用用户空间渐变，所有段保留独立纯色底线而非仅动画亮点", () => {
@@ -92,4 +107,29 @@ test("水平零高度路径使用用户空间渐变，所有段保留独立纯�
     expect(path).toBeTruthy(); expect(path.getAttribute("stroke")).toBe("var(--primary)");
     expect(path.getAttribute("class")).not.toContain("pulse");
   }
+});
+
+test("容量仅展示监测数据，真实缺数留明确空态；演示双趋势保留缺测日期", () => {
+  const missing = render();
+  expect(missing.querySelector(".audit-capacity-empty")?.textContent).toContain("暂无 QPS 监测数据");
+  expect(missing.querySelector('[aria-label="业务关联"]')).toBeNull();
+  const qps_trend = [{ date: "2026-12-01", qps: null, qps_limit: null, observed: false }, { date: "2026-12-02", qps: 12, qps_limit: 100, observed: true }];
+  const host = render({ ...fixture, is_demo: true, capacity: { current_qps: 12, qps_limit: 100 }, qps_trend, period: { start_at: "2026-11-30T16:00:00.000Z", end_at: "2026-12-02T16:00:00.000Z", days: 2 } });
+  expect(host.querySelector(".audit-capacity")?.textContent).toBe("当前 QPS12QPS 容量100");
+  expect(JSON.parse(host.querySelector('.audit-capacity-trend [data-testid="sparkline"]')!.getAttribute("data-points")!)).toEqual(qps_trend);
+  for (const series of ["qps", "qps_limit"]) expect(host.querySelector(`[data-series="${series}"]`)?.getAttribute("data-connect-nulls")).toBe("false");
+  expect(host.querySelector(".audit-sparkline")?.getAttribute("aria-label")).toContain("12/1 — 12/2");
+  expect(host.innerHTML).not.toContain("近30天");
+});
+
+test.each([
+  [{ status: "running", enabled: false }, {}, "同步中"],
+  [{ status: "failed", enabled: true }, {}, "同步失败"],
+  [{ status: "idle", enabled: false }, {}, "同步暂停"],
+  [{ status: "idle", enabled: true }, { scheduler_enabled: false }, "等待调度"],
+  [{ status: "idle", enabled: true }, { credential_configured: false }, "待接入"],
+  [{ status: "idle", enabled: true }, { scheduler_enabled: true }, "等待同步"],
+])("同步状态由调度和凭据事实产生标签", (state, health, expected) => {
+  const host = render({ ...fixture, state, health });
+  expect(host.querySelector('[aria-label="日志同步状态"] [data-slot="badge"]')?.textContent).toBe(expected);
 });
