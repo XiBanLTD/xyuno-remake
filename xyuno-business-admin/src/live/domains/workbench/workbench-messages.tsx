@@ -31,7 +31,7 @@ const Context = createContext<WorkbenchState | null>(null);
 export function WorkbenchProvider({ active, children }: { active: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [read, setRead] = useState<Set<string>>(() => new Set());
-  const resource = useResource("product/work-orders/workbench");
+  const resource = useResource("product/work-orders/workbench", true);
   const { refresh } = resource;
   const wasActive = useRef(active);
   useEffect(() => {

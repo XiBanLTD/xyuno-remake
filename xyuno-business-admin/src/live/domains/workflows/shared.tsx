@@ -23,8 +23,8 @@ export const canonicalSet = (values: string[]) => [...new Set(values)].sort();
 export const date = (value: unknown) => value ? new Date(str(value)).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }) : "—";
 export const selectClass = "h-9 rounded-md border bg-background px-2 text-sm disabled:opacity-50";
 
-export function useResource(path: string) {
-  const {data: page, error, refresh, replace, loading} = useResourceRead(path, true);
+export function useResource(path: string, snapshot = false) {
+  const {data: page, error, refresh, replace, loading} = useResourceRead(path, snapshot);
   return {page, error, refresh, replace, loading};
 }
 

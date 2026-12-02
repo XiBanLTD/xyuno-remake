@@ -35,7 +35,7 @@ function DailyChart({ person, bySource }: { person: Person; bySource: { day: str
 export function PersonDrawer({ id, from, to, source, member, summary, close }: {
   id: string; from: string; to: string; source: string; member?: Member; summary?: Person; close: () => void;
 }) {
-  const detail = useResource(`${workloadPath}/${encodeURIComponent(id)}?${rangeQuery(from, to, source)}`);
+  const detail = useResource(`${workloadPath}/${encodeURIComponent(id)}?${rangeQuery(from, to, source)}`, true);
   const page = detail.page;
   const person = useMemo(() => page?.person ? parsePerson(page.person as never) : summary, [page, summary]);
   const name = member?.label ?? id;

@@ -26,7 +26,7 @@ function MyTrend({ snapshot }: { snapshot: Row[] }) {
   const [preset, setPreset] = useState<TrendPreset>("7d");
   const [custom, setCustom] = useState({ from: addDays(yesterday, -6), to: yesterday });
   const range = preset === "30d" ? { from: addDays(yesterday, -29), to: yesterday } : preset === "custom" ? custom : undefined;
-  const ranged = useResource(range ? `product/work-orders/workbench/trend?from=${range.from}&to=${range.to}` : "");
+  const ranged = useResource(range ? `product/work-orders/workbench/trend?from=${range.from}&to=${range.to}` : "", true);
   const items = range ? rows(ranged.page?.trend) : snapshot;
   return <section aria-label="我的工单趋势" className={panel}>
     <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -176,8 +176,8 @@ export function Workbench() {
   const { profile } = useAdmin();
   const userName = str(profile.name) || str(profile.username);
   const { resource: { page, error, refresh, loading: pageLoading } } = usePersonalWorkbench();
-  const summary = useResource("product/work-orders/summary");
-  const operations = useResource("product/overview");
+  const summary = useResource("product/work-orders/summary", true);
+  const operations = useResource("product/overview", true);
   const todoLoading = (!summary.page && !summary.error) || (!operations.page && !operations.error);
   const loading = pageLoading || summary.loading || operations.loading;
   function refreshAll() {

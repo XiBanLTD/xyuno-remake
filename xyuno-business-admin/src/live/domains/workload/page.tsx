@@ -283,9 +283,9 @@ export function WorkloadPage({ allowedSources }: { allowedSources?: string[] } =
   const sort = parseSort(query.sort);
   const search = query.q ?? "", selected = query.record ?? "";
   const span = spanOf(from, to), preset = to === today && (spans as readonly number[]).includes(span) ? String(span) : "custom";
-  const current = useResource(`${workloadPath}?${rangeQuery(from, to, source)}`);
+  const current = useResource(`${workloadPath}?${rangeQuery(from, to, source)}`, true);
   const before = previousRange(from, to);
-  const previous = useResource(`${workloadPath}?${rangeQuery(before.from, before.to, source)}`);
+  const previous = useResource(`${workloadPath}?${rangeQuery(before.from, before.to, source)}`, true);
   const data = useMemo(() => current.page ? parseWorkload(current.page) : undefined, [current.page]);
   const compare = useMemo(() => previous.page ? parseWorkload(previous.page) : undefined, [previous.page]);
   const directory = useAdminDirectory(data?.people.map(p => p.admin_id) ?? []);

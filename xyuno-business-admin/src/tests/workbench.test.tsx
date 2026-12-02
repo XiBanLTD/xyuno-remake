@@ -1,3 +1,4 @@
+import { invalidateReadSnapshots } from "@xinyuzhou/admin-ui";
 // @vitest-environment jsdom
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -14,6 +15,7 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 let host: HTMLDivElement, root: Root;
 beforeEach(() => {
+  invalidateReadSnapshots();
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   host = document.createElement("div");
