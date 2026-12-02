@@ -1,3 +1,4 @@
+import { ReadSnapshots, invalidateReadSnapshots, readSnapshotGeneration } from "../read-snapshots"
 import { uncertainRequestMessage } from "@xinyuzhou/admin-ui/admin"
 
 export type RecordValue = Record<string, unknown>
@@ -7,13 +8,25 @@ export class ApiError extends Error {
  constructor(message:string,public status:number,public uncertain=false){super(uncertainRequestMessage(message, uncertain))}
 }
 export class AdminClient {
+ private snapshots = new ReadSnapshots<unknown>()
+ listSnapshot<T=RecordValue>(path:string):T|undefined { return this.snapshots.get(path) as T|undefined }
+ async readList<T=RecordValue>(path:string,signal:AbortSignal):Promise<T> {
+  const started=readSnapshotGeneration()
+  try {
+   const result=await this.request<T>(path,undefined,signal)
+   if(!signal.aborted)this.snapshots.set(path,result,started)
+   return result
+  } catch(error) { if(!signal.aborted)this.snapshots.delete(path); throw error }
+ }
  constructor(readonly base:string,private token:string,private unauthorized:()=>void=()=>{}){}
  async request<T=RecordValue>(path:string,body?:unknown,signal?:AbortSignal,options:{method?:'POST'|'PATCH'|'DELETE';invalidateOnUnauthorized?:boolean;idempotency?:string;format?:'audio'|'blob'|'html'}={}):Promise<T>{
   const method = options.method ?? (body === undefined ? "GET" : "POST")
   const write = method !== "GET"
+  if(write)invalidateReadSnapshots()
   let response:Response
   try{response=await fetch(this.base+path,{method,headers:{...(this.token?{Authorization:`Bearer ${this.token}`}:{}),...(options.idempotency?{'Idempotency-Key':options.idempotency}:{}),...(body===undefined?{}:{'Content-Type':body instanceof Blob?'application/octet-stream':'application/json'})},body:body===undefined?undefined:body instanceof Blob?body:JSON.stringify(body),cache:'no-store',signal})}
-  catch(e){if(signal?.aborted&&!write)throw e;throw new ApiError(!write?'无法连接管理服务，请检查服务状态。':'未收到管理服务响应。',0,write)}
+  catch(e){if(write)invalidateReadSnapshots();if(signal?.aborted&&!write)throw e;throw new ApiError(!write?'无法连接管理服务，请检查服务状态。':'未收到管理服务响应。',0,write)}
+  if(write)invalidateReadSnapshots()
   if(response.status===401 && options.invalidateOnUnauthorized!==false)this.unauthorized()
   if(response.ok&&(options.format==='audio'||options.format==='blob'))return await response.blob() as T
   if(response.ok&&options.format==='html')return await response.text() as T

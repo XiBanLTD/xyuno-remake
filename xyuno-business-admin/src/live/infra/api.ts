@@ -1,3 +1,4 @@
+import { invalidateReadSnapshots } from "@xinyuzhou/admin-ui";
 import { getActiveTarget, getTargetEpoch, beginTargetRead, type AdminTarget } from "./target";
 import { isLegacyAllowedRequest } from "../compat/v0/legacy-routes";
 import { uncertainRequestMessage } from "@xinyuzhou/admin-ui/admin";
@@ -38,6 +39,7 @@ export async function adminRequest(
   operationKey?: string,
   target: AdminTarget = getActiveTarget(),
 ): Promise<Row> {
+  if (method !== "GET") invalidateReadSnapshots();
   const epoch = getTargetEpoch();
   if (target.id !== getActiveTarget().id) throw new ApiError("当前管理目标已切换。", 0, "stale_target");
   if (!target.configured) throw new ApiError("此管理目标尚未配置。", 503, "target_unconfigured");
@@ -87,7 +89,7 @@ export async function adminRequest(
       method !== "GET",
     );
   }
-  finally { read?.done(); }
+  finally { read?.done(); if (method !== "GET") invalidateReadSnapshots(); }
   if (epoch !== getTargetEpoch() || target.id !== getActiveTarget().id) throw new ApiError("当前管理会话已结束。", 0, "stale_target");
   if (response.status === 401 && typeof window !== "undefined")
     window.dispatchEvent(new CustomEvent("business-admin-unauthorized", { detail: { token, targetId: target.id, epoch } }));

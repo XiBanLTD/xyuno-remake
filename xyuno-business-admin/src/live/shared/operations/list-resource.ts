@@ -1,3 +1,5 @@
+import { ReadSnapshots, readSnapshotGeneration } from "@xinyuzhou/admin-ui";
+import { getActiveTarget, getTargetEpoch } from "../../infra/target";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
@@ -5,22 +7,27 @@ import { reportRequestError } from "@xinyuzhou/admin-ui/admin";
 import type { Row } from "../../infra/api";
 import { readOperationPage } from "./list-api";
 
+const snapshots = new ReadSnapshots<{ data: Row; records: Row[] }>();
+
 export function useOperationList({ token, module, listPath, legacy, version, numbered, accountPage, accountId, onReload }: {
   token: string; module: string; listPath: string; legacy: boolean; version: number;
   numbered: boolean; accountPage: number; accountId?: string; onReload: () => void;
 }) {
   const navigate = useNavigate();
+  const snapshotKey = JSON.stringify([getActiveTarget().id, getTargetEpoch(), token, module, listPath]);
   const [data, setData] = useState<Row>({});
   const [items, setItems] = useState<Row[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const epoch = useRef(0);
   useEffect(() => {
-    setData({});
-    setItems([]);
-  }, [token, listPath]);
+    const snapshot = snapshots.get(snapshotKey);
+    setData(snapshot?.data ?? {});
+    setItems(snapshot?.records ?? []);
+  }, [token, listPath, snapshotKey]);
   useEffect(() => {
     const n = ++epoch.current;
+    const started = readSnapshotGeneration();
     onReload();
     setError("");
     if (module === "billing" && !accountId) return;
@@ -33,12 +40,14 @@ export function useOperationList({ token, module, listPath, legacy, version, num
             void navigate({to:".",replace:true,search:prev=>({...prev,page:actualPage===1 ? undefined : actualPage})});
             return;
           }
+          if (module !== "billing" && module !== "cdk") snapshots.set(snapshotKey, {data: result, records}, started);
           setData(result);
           setItems(records);
         }
       })
       .catch((e) => {
         if (n !== epoch.current) return;
+        snapshots.delete(snapshotKey);
         if (e.status === 401 || e.status === 403) { setData({}); setItems([]); }
         setError(e.message);
         if (module === "registration-invites") reportRequestError(e, toast.error);
@@ -49,6 +58,6 @@ export function useOperationList({ token, module, listPath, legacy, version, num
     return () => {
       epoch.current++;
     };
-  }, [token, listPath, module, version]);
+  }, [token, listPath, module, version, snapshotKey]);
   return { data, setData, items, setItems, busy, setBusy, error, setError, epoch };
 }

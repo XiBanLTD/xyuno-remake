@@ -94,7 +94,11 @@ export function ModulePage({module:m}:{module:Module}){
    if (remoteSort) params.set('sort',remoteSort)
    const abort = new AbortController()
    setLoading(true)
-   client.request(m.path + (params.size ? '?' + params : ''), undefined, abort.signal)
+   const path = m.path + (params.size ? '?' + params : '')
+   // Polling task state must always come from its live read.
+   const reuse = !controlLog && m.id !== 'sync'
+   if (reuse) setData(previous => previous ?? client.listSnapshot(path) ?? null)
+   ;(reuse ? client.readList(path, abort.signal) : client.request(path, undefined, abort.signal))
      .then(result => {
        if (abort.signal.aborted) return
        setData(result); setReadAt(new Date().toLocaleTimeString('zh-CN'))

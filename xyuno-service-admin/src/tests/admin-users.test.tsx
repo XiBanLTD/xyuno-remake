@@ -4,10 +4,12 @@ import {act} from 'react'
 import {createRoot,type Root} from 'react-dom/client'
 import {afterEach,beforeEach,expect,it,vi} from 'vitest'
 import {AdminUsers} from '../features/admin-users'
-import {ApiError} from '../api/client'
+import {AdminClient,ApiError} from '../api/client'
+import {invalidateReadSnapshots} from '@xinyuzhou/admin-ui'
 
 const {request,mode}=vi.hoisted(()=>({request:vi.fn(),mode:{preview:false,legacy:false}}))
-const client={request}
+const client=new AdminClient('/platform-api','fixture')
+client.request=request
 vi.mock('../api/session',()=>({get legacyAuth(){return mode.legacy},useSession:()=>({platform:client,preview:mode.preview,bootstrap:{principal:{id:'root'}}})}))
 vi.mock('@tanstack/react-router',async(importOriginal)=>({
  ...await importOriginal<typeof import('@tanstack/react-router')>(),
@@ -17,6 +19,7 @@ let root:Root,host:HTMLElement
 const account={id:'dealer-a',name:'代理商 A',role:'dealer',disabled:false,username:'dealer.a',revision:7,password_enabled:false,token_enabled:true,last_login_at:null,phone_masked:null}
 beforeEach(()=>{
  (globalThis as Record<string,unknown>).IS_REACT_ACT_ENVIRONMENT=true
+ invalidateReadSnapshots()
  mode.preview=false;mode.legacy=false
  host=document.createElement('div');document.body.append(host);root=createRoot(host)
 })

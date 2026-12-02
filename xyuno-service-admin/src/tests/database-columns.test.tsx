@@ -5,10 +5,11 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { ModulePage } from "../features/module-page";
 import { modules } from "../app/modules";
+import { AdminClient } from "../api/client";
 
-const { client } = vi.hoisted(() => ({
-  client: { request: vi.fn<(path: string) => Promise<unknown>>() },
-}));
+const { request } = vi.hoisted(() => ({ request: vi.fn() }));
+const client = new AdminClient("/platform-api", "fixture");
+client.request = request;
 vi.mock("../api/session", () => ({
   useSession: () => ({ platform: client, bootstrap: { principal: { role: "superadmin" } } }),
 }));
@@ -20,7 +21,7 @@ it("isolates inspection column preferences by store and table and waits for real
   document.body.append(host);
   const storageKey = "xyuno:service:table-columns:v1:database:platform:accounts";
   vi.stubGlobal("localStorage", { getItem: (key: string) => key === storageKey ? JSON.stringify(["name"]) : null });
-  client.request.mockImplementation(async path => {
+  request.mockImplementation(async (path: string) => {
     const params = new URL(path, "http://fixture").searchParams;
     const store = params.get("store"), table = params.get("table");
     const catalog = ["accounts", "devices"].map(id => ({ id, columns: ["id", "name"], filters: [], sortable:["id","name"] }));
@@ -40,7 +41,7 @@ it("isolates inspection column preferences by store and table and waits for real
     await select("数据表", "accounts");
     expect(headers()).toEqual(["序号", "id", "操作"]);
     const sort = () => host.querySelector<HTMLButtonElement>('button[aria-label^="字段 id："]')!;
-    const requests = client.request.mock.calls.length;
+    const requests = request.mock.calls.length;
     const ids = () => Array.from(host.querySelectorAll("tbody tr"), row => row.children[1].textContent);
     await act(async () => sort().click());
     expect(ids()).toEqual(["2", "10", "11"]);
@@ -64,6 +65,6 @@ it("isolates inspection column preferences by store and table and waits for real
     vi.unstubAllGlobals();
     await act(async () => root.unmount());
     host.remove();
-    client.request.mockReset();
+    request.mockReset();
   }
 });

@@ -68,8 +68,10 @@ export function AdminUsers() {
     for (const [key,values] of Object.entries(facets)) if (values.length) params.set(key,values.join(","));
     if (sort) params.set("sort", (sort.columnId === "status" ? "disabled" : sort.columnId === "last_login" ? "last_login_at" : sort.columnId) + ":" + sort.direction);
     params.set("page",String(page));
+    const path = "/admin-users?" + params;
+    setResults(previous => previous ?? platform.listSnapshot<Results>(path) ?? null);
     void platform
-      .request<Results>("/admin-users?" + params, undefined, ctl.signal)
+      .readList<Results>(path, ctl.signal)
       .then((r) => {
         if (!ctl.signal.aborted) setResults(r);
       })
