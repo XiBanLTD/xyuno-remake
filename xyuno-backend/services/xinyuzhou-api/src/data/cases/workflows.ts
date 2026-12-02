@@ -1,6 +1,6 @@
 import {approvalTimeColumn} from './work-order-projection.js';
 import {workloadSql,workloadDetailSql} from './workload.js';
-import type {ListSort} from '../../business/list-sort.js';
+import type {ListSort} from '../../business/ports/list-sort.js';
 import type { PoolClient } from 'pg';
 import type { Database } from '../database.js';
 import type { CreditRequestSnapshot, Workflow, WorkflowSource, WorkflowDomain, WorkflowConfig, SupportOrderLink, WorkOrder, WorkCommand, WorkflowTransaction, WorkflowStore, PersonalWorkbench, WorkloadWindow, WorkloadSnapshot, WorkloadDetailExtras, CaseResultRow } from '../../business/ports/workflows.js';

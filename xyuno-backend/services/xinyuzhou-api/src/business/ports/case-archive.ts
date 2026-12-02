@@ -1,4 +1,4 @@
-import type {ListSort} from '../list-sort.js';
+import type {ListSort} from './list-sort.js';
 export type { ImageContent } from '../assets/images.js';
 import type { CaseArchiveEvent } from '../../shared/case-archive.js';
 export type CaseDomain = CaseArchiveEvent['domain'];

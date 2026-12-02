@@ -1,5 +1,5 @@
 import {sql, type SQL} from 'drizzle-orm';
-import type {ListSort} from '../business/list-sort.js';
+import type {ListSort} from '../business/ports/list-sort.js';
 
 /** Key and ID are trusted SQL expressions. Cursor values are bound as parameters. */
 export function orderedSql(order:ListSort, key:SQL, id:SQL) {

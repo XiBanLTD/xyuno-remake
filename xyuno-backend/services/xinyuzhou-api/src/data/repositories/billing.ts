@@ -1,4 +1,4 @@
-import type { ListSort } from '../../business/list-sort.js';
+import type { ListSort } from '../../business/ports/list-sort.js';
 import { orderedSql } from '../list-sort.js';
 import { accounts } from '../schema/tables.js';
 import { withOrm } from '../orm.js';

@@ -7,6 +7,7 @@
 2026-11-16 先复制 Node 业务后端及其共享协议，不复制前端、独立管理平台或 C++ 网关。业务服务内部已有管理 API 保留，避免删除现有业务功能；管理平台和网关通过原接口作为外部依赖。
 
 - `services/xinyuzhou-api/`：独立 API、WebSocket、任务、数据库、认证、素材、语音和运营业务。
+- [services/business-admin-server/](services/business-admin-server/README.md)：业务运营服务的独立启动入口，实际 API／业务／数据实现复用 `xinyuzhou-api`；模块导航、Client 委托与本地同步边界见该服务说明。
 - `packages/xinyuzhou-contracts/`：后端使用的共享协议包，整体保留其导出与依赖。
 - [重写决策与阶段安排](docs/BACKEND_REWRITE.md)：Express 5 + Drizzle ORM + TypeScript 已确定；严格三层，旧有业务流程和逻辑不变，高并发纳入专项设计与验收。
 - [第二轮审查](docs/BACKEND_REWRITE_REVIEW.md)：旧流程遗漏、三层边界与高并发风险。

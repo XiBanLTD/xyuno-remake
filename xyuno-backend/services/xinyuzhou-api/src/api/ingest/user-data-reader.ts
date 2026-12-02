@@ -1,4 +1,4 @@
-import type { AccountDiscoveryReader, DiscoveredAccount } from '../../business/ingest/account-discovery.js';
+import type { AccountDiscoveryReader, DiscoveredAccount } from '../../business/ports/account-discovery.js';
 import { BusinessError } from '../errors.js';
 import { forwardAdmin, type AdminPeer } from '../review-http.js';
 import { UserDataGone, type UserDataReader } from '../../business/ingest/user-sync.js';

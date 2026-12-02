@@ -1,4 +1,4 @@
-import type {ListSort} from '../list-sort.js';
+import type {ListSort} from './list-sort.js';
 export interface InvitationActor {
     id: string;
     role: string;

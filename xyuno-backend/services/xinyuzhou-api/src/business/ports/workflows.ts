@@ -1,4 +1,4 @@
-import type {ListSort} from '../list-sort.js';
+import type {ListSort} from './list-sort.js';
 import type { JsonObject, Scope } from './case-archive.js';
 export type WorkflowDomain='review'|'creator'|'report'|'support'|'credit_grant';
 export type WorkflowSource='generation'|'publication'|'creator'|'report'|'support'|'credit_grant';

@@ -16,7 +16,7 @@
 | 组件 | 负责什么 | 代码目录 |
 |---|---|---|
 | Client Server | 用户身份、作品、会话、任务、客服、交易与账本 | `xyuno-backend/services/client-server` |
-| Business Server | 运营 API、案卷、工作流、客户副本、提示词与词库 | `xyuno-backend/services/business-admin-server` |
+| Business Server | 运营 API、案卷、工作流、客户副本、提示词与词库 | [独立启动入口与模块导航](../xyuno-backend/services/business-admin-server/README.md)；实际实现位于共享 `xinyuzhou-api/src` |
 | Platform Server | 管理员认证、租户与资源管理、可选技术 API | `xyuno-backend/services/service-admin-server` |
 | worker | 生成、清理、统计等后台任务；完整业务 worker 保持唯一 | 共享 API 的 `src/runtime` |
 | 两个管理端 | 运营管理和资源技术管理页面 | `xyuno-business-admin`、`xyuno-service-admin` |

@@ -1,4 +1,4 @@
-import type { ListSort } from '../list-sort.js';
+import type { ListSort } from './list-sort.js';
 import type { FailureKind } from '../rules.js';
 export interface BillingAccount {
     id?: string;

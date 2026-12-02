@@ -2,7 +2,7 @@ import type { Database } from '../database.js';
 import { accountSummaryFields, type AccountStatsChange, type AccountSummaryChange, type AccountSummaryField } from '../../shared/ingest.js';
 import type { AccountDetail, AccountFilters, AccountListQuery, AccountOnline, AccountRow, AccountSortField, SummaryOutcome, UserData,
     UserSummaryDerived, UserSummaryStore } from '../../business/ports/user-summaries.js';
-import type { AccountDiscoveryStore, DiscoveredAccount } from '../../business/ingest/account-discovery.js';
+import type { AccountDiscoveryStore, DiscoveredAccount } from '../../business/ports/account-discovery.js';
 const ns = 'business_archive.';
 // sync_state is derived from the request and read times, never stored.
 const syncState = `CASE WHEN sync_error IS NOT NULL THEN 'failed'

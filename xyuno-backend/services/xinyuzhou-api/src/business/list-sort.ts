@@ -1,11 +1,7 @@
+import type { ListSort } from './ports/list-sort.js';
 import { BusinessError, requireValue } from './rules.js';
 
 export type SortFields = Readonly<Record<string, 'text' | 'number' | 'time' | 'bool'>>;
-export type ListSort = {
-    scope: string; field: string; direction: 'asc' | 'desc';
-    after: {value: string | null; id: string} | null;
-};
-
 export function readListSort(scope: string, raw: string | null | undefined, cursor: string, fields: SortFields): ListSort | undefined {
     if (!raw) {
         requireValue(!cursor.startsWith('s.'), 'invalid_pagination','分页标识与排序方式不匹配。');

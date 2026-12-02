@@ -1,5 +1,5 @@
 import { orderedSql } from '../list-sort.js';
-import type { ListSort } from '../../business/list-sort.js';
+import type { ListSort } from '../../business/ports/list-sort.js';
 // Bind unvalidated legacy inputs and pre-serialized JSON without a column encoder.
 // Keep undefined as PostgreSQL NULL; typed values below are validated primitives only.
 import * as tables from '../schema/tables.js';

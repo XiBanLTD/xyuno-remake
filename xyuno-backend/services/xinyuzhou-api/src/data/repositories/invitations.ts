@@ -1,4 +1,4 @@
-import type {ListSort} from '../../business/list-sort.js';
+import type {ListSort} from '../../business/ports/list-sort.js';
 import {orderedSql} from '../list-sort.js';
 import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { PoolClient } from 'pg';

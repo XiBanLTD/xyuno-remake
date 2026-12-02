@@ -1,4 +1,4 @@
-import type { ListSort } from '../list-sort.js';
+import type { ListSort } from './list-sort.js';
 import type { Snapshot, WorkContent } from './works.js';
 export interface AdminActor {
     id: string;

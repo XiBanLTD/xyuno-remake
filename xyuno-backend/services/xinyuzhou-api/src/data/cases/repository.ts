@@ -1,6 +1,6 @@
 import {approvalTimeColumn} from './work-order-projection.js';
 import {orderedSql} from '../list-sort.js';
-import type {ListSort} from '../../business/list-sort.js';
+import type {ListSort} from '../../business/ports/list-sort.js';
 import { and, asc, desc, eq, getTableColumns, gt, inArray, ne, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Database } from '../database.js';

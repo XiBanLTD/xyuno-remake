@@ -3,7 +3,8 @@ import { parseProse } from '@xinyuzhou/contracts/semantic-prose';
 import { imageIds } from '../assets/images.js';
 import type { WorkContent } from '../ports/works.js';
 
-import {sortCursor, type ListSort} from '../list-sort.js';
+import {sortCursor} from '../list-sort.js';
+import type { ListSort } from '../ports/list-sort.js';
 import {requireValue} from '../rules.js';
 
 export function needsAssetMeasurement(field?:string) {

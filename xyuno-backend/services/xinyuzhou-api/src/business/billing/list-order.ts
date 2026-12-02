@@ -1,5 +1,6 @@
 import { requireValue } from '../rules.js';
-import { sortCursor, type ListSort } from '../list-sort.js';
+import { sortCursor } from '../list-sort.js';
+import type { ListSort } from '../ports/list-sort.js';
 
 const choices = {
     channel:['qwen','deepseek','lingxin','kimi','unknown'],
