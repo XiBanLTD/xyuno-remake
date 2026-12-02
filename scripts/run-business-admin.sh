@@ -67,10 +67,15 @@ ui=5175
 client_db=xyuno_client_admin_local
 case_client=()
 case_admin=()
+provenance_options=(AIGC_PROVENANCE_SPOOL_DIR="${AIGC_PROVENANCE_SPOOL_DIR:-$run/content-provenance-spool}")
+for name in AIGC_PRODUCER_NAME AIGC_CONTENT_PRODUCER AIGC_ALGORITHM_NAME; do
+  if [[ ${!name+x} ]]; then provenance_options+=("$name=${!name}"); fi
+done
 ports=("$client" "$admin" "$peer" "$ui")
 # Written only after the preview cutover has staged and verified the historical copy.
 if [[ -f "$run/history-preview.enabled" ]]; then
   client_db=xyuno_client_admin_history_20261117
+  provenance_options+=(CONTENT_PROVENANCE_HISTORY_SOURCE="阿里云历史快照（2026-11-17）")
   [[ -s "$run/case.token" ]] || { echo '缺少预览案卷内部凭据' >&2; exit 1; }
   ports+=(18190)
   case_client=(CASE_ARCHIVE_BUSINESS_ORIGIN=http://127.0.0.1:18190 CASE_ARCHIVE_TOKEN_FILE="$run/case.token")
@@ -176,7 +181,7 @@ client_url="postgresql://postgres@localhost/$client_db?host=$socket_dir"
 "${base[@]}" ${email_options[@]+"${email_options[@]}"} WEBAPP2_DATABASE_URL="$client_url" WEBAPP2_SERVICE_TOKEN_FILE="$dev/service.token" XINYUZHOU_LEGACY_MODE=none node "$root/scripts/lib/local-service-output.mjs" migration "$run/migration.log" bun "$services/xinyuzhou-api/src/runtime/migration-main.ts" || { echo "本地开发库初始化失败：$run/migration.log" >&2; exit 1; }
 start dashboard-refresh CLIENT_DATABASE_URL="$client_url" "${backend[@]}" "$services/xinyuzhou-api/src/runtime/dashboard-preview-main.ts"
 if (( ${#case_client[@]} )); then
-  start client-ingest ${case_client[@]+"${case_client[@]}"} CLIENT_WORKER_MODE=ingest-only CLIENT_DATABASE_URL="$client_url" WEBAPP2_SERVICE_TOKEN_FILE="$dev/service.token" XINYUZHOU_LEGACY_MODE=none "${backend[@]}" "$services/xinyuzhou-api/src/runtime/worker-main.ts"
+  start client-ingest ${provenance_options[@]+"${provenance_options[@]}"} ${case_client[@]+"${case_client[@]}"} CLIENT_WORKER_MODE=ingest-only CLIENT_DATABASE_URL="$client_url" WEBAPP2_SERVICE_TOKEN_FILE="$dev/service.token" XINYUZHOU_LEGACY_MODE=none "${backend[@]}" "$services/xinyuzhou-api/src/runtime/worker-main.ts"
 fi
 asset_options=()
 if [[ -n ${XINYUZHOU_LOCAL_ASSETS_DIRECTORY:-} ]]; then
@@ -184,9 +189,13 @@ if [[ -n ${XINYUZHOU_LOCAL_ASSETS_DIRECTORY:-} ]]; then
     XINYUZHOU_LOCAL_ASSETS_ORIGIN="${XINYUZHOU_LOCAL_ASSETS_ORIGIN:?}"
     XINYUZHOU_LOCAL_ASSETS_SECRET_FILE="${XINYUZHOU_LOCAL_ASSETS_SECRET_FILE:?}")
 fi
-start client ${asset_options[@]+"${asset_options[@]}"} ${case_client[@]+"${case_client[@]}"} BUSINESS_ADMIN_REGISTRATION_APP_ID="$app_id" ${origin_options[@]+"${origin_options[@]}"} ${email_options[@]+"${email_options[@]}"} CLIENT_DATABASE_URL="$client_url" WEBAPP2_SERVICE_TOKEN_FILE="$dev/service.token" WEBAPP2_MANAGEMENT_URL=http://127.0.0.1:18086 WEBAPP2_UPSTREAM=http://127.0.0.1:19999 XINYUZHOU_LEGACY_MODE=none CLIENT_SERVER_PORT="$client" ADMIN_INTERNAL_PORT="$peer" ADMIN_SERVICE_TOKEN_FILE="$run/peer.token" "${backend[@]}" -e 'const {main}=await import(process.argv[2]); main(process.argv[1])' client "$services/xinyuzhou-api/src/runtime/server.ts"
+start client ${provenance_options[@]+"${provenance_options[@]}"} ${asset_options[@]+"${asset_options[@]}"} ${case_client[@]+"${case_client[@]}"} BUSINESS_ADMIN_REGISTRATION_APP_ID="$app_id" ${origin_options[@]+"${origin_options[@]}"} ${email_options[@]+"${email_options[@]}"} CLIENT_DATABASE_URL="$client_url" WEBAPP2_SERVICE_TOKEN_FILE="$dev/service.token" WEBAPP2_MANAGEMENT_URL=http://127.0.0.1:18086 WEBAPP2_UPSTREAM=http://127.0.0.1:19999 XINYUZHOU_LEGACY_MODE=none CLIENT_SERVER_PORT="$client" ADMIN_INTERNAL_PORT="$peer" ADMIN_SERVICE_TOKEN_FILE="$run/peer.token" "${backend[@]}" -e 'const {main}=await import(process.argv[2]); main(process.argv[1])' client "$services/xinyuzhou-api/src/runtime/server.ts"
 # Forward only dedicated Aliyun read credentials to Business; env -i otherwise drops them.
 audit_options=()
+# Opt-in dataset is provisioned by seed-security-audit-local.mjs, never on normal startup.
+if [[ -f "$run/security-audit-local.enabled" ]]; then
+  audit_options+=(SECURITY_AUDIT_LOCAL_DATABASE_URL="postgresql://postgres@localhost/xyuno_security_audit_local?host=$socket_dir")
+fi
 for name in ALIBABA_CLOUD_ACCESS_KEY_ID ALIBABA_CLOUD_ACCESS_KEY_SECRET ALIBABA_CLOUD_SECURITY_TOKEN ALIBABA_CLOUD_ACCESS_KEY_ID_FILE ALIBABA_CLOUD_ACCESS_KEY_SECRET_FILE ALIBABA_CLOUD_SECURITY_TOKEN_FILE; do
   if [[ ${!name+x} ]]; then audit_options+=("$name=${!name}"); fi
 done

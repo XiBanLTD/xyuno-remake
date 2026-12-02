@@ -11,16 +11,20 @@ export function securityAuditAdmin(service:SecurityAudit,input:AdminRequest){ret
  if(path==='/connection-check'&&input.method==='POST')return service.connection(input.actor);
  if(path==='/sync'&&input.method==='POST')return service.sync(input.actor);
  if(path==='/dashboard'&&input.method==='GET')return service.dashboard(input.actor,input.url.searchParams.get('dimension')??'all',input.url.searchParams.get('scenario')??'all',input.url.searchParams.get('start_date')??undefined,input.url.searchParams.get('end_date')??undefined);
- if(path==='/users/export'&&input.method==='GET')return service.exportUsers(input.actor,userFilter(input.url.searchParams));
- if(path==='/users'&&input.method==='GET')return service.users(input.actor,userFilter(input.url.searchParams));
+ if(path==='/users/export'&&input.method==='GET')return service.exportUsers(input.actor,userFilter(input.url.searchParams),input.url.searchParams.get('start_date')??undefined,input.url.searchParams.get('end_date')??undefined);
+ if(path==='/users'&&input.method==='GET')return service.users(input.actor,userFilter(input.url.searchParams),input.url.searchParams.get('start_date')??undefined,input.url.searchParams.get('end_date')??undefined);
  const user=/^\/users\/([^/]+)$/.exec(path);
  if(user&&input.method==='GET'){
   let accountId:string;try{accountId=decodeURIComponent(user[1]);}catch{throw new BusinessError(400,'invalid_account','账号标识无效。');}
-  return service.user(input.actor,accountId,input.url.searchParams.get('tenant_id')??undefined);
+  return service.user(input.actor,accountId,input.url.searchParams.get('tenant_id')??undefined,input.url.searchParams.get('start_date')??undefined,input.url.searchParams.get('end_date')??undefined);
  }
  if(path==='/records/export'&&input.method==='GET')return service.exportRecords(input.actor,recordFilter(input.url.searchParams));
  if(path==='/records'&&input.method==='GET')return service.list(input.actor,recordFilter(input.url.searchParams));
- const detail=/^\/records\/([a-f0-9]{64})$/.exec(path);if(detail&&input.method==='GET')return service.detail(input.actor,detail[1]);
+ const detail=/^\/records\/([^/]+)$/.exec(path);if(detail&&input.method==='GET'){
+  let id:string;try{id=decodeURIComponent(detail[1]);}catch{throw new BusinessError(400,'invalid_record','审核记录标识无效。');}
+  if(!/^[a-zA-Z0-9_:-]{1,200}$/.test(id))throw new BusinessError(400,'invalid_record','审核记录标识无效。');
+  return service.detail(input.actor,id);
+ }
  throw new BusinessError(404,'not_found','安全审计接口不存在。');
 });}
 

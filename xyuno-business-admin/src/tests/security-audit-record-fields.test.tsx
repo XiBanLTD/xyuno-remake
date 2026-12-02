@@ -5,13 +5,12 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, test, vi } from "vitest";
 import { ConversationAuditsPage } from "@/live/security-audit";
-import { setAuditDemo } from "@/live/security-audit-data";
 vi.mock("@/live/auth/session", () => ({ useAdmin: () => ({ token: "record-fields-test", target: { version: "v1" } }) }));
 vi.mock("@tanstack/react-router", () => ({ useRouter: () => undefined, Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a> }));
 vi.mock("@/live/infra/query", () => ({ useQuery: () => [{}, () => {}] }));
 
 test("记录字段分列、服务与场景独立，未知风险明确展示；筛选应用在请求边界", async () => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true }); setAuditDemo(false);
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const calls: URL[] = [];
   const items = ["high", "medium", "low", "none", "provider_unknown"].map((risk_level, i) => ({ id: "r" + i, risk_level, account_id: i === 0 ? "account-a" : null, conversation_id: i === 0 ? "conversation-a" : null, data_id: "internal-only-" + i, request_time: "2026-12-02T01:00:00Z", service_code: i === 0 ? "query_security_check_pro" : i === 1 ? "response_security_check_pro" : "other_security_check" }));
   vi.stubGlobal("fetch", vi.fn(async (raw: string) => { calls.push(new URL(raw, "http://localhost")); return Response.json({ items, total: 5 }); }));

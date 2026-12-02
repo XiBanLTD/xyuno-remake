@@ -27,7 +27,7 @@ export function auditResultEvidence(row: { labels: string | null; scan_result: s
     }
     const parsedData = parsed ? object(field(parsed, 'Data')) : undefined;
     const roots = [...new Set([row.raw, object(field(row.raw, 'Data')), parsed, parsedData].filter((value): value is Record<string, unknown> => !!value))];
-    const add = (label: unknown) => { if (typeof label === 'string' && label.trim()) labels.add(label.trim()); };
+    const add = (label: unknown) => { if (typeof label === 'string' && label.trim() && !['nonlabel','none','normal'].includes(label.trim().toLowerCase())) labels.add(label.trim()); };
     const addDelimited = (value: unknown) => { if (typeof value === 'string') for (const label of value.split(',')) add(label); };
     const observe = (id: AuditDimensionId, detected: boolean | undefined) => {
         if (!dimensions.has(id) || detected === true) dimensions.set(id, detected);
@@ -44,7 +44,7 @@ export function auditResultEvidence(row: { labels: string | null; scan_result: s
                 add(label);
                 if (dimension && typeof label === 'string') {
                     const values = dimensionLabels.get(dimension) ?? new Set<string>();
-                    if (label.trim()) values.add(label.trim());
+                    if (label.trim() && !['nonlabel','none','normal'].includes(label.trim().toLowerCase())) values.add(label.trim());
                     dimensionLabels.set(dimension, values);
                 }
             }

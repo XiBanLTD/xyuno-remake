@@ -14,7 +14,7 @@ vi.mock("recharts", () => ({
   CartesianGrid: () => null, XAxis: () => null, Tooltip: () => null,
 }));
 const dimensions = [{ id: "contentModeration", name: "内容合规", total: 4, risk_count: 1 }, { id: "sensitiveData", name: "敏感内容", total: 2, risk_count: 1 }];
-const all = { selected_dimension: "all", total: 10, risk_count: 3, linked_count: 4, unlinked_count: 6, dimensions, top_labels: [{ label: "全部标签", count: 3 }], trend: [{ date: "2026-12-01", total: 10, risk_count: 3, observed: true, complete: false }], health: { credential_configured: false }, state: { enabled: false } };
+const all = { selected_dimension: "all", stages: [{id:"input",total:7},{id:"output",total:3}], total: 10, risk_count: 3, linked_count: 4, unlinked_count: 6, dimensions, top_labels: [{ label: "全部标签", count: 3 }], trend: [{ date: "2026-12-01", total: 10, risk_count: 3, observed: true, complete: false }], health: { credential_configured: false }, state: { enabled: false } };
 const content = { ...all, selected_dimension: "contentModeration", total: 4, risk_count: 1, top_labels: [{ label: "合规标签", count: 1 }], trend: [{ date: "2026-12-01", total: 4, risk_count: 1, observed: true, complete: false }] };
 const sensitive = { ...all, selected_dimension: "sensitiveData", total: 2, risk_count: 1, top_labels: [{ label: "敏感标签", count: 1 }], trend: [{ date: "2026-12-01", total: 2, risk_count: 1, observed: true, complete: false }] };
 let host: HTMLDivElement, root: Root, calls: string[];
@@ -114,7 +114,7 @@ const outputContentResult = { ...content, selected_scenario: "output", scenario_
 const cardResult = { ...all, selected_scenario: "card", scenario_available: false, total: 0, risk_count: 0, top_labels: [], trend: [{ date: "2026-12-01", total: null, risk_count: null, observed: false, complete: false }] };
 const scenarioButton = (name: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="筛选${name}场景"]`)!;
 const clickScenario = (name: string) => act(async () => scenarioButton(name).click());
-const allScenarios = () => act(async () => host.querySelector<HTMLButtonElement>('[aria-label="全部审核场景"]')!.click());
+const allScenarios = () => act(async () => [...host.querySelectorAll<HTMLButtonElement>('button')].find(button=>button.textContent==='清除场景筛选')!.click());
 test("审核场景按钮与维度组成真实联合查询，更新数字/趋势/TOP5并可单独取消场景", async () => {
   respond = async (dimension, scenario) => Response.json(scenario === "input" ? dimension === "contentModeration" ? inputContentResult : inputResult : scenario === "output" ? outputContentResult : dimension === "contentModeration" ? content : all);
   await render();
@@ -130,7 +130,7 @@ test("审核场景按钮与维度组成真实联合查询，更新数字/趋势/
   await allScenarios();
   expect(parameters.at(-1)).toEqual({ dimension: "contentModeration", scenario: "all" });
   expect(metric("已同步检测记录")).toBe("4");
-  expect(host.querySelector('[aria-label="全部审核场景"]')?.getAttribute("aria-pressed")).toBe("true");
+  expect(host.querySelector('.audit-scenario-footer button')).toBeNull();
   expect(scenarioButton("用户输入").getAttribute("aria-pressed")).toBe("false");
   await clickScenario("模型输出");
   expect(parameters.at(-1)).toEqual({ dimension: "contentModeration", scenario: "output" });
@@ -139,13 +139,13 @@ test("审核场景按钮与维度组成真实联合查询，更新数字/趋势/
 test("卡片内容可选中但呈未接入空态，不拿卡片上下文或零记录冒充已完成检测", async () => {
   respond = async (_dimension, scenario) => Response.json(scenario === "card" ? cardResult : all);
   await render();
-  const card = scenarioButton("卡片内容");
+  const card = scenarioButton("卡片发布审核");
   expect(card.type).toBe("button"); card.focus(); expect(document.activeElement).toBe(card);
-  await clickScenario("卡片内容");
+  await clickScenario("卡片发布审核");
   expect(parameters.at(-1)).toEqual({ dimension: "all", scenario: "card" });
-  expect(scenarioButton("卡片内容").getAttribute("aria-pressed")).toBe("true");
+  expect(scenarioButton("卡片发布审核").getAttribute("aria-pressed")).toBe("true");
   expect(metric("已同步检测记录")).toBe("—"); expect(metric("检出风险")).toBe("—");
-  expect(host.querySelector('[aria-label="风险标签 TOP 5"]')?.textContent).toContain("卡片内容审核尚未接入");
+  expect(host.querySelector('[aria-label="风险标签 TOP 5"]')?.textContent).toContain("发布审核记录没有云端风险标签");
   expect(host.querySelector('[data-testid="sparkline"]')).toBeNull();
   await allScenarios(); expect(metric("已同步检测记录")).toBe("10");
 });

@@ -156,9 +156,9 @@ test('dashboard scene and dimension combine without inferring unknown services o
  const scoped=await store.dashboard({superadmin:false,tenant_id:'tenant-a'},period,'contentModeration','input');assert.deepEqual([scoped.total,scoped.risk_count],[2,1]);assert.deepEqual(scoped.top_labels,[{label:'input-content',count:1}]);
  assert.deepEqual([scoped.trend[0].total,scoped.trend[0].risk_count],[1,0],'input attack risk must not become content risk');
  const outputAttack=await store.dashboard({superadmin:true},period,'promptAttack','output');assert.deepEqual([outputAttack.total,outputAttack.risk_count],[1,0]);assert.deepEqual(outputAttack.top_labels,[]);
- const card=await store.dashboard({superadmin:true},period,'all','card');assert.deepEqual([card.total,card.risk_count,card.association.card_context_count],[0,0,0]);assert.ok(card.trend.every(day=>day.total===null&&day.risk_count===null&&!day.complete),'unsupported card content must never inherit a safe zero line from the cloud query watermark');assert.equal(card.stages.find(stage=>stage.id==='card')?.available,false);
+ const card=await store.dashboard({superadmin:true},period,'all','card');assert.deepEqual([card.total,card.risk_count,card.association.card_context_count],[0,0,0]);assert.ok(card.trend.every(day=>day.total===null&&day.risk_count===null&&!day.complete),'unsupported card content must never inherit a safe zero line from the cloud query watermark');assert.equal(card.stages.find(stage=>stage.id==='card')?.available,true);
  const service=new SecurityAudit(store,{configured:()=>false,read:async()=>{throw Error('must not query cloud');}});
- const response=await service.dashboard(root,'all','card');assert.equal(response.selected_scenario,'card');assert.equal(response.scenario_available,false);assert.equal(response.risk_rate,null);assert.equal(response.navigation_scope.stages,'period_tenant_dimension');
+ const response=await service.dashboard(root,'all','card');assert.equal(response.selected_scenario,'card');assert.equal(response.scenario_available,true);assert.equal(response.risk_rate,null);assert.equal(response.navigation_scope.stages,'period_tenant_dimension');
  await assert.rejects(service.dashboard(root,'all','unknown'),{code:'invalid_scenario'});
 });
 
@@ -185,14 +185,15 @@ test('user safety analysis has full-scope summaries, true pagination, scoped beh
  const service=new SecurityAudit(store,{configured:()=>false,read:async()=>{throw Error('must not query cloud');}});
  const filter={page:1,page_size:1,q:'',risk:'all' as const};
  const first=await service.users(root,filter);assert.equal(first.items.length,1);assert.equal(first.total,3,'total counts all tenant+account identities, not the current page');
- assert.deepEqual(first.summary,{record_count:7,linked_count:6,unlinked_count:1,participant_count:3,linked_risk_count:3,risk_rate:.5});
+ assert.deepEqual(first.summary,{record_count:7,linked_count:6,unlinked_count:1,participant_count:3,linked_risk_count:3,risk_rate:.5,cloud_record_count:7,linked_cloud_record_count:6,publication_review_count:0,publication_rejected_count:0});
  assert.deepEqual([first.items[0].account_id,first.items[0].tenant_id,first.items[0].record_count,first.items[0].risk_count,first.items[0].active_days,first.items[0].input_count,first.items[0].output_count],['account-a','tenant-a',3,2,2,2,1]);assert.equal(first.items[0].risk_rate,2/3);assert.deepEqual(first.items[0].top_labels,[{label:'content-hit',count:2}]);
  const second=await service.users(root,{...filter,page:2});assert.equal(second.total,3);assert.equal(second.items[0].account_id,'account-b');assert.equal(second.items[0].unknown_count,1);assert.deepEqual(second.items[0].top_labels,[],'a non-risk record cannot create a user risk label even when its nested detail contradicts it');assert.deepEqual(second.summary,first.summary,'pagination never changes aggregate summary');
  const searched=await service.users(root,{...filter,q:'account-a'});assert.equal(searched.total,2);assert.deepEqual(searched.summary,first.summary,'table search does not distort overall coverage');
  const literal=await service.users(root,{...filter,q:'%'});assert.equal(literal.total,0,'search treats wildcard characters literally');
  const risky=await service.users(root,{...filter,risk:'risk'});assert.equal(risky.total,2);assert.equal(risky.items[0].record_count,3,'risk user filter must preserve that account’s safe records in its denominator');
- assert.equal(first.trend.length,30);assert.deepEqual([first.trend[0].total,first.trend[0].risk_count,first.trend[0].active_users],[2,1,1]);assert.equal(first.trend[5].total,null,'unlinked-only day cannot become user activity');assert.equal(first.stages.find(stage=>stage.id==='unknown')?.total,1);
- const scoped=await service.users(tenant,{...filter,page_size:10});assert.deepEqual([scoped.total,scoped.summary.record_count,scoped.summary.unlinked_count,scoped.summary.linked_risk_count],[2,5,undefined,2]);assert.equal(scoped.visibility.unlinked,false);assert.equal('unlinked_count' in JSON.parse(JSON.stringify(scoped.summary)),false);
+ assert.equal(first.overall_trend.length,30);assert.equal(first.overall_trend.reduce((sum,point)=>sum+(point.total??0),0),7);assert.equal(first.overall_trend.reduce((sum,point)=>sum+(point.risk_count??0),0),4);assert.deepEqual([first.overall_trend[5].total,first.overall_trend[5].risk_count,first.overall_trend[5].active_users],[1,1,0],'unlinked cloud risk belongs only to overall records, never a manufactured participant');assert.equal(first.overall_trend[6].risk_count,0,'no imported cloud risk on a day is an archive zero');
+ assert.equal(first.trend.length,30);assert.deepEqual([first.trend[0].total,first.trend[0].risk_count,first.trend[0].active_users],[2,1,1]);assert.equal(first.trend[5].total,0,'unlinked-only day has zero imported linked audit records');assert.equal(first.trend[5].risk_count,null,'no linked cloud sample must not become zero risk');assert.equal(first.stages.find(stage=>stage.id==='unknown')?.total,1);
+ const scoped=await service.users(tenant,{...filter,page_size:10});assert.deepEqual([scoped.total,scoped.summary.record_count,scoped.summary.unlinked_count,scoped.summary.linked_risk_count],[2,5,undefined,2]);assert.equal(scoped.visibility.unlinked,false);assert.equal(scoped.overall_trend.reduce((sum,point)=>sum+(point.total??0),0),5);assert.equal(scoped.overall_trend.reduce((sum,point)=>sum+(point.risk_count??0),0),2);assert.equal(scoped.overall_trend[5].total,0,'tenant overall scope cannot expose global unlinked records');assert.equal('unlinked_count' in JSON.parse(JSON.stringify(scoped.summary)),false);
  const detail=await service.user(tenant,'account-a');assert.equal(detail.user.record_count,3);assert.deepEqual(detail.top_labels,[{label:'content-hit',count:2}]);assert.equal(detail.by_risk.find(item=>item.name==='none')?.count,1);assert.ok(!detail.top_labels.some(item=>item.label==='private-label'));
  assert.equal(detail.recent_records.length,3);assert.equal(detail.recent_records.find(item=>item.id===records[0].id)?.input_summary,'输入摘要'.repeat(30));assert.equal(detail.recent_records.find(item=>item.id===records[1].id)?.input_summary,null);assert.ok(detail.recent_records.every(item=>!('content' in item)&&!('raw' in item)&&item.id!==records[5].id));
  const other=await service.user(root,'account-a','tenant-b');assert.equal(other.user.record_count,1);assert.equal(other.user.output_count,1);
@@ -266,4 +267,67 @@ test('conversation content scope excludes card content but keeps unlinked and un
  assert.deepEqual(found.map(x=>x.service_code).sort(),['other_security_check','query_security_check_pro','response_security_check_pro']);assert.ok(found.every(x=>x.account_id===null));
  const exported=await store.exportRecords(scope,filter,100);assert.equal(exported.total,3);assert.equal(exported.items.length,3);assert.ok(exported.items.every(x=>x.service_code!=='card_security_check'));
  assert.equal((await store.list(scope,{...filter,kind:'all'})).total,4);assert.equal((await store.list({superadmin:false,tenant_id:'tenant-a'},filter)).total,0);
+});
+
+test('daily audit schedule uses Beijing next occurrence, retains page continuation and interval compatibility',async t=>{
+ const pg=await localCaseDatabase(),db=new Database(pg.config,'public');t.after(async()=>{await db.close();await pg.close();});await migrateCaseSchema(db);
+ const store=new PgAuditStore(db),service=new SecurityAudit(store,{configured:()=>true,read:async()=>({items:[],total:0,query_request_id:null})});
+ assert.equal((await store.read()).schedule_mode,'interval');
+ const change={revision:0,enabled:true,start_at:'2026-11-01T00:00:00Z',interval_minutes:5};
+ for(const time of ['24:00','1:00','12:60','00:00:01',''])await assert.rejects(service.change(root,{...change,schedule_mode:'daily',daily_time:time}),{code:'invalid_daily_time'});
+ await assert.rejects(service.change(root,{...change,schedule_mode:'weekly'}),{code:'invalid_schedule'});
+ await assert.rejects(service.change(root,{...change,schedule_mode:'daily'}),{code:'invalid_daily_time'});
+ const expected=(time:string,now=Date.now())=>{const date=new Date(now+8*3600000).toISOString().slice(0,10);const stamp=Date.parse(`${date}T${time}:00+08:00`);return stamp<=now?stamp+86400000:stamp;};
+ for(const daily_time of ['00:00','23:59']){
+  const current=await store.read();await service.change(root,{...change,revision:current.revision,schedule_mode:'daily',daily_time});
+  const state=await store.read();assert.equal(Date.parse(state.next_run_at),expected(daily_time));assert.equal(await store.claim(false),null,'daily must wait for configured occurrence');
+ }
+ // At the due occurrence start a batch and keep paging immediately, not tomorrow.
+ await db.query("UPDATE business_archive.security_audit_settings SET next_run_at=now()-interval '1 second',watermark=now()-interval '4 minutes'");
+ let lease=await store.claim(false);assert.ok(lease);await store.finish(lease,[],false);
+ let state=await store.read();assert.equal(state.next_page,2);assert.ok(Date.parse(state.next_run_at)<=Date.now());
+ lease=await store.claim(false);assert.ok(lease);assert.equal(lease.page,2);await store.finish(lease,[],true);
+ state=await store.read();assert.equal(state.next_page,1);assert.equal(Date.parse(state.next_run_at),expected('23:59'));assert.ok(state.watermark);
+ const watermark=state.watermark;
+ // Explicit manual batch still bypasses daily due time, with the same failure retry behavior.
+ lease=await store.claim(true);assert.ok(lease);await store.fail(lease,'scan_query_unavailable');
+ state=await store.read();assert.equal(state.watermark,watermark);assert.ok(Date.parse(state.next_run_at)>Date.now()+55000);
+ await service.change(root,{...change,revision:state.revision});
+ assert.equal((await store.read()).schedule_mode,'interval','legacy request defaults to interval');
+ lease=await store.claim(false);assert.ok(lease);await store.finish(lease,[],true);
+ assert.ok(Date.parse((await store.read()).next_run_at)>Date.now()+295000,'interval waits five minutes after catch-up');
+});
+
+
+test('user date range is validated before reads and passed to exports and profile',async()=>{
+ const periods:unknown[]=[];
+ const store={
+  exportUsers:async(_scope:unknown,period:unknown)=>{periods.push(period);return {total:0,items:[]};},
+  user:async(_scope:unknown,period:unknown)=>{periods.push(period);return {user:{account_id:'a'}};},
+  users:async(_scope:unknown,period:unknown)=>{periods.push(period);return {summary:{},summary_trend:[],summary_comparison:{}};}
+ } as unknown as ConstructorParameters<typeof SecurityAudit>[0];
+ const service=new SecurityAudit(store,{} as ScanReader);
+ const filter={page:1,page_size:20,q:'',risk:'all' as const};
+ await service.users(root,filter,'2026-11-01','2026-11-02');
+ await service.exportUsers(root,filter,'2026-11-01','2026-11-02');
+ await service.user(root,'a','tenant-a','2026-11-01','2026-11-02');
+ for(const period of periods)assert.deepEqual([ (period as {days:number}).days,(period as {start_at:string}).start_at,(period as {end_at:string}).end_at],[2,'2026-10-31T16:00:00.000Z','2026-11-02T16:00:00.000Z']);
+ await assert.rejects(service.users(root,filter,'2026-11-01'),{code:'invalid_date_range'});
+ await assert.rejects(service.exportUsers(root,filter,'2026-11-03','2026-11-02'),{code:'invalid_date_range'});
+ await assert.rejects(service.user(root,'a','tenant-a','2026-01-01','2026-11-02'),{code:'invalid_date_range'});
+ assert.equal(periods.length,3);
+});
+
+
+test('historical publication review IDs reach the authenticated detail handler',async()=>{
+ const {securityAuditAdmin}=await import('../../src/api/security-audit/admin.js');
+ const id='local-card-review:review_abc-123',path='/admin/v1/product/security-audit/records/'+encodeURIComponent(id);
+ const result=await securityAuditAdmin({detail:async(_actor:unknown,found:string)=>({id:found})} as unknown as SecurityAudit,{path,method:'GET',url:new URL('http://test'+path),actor:root} as Parameters<typeof securityAuditAdmin>[1]);
+ assert.deepEqual(result,{id});
+});
+
+test('nonLabel sentinel never becomes a risk TOP label',async()=>{
+ const {auditResultEvidence}=await import('../../src/shared/security-audit-results.js');
+ const found=auditResultEvidence({risk_level:'high',labels:'nonLabel,realRisk',scan_result:null,raw:{Detail:[{Type:'contentModeration',Level:'S1',Result:[{Label:'nonLabel',Level:'S1'},{Label:'realRisk',Level:'S1'}]}]}});
+ assert.deepEqual(found.labels,['realRisk']);assert.deepEqual([...(found.dimension_labels.get('contentModeration')??[])],['realRisk']);
 });

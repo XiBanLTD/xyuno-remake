@@ -1,3 +1,4 @@
+import {localAuditDatabase,withLocalAuditSource} from './security-audit-local.js';
 import {SecurityAudit} from '../business/security-audit/service.js';
 import {PgAuditStore} from '../data/security-audit/repository.js';
 import {AliyunScanReader} from '../infrastructure/security-audit/aliyun.js';
@@ -53,6 +54,7 @@ export function createBusinessAdmin(
     registrationAppId: string | undefined, caseArchiveToken?:string, promptDelivery?:{credential:DeliveryCredential;transport?:PromptDeliveryTransport},
 ) {
     const db = new Database(postgres, 'public');
+    const auditDb=localAuditDatabase(process.env.SECURITY_AUDIT_LOCAL_DATABASE_URL);
     const taxonomyRepository = new PgTaxonomyRepository(db);
     const taxonomy = new TaxonomyService(taxonomyRepository);
     let taxonomyReady: Promise<void> | undefined;
@@ -71,7 +73,7 @@ export function createBusinessAdmin(
     const userSummaries=new UserSummaries(summaryStore);
     const ingestSettings=new IngestSettingsService(new PgIngestSettingsStore(db));
     const ingestMetrics=new IngestMetrics(new PgIngestMetricsStore(db));
-    const securityAudit=new SecurityAudit(new PgAuditStore(db),new AliyunScanReader(),peer?async ids=>{
+    const securityAudit=new SecurityAudit(new PgAuditStore(auditDb??db),new AliyunScanReader(),peer?async ids=>{
         const path='/admin/v1/product/security-audit-links';
         const result=await forwardAdmin(peer,{actor:{id:'system:security-audit',role:'superadmin',tenant_id:null},method:'POST',path,url:new URL(path,peer.origin),body:{bailian_request_ids:ids},requestId:undefined}) as {items:import('../business/ports/security-audit.js').AuditLink[]};
         if(!Array.isArray(result.items)||result.items.some(item=>!ids.includes(item.bailian_request_id)||!item.account_id||!item.tenant_id||!item.evidence)||new Set(result.items.map(item=>item.bailian_request_id)).size!==result.items.length)throw new BusinessError(502,'invalid_audit_links','审计关联响应无效，未推进同步水位。');
@@ -125,7 +127,11 @@ export function createBusinessAdmin(
         if(typeof id==='string') await refreshAccount(id);
     };
     const route=(input:Parameters<Parameters<typeof createAdminIngress>[2]>[0])=>{
-            if(securityAuditPath.test(input.path)) return securityAuditAdmin(securityAudit,input);
+            if(securityAuditPath.test(input.path)){
+                if(auditDb&&input.method!=='GET')throw new BusinessError(409,'local_audit_read_only','当前为脱敏演练数据集，接入设置与供应商同步请切回真实来源后操作。');
+                const result=securityAuditAdmin(securityAudit,input);
+                return auditDb?Promise.resolve(result).then(withLocalAuditSource):result;
+            }
             if(taxonomyPath.test(input.path)) return ensureTaxonomyReady().then(() => taxonomyAdmin(taxonomy,input));
             if(promptPath.test(input.path)) return ensurePromptsReady().then(()=>promptsAdmin(prompts,input,delivery,callers));
             if(userSummaryPath.test(input.path)) return userSummaryAdmin(userSummaries,input);
@@ -178,7 +184,7 @@ export function createBusinessAdmin(
     expiryTimer?.unref();
     let auditSyncing:Promise<unknown>|undefined;
     const auditTimer=setInterval(()=>{
-        if(auditSyncing||closed)return;
+        if(auditDb||auditSyncing||closed)return;
         auditSyncing=ensureReady().then(()=>securityAudit.sync()).catch(error=>console.error('Security audit sync failed',error instanceof Error?error.name:'unknown error')).finally(()=>{auditSyncing=undefined;});
     },1000);
     auditTimer.unref();
@@ -198,6 +204,6 @@ export function createBusinessAdmin(
             if(promptIntegrationPath.test(args[1].pathname)){await ensurePromptsReady();return promptIntegration(callers,args[0],args[1],args[3]);}
             return ingress(...args);
         },
-        close: async () => { support.close(); closed = true; available = false; clearInterval(syncTimer); clearInterval(expiryTimer); clearInterval(auditTimer); await auditSyncing; await syncing; await expiring; return db.close(); },
+        close: async () => { support.close(); closed = true; available = false; clearInterval(syncTimer); clearInterval(expiryTimer); clearInterval(auditTimer); await auditSyncing; await syncing; await expiring; await auditDb?.close(); return db.close(); },
     };
 }

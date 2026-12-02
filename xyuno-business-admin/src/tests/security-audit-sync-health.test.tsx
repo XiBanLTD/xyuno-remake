@@ -6,7 +6,8 @@ import { SecurityAuditSyncHealth } from "@/live/security-audit-sync-health";
 
 vi.mock("recharts", () => ({
   ResponsiveContainer: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-  BarChart: ({ data, accessibilityLayer, children }: { data: unknown[]; accessibilityLayer: boolean; children: React.ReactNode }) => <div data-points={JSON.stringify(data)} data-keyboard={String(accessibilityLayer)}>{children}</div>,
+  ComposedChart: ({ data, accessibilityLayer, children }: { data: unknown[]; accessibilityLayer: boolean; children: React.ReactNode }) => <div data-points={JSON.stringify(data)} data-keyboard={String(accessibilityLayer)}>{children}</div>,
+  Line: ({ type, connectNulls }: { type: string; connectNulls: boolean }) => <span data-curve={type} data-connect-nulls={String(connectNulls)} />,
   Bar: () => null, CartesianGrid: () => null, XAxis: () => null, YAxis: () => null,
   Tooltip: ({ formatter, labelFormatter }: { formatter: (value: unknown) => string[]; labelFormatter: (value: number) => string }) => <div data-null={JSON.stringify(formatter(null))} data-zero={JSON.stringify(formatter(0))} data-hour={labelFormatter(Date.parse("2026-12-01T16:00:00Z"))} />,
 }));
@@ -30,6 +31,8 @@ test("按同步时间展示已有小时，零值与缺数区分，支持键盘�
   expect(points.map((point: { synced_count: unknown }) => point.synced_count)).toEqual([0, null, 12]);
   expect(points.map((point: { timestamp: number }) => point.timestamp)).toEqual(items.map(item => Date.parse(item.bucket_start)));
   expect(chart.getAttribute("data-keyboard")).toBe("true");
+  expect(host.querySelector("[data-curve]")?.getAttribute("data-curve")).toBe("monotone");
+  expect(host.querySelector("[data-curve]")?.getAttribute("data-connect-nulls")).toBe("false");
   const tooltip = host.querySelector("[data-null]")!;
   expect(JSON.parse(tooltip.getAttribute("data-null")!)).toEqual(["暂无数据", "同步记录"]);
   expect(JSON.parse(tooltip.getAttribute("data-zero")!)).toEqual(["0 条", "同步记录"]);

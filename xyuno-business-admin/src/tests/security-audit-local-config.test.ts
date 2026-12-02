@@ -22,5 +22,5 @@ test.each([
   vi.stubEnv("BUSINESS_ADMIN_API_TARGET", api);
   vi.stubEnv("BUSINESS_ADMIN_AUTH_TARGET", auth);
   const result = (config as UserConfigFnObject)({ command, mode, isPreview });
-  expect(result.define?.["import.meta.env.VITE_LOCAL_AUDIT_FIXTURES"]).toBe(JSON.stringify(expected));
+  expect(result.define?.["import.meta.env.VITE_LOCAL_AUDIT_FIXTURES"]).toBeUndefined();
 });

@@ -1,12 +1,27 @@
 import {createHmac,randomUUID} from 'node:crypto';
 import {readFileSync} from 'node:fs';
+import {request as httpsRequest} from 'node:https';
 import {BusinessError} from '../../business/rules.js';
 import type {ScanReader,ScanPage} from '../../business/ports/security-audit.js';
 const percent=(value:string)=>encodeURIComponent(value).replace(/[!'()*]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase());
 const chineseDate=(iso:string)=>new Date(Date.parse(iso)+8*3600000).toISOString().slice(0,19).replace('T',' ');
+type ScanRequest=(url:string,init:RequestInit)=>Promise<Response>;
+// Use the Node HTTPS transport consistently in both Bun services and Node tools.
+// Keep TLS validation, the explicit deadline and provider response checks intact.
+const requestScan:ScanRequest=(url,init)=>new Promise((resolve,reject)=>{
+ const body=String(init.body??'');
+ const request=httpsRequest(url,{method:init.method,headers:{...Object.fromEntries(new Headers(init.headers)),'content-length':String(Buffer.byteLength(body))},signal:init.signal??undefined},response=>{
+  const chunks:Buffer[]=[];
+  response.on('data',(chunk:Buffer)=>chunks.push(chunk));
+  response.on('error',reject);
+  response.on('end',()=>resolve(new Response(Buffer.concat(chunks),{status:response.statusCode??502})));
+ });
+ request.on('error',reject);
+ request.end(body);
+});
 /** Existing env / private file convention; never returns or logs credential values. */
 export class AliyunScanReader implements ScanReader {
- constructor(private readonly env:NodeJS.ProcessEnv=process.env,private readonly request:typeof fetch=fetch){}
+ constructor(private readonly env:NodeJS.ProcessEnv=process.env,private readonly request:ScanRequest=requestScan){}
  private value(name:string){return this.env[name]??(this.env[name+'_FILE']?readFileSync(this.env[name+'_FILE']!,'utf8').trim():'');}
  configured(){return !!(this.value('ALIBABA_CLOUD_ACCESS_KEY_ID')&&this.value('ALIBABA_CLOUD_ACCESS_KEY_SECRET'));}
  async read(input:{start:string;end:string;page:number;page_size:number}):Promise<ScanPage>{

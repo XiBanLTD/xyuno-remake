@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import "./ui-controls";
+import { chooseSelect } from "./ui-controls";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -36,7 +36,8 @@ const click = (text: string) => act(async () => {
   button.click();
 });
 const fill = (label: string, value: string) => act(async () => {
-  const input = [...document.querySelectorAll("label")].find(node => node.textContent?.includes(label))!.querySelector("input")!;
+  const field = [...document.querySelectorAll("label")].find(node => node.textContent?.includes(label))!;
+  const input = field.querySelector("input") ?? document.getElementById(field.htmlFor)!;
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
   input.dispatchEvent(new Event("input", { bubbles: true }));
 });
@@ -49,7 +50,7 @@ test("对话默认展示所有结果；未关联身份留空，详情纯文本�
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain("supplier-001");
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain("<script>用户文本</script>");
   expect(document.querySelector("script")).toBeNull();
-  await click("取消");
+  await click("关闭");
   expect(document.querySelector('[role="dialog"]')).toBeNull();
 });
 test("看板使用真实汇总，缺失趋势不伪造；用户未关联明确空态", async () => {
@@ -78,7 +79,7 @@ test("设置保存使用revision且无凭据；冲突保留输入并停止重复
   await render(<AuditSettingsPage />); await click("编辑同步设置"); await fill("追平后检查间隔", "11");
   writeFailure = "conflict"; await click("保存设置");
   const write = calls.find(call => call.init.method === "PATCH")!;
-  expect(JSON.parse(String(write.init.body))).toEqual({ revision: 1, enabled: false, start_at: config.start_at, interval_minutes: 11 });
+  expect(JSON.parse(String(write.init.body))).toEqual({ revision: 1, enabled: false, start_at: config.start_at, interval_minutes: 11, schedule_mode: "interval", daily_time: "02:00" });
   expect((document.querySelector('input[type="number"]') as HTMLInputElement).value).toBe("11");
   expect([...document.querySelectorAll("button")].find(node => node.textContent === "保存设置")?.disabled).toBe(true);
 });
@@ -133,14 +134,15 @@ test("设置展示后台调度、凭据状态和只读范围；未配置不冒�
   expect(host.querySelector("details")?.open).toBe(false);
   expect([...host.querySelectorAll("button")].find(node => node.textContent === "验证连接")?.disabled).toBe(true);
 });
-test("卡片未接入保留固定卡片范围，提供对话页签导航而不混入上下文", async () => {
+test("卡片使用业务名称并保留发布审核状态", async () => {
+  const record = { id: "local-card-review:r1", service_code: "card_publication_review", request_time: config.start_at, risk_level: null, raw: { status: "approved", provider_scan: false }, card_id: "work-1", account_id: "account-1" };
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ items: [record], total: 1, page: 1, page_size: 20 })));
   await render(<CardAuditsPage />);
-  expect(calls[0].url).toContain("kind=card&");
-  expect(host.textContent).toContain("卡片内容审核未接入");
-  expect(host.querySelector("table")).toBeNull();
-  expect(host.textContent).toContain("查看用户对话");
-  expect(calls.some(call => call.url.includes("kind=card_context&"))).toBe(false);
-  expect(host.textContent).not.toContain("记录范围");
+  expect(host.querySelector("table")?.textContent).toContain("发布审核");
+  expect(host.textContent).not.toContain("本地历史");
+  expect(host.querySelector("table")?.textContent).toContain("已通过");
+  expect(host.querySelector("table")?.textContent).not.toContain("无风险");
+  expect(host.textContent).not.toContain("卡片内容审核未接入");
 });
 
 test.each([
@@ -181,12 +183,10 @@ test("日期范围按北京时间传真实查询，改变日期保留场景和�
   } finally { vi.useRealTimers(); }
 });
 
-test("设置用真实汇总显示紧凑关联质量，缺失值不伪造成功", async () => {
+test("接入设置只读取运行配置，不再加载分析汇总", async () => {
   await render(<AuditSettingsPage />);
-  expect(calls.some(call => call.url.includes("/dashboard?dimension=all&scenario=all"))).toBe(true);
-  const association = host.querySelector('[aria-label="数据关联"]')!;
-  expect(association.textContent).toContain("待关联日志7"); expect(association.textContent).toContain("关联覆盖0.0%");
-  expect(association.textContent).toContain("对话关联—");
+  expect(calls.some(call => call.url.includes("/settings"))).toBe(true);
+  expect(calls.some(call => call.url.includes("/dashboard"))).toBe(false);
 });
 
 const route = vi.hoisted(() => ({ query: {} as Record<string, string>, patch: vi.fn() }));
@@ -197,14 +197,82 @@ test("record_id深链直接读取具体详情，关闭仅清除详情参数", as
   await render(<ConversationAuditsPage />);
   expect(calls.some(call => call.url.endsWith("/records/r1"))).toBe(true);
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain("supplier-001");
-  await click("取消");
+  await click("关闭");
   expect(route.patch).toHaveBeenCalledWith({ record_id: undefined });
   expect(document.querySelector('[role="dialog"]')).toBeNull();
 });
 
 
-test("接入设置只读取运行配置，不再加载分析汇总", async () => {
+test("常用间隔与数字输入共享设置，恢复原值无脏态，范围校验沿用后端边界", async () => {
+  await render(<AuditSettingsPage />); await click("编辑同步设置");
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("并非每天的执行时刻");
+  const select = () => document.querySelector('[role="combobox"][aria-label="常用检查间隔"]')!;
+  await chooseSelect(select(), "30");
+  expect(document.querySelector<HTMLInputElement>('#audit-interval')?.value).toBe("30");
+  await fill("追平后检查间隔", "17");
+  expect(select().textContent).toContain("自定义");
+  for (const value of ["0", "1441", "1.5"]) {
+    await fill("追平后检查间隔", value); await click("保存设置");
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("1 至 1440");
+  }
+  expect(calls.some(call => call.init.method === "PATCH")).toBe(false);
+  await chooseSelect(select(), "10"); await click("取消");
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+});
+
+
+test.each([
+  [null, "-", null],
+  ["incomplete_provider_page", "供应商返回的分页记录不完整", "供应商返回的分页记录不完整，已保留同步位置，请核实后继续。"],
+  ["unknown_private_error", "同步未完成", "同步未完成，请稍后刷新或检查接入配置。"],
+])("同步任务失败原因使用真实错误码，空值为短横线且不暴露未知内容（%s）", async (last_error, summary, detail) => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...config, enabled: true, state: { ...config.state, last_error }, health: { status: "scheduled" } })));
   await render(<AuditSettingsPage />);
-  expect(calls.some(call => call.url.includes("/settings"))).toBe(true);
-  expect(calls.some(call => call.url.includes("/dashboard"))).toBe(false);
+  const table = host.querySelector('table[aria-label="同步任务"]')!;
+  const headers = [...table.querySelectorAll("thead th")];
+  const index = headers.findIndex(header => header.textContent === "失败原因");
+  expect(index).toBeGreaterThan(-1);
+  const cell = table.querySelectorAll("tbody tr")[0].querySelectorAll("td")[index];
+  expect(cell.textContent).toBe(summary);
+  expect(cell.querySelector("span")?.getAttribute("title") ?? null).toBe(detail);
+  expect(host.textContent).not.toContain("unknown_private_error");
+  expect(host.querySelector('[aria-label="运行健康"] [data-slot="badge"]')).toBeNull();
+});
+
+
+test("每日与分钟模式可选，历史起点为高级设置，保存保留revision及原始起点", async () => {
+  await render(<AuditSettingsPage />); await click("编辑同步设置");
+  const dialog = document.querySelector('[role="dialog"]')!;
+  const advanced = dialog.querySelector("details")!;
+  expect(advanced.open).toBe(false);
+  await act(async () => advanced.querySelector("summary")!.click());
+  expect([...document.querySelectorAll("button")].find(node => node.textContent === "保存设置")?.disabled).toBe(true);
+  const mode = () => document.querySelector('[role="combobox"][aria-label="同步模式"]')!;
+  await chooseSelect(mode(), "daily");
+  expect(dialog.querySelector('input[type="number"]')).toBeNull();
+  const input = dialog.querySelector('input[type="time"]')!;
+  await act(async () => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "08:30"); input.dispatchEvent(new Event("input", { bubbles: true })); });
+  await click("保存设置");
+  const write = calls.find(call => call.init.method === "PATCH")!;
+  expect(JSON.parse(String(write.init.body))).toEqual({ revision: 1, enabled: false, start_at: config.start_at, interval_minutes: 10, schedule_mode: "daily", daily_time: "08:30" });
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+});
+
+test("暂停后保留成功同步证据和已完成水位，不展示虚构的当前批次", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...config, state: { ...config.state, watermark: "2026-12-02T01:00:00Z", last_success_at: "2026-12-02T01:02:00Z" }, health: { status: "disabled" } })));
+  await render(<AuditSettingsPage />);
+  expect(host.textContent).toContain("最近同步已验证连接");
+  expect(host.textContent).toContain("已完成上次查询范围");
+  expect(host.textContent).toContain("自动同步已暂停");
+  expect(host.textContent).not.toContain("尚未开始");
+  expect(host.textContent).not.toContain("总量未知");
+});
+
+test("同步活动窗口显示真实查询范围和页码", async () => {
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ...config, state: { ...config.state, status: "running", window_start: "2026-12-01T00:00:00Z", window_end: "2026-12-02T00:00:00Z", next_page: 3 } })));
+  await render(<AuditSettingsPage />);
+  expect(host.textContent).toContain("第 3 页");
+  expect(host.textContent).toContain("同步中");
+  expect(host.textContent).not.toContain("已完成上次查询范围");
 });

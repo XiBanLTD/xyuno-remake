@@ -9,8 +9,9 @@ vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: Reac
 vi.mock("recharts", () => ({
   ResponsiveContainer: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   AreaChart: ({ data, children }: { data: unknown[]; children: React.ReactNode }) => <svg data-testid="sparkline" data-points={JSON.stringify(data)}>{children}</svg>,
-  BarChart: ({ data, children }: { data: unknown[]; children: React.ReactNode }) => <svg data-testid="sync-trend" data-points={JSON.stringify(data)}>{children}</svg>,
-  Bar: () => null,
+  ComposedChart: ({ data, children }: { data: unknown[]; children: React.ReactNode }) => <svg data-testid="sync-trend" data-points={JSON.stringify(data)}>{children}</svg>,
+  BarChart: ({ data, children }: { data: unknown[]; children: React.ReactNode }) => <svg data-testid="local-trend" data-points={JSON.stringify(data)}>{children}</svg>,
+  Bar: () => null, Line: () => null,
   Area: ({ connectNulls, dataKey }: { connectNulls: boolean; dataKey: string }) => <g data-series={dataKey} data-connect-nulls={String(connectNulls)} />,
   CartesianGrid: () => null, XAxis: () => null, YAxis: () => null, Tooltip: () => null,
 }));
@@ -32,7 +33,7 @@ test("fixture：图形流向包含卡片未接入场景和已证实输入输出�
   expect(host.querySelectorAll(".audit-flow-pulse")).toHaveLength(9);
   expect(host.querySelector(".audit-flow-scenario-unavailable .audit-flow-pulse")).toBeNull();
   expect(host.querySelector(".audit-flow-hub")?.textContent).toContain("安全审计");
-  expect([...host.querySelectorAll(".audit-source-node > div")].map(node => node.textContent)).toEqual(["卡片内容未接入", "用户输入7 次", "模型输出2 次"]);
+  expect([...host.querySelectorAll(".audit-source-node > div")].map(node => node.textContent)).toEqual(["卡片发布审核未接入", "用户输入7 次", "模型输出2 次"]);
   expect(host.querySelector(".audit-dimension-row")?.textContent).toContain("内容合规82");
   expect(host.querySelectorAll(".audit-dimension-row")[4].textContent).toContain("模型幻觉——");
   expect(host.textContent).toContain("检出率 20.0%");
@@ -104,7 +105,7 @@ test("水平零高度路径使用用户空间渐变，所有段保留独立纯�
   expect(gradient.getAttribute("gradientUnits")).toBe("userSpaceOnUse");
   expect(gradient.getAttribute("x2")).toBe("900");
   expect(host.querySelectorAll(".audit-flow-base")).toHaveLength(11);
-  for (const d of ["M 130 220 C 160 220, 155 220, 190 220", "M 290 220 C 340 220, 340 220, 390 220"]) {
+  for (const d of ["M 130 270 C 160 270, 155 220, 190 220", "M 290 220 C 340 220, 340 220, 390 220"]) {
     const path = [...host.querySelectorAll(".audit-flow-base")].find(path => path.getAttribute("d") === d)!;
     expect(path).toBeTruthy(); expect(path.getAttribute("stroke")).toBe("var(--primary)");
     expect(path.getAttribute("class")).not.toContain("pulse");
@@ -157,22 +158,38 @@ test("场景连线按已同步记录活动，真实卡片计数可用且零值�
     expect(host.querySelectorAll('[data-scenario="card"] .audit-flow-pulse')).toHaveLength(count === 10 ? 2 : 0);
     expect(host.querySelectorAll('[data-scenario="input"] .audit-flow-pulse')).toHaveLength(0);
     expect(host.querySelectorAll('[data-scenario="output"] .audit-flow-pulse')).toHaveLength(2);
-    expect(host.querySelector('.audit-source-node-0')?.textContent).toBe(count == null ? "卡片内容未接入" : `卡片内容${count} 次`);
+    expect(host.querySelector('.audit-source-node-0')?.textContent).toBe(count == null ? "卡片发布审核未接入" : `卡片发布审核${count} 次`);
   }
 });
 
-test("仅筛选具体场景后提供底部清除入口，暂停和系统减少动态效果保留", async () => {
+test("筛选集中于看板右上角，场景选择与维度重置联动，暂停和减少动态效果保留", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const host = document.createElement("div"); document.body.append(host);
   const root = createRoot(host);
+  const scrollIntoView = HTMLElement.prototype.scrollIntoView;
+  HTMLElement.prototype.scrollIntoView = vi.fn();
   const onScenarioChange = vi.fn();
+  const onDimensionChange = vi.fn();
   try {
     await act(async () => root.render(<AuditOverview data={fixture} onScenarioChange={onScenarioChange} />));
-    expect(host.querySelector('.audit-scenario-heading button')).toBeNull();
-    expect(host.querySelector('.audit-scenario-footer button')).toBeNull();
-    await act(async () => root.render(<AuditOverview data={fixture} scenario="card" onScenarioChange={onScenarioChange} />));
-    await act(async () => host.querySelector<HTMLButtonElement>('.audit-scenario-footer button')!.click());
-    expect(onScenarioChange).toHaveBeenCalledWith("all");
+    expect(host.querySelector('.audit-flow-sources button')).toBeNull();
+    expect(host.querySelector('.audit-flow-dimensions button')).toBeNull();
+    expect(host.querySelector('.audit-scenario-footer')).toBeNull();
+    expect(host.querySelectorAll('.audit-dashboard-filters [role="combobox"]')).toHaveLength(2);
+    expect(host.querySelector('.audit-provider-local')?.textContent).toContain('业务审核');
+    expect(host.textContent).not.toContain('本地历史');
+    await act(async () => root.render(<AuditOverview data={fixture} dimension="contentModeration" onDimensionChange={onDimensionChange} onScenarioChange={onScenarioChange} />));
+    const scenarioTrigger = host.querySelector<HTMLButtonElement>('.audit-dashboard-filters [aria-label="审核场景"]')!;
+    await act(async () => { scenarioTrigger.focus(); scenarioTrigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); });
+    const cardOption = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(option => option.textContent === '卡片发布审核')!;
+    expect(cardOption).toBeTruthy();
+    await act(async () => cardOption.click());
+    expect(onScenarioChange).toHaveBeenCalledWith('card');
+    expect(onDimensionChange).toHaveBeenCalledWith('all');
+    await act(async () => root.render(<AuditOverview data={{ ...fixture, risk_count: 0 }} scenario="card" onScenarioChange={onScenarioChange} />));
+    expect(host.querySelector<HTMLButtonElement>('.audit-dashboard-filters [aria-label="检测分类"]')?.disabled).toBe(true);
+    expect(host.querySelector('[aria-label="发布审核申请"]')).not.toBeNull();
+    expect(host.querySelector('[aria-label="检出风险"]')?.textContent).toContain('检出风险—');
     await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="暂停动效"]')!.click());
     expect(host.querySelector('.audit-overview')?.getAttribute('data-motion')).toBe('off');
     await act(async () => root.unmount());
@@ -184,6 +201,25 @@ test("仅筛选具体场景后提供底部清除入口，暂停和系统减少�
       expect(host.querySelector<HTMLButtonElement>('button[aria-label="系统已减少动态效果"]')?.disabled).toBe(true);
     } finally { await act(async () => reducedRoot.unmount()); }
   } finally {
+    HTMLElement.prototype.scrollIntoView = scrollIntoView;
     host.remove(); vi.unstubAllGlobals();
   }
+});
+
+test("本地概况使用所选日期来源统计，记录时间分布不伪装同步量或QPS", () => {
+  const daily = [{ date: "2026-12-01", historical_count: 2, synthetic_count: 4, other_count: 0 }];
+  const host = render({ ...fixture, data_source: { kind: "local_rehearsal" }, dataset: { total: 6, historical_count: 2, synthetic_count: 4, other_count: 0, daily, observed_start: "2026-12-01T00:00:00+08:00", observed_end: "2026-12-01T23:59:59+08:00" }, period: { start_at: "2026-11-30T16:00:00Z", end_at: "2026-12-01T16:00:00Z" }, state: { last_success_at: "2020-01-01T00:00:00Z" } });
+  const sources = host.querySelector('[aria-label="本地记录概况"]')!;
+  expect(sources.textContent).toContain("所选时段记录（条）6");
+  expect(sources.textContent).toContain("峰值日记录（条 / 日）6");
+  expect(sources.textContent).toContain("历史记录2 条33.3%");
+  expect(sources.textContent).toContain("脱敏模拟4 条66.7%");
+  const collected = host.querySelector('[aria-label="本地记录归集状态"]')!;
+  expect(collected.textContent).toContain("12/1 — 12/1");
+  expect(collected.textContent).toContain("最早记录时间");
+  expect(collected.textContent).toContain("不表示云端同步量或实际导入时刻");
+  expect(JSON.parse(collected.querySelector('[data-testid="local-trend"]')!.getAttribute('data-points')!)).toEqual(daily);
+  expect(host.querySelector('[aria-label="服务容量"]')).toBeNull();
+  expect(host.querySelector('[aria-label="每小时同步量"]')).toBeNull();
+  expect(collected.textContent).not.toContain("2020");
 });

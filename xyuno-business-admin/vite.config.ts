@@ -81,14 +81,6 @@ logger.error = (message, options) => {
 return {
   customLogger: logger,
   define: {
-    'import.meta.env.VITE_LOCAL_AUDIT_FIXTURES': JSON.stringify(command === 'serve' && !isPreview && mode === 'development'
-      && existsSync(fileURLToPath(new URL('../.runtime/business-admin-local/audit-fixtures.enabled', import.meta.url)))
-      && process.env.BUSINESS_ADMIN_API_TARGET === 'http://127.0.0.1:18187'
-      && (!process.env.BUSINESS_ADMIN_AUTH_TARGET || process.env.BUSINESS_ADMIN_AUTH_TARGET === 'http://127.0.0.1:18086') ? '1' : '0'),
-    'import.meta.env.VITE_LOCAL_ANALYTICS_PREVIEW': JSON.stringify(command === 'serve'
-      && existsSync(fileURLToPath(new URL('../.runtime/business-admin-local/history-preview.enabled', import.meta.url)))
-      && process.env.BUSINESS_ADMIN_API_TARGET === 'http://127.0.0.1:18187'
-      && (!process.env.BUSINESS_ADMIN_AUTH_TARGET || process.env.BUSINESS_ADMIN_AUTH_TARGET === 'http://127.0.0.1:18086') ? '1' : '0'),
     'import.meta.env.VITE_BUSINESS_V0_CONFIGURED': JSON.stringify(legacyConfigured ? '1' : '0'),
     'import.meta.env.VITE_BUSINESS_V0_TARGET_ID': JSON.stringify(legacyId),
     'import.meta.env.VITE_BUSINESS_V1_TARGET_ID': JSON.stringify('local-remake-v1-' + createHash('sha256').update((process.env.BUSINESS_ADMIN_AUTH_TARGET || 'http://127.0.0.1:18086') + '|' + (process.env.BUSINESS_ADMIN_API_TARGET || 'http://127.0.0.1:18087')).digest('hex').slice(0, 12)),

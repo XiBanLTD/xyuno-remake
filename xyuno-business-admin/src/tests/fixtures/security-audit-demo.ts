@@ -1,4 +1,4 @@
-import { str, type Row } from "./infra/api";
+import { str, type Row } from "../../live/infra/api";
 const dimensions = ["contentModeration", "sensitiveData", "promptAttack", "maliciousUrl", "modelHallucination"];
 const names = ["内容合规", "敏感内容", "提示词攻击", "恶意 URL", "模型幻觉"];
 const labels = ["不当内容", "敏感信息", "提示词注入", "恶意链接", "事实偏差"];
@@ -67,9 +67,9 @@ function dashboardPeriod(query:URLSearchParams){
  if(days<1||days>90||end>start+30*86400000)throw new Error('日期范围须为过去至今天的 1 至 90 天。');
  return {...demoPeriod,days,start_at:new Date(begin).toISOString(),end_at:new Date(end).toISOString()};
 }
-function summarySeries(records:DemoRecord[]){return trend(records).map(day=>{const items=records.filter(r=>new Date(Date.parse(r.request_time)+8*3600000).toISOString().slice(0,10)===day.date);return {date:day.date,record_count:items.length,linked_count:linked(items).length,unlinked_count:items.length-linked(items).length,participant_count:new Set(linked(items).map(r=>r.account_id)).size,observed:true,complete:true};});}
-function summaryComparison(records:DemoRecord[]){
- const end=start+29*86400000,currentStart=end-7*86400000,previousStart=end-14*86400000;
+function summarySeries(records:DemoRecord[],period=demoPeriod){return trend(records,"all",period).map(day=>{const items=records.filter(r=>new Date(Date.parse(r.request_time)+8*3600000).toISOString().slice(0,10)===day.date);return {date:day.date,record_count:day.observed?items.length:null,linked_count:day.observed?linked(items).length:null,unlinked_count:day.observed?items.length-linked(items).length:null,participant_count:day.observed?new Set(linked(items).map(r=>r.account_id)).size:null,observed:day.observed,complete:day.complete};});}
+function summaryComparison(records:DemoRecord[],period=demoPeriod){
+ const end=Date.parse(period.end_at)-86400000,currentStart=end-7*86400000,previousStart=end-14*86400000;
  const totals=(from:number,to:number)=>{const items=records.filter(r=>Date.parse(r.request_time)>=from&&Date.parse(r.request_time)<to),associated=linked(items);return {record_count:items.length,linked_count:associated.length,unlinked_count:items.length-associated.length,participant_count:new Set(associated.map(r=>r.account_id)).size};};
  const current=totals(currentStart,end),previous=totals(previousStart,currentStart);
  const compare=(key:keyof typeof current)=>{const delta=current[key]-previous[key];return {current:current[key],previous:previous[key],delta,ratio:previous[key]?delta/previous[key]:null,state:delta===0?'same':previous[key]===0?'new':delta>0?'up':'down'};};
@@ -79,7 +79,8 @@ function filteredRecords(query:URLSearchParams){
  const kind=query.get('kind'),q=query.get('q')||'';
  return auditDemoRecords.filter(r=>kind==='conversation_content'?r.object_type==='conversation':kind==='card'?r.object_type==='card':kind==='card_context'||kind==='conversation'?r.object_type==='conversation'&&!!r.account_id:true).filter(r=>(!q||JSON.stringify(r).includes(q))&&(!query.get('risk_level')||r.risk_level===query.get('risk_level'))&&(!query.get('linked')||!!r.account_id===(query.get('linked')==='true'))).sort((a,b)=>b.request_time.localeCompare(a.request_time));
 }
-function filteredUsers(query:URLSearchParams){return [...new Set(linked(auditDemoRecords).map(r=>r.account_id!))].map(account=>participant(auditDemoRecords,account)).filter(user=>(!query.get('q')||str(user.account_id).toLowerCase().includes(query.get('q')!.toLowerCase()))&&(query.get('risk')!=='risk'||Number(user.risk_count)>0));}
+function userPeriodRecords(query:URLSearchParams){const period=dashboardPeriod(query);return auditDemoRecords.filter(r=>Date.parse(r.request_time)>=Date.parse(period.start_at)&&Date.parse(r.request_time)<Date.parse(period.end_at));}
+function filteredUsers(query:URLSearchParams){const records=userPeriodRecords(query);return [...new Set(linked(records).map(r=>r.account_id!))].map(account=>participant(records,account)).filter(user=>(!query.get('q')||str(user.account_id).toLowerCase().includes(query.get('q')!.toLowerCase()))&&(query.get('risk')!=='risk'||Number(user.risk_count)>0));}
 function demoCsv(kind:'records'|'users',items:Row[]):Row{
  if(items.length>5000)throw new Error('导出最多支持5000条，请缩小筛选范围。');
  const cell=(value:unknown)=>'"'+str(value).replace(/^[\s\u0000-\u001f]*[=+@-]/,match=>"'"+match).replaceAll('"','""')+'"';
@@ -98,16 +99,23 @@ const syncTrend = Array.from({ length: 24 }, (_, index) => {
 });
 const syncTasks = [0, 1, 2].map(index => ({ id: `demo-sync-${3 - index}`, name: `日志归集 0${3 - index}`, status: "已完成", position: new Date(watermarkAt - index * 10 * 60000).toISOString(), batch: 3 - index, last_success: new Date(lastSuccessAt - index * 10 * 60000).toISOString(), progress: 100 }));
 // Isolated in-memory commands: no transport, credentials or scheduler is created.
-const demoSettings = { enabled: true, interval_minutes: 5, start_at: new Date(start).toISOString(), checked_at: new Date(lastSuccessAt).toISOString() };
+const demoSettings = { schedule_mode: "interval" as "interval" | "daily", daily_time: "02:00", enabled: true, interval_minutes: 5, start_at: new Date(start).toISOString(), checked_at: new Date(lastSuccessAt).toISOString() };
+function demoNextRun() {
+  const now = Date.now();
+  if (demoSettings.schedule_mode === "interval") return new Date(now + demoSettings.interval_minutes * 60000).toISOString();
+  const date = new Date(now + 8 * 3600000).toISOString().slice(0, 10);
+  const next = Date.parse(`${date}T${demoSettings.daily_time}:00+08:00`);
+  return new Date(next <= now ? next + 86400000 : next).toISOString();
+}
 const localDelay = () => new Promise<void>(resolve => setTimeout(resolve, 350));
-export async function auditDemoCommand(command: "settings" | "connection-check" | "sync", config?: { enabled: boolean; interval_minutes: number; start_at: string }, changed: () => void = () => {}) {
+export async function auditDemoCommand(command: "settings" | "connection-check" | "sync", config?: { enabled: boolean; interval_minutes: number; start_at: string; schedule_mode?: "interval" | "daily"; daily_time?: string }, changed: () => void = () => {}) {
   if (command === "settings") {
     await localDelay();
     Object.assign(demoSettings, config);
     syncState.enabled = demoSettings.enabled;
     syncHealth.scheduler_enabled = demoSettings.enabled;
     syncHealth.status = demoSettings.enabled ? "scheduled" : "paused";
-    syncHealth.next_run_at = new Date(Date.now() + demoSettings.interval_minutes * 60000).toISOString();
+    syncHealth.next_run_at = demoNextRun();
   } else if (command === "connection-check") {
     await localDelay();
     demoSettings.checked_at = new Date().toISOString();
@@ -121,7 +129,7 @@ export async function auditDemoCommand(command: "settings" | "connection-check" 
     Object.assign(task, { status: "已完成", progress: 100, position: completedAt, last_success: completedAt });
     Object.assign(syncState, { status: "idle", last_success_at: completedAt, watermark: completedAt });
     syncHealth.lag_seconds = 0;
-    syncHealth.next_run_at = new Date(Date.now() + demoSettings.interval_minutes * 60000).toISOString();
+    syncHealth.next_run_at = demoNextRun();
   }
   changed();
 }
@@ -143,15 +151,17 @@ export function auditDemoRead(path: string): Row {
     return { period,capacity,qps_trend,selected_dimension: dimension, selected_scenario: scenario, is_demo: true, scenario_available: true, total: items.length, risk_count: risks, linked_count: associated.length, unlinked_count: items.length - associated.length, risk_rate: items.length ? risks / items.length : null, trend: trend(items, dimension,period), top_labels: top(items, dimension), stages: stages(dimensionItems, dimension), dimensions: dimensions.map((id, index) => ({ id, name: names[index], total: periodRecords.filter(r => id in r.checks).length, risk_count: periodRecords.filter(r => r.checks[id] === true).length })), association: { card_context_count: associated.filter(r => r.object_type === "conversation" && r.card_id).length, conversation_count: associated.filter(r => r.conversation_id).length, card_content_count: associated.filter(r => r.object_type === "card").length }, state: syncState, health: syncHealth, sync_trend: syncTrend };
   }
   if (route === "/users") {
+    const period=dashboardPeriod(query),records=userPeriodRecords(query);
     const associated = linked(records), accounts = [...new Set(associated.map(r => r.account_id!))];
     const items = filteredUsers(query);
-    return { ...paginate(items, query),period:demoPeriod,summary_trend:summarySeries(records),summary_comparison:summaryComparison(records), visibility: { unlinked: true }, summary: { record_count: records.length, linked_count: associated.length, unlinked_count: records.length - associated.length, participant_count: accounts.length, linked_risk_count: associated.filter(r => risky(r)).length, risk_rate: associated.filter(r => risky(r)).length / associated.length }, trend: trend(associated), stages: stages(associated) };
+    return { ...paginate(items, query),period,summary_trend:summarySeries(records,period),summary_comparison:summaryComparison(auditDemoRecords,period), visibility: { unlinked: true }, summary: { record_count: records.length, linked_count: associated.length, unlinked_count: records.length - associated.length, participant_count: accounts.length, linked_risk_count: associated.filter(r => risky(r)).length, risk_rate: associated.filter(r => risky(r)).length / associated.length }, trend: trend(associated,"all",period), stages: stages(associated) };
   }
   if (route.startsWith("/users/")) {
     const account = decodeURIComponent(route.slice(7));
-    const items = records.filter(r => r.account_id === account && r.tenant_id === query.get("tenant_id"));
+    const period=dashboardPeriod(query);
+    const items = userPeriodRecords(query).filter(r => r.account_id === account && r.tenant_id === query.get("tenant_id"));
     if (!items.length) throw new Error("用户不存在。");
-    return { user: participant(items, account), trend: trend(items), stages: stages(items), top_labels: top(items), recent_records: [...items].sort((a, b) => b.request_time.localeCompare(a.request_time)||a.id.localeCompare(b.id)).slice(0, 8).map(item=>({id:item.id,request_time:item.request_time,service_code:item.service_code,risk_level:item.risk_level,conversation_id:item.conversation_id,input_summary:stageOf(item)==='input'?Array.from(str(item.content).replace(/\s+/g,' ')).slice(0,120).join('')||null:null})), by_risk: byRisk(items) };
+    return { period, user: participant(items, account), trend: trend(items,"all",period), stages: stages(items), top_labels: top(items), recent_records: [...items].sort((a, b) => b.request_time.localeCompare(a.request_time)||a.id.localeCompare(b.id)).slice(0, 8).map(item=>({id:item.id,request_time:item.request_time,service_code:item.service_code,risk_level:item.risk_level,conversation_id:item.conversation_id,input_summary:stageOf(item)==='input'?Array.from(str(item.content).replace(/\s+/g,' ')).slice(0,120).join('')||null:null})), by_risk: byRisk(items) };
   }
   if (route === "/records") {
     const items=filteredRecords(query);
