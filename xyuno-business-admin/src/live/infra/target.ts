@@ -5,7 +5,7 @@ export type AdminTarget = Readonly<{ id: string; version: "v0" | "v1"; label: st
 const config = import.meta.env;
 const release = readReleaseTarget(config);
 const targets: readonly AdminTarget[] = [
-  { id: config.VITE_BUSINESS_V0_TARGET_ID || "local-xyuno-v0", version: "v0", label: "v0 · xyuno", configured: config.VITE_BUSINESS_V0_CONFIGURED === "1" && config.VITE_BUSINESS_DEMO !== "1", productBase: "/business-targets/v0/", authBase: "/business-targets/v0/auth/", readOnly: false },
+  { id: config.VITE_BUSINESS_V0_TARGET_ID || "local-xyuno-v0", version: "v0", label: "v0 · xyuno", configured: config.VITE_BUSINESS_V0_CONFIGURED === "1", productBase: "/business-targets/v0/", authBase: "/business-targets/v0/auth/", readOnly: false },
   { id: config.VITE_BUSINESS_V1_TARGET_ID || "local-remake-v1", version: "v1", label: "v1 · remake", configured: true, productBase: "/admin/v1/", authBase: "/api/admin-auth/", readOnly: false },
 ];
 export const adminTargets: readonly AdminTarget[] = release

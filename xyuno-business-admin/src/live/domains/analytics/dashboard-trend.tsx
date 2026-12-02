@@ -31,8 +31,9 @@ export function PeriodTargets({ periods, onPick }: { periods: string[]; onPick: 
   })}</g></ZIndexLayer>;
 }
 
-export function DashboardTrend({ title, items, fields, periodField, seriesLabels, units, description, bar = false, barFields, detail = true, renderHeader }: {
+export function DashboardTrend({ title, items, fields, periodField, seriesLabels, units, description, bar = false, barFields, detail = true, renderHeader, curveType = "linear" }: {
   title?: string;
+  curveType?: "linear" | "monotone";
   /** Compose a custom heading around the interactive series legend. */
   renderHeader?: (legend: ReactNode) => ReactNode;
   items: Row[];
@@ -103,7 +104,7 @@ export function DashboardTrend({ title, items, fields, periodField, seriesLabels
                   dot={items.length === 1} activeDot={{ r: 4 }} isAnimationActive={false} />;
             return bar
               ? <Bar key={field} dataKey={field} name={name} fill={metricColor(field, i)} isAnimationActive={false} />
-              : <Line key={field} dataKey={field} name={name} stroke={metricColor(field, i)} strokeWidth={2}
+              : <Line key={field} type={curveType} dataKey={field} name={name} stroke={metricColor(field, i)} strokeWidth={2}
                   strokeDasharray={i >= 10 ? "2 3" : i >= 5 ? "6 3" : undefined}
                   dot={items.length === 1} isAnimationActive={false} />;
           })}

@@ -32,7 +32,7 @@ export function PersonalProfile({ close }: { close: () => void }) {
   const [profile, setLoaded] = useState<Row>();
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
-  const legacy = import.meta.env.VITE_BUSINESS_DEMO !== "1" && import.meta.env.VITE_ADMIN_AUTH_MODE === "legacy";
+  const legacy = import.meta.env.VITE_ADMIN_AUTH_MODE === "legacy";
   useEffect(() => {
     if (legacy) return;
     let active = true;

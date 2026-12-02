@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { webcrypto } from 'node:crypto'
 import { beforeEach, afterEach, expect, test, vi } from 'vitest'
-import { demoAuth, demoDirectory, demoCredentials } from '../demo/admin-identity'
-import { demoAccountsProduct, validateDemoToken } from '../demo/accounts'
-import { demoDatabase, persistDemo } from '../demo/state'
+import { demoAuth, demoDirectory, demoCredentials } from './fixtures/demo/admin-identity'
+import { demoAccountsProduct, validateDemoToken } from './fixtures/demo/accounts'
+import { demoDatabase, persistDemo } from './fixtures/demo/state'
 import { rows, str, type Row } from '../live/infra/api'
 
 beforeEach(()=>{
@@ -119,7 +119,7 @@ test('已用数据大小按原始字节数跨页排序，仅计入同租户所�
 })
 
 test('演示下发与重置绑定到客户，重放旧操作不能再签发，交付值不入存储', async()=>{
-  const {demoProductRequest}=await import('../demo/product');
+  const {demoProductRequest}=await import('./fixtures/demo/product');
   const token=await login(), accountId='demo-account-1',path='product/accounts/'+accountId+'/sk';
   const binding=await demoProductRequest(token,path,'GET'), app=rows(binding.applications)[0];
   const firstId=crypto.randomUUID(),issue={action:'issue',app_id:app.id};

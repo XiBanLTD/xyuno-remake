@@ -12,7 +12,7 @@ import { ApiError } from '../live/infra/api';
 import { moveSection, sectionChanges, samePromptData, type PromptContent } from '../live/domains/prompts/editor-model';
 const { request, mode } = vi.hoisted(() => ({ request: vi.fn(), mode: { preview: false, role: 'superadmin', actorId: 'root', tenantId: null as string | null, permissions: [] as string[], capabilities: [] as string[] } }));
 vi.mock('../live/auth/session', () => ({ useAdmin: () => ({ token: 'business-session', profile: { id: mode.actorId, role: mode.role, tenant_id: mode.tenantId, permissions: mode.permissions, capabilities: mode.capabilities } }) }));
-vi.mock('../demo/mode', () => ({ get demoMode() { return mode.preview; } }));
+vi.mock('./fixtures/demo/mode', () => ({ get demoMode() { return mode.preview; } }));
 vi.mock('../live/infra/api', async importOriginal => ({ ...await importOriginal<typeof import('../live/infra/api')>(), adminRequest: (token: string, path: string, method: string, body: unknown, operationKey?: string) => request(path, body, { token, method, operationKey }) }));
 const section = { id: 'stable-a', title: '角色', body: '你好。', enabled: true, includeTitle: true, headingLevel: 2 };
 const content = { sections: [section], variables: [], configText: '{}' };
@@ -31,7 +31,7 @@ function setInput(element: HTMLInputElement | HTMLTextAreaElement, value: string
 async function open() { await act(async () => root.render(<PromptsPage />)); await click('编辑'); }
 function serve() { request.mockImplementation(async (path: string) => { if (path.startsWith('product/prompts?')) return { items: [prompt], total: 1 }; if (path === 'product/prompts/p1') return prompt; if (path.endsWith('/versions')||path==='product/prompts/tags') return { items: [] }; throw new Error('未预期请求 ' + path); }); }
 it('moves sections without changing stable IDs or content and reports meaningful differences', () => { const before = { ...content, sections: [section, { ...section, id: 'stable-b', title: '任务' }] }; const after = moveSection(before, 'stable-b', 0); expect(after.sections.map(s => s.id)).toEqual(['stable-b', 'stable-a']); expect(after.sections[1]).toEqual(section); expect(sectionChanges(before, after)).toContain('段落顺序：角色'); });
-it('skips data and real writes in layout preview', async () => { mode.preview = true; await act(async () => root.render(<PromptsPage />)); expect(request).not.toHaveBeenCalled(); expect(host.textContent).toContain('演示模式不加载真实方案数据'); });
+it('旧演示偏好不阻止真实方案查询', async () => { mode.preview = true; serve(); await act(async () => root.render(<PromptsPage />)); expect(request).toHaveBeenCalled(); expect(host.textContent).not.toContain('演示模式'); });
 it('preserves edits on revision conflict and does not automatically save over server changes', async () => {
  serve(); await open();
  const body = host.querySelector<HTMLTextAreaElement>('textarea')!; await act(async () => setInput(body, '本地修改'));

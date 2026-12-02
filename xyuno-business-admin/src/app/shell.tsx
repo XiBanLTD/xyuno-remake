@@ -1,6 +1,5 @@
 import { legacyCanAccess } from "@/live/compat/v0/legacy-product";
 import { useAdminTarget } from "@/live/infra/target";
-import { demoMode } from '@/demo/mode';
 import { GuardedDialog } from '@/components/shared/dialog';
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useRouterState, useNavigate } from "@tanstack/react-router";
@@ -239,19 +238,6 @@ export function Shell({ children }: { children: ReactNode }) {
   const [confirmReset,setConfirmReset]=useState(false);
   const [resetting,setResetting]=useState(false);
   const [resetError,setResetError]=useState("");
-  async function clearDemo() {
-    if(resetting)return;
-    setResetting(true);setResetError("");
-    try {
-      const {resetDemo}=await import("@/demo/state");
-      // Clear all demo accounts and sessions atomically before remounting the sign-in page.
-      await navigator.locks.request("xyuno-business-demo-product", resetDemo);
-      location.replace(import.meta.env.BASE_URL);
-    } catch(error) {
-      setResetError(error instanceof Error ? error.message : "本机演示数据重置失败。");
-      setResetting(false);
-    }
-  }
   const avatarButton = useRef<HTMLButtonElement>(null);
   const nextPanel = useRef<"profile" | "settings" | null>(null);
   const [accountPanel, setAccountPanel] = useState<"profile" | "settings" | null>(null);
@@ -275,13 +261,8 @@ export function Shell({ children }: { children: ReactNode }) {
       <SidebarProvider defaultOpen={getCookie("sidebar_state") !== "false"}>
         <BusinessSidebar />
         <SidebarInset className="@container/content has-data-[layout=fixed]:h-svh peer-data-[variant=inset]:has-data-[layout=fixed]:h-[calc(100svh-(var(--spacing)*4))]">
-          {demoMode && <div className="flex items-center justify-between gap-2 border-b bg-muted/60 px-4 py-1 text-xs text-muted-foreground"><span>本机演示数据</span><button className="underline underline-offset-2" onClick={()=>setConfirmReset(true)}>重置演示数据</button></div>}
-          {confirmReset && <GuardedDialog title="重置本机演示数据？" busy={resetting}
-            description="此浏览器保存的演示账号和业务操作将被清除，并退出演示管理台。"
-            onClose={()=>{setConfirmReset(false);setResetError("")}}
-            footer={<Button disabled={resetting} onClick={()=>void clearDemo()}>{resetting?"正在重置…":"确认重置"}</Button>}>
-            {resetError && <p role="alert" className="text-destructive">{resetError}</p>}
-          </GuardedDialog>}
+
+
           <Header fixed>
             <div className="flex min-w-0 items-center gap-1">
               <SidebarTrigger variant="outline" className="size-8 me-1 sm:me-3 md:hidden" aria-label="打开侧栏" />

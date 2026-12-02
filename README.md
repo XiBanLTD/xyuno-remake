@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | [xyuno-client](xyuno-client/README.md) | 用户端探索代码与历史迁入记录 | 本轮误扩范围，已暂停实施和验收，保留文件追溯 |
 | [xyuno-backend](xyuno-backend/README.md) | Express + TypeScript + Drizzle 业务后端、共享协议及迁移记录 | 已有实现整体迁入，保持内部目录关系 |
-| [xyuno-business-admin](xyuno-business-admin/README.md) | 内容、用户、交易与运营管理前端 | 已有真实业务实现；新增显式本地演示模式（`npm run dev:demo`，5186），复用现有管理页面，后端扩展后置，见[当前计划](xyuno-business-admin/PLAN.md) |
+| [xyuno-business-admin](xyuno-business-admin/README.md) | 内容、用户、交易与运营管理前端 | 已有真实业务实现；使用实际认证与业务 API，本地演示入口已移除，见[当前计划](xyuno-business-admin/PLAN.md) |
 | [xyuno-service-admin](xyuno-service-admin/README.md) | 服务配置、APP/SK、设备、音色与技术控制前端 | 目录与双后端适配计划已建立，页面尚未实现 |
 
 两个管理端以 [shadcn-admin](https://github.com/satnaing/shadcn-admin) 为UI和工程结构参考，采用 React + TypeScript + Vite + shadcn/ui。复用主题、布局、表格、表单与路由组织方式；保持各自菜单和业务职责。参考项目包含演示认证，不能直接充当现有系统的权限实现。
@@ -22,7 +22,7 @@
 ## 从哪里开始
 
 - **了解当前 remake v1**：阅读[架构、API、Client 对接与数据库参考](docs/REMAKE_V1_CURRENT_REFERENCE.md)，区分当前源码、固定 Docker 装配和已验收范围。
-- **了解业务管理页面**：阅读[业务管理端说明](xyuno-business-admin/README.md)，可按其中的无后端演示步骤预览现有页面；演示模式与真实服务模式显式区分。
+- **了解业务管理页面**：阅读[业务管理端说明](xyuno-business-admin/README.md)，按其中的一键启动配置连接实际服务。
 - **修改业务管理端代码**：从[当前代码入口](xyuno-business-admin/README.md#代码入口)和[管理端 UI 规范](docs/ADMIN_UI_GUIDELINES.md)定位路由、领域与共享组件。`src/live/` 已按 `auth/infra/shared/domains/compat` 收拢；历史记录中的旧路径与行号保留为当时证据。
 - **启动 v0 旧业务兼容管理端**：在已初始化本地环境的工作区根运行 `./start-v0.sh`，访问 `http://v0.localhost:22800`；源码变更后用 `./start-v0.sh --build-web` 更新前端。依赖、停止与功能适配进度见 [v0 共享 remake 功能](docs/V0_REMAKE_SHARED_FEATURES_20261130.md)。
 - **本地联调真实服务**：从[业务系统启动说明](docs/BUSINESS_STARTUP.md)开始，准备开发数据库与配置；首次启用管理认证时查看[管理认证首用指南](docs/ADMIN_AUTH_STARTUP.md)。
@@ -44,7 +44,7 @@
 | `scripts/start-v1-client.sh` | 启动 v1 用户端，默认访问 `http://127.0.0.1:5188/webapp2/` |
 | `scripts/watch-local-service.mjs` | Node watch/Bun 稳定运行入口，供本地启动器使用 |
 | `scripts/lib/` | supervisor 与日志辅助实现 |
-| `scripts/local/` | 开发环境示例、本地看板演示数据及独立 SQL 片段 |
+| `scripts/local/` | 开发环境示例及独立 SQL 片段 |
 | `scripts/tests/` | 启动集成与日志辅助程序测试 |
 | [scripts/deploy/business-admin-server/](scripts/deploy/business-admin-server/README.md) | Linux 部署与预部署脚本、环境及 Nginx 示例、部署说明 |
 
@@ -66,7 +66,7 @@ node --test scripts/tests/local-service-output.test.mjs
 bash scripts/deploy/business-admin-server/deploy-business-admin-server.sh --help
 ```
 
-完整启动集成测试的依赖与命令见[脚本索引](scripts/README.md#本地数据与检查)。看板 seed 会写入隔离演示租户，仅在明确需要本地演示数据时手动执行；部署按目标环境说明单独执行。
+完整启动集成测试的依赖与命令见[脚本索引](scripts/README.md#本地数据与检查)。看板演示数据生成脚本已移除；部署按目标环境说明单独执行。
 
 ## 当前工作与验证入口
 

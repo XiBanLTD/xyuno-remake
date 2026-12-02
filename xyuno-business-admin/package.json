@@ -8,9 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview --host 127.0.0.1",
-    "test": "vitest run",
-    "dev:demo": "VITE_BUSINESS_DEMO=1 vite --host 127.0.0.1 --port 5186 --strictPort",
-    "build:demo": "tsc --noEmit && VITE_BUSINESS_DEMO=1 vite build --outDir ../.runtime/business-admin-demo/dist --emptyOutDir"
+    "test": "vitest run"
   },
   "dependencies": {
     "@radix-ui/react-alert-dialog": "1.1.15",

@@ -7,17 +7,6 @@ export async function accountsRequest(token: string, path: string, body?: Row, s
   const target = getActiveTarget();
   const epoch = getTargetEpoch();
   if (target.version !== "v1") throw new ApiError("旧环境不提供新版管理账号目录。", 403, "target_directory_unsupported");
-  if (import.meta.env.VITE_BUSINESS_DEMO === '1') {
-    signal?.throwIfAborted();
-    const { demoDirectory } = await import("../../../demo/admin-identity");
-    const { DemoFailure } = await import("../../../demo/state");
-    try { return await demoDirectory(token, path, body); }
-    catch (error) {
-      if (!(error instanceof DemoFailure)) throw error;
-      if (error.status === 401) window.dispatchEvent(new CustomEvent("business-admin-unauthorized", { detail: { token, targetId: target.id, epoch } }));
-      throw new ApiError(error.message, error.status, error.code);
-    }
-  }
   const read = !body ? beginTargetRead() : undefined;
   const deadline = read?.signal ?? AbortSignal.timeout(30000);
   let response: Response;

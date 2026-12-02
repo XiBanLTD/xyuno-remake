@@ -17,7 +17,7 @@
 
 | 目录 | 内容 |
 | --- | --- |
-| [`local/`](./local/) | `business.env.example` 开发配置示例、隔离看板演示数据脚本和本地 managed_apps SQL |
+| [`local/`](./local/) | `business.env.example` 开发配置示例和本地 managed_apps SQL |
 | [`lib/`](./lib/) | 启动入口调用的 Python supervisor、带凭据脱敏的日志辅助程序 |
 | [`tests/`](./tests/) | 启动集成验收和日志辅助程序测试 |
 | [`deploy/business-admin-server/`](./deploy/business-admin-server/README.md) | Linux 部署、测试服务器依赖准备、环境及 Nginx 示例和操作说明 |
@@ -31,13 +31,7 @@ cp scripts/local/business.env.example .env.business.local
 ./scripts/start-business.sh --check
 ```
 
-看板脚本只用于已有历史预览环境的 `local-analytics-fixture` 演示租户，要求启用标记、数据库名及数据目录校验通过；会写入演示数据，不由启动脚本自动执行。需要演示数据时按顺序手动运行：
-
-```sh
-bun scripts/local/seed-local-dashboard.ts
-bun scripts/local/seed-local-dashboard-kpi.ts
-bun scripts/local/seed-local-dashboard-online.ts
-```
+看板演示数据生成脚本已移除，启动入口不生成演示业务数据。
 
 `local/local-managed-apps.sql` 是本地平台库的独立建表片段，没有自动选库或迁移登记；执行前自行确认本地连接和既有 `platform.accounts`，不能代替服务正式迁移。
 

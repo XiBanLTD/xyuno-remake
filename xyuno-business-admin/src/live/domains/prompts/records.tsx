@@ -6,7 +6,6 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { GuardedDialog } from '@/components/shared/dialog';
 import { useAdmin } from '../../auth/session';
-import { demoMode } from '@/demo/mode';
 import { ListToolbar } from '../../shared/lists/list-toolbar';
 import { ListPagination } from '../../shared/lists/list-pagination';
 import { ListEmpty } from '../../shared/lists/list-layout';
@@ -35,7 +34,7 @@ function RecordStatus({ value }: { value: string }) {
 }
 export function PromptRecordsPage({ kind }: { kind:'export'|'send' }) {
   const { token, profile } = useAdmin();
-  const enabled = !!token && !demoMode && canManagePrompts(profile);
+  const enabled = !!token && canManagePrompts(profile);
   const client = useMemo(() => createPromptClient(token), [token]);
   const paging = useNumberedPaging(kind, 20);
   const [detailError,setError] = useState(''),[reload,setReload] = useState(0);

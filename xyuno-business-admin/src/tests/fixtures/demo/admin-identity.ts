@@ -1,4 +1,4 @@
-import { str, type Row } from '../live/infra/api'
+import { str, type Row } from '../../../live/infra/api'
 import { demoDatabase, persistDemo, page, DemoFailure, type DemoDb } from './state'
 
 export const demoCredentials = {username:'demo', password:'DemoAdmin123!', token:'demo-root-token', phone:'+8613900000000', code:'246810'}

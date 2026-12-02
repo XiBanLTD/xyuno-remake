@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { webcrypto } from 'node:crypto'
 import {beforeEach,afterEach,test,expect,vi} from 'vitest'
-import { demoAuth,demoCredentials } from '../demo/admin-identity'
-import { demoProductRequest } from '../demo/product'
+import { demoAuth,demoCredentials } from './fixtures/demo/admin-identity'
+import { demoProductRequest } from './fixtures/demo/product'
 import { rows, str } from '../live/infra/api'
 
 let token:string

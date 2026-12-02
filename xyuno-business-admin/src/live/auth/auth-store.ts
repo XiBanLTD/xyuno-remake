@@ -4,7 +4,7 @@ import { adminRequest, ApiError, object, str, type Row } from "../infra/api";
 import { authRequest, readSession, restoreSession } from "./admin-auth";
 import { normalizeLegacySession } from "../compat/v0/session";
 
-type Session = { token: string; expires?: number; demoSessionId?: string };
+type Session = { token: string; expires?: number };
 type Phase = "initial" | "restoring" | "guest" | "signing-in" | "checking" | "retry-restore" | "retry-access" | "active" | "signing-out" | "retry-logout";
 type State = { entry: "restore" | "login"; phase: Phase; session?: Session; profile: Row; loginMethod: string; error: string; accessFailure?: "permission" | "service" };
 export type LoginMode = "password" | "token" | "sms";
@@ -95,7 +95,7 @@ export function createAuthStore(legacy: boolean, onLogin?: () => void, target: A
       }
       if (pending) {
         setState({ session });
-        const fingerprint = await logoutFingerprint(session.demoSessionId ?? session.token);
+        const fingerprint = await logoutFingerprint(session.token);
         if (generation !== attempt) return;
         if (pending === fingerprint) {
           setState({ phase: "retry-logout", error: "退出结果尚未确认，请重试退出。" });
@@ -143,7 +143,7 @@ export function createAuthStore(legacy: boolean, onLogin?: () => void, target: A
     try {
       if (!legacy && !scopedToken(token)) {
         try {
-          const fingerprint = await logoutFingerprint(session.demoSessionId ?? token);
+          const fingerprint = await logoutFingerprint(token);
           if (generation !== attempt) return;
           window.sessionStorage.setItem(marker, fingerprint);
           markerSaved = true;

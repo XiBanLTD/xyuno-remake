@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useAdmin } from "../../auth/session";
 import { useAdminTarget, type AdminTarget } from "../../infra/target";
-import { demoMode } from "../../../demo/mode";
 
 export type TicketEventStatus = "connecting" | "live" | "reconnecting" | "denied" | "disabled";
 export type TicketChange = { ticketId?: string };
@@ -116,7 +115,7 @@ export function useTicketEvents(enabled: boolean, onChange: (event: TicketChange
   const callback = useRef(onChange); callback.current = onChange;
   const [status, setStatus] = useState<TicketEventStatus>("disabled");
   useEffect(() => {
-    if (!enabled || !token || demoMode) { setStatus("disabled"); return; }
+    if (!enabled || !token) { setStatus("disabled"); return; }
     const key = `${target.id}:${token}`;
     let client = clients.get(key);
     if (!client) { client = new TicketEventClient(target, token); clients.set(key, client); }

@@ -1,5 +1,5 @@
 import {operationSortFields} from '@xinyuzhou/contracts/operation-sort';
-import type {Row} from '../live/infra/api';
+import type {Row} from '../../../live/infra/api';
 import {DemoFailure,page} from './state';
 
 export function operationPage(scope:string, rows:Row[],query:URLSearchParams) {

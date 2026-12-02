@@ -51,19 +51,6 @@ export async function adminRequest(
     ? pending.get(fingerprint) || crypto.randomUUID()
     : "");
   if (fingerprint) pending.set(fingerprint, requestId);
-  if (target.version === 'v1' && import.meta.env.VITE_BUSINESS_DEMO === '1') {
-    const { demoProductRequest } = await import('../../demo/product');
-    try {
-      return await demoProductRequest(token.trim(), path, method, body, requestId);
-    } catch (error) {
-      const failure = error as Error & {status?: number; code?: string};
-      if (failure.status === 401 && typeof window !== 'undefined')
-        window.dispatchEvent(new CustomEvent('business-admin-unauthorized', {detail:token}));
-      throw new ApiError(failure.message, failure.status ?? 400, failure.code ?? 'demo_failed');
-    } finally {
-      if (fingerprint) pending.delete(fingerprint);
-    }
-  }
   const read = method === "GET" ? beginTargetRead() : undefined;
   let response: Response;
   try {

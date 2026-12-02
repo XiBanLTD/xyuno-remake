@@ -4,17 +4,6 @@ import { ApiError, object, str, type Row } from "../infra/api";
 export async function authRequest(path: string, method: "GET" | "POST", token?: string, body?: Row, target: AdminTarget = getActiveTarget()): Promise<Row> {
   const epoch = getTargetEpoch();
   if (target.version !== "v1" || target.id !== getActiveTarget().id) throw new ApiError("此目标不支持管理账号认证接口。", 403, "target_auth_unsupported");
-  if (import.meta.env.VITE_BUSINESS_DEMO === '1') {
-    const { demoAuth } = await import("../../demo/admin-identity");
-    const { DemoFailure } = await import("../../demo/state");
-    try { return await demoAuth(path, method, token, body); }
-    catch (error) {
-      if (!(error instanceof DemoFailure)) throw error;
-      if (error.status === 401 && token && path === "profile")
-        window.dispatchEvent(new CustomEvent("business-admin-unauthorized", { detail: { token, targetId: target.id, epoch } }));
-      throw new ApiError(error.message, error.status, error.code);
-    }
-  }
   const browserSession = method === 'POST' && (path.startsWith('login/') || path === 'me' || path === 'logout' || (path === 'profile' && body?.new_password));
   const read = method === "GET" ? beginTargetRead() : undefined;
   let response: Response;
@@ -63,7 +52,7 @@ export function readSession(result: Row) {
   const token = result.session_token;
   const expires = Date.parse(str(result.expires_at));
   if (typeof token !== "string" || !token.trim() || !Number.isFinite(expires) || expires <= Date.now()) throw new ApiError("认证服务返回的会话无效。", 200, "invalid_session_response", {}, true);
-  return { token, expires, ...(typeof result.demo_session_id === "string" && import.meta.env.VITE_BUSINESS_DEMO === "1" ? { demoSessionId: result.demo_session_id } : {}) };
+  return { token, expires };
 }
 
 export async function restoreSession() {

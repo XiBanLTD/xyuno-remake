@@ -1,4 +1,4 @@
-import { object, rows, type Row } from "../../infra/api";
+import { object, rows, type Row } from "../../live/infra/api";
 
 export const localOnlinePreviewTenant = "local-analytics-fixture";
 

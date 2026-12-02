@@ -4,7 +4,6 @@ import { Button } from "@/components/ui/button";
 import { LoginField } from "./login-field";
 import { authRequest } from "./admin-auth";
 import { ApiError, object } from "../infra/api";
-import { demoMode } from "../../demo/mode";
 
 export function useSmsLogin(active: boolean) {
   const [enabled, setEnabled] = useState(false);
@@ -62,9 +61,9 @@ export function useSmsLogin(active: boolean) {
       setChallenge(result.challenge_id);
       setDeadline(Date.now() + result.retry_after * 1000);
       requests.current.delete(normalized);
-      const feedback = demoMode ? "本机演示验证码 246810，五分钟内有效。" : "仅已绑定并验证的管理员手机号会收到验证码；未绑定请先用密码或 Token 登录后绑定。";
-      setStatus(demoMode ? feedback : "如该手机号已绑定管理员，请查看短信。");
-      toast.info(demoMode ? "演示验证码提醒" : "验证码发送提醒", { description: feedback });
+      const feedback = "仅已绑定并验证的管理员手机号会收到验证码；未绑定请先用密码或 Token 登录后绑定。";
+      setStatus("如该手机号已绑定管理员，请查看短信。");
+      toast.info("验证码发送提醒", { description: feedback });
     } catch (error) {
       const failure = error as ApiError;
       if (!failure.uncertain && !unresolvedRequest) requests.current.delete(normalized);

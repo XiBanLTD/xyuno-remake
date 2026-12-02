@@ -12,12 +12,11 @@ import { LoginFieldIcon } from "./login-field-icon";
 import { LoginField } from "./login-field";
 import { Button } from "@/components/ui/button";
 import { ThemeSwitch } from "@/components/theme-switch";
-import { demoMode } from "../../demo/mode";
 import { SessionRecovery } from "./session-recovery";
 
 const handoffMs = 1900;
 const animateHandoff = () => window.matchMedia("(prefers-reduced-motion: no-preference) and (min-width: 64rem)").matches;
-const configuredLegacy = !demoMode && import.meta.env.VITE_ADMIN_AUTH_MODE === "legacy";
+const configuredLegacy = import.meta.env.VITE_ADMIN_AUTH_MODE === "legacy";
 const Context = createContext<{ target: AdminTarget; token: string; profile: Row; loginMethod: string; setProfile: (value: Row) => void; logout: () => void; passwordSaved: () => void }>({ target: defaultAdminTarget, token: "", profile: {}, loginMethod: "", setProfile: () => {}, logout: () => {}, passwordSaved: () => {} });
 export const useAdmin = () => useContext(Context);
 
@@ -114,7 +113,7 @@ function TargetSession({ children, onAuthenticated, target }: { children: ReactN
   const visibilityLabel = `${visible ? "隐藏" : "显示"}${secretLabel}`;
   useEffect(() => {
     void auth.restore();
-    if (demoMode) return;
+
     try {
       localStorage.removeItem("xinyuzhou:operations-admin-session:v1");
     } catch {
@@ -219,11 +218,7 @@ function TargetSession({ children, onAuthenticated, target }: { children: ReactN
         </header>
         {!target.configured && <p role="status" className="text-sm text-muted-foreground">{target.label} 尚未配置本地管理服务。</p>}
         {fieldsVisible && <>
-          {demoMode && <div className="rounded-md border bg-muted/40 p-3 text-xs leading-6">
-            <strong className="block">本机业务管理演示</strong>
-            {mode === "password" ? "用户名 demo · 密码 DemoAdmin123!" :
-              mode === "token" ? "演示 Token：demo-root-token" : "手机号 13900000000 · 本机演示验证码 246810"}
-          </div>}
+
           {!legacy && <div role="group" aria-label="登录方式" className="grid grid-cols-3 border-b border-border">
             {([["password", "密码登录"], ["sms", "手机号验证码"], ["token", "Token 登录"]] as const).map(([value, label]) =>
               <button key={value} type="button" disabled={locked || sms.sending} aria-pressed={mode === value}

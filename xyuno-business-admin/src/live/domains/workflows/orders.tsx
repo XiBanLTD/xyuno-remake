@@ -2,7 +2,6 @@ import { useTableColumns } from "@/lib/table-columns";
 import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
 import { SelectControl } from '@xinyuzhou/admin-ui'
 import { credits } from "../billing/billing-display";
-import { demoMode } from "@/demo/mode";
 import { useAdmin } from "../../auth/session";
 import { adminRequest } from "../../infra/api";
 import { TableText } from "@/components/ui/table";

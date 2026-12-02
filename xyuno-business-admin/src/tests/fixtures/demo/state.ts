@@ -1,4 +1,4 @@
-import type {Row} from '../live/infra/api'
+import type {Row} from '../../../live/infra/api'
 
 export interface DemoDb { tables: Record<string, Row[]> }
 export interface DemoContext {

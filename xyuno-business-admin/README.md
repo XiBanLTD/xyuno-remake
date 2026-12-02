@@ -1,6 +1,6 @@
 # 芯宇宙业务管理台
 
-当前工作计划：[业务管理前端完善](PLAN.md)。本轮仅完善业务管理，复用当前真实页面的组件与路由，显式接入本地演示数据；用户端方向已暂停，后端新增字段与过滤后置。
+当前工作计划：[业务管理前端完善](PLAN.md)。当前复用真实页面的组件与路由，连接实际认证与业务 API。2026-12-02 已移除无后端演示启动、构建及运行时数据切换入口；未接入的能力不能以样例数据替代。
 
 2026-11-27 真实旧目标增量：v0 创作者与举报已复用现有工单页面、流程配置和独立 v0 工单服务，旧业务仍由旧目标执行，v1 保持原链路。实际完成和未验证范围分别见[创作者验收](../docs/ADMIN_V0_CREATOR_WORK_ORDER_ACCEPTANCE_20261127.md)、[举报验收](../docs/ADMIN_V0_REPORT_WORK_ORDER_ACCEPTANCE_20261127.md)；其余模块见[剩余集成清单](../docs/ADMIN_V0_REMAINING_INTEGRATION_20261127.md)。本地端口 5175／18084／19190／18188 的启动方式见[联调说明](../tools/business-v0-local/README.md)，不同于下文既有一键启动配置；未部署。
 
@@ -8,23 +8,9 @@
 
 2026-11-29 本地客服 P0 增量：原旧用户 SDK 已经实际 18084 HTTP 完成提问、附件、管理回复及用户读回，并补同租户不同用户、跨租户与撤权反例；v0／v1 既有会话 HTTP 回归各 10 组及管理 WS 通过。用户 gateway identity 使用显式进程内契约替身，未验真实用户认证，也没有本轮新浏览器验收或线上部署。精确接口、证据边界及回退见[本地 P0 验收](../docs/ADMIN_SUPPORT_LOCAL_P0_ACCEPTANCE_20261129.md)，启用命令见[联调说明](../tools/business-v0-local/README.md#2026-11-29-旧用户-sdk-与本地-http-试用)。上段用户 HTTP 未覆是 11 月 27 日边界，真实网关与客服上传仍未补齐。
 
-## 无后端演示
+## 服务接入
 
-```sh
-cd /Users/markqin/xb-project/xyuno-remake/xyuno-business-admin
-npm ci
-npm run dev:demo
-```
-
-访问 `http://127.0.0.1:5186/`。`dev:demo` 显式设置 `VITE_BUSINESS_DEMO=1`，不需要数据库、网关或认证服务。演示账号：用户名 `demo`、密码 `DemoAdmin123!`；Token 为 `demo-root-token`；手机 `13900000000`，演示验证码 `246810`。这些仅用于本地演示，不会真实发送短信。
-
-当前演示仅覆盖 root 业务视角，不代表多角色／跨租户授权验收。管理员资料、客户账号、邀请码和业务记录可在本浏览器持久化；演示恢复在 sessionStorage 中仅保存假会话记录 ID，刷新后恢复并保留当前路由，业务数据保留；不保存真实管理凭据。现有登录、列表、详情、Dialog／Drawer 和操作页面通过三个 API 边界调用演示实现，不另建一套用户端页面。正式模式请求失败不会回落假数据。
-
-演示构建执行 `npm run build:demo`，输出工作区根目录 `.runtime/business-admin-demo/dist/`（与正式 `dist/` 分离）；正式构建仍用 `npm run build`。热门卡片 Top 10 的 `cards_top` 和工单租户筛选当前仅由演示数据支持，真实后端字段／过滤尚未补齐。工单成功后定位下一条本人待办复用已有查询接口。实际检查和未覆盖范围见 [PLAN.md](PLAN.md)。
-
-## 既有真实服务模式
-
-本机审计页面测试数据可通过工作区根目录 `.runtime/business-admin-local/audit-fixtures.enabled` 显式启用，创建后重启 Vite（当前开发配置自动重载时也会读取）。仅 `development` 开发服务且业务 API 为 `http://127.0.0.1:18187`、认证 API 为默认值或 `http://127.0.0.1:18086` 时生效；普通路径的新标签页和刷新默认使用既有审计样例。`audit_demo=0/1` 仍优先，并在当前标签页会话保留选择。该标记已被 Git 忽略，构建与 preview 不启用；真实模式请求失败不会回落样例。此配置不替代真实认证、不写数据库，也不接入真实卡片审核。
+按下文「一键启动」配置本地服务，使用实际管理身份登录。开发与构建命令为 `npm run dev` 和 `npm run build`；不再提供演示账号或演示数据模式。请求失败应显示错误，不能回落假数据。
 
 2026-11-17：18 个业务入口已从本地原型切换到真实 `business-admin-server`。使用原运营管理令牌，所有业务读取、写入、租户授权及状态流转由服务端处理。旧 `xyuno` 保持只读；本次没有部署。
 
@@ -103,7 +89,7 @@ XINYUZHOU_TEST_PG_BIN=/opt/homebrew/opt/postgresql/bin bun test --timeout 30000 
 - `src/live/shared/action-dialog.tsx`：统一操作弹窗、幂等与结果未知状态、未保存和进行中关闭保护；`display.ts`、`data-view.tsx`、`choice.tsx`、`panel.tsx` 分别提供基础字段展示、详情视图、选择控件与面板。
 - `src/app/`：路由、真实导航、布局；退出也经过导航关闭保护。
 - `src/live/compat/v0/`：真实旧目标的兼容适配，保留既有接口和流程边界；不属于历史原型。
-- `src/demo/`：显式演示模式，适配当前 API 边界和真实页面；正式请求失败不回落演示数据。
+- `src/demo/`：历史演示实现与测试资料；已从运行时 API 和认证入口断开，不作为当前启动方式。
 - `src/mock/`、`src/features/`：保留的早期原型，不是当前路由或显式演示入口。其 `RecordDialog` 与浏览器存储迁移测试单独放在 `src/tests/legacy-prototype.test.tsx`；`src/tests/ui.test.tsx` 的核心真实路由烟测使用当前 `app/navigation` 元数据，不以原型菜单代表现有导航，也不代表所有业务分支已验收。
 - `scripts/live-api.integration.ts`：18 模块真实 API 联调；`scripts/preview-fixture.ts`：可复现的隔离浏览器验收环境，普通启动脚本不会调用它。
 

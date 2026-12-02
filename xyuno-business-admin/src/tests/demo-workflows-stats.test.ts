@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest'
-import { demoCommerce, seedOperations } from '../demo/commerce'
-import { demoOverviewProduct } from '../demo/overview'
-import { demoOrderApproval, demoWorkflowsProduct } from '../demo/workflows'
-import type { DemoContext, DemoDb } from '../demo/state'
+import { demoCommerce, seedOperations } from './fixtures/demo/commerce'
+import { demoOverviewProduct } from './fixtures/demo/overview'
+import { demoOrderApproval, demoWorkflowsProduct } from './fixtures/demo/workflows'
+import type { DemoContext, DemoDb } from './fixtures/demo/state'
 import { rows, type Row } from '../live/infra/api'
 
 function fixture() {

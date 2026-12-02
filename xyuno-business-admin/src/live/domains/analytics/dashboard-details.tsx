@@ -70,7 +70,7 @@ export function MetricCards({ items, columns = "sm:grid-cols-4" }: { items: Metr
   </dl>;
 }
 
-function OverviewMetricCards({items, samples, localPreview}: {items: MetricCard[]; samples: Row[]; localPreview: boolean}) {
+function OverviewMetricCards({items, samples}: {items: MetricCard[]; samples: Row[]}) {
   const latest = samples.at(-1);
   // Resolve tied peaks to the latest actual sample, matching the emphasized daily point.
   const peak = samples.reduce<Row | undefined>((best, sample) => sample.logged_in_count != null
@@ -81,8 +81,7 @@ function OverviewMetricCards({items, samples, localPreview}: {items: MetricCard[
       const wide = index < 2;
       const sample = index === 0 ? latest : peak;
       return <div key={title} data-metric={metricKey} className={`overview-metric${wide ? " overview-metric-wide" : " overview-metric-compact"}`}>
-        <dt className="overview-metric-title text-xs text-muted-foreground">{wide && <span className={index === 0 ? "overview-metric-icon-current" : "overview-metric-icon-peak"}><Icon name={index === 0 ? "activity" : "trending-up"} /></span>}<MetricLabel label={title} description={wide && localPreview
-          ? metricDescriptions[title] + " 数据来源：本地演示采样。" : description} /></dt>
+        <dt className="overview-metric-title text-xs text-muted-foreground">{wide && <span className={index === 0 ? "overview-metric-icon-current" : "overview-metric-icon-peak"}><Icon name={index === 0 ? "activity" : "trending-up"} /></span>}<MetricLabel label={title} description={description} /></dt>
         <dd className="overview-metric-reading">
           <span className="overview-metric-number">{value}{value !== "—" && units[index] && <small>{units[index]}</small>}</span>
           {comparison && <span className="overview-metric-comparison" title={detail}>{comparison}</span>}
@@ -220,5 +219,5 @@ export function DashboardIndicators({view, data, comparison}: {view: string; dat
       + (todayMetric ? " 主值仅展示北京时间今日 0 点起的数据，不与前一滚动时段比较。" : isRate ? " 环比以百分点表示。" : "");
     cards.push([label, format(value), note, detail, trend, description, key]);
   }
-  return <OverviewMetricCards items={cards} samples={samples} localPreview={data.local_online_preview === true} />;
+  return <OverviewMetricCards items={cards} samples={samples} />;
 }

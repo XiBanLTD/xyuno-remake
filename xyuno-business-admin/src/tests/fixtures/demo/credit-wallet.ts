@@ -1,6 +1,6 @@
 import {customers} from './accounts'
-import {maxMicrocredits} from '../live/domains/accounts/credit-grant-amount'
-import {object,rows,str,type Row} from '../live/infra/api'
+import {maxMicrocredits} from '../../../live/domains/accounts/credit-grant-amount'
+import {object,rows,str,type Row} from '../../../live/infra/api'
 import {DemoFailure,type DemoContext} from './state'
 
 export const demoAccountId='demo-account-1'

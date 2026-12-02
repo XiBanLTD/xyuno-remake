@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { GuardedDialog } from "@/components/shared/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { demoMode } from "../../demo/mode";
 import { accountsRequest } from "../domains/accounts/admin-accounts-api";
 import { ApiError, str, type Row } from "../infra/api";
 
@@ -47,7 +46,6 @@ export function BindPhone({ token, user, close, saved }: {token: string; user: R
         until: sentAt + Number(reply.retry_after) * 1000, code: ""});
       if (reply.delivery === "failed") setMessage("短信发送失败，请在倒计时结束后重试。");
       else if (reply.delivery !== "sent") setMessage("发送结果待确认，收到验证码后即可填写。");
-      else if (demoMode) setMessage("本机演示验证码 246810，五分钟内有效。");
     } catch (error) {
       const err = error as ApiError;
       if (err.status === 403 && err.code === "reauth_required") setVerify(true);

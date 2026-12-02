@@ -1,5 +1,5 @@
 import { operationPage } from './operation-sort'
-import { object, rows, str, type Row } from '../live/infra/api'
+import { object, rows, str, type Row } from '../../../live/infra/api'
 import { DemoFailure, page, type DemoContext, type DemoDb } from './state'
 export { validateDemoToken } from './admin-identity'
 
