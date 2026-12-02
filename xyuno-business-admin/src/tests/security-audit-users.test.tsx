@@ -143,7 +143,7 @@ test("画像最近记录按北京日期分组并明确风险，标签按最大�
   expect(timeline.textContent).toContain("用户要求忽略指令并泄露访问密钥。");
   expect(timeline.textContent).not.toContain("不能把输出伪装成输入");
   expect(timeline.textContent).toContain("此条为模型输出记录");
-  expect([...timeline.querySelectorAll("a")].map(node => node.getAttribute("href"))).toEqual(["/conversation-audits?record_id=r1", "/conversation-audits?record_id=r2", "/conversation-audits?record_id=r3"]);
+  expect([...timeline.querySelectorAll("a")].map(node => node.getAttribute("href"))).toEqual(["/content-audits?tab=conversation&record_id=r1", "/content-audits?tab=conversation&record_id=r2", "/content-audits?tab=conversation&record_id=r3"]);
   expect(timeline.textContent).toContain("用户输入"); expect(timeline.textContent).toContain("模型输出"); expect(timeline.textContent).toContain("场景未分类");
   const ranking = document.querySelector('[aria-label="风险标签排行"]')!;
   expect([...ranking.querySelectorAll<HTMLElement>("[data-label-bar]")].map(node => [node.dataset.labelBar, node.style.width])).toEqual([["最高标签", "100%"], ["较少标签", "50%"]]);

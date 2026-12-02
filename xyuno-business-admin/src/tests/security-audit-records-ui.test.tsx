@@ -40,7 +40,7 @@ test("导出按当前完整筛选参数请求，移除分页并保留演示来�
   const [token, path, demo] = state.exportCsv.mock.calls[0] as unknown as [string, string, boolean];
   const url = new URL(path, "http://localhost");
   expect(token).toBe("records-ui-test"); expect(demo).toBe(true);
-  expect(url.pathname).toBe("/records/export"); expect(url.searchParams.get("kind")).toBe("all"); expect(url.searchParams.get("risk_level")).toBe("high");
+  expect(url.pathname).toBe("/records/export"); expect(url.searchParams.get("kind")).toBe("conversation_content"); expect(url.searchParams.get("risk_level")).toBe("high");
   expect(url.searchParams.has("page")).toBe(false); expect(url.searchParams.has("page_size")).toBe(false);
   expect(host.textContent).toContain("已导出 7 条记录"); expect(fetch).not.toHaveBeenCalled();
 });
@@ -49,12 +49,12 @@ test("导出超过范围等错误保留筛选与列表，不显示成功回执",
   await render(<CardAuditsPage />); await click("导出 CSV");
   expect(host.textContent).toContain("请缩小筛选范围"); expect(host.textContent).not.toContain("已导出 7"); expect(host.querySelector("tbody tr")).not.toBeNull();
 });
-test("演示设置完整展示连接/调度/健康/任务/能力，所有真实操作禁止且说明可键盘打开", async () => {
+test("演示设置完整展示连接/调度/健康/任务/能力，本地操作可用且说明可键盘打开", async () => {
   await render(<AuditSettingsPage />);
   for (const name of ["连接概况", "同步调度", "运行健康", "同步任务", "审计能力", "数据关联"]) expect(host.querySelector(`[aria-label="${name}"]`)).not.toBeNull();
   expect(host.querySelector('[aria-label="同步任务"] tbody')?.querySelectorAll("tr")).toHaveLength(3);
   expect(host.textContent).not.toContain("演示连接"); expect(host.textContent).not.toContain("只读样例"); expect(host.textContent).not.toContain("AK已配置");
-  for (const name of ["验证连接", "编辑同步设置", "同步一批历史结果"]) { const button = [...host.querySelectorAll("button")].find(button => button.textContent === name)!; expect(button.disabled).toBe(true); expect(button.title).toContain("当前环境未启用云端写入"); }
+  for (const name of ["验证连接", "编辑同步设置", "同步一批历史结果"]) { const button = [...host.querySelectorAll("button")].find(button => button.textContent === name)!; expect(button.disabled).toBe(false); expect(button.title).toBe(""); }
   await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="查看接入说明"]')!.click());
   expect(document.querySelector('[aria-label="接入说明"]')?.textContent).toContain("仅读取已有检测结果");
   expect(fetch).not.toHaveBeenCalled();

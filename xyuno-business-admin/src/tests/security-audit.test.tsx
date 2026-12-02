@@ -42,7 +42,7 @@ const fill = (label: string, value: string) => act(async () => {
 });
 test("对话默认展示所有结果；未关联身份留空，详情纯文本显示供应商证据", async () => {
   await render(<ConversationAuditsPage />);
-  expect(calls[0].url).toContain("kind=all");
+  expect(calls[0].url).toContain("kind=conversation_content");
   expect(host.textContent).toContain("未关联");
   expect(host.textContent).not.toContain("默认展示全部检测结果");
   await click("查看详情");

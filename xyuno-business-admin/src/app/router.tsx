@@ -32,7 +32,7 @@ import { ModelUsagePage } from "@/live/domains/billing/model-usage";
 import { SystemInfo } from "@/live/domains/system/system-info";
 import { BusinessCommunication } from "@/live/domains/system/business-communication";
 import { DataAccessPage } from "@/live/domains/system/data-access";
-import { AuditDashboardPage, CardAuditsPage, ConversationAuditsPage, UserSafetyPage, AuditSettingsPage } from "@/live/security-audit";
+import { AuditDashboardPage, UserContentAuditsPage, UserSafetyPage, AuditSettingsPage } from "@/live/security-audit";
 import { Analytics } from "@/live/domains/analytics/dashboard";
 import { getModule, systemInfo } from "@/app/navigation";
 export type Search = {
@@ -44,6 +44,7 @@ export type Search = {
 };
 const keys = [
   "q",
+  "tab",
   "page",
   "status",
   "statuses",
@@ -129,6 +130,8 @@ const moduleRoute = createRoute({
   getParentRoute: () => root,
   path: "$module",
   beforeLoad: ({ params, search }) => {
+    if (params.module === "card-audits" || params.module === "conversation-audits")
+      throw redirect({ to: "/$module", params: { module: "content-audits" }, search: { ...search, tab: params.module === "card-audits" ? "card" : "conversation" }, replace: true });
     if (params.module === "prices" || params.module === "model-usage")
       throw redirect({ to: "/$module", params: { module: "system-models" }, search, replace: true });
     if (params.module === "business-capabilities")
@@ -145,8 +148,7 @@ function ModulePage() {
   if (id === "service-connections") return <BusinessCommunication />;
   if (id === "data-access") return <DataAccessPage />;
   if (id === "audit-dashboard") return <AuditDashboardPage />;
-  if (id === "card-audits") return <CardAuditsPage />;
-  if (id === "conversation-audits") return <ConversationAuditsPage />;
+  if (id === "content-audits") return <UserContentAuditsPage />;
   if (id === "user-safety") return <UserSafetyPage />;
   if (id === "audit-settings") return <AuditSettingsPage />;
   if (id === "system-models") return <ModelUsagePage key={id} />;

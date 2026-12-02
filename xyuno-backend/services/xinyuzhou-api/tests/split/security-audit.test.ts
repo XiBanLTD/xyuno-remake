@@ -255,3 +255,15 @@ test('dashboard API forwards selected dates and maps invalid range to HTTP 400 b
  const service=new SecurityAudit({} as ConstructorParameters<typeof SecurityAudit>[0],{configured:()=>false,read:async()=>{throw Error('must not read cloud');}});
  await assert.rejects(securityAuditAdmin(service,input('?start_date=2026-11-30')),{status:400,code:'invalid_date_range'});
 });
+
+test('conversation content scope excludes card content but keeps unlinked and unknown stages in counts, pagination and exports', async t => {
+ const pg=await localCaseDatabase(),db=new Database(pg.config,'public');t.after(async()=>{await db.close();await pg.close();});await migrateCaseSchema(db);const store=new PgAuditStore(db);
+ const records=['query_security_check_pro','response_security_check_pro','other_security_check','card_security_check'].map((ServiceCode,i)=>normalizeAuditRecord({...raw,RequestId:'scope-'+i,ServiceCode,RequestTime:new Date().toISOString()}));
+ await store.change({revision:0,enabled:false,start_at:'2026-11-01T00:00:00Z',interval_minutes:5},'root');const lease=await store.claim(true);assert.ok(lease);await store.finish(lease,records,true);
+ const scope={superadmin:true},filter={kind:'conversation_content',q:'',risk_level:'',linked:'',page:1,page_size:1};
+ const first=await store.list(scope,filter);assert.equal(first.total,3);assert.equal(first.items.length,1);
+ const found=[];for(let page=1;page<=3;page++)found.push(...(await store.list(scope,{...filter,page})).items);
+ assert.deepEqual(found.map(x=>x.service_code).sort(),['other_security_check','query_security_check_pro','response_security_check_pro']);assert.ok(found.every(x=>x.account_id===null));
+ const exported=await store.exportRecords(scope,filter,100);assert.equal(exported.total,3);assert.equal(exported.items.length,3);assert.ok(exported.items.every(x=>x.service_code!=='card_security_check'));
+ assert.equal((await store.list(scope,{...filter,kind:'all'})).total,4);assert.equal((await store.list({superadmin:false,tenant_id:'tenant-a'},filter)).total,0);
+});

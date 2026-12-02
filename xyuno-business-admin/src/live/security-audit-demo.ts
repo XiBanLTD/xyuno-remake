@@ -77,7 +77,7 @@ function summaryComparison(records:DemoRecord[]){
 }
 function filteredRecords(query:URLSearchParams){
  const kind=query.get('kind'),q=query.get('q')||'';
- return auditDemoRecords.filter(r=>kind==='card'?r.object_type==='card':kind==='card_context'||kind==='conversation'?r.object_type==='conversation'&&!!r.account_id:true).filter(r=>(!q||JSON.stringify(r).includes(q))&&(!query.get('risk_level')||r.risk_level===query.get('risk_level'))&&(!query.get('linked')||!!r.account_id===(query.get('linked')==='true'))).sort((a,b)=>b.request_time.localeCompare(a.request_time));
+ return auditDemoRecords.filter(r=>kind==='conversation_content'?r.object_type==='conversation':kind==='card'?r.object_type==='card':kind==='card_context'||kind==='conversation'?r.object_type==='conversation'&&!!r.account_id:true).filter(r=>(!q||JSON.stringify(r).includes(q))&&(!query.get('risk_level')||r.risk_level===query.get('risk_level'))&&(!query.get('linked')||!!r.account_id===(query.get('linked')==='true'))).sort((a,b)=>b.request_time.localeCompare(a.request_time));
 }
 function filteredUsers(query:URLSearchParams){return [...new Set(linked(auditDemoRecords).map(r=>r.account_id!))].map(account=>participant(auditDemoRecords,account)).filter(user=>(!query.get('q')||str(user.account_id).toLowerCase().includes(query.get('q')!.toLowerCase()))&&(query.get('risk')!=='risk'||Number(user.risk_count)>0));}
 function demoCsv(kind:'records'|'users',items:Row[]):Row{
@@ -97,11 +97,39 @@ const syncTrend = Array.from({ length: 24 }, (_, index) => {
   return { bucket_start: new Date(bucketStart).toISOString(), synced_count: auditDemoRecords.filter(record => Date.parse(str(record.synced_at)) >= bucketStart && Date.parse(str(record.synced_at)) < bucketStart + 3600000).length };
 });
 const syncTasks = [0, 1, 2].map(index => ({ id: `demo-sync-${3 - index}`, name: `日志归集 0${3 - index}`, status: "已完成", position: new Date(watermarkAt - index * 10 * 60000).toISOString(), batch: 3 - index, last_success: new Date(lastSuccessAt - index * 10 * 60000).toISOString(), progress: 100 }));
+// Isolated in-memory commands: no transport, credentials or scheduler is created.
+const demoSettings = { enabled: true, interval_minutes: 5, start_at: new Date(start).toISOString(), checked_at: new Date(lastSuccessAt).toISOString() };
+const localDelay = () => new Promise<void>(resolve => setTimeout(resolve, 350));
+export async function auditDemoCommand(command: "settings" | "connection-check" | "sync", config?: { enabled: boolean; interval_minutes: number; start_at: string }, changed: () => void = () => {}) {
+  if (command === "settings") {
+    await localDelay();
+    Object.assign(demoSettings, config);
+    syncState.enabled = demoSettings.enabled;
+    syncHealth.scheduler_enabled = demoSettings.enabled;
+    syncHealth.status = demoSettings.enabled ? "scheduled" : "paused";
+    syncHealth.next_run_at = new Date(Date.now() + demoSettings.interval_minutes * 60000).toISOString();
+  } else if (command === "connection-check") {
+    await localDelay();
+    demoSettings.checked_at = new Date().toISOString();
+  } else {
+    if (syncState.status === "running") throw new Error("同步任务正在进行。");
+    const task = { id: `local-sync-${Date.now()}`, name: "历史结果同步", status: "同步中", position: syncState.watermark, batch: 1, last_success: "", progress: 0 };
+    syncTasks.unshift(task); syncState.status = "running"; changed();
+    await localDelay(); task.progress = 50; changed();
+    await localDelay();
+    const completedAt = new Date().toISOString();
+    Object.assign(task, { status: "已完成", progress: 100, position: completedAt, last_success: completedAt });
+    Object.assign(syncState, { status: "idle", last_success_at: completedAt, watermark: completedAt });
+    syncHealth.lag_seconds = 0;
+    syncHealth.next_run_at = new Date(Date.now() + demoSettings.interval_minutes * 60000).toISOString();
+  }
+  changed();
+}
 export function auditDemoRead(path: string): Row {
   const url = new URL(path, "https://audit-demo.invalid");
   const query = url.searchParams, route = url.pathname;
   const records = auditDemoRecords;
-  if (route === "/settings") return { enabled: true, interval_minutes: 5, start_at: new Date(start).toISOString(), credential_configured: true, state: syncState, health: syncHealth, tasks: syncTasks, sync_trend: syncTrend };
+  if (route === "/settings") return { ...demoSettings, credential_configured: true, state: syncState, health: syncHealth, tasks: syncTasks, sync_trend: syncTrend };
   if(route==="/records/export")return demoCsv("records",filteredRecords(query));
   if(route==="/users/export")return demoCsv("users",filteredUsers(query));
   if (route === "/dashboard") {

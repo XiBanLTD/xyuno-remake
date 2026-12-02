@@ -150,3 +150,40 @@ test("总览同步卡复用每小时归集趋势，缺少真实趋势时显示�
   expect(panel.textContent).toContain("管理接入与同步");
   expect(panel.textContent).not.toContain("暂无同步量趋势数据");
 });
+
+test("场景连线按已同步记录活动，真实卡片计数可用且零值不产生流动", () => {
+  for (const count of [10, 0, null]) {
+    const host = render({ ...fixture, stages: [{ id: "card", total: count }, { id: "input", total: 0 }, { id: "output", total: 292 }] });
+    expect(host.querySelectorAll('[data-scenario="card"] .audit-flow-pulse')).toHaveLength(count === 10 ? 2 : 0);
+    expect(host.querySelectorAll('[data-scenario="input"] .audit-flow-pulse')).toHaveLength(0);
+    expect(host.querySelectorAll('[data-scenario="output"] .audit-flow-pulse')).toHaveLength(2);
+    expect(host.querySelector('.audit-source-node-0')?.textContent).toBe(count == null ? "卡片内容未接入" : `卡片内容${count} 次`);
+  }
+});
+
+test("仅筛选具体场景后提供底部清除入口，暂停和系统减少动态效果保留", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div"); document.body.append(host);
+  const root = createRoot(host);
+  const onScenarioChange = vi.fn();
+  try {
+    await act(async () => root.render(<AuditOverview data={fixture} onScenarioChange={onScenarioChange} />));
+    expect(host.querySelector('.audit-scenario-heading button')).toBeNull();
+    expect(host.querySelector('.audit-scenario-footer button')).toBeNull();
+    await act(async () => root.render(<AuditOverview data={fixture} scenario="card" onScenarioChange={onScenarioChange} />));
+    await act(async () => host.querySelector<HTMLButtonElement>('.audit-scenario-footer button')!.click());
+    expect(onScenarioChange).toHaveBeenCalledWith("all");
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="暂停动效"]')!.click());
+    expect(host.querySelector('.audit-overview')?.getAttribute('data-motion')).toBe('off');
+    await act(async () => root.unmount());
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    const reducedRoot = createRoot(host);
+    try {
+      await act(async () => reducedRoot.render(<AuditOverview data={fixture} />));
+      expect(host.querySelector('.audit-overview')?.getAttribute('data-motion')).toBe('off');
+      expect(host.querySelector<HTMLButtonElement>('button[aria-label="系统已减少动态效果"]')?.disabled).toBe(true);
+    } finally { await act(async () => reducedRoot.unmount()); }
+  } finally {
+    host.remove(); vi.unstubAllGlobals();
+  }
+});

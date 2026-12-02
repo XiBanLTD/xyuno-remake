@@ -31,6 +31,6 @@ function userFilter(p:URLSearchParams):AuditUserFilter{
 }
 function recordFilter(p:URLSearchParams):AuditFilter{
  const page=Number(p.get('page')??1),page_size=Number(p.get('page_size')??25),kind=p.get('kind')??'all',linked=p.get('linked')??'',risk_level=p.get('risk_level')??'',q=p.get('q')??'';
- if(!Number.isSafeInteger(page)||page<1||page>100000||!Number.isSafeInteger(page_size)||page_size<1||page_size>100||!['all','card','card_context','conversation'].includes(kind)||!['','true','false'].includes(linked)||!['','high','medium','low','none'].includes(risk_level)||q.length>160||q.includes('\0'))throw new BusinessError(400,'invalid_query','筛选或分页参数无效。');
+ if(!Number.isSafeInteger(page)||page<1||page>100000||!Number.isSafeInteger(page_size)||page_size<1||page_size>100||!['all','card','card_context','conversation','conversation_content'].includes(kind)||!['','true','false'].includes(linked)||!['','high','medium','low','none'].includes(risk_level)||q.length>160||q.includes('\0'))throw new BusinessError(400,'invalid_query','筛选或分页参数无效。');
  return {page,page_size,kind,q,risk_level,linked};
 }

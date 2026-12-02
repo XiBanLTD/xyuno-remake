@@ -38,7 +38,7 @@ test("v1 mounts the original page and never reads the old product", async () => 
   state.version = "v1"; await mount();
   expect(host.textContent).toBe("v1 原页面"); expect(state.request).not.toHaveBeenCalled();
 });
-test.each(["audit-dashboard", "card-audits", "conversation-audits", "user-safety", "audit-settings"])("v0 blocks the v1 security audit route %s without requesting data", async module => {
+test.each(["content-audits", "audit-dashboard", "card-audits", "conversation-audits", "user-safety", "audit-settings"])("v0 blocks the v1 security audit route %s without requesting data", async module => {
   state.path = "/" + module;
   await mount();
   expect(host.textContent).toContain("无法访问");
