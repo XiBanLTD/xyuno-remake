@@ -72,10 +72,10 @@ export function useTableColumns<T>(app: "business" | "service", tableId: string,
           </label>)}
         </div>
         {sizing.message && <p role="status" className="text-xs text-destructive">{sizing.message}</p>}
-        <button type="button" disabled={!sizing.widths.size && !sizing.message} className="justify-self-start rounded px-1 py-1 text-sm text-primary hover:underline disabled:text-muted-foreground disabled:no-underline"
+        <button type="button" disabled={!sizing.widths.size && !sizing.message} className="flex shrink-0 items-center rounded px-1 py-1.5 text-left text-sm text-primary outline-none enabled:hover:bg-accent enabled:hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:text-muted-foreground"
           onClick={sizing.reset}>恢复默认列宽</button>
         {current.message && <p role="status" className="text-xs text-destructive">{current.message}</p>}
-        <button type="button" disabled={current.hidden === undefined && !current.message} className="justify-self-start rounded px-1 py-1 text-sm text-primary hover:underline disabled:text-muted-foreground disabled:no-underline"
+        <button type="button" disabled={current.hidden === undefined && !current.message} className="flex shrink-0 items-center rounded px-1 py-1.5 text-left text-sm text-primary outline-none enabled:hover:bg-accent enabled:hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:text-muted-foreground"
           onClick={() => save(undefined)}>恢复默认</button>
       </Popover.Content>
     </Popover.Portal>
