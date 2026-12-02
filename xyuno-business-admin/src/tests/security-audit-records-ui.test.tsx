@@ -25,7 +25,6 @@ test("记录页使用共享列设置/可键盘调列宽/连续页序号，移除
   expect(Number(host.querySelector('[role="separator"][aria-label="检测时间列宽"]')!.getAttribute("aria-valuenow"))).toBe(before + 8);
   expect(host.querySelector("thead")?.textContent).toContain("序号");
   expect(host.querySelector('[data-slot="table-container"]')?.className).not.toContain("max-h");
-  expect((host.querySelector("table") as HTMLTableElement).style.minWidth).toBe("100%");
   expect(host.textContent).not.toContain("演示数据");
   expect(host.textContent).not.toContain("切回真实数据"); expect(host.textContent).not.toContain("查看演示数据");
   await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="编辑列"]')!.click());
@@ -51,7 +50,7 @@ test("导出超过范围等错误保留筛选与列表，不显示成功回执",
 });
 test("演示设置完整展示连接/调度/健康/任务/能力，本地操作可用且说明可键盘打开", async () => {
   await render(<AuditSettingsPage />);
-  for (const name of ["连接概况", "同步调度", "运行健康", "同步任务", "审计能力", "数据关联"]) expect(host.querySelector(`[aria-label="${name}"]`)).not.toBeNull();
+  for (const name of ["连接概况", "同步调度", "运行健康", "同步任务"]) expect(host.querySelector(`[aria-label="${name}"]`)).not.toBeNull();
   expect(host.querySelector('[aria-label="同步任务"] tbody')?.querySelectorAll("tr")).toHaveLength(3);
   expect(host.textContent).not.toContain("演示连接"); expect(host.textContent).not.toContain("只读样例"); expect(host.textContent).not.toContain("AK已配置");
   for (const name of ["验证连接", "编辑同步设置", "同步一批历史结果"]) { const button = [...host.querySelectorAll("button")].find(button => button.textContent === name)!; expect(button.disabled).toBe(false); expect(button.title).toBe(""); }

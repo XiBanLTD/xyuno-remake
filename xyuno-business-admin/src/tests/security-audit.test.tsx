@@ -133,14 +133,14 @@ test("设置展示后台调度、凭据状态和只读范围；未配置不冒�
   expect(host.querySelector("details")?.open).toBe(false);
   expect([...host.querySelectorAll("button")].find(node => node.textContent === "验证连接")?.disabled).toBe(true);
 });
-test("卡片内容审核与上下文检测分开查询，默认不把对话检测说成卡片已审", async () => {
+test("卡片未接入保留固定卡片范围，提供对话页签导航而不混入上下文", async () => {
   await render(<CardAuditsPage />);
   expect(calls[0].url).toContain("kind=card&");
   expect(host.textContent).toContain("卡片内容审核未接入");
   expect(host.querySelector("table")).toBeNull();
-  await click("查看相关对话");
-  expect(calls.some(call => call.url.includes("kind=card_context&"))).toBe(true);
-  expect(host.querySelector("table")).not.toBeNull();
+  expect(host.textContent).toContain("查看用户对话");
+  expect(calls.some(call => call.url.includes("kind=card_context&"))).toBe(false);
+  expect(host.textContent).not.toContain("记录范围");
 });
 
 test.each([
@@ -200,4 +200,11 @@ test("record_id深链直接读取具体详情，关闭仅清除详情参数", as
   await click("取消");
   expect(route.patch).toHaveBeenCalledWith({ record_id: undefined });
   expect(document.querySelector('[role="dialog"]')).toBeNull();
+});
+
+
+test("接入设置只读取运行配置，不再加载分析汇总", async () => {
+  await render(<AuditSettingsPage />);
+  expect(calls.some(call => call.url.includes("/settings"))).toBe(true);
+  expect(calls.some(call => call.url.includes("/dashboard"))).toBe(false);
 });

@@ -173,3 +173,14 @@ test("指标小趋势保留缺口，悬停按北京日期显示指标数值，�
   expect(JSON.parse(tooltip.getAttribute("data-tooltip-zero")!)).toEqual(["0 次", "已同步"]);
   expect(tooltip.getAttribute("data-tooltip-date")).toBe("2026-12-01 · 北京时间");
 });
+
+test("关联覆盖只在完整可见范围按同一汇总计算，不暴露受限分母", async () => {
+  respond = async () => Response.json(linked);
+  await render();
+  expect(host.querySelector('[aria-label="已关联"]')?.textContent).toContain("关联覆盖 75.0%");
+  expect(host.querySelector('[aria-label="审核场景分布"]')?.textContent).toContain("已关联审核场景");
+  respond = async () => Response.json({ ...linked, visibility: { unlinked: false } });
+  await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="刷新"]')!.click());
+  expect(host.querySelector('[aria-label="已关联"]')?.textContent).not.toContain("关联覆盖");
+  expect(host.querySelector('[aria-label="待关联"]')).toBeNull();
+});

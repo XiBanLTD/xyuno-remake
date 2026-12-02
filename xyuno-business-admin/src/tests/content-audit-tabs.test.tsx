@@ -17,21 +17,33 @@ afterEach(async () => { await act(async () => root.unmount()); host.remove(); se
 const render = (page: React.ReactNode) => act(async () => root.render(page));
 const click = (text: string) => act(async () => [...document.querySelectorAll("button")].find(button => button.textContent === text)!.click());
 
-test("页签切换清除深链并隔离卡片范围与导出", async () => {
+test("页签固定独立范围，切换清除深链并隔离筛选与导出", async () => {
   route.query = { tab: "card" };
   await render(<UserContentAuditsPage />);
-  const scope = () => [...host.querySelectorAll("label")].find(label => label.textContent?.startsWith("记录范围"))!.querySelector('[role="combobox"]')!;
-  await chooseSelect(scope(), "card_context");
+  expect(host.textContent).not.toContain("记录范围");
+  const filter = (name: string) => [...host.querySelectorAll("label")].find(label => label.textContent?.startsWith(name))!.querySelector('[role="combobox"]')!;
+  await chooseSelect(filter("风险等级"), "high");
+  await click("导出 CSV");
+  expect((state.exportCsv.mock.calls[0] as unknown as [string,string])[1]).toContain("kind=card");
+  expect((state.exportCsv.mock.calls[0] as unknown as [string,string])[1]).toContain("risk_level=high");
   await act(async () => host.querySelector<HTMLElement>('[role="tab"][data-state="inactive"]')!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })));
   expect(route.patch).toHaveBeenCalledWith({ tab: "conversation", record_id: undefined });
   route.query = { tab: "conversation" };
   await render(<UserContentAuditsPage />);
-  expect(scope().textContent).toContain("全部对话记录");
+  expect(filter("风险等级").textContent).toBe("全部");
+  await chooseSelect(filter("关联状态"), "false");
+  await chooseSelect(filter("风险等级"), "medium");
   await click("导出 CSV");
-  expect((state.exportCsv.mock.calls[0] as unknown as [string,string])[1]).toContain("kind=conversation_content");
+  const path = (state.exportCsv.mock.calls[1] as unknown as [string,string])[1];
+  expect(path).toContain("kind=conversation_content");
+  expect(path).toContain("linked=false");
+  expect(path).toContain("risk_level=medium");
+  expect(path).not.toContain("page=");
   route.query = { tab: "card" };
   await render(<UserContentAuditsPage />);
-  expect(scope().textContent).toContain("卡片内容");
+  expect(filter("风险等级").textContent).toBe("全部");
+  expect(filter("关联状态").textContent).toBe("全部");
+  expect(host.textContent).not.toContain("记录范围");
   expect(fetch).not.toHaveBeenCalled();
 });
 const route = vi.hoisted(() => ({ query: {} as Record<string,string>, patch: vi.fn() }));

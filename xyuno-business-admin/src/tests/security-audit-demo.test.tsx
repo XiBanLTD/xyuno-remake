@@ -44,9 +44,8 @@ test("模拟卡片可看独立样例，设置完整展示只读任务且不读�
   await render(<CardAuditsPage />); expect(host.textContent).toContain("周末出行清单"); expect(host.textContent).toContain("卡片内容审核");
   await render(<AuditSettingsPage />);
   expect(host.textContent).not.toContain("演示数据"); expect(host.textContent).not.toContain("演示连接");
-  for (const name of ["连接概况", "同步调度", "运行健康", "同步任务", "审计能力"]) expect(host.querySelector(`[aria-label="${name}"]`)).not.toBeNull();
+  for (const name of ["连接概况", "同步调度", "运行健康", "同步任务"]) expect(host.querySelector(`[aria-label="${name}"]`)).not.toBeNull();
   for (const text of ["验证连接", "编辑同步设置", "同步一批历史结果"]) expect([...host.querySelectorAll("button")].find(button => button.textContent === text)?.disabled).toBe(false);
-  expect(host.querySelector('[aria-label="审计能力"]')?.textContent).toContain("检测记录");
   expect(host.textContent).not.toContain("高级说明");
   expect(host.textContent).toContain("已配置"); expect(host.textContent).toContain("等待下次调度"); expect(host.textContent).toContain("已追平");
   expect(fetch).not.toHaveBeenCalled();
