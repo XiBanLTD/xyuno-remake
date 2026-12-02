@@ -29,6 +29,8 @@ export const modules = [
   { id: "audit-dashboard", title: "审计总览", group: "安全审计", icon: "layout-dashboard" },
   { id: "content-audits", title: "用户内容审计", group: "安全审计", icon: "file-check" },
   { id: "user-safety", title: "用户安全分析", group: "安全审计", icon: "user-shield" },
+  { id: "generated-content", title: "生成内容台账", group: "安全审计", icon: "file-text" },
+  { id: "content-trace", title: "内容溯源核验", group: "安全审计", icon: "shield-search" },
   { id: "audit-settings", title: "接入设置", group: "安全审计", icon: "settings" },
   { id: "tickets", title: "客服工单", group: "客服与反馈", icon: "call-headset" },
   { id: "reports", title: "举报处理", group: "客服与反馈", icon: "flag" },

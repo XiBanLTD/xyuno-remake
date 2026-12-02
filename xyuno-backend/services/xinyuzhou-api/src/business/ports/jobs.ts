@@ -227,6 +227,7 @@ export interface JobsUnitOfWork extends JobsScope {
     mutation<T>(account: JobAccount, key: unknown, request: unknown, run: (scope: JobsScope) => Promise<T>): Promise<T>;
 }
 export interface JobsOptions {
+    provenance?: import('../content-provenance/record.js').ProducerConfig;
     signals?: { watch(key: string, wake: () => void): () => void; publish(key: string): Promise<void>; close(): Promise<void> };
     executionEnabled?: boolean;
     algorithms: JobsAlgorithms;

@@ -33,6 +33,7 @@ import { SystemInfo } from "@/live/domains/system/system-info";
 import { BusinessCommunication } from "@/live/domains/system/business-communication";
 import { DataAccessPage } from "@/live/domains/system/data-access";
 import { AuditDashboardPage, UserContentAuditsPage, UserSafetyPage, AuditSettingsPage } from "@/live/security-audit";
+import { ContentProvenancePage } from "@/live/domains/content-provenance/page";
 import { Analytics } from "@/live/domains/analytics/dashboard";
 import { getModule, systemInfo } from "@/app/navigation";
 export type Search = {
@@ -150,6 +151,8 @@ function ModulePage() {
   if (id === "audit-dashboard") return <AuditDashboardPage />;
   if (id === "content-audits") return <UserContentAuditsPage />;
   if (id === "user-safety") return <UserSafetyPage />;
+  if (id === "generated-content") return <ContentProvenancePage />;
+  if (id === "content-trace") return <ContentProvenancePage inspect />;
   if (id === "audit-settings") return <AuditSettingsPage />;
   if (id === "system-models") return <ModelUsagePage key={id} />;
   if (id === "billing" && !search.usage_id && (search.view === "wallet" || search.account_id))

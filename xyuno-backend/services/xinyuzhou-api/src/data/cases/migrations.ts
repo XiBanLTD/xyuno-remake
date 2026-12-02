@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import type { Database } from '../database.js';
 
-const migrations = ['0001-case-files.sql','0002-workflows.sql','0003-required-review-orders.sql','0004-support-review-orders.sql','0005-credit-grant-orders.sql','0006-case-client-nodes.sql','0007-round-robin-assignment.sql','0008-client-accounts.sql','0009-client-account-data.sql','0010-drop-case-client-nodes.sql','0011-client-account-fields.sql','0012-withdraw-round-robin-assignment.sql','0013-ingest-settings.sql','0014-ingest-metrics.sql','0015-account-discovery.sql','0016-node-ingest-checkpoints.sql','0017-security-audit.sql','0018-security-audit-window-target.sql','0019-security-audit-schedule.sql'].map(name => {
+const migrations = ['0001-case-files.sql','0002-workflows.sql','0003-required-review-orders.sql','0004-support-review-orders.sql','0005-credit-grant-orders.sql','0006-case-client-nodes.sql','0007-round-robin-assignment.sql','0008-client-accounts.sql','0009-client-account-data.sql','0010-drop-case-client-nodes.sql','0011-client-account-fields.sql','0012-withdraw-round-robin-assignment.sql','0013-ingest-settings.sql','0014-ingest-metrics.sql','0015-account-discovery.sql','0016-node-ingest-checkpoints.sql','0017-security-audit.sql','0018-security-audit-window-target.sql','0019-security-audit-schedule.sql','0020-content-verifications.sql'].map(name => {
     const source=readFileSync(new URL('../../../backend/migrations/business/'+name,import.meta.url),'utf8');
     return {source,checksum:createHash('sha256').update(source).digest('hex')};
 });

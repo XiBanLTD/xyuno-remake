@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { owned, id, publicTask, problem } from './support.js';
+import {generationProvenance,type ProducerConfig} from '../content-provenance/record.js';
 import type { JobsOptions, JobsUnitOfWork, JobsScope, JobAccount, Job, RunningEntry, ModelRequest, ModelResult, StepOptions, Budget, ContextData, Summary, JobResult, ProfileFact, JobInput, Message, State, JobProblem } from '../ports/jobs.js';
 import { BusinessError, fields, text, requireValue, revision, } from '../rules.js';
 import { fingerprint } from '../idempotency/mutation.js';
@@ -22,6 +23,7 @@ function assistantSnapshot(data: ContextData, innerOs = '') {
     return snapshot;
 }
 export class JobsService {
+    private readonly provenance:ProducerConfig;
     readonly signals: JobsOptions['signals'];
     readonly algorithms: JobsOptions['algorithms'];
     readonly unit: JobsUnitOfWork;
@@ -40,7 +42,8 @@ export class JobsService {
     timer: ReturnType<typeof setInterval> | null;
     scanning: Promise<void> | null;
     readonly changes: EventEmitter;
-    constructor({ signals, algorithms, unit, identity, inference, credential, product, control, pollMs = 300, idleMs = 120000, maxRunning = 16, executionEnabled = true }: JobsOptions) {
+    constructor({ provenance, signals, algorithms, unit, identity, inference, credential, product, control, pollMs = 300, idleMs = 120000, maxRunning = 16, executionEnabled = true }: JobsOptions) {
+        this.provenance=provenance??{producer_name:'',content_producer:'',algorithm_name:''};
         this.executionEnabled = executionEnabled;
         this.signals = signals;
         this.algorithms = algorithms;
@@ -472,6 +475,7 @@ export class JobsService {
         if (entry.controller.signal.aborted)
             throw entry.controller.signal.reason;
         validateResult?.(result);
+        if(result.text && !result.skipped && !result.summary_discarded && !result.creator_fallback) result.provenance=generationProvenance(result.text,job.id,name,String(request.model??''),this.provenance);
         entry.stage = 'save_step';
         const saved = await this.unit.jobs.saveStep([job.id, name, JSON.stringify(result), this.owner]);
         requireValue(saved.rows.length, 'lease_lost', '任务状态已变化，请刷新后查看结果。', 'conflict');

@@ -1,3 +1,4 @@
+import {contentProvenanceConfig} from './content-provenance-config.js';
 import { DurableSignals } from '../data/repositories/durable-signals.js';
 import type { PoolClient } from 'pg';
 import type { Database } from '../data/database.js';
@@ -149,7 +150,7 @@ function compose(options: LegacyOptions, signals: DurableSignals): JobsOptions {
             return await jobAsync(() => mutation(options.db, account, key, request, (connection: PoolClient) => run(bind(options, connection)))) as T;
         },
     };
-    return { unit, algorithms, signals, executionEnabled: options.executionEnabled, pollMs: options.pollMs, idleMs: options.idleMs, maxRunning: options.maxRunning,
+    return { provenance:contentProvenanceConfig(), unit, algorithms, signals, executionEnabled: options.executionEnabled, pollMs: options.pollMs, idleMs: options.idleMs, maxRunning: options.maxRunning,
         credential: { seal: value => options.credential!.seal(value), open: value => options.credential!.open(value) },
         identity: { authenticateCredential: credential => jobAsync(() => options.identity!.authenticate({ headers: { authorization: `Bearer ${credential}` } })) },
         inference: {

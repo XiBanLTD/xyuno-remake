@@ -1,3 +1,5 @@
+import {createContentProvenance} from './content-provenance.js';
+import {contentProvenanceAdmin,contentProvenancePath} from '../api/content-provenance/admin.js';
 import type { PoolClient } from 'pg';
 import type { Database } from '../data/database.js';
 import { ProductAdminOperations } from '../business/product/operations-admin.js';
@@ -90,7 +92,7 @@ function scope(host: LegacyAdminHost, client: PoolClient): AdminScope {
 function service(host: LegacyAdminHost) { return new ProductAdminOperations({ transaction: (run,options) => host.db.transaction(client => run(scope(host, client)),options), fingerprint }); }
 const resources: Record<string, AdminResource> = { product_reviews: 'reviews', product_creators: 'creators', product_reports: 'reports', product_tickets: 'tickets', product_withdrawals: 'withdrawals', product_participations: 'participations', product_earnings: 'earnings' };
 export const adminOperationMethods = {
-    async adminHandle(this: LegacyAdminHost, input: LegacyAdminRequest) { const request = adminRequest(input); return request ? legacyAsync(() => service(this).adminHandle(request)) : undefined; },
+    async adminHandle(this: LegacyAdminHost, input: LegacyAdminRequest) { if(contentProvenancePath.test(input.path)) return legacyAsync(()=>contentProvenanceAdmin(createContentProvenance(this.db),input)); const request = adminRequest(input); return request ? legacyAsync(() => service(this).adminHandle(request)) : undefined; },
     adminRead(this: LegacyAdminHost, client: PoolClient, input: Omit<AdminReadRequest, 'query'> & {
         query: URLSearchParams;
     }) { return legacyAsync(() => service(this).adminRead(scope(this, client), { ...input, query: adminQuery(input.query) })); },

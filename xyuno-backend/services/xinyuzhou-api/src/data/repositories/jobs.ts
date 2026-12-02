@@ -206,8 +206,15 @@ export class PgJobsRepository implements JobsRepository {
         encodedResult: string | null | undefined,
         owner: unknown
     ]) {
-        return this.query(async orm => rowsResult(await orm.update(tables.generationSteps).set({ result: sql`${sql.param(values[2])}` }).where(sql`${tables.generationSteps.job_id}=${sql.param(values[0])} AND ${tables.generationSteps.name}=${sql.param(values[1])} AND EXISTS
-      (SELECT 1 FROM generation_jobs WHERE id=${sql.param(values[0])} AND status='running' AND lease_owner=${sql.param(values[3])})`).returning({ job_id: tables.generationSteps.job_id })));
+        return this.run<{job_id:string}>(statement(`WITH saved AS (
+ UPDATE generation_steps SET result=$3::jsonb WHERE job_id=$1 AND name=$2 AND EXISTS
+ (SELECT 1 FROM generation_jobs WHERE id=$1 AND status='running' AND lease_owner=$4) RETURNING *
+ ), retained AS (
+ INSERT INTO content_provenance_records(id,tenant_id,account_id,job_id,step_name,conversation_id,request_id,content,content_hash,metadata,producer_name,algorithm_name,model,configuration_status)
+ SELECT s.result#>>'{provenance,id}',a.tenant_id,j.account_id,j.id,s.name,j.conversation_id,s.request_id,s.result->>'text',s.result#>>'{provenance,content_hash}',s.result#>'{provenance,metadata}',s.result#>>'{provenance,producer_name}',s.result#>>'{provenance,algorithm_name}',s.result#>>'{provenance,model}',s.result#>>'{provenance,configuration_status}'
+ FROM saved s JOIN generation_jobs j ON j.id=s.job_id JOIN accounts a ON a.id=j.account_id
+ WHERE s.result->'provenance' IS NOT NULL ON CONFLICT(job_id,step_name) DO NOTHING
+ ) SELECT job_id FROM saved`, values));
     }
     profileWatermark(values: [
         conversationId: unknown

@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { DeferredLoading } from "@xinyuzhou/admin-ui";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import search from "@/assets/icons/search.svg";
 import plus from "@/assets/icons/plus.svg";
@@ -29,6 +31,13 @@ export function ListEmpty({ title, description, action, icon }: {
     {description && <p className="mt-2 text-sm text-muted-foreground">{description}</p>}
     {action && <div className="mt-5">{action}</div>}
   </div>;
+}
+
+export function ListLoading() {
+  return <DeferredLoading><div role="status" aria-busy="true" className="space-y-3 p-3">
+    <span className="sr-only">加载中</span>
+    {Array.from({ length: 5 }, (_, index) => <Skeleton key={index} aria-hidden="true" className="h-9 bg-muted motion-reduce:animate-none" />)}
+  </div></DeferredLoading>;
 }
 
 // The search button submits the enclosing filter form, as does Enter in the field.

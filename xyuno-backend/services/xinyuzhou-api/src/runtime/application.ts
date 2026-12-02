@@ -1,3 +1,4 @@
+import {createContentProvenance,createCompletionRetention} from './content-provenance.js';
 import { taxonomyReader, taxonomySnapshotReader } from '../infrastructure/taxonomy/http.js';
 import { AnnouncementsService } from '../business/announcements/service.js';
 import { PgAnnouncementRepository } from '../data/announcements/repository.js';
@@ -97,6 +98,7 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
     // Validate local credentials before constructing any pool or periodic owner.
     const credential = serviceCredential(credentialFile);
     const db = new Database(postgres, schema), identitySource = createIdentity(db, upstream);
+    const provenance=createContentProvenance(db),completionRetention=createCompletionRetention(db,postgres);
     // Authentication enriches the same durable account row for HTTP, jobs and WS.
     // Existing header-only internal requests deliberately keep their shape.
     const identity = {
@@ -185,6 +187,7 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
             await assertMigrations(db, { email: !!email, billing: billing.schema });
         }
         if (readiness === 'closing') return;
+        await completionRetention.recover();
         if (workerLease) {
             await workerLease.acquire();
             if (readiness === 'closing' || !workerLease.held) return;
@@ -208,6 +211,7 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
                     assets.collect(),
                     jobs.collectMedia(),
                     billing.reconcile(),
+                    completionRetention.recover(),
                     registry.procurement?.syncDue(),
                     email?.collect(),
                     sessions.collect(),
@@ -255,7 +259,12 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
         upstreamCapabilities: account => upstreamJson(account, '/gateway/v1/capabilities'),
         productCapabilities: () => product.capabilities(),
         accountCapabilities: (account, configuration) => control.forAccount(account, configuration),
-        generate: (account, body, options) => executor.generate(account, body, options),
+        generate: async (account, body, options) => {
+            const result=await executor.generate(account,body,options);
+            await completionRetention.retain(provenance.completionRecord(account,options.requestId,String((body as {model?:string}).model??''),result.text));
+            void completionRetention.recover();
+            return result;
+        },
         enqueue: (account, id, kind, body, key) => jobs.enqueue(account as RuntimeAccount, id, kind, body, key),
         task: (account, id) => jobs.get(account as RuntimeAccount, id),
         assetsEnabled: !!assetStorage, emailEnabled: !!email,

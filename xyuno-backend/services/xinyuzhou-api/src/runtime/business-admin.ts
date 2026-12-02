@@ -1,4 +1,8 @@
 import {localAuditDatabase,withLocalAuditSource} from './security-audit-local.js';
+import {ContentVerifications} from '../business/content-provenance/verifications.js';
+import {PgVerificationStore} from '../data/content-provenance/verifications.js';
+import {contentVerificationsAdmin} from '../api/content-provenance/verifications.js';
+import {contentProvenancePath} from '../api/content-provenance/admin.js';
 import {SecurityAudit} from '../business/security-audit/service.js';
 import {PgAuditStore} from '../data/security-audit/repository.js';
 import {AliyunScanReader} from '../infrastructure/security-audit/aliyun.js';
@@ -55,6 +59,7 @@ export function createBusinessAdmin(
 ) {
     const db = new Database(postgres, 'public');
     const auditDb=localAuditDatabase(process.env.SECURITY_AUDIT_LOCAL_DATABASE_URL);
+    const contentVerifications=new ContentVerifications(new PgVerificationStore(auditDb??db),(actor,body)=>forwardAdmin(peer,{actor,method:'POST',path:'/admin/v1/product/content-provenance/inspect',url:new URL('http://local/admin/v1/product/content-provenance/inspect'),body,requestId:undefined}) as Promise<Record<string,unknown>>);
     const taxonomyRepository = new PgTaxonomyRepository(db);
     const taxonomy = new TaxonomyService(taxonomyRepository);
     let taxonomyReady: Promise<void> | undefined;
@@ -127,6 +132,11 @@ export function createBusinessAdmin(
         if(typeof id==='string') await refreshAccount(id);
     };
     const route=(input:Parameters<Parameters<typeof createAdminIngress>[2]>[0])=>{
+            if(/^\/admin\/v1\/product\/content-provenance\/(?:inspect|verifications)(?:\/|$)/.test(input.path)){
+                const result=contentVerificationsAdmin(contentVerifications,input);
+                return auditDb?Promise.resolve(result).then(withLocalAuditSource):result;
+            }
+            if(contentProvenancePath.test(input.path)) return forwardAdmin(peer,input);
             if(securityAuditPath.test(input.path)){
                 if(auditDb&&input.method!=='GET')throw new BusinessError(409,'local_audit_read_only','当前为脱敏演练数据集，接入设置与供应商同步请切回真实来源后操作。');
                 const result=securityAuditAdmin(securityAudit,input);
