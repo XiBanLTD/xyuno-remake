@@ -45,7 +45,7 @@ function managementDiagnostics(service: 'auth' | 'business' | 'v0-auth' | 'v0-bu
     });
   };
 }
-export default defineConfig(({ mode, command }) => {
+export default defineConfig(({ mode, command, isPreview }) => {
   readReleaseTarget({ ...loadEnv(mode, fileURLToPath(new URL('.', import.meta.url)), 'VITE_'), ...process.env });
   const local = loadEnv(mode, fileURLToPath(new URL('.', import.meta.url)), 'BUSINESS_ADMIN_');
 const legacyApi = localOrigin(process.env.BUSINESS_ADMIN_V0_API_TARGET || local.BUSINESS_ADMIN_V0_API_TARGET);
@@ -81,6 +81,10 @@ logger.error = (message, options) => {
 return {
   customLogger: logger,
   define: {
+    'import.meta.env.VITE_LOCAL_AUDIT_FIXTURES': JSON.stringify(command === 'serve' && !isPreview && mode === 'development'
+      && existsSync(fileURLToPath(new URL('../.runtime/business-admin-local/audit-fixtures.enabled', import.meta.url)))
+      && process.env.BUSINESS_ADMIN_API_TARGET === 'http://127.0.0.1:18187'
+      && (!process.env.BUSINESS_ADMIN_AUTH_TARGET || process.env.BUSINESS_ADMIN_AUTH_TARGET === 'http://127.0.0.1:18086') ? '1' : '0'),
     'import.meta.env.VITE_LOCAL_ANALYTICS_PREVIEW': JSON.stringify(command === 'serve'
       && existsSync(fileURLToPath(new URL('../.runtime/business-admin-local/history-preview.enabled', import.meta.url)))
       && process.env.BUSINESS_ADMIN_API_TARGET === 'http://127.0.0.1:18187'

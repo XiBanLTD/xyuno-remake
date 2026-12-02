@@ -8,15 +8,17 @@ function initialDemo() {
   if (typeof window === "undefined") return false;
   const query = new URL(window.location.href).searchParams.get("audit_demo");
   if (query === "1") { sessionStorage.setItem(key, "1"); return true; }
-  if (query === "0") { sessionStorage.removeItem(key); return false; }
-  return sessionStorage.getItem(key) === "1";
+  if (query === "0") { sessionStorage.setItem(key, "0"); return false; }
+  const stored = sessionStorage.getItem(key);
+  if (stored === "1" || stored === "0") return stored === "1";
+  return import.meta.env.VITE_LOCAL_AUDIT_FIXTURES === "1";
 }
 let enabled = initialDemo();
 const listeners = new Set<() => void>();
 export const useAuditDemo = () => useSyncExternalStore(callback => { listeners.add(callback); return () => { listeners.delete(callback); }; }, () => enabled, () => false);
 export function setAuditDemo(value: boolean) {
   enabled = value;
-  if (value) sessionStorage.setItem(key, "1"); else sessionStorage.removeItem(key);
+  sessionStorage.setItem(key, value ? "1" : "0");
   const url = new URL(window.location.href); if (value) url.searchParams.set("audit_demo", "1"); else url.searchParams.delete("audit_demo");
   window.history.replaceState(window.history.state, "", url);
   for (const callback of listeners) callback();
