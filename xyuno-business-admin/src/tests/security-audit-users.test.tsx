@@ -102,7 +102,22 @@ test("四指标各有独立趋势与7日活动对比，零基数不伪造百分�
  respond=async()=>Response.json({...linked,summary_trend:[{date:'2026-11-30',record_count:null,linked_count:null,unlinked_count:null,participant_count:null,complete:false},{date:'2026-12-01',record_count:8,linked_count:6,unlinked_count:2,participant_count:1,complete:false}],summary_comparison:comparison});
  await render();for(const name of ['已同步','已关联','待关联','关联用户'])expect(host.querySelector(`[aria-label="${name}近30天趋势"]`)).not.toBeNull();
  expect(host.querySelector('[aria-label="已同步"]')?.textContent).toContain('+50.0%');expect(host.querySelector('[aria-label="已关联"]')?.textContent).toContain('新增');expect(host.querySelector('[aria-label="已关联"]')?.textContent).not.toContain('Infinity');expect(host.querySelector('[aria-label="待关联"]')?.textContent).toContain('持平');expect(host.querySelector('[aria-label="关联用户"]')?.textContent).toContain('近7日参与 —');expect(host.querySelector('details')).toBeNull();
- const info=host.querySelector('[aria-label="查看统计口径"]') as HTMLButtonElement;expect(info).not.toBeNull();await act(async()=>info.click());expect(document.body.textContent).toContain('不是30日存量环比');
+});
+
+test.each(['已同步','已关联','待关联','关联用户'])('%s 提供独立统计口径且不占正文', async name => {
+   respond = async () => Response.json(linked);
+   await render();
+   const panel = host.querySelector(`[aria-label="${name}"]`)!;
+   const info = panel.querySelector(`[aria-label="查看${name}统计口径"]`) as HTMLButtonElement;
+   expect(info).not.toBeNull();
+   expect(panel.textContent).not.toContain('近30天、');
+   await act(async () => info.click());
+   const popover = document.querySelector(`[aria-label="${name}统计口径"]`)!;
+   expect(popover).not.toBeNull();
+   expect(popover.textContent).toContain('不是30日存量环比');
+   if (name === '已关联') expect(popover.textContent).toContain('同时关联租户和账号');
+   if (name === '待关联') expect(popover.textContent).toContain('不计入用户行为');
+   if (name === '关联用户') expect(popover.textContent).toContain('不可逐日相加');
 });
 test("共享表格真实分页、可设列宽且自然高度",async()=>{
  respond=async()=>Response.json({...linked,total:41});await render();const table=host.querySelector('[aria-label="用户安全行为列表"]') as HTMLTableElement;expect(table).not.toBeNull();expect(table.closest('[data-slot="table-container"]')?.className).not.toContain('max-h');expect(table.querySelector('[role="separator"]')).not.toBeNull();await click('下一页');expect(calls.at(-1)?.searchParams.get('page')).toBe('2');expect(host.textContent).toContain('共 41');

@@ -71,7 +71,7 @@ function UserBehaviorDetail({ account, close }: { account: Row; close: () => voi
     low: { label: "低风险", color: "border-warning/25 bg-warning/10 text-warning" },
     none: { label: "无风险", color: "border-success/25 bg-success/10 text-success" },
   };
-  const scene = (code: unknown) => ["query_security_check", "query_security_check_pro"].includes(str(code)) ? "用户输入" : ["response_security_check", "response_security_check_pro"].includes(str(code)) ? "模型输出" : code === "demo_card_scan" ? "卡片内容" : "场景未分类";
+  const scene = (code: unknown) => ["query_security_check", "query_security_check_pro"].includes(str(code)) ? "用户输入" : ["response_security_check", "response_security_check_pro"].includes(str(code)) ? "模型输出" : code === "card_security_check" ? "卡片内容" : "场景未分类";
 
   return <RightDrawer title="用户安全行为" description={str(account.account_id)} onClose={close}>
     <div className="grid gap-5"><State read={read} />{read.data && <>
@@ -109,7 +109,12 @@ export function AuditUsersPage() {
   const hasLinked = Number(summary.linked_count) > 0;
   const items = rows(data?.items);
   const showUnlinked = object(data?.visibility).unlinked === true;
-  const metrics = [{label:'已同步',field:'record_count'},{label:'已关联',field:'linked_count'},...(showUnlinked?[{label:'待关联',field:'unlinked_count'}]:[]),{label:'关联用户',field:'participant_count'}];
+  const metrics = [
+    { label: '已同步', field: 'record_count', scope: '近30天、本地已同步且在当前可见范围内的检测记录数，包含已关联与待关联记录。' },
+    { label: '已关联', field: 'linked_count', scope: '近30天、已同时关联租户和账号的检测记录数；不按用户去重。' },
+    ...(showUnlinked ? [{ label: '待关联', field: 'unlinked_count', scope: '近30天、尚未同时关联租户和账号的检测记录数；这些记录不计入用户行为。' }] : []),
+    { label: '关联用户', field: 'participant_count', scope: '近30天有已关联检测记录的去重用户数，按租户与账号组合去重；不代表全站登录活跃用户。' },
+  ];
   const summaryTrend=rows(data?.summary_trend),comparison=object(data?.summary_comparison);
   const columns:DataColumn<Row>[]=[
    {id:'account',header:'账号 / 租户',cell:item=><div className="break-all"><span className="block font-medium">{str(item.account_id)}</span><span className="text-xs text-muted-foreground">{str(item.tenant_id)}</span></div>},
@@ -129,7 +134,7 @@ export function AuditUsersPage() {
   return <>
 
     <State read={read} />
-    <div className={`grid gap-3 sm:grid-cols-2 ${showUnlinked ? "xl:grid-cols-4" : "xl:grid-cols-3"}`}>{metrics.map((metric,index)=><ListPanel key={metric.field} label={metric.label}><div className="flex h-6 items-center gap-2"><h2 className="text-xs text-muted-foreground">{metric.label}</h2>{index===0&&<AuditScopeInfo><p>主指标为近30天本地已同步数量；折线为每日数量。增减比较截至昨日的7个完整北京自然日与前7日，用户数按各期去重；不是30日存量环比。覆盖不完整时对比显示—，零基数增加显示新增、均为零显示持平。</p><p>只按可靠关联审计记录统计行为，不代表全站登录活跃；不推断人口属性或性格，风险不代表违规结论。</p></AuditScopeInfo>}</div><div className="flex min-w-0 items-center gap-3"><p className="shrink-0 text-3xl font-semibold tracking-tight tabular-nums">{count(summary[metric.field])}</p><div className="min-w-0 flex-1"><MetricMiniTrend items={summaryTrend} field={metric.field} label={metric.label} color={seriesColor(index)} /></div></div><MetricChange value={object(comparison[metric.field])} users={metric.field==='participant_count'} /></ListPanel>)}</div>
+    <div className={`grid gap-3 sm:grid-cols-2 ${showUnlinked ? "xl:grid-cols-4" : "xl:grid-cols-3"}`}>{metrics.map((metric,index)=><ListPanel key={metric.field} label={metric.label}><div className="flex h-6 items-center gap-2"><h2 className="text-xs text-muted-foreground">{metric.label}</h2><AuditScopeInfo label={metric.label+"统计口径"}><p>{metric.scope}</p><p>{metric.field === "participant_count" ? "折线为每日去重用户数，不可逐日相加。近7日参与按各期独立去重。" : "折线为每日记录数，近7日新增为该期检测记录数。"}增减比较截至昨日的7个完整北京自然日与前7日，不是30日存量环比。</p><p>覆盖不完整显示—；零基数增加显示新增，均为零显示持平。</p></AuditScopeInfo></div><div className="flex min-w-0 items-center gap-3"><p className="shrink-0 text-3xl font-semibold tracking-tight tabular-nums">{count(summary[metric.field])}</p><div className="min-w-0 flex-1"><MetricMiniTrend items={summaryTrend} field={metric.field} label={metric.label} color={seriesColor(index)} /></div></div><MetricChange value={object(comparison[metric.field])} users={metric.field==='participant_count'} /></ListPanel>)}</div>
     <div className="grid min-w-0 items-stretch gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]"><ListPanel label="已关联行为趋势"><SafetyTrend trend={rows(data?.trend)} available={hasLinked} ready={!!data} renderHeader={legend => <div className="mb-3 grid gap-3"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-sm font-semibold">已关联行为趋势</h2>{legend}</div><p className="text-right text-xs text-muted-foreground">{count(summary.linked_count)} 次检测 · {count(summary.linked_risk_count)} 次风险</p></div>} /></ListPanel>
       <ListPanel label="审核场景分布"><div className="flex items-center justify-between gap-3"><h2 className="text-sm font-semibold">审核场景</h2><span className="text-xs text-muted-foreground">仅已关联</span></div><BehaviorDistribution stages={rows(data?.stages)} available={hasLinked} /><dl className="grid grid-cols-3 gap-3 border-t pt-4 text-xs">{[["已关联检测", count(summary.linked_count)], ["检出风险", count(summary.linked_risk_count)], ["风险检出率", rate(summary.risk_rate)]].map(([label, value]) => <div key={label} className="grid gap-2"><dt className="text-muted-foreground">{label}</dt><dd className="text-base font-semibold tabular-nums">{value}</dd></div>)}</dl></ListPanel>
     </div>

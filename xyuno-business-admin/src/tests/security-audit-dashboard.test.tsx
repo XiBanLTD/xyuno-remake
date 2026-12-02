@@ -9,6 +9,8 @@ vi.mock("@tanstack/react-router", () => ({ Link: ({ children }: { children: Reac
 vi.mock("recharts", () => ({
   ResponsiveContainer: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   AreaChart: ({ data, children }: { data: unknown[]; children: React.ReactNode }) => <svg data-testid="sparkline" data-points={JSON.stringify(data)}>{children}</svg>,
+  BarChart: ({ data, children }: { data: unknown[]; children: React.ReactNode }) => <svg data-testid="sync-trend" data-points={JSON.stringify(data)}>{children}</svg>,
+  Bar: () => null,
   Area: ({ connectNulls, dataKey }: { connectNulls: boolean; dataKey: string }) => <g data-series={dataKey} data-connect-nulls={String(connectNulls)} />,
   CartesianGrid: () => null, XAxis: () => null, YAxis: () => null, Tooltip: () => null,
 }));
@@ -129,7 +131,22 @@ test.each([
   [{ status: "idle", enabled: true }, { scheduler_enabled: false }, "等待调度"],
   [{ status: "idle", enabled: true }, { credential_configured: false }, "待接入"],
   [{ status: "idle", enabled: true }, { scheduler_enabled: true }, "等待同步"],
+  [{ status: "idle", enabled: true, last_success_at: "2026-12-01T00:00:00Z" }, { scheduler_enabled: true }, "同步正常"],
+  [{ status: "idle", enabled: true, last_success_at: "2026-12-01T00:00:00Z", window_start: "2026-12-01T00:00:00Z" }, { scheduler_enabled: true }, "历史追赶中"],
+  [{ status: "idle", enabled: true, last_success_at: "2026-12-01T00:00:00Z", last_error: "scan_sync_failed" }, { scheduler_enabled: true }, "同步失败"],
 ])("同步状态由调度和凭据事实产生标签", (state, health, expected) => {
   const host = render({ ...fixture, state, health });
   expect(host.querySelector('[aria-label="日志同步状态"] [data-slot="badge"]')?.textContent).toBe(expected);
+});
+
+
+test("总览同步卡复用每小时归集趋势，缺少真实趋势时显示空态", () => {
+  const empty = render();
+  expect(empty.querySelector('[aria-label="日志同步状态"]')?.textContent).toContain("暂无同步量趋势数据");
+  const sync_trend = [{ bucket_start: "2026-12-02T00:00:00Z", synced_count: 12 }];
+  const host = render({ ...fixture, sync_trend });
+  const panel = host.querySelector('[aria-label="日志同步状态"]')!;
+  expect(JSON.parse(panel.querySelector('[data-testid="sync-trend"]')!.getAttribute("data-points")!)).toEqual([{ timestamp: Date.parse(sync_trend[0].bucket_start), synced_count: 12 }]);
+  expect(panel.textContent).toContain("管理接入与同步");
+  expect(panel.textContent).not.toContain("暂无同步量趋势数据");
 });

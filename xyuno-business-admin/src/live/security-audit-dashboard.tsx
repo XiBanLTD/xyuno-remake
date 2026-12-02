@@ -7,6 +7,7 @@ import { Badge as StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { object, rows, str, type Row } from "./infra/api";
 import { chartAxis, chartGrid, chartTooltipStyle, seriesColor } from "./shared/charts/chart-style";
+import { SecurityAuditSyncHealth } from "./security-audit-sync-health";
 import { AuditScopeInfo } from "./security-audit-info";
 import shield from "@/assets/icons/audit-shield.svg?raw";
 import "./security-audit-dashboard.css";
@@ -51,11 +52,13 @@ function syncStatus(data?: Row) {
   const state = object(data?.state), health = object(data?.health);
   if (!data) return { label: "状态待读取", tone: "muted" };
   if (state.status === "running") return { label: "同步中", tone: "active" };
-  if (state.status === "failed") return { label: "同步失败", tone: "failed" };
+  if (state.status === "failed" || state.last_error) return { label: "同步失败", tone: "failed" };
   if (health.credential_configured === false) return { label: "待接入", tone: "muted" };
   if (state.enabled == null) return { label: "状态待读取", tone: "muted" };
   if (state.enabled === false) return { label: "同步暂停", tone: "muted" };
   if (health.scheduler_enabled === false) return { label: "等待调度", tone: "waiting" };
+  if (health.status === "catching_up" || state.window_start) return { label: "历史追赶中", tone: "waiting" };
+  if (state.last_success_at) return { label: "同步正常", tone: "active" };
   return { label: "等待同步", tone: "waiting" };
 }
 function SyncBadge({ data }: { data?: Row }) {
@@ -159,6 +162,6 @@ export function AuditOverview({ data, dimension = "all", onDimensionChange = () 
   return <div className="audit-overview" data-motion={motion ? "on" : "off"} aria-busy={loading}>
     <div className="audit-overview-main"><AuditFlow data={data} dimension={dimension} onDimensionChange={onDimensionChange} scenario={scenario} onScenarioChange={onScenarioChange} motion={motion} toggleMotion={() => setMotionEnabled(value => !value)} reduced={reduced} /><AuditDashboardCard key={dimension + ":" + scenario} data={data} dimension={dimension} onDimensionChange={onDimensionChange} scenario={scenario} motion={motion} /></div>
     <div className="audit-overview-bottom"><AuditCapacity data={data} motion={motion} />
-      <ListPanel label="日志同步状态"><div className="audit-section-title"><h2>日志同步状态</h2><SyncBadge data={data} /></div><dl className="audit-sync-facts"><div><dt>最近成功同步</dt><dd>{at(state.last_success_at)}</dd></div><div><dt>历史同步至</dt><dd>{at(state.watermark)}</dd></div></dl><div className="audit-sync-footer"><RouteButton module="audit-settings">管理接入与同步</RouteButton></div></ListPanel></div>
+      <ListPanel label="日志同步状态"><div className="audit-section-title"><h2>日志同步状态</h2><div className="flex flex-wrap items-center gap-2"><SyncBadge data={data} /><RouteButton module="audit-settings">管理接入与同步</RouteButton></div></div><dl className="audit-sync-facts"><div><dt>最近成功同步</dt><dd>{at(state.last_success_at)}</dd></div><div><dt>历史同步至</dt><dd>{at(state.watermark)}</dd></div></dl><SecurityAuditSyncHealth items={rows(data?.sync_trend)} /></ListPanel></div>
   </div>;
 }

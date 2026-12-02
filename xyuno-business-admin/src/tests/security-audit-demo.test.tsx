@@ -34,19 +34,21 @@ test("同一fixture驱动总览、用户、场景和真正独立的模拟卡片�
 });
 test("演示用户页面丰富并可看详情，所有审计读取不发真实fetch", async () => {
   await render(<UserSafetyPage />);
-  expect(host.textContent).not.toContain("演示数据"); expect(host.textContent).toContain("演示用户01");
+  expect(host.textContent).not.toContain("演示数据"); expect(host.textContent).toContain("周末慢跑");
   expect(host.querySelectorAll("tbody tr")).toHaveLength(10);
   await act(async () => [...host.querySelectorAll("button")].find(button => button.textContent === "查看画像")!.click());
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain("最近记录");
   expect(fetch).not.toHaveBeenCalled();
 });
 test("模拟卡片可看独立样例，设置完整展示只读任务且不读取真实配置", async () => {
-  await render(<CardAuditsPage />); expect(host.textContent).toContain("演示卡片"); expect(host.textContent).toContain("卡片内容审核");
+  await render(<CardAuditsPage />); expect(host.textContent).toContain("周末出行清单"); expect(host.textContent).toContain("卡片内容审核");
   await render(<AuditSettingsPage />);
   expect(host.textContent).not.toContain("演示数据"); expect(host.textContent).not.toContain("演示连接");
   for (const name of ["连接概况", "同步调度", "运行健康", "同步任务", "审计能力"]) expect(host.querySelector(`[aria-label="${name}"]`)).not.toBeNull();
   for (const text of ["验证连接", "编辑同步设置", "同步一批历史结果"]) expect([...host.querySelectorAll("button")].find(button => button.textContent === text)?.disabled).toBe(true);
-  expect(host.textContent).not.toContain("已配置");
+  expect(host.querySelector('[aria-label="审计能力"]')?.textContent).toContain("检测记录");
+  expect(host.textContent).not.toContain("高级说明");
+  expect(host.textContent).toContain("已配置"); expect(host.textContent).toContain("等待下次调度"); expect(host.textContent).toContain("已追平");
   expect(fetch).not.toHaveBeenCalled();
 });
 test("切回真实重新读取并清掉演示列表和详情，真实错误不回落fixture", async () => {
@@ -55,11 +57,11 @@ test("切回真实重新读取并清掉演示列表和详情，真实错误不�
   await act(async () => setAuditDemo(false));
   expect(fetch).toHaveBeenCalled();
   expect((fetch as ReturnType<typeof vi.fn>).mock.calls.every(([url]) => !new URL(String(url), "http://localhost").pathname.includes("/users/"))).toBe(true);
-  expect(host.textContent).not.toContain("演示用户01"); expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(host.textContent).not.toContain("周末慢跑"); expect(document.querySelector('[role="dialog"]')).toBeNull();
   expect(host.querySelector('[aria-label="已同步"] p')?.textContent).toBe("4");
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: { code: "unavailable", message: "真实读取失败" } }, { status: 503 })));
   await act(async () => setAuditDemo(true)); await act(async () => setAuditDemo(false));
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain("真实读取失败"); expect(host.textContent).not.toContain("演示用户");
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain("真实读取失败"); expect(host.textContent).not.toContain("周末慢跑");
 });
 
 test("退出演示记录详情不会向真实API发送模拟检测ID", async () => {
@@ -103,4 +105,38 @@ test("卡片深链使用fixture详情，切换来源不向真实接口发送样�
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   expect(detailRoute.patch).toHaveBeenCalledWith({ record_id: undefined });
   expect(vi.mocked(fetch).mock.calls.some(call => String(call[0]).includes(String(card.id)))).toBe(false);
+});
+
+
+test("同步概况、设置及任务使用一致的过去时间，内容与导出无占位文案", () => {
+  const dashboard = auditDemoRead("/dashboard"), settings = auditDemoRead("/settings");
+  expect(dashboard.state).toEqual(settings.state);
+  expect(dashboard.health).toEqual(settings.health);
+  expect(dashboard.sync_trend).toBe(settings.sync_trend);
+  const state = dashboard.state as Record<string, unknown>;
+  const health = dashboard.health as Record<string, unknown>;
+  expect(state.enabled).toBe(true);
+  expect(health.credential_configured).toBe(true);
+  expect(health.scheduler_enabled).toBe(true);
+  const watermark = Date.parse(String(state.watermark)), lastSuccess = Date.parse(String(state.last_success_at));
+  expect(Math.max(...auditDemoRecords.map(record => Date.parse(record.request_time)))).toBeLessThanOrEqual(watermark);
+  expect(Math.max(...auditDemoRecords.map(record => Date.parse(String(record.synced_at))))).toBeLessThanOrEqual(watermark);
+  expect(watermark).toBeLessThan(lastSuccess);
+  expect(lastSuccess).toBeLessThanOrEqual(Date.now());
+  expect(Date.now() - lastSuccess).toBeLessThan(5 * 60000);
+  const tasks = settings.tasks as Record<string, unknown>[];
+  expect(tasks[0].position).toBe(state.watermark);
+  expect(tasks[0].last_success).toBe(state.last_success_at);
+  expect(state.window_start).toBeNull();
+  const syncTrend = settings.sync_trend as { bucket_start: string; synced_count: number }[];
+  expect(syncTrend).toHaveLength(24);
+  for (const point of syncTrend) {
+    const begin = Date.parse(point.bucket_start);
+    expect(begin + 3600000).toBeLessThanOrEqual(watermark);
+    expect(point.synced_count).toBe(auditDemoRecords.filter(record => Date.parse(String(record.synced_at)) >= begin && Date.parse(String(record.synced_at)) < begin + 3600000).length);
+  }
+  for (const item of [auditDemoRecords, auditDemoRead("/records/export"), auditDemoRead("/users/export")]) {
+    expect(JSON.stringify(item)).not.toMatch(/演示|虚构|样例|示例|demo_card_scan|demo_unknown/);
+  }
+  expect(auditDemoRead("/records/export").filename).toBe("安全审计记录.csv");
 });
