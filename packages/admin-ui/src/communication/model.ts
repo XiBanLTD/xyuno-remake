@@ -1,3 +1,4 @@
+import { useRevalidatingRead } from "../revalidating-read";
 import { useEffect, useState } from "react";
 import type { AdminClient } from "./client";
 
@@ -173,11 +174,16 @@ export function time(value: string | null | undefined) {
 }
 
 type ReadClient = Pick<AdminClient, "request">;
+const readIdentities = new WeakMap<ReadClient, number>();
+let nextReadIdentity = 0;
 export function useRead<T>(
   client: ReadClient,
   path: string | null,
   tick: number,
+  reuse = false,
 ): { data?: T; error?: string; busy: boolean } {
+  if (!readIdentities.has(client)) readIdentities.set(client, ++nextReadIdentity);
+  const snapshot = useRevalidatingRead<T>(reuse && path ? JSON.stringify(['communication-list', readIdentities.get(client), path]) : '', signal => client.request<T>(path!, undefined, signal), [tick]);
   const [state, set] = useState<{
     path: string | null;
     client?: ReadClient;
@@ -186,7 +192,7 @@ export function useRead<T>(
     error?: string;
   }>({ path: null, tick: -1 });
   useEffect(() => {
-    if (!path) return;
+    if (!path || reuse) return;
     const ctl = new AbortController();
     client
       .request<T>(path, undefined, ctl.signal)
@@ -197,8 +203,9 @@ export function useRead<T>(
         if (!ctl.signal.aborted) set(previous => ({ client, path, tick, error: e.message, data: previous.client === client && previous.path === path && ![401,403].includes((e as {status?:number}).status ?? 0) ? previous.data : undefined }));
       });
     return () => ctl.abort();
-  }, [client, path, tick]);
+  }, [client, path, tick, reuse]);
   const current = state.client === client && state.path === path;
+  if (reuse) return { data: snapshot.data, error: snapshot.error?.message, busy: snapshot.loading };
   return { ...(current ? state : {}), busy: !!path && (!current || state.tick !== tick) };
 }
 

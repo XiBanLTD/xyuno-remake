@@ -15,13 +15,15 @@ export function useOperationList({ token, module, listPath, legacy, version, num
 }) {
   const navigate = useNavigate();
   const snapshotKey = JSON.stringify([getActiveTarget().id, getTargetEpoch(), token, module, listPath]);
-  const [data, setData] = useState<Row>({});
-  const [items, setItems] = useState<Row[]>([]);
+  const [data, setData] = useState<Row>(() => snapshots.get(snapshotKey)?.data ?? {});
+  const [items, setItems] = useState<Row[]>(() => snapshots.get(snapshotKey)?.records ?? []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const epoch = useRef(0);
+  const [dataKey, setDataKey] = useState(snapshotKey);
   useEffect(() => {
     const snapshot = snapshots.get(snapshotKey);
+    setDataKey(snapshotKey);
     setData(snapshot?.data ?? {});
     setItems(snapshot?.records ?? []);
   }, [token, listPath, snapshotKey]);
@@ -59,5 +61,6 @@ export function useOperationList({ token, module, listPath, legacy, version, num
       epoch.current++;
     };
   }, [token, listPath, module, version, snapshotKey]);
-  return { data, setData, items, setItems, busy, setBusy, error, setError, epoch };
+  const displayed = dataKey === snapshotKey ? { data, records: items } : snapshots.get(snapshotKey);
+  return { data: displayed?.data ?? {}, setData, items: displayed?.records ?? [], setItems, busy, setBusy, error, setError, epoch };
 }

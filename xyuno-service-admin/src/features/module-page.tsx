@@ -1,3 +1,4 @@
+import { useClientList } from "@/api/list-read";
 import { useTableColumns } from "@/lib/table-columns";
 import { SelectControl } from '@xinyuzhou/admin-ui'
 import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
@@ -42,7 +43,7 @@ const controlOptions: Record<string, string[]> = {
 }
 const selectClass='h-8 rounded-md border bg-background px-3 text-sm shadow-xs'
 export function ModulePage({module:m}:{module:Module}){
- const {platform,control,preview,bootstrap}=useSession();const [data,setData]=useState<RecordValue|null>(null);const [error,setError]=useState<ApiError|null>(null);const [loading,setLoading]=useState(false);const [refresh,setRefresh]=useState(0);const [q,setQ]=useState(()=>new URLSearchParams(location.search).get('q')||'');const [facets,setFacets]=useState<Record<string,string[]>>({});const [page,setPage]=useState(0);const [sort,setSort]=useState<TableSort>(null);const [detail,setDetail]=useState<RecordValue|null>(null);const [action,setAction]=useState<{action:string;row?:RecordValue}|null>(null);const [store,setStore]=useState('platform');const [table,setTable]=useState('');const [tables,setTables]=useState<RecordValue[]>([]);const [readAt,setReadAt]=useState('')
+ const {platform,control,preview,bootstrap}=useSession();const [liveData,setData]=useState<RecordValue|null>(null);const [liveError,setError]=useState<ApiError|null>(null);const [liveLoading,setLoading]=useState(false);const [refresh,setRefresh]=useState(0);const [q,setQ]=useState(()=>new URLSearchParams(location.search).get('q')||'');const [facets,setFacets]=useState<Record<string,string[]>>({});const [page,setPage]=useState(0);const [sort,setSort]=useState<TableSort>(null);const [detail,setDetail]=useState<RecordValue|null>(null);const [action,setAction]=useState<{action:string;row?:RecordValue}|null>(null);const [store,setStore]=useState('platform');const [table,setTable]=useState('');const [tables,setTables]=useState<RecordValue[]>([]);const [readAt,setReadAt]=useState('')
  const [detailOpen,setDetailOpen]=useState(false)
  const [jobId,setJobId]=useState('');const [submittedJob,setSubmittedJob]=useState('')
  const [activity,setActivity]=useState<{kind:string;id:string}|null>(null)
@@ -63,18 +64,7 @@ export function ModulePage({module:m}:{module:Module}){
  const remoteStatuses = controlLog ? (facets.task_status ?? facets.status)?.join(',') || '' : ''
  const remoteKinds = controlLog ? facets.kind?.join(',') || '' : ''
  const remoteSize = serverPaged ? pageSize : 0
- useEffect(() => { setTables([]) }, [client,preview,store])
- useEffect(() => {
-   setData(null)
-   setReadAt('')
- }, [client,preview,m.id,m.path,costDay,store,table,submittedJob,dbField,dbValue,serverFilter,database,controlLog,offset,remoteSize,remoteSort,remoteStatuses,remoteKinds])
- useEffect(() => {
-   setError(null)
-   if (preview || !client || m.id === 'guide' || (m.id === 'sync' && !submittedJob)) {
-     setLoading(false)
-     return
-   }
-   const params = new URLSearchParams()
+ const params = new URLSearchParams()
    if (m.id === 'supplier-costs') params.set('day', costDay)
    if (m.id === 'sync') params.set('job_id', submittedJob)
    if (database) {
@@ -92,13 +82,35 @@ export function ModulePage({module:m}:{module:Module}){
      params.set('limit', String(remoteSize))
    }
    if (remoteSort) params.set('sort',remoteSort)
+ const path = m.path + (params.size ? '?' + params : '')
+ const reuse = !controlLog && m.id !== 'sync'
+ const listRead = useClientList(client,path,refresh,reuse && !preview && m.id !== 'guide')
+ const data = reuse ? listRead.data ?? null : liveData
+ const error = reuse ? listRead.error as ApiError | undefined : liveError
+ const loading = reuse ? listRead.loading : liveLoading
+ useEffect(() => { setTables([]) }, [client,preview,store])
+ useEffect(() => {
+   setData(null)
+   setReadAt('')
+ }, [client,preview,m.id,m.path,costDay,store,table,submittedJob,dbField,dbValue,serverFilter,database,controlLog,offset,remoteSize,remoteSort,remoteStatuses,remoteKinds])
+ useEffect(() => {
+   if (!listRead.data) return
+   setReadAt(new Date().toLocaleTimeString('zh-CN'))
+   if (Array.isArray(listRead.data.tables)) setTables(listRead.data.tables as RecordValue[])
+ }, [listRead.data])
+ useEffect(() => {
+   if (listRead.error && [401,403].includes((listRead.error as ApiError).status)) setTables([])
+ }, [listRead.error])
+ useEffect(() => {
+   setError(null)
+   if (reuse || preview || !client || m.id === 'guide' || (m.id === 'sync' && !submittedJob)) {
+     setLoading(false)
+     return
+   }
    const abort = new AbortController()
    setLoading(true)
-   const path = m.path + (params.size ? '?' + params : '')
-   // Polling task state must always come from its live read.
-   const reuse = !controlLog && m.id !== 'sync'
-   if (reuse) setData(previous => previous ?? client.listSnapshot(path) ?? null)
-   ;(reuse ? client.readList(path, abort.signal) : client.request(path, undefined, abort.signal))
+   // Task and synchronization state always comes from a fresh live read.
+   client.request(path, undefined, abort.signal)
      .then(result => {
        if (abort.signal.aborted) return
        setData(result); setReadAt(new Date().toLocaleTimeString('zh-CN'))

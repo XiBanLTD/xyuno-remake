@@ -130,7 +130,7 @@ function CreditWallet({row, storageKey}: {row: Row; storageKey: string}) {
   const [pageSize, setPageSize] = useState(10);
   const params = new URLSearchParams({account_id:str(row.id),limit:String(pageSize)});
   if (cursors.length) params.set("cursor",cursors[cursors.length-1]);
-  const { data, error, code, loading, refresh } = useResourceRead("product/billing?" + params);
+  const { data, error, code, loading, refresh } = useResourceRead("product/billing?" + params, true);
   const wallet = object(data?.wallet), ledger = object(data?.ledger);
   const entries = rows(ledger.items);
   return <section aria-label="沙箱积分钱包" className="grid gap-3 rounded-lg border p-3 text-sm">

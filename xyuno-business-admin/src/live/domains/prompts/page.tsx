@@ -1,3 +1,4 @@
+import { useListRead } from '../../infra/list-read';
 import { PromptVersionDiff } from './version-diff';
 import { useTableColumns } from "@/lib/table-columns";
 import { useEffect, useMemo, useState } from 'react';
@@ -53,19 +54,13 @@ export function PromptsPage() {
   const [query, setQuery] = useState(''), [ownership, setOwnership] = useState('all'), [status, setStatus] = useState('active');
   const [selectedTags,setSelectedTags]=useState<string[]>([]);
   const paging = useNumberedPaging(JSON.stringify([query, ownership, status, selectedTags]), 20);
-  const [results, setResults] = useState<Results | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false), [reload, setReload] = useState(0);
+  const [reload, setReload] = useState(0);
   const [selected, setSelected] = useState<string | null>(null), [create, setCreate] = useState(false);
   const [editSelected,setEditSelected]=useState(false),[rowAction,setRowAction]=useState<{prompt:Prompt;kind:'export'|'access'|'archive'}|null>(null);
   function openWorkspace(id:string,edit=false){setEditSelected(edit);setSelected(id);}
-  useEffect(() => { setResults(null); }, [enabled, platform, query, ownership, status, selectedTags, paging.page, paging.pageSize]);
-  useEffect(() => {
-    if (!enabled || !platform) return;
-    const ctl = new AbortController(); setBusy(true); setError('');
-    const params = new URLSearchParams({ q: query, ownership, status, page: String(paging.page), page_size: String(paging.pageSize) });
-    if(selectedTags.length) params.set('tags',JSON.stringify(selectedTags));
-    void platform.request<Results>('/prompts?' + params, undefined, ctl.signal).then(r => { if (!ctl.signal.aborted) setResults(r); }).catch((e: Error) => { if (!ctl.signal.aborted) setError(e.message); }).finally(() => { if (!ctl.signal.aborted) setBusy(false); });
-    return () => ctl.abort();
-  }, [enabled, platform, query, ownership, status, selectedTags, paging.page, paging.pageSize, reload]);
+  const params = new URLSearchParams({ q: query, ownership, status, page: String(paging.page), page_size: String(paging.pageSize) });
+  if (selectedTags.length) params.set('tags', JSON.stringify(selectedTags));
+  const { data: results, error, loading: busy } = useListRead<Results>(token, 'product/prompts?' + params, reload, enabled);
   const activeWorkspace = enabled && selected && platform ? <PromptWorkspace key={selected} id={selected} client={platform} root={profile.role === 'superadmin'} startEditing={editSelected} close={() => { setSelected(null); setReload(v => v + 1); }} /> : null;
   const columns: DataColumn<Prompt>[] = [
     { id: 'name', header: '方案名称', cell: p => <button className="text-start font-medium text-primary underline-offset-4 hover:underline" onClick={() => openWorkspace(p.id)}>{p.name}</button> },

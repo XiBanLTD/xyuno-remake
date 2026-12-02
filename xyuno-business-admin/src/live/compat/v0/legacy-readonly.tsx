@@ -1,3 +1,4 @@
+import { useListRead } from '../../infra/list-read';
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { WorkloadPage } from "../../domains/workload/page";
 import { sharedLegacyOperationModules } from "./shared-operations";
@@ -67,9 +68,6 @@ function LegacyReadonlyPage({ module, title: pageTitle }: { module: string; titl
   const [cursors, setCursors] = useState([""]);
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(10);
-  const [data, setData] = useState<Row>();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const realtime = useTicketEvents(module === "tickets", () => setRefresh(value => value + 1));
   const [selected, setSelected] = useState<Row>();
@@ -82,17 +80,9 @@ function LegacyReadonlyPage({ module, title: pageTitle }: { module: string; titl
   const awaitingQuery = module === "billing" && !query.account_id;
   const cursor = cursors[page];
   const isList = legacyListModules.has(module);
-  useEffect(() => {
-    if (unsupported || awaitingQuery) return;
-    let disposed = false;
-    setBusy(true); setError("");
-    void adminRequest(token, legacyResourcePath(module, { ...query, limit: String(pageSize) }, cursor)).then(result => {
-      if (isList) legacyPage(result);
-      if (!disposed) setData(result);
-    }).catch(failure => { if (!disposed) setError(failure instanceof Error ? failure.message : "读取失败。"); })
-      .finally(() => { if (!disposed) setBusy(false); });
-    return () => { disposed = true; };
-  }, [token, target.id, module, query, cursor, pageSize, refresh, isList, unsupported, awaitingQuery]);
+  const listPath = legacyResourcePath(module, { ...query, limit: String(pageSize) }, cursor);
+  const { data, loading: busy, error } = useListRead(token, listPath, refresh, !unsupported && !awaitingQuery,
+    async () => { const result = await adminRequest(token, listPath); if (isList) legacyPage(result); return result; });
   useEffect(() => {
     if (!selected) return;
     if (!legacyDetailModules.has(module)) { setDetail(selected); return; }
@@ -105,7 +95,7 @@ function LegacyReadonlyPage({ module, title: pageTitle }: { module: string; titl
   }, [token, target.id, selected, module, query, before]);
   const listed = data && isList ? legacyPage(data) : undefined;
   function apply(event: FormEvent) {
-    event.preventDefault(); setData(undefined); setQuery({ ...draft }); setPage(0); setCursors([""]); setSelected(undefined); setDetail(undefined);
+    event.preventDefault(); setQuery({ ...draft }); setPage(0); setCursors([""]); setSelected(undefined); setDetail(undefined);
   }
   function open(row: Row) { setBefore(""); setDetail(undefined); setDetailError(""); setSelected(row); }
   function cell(row: Row, key: string) {
@@ -147,10 +137,10 @@ function LegacyReadonlyPage({ module, title: pageTitle }: { module: string; titl
       filters={!unsupported && <ListToolbar embedded refresh={() => setRefresh(value => value + 1)} loading={busy || awaitingQuery}>{filters}</ListToolbar>}
       pagination={listed && <ListPagination page={page + 1} pageSize={pageSize} total={listed.total} count={listed.items.length}
         loading={busy} hasPrevious={page > 0} hasNext={!!listed.nextCursor} lastVisitedPage={cursors.length}
-        onPageChange={target => { setPage(target - 1); setData(undefined); }}
-        onPageSizeChange={size => { setPageSize(size); setPage(0); setCursors([""]); setData(undefined); }}
-        onPrevious={() => { setPage(value => value - 1); setData(undefined); }}
-        onNext={() => { setCursors(previous => [...previous.slice(0, page + 1), listed.nextCursor]); setPage(value => value + 1); setData(undefined); }} />}>
+        onPageChange={target => { setPage(target - 1); }}
+        onPageSizeChange={size => { setPageSize(size); setPage(0); setCursors([""]); }}
+        onPrevious={() => { setPage(value => value - 1); }}
+        onNext={() => { setCursors(previous => [...previous.slice(0, page + 1), listed.nextCursor]); setPage(value => value + 1); }} />}>
       <p role="note" className="rounded-md border bg-muted/30 p-3 text-sm">{!["accounts", "reviews", "tickets"].includes(module) && "旧环境只读接入。"}{module === "withdrawals" && "沙箱记录，不代表真实付款。"}金额与统计沿用旧服务口径。</p>
       {unsupported && <p className="text-sm text-muted-foreground">旧版兑换码仅提供生成和下载，没有只读历史接口。本批不支持生成操作。</p>}
       {module === "tickets" && <TicketRealtimeStatus status={realtime} />}
@@ -163,13 +153,13 @@ function LegacyReadonlyPage({ module, title: pageTitle }: { module: string; titl
       {module === "billing" && data && <div className="grid gap-4">{[["ledger", "流水", "ledger_cursor"], ["executions", "调用记录", "execution_cursor"]].map(([field, label, cursorKey]) =>
         <LegacyBillingPagination key={`${query.account_id}:${pageSize}:${field}`} label={label} data={object(data[field])} cursor={query[cursorKey] || ""} pageSize={pageSize} loading={busy}
           onCursor={cursor => setQuery({ ...query, [cursorKey]: cursor })}
-          onSize={size => { setPageSize(size); setQuery({ ...query, ledger_cursor: "", execution_cursor: "" }); setData(undefined); }} />)}</div>}
+          onSize={size => { setPageSize(size); setQuery({ ...query, ledger_cursor: "", execution_cursor: "" }); }} />)}</div>}
       {module === "dashboard" && data && query.view === "push" && <ListPagination page={Number(data.push_page || 1)}
         pageSize={Number(data.push_page_size || 20)} total={typeof data.push_total === "number" ? data.push_total : undefined}
         loading={busy} hasPrevious={Number(data.push_page || 1) > 1} hasNext={data.push_has_more === true}
-        summary="每页固定 20 条" onPageChange={page => { setQuery({ ...query, push_page: String(page) }); setData(undefined); }}
-        onPrevious={() => { setQuery({ ...query, push_page: String(Number(data.push_page) - 1) }); setData(undefined); }}
-        onNext={() => { setQuery({ ...query, push_page: String(Number(data.push_page) + 1) }); setData(undefined); }} />}
+        summary="每页固定 20 条" onPageChange={page => { setQuery({ ...query, push_page: String(page) }); }}
+        onPrevious={() => { setQuery({ ...query, push_page: String(Number(data.push_page) - 1) }); }}
+        onNext={() => { setQuery({ ...query, push_page: String(Number(data.push_page) + 1) }); }} />}
     </ListPage>
     {selected && <RightDrawer title={module === "tickets" ? "客服会话" : `${pageTitle}详情`} dirty={conversationState.dirty} busy={conversationState.busy} description="旧环境记录" onClose={() => { setSelected(undefined); setDetail(undefined); setBefore(""); setConversationState({ dirty: false, busy: false }); if (module === "tickets") setRefresh(value => value + 1); }}>
       {detailBusy && <DeferredLoading><p role="status">正在读取详情…</p></DeferredLoading>}

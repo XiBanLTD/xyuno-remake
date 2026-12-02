@@ -39,7 +39,7 @@ function MetricChange({value,users=false}:{value:Row;users?:boolean}){
 function useSafetyRead(path: string) { return useAuditData(path); }
 
 function State({ read }: { read: ReturnType<typeof useSafetyRead> }) {
-  return <>{read.error && <p role="alert" className="text-sm text-destructive">{read.error}</p>}{read.loading && <DeferredLoading><p role="status" className="text-sm text-muted-foreground">正在读取…</p></DeferredLoading>}</>;
+  return <>{read.error && <p role="alert" className="text-sm text-destructive">{read.error}</p>}{read.loading && !read.data && <DeferredLoading><p role="status" className="text-sm text-muted-foreground">正在读取…</p></DeferredLoading>}</>;
 }
 function SafetyTrend({ trend, available, ready = true, renderHeader }: { trend: Row[]; available: boolean; ready?: boolean; renderHeader?: (legend: ReactNode) => ReactNode }) {
   if (!ready || !available) return <>{renderHeader?.(null)}<div className="grid min-h-52 place-items-center rounded-lg bg-muted/15"><p className="text-sm text-muted-foreground">{ready ? "暂无已关联用户数据" : "行为数据待读取"}</p></div></>;
@@ -144,7 +144,7 @@ export function AuditUsersPage() {
       <FilterField label="风险记录"><SelectControl value={risk} onValueChange={value => { setRisk(value); setPage(1); }}><option value="all">全部账号</option><option value="risk">有风险记录</option></SelectControl></FilterField>
     </ListToolbar>
       {exportMessage&&<p role="status" className="text-xs text-muted-foreground">{exportMessage}</p>}
-      <DataTable tableLabel="用户安全行为列表" rows={items} columns={table.visibleColumns} columnEditor={table.editor} sizing={table.sizing} rowOffset={(page-1)*size} rowKey={item=>JSON.stringify([item.tenant_id,item.account_id])} loading={read.loading} empty={<div className="grid min-h-36 justify-items-center content-center gap-3 text-center"><p className="text-sm">{!data?'数据待读取':participants===0&&!search&&risk==='all'?'暂无已关联用户数据':'没有符合条件的账号'}</p>{data&&participants===0&&!search&&risk==='all'&&<Button variant="outline" size="sm" asChild><Link to="/$module" params={{module:'content-audits'}} search={{tab:"conversation"}}>查看审计记录</Link></Button>}</div>} />
+      <DataTable tableLabel="用户安全行为列表" rows={items} columns={table.visibleColumns} columnEditor={table.editor} sizing={table.sizing} rowOffset={(page-1)*size} rowKey={item=>JSON.stringify([item.tenant_id,item.account_id])} loading={read.loading && !read.data} empty={<div className="grid min-h-36 justify-items-center content-center gap-3 text-center"><p className="text-sm">{!data?'数据待读取':participants===0&&!search&&risk==='all'?'暂无已关联用户数据':'没有符合条件的账号'}</p>{data&&participants===0&&!search&&risk==='all'&&<Button variant="outline" size="sm" asChild><Link to="/$module" params={{module:'content-audits'}} search={{tab:"conversation"}}>查看审计记录</Link></Button>}</div>} />
       {data && <ListPagination page={page} pageSize={size} lastVisitedPage={Math.max(1,Math.ceil(Number(data.total)/size))} count={items.length} total={Number(data.total)} loading={read.loading} hasPrevious={page > 1} hasNext={page * size < Number(data.total)} onPageChange={setPage} onPageSizeChange={value => { setSize(value); setPage(1); }} onPrevious={() => setPage(page - 1)} onNext={() => setPage(page + 1)} />}
     </ListPanel>
     {selected && detailMode === demo && <UserBehaviorDetail key={str(selected.tenant_id) + ":" + str(selected.account_id)} account={selected} close={() => setSelected(undefined)} />}

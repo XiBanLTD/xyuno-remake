@@ -77,8 +77,8 @@ export function ClientsManager({ client, actor, app = "service", renderToolbar, 
   const query = new URLSearchParams({page:String(page),page_size:String(pageSize),q:search,status});
   const needClients = category !== "model" && !status.startsWith("model:");
   const needModels = !!modelClient && category !== "client" && (!status || status.startsWith("model:"));
-  const list = useRead<Page<ManagedClient>>(client, needClients ? clientsRoot + "?" + query : null,tick);
-  const models = useRead<{items:ModelConnection[];legacy_items?:ModelConnection[]}>(modelClient ?? client, needModels ? modelsPath : null,tick);
+  const list = useRead<Page<ManagedClient>>(client, needClients ? clientsRoot + "?" + query : null,tick,true);
+  const models = useRead<{items:ModelConnection[];legacy_items?:ModelConnection[]}>(modelClient ?? client, needModels ? modelsPath : null,tick,true);
   const term = search.trim().toLocaleLowerCase();
   const allModels = [...(models.data?.items??[]),...(models.data?.legacy_items??[]).map(model=>({...model,legacy:true}))];
   const filteredModels = allModels.filter(model =>

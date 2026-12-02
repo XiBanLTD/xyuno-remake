@@ -201,7 +201,7 @@ function SystemModels() {
   const effectiveQuery: Record<string, string> = {...period, ...query, date_from:query.date_from || period.date_from, date_to:query.date_to || period.date_to};
   const params = new URLSearchParams();
   for (const key of filterKeys) if (effectiveQuery[key]) params.set(key, effectiveQuery[key]);
-  const summary = useResourceRead("product/model-usage/summary?" + params);
+  const summary = useResourceRead("product/model-usage/summary?" + params, true);
   useEffect(() => {
     if (!autoRefresh || summary.loading) return;
     const timer = window.setTimeout(summary.refresh, 60_000);

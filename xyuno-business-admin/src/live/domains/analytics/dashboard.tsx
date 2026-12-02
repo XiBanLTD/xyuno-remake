@@ -1,3 +1,5 @@
+import { ReadSnapshots, readSnapshotGeneration } from "@xinyuzhou/admin-ui";
+import { getActiveTarget, getTargetEpoch } from "../../infra/target";
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { type TableSort } from "@xinyuzhou/admin-ui";
 import { useReportSort, sortReport } from "../../shared/lists/report-sort";
@@ -22,6 +24,7 @@ import { labels, Panel, Section, ContentHeat, RefreshTime, AnalyticsDetail } fro
 import { RealtimeView, FeaturesView, UsersView, TopLists } from "./dashboard-views";
 import { WorksPanel } from "./dashboard-works";
 import { localOnlinePreviewTenant, needsLocalOnlinePreview, withLocalOnlinePreview } from "./local-online-preview";
+const pushSnapshots = new ReadSnapshots<Row>();
 const views: [string, string][] = [
   ["overview", "总览"],
   ["realtime", "实时"],
@@ -70,7 +73,7 @@ export function Analytics() {
     to: query.to || "",
     push_q: query.push_q || "",
   });
-  const [data, setData] = useState<Row>({}),
+  const [loadedData, setData] = useState<Row>({}),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(false),
     [selected, setSelected] = useState<string[]>([]),
@@ -115,11 +118,16 @@ export function Analytics() {
     }
   }
   const key = params.toString();
+  const snapshotKey = JSON.stringify([getActiveTarget().id, getTargetEpoch(), token, key]);
+  const [dataKey, setDataKey] = useState("");
+  const data = dataKey === snapshotKey ? loadedData : view === 'push' ? pushSnapshots.get(snapshotKey) ?? {} : {};
+
   const localOnlinePreview = import.meta.env.DEV && import.meta.env.VITE_LOCAL_ANALYTICS_PREVIEW === "1"
     && ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname) && window.location.port === "5175"
     && target.version === "v1" && profile.role === "superadmin" && view === "overview" && !query.tenant_id;
   useEffect(() => {
-    setData({});
+    setDataKey(snapshotKey);
+    setData(view === 'push' ? pushSnapshots.get(snapshotKey) ?? {} : {});
     setSelected([]);
     setDetail(undefined);
   }, [token, key, validation]);
@@ -137,6 +145,7 @@ export function Analytics() {
       }
       setLoading(true);
       setError("");
+      const started = readSnapshotGeneration();
       try {
         const r = await adminRequest(token, "product/dashboard?" + key);
         if (active && n === epoch.current) {
@@ -145,6 +154,7 @@ export function Analytics() {
             const due = Date.parse(str(r.refreshed_at)) + Number(r.refresh_interval_minutes) * 60_000;
             pollMs = Math.max(15_000, due - Date.now() + 5_000);
           }
+          if (view === "push") pushSnapshots.set(snapshotKey, r, started);
           setData(r);
           setSelected([]);
           if (localOnlinePreview && needsLocalOnlinePreview(r)) {
@@ -159,6 +169,7 @@ export function Analytics() {
         }
       } catch (e) {
         if (active && n === epoch.current) {
+          pushSnapshots.delete(snapshotKey);
           if ([401,403].includes((e as {status:number}).status)) setData({});
           setError((e as Error).message);
         }

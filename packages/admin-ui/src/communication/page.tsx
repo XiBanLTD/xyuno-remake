@@ -59,7 +59,7 @@ export function LegacyManager({
     direction,
     status,
   });
-  const list = useRead<Page<Summary>>(client, root + "?" + query, tick);
+  const list = useRead<Page<Summary>>(client, root + "?" + query, tick, true);
   const catalog = useRead<Catalog>(client, root + "/catalog", tick);
   const detail = useRead<Detail>(
     client,

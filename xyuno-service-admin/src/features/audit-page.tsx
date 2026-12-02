@@ -1,3 +1,4 @@
+import { useClientList } from "@/api/list-read";
 import { useTableColumns } from "@/lib/table-columns";
 import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
@@ -35,9 +36,6 @@ export function AuditPage() {
   const selectedStatuses = search.statuses?.split(",") ?? (status ? [status] : []);
   const [draft, setDraft] = useState(search.q || ""),
     [version, refresh] = useState(0);
-  const [data, setData] = useState<AuditPageData>(),
-    [error, setError] = useState(""),
-    [busy, setBusy] = useState(false);
   const [cursors, setCursors] = useState<string[]>([""]),
     [index, setIndex] = useState(0),
     [detail, setDetail] = useState<RecordValue>();
@@ -60,37 +58,11 @@ export function AuditPage() {
     setDetail(undefined);
     setDraft(search.q || "");
   }, [key, search.as_of]);
-  useEffect(() => {
-    setData(undefined);
-  }, [platform,key,cursor,asOf,validation]);
-  useEffect(() => {
-    setError("");
-    if (!platform || validation) {
-      setBusy(false);
-      return;
-    }
-    const abort = new AbortController();
-    setBusy(true);
-    const params = new URLSearchParams(key);
-    if (cursor) params.set("cursor", cursor);
-    if (asOf) params.set("as_of", asOf);
-    platform
-      .request<AuditPageData>("/audit?" + params, undefined, abort.signal)
-      .then(
-        (result) => {
-          if (!abort.signal.aborted) {
-            setData(result);
-          }
-        },
-        (e) => {
-          if (!abort.signal.aborted) { if ([401,403].includes(e.status)) setData(undefined); setError(e.message); }
-        },
-      )
-      .finally(() => {
-        if (!abort.signal.aborted) setBusy(false);
-      });
-    return () => abort.abort();
-  }, [platform, key, cursor, asOf, version, validation]);
+  const params = new URLSearchParams(key);
+  if (cursor) params.set("cursor", cursor);
+  if (asOf) params.set("as_of", asOf);
+  const { data, error: readError, loading: busy } = useClientList<AuditPageData>(platform, '/audit?' + params, version, !validation);
+  const error = readError?.message;
   function filter(patch: Record<string, string | undefined>) {
     setCursors([""]);
     setIndex(0);

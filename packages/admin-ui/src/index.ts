@@ -19,3 +19,5 @@ export { DeferredLoading } from "./deferred-loading";
 export { ListPagination, type ListPaginationProps } from "./list-pagination";
 
 export { ReadSnapshots, invalidateReadSnapshots, readSnapshotGeneration } from "./read-snapshots";
+
+export { useRevalidatingRead } from "./revalidating-read";

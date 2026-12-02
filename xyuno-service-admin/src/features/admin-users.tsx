@@ -1,3 +1,4 @@
+import { useClientList } from "@/api/list-read";
 import { useTableColumns } from "@/lib/table-columns";
 import { SelectControl } from '@xinyuzhou/admin-ui'
 import { StatusBadge } from "@/components/shared/status-badge";
@@ -51,35 +52,14 @@ export function AdminUsers() {
       setFacets(previous => ({...previous,[key]:values}));
     }};
   }
-  const [results, setResults] = useState<Results | null>(null),
-    [selected, setSelected] = useState<Account | null>(null);
-  const [refresh, setRefresh] = useState(0),
-    [error, setError] = useState<Error | null>(null);
+  const [selected, setSelected] = useState<Account | null>(null);
+  const [refresh, setRefresh] = useState(0);
   const enabled = !preview && !legacyAuth;
-  const [busy, setBusy] = useState(false);
-  useEffect(() => { setResults(null); }, [enabled, platform, query, facets, page, pageSize, sort]);
-  useEffect(() => {
-    setError(null);
-    if (!enabled || !platform) return;
-    setBusy(true);
-    const ctl = new AbortController();
-    const params = new URLSearchParams({ limit: String(pageSize) });
-    if (query.trim()) params.set("q", query.trim());
-    for (const [key,values] of Object.entries(facets)) if (values.length) params.set(key,values.join(","));
-    if (sort) params.set("sort", (sort.columnId === "status" ? "disabled" : sort.columnId === "last_login" ? "last_login_at" : sort.columnId) + ":" + sort.direction);
-    params.set("page",String(page));
-    const path = "/admin-users?" + params;
-    setResults(previous => previous ?? platform.listSnapshot<Results>(path) ?? null);
-    void platform
-      .readList<Results>(path, ctl.signal)
-      .then((r) => {
-        if (!ctl.signal.aborted) setResults(r);
-      })
-      .catch((e: Error) => {
-        if (!ctl.signal.aborted) { if (e instanceof ApiError && [401,403].includes(e.status)) setResults(null); setError(e); }
-      }).finally(() => { if (!ctl.signal.aborted) setBusy(false); });
-    return () => ctl.abort();
-  }, [enabled, platform, query, facets, page, refresh, pageSize, sort]);
+  const params = new URLSearchParams({ limit: String(pageSize), page:String(page) });
+  if (query.trim()) params.set("q", query.trim());
+  for (const [key,values] of Object.entries(facets)) if (values.length) params.set(key,values.join(","));
+  if (sort) params.set("sort", (sort.columnId === "status" ? "disabled" : sort.columnId === "last_login" ? "last_login_at" : sort.columnId) + ":" + sort.direction);
+  const { data: results, error, loading: busy } = useClientList<Results>(platform, '/admin-users?' + params, refresh, enabled);
   const columns: DataColumn<Account>[] = [
     { id: "id", sortable: true, header: "账号 ID", cell: a => a.id || "—" },
     { id: "name", sortable: true, header: "名称", cell: a => a.name || "—" },

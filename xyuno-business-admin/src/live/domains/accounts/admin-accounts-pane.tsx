@@ -1,3 +1,4 @@
+import { useListRead } from '../../infra/list-read';
 import { useTableColumns } from "@/lib/table-columns";
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { Badge as StatusBadge } from "@/components/shared/ui";
@@ -128,7 +129,6 @@ function exportAdminPage(items: Row[]) {
 }
 
 export function AdminAccountsPane({token, tabs}: {token: string; tabs?: ReactNode}) {
-  const [page, setPage] = useState<Row>();
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const [facets, setFacets] = useState<Record<string,string[]>>({});
@@ -151,31 +151,16 @@ export function AdminAccountsPane({token, tabs}: {token: string; tabs?: ReactNod
     return () => { active = false; };
   }, [token]);
   const [detail, setDetail] = useState<Row>();
-  const [error, setError] = useState("");
   const { page:pageNumber, pageSize } = paging;
+  const params = new URLSearchParams({ q: query, page:String(pageNumber), limit: String(pageSize) });
+  for (const [key,values] of Object.entries(facets)) if (values.length) params.set(key,values.join(','));
+  if (sort) params.set("sort", (sort.columnId === "status" ? "disabled" : sort.columnId === "lastLogin" ? "last_login_at" : sort.columnId) + ":" + sort.direction);
+  const { data: page, loading, error: readError } = useListRead(token, 'admin-users?' + params, version, true,
+    signal => accountsRequest(token, "?" + params, undefined, signal).then(result => {
+      if (!Array.isArray(result.items)) throw new Error("未能读取管理员列表，请刷新。");
+      return result;
+    }));
   const items = rows(page?.items);
-  const [loading, setLoading] = useState(true);
-  useEffect(() => { setPage(undefined); }, [token, query, facets, pageNumber, pageSize, sort]);
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    setError("");
-    const params = new URLSearchParams({ q: query, page:String(pageNumber), limit: String(pageSize) });
-    for (const [key,values] of Object.entries(facets)) if (values.length) params.set(key,values.join(","));
-    if (sort) params.set("sort", (sort.columnId === "status" ? "disabled" : sort.columnId === "lastLogin" ? "last_login_at" : sort.columnId) + ":" + sort.direction);
-    accountsRequest(token, "?" + params, undefined, controller.signal).then(result => {
-      if (!controller.signal.aborted) {
-        if (Array.isArray(result.items)) setPage(result);
-        else setError("未能读取管理员列表，请刷新。");
-      }
-    }, (problem: ApiError) => {
-      if (controller.signal.aborted) return;
-      if (problem.status === 401 || problem.status === 403) setPage(undefined);
-      setError(problem.status === 401 ? "请使用管理员会话登录。" : problem.message);
-    }).finally(() => { if (!controller.signal.aborted) setLoading(false); });
-    return () => controller.abort();
-  }, [token, query, facets, pageNumber, pageSize, version, sort]);
-
   const columnPrefs = useTableColumns<Row>("business", "accounts.admins", [
       { id: "name", sortable: true, header: "名称", cell: u => <Button variant="link" className="px-0" onClick={() => setDetail(u)}><TableText interactive>{str(u.name)}</TableText></Button> },
       { id: "username", sortable: true, header: "登录用户名", cell: u => str(u.username) || "未设置" },
@@ -204,7 +189,7 @@ export function AdminAccountsPane({token, tabs}: {token: string; tabs?: ReactNod
         hasPrevious={paging.hasPrevious} onPrevious={paging.previous}
         hasNext={!!page.next_cursor} onNext={paging.next}
         count={items.length} total={typeof page.total === "number" ? page.total : undefined} />}>
-    {error ? <p role="alert" className="text-sm text-destructive">{error}</p>
+    {readError ? <p role="alert" className="text-sm text-destructive">{readError}</p>
       : !page && <DeferredLoading><p role="status">正在读取管理员账号…</p></DeferredLoading>}
     <DataTable columnEditor={columnPrefs.editor} sorting={{ value:sort, onChange:setSort }} rows={items} rowKey={u => str(u.id)} rowOffset={(paging.page - 1) * paging.pageSize} columns={columnPrefs.visibleColumns} sizing={columnPrefs.sizing} empty={page && <ListEmpty icon={<ListIcon name={query || hasFacets ? "search" : "user"} large />}
         title={query || hasFacets ? "没有符合条件的账号" : "暂无管理员账号"}

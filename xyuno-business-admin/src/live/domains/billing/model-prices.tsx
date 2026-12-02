@@ -28,7 +28,7 @@ interface ModelPricesProps {
 }
 
 export function ModelPricesPage({ embedded, summary, channel, model: scopeModel }: ModelPricesProps = {}) {
-  const { data, loading, error, refresh } = useResourceRead("product/prices");
+  const { data, loading, error, refresh } = useResourceRead("product/prices", true);
   const [search, setSearch] = useState("");
   const [selectedChannels, setChannels] = useState<string[]>([]);
   const [selectedModes, setModes] = useState<string[]>([]);

@@ -1,3 +1,4 @@
+import { useListRead } from '../../infra/list-read';
 import { useEffect, useState } from "react";
 import { DataTable, DeferredLoading, ListPage, type DataColumn } from "@xinyuzhou/admin-ui";
 import { Button } from "@/components/ui/button";
@@ -30,9 +31,6 @@ export function AnnouncementsPage() {
   const [query, setQuery] = useState({ q: "", status: "", tenant: "", page: 1, pageSize: 20 });
   const [tenantSearch, setTenantSearch] = useState("");
   const [search, setSearch] = useState("");
-  const [data, setData] = useState<Row>();
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [selected, setSelected] = useState<string>();
   const [detail, setDetail] = useState<Row>();
@@ -41,20 +39,13 @@ export function AnnouncementsPage() {
   const [action, setAction] = useState<{ kind: AnnouncementAction; row?: Row }>();
   const [notice, setNotice] = useState("");
   const reload = () => setRefresh(value => value + 1);
+  const params = new URLSearchParams({ ...(query.tenant ? { tenant_id: query.tenant } : {}), q: query.q, status: query.status || "all", page: String(query.page), page_size: String(query.pageSize) });
+  const { data, loading, error } = useListRead(token, "product/announcements?" + params, refresh, target.version === "v1");
   useEffect(() => {
-    if (target.version !== "v1") return;
-    let current = true;
-    setLoading(true); setError("");
-    const params = new URLSearchParams({ ...(query.tenant ? { tenant_id: query.tenant } : {}), q: query.q, status: query.status || "all", page: String(query.page), page_size: String(query.pageSize) });
-    void adminRequest(token, "product/announcements?" + params).then(result => {
-      if (!current) return;
-      if (!rows(result.items).length && query.page > 1) {
-        setQuery(previous => ({ ...previous, page: Math.max(1, Math.ceil(Number(result.total) / previous.pageSize)) }));
-      } else setData(result);
-    }).catch(failure => { if (current) setError((failure as Error).message); })
-      .finally(() => { if (current) setLoading(false); });
-    return () => { current = false; };
-  }, [token, target.id, target.version, query, refresh]);
+    if (data && !loading && !rows(data.items).length && query.page > 1) {
+      setQuery(previous => ({ ...previous, page: Math.max(1, Math.ceil(Number(data.total) / previous.pageSize)) }));
+    }
+  }, [data, loading, query.page]);
   useEffect(() => {
     if (!selected || target.version !== "v1") return;
     let current = true;

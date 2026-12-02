@@ -6,7 +6,7 @@ import { useAdmin } from "../auth/session";
 
 const snapshots = new ReadSnapshots<Row>();
 
-export function useResourceRead(path: string) {
+export function useResourceRead(path: string, snapshot = false) {
   const { token } = useAdmin();
   const snapshotKey = JSON.stringify([getActiveTarget().id, getTargetEpoch(), token, path]);
   const [version, setVersion] = useState(0);
@@ -29,7 +29,7 @@ export function useResourceRead(path: string) {
     adminRequest(token, path)
       .then((data) => {
         if (active) {
-          if (Array.isArray(data.items)) snapshots.set(snapshotKey, data, started);
+          if (snapshot || Array.isArray(data.items)) snapshots.set(snapshotKey, data, started);
           setResult({ snapshotKey, path, token, version, data });
         }
       })
@@ -37,14 +37,14 @@ export function useResourceRead(path: string) {
         if (active) snapshots.delete(snapshotKey);
         if (active) setResult(previous => ({
           snapshotKey, path, token, version, error: error.message, code: error.code,
-          data: previous?.path === path && previous.token === token &&
+          data: previous?.snapshotKey === snapshotKey &&
             (!error.status || error.status >= 500 || error.status === 429) ? previous.data : undefined,
         }));
       });
     return () => {
       active = false;
     };
-  }, [path, token, version, snapshotKey]);
+  }, [path, token, version, snapshotKey, snapshot]);
   const current =
     result?.snapshotKey === snapshotKey ? result : undefined;
   return {

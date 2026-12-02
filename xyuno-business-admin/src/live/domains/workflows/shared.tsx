@@ -24,7 +24,7 @@ export const date = (value: unknown) => value ? new Date(str(value)).toLocaleStr
 export const selectClass = "h-9 rounded-md border bg-background px-2 text-sm disabled:opacity-50";
 
 export function useResource(path: string) {
-  const {data: page, error, refresh, replace, loading} = useResourceRead(path);
+  const {data: page, error, refresh, replace, loading} = useResourceRead(path, true);
   return {page, error, refresh, replace, loading};
 }
 

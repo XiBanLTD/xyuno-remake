@@ -58,7 +58,7 @@ function useAuditRead(path: string) { return useAuditData(path, path === "/setti
 
 function ReadState({ read }: { read: ReturnType<typeof useAuditRead> }) {
   return <>{read.error && <p role="alert" className="text-sm text-destructive">{read.error}</p>}
-    {read.loading && <DeferredLoading><p role="status" className="text-sm text-muted-foreground">正在读取审计数据…</p></DeferredLoading>}</>;
+    {read.loading && !read.data && <DeferredLoading><p role="status" className="text-sm text-muted-foreground">正在读取审计数据…</p></DeferredLoading>}</>;
 }
 const beijingDay = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const shiftDay = (day: string, offset: number) => new Date(Date.parse(day + "T00:00:00Z") + offset * 86400000).toISOString().slice(0, 10);

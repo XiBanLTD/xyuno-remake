@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useListRead } from '../../infra/list-read';
+import { useState } from 'react';
 import { DataTable, DeferredLoading, ListPage, type DataColumn } from '@xinyuzhou/admin-ui';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/shared/ui';
 import { useTableColumns } from '@/lib/table-columns';
-import { adminRequest, rows, str, type Row } from '../../infra/api';
+import { rows, str, type Row } from '../../infra/api';
 import { ActionDialog } from "../../shared/action-dialog";
 import { Choice } from "../../shared/choice";
 import { ListToolbar } from '../../shared/lists/list-toolbar';
@@ -13,23 +14,13 @@ import { taxonomyNames, taxonomyScopes, taxonomySpec, type TaxonomyKind } from '
 export function TaxonomyPage({kind}: {kind:TaxonomyKind}) {
   const {token,profile,target} = useAdmin();
   const allowed = profile.role === 'superadmin';
-  const [data,setData] = useState<Row>();
-  const [loading,setLoading] = useState(false);
-  const [error,setError] = useState('');
   const [refresh,setRefresh] = useState(0);
   const [edit,setEdit] = useState<{row?:Row}>();
   const [q,setQ] = useState('');
   const [status,setStatus] = useState('');
   const [scope,setScope] = useState('');
   const [notice,setNotice] = useState('');
-  useEffect(()=>{
-    if (!allowed) return;
-    let current = true;
-    setLoading(true); setError('');
-    void adminRequest(token,'product/taxonomy?kind='+kind).then(result=>{if(current)setData(result);})
-      .catch(failure=>{if(current)setError((failure as Error).message);}).finally(()=>{if(current)setLoading(false);});
-    return ()=>{current=false;};
-  },[token,target.id,allowed,kind,refresh]);
+  const { data, loading, error } = useListRead(token, 'product/taxonomy?kind='+kind, refresh, allowed);
   const terms = rows(data?.items);
   const filtered = terms.filter(row=>(!q || [row.name,...(Array.isArray(row.aliases)?row.aliases:[])].some(x=>str(x).toLocaleLowerCase().includes(q.trim().toLocaleLowerCase()))) &&
     (!status || String(row.enabled)===status) && (!scope || row.scope===scope || scope!=='all' && row.scope==='all'));
@@ -53,7 +44,7 @@ export function TaxonomyPage({kind}: {kind:TaxonomyKind}) {
       {notice && <p role="status" className="text-sm text-success">{notice}</p>}
       <p className="text-sm text-muted-foreground">平台统一词库，独立控制创建页与发现页展示及顺序。停用不移除已有作品中的分类或标签。</p>
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      {loading && <DeferredLoading><p role="status" className="text-sm text-muted-foreground">正在读取词库…</p></DeferredLoading>}
+      {loading && !data && <DeferredLoading><p role="status" className="text-sm text-muted-foreground">正在读取词库…</p></DeferredLoading>}
       {data && <><DataTable rowOffset={0} rows={filtered} rowKey={row=>str(row.id)} columns={table.visibleColumns} sizing={table.sizing} columnEditor={table.editor} tableLabel={taxonomyNames[kind]} empty={terms.length ? '没有匹配的词条。' : '暂无词条。'}/><p className="text-sm text-muted-foreground">显示 {filtered.length} / {terms.length} 个词条</p></>}
     </ListPage>
     {edit && <ActionDialog spec={taxonomySpec(kind,edit.row)} onClose={()=>setEdit(undefined)} onSaved={()=>{setEdit(undefined);setNotice('词库已保存。');setRefresh(x=>x+1);}}/>}

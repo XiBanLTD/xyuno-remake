@@ -27,7 +27,7 @@ export function useAuditData(path: string, settings = false) {
   const demo = useAuditDemo();
   const { target } = useAdmin();
   const synthetic = demo;
-  const real = useResourceRead(!synthetic && target.version === "v1" ? "product/security-audit" + path : "");
+  const real = useResourceRead(!synthetic && target.version === "v1" ? "product/security-audit" + path : "", !settings);
   const [source, setSource] = useState(demo);
   if (source !== demo) { setSource(demo); if (!demo) real.refresh(); }
   const [refreshIndex, setRefreshIndex] = useState(0);
@@ -38,7 +38,7 @@ export function useAuditData(path: string, settings = false) {
     catch (error) { setResult({ path, error: (error as Error).message }); }
   }, [synthetic, settings, path, refreshIndex]);
   if (target.version !== "v1") return { ...real, data: undefined, error: "此功能仅在 v1 管理环境提供。" };
-  if (!synthetic) return { ...real, data: real.loading ? undefined : real.data };
+  if (!synthetic) return real;
   if (settings) return { data: undefined, error: undefined, code: undefined, loading: false, refresh: () => {}, replace: () => {} };
   const current = result?.path === path ? result : undefined;
   return { data: current?.data, error: current?.error, code: undefined, loading: !current, refresh: () => setRefreshIndex(value => value + 1), replace: () => {} };

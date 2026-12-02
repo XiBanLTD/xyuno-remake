@@ -28,7 +28,7 @@ export function BillingWalletPage() {
   const path = query.account_id
     ? "product/billing?" + new URLSearchParams({ account_id: query.account_id, limit: String(initialPageSize) })
     : "";
-  const { data, loading, error, refresh } = useResourceRead(path);
+  const { data, loading, error, refresh } = useResourceRead(path, true);
   const wallet = object(data?.wallet),
     owner = object(data?.account);
   return (
@@ -105,7 +105,7 @@ function WalletList({
   if (paging.cursor) params.set(execution ? "execution_cursor" : "cursor", paging.cursor);
   params.set("limit", String(paging.pageSize));
   const useInitial = !Object.values(filters).some(Boolean) && !sort && !paging.cursor && paging.pageSize === initialPageSize;
-  const { data, loading, error, refresh } = useResourceRead(useInitial ? "" : "product/billing?" + params);
+  const { data, loading, error, refresh } = useResourceRead(useInitial ? "" : "product/billing?" + params, true);
   const page = useInitial ? initial : data ? object(data[kind]) : undefined;
   const items = rows(page?.items);
   const time: DataColumn<Row> = { id: "time", header: "时间", cell: row => display(row.created_at, "created_at") };

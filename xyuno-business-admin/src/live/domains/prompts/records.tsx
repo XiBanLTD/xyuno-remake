@@ -1,3 +1,4 @@
+import { useListRead } from '../../infra/list-read';
 import { useTableColumns } from "@/lib/table-columns";
 import { useEffect, useMemo, useState } from 'react';
 import { DataTable, DeferredLoading, ListPage, useNumberedPaging, type DataColumn } from '@xinyuzhou/admin-ui';
@@ -37,19 +38,11 @@ export function PromptRecordsPage({ kind }: { kind:'export'|'send' }) {
   const enabled = !!token && !demoMode && canManagePrompts(profile);
   const client = useMemo(() => createPromptClient(token), [token]);
   const paging = useNumberedPaging(kind, 20);
-  const [result,setResult] = useState<{items:FileRecord[];total:number}|null>(null);
-  const [loading,setLoading] = useState(false),[error,setError] = useState(''),[reload,setReload] = useState(0);
+  const [detailError,setError] = useState(''),[reload,setReload] = useState(0);
   const [detail,setDetail] = useState<FileRecord|null>(null),[opening,setOpening] = useState<string | null>(null);
-  useEffect(() => { setResult(null); setDetail(null); }, [enabled,client,kind,paging.page,paging.pageSize]);
-  useEffect(() => {
-    if(!enabled) return;
-    const ctl = new AbortController(); setLoading(true); setError('');
-    void client.request<{items:FileRecord[];total:number}>(`/prompts/records?kind=${kind}&page=${paging.page}&page_size=${paging.pageSize}`,undefined,ctl.signal)
-      .then(data => { if(!ctl.signal.aborted) setResult(data); })
-      .catch((e:Error) => { if(!ctl.signal.aborted) setError(e.message); })
-      .finally(() => { if(!ctl.signal.aborted) setLoading(false); });
-    return () => ctl.abort();
-  },[client,enabled,kind,paging.page,paging.pageSize,reload]);
+  useEffect(() => { setDetail(null); setError(''); }, [enabled,client,kind,paging.page,paging.pageSize]);
+  const { data: result, loading, error: readError } = useListRead<{items:FileRecord[];total:number}>(token, `product/prompts/records?kind=${kind}&page=${paging.page}&page_size=${paging.pageSize}`, reload, enabled);
+  const error = readError || detailError;
   async function open(id:string) {
     setOpening(id);setError('');
     try { setDetail(await client.request<FileRecord>('/prompts/records/'+encodeURIComponent(id))); }

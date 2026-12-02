@@ -1,3 +1,4 @@
+import { useClientList } from "@/api/list-read";
 import { Checkbox } from '@/components/ui/checkbox'
 import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
@@ -82,64 +83,20 @@ export function Workspace({ dashboard }: { dashboard: boolean }) {
     end = search.to || defaults.to;
   const days = (Date.parse(end) - Date.parse(from)) / 86400000 + 1;
   const [compare, setCompare] = useState(true);
-  const [summary, setSummary] = useState<AuditSummary>();
-  const [audit, setAudit] = useState<RecordValue[]>();
-  const [auditError, setAuditError] = useState(""),
-    [auditLoading, setAuditLoading] = useState(false);
   const validation = auditRangeError(from, end);
   const changeRange = (first: string, last: string) =>
     void navigate({
       to: ".",
       search: (prev) => ({ ...prev, from: first, to: last }),
     });
-  useEffect(() => {
-    setSummary(undefined);
-    setAudit(undefined);
-  }, [platform, from, end, compare, validation]);
-  useEffect(() => {
-    setAuditError("");
-    if (!platform || validation) {
-      setAuditLoading(false);
-      return;
-    }
-    const abort = new AbortController();
-    setAuditLoading(true);
-    const params = new URLSearchParams({
-      from,
-      to: end,
-      mode: "summary",
-      compare: String(compare),
-    });
-    platform
-      .request<AuditSummary>("/audit?" + params, undefined, abort.signal)
-      .then((result) => {
-        if (abort.signal.aborted) return;
-
-        return platform.request<AuditPageData>(
-          "/audit?" +
-            new URLSearchParams({
-              from,
-              to: end,
-              as_of: result.as_of,
-              limit: "6",
-            }),
-          undefined,
-          abort.signal,
-        ).then(page => ({page,result}));
-      })
-      .then(
-        (page) => {
-          if (!abort.signal.aborted && page) { setSummary(page.result); setAudit(page.page.items); }
-        },
-        (error) => {
-          if (!abort.signal.aborted) { if ([401,403].includes(error.status)) { setSummary(undefined); setAudit(undefined); } setAuditError(error.message); }
-        },
-      )
-      .finally(() => {
-        if (!abort.signal.aborted) setAuditLoading(false);
-      });
-    return () => abort.abort();
-  }, [platform, from, end, compare, refresh, validation]);
+  const summaryParams = new URLSearchParams({from, to:end, mode:'summary', compare:String(compare)});
+  const auditRead = useClientList<{result:AuditSummary;page:AuditPageData}>(platform, '/workspace-audit?' + summaryParams, refresh, !validation, async signal => {
+    const result = await platform!.request<AuditSummary>('/audit?' + summaryParams, undefined, signal);
+    const page = await platform!.request<AuditPageData>('/audit?' + new URLSearchParams({from,to:end,as_of:result.as_of,limit:'6'}), undefined, signal);
+    return {result,page};
+  });
+  const summary = auditRead.data?.result, audit = auditRead.data?.page.items;
+  const auditError = auditRead.error?.message ?? '', auditLoading = auditRead.loading;
   const [data, setData] = useState<Record<string, RecordValue>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [readAt, setReadAt] = useState("");

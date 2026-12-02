@@ -1,20 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useClientList } from '@/api/list-read'
+import { useState } from 'react'
 import { useSession } from '@/api/session'
 import { display, type RecordValue } from '@/api/client'
 import { GuardedDialog } from '@/components/shared/dialog'
 import { Button } from '@/components/ui/button'
 
 export function RelatedDevices({app}:{app:RecordValue}){
-  const {platform}=useSession(),[open,setOpen]=useState(false),[rows,setRows]=useState<RecordValue[]>(),[error,setError]=useState('')
-  useEffect(()=>{
-    if(!open||!platform)return
-    const abort=new AbortController();setRows(undefined);setError('')
-    platform.request('/licenses',undefined,abort.signal).then(r=>{
-      if(!Array.isArray(r.items))throw Error('设备快照缺少清单。')
-      setRows(r.items)
-    }).catch(e=>{if(!abort.signal.aborted)setError(e.message)})
-    return ()=>abort.abort()
-  },[open,platform])
+  const {platform}=useSession(),[open,setOpen]=useState(false)
+  const read=useClientList(platform,'/licenses',0,open)
+  const rows=Array.isArray(read.data?.items)?read.data.items as RecordValue[]:undefined
+  const error=read.error?.message || (read.data&&!rows?'设备快照缺少清单。':'')
   const configured=new Set(Array.isArray(app.configured_sns)?app.configured_sns:[])
   const sns=new Set([...configured,...(Array.isArray(app.accessible_sns)?app.accessible_sns:[])])
   const bySN=new Map(rows?.map(r=>[r.sn,r]))

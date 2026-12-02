@@ -5,13 +5,14 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { ModulePage } from "../features/module-page";
 import { modules } from "../app/modules";
+import { invalidateReadSnapshots } from "@xinyuzhou/admin-ui";
 import { AdminClient } from "../api/client";
 
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
 const client = new AdminClient("/platform-api", "fixture");
 client.request = request;
 vi.mock("../api/session", () => ({
-  useSession: () => ({ platform: client, bootstrap: { principal: { role: "superadmin" } } }),
+  useSession: () => ({ platform: client, control: client, bootstrap: { principal: { role: "superadmin" } } }),
 }));
 
 it("isolates inspection column preferences by store and table and waits for real columns", async () => {
@@ -67,4 +68,24 @@ it("isolates inspection column preferences by store and table and waits for real
     host.remove();
     request.mockReset();
   }
+});
+
+it("reuses ordinary module rows on revisit but always rereads task state", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  invalidateReadSnapshots();
+  const host = document.createElement('div'), root = createRoot(host);
+  const render = (id: string) => act(async () => root.render(<ModulePage module={modules.find(m => m.id === id)!}/>));
+  try {
+    request.mockResolvedValueOnce({providers:[{id:'provider-a',name:'已有供应商'}]});
+    await render('providers'); await act(async () => root.render(null));
+    request.mockReturnValueOnce(new Promise(() => {}));
+    await render('providers');
+    expect(host.querySelector('tbody')?.textContent).toContain('已有供应商');
+    await act(async () => root.render(null));
+    request.mockResolvedValueOnce({items:[{id:'task-old',kind:'测试',task_status:'running'}]});
+    await render('tasks'); await act(async () => root.render(null));
+    request.mockReturnValueOnce(new Promise(() => {}));
+    await render('tasks');
+    expect(host.textContent).not.toContain('task-old');
+  } finally { await act(async () => root.unmount()); request.mockReset(); vi.unstubAllGlobals(); }
 });

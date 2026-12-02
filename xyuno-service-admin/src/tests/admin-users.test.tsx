@@ -111,3 +111,13 @@ it('jumps directly to an administrator page and resets to page one when the limi
  expect(host.querySelector('nav')?.textContent).toContain('第 1 / 3 页')
  expect(new URL(request.mock.lastCall![0],'http://fixture').searchParams.has('cursor')).toBe(false)
 })
+
+it('shows matching account rows while a revisit revalidates',async()=>{
+ request.mockResolvedValueOnce({items:[account],next_cursor:null})
+ await act(async()=>root.render(<AdminUsers/>))
+ await act(async()=>root.render(null))
+ request.mockReturnValueOnce(new Promise(()=>{}))
+ await act(async()=>root.render(<AdminUsers/>))
+ expect(host.querySelector('tbody')?.textContent).toContain(account.name)
+ expect(request).toHaveBeenCalledTimes(2)
+})
