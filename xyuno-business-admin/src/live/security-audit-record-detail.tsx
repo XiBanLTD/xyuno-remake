@@ -41,14 +41,12 @@ function Section({ title, children, description }: { title: string; children: Re
 export function AuditRecordDetailContent({ record, serviceName, sceneName, reviewStatus, riskTag, associationTag }: {
   record: Row; serviceName: string; sceneName: string; reviewStatus: string; riskTag: ReactNode; associationTag: ReactNode;
 }) {
-  const provenance = object(object(record.raw).provenance);
   const localReview = record.service_code === "card_publication_review";
   const content = parsedValue(record.content);
   const evidence = parsedValue(record.scan_result);
   const labels = Array.isArray(record.labels) ? record.labels : str(record.labels).split(/[,，]/).map(label => label.trim()).filter(Boolean);
   const detectedAt = record.request_time ? new Date(str(record.request_time)).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false }) : "未提供";
   return <div className="grid min-w-0 gap-4 text-sm">
-    {provenance.kind === "synthetic" && <p className="rounded-md border bg-muted/30 p-3 text-xs text-muted-foreground">脱敏模拟记录 · 虚拟账号 · 不代表真实用户行为或供应商检测。批次：{str(provenance.batch)}</p>}
     <section aria-label="检测摘要" className="grid min-w-0 gap-3 rounded-lg border bg-muted/30 p-3 sm:p-4">
       <div className="flex flex-wrap items-center gap-2">{localReview ? <Badge variant="outline">{reviewStatus}</Badge> : riskTag}{associationTag}<span className="text-xs text-muted-foreground">{sceneName}</span></div>
       <Fields items={[["检测服务", serviceName], [localReview ? "申请时间" : "检测时间", detectedAt], ...(!localReview ? [["处理建议", present(record.suggestion) ? valueNames[str(record.suggestion)] || str(record.suggestion) : "未提供"] as [string, ReactNode]] : [])]} />

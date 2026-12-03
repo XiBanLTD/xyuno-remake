@@ -217,7 +217,6 @@ test("本地概况使用所选日期来源统计，记录时间分布不伪装�
   const collected = host.querySelector('[aria-label="本地记录归集状态"]')!;
   expect(collected.textContent).toContain("12/1 — 12/1");
   expect(collected.textContent).toContain("最早记录时间");
-  expect(collected.textContent).toContain("不表示云端同步量或实际导入时刻");
   expect(JSON.parse(collected.querySelector('[data-testid="local-trend"]')!.getAttribute('data-points')!)).toEqual(daily);
   expect(host.querySelector('[aria-label="服务容量"]')).toBeNull();
   expect(host.querySelector('[aria-label="每小时同步量"]')).toBeNull();

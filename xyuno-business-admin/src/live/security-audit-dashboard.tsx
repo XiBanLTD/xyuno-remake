@@ -171,7 +171,6 @@ function AuditLocalRecords({ data }: { data: Row }) {
       <div className="audit-local-source-track" aria-hidden="true">{sources.map((source, index) => Number(source.count) > 0 && <span key={source.name} style={{ flexGrow: Number(source.count), background: seriesColor(index) }} />)}</div>
       <dl>{sources.map((source, index) => <div key={source.name}><dt><i style={{ background: seriesColor(index) }} />{source.name}</dt><dd>{value(source.count)} 条<span>{percent(source.count, dataset.total)}</span></dd></div>)}</dl>
     </section>
-    <p className="text-xs leading-5 text-muted-foreground">按所选日期范围统计全部场景与检测项；脱敏模拟不代表真实用户行为或云端检测。本地记录数量不用于推算实时 QPS 或服务容量。</p>
   </ListPanel>;
 }
 

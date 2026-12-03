@@ -12,6 +12,5 @@ export function SecurityAuditLocalHealth({ items, period = "近30天" }: { items
       <Bar dataKey="historical_count" name="历史记录" stackId="source" fill={seriesColor(0)} isAnimationActive={false} /><Bar dataKey="synthetic_count" name="脱敏模拟" stackId="source" fill={seriesColor(1)} isAnimationActive={false} /><Bar dataKey="other_count" name="其他来源" stackId="source" fill={seriesColor(2)} isAnimationActive={false} />
     </BarChart></ResponsiveContainer></div> : <p className="grid min-h-32 place-items-center rounded-md bg-muted/20 text-xs text-muted-foreground">所选时段暂无本地记录</p>}
     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">{["历史记录", "脱敏模拟", "其他来源"].map((name, index) => <span key={name} className="flex items-center gap-1.5"><span className="size-2 rounded-sm" style={{ background: seriesColor(index) }} />{name}</span>)}</div>
-    <p className="text-xs leading-5 text-muted-foreground">按库内记录时间归集；模拟记录使用场景时间。此图不表示云端同步量或实际导入时刻，缺少记录的日期不推断云端无检测。</p>
   </section>;
 }
