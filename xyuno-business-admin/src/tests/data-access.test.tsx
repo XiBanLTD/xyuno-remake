@@ -3,10 +3,13 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { DataAccessPage } from "../live/domains/system/data-access";
+const notifications = vi.hoisted(() => ({ error: vi.fn(), warning: vi.fn(), success: vi.fn(), dismiss: vi.fn() }));
+vi.mock("sonner", () => ({ toast: notifications }));
 let role = "superadmin";
 vi.mock("../live/auth/session", () => ({ useAdmin: () => ({ token: "t", profile: { id: "root", role } }) }));
 let host: HTMLDivElement, root: Root;
 beforeEach(() => {
+  vi.clearAllMocks();
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   host = document.createElement("div"); document.body.append(host); root = createRoot(host); role = "superadmin";
 });
@@ -102,8 +105,12 @@ test("registry error preserves observed health and retry never invents a registr
     return Response.json(path.endsWith("/status")?{streams:[{stream:"account.stats",client_node:"client-node",state:"healthy",pending:0,blocked:0}]}:{stats_interval_minutes:15,revision:0});
   }));
   await act(async()=>root.render(<DataAccessPage/>));await tick();
-  expect(host.textContent).toContain("接入列表读取失败");expect(host.textContent).toContain("接入信息未确认");
+  expect(notifications.error).toHaveBeenCalledWith(expect.stringContaining("接入列表读取失败"), expect.any(Object));
+  expect(host.textContent).not.toContain("接入列表读取失败");expect(host.textContent).toContain("接入信息未确认");
+  expect(notifications.error).toHaveBeenCalledTimes(1);
   expect(host.textContent).toContain("正常");expect(host.textContent).not.toContain("未登记节点");
-  failed=false;await act(async()=>button("重新读取接入列表").click());await tick();
+  failed=false;
+  const options = notifications.error.mock.calls[0][1] as {action: {onClick: () => void}};
+  await act(async()=>options.action.onClick());await tick();
   expect(host.textContent).toContain("恢复的 Client");expect(host.textContent).not.toContain("接入列表读取失败");
 });

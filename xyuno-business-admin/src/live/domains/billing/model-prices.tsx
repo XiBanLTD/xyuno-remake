@@ -1,3 +1,4 @@
+import { RequestNotification } from "../../shared/lists/request-notification";
 import { useTableColumns } from "@/lib/table-columns";
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { Badge as StatusBadge } from "@/components/shared/ui";
@@ -124,15 +125,11 @@ export function ModelPricesPage({ embedded, summary, channel, model: scopeModel 
         </ListToolbar>}>
         <p role="note" className="rounded-md border bg-muted/30 p-3 text-sm">未配置或未启用售价时，调用按免费结算。</p>
         {loading && !data && <DeferredLoading><p role="status">正在读取售价…</p></DeferredLoading>}
-        {error && (
-          <p role="alert" className="text-destructive">
-            {data && "刷新失败，当前显示上次的模型和售价。"}{error}
-          </p>
-        )}
+        <RequestNotification message={error} retained={!!data} onRetry={refresh}/>
         {(data || hasUsage) && <DataTable columnEditor={prefs.editor} sorting={{ value: sort, onChange: setSort }} rows={records}
           rowOffset={(paging.pagination.page - 1) * paging.pagination.pageSize}
           columns={prefs.visibleColumns} sizing={prefs.sizing} rowKey={row => row.model}
-          empty={<ListEmpty title={models.length ? "没有符合条件的模型" : "暂无模型或售价"} />} />}
+          empty={!error&&<ListEmpty title={models.length ? "没有符合条件的模型" : "暂无模型或售价"} />} />}
       </ListPage>
       {editor && (
         <ActionDialog

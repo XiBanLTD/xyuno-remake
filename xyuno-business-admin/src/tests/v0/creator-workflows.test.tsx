@@ -59,11 +59,16 @@ test('old creator rejection requires a reason and preserves it when continuing t
 });
 
 test('a pending original request cannot be retried after target switch even if its component remains mounted', async () => {
+  const { toast } = await import('sonner');
+  const notification = vi.spyOn(toast, 'error').mockImplementation(() => 'creator-request-error');
   const fetcher = vi.fn(async () => { throw Error('lost response'); }); vi.stubGlobal('fetch', fetcher);
   await act(async () => root.render(<OrderAction order={order} operation="claim" close={vi.fn()} saved={vi.fn()} />));
   await click('领取工单'); expect(fetcher).toHaveBeenCalledTimes(1);
   selectAdminTarget(adminTargets[1]); await click('核实同一请求');
-  expect(fetcher).toHaveBeenCalledTimes(1); expect(document.body.textContent).toContain('重新打开原工单后核实');
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(document.body.textContent).not.toContain('重新打开原工单后核实');
+  expect(notification).toHaveBeenLastCalledWith(expect.stringContaining('重新打开原工单后核实'), expect.objectContaining({id:expect.any(String)}));
+  notification.mockRestore();
 });
 
 

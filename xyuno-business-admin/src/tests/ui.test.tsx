@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { chooseSelect, checked } from "./ui-controls";
 import { webcrypto } from "node:crypto";
+import type { Action } from "sonner";
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -855,6 +856,8 @@ test("已下架作品保留禁用的下架操作，点击不会打开写入表�
 });
 
 test("客服单默认打开会话，显式关联审核保留同请求核实与历史附件", async () => {
+  const { toast } = await import("sonner");
+  const notification = vi.spyOn(toast, "error").mockImplementation(() => "ticket-request-error");
   const ticket = { id: "ticket-1", subject: "退款进度", status: "open", can_create_work_order: true, messages: [
     { id: "msg-1", author_role: "user", text: "请核对该订单", attachments: ["asset-1"] },
   ] };
@@ -920,7 +923,8 @@ test("客服单默认打开会话，显式关联审核保留同请求核实与�
   for (const _receipt of incompleteReceipts) {
     await click("核实同一请求"); await tick();
     expect(router.state.location.pathname).toBe("/tickets");
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain("回执不完整");
+    expect(host.textContent).not.toContain("回执不完整");
+    expect(notification).toHaveBeenLastCalledWith(expect.stringContaining("回执不完整"), expect.objectContaining({id:expect.any(String)}));
     const start = [...host.querySelectorAll("button")].find(b => b.textContent === "关联审核工单");
     expect(start?.disabled).toBe(true);
   }
@@ -933,6 +937,7 @@ test("客服单默认打开会话，显式关联审核保留同请求核实与�
   expect(router.state.location.search).toMatchObject({ source: "support", record: "support-order-1" });
   expect(document.querySelector('[aria-label="客服审核材料"]')?.textContent).toContain("退款进度");
   expect(document.body.textContent).toContain("请核对该订单");
+  notification.mockRestore();
 });
 
 test("内测邀请码复制当前文案与原码，编辑内容后重新读取列表", async () => {
@@ -1232,6 +1237,8 @@ test("推流作品支持本页全选，刷新清空选择并应用最新写权�
 });
 
 test("自定义看板范围按北京时间自然日最多 92 天，超出时提示且不发请求", async () => {
+  const { toast } = await import("sonner");
+  const notification = vi.spyOn(toast, "error");
   const { createRootRoute, createRouter } = await import("@tanstack/react-router");
   const { Analytics } = await import("@/live/domains/analytics/dashboard");
   const fetcher = vi.fn(async (_url: unknown) => Response.json({ range: "custom", kpis: {} }));
@@ -1247,7 +1254,8 @@ test("自定义看板范围按北京时间自然日最多 92 天，超出时提�
   };
   const dashboardCalls = () => fetcher.mock.calls.map(([url]) => String(url)).filter(url => url.includes("/dashboard"));
   await open("2026-08-01", "2026-11-01");
-  expect(host.textContent).toContain("自定义时间范围最多 92 天");
+  expect(notification).toHaveBeenCalledWith(expect.stringContaining("自定义时间范围最多 92 天"), expect.any(Object));
+  expect(host.textContent).not.toContain("自定义时间范围最多 92 天");
   expect(dashboardCalls()).toEqual([]);
   await open("2026-08-01", "2026-10-31");
   expect(host.textContent).not.toContain("自定义时间范围最多 92 天");
@@ -1256,6 +1264,7 @@ test("自定义看板范围按北京时间自然日最多 92 天，超出时提�
   // Older links that carry instants open on their Shanghai dates.
   await open("2026-07-31T16:00:00.000Z", "2026-08-01T15:59:59.000Z");
   expect(dashboardCalls().some(url => url.includes("from=2026-08-01") && url.includes("to=2026-08-01"))).toBe(true);
+  notification.mockRestore();
 });
 
 test("客户批量停用仅提交本页选中的正常账号，翻页会清空选择", async () => {
@@ -1511,6 +1520,8 @@ test("客户账号：姓名只读详情、抽屉保存保护、停用开关仅�
 });
 
 test("统计排行保留筛选下钻账号，区分未采集 Token 和已知大整数，并可恢复已变化的游标", async () => {
+  const { toast } = await import("sonner");
+  const notification = vi.spyOn(toast, "error");
   const calls: URL[] = [];
   const window = {date_from:"2026-11-02",date_to:"2026-11-08"};
   const account = {id:"acc-a",account_id:"acc-a",account_name:"样例账号",tenant_id:"t1",user_id:"u1",upstream_user_id:"u1",product_status:"active"};
@@ -1539,8 +1550,13 @@ test("统计排行保留筛选下钻账号，区分未采集 Token 和已知大�
   await act(async () => {await router.navigate({to:"/$module",params:{module:"data-statistics"},search:{view:"users",...window,model:"m"}});}); await tick();
   const unlinked = [...host.querySelectorAll("tr")].find(r=>r.textContent?.includes("未关联账号"));
   expect(unlinked?.textContent).toContain("—");
-  await click("下一页"); await tick(); expect(host.textContent).toContain("排行已更新");
-  await click("返回排行首页"); await tick();
+  await click("下一页"); await tick();
+  expect(notification).toHaveBeenCalledWith("排行已更新", expect.any(Object));
+  expect(host.textContent).not.toContain("排行已更新");
+  const failureNotice = notification.mock.calls.find(([message]) => message === "排行已更新")!;
+  const retry = failureNotice[1]?.action as Action;
+  await act(async () => retry.onClick({} as never)); await tick();
+  expect(calls.at(-1)?.searchParams.has("cursor")).toBe(false);
   const user = [...host.querySelectorAll("a")].find(a=>a.textContent === "样例账号");
   expect(user?.href).toContain("record=acc-a");
   await act(async()=>user!.click()); await tick();
@@ -1549,6 +1565,7 @@ test("统计排行保留筛选下钻账号，区分未采集 Token 和已知大�
   expect(request?.searchParams.get("tenant_id")).toBe("t1");
   expect(request?.searchParams.get("date_from")).toBe(window.date_from);
   expect(document.querySelector('[role=dialog]')?.textContent).toContain("期间模型用量");
+  notification.mockRestore();
 });
 
 test("送审状态与可见范围表头可多选，切换条件从首页读取，清除状态后查询全部", async () => {

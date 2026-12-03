@@ -7,12 +7,15 @@ import { beforeEach, afterEach, expect, test, vi } from "vitest";
 import { CardAuditsPage, ConversationAuditsPage, AuditSettingsPage } from "@/live/security-audit";
 vi.mock("@/live/infra/resource", () => ({ useResourceRead: (path: string) => ({data: auditDemoRead(path.replace('product/security-audit', '')), loading: false, refresh: vi.fn()}) }));
 import { auditDemoRead } from './fixtures/security-audit-demo';
+const notifications = vi.hoisted(() => ({ error: vi.fn(), warning: vi.fn(), success: vi.fn(), dismiss: vi.fn() }));
+vi.mock("sonner", () => ({ toast: notifications }));
 const state = vi.hoisted(() => ({ exportCsv: vi.fn(async () => 7) }));
 vi.mock("@/live/security-audit-export", () => ({ downloadAuditCsv: state.exportCsv }));
 vi.mock("@/live/auth/session", () => ({ useAdmin: () => ({ token: "records-ui-test", target: { version: "v1" } }) }));
 vi.mock("@tanstack/react-router", () => ({ useRouter: () => undefined, Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a> }));
 let host: HTMLDivElement, root: Root;
-beforeEach(() => { Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true }); state.exportCsv.mockReset(); state.exportCsv.mockResolvedValue(7); vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function(this: HTMLElement) { const width = this.tagName === "TH" ? 170 : 800; return { x: 0, y: 0, top: 0, left: 0, right: width, bottom: 40, width, height: 40, toJSON: () => ({}) }; }); vi.stubGlobal("fetch", vi.fn()); host = document.createElement("div"); document.body.append(host); root = createRoot(host); });
+beforeEach(() => {
+  vi.clearAllMocks(); Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true }); state.exportCsv.mockReset(); state.exportCsv.mockResolvedValue(7); vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function(this: HTMLElement) { const width = this.tagName === "TH" ? 170 : 800; return { x: 0, y: 0, top: 0, left: 0, right: width, bottom: 40, width, height: 40, toJSON: () => ({}) }; }); vi.stubGlobal("fetch", vi.fn()); host = document.createElement("div"); document.body.append(host); root = createRoot(host); });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const render = (page: React.ReactNode) => act(async () => root.render(page));
 const click = (text: string) => act(async () => [...document.querySelectorAll("button")].find(button => button.textContent === text)!.click());
@@ -42,12 +45,12 @@ test("导出按当前完整筛选参数请求，移除分页并保留演示来�
   expect(token).toBe("records-ui-test"); expect(demo).toBe(false);
   expect(url.pathname).toBe("/records/export"); expect(url.searchParams.get("kind")).toBe("conversation_content"); expect(url.searchParams.get("risk_level")).toBe("high");
   expect(url.searchParams.has("page")).toBe(false); expect(url.searchParams.has("page_size")).toBe(false);
-  expect(host.textContent).toContain("已导出 7 条记录"); expect(fetch).not.toHaveBeenCalled();
+  expect(notifications.success).toHaveBeenCalledWith("已导出 7 条记录"); expect(fetch).not.toHaveBeenCalled();
 });
 test("导出超过范围等错误保留筛选与列表，不显示成功回执", async () => {
   state.exportCsv.mockRejectedValue(new Error("导出超过 5000 条，请缩小筛选范围。"));
   await render(<ConversationAuditsPage />); await click("导出 CSV");
-  expect(host.textContent).toContain("请缩小筛选范围"); expect(host.textContent).not.toContain("已导出 7"); expect(host.querySelector("tbody tr")).not.toBeNull();
+  expect(notifications.error).toHaveBeenCalledWith("导出超过 5000 条，请缩小筛选范围。"); expect(host.textContent).not.toContain("请缩小筛选范围"); expect(host.textContent).not.toContain("已导出 7"); expect(host.querySelector("tbody tr")).not.toBeNull();
 });
 test("设置只展示当前真实同步状态，不合成演示任务", async () => {
  await render(<AuditSettingsPage />);

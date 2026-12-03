@@ -1,3 +1,4 @@
+import { RequestNotification } from "../../shared/lists/request-notification";
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { useResourceRead } from "../../infra/resource";
 import { useRef, useState } from "react";
@@ -58,12 +59,12 @@ export function useCommand(onSuccess: (result: Row) => void) {
     retry: () => { if (pending) void run(pending); } };
 }
 export function WriteFeedback({ command }: { command: ReturnType<typeof useCommand> }) {
-  return <>{command.error && <p role="alert" className="text-sm text-destructive">{command.error}</p>}
+  return <><RequestNotification message={command.error}/>
     {command.uncertain && <div role="status" className="flex flex-wrap items-center gap-3 rounded-md border p-3 text-sm">
       <span>未收到确定结果。核实将沿用原请求。</span><Button variant="outline" disabled={command.busy} onClick={command.retry}>核实同一请求</Button>
     </div>}</>;
 }
 export function ReadFeedback({ error, refresh }: { error?: string; refresh: () => void }) {
-  return error ? <div role="alert" className="flex items-center gap-3 text-sm text-destructive">{error}<Button variant="outline" onClick={refresh}>重新读取</Button></div>
+  return error ? <RequestNotification message={error} onRetry={refresh}/>
     : <p role="status" className="text-sm text-muted-foreground empty:hidden"><DeferredLoading>读取中…</DeferredLoading></p>;
 }

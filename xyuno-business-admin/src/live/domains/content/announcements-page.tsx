@@ -1,3 +1,4 @@
+import { RequestNotification } from "../../shared/lists/request-notification";
 import { useListRead } from '../../infra/list-read';
 import { useEffect, useState } from "react";
 import { defaultTablePageSize, DataTable, DeferredLoading, ListPage, type DataColumn } from "@xinyuzhou/admin-ui";
@@ -83,7 +84,7 @@ export function AnnouncementsPage() {
         onPageChange={page => setQuery({ ...query, page })} onPrevious={() => setQuery({ ...query, page: query.page - 1 })} onNext={() => setQuery({ ...query, page: query.page + 1 })} onPageSizeChange={pageSize => setQuery({ ...query, pageSize, page: 1 })} />}>
       {data && <p className="text-sm text-muted-foreground">租户范围：{data.tenant_id ? str(data.tenant_id) : query.tenant || "全部租户（创建时指定目标租户）"}</p>}
       {notice && <p role="status" className="text-sm">{notice}</p>}
-      {error && <p role="alert" className="text-sm text-destructive">{error} <Button size="sm" variant="outline" onClick={reload}>重新读取</Button></p>}
+      <RequestNotification message={error} retained={!!data} onRetry={reload}/>
       {!data && loading && <DeferredLoading><p role="status">正在读取公告…</p></DeferredLoading>}
       {data && <DataTable columns={table.visibleColumns} sizing={table.sizing} columnEditor={table.editor} rows={items} rowKey={row => str(row.id)} rowOffset={(query.page - 1) * query.pageSize}
         tableLabel="公告列表" empty={<p className="p-8 text-center text-sm text-muted-foreground">{query.q || query.status ? "没有符合条件的公告。" : "暂无公告，可新建草稿后发布。"}</p>} />}

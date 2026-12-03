@@ -108,8 +108,8 @@ test("person drawer loads detail with the same range and links held and recent o
 test("a refused or failed read shows the server message with a retry", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: { code: "permission_denied", message: "没有流程管理权限。" } }, { status: 403 })));
   await render();
-  expect(host.textContent).toContain("没有流程管理权限。");
-  expect([...host.querySelectorAll("button")].some(b => b.textContent === "重新读取")).toBe(true);
+  expect(state.error).toHaveBeenCalledWith("没有流程管理权限。", expect.objectContaining({action: expect.objectContaining({label: "重试", onClick: expect.any(Function)})}));
+  expect(host.textContent).not.toContain("没有流程管理权限。");
   expect(host.querySelector("tbody")).toBeNull();
 });
 test("empty ranges explain that nobody has records or configured reviewers", async () => {

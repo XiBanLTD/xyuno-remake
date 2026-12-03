@@ -1,3 +1,4 @@
+import { RequestNotification } from "@/live/shared/lists/request-notification";
 import { ReadSnapshots, readSnapshotGeneration } from "@xinyuzhou/admin-ui";
 import { getActiveTarget, getTargetEpoch } from "../../infra/target";
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
@@ -330,15 +331,12 @@ export function Analytics() {
       </div>
       <TabsContent value={view} className="grid min-w-0 gap-4">
       {loading && !Object.keys(data).length && <DeferredLoading><p role="status">正在读取…</p></DeferredLoading>}
-      {error && (
-        <p role="alert" className="text-destructive">
-          {error}
-        </p>
-      )}
-      {data.snapshot_stale === true && <p role="status">统计快照已超过更新周期，仍显示上次汇总。</p>}
-      {view === "realtime" && data.sample_status && <p className="text-sm text-muted-foreground">
-        {data.sample_status === "missing" ? "所选范围暂无可核实的在线和任务采样。" :
-          `${data.sample_status === "stale" ? "采样延迟，仅显示最后一次读数" : "最近采样"} · ${new Date(str(data.sampled_at)).toLocaleString("zh-CN", {timeZone:"Asia/Shanghai",hour12:false})}`}
+      <RequestNotification message={error} retained={!!Object.keys(data).length} onRetry={() => refresh(v => v + 1)} />
+      <RequestNotification message={comparison.error} title="前期统计读取失败" />
+      <RequestNotification message={data.snapshot_stale === true ? "统计快照已超过更新周期，仍显示上次汇总。" : undefined} tone="warning" />
+      <RequestNotification message={view === "realtime" && data.sample_status === "stale" ? "采样延迟，仅显示最后一次读数。" : undefined} tone="warning" />
+      {view === "realtime" && data.sample_status && data.sample_status !== "stale" && <p className="text-sm text-muted-foreground">
+        {data.sample_status === "missing" ? "所选范围暂无可核实的在线和任务采样。" : `最近采样 · ${new Date(str(data.sampled_at)).toLocaleString("zh-CN", {timeZone:"Asia/Shanghai",hour12:false})}`}
       </p>}
       {view !== "overview" && (data.kpis || data.online) && <DashboardIndicators view={view} data={data} comparison={comparison} />}
       {view === "overview" && !validation && data.range === range && data.kpis && <>
@@ -353,7 +351,7 @@ export function Analytics() {
       {view === "users" && <UsersView data={data} chartKey={key} range={range} detailPanel={detailPanel} />}
       {view === "works" && <WorksCharts key={key} works={workRows} />}
       <ContentHeat enabled={view === "overview"}>
-      {["overview", "works", "push"].includes(view) && <WorksPanel {...{view, data, works, workSort, setWorkSort, activeSort, changeWorkSort, selected, setSelected, loading, query, setQuery, pushOffset, setDetail, setSpec}} />}
+      {Object.keys(data).length > 0 && ["overview", "works", "push"].includes(view) && <WorksPanel {...{view, data, works, workSort, setWorkSort, activeSort, changeWorkSort, selected, setSelected, loading, query, setQuery, pushOffset, setDetail, setSpec}} />}
       {view === "overview" && data.authors_top && <TopLists data={data} cardSort={cardSort} setDetail={setDetail} />}
       </ContentHeat>
       {view === "overview" && data.alerts !== undefined && <Section id="overview-alerts" title="业务异常统计">{detailPanel("alerts")}</Section>}

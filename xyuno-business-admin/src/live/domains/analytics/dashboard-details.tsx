@@ -200,7 +200,6 @@ export function DashboardIndicators({view, data, comparison}: {view: string; dat
     else if (comparison.loading) note = <DeferredLoading>正在读取前一期…</DeferredLoading>;
     else if (comparison.error) {
       note = "环比暂不可用";
-      detail = comparison.error;
     } else {
       if (previous == null) note = "前一期无可比样本";
       else {

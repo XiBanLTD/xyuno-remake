@@ -1,3 +1,4 @@
+import { RequestNotification } from "../../shared/lists/request-notification";
 import { useListRead } from '../../infra/list-read';
 import { useTableColumns } from "@/lib/table-columns";
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
@@ -189,9 +190,9 @@ export function AdminAccountsPane({token, tabs}: {token: string; tabs?: ReactNod
         hasPrevious={paging.hasPrevious} onPrevious={paging.previous}
         hasNext={!!page.next_cursor} onNext={paging.next}
         count={items.length} total={typeof page.total === "number" ? page.total : undefined} />}>
-    {readError ? <p role="alert" className="text-sm text-destructive">{readError}</p>
-      : !page && <DeferredLoading><p role="status">正在读取管理员账号…</p></DeferredLoading>}
-    <DataTable columnEditor={columnPrefs.editor} sorting={{ value:sort, onChange:setSort }} rows={items} rowKey={u => str(u.id)} rowOffset={(paging.page - 1) * paging.pageSize} columns={columnPrefs.visibleColumns} sizing={columnPrefs.sizing} empty={page && <ListEmpty icon={<ListIcon name={query || hasFacets ? "search" : "user"} large />}
+    <RequestNotification message={readError} retained={!!page} onRetry={()=>setVersion(v=>v+1)}/>
+    {!readError && !page && <DeferredLoading><p role="status">正在读取管理员账号…</p></DeferredLoading>}
+    <DataTable columnEditor={columnPrefs.editor} sorting={{ value:sort, onChange:setSort }} rows={items} rowKey={u => str(u.id)} rowOffset={(paging.page - 1) * paging.pageSize} columns={columnPrefs.visibleColumns} sizing={columnPrefs.sizing} empty={!readError && page && <ListEmpty icon={<ListIcon name={query || hasFacets ? "search" : "user"} large />}
         title={query || hasFacets ? "没有符合条件的账号" : "暂无管理员账号"}
         description={query || hasFacets ? "试试其他名称或调整筛选条件。" : "管理员账号会显示在这里。"}
         action={query || hasFacets ? <Button variant="outline" onClick={() => {

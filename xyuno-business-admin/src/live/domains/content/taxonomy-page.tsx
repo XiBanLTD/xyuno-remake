@@ -1,3 +1,4 @@
+import { RequestNotification } from "../../shared/lists/request-notification";
 import { useListRead } from '../../infra/list-read';
 import { useState } from 'react';
 import { DataTable, DeferredLoading, ListPage, type DataColumn } from '@xinyuzhou/admin-ui';
@@ -43,7 +44,7 @@ export function TaxonomyPage({kind}: {kind:TaxonomyKind}) {
     </ListToolbar>}>
       {notice && <p role="status" className="text-sm text-success">{notice}</p>}
       <p className="text-sm text-muted-foreground">平台统一词库，独立控制创建页与发现页展示及顺序。停用不移除已有作品中的分类或标签。</p>
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      <RequestNotification message={error} retained={!!data} onRetry={()=>setRefresh(x=>x+1)}/>
       {loading && !data && <DeferredLoading><p role="status" className="text-sm text-muted-foreground">正在读取词库…</p></DeferredLoading>}
       {data && <><DataTable rowOffset={0} rows={filtered} rowKey={row=>str(row.id)} columns={table.visibleColumns} sizing={table.sizing} columnEditor={table.editor} tableLabel={taxonomyNames[kind]} empty={terms.length ? '没有匹配的词条。' : '暂无词条。'}/><p className="text-sm text-muted-foreground">显示 {filtered.length} / {terms.length} 个词条</p></>}
     </ListPage>

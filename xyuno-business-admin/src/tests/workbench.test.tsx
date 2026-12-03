@@ -13,8 +13,11 @@ vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, search, params, ...props }: { children: ReactNode; search: Record<string, string>; params: { module: string } }) =>
     <a {...props} href={params ? "/" + params.module + "?" + new URLSearchParams(search) : "/"}>{children}</a>,
 }));
+const notifications = vi.hoisted(() => ({ error: vi.fn(), warning: vi.fn(), success: vi.fn(), dismiss: vi.fn() }));
+vi.mock("sonner", () => ({ toast: notifications }));
 let host: HTMLDivElement, root: Root;
 beforeEach(() => {
+  vi.clearAllMocks();
   invalidateReadSnapshots();
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
@@ -84,9 +87,11 @@ test("request in flight or denied never appears as an empty personal queue; retr
   expect(host.querySelector('[role="status"]')).not.toBeNull();
   expect(host.textContent).not.toContain("当前没有");
   await act(async () => resolve(Response.json({error:{message:"无审核权限"}}, {status:403})));
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain("无审核权限");
+  expect(notifications.error).toHaveBeenCalledWith("无审核权限", expect.any(Object));
+  expect(host.textContent).not.toContain("无审核权限");
   expect(host.querySelector('[aria-label="昨日工作记录"]')).toBeNull();
-  await act(async () => host.querySelector<HTMLButtonElement>('[role="alert"] button')!.click());
+  const options = notifications.error.mock.calls[0][1] as {action: {onClick: () => void}};
+  await act(async () => options.action.onClick());
   expect(host.textContent).toContain("当前没有分配给你的待处理工单。");
   await act(async () => root.render(<WorkbenchProvider active><MessageCenter /></WorkbenchProvider>));
   expect(host.textContent).toContain("暂无与你有关的工单提醒。");

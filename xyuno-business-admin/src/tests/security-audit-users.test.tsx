@@ -15,6 +15,8 @@ vi.mock("recharts", () => ({
   CartesianGrid: () => null, XAxis: () => null,
   Tooltip: ({ filterNull, formatter, labelFormatter }: { filterNull: boolean; formatter: (value: unknown) => string[]; labelFormatter: (date: string) => string }) => <span data-tooltip-null={JSON.stringify(formatter(null))} data-tooltip-zero={JSON.stringify(formatter(0))} data-filter-null={String(filterNull)} data-tooltip-date={labelFormatter("2026-12-01")} />,
 }));
+const notifications = vi.hoisted(() => ({ error: vi.fn(), warning: vi.fn(), success: vi.fn(), dismiss: vi.fn() }));
+vi.mock("sonner", () => ({ toast: notifications }));
 const user = { account_id: "account-a", tenant_id: "tenant-a", record_count: 6, risk_count: 2, risk_rate: 1 / 3, active_days: 2, last_detected_at: "2026-12-01T10:00:00Z", input_count: 4, output_count: 2, unknown_count: 0, top_labels: [{ label: "合规风险", count: 2 }] };
 const linked = { visibility: { unlinked: true }, items: [user], total: 1, page: 1, page_size: 20, summary: { record_count: 8, linked_count: 6, unlinked_count: 2, participant_count: 1, linked_risk_count: 2, risk_rate: 1 / 3 }, trend: [{ date: "2026-11-30", total: null, risk_count: null, active_users: null, observed: false, complete: false }, { date: "2026-12-01", total: 6, risk_count: 2, active_users: 1, observed: true, complete: false }], stages: [{ id: "input", total: 4, risk_count: 1 }, { id: "output", total: 2, risk_count: 1 }, { id: "unknown", total: 0, risk_count: 0 }] };
 Object.assign(linked, { overall_trend: linked.trend, cloud_stages: linked.stages });
@@ -22,6 +24,7 @@ const unlinked = { ...linked, items: [], total: 0, summary: { record_count: 4, l
 let host: HTMLDivElement, root: Root, calls: URL[];
 let respond: (url: URL) => Promise<Response>;
 beforeEach(() => {
+  vi.clearAllMocks();
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true }); calls = [];
   respond = async url => Response.json(url.pathname.includes("/users/") ? { user, trend: linked.trend, stages: linked.stages, top_labels: user.top_labels } : unlinked);
   vi.stubGlobal("fetch", vi.fn(async (raw: string) => { const url = new URL(raw, "http://localhost"); calls.push(url); return respond(url); }));
@@ -79,7 +82,9 @@ test("搜索与风险筛选在服务端执行并重置分页，覆盖汇总不�
 test("用户分析无权限与详情越权显示真实错误，不伪装成功空态", async () => {
   respond = async () => Response.json({ error: { code: "forbidden", message: "没有用户分析权限" } }, { status: 403 });
   await render();
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain("没有用户分析权限");
+  expect(notifications.error).toHaveBeenCalledWith("没有用户分析权限", expect.any(Object));
+  expect(host.textContent).not.toContain("没有用户分析权限");
+  await render(); expect(notifications.error).toHaveBeenCalledTimes(1);
   expect(metric("已同步")).toBe("—");
   expect(host.textContent).not.toContain("暂无已关联用户数据");
 });
@@ -88,7 +93,7 @@ test("用户详情越权按404展示，保留请求的租户身份且可直接�
   respond = async url => url.pathname.includes("/users/") ? Response.json({ error: { code: "not_found", message: "用户画像不存在或不可访问" } }, { status: 404 }) : Response.json(linked);
   await render(); await click("查看画像");
   expect(calls.at(-1)?.searchParams.get("tenant_id")).toBe("tenant-a");
-  expect(document.querySelector('[role="dialog"] [role="alert"]')?.textContent).toContain("不存在或不可访问");
+  expect(notifications.error).toHaveBeenCalledWith("用户画像不存在或不可访问", expect.any(Object));
   expect(document.querySelector('[role="dialog"]')?.textContent).not.toContain("合规风险");
   await click("关闭"); expect(document.querySelector('[role="dialog"]')).toBeNull();
 });
@@ -130,7 +135,7 @@ test("共享表格真实分页、可设列宽且自然高度",async()=>{
 test("用户导出当前筛选不携页码，下载服务端CSV",async()=>{
  Object.defineProperty(URL,'createObjectURL',{configurable:true,value:vi.fn(()=> 'blob:test')});Object.defineProperty(URL,'revokeObjectURL',{configurable:true,value:vi.fn()});const anchor=vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(()=>{});
  respond=async url=>Response.json(url.pathname.endsWith('/users/export')?{filename:'users.csv',csv:'\ufeff账号\r\n演示\r\n',content_type:'text/csv;charset=utf-8',record_count:1}:linked);
- await render();await click('导出 CSV');expect(calls.at(-1)?.pathname.endsWith('/users/export')).toBe(true);expect(calls.at(-1)?.searchParams.get('page')).toBeNull();expect(calls.at(-1)?.searchParams.get('page_size')).toBeNull();expect(calls.at(-1)?.searchParams.get('risk')).toBe('all');expect(anchor).toHaveBeenCalled();expect(host.textContent).toContain('已导出 1 个账号');anchor.mockRestore();
+ await render();await click('导出 CSV');expect(calls.at(-1)?.pathname.endsWith('/users/export')).toBe(true);expect(calls.at(-1)?.searchParams.get('page')).toBeNull();expect(calls.at(-1)?.searchParams.get('page_size')).toBeNull();expect(calls.at(-1)?.searchParams.get('risk')).toBe('all');expect(anchor).toHaveBeenCalled();expect(notifications.success).toHaveBeenCalledWith('已导出 1 个账号。');anchor.mockRestore();
 });
 
 test("画像最近记录按北京日期分组并明确风险，标签按最大命中数排行", async () => {

@@ -1,3 +1,4 @@
+import { RequestNotification } from "@/live/shared/lists/request-notification";
 import { DeferredLoading, ListPanel } from "@xinyuzhou/admin-ui";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
@@ -144,6 +145,7 @@ function SyncStatus() {
   useEffect(() => {
     const controller = new AbortController();
     setRegistryLoading(true);
+    setRegistry(previous => previous?.token === token ? { ...previous, error: undefined } : undefined);
     void (async () => {
       const clients: ReportingClient[] = [];
       for (let page = 1; ; page++) {
@@ -171,9 +173,8 @@ function SyncStatus() {
       </div>
       <Button variant="outline" size="sm" disabled={loading || registryLoading} onClick={refreshAll}>{loading || registryLoading ? "刷新中…" : "刷新"}</Button>
     </header>
-    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-    {currentRegistry?.error && <div className="flex flex-wrap items-center gap-2"><p role="alert" className="text-sm text-destructive">接入列表读取失败：{currentRegistry.error}</p>
-      <Button variant="outline" size="sm" disabled={registryLoading} onClick={() => setRegistryReload(value => value + 1)}>重新读取接入列表</Button></div>}
+    <RequestNotification message={error} retained={!!data} onRetry={refresh} />
+    <RequestNotification message={currentRegistry?.error} title="接入列表读取失败" retained={!!currentRegistry?.clients} onRetry={() => setRegistryReload(value => value + 1)} />
     {!data && !error ? <DeferredLoading><p role="status" className="text-sm text-muted-foreground">正在读取同步状态…</p></DeferredLoading>
       : data && (entries.length ? <div className="min-w-0 overflow-hidden rounded-lg border"><Table aria-label="同步状态">
         <TableHeader className="bg-muted/65"><TableRow>{columns.map(([title]) => <TableHead key={title}>{title}</TableHead>)}</TableRow></TableHeader>

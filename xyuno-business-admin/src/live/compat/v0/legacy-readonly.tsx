@@ -1,3 +1,4 @@
+import { RequestNotification } from "../../shared/lists/request-notification";
 import { useListRead } from '../../infra/list-read';
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { WorkloadPage } from "../../domains/workload/page";
@@ -153,9 +154,9 @@ function LegacyReadonlyPage({ module, title: pageTitle }: { module: string; titl
       {module === "tickets" && <TicketRealtimeStatus status={realtime} />}
       {module === "tickets" && <p className="text-sm text-muted-foreground">打开会话即标记已读；回复后可继续接收用户消息。</p>}
       {awaitingQuery && <p className="text-sm text-muted-foreground">输入旧环境账号 ID 后查询；不会读取新环境账号目录。</p>}
-      {error && <p role="alert" className="text-sm text-destructive">{error}{data ? " 已保留上次读取的内容。" : ""}</p>}
+      <RequestNotification message={error} retained={!!data} onRetry={()=>setRefresh(value=>value+1)}/>
       {busy && <DeferredLoading><p role="status" className="text-sm text-muted-foreground">正在读取旧环境…</p></DeferredLoading>}
-      {listed && <DataTable columns={prefs.visibleColumns} columnEditor={prefs.editor} sizing={prefs.sizing} rows={listed.items} rowKey={(row, index) => str(row.id) || index} rowOffset={page * pageSize} empty={!busy && <p className="p-4 text-sm text-muted-foreground">暂无记录</p>} />}
+      {listed && <DataTable columns={prefs.visibleColumns} columnEditor={prefs.editor} sizing={prefs.sizing} rows={listed.items} rowKey={(row, index) => str(row.id) || index} rowOffset={page * pageSize} empty={!error && !busy && <p className="p-4 text-sm text-muted-foreground">暂无记录</p>} />}
       {data && !isList && <DataView data={legacyDisplayData(data)} />}
       {module === "billing" && data && <div className="grid gap-4">{[["ledger", "流水", "ledger_cursor"], ["executions", "调用记录", "execution_cursor"]].map(([field, label, cursorKey]) =>
         <LegacyBillingPagination key={`${query.account_id}:${pageSize}:${field}`} label={label} data={object(data[field])} cursor={query[cursorKey] || ""} pageSize={pageSize} loading={busy}

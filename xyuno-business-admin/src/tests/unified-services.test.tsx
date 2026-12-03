@@ -3,8 +3,10 @@ import './ui-controls';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { toast } from 'sonner';
 import { Manager } from '@xinyuzhou/admin-ui/communication';
 import { AdminClient } from '@xinyuzhou/admin-ui/communication/client';
+vi.mock('sonner',()=>({toast:{error:vi.fn(),dismiss:vi.fn()}}));
 const clients=Array.from({length:23},(_,i)=>({id:'c'+i,address:'192.168.1.'+(i+1),description:'Client '+(i+1),port:18443,control_version:1,updated_at:'2026-11-27T00:00:00Z',status:'draft',diagnostics:[],certificates:[],links:[],runs:[],authentication:{status:'pending',message:''}}));
 const models=Array.from({length:24},(_,i)=>({id:'m'+i,name:'Model '+(i+1),prompt_ids:['p1'],revision:1,enabled:i%2===0,updated_at:'2026-11-27T00:00:00Z',timeout_ms:30000,has_credential:true}));
 let root:Root,host:HTMLDivElement;
@@ -40,5 +42,5 @@ it('filters the full Model source by enabled state without including Client rows
  expect(rowNames()).toEqual(models.filter(item=>item.enabled).map(item=>item.name));expect(host.textContent).toContain('共 12 条');
 });
 it('does not show a partial combined total when either source fails',async()=>{
- const f=fixture(true);await act(async()=>f.render());expect(host.textContent).toContain('Model API 不可用');expect(host.textContent).not.toContain('共 23 条');expect(host.querySelector('table tbody')?.textContent).not.toContain('192.168');
+ const f=fixture(true);await act(async()=>f.render());expect(host.textContent).not.toContain('Model API 不可用');expect(toast.error).toHaveBeenCalledWith('读取服务配置失败',expect.objectContaining({description:'Model API 不可用'}));expect(host.textContent).not.toContain('共 23 条');expect(host.querySelector('table tbody')?.textContent).not.toContain('192.168');
 });

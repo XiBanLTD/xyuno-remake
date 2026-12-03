@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import "./ui-controls";
+import { toast } from "sonner";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { beforeEach, afterEach, test, expect, vi } from "vitest";
@@ -113,7 +114,8 @@ test("revision conflict keeps input and blocks resubmission until refresh", asyn
 test("permission failure is explicit and does not expose write actions", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: { code: "permission_denied", message: "没有公告管理权限" } }, { status: 403 })));
   await render();
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain("没有公告管理权限");
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(toast.error).toHaveBeenCalledWith("没有公告管理权限",expect.anything());
   expect([...host.querySelectorAll("button")].find(button => button.textContent === "新建公告")?.disabled).toBe(true);
   expect(host.querySelector("tbody")).toBeNull();
 });

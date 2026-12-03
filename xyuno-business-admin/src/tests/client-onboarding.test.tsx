@@ -84,12 +84,12 @@ it('retains form input when the service records a rejected request instead of cl
   expect(document.querySelector('[aria-label="Client 服务配置"]')).toBeNull();
 });
 
-it('notifies a failed list once and never presents it as an empty Client collection',async()=>{
+it('notifies each explicit retry failure without placing errors in the Client collection',async()=>{
   vi.stubGlobal('fetch',vi.fn(async(url:string)=>url.endsWith('/capabilities')?Response.json({diagnostics:true,certificate_import:true,certificate_issuing:false}):Response.json({error:{message:'找不到指定记录。'}},{status:404})));
   await act(async()=>react.render(<Manager actor="test-admin" client={new AdminClient('/api','test')}/>));
-  expect(host.textContent).toContain('服务列表暂时无法加载');expect(host.textContent).not.toContain('尚未添加服务');
-  expect(host.querySelector('[role="alert"]')).toBeNull();await click('重试');await click('重试');
-  expect(toastErrors.mock.calls.filter(([operation])=>operation==='读取服务配置失败')).toHaveLength(1);
+  expect(host.textContent).not.toContain('服务列表暂时无法加载');expect(host.textContent).not.toContain('尚未添加服务');
+  expect(host.querySelector('[role="alert"]')).toBeNull();await click('刷新');await click('刷新');
+  expect(toastErrors.mock.calls.filter(([operation])=>operation==='读取服务配置失败')).toHaveLength(3);
   expect(toastErrors).toHaveBeenCalledWith('读取服务配置失败',expect.objectContaining({description:'找不到指定记录。'}));
 });
 it('deduplicates the same detail error across automatic polls',async()=>{

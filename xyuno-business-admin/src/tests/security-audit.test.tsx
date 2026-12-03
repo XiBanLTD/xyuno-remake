@@ -6,11 +6,14 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { AuditDashboardPage, AuditSettingsPage, ConversationAuditsPage, CardAuditsPage, UserSafetyPage } from "@/live/security-audit";
 vi.mock("@/live/auth/session", () => ({ useAdmin: () => ({ token: "audit-test", target: { version: "v1" } }) }));
 vi.mock("@tanstack/react-router", () => ({ useRouter: () => undefined, Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a> }));
+const notifications = vi.hoisted(() => ({ error: vi.fn(), warning: vi.fn(), success: vi.fn(), dismiss: vi.fn() }));
+vi.mock("sonner", () => ({ toast: notifications }));
 const config = { revision: 1, enabled: false, start_at: "2026-12-01 16:29:38.185605+08", interval_minutes: 10, credential_configured: true, region: "cn-shanghai", resource_type: "multiModal", state: { status: "idle", next_page: 1, last_success_at: null, watermark: null } };
 let host: HTMLDivElement, root: Root;
 let calls: { url: string; init: RequestInit }[];
 let writeFailure: "" | "network" | "conflict";
 beforeEach(() => {
+  vi.clearAllMocks();
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   calls = []; writeFailure = ""; route.query = {}; route.patch.mockClear();
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
@@ -103,7 +106,8 @@ test("同步结果未知关闭受限，核实时只读取状态，不重复同�
 test("读取无权限不能变成成功空列表", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: { code: "forbidden", message: "没有审计查看权限" } }, { status: 403 })));
   await render(<ConversationAuditsPage />);
-  expect(host.querySelector('[role="alert"]')?.textContent).toContain("没有审计查看权限");
+  expect(notifications.error).toHaveBeenCalledWith("没有审计查看权限", expect.any(Object));
+  expect(host.textContent).not.toContain("没有审计查看权限");
   expect(host.textContent).not.toContain("暂无已同步的检测记录");
 });
 

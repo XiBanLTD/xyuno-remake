@@ -3,6 +3,8 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { DataStatisticsPage } from '@/live/domains/analytics/data-statistics';
+const notifications = vi.hoisted(() => ({ error: vi.fn(), warning: vi.fn(), success: vi.fn(), dismiss: vi.fn() }));
+vi.mock("sonner", () => ({ toast: notifications }));
 let query: Record<string,string>;
 const update = vi.fn((patch: Record<string,string|undefined>) => {
   for (const [key, value] of Object.entries(patch)) {
@@ -15,6 +17,7 @@ const period = {date_from:'2026-11-02',date_to:'2026-11-08'};
 const payload = {window:period,model:{total_tokens:null,request_count:'2'},content:{complete:false,categories:[],pending_categories:['messages'],message_count:'7'},trend:[{day:'2026-11-03',request_count:'2',total_tokens:null}],as_of:'2026-11-30T00:00:00Z'};
 let host: HTMLDivElement, root: Root, calls: URL[];
 beforeEach(() => {
+  vi.clearAllMocks();
   Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true,ResizeObserver:class {observe(){} unobserve(){} disconnect(){}}});
   window.matchMedia = vi.fn().mockReturnValue({matches:false,addEventListener(){},removeEventListener(){}});
   calls=[];query={...period,tenant_id:'t1',model:'model-a',channel:'api'};
@@ -48,7 +51,8 @@ test('计费用量不可用仍显示当前内容，内容失败也不隐藏期�
     return url.searchParams.has('include') ? Response.json(payload) : Response.json({error:{code:'billing_unavailable',message:'计费暂不可用'}},{status:503});
   }));
   await render();
-  expect(host.textContent).toContain('计费暂不可用');
+  expect(notifications.error).toHaveBeenCalledWith('计费暂不可用', expect.any(Object));
+  expect(host.textContent).not.toContain('计费暂不可用');
   expect(host.textContent).toContain('当前内容构成');
   expect(host.querySelector('[aria-label="期间模型用量"]')).toBeNull();
   await act(async()=>root.unmount());root=createRoot(host);
@@ -57,7 +61,8 @@ test('计费用量不可用仍显示当前内容，内容失败也不隐藏期�
     return url.searchParams.has('include') ? Response.json({error:{code:'content_unavailable',message:'内容暂不可用'}},{status:503}) : Response.json(payload);
   }));
   await render();
-  expect(host.textContent).toContain('内容暂不可用');
+  expect(notifications.error).toHaveBeenCalledWith('内容暂不可用', expect.any(Object));
+  expect(host.textContent).not.toContain('内容暂不可用');
   expect(host.querySelector('[aria-label="期间模型用量"]')).toBeTruthy();
   expect(host.textContent).not.toContain('当前内容构成');
 });

@@ -1,3 +1,4 @@
+import { useCommunicationNotices } from "./request-notices";
 import { DataTable, DeferredLoading, ListPage, useTableColumns } from "@xinyuzhou/admin-ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, type AdminClient } from "./client";
@@ -66,6 +67,19 @@ export function LegacyManager({
     selected ? root + "/" + encodeURIComponent(selected) : null,
     tick,
   );
+  const { notify, recovered } = useCommunicationNotices();
+  useEffect(() => {
+    if (list.busy || catalog.busy) { recovered('list'); return; }
+    const message = [...new Set([list.error, catalog.error].filter(Boolean))].join('；');
+    if (message) notify('读取通信连接', message, 'list'); else recovered('list');
+  }, [list.busy, catalog.busy, list.error, catalog.error, notify, recovered]);
+  useEffect(() => {
+    if (detail.busy || !detail.error) recovered('detail');
+    else notify('读取通信连接详情', detail.error, 'detail');
+  }, [detail.busy, detail.error, notify, recovered]);
+  useEffect(() => {
+    if (!error || busy) recovered('operation'); else notify('通信操作', error, 'operation');
+  }, [error, busy, notify, recovered]);
   const watching = Boolean(selected);
   useEffect(() => {
     if (!watching || form || pending) return;
@@ -155,11 +169,6 @@ export function LegacyManager({
   }
   const feedback = (
     <>
-      {error && (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      )}
       {pending && (
         <div className="space-y-2 text-sm">
           <p>
@@ -186,7 +195,7 @@ export function LegacyManager({
       )}
     </>
   );
-  const refresh = () => setTick((t) => t + 1);
+  const refresh = () => { recovered('list'); recovered('detail'); setTick((t) => t + 1); };
   const loading = list.busy || catalog.busy;
   const hasFilters = Boolean(env || direction || status);
   // The current API accepts one value per filter; changing selection replaces it.
@@ -217,8 +226,8 @@ export function LegacyManager({
   const toolbarProps = { columnEditor: columns.editor, refresh, loading, children: clearFilters };
   const readError = list.error || catalog.error;
   const catalogMissing = !catalog.busy && (!catalog.data || !catalog.data.profiles.length);
-  const empty = <div className="grid justify-items-center gap-2 px-4 py-12 text-center text-sm" role={readError ? "alert" : "status"}>
-    <p className={readError ? "font-medium text-destructive" : "font-medium"}>{readError || (hasFilters ? "没有匹配的通信连接" : "尚未创建 Client 连接")}</p>
+  const empty = <div className="grid justify-items-center gap-2 px-4 py-12 text-center text-sm" role="status">
+    <p className="font-medium">{hasFilters ? "没有匹配的通信连接" : "尚未创建 Client 连接"}</p>
     <p className="max-w-xl text-muted-foreground">{catalogMissing
       ? "尚无可用环境或节点，请先完成节点接入。"
       : hasFilters ? "调整列标题中的筛选条件，或清除筛选后查看全部连接。" : "新建 Client 连接开始配置。"}</p>
@@ -230,13 +239,11 @@ export function LegacyManager({
         actions={<Button disabled={Boolean(pending)} onClick={() => open({ kind: "create" })}>新建 Client 连接</Button>}
         filters={renderToolbar ? renderToolbar(toolbarProps) : <div className="flex items-center gap-2">{clearFilters}<div className="ms-auto flex gap-2"><Button variant="outline" disabled={loading} onClick={refresh}>刷新</Button>{columns.editor}</div></div>}
         pagination={list.data && <Pager page={page} size={pageSize} total={list.data.total} loading={list.busy} onSize={size => {setPageSize(size);setPage(1);}} onPage={setPage} />}>
-        {Boolean(list.data?.items.length) && readError && <p role="alert" className="text-sm text-destructive">{readError}</p>}
         <DataTable tableLabel="通信连接" columns={columns.visibleColumns} sizing={columns.sizing}
           rows={list.data?.items ?? []} rowKey={c => c.id} rowOffset={(page - 1) * pageSize}
           loading={!list.data && list.busy ? <div className="p-12 text-center text-sm text-muted-foreground"><DeferredLoading>正在读取通信连接…</DeferredLoading></div> : undefined}
-          empty={empty} />
+          empty={!readError && empty} />
       </ListPage>
-      {detail.error && <p role="alert">{detail.error}</p>}
       {detail.data && (
         <Connection
           key={detail.data.id + ":" + String(focus) + ":" + String(draftFocus)}

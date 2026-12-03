@@ -1,3 +1,4 @@
+import { RequestNotification } from "../../shared/lists/request-notification";
 import { useTableColumns } from "@/lib/table-columns";
 import { Checkbox } from '@/components/ui/checkbox'
 import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
@@ -218,7 +219,7 @@ function SystemModels() {
         </Button>
       </>} />
         {summary.loading && !summary.data && <DeferredLoading><p role="status">正在汇总模型用量…</p></DeferredLoading>}
-        {summary.error && <p role="alert" className="text-destructive">{summary.data && "刷新失败，当前显示上次的统计。"}{summary.error}</p>}
+        <RequestNotification message={summary.error} retained={!!summary.data} onRetry={summary.refresh}/>
         {summary.data && <><ProviderMonitor data={summary.data} channel={query.channel} select={channel => setQuery({channel, cursor: undefined})} /><ModelMetrics data={summary.data} dashboard /><ModelBreakdown data={summary.data} /></>}
 
       <ModelPricesPage embedded summary={summary.data} channel={query.channel} model={query.model} />
@@ -275,11 +276,7 @@ function BillingRequests() {
         count={rows(data.items).length} total={typeof data.total === "number" ? data.total : undefined} />
         }>
         {loading && !data && <DeferredLoading><p role="status">正在读取…</p></DeferredLoading>}
-        {error && (
-          <p role="alert" className="text-destructive">
-            {error}
-          </p>
-        )}
+        <RequestNotification message={error} retained={!!data} onRetry={refresh}/>
         <DataTable columnEditor={prefs.editor} empty={!loading && !error && <ListEmpty title="暂无符合条件的调用账单" />} sorting={{value:apiSort(query.sort,requestSort),onChange:next=>setQuery({sort:sortParam(next,requestSort),cursor:undefined})}} columns={prefs.visibleColumns} sizing={prefs.sizing} rowOffset={paging.page === undefined ? undefined : (paging.page - 1) * paging.pageSize} rows={rows(data?.items)} rowKey={row => str(row.id)} />
       </ListPage>
     </section>
@@ -330,11 +327,7 @@ function RequestDetail({
         }
       />
       {loading && !data && <DeferredLoading><p role="status">正在读取账单…</p></DeferredLoading>}
-      {error && (
-        <p role="alert" className="text-destructive">
-          {error}
-        </p>
-      )}
+      <RequestNotification message={error} retained={!!data} onRetry={refresh}/>
       {data && (
         <>
           <Panel title="请求概况">

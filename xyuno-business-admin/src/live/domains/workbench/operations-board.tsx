@@ -1,3 +1,4 @@
+import { RequestNotification } from "@/live/shared/lists/request-notification";
 import { SelectControl } from '@xinyuzhou/admin-ui'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -108,7 +109,7 @@ export function TodoOverview({ summary, pending, loading, error }: { summary?: R
       </div>
     </header>
     {loading && <p role="status" className="text-sm text-muted-foreground empty:hidden"><DeferredLoading>正在读取待办数量…</DeferredLoading></p>}
-    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    <RequestNotification message={error} retained={!!summary} />
     <div className={todoGrid}>
       {reviewQueues.map(([source, label, icon, tone]) => typeof counts[source] === "number" &&
         <TodoLink key={source} module="work-orders" label={label} count={counts[source]} search={{ queue: selected, source }} icon={icon} tone={tone} />)}
@@ -344,7 +345,7 @@ export function BoardCharts({
             {expanded ? "收起四图" : "展开四图"}
           </Button>
         </div>
-        {compare && issue && <p role="alert">{issue}</p>}
+
         <div id="snapshot-trends" className="board-trends">
           {indicators.filter(([metric]) => expanded || metric === selectedMetric).map(([metric, label, unit]) => (
             <SnapshotTrend key={`${metric}:${start}:${end}:${linked && expanded}`}

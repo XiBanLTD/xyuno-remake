@@ -1,3 +1,4 @@
+import { RequestNotification } from "@/live/shared/lists/request-notification";
 import { useTableColumns } from "@/lib/table-columns";
 import { SelectControl } from '@xinyuzhou/admin-ui'
 import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
@@ -158,14 +159,12 @@ export function DataStatisticsPage() {
         refreshControl={(tab !== "users" || !data) && <Button size="sm" variant="outline" disabled={loading || content.loading} onClick={refreshAll}>刷新</Button>} />
       <TabsContent value={tab} className="grid min-w-0 gap-4">
         {loading && !data && <DeferredLoading><p role="status">正在读取{tab === "users" ? "用户明细" : "期间模型用量"}…</p></DeferredLoading>}
-        {error && <div role="alert" className="flex flex-wrap items-center gap-3 text-destructive">
-          {error}<Button size="sm" variant="outline" onClick={refresh}>重试{tab === "users" ? "用户明细" : "模型用量"}</Button>
-          {tab === "users" && query.cursor && <Button size="sm" variant="outline" onClick={() => update({cursor:undefined})}>返回排行首页</Button>}</div>}
+        <RequestNotification message={error} retained={!!data} onRetry={tab === "users" && query.cursor ? () => update({cursor:undefined}) : refresh} />
         {data && (tab === "users" ? <Ranking data={data} query={query} update={update} paging={paging} refresh={refresh} loading={loading} /> :
           <><ModelMetrics data={data} overview /><ModelBreakdown data={data} compact /></>)}
         {tab === "overview" && <>
           {content.loading && !content.data && <DeferredLoading><p role="status">正在读取当前内容存量…</p></DeferredLoading>}
-          {content.error && <div role="alert" className="flex flex-wrap items-center gap-3 text-destructive">{content.error}<Button size="sm" variant="outline" onClick={content.refresh}>重试内容存量</Button></div>}
+          <RequestNotification message={content.error} retained={!!content.data} onRetry={content.refresh} />
           {content.data && <><ContentMetrics data={content.data} overview /><ContentBreakdown data={content.data} compact /></>}
         </>}
       </TabsContent>
@@ -182,7 +181,7 @@ export function AccountStatistics({row}: {row: Row}) {
   return <Tabs value={tab} onValueChange={setTab}><TabsList aria-label="账号统计视图"><TabsTrigger value="summary">概览</TabsTrigger>
     <TabsTrigger value="model">模型用量</TabsTrigger><TabsTrigger value="content">内容构成</TabsTrigger></TabsList>
     {loading && !data && <DeferredLoading><p role="status">正在读取账号统计…</p></DeferredLoading>}
-    {error && <div role="alert" className="grid justify-items-start gap-2"><p>{error}</p><Button size="sm" variant="outline" onClick={refresh}>重试</Button></div>}
+    <RequestNotification message={error} retained={!!data} onRetry={refresh} />
     {data && <TabsContent value={tab} className="grid gap-3 pt-2">
       {tab === "content" ? <><ContentMetrics data={data} /><ContentBreakdown data={data} /></> :
         <><ModelMetrics data={data} />

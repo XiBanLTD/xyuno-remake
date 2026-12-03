@@ -111,6 +111,7 @@ export function ClientsManager({ client, actor, app = "service", renderToolbar, 
   useEffect(() => {
     if (!selected) return;
     const scope = "detail:"+selected;
+    if (detail.busy) return;
     if (detail.error) notify("读取 Client 配置",detail.error,scope);
     else if (detail.data && !detail.busy) recovered(scope);
   },[selected,detail.error,detail.data,detail.busy,notify,recovered]);
@@ -119,7 +120,11 @@ export function ClientsManager({ client, actor, app = "service", renderToolbar, 
     const timer = window.setInterval(() => setTick(value => value + 1),5000);
     return () => window.clearInterval(timer);
   },[selected,pending,view?.kind]);
-  const refresh = () => setTick(value => value + 1);
+  const refresh = () => {
+    recovered('services');
+    if (selected) recovered('detail:'+selected);
+    setTick(value => value + 1);
+  };
   function clearPending() { sessionStorage.removeItem(storageKey); setPending(null); setNotFound(false); }
   async function execute(request: Pending, lookup = false) {
     if (lock.current) return;
@@ -250,7 +255,7 @@ export function ClientsManager({ client, actor, app = "service", renderToolbar, 
       pagination={complete && !readError && <Pager page={page} total={total} size={pageSize} loading={loading} onSize={size => {setPageSize(size);setPage(1);}} onPage={setPage}/>}>
       <DataTable tableLabel="服务列表" columns={columns.visibleColumns} sizing={columns.sizing} rows={serviceRows} rowKey={row => row.id} rowOffset={(page-1)*pageSize}
         loading={!complete && loading ? <div className="p-10"><DeferredLoading>正在读取服务…</DeferredLoading></div> : undefined}
-        empty={<div className="grid justify-items-center gap-3 p-10 text-center text-sm text-muted-foreground">{readError ? <>服务列表暂时无法加载<Button variant="outline" onClick={refresh}>重试</Button></> : search || status || category ? "没有匹配的服务" : "尚未添加服务"}</div>}/>
+        empty={!readError && <div className="grid justify-items-center gap-3 p-10 text-center text-sm text-muted-foreground">{search || status || category ? "没有匹配的服务" : "尚未添加服务"}</div>}/>
     </ListPage>
     {modelClient && (modelCreate || modelEdit) && <ModelEditor key={modelEdit?.id ?? "new"} client={modelClient} actor={actor} initial={modelEdit} onClose={()=>{setModelCreate(false);setModelEdit(undefined);}} onSaved={()=>{setModelCreate(false);setModelEdit(undefined);refresh();}}/>}
     {view?.kind === "create" && <ClientEditor selectCategory onModel={modelClient ? ()=>{setView(undefined);setModelCreate(true);} : undefined} busy={busy || !!pending} feedback={feedback} onClose={close} onSave={body => send("create",clientsRoot,body)}/>}

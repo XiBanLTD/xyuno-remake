@@ -1,4 +1,6 @@
 import { AuditRiskTag } from './security-audit-badges';
+import { RequestNotification } from "@/live/shared/lists/request-notification";
+import { toast } from "sonner";
 import { useEffect, useState, type ReactNode } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis } from "recharts";
 import { Link } from "@tanstack/react-router";
@@ -67,7 +69,7 @@ function MetricChange({value,users=false}:{value:Row;users?:boolean}){
 function useSafetyRead(path: string) { return useAuditData(path); }
 
 function State({ read }: { read: ReturnType<typeof useSafetyRead> }) {
-  return <>{read.error && <p role="alert" className="text-sm text-destructive">{read.error}</p>}{read.loading && !read.data && <DeferredLoading><p role="status" className="text-sm text-muted-foreground">正在读取…</p></DeferredLoading>}</>;
+  return <><RequestNotification message={read.error} retained={!!read.data} onRetry={read.refresh} />{read.loading && !read.data && <DeferredLoading><p role="status" className="text-sm text-muted-foreground">正在读取…</p></DeferredLoading>}</>;
 }
 function SafetyTrend({ trend, available, ready = true, renderHeader, overall = false }: { trend: Row[]; available: boolean; ready?: boolean; overall?: boolean; renderHeader?: (legend: ReactNode) => ReactNode }) {
   if (!ready || !available) return <>{renderHeader?.(null)}<div className="grid min-h-52 place-items-center rounded-lg bg-muted/15"><p className="text-sm text-muted-foreground">{ready ? overall ? "所选范围暂无审核记录" : "暂无已关联用户数据" : "行为数据待读取"}</p></div></>;
@@ -113,7 +115,7 @@ export function AuditUsersPage() {
   const today = beijingDay();
   const [range, setRange] = useState(() => ({ start: shiftDay(today, -29), end: today }));
   const {token}=useAdmin();
-  const [exporting,setExporting]=useState(false),[exportMessage,setExportMessage]=useState("");
+  const [exporting,setExporting]=useState(false);
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const [risk, setRisk] = useState("all");
@@ -125,7 +127,7 @@ export function AuditUsersPage() {
   const [size, setSize] = useState<number>(defaultTablePageSize);
   const [selected, setSelected] = useState<Row>();
   const [detailMode, setDetailMode] = useState(demo);
-  useEffect(() => { setSelected(undefined); setPage(1); setQuery(""); setSearch(""); setRisk("all"); setExportMessage(""); }, [demo]);
+  useEffect(() => { setSelected(undefined); setPage(1); setQuery(""); setSearch(""); setRisk("all"); }, [demo]);
   const params = new URLSearchParams({ page: String(page), page_size: String(size), risk, start_date: range.start, end_date: range.end });
   if (search) params.set("q", search);
   const read = useSafetyRead("/users?" + params);
@@ -136,7 +138,7 @@ export function AuditUsersPage() {
   const showUnlinked = object(data?.visibility).unlinked === true;
   const associationCoverage = summary.linked_count != null && Number(summary.record_count) > 0 ? Number(summary.linked_count) / Number(summary.record_count) : null;
   const metrics = [
-    { label: '已同步', field: 'record_count', scope: '所选范围内的云检测与历史卡片发布审核记录，排除可验证本地演示数据；按各来源记录去重。' },
+    { label: '已同步', field: 'record_count', scope: '所选范围内的云检测与历史卡片发布审核记录，排除可验证本地数据；按各来源记录去重。' },
     { label: '已关联', field: 'linked_count', scope: '所选范围、已同时关联租户和账号的审核记录数；不按用户去重。' },
     ...(showUnlinked ? [{ label: '待关联', field: 'unlinked_count', scope: '所选范围、尚未同时关联租户和账号的检测记录数；这些记录不计入用户行为。' }] : []),
     { label: '关联用户', field: 'participant_count', scope: '所选范围有已关联审核记录的去重用户数，按租户与账号组合去重；不代表全站登录活跃用户。' },
@@ -178,9 +180,9 @@ export function AuditUsersPage() {
       ];
   const unlinkedTable=useTableColumns('business','security-audit-unlinked-recent-responsive',unlinkedColumns);
   async function exportUsers(){
-   if(exporting)return;setExporting(true);setExportMessage('');
+   if(exporting)return;setExporting(true);
    const filters=new URLSearchParams({risk,start_date:range.start,end_date:range.end});if(search)filters.set('q',search);
-   try{const total=await downloadAuditCsv(token,'/users/export?'+filters,demo);setExportMessage(`已导出 ${total} 个账号。`);}catch(error){setExportMessage((error as Error).message);}finally{setExporting(false);}
+   try{const total=await downloadAuditCsv(token,'/users/export?'+filters,demo);toast.success(`已导出 ${total} 个账号。`);}catch(error){toast.error((error as Error).message);}finally{setExporting(false);}
   }
   return <>
 
@@ -204,8 +206,8 @@ export function AuditUsersPage() {
       <form className="flex flex-wrap items-end gap-2" onSubmit={event => { event.preventDefault(); setSearch(query.trim()); setPage(1); }}><FilterField label="账号"><Input value={query} placeholder="搜索账号编号" onChange={event => setQuery(event.target.value)} /></FilterField><Button size="sm" type="submit" variant="outline">查询</Button></form>
       <FilterField label="风险记录"><SelectControl value={risk} onValueChange={value => { setRisk(value); setPage(1); }}><option value="all">全部账号</option><option value="risk">有风险记录</option></SelectControl></FilterField>
     </ListToolbar>
-      {exportMessage&&<p role="status" className="text-xs text-muted-foreground">{exportMessage}</p>}
-      <DataTable tableLabel="用户安全行为列表" rows={items} columns={table.visibleColumns} columnEditor={table.editor} sizing={table.sizing} rowOffset={(page-1)*size} rowKey={item=>JSON.stringify([item.tenant_id,item.account_id])} loading={read.loading && !read.data} empty={<div className="grid min-h-36 justify-items-center content-center gap-3 text-center"><p className="text-sm">{!data?'数据待读取':participants===0&&!search&&risk==='all'?'暂无已关联用户数据':'没有符合条件的账号'}</p>{data&&participants===0&&!search&&risk==='all'&&<Button variant="outline" size="sm" asChild><Link to="/$module" params={{module:'content-audits'}} search={{tab:"conversation"}}>查看审计记录</Link></Button>}</div>} />
+
+      <DataTable tableLabel="用户安全行为列表" rows={items} columns={table.visibleColumns} columnEditor={table.editor} sizing={table.sizing} rowOffset={(page-1)*size} rowKey={item=>JSON.stringify([item.tenant_id,item.account_id])} loading={read.loading && !read.data} empty={!data ? <span /> : <div className="grid min-h-36 justify-items-center content-center gap-3 text-center"><p className="text-sm">{!data?'数据待读取':participants===0&&!search&&risk==='all'?'暂无已关联用户数据':'没有符合条件的账号'}</p>{data&&participants===0&&!search&&risk==='all'&&<Button variant="outline" size="sm" asChild><Link to="/$module" params={{module:'content-audits'}} search={{tab:"conversation"}}>查看审计记录</Link></Button>}</div>} />
       {data && <ListPagination page={page} pageSize={size} lastVisitedPage={Math.max(1,Math.ceil(Number(data.total)/size))} count={items.length} total={Number(data.total)} loading={read.loading} hasPrevious={page > 1} hasNext={page * size < Number(data.total)} onPageChange={setPage} onPageSizeChange={value => { setSize(value); setPage(1); }} onPrevious={() => setPage(page - 1)} onNext={() => setPage(page + 1)} />}
     </ListPanel>
     {selected && detailMode === demo && <UserBehaviorDetail key={str(selected.tenant_id) + ":" + str(selected.account_id)} account={selected} range={range} close={() => setSelected(undefined)} />}

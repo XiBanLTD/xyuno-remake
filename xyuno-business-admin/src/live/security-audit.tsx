@@ -1,4 +1,6 @@
-import { AuditRiskTag } from './security-audit-badges';
+import { AuditRiskTag, auditRecordSource } from './security-audit-badges';
+import { RequestNotification } from "@/live/shared/lists/request-notification";
+import { toast } from "sonner";
 import { SecurityAuditLocalHealth } from "./security-audit-local-health";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
@@ -51,7 +53,7 @@ function SettingsLink() {
 function useAuditRead(path: string) { return useAuditData(path, path === "/settings"); }
 
 function ReadState({ read }: { read: ReturnType<typeof useAuditRead> }) {
-  return <>{read.error && <p role="alert" className="text-sm text-destructive">{read.error}</p>}
+  return <><RequestNotification message={read.error} retained={!!read.data} onRetry={read.refresh} />
     {read.loading && !read.data && <DeferredLoading><p role="status" className="text-sm text-muted-foreground">正在读取审计数据…</p></DeferredLoading>}</>;
 }
 
@@ -83,7 +85,7 @@ function AuditRecords({ kind }: { kind: "card" | "conversation" }) {
   const demo = useAuditDemo();
   const { token } = useAdmin();
   const [exporting, setExporting] = useState(false);
-  const [exportMessage, setExportMessage] = useState("");
+
   const exportLock = useRef(false);
   const scope = kind === "conversation" ? "conversation_content" : "card";
   const [q, setQ] = useState("");
@@ -114,13 +116,14 @@ function AuditRecords({ kind }: { kind: "card" | "conversation" }) {
   const items = rows(read.data?.items);
   async function exportRecords() {
     if (exportLock.current) return;
-    exportLock.current = true; setExporting(true); setExportMessage("");
+    exportLock.current = true; setExporting(true);
     const query = new URLSearchParams(params); query.delete("page"); query.delete("page_size");
-    try { const count = await downloadAuditCsv(token, "/records/export?" + query, demo); setExportMessage(`已导出 ${count} 条记录`); }
-    catch (error) { setExportMessage((error as Error).message); }
+    try { const count = await downloadAuditCsv(token, "/records/export?" + query, demo); toast.success(`已导出 ${count} 条记录`); }
+    catch (error) { toast.error((error as Error).message); }
     finally { exportLock.current = false; setExporting(false); }
   }
   const columns: DataColumn<Row>[] = [
+    { id: "source", header: "记录来源", defaultWidth: 110, cell: row => auditRecordSource(row) },
     { id: "user", header: "用户", defaultWidth: 140, cell: row => display(row.account_id) },
     { id: "object", header: "对象", cell: row => row.card_id || row.conversation_id ? display(row.card_id || row.conversation_id) : "未关联对象" },
     { id: "service", header: "检测服务", defaultWidth: 150, cell: row => auditServiceName(row.service_code) },
@@ -132,6 +135,7 @@ function AuditRecords({ kind }: { kind: "card" | "conversation" }) {
   ];
   const prefs = useTableColumns("business", "audit-records:v2:" + kind, columns);
   return <>
+
     <ListPanel label="检测记录">
     <ListToolbar embedded refresh={read.refresh} loading={read.loading} actions={<><Button size="sm" variant="outline" disabled={exporting || !read.data} onClick={exportRecords}>{exporting ? "导出中…" : "导出 CSV"}</Button><SettingsLink /></>}>
       <form className="flex flex-wrap items-end gap-2" onSubmit={event => { event.preventDefault(); setSearch(q.trim()); setPage(1); }}>
@@ -140,10 +144,10 @@ function AuditRecords({ kind }: { kind: "card" | "conversation" }) {
       <FilterField label="关联状态"><SelectControl value={linked} onValueChange={value => { setLinked(value); setPage(1); }}><option value="">全部</option><option value="true">已关联</option><option value="false">未关联</option></SelectControl></FilterField>
       {kind !== "card" && <FilterField label="风险等级"><SelectControl value={risk} onValueChange={value => { setRisk(value); setPage(1); }}><option value="">全部</option><option value="none">无风险</option><option value="low">低风险</option><option value="medium">中风险</option><option value="high">高风险</option></SelectControl></FilterField>}
     </ListToolbar>
-    <ReadState read={read} />{exportMessage && <p role="status" className="text-xs text-muted-foreground">{exportMessage}</p>}
+    <ReadState read={read} />
       <DataTable tableLabel="检测记录" columns={prefs.visibleColumns} sizing={prefs.sizing} columnEditor={prefs.editor} rows={items} rowKey={row => str(row.id)} rowOffset={(page - 1) * size}
         loading={read.loading && !read.data ? <DeferredLoading><p className="py-6 text-sm text-muted-foreground">正在读取检测记录…</p></DeferredLoading> : undefined}
-        empty={read.error ? <p className="py-6 text-sm text-muted-foreground">检测记录读取失败</p> : <p role="status" className="py-8 text-center text-sm text-muted-foreground">{search || linked || risk ? "没有符合条件的检测记录" : "暂无已同步的检测记录"}</p>} />
+        empty={!read.data ? <span /> : <p role="status" className="py-8 text-center text-sm text-muted-foreground">{search || linked || risk ? "没有符合条件的检测记录" : "暂无已同步的检测记录"}</p>} />
       <ListPagination page={page} pageSize={size} count={items.length} total={read.data ? Number(read.data.total) : undefined} loading={read.loading} hasPrevious={page > 1} hasNext={!!read.data && page * size < Number(read.data.total)} onPageChange={setPage} onPageSizeChange={value => { setSize(value); setPage(1); }} onPrevious={() => setPage(page - 1)} onNext={() => setPage(page + 1)} />
 
     </ListPanel>{selected && detailMode === demo && <RecordDetail key={String(demo) + selected} id={selected} close={closeDetail} />}
@@ -256,7 +260,7 @@ export function AuditSettingsPage() {
     } catch (failure) {
       if (failure instanceof ApiError && failure.uncertain) setUnknown(true);
       if (action === "connection-check") setConnectionError((failure as Error).message);
-      setMessage((failure as Error).message);
+      toast.error((failure as Error).message);
     } finally { lock.current = false; setBusy(false); }
   }
   const data = read.data;
@@ -292,9 +296,8 @@ export function AuditSettingsPage() {
         <ListPanel label="连接概况">
           <div className="flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-2"><h2 className="font-semibold">连接概况</h2><AuditScopeInfo label="接入说明"><p>仅读取已有检测结果，不重新送审卡片或对话；检出风险不代表实际拦截。</p><p>每批最多 100 条，追平后按设定间隔检查；暂停时可手动同步一批。</p><p>只读凭据由服务端管理，配置完成后单独验证连接。</p></AuditScopeInfo></div><div className="flex flex-wrap items-center gap-2"><Button size="sm" variant="outline" disabled={!canAct || busy} onClick={() => { { setAction("connection-check"); setMessage(""); } }}>{busy ? "处理中…" : "验证连接"}</Button><Button size="sm" variant="outline" disabled={read.loading || busy} onClick={() => { read.refresh(); refreshLocal(); }}>刷新</Button></div></div>
           <dl className="grid gap-4 sm:grid-cols-2">{[["检测服务", rehearsal ? "历史记录与脱敏模拟" : "阿里云 AI 安全护栏"], ["服务地域", "华东 2（上海）"], ["接入方式", rehearsal ? "独立本地库 · 只读浏览" : "历史检测结果 · 只读查询"], ["凭据状态", !data ? "状态待读取" : configured ? "已配置" : rehearsal ? "未配置 · 本地浏览无需凭据" : "未配置"], ["最近验证结果", verification], ["最近连接成功时间", time(verifiedAt)]].map(([label, value]) => <div key={label} className="grid gap-1"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="text-sm font-medium">{label === "凭据状态" || label === "最近验证结果" ? <Badge tone={label === "凭据状态" ? configured ? "success" : rehearsal || !data ? "neutral" : "warning" : connectionError ? "danger" : !rehearsal && verifiedAt ? "success" : "neutral"}>{value}</Badge> : value}</dd></div>)}</dl>
-          {connectionError && <p role="alert" className="text-sm text-destructive">{connectionError}</p>}
           {data && !rehearsal && !configured && <div className="grid gap-3 rounded-lg border border-warning/25 bg-warning/5 p-4"><p className="text-sm font-medium">完成服务端配置后即可开始同步</p><ol className="grid gap-2 text-xs text-muted-foreground sm:grid-cols-3">{["配置只读访问凭据", "重新启动审计服务", "验证连接并启用调度"].map((step, index) => <li key={step} className="flex items-center gap-2"><span className="grid size-5 shrink-0 place-items-center rounded-full border bg-background text-foreground">{index + 1}</span>{step}</li>)}</ol><details className="text-xs"><summary className="cursor-pointer text-primary">查看配置指引</summary><div className="mt-3 grid gap-2 leading-6 text-muted-foreground"><p>请管理员在服务端配置阿里云只读访问凭据，重启服务后点击「验证连接」。凭据不通过此页面录入。</p><p className="break-all font-mono">ALIBABA_CLOUD_ACCESS_KEY_ID / ALIBABA_CLOUD_ACCESS_KEY_SECRET</p><p>临时凭据还需配置 ALIBABA_CLOUD_SECURITY_TOKEN；也可使用对应的 _FILE 文件配置。仅需历史结果查询权限。</p></div></details></div>}
-          {rehearsal && <div className="grid gap-3 border-t pt-4"><div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{[["本地记录总量", dataset.total], ["历史记录", dataset.historical_count], ["脱敏模拟", dataset.synthetic_count], ["其他来源", dataset.other_count]].map(([label, value]) => <div key={String(label)}><p className="text-xs text-muted-foreground">{String(label)}</p><p className="mt-1 text-lg font-semibold">{value == null ? "—" : Number(value).toLocaleString("zh-CN")}</p></div>)}</div><p className="text-xs leading-5 text-muted-foreground">当前显式启用独立本地数据集。历史记录保留原始结论，脱敏模拟不代表真实用户行为或供应商实际检测；云连接验证、同步及设置修改均已停用。</p></div>}
+          {rehearsal && <div className="grid gap-3 border-t pt-4"><div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{[["本地记录总量", dataset.total], ["历史记录", dataset.historical_count], ["脱敏模拟", dataset.synthetic_count], ["其他来源", dataset.other_count]].map(([label, value]) => <div key={String(label)}><p className="text-xs text-muted-foreground">{String(label)}</p><p className="mt-1 text-lg font-semibold">{value == null ? "—" : Number(value).toLocaleString("zh-CN")}</p></div>)}</div></div>}
         </ListPanel>
         <ListPanel label="同步调度">
           <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-semibold">同步调度</h2></div><Button size="sm" variant="outline" disabled={!data || rehearsal || busy} onClick={() => setEditing(true)}>编辑同步设置</Button></div>
@@ -313,7 +316,7 @@ export function AuditSettingsPage() {
       </ListPanel>
       </div>
     </div>
-    <ListPanel label="同步任务"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-sm font-semibold">同步任务</h2><Button size="sm" disabled={!canAct || busy || state.status === "running"} onClick={() => { { setAction("sync"); setMessage(""); } }}>同步一批历史结果</Button></div><DataTable tableLabel="同步任务" columns={tasks.visibleColumns} sizing={tasks.sizing} columnEditor={tasks.editor} rows={taskRows} rowKey={row => str(row.id)} rowOffset={undefined} showRowNumber={false} empty={<p className="py-6 text-sm text-muted-foreground">尚无同步任务</p>} /></ListPanel>
+    <ListPanel label="同步任务"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-sm font-semibold">同步任务</h2><Button size="sm" disabled={!canAct || busy || state.status === "running"} onClick={() => { { setAction("sync"); setMessage(""); } }}>同步一批历史结果</Button></div><DataTable tableLabel="同步任务" columns={tasks.visibleColumns} sizing={tasks.sizing} columnEditor={tasks.editor} rows={taskRows} rowKey={row => str(row.id)} rowOffset={undefined} showRowNumber={false} empty={data ? <p className="py-6 text-sm text-muted-foreground">尚无同步任务</p> : <span />} /></ListPanel>
     {message && !action && <p role="status" className="rounded-lg border bg-muted/20 px-4 py-3 text-sm">{message}</p>}
 
     {editing && data && <SettingsDialog demo={demo} data={data} close={() => setEditing(false)} saved={() => { setEditing(false); setMessage("同步设置已保存"); read.refresh(); refreshLocal(); }} />}

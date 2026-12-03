@@ -1,3 +1,4 @@
+import { RequestNotification } from "@/live/shared/lists/request-notification";
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { useResourceRead } from "../../infra/resource";
 import { Button } from "@/components/ui/button";
@@ -40,7 +41,7 @@ export function SystemInfo() {
           </div>
           <Button variant="outline" disabled={loading} onClick={refresh}>刷新</Button>
         </div>
-        {error && <p role="alert" className="text-destructive">{error}</p>}
+        <RequestNotification message={error} retained={!!data} onRetry={refresh} />
         {!data ? !error && <DeferredLoading><p role="status">正在读取功能状态…</p></DeferredLoading>
           : !Object.keys(data).length ? <p>暂无功能状态</p>
           : <div className="grid items-start gap-4 lg:grid-cols-2">

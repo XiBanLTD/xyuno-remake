@@ -1,7 +1,8 @@
+import { useCommunicationNotices } from "./request-notices";
 import { SelectControl } from '../select-control'
 import { DatePicker } from "../date-picker";
 import { defaultTablePageSize, DeferredLoading, FilterField } from "@xinyuzhou/admin-ui";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { AdminClient } from "./client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -105,6 +106,11 @@ export function Connection({
       : null,
     tick,
   );
+  const {notify, recovered} = useCommunicationNotices();
+  useEffect(() => {
+    if (audit.busy) return;
+    if (audit.error) notify('读取通信审计', audit.error, 'audit'); else recovered('audit');
+  }, [audit.busy, audit.error, notify, recovered]);
   const revisions = [...d.revisions].sort((a, b) => b.revision - a.revision);
   const rev = revisions.find((r) => r.revision === revNumber) ?? revisions[0];
   const ops = [...d.operations].reverse();
@@ -438,9 +444,7 @@ export function Connection({
               setPage(1);
             }} />
           </div>
-          {audit.error ? (
-            <p role="alert">{audit.error}</p>
-          ) : audit.data ? (
+          {audit.data ? (
             <>
               <Table
                 headers={["时间", "操作人", "动作", "对象", "原因"]}
@@ -451,7 +455,7 @@ export function Connection({
                   a.subject,
                   a.reason,
                 ])}
-                empty="没有匹配的审计记录"
+                empty={audit.error ? "" : "没有匹配的审计记录"}
               />
               <Pager
                 page={auditPage}
@@ -460,7 +464,7 @@ export function Connection({
                 onPage={setPage}
               />
             </>
-          ) : (
+          ) : !audit.error && (
             <DeferredLoading><p>正在读取审计…</p></DeferredLoading>
           )}
         </>

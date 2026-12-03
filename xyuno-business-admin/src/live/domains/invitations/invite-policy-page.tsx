@@ -1,3 +1,4 @@
+import { RequestNotification } from "../../shared/lists/request-notification";
 import { useTableColumns } from "@/lib/table-columns";
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { useResourceRead } from "../../infra/resource";
@@ -48,10 +49,7 @@ function useRecordPage(resource: string, filters: Record<string, string>) {
 }
 
 function RecordState({ page, empty }: { page: ReturnType<typeof useRecordPage>; empty: string }) {
-  if (page.error) return <div className="flex items-center justify-center gap-3 p-6">
-    <p role="alert" className="text-sm text-destructive">{page.error}</p>
-    <Button variant="outline" size="sm" onClick={page.refresh}>重试</Button>
-  </div>;
+  if (page.error) return null;
   return <p className="p-8 text-center text-sm text-muted-foreground" role="status">{page.loading ? <DeferredLoading>正在加载…</DeferredLoading> : empty}</p>;
 }
 
@@ -64,7 +62,7 @@ function PolicyCodes({ tenant, close }: { tenant: string; close: () => void }) {
     {id:"created_at",header:"创建时间",sortable:true,cell:row=>display(row.created_at,"created_at")},
   ]);
   return <GuardedDialog wide title={inviteRuleName(tenant) + "的邀请码"} onClose={close}>
-    {page.error && <RecordState page={page} empty="" />}
+    <RequestNotification message={page.error} retained={!!page.data} onRetry={page.refresh}/>
     {(page.data || !page.error) && <DataTable columnEditor={prefs.editor} empty={<RecordState page={page} empty="此规则下暂无邀请码" />} sorting={page.sorting} rows={page.items} rowOffset={page.rowOffset}
       rowKey={row=>str(row.id)} columns={prefs.visibleColumns} sizing={prefs.sizing} />}
     {page.pagination}
@@ -111,7 +109,7 @@ export function InvitePolicyPage({ tenant }: { tenant: string }) {
         </div>}
       </ListToolbar>}
       pagination={page.pagination}>
-      {page.items.length > 0 && page.error && <RecordState page={page} empty="" />}
+      <RequestNotification message={page.error} retained={!!page.data} onRetry={page.refresh}/>
       <DataTable columnEditor={columnPrefs.editor} sorting={page.sorting} rowOffset={page.rowOffset} rows={page.items} rowKey={rule => str(rule.tenant_id)}
         rowProps={rule => ({ className: "cursor-pointer", onClick: () => setCodes(str(rule.tenant_id)) })}
         loading={!page.data && page.loading && <RecordState page={page} empty="暂无邀请规则" />}

@@ -1,3 +1,4 @@
+import { RequestNotification } from "../../shared/lists/request-notification";
 import { useTableColumns } from "@/lib/table-columns";
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { sortParam, sortableColumns } from "./billing-sort";
@@ -58,7 +59,7 @@ export function BillingWalletPage() {
         </ListToolbar>}>
         {!path && <ListEmpty title="输入账号 ID 查看钱包" />}
         {loading && !data && <DeferredLoading><p role="status">正在读取钱包…</p></DeferredLoading>}
-        {error && <p role="alert">{error}</p>}
+        <RequestNotification message={error} retained={!!data} onRetry={refresh}/>
         {data && (
           <Facts
             entries={[
@@ -141,8 +142,8 @@ function WalletList({
       <CardContent>
       <DataTable columnEditor={prefs.editor} sorting={{value:sort,onChange:setSort}} columns={prefs.visibleColumns} sizing={prefs.sizing} rowOffset={(paging.page - 1) * paging.pageSize} rows={items} rowKey={row => str(row.id)} />
       {loading && !data && <DeferredLoading><p role="status">正在读取…</p></DeferredLoading>}
-      {page && !items.length && <p className="py-4 text-sm text-muted-foreground">暂无记录</p>}
-      {error && <div role="alert">{error} <Button variant="outline" onClick={refresh}>重试</Button></div>}
+      {!error && page && !items.length && <p className="py-4 text-sm text-muted-foreground">暂无记录</p>}
+      <RequestNotification message={error} retained={!!data} onRetry={refresh}/>
       <ListPagination page={paging.page} lastVisitedPage={paging.lastVisitedPage} onPageChange={paging.goToPage} pageSize={paging.pageSize} onPageSizeChange={paging.setPageSize}
         hasPrevious={paging.hasPrevious} onPrevious={paging.previous}
         hasNext={!!page?.next_cursor} onNext={() => paging.next(str(page?.next_cursor))}
