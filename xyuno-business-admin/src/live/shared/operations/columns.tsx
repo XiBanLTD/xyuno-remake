@@ -1,3 +1,4 @@
+import { AccountSourceBadge } from '../../domains/accounts/source';
 import { operationStatusTone } from './status-tone';
 import { Badge } from "@/components/shared/ui";
 import { Button } from "@/components/ui/button";
@@ -11,7 +12,7 @@ import { customerFieldCell,customerSelectionColumn } from "../../domains/account
 import { LinkedWorkOrder,workflowSources } from "../../domains/content/controller";
 import { contentSizeColumns } from "../../domains/content/list-columns";
 import { InviteCopy } from "../../domains/invitations/details";
-import { inviteStatusName } from "../../domains/invitations/invite-content";
+import { inviteStatusName, inviteStatusTone } from "../../domains/invitations/invite-content";
 import { str,type Row } from "../../infra/api";
 import { display,label,title } from "../display";
 import { ContentSize,formatBytes } from "../metrics/content-size";
@@ -34,7 +35,7 @@ export function operationColumns(state: OperationsState) {
         <Link to="/$module" params={{ module: "work-orders" }} search={{ source: workflowSources[module], record: str(row.work_order_id) }}>{name}</Link>
       </Button>;
       return <Button variant="link" className={primaryLinkClass} disabled={ticketCommand.locked}
-        onClick={() => open(row)}>{name}</Button>;
+        onClick={() => open(row)}>{name}{module === "accounts"&&<AccountSourceBadge row={row}/>}</Button>;
     },
   });
   for (const field of operationDefinitions[module]?.columns || []) {
@@ -86,7 +87,7 @@ export function operationColumns(state: OperationsState) {
           const customerCell = customerFieldCell(field, row, act);
           if (customerCell !== undefined) return customerCell;
         }
-        if (isInviteList && field === "state") return <Badge>{inviteStatusName(row)}</Badge>;
+        if (isInviteList && field === "state") return <Badge tone={inviteStatusTone(row)}>{inviteStatusName(row)}</Badge>;
         if (field === "status" || field === "review_status") {
           const text = display(row[field], field);
           const option = statusOptions[module]?.find(([key]) => key && key === row[field]);

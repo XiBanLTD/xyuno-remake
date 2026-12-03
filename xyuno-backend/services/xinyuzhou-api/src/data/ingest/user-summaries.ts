@@ -181,7 +181,7 @@ export class PgUserSummaryStore implements UserSummaryStore, AccountDiscoverySto
             else { params.push(query.after.value); seek = `(${key.sql}) IS NULL OR ((${key.sql}),account_id) ${cmp} ($${params.length}::${key.type},${id})`; }
         }
         params.push(query.limit, query.offset);
-        const { rows } = await this.db.query<AccountRow & { order_value: string | null }>(`SELECT ${columns},(${key.sql})::text AS order_value
+        const { rows } = await this.db.query<AccountRow & { order_value: string | null }>(`SELECT ${columns},CASE WHEN detail#>'{display,local_seed,synthetic}'='true'::jsonb THEN jsonb_build_object('synthetic',true,'batch',detail#>>'{display,local_seed,batch}') ELSE NULL END AS local_seed,(${key.sql})::text AS order_value
             FROM ${ns}client_accounts WHERE ${filter} AND (${seek})
             ORDER BY (${key.sql}) ${dir} NULLS LAST,account_id ${dir} LIMIT $${params.length - 1} OFFSET $${params.length}`, params);
         return rows;

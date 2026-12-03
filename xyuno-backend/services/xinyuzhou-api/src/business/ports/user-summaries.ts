@@ -9,6 +9,7 @@ export interface AccountRow {
     status: string | null; registration_source: string | null; created_at: Date | null; last_login_at: Date | null;
     xiaohongshu_id: string | null; is_beta: boolean | null; suspension_reason: string | null; account_revision: number | null;
     email: string | null; phone: string | null;
+    local_seed?: {synthetic:true;batch:string|null}|null;
     /** bigint columns are strings so large values keep their precision. */
     online_ms: string | null; last_active_at: Date | null; used_data_bytes: string | null; stats_at: Date | null;
     first_seen_at: Date; updated_at: Date; revision: string | null;

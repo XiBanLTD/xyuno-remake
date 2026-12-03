@@ -48,7 +48,7 @@ export function localAccountRead(input: { method: string; path: string }) {
 /** A list row in the shape the original account list returned. */
 function legacyRow(row: AccountRow) {
     return {
-        id: row.account_id, tenant_id: row.tenant_id, display: { name: row.display_name ?? '' }, revision: row.account_revision,
+        id: row.account_id, tenant_id: row.tenant_id, display: { name: row.display_name ?? '', ...(row.local_seed?{local_seed:row.local_seed}:{}) }, revision: row.account_revision,
         is_beta: row.is_beta ?? false, product_status: row.status, suspension_reason: row.suspension_reason ?? '', xiaohongshu_id: row.xiaohongshu_id,
         registration_source: row.registration_source ?? '', created_at: row.created_at, online_ms: row.online_ms === null ? null : Number(row.online_ms),
         last_active_at: row.last_active_at, used_data_bytes: row.used_data_bytes,

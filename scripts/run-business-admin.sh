@@ -16,6 +16,8 @@ umask 077
 root="$(cd "$(dirname "$0")/.." && pwd)"
 dev="$root/.runtime/dev-admin"
 run="$root/.runtime/business-admin-local"
+# Explicit, user-owned local asset preview configuration; contains only local paths.
+if [[ -f "$run/local-assets.env" ]]; then source "$run/local-assets.env"; fi
 if [[ "$mode" == stop ]]; then
   stopped=0
   for instance in "$run"/supervisor.*.pid; do

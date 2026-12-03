@@ -1,18 +1,19 @@
 import { useRef, type ReactNode, type RefObject } from "react";
+import { cn } from "@/lib/utils";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Button } from "../ui/button";
 import { useCloseGuard, type CloseConfirmationCopy } from "./use-close-guard";
 
-export function GuardedDialog({ title, description, children, onClose, dirty = false, busy = false, wide = false, footer, completed, closeConfirmation, initialFocus, scrollBody = false, showCloseButton = true }: {
+export function GuardedDialog({ title, description, children, onClose, dirty = false, busy = false, wide = false, footer, completed, closeConfirmation, initialFocus, scrollBody = false, showCloseButton = true, className }: {
   title: string; description?: string; children: ReactNode; onClose: () => void;
   closeConfirmation?: CloseConfirmationCopy;
   dirty?: boolean; busy?: boolean; wide?: boolean; footer?: ReactNode; completed?: RefObject<boolean>;
-  initialFocus?: "title"; scrollBody?: boolean; showCloseButton?: boolean;
+  initialFocus?: "title"; scrollBody?: boolean; showCloseButton?: boolean; className?: string;
 }) {
   const titleRef = useRef<HTMLHeadingElement>(null);
   const { requestClose, contentProps, confirmation } = useCloseGuard(onClose, dirty, busy, undefined, completed, closeConfirmation);
   return <Dialog open onOpenChange={open => { if (!open) requestClose(); }}>
-    <DialogContent {...contentProps} className={`admin-form max-h-[90dvh] ${scrollBody ? "flex flex-col overflow-hidden" : "overflow-y-auto"} ${wide ? "sm:max-w-2xl" : ""}`}
+    <DialogContent {...contentProps} className={cn("admin-form max-h-[90dvh]", scrollBody ? "flex flex-col overflow-hidden" : "overflow-y-auto", wide && "sm:max-w-2xl", className)}
       onOpenAutoFocus={event => {
         contentProps.onOpenAutoFocus();
         if (initialFocus === "title") {

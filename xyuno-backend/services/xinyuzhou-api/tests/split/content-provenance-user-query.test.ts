@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {localCaseDatabase} from '../helpers/case-split-postgres.js';
 import {Database} from '../../src/data/database.js';
@@ -44,7 +45,9 @@ test('explicit historical source exposes completed final answers without creatin
  assert.equal((await new PgProvenanceStore(db).list(root,{})).total,0,'history is explicitly opt-in');
  const result=await service.list(tenant,{user_query:'历史昵称',page_size:'1'});
  assert.equal(result.total,1);const row=result.items[0];assert.match(row.id,/^history_[a-f0-9]{64}$/);assert.equal(row.job_id,'done');assert.equal(row.step_name,'answer');assert.equal(row.metadata,null);assert.equal(row.configuration_status,'historical_unmarked');assert.equal(row.source,'已验证历史快照');assert.equal(row.model,'historical-model');
- assert.equal((await service.detail(tenant,row.id)).content,row.content);
+ assert.equal((await service.list(tenant,{produce_id:row.id})).total,0,'historical row ID is not an original ProduceID');
+ assert.equal((await service.list(tenant,{content_id:row.id})).total,1);
+ assert.equal((await service.detail(tenant,row.id)).content,row.content);assert.equal((await service.detail(tenant,row.id)).content_sha1,createHash('sha1').update(row.content).digest('hex'));
  await assert.rejects(service.detail({...tenant,tenant_id:'tenant-b'},row.id),{code:'record_not_found'});
  await assert.rejects(service.artifact(root,row.id),{code:'historical_content_unmarked'});
  assert.equal((await service.list(root,{})).total,2);
@@ -58,4 +61,52 @@ test('explicit historical source exposes completed final answers without creatin
  assert.equal((await service.list(root,{start_date:'2026-11-01'})).total,0);
  assert.equal((await service.list(root,{content_type:'image'})).total,0);
  assert.equal((await db.query('SELECT count(*) n FROM content_provenance_records')).rows[0].n,'0','reading history never writes provenance records');
+});
+
+
+test('ledger derives display names and input summaries only from the same account and tenant task',async t=>{
+ const pg=await localCaseDatabase(),db=new Database(pg.config,'provenance_columns');t.after(async()=>{await db.close();await pg.close();});await db.migrate();
+ await db.query("INSERT INTO accounts(id,tenant_id,upstream_user_id) VALUES('a','tenant-a','up-a'),('b','tenant-b','up-b')");
+ const store=new PgProvenanceStore(db),service=new ContentProvenance(store,{producer_name:'主体',content_producer:'producer',algorithm_name:'算法'},{embed:content=>content,read:()=>({metadata:null,contentHash:null})});
+ await service.retainCompletion({id:'a',tenant_id:'tenant-a'},'owned','model','<!--说明-->\r\n<answer>\r\n  <title>真实首行</title>\r\n第二行\r\n</answer>');
+ await service.retainCompletion({id:'a',tenant_id:'tenant-a'},'foreign','model','第二条内容');
+ await db.query("INSERT INTO generation_jobs(id,account_id,request_id,kind,fingerprint,input,status,result) VALUES('api:a:owned','a','owned','turn','owned',jsonb_build_object('text','用户输入  多个空格'),'completed',NULL),('api:a:foreign','b','foreign','turn','foreign',jsonb_build_object('text','不应泄漏的输入'),'completed',NULL)");
+ const result=await service.list({id:'root',role:'superadmin'},{});
+ const own=result.items.find(row=>row.job_id==='api:a:owned')!,foreign=result.items.find(row=>row.job_id==='api:a:foreign')!;
+ assert.equal(own.content,'<!--说明-->\r\n<answer>\r\n  <title>真实首行</title>\r\n第二行\r\n</answer>','the original retained output is unchanged');assert.equal(own.content_name,'真实首行');assert.equal(own.content_name_source,'content_first_line');assert.equal(own.input_summary,'用户输入 多个空格');
+ assert.ok(own.attachment_id);assert.equal(own.filing_status,'not_recorded');assert.equal(own.configuration_status,'configured');
+ assert.equal(foreign.input_summary,null,'a different account cannot supply the input');
+ const root={id:'root',role:'superadmin'},tenant={id:'operator',role:'admin',tenant_id:'tenant-a'};
+ const combined={content_id:own.id.slice(0,20),produce_id:own.id,content_type:'text',content_name:'首行',task_id:'OWNED',input_summary:'输入 多个',user_query:'a',attachment_status:'linked',filing_status:'not_recorded'};
+ const filtered=await service.list(tenant,combined);assert.equal(filtered.total,1);assert.equal(filtered.items[0].id,own.id);
+ const secondPage=await service.list(tenant,{...combined,page:'2',page_size:'1'});assert.equal(secondPage.total,1);assert.equal(secondPage.items.length,0);
+ assert.equal((await service.list({...tenant,tenant_id:'tenant-b'},combined)).total,0);
+ for(const query of [{content_name:'第二行'},{input_summary:'不应泄漏的输入'},{task_id:'%'},{content_id:'%'},{content_name:'%'}])assert.equal((await service.list(root,query)).total,0);
+ assert.equal((await service.list(root,{})).total,2,'cleared filters restore all records');
+ for(const query of [{attachment_status:'unknown'},{filing_status:'filed'},{content_type:'unknown'},{start_date:'2026-02-30'},{start_date:'2026-12-03',end_date:'2026-12-02'},{input_summary:'x'.repeat(161)}])assert.throws(()=>service.list(root,query),{code:'invalid_query'});
+ const detail=await service.detail({id:'operator',role:'admin',tenant_id:'tenant-a'},own.id);assert.equal(detail.input_summary,own.input_summary);
+});
+
+
+test('mixed-source pages keep complete filtered totals, stable order and full detail under tenant isolation',async t=>{
+ const pg=await localCaseDatabase(),db=new Database(pg.config,'provenance_paging');t.after(async()=>{await db.close();await pg.close();});await db.migrate();
+ await db.query("INSERT INTO accounts(id,tenant_id,upstream_user_id) VALUES('a','tenant-a','up-a'),('b','tenant-b','up-b')");
+ const store=new PgProvenanceStore(db,'历史快照'),service=new ContentProvenance(store,{producer_name:'主体',content_producer:'producer',algorithm_name:'algorithm'},{embed:c=>c,read:()=>({metadata:null,contentHash:null})});
+ for(const id of ['retained-one','retained-two'])await service.retainCompletion({id:'a',tenant_id:'tenant-a'},id,'model','生成正文 '+id);
+ await service.retainCompletion({id:'b',tenant_id:'tenant-b'},'foreign','model','needle foreign');
+ await db.query("UPDATE content_provenance_records SET created_at='2026-12-01T00:00:00Z'");
+ for(const [id,content] of [['history-one','needle historical'],['history-two','plain historical']]){
+  await db.query("INSERT INTO generation_jobs(id,account_id,request_id,kind,fingerprint,input,status,created_at) VALUES($1,'a',$1,'turn',$1,$2,'completed','2026-12-01T00:00:00Z')",[id,JSON.stringify({text:id==='history-one'?'needle input':'plain input'})]);
+  await db.query("INSERT INTO generation_steps(job_id,name,request_id,request,result) VALUES($1,'answer',$1,'{}',$2)",[id,JSON.stringify({text:content})]);
+ }
+ for(const id of ['asset_image-one','asset_image-two'])await db.query("INSERT INTO assets(id,account_id,object_key,status,width,height,bytes,updated_at) VALUES($1,'a',$1,'ready',10,10,100,'2026-12-01T00:00:00Z')",[id]);
+ await db.query("INSERT INTO personal_works(id,account_id,kind,name,content) VALUES('image-work','a','story','needle image','{}')");
+ await db.query("INSERT INTO asset_references(asset_id,account_id,kind,resource_id) VALUES('asset_image-one','a','work','image-work')");
+ const scope={superadmin:false,tenant_id:'tenant-a'},whole=await store.list(scope,{page_size:'100'});assert.equal(whole.total,6);
+ const pages=[];for(let page=1;page<=3;page++){const result=await store.list(scope,{page:String(page),page_size:'2'});assert.equal(result.total,6);assert.equal(result.items.length,2);pages.push(...result.items);}
+ assert.deepEqual(pages.map(r=>r.id),whole.items.map(r=>r.id));assert.equal(new Set(pages.map(r=>r.id)).size,6);assert.ok(pages.every(r=>r.tenant_id==='tenant-a'));
+ for(const row of pages)assert.deepEqual(row,await store.detail(scope,row.id));
+ const first=await store.list(scope,{content_name:'needle',page_size:'1',page:'1'}),second=await store.list(scope,{content_name:'needle',page_size:'1',page:'2'});assert.equal(first.total,2);assert.equal(second.total,2);assert.notEqual(first.items[0].id,second.items[0].id);assert.deepEqual([first.items[0].content_name,second.items[0].content_name].sort(),['needle historical','needle image']);
+ const input=await store.list(scope,{input_summary:'needle',page_size:'1'});assert.equal(input.total,1);assert.equal(input.items[0].job_id,'history-one');assert.equal(input.items[0].content,'needle historical');
+ assert.equal((await store.list(scope,{attachment_status:'unlinked'})).total,2);assert.equal((await store.list({superadmin:false,tenant_id:'tenant-other'},{})).total,0);
 });

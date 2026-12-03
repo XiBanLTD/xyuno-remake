@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import {readJpegProvenance,readMp3Provenance} from './content-provenance-media.js';
 
 export type ContentProvenanceMetadata = {
     Label: string;
@@ -81,6 +82,10 @@ export function readContentProvenance(payload: Buffer, mimeType: string): ReadCo
             label = metadata(JSON.parse(c.data.subarray(9).toString('utf8')));
         }
         originalPayload = Buffer.concat([signature, ...chunks.filter(c => !isAigc(c.type, c.data)).map(c => c.bytes)]);
+    } else if (mimeType === 'image/jpeg' || mimeType === 'audio/mpeg') {
+        const parsed = mimeType === 'image/jpeg' ? readJpegProvenance(payload) : readMp3Provenance(payload);
+        originalPayload = parsed.originalPayload;
+        label = parsed.metadata === null ? null : metadata(parsed.metadata);
     } else if (mimeType === TEXT_PROVENANCE_MIME || mimeType === 'application/json') {
         const envelope = JSON.parse(payload.toString('utf8'));
         if (envelope.format !== 'xyuno-provenance/v1' || typeof envelope.content !== 'string') throw new Error('unsupported_text_provenance_format');

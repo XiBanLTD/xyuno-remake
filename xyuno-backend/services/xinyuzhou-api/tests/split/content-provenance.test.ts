@@ -40,3 +40,27 @@ test('seven fields enforce pure AI label, meaningful producer and ID, and declar
  const missing={...metadata} as Record<string,string>;delete missing.PropagateID;
  assert.throws(()=>embedContentProvenance(raw,'text/plain',missing as typeof metadata),/invalid_content_provenance_metadata/);
 });
+
+test('JPEG accepts actual image bytes, reads XMP AIGC, and rejects disguised or truncated data',async()=>{
+ const raw=await sharp({create:{width:8,height:8,channels:3,background:'#fff'}}).jpeg().toBuffer();
+ assert.equal(readContentProvenance(raw,'image/jpeg').metadata,null);
+ const json=JSON.stringify({...metadata,ReservedCode1:contentSha256(raw)}).replace(/&/g,'&amp;').replace(/"/g,'&quot;');
+ const xmp=Buffer.from('http://ns.adobe.com/xap/1.0/\0'+`<rdf:Description xmlns:aigc="urn:aigc" aigc:AIGC="${json}"/>`);
+ const header=Buffer.alloc(4);header.writeUInt16BE(0xffe1);header.writeUInt16BE(xmp.length+2,2);
+ const artifact=Buffer.concat([raw.subarray(0,2),header,xmp,raw.subarray(2)]);
+ const read=readContentProvenance(artifact,'image/jpeg');assert.equal(read.metadata?.ProduceID,metadata.ProduceID);assert.deepEqual(read.originalPayload,raw);
+ assert.throws(()=>readContentProvenance(Buffer.from('not a jpeg'),'image/jpeg'),/invalid_jpeg/);
+ assert.throws(()=>readContentProvenance(raw.subarray(0,-5),'image/jpeg'),/invalid_jpeg/);
+});
+test('MP3 validates MPEG frames and reads a UTF8 ID3 AIGC frame without inventing metadata',()=>{
+ // MPEG1 layer III, 128 kbps, 44.1 kHz: one complete 417-byte frame.
+ const raw=Buffer.alloc(417);Buffer.from([0xff,0xfb,0x90,0]).copy(raw);
+ assert.equal(readContentProvenance(raw,'audio/mpeg').metadata,null);
+ const padding=Buffer.alloc(10),body=Buffer.from('\x03AIGC\0'+JSON.stringify({...metadata,ReservedCode1:''}));
+ const frame=Buffer.alloc(10);frame.write('TXXX');frame.writeUInt32BE(body.length,4);
+ const tagBody=Buffer.concat([frame,body,padding]),tag=Buffer.alloc(10);tag.write('ID3');tag[3]=3;tag[6]=(tagBody.length>>>21)&127;tag[7]=(tagBody.length>>>14)&127;tag[8]=(tagBody.length>>>7)&127;tag[9]=tagBody.length&127;
+ const artifact=Buffer.concat([tag,tagBody,raw]),read=readContentProvenance(artifact,'audio/mpeg');
+ assert.equal(read.metadata?.ProduceID,metadata.ProduceID);assert.notEqual(read.originalHash,read.artifactHash);
+ assert.throws(()=>readContentProvenance(Buffer.from('not an mp3'),'audio/mpeg'),/invalid_mp3/);
+ assert.throws(()=>readContentProvenance(raw.subarray(0,-1),'audio/mpeg'),/invalid_mp3/);
+});
