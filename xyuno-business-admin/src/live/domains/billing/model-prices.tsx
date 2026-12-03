@@ -95,7 +95,7 @@ export function ModelPricesPage({ embedded, summary, channel, model: scopeModel 
     </TableText> : route ? "默认免费" : "—" },
     { id: "max", sortable: true, align: "end", header: "单次上限", cell: ({price}) =>
       price && price.mode !== "free" ? credits(price.max_charge) + " 积分" : "—" },
-    { id: "enabled", filter: {options: [["enabled","已启用"],["disabled","已停用"],["missing","未配置"]], values: selectedStates, onChange: setStates}, header: "售价状态", cell: ({price}) => <StatusBadge>{!data ? "未读取" : !price ? "未配置" : price.enabled ? "已启用" : "已停用"}</StatusBadge> },
+    { id: "enabled", filter: {options: [["enabled","已启用"],["disabled","已停用"],["missing","未配置"]], values: selectedStates, onChange: setStates}, header: "售价状态", cell: ({price}) => <StatusBadge tone={!data ? "neutral" : !price ? "warning" : price.enabled ? "success" : "neutral"}>{!data ? "未读取" : !price ? "未配置" : price.enabled ? "已启用" : "已停用"}</StatusBadge> },
     { id: "actions", fixed: true, header: "操作", cell: ({price, route, model}) => !price && !route ? <span className="text-muted-foreground">{data ? "仅历史记录" : "售价不可用"}</span> :
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant="outline" onClick={() => setEditor(priceForm(price ?? { model }, [modelOption(model)]))}>{price ? "编辑售价" : "设置售价"}</Button>

@@ -16,3 +16,7 @@ export function inviteStatusName(row: Row): string {
   if (row.used_by) return "已使用";
   return row.state === "active" ? "可用" : "已暂停";
 }
+
+export function inviteStatusTone(row: Row): import('@xinyuzhou/admin-ui').BadgeTone {
+  return row.state === 'active' && !row.used_by ? 'success' : 'neutral';
+}

@@ -1,3 +1,4 @@
+import type { BadgeTone } from '@xinyuzhou/admin-ui';
 import { useEffect, useId, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -49,23 +50,23 @@ function periodLabel(data?: Row) {
   const date = (raw: unknown) => new Date(str(raw)).toLocaleDateString("zh-CN", { timeZone: "Asia/Shanghai", month: "numeric", day: "numeric" });
   return `${date(period.start_at)} — ${date(new Date(new Date(str(period.end_at)).getTime() - 1).toISOString())}`;
 }
-function syncStatus(data?: Row) {
-  if (object(data?.data_source).kind === 'local_rehearsal') return { label: '归集完成', tone: 'muted' };
+function syncStatus(data?: Row): { label: string; tone: BadgeTone } {
+  if (object(data?.data_source).kind === 'local_rehearsal') return { label: '归集完成', tone: 'neutral' };
   const state = object(data?.state), health = object(data?.health);
-  if (!data) return { label: "状态待读取", tone: "muted" };
-  if (state.status === "running") return { label: "同步中", tone: "active" };
-  if (state.status === "failed" || state.last_error) return { label: "同步失败", tone: "failed" };
-  if (health.credential_configured === false) return { label: "待接入", tone: "muted" };
-  if (state.enabled == null) return { label: "状态待读取", tone: "muted" };
-  if (state.enabled === false) return { label: "同步暂停", tone: "muted" };
-  if (health.scheduler_enabled === false) return { label: "等待调度", tone: "waiting" };
-  if (health.status === "catching_up" || state.window_start) return { label: "历史追赶中", tone: "waiting" };
-  if (state.last_success_at) return { label: "同步正常", tone: "active" };
-  return { label: "等待同步", tone: "waiting" };
+  if (!data) return { label: "状态待读取", tone: "neutral" };
+  if (state.status === "running") return { label: "同步中", tone: "info" };
+  if (state.status === "failed" || state.last_error) return { label: "同步失败", tone: "danger" };
+  if (health.credential_configured === false) return { label: "待接入", tone: "neutral" };
+  if (state.enabled == null) return { label: "状态待读取", tone: "neutral" };
+  if (state.enabled === false) return { label: "同步暂停", tone: "neutral" };
+  if (health.scheduler_enabled === false) return { label: "等待调度", tone: "warning" };
+  if (health.status === "catching_up" || state.window_start) return { label: "历史追赶中", tone: "warning" };
+  if (state.last_success_at) return { label: "同步正常", tone: "success" };
+  return { label: "等待同步", tone: "warning" };
 }
 function SyncBadge({ data }: { data?: Row }) {
   const status = syncStatus(data);
-  return <StatusBadge variant="outline" className={`audit-sync-status audit-sync-status-${status.tone}`}>{status.label}</StatusBadge>;
+  return <StatusBadge tone={status.tone} className="audit-sync-status">{status.label}</StatusBadge>;
 }
 
 /** No zero filling: unobserved days remain null all the way into Recharts. */
@@ -121,8 +122,8 @@ function AuditFlow({ data, dimension, motion, toggleMotion, reduced }: {
             return <g key={y} className="audit-flow-dimension-path" data-active={highlighted} data-dimension={auditDimensions[index].id}><path d={d} className="audit-flow-band" stroke={`url(#${id})`} strokeWidth="8" opacity=".22" fill="none" /><path d={d} className="audit-flow-base audit-flow-branch" stroke="var(--primary)" opacity=".5" strokeWidth="1.2" fill="none" /><path d={d} className="audit-flow-pulse" pathLength="100" style={{ animationDelay: `${.9 + index * .3}s` }} /><circle cx="590" cy={y} r="3" fill="var(--primary)" opacity=".45" /></g>;
           })}
         </svg>
-        <section className="audit-flow-provider" aria-label="检测来源"><span className="audit-eyebrow">接入来源</span><div className="audit-provider-node audit-provider-local"><strong>业务审核</strong><span>卡片发布申请</span><Badge>审核记录</Badge></div><div className="audit-provider-node audit-provider-cloud"><strong>阿里云</strong><span>AI 安全护栏</span><Badge>{health.credential_configured === false ? "待接入" : "检测日志"}</Badge></div></section>
-        <section className="audit-flow-sources" aria-label="审核场景"><div className="audit-scenario-heading"><h3>审核场景</h3></div>{scenarios.map((item, index) => <div key={item.id} className={`audit-source-node audit-source-node-${index}`}><div><span>{item.name}</span>{item.id === "card" && !cardAvailable ? <Badge>未接入</Badge> : <strong>{value(item.count)}<small> 次</small></strong>}</div></div>)}</section>
+        <section className="audit-flow-provider" aria-label="检测来源"><span className="audit-eyebrow">接入来源</span><div className="audit-provider-node audit-provider-local"><strong>业务审核</strong><span>卡片发布申请</span><Badge tone="neutral">审核记录</Badge></div><div className="audit-provider-node audit-provider-cloud"><strong>阿里云</strong><span>AI 安全护栏</span><Badge tone="neutral">{health.credential_configured === false ? "待接入" : "检测日志"}</Badge></div></section>
+        <section className="audit-flow-sources" aria-label="审核场景"><div className="audit-scenario-heading"><h3>审核场景</h3></div>{scenarios.map((item, index) => <div key={item.id} className={`audit-source-node audit-source-node-${index}`}><div><span>{item.name}</span>{item.id === "card" && !cardAvailable ? <Badge tone="neutral">未接入</Badge> : <strong>{value(item.count)}<small> 次</small></strong>}</div></div>)}</section>
         <div className="audit-flow-hub"><div className="audit-shield-orbit"><div className="audit-shield" aria-hidden="true" dangerouslySetInnerHTML={{ __html: shield }} /></div><strong>安全审计</strong><span>结果归集</span><SyncBadge data={data} /></div>
         <section className="audit-flow-dimensions" aria-label="防护维度请求与风险"><div className="audit-dimension-heading"><span>检测维度</span><span>请求</span><span>风险</span></div>{ordered.map((item, index) => <div className="audit-dimension-row" key={item.id}><span className={`audit-dimension-mark audit-dimension-mark-${index}`} aria-hidden="true">{String(index + 1).padStart(2, "0")}</span><span>{item.name}</span><strong className={item.total == null ? "audit-unknown" : ""}>{value(item.total)}</strong><strong className={item.risk_count == null ? "audit-unknown" : Number(item.risk_count) > 0 ? "audit-risk-count" : ""}>{value(item.risk_count)}</strong></div>)}</section>
       </div>
@@ -149,7 +150,7 @@ function AuditDashboardCard({ data, dimension, onDimensionChange, scenario, onSc
 function AuditCapacity({ data, motion }: { data?: Row; motion: boolean }) {
   const capacity = object(data?.capacity), trend = rows(data?.qps_trend);
   const available = trend.some(item => item.qps != null || item.qps_limit != null);
-  return <ListPanel label="服务容量"><div className="audit-section-title"><h2>服务容量</h2><Badge>{available ? "已接入" : "未接入"}</Badge></div>
+  return <ListPanel label="服务容量"><div className="audit-section-title"><h2>服务容量</h2><Badge tone="neutral">{available ? "已接入" : "未接入"}</Badge></div>
     <div className="audit-capacity"><div><span>当前 QPS</span><strong>{value(capacity.current_qps)}</strong></div><div><span>QPS 容量</span><strong>{value(capacity.qps_limit)}</strong></div></div>
     <div className="audit-capacity-trend" aria-label={`QPS 与容量 · ${periodLabel(data)}趋势`}>
       {available ? <ResponsiveContainer width="100%" height="100%" minWidth={0} initialDimension={{ width: 420, height: 140 }}><AreaChart data={trend} margin={{ top: 10, right: 8, bottom: 0, left: 0 }} accessibilityLayer><CartesianGrid {...chartGrid} vertical={false} /><XAxis dataKey="date" tickFormatter={raw => str(raw).slice(5)} {...chartAxis} minTickGap={36} /><YAxis width={32} {...chartAxis} /><Tooltip isAnimationActive={false} contentStyle={chartTooltipStyle} formatter={(raw, name) => [value(raw) + " QPS", name]} /><Area type="linear" dataKey="qps_limit" name="QPS 容量" stroke={seriesColor(2)} strokeDasharray="4 4" fill="transparent" connectNulls={false} isAnimationActive={motion} /><Area type="linear" dataKey="qps" name="当前 QPS" stroke={seriesColor(0)} fill={seriesColor(0)} fillOpacity={0.1} connectNulls={false} isAnimationActive={motion} /></AreaChart></ResponsiveContainer> : <div className="audit-capacity-empty"><strong>暂无 QPS 监测数据</strong><span>接入服务监测后展示请求速率与容量趋势</span></div>}
@@ -163,7 +164,7 @@ function AuditLocalRecords({ data }: { data: Row }) {
   const daily = rows(dataset.daily);
   const peak = daily.reduce((highest, item) => Math.max(highest, Number(item.historical_count) + Number(item.synthetic_count) + Number(item.other_count)), 0);
   return <ListPanel label="本地记录概况">
-    <div className="audit-section-title"><h2>本地记录概况</h2><Badge>独立本地库</Badge></div>
+    <div className="audit-section-title"><h2>本地记录概况</h2><Badge tone="neutral">独立本地库</Badge></div>
     <div className="audit-capacity"><div><span>所选时段记录（条）</span><strong>{value(dataset.total)}</strong></div><div><span>峰值日记录（条 / 日）</span><strong>{dataset.total == null ? "—" : value(peak)}</strong></div></div>
     <section className="audit-local-sources" aria-label="记录来源构成">
       <div className="audit-section-title"><h3>记录来源构成</h3><span>{periodLabel(data)}</span></div>

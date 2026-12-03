@@ -90,7 +90,7 @@ export function InvitePolicyPage({ tenant }: { tenant: string }) {
             }}><TableText interactive>{inviteRuleName(str(rule.tenant_id))}</TableText></button>
             {inherited(rule) && <span className="ms-2 text-xs text-muted-foreground">继承</span>}
           </> },
-          { id: "status", filter:{values,onChange,options:[["true","已启用"],["false","已停用"]]}, header: "状态", cell: rule => <StatusBadge>{rule.enabled ? "已启用" : "已停用"}</StatusBadge> },
+          { id: "status", filter:{values,onChange,options:[["true","已启用"],["false","已停用"]]}, header: "状态", cell: rule => <StatusBadge tone={rule.enabled ? "success" : "neutral"}>{rule.enabled ? "已启用" : "已停用"}</StatusBadge> },
           { id: "bind_reward", sortable:true, header: "绑定奖励（积分）", align: "end", cell: rule => points(rule.bind_reward) },
           { id: "conversation_reward", sortable:true, header: "对话奖励（积分）", align: "end", cell: rule => points(rule.conversation_reward) },
           { id: "updated_at", sortable:true, header: "更新时间", cell: rule => display(rule.updated_at, "updated_at") },

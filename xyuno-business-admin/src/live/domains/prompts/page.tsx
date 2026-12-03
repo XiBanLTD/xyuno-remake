@@ -67,8 +67,8 @@ export function PromptsPage() {
     { id: 'owner', header: '归属', cell: p => p.owner_id === null ? '平台' : '租户：' + p.owner_id },
     { id: 'tags', header: '标签', cell: p => <PromptTags tags={p.tags} colors={p.tag_colors} /> },
     { id: 'updated', header: '草稿更新时间', cell: p => displayChinaTime(p.updated_at) },
-    { id: 'version', header: '最新已发布版本', cell: p => <Badge variant="outline" className={p.latest_version ? 'border-info/30 bg-info/10 text-info' : 'bg-muted text-muted-foreground'}>{p.latest_version ? `v${p.latest_version}` : '尚未发布'}</Badge> },
-    { id: 'status', header: '状态', cell: p => <Badge variant="outline" className={p.archived ? 'bg-muted text-muted-foreground' : 'border-success/30 bg-success/10 text-success'}>{p.archived ? '已归档' : '使用中'}</Badge> },
+    { id: 'version', header: '最新已发布版本', cell: p => <Badge tone={p.latest_version ? 'info' : 'neutral'}>{p.latest_version ? `v${p.latest_version}` : '尚未发布'}</Badge> },
+    { id: 'status', header: '状态', cell: p => <Badge tone={p.archived ? 'neutral' : 'success'}>{p.archived ? '已归档' : '使用中'}</Badge> },
     { id: 'actions', header: '操作', cell: p => {
       const canManage=p.editable||(p.archived&&(profile.role==='superadmin'?p.owner_id===null:p.owner_id===(profile.tenant_id||profile.id)));
       return <div className="flex items-center gap-0.5 whitespace-nowrap"><Button variant="ghost" size="sm" className="px-2" onClick={()=>openWorkspace(p.id,p.editable&&!p.archived)}>{p.editable&&!p.archived?'编辑':'查看方案'}</Button><Button variant="ghost" size="sm" className="px-2" disabled={!p.latest_version} title={!p.latest_version?'尚无已发布版本':undefined} onClick={()=>setRowAction({prompt:p,kind:'export'})}>导出</Button><Button variant="ghost" size="sm" className="px-2" disabled={!p.latest_version||profile.role!=='superadmin'} title={!p.latest_version?'尚无已发布版本':profile.role!=='superadmin'?'仅平台超级管理员可配置第三方读取':undefined} onClick={()=>setRowAction({prompt:p,kind:'access'})}>第三方读取</Button><Button variant="ghost" size="sm" className="px-2" disabled={!canManage} onClick={()=>setRowAction({prompt:p,kind:'archive'})}>{p.archived?'恢复':'删除'}</Button></div>;

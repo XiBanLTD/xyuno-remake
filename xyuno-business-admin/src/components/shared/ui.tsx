@@ -1,3 +1,4 @@
+import type { BadgeTone } from '@xinyuzhou/admin-ui'
 import type { ReactNode } from 'react'
 import { Button } from '../ui/button'
 import { Badge as ShadcnBadge } from '../ui/badge'
@@ -14,9 +15,10 @@ const statusStyles = [
   { labels: ["执行中", "进行中", "处理中", "已预留"], color: "border-info/30 bg-info/10 text-info" },
   { labels: ["已驳回", "审核驳回", "驳回", "失败", "执行失败", "已拒绝"], color: "border-destructive/30 bg-destructive/10 text-destructive" },
 ]
-export function Badge({ children }: { children: string }) {
-  const color = statusStyles.find(group => group.labels.includes(children))?.color ?? "bg-muted text-muted-foreground"
-  return <ShadcnBadge variant="outline" className={color}>{children}</ShadcnBadge>
+// Historical prototypes retain their label adapter; live pages supply a domain tone.
+export function Badge({ children, tone }: { children: string; tone?: BadgeTone }) {
+  const color = tone ? undefined : statusStyles.find(group => group.labels.includes(children))?.color ?? "bg-muted text-muted-foreground"
+  return <ShadcnBadge variant="outline" tone={tone} className={color}>{children}</ShadcnBadge>
 }
 export function PageHeading({title,description,children}:{title:string;description:string;children?:ReactNode}){return <div className="flex flex-wrap items-end justify-between gap-2"><div><h1 className="text-2xl font-bold tracking-tight">{title}</h1><p className="text-muted-foreground">{description}</p></div><div className="flex gap-2">{children}</div></div>}
 export function Empty({onReset}:{onReset?:()=>void}){return <div className="flex min-h-48 flex-col items-center justify-center gap-3 text-sm text-muted-foreground"><p>没有找到相关记录。</p>{onReset&&<Button variant="outline" onClick={onReset}>清除筛选</Button>}</div>}

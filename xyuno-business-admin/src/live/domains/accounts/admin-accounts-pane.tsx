@@ -166,7 +166,7 @@ export function AdminAccountsPane({token, tabs}: {token: string; tabs?: ReactNod
       { id: "username", sortable: true, header: "登录用户名", cell: u => str(u.username) || "未设置" },
       { id: "scope", filter: facet("roles",[["superadmin","全平台"],["dealer","所属租户"]]), header: "管理范围", cell: adminScope },
       { id: "login", filter: facet("methods",[["password","密码"],["token","Token"],["sms","短信"],["none","未设置"]]), header: "登录方式", cell: adminLoginMethods },
-      { id: "status", filter: facet("statuses",[["enabled","已启用"],["disabled","已停用"]]), header: "状态", cell: u => <StatusBadge>{u.disabled ? "已停用" : "正常"}</StatusBadge> },
+      { id: "status", filter: facet("statuses",[["enabled","已启用"],["disabled","已停用"]]), header: "状态", cell: u => <StatusBadge tone={u.disabled ? "neutral" : "success"}>{u.disabled ? "已停用" : "正常"}</StatusBadge> },
       { id: "lastLogin", sortable: true, header: "最近登录", cell: lastLogin },
       { id: "actions", fixed: true, header: "操作", cell: u => <Button variant="outline" size="sm" onClick={() => setDetail(u)}>查看详情</Button> },
     ]);

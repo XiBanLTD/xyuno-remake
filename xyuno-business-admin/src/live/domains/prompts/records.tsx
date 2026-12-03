@@ -2,6 +2,7 @@ import { useListRead } from '../../infra/list-read';
 import { useTableColumns } from "@/lib/table-columns";
 import { useEffect, useMemo, useState } from 'react';
 import { defaultTablePageSize, DataTable, DeferredLoading, ListPage, useNumberedPaging, type DataColumn } from '@xinyuzhou/admin-ui';
+import type { BadgeTone } from '@xinyuzhou/admin-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { GuardedDialog } from '@/components/shared/dialog';
@@ -20,17 +21,17 @@ type FileRecord = {
   status:string; error:string|null; target_server:{id:string;name:string;address:string}|null;
   operation_id:string|null; verified_at:string|null; content?:string;
 };
-const statuses: Record<string, { label: string; color: string }> = {
-  received: { label: '接收端已确认接收', color: 'border-success/30 bg-success/10 text-success' },
-  generated: { label: '已生成', color: 'border-success/30 bg-success/10 text-success' },
-  succeeded: { label: '接收端已确认接收', color: 'border-success/30 bg-success/10 text-success' },
-  pending: { label: '进行中', color: 'border-info/30 bg-info/10 text-info' },
-  failed: { label: '失败', color: 'border-destructive/30 bg-destructive/10 text-destructive' },
-  unknown: { label: '结果未知', color: 'border-warning/30 bg-warning/10 text-warning' },
+const statuses: Record<string, { label: string; tone: BadgeTone }> = {
+  received: { label: '接收端已确认接收', tone: 'success' },
+  generated: { label: '已生成', tone: 'success' },
+  succeeded: { label: '接收端已确认接收', tone: 'success' },
+  pending: { label: '进行中', tone: 'info' },
+  failed: { label: '失败', tone: 'danger' },
+  unknown: { label: '结果未知', tone: 'warning' },
 };
 function RecordStatus({ value }: { value: string }) {
   const status = statuses[value];
-  return <Badge variant="outline" className={status?.color ?? 'bg-muted text-muted-foreground'}>{status?.label ?? value}</Badge>;
+  return <Badge tone={status?.tone ?? 'neutral'}>{status?.label ?? value}</Badge>;
 }
 export function PromptRecordsPage({ kind }: { kind:'export'|'send' }) {
   const { token, profile } = useAdmin();

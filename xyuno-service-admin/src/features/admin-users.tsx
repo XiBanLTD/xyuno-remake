@@ -66,7 +66,7 @@ export function AdminUsers() {
     { id: "username", sortable: true, header: "用户名", cell: a => a.username || "—" },
     { id: "phone", header: "手机号", cell: a => a.phone_masked || "—" },
     { id: "role", filter: facet("roles",[["superadmin","超级管理员"],["dealer","代理商"]]), header: "角色", cell: a => a.role === "superadmin" ? "超级管理员" : "代理商" },
-    { id: "status", filter: facet("statuses",[["enabled","已启用"],["disabled","已停用"]]), header: "状态", cell: a => <StatusBadge value={a.disabled ? "已停用" : "已启用"} inTable /> },
+    { id: "status", filter: facet("statuses",[["enabled","已启用"],["disabled","已停用"]]), header: "状态", cell: a => <StatusBadge value={a.disabled} field="disabled" label={a.disabled ? "已停用" : "已启用"} inTable /> },
     { id: "login", filter: facet("methods",[["password","密码"],["token","Token"],["sms","短信"],["none","未设置"]]), header: "登录方式", cell: a => [a.token_enabled && "Token", a.password_enabled && "密码", a.phone_verified && "短信"].filter(Boolean).join("、") || "—" },
     { id: "last_login", sortable: true, header: "最近登录", cell: a => a.last_login_at ? displayChinaTime(a.last_login_at) : "—" },
     { id: "actions", header: "操作", fixed: true, cell: a => <Button size="sm" variant="outline" onClick={() => setSelected(a)}>详情与安全</Button> },

@@ -33,7 +33,7 @@ function conclusion(record: Row) {
 }
 function Conclusion({ record }: { record: Row }) {
   const matched = record.status === 'matched' && record.artifact_hash_matches === true;
-  return <Badge variant="outline" className={matched ? 'border-success/30 bg-success/10 text-success' : record.status === 'invalid_file' ? 'border-destructive/30 bg-destructive/10 text-destructive' : 'border-warning/30 bg-warning/10 text-warning'}>{conclusion(record)}</Badge>;
+  return <Badge tone={matched ? 'success' : record.status === 'invalid_file' ? 'danger' : 'warning'}>{conclusion(record)}</Badge>;
 }
 function VerificationBody({ record }: { record: Row }) {
   return <div className="grid gap-4">

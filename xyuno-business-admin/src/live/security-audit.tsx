@@ -1,3 +1,4 @@
+import { AuditRiskTag } from './security-audit-badges';
 import { SecurityAuditLocalHealth } from "./security-audit-local-health";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
@@ -37,21 +38,12 @@ const syncErrors: Record<string, string> = {
   window_capacity_exceeded: "同一秒的记录达到查询上限，请联系管理员核实历史数据完整性。",
   invalid_audit_links: "本地关联证据存在冲突，请联系管理员核实，避免错误归属。",
 };
-const riskNames: Record<string, string> = { none: "无风险", low: "低风险", medium: "中风险", high: "高风险" };
+const reviewTone = (status: unknown): import('@xinyuzhou/admin-ui').BadgeTone => ({ approved: 'success', rejected: 'danger', pending: 'warning' } as const)[str(status)] ?? 'neutral';
 const reviewStatusName = (row: Row) => ({ approved: "已通过", rejected: "已拒绝", pending: "待审核", cancelled: "已取消" }[str(object(row.raw).status)] || "状态未确认");
 const auditServiceName = (code: unknown) => str(code) === "card_publication_review" ? "发布审核" : str(code) === "card_security_check" ? "卡片内容审核" : ["query_security_check", "query_security_check_pro", "response_security_check", "response_security_check_pro"].includes(str(code)) ? "AI 安全护栏" : "其他检测";
 const auditSceneName = (code: unknown) => str(code) === "card_publication_review" ? "卡片发布审核" : str(code) === "card_security_check" ? "卡片内容" : ["query_security_check", "query_security_check_pro"].includes(str(code)) ? "用户输入" : ["response_security_check", "response_security_check_pro"].includes(str(code)) ? "模型输出" : "环节未确认";
-const auditRiskColors: Record<string, string> = {
-  high: "border-destructive/30 bg-destructive/10 text-destructive",
-  medium: "border-warning/30 bg-warning/10 text-warning",
-  low: "border-info/30 bg-info/10 text-info",
-  none: "border-success/30 bg-success/10 text-success",
-};
-function AuditRiskTag({ value }: { value: unknown }) {
-  return <AuditBadge variant="outline" className={auditRiskColors[str(value)] || "border-border bg-muted text-muted-foreground"}>{riskNames[str(value)] || "风险未确认"}</AuditBadge>;
-}
 function AuditAssociationTag({ linked }: { linked: boolean }) {
-  return <AuditBadge variant="outline" className={linked ? "border-success/30 bg-success/10 text-success" : "border-border bg-muted text-muted-foreground"}>{linked ? "已关联" : "未关联"}</AuditBadge>;
+  return <AuditBadge tone={linked ? "success" : "neutral"}>{linked ? "已关联" : "未关联"}</AuditBadge>;
 }
 function SettingsLink() {
   return <Button variant="outline" size="sm" asChild><Link to="/$module" params={{ module: "audit-settings" }} search={{}}>查看接入设置</Link></Button>;
@@ -133,7 +125,7 @@ function AuditRecords({ kind }: { kind: "card" | "conversation" }) {
     { id: "object", header: "对象", cell: row => row.card_id || row.conversation_id ? display(row.card_id || row.conversation_id) : "未关联对象" },
     { id: "service", header: "检测服务", defaultWidth: 150, cell: row => auditServiceName(row.service_code) },
     ...(kind === "conversation" ? [{ id: "scene", header: "审核场景", defaultWidth: 90, cell: (row: Row) => auditSceneName(row.service_code) }] : []),
-    { id: "risk", header: kind === "card" ? "发布审核状态" : "风险等级", defaultWidth: 100, cell: row => kind === "card" ? <Badge>{reviewStatusName(row)}</Badge> : <AuditRiskTag value={row.risk_level} /> },
+    { id: "risk", header: kind === "card" ? "发布审核状态" : "风险等级", defaultWidth: 100, cell: row => kind === "card" ? <Badge tone={reviewTone(object(row.raw).status)}>{reviewStatusName(row)}</Badge> : <AuditRiskTag value={row.risk_level} /> },
     { id: "association", header: "关联状态", defaultWidth: 100, cell: row => <AuditAssociationTag linked={!!row.account_id} /> },
     { id: "time", header: kind === "card" ? "申请时间" : "检测时间", defaultWidth: 170, cell: row => time(row.request_time) },
     { id: "actions", header: "操作", defaultWidth: 96, fixed: true, cell: row => <Button variant="ghost" size="sm" onClick={() => { setDetailMode(demo); setSelected(str(row.id)); }}>查看详情</Button> },
@@ -282,7 +274,7 @@ export function AuditSettingsPage() {
   const taskRows: Row[] = data ? [{ id: "current-sync", name: rehearsal ? "本地审计归集" : "历史结果同步", status: syncStatus, position: rehearsal ? time(dataset.observed_end) : state.watermark ? time(state.watermark) : "暂无已完成水位", batch: state.next_page, last_success: time(state.last_success_at), last_error: state.last_error, progress: null }] : [];
   const taskColumns: DataColumn<Row>[] = [
     { id: "task", header: "同步任务", defaultWidth: 160, cell: row => str(row.name) },
-    { id: "status", header: "状态", defaultWidth: 120, cell: row => <Badge>{str(row.status)}</Badge> },
+    { id: "status", header: "状态", defaultWidth: 120, cell: row => <Badge tone={rehearsal ? "neutral" : !configured ? "warning" : state.status === "running" ? "info" : state.status === "failed" ? "danger" : "neutral"}>{str(row.status)}</Badge> },
     { id: "progress", header: "处理进度", cell: () => <span className="text-xs">{progress}</span> },
     { id: "position", header: rehearsal ? "最新记录时间" : "已同步至", defaultWidth: 180, cell: row => str(row.position) },
     { id: "last", header: rehearsal ? "最近本地导入" : "最近成功", defaultWidth: 180, cell: row => str(row.last_success) },
@@ -299,7 +291,7 @@ export function AuditSettingsPage() {
       <div className="grid min-w-0 gap-4 xl:col-span-2">
         <ListPanel label="连接概况">
           <div className="flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-2"><h2 className="font-semibold">连接概况</h2><AuditScopeInfo label="接入说明"><p>仅读取已有检测结果，不重新送审卡片或对话；检出风险不代表实际拦截。</p><p>每批最多 100 条，追平后按设定间隔检查；暂停时可手动同步一批。</p><p>只读凭据由服务端管理，配置完成后单独验证连接。</p></AuditScopeInfo></div><div className="flex flex-wrap items-center gap-2"><Button size="sm" variant="outline" disabled={!canAct || busy} onClick={() => { { setAction("connection-check"); setMessage(""); } }}>{busy ? "处理中…" : "验证连接"}</Button><Button size="sm" variant="outline" disabled={read.loading || busy} onClick={() => { read.refresh(); refreshLocal(); }}>刷新</Button></div></div>
-          <dl className="grid gap-4 sm:grid-cols-2">{[["检测服务", rehearsal ? "历史记录与脱敏模拟" : "阿里云 AI 安全护栏"], ["服务地域", "华东 2（上海）"], ["接入方式", rehearsal ? "独立本地库 · 只读浏览" : "历史检测结果 · 只读查询"], ["凭据状态", !data ? "状态待读取" : configured ? "已配置" : rehearsal ? "未配置 · 本地浏览无需凭据" : "未配置"], ["最近验证结果", verification], ["最近连接成功时间", time(verifiedAt)]].map(([label, value]) => <div key={label} className="grid gap-1"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="text-sm font-medium">{label === "凭据状态" || label === "最近验证结果" ? <Badge>{value}</Badge> : value}</dd></div>)}</dl>
+          <dl className="grid gap-4 sm:grid-cols-2">{[["检测服务", rehearsal ? "历史记录与脱敏模拟" : "阿里云 AI 安全护栏"], ["服务地域", "华东 2（上海）"], ["接入方式", rehearsal ? "独立本地库 · 只读浏览" : "历史检测结果 · 只读查询"], ["凭据状态", !data ? "状态待读取" : configured ? "已配置" : rehearsal ? "未配置 · 本地浏览无需凭据" : "未配置"], ["最近验证结果", verification], ["最近连接成功时间", time(verifiedAt)]].map(([label, value]) => <div key={label} className="grid gap-1"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="text-sm font-medium">{label === "凭据状态" || label === "最近验证结果" ? <Badge tone={label === "凭据状态" ? configured ? "success" : rehearsal || !data ? "neutral" : "warning" : connectionError ? "danger" : !rehearsal && verifiedAt ? "success" : "neutral"}>{value}</Badge> : value}</dd></div>)}</dl>
           {connectionError && <p role="alert" className="text-sm text-destructive">{connectionError}</p>}
           {data && !rehearsal && !configured && <div className="grid gap-3 rounded-lg border border-warning/25 bg-warning/5 p-4"><p className="text-sm font-medium">完成服务端配置后即可开始同步</p><ol className="grid gap-2 text-xs text-muted-foreground sm:grid-cols-3">{["配置只读访问凭据", "重新启动审计服务", "验证连接并启用调度"].map((step, index) => <li key={step} className="flex items-center gap-2"><span className="grid size-5 shrink-0 place-items-center rounded-full border bg-background text-foreground">{index + 1}</span>{step}</li>)}</ol><details className="text-xs"><summary className="cursor-pointer text-primary">查看配置指引</summary><div className="mt-3 grid gap-2 leading-6 text-muted-foreground"><p>请管理员在服务端配置阿里云只读访问凭据，重启服务后点击「验证连接」。凭据不通过此页面录入。</p><p className="break-all font-mono">ALIBABA_CLOUD_ACCESS_KEY_ID / ALIBABA_CLOUD_ACCESS_KEY_SECRET</p><p>临时凭据还需配置 ALIBABA_CLOUD_SECURITY_TOKEN；也可使用对应的 _FILE 文件配置。仅需历史结果查询权限。</p></div></details></div>}
           {rehearsal && <div className="grid gap-3 border-t pt-4"><div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{[["本地记录总量", dataset.total], ["历史记录", dataset.historical_count], ["脱敏模拟", dataset.synthetic_count], ["其他来源", dataset.other_count]].map(([label, value]) => <div key={String(label)}><p className="text-xs text-muted-foreground">{String(label)}</p><p className="mt-1 text-lg font-semibold">{value == null ? "—" : Number(value).toLocaleString("zh-CN")}</p></div>)}</div><p className="text-xs leading-5 text-muted-foreground">当前显式启用独立本地数据集。历史记录保留原始结论，脱敏模拟不代表真实用户行为或供应商实际检测；云连接验证、同步及设置修改均已停用。</p></div>}

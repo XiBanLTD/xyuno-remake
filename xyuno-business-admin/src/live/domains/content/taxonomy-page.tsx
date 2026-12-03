@@ -28,7 +28,7 @@ export function TaxonomyPage({kind}: {kind:TaxonomyKind}) {
     {id:'name',header:'名称',cell:row=><span className="font-medium break-words">{str(row.name)}</span>},
     {id:'aliases',header:'历史名称 / 别名',cell:row=><span className="whitespace-normal break-words">{Array.isArray(row.aliases)&&row.aliases.length ? row.aliases.join('、') : '—'}</span>},
     {id:'scope',header:'适用作品',cell:row=>taxonomyScopes.find(([v])=>v===row.scope)?.[1] || str(row.scope)},
-    {id:'enabled',header:'状态',cell:row=><Badge>{row.enabled ? '已启用' : '已停用'}</Badge>},
+    {id:'enabled',header:'状态',cell:row=><Badge tone={row.enabled ? 'success' : 'neutral'}>{row.enabled ? '已启用' : '已停用'}</Badge>},
     {id:'create_order',header:'创建页',cell:row=>`${row.create_visible ? '展示' : '隐藏'} · 顺序 ${str(row.create_order)}`},
     {id:'discover_order',header:'发现页',cell:row=>`${row.discover_visible ? '展示' : '隐藏'} · 顺序 ${str(row.discover_order)}`},
     {id:'actions',header:'操作',fixed:true,cell:row=><Button size="sm" variant="outline" disabled={loading || !!error} onClick={()=>setEdit({row})}>编辑</Button>},

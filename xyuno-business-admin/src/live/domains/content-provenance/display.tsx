@@ -1,3 +1,4 @@
+import type { BadgeTone } from '@xinyuzhou/admin-ui';
 import { Badge } from '@/components/ui/badge';
 import { object, str, type Row } from '../../infra/api';
 export function normalize(record:Row):Row {return {...record,produce_id:record.configuration_status==='historical_unmarked'?null:record.produce_id||record.id,user_id:record.user_id||record.account_id,text_content:record.text_content||record.content,sha256:record.sha256||record.content_hash,task_id:record.task_id||record.job_id,algorithm_name:record.algorithm_name,content_producer:record.content_producer||object(record.metadata).ContentProducer,explicit_label_status:record.explicit_label_status||'unknown',implicit_label_status:record.implicit_label_status||(object(record.metadata).ProduceID?'recorded':'missing')};}
@@ -5,17 +6,17 @@ export const types: Record<string,string> = {text:'文本',image:'图片',audio:
 export const value = (v:unknown) => v === null || v === undefined || v === '' ? '—' : str(v);
 export const time = (v:unknown) => v ? new Date(str(v)).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}) : '—';
 const statusNames: Record<string,string> = {added:'已添加',embedded:'已嵌入',verified:'已验证',pending:'待验证',missing:'未添加',failed:'失败',not_applicable:'不适用',unknown:'未验证',recorded:'元数据已留存'};
-const statusColors: Record<string,string> = {
-  added: 'border-success/30 bg-success/10 text-success',
-  embedded: 'border-success/30 bg-success/10 text-success',
-  verified: 'border-success/30 bg-success/10 text-success',
-  pending: 'border-info/30 bg-info/10 text-info',
-  recorded: 'border-info/30 bg-info/10 text-info',
-  missing: 'border-warning/30 bg-warning/10 text-warning',
-  unknown: 'border-warning/30 bg-warning/10 text-warning',
-  failed: 'border-destructive/30 bg-destructive/10 text-destructive',
+const statusTones: Record<string,BadgeTone> = {
+  added: 'success',
+  embedded: 'success',
+  verified: 'success',
+  pending: 'info',
+  recorded: 'info',
+  missing: 'warning',
+  unknown: 'warning',
+  failed: 'danger',
 };
-export function LabelStatus({status}:{status:unknown}) { return <Badge variant="outline" className={statusColors[str(status)] || 'bg-muted text-muted-foreground'}>{statusNames[str(status)] || value(status)}</Badge>; }
+export function LabelStatus({status}:{status:unknown}) { return <Badge tone={statusTones[str(status)] || 'neutral'}>{statusNames[str(status)] || value(status)}</Badge>; }
 export function Fields({items}:{items:[string,unknown][]}) {return <dl className="dialog-fields">{items.map(([label,v])=><div key={label}><dt>{label}</dt><dd className="break-all">{value(v)}</dd></div>)}</dl>;}
 const coreMetadataFields = [
   ['内容属性', 'Label'],

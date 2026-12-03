@@ -141,7 +141,7 @@ export function WorkflowPage({ initialDomain = "", initialSource = "", creditTen
       !items.length ? <ListEmpty title="暂无流程" description="发布流程后，新工单将按配置分配人员并执行审核结果。" /> : !visible.length ? <ListEmpty title="本页没有该分类的配置" description="可切换分类或翻页查看其他配置。" /> : <div className="grid min-w-0 gap-3 lg:grid-cols-2">{visible.map(row => {
         const draft = object(row.draft), published = object(row.published), hasDraft = JSON.stringify(draft) !== JSON.stringify(published);
         return <article key={str(row.id)} className="flex min-w-0 flex-col rounded-lg border"><div className="min-w-0 grow space-y-1.5 break-words p-3 sm:p-4">
-          <h2 className="flex flex-wrap items-center gap-2 font-semibold">{str(draft.name)} <Badge>{row.enabled ? "已启用" : Number(row.version) ? "已停用" : "草稿"}</Badge></h2>
+          <h2 className="flex flex-wrap items-center gap-2 font-semibold">{str(draft.name)} <Badge tone={row.enabled ? "success" : "neutral"}>{row.enabled ? "已启用" : Number(row.version) ? "已停用" : "草稿"}</Badge></h2>
           <p className="mt-1 text-sm text-muted-foreground">{sourceNames[str(row.source)]} · 租户 {str(row.tenant_id)} · {Number(row.version) ? "已发布 v" + str(row.version) : "未发布"}</p>
           <p className="mt-2 text-sm">{strings(draft.reviewers).join("、") || "未配置人员"} · {strings(draft.actions).map(a => actionNames[a]).join(" / ") || "未配置处置"}</p>
         </div><div className="flex flex-wrap items-center gap-2 border-t px-3 py-2 sm:px-4"><Button size="sm" variant="outline" onClick={() => setViewing(row)}>查看配置</Button>{canManage && <><Button size="sm" variant="outline" onClick={() => setEditing(row)}>编辑草稿</Button>

@@ -144,10 +144,6 @@
 .audit-overview .audit-capacity-legend > span > i { display: inline-block; width: .75rem; margin-right: .375rem; border-top: 2px solid var(--chart-1); vertical-align: middle; }
 .audit-overview .audit-capacity-legend > span:nth-child(2) > i { border-top: 2px dashed var(--chart-3); }
 .audit-overview .audit-capacity-legend > small { margin-left: auto; font-size: inherit; }
-.audit-overview .audit-sync-status-active { color: var(--primary); background: color-mix(in oklab, var(--primary) 8%, transparent); border-color: color-mix(in oklab, var(--primary) 25%, transparent); }
-.audit-overview .audit-sync-status-failed { color: var(--destructive); background: color-mix(in oklab, var(--destructive) 8%, transparent); border-color: color-mix(in oklab, var(--destructive) 25%, transparent); }
-.audit-overview .audit-sync-status-waiting { color: var(--warning); background: color-mix(in oklab, var(--warning) 8%, transparent); border-color: color-mix(in oklab, var(--warning) 25%, transparent); }
-.audit-overview .audit-sync-status-muted { color: var(--muted-foreground); background: var(--muted); }
 
 .audit-overview .audit-provider-local { top: 27.2727%; }
 .audit-overview .audit-provider-cloud { top: 61.3636%; }

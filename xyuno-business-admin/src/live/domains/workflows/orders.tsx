@@ -1,3 +1,4 @@
+import { workflowStatusTone } from './status-tone';
 import { useTableColumns } from "@/lib/table-columns";
 import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
 import { SelectControl } from '@xinyuzhou/admin-ui'
@@ -64,7 +65,7 @@ function OrderDetail({ id, close, changed, selectNext, scope }: { id: string; cl
       <div className="min-w-0"><Evidence order={order} /></div>
       <div className="grid min-w-0 content-start gap-4">
         <OrderChecklist order={order} command={checkCommand} canConfirm={own && !readOnly} />
-        <section className="rounded-lg border p-4"><div className="flex items-center justify-between"><h2 className="font-semibold">工单处理</h2><Badge>{stateNames[state] || state}</Badge></div>
+        <section className="rounded-lg border p-4"><div className="flex items-center justify-between"><h2 className="font-semibold">工单处理</h2><Badge tone={workflowStatusTone(state)}>{stateNames[state] || state}</Badge></div>
           {state === "unconfigured" && <p className="mt-3 text-sm">此工单尚未匹配已发布流程。{!!order.can_manage && <Link to="/$module" params={{ module: "workflows" }} search={{domain:str(order.domain),source:str(order.source),...(order.tenant_id ? {tenant_id:str(order.tenant_id)} : {})}} className="ml-1 text-primary underline">前往流程配置</Link>}</p>}
           {state === "insufficient" && <p className="mt-3 text-sm">材料不足，暂不能提交审核。</p>}
           {state === "unknown" && <p role="status" className="mt-3 text-sm">审核决定已保存，动作结果待核实。</p>}
@@ -129,8 +130,8 @@ function WorkOrderList({ query, patch, fixedSource, allowedSources }: { fixedSou
         <TableText interactive>{titleFor(row)}
         <span className="text-xs font-normal text-muted-foreground"> · {sourceNames[str(row.source)]} · #{str(row.id)}</span></TableText>
       </button> },
-    { id: "state", filter: facet("states",stateNames), header: "进度", cell: row => <Badge>{stateNames[str(row.state)] || str(row.state)}</Badge> },
-    { id: "conclusion", filter: facet("conclusions",{undecided:"未决定", ...conclusionNames}), header: "结论", cell: row => <Badge>{conclusionNames[str(row.conclusion)] || "未决定"}</Badge> },
+    { id: "state", filter: facet("states",stateNames), header: "进度", cell: row => <Badge tone={workflowStatusTone(str(row.state))}>{stateNames[str(row.state)] || str(row.state)}</Badge> },
+    { id: "conclusion", filter: facet("conclusions",{undecided:"未决定", ...conclusionNames}), header: "结论", cell: row => <Badge tone={workflowStatusTone(str(row.conclusion))}>{conclusionNames[str(row.conclusion)] || "未决定"}</Badge> },
     { id: "assignee", header: "租户 / 审核人", cell: row => <TableText>
       {str(row.tenant_id)}<span className="text-xs text-muted-foreground"> · {str(row.assignee) || "未分配"}</span>
     </TableText> },

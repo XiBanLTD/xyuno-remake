@@ -1,53 +1,58 @@
+import type { BadgeTone } from '@xinyuzhou/admin-ui';
 import { display } from "@/api/client";
 import { statuses } from "@/app/modules";
 import { Badge } from "@/components/ui/badge";
 import { TableText } from "@/components/ui/table";
 
-const statusColors: Record<string, string> = {
-  pending: "var(--warning)",
-  queued: "var(--warning)",
-  success: "var(--success)",
-  succeeded: "var(--success)",
-  active: "var(--success)",
-  processing: "var(--info)",
-  error: "var(--destructive)",
-  已启用: "var(--success)",
-  pending_reconcile: "var(--warning)",
-  unbinding: "var(--info)",
-  已确认: "var(--success)",
-  正常: "var(--success)",
-  未确认: "var(--warning)",
-  已过期: "var(--warning)",
-  同步失败: "var(--destructive)",
-  低余额: "var(--destructive)",
-  completed: "var(--success)",
-  synced: "var(--success)",
-  available: "var(--success)",
-  bound: "var(--success)",
-  activated: "var(--success)",
-  running: "var(--info)",
-  syncing: "var(--info)",
-  uncertain: "var(--warning)",
-  failed: "var(--destructive)",
+const statusTones: Record<string, BadgeTone> = {
+  pending: "warning",
+  queued: "warning",
+  success: "success",
+  succeeded: "success",
+  active: "success",
+  processing: "info",
+  error: "danger",
+  已启用: "success",
+  pending_reconcile: "warning",
+  unbinding: "info",
+  已确认: "success",
+  正常: "success",
+  未确认: "warning",
+  已过期: "warning",
+  同步失败: "danger",
+  低余额: "danger",
+  completed: "success",
+  synced: "success",
+  available: "success",
+  bound: "success",
+  activated: "success",
+  running: "info",
+  syncing: "info",
+  uncertain: "warning",
+  failed: "danger",
 };
 
-export function statusColor(status: string) {
-  return Object.hasOwn(statusColors, status)
-    ? statusColors[status]
-    : "var(--muted-foreground)";
+export function statusTone(status: string): BadgeTone {
+  return Object.hasOwn(statusTones, status) ? statusTones[status] : 'neutral';
 }
 
-export function StatusBadge({ value, field, inTable }: { value: unknown; field?: string; inTable?: boolean }) {
+export function statusColor(status: string) {
+  const tone = statusTone(status);
+  return `var(--${tone === 'danger' ? 'destructive' : tone === 'neutral' ? 'muted-foreground' : tone})`;
+}
+
+export function StatusBadge({ value, field, label, inTable }: { value: unknown; field?: string; label?: string; inTable?: boolean }) {
   const status = display(value);
-  let color = statusColor(status);
+  const text = label ?? statuses[status] ?? status;
+  let tone = statusTone(status);
   if (status === "true" || status === "false") {
-    if (field === "binding_matches" && status === "false") color = "var(--warning)";
+    if (field === "binding_matches" && status === "false") tone = "warning";
     else if ((field === "disabled" && status === "false") ||
-             (field !== "disabled" && status === "true")) color = "var(--success)";
+             (field !== "disabled" && status === "true")) tone = "success";
   }
   return (
-    <Badge variant="outline" className="border-current/25 bg-current/5" style={{ color }}>
-      {inTable ? <TableText>{statuses[status] || status}</TableText> : statuses[status] || status}
+    <Badge tone={tone}>
+      {inTable ? <TableText>{text}</TableText> : text}
     </Badge>
   );
 }

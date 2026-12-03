@@ -46,7 +46,7 @@ export function priceText(price: Row) {
 }
 export function Status({ value }: { value: unknown }) {
   const key = str(value);
-  return <StatusBadge>{states[key] || key || "未记录"}</StatusBadge>;
+  return <StatusBadge tone={key === "reserved" ? "info" : key === "settled" ? "success" : ["pending_usage", "pending_reconcile"].includes(key) ? "warning" : "neutral"}>{states[key] || key || "未记录"}</StatusBadge>;
 }
 export function Meter({ row }: { row: Row }) {
   const usage = object(row.usage);

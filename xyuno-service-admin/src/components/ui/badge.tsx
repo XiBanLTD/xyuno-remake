@@ -1,3 +1,4 @@
+import { badgeToneClasses, type BadgeTone } from '@xinyuzhou/admin-ui'
 import * as React from 'react'
 import { Slot } from '@radix-ui/react-slot'
 import { cva, type VariantProps } from 'class-variance-authority'
@@ -27,16 +28,18 @@ const badgeVariants = cva(
 function Badge({
   className,
   variant,
+  tone,
   asChild = false,
   ...props
 }: React.ComponentProps<'span'> &
-  VariantProps<typeof badgeVariants> & { asChild?: boolean }) {
+  VariantProps<typeof badgeVariants> & { asChild?: boolean; tone?: BadgeTone }) {
   const Comp = asChild ? Slot : 'span'
 
   return (
     <Comp
       data-slot='badge'
-      className={cn(badgeVariants({ variant }), className)}
+      data-tone={tone}
+      className={cn(badgeVariants({ variant: tone ? 'outline' : variant }), tone && badgeToneClasses[tone], className)}
       {...props}
     />
   )

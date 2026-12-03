@@ -1,3 +1,4 @@
+import { operationStatusTone } from './status-tone';
 import { Badge } from "@/components/shared/ui";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu,DropdownMenuContent,DropdownMenuItem,DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -89,11 +90,11 @@ export function operationColumns(state: OperationsState) {
         if (field === "status" || field === "review_status") {
           const text = display(row[field], field);
           const option = statusOptions[module]?.find(([key]) => key && key === row[field]);
-          return <Badge>{text === str(row[field]) && option ? option[1] : text}</Badge>;
+          return <Badge tone={operationStatusTone(row[field])}>{text === str(row[field]) && option ? option[1] : text}</Badge>;
         }
         if ((field === "enabled" || field === "is_read") && typeof row[field] === "boolean") {
           const labels = field === "enabled" ? ["已停用", "已启用"] : ["未读", "已读"];
-          return <Badge>{labels[Number(row[field])]}</Badge>;
+          return <Badge tone={row[field] ? "success" : field === "is_read" ? "warning" : "neutral"}>{labels[Number(row[field])]}</Badge>;
         }
         return legacy && legacyOperationAmounts.has(field) ? str(row[field]) || "—" : facetOptions[field]?.find(([value])=>value===str(row[field]))?.[1] ?? display(row[field], field);
       },

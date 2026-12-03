@@ -2,7 +2,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/shared/ui";
 import { str, type Row } from "../../infra/api";
-import { defaultInviteText, inviteMessage, inviteStatusName } from "./invite-content";
+import { defaultInviteText, inviteMessage, inviteStatusName, inviteStatusTone } from "./invite-content";
 import { display, label } from "../../shared/display";
 
 export function InviteDetails({ row }: { row: Row }) {
@@ -10,7 +10,7 @@ export function InviteDetails({ row }: { row: Row }) {
     <section className="min-w-0 rounded-lg border bg-muted/30 p-4">
       <div className="mb-2 flex flex-wrap items-center gap-2">
         <h3 className="text-sm font-medium">邀请码</h3>
-        <Badge>{inviteStatusName(row)}</Badge>
+        <Badge tone={inviteStatusTone(row)}>{inviteStatusName(row)}</Badge>
         <div className="ms-auto"><InviteCopy row={row} disabled={row.state !== "active" || !!row.used_by} /></div>
       </div>
       <code className="block wrap-anywhere font-mono text-base font-semibold tracking-wide">{str(row.code)}</code>
