@@ -117,3 +117,22 @@ test("permission failure is explicit and does not expose write actions", async (
   expect([...host.querySelectorAll("button")].find(button => button.textContent === "新建公告")?.disabled).toBe(true);
   expect(host.querySelector("tbody")).toBeNull();
 });
+
+
+test("announcement tables default to 10 rows and preserve page size selection", async () => {
+  const { chooseSelect } = await import("./ui-controls");
+  const requests: URLSearchParams[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    const query = new URL(url, "http://localhost").searchParams;
+    requests.push(query);
+    return Response.json({ items: [item], total: 45, page: Number(query.get("page")), page_size: Number(query.get("page_size")), can_write: true });
+  }));
+  await render();
+  expect(requests.at(-1)?.get("page_size")).toBe("10");
+  const pagination = host.querySelector('[aria-label="分页"]')!;
+  await act(async () => [...pagination.querySelectorAll("button")].find(button => button.textContent === "下一页")!.click());
+  expect(requests.at(-1)?.get("page")).toBe("2");
+  await chooseSelect(host.querySelector('[aria-label="分页"] [role="combobox"]')!, "20");
+  expect(requests.at(-1)?.get("page_size")).toBe("20");
+  expect(requests.at(-1)?.get("page")).toBe("1");
+});

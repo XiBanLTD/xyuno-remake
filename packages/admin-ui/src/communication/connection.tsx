@@ -1,6 +1,6 @@
 import { SelectControl } from '../select-control'
 import { DatePicker } from "../date-picker";
-import { DeferredLoading, FilterField } from "@xinyuzhou/admin-ui";
+import { defaultTablePageSize, DeferredLoading, FilterField } from "@xinyuzhou/admin-ui";
 import { useState } from "react";
 import type { AdminClient } from "./client";
 import { Button } from "@/components/ui/button";
@@ -92,7 +92,7 @@ export function Connection({
   const [to, setTo] = useState("");
   const auditQuery = new URLSearchParams({
     page: String(auditPage),
-    page_size: "20",
+    page_size: String(defaultTablePageSize),
     actor,
     action: auditAction,
   });
@@ -455,7 +455,7 @@ export function Connection({
               />
               <Pager
                 page={auditPage}
-                size={20}
+                size={defaultTablePageSize}
                 total={audit.data.total}
                 onPage={setPage}
               />

@@ -1,4 +1,4 @@
-import { DeferredLoading } from "@xinyuzhou/admin-ui";
+import { defaultTablePageSize, DeferredLoading } from "@xinyuzhou/admin-ui";
 import { ListPagination } from "@xinyuzhou/admin-ui"
 import { reportRequestError } from "@xinyuzhou/admin-ui/admin"
 import { useState, useEffect } from 'react'
@@ -19,10 +19,10 @@ export function ActivityDetail({kind,id,onClose}:{kind:string;id:string;onClose:
     {error?<p role="alert">{error}</p>:!data?<DeferredLoading><p>正在读取…</p></DeferredLoading>:<>
     <dl className="dialog-fields">{Object.entries(redact(data.item??{}) as RecordValue).map(([k,v])=><div key={k}><dt>{k}</dt><dd className="break-all">{display(v)}</dd></div>)}</dl>
     <h3 className="font-semibold">相关操作与请求</h3>{Array.isArray(data.items)&&data.items.length?data.items.map((r,i)=><div key={i} className="rounded border p-3 text-sm">{[r.created_at,r.actor_id,r.action,r.target,r.status,r.result?.message].filter(Boolean).join(' · ')}</div>):<p>暂无相关记录</p>}</>}
-    <ListPagination page={offset / 50 + 1} pageSize={50} count={Array.isArray(data?.items) ? data.items.length : undefined}
-      loading={!data} summary="每页固定 50 条" hasPrevious={offset > 0} hasNext={!!data?.has_more && offset < 1000000}
-      lastAvailable={20001} onPageChange={page => setOffset((page - 1) * 50)}
-      onPrevious={() => setOffset(value => value - 50)} onNext={() => setOffset(value => value + 50)} />
+    <ListPagination page={offset / defaultTablePageSize + 1} pageSize={defaultTablePageSize} count={Array.isArray(data?.items) ? data.items.length : undefined}
+      loading={!data} summary="每页固定 10 条" hasPrevious={offset > 0} hasNext={!!data?.has_more && offset < 1000000}
+      lastAvailable={Math.floor(1000000 / defaultTablePageSize) + 1} onPageChange={page => setOffset((page - 1) * defaultTablePageSize)}
+      onPrevious={() => setOffset(value => value - defaultTablePageSize)} onNext={() => setOffset(value => value + defaultTablePageSize)} />
   </GuardedDialog>
 }
 

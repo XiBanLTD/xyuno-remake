@@ -99,3 +99,16 @@ export function legacyDisplayData(value: Value | undefined, field = ""): Value {
 Object.assign(legacyFieldLabels, { default_mode: "默认计价模式", units_per_point: "每积分微单位", rate_units: "计价基数", unit_price: "单次价格（微积分）", max_charge: "计费上限（微积分）", input_price: "输入价格（微积分／计价基数）", output_price: "输出价格（微积分／计价基数）", balance_microcredits: "余额（微积分）", reserved_microcredits: "预留余额（微积分）" });
 
 Object.assign(legacyFieldLabels, { subtitle: "副标题", introduction: "介绍", tags: "标签", categories: "分类", identity: "身份", personality: "性格", scenario: "情境", before: "前置内容", after: "后置内容", prompt: "角色提示", plotRules: "剧情规则", replyStyle: "回复风格", authorNote: "作者说明", opening: "开场白", cast: "角色阵容", primary_claimed: "已领取一级奖励", secondary_claimed: "已领取二级奖励", decided_at: "决定时间", updated_by: "修改人", source_work_id: "来源作品 ID", author_name: "作者", age_rating: "内容分级", share_bps: "分成（万分比）" });
+
+// v0's original dashboard endpoint returns fixed pages of 20 and ignores push_limit.
+// Keep logical pages distinct while mapping two visible pages to one source page.
+export function legacyPushSourcePage(page: number) {
+  return Math.floor((page - 1) / 2) + 1;
+}
+export function legacyPushPage(data: Row, page: number): Row {
+  if (data.push_page_size !== 20 || data.push_page !== legacyPushSourcePage(page) || !Array.isArray(data.works))
+    throw new Error("旧环境推送分页格式不正确。");
+  const start = ((page - 1) % 2) * 10;
+  return { ...data, works: data.works.slice(start, start + 10), push_page: page, push_page_size: 10,
+    push_has_more: data.works.length > start + 10 || data.push_has_more === true };
+}

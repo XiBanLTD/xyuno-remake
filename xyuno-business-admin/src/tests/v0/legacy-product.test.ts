@@ -46,3 +46,25 @@ describe("old read-only product boundary", () => {
     expect(legacyResourcePath("tickets", {}, "", "t1")).toBe("product/tickets/t1?limit=10");
   });
 });
+
+import { legacyPushPage, legacyPushSourcePage } from '@/live/compat/v0/legacy-product';
+it.each([0, 9, 10, 11, 19, 20, 21, 30, 31, 40, 41])('adapts fixed v0 push pages to ten without gaps for %i works', total => {
+  const works = Array.from({ length: total }, (_, i) => ({ id: String(i) }));
+  const seen: unknown[] = [];
+  for (let page = 1; page <= Math.max(1, Math.ceil(total / 10)); page++) {
+    const sourcePage = legacyPushSourcePage(page);
+    expect(sourcePage).toBe(Math.ceil(page / 2));
+    const sourceStart = (sourcePage - 1) * 20;
+    const result = legacyPushPage({ works: works.slice(sourceStart, sourceStart + 20), push_page: sourcePage, push_page_size: 20, push_total: total, push_has_more: sourceStart + 20 < total }, page);
+    expect(result.push_page).toBe(page);
+    expect(result.push_page_size).toBe(10);
+    expect(result.push_total).toBe(total);
+    expect(result.push_has_more).toBe(page * 10 < total);
+    expect((result.works as unknown[]).length).toBe(Math.min(10, Math.max(0, total - (page - 1) * 10)));
+    seen.push(...result.works as unknown[]);
+  }
+  expect(seen).toEqual(works);
+});
+it('rejects a non-v0 page size instead of accidentally splitting a Node page of ten', () => {
+  expect(() => legacyPushPage({ works: [], push_page: 1, push_page_size: 10 }, 1)).toThrow('分页格式');
+});

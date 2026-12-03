@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis } from "recharts";
 import { Link } from "@tanstack/react-router";
-import { DataTable, DeferredLoading, FilterField, ListPanel, SelectControl, type DataColumn } from "@xinyuzhou/admin-ui";
+import { defaultTablePageSize, DataTable, DeferredLoading, FilterField, ListPanel, SelectControl, type DataColumn } from "@xinyuzhou/admin-ui";
 import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
 import { beijingDay, shiftDay } from "./security-audit-date";
 import { RightDrawer } from "@/components/shared/right-drawer";
@@ -128,7 +128,7 @@ export function AuditUsersPage() {
   const [stageScope, setStageScope] = useState("all");
   const [trendScope, setTrendScope] = useState("all");
   const [page, setPage] = useState(1);
-  const [size, setSize] = useState(20);
+  const [size, setSize] = useState<number>(defaultTablePageSize);
   const [selected, setSelected] = useState<Row>();
   const [detailMode, setDetailMode] = useState(demo);
   useEffect(() => { setSelected(undefined); setPage(1); setQuery(""); setSearch(""); setRisk("all"); setExportMessage(""); }, [demo]);

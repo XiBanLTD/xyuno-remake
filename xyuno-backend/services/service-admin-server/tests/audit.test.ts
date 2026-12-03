@@ -39,9 +39,10 @@ print(json.dumps(result,ensure_ascii=False))`, process.env.XYUNO_LEGACY_APPS || 
     assert.deepEqual(await service.read(root), oracle(root, 'audit'));
     const owner = { id: dealer, name: 'audit dealer', role: 'dealer' } as const;
     assert.deepEqual(await service.read(owner), oracle(owner, 'audit'));
-    for (const offset of ['0', '50']) {
+    for (const offset of ['0', '10', '50']) {
         const query = { kind: 'account', id: dealer, offset };
-        assert.deepEqual(await service.detail(owner, new Map(Object.entries(query))), oracle(owner, 'detail', query));
+        const original = oracle(owner, 'detail', query);
+        assert.deepEqual(await service.detail(owner, new Map(Object.entries(query))), { ...original, items: original.items.slice(0, 10), has_more: original.items.length > 10 || original.has_more });
     }
     await assert.rejects(service.detail(owner, new Map([['kind', 'account'], ['id', 'root']])), { kind: 'not_found' });
 });

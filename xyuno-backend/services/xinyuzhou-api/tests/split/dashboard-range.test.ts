@@ -53,3 +53,18 @@ test('under 24h, user counts cover today in Shanghai; other ranges use the range
     assert.equal(week.user_period.today,false);
     assert.ok((calls[1][2] as Date).getTime()-(calls[1][1] as Date).getTime()>=7*86400000-1000);
 });
+
+test('push dashboard defaults to ten and paginates the complete ranking without gaps', async () => {
+    const works = Array.from({ length: 25 }, (_, i) => work(i, 25 - i));
+    const ids: string[] = [];
+    for (let page = 1; page <= 3; page++) {
+        const result = await calculateDashboard(fakeRepository(works, []), { scope: null, query: { view: 'push', range: '7d', push_page: String(page) } } as never) as { works: { id: string }[]; push_page_size: number; push_page: number; push_total: number; push_has_more: boolean };
+        assert.equal(result.push_page_size, 10);
+        assert.equal(result.push_page, page);
+        assert.equal(result.push_total, 25);
+        assert.equal(result.push_has_more, page < 3);
+        assert.equal(result.works.length, page < 3 ? 10 : 5);
+        ids.push(...result.works.map(item => item.id));
+    }
+    assert.deepEqual(ids, works.map(item => item.id));
+});

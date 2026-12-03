@@ -4,7 +4,7 @@ import { chooseSelect } from "../ui-controls";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 const state = vi.hoisted(() => ({ version: "v0", path: "/accounts", profile: { role: "superadmin" } as Record<string, string>, request: vi.fn(), navigate: vi.fn() }));
-vi.mock("@/live/infra/target", () => ({ useAdminTarget: () => ({ id: "old-local", version: state.version }) }));
+vi.mock("@/live/infra/target", () => ({ useAdminTarget: () => ({ id: "old-local", version: state.version }), getActiveTarget: () => ({ id: "old-local" }), getTargetEpoch: () => 0 }));
 vi.mock("@/live/auth/session", () => ({ useAdmin: () => ({ token: "old-token", profile: state.profile }) }));
 vi.mock("@tanstack/react-router", () => ({ useRouterState: ({ select }: { select: (value: unknown) => unknown }) => select({ location: { pathname: state.path } }), useNavigate: () => state.navigate }));
 vi.mock("@/live/infra/api", async importOriginal => ({ ...await importOriginal<typeof import("@/live/infra/api")>(), adminRequest: state.request }));
@@ -82,4 +82,25 @@ test("v0 page-size changes send limit, clear cursor history and start from the f
   expect(state.request.mock.calls.at(-1)?.[1]).toBe("product/registration-invites?limit=20");
   expect(host.textContent).toContain("第 1 页");
   expect(button("上一页").disabled).toBe(true);
+});
+
+test("v0 push logical pages 1/2 and 3/4 read the correct fixed source page", async () => {
+  state.path = "/dashboard";
+  state.request.mockImplementation(async (_token: string, path: string) => {
+    const page = Number(new URL(path, "http://localhost").searchParams.get("push_page") || 1);
+    return { works: Array.from({ length: 20 }, (_, i) => ({ id: `work-${(page - 1) * 20 + i + 1}` })), push_page: page, push_page_size: 20, push_total: 40, push_has_more: page === 1 };
+  });
+  await mount();
+  await act(async () => {
+    const view = host.querySelector<HTMLSelectElement>('#legacy-view')!;
+    view.value = 'push'; view.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await act(async () => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  for (let page = 1; page <= 4; page++) {
+    const result = JSON.parse(host.querySelector('pre')!.textContent!);
+    expect(result['作品'].map((work: Record<string, string>) => work['记录 ID'])).toEqual(Array.from({ length: 10 }, (_, i) => `work-${(page - 1) * 10 + i + 1}`));
+    expect(state.request.mock.calls.at(-1)?.[1]).toContain('push_page=' + Math.ceil(page / 2));
+    expect(button('下一页').disabled).toBe(page === 4);
+    if (page < 4) await act(async () => button('下一页').click());
+  }
 });

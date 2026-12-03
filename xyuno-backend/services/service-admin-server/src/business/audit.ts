@@ -2,6 +2,7 @@ import type { AuditRepository, AuditScope } from '../ports/audit.js';
 import type { Principal } from '../ports/bootstrap.js';
 import { cleanInspectionRow, inspectionOffset } from './database-inspection.js';
 import { ManagementFailure } from './errors.js';
+const detailPageSize = 10;
 export class AuditService {
     constructor(private readonly repository: AuditRepository) {}
     private console(actor: Principal) {
@@ -9,11 +10,11 @@ export class AuditService {
     }
     async read(actor: Principal, scope?: AuditScope, offset = 0) {
         this.console(actor);
-        const items = await this.repository.sourceItems(actor.role === 'superadmin' ? undefined : actor.id, scope, scope ? offset + 51 : 100);
+        const items = await this.repository.sourceItems(actor.role === 'superadmin' ? undefined : actor.id, scope, scope ? offset + detailPageSize + 1 : 100);
         const identity = (id: string) => id.startsWith('access:') ? 'access:' + id.slice(7).padStart(20, '0') : id;
         const compare = (a: string, b: string) => a === b ? 0 : a < b ? -1 : 1;
         items.sort((a, b) => (b.created_at ? Date.parse(b.created_at) : 0) - (a.created_at ? Date.parse(a.created_at) : 0) || compare(identity(b.id), identity(a.id)) || compare(b.actor_id, a.actor_id));
-        return scope ? { items: items.slice(offset, offset + 50), offset, has_more: items.length > offset + 50 } : { items: items.slice(0, 100) };
+        return scope ? { items: items.slice(offset, offset + detailPageSize), offset, has_more: items.length > offset + detailPageSize } : { items: items.slice(0, 100) };
     }
     async detail(actor: Principal, query: ReadonlyMap<string, string>) {
         this.console(actor);

@@ -3,7 +3,7 @@ import { PromptVersionDiff } from './version-diff';
 import { useTableColumns } from "@/lib/table-columns";
 import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { DataTable, ListPage, SelectControl, useNumberedPaging, type DataColumn } from '@xinyuzhou/admin-ui';
+import { defaultTablePageSize, DataTable, ListPage, SelectControl, useNumberedPaging, type DataColumn } from '@xinyuzhou/admin-ui';
 import { useAdmin } from '../../auth/session';
 import type { Row } from '../../infra/api';
 import { ApiError, isPromptResultUnknown, createPromptClient, downloadPromptFile, type PromptClient } from './api';
@@ -52,7 +52,7 @@ export function PromptsPage() {
   const enabled = !!platform && canManagePrompts(profile);
   const [query, setQuery] = useState(''), [ownership, setOwnership] = useState('all'), [status, setStatus] = useState('active');
   const [selectedTags,setSelectedTags]=useState<string[]>([]);
-  const paging = useNumberedPaging(JSON.stringify([query, ownership, status, selectedTags]), 20);
+  const paging = useNumberedPaging(JSON.stringify([query, ownership, status, selectedTags]), defaultTablePageSize);
   const [reload, setReload] = useState(0);
   const [selected, setSelected] = useState<string | null>(null), [create, setCreate] = useState(false);
   const [editSelected,setEditSelected]=useState(false),[rowAction,setRowAction]=useState<{prompt:Prompt;kind:'export'|'access'|'archive'}|null>(null);

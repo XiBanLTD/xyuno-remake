@@ -19,7 +19,7 @@ import { LegacyCreatorOrders, LegacyCreatorWorkflows, LegacyReportOrders, Legacy
 import { TicketConversation, type ConversationState } from "../../domains/support/ticket-conversation";
 import { useTicketEvents, TicketRealtimeStatus } from "../../domains/support/ticket-events";
 import { LegacyWriteActions } from "./legacy-write-actions";
-import { legacyCanAccess, legacyDashboardViews, legacyDetailModules, legacyDisplayData, legacyHome, legacyListModules, legacyModules, legacyPage, legacyResourcePath, legacySearchModules, legacyStatusLabels, legacyStatusModules, mapLegacyAccount } from "./legacy-product";
+import { legacyCanAccess, legacyDashboardViews, legacyDetailModules, legacyDisplayData, legacyHome, legacyListModules, legacyModules, legacyPage, legacyPushPage, legacyPushSourcePage, legacyResourcePath, legacySearchModules, legacyStatusLabels, legacyStatusModules, mapLegacyAccount } from "./legacy-product";
 
 /** Keep the remake shell; adapt old data before any v1 page/workflow mounts. */
 export function LegacyReadonlyApp({ children }: { children: ReactNode }) {
@@ -80,9 +80,16 @@ function LegacyReadonlyPage({ module, title: pageTitle }: { module: string; titl
   const awaitingQuery = module === "billing" && !query.account_id;
   const cursor = cursors[page];
   const isList = legacyListModules.has(module);
+  const pushView = module === "dashboard" && query.view === "push";
+  const pushPage = Math.max(1, Number.parseInt(query.push_page || "1", 10) || 1);
   const listPath = legacyResourcePath(module, { ...query, limit: String(pageSize) }, cursor);
   const { data, loading: busy, error } = useListRead(token, listPath, refresh, !unsupported && !awaitingQuery,
-    async () => { const result = await adminRequest(token, listPath); if (isList) legacyPage(result); return result; });
+    async () => {
+      const sourcePath = pushView ? legacyResourcePath(module, { ...query, push_page: String(legacyPushSourcePage(pushPage)) }) : listPath;
+      const result = await adminRequest(token, sourcePath);
+      if (isList) legacyPage(result);
+      return pushView ? legacyPushPage(result, pushPage) : result;
+    });
   useEffect(() => {
     if (!selected) return;
     if (!legacyDetailModules.has(module)) { setDetail(selected); return; }
@@ -155,9 +162,9 @@ function LegacyReadonlyPage({ module, title: pageTitle }: { module: string; titl
           onCursor={cursor => setQuery({ ...query, [cursorKey]: cursor })}
           onSize={size => { setPageSize(size); setQuery({ ...query, ledger_cursor: "", execution_cursor: "" }); }} />)}</div>}
       {module === "dashboard" && data && query.view === "push" && <ListPagination page={Number(data.push_page || 1)}
-        pageSize={Number(data.push_page_size || 20)} total={typeof data.push_total === "number" ? data.push_total : undefined}
+        pageSize={Number(data.push_page_size || 10)} total={typeof data.push_total === "number" ? data.push_total : undefined}
         loading={busy} hasPrevious={Number(data.push_page || 1) > 1} hasNext={data.push_has_more === true}
-        summary="每页固定 20 条" onPageChange={page => { setQuery({ ...query, push_page: String(page) }); }}
+        summary="每页固定 10 条" onPageChange={page => { setQuery({ ...query, push_page: String(page) }); }}
         onPrevious={() => { setQuery({ ...query, push_page: String(Number(data.push_page) - 1) }); }}
         onNext={() => { setQuery({ ...query, push_page: String(Number(data.push_page) + 1) }); }} />}
     </ListPage>

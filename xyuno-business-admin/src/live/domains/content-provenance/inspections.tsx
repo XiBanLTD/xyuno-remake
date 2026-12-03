@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { DataTable, DeferredLoading, FilterField, ListPage, SelectControl, useNumberedPaging, type DataColumn } from '@xinyuzhou/admin-ui';
+import { defaultTablePageSize, DataTable, DeferredLoading, FilterField, ListPage, SelectControl, useNumberedPaging, type DataColumn } from '@xinyuzhou/admin-ui';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -52,7 +52,7 @@ function VerificationDetail({ id, close }: { id: string; close: () => void }) {
 const initialFilters = { q: '', status: '', start_date: '', end_date: '' };
 function VerificationHistory({ demo, version, lookup, onStart }: { demo: boolean; version: number; lookup: string; onStart: () => void }) {
   const [draft, setDraft] = useState(initialFilters), [filters, setFilters] = useState(initialFilters), [detail, setDetail] = useState('');
-  const paging = useNumberedPaging(JSON.stringify([demo, filters]), 25);
+  const paging = useNumberedPaging(JSON.stringify([demo, filters]), defaultTablePageSize);
   const query = new URLSearchParams({ ...filters, page: String(paging.page), page_size: String(paging.pageSize) });
   const read = useResourceRead(base + '/verifications?' + query);
   const lastVersion = useRef(version);

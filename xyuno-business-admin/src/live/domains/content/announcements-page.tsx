@@ -1,6 +1,6 @@
 import { useListRead } from '../../infra/list-read';
 import { useEffect, useState } from "react";
-import { DataTable, DeferredLoading, ListPage, type DataColumn } from "@xinyuzhou/admin-ui";
+import { defaultTablePageSize, DataTable, DeferredLoading, ListPage, type DataColumn } from "@xinyuzhou/admin-ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { GuardedDialog } from "@/components/shared/dialog";
@@ -28,7 +28,7 @@ export function AnnouncementsPage() {
   const { token, profile } = useAdmin();
   const superadmin = profile.role === "superadmin";
   const target = useAdminTarget();
-  const [query, setQuery] = useState({ q: "", status: "", tenant: "", page: 1, pageSize: 20 });
+  const [query, setQuery] = useState({ q: "", status: "", tenant: "", page: 1, pageSize: defaultTablePageSize });
   const [tenantSearch, setTenantSearch] = useState("");
   const [search, setSearch] = useState("");
   const [refresh, setRefresh] = useState(0);

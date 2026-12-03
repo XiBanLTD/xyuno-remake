@@ -315,7 +315,7 @@ export async function calculateDashboard(repository: DashboardRepository, {scope
                 return comparison * (direction === 'asc' ? 1 : -1) || a.id.localeCompare(b.id);
             });
             const page = Math.max(1, Math.min(100000, Number.parseInt(query['push_page'] || '1', 10) || 1));
-            const pageSize = Number(query.push_limit || 20);
+            const pageSize = Number(query.push_limit || 10);
             const start = (page - 1) * pageSize;
             const pageRows = await enrichWorkRows(repository, sorted.slice(start, start + pageSize), scope);
             return { range: r.value, refreshed_at: new Date().toISOString(), heat_version: HEAT_VERSION, works: pageRows, push_page: page, push_page_size: pageSize, push_total: sorted.length, push_has_more: start + pageSize < sorted.length, can_write: true, audits };

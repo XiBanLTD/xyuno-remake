@@ -1,7 +1,7 @@
 import { SecurityAuditLocalHealth } from "./security-audit-local-health";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { DeferredLoading, FilterField, ListPanel, SelectControl, DataTable, type DataColumn } from "@xinyuzhou/admin-ui";
+import { defaultTablePageSize, DeferredLoading, FilterField, ListPanel, SelectControl, DataTable, type DataColumn } from "@xinyuzhou/admin-ui";
 import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
 import { Badge } from "@/components/shared/ui";
 import { Badge as AuditBadge } from "@/components/ui/badge";
@@ -99,7 +99,7 @@ function AuditRecords({ kind }: { kind: "card" | "conversation" }) {
   const [linked, setLinked] = useState("");
   const [risk, setRisk] = useState("");
   const [page, setPage] = useState(1);
-  const [size, setSize] = useState(20);
+  const [size, setSize] = useState<number>(defaultTablePageSize);
   const [selected, setSelected] = useState("");
   const [detailMode, setDetailMode] = useState(demo);
   useEffect(() => { setSelected(""); setPage(1); setQ(""); setSearch(""); setLinked(""); setRisk(""); }, [demo, kind]);

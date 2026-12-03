@@ -1,7 +1,7 @@
 import { useListRead } from '../../infra/list-read';
 import { useTableColumns } from "@/lib/table-columns";
 import { useEffect, useMemo, useState } from 'react';
-import { DataTable, DeferredLoading, ListPage, useNumberedPaging, type DataColumn } from '@xinyuzhou/admin-ui';
+import { defaultTablePageSize, DataTable, DeferredLoading, ListPage, useNumberedPaging, type DataColumn } from '@xinyuzhou/admin-ui';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { GuardedDialog } from '@/components/shared/dialog';
@@ -36,7 +36,7 @@ export function PromptRecordsPage({ kind }: { kind:'export'|'send' }) {
   const { token, profile } = useAdmin();
   const enabled = !!token && canManagePrompts(profile);
   const client = useMemo(() => createPromptClient(token), [token]);
-  const paging = useNumberedPaging(kind, 20);
+  const paging = useNumberedPaging(kind, defaultTablePageSize);
   const [detailError,setError] = useState(''),[reload,setReload] = useState(0);
   const [detail,setDetail] = useState<FileRecord|null>(null),[opening,setOpening] = useState<string | null>(null);
   useEffect(() => { setDetail(null); setError(''); }, [enabled,client,kind,paging.page,paging.pageSize]);

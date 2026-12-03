@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { DataTable, DeferredLoading, FilterField, ListPage, SelectControl, useNumberedPaging, type DataColumn } from '@xinyuzhou/admin-ui';
+import { defaultTablePageSize, DataTable, DeferredLoading, FilterField, ListPage, SelectControl, useNumberedPaging, type DataColumn } from '@xinyuzhou/admin-ui';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { GuardedDialog } from '@/components/shared/dialog';
@@ -35,7 +35,7 @@ export function ContentProvenancePage({inspect=false}:{inspect?:boolean}) {
 function Records({demo}:{demo:boolean}) {
   const [draft,setDraft]=useState({user_query:'',start_date:'',end_date:'',content_type:''});
   const [filters,setFilters]=useState(draft),[detail,setDetail]=useState('');
-  const paging=useNumberedPaging(JSON.stringify([demo,filters]),25);
+  const paging=useNumberedPaging(JSON.stringify([demo,filters]),defaultTablePageSize);
   const params=new URLSearchParams({...filters,page:String(paging.page),page_size:String(paging.pageSize)});
   const read=useResourceRead(base+'/records?'+params);
   const items=rows(read.data?.items);
