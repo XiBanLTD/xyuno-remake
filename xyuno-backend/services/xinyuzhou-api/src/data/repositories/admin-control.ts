@@ -41,14 +41,32 @@ export class PgControlRepository implements ControlRepository {
             : order?.field === 'task_status' ? publicStatus
             : jobs.created_at;
         const primary = order?.direction === 'asc' ? asc(field) : desc(field);
-        return withOrm(this.connection, async orm => orm.select({ ...getTableColumns(jobs), action_id: ledger.action_id, total: (offset === undefined ? sql`null` : sql`count(*) over()`).mapWith(Number) }).from(jobs).leftJoin(ledger, eq(ledger.task_id, jobs.id)).innerJoin(accounts, eq(accounts.id, jobs.account_id))
-            .where(sql`(${tenant}::text IS NULL OR ${accounts.tenant_id}=${tenant}) AND (${status}='' OR ${jobs.status}=${status} OR ${ledger.status}=${status}) AND ${statuses ? sql`${publicStatus} = ANY(string_to_array(${statuses}, ','))` : sql`true`} AND ${kinds ? sql`${jobs.kind} = ANY(string_to_array(${kinds}, ','))` : sql`true`}`).orderBy(primary, desc(jobs.id), desc(ledger.id)).limit(limit).offset(offset ?? 0));
+        return withOrm(this.connection, async orm => {
+            // Count and sort narrow identities, then read JSON payloads for the page.
+            // Ledger identity preserves multiple action rows attached to one task.
+            const page = orm.$with('task_page').as(orm.select({
+                id: jobs.id, ledger_id: sql<string | null>`${ledger.id}`.as('ledger_id'),
+                total: (offset === undefined ? sql`null` : sql`count(*) over()`).mapWith(Number).as('total'),
+            }).from(jobs).leftJoin(ledger, eq(ledger.task_id, jobs.id)).innerJoin(accounts, eq(accounts.id, jobs.account_id))
+                .where(sql`(${tenant}::text IS NULL OR ${accounts.tenant_id}=${tenant}) AND (${status}='' OR ${jobs.status}=${status} OR ${ledger.status}=${status}) AND ${statuses ? sql`${publicStatus} = ANY(string_to_array(${statuses}, ','))` : sql`true`} AND ${kinds ? sql`${jobs.kind} = ANY(string_to_array(${kinds}, ','))` : sql`true`}`)
+                .orderBy(primary, desc(jobs.id), desc(ledger.id)).limit(limit).offset(offset ?? 0));
+            return orm.with(page).select({ ...getTableColumns(jobs), action_id: ledger.action_id, total: page.total })
+                .from(page).innerJoin(jobs, eq(jobs.id,page.id)).leftJoin(ledger,eq(ledger.id,page.ledger_id))
+                .orderBy(primary,desc(jobs.id),desc(ledger.id));
+        });
     }
     listActions(tenant: string | null, action: string, limit: number, offset?: number, order?: ControlListOrder, statuses?: string) {
         const field = order?.field === 'action_id' ? ledger.action_id : order?.field === 'action' ? ledger.action
             : order?.field === 'status' ? ledger.status : ledger.created_at;
         const primary = order?.direction === 'asc' ? asc(field) : desc(field);
-        return withOrm(this.connection, async orm => orm.select({ ...getTableColumns(ledger), total: (offset === undefined ? sql`null` : sql`count(*) over()`).mapWith(Number) }).from(ledger).where(sql`(${tenant}::text IS NULL OR ${ledger.tenant_id}=${tenant}) AND (${action}='' OR ${ledger.action}=${action} OR ${ledger.capability_id}=${action}) AND ${statuses ? sql`${ledger.status} = ANY(string_to_array(${statuses}, ','))` : sql`true`}`).orderBy(primary, desc(ledger.id)).limit(limit).offset(offset ?? 0));
+        return withOrm(this.connection, async orm => {
+            const page = orm.$with('action_page').as(orm.select({ id: ledger.id,
+                total: (offset === undefined ? sql`null` : sql`count(*) over()`).mapWith(Number).as('total'),
+            }).from(ledger).where(sql`(${tenant}::text IS NULL OR ${ledger.tenant_id}=${tenant}) AND (${action}='' OR ${ledger.action}=${action} OR ${ledger.capability_id}=${action}) AND ${statuses ? sql`${ledger.status} = ANY(string_to_array(${statuses}, ','))` : sql`true`}`)
+                .orderBy(primary,desc(ledger.id)).limit(limit).offset(offset ?? 0));
+            return orm.with(page).select({ ...getTableColumns(ledger), total: page.total })
+                .from(page).innerJoin(ledger,eq(ledger.id,page.id)).orderBy(primary,desc(ledger.id));
+        });
     }
 }
 export class PgControlUnitOfWork implements ControlUnitOfWork {
