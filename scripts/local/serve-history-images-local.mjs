@@ -1,0 +1,10 @@
+import {createServer} from 'node:http';
+import {readFileSync,writeFileSync} from 'node:fs';
+import {resolve,join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {localAssetStorage} from '../../xyuno-backend/services/xinyuzhou-api/backend/assets/local-storage.mjs';
+const root=resolve(fileURLToPath(new URL('../..',import.meta.url))),directory=join(root,'.runtime/business-admin-local/history-images');
+const storage=localAssetStorage({directory:join(directory,'objects'),origin:'http://127.0.0.1:18191',secret:readFileSync(join(directory,'signing.key'),'utf8').trim()});
+const server=createServer(async(req,res)=>{try{if(!await storage.serve(req,res)){res.writeHead(404);res.end();}}catch{res.writeHead(500);res.end();}});
+server.listen(18191,'127.0.0.1',()=>{writeFileSync(join(directory,'server.pid'),String(process.pid),{mode:0o600});console.log('Read-only history image cache listening on http://127.0.0.1:18191');});
+for(const signal of ['SIGINT','SIGTERM'])process.on(signal,()=>server.close(()=>process.exit(0)));
