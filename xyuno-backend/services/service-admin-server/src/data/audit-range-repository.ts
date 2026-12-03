@@ -2,6 +2,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 import type { InspectionSqlite } from "./database-inspection-repository.js";
+import { platformAuditSources, type PlatformAuditSource } from '../ports/audit.js';
 import type {
   AuditRange,
   AuditRangeRepository,
@@ -67,7 +68,8 @@ const sources = [
 export class PgAndSqliteAuditRangeRepository implements AuditRangeRepository {
   constructor(
     private readonly pool: Pool,
-    private readonly upstream: InspectionSqlite,
+    private readonly upstream?: InspectionSqlite,
+    private readonly platformSources: readonly PlatformAuditSource[] = platformAuditSources,
   ) {}
 
   private postgres(
@@ -76,7 +78,7 @@ export class PgAndSqliteAuditRangeRepository implements AuditRangeRepository {
     details: boolean,
   ): SQL {
     const union = sql.join(
-      sources.map(
+      sources.filter(source => this.platformSources.includes(source.table as PlatformAuditSource)).map(
         (source) => sql`
             SELECT ${source.id} AS id, ${source.key} AS sort_key,
                 ${sql.identifier(source.owner)} AS actor_id, ${source.action} AS action,
@@ -126,11 +128,10 @@ export class PgAndSqliteAuditRangeRepository implements AuditRangeRepository {
       bindings.push(range.q);
     }
     const cte = `WITH combined AS (
-            SELECT 'operation:' || id AS id, 'operation:' || id AS sort_key,
+            SELECT id AS operation_id, 'operation:' || id AS id, 'operation:' || id AS sort_key,
                 actor_id, action, trim(coalesce(app_code,'') || ' ' || sn) AS target,
                 COALESCE(status,'unknown') AS status,
-                strftime('%Y-%m-%dT%H:%M:%fZ',created_at) AS created_at,
-                json_object('message',json_extract(result,'$.message'),'request_id',json_extract(result,'$.request_id'),'code',json_extract(result,'$.code')) AS result
+                strftime('%Y-%m-%dT%H:%M:%fZ',created_at) AS created_at
             FROM operations
         ), filtered AS (SELECT * FROM combined WHERE ${conditions.join(" AND ")})`;
     return { cte, bindings };
@@ -142,12 +143,13 @@ export class PgAndSqliteAuditRangeRepository implements AuditRangeRepository {
   ): Promise<AuditAggregate[]> {
     const query = this.sqlite(actorId, range);
     const local = this.upstream
+      ? this.upstream
       .query(
         `${query.cte}
             SELECT 'day' AS kind,date(created_at,'+8 hours') AS day,status,NULL AS target,count(*) AS count FROM filtered GROUP BY day,status
             UNION ALL SELECT 'target',NULL,NULL,target,count(*) FROM filtered GROUP BY target`,
       )
-      .all(...query.bindings);
+      .all(...query.bindings) : [];
     const db = drizzle({ client: this.pool });
     const remote = (
       await db.execute(sql`${this.postgres(actorId, range, false)}
@@ -177,15 +179,21 @@ export class PgAndSqliteAuditRangeRepository implements AuditRangeRepository {
     const condition = cursor ? `WHERE (${expression},sort_key) ${comparison} (?,?)` : "";
     const pgKey = sql`coalesce(${sql.identifier(field)},'') COLLATE "C"`;
     const local = this.upstream
+      ? this.upstream
       .query(
-        `${query.cte} SELECT * FROM filtered ${condition} ORDER BY ${expression} ${direction},sort_key ${direction} LIMIT ?`,
+        `${query.cte}, page AS MATERIALIZED (
+            SELECT * FROM filtered ${condition} ORDER BY ${expression} ${direction},sort_key ${direction} LIMIT ?
+        ) SELECT page.id,page.sort_key,page.actor_id,page.action,page.target,page.status,page.created_at,
+            json_object('message',json_extract(operations.result,'$.message'),'request_id',json_extract(operations.result,'$.request_id'),'code',json_extract(operations.result,'$.code')) AS result
+          FROM page JOIN operations ON operations.id=page.operation_id
+          ORDER BY coalesce(page.${field},'') ${direction},page.sort_key ${direction}`,
       )
       .all(
         ...query.bindings,
         ...(cursor ? [cursor.value ?? cursor.created_at, cursor.sort_key] : []),
         limit,
       )
-      .map((row) => ({ ...row, result: JSON.parse(String(row.result)) }));
+      .map((row) => ({ ...row, result: JSON.parse(String(row.result)) })) : [];
     const db = drizzle({ client: this.pool });
     const remote = (
       await db.execute(sql`${this.postgres(actorId, range, true)} SELECT * FROM filtered

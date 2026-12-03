@@ -3,7 +3,7 @@ import { RelatedDevices } from './related-devices'
 import { useSession } from '@/api/session'
 import { display, type RecordValue } from '@/api/client'
 import { Button } from '@/components/ui/button'
-import { TableText } from '@/components/ui/table'
+import { toast } from 'sonner'
 import { GuardedDialog } from '@/components/shared/dialog'
 import { CommandDialog, CommandFieldError, type Command, type Field } from './command-dialog'
 
@@ -38,10 +38,11 @@ function technical(id:string,row?:RecordValue,preset?:typeof directProviders[num
 
 export function ModuleActions({id,row:r,data,onSaved}:{id:string;row?:RecordValue;data:RecordValue|null;onSaved:()=>void}){
   const {platform,control,bootstrap,preview}=useSession()
-  const [command,setCommand]=useState<Command|null>(null),[error,setError]=useState(''),[reading,setReading]=useState(false)
+  const [command,setCommand]=useState<Command|null>(null),[reading,setReading]=useState(false)
   const [config,setConfig]=useState<RecordValue|null>(null)
   const saved=useRef(false),mounted=useRef(true)
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[])
+  const readonlySource=(data?.source_scope as RecordValue|undefined)?.readonly===true
   const purchase=['procurement','supplier-costs'].includes(id)
   const tech=purchase||['models','capabilities','providers'].includes(id)
   const commands:(Command & {disabled?: boolean})[]=[]
@@ -86,12 +87,12 @@ export function ModuleActions({id,row:r,data,onSaved}:{id:string;row?:RecordValu
   if(root&&id==='bindings'&&r)commands.push({title:'核实绑定',disabled:r.status!=='pending_reconcile',path:'/voices/bindings/reconcile',fields:[{key:'children',label:'已确认的操作编号与子应用 Code 映射',kind:'json'}],payload:v=>({job_id:r.id,children:v.children})})
   async function openConfig(create:boolean){
     if(!platform||reading)return
-    setReading(true);setError('')
+    setReading(true)
     try{
       const reply=await platform.request('/app?'+new URLSearchParams({sn,code}))
       if(!mounted.current)return
       const app=(reply.data??{}) as RecordValue
-      if(!child&&!create){setConfig(app);return}
+      if((!child||readonlySource)&&!create){setConfig(app);return}
       const fields:Field[]=[
         ...(create?[{key:'sn',label:'所属设备 SN',kind:'select',options:sns,initial:sn} as Field]:[{key:'name',label:'应用名称',initial:app.name}]),
         {key:'timbre_code',label:'音色 Code',initial:app.timbre_code},{key:'prologue',label:'开场白',kind:'textarea',initial:app.prologue},{key:'enable_search',label:'启用联网搜索',kind:'boolean',initial:!!app.enable_search},{key:'llm_variable',label:'自定义变量',kind:'json',initial:app.llm_variable}]
@@ -101,12 +102,12 @@ export function ModuleActions({id,row:r,data,onSaved}:{id:string;row?:RecordValu
         if(!config.timbre_code)delete config.timbre_code
         return create?{operation_id,action:'create',sn:selected,app_code:code,fields:config}:{sn,app_code:code,fields:config,revision}
       }})
-    }catch(e){if(mounted.current)setError((e as Error).message)}finally{if(mounted.current)setReading(false)}
+    }catch(e){if(mounted.current)toast.error('读取操作配置失败', {description:(e as Error).message})}finally{if(mounted.current)setReading(false)}
   }
   async function openCommand(c:Command) {
     const binding=id==='procurement'&&c.fields?.some(f=>f.key==='provider_id')
     if(!c.fields?.some(f=>f.key==='provider_id')||!control){setCommand(c);return}
-    setReading(true);setError('')
+    setReading(true)
     try {
       const catalog=await control.request('/providers')
       if(!mounted.current)return
@@ -118,13 +119,12 @@ export function ModuleActions({id,row:r,data,onSaved}:{id:string;row?:RecordValu
       if(r?.provider_id&&!ids.includes(String(r.provider_id)))ids.unshift(String(r.provider_id))
       if(!ids.length)throw Error(binding?'没有可绑定的供应商连接。请在模型供应商中创建连接，或核对已有归属。':'请先创建供应商，再配置模型。')
       setCommand({...c,fields:c.fields?.map(f=>f.key==='provider_id'?{...f,kind:'select',options:binding?['',...ids]:ids,optionLabels:binding?{'':'请选择连接',...labels}:labels,initial:binding?'':r?.provider_id??ids[0]}:f)})
-    }catch(e){if(mounted.current)setError((e as Error).message)}finally{if(mounted.current)setReading(false)}
+    }catch(e){if(mounted.current)toast.error('读取操作配置失败', {description:(e as Error).message})}finally{if(mounted.current)setReading(false)}
   }
-  return <>{commands.map((c,index)=><Button key={c.title} size={r?'sm':'default'}
+  return <>{(readonlySource?[]:commands).map((c,index)=><Button key={c.title} size={r?'sm':'default'}
     variant={r?'ghost':index===commands.length-1 && (tech || c.path==='/voices')?'default':'outline'} disabled={c.disabled||reading||preview||(!data&&c.path!=='/sync')} onClick={()=>void openCommand(c)}>{c.title}</Button>)}
     {r&&id==='upstream'&&<RelatedDevices app={r}/>}
-    {r&&id==='upstream'&&<><Button variant="ghost" size="sm" disabled={reading||!sn} onClick={()=>void openConfig(false)}>{child?'编辑草稿':'查看配置'}</Button>{code===bootstrap?.settings?.app_code&&<Button variant="ghost" size="sm" disabled={reading||!sn} onClick={()=>void openConfig(true)}>创建子应用</Button>}</>}
-    {error&&<span role="alert">{r ? <TableText>{error}</TableText> : error}</span>}
+    {r&&id==='upstream'&&<><Button variant="ghost" size="sm" disabled={reading||!sn} onClick={()=>void openConfig(false)}>{child&&!readonlySource?'编辑草稿':'查看配置'}</Button>{!readonlySource&&code===bootstrap?.settings?.app_code&&<Button variant="ghost" size="sm" disabled={reading||!sn} onClick={()=>void openConfig(true)}>创建子应用</Button>}</>}
     {config&&<GuardedDialog title="应用配置" onClose={()=>setConfig(null)}><dl className="dialog-fields">{['name','timbre_code','prologue','enable_search','llm_variable'].map((k,i)=><div key={k}><dt className="text-sm text-muted-foreground">{['应用名称','音色','开场白','联网搜索','自定义变量'][i]}</dt><dd className="break-all">{display(config[k])}</dd></div>)}</dl></GuardedDialog>}
     {command&&(tech?control:platform)&&<CommandDialog command={command} client={(tech?control:platform)!} onClose={()=>{setCommand(null);if(saved.current){saved.current=false;onSaved()}}} onSaved={()=>{saved.current=true}}/>}
   </>

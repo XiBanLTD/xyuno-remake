@@ -68,7 +68,7 @@ export class CatalogService {
                 grouped.set(String(row.ai_app_code), { ...row });
             }
             const defaultCode = this.configuration.defaultAppCode;
-            if (!grouped.has(defaultCode))
+            if (defaultCode && !grouped.has(defaultCode))
                 grouped.set(defaultCode, { ai_app_code: defaultCode, accessible_sns: [] });
             for (const row of owned)
                 if (!grouped.has(row.code))

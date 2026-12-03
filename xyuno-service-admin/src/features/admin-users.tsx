@@ -79,10 +79,9 @@ export function AdminUsers() {
     state = preview
       ? <ListState title="登录后查看管理员账号" text="布局预览已停用账号数据加载。" />
       : <ListState title="账号管理未启用" text="此环境使用旧管理口令。" />;
-  } else if (error && !results) {
+  } else if (error && !results?.items.length) {
     const code = error instanceof ApiError ? error.status : undefined;
-    state = <ListState error title={code === 403 ? "当前身份无权查看账号" : code === 503 ? "账号管理服务暂不可用" : "无法加载管理员账号"}
-      text={error.message} action={code !== 403 && <Button variant="outline" size="sm" onClick={reload}>重新加载</Button>} />;
+    state = <>{code !== 403 && <Button variant="outline" size="sm" onClick={reload}>重新加载</Button>}</>;
   }
   const filtered = Boolean(query.trim() || hasFacets);
   function clearFilters() {
@@ -107,7 +106,6 @@ export function AdminUsers() {
         pagination={enabled && <ListPagination page={page} onPageChange={paging.goToPage} pageSize={pageSize} total={results?.total}
             busy={loading} hasNext={!!results?.next_cursor} onPageSize={paging.setPageSize}
             first={paging.first} previous={paging.previous} next={paging.next} />}>
-        {results && error && <p role="alert">{error.message}</p>}
         {state ? <div className={listTable}>{state}</div> :
           <DataTable columnEditor={columnPrefs.editor} sorting={{ value: sort, onChange:setSort }} columns={columnPrefs.visibleColumns} sizing={columnPrefs.sizing} rowOffset={(page - 1) * pageSize}
             rows={results?.items ?? []} rowKey={a => a.id} className="whitespace-nowrap"

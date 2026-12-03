@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { useClientList } from "@/api/list-read";
 import { Checkbox } from '@/components/ui/checkbox'
 import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
@@ -25,6 +26,7 @@ import {
   type AuditPageData,
 } from "@/api/audit";
 import { StatusBadge } from "@/components/shared/status-badge";
+import { Badge } from "@/components/ui/badge";
 
 export const records = (value: unknown): RecordValue[] | undefined =>
   Array.isArray(value)
@@ -84,6 +86,7 @@ export function Workspace({ dashboard }: { dashboard: boolean }) {
   const days = (Date.parse(end) - Date.parse(from)) / 86400000 + 1;
   const [compare, setCompare] = useState(true);
   const validation = auditRangeError(from, end);
+  useEffect(() => { if (validation) toast.warning(validation); }, [validation]);
   const changeRange = (first: string, last: string) =>
     void navigate({
       to: ".",
@@ -113,6 +116,7 @@ export function Workspace({ dashboard }: { dashboard: boolean }) {
     const paths = root
       ? ["access", "licenses", "apps", "benchmark"]
       : ["access"];
+    const failures: string[] = [];
     void Promise.all(
       paths.map(async (key) => {
         try {
@@ -125,6 +129,7 @@ export function Workspace({ dashboard }: { dashboard: boolean }) {
             setData((current) => ({ ...current, [key]: result }));
         } catch (e) {
           if (!abort.signal.aborted && [401,403].includes((e as {status?:number}).status ?? 0)) setData(current => { const next = {...current}; delete next[key]; return next; });
+          if (!abort.signal.aborted) failures.push((e as Error).message);
           if (!abort.signal.aborted)
             setErrors((current) => ({
               ...current,
@@ -133,6 +138,7 @@ export function Workspace({ dashboard }: { dashboard: boolean }) {
         }
       }),
     ).then(() => {
+      if (!abort.signal.aborted && failures.length) toast.error('读取资源快照失败', {description:[...new Set(failures)].join('；'),id:'service-workspace:resources'});
       if (!abort.signal.aborted) setResourceBusy(false);
       if (!abort.signal.aborted)
         setReadAt(new Date().toLocaleTimeString("zh-CN"));
@@ -143,14 +149,15 @@ export function Workspace({ dashboard }: { dashboard: boolean }) {
     devices = records(data.access?.devices);
   const licenses = records(data.licenses?.items),
     upstream = records(data.apps?.items);
-  const unavailable = (key: string) =>
-    key === "audit"
-      ? validation ||
-        auditError ||
-        (auditLoading ? <DeferredLoading>正在读取…</DeferredLoading> : "暂无操作记录")
-      : preview
-        ? "登录后读取"
-        : errors[key] || (data[key] ? "此快照缺少数据" : <DeferredLoading>正在读取…</DeferredLoading>);
+  const unavailable = (key: string) => {
+    if (key === "audit") {
+      if (validation || auditError) return "—";
+      return auditLoading ? <DeferredLoading>正在读取…</DeferredLoading> : "暂无操作记录";
+    }
+    if (preview) return "登录后读取";
+    if (errors[key] || data[key]) return "—";
+    return <DeferredLoading>正在读取…</DeferredLoading>;
+  };
   const metrics = [
     {
       title: "代理商",
@@ -183,6 +190,7 @@ export function Workspace({ dashboard }: { dashboard: boolean }) {
       : []),
   ];
   const bench = data.benchmark;
+  const simulatedBenchmark = (bench?.source_scope as RecordValue|undefined)?.source === 'SIMULATED';
   const queues = [
     ...(root
       ? [
@@ -277,7 +285,6 @@ export function Workspace({ dashboard }: { dashboard: boolean }) {
           </div>
         }
       </section>
-      {(auditError && summary || Object.keys(errors).some(key => data[key])) && <p role="alert">部分数据刷新失败。{[auditError, ...Object.values(errors)].filter(Boolean).join(" · ")}</p>}
       <BoardCharts
         summary={
           !validation && summary?.from === from && summary.to === end
@@ -345,10 +352,9 @@ export function Workspace({ dashboard }: { dashboard: boolean }) {
           {root && (
             <Card>
               <CardHeader>
-                <CardTitle>最近一次对话压测</CardTitle>
+                <CardTitle>{simulatedBenchmark ? '对话压测报告样例' : '最近一次对话压测'}</CardTitle>
                 <CardDescription>
-                  {bench?.started_at ? display(bench.started_at) + " · " : ""}
-                  历史测试记录
+                  {simulatedBenchmark ? <span className="flex flex-wrap items-center gap-2"><Badge tone="warning">模拟数据 · 非实测</Badge></span> : <>{bench?.started_at ? display(bench.started_at) + " · " : ""}历史测试记录</>}
                 </CardDescription>
               </CardHeader>
               <CardContent>

@@ -27,9 +27,13 @@ import { FileBenchmarkReportRepository } from '../infrastructure/benchmark-repor
 import { createManagementApp, type ManagementReads } from '../api/app.js';
 import { createXinyuzhouServer, type ServerOptions } from 'xinyuzhou-api/runtime/server';
 import { ownsHttpPath } from 'xinyuzhou-api/api/route-policy';
+import { createReadonlyAudit, type ReadonlyAuditConfiguration } from './readonly-audit.js';
+import { createReadonlyViews, type ReadonlyViewsConfiguration } from './readonly-views.js';
 export interface ManagementServerOptions {
     serviceConnections?: ConnectionControlOptions;
     control?: ControlPlaneConfiguration;
+    readonlyAudit?: ReadonlyAuditConfiguration;
+    readonlyViews?: ReadonlyViewsConfiguration;
     /** Explicit Node technical configuration. No fallback to production secrets. */
     technical?: Omit<ServerOptions, 'role'> & { config: NonNullable<ServerOptions['config']> };
     postgres: PoolConfig;
@@ -51,6 +55,7 @@ interface SnapshotConnection extends SnapshotDatabase {
     close(): void;
 }
 export function createManagementServer(options: ManagementServerOptions) {
+    if (options.control && (options.readonlyAudit || options.readonlyViews)) throw Error('Configure either control or independent read-only views, not both');
     const credentials = new RootAndDigestCredentials(options.rootToken);
     // These read-only slices do not initialize schemas or recover/start old tasks.
     let snapshots: SnapshotConnection | undefined;
@@ -83,21 +88,25 @@ export function createManagementServer(options: ManagementServerOptions) {
     }
     const cleaner = new LegacyResponseCleaner([options.rootToken, ...options.secrets]);
     let control: ReturnType<typeof createControlPlane> | undefined;
+    let readonlyAudit: ReturnType<typeof createReadonlyAudit> | undefined;
+    let readonlyViews: ReturnType<typeof createReadonlyViews> | undefined;
     try {
         if (options.serviceConnections) reads.serviceConnections = configuredConnections(pool, options.serviceConnections);
         if (options.control) { control = createControlPlane(pool, options.control, cleaner); Object.assign(reads, control.reads); }
-    } catch (error) { void pool.end(); snapshots?.close(); throw error; }
+        if (options.readonlyAudit) { readonlyAudit = createReadonlyAudit(options.postgres, options.readonlyAudit); Object.assign(reads, readonlyAudit.reads); }
+        if (options.readonlyViews) { readonlyViews = createReadonlyViews(options.postgres, options.readonlyViews); Object.assign(reads, readonlyViews.reads); reads.access!.view = readonlyViews.accessView; }
+    } catch (error) { void readonlyViews?.close(); void readonlyAudit?.close(); void pool.end(); snapshots?.close(); throw error; }
     const localAuthorizationReady = reads.serviceConnections?.authorizations.syncLocal().catch(() => {
         // Keep management available for inspecting committed choices and retrying the projection via GET.
         console.error('service-admin local direct authorization snapshot sync failed; read authorization to retry');
     });
-    const ready = Promise.all([control?.ready, localAuthorizationReady]).then(() => undefined);
+    const ready = Promise.all([control?.ready, readonlyAudit?.ready, readonlyViews?.ready, localAuthorizationReady]).then(() => undefined);
     const management = createManagementApp(bootstrap, cleaner, reads);
     let technical: ReturnType<typeof createXinyuzhouServer> | undefined;
     try {
         if (options.technical) technical = createXinyuzhouServer({ ...options.technical, role: 'service-admin' });
     } catch (error) {
-        void (async () => { try { await control?.close(); } finally { await pool.end(); } })();
+        void (async () => { try { await control?.close(); } finally { await readonlyViews?.close(); await readonlyAudit?.close(); await pool.end(); } })();
         snapshots?.close();
         throw error;
     }
@@ -148,7 +157,7 @@ export function createManagementServer(options: ManagementServerOptions) {
                     server.closeIdleConnections();
                 });
             try { await control?.close(); await technical?.closeRuntime(); }
-            finally { await pool.end(); snapshots?.close(); }
+            finally { await readonlyViews?.close(); await readonlyAudit?.close(); await pool.end(); snapshots?.close(); }
         },
     };
 }

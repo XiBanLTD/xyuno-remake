@@ -22,5 +22,5 @@ export interface SnapshotRepository {
 }
 export interface CatalogConfiguration {
     configuredSns: readonly string[];
-    defaultAppCode: string;
+    defaultAppCode?: string;
 }

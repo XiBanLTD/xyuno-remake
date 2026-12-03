@@ -4,12 +4,13 @@ import type { Pool } from 'pg';
 import type { AuditRepository, AuditItem, AuditScope } from '../ports/audit.js';
 import type { InspectionSqlite } from './database-inspection-repository.js';
 import { numericRows } from './pg-values.js';
+import { platformAuditSources, type PlatformAuditSource } from '../ports/audit.js';
 const stamp = (value: unknown) => value instanceof Date ? value.toISOString() : String(value ?? '');
 export class PgAndSqliteAuditRepository implements AuditRepository {
-    constructor(private readonly pool: Pool, private readonly upstream: InspectionSqlite) {}
+    constructor(private readonly pool: Pool, private readonly upstream?: InspectionSqlite, private readonly platformSources: readonly PlatformAuditSource[] = platformAuditSources) {}
     async sourceItems(actorId: string | undefined, scope: AuditScope | undefined, limit: number) {
         const db = drizzle({ client: this.pool }), items: AuditItem[] = [];
-        if (!scope || scope.kind !== 'device') {
+        if (this.upstream && (!scope || scope.kind !== 'device')) {
             const owner = scope?.id ?? actorId;
             const rows = this.upstream.query(`SELECT id,action,trim(coalesce(app_code,'') || ' ' || sn) AS target,status,created_at,
                 json_object('message',json_extract(result,'$.message'),'request_id',json_extract(result,'$.request_id'),'code',json_extract(result,'$.code')) AS result,actor_id
@@ -24,6 +25,7 @@ export class PgAndSqliteAuditRepository implements AuditRepository {
             ['voice_previews', 'creator_id', sql`'voice-preview:' || id AS id,'preview_voice' AS action,voice_code AS target,state AS status,created_at,json_build_object('message',message,'request_id',request_id) AS result`],
         ];
         for (const [table, owner, columns] of sources) {
+            if (!this.platformSources.includes(table as PlatformAuditSource)) continue;
             if (scope?.kind === 'device' && !['access_audit', 'voice_previews'].includes(table)) continue;
             let where = actorId === undefined ? sql`` : sql` WHERE ${sql.identifier(owner)}=${actorId}`;
             if (scope) where = scope.kind === 'account' ? table === 'access_audit' ? sql` WHERE (${sql.identifier(owner)}=${scope.id} OR target=${scope.id})` : sql` WHERE ${sql.identifier(owner)}=${scope.id}` : table === 'access_audit' ? sql` WHERE target=${scope.id}` : sql` WHERE device_id=${scope.id}`;

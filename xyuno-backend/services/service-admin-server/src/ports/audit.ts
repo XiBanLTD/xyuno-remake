@@ -1,4 +1,6 @@
 export type AuditScope = { kind: "account" | "device"; id: string };
+export const platformAuditSources = ['access_audit', 'sync_jobs', 'voice_registrations', 'voice_deletions', 'voice_previews'] as const;
+export type PlatformAuditSource = typeof platformAuditSources[number];
 export interface AuditItem {
   id: string;
   actor_id: string;

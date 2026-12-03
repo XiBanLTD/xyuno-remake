@@ -3,11 +3,13 @@ import '../../../xyuno-business-admin/src/tests/ui-controls'
 import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
+import { toast } from "sonner";
 import { ModulePage } from "../features/module-page";
 import { modules } from "../app/modules";
 import { invalidateReadSnapshots } from "@xinyuzhou/admin-ui";
-import { AdminClient } from "../api/client";
+import { AdminClient, ApiError } from "../api/client";
 
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), warning: vi.fn() } }));
 const { request } = vi.hoisted(() => ({ request: vi.fn() }));
 const client = new AdminClient("/platform-api", "fixture");
 client.request = request;
@@ -88,4 +90,32 @@ it("reuses ordinary module rows on revisit but always rereads task state", async
     await render('tasks');
     expect(host.textContent).not.toContain('task-old');
   } finally { await act(async () => root.unmount()); request.mockReset(); vi.unstubAllGlobals(); }
+});
+
+it.each(['providers','tasks'])('notifies %s read failures once, keeps refreshed rows, and does not present an empty success', async id => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  invalidateReadSnapshots();
+  vi.mocked(toast.error).mockClear();
+  const host = document.createElement('div'), root = createRoot(host);
+  document.body.append(host);
+  const render = () => act(async () => root.render(<ModulePage module={modules.find(m => m.id === id)!}/>));
+  const refresh = async () => act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === '刷新')!.click());
+  request.mockRejectedValueOnce(new ApiError('列表请求中断',503));
+  try {
+    await render();
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+    expect(host.textContent).not.toContain('暂无记录');
+    expect(host.textContent).not.toContain('列表请求中断');
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    request.mockResolvedValueOnce({[id === 'providers' ? 'providers' : 'items']:[{id:'retained-row',name:'保留记录',kind:'保留记录',task_status:'running'}]});
+    await refresh();
+    expect(host.querySelector('tbody')?.textContent).toContain('保留记录');
+    request.mockRejectedValueOnce(new ApiError('列表刷新中断',503));
+    await refresh();
+    expect(host.querySelector('tbody')?.textContent).toContain('保留记录');
+    expect(host.textContent).not.toContain('列表刷新中断');
+    expect(toast.error).toHaveBeenCalledTimes(2);
+  } finally {
+    await act(async () => root.unmount()); host.remove(); request.mockReset(); vi.unstubAllGlobals();
+  }
 });

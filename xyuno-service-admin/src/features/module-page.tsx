@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { useClientList } from "@/api/list-read";
 import { useTableColumns } from "@/lib/table-columns";
 import { SelectControl } from '@xinyuzhou/admin-ui'
@@ -16,6 +17,7 @@ import {statuses,type Module} from '@/app/modules'
 import {Button} from '@/components/ui/button'
 import {Input} from '@/components/ui/input'
 import {StatusBadge} from '@/components/shared/status-badge'
+import {Badge} from '@/components/ui/badge'
 import { ListToolbar } from "@/components/shared/list-layout";
 import { ListLoading, ListState } from "@/components/shared/list-state";
 import { defaultTablePageSize, FilterField, ProviderIcon, ListPage, ListPageHeader, DataTable, listTable, type DataColumn, type TableSort } from "@xinyuzhou/admin-ui";
@@ -45,6 +47,7 @@ const selectClass='h-8 rounded-md border bg-background px-3 text-sm shadow-xs'
 export function ModulePage({module:m}:{module:Module}){
  const {platform,control,preview,bootstrap}=useSession();const [liveData,setData]=useState<RecordValue|null>(null);const [liveError,setError]=useState<ApiError|null>(null);const [liveLoading,setLoading]=useState(false);const [refresh,setRefresh]=useState(0);const [q,setQ]=useState(()=>new URLSearchParams(location.search).get('q')||'');const [facets,setFacets]=useState<Record<string,string[]>>({});const [page,setPage]=useState(0);const [sort,setSort]=useState<TableSort>(null);const [detail,setDetail]=useState<RecordValue|null>(null);const [action,setAction]=useState<{action:string;row?:RecordValue}|null>(null);const [store,setStore]=useState('platform');const [table,setTable]=useState('');const [tables,setTables]=useState<RecordValue[]>([]);const [readAt,setReadAt]=useState('')
  const [detailOpen,setDetailOpen]=useState(false)
+ const [detailSourceScope,setDetailSourceScope]=useState<RecordValue|null>(null)
  const [jobId,setJobId]=useState('');const [submittedJob,setSubmittedJob]=useState('')
  const [activity,setActivity]=useState<{kind:string;id:string}|null>(null)
  const [dbField,setDbField]=useState(''),[dbValue,setDbValue]=useState(''),[serverFilter,setServerFilter]=useState(''),[filterDraft,setFilterDraft]=useState('')
@@ -86,6 +89,8 @@ export function ModulePage({module:m}:{module:Module}){
  const reuse = !controlLog && m.id !== 'sync'
  const listRead = useClientList(client,path,refresh,reuse && !preview && m.id !== 'guide')
  const data = reuse ? listRead.data ?? null : liveData
+ const sourceScope=data?.source_scope as RecordValue|undefined
+ const readonlySource=sourceScope?.readonly===true
  const error = reuse ? listRead.error as ApiError | undefined : liveError
  const loading = reuse ? listRead.loading : liveLoading
  useEffect(() => { setTables([]) }, [client,preview,store])
@@ -96,6 +101,7 @@ export function ModulePage({module:m}:{module:Module}){
  useEffect(() => {
    if (!listRead.data) return
    setReadAt(new Date().toLocaleTimeString('zh-CN'))
+   if (listRead.data.complete === false) toast.warning('目录尚不完整', {description:'当前仅展示已加载记录。',id:'service-list:incomplete:' + m.id})
    if (Array.isArray(listRead.data.tables)) setTables(listRead.data.tables as RecordValue[])
  }, [listRead.data])
  useEffect(() => {
@@ -116,7 +122,7 @@ export function ModulePage({module:m}:{module:Module}){
        setData(result); setReadAt(new Date().toLocaleTimeString('zh-CN'))
        if (Array.isArray(result.tables)) setTables(result.tables as RecordValue[])
      })
-     .catch(e => { if (!abort.signal.aborted) { if ([401,403].includes(e.status)) { setData(null); setTables([]) } setError(e) } })
+     .catch(e => { if (!abort.signal.aborted) { if ([401,403].includes(e.status)) { setData(null); setTables([]) } setError(e); toast.error('读取列表失败', {description:e.message}) } })
      .finally(() => { if (!abort.signal.aborted) setLoading(false) })
    return () => abort.abort()
  }, [client,preview,m.id,m.path,refresh,costDay,store,table,submittedJob,dbField,dbValue,serverFilter,database,controlLog,offset,remoteSize,remoteSort,remoteStatuses,remoteKinds])
@@ -158,7 +164,7 @@ export function ModulePage({module:m}:{module:Module}){
    if (kind) {
      setActivity({ kind: kind === 'account' ? 'account' : 'device', id: String(kind === 'device_key' ? row.device_id : row.id) })
    } else {
-     setDetail(row); setDetailOpen(true)
+     setDetail(row); setDetailSourceScope(sourceScope??null); setDetailOpen(true)
    }
  }
  function columnFilter(key:string) {
@@ -181,7 +187,7 @@ export function ModulePage({module:m}:{module:Module}){
      if (['freshness','alert','status','state','sync_status','task_status','biz_status','sync_state','role','disabled','enabled','binding_matches'].includes(key))
        return <StatusBadge value={row[key]} field={key} inTable />
      if (m.id === 'procurement' && key === 'vendor') return <span className="inline-flex items-center gap-2"><ProviderIcon vendor={String(row.vendor)} size={16} />{display(row.vendor)}</span>
-     if (key === 'plan') return `${display((row.plan as RecordValue)?.max_apps)} 个应用 · 并发 ${display((row.plan as RecordValue)?.concurrency)}`
+     if (key === 'plan') return row.plan ? `${display((row.plan as RecordValue).max_apps)} 个应用 · 并发 ${display((row.plan as RecordValue).concurrency)}` : '未配置权益'
      if (m.id === 'audit' && key === 'created_at') return displayChinaTime(row[key])
      return display((redact(row) as RecordValue)[key])
    },
@@ -193,11 +199,11 @@ export function ModulePage({module:m}:{module:Module}){
      <ModuleActions id={m.id} row={row} data={data} onSaved={() => setRefresh(x => x + 1)} />
      {m.id === 'applications' && <>
        <Link to="/$module" params={{module:'devices'}} search={{app:String(row.id)}}>下属 SK</Link>
-       <Button variant="ghost" size="sm" disabled={!!row.disabled}
-         onClick={() => setAction({ action:'create_device', row:{app_id:row.id,dealer_id:row.dealer_id} })}>创建 SK</Button>
+       {!readonlySource&&<Button variant="ghost" size="sm" disabled={!!row.disabled}
+         onClick={() => setAction({ action:'create_device', row:{app_id:row.id,dealer_id:row.dealer_id} })}>创建 SK</Button>}
      </>}
      {m.id === 'devices' && <ClientLaunch device={String(row.id)} />}
-     {rowActions(row).map(([action,label]) => <Button key={action} size="sm" variant="ghost" className={action.startsWith('delete_') ? 'text-destructive' : undefined}
+     {(readonlySource?[]:rowActions(row)).map(([action,label]) => <Button key={action} size="sm" variant="ghost" className={action.startsWith('delete_') ? 'text-destructive' : undefined}
        disabled={(action==='delete_application'&&Number(row.device_count)>0) ||
          (action==='set_plan'&&!isRoot&&!(row.plan as RecordValue)?.concurrency_editable)}
        onClick={() => setAction({action,row})}>{label}</Button>)}
@@ -212,9 +218,8 @@ export function ModulePage({module:m}:{module:Module}){
  let tableState
  if (loading && !data && !controlLog) {
    tableState = <ListLoading label="正在读取管理服务…" />
- } else if (error && !data) {
-   const title = error.status === 503 ? '当前服务尚未开放此能力' : error.status === 403 ? '当前身份无权访问' : '暂时无法加载'
-   tableState = <Empty title={title} text={error.message} error />
+ } else if (error && !filtered.length) {
+   tableState = <></>
  } else if (preview) {
    tableState = <Empty title="登录后查看真实数据" text="当前为页面布局预览。这里没有示例业务记录，也不会请求或修改管理数据。" />
  } else if (database && !table) {
@@ -228,11 +233,13 @@ export function ModulePage({module:m}:{module:Module}){
  return <><ListPage description={m.description}
    actions={<>
      <ModuleActions id={m.id} data={data} onSaved={() => setRefresh(x => x + 1)} />
-     {create && <Button disabled={preview} onClick={() => setAction({action:create})}>
+     {create && !readonlySource && <Button disabled={preview} onClick={() => setAction({action:create})}>
        <Plus size={16} />{m.id === 'dealers' ? '新建代理商' : m.id === 'applications' ? '新建应用' : '新建 SK'}
      </Button>}
    </>}
    filters={<>
+ {sourceScope?.source==='SIMULATED'&&<div role="status" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"><Badge tone="warning">模拟只读</Badge></div>}
+ {sourceScope?.source==='historical_snapshot'&&<div role="status" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"><Badge tone="info">历史快照 · 只读</Badge><span>内容时间：{displayChinaTime(sourceScope.content_checked_at??sourceScope.snapshot_checked_at)}</span></div>}
  {auditDay&&<div className="text-sm">{auditDay} · 北京时间 <Button size="sm" variant="link" onClick={()=>{setAuditDay('');setPage(0)}}>查看全部日期</Button></div>}
  {attention&&<div className="text-sm">仅显示工作台待处理记录 <Button size="sm" variant="link" onClick={()=>{setAttention(false);setPage(0)}}>查看全部</Button></div>}
  {m.note&&!['voices','upstream'].includes(m.id)&&<div className="rounded-lg border bg-muted/30 px-4 py-3 text-sm leading-6 text-muted-foreground">{m.note}</div>}
@@ -251,10 +258,9 @@ export function ModulePage({module:m}:{module:Module}){
    pagination={<ListPagination page={currentPage + 1} maxPage={database ? Math.floor(1000000 / pageSize) + 1 : undefined} onPageChange={target => setPage(target - 1)} pageSize={pageSize} total={total}
    totalLabel={data?.complete === false ? '已加载' : serverPaged ? '查询共' : '共'}
    hasNext={hasNext && (!database || (currentPage + 1) * pageSize <= 1000000)} busy={loading || !data}
-   summary={readAt && data ? `最近读取 ${readAt}${data.complete === false ? ' · 目录尚不完整' : ''}` : undefined}
+   summary={readAt && data ? `最近读取 ${readAt}` : undefined}
    onPageSize={size => { setPageSize(size); setPage(0) }}
    previous={() => setPage(currentPage - 1)} next={() => setPage(currentPage + 1)} />}>
-   {error && data && <p role="alert">{error.message}</p>}
    {!columns.length && tableState ? <div className={listTable}>{tableState}</div> :
      <DataTable columnEditor={columnPrefs.editor} empty={tableState} loading={loading && !data && <ListLoading label="正在读取管理服务…" />} sorting={{ value: sort, onChange: next => {
        setSort(next)
@@ -262,10 +268,13 @@ export function ModulePage({module:m}:{module:Module}){
      } }} columns={columnPrefs.visibleColumns} sizing={columnPrefs.sizing} rowOffset={currentPage * pageSize} rows={tableState ? [] : visible} rowKey={(row,index) => display(row.id ?? row.code ?? row.sn ?? index)} />}
  </ListPage>
  {activity&&<ActivityDetail {...activity} onClose={()=>setActivity(null)}/>}
- {detail&&<RightDrawer open={detailOpen} title={m.title+" · 记录详情"} description="仅展示脱敏数据；密钥须通过专用查看操作获取。" onClose={()=>setDetailOpen(false)}><dl className="dialog-fields">{Object.entries(redact(detail) as RecordValue).map(([k,v])=><div key={k} ><dt className="break-words text-sm text-muted-foreground">{m.columns.find(([key])=>key===k)?.[1]??k}</dt><dd className="break-all whitespace-pre-wrap text-sm">{display(v)}</dd></div>)}</dl></RightDrawer>}
+ {detail&&<RightDrawer open={detailOpen} title={m.title+" · 记录详情"} description="仅展示脱敏数据；密钥须通过专用查看操作获取。" onClose={()=>setDetailOpen(false)}>
+ {detailSourceScope?.source==='SIMULATED'&&<div role="status" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"><Badge tone="warning">模拟只读</Badge></div>}
+ {detailSourceScope?.source==='historical_snapshot'&&<div role="status" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"><Badge tone="info">历史快照 · 只读</Badge><span>内容时间：{displayChinaTime(detailSourceScope.content_checked_at??detailSourceScope.snapshot_checked_at)}</span></div>}
+ <dl className="dialog-fields">{Object.entries(redact(detail) as RecordValue).map(([k,v])=><div key={k} ><dt className="break-words text-sm text-muted-foreground">{m.columns.find(([key])=>key===k)?.[1]??k}</dt><dd className="break-all whitespace-pre-wrap text-sm">{display(v)}</dd></div>)}</dl></RightDrawer>}
  {action&&<AccessDialog action={action.action} row={action.row} onClose={()=>setAction(null)} onSaved={()=>setRefresh(x=>x+1)}/>}
  </>
 }
-function Empty(props: { title: string; text: string; error?: boolean }) {
+function Empty(props: { title: string; text: string }) {
  return <ListState {...props} illustration={<div aria-hidden="true" className="mb-4 flex size-12 items-center justify-center rounded-xl border bg-muted/30"><AlertCircle className="size-5 text-muted-foreground"/></div>} />
 }

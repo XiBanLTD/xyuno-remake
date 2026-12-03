@@ -12,7 +12,7 @@ catch {
 } }
 export class PgCatalogRepository implements CatalogRepository {
     private readonly orm;
-    constructor(pool: Pool, private readonly namespace: string) { this.orm = drizzle({ client: pool }); }
+    constructor(pool: Pool, private readonly namespace: string, private readonly draftsEnabled = true) { this.orm = drizzle({ client: pool }); }
     async owners(creatorId?: string): Promise<CatalogOwner[]> {
         const where = creatorId === undefined ? sql `true` : sql `creator_id=${creatorId}`;
         const result = await this.orm.execute<{
@@ -23,6 +23,7 @@ export class PgCatalogRepository implements CatalogRepository {
         return result.rows.map(row => ({ ...row, config: parsed(row.config) }));
     }
     async draft(sn: string, code: string): Promise<CatalogDraft | null> {
+        if (!this.draftsEnabled) return null;
         const result = await this.orm.execute<{
             revision: string;
             fields: string;

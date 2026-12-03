@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { AdminClient } from "@/api/client";
 import { Manager } from "@/features/communication/page";
 
-vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), dismiss: vi.fn() } }));
 let host: HTMLDivElement;
 let react: Root;
 beforeEach(() => {
@@ -44,15 +44,15 @@ it("combines concurrent directory failures into one notice and keeps retry outsi
   expect(toast.error).not.toHaveBeenCalled();
   await act(async () => capabilities(unavailable()));
   expect(toast.error).toHaveBeenCalledExactlyOnceWith("读取服务配置失败", {
-    description:"尚未登记通信配置目录。", id:"communication:services",
+    description:"尚未登记通信配置目录。", id:expect.stringMatching(/^communication:.*:services$/),
   });
   expect(host.textContent).not.toContain("尚未登记通信配置目录");
   expect(host.textContent).not.toContain("服务列表尚未完整读取");
-  expect(host.textContent).toContain("服务列表暂时无法加载");
+  expect(host.textContent).not.toContain("服务列表暂时无法加载");
   expect(host.textContent).not.toContain("尚未添加服务");
   expect(host.textContent).not.toContain("共 0 条");
   failed = false;
-  await click("重试");
+  await click("刷新");
   expect(host.textContent).toContain("尚未添加服务");
   expect(fetcher.mock.calls.filter(([path]) => path.includes("/clients?"))).toHaveLength(2);
   expect(toast.error).toHaveBeenCalledTimes(1);
@@ -69,9 +69,9 @@ it("includes independent Model read failures in the single notice without report
     : path.endsWith("/capabilities") ? unavailable() : Response.json({items:[],total:0})));
   await act(async () => react.render(<Manager actor="admin" client={new AdminClient("/platform-api","session")} modelClient={new AdminClient("/api","session")}/>));
   expect(toast.error).toHaveBeenCalledExactlyOnceWith("读取服务配置失败", {
-    description:"Model 配置读取失败；尚未登记通信配置目录。",id:"communication:services",
+    description:"Model 配置读取失败；尚未登记通信配置目录。",id:expect.stringMatching(/^communication:.*:services$/),
   });
-  expect(host.textContent).toContain("服务列表暂时无法加载");
+  expect(host.textContent).not.toContain("服务列表暂时无法加载");
   expect(host.textContent).not.toContain("共 0 条");
 });
 

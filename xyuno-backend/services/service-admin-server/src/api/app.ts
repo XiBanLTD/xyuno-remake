@@ -11,6 +11,7 @@ import type { PublicResponseCleaner, Principal } from '../ports/bootstrap.js';
 import { readJsonBody, RequestFailure } from './request-body.js';
 import type { DatabaseInspectionService } from '../business/database-inspection.js';
 import type { AuditRangeService } from '../business/audit-range.js';
+import type { SimulatedResourceReads } from '../business/simulated-resources.js';
 import type { AuditService } from '../business/audit.js';
 import type { SynchronizationService } from '../business/synchronization/service.js';
 import type { OperationsService } from '../business/synchronization/operations.js';
@@ -57,7 +58,8 @@ export interface ManagementReads {
     catalog?: CatalogReads;
     database?: DatabaseInspectionService;
     audit?: AuditService;
-    auditRange?: AuditRangeService;
+    auditRange?: Pick<AuditRangeService, 'read'>;
+    simulatedResources?: SimulatedResourceReads;
     synchronization?: SynchronizationService;
     operations?: OperationsService;
     voices?: VoicesService;
@@ -181,6 +183,8 @@ export function createManagementApp(bootstrap: BootstrapService, cleaner: Public
                 }
                 if (path === '/api/voices/preview' && reads.preview) { send(200, await reads.preview.view(actor, query.get('job_id') ?? '')); return; }
                 if (path === '/api/voices/preview/audio' && reads.preview) { sendBytes(200, await reads.preview.audio(actor, query.get('job_id') ?? ''), 'audio/wav'); return; }
+                if (path === '/api/voices' && reads.simulatedResources) { send(200, await reads.simulatedResources.voices(actor, query)); return; }
+                if (path === '/api/voices/bindings' && reads.simulatedResources) { send(200, await reads.simulatedResources.bindings(actor, query)); return; }
                 if (path === '/api/voices' && reads.voices) { send(200, await (reads.voiceCatalog ?? reads.voices).view(actor, query.get('job_id'))); return; }
                 if (path === '/api/voices/delete' && reads.voices) { send(200, await reads.voices.deletion(actor, query.get('job_id') ?? '')); return; }
                 if (path === '/api/voices/bindings' && reads.businessVoices) { send(200, await reads.businessVoices.bindings.adminView(actor, query.get('job_id'))); return; }

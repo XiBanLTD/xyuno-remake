@@ -53,12 +53,12 @@ export function BoardCharts({
     [ascending, setAscending] = useState(false),
     [linked, setLinked] = useState(true);
   const navigate = useNavigate();
+  if (!summary && error) return null;
   if (!summary)
     return (
       <section className="board-panel">
-        <p role={error ? "alert" : "status"}>
-          {error ||
-            (loading ? "正在统计所选日期的完整审计数据…" : "登录后查看统计")}
+        <p role="status">
+          {loading ? "正在统计所选日期的完整审计数据…" : "登录后查看统计"}
         </p>
       </section>
     );

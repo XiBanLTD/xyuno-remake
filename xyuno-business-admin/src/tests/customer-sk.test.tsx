@@ -85,3 +85,9 @@ test("响应丢失后重开已绑定账号，即使平台已完成也沿用原�
   expect(keys.length).toBe(2);expect(keys[1]).toBe(keys[0]);expect(sessionStorage.length).toBe(0);
   await click("完成");expect(button("重置 SK")).toBeTruthy();
 });
+
+test("未配置客户密钥查询明确不可用且保留业务上游编号，不把未知绑定显示未绑定",async()=>{
+ const fetch=vi.fn(async(url:string)=>url.endsWith('/data-statistics')?Response.json(stats):Response.json({error:{code:'sk_service_unavailable',message:'尚未配置客户密钥管理服务。'}},{status:503}));vi.stubGlobal('fetch',fetch);
+ await act(async()=>root.render(<CustomerSk row={{...row,upstream_user_id:'recorded-upstream-user'}}/>));
+ expect(host.textContent).toContain('当前本地未接入客户密钥查询，绑定状态未核实');expect(host.textContent).toContain('recorded-upstream-user');expect(host.textContent).not.toContain('尚未绑定 SK');expect(button('下发 SK')).toBeUndefined();expect(button('重置 SK')).toBeUndefined();expect(button('核实签发结果')).toBeUndefined();expect(fetch).toHaveBeenCalledTimes(2);
+});

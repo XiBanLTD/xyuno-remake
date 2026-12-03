@@ -5,6 +5,7 @@ import type {DeviceSecrets} from '../ports/device-secrets.js';
 import {ManagementFailure} from './errors.js';
 import {applicationName as name,applicationNumber as number,applicationBoolean as boolean,applicationConfig as config,applicationVoices as voices,applicationJson as json} from './application-sk-validation.js';
 import {applicationConfigurations,resolveDevice,runtimeRoutes} from './application-sk-runtime.js';
+import {readApplicationAccess} from './application-access-read.js';
 export {applicationConfigurations} from './application-sk-runtime.js';
 const supplied=(body:Record<string,any>,key:string,fallback:unknown)=>Object.hasOwn(body,key)?body[key]:fallback;
 const fail=(kind:ConstructorParameters<typeof ManagementFailure>[0],message:string):never=>{throw new ManagementFailure(kind,message)};
@@ -35,13 +36,7 @@ export class ApplicationSkService {
    return result;
   });
  }
- async view(actor:Principal){this.console(actor);return this.repository.read(async db=>{
-  const dealer=actor.role==='superadmin'?undefined:actor.id,applications=[],devices=[],accounts=[];
-  for(const app of await db.listApps(dealer)){const c=JSON.parse(app.config),routes=(await db.routes(app.id,false)).map(({app_id,...r})=>r);applications.push({...app,config:c,device_count:await db.deviceCount(app.id),routes,configurations:applicationConfigurations(app.id,c,routes,await db.routes(app.id,true))});}
-  for(const device of await db.listDevices(dealer)){const {deleted,...row}=device;devices.push({...row,concurrency:1,overrides:JSON.parse(device.overrides),keys:await db.listKeys(device.id,true)});}
-  for(const account of await db.listAccounts(dealer))accounts.push({...account,plan:await this.plan(db,account.id),keys:await db.listKeys(account.id as string,false)});
-  return {accounts,applications,devices};
- });}
+ async view(actor:Principal){return readApplicationAccess(this.repository,actor);}
  async application(actor:Principal,id:string){return this.repository.read(async db=>{const a=await this.owned(db,actor,id) as AppRow,c=JSON.parse(a.config),routes=await db.routes(id,false);return {...a,config:c,routes,configurations:applicationConfigurations(id,c,routes,await db.routes(id,true))};});}
  async resolve(key:unknown=null,keyId:unknown=null){return this.repository.read(db=>resolveDevice(db,this.secrets,this.now(),key,keyId));}
  async runtimeRoutes(key:unknown,configurationId:unknown,settings:RuntimeRouteConfiguration){

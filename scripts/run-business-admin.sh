@@ -72,6 +72,11 @@ for name in AIGC_PRODUCER_NAME AIGC_CONTENT_PRODUCER AIGC_ALGORITHM_NAME; do
   if [[ ${!name+x} ]]; then provenance_options+=("$name=${!name}"); fi
 done
 ports=("$client" "$admin" "$peer" "$ui")
+technical_config="$dev/technical-readonly.json"
+if [[ -f "$technical_config" ]]; then
+  technical_port="$(python3 -c 'import json,sys; v=json.load(open(sys.argv[1]))["port"]; assert isinstance(v,int) and not isinstance(v,bool) and 1<=v<=65535; print(v)' "$technical_config")"
+  ports+=("$technical_port")
+fi
 # Written only after the preview cutover has staged and verified the historical copy.
 if [[ -f "$run/history-preview.enabled" ]]; then
   client_db=xyuno_client_admin_history_20261117
@@ -126,6 +131,8 @@ if ! pg_ctl -D "$dev/pgdata" status >/dev/null; then
   pg_ctl -D "$dev/pgdata" -l "$dev/postgres.log" -o "-h '' -k $socket_dir -p 5432" -w start
 fi
 [[ "$("${pg[@]}" -c 'show data_directory')" == "$dev/pgdata" ]] || { echo '数据库不属于当前本地开发目录' >&2; exit 1; }
+# Refresh Bun file dependencies so newly added local API files reach the auth process.
+(cd "$services/service-admin-server" && bun install --frozen-lockfile --ignore-scripts --force)
 # Prepare the dedicated control-plane database before launching the auth service.
 bun "$services/service-admin-server/scripts/prepare-local-db.ts"
 for db in xyuno_business_admin_local xyuno_client_admin_local; do
@@ -200,6 +207,10 @@ for name in ALIBABA_CLOUD_ACCESS_KEY_ID ALIBABA_CLOUD_ACCESS_KEY_SECRET ALIBABA_
   if [[ ${!name+x} ]]; then audit_options+=("$name=${!name}"); fi
 done
 start admin ${audit_options[@]+"${audit_options[@]}"} ${case_admin[@]+"${case_admin[@]}"} BUSINESS_ADMIN_REGISTRATION_APP_ID="$app_id" BUSINESS_ADMIN_DATABASE_URL="postgresql://postgres@localhost/xyuno_business_admin_local?host=$socket_dir" WEBAPP2_MANAGEMENT_URL=http://127.0.0.1:18086 BUSINESS_ADMIN_SERVER_PORT="$admin" ADMIN_CLIENT_ORIGIN="http://127.0.0.1:$peer" ADMIN_SERVICE_TOKEN_FILE="$run/peer.token" "${backend[@]}" -e 'const {main}=await import(process.argv[2]); main(process.argv[1])' business-admin "$services/xinyuzhou-api/src/runtime/server.ts"
+# Explicit optional read-only technical source; never starts the full technical role.
+if [[ -f "$technical_config" ]]; then
+  start technical-readonly TECHNICAL_READONLY_CONFIG="$technical_config" "${backend[@]}" "$services/xinyuzhou-api/src/runtime/technical-readonly.ts"
+fi
 cd "$root/xyuno-business-admin"
 vite=(node node_modules/vite/bin/vite.js)
 if [[ "$mode" == run ]]; then
@@ -221,6 +232,9 @@ for ((i=0;i<60;i++)); do
   sleep 1
 done
 [[ "$ready" == 1 ]] || { echo "管理 API 或运营前端未就绪，查看 $run/*.log" >&2; exit 1; }
+if [[ -f "$technical_config" ]]; then
+  curl -fsS --max-time 3 "http://127.0.0.1:$technical_port/readyz" >/dev/null || { echo '只读技术 API 尚未就绪' >&2; exit 1; }
+fi
 printf '实时日志使用 [服务名] 前缀，同时保存在：%s/*.log\n' "$run"
 printf '启动模式：%s\n运营管理台：http://127.0.0.1:%s/\n另开终端执行：pbcopy < "%s/service.token"\n选择「Token 登录」，粘贴到「管理令牌」并点击「登录」。Ctrl-C 停止本次应用。\n' "$mode" "$ui" "$dev"
 while :; do

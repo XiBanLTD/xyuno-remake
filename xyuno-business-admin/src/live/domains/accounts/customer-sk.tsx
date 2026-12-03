@@ -109,7 +109,9 @@ function TokenSummary({ path }: {path: string}) {
 export function CustomerSk({row}: {row: Row}) {
   const {profile,token} = useAdmin();
   const path = "product/accounts/" + encodeURIComponent(str(row.id));
-  const {data,error,loading,refresh} = useResourceRead(path + "/sk");
+  const {data:retainedData,error,code,loading,refresh} = useResourceRead(path + "/sk");
+  const unavailable=code === "sk_service_unavailable";
+  const data=unavailable?undefined:retainedData;
   const [operation,setOperation] = useState<Operation>();
   const [receipt, setReceipt] = useState<{key: string; pending?: Receipt}>();
   const [storageError, setStorageError] = useState("");
@@ -149,7 +151,8 @@ export function CustomerSk({row}: {row: Row}) {
     </div>
     {storageError && <p role="alert" className="text-sm text-destructive">{storageError}</p>}
     {loading && !data && <DeferredLoading><p role="status" className="text-sm text-muted-foreground">正在读取 SK 绑定…</p></DeferredLoading>}
-    {error && <p role="alert" className="text-sm">{error} <Button size="sm" variant="ghost" onClick={refresh}>重试绑定查询</Button></p>}
+    {unavailable&&<div role="status" className="grid gap-1 rounded-md border bg-muted/30 p-3 text-sm"><p>当前本地未接入客户密钥查询，绑定状态未核实。</p><p className="text-xs text-muted-foreground">密钥管理服务未配置，暂不提供签发或重置。</p>{row.upstream_user_id&&<p className="break-all text-xs text-muted-foreground">业务留存的上游用户 ID：{str(row.upstream_user_id)}（尚未核实平台绑定）</p>}</div>}
+    {error && !unavailable && <p role="alert" className="text-sm">{error} <Button size="sm" variant="ghost" onClick={refresh}>重试绑定查询</Button></p>}
     <div className="border-t pt-3"><TokenSummary path={path} /></div>
     {operation && receipt && <CredentialDialog row={row} operation={operation} storageKey={receipt.key} close={()=>{setOperation(undefined);setVersion(n=>n+1);refresh();}} />}
   </section>;

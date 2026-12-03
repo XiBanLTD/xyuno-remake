@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { useClientList } from "@/api/list-read";
 import { useTableColumns } from "@/lib/table-columns";
 import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
@@ -51,6 +52,7 @@ export function AuditPage() {
   const key = filters.toString(),
     cursor = cursors[index] || "";
   const validation = auditRangeError(from, to);
+  useEffect(() => { if (validation) toast.warning(validation); }, [validation]);
   useEffect(() => {
     setCursors([""]);
     setIndex(0);
@@ -62,7 +64,6 @@ export function AuditPage() {
   if (cursor) params.set("cursor", cursor);
   if (asOf) params.set("as_of", asOf);
   const { data, error: readError, loading: busy } = useClientList<AuditPageData>(platform, '/audit?' + params, version, !validation);
-  const error = readError?.message;
   function filter(patch: Record<string, string | undefined>) {
     setCursors([""]);
     setIndex(0);
@@ -148,16 +149,11 @@ export function AuditPage() {
             </Button>
           </div>
         )}
-        {(error || validation) && (
-          <p role="alert" className="text-destructive">
-            {validation || error}
-          </p>
-        )}
         {!data && <p className="text-sm text-muted-foreground" aria-live="polite">
           {busy ? <DeferredLoading>正在读取…</DeferredLoading> : preview ? "登录后查看审计记录" : "尚未读取"}
         </p>}
         <DataTable columnEditor={columnPrefs.editor} sorting={{ value:sort,onChange: next => {setCursors([""]);setIndex(0);setSort(next);} }} columns={columnPrefs.visibleColumns} sizing={columnPrefs.sizing} rowOffset={index * pageSize} rows={data?.items ?? []} rowKey={row => String(row.id)}
-          empty={!busy && data?.total === 0 && <p className="p-6 text-sm text-muted-foreground">所选日期和筛选条件下没有记录。</p>} />
+          empty={!readError && !busy && data?.total === 0 && <p className="p-6 text-sm text-muted-foreground">所选日期和筛选条件下没有记录。</p>} />
       </ListPage>
       {detail && (
         <Dialog closeLabel="关闭" title="审计详情" onClose={() => setDetail(undefined)}>

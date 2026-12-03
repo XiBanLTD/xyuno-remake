@@ -3,10 +3,12 @@ import '../../../xyuno-business-admin/src/tests/ui-controls'
 import {act} from 'react'
 import {createRoot,type Root} from 'react-dom/client'
 import {afterEach,beforeEach,expect,it,vi} from 'vitest'
+import {toast} from 'sonner'
 import {AdminUsers} from '../features/admin-users'
 import {AdminClient,ApiError} from '../api/client'
 import {invalidateReadSnapshots} from '@xinyuzhou/admin-ui'
 
+vi.mock('sonner',()=>({toast:{error:vi.fn()}}))
 const {request,mode}=vi.hoisted(()=>({request:vi.fn(),mode:{preview:false,legacy:false}}))
 const client=new AdminClient('/platform-api','fixture')
 client.request=request
@@ -20,6 +22,7 @@ const account={id:'dealer-a',name:'代理商 A',role:'dealer',disabled:false,use
 beforeEach(()=>{
  (globalThis as Record<string,unknown>).IS_REACT_ACT_ENVIRONMENT=true
  invalidateReadSnapshots()
+ vi.mocked(toast.error).mockClear()
  mode.preview=false;mode.legacy=false
  host=document.createElement('div');document.body.append(host);root=createRoot(host)
 })
@@ -41,7 +44,10 @@ it('retries a failed filtered read and clears the filter when it returns no acco
  const disabled = [...document.querySelectorAll('label')].find(label => label.textContent === '已停用')!
  await act(async()=>disabled.querySelector<HTMLElement>('[role=checkbox]')!.click())
  expect(new URL(request.mock.lastCall![0],'http://fixture').searchParams.get('statuses')).toBe('disabled')
- expect(host.querySelector('[role="alert"]')?.textContent).toContain('账号管理服务暂不可用')
+ expect(host.querySelector('[role="alert"]')).toBeNull()
+ expect(host.textContent).not.toContain('请稍后重试')
+ expect(host.textContent).not.toContain('没有符合条件的管理员账号')
+ expect(toast.error).toHaveBeenCalledExactlyOnceWith('读取列表失败',expect.objectContaining({description:'请稍后重试'}))
  await click('重新加载')
  expect(request.mock.calls[2][0]).toBe(request.mock.calls[1][0])
  expect(host.querySelector('[role="status"]')?.textContent).toContain('没有符合条件的管理员账号')
@@ -120,4 +126,26 @@ it('shows matching account rows while a revisit revalidates',async()=>{
  await act(async()=>root.render(<AdminUsers/>))
  expect(host.querySelector('tbody')?.textContent).toContain(account.name)
  expect(request).toHaveBeenCalledTimes(2)
+})
+
+it('keeps account rows when a refresh fails and reports the failure once through notifications',async()=>{
+ request.mockResolvedValueOnce({items:[account],next_cursor:null})
+   .mockRejectedValueOnce(new ApiError('账号服务连接失败',503))
+ await act(async()=>root.render(<AdminUsers/>))
+ await click('刷新')
+ expect(host.querySelector('tbody')?.textContent).toContain(account.name)
+ expect(host.querySelector('[role="alert"]')).toBeNull()
+ expect(host.textContent).not.toContain('账号服务连接失败')
+ expect(toast.error).toHaveBeenCalledExactlyOnceWith('读取列表失败',expect.objectContaining({description:'账号服务连接失败'}))
+})
+
+it('hides the previous successful empty state after a failed refresh',async()=>{
+ request.mockResolvedValueOnce({items:[],next_cursor:null})
+   .mockRejectedValueOnce(new ApiError('空列表刷新失败',503))
+ await act(async()=>root.render(<AdminUsers/>))
+ expect(host.textContent).toContain('暂无管理员账号')
+ await click('刷新')
+ expect(host.textContent).not.toContain('暂无管理员账号')
+ expect(host.textContent).not.toContain('空列表刷新失败')
+ expect(toast.error).toHaveBeenCalledTimes(1)
 })
