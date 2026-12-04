@@ -12,3 +12,4 @@ coverage/
 *.pem
 *.p12
 *.pfx
+./outputs
