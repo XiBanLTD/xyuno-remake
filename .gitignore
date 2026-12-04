@@ -69,4 +69,4 @@ gateway/.venv/
 !/docs/
 /docs/*
 !/docs/*.md
-./outputs
+/outputs/
