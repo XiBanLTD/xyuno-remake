@@ -44,7 +44,7 @@ function LegacyRoute() {
     <p className="text-sm text-muted-foreground">当前身份无法访问此入口。创作者审核通过现有审核工单处理。</p>
     <Button variant="outline" onClick={() => void navigate({ to: "/$module", params: { module: legacyHome(profile) }, search: {} })}>返回可访问首页</Button>
   </ListPage>;
-  if (module === "workload") return <WorkloadPage allowedSources={["creator", "report"]} />;
+  if (module === "workload") return <WorkloadPage allowedSources={["publication", "creator", "report"]} />;
   if (module === "creators") return <LegacyCreatorOrders />;
   if (module === "reports") return <LegacyReportOrders />;
   if (module === "work-orders") return <LegacyWorkOrders />;

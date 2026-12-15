@@ -250,3 +250,20 @@ test("积分工单显示申请人、目标和定点金额；按工单所属租�
   expect(document.querySelector('[role=dialog]')?.textContent).toContain("流程所属租户　tenant-b");
   expect(document.querySelector('[role=dialog]')?.textContent).toContain("发放沙箱积分");
 });
+
+test.each([["creator","creator"],["review","publication"],["report","report"],["support","support"],["review","generation"]])(
+  "new workflow from %s / %s preserves the work order's tenant and source",
+  async (domain, source) => {
+    let saved: Row | undefined;
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "POST") saved = JSON.parse(String(init.body));
+      return Response.json({items:[],can_manage:true,actor_id:"root",create_tenant_id:null});
+    }));
+    await act(async () => root.render(<WorkflowPage initialDomain={domain} initialSource={source} createTenant="tenant-b" />));
+    await click(button("新建流程"));
+    expect(document.querySelector('[role=dialog]')?.textContent).toContain("流程所属租户　tenant-b");
+    expect(button("保存草稿").disabled).toBe(false);
+    await act(async () => document.querySelector<HTMLFormElement>("#workflow-editor")!.requestSubmit());
+    expect(saved).toMatchObject({tenant_id:"tenant-b", domain, source});
+  },
+);

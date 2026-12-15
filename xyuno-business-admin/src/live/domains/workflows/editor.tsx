@@ -122,6 +122,9 @@ export function WorkflowPage({ initialDomain = "", initialSource = "", creditTen
   const [scopeKind, selected] = scope.split(":");
   const visible = items.filter(row => (!creditTenant || selected !== "credit_grant" || row.tenant_id === creditTenant) &&
     (scopeKind === "source" ? row.source === selected : sourceMatchesDomain(str(row.source), selected)));
+  const preferredSource = allowedSources?.length === 1 ? allowedSources[0]
+    : scopeKind === "source" && Object.hasOwn(sourceNames, selected) && (!allowedSources || allowedSources.includes(selected))
+      ? selected : allowedSources?.[0] || "";
   const saved = () => { setChange(undefined); setEditing(undefined); refresh(); };
   return <><ListPage
     pagination={page && <ListPagination page={paging.page} lastVisitedPage={paging.lastVisitedPage} onPageChange={paging.goToPage} pageSize={paging.pageSize} onPageSizeChange={paging.setPageSize}
@@ -150,6 +153,6 @@ export function WorkflowPage({ initialDomain = "", initialSource = "", creditTen
       })}</div>}
     </ListPage>
     {viewing && <WorkflowDialog title="查看流程配置" onClose={() => setViewing(undefined)} wide><ConfigSummary item={viewing} /></WorkflowDialog>}
-    {editing && <Editor allowedReportActions={allowedReportActions} explicitTenant={!!createTenant} allowedSources={allowedSources} item={editing === "new" ? undefined : editing} actor={str(page?.actor_id)} preferredSource={allowedSources?.length === 1 ? allowedSources[0] : allowedSources?.includes(selected) || selected === "credit_grant" ? selected : allowedSources?.[0] || ""} tenantDefault={createTenant || str(page?.actor_tenant_id || (selected === "credit_grant" && creditTenant) || page?.create_tenant_id)} canSuspend={page?.can_suspend === true} close={() => setEditing(undefined)} saved={saved} />}
+    {editing && <Editor allowedReportActions={allowedReportActions} explicitTenant={!!createTenant} allowedSources={allowedSources} item={editing === "new" ? undefined : editing} actor={str(page?.actor_id)} preferredSource={preferredSource} tenantDefault={createTenant || str(page?.actor_tenant_id || (selected === "credit_grant" && creditTenant) || page?.create_tenant_id)} canSuspend={page?.can_suspend === true} close={() => setEditing(undefined)} saved={saved} />}
     {change && <ChangeVersion {...change} close={() => setChange(undefined)} saved={saved} />}</>;
 }

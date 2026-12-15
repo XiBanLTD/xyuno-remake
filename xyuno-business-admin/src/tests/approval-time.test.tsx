@@ -10,7 +10,7 @@ import { defaultAdminTarget } from "../live/infra/target";
 
 const state=vi.hoisted(()=>({query:{} as Record<string,string>}));
 vi.mock("../live/infra/query",()=>({useQuery:()=>[state.query,vi.fn()]}));
-vi.mock("../live/auth/session",()=>({useAdmin:()=>({token:"fixture",target:defaultAdminTarget})}));
+vi.mock("../live/auth/session",()=>({useAdmin:()=>({token:"fixture",target:defaultAdminTarget,profile:{role:"superadmin"}})}));
 vi.mock("@tanstack/react-router",()=>({Link:({children}:{children:ReactNode})=><span>{children}</span>}));
 let host:HTMLDivElement,root:Root;
 beforeEach(()=>{

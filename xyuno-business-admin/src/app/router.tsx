@@ -81,6 +81,7 @@ const keys = [
   "domain",
   "source",
   "queue",
+  "activity_date",
   "moderation_status",
   "tag",
   "author",
@@ -164,7 +165,14 @@ function ModulePage() {
     return <InvitePolicyPage key={tenant} tenant={tenant} />;
   }
   if (id === "overview") return <Workbench />;
-  if (id === "workflows") return <WorkflowPage key={JSON.stringify([search.domain, search.source, search.tenant_id])} creditTenant={search.source === "credit_grant" && typeof search.tenant_id === "string" ? search.tenant_id : ""} initialDomain={typeof search.domain === "string" ? search.domain : ""} initialSource={typeof search.source === "string" ? search.source : ""} />;
+  if (id === "workflows") {
+    const tenant = typeof search.tenant_id === "string" ? search.tenant_id.trim() : "";
+    const source = typeof search.source === "string" ? search.source : "";
+    const domain = typeof search.domain === "string" ? search.domain : "";
+    return <WorkflowPage key={JSON.stringify([domain, source, tenant])}
+      initialDomain={domain} initialSource={source} createTenant={tenant}
+      creditTenant={source === "credit_grant" ? tenant : ""} />;
+  }
   if (id === "work-orders") return <WorkOrdersPage />;
   if (id === "workload") return <WorkloadPage />;
   if (id === "data-statistics") return <DataStatisticsPage />;

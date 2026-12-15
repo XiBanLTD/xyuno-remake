@@ -1,3 +1,4 @@
+import { getActiveTarget } from "../../infra/target";
 import { workflowStatusTone } from './status-tone';
 import { useTableColumns } from "@/lib/table-columns";
 import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
@@ -104,9 +105,11 @@ function OrderDetail({ id, close, changed, selectNext, scope }: { id: string; cl
 
 export function WorkOrdersPage({ fixedSource = "", allowedSources }: { fixedSource?: string; allowedSources?: string[] } = {}) {
   const [query, patch] = useQuery();
-  return <WorkOrderList query={fixedSource ? { ...query, domain: fixedSource, source: fixedSource } : query} patch={patch} fixedSource={fixedSource} allowedSources={allowedSources} />;
+  return <WorkOrderList query={fixedSource ? { ...query, domain: fixedSource === "publication" ? "review" : fixedSource, source: fixedSource } : query} patch={patch} fixedSource={fixedSource} allowedSources={allowedSources} />;
 }
 function WorkOrderList({ query, patch, fixedSource, allowedSources }: { fixedSource: string; allowedSources?: string[]; query: Record<string, string>; patch: (next: Record<string, string | undefined>) => void }) {
+  const { profile } = useAdmin();
+  const restricted = profile.access === "review_tickets";
   const domain = query.domain || "", source = query.source || "", queue = query.queue || "", selected = query.record || "";
   const tenant = query.tenant_id || "";
   const [sort,onChange]=useState<TableSort>(null);
@@ -117,7 +120,8 @@ function WorkOrderList({ query, patch, fixedSource, allowedSources }: { fixedSou
     return { options: Object.entries(names), values: query[key]?.split(",") ?? [],
       onChange: (values: string[]) => patch({[key]: values.join(",") || undefined, record: undefined}) };
   }
-  for (const key of ["states","conclusions","activity_date"]) if (query[key]) params.set(key, query[key]);
+  for (const key of ["states","conclusions"]) if (query[key]) params.set(key, query[key]);
+  if (["handled", "reviewed"].includes(queue) && query.activity_date) params.set("activity_date", query.activity_date);
   if (domain) params.set("domain", domain);
   if (source) params.set("source", source);
   if (queue) params.set("queue", queue);
@@ -145,7 +149,7 @@ function WorkOrderList({ query, patch, fixedSource, allowedSources }: { fixedSou
         hasPrevious={paging.hasPrevious} onPrevious={paging.previous}
         hasNext={!!page.next_cursor} onNext={() => paging.next(str(page.next_cursor))}
         count={items.length} total={typeof page.total === "number" ? page.total : undefined} />}
-    filters={<ListToolbar actions={<Button variant="outline" asChild><Link to="/$module" params={{ module: "workflows" }} search={{ domain: domain || undefined, source: source || undefined, tenant_id: tenant || undefined }}>查看流程配置</Link></Button>} embedded refresh={refresh} loading={loading}>
+    filters={<ListToolbar actions={!restricted && <Button variant="outline" asChild><Link to="/$module" params={{ module: "workflows" }} search={{ domain: domain || undefined, source: source || undefined, tenant_id: tenant || undefined }}>查看流程配置</Link></Button>} embedded refresh={refresh} loading={loading}>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         {page?.actor_tenant_id === null && <FilterField label="租户"><input aria-label="租户 ID" placeholder="全部租户" value={tenant} onChange={e=>patch({tenant_id:e.target.value || undefined})}/></FilterField>}
         <FilterField label="队列">
@@ -154,9 +158,10 @@ function WorkOrderList({ query, patch, fixedSource, allowedSources }: { fixedSou
           </SelectControl>
         </FilterField>
         {["handled", "reviewed"].includes(queue) && <FilterField label="操作日期（北京时间）"><DatePicker label="操作日期（北京时间）" value={query.activity_date || ""} onChange={value => patch({ activity_date: value || undefined })} /></FilterField>}
+        {getActiveTarget().version === "v1" && ["handled", "reviewed"].includes(queue) && <p className="basis-full text-sm text-muted-foreground">按本人{query.activity_date ? "在所选北京时间日期内" : ""}的{queue === "reviewed" ? "审核" : "处理"}操作筛选，同一工单只计一次，与工单提交时间无关。</p>}
         <FilterField label="类型">
           <SelectControl className={selectClass + " text-foreground"} value={domain} disabled={!!fixedSource} onValueChange={e => patch({ domain: e || undefined, source: undefined })}>
-            <option value="">全部类型</option>{Object.entries(domainNames).filter(([key]) => (!fixedSource || key === fixedSource) && (!allowedSources || allowedSources.includes(key))).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+            <option value="">全部类型</option>{Object.entries(domainNames).filter(([key]) => (!fixedSource || sourceMatchesDomain(fixedSource, key)) && (!allowedSources || allowedSources.some(source => sourceMatchesDomain(source, key)))).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
           </SelectControl>
         </FilterField>
         <FilterField label="来源">
@@ -166,7 +171,7 @@ function WorkOrderList({ query, patch, fixedSource, allowedSources }: { fixedSou
         </FilterField>
       </div>
     </ListToolbar>}>
-    {fixedSource && <p role="note" className="rounded-md border bg-muted/30 p-3 text-sm">旧环境{fixedSource === "report" ? "举报" : "创作者申请"}自动进入审核工单；审核决定在旧环境执行，结果待核实时请沿原工单核实。</p>}
+    {fixedSource && <p role="note" className="rounded-md border bg-muted/30 p-3 text-sm">旧环境{fixedSource === "report" ? "举报" : fixedSource === "publication" ? "作品投稿" : "创作者申请"}自动进入审核工单；审核决定在旧环境执行，结果待核实时请沿原工单核实。</p>}
     {page && error && <ReadFeedback error={error} refresh={refresh} />}
     {!page ? <ReadFeedback error={error} refresh={refresh} /> :
       <DataTable columnEditor={prefs.editor} sorting={{value:sort,onChange}} className="min-w-[48rem]" rows={items} empty={<ListEmpty title="当前队列没有工单" />} columns={prefs.visibleColumns} sizing={prefs.sizing} rowOffset={(paging.page - 1) * paging.pageSize} rowKey={row => str(row.id)} />}
