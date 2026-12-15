@@ -88,6 +88,27 @@ if [[ -f "$run/history-preview.enabled" ]]; then
   case_client=(CASE_ARCHIVE_BUSINESS_ORIGIN=http://127.0.0.1:18190 CASE_ARCHIVE_TOKEN_FILE="$run/case.token")
   case_admin=(CASE_ARCHIVE_INTERNAL_PORT=18190 CASE_ARCHIVE_TOKEN_FILE="$run/case.token")
 fi
+# Never attach this workspace to an unknown authentication process.
+# An explicit port is strict; automatic selection skips every occupied/reserved port.
+auth_port="${BUSINESS_ADMIN_AUTH_PORT:-}"
+if [[ -n "$auth_port" ]]; then
+  [[ "$auth_port" =~ ^[1-9][0-9]{0,4}$ ]] && (( auth_port <= 65535 )) || { echo 'BUSINESS_ADMIN_AUTH_PORT 必须是 1–65535 的端口' >&2; exit 1; }
+  for port in "${ports[@]}"; do
+    [[ "$auth_port" != "$port" ]] || { echo '认证端口与本地服务端口冲突' >&2; exit 1; }
+  done
+else
+  for candidate in 18086 18186 {18188..18288}; do
+    reserved=0
+    for port in "${ports[@]}"; do [[ "$candidate" != "$port" ]] || reserved=1; done
+    if (( ! reserved )) && ! lsof -nP -iTCP:"$candidate" -sTCP:LISTEN >/dev/null; then
+      auth_port="$candidate"
+      break
+    fi
+  done
+  [[ -n "$auth_port" ]] || { echo '没有可用的本地认证端口' >&2; exit 1; }
+fi
+auth_origin="http://127.0.0.1:$auth_port"
+ports+=("$auth_port")
 pids=()
 instance="$run/supervisor.$$.pid"
 cleanup() {
@@ -164,14 +185,7 @@ sms_options=()
 for name in ADMIN_SMS_ENABLED ADMIN_SMS_ALIYUN_ACCESS_KEY_ID ADMIN_SMS_ALIYUN_ACCESS_KEY_SECRET ADMIN_SMS_ALIYUN_SIGN_NAME ADMIN_SMS_ALIYUN_TEMPLATE_CODE ADMIN_SMS_HMAC_KEY_HEX ADMIN_SMS_HOURLY_BUDGET; do
   if [[ ${!name+x} ]]; then sms_options+=("$name=${!name}"); fi
 done
-if ! curl -fsS --max-time 1 http://127.0.0.1:18086/healthz >/dev/null 2>&1 && ! lsof -nP -iTCP:18086 -sTCP:LISTEN >/dev/null; then
-  start auth ${sms_options[@]+"${sms_options[@]}"} SERVICE_ADMIN_CONFIG="$dev/service-admin.json" SERVICE_ADMIN_READONLY_SLICE=1 PORT=18086 "${backend[@]}" "$services/service-admin-server/src/runtime/main.ts"
-else
-  echo '[auth] 复用已运行的认证服务 http://127.0.0.1:18086；其内部日志仍由原启动器输出。'
-  if (( ${#sms_options[@]} )); then
-    echo '[auth] WARN 认证服务已在运行，本次 ADMIN_SMS_* 配置未加载；请通过该服务所属启动器重启后生效。' >&2
-  fi
-fi
+start auth ${sms_options[@]+"${sms_options[@]}"} SERVICE_ADMIN_CONFIG="$dev/service-admin.json" SERVICE_ADMIN_READONLY_SLICE=1 SERVICE_ADMIN_HOST=127.0.0.1 PORT="$auth_port" "${backend[@]}" "$services/service-admin-server/src/runtime/main.ts"
 email_options=()
 # Dedicated app scope for this verified local development database only.
 app_id="${BUSINESS_ADMIN_REGISTRATION_APP_ID:-pa_xyuno_admin_local}"
@@ -198,7 +212,7 @@ if [[ -n ${XINYUZHOU_LOCAL_ASSETS_DIRECTORY:-} ]]; then
     XINYUZHOU_LOCAL_ASSETS_ORIGIN="${XINYUZHOU_LOCAL_ASSETS_ORIGIN:?}"
     XINYUZHOU_LOCAL_ASSETS_SECRET_FILE="${XINYUZHOU_LOCAL_ASSETS_SECRET_FILE:?}")
 fi
-start client ${provenance_options[@]+"${provenance_options[@]}"} ${asset_options[@]+"${asset_options[@]}"} ${case_client[@]+"${case_client[@]}"} BUSINESS_ADMIN_REGISTRATION_APP_ID="$app_id" ${origin_options[@]+"${origin_options[@]}"} ${email_options[@]+"${email_options[@]}"} CLIENT_DATABASE_URL="$client_url" WEBAPP2_SERVICE_TOKEN_FILE="$dev/service.token" WEBAPP2_MANAGEMENT_URL=http://127.0.0.1:18086 WEBAPP2_UPSTREAM=http://127.0.0.1:19999 XINYUZHOU_LEGACY_MODE=none CLIENT_SERVER_PORT="$client" ADMIN_INTERNAL_PORT="$peer" ADMIN_SERVICE_TOKEN_FILE="$run/peer.token" "${backend[@]}" -e 'const {main}=await import(process.argv[2]); main(process.argv[1])' client "$services/xinyuzhou-api/src/runtime/server.ts"
+start client ${provenance_options[@]+"${provenance_options[@]}"} ${asset_options[@]+"${asset_options[@]}"} ${case_client[@]+"${case_client[@]}"} BUSINESS_ADMIN_REGISTRATION_APP_ID="$app_id" ${origin_options[@]+"${origin_options[@]}"} ${email_options[@]+"${email_options[@]}"} CLIENT_DATABASE_URL="$client_url" WEBAPP2_SERVICE_TOKEN_FILE="$dev/service.token" WEBAPP2_MANAGEMENT_URL="$auth_origin" ADMIN_AUTH_ORIGIN="$auth_origin" WEBAPP2_UPSTREAM=http://127.0.0.1:19999 XINYUZHOU_LEGACY_MODE=none CLIENT_SERVER_PORT="$client" ADMIN_INTERNAL_PORT="$peer" ADMIN_SERVICE_TOKEN_FILE="$run/peer.token" "${backend[@]}" -e 'const {main}=await import(process.argv[2]); main(process.argv[1])' client "$services/xinyuzhou-api/src/runtime/server.ts"
 # Forward only dedicated Aliyun read credentials to Business; env -i otherwise drops them.
 audit_options=()
 # Opt-in dataset is provisioned by seed-security-audit-local.mjs, never on normal startup.
@@ -208,7 +222,7 @@ fi
 for name in ALIBABA_CLOUD_ACCESS_KEY_ID ALIBABA_CLOUD_ACCESS_KEY_SECRET ALIBABA_CLOUD_SECURITY_TOKEN ALIBABA_CLOUD_ACCESS_KEY_ID_FILE ALIBABA_CLOUD_ACCESS_KEY_SECRET_FILE ALIBABA_CLOUD_SECURITY_TOKEN_FILE; do
   if [[ ${!name+x} ]]; then audit_options+=("$name=${!name}"); fi
 done
-start admin ${audit_options[@]+"${audit_options[@]}"} ${case_admin[@]+"${case_admin[@]}"} BUSINESS_ADMIN_REGISTRATION_APP_ID="$app_id" BUSINESS_ADMIN_DATABASE_URL="postgresql://postgres@localhost/xyuno_business_admin_local?host=$socket_dir" WEBAPP2_MANAGEMENT_URL=http://127.0.0.1:18086 BUSINESS_ADMIN_SERVER_PORT="$admin" ADMIN_CLIENT_ORIGIN="http://127.0.0.1:$peer" ADMIN_SERVICE_TOKEN_FILE="$run/peer.token" "${backend[@]}" -e 'const {main}=await import(process.argv[2]); main(process.argv[1])' business-admin "$services/xinyuzhou-api/src/runtime/server.ts"
+start admin ${audit_options[@]+"${audit_options[@]}"} ${case_admin[@]+"${case_admin[@]}"} BUSINESS_ADMIN_REGISTRATION_APP_ID="$app_id" BUSINESS_ADMIN_DATABASE_URL="postgresql://postgres@localhost/xyuno_business_admin_local?host=$socket_dir" WEBAPP2_MANAGEMENT_URL="$auth_origin" ADMIN_AUTH_ORIGIN="$auth_origin" BUSINESS_ADMIN_SERVER_PORT="$admin" ADMIN_CLIENT_ORIGIN="http://127.0.0.1:$peer" ADMIN_SERVICE_TOKEN_FILE="$run/peer.token" "${backend[@]}" -e 'const {main}=await import(process.argv[2]); main(process.argv[1])' business-admin "$services/xinyuzhou-api/src/runtime/server.ts"
 # Explicit optional read-only technical source; never starts the full technical role.
 if [[ -f "$technical_config" ]]; then
   start technical-readonly TECHNICAL_READONLY_CONFIG="$technical_config" "${backend[@]}" "$services/xinyuzhou-api/src/runtime/technical-readonly.ts"
@@ -217,17 +231,18 @@ cd "$root/xyuno-business-admin"
 vite=(node node_modules/vite/bin/vite.js)
 if [[ "$mode" == run ]]; then
   dist="$run/frontend-dist"
-  "${base[@]}" node "$root/scripts/lib/local-service-output.mjs" frontend-build "$run/frontend-build.log" "${vite[@]}" build --outDir "$dist" --emptyOutDir || {
+  "${base[@]}" BUSINESS_ADMIN_AUTH_TARGET="$auth_origin" node "$root/scripts/lib/local-service-output.mjs" frontend-build "$run/frontend-build.log" "${vite[@]}" build --outDir "$dist" --emptyOutDir || {
     echo "前端构建失败：$run/frontend-build.log" >&2; exit 1
   }
   vite+=(preview --outDir "$dist")
 fi
-start frontend BUSINESS_ADMIN_API_TARGET="http://127.0.0.1:$admin" "${vite[@]}" --host 127.0.0.1 --port "$ui" --strictPort
+start frontend BUSINESS_ADMIN_AUTH_TARGET="$auth_origin" BUSINESS_ADMIN_API_TARGET="http://127.0.0.1:$admin" "${vite[@]}" --host 127.0.0.1 --port "$ui" --strictPort
 # Check API readiness without issuing sessions or changing the local admin database.
 ready=0
 for ((i=0;i<60;i++)); do
   for pid in "${pids[@]}"; do kill -0 "$pid" 2>/dev/null || { echo "服务已退出，查看 $run/*.log" >&2; exit 1; }; done
-  if curl -fsS --max-time 2 "http://127.0.0.1:$ui/" >/dev/null 2>&1 &&
+  if curl -fsS --max-time 2 "$auth_origin/healthz" >/dev/null 2>&1 &&
+     curl -fsS --max-time 2 "http://127.0.0.1:$ui/" >/dev/null 2>&1 &&
      { printf 'Authorization: Bearer '; tr -d '\r\n' < "$dev/service.token"; printf '\n'; } |
        curl -fsS --max-time 3 -H @- "http://127.0.0.1:$ui/admin/v1/product/overview" 2>/dev/null |
        python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(d.get("code")!="ok" or "reviews" not in (d.get("data") or {}))' 2>/dev/null; then ready=1; break; fi
