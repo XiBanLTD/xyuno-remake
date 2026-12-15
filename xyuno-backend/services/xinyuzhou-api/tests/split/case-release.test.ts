@@ -5,7 +5,7 @@ import {spawn,execFileSync} from 'node:child_process';
 import {createServer} from 'node:net';
 import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
-import {tmpdir} from 'node:os';
+import {tmpdir,userInfo} from 'node:os';
 import {randomBytes} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import pg from 'pg';
@@ -19,8 +19,12 @@ async function port() {
     await new Promise<void>(resolve=>socket.close(()=>resolve()));
     return value;
 }
-function url(config:{host:string;database:string}) {
-    return 'postgresql://postgres@localhost/'+config.database+'?host='+encodeURIComponent(config.host);
+function url(config:{host:string;database:string;port:number;user?:string}) {
+    const result=new URL('postgresql://localhost/'+config.database);
+    result.username=config.user ?? userInfo().username;
+    result.port=String(config.port);
+    result.searchParams.set('host',config.host);
+    return result.toString();
 }
 test('two installed release directories independently migrate, start and deliver restored evidence',{timeout:45000},async () => {
     const releases=process.env.XYUNO_CASE_RELEASE_DIR;

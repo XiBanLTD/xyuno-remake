@@ -1,5 +1,5 @@
 import { mkdtempSync, rmSync, chmodSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -10,12 +10,15 @@ export function temporaryPostgres() {
     // A development host may exhaust its macOS shared-memory segment allowance.
     // Use a fresh database on an explicitly selected local test cluster in that case.
     const socket = process.env.XINYUZHOU_TEST_PG_SOCKET;
-    if (socket) {
-        if (!socket.startsWith('/')) throw Error('A local PostgreSQL socket directory is required');
+    const loopback = process.env.XINYUZHOU_TEST_PG_LOOPBACK === '1';
+    if (socket || loopback) {
+        if (socket && !socket.startsWith('/')) throw Error('A local PostgreSQL socket directory is required');
+        const host = loopback ? '127.0.0.1' : socket!;
+        const user = loopback ? userInfo().username : 'postgres';
         const database = 'xyuno_test_' + randomUUID().replaceAll('-', '');
-        const args = ['-h', socket, '-p', '5432', '-U', 'postgres', database];
+        const args = ['-h', host, '-p', '5432', '-U', user, database];
         execFileSync(join(bin, 'createdb'), args);
-        return { config: { host: socket, port: 5432, user: 'postgres', database },
+        return { config: { host, port: 5432, user, database },
             close() { execFileSync(join(bin, 'dropdb'), args); } };
     }
     const root = mkdtempSync(join(tmpdir(), 'xyuno-platform-test-'));

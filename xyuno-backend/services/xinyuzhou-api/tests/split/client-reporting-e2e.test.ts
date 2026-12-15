@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -47,8 +47,12 @@ test('normal ingest-only worker syncs actual customer creation, statistics and c
  const auth=createEmail(clientDb,credential,emailConfig);
  const created=await auth.createCustomer({actor:{id:'admin-test',role:'superadmin',tenant_id:null},body:{name:'自动同步真实入口',email:'reporter@example.invalid',password:'isolated-password',is_beta:false},requestId:randomUUID()}) as {id:string};assert.ok(created.id);
  await clientDb.query("INSERT INTO account_activity(account_id,total_ms,last_active_at) VALUES($1,123456,'2026-11-30T01:02:03Z')",[created.id]);
+ const workerDatabaseUrl=new URL('postgresql://localhost/'+clientPg.config.database);
+ workerDatabaseUrl.searchParams.set('host',clientPg.config.host);
+ workerDatabaseUrl.port=String(clientPg.config.port);
+ workerDatabaseUrl.username='user' in clientPg.config ? clientPg.config.user : userInfo().username;
  const launch=()=>{
-  const child=spawn(process.execPath,['run','src/runtime/worker-main.ts'],{cwd:new URL('../..',import.meta.url),env:{PATH:process.env.PATH,HOME:process.env.HOME,TMPDIR:process.env.TMPDIR,CLIENT_DATABASE_URL:`postgresql://postgres@localhost/${clientPg.config.database}?host=${encodeURIComponent(clientPg.config.host)}`,WEBAPP2_SERVICE_TOKEN_FILE:credentialFile,CASE_ARCHIVE_TOKEN_FILE:peerFile,CASE_ARCHIVE_BUSINESS_ORIGIN:origin,CLIENT_WORKER_MODE:'ingest-only',XINYUZHOU_LEGACY_MODE:'none'},stdio:['ignore','pipe','pipe']});
+  const child=spawn(process.execPath,[...(process.versions.bun ? ['run'] : ['--import','tsx']),'src/runtime/worker-main.ts'],{cwd:new URL('../..',import.meta.url),env:{PATH:process.env.PATH,HOME:process.env.HOME,TMPDIR:process.env.TMPDIR,CLIENT_DATABASE_URL:workerDatabaseUrl.toString(),WEBAPP2_SERVICE_TOKEN_FILE:credentialFile,CASE_ARCHIVE_TOKEN_FILE:peerFile,CASE_ARCHIVE_BUSINESS_ORIGIN:origin,CLIENT_WORKER_MODE:'ingest-only',XINYUZHOU_LEGACY_MODE:'none'},stdio:['ignore','pipe','pipe']});
   let output='';child.stderr!.on('data',chunk=>{output+=chunk.toString()});child.once('exit',code=>{if(code)console.error('Test worker exited',output)});return child;
  };
  worker=launch();

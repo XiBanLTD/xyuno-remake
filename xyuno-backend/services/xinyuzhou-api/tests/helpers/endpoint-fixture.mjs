@@ -91,7 +91,7 @@ export async function endpointFixture(t,name,options={}){
  const storage={put:async(key,data)=>{objects.set(key,Buffer.from(data));},sign:key=>'https://assets.invalid/'+key,read:async key=>{assert.ok(objects.has(key),'mock OSS object exists');return Buffer.from(objects.get(key));},delete:async key=>{objects.delete(key);}};
  const config={postgres:pg.config,upstream,management:upstream,credentialFile,legacyMode:'none',browserSession:{publicOrigin:'http://127.0.0.1'},...options.config};
  if(schemaArchive||dataSeed)config.postgres=pg.config; // The archive mode cannot be redirected to an existing database.
- const serverOptions={config,generationSubmissionTokens:options.generationSubmissionTokens,schema:schemaArchive||dataSeed?'webapp2':'endpoint_'+name.replace(/[^a-z0-9_]/g,'_').slice(0,30),assetStorage:options.assetStorage===undefined?storage:options.assetStorage,inference:options.useRuntimeInference ? undefined : options.inference||{budget:async()=>({budget:12000,promptBudget:9100,inputBudget:2900,applicationCharacters:0}),generate:async()=>({text:'测试回复',finish_reason:'stop',request_id:randomUUID()}),cancel:async()=>{}}};
+ const serverOptions={config,inferenceModerationPeer:options.inferenceModerationPeer,...(options.modelSync ? {modelSync: options.modelSync} : {}),generationSubmissionTokens:options.generationSubmissionTokens,schema:schemaArchive||dataSeed?'webapp2':'endpoint_'+name.replace(/[^a-z0-9_]/g,'_').slice(0,30),assetStorage:options.assetStorage===undefined?storage:options.assetStorage,inference:options.useRuntimeInference ? undefined : options.inference||{budget:async()=>({budget:12000,promptBudget:9100,inputBudget:2900,applicationCharacters:0}),generate:async()=>({text:'测试回复',finish_reason:'stop',request_id:randomUUID()}),cancel:async()=>{}}};
  if(process.env.XYUNO_SPLIT_ENDPOINTS==='1'){
   const migration=createXinyuzhouServer({...serverOptions,role:'migration'});
   try{
@@ -119,6 +119,7 @@ export async function endpointFixture(t,name,options={}){
     config:role==='business-admin' && adminPg?{...config,postgres:adminPg.config}:config,
     caseArchiveToken:options.caseArchive && role==='business-admin'?archiveToken:undefined,
     caseArchivePeer:role==='client'?archivePeer:undefined,
+    inferenceModerationPeer:role==='client'?options.inferenceModerationPeer:undefined,
     reviewPeer:role==='business-admin'?reviewPeer:undefined,reviewToken:role==='client'?reviewToken:undefined});splitServers.push(instance);await instance.business.ready;
    if(role==='client'){
     reviewClient=instance;
