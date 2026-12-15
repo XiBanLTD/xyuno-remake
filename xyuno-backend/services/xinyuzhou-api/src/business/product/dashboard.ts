@@ -225,7 +225,7 @@ async function realtime(repository: DashboardRepository, scope: string | null, r
         repository.errors([scope, r.from, r.to], businessFailureCodes),
     ]);
     const latest = series.at(-1) || { logged_in_count: 0, guest_count: 0, active_sessions: 0, running_tasks: 0, voice_playing: 0 };
-    return { range: r.value, refreshed_at: new Date().toISOString(), online: latest, series, task_status: statuses.rows, latency: latency.rows.map(x => ({ ...x, label: featureNames[x.feature] || x.feature })), errors: nameFailures(failures.rows) };
+    return { range: r.value, period: {from:r.from.toISOString(),to:r.to.toISOString()}, refreshed_at: new Date().toISOString(), online: latest, series, task_status: statuses.rows, latency: latency.rows.map(x => ({ ...x, label: featureNames[x.feature] || x.feature })), errors: nameFailures(failures.rows) };
 }
 async function features(repository: DashboardRepository, scope: string | null, r: DashboardRange) {
     const [stats, trends, heat, errors] = await Promise.all([
@@ -234,7 +234,7 @@ async function features(repository: DashboardRepository, scope: string | null, r
         repository.featureHeat([scope, r.from, r.to]),
         repository.featureErrors([scope, r.from, r.to], businessFailureCodes),
     ]);
-    return { range: r.value, refreshed_at: new Date().toISOString(), features: stats.rows.map(x => ({ ...x, label: featureNames[x.feature] || x.feature, success_rate: x.calls ? Number(x.successes) / Number(x.calls) : 1, failure_reasons: nameFailures(errors.rows.filter(e => e.feature === x.feature).slice(0, 5)) })), trends: trends.rows, heatmap: heat.rows };
+    return { range: r.value, period: {from:r.from.toISOString(),to:r.to.toISOString()}, refreshed_at: new Date().toISOString(), features: stats.rows.map(x => ({ ...x, label: featureNames[x.feature] || x.feature, success_rate: x.calls ? Number(x.successes) / Number(x.calls) : 1, failure_reasons: nameFailures(errors.rows.filter(e => e.feature === x.feature).slice(0, 5)) })), trends: trends.rows, heatmap: heat.rows };
 }
 async function users(repository: DashboardRepository, scope: string | null, r: DashboardRange) {
     const [daily, wau, mau, sources, cohorts, segments] = await Promise.all([
@@ -258,7 +258,7 @@ export function dashboardSpec(actor: DashboardActor, tenant: string | null, inpu
     const scope = actor.role === 'superadmin' && input.tenant_id ? text(input.tenant_id, 'tenant_id', 120, true) : tenant;
     const window = dashboardRange(input);
     const view = input.view || 'overview';
-    requireValue(['overview', 'realtime', 'features', 'users', 'works', 'push'].includes(view), 'invalid_view', '数据看板页面不存在。', 'missing');
+    requireValue(['overview', 'realtime', 'features', 'users', 'works', 'push', 'failures'].includes(view), 'invalid_view', '数据看板页面不存在。', 'missing');
     const query: DashboardQuery = { view, range: window.value };
     if (window.value === 'custom') {
         query.from = window.from.toISOString();
@@ -281,6 +281,16 @@ export function dashboardSpec(actor: DashboardActor, tenant: string | null, inpu
         query.sort = input.sort;
     }
     if (view === 'push' && input.push_page) query.push_page = input.push_page;
+    if (view === 'failures') {
+        requireValue(businessFailureCodes.includes(input.error_code || ''), 'invalid_error_code', '业务异常错误码无效。');
+        query.error_code = input.error_code;
+        if (input.feature) query.feature = text(input.feature, 'feature', 120, true);
+        for (const [key, fallback, max] of [['failure_page', 1, 100000], ['failure_limit', 10, 100]] as const) {
+            const value = Number(input[key] || fallback);
+            requireValue(Number.isInteger(value) && value >= 1 && value <= max, 'invalid_pagination', '分页参数无效。');
+            query[key] = String(value);
+        }
+    }
     return {scope, query};
 }
 
@@ -293,6 +303,11 @@ export async function dashboardRead(repository: DashboardRepository, { actor, qu
 export async function calculateDashboard(repository: DashboardRepository, {scope, query}: DashboardSpec) {
     const r = dashboardRange(query);
     const view = query.view;
+    if (view === 'failures') {
+        const page = Number(query.failure_page), pageSize = Number(query.failure_limit);
+        return {range: r.value, period: {from: r.from.toISOString(), to: r.to.toISOString()}, error_code: query.error_code,
+            page, page_size: pageSize, ...(await repository.failureDetails([scope, r.from, r.to], query.error_code!, query.feature || null, pageSize, (page - 1) * pageSize))};
+    }
     if (view === 'overview')
         return overview(repository, scope, r, query);
     if (view === 'realtime')

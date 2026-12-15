@@ -27,9 +27,10 @@ export async function readDashboardSnapshot(repository: DashboardRepository, sto
     actor: DashboardActor, tenant: string | null, query: DashboardQuery) {
     const spec = dashboardSpec(actor, tenant, query);
     // The weight editor must read the latest committed state after an operator action.
-    if (spec.query.view === 'push') return calculateDashboard(repository, spec);
+    if (['push', 'failures'].includes(spec.query.view || '')) return calculateDashboard(repository, spec);
     const hasCurrentShape = (payload: DashboardPayload | null): payload is DashboardPayload =>
         payload !== null && (!['overview','realtime'].includes(spec.query.view ?? '') || payload.online_sample_version === 2)
+        && (!['realtime','features'].includes(spec.query.view ?? '') || !!payload.period)
         && (spec.query.view !== 'overview' || ('authors_top' in payload && 'genres_top' in payload && payload.card_metrics_version === 1
             && payload.kpi_daily_version === 1 && Array.isArray(payload.kpi_daily)));
     let payload = await store.read(spec);

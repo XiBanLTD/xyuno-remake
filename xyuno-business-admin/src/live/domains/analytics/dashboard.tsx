@@ -1,3 +1,4 @@
+import { FailureEvents } from "./failure-events";
 import { RequestNotification } from "@/live/shared/lists/request-notification";
 import { ReadSnapshots, readSnapshotGeneration } from "@xinyuzhou/admin-ui";
 import { getActiveTarget, getTargetEpoch } from "../../infra/target";
@@ -212,7 +213,7 @@ export function Analytics() {
   function detailPanel(kind: string) {
     if (data[kind] === undefined) return null;
     return <Panel title={labels[kind]}>
-      <AnalyticsDetail kind={kind} data={data[kind]} featureLabels={featureLabels} />
+      {["alerts", "errors"].includes(kind) ? <FailureReasons items={rows(data[kind])} onDetail={row => setQuery({error_code: str(row.error_code), failure_page: undefined, failure_feature: undefined})} /> : <AnalyticsDetail kind={kind} data={data[kind]} featureLabels={featureLabels} />}
     </Panel>;
   }
   return (
@@ -346,7 +347,7 @@ export function Analytics() {
         </section>
         <BoardCharts data={data} range={range} filters={query} comparison={comparison}/>
       </>}
-      {view === "realtime" && <RealtimeView data={data} chartKey={key} />}
+      {view === "realtime" && <><RealtimeView data={data} chartKey={key} />{data.errors !== undefined && <Section id="realtime-errors" title="所选时段业务异常">{detailPanel("errors")}</Section>}</>}
       {view === "features" && <FeaturesView {...{data, range, query, setQuery, detail, featureLabels, featureSort, detailPanel}} chartKey={key} />}
       {view === "users" && <UsersView data={data} chartKey={key} range={range} detailPanel={detailPanel} />}
       {view === "works" && <WorksCharts key={key} works={workRows} />}
@@ -357,7 +358,8 @@ export function Analytics() {
       {view === "overview" && data.alerts !== undefined && <Section id="overview-alerts" title="业务异常统计">{detailPanel("alerts")}</Section>}
       {view === "push" && detailPanel("audits")}
       </TabsContent>
-      {detail && (
+      {query.error_code && <FailureEvents filters={query} range={range} period={data.period as Row | undefined} onClose={() => setQuery({error_code: undefined, failure_page: undefined, failure_feature: undefined})} />}
+      {detail && !query.error_code && (
         <GuardedDialog
           title={str(detail.name || detail.label) || "详情"}
           initialFocus="title"
@@ -370,7 +372,7 @@ export function Analytics() {
                 ["调用次数", str(detail.calls)], ["调用人数", str(detail.users)], ["成功次数", str(detail.successes)],
                 ["取消次数", str(detail.cancelled)],
               ]} />
-              <section><h3 className="mb-2 font-medium">业务异常</h3><FailureReasons items={rows(detail.failure_reasons)} /></section>
+              <section><h3 className="mb-2 font-medium">业务异常</h3><FailureReasons items={rows(detail.failure_reasons)} onDetail={row => setQuery({error_code:str(row.error_code), failure_feature:str(detail.feature), failure_page:undefined})} /></section>
             </>
           ) : 'views' in detail && 'uses' in detail ? <>
             <MetricCards items={[["浏览量", detail.views == null ? "未采集" : str(detail.views)], ["使用量", detail.uses == null ? "未采集" : str(detail.uses)]]} />

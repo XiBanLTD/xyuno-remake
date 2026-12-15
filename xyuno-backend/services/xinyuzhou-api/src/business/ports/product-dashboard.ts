@@ -121,6 +121,7 @@ export interface Cohort extends Record<string, unknown> {
     d30: number;
 }
 export interface DashboardRepository {
+    failureDetails(values: RangeArgs, code: string, feature: string | null, limit: number, offset: number): Promise<{items: Record<string, unknown>[]; total: number}>;
     kpiDaily(input: DashboardFilters, from: Date, to: Date): Promise<{rows: KpiDailyRow[]}>;
     recordUsage(values: [
         id: string,

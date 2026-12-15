@@ -252,6 +252,16 @@ export class PgDashboardRepository implements DashboardRepository {
         }>(statement(`SELECT feature,round(avg(duration_ms))::integer AS average_ms,round(percentile_cont(.95) within group(order by duration_ms))::integer AS p95_ms
       FROM product_usage_events WHERE ${dashboardTenant('tenant_id')} AND created_at BETWEEN $2 AND $3 GROUP BY feature ORDER BY p95_ms DESC LIMIT 20`, values));
     }
+    async failureDetails(values: RangeArgs, code: string, feature: string | null, limit: number, offset: number) {
+        const predicate = `${dashboardTenant('tenant_id')} AND result='failure' AND error_code=$4 AND created_at BETWEEN $2 AND $3 AND ($5::text IS NULL OR feature=$5)`;
+        const args = [...values, code, feature];
+        const result = await this.run<{items: Record<string, unknown>[]; total: number}>(statement(`SELECT
+          (SELECT count(*)::integer FROM product_usage_events WHERE ${predicate}) AS total,
+          COALESCE((SELECT jsonb_agg(detail ORDER BY detail.created_at DESC, detail.id DESC) FROM
+            (SELECT id,created_at,tenant_id,account_id,feature,source,error_code,duration_ms,publication_id
+             FROM product_usage_events WHERE ${predicate} ORDER BY created_at DESC,id DESC LIMIT $6 OFFSET $7) detail),'[]'::jsonb) AS items`, [...args, limit, offset]));
+        return result.rows[0];
+    }
     errors(values: RangeArgs, codes: string[]) { return this.run<{
         error_code: string;
         count: number;

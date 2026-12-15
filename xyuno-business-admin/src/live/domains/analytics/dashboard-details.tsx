@@ -33,14 +33,14 @@ function Records({ items, columns, empty, descriptions, sortable = false }: { it
     }))}/>;
 }
 
-export function FailureReasons({ items }: {items: Row[]}) {
+export function FailureReasons({ items, onDetail }: {items: Row[]; onDetail?: (row: Row) => void}) {
   const sort = useReportSort();
   const reasons = sortReport(items.filter(row => str(row.label)),sort.value,["count"]);
   if (!reasons.length) return <p className="text-sm text-muted-foreground">所选时段内没有业务异常记录</p>;
   return <ReportTable<Row> id="dashboard-failure-reasons" label="失败原因" sort={sort} rows={reasons} rowKey={r=>str(r.error_code)} columns={[
     {id:"label",header:"业务原因",sortable:true,cell:r=>str(r.label)},
     {id:"count",header:"发生次数",align:"end",sortable:true,headerAccessory:<MetricHelp label="发生次数"/>,cell:r=>count(r.count)},
-    {id:"detail",header:"详情",cell:r=><details className="open:flex open:items-center open:gap-2">
+    {id:"detail",header:"详情",cell:r=>onDetail ? <button type="button" className="text-primary underline" onClick={() => onDetail(r)}>查看明细</button> : <details className="open:flex open:items-center open:gap-2">
       <summary className="cursor-pointer text-primary" aria-label={str(r.label) + "详情"}>查看详情</summary>
       <TableText>错误码：<code>{str(r.error_code)}</code></TableText></details>},
   ]}/>;
