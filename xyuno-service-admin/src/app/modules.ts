@@ -1,6 +1,7 @@
 import { legacyAuth } from "@/api/session";
 export type Module={id:string;title:string;group:string;description:string;path:string;collection:string;columns:[key:string,label:string,align?:"end"][];root?:boolean;technical?:boolean;note?:string}
 export const modules:Module[]=[
+{id:'model-catalog',title:'模型发布管理',group:'资源管理',description:'管理 Platform 模型草稿、授权与发布版本。',path:'/model-catalog',collection:'items',columns:[],root:true},
 {id:'overview',title:'工作台',group:'工作空间',description:'管理身份、资源快照与控制平台接入状态。',path:'/bootstrap',collection:'',columns:[]},
 {id:'dashboard',title:'数据看板',group:'工作空间',description:'授权与资源数据',path:'/bootstrap',collection:'',columns:[],root:true},
 {id:'dealers',title:'代理商与权益',group:'租户与访问',description:'管理代理商账号、有效期与并发权益。SK 数量与请求额度不限。',path:'/access',collection:'accounts',columns:[['name','代理商'],['id','账号编号'],['role','角色'],['disabled','已停用'],['plan','权益']],note:'管理口令与用户 SK 分开管理。轮换口令会撤销旧管理凭据。'},
@@ -27,6 +28,6 @@ export const modules:Module[]=[
 export const statuses:Record<string,string>={queued:'排队中',cancelled:'已取消',expired:'已到期',running:'进行中',completed:'已完成',failed:'失败',uncertain:'待核实',pending:'待同步',synced:'已同步',syncing:'同步中',bound:'已绑定',activated:'已激活',unbound:'未绑定',unknown:'未同步',available:'可用',true:'是',false:'否',superadmin:'超级管理员',dealer:'代理商'}
 
 export function canAccessModule(module: Module, preview: boolean, role?: "superadmin" | "dealer") {
-  if (module.id === "service-connections") return !legacyAuth && !preview && role === "superadmin";
+  if (["service-connections", "model-catalog"].includes(module.id)) return !legacyAuth && !preview && role === "superadmin";
   return !module.root || preview || role === "superadmin";
 }

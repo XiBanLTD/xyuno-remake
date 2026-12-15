@@ -84,3 +84,29 @@ it('checks the audio source before upload and verifies an uncertain result witho
   await click('完成')
   expect(close).toHaveBeenCalledOnce()
 })
+
+it('resolves a provider creation path before stripping its routing ID from the HTTP body', async () => {
+  const { providerCommand } = await import('@/features/model-catalog-page')
+  const c = providerCommand()
+  c.confirm = undefined
+  c.fields = c.fields?.map(f => ({...f, initial: ({id:'p/new',display_name:'供应商',credential_ref:'vault/ref',enabled:false,reason:'登记'} as Record<string, unknown>)[f.key]}))
+  const { request } = await open(c)
+  request.mockResolvedValue({item:{id:'p/new',revision:1}})
+  await click('确认提交')
+  expect(request.mock.calls[0].slice(0,2)).toEqual(['/model-catalog/providers/p%2Fnew/changes', {revision:0,display_name:'供应商',credential_ref:'vault/ref',enabled:false,reason:'登记',affected_models:[]}])
+})
+
+it('requires refreshed revision after a provider conflict instead of resubmitting', async () => {
+ const {providerCommand} = await import('@/features/model-catalog-page')
+ const c=providerCommand({id:'p',display_name:'P',credential_ref:'ref',revision:2,enabled:false,affected_models:[]})
+ c.confirm=undefined
+ c.fields=c.fields?.map(f=>f.key==='reason'?{...f,initial:'启用'}:f)
+ const {request}=await open(c)
+ request.mockRejectedValue(new ApiError('revision_conflict',409))
+ await click('确认提交')
+ expect(document.body.textContent).toContain('请关闭并刷新')
+ const submit=[...document.querySelectorAll('button')].find(b=>b.textContent==='确认提交')!
+ expect(submit.disabled).toBe(true)
+ await act(async()=>submit.click())
+ expect(request).toHaveBeenCalledTimes(1)
+})

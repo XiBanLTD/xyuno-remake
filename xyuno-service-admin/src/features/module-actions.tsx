@@ -56,7 +56,7 @@ export function ModuleActions({id,row:r,data,onSaved}:{id:string;row?:RecordValu
     commands.push(technical(id,r))
     if(id==='models' && root && r?.enabled === true && r.id !== 'qwen3.7-plus') {
       const model=String(r.id)
-      commands.push({title:'下线模型',confirm:model,hint:'下线后，新请求无法调用此模型。已开始的调用继续处理，历史账单与用量记录保留。',
+      commands.push({title:'下线模型',confirm:model,hint:'修改 Platform 草稿启用状态；节点是否停止新调用须查看发布与节点回执。',
         path:'/models/'+encodeURIComponent(model),patch:true,payload:()=>({enabled:false,revision:r.revision})})
     }
   }

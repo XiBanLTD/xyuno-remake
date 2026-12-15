@@ -16,6 +16,7 @@ import { Shell } from "./shell";
 import { canAccessModule, modules, type Module } from "./modules";
 import { CommunicationPage } from "@/features/communication/page";
 import { ModulePage } from "@/features/module-page";
+import { ModelCatalogPage } from "@/features/model-catalog-page";
 const searchKeys = [
   "app",
   "q",
@@ -61,6 +62,7 @@ function Page() {
 }
 function ServiceModule({ module: m }: { module: Module }) {
   const id = m.id;
+  if (id === "model-catalog") return <ModelCatalogPage />;
   if (id === "admin-users") return <AdminUsers />;
   if (id === "service-connections") return <CommunicationPage />;
   if (id === "audit") return <AuditPage />;
