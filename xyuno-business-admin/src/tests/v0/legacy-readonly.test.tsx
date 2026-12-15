@@ -13,6 +13,7 @@ vi.mock("@/live/infra/query", () => ({ useQuery: () => [{}, vi.fn()] }));
 vi.mock("@/live/domains/workflows/orders", () => ({ WorkOrdersPage: ({ fixedSource }: { fixedSource: string }) => <p>共享工单 {fixedSource}</p> }));
 vi.mock("@/live/domains/workflows/editor", () => ({ WorkflowPage: () => <p>共享流程</p> }));
 vi.mock("@/live/shared/display", async original => ({ ...await original<typeof import("@/live/shared/display")>(), title: (row: Record<string, unknown>) => row.name || row.id }));
+vi.mock("@/live/compat/v0/legacy-dashboard", () => ({ LegacyDashboard: ({data}: {data: unknown}) => <pre>{JSON.stringify(data)}</pre> }));
 vi.mock("@/live/shared/data-view", () => ({ DataView: ({ data }: { data: unknown }) => <pre>{JSON.stringify(data)}</pre> }));
 vi.mock("@/lib/table-columns", () => ({ useTableColumns: (_app: string, _id: string, columns: unknown[]) => ({ visibleColumns: columns, sizing: {}, editor: null }) }));
 vi.mock("@/components/shared/right-drawer", () => ({ RightDrawer: ({ children, onClose }: { children: React.ReactNode; onClose: () => void }) => <aside>{children}<button onClick={onClose}>关闭详情</button></aside> }));
@@ -98,7 +99,7 @@ test("v0 push logical pages 1/2 and 3/4 read the correct fixed source page", asy
   await act(async () => host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
   for (let page = 1; page <= 4; page++) {
     const result = JSON.parse(host.querySelector('pre')!.textContent!);
-    expect(result['作品'].map((work: Record<string, string>) => work['记录 ID'])).toEqual(Array.from({ length: 10 }, (_, i) => `work-${(page - 1) * 10 + i + 1}`));
+    expect(result.works.map((work: Record<string, string>) => work.id)).toEqual(Array.from({ length: 10 }, (_, i) => `work-${(page - 1) * 10 + i + 1}`));
     expect(state.request.mock.calls.at(-1)?.[1]).toContain('push_page=' + Math.ceil(page / 2));
     expect(button('下一页').disabled).toBe(page === 4);
     if (page < 4) await act(async () => button('下一页').click());

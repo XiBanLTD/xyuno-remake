@@ -52,7 +52,13 @@ export function legacyResourcePath(module: string, query: Record<string, string>
   if (module === "invite-policy" && query.tenant_id) params.set("tenant_id", query.tenant_id);
   if (module === "dashboard") {
     params.set("view", legacyDashboardViews.some(([id]) => id === query.view) ? query.view : "overview");
-    params.set("range", ["24h", "3d", "7d", "15d", "30d", "90d"].includes(query.range) ? query.range : "24h");
+    params.set("range", ["24h", "3d", "7d", "15d", "30d", "90d", "custom"].includes(query.range) ? query.range : "24h");
+    for (const key of ["tenant_id", "kind", "moderation_status", "tag", "author", "push_q"]) if (query[key]?.trim()) params.set(key, query[key].trim());
+    if (query.range === "custom") {
+      const from = new Date(query.from), to = new Date(query.to);
+      if (!Number.isFinite(+from) || !Number.isFinite(+to) || +to <= +from || +to - +from > 92 * 86400000) throw Error("请选择有效的起止时间，跨度最多92天。");
+      params.set("from", from.toISOString()); params.set("to", to.toISOString());
+    }
     if (query.push_page && /^\d+$/.test(query.push_page)) params.set("push_page", query.push_page);
   }
   const resource = module === "system-models" ? "prices" : module;

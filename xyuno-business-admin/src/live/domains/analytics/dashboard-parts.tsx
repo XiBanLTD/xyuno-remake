@@ -9,6 +9,9 @@ import { rows, str, type Row, type Value } from "../../infra/api";
 import { FailureReasons, WeightHistory } from "./dashboard-details";
 export const labels: Record<string, string> = {
   online: "实时在线",
+  api_success_rate: "接口成功率",
+  captured_at: "采样时间",
+  running_tasks: "运行任务数",
   online_peak: "区间在线峰值",
   average_online_minutes: "平均在线分钟",
   dau: "DAU",

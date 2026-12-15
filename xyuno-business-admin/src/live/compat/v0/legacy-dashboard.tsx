@@ -1,0 +1,34 @@
+import {useState} from 'react';
+import {SelectControl, type DataColumn} from '@xinyuzhou/admin-ui';
+import {ReportTable} from '../../shared/lists/report-table';
+import {Button} from '@/components/ui/button';
+import {RightDrawer} from '@/components/shared/right-drawer';
+import {rows,str,object,type Row} from '../../infra/api';
+import {DataView} from '../../shared/data-view';
+import {DashboardTrend,featureTrendSeries} from '../../domains/analytics/dashboard-trend';
+import {Panel,labels,AnalyticsDetail,FeatureHeatmap} from '../../domains/analytics/dashboard-parts';
+import {MetricCards,percent,WeightHistory} from '../../domains/analytics/dashboard-details';
+import {WorksCharts} from '../../domains/analytics/works-charts';
+const workFields=[['conversation_turns','对话轮次'],['likes','点赞'],['collections','收藏'],['heat','热度'],['multiplier','权重']];
+const reading=(value:unknown)=>value==null?'—':String(value);
+export function sortLegacyDashboardWorks(items:Row[],field:string){return [...items].sort((a,b)=>field==='recent'?str(b.updated_at||b.published_at).localeCompare(str(a.updated_at||a.published_at)):a[field]==null||b[field]==null?Number(a[field]==null)-Number(b[field]==null):Number(b[field])-Number(a[field]));}
+const legacyFailureReasons=(value:unknown)=>rows(value).map(row=>({...row,label:row.label||row.error_code||'未分类错误'}));
+export function LegacyDashboard({data,view,range}:{data:Row;view:string;range:string}){
+ const [sort,setSort]=useState('heat');
+ const [selected,setSelected]=useState<{kind:string;row:Row}>();
+ const featureLabels=Object.fromEntries(rows(data.features||data.feature_top).map(r=>[str(r.feature),str(r.label||r.feature)]));
+ const trend=(title:string,items:Row[],fields:string[],periodField:'day'|'bucket'|'captured_at')=><DashboardTrend title={title} items={items} fields={fields} periodField={periodField} seriesLabels={labels} units="" bar={range==='7d'&&periodField!=='captured_at'}/>;
+ const detail=(kind:string)=><Panel key={kind} title={labels[kind]||({funnel:'转化漏斗',task_status:'任务状态',latency:'接口延迟与错误'} as Record<string,string>)[kind]||kind}>{kind==='funnel'?<div className="grid gap-3">{rows(data.funnel).map((row,index)=><div key={index} className="grid gap-1 text-sm"><div className="flex justify-between"><span>{str(row.label)}</span><strong>{reading(row.value)}</strong></div>{row.value!=null&&<div className="h-3 rounded bg-muted"><div className="h-full rounded bg-primary" style={{width:`${Number(row.value)/Math.max(1,...rows(data.funnel).map(item=>Number(item.value)))*100}%`}}/></div>}</div>)}</div>:['task_status','latency'].includes(kind)?<DataView data={data[kind]}/>:<AnalyticsDetail kind={kind} data={['errors','alerts'].includes(kind)?legacyFailureReasons(data[kind]):data[kind]} featureLabels={featureLabels}/>}</Panel>;
+ const works=rows(view==='overview'?data.works_top:data.works);
+ const columns:DataColumn<Row>[]=[{id:'name',header:'作品',cell:r=><Button variant="link" onClick={()=>setSelected({kind:'work',row:r})}>{str(r.name)}</Button>},...workFields.map(([id,header]):DataColumn<Row>=>({id,header,align:'end',cell:r=>reading(r[id])})),{id:'trend',header:'7日走势',cell:r=><Button variant="link" onClick={()=>setSelected({kind:'work',row:r})}>查看趋势</Button>}];
+ return <div className="grid min-w-0 gap-4">
+ {view==='overview'&&<><MetricCards items={Object.entries(object(data.kpis)).map(([key,value])=>[labels[key]||key,['d1_retention','api_success_rate'].includes(key)?percent(value):reading(value)])}/>{trend('在线人数',rows(data.online_series),['logged_in_count'],'captured_at')}{['duration_buckets','feature_top','funnel'].map(detail)}</>}
+ {view==='realtime'&&<><MetricCards items={Object.entries(object(data.online)).map(([key,value])=>[labels[key]||key,reading(value)])}/>{trend('近60分钟在线曲线',rows(data.series),['logged_in_count','guest_count','active_sessions'],'captured_at')}{['task_status','latency','errors'].map(detail)}</>}
+ {view==='features'&&<><Panel title="功能使用"><ReportTable<Row> id="v0-dashboard-features" label="功能使用" rows={rows(data.features)} rowKey={r=>str(r.feature)} columns={[{id:'feature',header:'功能',cell:r=><Button variant="link" onClick={()=>setSelected({kind:'feature',row:r})}>{str(r.label||r.feature)}</Button>},...[["calls","调用次数"],["users","人数"],["success_rate","成功率"],["average_ms","平均耗时（ms）"],["failures","失败"],["cancelled","取消"]].map(([id,header]):DataColumn<Row>=>({id,header,align:'end',cell:r=>id==='success_rate'?percent(r[id]):reading(r[id])}))]}/></Panel><DashboardTrend title="功能趋势" {...featureTrendSeries(rows(data.trends))} periodField="bucket" seriesLabels={featureLabels} units="次" bar={range==='7d'}/><Panel title="功能 × 小时"><FeatureHeatmap items={rows(data.heatmap)} featureLabels={featureLabels}/></Panel></>}
+ {(view==='overview'||view==='works')&&<><Panel title={view==='overview'?'作品 Top10':'作品表现'} actions={<label className="flex items-center gap-2 text-sm">本次结果排序<SelectControl aria-label="作品排序" value={sort} onValueChange={setSort}>{[...workFields,['recent','最近增长']].map(([key,label])=><option key={key} value={key}>{label}</option>)}</SelectControl></label>}><ReportTable<Row> id="v0-dashboard-works" label="作品表现" rows={sortLegacyDashboardWorks(works,sort)} columns={columns} rowKey={r=>str(r.id)}/></Panel><WorksCharts works={works}/>{view==='overview'&&detail('alerts')}</>}
+ {view==='users'&&<><MetricCards items={[["DAU",reading(rows(data.dau).at(-1)?.dau)],["WAU",reading(data.wau_latest??rows(data.wau).at(-1)?.wau)],["MAU",reading(data.mau_latest??rows(data.mau).at(-1)?.mau)],["用户粘性",percent(data.stickiness)]]}/>{trend('DAU / WAU / MAU',Array.from(new Set([...rows(data.dau),...rows(data.wau),...rows(data.mau)].map(r=>str(r.day)))).sort().map(day=>({day,...Object.assign({},...['dau','wau','mau'].map(field=>({[field]:rows(data[field]).find(r=>r.day===day)?.[field]??null})))})),['dau','wau','mau'],'day')}{['sources','segments','cohorts'].map(detail)}</>}
+ {view==='push'&&<Panel title="权重变更时间线"><WeightHistory items={rows(data.audits)}/></Panel>}
+ <details className="rounded-xl border bg-card p-4"><summary className="cursor-pointer text-sm font-medium">完整统计数据</summary><div className="mt-4"><DataView data={data}/></div></details>
+ {selected&&<RightDrawer title={str(selected.row.name||selected.row.label||selected.row.feature)} onClose={()=>setSelected(undefined)}><div className="grid gap-4 p-4">{selected.kind==='feature'?<><h3>失败原因 Top5</h3><AnalyticsDetail kind="errors" data={legacyFailureReasons(selected.row.failure_reasons)} featureLabels={featureLabels}/></>:<><MetricCards items={workFields.map(([key,label])=>[label,reading(selected.row[key])])}/>{trend('近7天互动趋势',rows(selected.row.trend_7d),['conversation_turns','likes','collections'],'day')}<Panel title="互动来源"><DataView data={selected.row.interaction_sources}/></Panel><Panel title="最近权重变更"><WeightHistory items={rows(selected.row.weight_audits)} showWork={false}/></Panel></>}</div></RightDrawer>}
+ </div>;
+}

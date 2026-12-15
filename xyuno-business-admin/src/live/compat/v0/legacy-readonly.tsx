@@ -22,6 +22,7 @@ import { useAdminTarget } from "../../infra/target";
 import { LegacyCreatorOrders, LegacyCreatorWorkflows, LegacyReportOrders, LegacyWorkOrders } from "./workflows";
 import { TicketConversation, type ConversationState } from "../../domains/support/ticket-conversation";
 import { useTicketEvents, TicketRealtimeStatus } from "../../domains/support/ticket-events";
+import { LegacyDashboard } from "./legacy-dashboard";
 import { legacyConfigForm } from "./legacy-forms";
 import { dashboardForm } from "../../domains/content/dashboard-form";
 import { ActionDialog } from "../../shared/action-dialog";
@@ -74,6 +75,7 @@ function LegacyReadonlyPage({ module, title: pageTitle }: { module: string; titl
   const [spec, setSpec] = useState<FormSpec>();
   const [generated, setGenerated] = useState<Row>();
   const [pushSelected, setPushSelected] = useState<string[]>([]);
+  const [queryError, setQueryError] = useState("");
   const [query, setQuery] = useState<Record<string, string>>({});
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [cursors, setCursors] = useState([""]);
@@ -93,7 +95,7 @@ function LegacyReadonlyPage({ module, title: pageTitle }: { module: string; titl
   const isList = legacyListModules.has(module);
   const pushView = module === "dashboard" && query.view === "push";
   const pushPage = Math.max(1, Number.parseInt(query.push_page || "1", 10) || 1);
-  const listPath = legacyResourcePath(module, { ...query, limit: String(pageSize) }, cursor);
+  const listPath = unsupported || awaitingQuery ? "product/overview" : legacyResourcePath(module, { ...query, limit: String(pageSize) }, cursor);
   const { data, loading: busy, error } = useListRead(token, listPath, refresh, !unsupported && !awaitingQuery,
     async () => {
       const sourcePath = pushView ? legacyResourcePath(module, { ...query, push_page: String(legacyPushSourcePage(pushPage)) }) : listPath;
@@ -113,7 +115,9 @@ function LegacyReadonlyPage({ module, title: pageTitle }: { module: string; titl
   }, [token, target.id, selected, module, query, before]);
   const listed = data && isList ? legacyPage(data) : undefined;
   function apply(event: FormEvent) {
-    event.preventDefault(); setQuery({ ...draft }); setPage(0); setCursors([""]); setSelected(undefined); setDetail(undefined);
+    event.preventDefault();
+    try { if (module === "dashboard") legacyResourcePath(module, draft); } catch (failure) { setQueryError((failure as Error).message); return; }
+    setQueryError(""); setPushSelected([]); setQuery({ ...draft }); setPage(0); setCursors([""]); setSelected(undefined); setDetail(undefined);
   }
   function open(row: Row) { setBefore(""); setDetail(undefined); setDetailError(""); setSelected(row); }
   function cell(row: Row, key: string) {
@@ -164,7 +168,9 @@ function LegacyReadonlyPage({ module, title: pageTitle }: { module: string; titl
     {module === "invite-policy" && <FilterField label="租户"><Input id="legacy-tenant" value={draft.tenant_id || ""} onChange={event => setDraft({ ...draft, tenant_id: event.target.value })} placeholder="留空使用当前范围" /></FilterField>}
     {module === "dashboard" && <>
       <FilterField label="视图"><SelectControl id="legacy-view" value={draft.view || "overview"} onValueChange={value => setDraft({ ...draft, view: value })} >{legacyDashboardViews.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</SelectControl></FilterField>
-      <FilterField label="时间范围"><SelectControl id="legacy-range" value={draft.range || "24h"} onValueChange={value => setDraft({ ...draft, range: value })} >{[["24h", "24 小时"], ["3d", "3 天"], ["7d", "7 天"], ["15d", "15 天"], ["30d", "30 天"], ["90d", "90 天"]].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</SelectControl></FilterField>
+      <FilterField label="时间范围"><SelectControl id="legacy-range" value={draft.range || "24h"} onValueChange={value => setDraft({ ...draft, range: value })} >{[["24h", "24 小时"], ["3d", "3 天"], ["7d", "7 天"], ["15d", "15 天"], ["30d", "30 天"], ["90d", "90 天"], ["custom", "自定义"]].map(([value, label]) => <option key={value} value={value}>{label}</option>)}</SelectControl></FilterField>
+      {(draft.range === "custom") && ["from", "to"].map(key => <FilterField key={key} label={key === "from" ? "开始时间" : "结束时间"}><Input type="datetime-local" required value={draft[key] || ""} onChange={event => setDraft({ ...draft, [key]: event.target.value })} /></FilterField>)}
+      {[["tenant_id", "租户"], ["kind", "作品类型"], ["moderation_status", "审核状态"], ["tag", "标签"], ["author", "作者"], ["push_q", "推流搜索"]].map(([key, label]) => <FilterField key={key} label={label}><Input value={draft[key] || ""} onChange={event => setDraft({ ...draft, [key]: event.target.value })} /></FilterField>)}
     </>}
     <Button variant="outline" disabled={busy}>{busy ? "正在查询…" : "查询"}</Button>
   </form>;
@@ -192,10 +198,12 @@ function LegacyReadonlyPage({ module, title: pageTitle }: { module: string; titl
       {module === "tickets" && <TicketRealtimeStatus status={realtime} />}
       {module === "tickets" && <p className="text-sm text-muted-foreground">打开会话即标记已读；回复后可继续接收用户消息。</p>}
       {awaitingQuery && <p className="text-sm text-muted-foreground">输入旧环境账号 ID 后查询；不会读取新环境账号目录。</p>}
+      {queryError && <p role="alert" className="text-sm text-destructive">{queryError}</p>}
       <RequestNotification message={error} retained={!!data} onRetry={()=>setRefresh(value=>value+1)}/>
       {busy && <DeferredLoading><p role="status" className="text-sm text-muted-foreground">正在读取旧环境…</p></DeferredLoading>}
       {listed && <DataTable columns={prefs.visibleColumns} columnEditor={prefs.editor} sizing={prefs.sizing} rows={listed.items} rowKey={(row, index) => str(row.id) || index} rowOffset={page * pageSize} empty={!error && !busy && <p className="p-4 text-sm text-muted-foreground">暂无记录</p>} />}
-      {data && !isList && <DataView data={legacyDisplayData(data)} />}
+      {data && module === "dashboard" && <LegacyDashboard data={data} view={query.view || "overview"} range={query.range || "24h"} />}
+      {data && !isList && module !== "dashboard" && <DataView data={legacyDisplayData(data)} />}
       {module === "billing" && data && <div className="grid gap-4">{[["ledger", "流水", "ledger_cursor"], ["executions", "调用记录", "execution_cursor"]].map(([field, label, cursorKey]) =>
         <LegacyBillingPagination key={`${query.account_id}:${pageSize}:${field}`} label={label} data={object(data[field])} cursor={query[cursorKey] || ""} pageSize={pageSize} loading={busy}
           onCursor={cursor => setQuery({ ...query, [cursorKey]: cursor })}
