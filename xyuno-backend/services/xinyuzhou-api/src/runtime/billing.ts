@@ -38,6 +38,7 @@ export class BillingService {
     prices({ client }: {
         client?: Database | PoolClient;
     } = {}) { return legacyAsync(() => this.service.prices(this.repository(client))); }
+    releasePrice(model: unknown, reference: unknown) { return legacyAsync(() => this.service.releasePrice(model, reference)); }
     setPrice(model: unknown, body: unknown, actor: unknown, { client }: {
         client?: Database | PoolClient;
     } = {}) { return legacyAsync(() => this.service.setPrice(model, body, actor, this.repository(client))); }

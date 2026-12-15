@@ -56,6 +56,15 @@ export class BillingUseCase {
         return { default_mode: 'free', currency: 'sandbox_microcredits', units_per_point: 1000000, rate_units: 1000,
             items: await (client || this.unit.read).prices() };
     }
+    async releasePrice(model: unknown, reference: unknown) {
+        text(model, 'model', 200, true);
+        const price = (await this.unit.read.prices()).find(item => item.model === model);
+        requireValue(price?.enabled === true && Number.isSafeInteger(Number(price.revision)) && Number(price.revision) > 0,
+            'model_price_unavailable', '模型没有已启用的价格策略。', 'conflict');
+        const pricing_ref = `price:${model}:${price.revision}`;
+        requireValue(reference === pricing_ref, 'model_price_revision_conflict', '模型价格版本已变化。', 'conflict');
+        return { ...price, model, pricing_ref };
+    }
     async setPrice(model: unknown, body: unknown, actor: unknown, client?: BillingRepository) {
         text(model, 'model', 200, true);
         const modelId = model as string;

@@ -86,7 +86,7 @@ export function createXinyuzhouServer(options: ServerOptions = {}) {
     const internal = role === 'client' && token && dispatcher ? adminListener(token, async input => {
         await dispatcher.ready;
         return dispatcher.dispatchAdmin(input);
-    }, Boolean(options.caseArchivePeer), options.caseArchivePeer ? createCaseEnrichment(dispatcher) : undefined,intake,archiveToken,dispatcher.supportEventsForToken)
+    }, Boolean(options.caseArchivePeer), options.caseArchivePeer ? createCaseEnrichment(dispatcher) : undefined,intake,archiveToken,dispatcher.supportEventsForToken,(model,reference)=>dispatcher.billing.releasePrice(model,reference))
       : options.caseArchiveToken && 'caseListener' in business ? business.caseListener(options.caseArchiveToken) : undefined;
     let closing: Promise<void> | undefined;
     async function drain(listener: http.Server) {

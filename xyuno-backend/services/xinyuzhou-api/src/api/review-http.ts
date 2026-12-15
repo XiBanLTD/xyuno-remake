@@ -151,7 +151,7 @@ export async function lookupAdminReplay(peer: AdminPeer|undefined,input: AdminRe
 }
 
 export function adminListener(token: string, handle: (input: AdminRequest) => Promise<unknown>,
-    archiveEnabled = false, attach?: (app: express.Express) => void, generationIngress?: (app:express.Express)=>void, creditOrderSecret?:string, restrictedSupportRead?:(token:string,after:number|null)=>Promise<unknown>) {
+    archiveEnabled = false, attach?: (app: express.Express) => void, generationIngress?: (app:express.Express)=>void, creditOrderSecret?:string, restrictedSupportRead?:(token:string,after:number|null)=>Promise<unknown>, releasePrice?:(model:string,reference:string|null)=>Promise<unknown>) {
     if (Buffer.byteLength(token) < 32) throw Error('Internal service token must contain at least 32 bytes');
     const expected = Buffer.from('Bearer ' + token);
     const app = express();
@@ -176,6 +176,11 @@ export function adminListener(token: string, handle: (input: AdminRequest) => Pr
     app.use(async (req, res) => {
         try {
             const url = new URL(req.url, 'http://internal');
+            if(req.method==='GET' && url.pathname.startsWith('/internal/v1/model-prices/') && releasePrice){
+                const model=decodeURIComponent(url.pathname.slice('/internal/v1/model-prices/'.length));
+                const data=await releasePrice(model,url.searchParams.get('pricing_ref'));
+                res.set('Cache-Control','no-store').json({code:'ok',data,message:'成功'});return;
+            }
             if(req.method==='GET' && url.pathname==='/internal/v1/support-events' && restrictedSupportRead){
                 const after=url.searchParams.has('after_seq')?Number(url.searchParams.get('after_seq')):null;
                 const data=await restrictedSupportRead(req.get('X-Support-Operator-Token')??'',after);
