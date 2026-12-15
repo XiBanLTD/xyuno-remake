@@ -1,11 +1,11 @@
 import { cardScroll } from "@/components/ui/table";
 import { DashboardTrend } from "../analytics/dashboard-trend";
 import { MetricLabel } from "../../shared/metrics/metric-help";
-import { useState } from "react";
+
 import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
 import { metricDescriptions } from "../../shared/metrics/metric-descriptions";
-import { addDays, shanghaiToday } from "../workload/model";
-import { Link } from "@tanstack/react-router";
+import { addDays, isDay, resolveRange, shanghaiToday } from "../workload/model";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { object, rows, str, type Row } from "../../infra/api";
 import { TodoOverview } from "./operations-board";
@@ -13,6 +13,14 @@ import { HeaderAction } from "@/components/layout/header-action";
 import { conclusionNames, ReadFeedback, sourceNames, useResource } from "../workflows/shared";
 import { useAdmin } from "../../auth/session";
 import { usePersonalWorkbench } from "./workbench-messages";
+function useWorkbenchSelection() {
+  const query = useSearch({ strict: false }) as Record<string, string>;
+  const navigate = useNavigate();
+  const patch = (values: Record<string, string>) => {
+    void navigate({ to: ".", replace: true, search: previous => ({ ...previous, ...values }) });
+  };
+  return [query, patch] as const;
+}
 const panel = "min-w-0 rounded-xl border bg-card p-4 text-card-foreground sm:p-5";
 const empty = "py-6 text-sm text-muted-foreground";
 const kpiCard = "rounded-xl border bg-card";
@@ -23,8 +31,10 @@ const trendSeries = { fields: ["pending", "handled"], periodField: "day", units:
 /** 7 天沿用工作台快照；30 天和自定义按截至昨日的北京时间日期范围单独读取。 */
 function MyTrend({ snapshot }: { snapshot: Row[] }) {
   const yesterday = addDays(shanghaiToday(), -1);
-  const [preset, setPreset] = useState<TrendPreset>("7d");
-  const [custom, setCustom] = useState({ from: addDays(yesterday, -6), to: yesterday });
+  const [query, patch] = useWorkbenchSelection();
+  const preset: TrendPreset = query.wb_trend === "30d" || query.wb_trend === "custom" ? query.wb_trend : "7d";
+  const validDay = (value: string | undefined) => value && Number.isFinite(new Date(value + "T00:00:00Z").getTime()) && isDay(value) ? value : undefined;
+  const custom = resolveRange(validDay(query.wb_from), validDay(query.wb_to), yesterday);
   const range = preset === "30d" ? { from: addDays(yesterday, -29), to: yesterday } : preset === "custom" ? custom : undefined;
   const ranged = useResource(range ? `product/work-orders/workbench/trend?from=${range.from}&to=${range.to}` : "", true);
   const items = range ? rows(ranged.page?.trend) : snapshot;
@@ -34,13 +44,13 @@ function MyTrend({ snapshot }: { snapshot: Row[] }) {
       <div className="flex flex-wrap items-center gap-2">
         {preset === "custom" && <>
           <DatePicker required label="开始日期" value={custom.from} max={custom.to}
-            min={addDays(custom.to, -30)} onChange={from => setCustom(c => ({ ...c, from }))} />
+            min={addDays(custom.to, -30)} onChange={from => patch({ wb_from: from, wb_to: custom.to })} />
           <DatePicker required label="结束日期" value={custom.to} min={custom.from}
-            max={addDays(custom.from, 30) < yesterday ? addDays(custom.from, 30) : yesterday} onChange={to => setCustom(c => ({ ...c, to }))} />
+            max={addDays(custom.from, 30) < yesterday ? addDays(custom.from, 30) : yesterday} onChange={to => patch({ wb_from: custom.from, wb_to: to })} />
         </>}
         <div className="board-periods" role="group" aria-label="时间范围">
           {trendPresets.map(([value, label]) => <button key={value} type="button" aria-pressed={preset === value}
-            onClick={() => setPreset(value)}>{label}</button>)}
+            onClick={() => patch({ wb_trend: value })}>{label}</button>)}
         </div>
       </div>
     </header>
@@ -81,7 +91,8 @@ function orderTitle(title: unknown, id: string) {
   return str(title).trim() || "工单 #" + id.slice(0, 8);
 }
 function WorkQueue({ data }: { data: Row }) {
-  const [queue, setQueue] = useState<"mine" | "available">("mine");
+  const [query, patch] = useWorkbenchSelection();
+  const queue = query.wb_queue === "available" ? "available" : "mine";
   const items = rows(data[queue]);
   return <section aria-label="我的工单" className={panel + " flex flex-col"}>
     <header className="flex flex-wrap items-center justify-between gap-2">
@@ -90,7 +101,7 @@ function WorkQueue({ data }: { data: Row }) {
     </header>
     <div className="my-3 flex flex-wrap gap-2" role="group" aria-label="工单队列">
       {(["mine", "available"] as const).map(key => <Button key={key} size="sm" variant={key === queue ? "default" : "outline"}
-        aria-pressed={key === queue} onClick={() => setQueue(key)}>
+        aria-pressed={key === queue} onClick={() => patch({ wb_queue: key })}>
         {key === "mine" ? "待我处理" : "我可领取"} <span className="tabular-nums">{str(data[key + "_count"])}</span>
       </Button>)}
     </div>

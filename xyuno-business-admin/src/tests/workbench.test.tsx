@@ -1,6 +1,6 @@
 import { invalidateReadSnapshots } from "@xinyuzhou/admin-ui";
 // @vitest-environment jsdom
-import { act, type ReactNode } from "react";
+import { act, useSyncExternalStore, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Workbench } from "../live/domains/workbench/workbench";
@@ -9,7 +9,10 @@ import { WorkbenchProvider, MessageCenter } from "../live/domains/workbench/work
 import { addDays, shanghaiToday } from "../live/domains/workload/model";
 
 vi.mock("../live/auth/session", () => ({ useAdmin: () => ({token:"",profile:{name:"王审核"}}) }));
+const queryStore = vi.hoisted(() => ({ value: {} as Record<string, string>, listeners: new Set<() => void>() }));
 vi.mock("@tanstack/react-router", () => ({
+  useSearch: () => useSyncExternalStore(listener => { queryStore.listeners.add(listener); return () => { queryStore.listeners.delete(listener); }; }, () => queryStore.value),
+  useNavigate: () => (options: { search: (previous: Record<string, string>) => Record<string, string> }) => { queryStore.value = options.search(queryStore.value); queryStore.listeners.forEach(listener => listener()); },
   Link: ({ children, search, params, ...props }: { children: ReactNode; search: Record<string, string>; params: { module: string } }) =>
     <a {...props} href={params ? "/" + params.module + "?" + new URLSearchParams(search) : "/"}>{children}</a>,
 }));
@@ -18,6 +21,7 @@ vi.mock("sonner", () => ({ toast: notifications }));
 let host: HTMLDivElement, root: Root;
 beforeEach(() => {
   vi.clearAllMocks();
+  queryStore.value = {};
   invalidateReadSnapshots();
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
@@ -76,7 +80,7 @@ test("personal queues stay distinct and link to the matching order, messages and
   expect(read.disabled).toBe(true);
   expect(fetcher.mock.calls.filter(([url]) => url.endsWith("/workbench"))).toHaveLength(1);
   await act(async () => root.render(<WorkbenchProvider active><Workbench /></WorkbenchProvider>));
-  expect(host.querySelector('a[href="/work-orders?queue=mine&record=m"]')).not.toBeNull();
+  expect(host.querySelector('a[href="/work-orders?queue=available&record=a"]')).not.toBeNull();
 });
 test("request in flight or denied never appears as an empty personal queue; retry can return a real empty result", async () => {
   let resolve!: (response: Response) => void;
@@ -137,4 +141,20 @@ test("trend presets: 7 days uses the workbench snapshot, 30 days and custom read
   expect(trend.querySelector(`[aria-label="结束日期：${yesterday}"]`)).not.toBeNull();
   expect(fetcher).toHaveBeenCalledWith(`/admin/v1/product/work-orders/workbench/trend?from=${addDays(yesterday, -6)}&to=${yesterday}`,
     expect.objectContaining({ method: "GET" }));
+});
+
+test.each([
+  ['2026-99-99', '2026-12-14'],
+  ['2026-12-14', '2026-12-01'],
+  ['2020-01-01', '2026-12-14'],
+  ['2099-01-01', '2099-01-02'],
+])('非法自定义范围 %s 到 %s 使用安全的昨日前范围', async (from, to) => {
+  queryStore.value = { wb_trend: 'custom', wb_from: from, wb_to: to };
+  const requests: string[] = [];
+  vi.stubGlobal('fetch', async (url: string) => { requests.push(url); return Response.json(url.endsWith('/workbench') ? result : { trend: [] }); });
+  await act(async () => root.render(<WorkbenchProvider active><Workbench /></WorkbenchProvider>));
+  const trend = requests.find(url => url.includes('/workbench/trend?'))!;
+  const yesterday = addDays(shanghaiToday(), -1);
+  expect(trend).toContain(`from=${addDays(yesterday, -6)}&to=${yesterday}`);
+  expect(host.querySelector('[aria-label="查看昨日已处理工单"]')?.getAttribute('href')).toBe('/work-orders?queue=handled&activity_date=2026-11-19');
 });

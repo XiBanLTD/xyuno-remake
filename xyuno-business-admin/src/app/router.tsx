@@ -82,6 +82,7 @@ const keys = [
   "source",
   "queue",
   "activity_date",
+  "wb_queue", "wb_trend", "wb_from", "wb_to",
   "moderation_status",
   "tag",
   "author",
