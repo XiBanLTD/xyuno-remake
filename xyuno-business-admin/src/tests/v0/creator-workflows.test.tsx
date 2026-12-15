@@ -35,17 +35,20 @@ test('old creator approval reuses shared decision, keeps one request after a los
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
     calls.push({ url, init });
     if (calls.length === 1) throw Error('lost response');
-    return Response.json(url.endsWith('/reconcile') ? { state: 'completed' } : { state: 'unknown', revision: 8 });
+    return Response.json({id:'old-order',source:'creator',lookup_matched:true,state:calls.length === 2 ? 'unknown' : 'completed',revision:8});
   }));
   await act(async () => root.render(<OrderAction order={order} operation="decide" close={vi.fn()} saved={saved} />));
   await change('select', 'approved'); await click('提交审核决定');
   expect(button('取消').disabled).toBe(true); expect(saved).not.toHaveBeenCalled();
   await click('核实同一请求');
-  expect(calls[1].url).toBe(calls[0].url); expect(calls[1].init.body).toBe(calls[0].init.body); expect(calls[1].init.headers).toEqual(calls[0].init.headers);
+  expect(calls[1].url).toBe('/business-targets/v0/product/work-orders/old-order/receipt');
+  expect(JSON.parse(String(calls[1].init.body))).toEqual({lookup_only:true,source:'creator',operation:'decide',original_body:JSON.parse(String(calls[0].init.body))});
+  expect(calls[1].init.headers).toEqual(calls[0].init.headers);
   expect(JSON.parse(String(calls[0].init.body))).toEqual({ revision: 7, conclusion: 'approved', reason: '' });
   await click('核实执行结果');
   expect(calls.every(call => call.url.startsWith('/business-targets/v0/product/work-orders/old-order'))).toBe(true);
-  expect(calls.at(-1)?.url.endsWith('/reconcile')).toBe(true); expect(saved).toHaveBeenCalledTimes(1);
+  expect(calls.at(-1)?.url.endsWith('/receipt')).toBe(true);
+  expect(calls.filter(call => call.url.endsWith('/decide'))).toHaveLength(1); expect(saved).toHaveBeenCalledTimes(1);
 });
 
 test('old creator rejection requires a reason and preserves it when continuing to edit', async () => {
@@ -64,7 +67,7 @@ test('a pending original request cannot be retried after target switch even if i
   const fetcher = vi.fn(async () => { throw Error('lost response'); }); vi.stubGlobal('fetch', fetcher);
   await act(async () => root.render(<OrderAction order={order} operation="claim" close={vi.fn()} saved={vi.fn()} />));
   await click('领取工单'); expect(fetcher).toHaveBeenCalledTimes(1);
-  selectAdminTarget(adminTargets[1]); await click('核实同一请求');
+  await act(async () => selectAdminTarget(adminTargets[1])); await click('核实同一请求');
   expect(fetcher).toHaveBeenCalledTimes(1);
   expect(document.body.textContent).not.toContain('重新打开原工单后核实');
   expect(notification).toHaveBeenLastCalledWith(expect.stringContaining('重新打开原工单后核实'), expect.objectContaining({id:expect.any(String)}));

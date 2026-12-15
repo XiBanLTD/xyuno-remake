@@ -8,7 +8,7 @@ import type { CaseRequest } from './service.js';
 export interface V0CreatorRecord extends JsonObject {id:string;tenant_id:string;account_id:string;attempt:number;status:string;statement:string;created_at:string;updated_at:string;account_name:string}
 export interface V0CreatorAuthority {
     creator(id:string):Promise<V0CreatorRecord>;creators():Promise<V0CreatorRecord[]>;
-    reviewers():Promise<{id:string;name:string;role:string;tenant_id:string|null;disabled:boolean}[]>;
+    reviewers():Promise<{id:string;name:string;role:string;tenant_id:string|null;disabled:boolean;access?:string}[]>;
     decision(id:string,body:JsonObject,key:string):Promise<unknown>;
     receipt(id:string,body:JsonObject,key:string):Promise<{found:false}|{found:true;result:unknown}>;
 }
@@ -17,7 +17,7 @@ export class V0Creators {
     constructor(private readonly target:string,private readonly cases:CaseService,private readonly authority:V0CreatorAuthority){}
     directory:ReviewerDirectory=async(tenant,ids)=>{
         const people=await this.authority.reviewers();
-        requireValue(ids.every(id=>people.some(p=>p.id===id&&!p.disabled&&(p.role==='superadmin'||p.tenant_id===tenant))),
+        requireValue(ids.every(id=>people.some(p=>p.id===id&&!p.disabled&&p.access!=='review_tickets'&&(p.role==='superadmin'||p.tenant_id===tenant))),
             'invalid_reviewer','审核人员未启用或不属于所选旧租户。','forbidden');
     };
     async sync(actor:Scope,id?:string){

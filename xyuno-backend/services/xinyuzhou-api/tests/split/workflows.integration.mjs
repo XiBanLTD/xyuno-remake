@@ -143,6 +143,17 @@ test('published workflows enforce assignments, isolate tenants and apply decisio
     assert.deepEqual({...yesterday,date:undefined},{date:undefined,claimed:0,assigned:1,handled:1,
         reviewed:1,approved:1,rejected:0,upheld:0,dismissed:0});
     assert.equal((await workbench(winner)).yesterday.claimed,1);
+    // Drill-down must select unique orders using the same Shanghai event day as the card.
+    for (const queue of ['handled','reviewed']) {
+        for (const sort of ['', '&sort=created_at:desc']) {
+            const page=await call('GET',`work-orders?queue=${queue}&activity_date=${yesterday.date}&limit=1${sort}`,undefined,{actor});
+            assert.deepEqual(page.items.map(row=>row.id),[owned.id]);
+            assert.equal(page.next_cursor,null);
+        }
+        const other=await call('GET',`work-orders?queue=${queue}&activity_date=${yesterday.date}`,undefined,{actor:'other-operator'});
+        assert.deepEqual(other.items,[]);
+    }
+
     const crew=await call('GET','work-orders/workload?from='+yesterday.date+'&to='+yesterday.date,undefined,{actor:'root'});
     assert.equal(crew.range.from,yesterday.date);assert.equal(crew.days.length,1);
     assert.ok(crew.totals.handled>=yesterday.handled && crew.people.length>0);

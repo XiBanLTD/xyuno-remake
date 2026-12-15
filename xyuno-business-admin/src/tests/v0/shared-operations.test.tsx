@@ -44,13 +44,32 @@ test("v0 mounts the full support dialog, preserves read/reply transport and bloc
   expect(calls.every(c=>c.path.startsWith("/business-targets/v0/product/tickets"))).toBe(true);
 });
 
-test("v0 reviews use the shared preview and single-status API without unsupported v1 stats or facets",async()=>{
+test("v0 reviews keep the single-status API, attach publication work orders and read authorized stats without v1 facets",async()=>{
   const review={id:"r1",status:"pending",snapshot:{name:"旧作品",content:{text:"正文"}},publication_id:"p1"};
-  respond(path=>path.includes("/reviews/r1")?review:{items:[review],next_cursor:null});
-  await mount("reviews");expect(host.textContent).not.toContain("待统计");expect(host.textContent).not.toContain("正文大小");expect(calls.at(-1)?.path).toBe("/business-targets/v0/product/reviews?limit=10&status=pending");
+  const listPath="/business-targets/v0/product/reviews?limit=10&status=pending";
+  const linksPath="/business-targets/v0/product/review-links?ids=r1";
+  respond(path=>{
+    if(path===linksPath) return {items:[{id:"r1",work_order_id:"work-order-1",can_open_work_order:true}]};
+    if(path==="/business-targets/v0/product/reviews/r1") return review;
+    if(path==="/business-targets/v0/product/publications/p1/stats") return {likes:12,collections:3};
+    expect(path).toBe(listPath);
+    return {items:[review],next_cursor:null};
+  });
+  await mount("reviews");
+  expect(host.textContent).not.toContain("待统计");expect(host.textContent).not.toContain("正文大小");
+  expect(calls.map(call=>call.path)).toEqual([listPath,linksPath]);
   expect(host.querySelector('th[aria-sort]')).toBeNull();expect(host.querySelector('button[aria-label^="筛选申请可见范围"]')).toBeNull();
-  await click("查看快照");expect(document.querySelector('[role="dialog"]')?.textContent).toContain("共享作品预览 旧作品");
-  expect(document.body.textContent).toContain("审核作品");expect(calls.some(c=>c.path.includes("/stats"))).toBe(false);
+  const orderLink=host.querySelector<HTMLAnchorElement>('a[href*="work-orders"]');
+  expect(orderLink?.textContent).toContain("旧作品");
+  expect(orderLink?.getAttribute("href")).toContain("source=publication");
+  expect(orderLink?.getAttribute("href")).toContain("record=work-order-1");
+  await click("查看快照");const dialog=document.querySelector('[role="dialog"]')!;
+  expect(dialog.textContent).toContain("共享作品预览 旧作品");
+  expect(dialog.textContent).not.toContain("审核作品");
+  expect(dialog.querySelector('a[href*="record=work-order-1"]')?.textContent).toContain("处理审核工单");
+  expect(calls.filter(call=>call.path===linksPath)).toHaveLength(2);
+  expect(calls.filter(call=>call.path==="/business-targets/v0/product/publications/p1/stats")).toHaveLength(1);
+  expect(calls.every(call=>call.method==="GET" && !call.path.includes("statuses=") && !call.path.includes("sort=") && !call.path.includes("filter_"))).toBe(true);
 });
 
 test("v0 money remains raw and existing participation decision keeps the original replay identity",async()=>{

@@ -12,6 +12,19 @@ test('current account, invitation and billing endpoints on the dual database Bus
  const invitation=await admin('POST','/invite-policy/records',{tenant_id:'tenant-a',enabled:false,bind_reward:7});
  assert.equal(invitation.tenant_id,'tenant-a');
  const policies=await admin('GET','/invite-policy/records');assert.ok(policies.items.some(x=>x.tenant_id==='tenant-a'));
+ // Fresh loopback fixtures have no restored ledger history; generate one through
+ // the actual ledger functions. Restored/schema archive modes keep their data unchanged.
+ if(process.env.XYUNO_CASE_TEST_LOOPBACK==='1' && f.databaseFixture.mode==='fresh-schema' &&
+    !process.env.XYUNO_CASE_TEMPLATE && !process.env.XYUNO_ENDPOINT_DATA_SEED && !process.env.XYUNO_ENDPOINT_SCHEMA_ARCHIVE){
+  const db=f.reviewClient.business.db,schema=f.reviewClient.business.billing.schema,request=randomUUID();
+  await db.query(`INSERT INTO ${schema}.prices(model,mode,input_price,output_price,max_charge) VALUES ('case-extra-model','tokens',1000,2000,100)`);
+  const adjusted=await db.query(`SELECT ${schema}.adjust('tenant-a','alice','credit',1000,'isolated endpoint fixture') result`);
+  assert.equal(adjusted.rows[0].result.ok,true);
+  const reserved=await db.query(`SELECT ${schema}.reserve('tenant-a','alice',$1,'history','case-extra-model',0) result`,[request]);
+  assert.equal(reserved.rows[0].result.ok,true);
+  const finished=await db.query(`SELECT ${schema}.finish('tenant-a','alice',$1,'success',0,$2,NULL,'') result`,[request,JSON.stringify({prompt_tokens:20,completion_tokens:6,total_tokens:26})]);
+  assert.equal(finished.rows[0].result.ok,true);
+ }
  const usage=await admin('GET','/model-usage',undefined,{actor:'root'});
  assert.ok(usage.items.length,'restored usage entries are visible to the authorized root');
  const detail=await admin('GET','/billing/request?usage_id='+encodeURIComponent(usage.items[0].id),undefined,{actor:'root',route:'/admin/v1/product/billing/request'});

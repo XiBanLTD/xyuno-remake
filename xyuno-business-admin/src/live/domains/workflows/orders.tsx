@@ -48,7 +48,7 @@ function OrderDetail({ id, close, changed, selectNext, scope }: { id: string; cl
   }
   const { page: order, error, refresh, replace, loading } = useResource(orderPath + "/" + encodeURIComponent(id));
   const [operation, setOperation] = useState<Operation>();
-  const checkCommand = useCheckConfirmation(replace);
+  const checkCommand = useCheckConfirmation(replace, str(order?.source));
   if (!order) return <><Button variant="outline" className="self-start" onClick={close}>返回工单列表</Button><ReadFeedback error={error} refresh={refresh} /></>;
   const config = object(order.config), state = str(order.state), actor = str(order.actor_id), assignee = str(order.assignee);
   const own = !!actor && assignee === actor, reviewers = strings(config.reviewers);

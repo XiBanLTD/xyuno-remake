@@ -6,7 +6,7 @@ import { useEffect,useRef,useState } from "react";
 import { toast } from "sonner";
 import { useAdmin } from "../../auth/session";
 import { legacyWriteSpec } from "../../compat/v0/legacy-write-actions";
-import { legacyOperationActions,legacyOperationListPath,legacyOperationRow } from "../../compat/v0/shared-operations";
+import { legacyOperationActions,legacyOperationListPath,legacyOperationRow,linkLegacyReviews } from "../../compat/v0/shared-operations";
 import { customerQueryPatch,getCustomerPaging,readCustomerExport,readEarlierCustomerDays } from "../../domains/accounts/controller";
 import { useContentOperations,workflowSources } from "../../domains/content/controller";
 import { useTicketOperations } from "../../domains/support/controller";
@@ -116,7 +116,8 @@ export function useOperationsController(module: string) {
       token,
       "product/" + module + "/" + encodeURIComponent(query.record),
     )
-      .then((result) => {
+      .then(async (result) => {
+        if (legacy && module === "reviews") [result] = await linkLegacyReviews(token, [result]);
         if (n === detailEpoch.current) {
           setDetail(legacy ? legacyOperationRow(module, result) : result);
           if (module === "tickets")

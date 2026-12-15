@@ -4,10 +4,12 @@ export function isLegacyReadPath(path: string): boolean {
   const [pathname] = path.split("?");
   if (pathname.includes("%") || pathname.includes("..")) return false;
   if (/^product\/(session|overview|dashboard|reviews|publications|creators|reports|tickets|withdrawals|activities|catalog|accounts|participations|earnings|prices|billing|invite-policy|registration-invites)$/.test(pathname)) return true;
+  if (pathname === "product/review-links") return true;
   if (pathname === "product/tickets/events/ws") return true;
   // Authorized conversation reads also mark the current ticket read.
   if (/^product\/tickets\/[A-Za-z0-9_-]+(?:\/assets\/[A-Za-z0-9_-]+|\/receipt)?$/.test(pathname)) return true;
   if (pathname === "product/accounts/export") return true;
+  if (/^product\/publications\/[A-Za-z0-9_-]+\/stats$/.test(pathname)) return true;
   return /^product\/(reviews|publications|creators|reports|withdrawals|participations|earnings|accounts)\/[A-Za-z0-9_-]+$/.test(pathname)
     && pathname !== "product/accounts/export";
 }
@@ -19,9 +21,9 @@ export function isLegacyWorkflowRequest(method: string, path: string): boolean {
   if (pathname.includes("%") || pathname.includes("..")) return false;
   if (method === "GET") return /^product\/(?:work-orders(?:\/[A-Za-z0-9_-]+)?|work-orders\/workload\/[A-Za-z0-9_-]+|workflows|reviewers(?:\/directory)?)$/.test(pathname);
   if (method !== "POST" || path.includes("?")) return false;
-  return /^product\/work-orders\/[A-Za-z0-9_-]+\/(claim|assign|check|decide|reconcile)$/.test(path)
+  return /^product\/work-orders\/[A-Za-z0-9_-]+\/(claim|assign|check|decide|reconcile|receipt)$/.test(path)
     || /^product\/workflows(?:\/[A-Za-z0-9_-]+\/(draft|publish|disable))?$/.test(path)
-    || path === "product/creators/sync" || path === "product/reports/sync";
+    || path === "product/reviews/sync" || path === "product/creators/sync" || path === "product/reports/sync";
 }
 
 /** Exact old writes and the separately routed workflow namespace. */
@@ -41,5 +43,5 @@ export function isLegacyAllowedRequest(method: string, path: string): boolean {
   if (method === "PATCH") return /^product\/accounts\/[A-Za-z0-9_-]+$/.test(path)
     && !/^product\/accounts\/(create|batch-suspend|export)$/.test(path);
   if (method === "POST" && /^product\/tickets\/[A-Za-z0-9_-]+\/messages$/.test(path)) return true;
-  return method === "POST" && /^product\/reviews\/[A-Za-z0-9_-]+\/decision$/.test(path);
+  return false;
 }

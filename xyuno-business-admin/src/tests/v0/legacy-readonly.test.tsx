@@ -48,7 +48,7 @@ test.each(["content-audits", "audit-dashboard", "card-audits", "conversation-aud
 test("v0 creator and work-order routes reuse the scoped workflow UI while restricted identities remain blocked", async () => {
   for (const path of ["/work-orders", "/creators"]) { state.path = path; await mount(); expect(host.textContent).toContain(path === "/creators" ? "共享工单 creator" : "共享工单 "); expect(host.textContent).not.toContain("v1 原页面"); }
   state.path = "/workflows"; await mount(); expect(host.textContent).toContain("共享流程");
-  state.path = "/work-orders"; state.profile = { role: "admin", access: "review_tickets" }; await mount(); expect(host.textContent).toContain("无法访问");
+  state.path = "/work-orders"; state.profile = { role: "admin", access: "review_tickets" }; await mount(); expect(host.textContent).toContain("共享工单 publication");
   state.path = "/accounts"; state.profile = { role: "admin", access: "review_tickets" }; await mount(); expect(state.request).not.toHaveBeenCalled();
 });
 test("legacy invitation list preserves cursor navigation and displays row detail", async () => {

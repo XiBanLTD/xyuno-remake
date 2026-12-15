@@ -27,7 +27,7 @@ const parseDay=(value:string,field:string)=>{
     return date;
 };
 const sum=(items:number[])=>items.reduce((a,b)=>a+b,0);
-export type ReviewerDirectory=(tenant:string,ids:string[])=>Promise<void>;
+export type ReviewerDirectory=(tenant:string,ids:string[],source?:string)=>Promise<void>;
 export interface Dispatch {execute:(order:WorkOrder)=>Promise<unknown>;lookup:(order:WorkOrder)=>Promise<{found:false}|{found:true;result:unknown}>;definite:(error:unknown)=>boolean;message:(error:unknown)=>string}
 const actions={creator:['approve'],publication:['publish'],generation:['release'],report:['none','hide','suspend','hide_suspend','reject_review'],support:['resolve'],credit_grant:['grant_credit']};
 const scope=(a:Principal)=>{
@@ -305,7 +305,7 @@ export class WorkflowService {
             if(f.revision===b.revision) {
                 requireValue(f.draft.reviewers.length && f.draft.actions.length,'incomplete_workflow','请选择审核人员和分支动作。');
                 if(f.draft.actions.some(a=>a.includes('suspend'))) requireValue(suspend(r.actor),'permission_denied','无权配置停用帐号。','forbidden');
-                await directory(f.tenant_id,f.draft.reviewers);
+                await directory(f.tenant_id,f.draft.reviewers,f.source);
             }
         }
         const saved=await this.write(r,async tx=>{
@@ -333,13 +333,44 @@ export class WorkflowService {
         });
         return this.store.transaction(tx=>tx.flow(saved,tenant));
     }
+    /** v0 recovery verifies an existing write receipt without issuing a command. */
+    async lookupOrderReceipt(r:WorkflowRequest,id:string,dispatch:Dispatch) {
+        const b=r.body,a=r.actor,tenant=scope(a);
+        fields(b,['lookup_only','source','operation','original_body']);
+        requireValue(b.lookup_only===true,'invalid_lookup','须指定只读回执查询。');
+        const source=enumValue(b.source,['creator','report','publication'],'source');
+        const operation=enumValue(b.operation,['decide','reconcile','claim','check','assign'],'operation');
+        fields(b.original_body,operation==='claim'||operation==='reconcile'?['revision']:operation==='assign'?['revision','assignee','reason']:operation==='check'?
+            ['revision','check_id','outcome','reason']:['revision','conclusion','action','reason','age_rating']);
+        requireValue(typeof r.key==='string'&&/^[a-zA-Z0-9_.:-]{8,160}$/.test(r.key),'idempotency_key_required','回执查询需要原 Idempotency-Key。');
+        const path='/admin/v1/product/work-orders/'+id+'/'+operation;
+        const fp=digest([path,b.original_body,tenant,a.role]);
+        const o=await this.store.transaction(async tx=>{
+            const prior=await tx.prior(a.id,r.key as string,fp);
+            requireValue(prior===id,'lookup_not_found','未找到当前身份与原请求匹配的工单回执。','conflict');
+            const order=await tx.order(id,tenant);
+            requireValue(order,'not_found','工单不存在。','missing');mayRead(a,order);
+            requireValue(order.source===source,'invalid_source','查询来源与原工单不匹配。','conflict');
+            return order;
+        });
+        const unconfirmed=(operation==='decide'||operation==='reconcile')&&o.state==='completed'&&(!o.result||typeof o.result==='object'&&'archive_receipt' in o.result);
+        if((operation==='decide'||operation==='reconcile')&&(['unknown','executing'].includes(o.state)||unconfirmed)&&o.command){
+            requireValue(o.command.actor.id===a.id&&o.command.actor.role===a.role&&
+                (o.command.actor.tenant_id??null)===(a.tenant_id??null),'original_actor_required','须由原审核身份核实该决定。','forbidden');
+            const receipt=await dispatch.lookup(o);
+            requireValue(!unconfirmed||receipt.found,'lookup_unconfirmed','旧权威尚未确认本工单原决定的回执。','conflict');
+            if(receipt.found) await this.store.finish(id,'completed',null,receipt.result);
+        }
+        requireValue(!unconfirmed||o.command,'lookup_unconfirmed','工单缺少可核实的原决定。','conflict');
+        return {...await this.detail(id,a),lookup_matched:true as const};
+    }
     async changeOrder(r:WorkflowRequest,id:string,operation:string,dispatch:Dispatch,directory:ReviewerDirectory) {
         const b=r.body,a=r.actor,tenant=scope(a);
         if(operation==='assign'){
             requireValue(manage(a),'permission_denied','没有转派权限。','forbidden');
             fields(b,['revision','assignee','reason']);
             const current=await this.load(id,a);
-            if(current.revision===b.revision) await directory(current.tenant_id,[text(b.assignee,'assignee',160,true)]);
+            if(current.revision===b.revision) await directory(current.tenant_id,[text(b.assignee,'assignee',160,true)],current.source);
         }
         await this.write(r,async tx=>{
             const o=await tx.order(id,tenant);

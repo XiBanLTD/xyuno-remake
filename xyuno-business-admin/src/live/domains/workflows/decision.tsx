@@ -49,10 +49,11 @@ export function OrderAction({ order, operation, initialConclusion = "", close, s
   const command = useCommand(result => {
     if (["unknown", "executing"].includes(str(result.state))) setAwaiting(result);
     else saved();
-  });
+  }, str(order.source));
   const locked = checking || command.locked || !!awaiting;
   async function checkResult() {
     if (checking || command.locked) return;
+    if (command.lookup) { command.lookup(); return; }
     if (origin.epoch !== getTargetEpoch() || origin.target.id !== getActiveTarget().id) {
       setCheckError("当前管理目标已切换，请重新打开原工单后核实。"); return;
     }

@@ -1,5 +1,5 @@
 import { adminRequest, ApiError, type Row } from "../../infra/api";
-import { adaptLegacyOperationList, legacyOperationRow } from "../../compat/v0/shared-operations";
+import { adaptLegacyOperationList, legacyOperationRow, linkLegacyReviews } from "../../compat/v0/shared-operations";
 
 /** Envelope shared by these list endpoints; domain-specific fields remain on their records. */
 export type OperationRecord = Row & { id: string | number };
@@ -40,5 +40,6 @@ export async function readOperationPage(token: string, module: string, path: str
   const response = await adminRequest(token, path);
   if (module === "billing" || module === "cdk") return { data: response, records: [] };
   const data = decodeOperationList(module, legacy ? adaptLegacyOperationList(response) : response);
-  return { data, records: legacy ? data.items.map(row => legacyOperationRow(module, row)) : data.items };
+  const records = legacy && module === "reviews" ? await linkLegacyReviews(token, data.items) : data.items;
+  return { data, records: legacy ? records.map(row => legacyOperationRow(module, row)) : records };
 }

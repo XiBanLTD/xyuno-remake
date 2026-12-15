@@ -72,7 +72,6 @@ test('v0 writes use only the independent API target and preserve revisions, idem
   const body = '{"revision":7,"status":"suspended","reason":"核实"}';
   for (const [method, path, status] of [
     ['PATCH', '/business-targets/v0/product/accounts/account_1', 200],
-    ['POST', '/business-targets/v0/product/reviews/review-2/decision', 200],
     ['PATCH', '/business-targets/v0/product/accounts/conflict', 409],
     ['PATCH', '/business-targets/v0/product/catalog/item_1', 200],
     ['PATCH', '/business-targets/v0/product/activities/activity_1', 200],
@@ -97,7 +96,7 @@ test('v0 denies every other write and ambiguous path before contacting any upstr
     ['PATCH', 'product/accounts'], ['POST', 'product/accounts/account_1'],
     ['DELETE', 'product/accounts/account_1'], ['PATCH', 'product/accounts/batch-suspend'],
     ['PATCH', 'product/accounts/export'], ['PATCH', 'product/accounts/create'],
-    ['POST', 'product/reviews/review-2'], ['PATCH', 'product/reviews/review-2/decision'],
+    ['POST', 'product/reviews/review-2/decision'], ['POST', 'product/reviews/review-2'], ['PATCH', 'product/reviews/review-2/decision'],
     ['POST', 'product/reviews/review-2/decision?revision=7'],
     ['PATCH', 'product/accounts/account_1?status=suspended'],
     ['PATCH', 'product/accounts/%61ccount_1'], ['PATCH', 'product/accounts/a%2fb'],

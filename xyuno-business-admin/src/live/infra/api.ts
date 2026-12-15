@@ -38,6 +38,7 @@ export async function adminRequest(
   body?: Row,
   operationKey?: string,
   target: AdminTarget = getActiveTarget(),
+  signal?: AbortSignal,
 ): Promise<Row> {
   if (method !== "GET") invalidateReadSnapshots();
   const epoch = getTargetEpoch();
@@ -63,7 +64,7 @@ export async function adminRequest(
       },
       body: body === undefined ? undefined : JSON.stringify(body),
       cache: "no-store",
-      signal: read?.signal ?? AbortSignal.timeout(30000),
+      signal: signal ? AbortSignal.any([signal, read?.signal ?? AbortSignal.timeout(30000)]) : read?.signal ?? AbortSignal.timeout(30000),
       credentials: target.version === "v0" ? "omit" : "same-origin",
       redirect: "error",
     });

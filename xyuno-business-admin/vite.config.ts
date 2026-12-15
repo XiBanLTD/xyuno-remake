@@ -54,6 +54,7 @@ const legacyWorkflow = localOrigin(process.env.BUSINESS_ADMIN_V0_WORKFLOW_TARGET
 const legacyConfigured = !!legacyApi && !!legacyAuth;
 const legacyId = legacyConfigured ? 'local-xyuno-v0-' + createHash('sha256').update(legacyApi + '|' + legacyAuth).digest('hex').slice(0, 12) : 'local-xyuno-v0-unconfigured';
 
+// Review decisions use the workflow proxy; direct legacy review decisions are forbidden.
 const legacyBoundary: Connect.NextHandleFunction = (req, res, next) => {
         const path = (req.url || '').split('?')[0];
         if (!path.startsWith('/business-targets/v0/')) return next();
@@ -94,7 +95,7 @@ return {
   server: { port: 5173, strictPort: true, proxy: {
     ...(legacyConfigured ? {
       '^/business-targets/v0/product/tickets/events/ws$': { target: legacyApi!, changeOrigin: false, ws: true, rewrite: (path: string) => path.replace('/business-targets/v0/product/', '/admin/v1/product/'), configure: (proxy, options) => { managementDiagnostics('v0-business')(proxy, options); proxy.on('proxyReqWs', request => request.removeHeader('cookie')); } },
-      '^/business-targets/v0/product/(?:taxonomy|work-orders|workflows|reviewers|creators/sync|reports/sync)(?:/|\\?|$)': { target: legacyWorkflow!, changeOrigin: false,
+      '^/business-targets/v0/product/(?:taxonomy|work-orders|workflows|reviewers|creators/sync|reports/sync|reviews/sync|review-links)(?:/|\\?|$)': { target: legacyWorkflow!, changeOrigin: false,
         rewrite: (path: string) => path.replace('/business-targets/v0/product/', '/admin/v1/product/'),
         configure: (proxy, options) => {
           managementDiagnostics('v0-business')(proxy, options);

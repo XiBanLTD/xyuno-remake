@@ -19,7 +19,7 @@ const buttons = () => [...document.querySelectorAll("button")];
 const button = (text: string) => buttons().find(item => item.textContent?.trim() === text)!;
 const click = async (text: string) => { await act(async () => button(text).click()); };
 const tick = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 5)); });
-async function mount(action: "backfill" | "suspend" | "activate" | "review", row = { id: "legacy_1", product_status: "active", status: "pending" }) {
+async function mount(action: "backfill" | "suspend" | "activate", row = { id: "legacy_1", product_status: "active", status: "pending" }) {
   function Page() { const [open, setOpen] = useState(true); return open ? <ActionDialog spec={legacyWriteSpec(action, row)} onClose={() => setOpen(false)} onSaved={() => setOpen(false)} /> : <p>已关闭</p>; }
   const route = createRootRoute({ component: Page });
   const index = createRoute({ getParentRoute: () => route, path: "/", component: () => null });
@@ -33,18 +33,15 @@ async function change(value: string, selector = "input") {
 }
 test("old request allowlist is exact; writes never admit old/new adjacent operations", () => {
   expect(isLegacyAllowedRequest("PATCH", "product/accounts/old_1")).toBe(true);
-  expect(isLegacyAllowedRequest("POST", "product/reviews/old_1/decision")).toBe(true);
+  expect(isLegacyAllowedRequest("POST", "product/reviews/old_1/decision")).toBe(false);
   expect(isLegacyAllowedRequest("POST", "product/accounts/batch-suspend")).toBe(true);
   for (const [method, path] of [["PATCH", "product/accounts/create"], ["PATCH", "product/accounts/export"], ["PATCH", "product/accounts/batch-suspend"], ["POST", "product/accounts/batch-suspend?x=1"], ["POST", "product/accounts/batch-suspend/old_1"], ["DELETE", "product/accounts/old_1"], ["POST", "product/work-orders/ensure-review"], ["POST", "product/reviews/a/decision?x=1"], ["PATCH", "product/accounts/a%2fb"], ["PATCH", "product/accounts/a\\b"]]) expect(isLegacyAllowedRequest(method, path)).toBe(false);
 });
-test("old form contracts retain expected status and old age grading without inventing revision/profile support", () => {
+test("old account form contracts retain expected status without inventing revision/profile support", () => {
   const row = { id: "a", product_status: "active" };
   expect(legacyWriteSpec("suspend", row).body({ reason: " 暂停测试 " })).toEqual({ status: "suspended", expected_status: "active", reason: "暂停测试" });
   expect(legacyWriteSpec("backfill", row).body({ xiaohongshu_id: " User_A " })).toEqual({ xiaohongshu_id: "user_a" });
-  const spec = legacyWriteSpec("review", row);
-  expect(spec.path).toBe("product/reviews/a/decision");
-  expect(spec.body({ status: "approved", reason: "", age_rating: "adult" })).toEqual({ status: "approved", reason: "", age_rating: "adult" });
-  expect(spec.fields.find(field => field.key === "age_rating")?.options?.map(([value]) => value)).toEqual(["general", "adult", "unrated"]);
+
 });
 test("backfill dirty close can continue, abandon, or restore original submitted value", async () => {
   await mount("backfill"); await change("User_ABC"); await click("取消");
@@ -79,7 +76,7 @@ test.each(["status_conflict", "already_decided", "idempotency_conflict"])("409 %
   expect(requests).toHaveLength(2);
   expect((requests[0].headers as Record<string, string>)["Idempotency-Key"]).not.toBe((requests[1].headers as Record<string, string>)["Idempotency-Key"]);
 });
-test("restricted accounts and completed reviews expose no write action", async () => {
-  await act(async () => root.render(<><LegacyWriteActions module="accounts" row={{ id: "a", product_status: "active" }} profile={{ role: "admin", access: "review_tickets" }} onSaved={() => {}} /><LegacyWriteActions module="reviews" row={{ id: "r", status: "approved" }} profile={{ role: "admin" }} onSaved={() => {}} /></>));
+test("restricted accounts and pending/completed reviews expose no write action", async () => {
+  await act(async () => root.render(<><LegacyWriteActions module="accounts" row={{ id: "a", product_status: "active" }} profile={{ role: "admin", access: "review_tickets" }} onSaved={() => {}} /><LegacyWriteActions module="reviews" row={{ id: "pending", status: "pending" }} profile={{ role: "admin" }} onSaved={() => {}} /><LegacyWriteActions module="reviews" row={{ id: "r", status: "approved" }} profile={{ role: "admin" }} onSaved={() => {}} /></>));
   expect(buttons()).toHaveLength(0);
 });

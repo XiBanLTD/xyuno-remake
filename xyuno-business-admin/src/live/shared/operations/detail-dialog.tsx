@@ -38,6 +38,9 @@ export function OperationDetailDialog({ state }: { state: OperationsState }) {
           ) : (
             <div className="flex flex-wrap gap-2">
               {detail && legacy && <LegacyWriteActions module={module} row={detail} profile={profile} onSaved={() => { closeDetail(); refresh(value => value + 1); }} />}
+              {legacy && module === "reviews" && detail?.status === "pending" && (!detail.work_order_id || detail.can_open_work_order === false) && (
+                <p className="text-sm text-muted-foreground">当前快照仅供查看，请从审核工单处理作品。</p>
+              )}
               {detail && <LinkedWorkOrder module={module} row={detail} ensureTicket={ensureTicket} locked={ticketCommand.locked || conversationState.busy || conversationState.dirty} />}
               {detail && ["reviews", "publications"].includes(module) && (
                 <>

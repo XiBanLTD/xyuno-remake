@@ -6,8 +6,8 @@ describe("old read-only product boundary", () => {
   it("limited review_tickets identities land on an allowed queue without overview admission", () => {
     const profile = { role: "admin", access: "review_tickets" };
     expect(legacyHome(profile)).toBe("reviews");
-    for (const module of ["reviews", "tickets"]) expect(legacyCanAccess(profile, module)).toBe(true);
-    for (const module of ["overview", "accounts", "registration-invites", "work-orders", "reports", "billing"]) expect(legacyCanAccess(profile, module)).toBe(false);
+    for (const module of ["reviews", "tickets", "work-orders"]) expect(legacyCanAccess(profile, module)).toBe(true);
+    for (const module of ["overview", "accounts", "registration-invites", "reports", "billing"]) expect(legacyCanAccess(profile, module)).toBe(false);
     expect(legacyCanAccess({ role: "dealer" }, "system-models")).toBe(false);
     expect(legacyCanAccess({ role: "superadmin" }, "system-models")).toBe(true);
     expect(legacyCanAccess({}, "overview")).toBe(false);

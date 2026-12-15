@@ -16,7 +16,7 @@ export const legacyModules = [
 ] as const;
 export function legacyCanAccess(profile: Row, module: string): boolean {
   if (!legacyModules.some(item => item.id === module)) return false;
-  if (profile.access === "review_tickets") return module === "reviews" || module === "tickets";
+  if (profile.access === "review_tickets") return module === "reviews" || module === "tickets" || module === "work-orders";
   if (!["superadmin", "dealer", "admin"].includes(str(profile.role))) return false;
   if (["work-categories", "recommended-tags"].includes(module)) return profile.role === "superadmin";
   if (module === "workload") return profile.role === "superadmin" || profile.role === "dealer";

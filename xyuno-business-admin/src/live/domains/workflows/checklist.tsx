@@ -64,7 +64,7 @@ const turnMs = 560;
 const tickMs = 160;
 const wait = (ms: number) => new Promise<void>(resolve => window.setTimeout(resolve, ms));
 
-export function useCheckConfirmation(apply: (order: Row) => void) {
+export function useCheckConfirmation(apply: (order: Row) => void, source?: string) {
   const [checkId, setCheckId] = useState("");
   const [showTick, setShowTick] = useState(false);
   const turnEndsAt = useRef(0);
@@ -81,7 +81,7 @@ export function useCheckConfirmation(apply: (order: Row) => void) {
     }
     apply(order);
     setShowTick(false);
-  });
+  }, source);
   return {
     ...command, checkId, showTick, apply,
     confirm(order: Row, itemId: string) {

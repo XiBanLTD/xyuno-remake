@@ -65,6 +65,8 @@ function project(item:ArchivedCase, live:LiveCaseFields, list:boolean, page?:Pag
     if(list) value.account_name=live.account_name;
     else value.upstream_user_id=live.upstream_user_id;
     if(item.domain==='review') {
+        value.attempt_id=item.attempt_id;
+        if(item.evidence.snapshot!==undefined) value.snapshot_digest=digest(item.evidence.snapshot);
         value.review_assets=live.review_assets;
         const snapshot=item.evidence.snapshot as Snapshot|undefined;
         if(item.structured_bytes!=null)
@@ -81,6 +83,10 @@ const tenant = (actor:Scope) => {
 };
 export class CaseService {
     constructor(private readonly store:CaseStore, private readonly enrich:EnrichCases) {}
+    async workflowLink(domain:CaseDomain,id:string,actor:Scope) {
+        const item=await this.store.current(domain,id,tenant(actor),managesWorkflows(actor)?undefined:actor.id);
+        return item?.work_order_id ? {work_order_id:item.work_order_id,can_open_work_order:true} : {can_open_work_order:false};
+    }
     async linkPublishedOrders(actor:Scope,items:JsonObject[]) {
         const reviewIds=items.flatMap(row=>typeof row.published_review_id==='string'?[row.published_review_id]:[]);
         const orders=reviewIds.length?await this.store.publishedOrders(reviewIds,tenant(actor),managesWorkflows(actor)?undefined:actor.id):[];
@@ -118,7 +124,7 @@ export class CaseService {
         return {items:items.map(item=>{
             const {evidence,...rest}=item;
             const files=Array.isArray(evidence.assets)?evidence.assets.map(({id,width,height,bytes})=>({id,width,height,bytes})):undefined;
-            return {...rest,evidence:{...evidence,...(files?{assets:files}:{})},
+            return {...rest,...(domain==='review' && evidence.snapshot!==undefined?{snapshot_digest:digest(evidence.snapshot)}:{}),evidence:{...evidence,...(files?{assets:files}:{})},
                 decisions:decisions.filter(d=>d.attempt_id===item.attempt_id)};
         }),next_cursor:rows.length>limit?items[limit-1].attempt_id:null};
     }
