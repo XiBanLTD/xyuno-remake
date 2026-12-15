@@ -1,3 +1,9 @@
+import { configuredModelReleaseReferences } from '../infrastructure/model-release-references.js';
+import { readFile as readRegistry } from 'node:fs/promises';
+import { ModelDelivery, createModelNodeGrantValidator } from '../business/model-delivery.js';
+import { PgModelDelivery } from '../data/model-delivery.js';
+import { ModelCatalogService } from '../business/model-catalog.js';
+import { PgModelCatalogStore } from '../data/model-catalog.js';
 import { configuredConnections, type ConnectionControlOptions } from './connection-control.js';
 import { AdminAuthService } from '../business/admin-auth.js';
 import { PgAuthRepository } from '../data/admin-auth.js';
@@ -30,6 +36,9 @@ import { ownsHttpPath } from 'xinyuzhou-api/api/route-policy';
 import { createReadonlyAudit, type ReadonlyAuditConfiguration } from './readonly-audit.js';
 import { createReadonlyViews, type ReadonlyViewsConfiguration } from './readonly-views.js';
 export interface ManagementServerOptions {
+    modelCatalog?: boolean;
+    /** Authority checks are required for publishing; isolated tests must inject explicit fixtures. */
+    validateModelReleaseReferences?: (model: Readonly<Record<string, unknown>>) => Promise<import("../ports/model-catalog.js").ModelReleaseVerification | void>;
     serviceConnections?: ConnectionControlOptions;
     control?: ControlPlaneConfiguration;
     readonlyAudit?: ReadonlyAuditConfiguration;
@@ -55,6 +64,7 @@ interface SnapshotConnection extends SnapshotDatabase {
     close(): void;
 }
 export function createManagementServer(options: ManagementServerOptions) {
+    if (options.modelCatalog !== undefined && typeof options.modelCatalog !== 'boolean') throw Error('modelCatalog must be a boolean');
     if (options.control && (options.readonlyAudit || options.readonlyViews)) throw Error('Configure either control or independent read-only views, not both');
     const credentials = new RootAndDigestCredentials(options.rootToken);
     // These read-only slices do not initialize schemas or recover/start old tasks.
@@ -71,6 +81,8 @@ export function createManagementServer(options: ManagementServerOptions) {
     // Idle disconnects must not crash the process; request errors use API mapping.
     // Never log raw connection options or SQL parameters containing credentials.
     pool.on('error', () => console.error('service-admin PostgreSQL idle connection failed'));
+    const modelCatalogStore = new PgModelCatalogStore(pool);
+    const modelCatalogReady = options.modelCatalog ? modelCatalogStore.initialize() : undefined;
     const principals = new PgBootstrapRepository(pool);
     const legacy = new BootstrapService(principals, credentials, options.bootstrap, options.nowSeconds);
     const adminAuth = new AdminAuthService(new PgAuthRepository(pool), legacy, new AdminPasswords(), options.rootToken, configuredAdminSms(process.env));
@@ -78,7 +90,16 @@ export function createManagementServer(options: ManagementServerOptions) {
         const {id,name,role}=await adminAuth.requireSession(authorization); return {id,name,role};
     });
     const accounts = new AccountsService(new PgAccountsRepository(pool), new AccountsCredentials());
-    const reads: ManagementReads = { access: accounts, applicationAccess: accounts.applicationAccess.bind(accounts), adminAuth, authTrustedProxies: options.authTrustedProxies };
+    const registry = process.env.MODEL_SYNC_NODES_FILE;
+    const readNodes = async () => {
+        if (!registry) throw Error("Missing node registry");
+        return JSON.parse(await readRegistry(registry, 'utf8'));
+    };
+    const reads: ManagementReads = { modelCatalog:options.modelCatalog ? new ModelCatalogService(modelCatalogStore, createModelNodeGrantValidator(readNodes), options.validateModelReleaseReferences ?? configuredModelReleaseReferences(process.env)) : undefined, access: accounts, applicationAccess: accounts.applicationAccess.bind(accounts), adminAuth, authTrustedProxies: options.authTrustedProxies };
+    if (options.modelCatalog && registry) {
+        reads.modelDelivery = new ModelDelivery(new PgModelDelivery(pool),
+            readNodes);
+    }
     if (options.inspection) {
         reads.inspection = new InspectionService(new PgSyncRepository(pool), new FileBenchmarkReportRepository(options.inspection.benchmarkReportPath));
     }
@@ -100,7 +121,7 @@ export function createManagementServer(options: ManagementServerOptions) {
         // Keep management available for inspecting committed choices and retrying the projection via GET.
         console.error('service-admin local direct authorization snapshot sync failed; read authorization to retry');
     });
-    const ready = Promise.all([control?.ready, readonlyAudit?.ready, readonlyViews?.ready, localAuthorizationReady]).then(() => undefined);
+    const ready = Promise.all([modelCatalogReady, control?.ready, readonlyAudit?.ready, readonlyViews?.ready, localAuthorizationReady]).then(() => undefined);
     const management = createManagementApp(bootstrap, cleaner, reads);
     let technical: ReturnType<typeof createXinyuzhouServer> | undefined;
     try {

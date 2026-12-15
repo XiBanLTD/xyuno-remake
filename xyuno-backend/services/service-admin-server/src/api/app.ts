@@ -1,3 +1,5 @@
+import type { ModelDelivery } from '../business/model-delivery.js';
+import type { ModelCatalogService } from '../business/model-catalog.js';
 import type { ServiceConnections } from '../business/service-connections.js';
 import { ConnectionError } from '../business/connection-profiles.js';
 import type { AdminAuthService } from '../business/admin-auth.js';
@@ -51,6 +53,8 @@ export interface CatalogReads {
     app(actor: Principal, sn: string, code: string): Promise<unknown>;
 }
 export interface ManagementReads {
+    modelDelivery?: ModelDelivery;
+    modelCatalog?: ModelCatalogService;
     serviceConnections?: ServiceConnections;
     adminAuth?: AdminAuthService;
     authTrustedProxies?: readonly string[];
@@ -106,6 +110,22 @@ export function createManagementApp(bootstrap: BootstrapService, cleaner: Public
             res.end(body);
         };
         try {
+            const prefix = '/internal/v1/model-distribution/';
+            if (req.url.startsWith(prefix)) {
+                const delivery = reads.modelDelivery;
+                if (!delivery) throw new ManagementFailure('not_found', '接口不存在。');
+                const node = await delivery.authenticate(req.headers.authorization);
+                const action = req.url.slice(prefix.length);
+                if (req.method === 'GET' && action === 'latest')
+                    return send(200, await delivery.latest(node), true);
+                if (req.method === 'GET' && action.startsWith('snapshot/'))
+                    return send(200, await delivery.snapshot(node, action.slice(9)), true);
+                if (req.method === 'POST' && action === 'failure')
+                    return send(200, await delivery.acknowledge(node, await readJsonBody(req, 2048), true), true);
+                if (req.method === 'POST' && action === 'ack')
+                    return send(200, await delivery.acknowledge(node, await readJsonBody(req, 2048)), true);
+                throw new ManagementFailure('not_found', '接口不存在。');
+            }
             const authPath = req.url.split(/[?#]/)[0]!;
             if (/^\/api\/admin-(auth|users)(?:\/|$)/.test(authPath)) {
                 if (!reads.adminAuth) throw new ManagementFailure('unavailable','管理登录服务尚未启用。');
@@ -138,6 +158,10 @@ export function createManagementApp(bootstrap: BootstrapService, cleaner: Public
             }
             const path = req.url.split(/[?#]/)[0];
             const query = legacyQuery(req.url);
+            if(path==='/api/model-catalog'||path?.startsWith('/api/model-catalog/')) {
+                if(!reads.modelCatalog) throw new ManagementFailure('unavailable','模型目录尚未启用。');
+                send(200,await reads.modelCatalog.handle(actor,req.method!,path.slice('/api/model-catalog'.length).split('/').filter(Boolean).map(decodeURIComponent),req.method==='GET'?undefined:await readJsonBody(req,65536)));return;
+            }
             if (path === '/api/service-connections' || path?.startsWith('/api/service-connections/')) {
                 if (actor.role !== 'superadmin' || !req.headers.authorization?.startsWith('Bearer ams-')) {
                     await reads.serviceConnections?.denied(actor.id,req.method);
@@ -324,7 +348,7 @@ export function createManagementApp(bootstrap: BootstrapService, cleaner: Public
                 send(error.status, { error: { message: error.message } }); return;
             }
             if (error instanceof ManagementFailure) {
-                send(statuses[error.kind], { error: { message: error.message } });
+                send(statuses[error.kind], { error: { ...(req.url.startsWith('/api/model-catalog') ? {code:error.code??error.kind}:{}), message: error.message } });
                 return;
             }
             if (error instanceof SyntaxError || error instanceof TypeError) {
