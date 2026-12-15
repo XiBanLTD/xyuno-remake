@@ -1,5 +1,9 @@
 # remake v1 技术文档
 
+> 当前工作入口：[Business Admin 流程与文档导航](BUSINESS_ADMIN_WORKFLOW_GUIDE.md)。本文保留 2026-12-01 源码/固定 Docker 装配基线；不等于当前预览进程或所有启动器的状态。固定 Docker worker 未传 reporting peer 的说明仍需与具体装配一起阅读，不能因 runtime 存在就认定已启用。
+
+> 2026-12-07 用户端范围澄清：暂停的是 `xyuno-client` React 方向，12 月 2 日已关闭其演示入口；`scripts/start-v1-client.sh` 另可启动 `xyuno-client/legacy` Vue 并代理至 Client。下文“用户端本地演示”是原基线描述，不能概括这两个入口，也不表示 legacy 全链路已验收。本次未重新执行运行验收。
+
 当前 v1 由 **Client 用户业务服务、Business 运营服务、Platform 管理与资源服务**组成，分别使用独立数据库。固定 Docker 提供两个管理页面和 Client API；终端用户页面仍为暂停对接的本地演示工程。
 
 整理日期：2026-12-01 · 源码基准：`403c37e`。本文描述当前源码与固定 Docker 配置，运行验收范围见 [Docker 记录](DOCKER_V0_V1_LOCAL_ACCEPTANCE_20261129.md)。

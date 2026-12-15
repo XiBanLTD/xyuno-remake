@@ -11,6 +11,8 @@
 
 ## Git 提交、推送与合并规则
 
+- 2026-12-14 起，remake 统一使用本地 `mark` 开发，不再按日期建立或切回旧开发分支。原版 xyuno 的 1212 对照点为 `fddef8b7ccbcc423822d7b795380c144cbaa9fc8`，只读核对。执行入口为 [v1 架构](docs/V1_ARCHITECTURE_1212.md) 和 [统一 TODO](docs/BUSINESS_ADMIN_V1_REVIEW_CHECKLIST.md)。
+
 - GitHub/GitLab 的已确认地址与历史差异见 `docs/REPOSITORY_REMOTES.md`；地址缺失时先查该记录和本地配置，再查历史，不重复索取用户已提供的信息。
 - 一个功能一个独立 commit；只纳入该功能相关改动，不混入其他功能或工作区中已有的无关修改。
 - 每完成一个 commit，立即将同一个 commit 分别 push 到 GitHub 和 GitLab 两个仓库的 `mark` 分支；两端均确认成功后才算完成该次推送，不积攒多个功能后再统一 push。

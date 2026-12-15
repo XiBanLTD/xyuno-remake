@@ -1,6 +1,10 @@
 # 两个管理平台的实施方向
 
-> 2026-12-01 业务端结构更新：当前运行页面位于 `xyuno-business-admin/src/live/`，按 `auth/`（管理认证）、`infra/`（请求与读取基础）、`shared/`（跨领域组合）、`domains/`（业务领域）和 `compat/v0/`（旧目标适配）组织。运营页拆为控制器、列、工具栏、结果区与详情弹窗，由 `shared/operations/page.tsx` 组合；业务动作和表单归各领域。旧 `src/features/`、`src/mock/` 保留为历史原型，显式演示入口仍为 `src/demo/`。具体路径与未解除的 client UI／样式依赖见[业务端代码入口](../xyuno-business-admin/README.md#代码入口)。本次结构整理不代表全部页面已独立、全量测试通过或新增浏览器验收。
+> 当前入口：[webapp2 承接流程与文档导航](BUSINESS_ADMIN_WORKFLOW_GUIDE.md)。本页保留两端职责和日期演进；仅替换管理后台、普通用户前台沿用旧版的范围及接入测试安排按导航进入对应文档，不以早期原型或后端接入后置阶段作为当前计划。
+
+> 2026-12-07 现状核对：两个管理端已有实际页面；业务端 package 已无 `dev:demo` / `build:demo`，当前连接真实服务，历史演示资料不作为运行入口。本次仅整理文档，未重新验收业务或部署。
+
+> 2026-12-01 业务端结构更新：当前运行页面位于 `xyuno-business-admin/src/live/`，按 `auth/`（管理认证）、`infra/`（请求与读取基础）、`shared/`（跨领域组合）、`domains/`（业务领域）和 `compat/v0/`（旧目标适配）组织。运营页拆为控制器、列、工具栏、结果区与详情弹窗，由 `shared/operations/page.tsx` 组合；业务动作和表单归各领域。旧 `src/features/`、`src/mock/` 与 `src/demo/` 保留历史资料；演示运行入口已在 12 月 2 日移除，不能据目录存在使用旧演示命令。具体路径与未解除的 client UI／样式依赖见[业务端代码入口](../xyuno-business-admin/README.md#代码入口)。本次结构整理不代表全部页面已独立、全量测试通过或新增浏览器验收。
 
 > 2026-11-27 客服会话增量：Business Admin 的 v0／v1 已共用会话界面，补普通文字回复及 5 秒轮询，关联审核工单保留独立入口。定向测试、两版真实管理 HTTP／业务事务与当前浏览器核心闭环通过；实际测试、适配和剩余边界见[客服会话验收记录](ADMIN_SUPPORT_CONVERSATION_ACCEPTANCE_20261127.md)。未部署，不代表全部 v0 业务已迁移。
 
@@ -15,7 +19,7 @@
 > 2026-11-16 后续范围更新：用户已授权将 Python 管理后端重写为 Bun + Express + TS + Drizzle。当前只读接口批次已在 `xyuno-backend/services/service-admin-server` 实施，未达到全量替换条件；下文旧 Python API 仍是兼容基准。C++ 与独立资源适配器不改，前端页面未在本批实施。
 
 
-2026-11-16 初版完成目录整理、旧平台功能对照和方案。随后按用户要求先实现 business-admin 的 18 个页面入口与本地假数据交互原型，使用 React / TS / Vite / shadcn/ui；真实 API、认证与权限仍待接入，未部署。service-admin 仍为规划阶段。具体进展与原型边界见 `xyuno-business-admin/README.md`，不将原型等同于生产管理平台迁移完成。
+以下为 2026-11-16 历史阶段描述，不是当前状态：初版完成目录整理、旧平台功能对照和方案。随后按用户要求先实现 business-admin 的 18 个页面入口与本地假数据交互原型，使用 React / TS / Vite / shadcn/ui；真实 API、认证与权限仍待接入，未部署。service-admin 仍为规划阶段。具体进展与原型边界见 `xyuno-business-admin/README.md`，不将原型等同于生产管理平台迁移完成。
 
 ## 工程与职责
 
