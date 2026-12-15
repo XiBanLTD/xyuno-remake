@@ -1,3 +1,5 @@
+import { toast } from "sonner";
+import { ExchangeCodeResult } from "../../shared/operations/record-detail";
 import { RequestNotification } from "../../shared/lists/request-notification";
 import { useListRead } from '../../infra/list-read';
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
@@ -8,6 +10,7 @@ import { DataTable, DeferredLoading, FilterField, ListPage, SelectControl, type 
 import { ListToolbar } from "../../shared/lists/list-toolbar";
 import { ListPagination } from "../../shared/lists/list-pagination";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { RightDrawer } from "@/components/shared/right-drawer";
 import { useTableColumns } from "@/lib/table-columns";
@@ -19,6 +22,10 @@ import { useAdminTarget } from "../../infra/target";
 import { LegacyCreatorOrders, LegacyCreatorWorkflows, LegacyReportOrders, LegacyWorkOrders } from "./workflows";
 import { TicketConversation, type ConversationState } from "../../domains/support/ticket-conversation";
 import { useTicketEvents, TicketRealtimeStatus } from "../../domains/support/ticket-events";
+import { legacyConfigForm } from "./legacy-forms";
+import { dashboardForm } from "../../domains/content/dashboard-form";
+import { ActionDialog } from "../../shared/action-dialog";
+import type { FormSpec } from "../../shared/forms/model";
 import { LegacyWriteActions } from "./legacy-write-actions";
 import { legacyCanAccess, legacyDashboardViews, legacyDetailModules, legacyDisplayData, legacyHome, legacyListModules, legacyModules, legacyPage, legacyPushPage, legacyPushSourcePage, legacyResourcePath, legacySearchModules, legacyStatusLabels, legacyStatusModules, mapLegacyAccount } from "./legacy-product";
 
@@ -64,6 +71,9 @@ const statusOptions: Record<string, [string, string][]> = {
 function LegacyReadonlyPage({ module, title: pageTitle }: { module: string; title: string }) {
   const { token, profile } = useAdmin();
   const target = useAdminTarget();
+  const [spec, setSpec] = useState<FormSpec>();
+  const [generated, setGenerated] = useState<Row>();
+  const [pushSelected, setPushSelected] = useState<string[]>([]);
   const [query, setQuery] = useState<Record<string, string>>({});
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [cursors, setCursors] = useState([""]);
@@ -116,16 +126,34 @@ function LegacyReadonlyPage({ module, title: pageTitle }: { module: string; titl
     }
     if (key === "name") return title(row) || "未提供";
     if (key === "status" && typeof row.enabled === "boolean") return row.enabled ? "已启用" : "已停用";
+    if (key === "status" && module === "registration-invites") return row.state === "deleted" ? "已删除" : row.used_by ? "已使用" : row.state === "paused" ? "已暂停" : "未使用";
     if (key === "status") { const status = str(row.status || row.state || row.review_status); return statusOptions[module]?.find(([value]) => value === status)?.[1] || legacyStatusLabels[status] || status || "未提供"; }
     return str(row[key]) || "未提供";
   }
   const fields = module === "accounts" ? [["name", "账号昵称"], ["id", "账号 ID"], ["status", "状态"], ["xiaohongshu_id", "小红书号"], ["online", "累计在线分钟"], ["last_active_at", "最近活跃"]]
     : module === "registration-invites" ? [["code", "邀请码"], ["status", "状态"], ["used_by", "使用人"], ["used_at", "使用时间"]]
     : [["name", "名称／主题"], ["id", "记录 ID"], ["status", "状态"], ["account_name", "账号昵称"], ["created_at", "创建时间"]];
+  const configModule = module === "system-models" ? "prices" : module;
+  function configure(action: string, row: Row = {}) {
+    const form = legacyConfigForm(configModule, action, row);
+    if (configModule === "prices" && Array.isArray(data?.items)) {
+      const body = form.body;
+      form.body = values => { const payload = body(values); return { ...payload, revision: object((data.items as Row[]).find(price => price.model === payload.model)).revision || 0 }; };
+    }
+    setSpec({ ...form, statusPath: listPath });
+  }
+  async function copyCodes(code: string) {
+    try { await navigator.clipboard.writeText(code); toast.success("已复制"); } catch { toast.error("复制失败，请选中代码手动复制。"); }
+  }
   const columns: DataColumn<Row>[] = fields.map(([key, header]) => ({ id: key, header, cell: row => cell(row, key) }));
   if (module === "tickets") columns[0] = { id: "name", header: "主题", cell: row => <Button variant="link" className="h-auto p-0" onClick={() => open(row)}>{title(row) || "查看对话"}</Button> };
   columns.push({ id: "detail", header: "详情", cell: row => <Button variant="ghost" size="sm" onClick={() => open(row)}>{module === "tickets" ? "查看对话" : "查看"}</Button> });
   if (module === "tickets") columns.splice(3, 0, { id: "is_read", header: "阅读状态", cell: row => row.is_read ? "已读" : "未读" });
+  if (module === "registration-invites") columns.push({ id: "actions", header: "操作", cell: row => <div className="flex gap-2">
+    <Button size="sm" variant="outline" onClick={() => void copyCodes(str(row.code))}>复制邀请码</Button>
+    {row.state !== "deleted" && !row.used_by && <Button size="sm" variant="outline" onClick={() => configure(row.state === "paused" ? "恢复邀请码" : "暂停邀请码", row)}>{row.state === "paused" ? "恢复" : "暂停"}</Button>}
+    {row.state !== "deleted" && <Button size="sm" variant="outline" onClick={() => configure("删除邀请码", row)}>删除</Button>}
+  </div> });
   const prefs = useTableColumns("business", `legacy:${target.id}:${module}`, columns);
   const filters = !unsupported && <form className="flex flex-wrap items-end gap-3" onSubmit={apply}>
     {legacySearchModules.has(module) && <FilterField label="搜索"><Input id="legacy-q" value={draft.q || ""} onChange={event => setDraft({ ...draft, q: event.target.value })} placeholder="名称或 ID" /></FilterField>}
@@ -142,15 +170,25 @@ function LegacyReadonlyPage({ module, title: pageTitle }: { module: string; titl
   </form>;
   return <>
     <ListPage label={pageTitle}
-      filters={!unsupported && <ListToolbar embedded refresh={() => setRefresh(value => value + 1)} loading={busy || awaitingQuery}>{filters}</ListToolbar>}
+      filters={<ListToolbar embedded actions={<>
+        {module === "registration-invites" && <Button onClick={() => configure("生成邀请码")}>生成邀请码</Button>}
+        {module === "cdk" && <Button onClick={() => configure("生成兑换码")}>生成兑换码</Button>}
+        {module === "system-models" && <Button onClick={() => configure("设置计价")}>设置计价</Button>}
+        {module === "invite-policy" && data && <Button disabled={busy || !!error} onClick={() => configure("编辑邀请规则", { ...data, tenant_id: query.tenant_id || data.tenant_id })}>编辑邀请规则</Button>}
+      </>} refresh={() => setRefresh(value => value + 1)} loading={busy || awaitingQuery}>{filters}</ListToolbar>}
       pagination={listed && <ListPagination page={page + 1} pageSize={pageSize} total={listed.total} count={listed.items.length}
         loading={busy} hasPrevious={page > 0} hasNext={!!listed.nextCursor} lastVisitedPage={cursors.length}
         onPageChange={target => { setPage(target - 1); }}
         onPageSizeChange={size => { setPageSize(size); setPage(0); setCursors([""]); }}
         onPrevious={() => { setPage(value => value - 1); }}
         onNext={() => { setCursors(previous => [...previous.slice(0, page + 1), listed.nextCursor]); setPage(value => value + 1); }} />}>
-      <p role="note" className="rounded-md border bg-muted/30 p-3 text-sm">{!["accounts", "reviews", "tickets"].includes(module) && "旧环境只读接入。"}{module === "withdrawals" && "沙箱记录，不代表真实付款。"}金额与统计沿用旧服务口径。</p>
-      {unsupported && <p className="text-sm text-muted-foreground">旧版兑换码仅提供生成和下载，没有只读历史接口。本批不支持生成操作。</p>}
+      {module === "cdk" && <ExchangeCodeResult result={generated} onDismiss={() => setGenerated(undefined)} onCopyError={() => toast.error("复制失败，请手动复制。")} />}
+      {generated && module === "registration-invites" && <section className="grid gap-2 rounded-lg border p-3" aria-label="生成结果"><h3 className="font-medium">生成结果</h3><pre className="whitespace-pre-wrap break-all text-sm">{str(generated.code) || (Array.isArray(generated.items) ? generated.items.map(item => str(object(item).code)).join("\n") : "已保存")}</pre><Button variant="outline" onClick={() => void copyCodes(Array.isArray(generated.items) ? generated.items.map(item => str(object(item).code)).join("\n") : str(generated.code))}>复制生成结果</Button><Button variant="outline" onClick={() => {
+        const codes = str(generated.code) || (Array.isArray(generated.items) ? generated.items.map(item => str(object(item).code)).join("\n") : "");
+        const url = URL.createObjectURL(new Blob([codes], { type: "text/plain;charset=utf-8" })); const link = document.createElement("a"); link.href = url; link.download = "邀请码.txt"; link.click(); URL.revokeObjectURL(url);
+      }}>下载</Button></section>}
+      {module === "system-models" && data && Array.isArray(data.items) && <div className="flex flex-wrap gap-2">{data.items.map(item => { const row = object(item); return <Button key={str(row.model)} variant="outline" onClick={() => configure("编辑计价", row)}>{str(row.model)} · 编辑</Button>; })}</div>}
+      {pushView && data?.can_write === true && Array.isArray(data.works) && <div className="grid gap-2"><div className="flex flex-wrap items-center gap-2"><Button variant="outline" size="sm" onClick={() => setPushSelected(data.works instanceof Array ? data.works.map(item => str(object(item).id)) : [])}>选择本页</Button>{["加精", "撤销加精"].map(action => <Button key={action} size="sm" disabled={!pushSelected.length} onClick={() => setSpec({ ...dashboardForm("dashboard", action, {}, pushSelected), statusPath: listPath })}>{action}选中作品（{pushSelected.length}）</Button>)}</div>{data.works.map(item => { const row = object(item); return <div key={str(row.id)} className="flex flex-wrap items-center gap-2"><Checkbox aria-label={`选择作品 ${str(row.name) || str(row.id)}`} checked={pushSelected.includes(str(row.id))} onCheckedChange={checked => setPushSelected(old => checked ? [...old, str(row.id)] : old.filter(id => id !== str(row.id)))} /><span>{str(row.name) || str(row.id)}</span>{["加精", "撤销加精"].map(action => <Button key={action} size="sm" variant="outline" onClick={() => setSpec({ ...dashboardForm("dashboard", action, {}, [str(row.id)]), statusPath: listPath })}>{action}</Button>)}</div>; })}</div>}
       {module === "tickets" && <TicketRealtimeStatus status={realtime} />}
       {module === "tickets" && <p className="text-sm text-muted-foreground">打开会话即标记已读；回复后可继续接收用户消息。</p>}
       {awaitingQuery && <p className="text-sm text-muted-foreground">输入旧环境账号 ID 后查询；不会读取新环境账号目录。</p>}
@@ -165,10 +203,11 @@ function LegacyReadonlyPage({ module, title: pageTitle }: { module: string; titl
       {module === "dashboard" && data && query.view === "push" && <ListPagination page={Number(data.push_page || 1)}
         pageSize={Number(data.push_page_size || 10)} total={typeof data.push_total === "number" ? data.push_total : undefined}
         loading={busy} hasPrevious={Number(data.push_page || 1) > 1} hasNext={data.push_has_more === true}
-        summary="每页固定 10 条" onPageChange={page => { setQuery({ ...query, push_page: String(page) }); }}
-        onPrevious={() => { setQuery({ ...query, push_page: String(Number(data.push_page) - 1) }); }}
-        onNext={() => { setQuery({ ...query, push_page: String(Number(data.push_page) + 1) }); }} />}
+        summary="每页固定 10 条" onPageChange={page => { setPushSelected([]); setQuery({ ...query, push_page: String(page) }); }}
+        onPrevious={() => { setPushSelected([]); setQuery({ ...query, push_page: String(Number(data.push_page) - 1) }); }}
+        onNext={() => { setPushSelected([]); setQuery({ ...query, push_page: String(Number(data.push_page) + 1) }); }} />}
     </ListPage>
+    {spec && <ActionDialog spec={spec} onClose={() => setSpec(undefined)} onSaved={result => { if (module === "cdk" || module === "registration-invites" && Array.isArray(result.items)) setGenerated(result); setSpec(undefined); setPushSelected([]); setRefresh(value => value + 1); }} />}
     {selected && <RightDrawer title={module === "tickets" ? "客服会话" : `${pageTitle}详情`} dirty={conversationState.dirty} busy={conversationState.busy} description="旧环境记录" onClose={() => { setSelected(undefined); setDetail(undefined); setBefore(""); setConversationState({ dirty: false, busy: false }); if (module === "tickets") setRefresh(value => value + 1); }}>
       {detailBusy && <DeferredLoading><p role="status">正在读取详情…</p></DeferredLoading>}
       {detailError && <p role="alert" className="text-sm text-destructive">{detailError}</p>}

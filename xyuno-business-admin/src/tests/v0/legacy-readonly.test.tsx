@@ -12,7 +12,7 @@ vi.mock("@/live/domains/support/ticket-conversation", () => ({ TicketConversatio
 vi.mock("@/live/infra/query", () => ({ useQuery: () => [{}, vi.fn()] }));
 vi.mock("@/live/domains/workflows/orders", () => ({ WorkOrdersPage: ({ fixedSource }: { fixedSource: string }) => <p>共享工单 {fixedSource}</p> }));
 vi.mock("@/live/domains/workflows/editor", () => ({ WorkflowPage: () => <p>共享流程</p> }));
-vi.mock("@/live/shared/display", () => ({ title: (row: Record<string, unknown>) => row.name || row.id }));
+vi.mock("@/live/shared/display", async original => ({ ...await original<typeof import("@/live/shared/display")>(), title: (row: Record<string, unknown>) => row.name || row.id }));
 vi.mock("@/live/shared/data-view", () => ({ DataView: ({ data }: { data: unknown }) => <pre>{JSON.stringify(data)}</pre> }));
 vi.mock("@/lib/table-columns", () => ({ useTableColumns: (_app: string, _id: string, columns: unknown[]) => ({ visibleColumns: columns, sizing: {}, editor: null }) }));
 vi.mock("@/components/shared/right-drawer", () => ({ RightDrawer: ({ children, onClose }: { children: React.ReactNode; onClose: () => void }) => <aside>{children}<button onClick={onClose}>关闭详情</button></aside> }));
@@ -104,3 +104,27 @@ test("v0 push logical pages 1/2 and 3/4 read the correct fixed source page", asy
     if (page < 4) await act(async () => button('下一页').click());
   }
 });
+
+
+test("old prices items expose editable persisted revision rather than a revision-zero rewrite", async () => {
+  state.path = "/system-models";
+  state.request.mockImplementation(async (_token: string, _path: string, method?: string) => method ? { model: "old-model", revision: 8 } : { items: [{ model: "old-model", mode: "per_success", enabled: true, unit_price: 1250000, max_charge: 100000000, revision: 7 }] });
+  await mount();
+  await act(async () => button("old-model · 编辑").click());
+  const dialog = document.querySelector('[role="dialog"]')!;
+  expect(dialog.textContent).toContain("单次价格");
+  await act(async () => dialog.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  expect(state.request.mock.calls.some(call => call[1] === "product/prices" && call[2] === "POST" && call[3].revision === 7 && call[3].unit_price === 1250000)).toBe(true);
+});
+
+test("old invitation generation only submits count and retains generated codes", async () => {
+  state.path = "/registration-invites";
+  state.request.mockImplementation(async (_token: string, _path: string, method?: string) => method ? { items: [{ id: 4, code: "GENERATED-CODE", revision: 1, state: "active" }] } : { items: [], next_cursor: "" });
+  await mount();
+  await act(async () => button("生成邀请码").click());
+  await act(async () => document.querySelector('[role="dialog"] form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  expect(state.request.mock.calls.some(call => call[2] === "POST" && JSON.stringify(call[3]) === '{"count":10}')).toBe(true);
+  expect(host.textContent).toContain("GENERATED-CODE");
+  expect(button("复制生成结果")).toBeTruthy();
+});
+

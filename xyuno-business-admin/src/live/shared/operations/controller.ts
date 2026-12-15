@@ -268,7 +268,7 @@ export function useOperationsController(module: string) {
   const operationName = operationListName(module);
   const primaryLinkClass = "h-8 justify-start px-0 text-start";
   const filteredAccounts = Boolean(query.sources || query.q || status || query.beta || query.missing || query.cursor || (numbered && accountPage>1));
-  const hasPageActions = !legacy && (!!workflowSources[module] || ["catalog", "activities", "prices", "cdk"].includes(module));
+  const hasPageActions = legacy ? ["catalog", "activities"].includes(module) : (!!workflowSources[module] || ["catalog", "activities", "prices", "cdk"].includes(module));
   return { module, query, setQuery, token, profile, legacy, rowActions, refresh, realtime, conversationState, setConversationState, ticketCommand, ensureTicket, detail, setDetail, editAccount, setEditAccount, notice, setNotice, selected, setSelected, spec, setSpec, draft, setDraft, isInviteList, DetailContainer, status, hasStatusFilter, statusField, selectedStatuses, selectedVisibilities, changeFilter, sortableFields, facetOptions, tableSort, numbered, accountPage, goToAccountPage, paging, data, setData, items, setItems, busy, setBusy, error, setError, epoch, stats, move, open, closeDetail, act, saved, exportAccounts, moreDetail, moreBilling, refreshPage, invitePolicies, policyIds, inviteFiltered, inviteCreationDisabled, isList, operationName, primaryLinkClass, filteredAccounts, hasPageActions, actions, statusOptions };
 }
 export type OperationsState = ReturnType<typeof useOperationsController>;

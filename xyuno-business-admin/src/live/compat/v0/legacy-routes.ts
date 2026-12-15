@@ -35,7 +35,8 @@ export function isLegacyAllowedRequest(method: string, path: string): boolean {
   if (isLegacyWorkflowRequest(method, path)) return true;
   if (method === "GET") return isLegacyReadPath(path);
   if (/[?#%\\\x00-\x20\x7f]/.test(path) || path.includes("..")) return false;
-  if (method === "POST" && path === "product/accounts/batch-suspend") return true;
+  if (method === "POST" && ["product/accounts/batch-suspend", "product/catalog", "product/activities", "product/registration-invites", "product/cdk", "product/prices", "product/invite-policy", "product/dashboard/push-weights"].includes(path)) return true;
+  if (["PATCH", "DELETE"].includes(method) && /^product\/registration-invites\/[A-Za-z0-9_-]+$/.test(path)) return true;
   if (method === "PATCH" && /^product\/(catalog|activities)\/[A-Za-z0-9_-]+$/.test(path)) return true;
   if (method === "POST" && (/^product\/(participations|withdrawals)\/[A-Za-z0-9_-]+\/decision$/.test(path)
     || /^product\/publications\/[A-Za-z0-9_-]+\/takedown$/.test(path)
