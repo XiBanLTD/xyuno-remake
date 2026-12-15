@@ -9,9 +9,18 @@ python3 tools/business-v0-local/launch.py
 node tools/business-v0-local/work-orders.mjs
 ```
 
-第一步只从旧仓 Git 对象导出完整提交到 `.runtime/business-v0-local/baseline/<SHA>`；不建立嵌套 Git，不读取旧 runtime，不复制 node_modules 或凭据。导出记录 commit/tree、archive SHA256 和文件数；工单启动使用另一个由补丁及 SQL 摘要派生的 `-workflow-<digest>` 独立制品，保留此前制品和数据库证据；再把 remake 的 `xyuno-backend/legacy-v0/6b2807d-workflows.patch` 应用到该隔离制品，记录补丁及 SQL SHA256。补丁变化时创建不同摘要路径，不改写或删除已打补丁制品，不对旧仓打补丁。复用制品时逐文件校验 SHA256 与执行权限；SQL checksum 变化不能覆盖同一制品的记录。SQL 在固定旧 schema 初始化完成后执行：先 `Database.migrate()`、旧 product/billing/auth 等自身迁移，再执行 `xyuno-backend/legacy-v0/workflows.sql`，然后启动对外 HTTP。契约测试同样先旧 `ProductService.migrate()` 再执行该 SQL；历史 DROP 列后重迁移也执行同一幂等增量。不把补丁 SQL 嵌入旧基线 schema 或对已运行的旧历史库自动补写。
+第一步只从旧仓 Git 对象导出完整提交到 `.runtime/business-v0-local/baseline/<SHA>`；不建立嵌套 Git，不读取旧 runtime，不复制 node_modules 或凭据。导出记录 commit/tree、archive SHA256 和文件数；工单启动使用另一个由补丁及 SQL 摘要派生的 `-workflow-<digest>` 独立制品，保留此前制品和数据库证据；再把 remake 的 `xyuno-backend/legacy-v0/6b2807d-workflows.patch` 应用到该隔离制品，记录补丁及 SQL SHA256。补丁变化时创建不同摘要路径，不改写或删除已打补丁制品，不对旧仓打补丁。复用制品时逐文件校验 SHA256 与执行权限；SQL checksum 变化不能覆盖同一制品的记录。SQL 在固定旧 schema 初始化完成后执行：先 `Database.migrate()`、旧 product/billing/auth 等自身迁移，再执行 `xyuno-backend/legacy-v0/workflows.sql`，然后启动对外 HTTP。契约测试同样先旧 `ProductService.migrate()` 再执行该 SQL；历史 DROP 列后重迁移也执行同一幂等增量。注册邀请测试另执行真实 `EmailAuth.migrate()`。不把补丁 SQL 嵌入旧基线 schema 或对已运行的旧历史库自动补写。
 
 新基线使用 `baseline-metadata.json` 与 `baseline-work-orders.json` 创建独立随机业务库和工单库；旧 `metadata.json`/`work-orders.json` 及其数据库保留，不将旧 HEAD 数据直接迁移或覆盖。随机本地管理凭据仍由本 harness 创建，不能放入生产凭据。
+
+注册邀请配置已启用固定旧 `EmailAuth`，其自身 `migrate()` 初始化同一隔离业务 schema 的 `registration_invites` / actions 等表；创建、分页、revision、幂等与删除均保留旧事务实现。合成注册应用为 `pa_local_v0_registration`，使用真实本地 root 管理身份；不虚构 dealer 的应用所有权。`email-auth.mjs` 的邮件和平台分配 adapter 明确拒绝外部操作，不伪造投递成功或签发用户身份；注册邀请管理本身不调用二者。用户注册、实际邮件投递与平台身份分配不属于当前通过范围。
+
+```sh
+node tools/business-v0-local/verify-email-config.mjs
+node tools/business-v0-local/verify-registration-invites.mjs
+```
+
+第一条验证纯配置与外发拒绝；第二条在已确认本地 PG 的随机 schema 调用固定旧 `EmailAuth.adminHandle`，验证创建、原请求重放、冲突、状态/revision、删除墓碑及应用权限，最后清理仅本测试 schema。2026-12-07第一条通过；第二条实际执行在 PG startup 返回 `EPERM`，未执行邀请码事务，不计通过；2026-12-09后续执行结果见本节末尾。
 
 固定旧依赖另装在 `.runtime/business-v0-local/dependencies/<package+lock digest>`，保留旧源码和所有应用锁文件；`legacy-dependencies.mjs` 分别复制固定 contracts/API 的 package 与 lock，顺序执行 `npm ci --ignore-scripts --no-audit --no-fund --fetch-retries=0 --fetch-timeout=10000`。源码 resolver 根据导入者映射各自固定锁安装，不再把旧 contracts 的新依赖交给当前 remake API 依赖凑合解析。固定 contracts 要求 `saxes 6.0.0`、`re2js 2.10.0`、`@babel/parser 7.29.9`；缺安装 manifest 时明确报 `legacy_dependencies_unavailable`，不回落新 contracts。
 
@@ -23,6 +32,7 @@ node tools/business-v0-local/work-orders.mjs
 
 当前loopback监听及本地PG `SELECT 1` 均成功。默认npm cache写入返回 `EPERM`，使用工作区独立 `npm_config_cache` 后固定锁依赖安装成功：contracts 12包、API 115包；`.runtime/business-v0-local/dependencies/9057e84823d6fd7a/dependency-manifest.json` 已记录installed。上述2026-12-07失败保留为历史事实，不再代表当前依赖或PG连接状态。
 
+固定完整提交导出成功，本轮补丁制品为 `.runtime/business-v0-local/baseline/6b2807d962d1d7534dc5ed73b796aa715ab4e661-workflow-497af1c241631887`。`verify-email-config.mjs` 通过；`verify-registration-invites.mjs` 首次执行因PG Date与幂等回执ISO字符串的直接比较失败，现仅将测试比较改为HTTP JSON序列化表示，未修改业务API。重跑真实本地PG契约9组检查通过：创建、同键重放、异内容冲突、暂停、revision冲突、删除、墓碑、应用所有权及权威读回；随机测试schema已清理。此验证直接调用固定旧 `EmailAuth.adminHandle`，不包括实际HTTP、浏览器、邮件投递或平台身份分配。
 
 18084/19190仍为旧源码及旧metadata进程，不能计为上述固定制品验收。经lsof的cwd、日志及pid文件确认本套Node PID 68649、Python PID 68661；`kill -TERM 68649` 返回 `operation not permitted`，未停止服务，未完成固定新基线真实HTTP/浏览器验收。第1项仍未完成，不推进第2—13项；未提交、推送或部署。完整本轮记录见[逐项核对报告第1.2节](../../docs/BUSINESS_ADMIN_V0_V1_CODE_CHECKLIST_20261209.md#12-本轮验证记录与未完成项)。
 

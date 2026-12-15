@@ -1,4 +1,5 @@
 import { legacyDependencyParent } from './legacy-dependencies.mjs';
+import { localEmailAuthConfig } from './email-auth.mjs';
 import { isLegacyReadPath } from '../../xyuno-business-admin/src/live/compat/v0/legacy-routes.ts';
 import { prepareWorkflowBaseline } from './prepare-baseline.mjs';
 // Local integration harness: executes the fixed exported legacy commit.
@@ -52,6 +53,7 @@ else {
   writeFileSync(metadataFile, JSON.stringify(metadata, null, 2) + '\n', { mode: 0o600 });
 }
 metadata.legacySource = `${legacy}/services/xinyuzhou-api/server.mjs`;
+metadata.registration = { appId: 'pa_local_v0_registration', schema: 'webapp2', implementation: 'fixed legacy EmailAuth', mailDelivery: 'disabled', externalProvisioning: 'disabled' };
 metadata.baselineCommit = '6b2807d962d1d7534dc5ed73b796aa715ab4e661';
 if (metadata.api !== 'http://127.0.0.1:18084' || metadata.auth !== 'http://127.0.0.1:19190') throw new Error('Expected fixed loopback-only v0 targets');
 if (!/^xyuno_v0_readonly_[0-9a-f]{12}$/.test(metadata.database)) throw new Error('Invalid isolated database identity');
@@ -106,7 +108,7 @@ globalThis.fetch = (input, options) => {
 };
 const { createXinyuzhouServer } = await import(`${legacy}/services/xinyuzhou-api/server.mjs`);
 const assets = localAssetStorage({directory:`${runtime}/private-assets`, origin:metadata.api, secret:readFileSync(credentialFile,'utf8').trim()});
-const server = createXinyuzhouServer({ schema: 'webapp2', assetStorage: assets, config: { postgres: postgres.href, upstream: 'http://127.0.0.1:19998', management: metadata.auth, credentialFile, legacyMode: 'none', emailAuth: null } });
+const server = createXinyuzhouServer({ schema: 'webapp2', assetStorage: assets, config: { postgres: postgres.href, upstream: 'http://127.0.0.1:19998', management: metadata.auth, credentialFile, legacyMode: 'none', emailAuth: localEmailAuthConfig({ origin: metadata.api, management: metadata.auth }) } });
 // Initialize the fixed schema before applying the separately versioned compatibility SQL.
 await server.business.ready;
 const migration = new pg.Client({ connectionString: postgres.href });
@@ -151,7 +153,8 @@ server.on('request', async (req, res) => {
   // Browser entry proxies block direct review decisions; keep this route for authoritative execution.
   const reviewWrite = req.method === 'POST' && /^\/admin\/v1\/product\/reviews\/[A-Za-z0-9_-]+\/decision$/.test(path);
   const supportWrite = req.method === 'POST' && /^\/admin\/v1\/product\/tickets\/[A-Za-z0-9_-]+\/messages$/.test(path);
-  const baselineOperationWrite = !url.search && ((req.method === 'POST' && /^\/admin\/v1\/product\/(?:catalog|activities|cdk|prices|invite-policy|dashboard\/push-weights)$/.test(path)));
+  const baselineOperationWrite = !url.search && ((req.method === 'POST' && /^\/admin\/v1\/product\/(?:catalog|activities|registration-invites|cdk|prices|invite-policy|dashboard\/push-weights)$/.test(path))
+    || (['PATCH', 'DELETE'].includes(req.method) && /^\/admin\/v1\/product\/registration-invites\/[A-Za-z0-9_-]+$/.test(path)));
   const operationWrite = (req.method === 'PATCH' && /^\/admin\/v1\/product\/(catalog|activities)\/[A-Za-z0-9_-]+$/.test(path))
     || (req.method === 'POST' && (/^\/admin\/v1\/product\/(participations|withdrawals)\/[A-Za-z0-9_-]+\/decision$/.test(path)
       || /^\/admin\/v1\/product\/publications\/[A-Za-z0-9_-]+\/takedown$/.test(path)
