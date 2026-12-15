@@ -18,7 +18,7 @@ const pause = (ms: number, signal?: AbortSignal) => new Promise<void>((resolve, 
 // The private execution route still validates the end user's SK and APP grant.
 // It receives the complete context; no gateway-managed conversation is created.
 export class LingxinInference {
-    constructor(readonly gateway: GatewayPort, readonly media: MediaPort, readonly timeout = 180000) { }
+    constructor(readonly gateway: GatewayPort, readonly media: MediaPort, readonly timeout = 180000, readonly beforeSubmission?: (account: InferenceAccount, request: InferenceRequest, configuration: string | undefined, signal?: AbortSignal) => Promise<string>) { }
     json(path: string, account: InferenceAccount, options?: GatewayOptions) { return this.gateway.json(path, account, options); }
     async budget(account: InferenceAccount, configuration: string, signal: AbortSignal) {
         const data = await this.json('/gateway/v1/configurations', account, {
@@ -74,7 +74,8 @@ export class LingxinInference {
         }
     }
     async execute(account: InferenceAccount, request: InferenceRequest, { requestId, signal, configuration, onEvent, onUsage, billingPurpose = 'user', parentRequestId }: InferenceOptions = {}) {
-        if (request.audio?.input || request.audio?.output)
+        if (request.audio?.input || request.audio?.output) {
+            if (this.beforeSubmission) configuration = await this.beforeSubmission(account, request, configuration, signal);
             return this.media.generate(account, request, {
                 requestId,
                 signal,
@@ -84,6 +85,7 @@ export class LingxinInference {
                 billingPurpose,
                 parentRequestId,
             });
+        }
         const bounded = AbortSignal.any([
             signal || new AbortController().signal,
             AbortSignal.timeout(this.timeout),
@@ -111,6 +113,7 @@ export class LingxinInference {
                         throw new BusinessError(status.error?.code === 'content_rejected' ? 'unprocessable' : 'upstream', status.error?.code || 'inference_failed', status.error?.code === 'content_rejected' ? '内容未通过模型服务审核，原对话已保留。' : '上游任务未成功完成。');
                 }
                 else {
+                    if (this.beforeSubmission) configuration = await this.beforeSubmission(account, request, configuration, bounded);
                     const result = await this.json('/internal/v1/inference', account, {
                         method: 'POST',
                         body: { ...request, stream: false },

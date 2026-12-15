@@ -21,6 +21,7 @@ import { automaticSummaryContext, shouldSummarizeAfterTurn } from '../business/c
 import { innerOsRequest, innerOsDecision } from '../business/context/inner-os.js';
 type Connection = Database | PoolClient;
 interface LegacyOptions {
+    modelTarget?: JobsOptions['modelTarget'];
     executionEnabled?: boolean;
     db: Database;
     assets?: {
@@ -150,10 +151,11 @@ function compose(options: LegacyOptions, signals: DurableSignals): JobsOptions {
             return await jobAsync(() => mutation(options.db, account, key, request, (connection: PoolClient) => run(bind(options, connection)))) as T;
         },
     };
-    return { provenance:contentProvenanceConfig(), unit, algorithms, signals, executionEnabled: options.executionEnabled, pollMs: options.pollMs, idleMs: options.idleMs, maxRunning: options.maxRunning,
+    return { modelTarget: options.modelTarget, provenance:contentProvenanceConfig(), unit, algorithms, signals, executionEnabled: options.executionEnabled, pollMs: options.pollMs, idleMs: options.idleMs, maxRunning: options.maxRunning,
         credential: { seal: value => options.credential!.seal(value), open: value => options.credential!.open(value) },
         identity: { authenticateCredential: credential => jobAsync(() => options.identity!.authenticate({ headers: { authorization: `Bearer ${credential}` } })) },
         inference: {
+            review: options.inference?.review ? (...args) => jobAsync(() => options.inference!.review!(...args)) : undefined,
             budget: (account, configuration, signal, model) => jobAsync(() => withLegacySignal(signal, mapped => options.inference!.budget(account, configuration, mapped, model))), cancel: (...args) => jobAsync(() => options.inference!.cancel(...args)),
             generate: (account, request, settings) => jobAsync(() => withLegacySignal(settings.signal, mapped => options.inference!.generate(account, request, { ...settings, signal: mapped,
                 onEvent: settings.onEvent ? async (event) => {

@@ -17,7 +17,7 @@ interface Options {
 export class HttpProviderInference extends ProviderBusiness {
     readonly db: Database;
     readonly leases: ProviderLeases;
-    constructor({ db, registry, gateway, credential, timeout = 180000 }: Options) { super({ repository: providerExecutionsRepository(db) }, { resolve: (...args) => domainAsync(() => registry.resolve(...args)) }, { json: (...args) => domainAsync(() => gateway.json(...args)) }, credential, new HttpProviderTransport(), new LeaseBusiness(providerLeasesUnit(db), timeout), timeout); this.db = db; this.leases = new ProviderLeases(db, timeout); }
+    constructor({ db, registry, gateway, credential, timeout = 180000 }: Options) { super({ repository: providerExecutionsRepository(db) }, { resolve: (...args) => domainAsync(() => registry.resolve(...args)), assertAdmission: (...args) => domainAsync(async () => { await registry.assertAdmission?.(...args); }) }, { json: (...args) => domainAsync(() => gateway.json(...args)) }, credential, new HttpProviderTransport(), new LeaseBusiness(providerLeasesUnit(db), timeout), timeout); this.db = db; this.leases = new ProviderLeases(db, timeout); }
     override policy(...args: Parameters<ProviderBusiness['policy']>) { return inferenceAsync(() => super.policy(...args)); }
     override budget(...args: Parameters<ProviderBusiness['budget']>) { return inferenceAsync(() => super.budget(...args)); }
     override generate(...args: Parameters<ProviderBusiness['generate']>) { return inferenceAsync(() => super.generate(...args)); }

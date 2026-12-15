@@ -1,3 +1,5 @@
+import {gatewayModelRoute} from './model-admission.js';
+import type { ModelAdmission } from './model-admission.js';
 import type { ModelsUnit } from '../ports/inference-repositories.js';
 import type { ProviderRow, ModelRoute, InferenceCredential, InferenceAccount } from '../ports/inference.js';
 import { randomUUID } from 'node:crypto';
@@ -10,12 +12,13 @@ const providerView = ({ credential, ...row }: ProviderRow | ModelRoute) => ({
         ? {}
         : { concurrency_used: Number(row.concurrency_used) }),
 });
+const publicRoute = <T extends object>(row: T) => { const {provider_revision, base_url, ...view} = row as T & {provider_revision?: number; base_url?: string}; return view as T; };
 const identifiers = (value: unknown, name: string) => {
     requireValue(Array.isArray(value) && value.length <= 1000, 'invalid_field', `${name} 必须是标识列表。`);
     return [...new Set(value.map((v) => text(v, name, 200, true)))];
 };
 export class ModelRegistry {
-    constructor(private readonly unit: ModelsUnit, private readonly credential: InferenceCredential) { }
+    constructor(private readonly unit: ModelsUnit, private readonly credential: InferenceCredential, private readonly admission?: ModelAdmission) { }
     authorize(principal: unknown) {
         const account = principal as {
             role?: unknown;
@@ -136,11 +139,30 @@ export class ModelRegistry {
         });
     }
     async available(account: InferenceAccount, configuration: string) {
-        return (await this.unit.repository.available([account.tenant_id, configuration])).rows;
+        const rows = (await this.unit.repository.available([account.tenant_id, configuration])).rows;
+        if (!this.admission) return rows.map(publicRoute);
+        const snapshot = await this.admission.current();
+        const admitted = rows.map(row => this.admission!.matches(snapshot, account, row, configuration));
+        return rows.filter((_, index) => admitted[index]).map(publicRoute);
     }
-    async resolve(account: InferenceAccount, model: unknown, configuration: string) {
+    async admittedAvailable(account: InferenceAccount, configuration: string) {
+        const rows = (await this.unit.repository.available([account.tenant_id, configuration])).rows;
+        const gateway = {...gatewayModelRoute,
+            created_at: new Date(0), context_tokens: 12000, output_tokens: 0};
+        const snapshot = this.admission ? await this.admission.current() : null;
+        return [gateway, ...rows].filter(row => !this.admission || this.admission.matches(snapshot, account, row, configuration)).map(row => ({
+            ...publicRoute(row), pricing_ref: snapshot?.models.find(model => model.id === row.id)?.pricing_ref, provider: row.id === gateway.id ? 'lingxin' : 'openai-compatible',
+            audio_input: row.id === gateway.id && (!this.admission || this.admission.matches(snapshot, account, row, configuration, ['text', 'audio_input'])),
+            audio_output: row.id === gateway.id && (!this.admission || this.admission.matches(snapshot, account, row, configuration, ['text', 'audio_output'])),
+        }));
+    }
+    async assertAdmission(account: InferenceAccount, route: ModelRoute, configuration: string) {
+        await this.admission?.assert(account, route, configuration);
+    }
+    async resolve(account: InferenceAccount, model: unknown, configuration: string, capabilities: string[] = ['text']) {
         const row = (await this.unit.repository.resolve([model, account.tenant_id, configuration])).rows[0];
         requireValue(!!row, 'model_not_available', '模型不存在或未授权给当前应用。', 'forbidden');
+        await this.admission?.assert(account, row, configuration, capabilities);
         return row;
     }
 }

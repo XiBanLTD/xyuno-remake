@@ -1,3 +1,5 @@
+import {activeSnapshot, type ModelTarget} from '../business/model-sync.js';
+import {readAuthorizedModelSnapshot} from '../data/model-sync.js';
 import {createContentProvenance} from './content-provenance.js';
 import {contentProvenanceAdmin,contentProvenancePath} from '../api/content-provenance/admin.js';
 import type { PoolClient } from 'pg';
@@ -46,6 +48,7 @@ interface LegacyBilling {
     }): Promise<Record<string,unknown>>;
 }
 interface LegacyAdminHost {
+    modelTarget?: ModelTarget;
     db: Database;
     requireBilling(): Promise<LegacyBilling>;
     event(client: PoolClient, ...args: Parameters<AdminScope['event']>): Promise<unknown>;
@@ -66,6 +69,10 @@ function scope(host: LegacyAdminHost, client: PoolClient): AdminScope {
     let currentBilling: LegacyBilling | undefined;
     const assets = host.works?.assets;
     return {
+        modelDistribution: host.modelTarget ? async () => {
+            const snapshot = activeSnapshot(await readAuthorizedModelSnapshot(client, host.db.schema, host.modelTarget!), host.modelTarget!);
+            return snapshot ? {state:'active',sequence:snapshot.sequence as string,models:(snapshot.models as {id:string;version:number;display_name:string;pricing_ref:string}[]).map(model => ({id:model.id,version:model.version,display_name:model.display_name,pricing_ref:model.pricing_ref}))} : {state:'unavailable'};
+        } : undefined,
         repository: new PgAdminOperationsRepository(client, () => currentBilling!.schema),
         requireBilling: () => ruleAsync(async () => {
             const billing = await host.requireBilling();

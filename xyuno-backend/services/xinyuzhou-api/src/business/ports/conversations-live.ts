@@ -44,6 +44,7 @@ export interface LiveUnit extends LiveScope {
     transaction<T>(run: (scope: LiveScope) => Promise<T>): Promise<T>;
 }
 export interface LiveJobs {
+    get?(account: LiveAccount, id: string): Promise<LiveTask>;
     enqueue(account: LiveAccount, id: unknown, kind: 'turn', input: {
         expected_revision: unknown;
         input: unknown;

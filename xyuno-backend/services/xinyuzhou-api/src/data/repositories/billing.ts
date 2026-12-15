@@ -1,3 +1,4 @@
+import { installModelPriceBindings } from '../model-sync.js';
 import type { ListSort } from '../../business/ports/list-sort.js';
 import { orderedSql } from '../list-sort.js';
 import { accounts } from '../schema/tables.js';
@@ -72,5 +73,5 @@ export class PgBillingUnit implements BillingUnit {
     readonly read: PgBillingRepository;
     constructor(private readonly db: Database, private readonly schema: string) { this.read = new PgBillingRepository(db, schema); }
     transaction<T>(run: (repository: BillingRepository) => Promise<T>) { return this.db.transaction(client => run(new PgBillingRepository(client, this.schema))); }
-    migrate() { return this.db.transaction(client => new PgBillingRepository(client, this.schema).migrate()); }
+    migrate() { return this.db.transaction(async client => { await new PgBillingRepository(client, this.schema).migrate(); await installModelPriceBindings(client, this.db.schema); }); }
 }

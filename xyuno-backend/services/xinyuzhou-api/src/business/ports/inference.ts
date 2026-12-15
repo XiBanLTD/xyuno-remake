@@ -125,7 +125,8 @@ export interface ResolvedRoute extends ModelRoute {
     provider_revision: number;
 }
 export interface ModelRegistryPort {
-    resolve(account: InferenceAccount, model: unknown, configuration: string): Promise<ResolvedRoute>;
+    assertAdmission?(account: InferenceAccount, route: ResolvedRoute, configuration: string): Promise<void>;
+    resolve(account: InferenceAccount, model: unknown, configuration: string, capabilities?: string[]): Promise<ResolvedRoute>;
 }
 export interface Execution extends Record<string, unknown> {
     account_id: string;

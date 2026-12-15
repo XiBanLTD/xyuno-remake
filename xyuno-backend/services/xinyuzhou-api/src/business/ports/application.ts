@@ -8,7 +8,11 @@ export interface ApplicationAccount extends ResourceAccount {
     preferences: unknown;
 }
 export interface ModelEntry {
+    pricing_ref?: string;
     id: string;
+    provider?: string;
+    audio_input?: boolean;
+    audio_output?: boolean;
     created_at: Date | string;
     context_tokens: number;
     output_tokens: number;
@@ -42,6 +46,7 @@ export interface ApplicationPorts {
         configuration_id: string;
     }>;
     models(account: ApplicationAccount, configuration: string): Promise<ModelEntry[]>;
+    admittedModels?(account: ApplicationAccount, configuration: string): Promise<ModelEntry[]>;
     upstreamCapabilities(account: ApplicationAccount): Promise<Record<string, unknown>>;
     productCapabilities(): Record<string, unknown>;
     accountCapabilities(account: ApplicationAccount, configuration: string): Promise<unknown>;

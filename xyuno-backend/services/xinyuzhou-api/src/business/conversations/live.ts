@@ -33,12 +33,17 @@ export class ConversationLiveService {
         requireValue(row, 'not_found', '请求不存在。', 'missing');
         return this.jobs.cancel(account, row.id, 'ws-cancel:' + requestId);
     }
-    read(account: LiveAccount, requestId: string, after: number) {
-        return this.unit.transaction(async (scope) => {
+    async read(account: LiveAccount, requestId: string, after: number) {
+        const result = await this.unit.transaction(async (scope) => {
             await scope.product?.enforce(account);
             const job = await scope.repository.subscribedTask(account.id, requestId);
             const events = job ? await scope.repository.events(job.id, after) : [];
             return { job, events };
         });
+        if (result.job && this.jobs.get) {
+            // Managed transports return the checked final task, never legacy event bytes.
+            return {job:await this.jobs.get(account,result.job.id),events:[]};
+        }
+        return result;
     }
 }

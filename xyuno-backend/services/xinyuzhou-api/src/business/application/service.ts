@@ -6,24 +6,23 @@ export class ApplicationService {
     async standardModels(account: ApplicationAccount, configuration: string) {
         requireValue(account.grants.includes('chat:text'), 'permission_denied', '当前令牌没有模型调用权限。', 'forbidden');
         const policy = await this.ports.policy(account, configuration);
-        return {
-            object: 'list',
-            data: [
-                {
-                    id: 'qwen3.7-plus',
-                    object: 'model',
-                    created: 0,
-                    owned_by: 'lingxin',
-                },
-                ...(await this.ports.models(account, policy.configuration_id)).map((r) => ({
-                    id: r.id,
-                    object: 'model',
-                    created: Math.floor(new Date(r.created_at).getTime() / 1000),
-                    owned_by: 'openai-compatible',
-                })),
-            ],
-        };
+        const available = await this.listModels(account, policy.configuration_id);
+        return {object: 'list', data: available.map(r => ({id: r.id, object: 'model',
+            created: Math.floor(new Date(r.created_at).getTime() / 1000), owned_by: r.provider || 'openai-compatible'}))};
     }
+    private async listModels(account: ApplicationAccount, configuration: string) {
+        if (this.ports.admittedModels) {
+            const models = await this.ports.admittedModels(account, configuration);
+            const prices = new Map((await this.ports.repository.prices(models.map(model => model.id))).map(price => [price.model, price]));
+            return models.filter(model => {
+                const price = prices.get(model.id);
+                return price?.enabled === true && model.pricing_ref === `price:${model.id}:${price.revision}`;
+            });
+        }
+        return [{id: 'qwen3.7-plus', provider: 'lingxin', created_at: new Date(0), context_tokens: 12000,
+            output_tokens: 0, audio_input: true, audio_output: true}, ...await this.ports.models(account, configuration)];
+    }
+
     async synchronousChat(account: ApplicationAccount, body: Record<string, unknown>, headers: {
         conversation?: string;
         requestId?: string;
@@ -101,14 +100,13 @@ export class ApplicationService {
     async models(account: ApplicationAccount, configuration: string) {
         requireValue(account.grants.includes('chat:text'), 'permission_denied', '当前令牌没有模型调用权限。', 'forbidden');
         const policy = await this.ports.policy(account, configuration);
-        const [available, capabilities] = await Promise.all([
-            this.ports.models(account, policy.configuration_id),
-            this.ports.upstreamCapabilities(account),
-        ]);
+        const available = await this.listModels(account, policy.configuration_id);
+        const capabilities = available.some(model => model.id === 'qwen3.7-plus')
+            ? await this.ports.upstreamCapabilities(account) : {};
         const canUseVoice = account.grants.includes('chat:voice');
         const audioInput = canUseVoice && capabilities.audio_input === true;
         const audioOutput = canUseVoice && capabilities.audio_output === true;
-        const authorizedModels = ['qwen3.7-plus', ...available.map((r) => r.id)];
+        const authorizedModels = available.map((r) => r.id);
         const prices = new Map((await this.ports.repository.prices(authorizedModels)).map(price => [price.model, price]));
         const pricing = (model: string) => {
             const price = prices.get(model);
@@ -128,31 +126,14 @@ export class ApplicationService {
             };
         };
         return {
-            items: [
-                {
-                    id: 'qwen3.7-plus',
-                    provider: 'lingxin',
-                    text: true,
-                    audio: audioInput || audioOutput,
-                    audio_input: audioInput,
-                    audio_output: audioOutput,
-                    unit: 'utf16',
-                    context: 12000,
-                    pricing: pricing('qwen3.7-plus'),
-                },
-                ...available.map((r) => ({
-                    id: r.id,
-                    provider: 'openai-compatible',
-                    text: true,
-                    audio: false,
-                    audio_input: false,
-                    audio_output: false,
-                    unit: 'estimated_tokens',
-                    context: r.context_tokens,
-                    output: r.output_tokens,
-                    pricing: pricing(r.id),
-                })),
-            ],
+            items: available.map(r => r.id === 'qwen3.7-plus' ? {
+                id: r.id, provider: 'lingxin', text: true,
+                audio: (audioInput && r.audio_input === true) || (audioOutput && r.audio_output === true),
+                audio_input: audioInput && r.audio_input === true, audio_output: audioOutput && r.audio_output === true,
+                unit: 'utf16', context: 12000, pricing: pricing(r.id),
+            } : {id: r.id, provider: 'openai-compatible', text: true, audio: false,
+                audio_input: false, audio_output: false, unit: 'estimated_tokens',
+                context: r.context_tokens, output: r.output_tokens, pricing: pricing(r.id)}),
         };
     }
     async localConsent(account: ApplicationAccount, method: string, body: unknown, version: string) {

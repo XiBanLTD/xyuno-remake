@@ -1,3 +1,4 @@
+import {modelPoller} from './model-sync.js';
 import { credentialFromToken } from '../infrastructure/inference/credentials.js';
 import {generationIngress} from '../api/cases/generation.js';
 import {createCaseEnrichment} from './case-enrichment.js';
@@ -19,6 +20,7 @@ type RuntimeConfig = ReturnType<typeof serviceConfig>;
 type Config = Omit<RuntimeConfig, 'registrationAppId' | 'adminAuthOrigin'> & { registrationAppId?: string; adminAuthOrigin?: string };
 type BusinessOptions = Parameters<typeof createBusinessApi>[0];
 export interface ServerOptions {
+    modelSync?: ReturnType<typeof modelPoller>;
     caseArchivePeer?: CasePeer;
     caseArchiveToken?: string;
     generationSubmissionTokens?:import('../api/cases/generation.js').GenerationCredentials | (()=>import('../api/cases/generation.js').GenerationCredentials|Promise<import('../api/cases/generation.js').GenerationCredentials>);
@@ -55,7 +57,7 @@ export function createXinyuzhouServer(options: ServerOptions = {}) {
                 deliveryToken?{credential:credentialFromToken(deliveryToken)}:undefined);
         } else {
             clientRuntime = createBusinessApi({
-                role, caseArchivePeer:options.caseArchivePeer, postgres: config.postgres, upstream: config.upstream,
+                role, modelTarget: options.modelSync?.target, caseArchivePeer:options.caseArchivePeer, postgres: config.postgres, upstream: config.upstream,
                 schema: options.schema || process.env.XINYUZHOU_SCHEMA || 'webapp2',
                 credentialFile: config.credentialFile, management: config.management, adminAuthOrigin: config.adminAuthOrigin, emailAuth: config.emailAuth, registrationAppId: config.registrationAppId,
                 browserSession: config.browserSession, inference: options.inference,
@@ -88,6 +90,8 @@ export function createXinyuzhouServer(options: ServerOptions = {}) {
         return dispatcher.dispatchAdmin(input);
     }, Boolean(options.caseArchivePeer), options.caseArchivePeer ? createCaseEnrichment(dispatcher) : undefined,intake,archiveToken,dispatcher.supportEventsForToken,(model,reference)=>dispatcher.billing.releasePrice(model,reference))
       : options.caseArchiveToken && 'caseListener' in business ? business.caseListener(options.caseArchiveToken) : undefined;
+    const stopModelSync=role==='client' && dispatcher
+        ? options.modelSync?.start(dispatcher.db.pool,dispatcher.db.schema,dispatcher.ready) : undefined;
     let closing: Promise<void> | undefined;
     async function drain(listener: http.Server) {
         if (!listener.listening) return;
@@ -99,7 +103,7 @@ export function createXinyuzhouServer(options: ServerOptions = {}) {
         });
     }
     const closeRuntime = () => closing ??= (async () => {
-        try { if (internal) await drain(internal); }
+        try { await stopModelSync?.(); if (internal) await drain(internal); }
         finally { await business.close().finally(() => legacy.close()); }
     })();
     let shutdownPromise: Promise<void> | undefined;
@@ -160,7 +164,11 @@ export function main(role: HttpRole = 'legacy', assetStorage?: ServerOptions['as
     const generationSubmissionTokens=generationFile?JSON.parse(readFileSync(generationFile,'utf8')):undefined;
     if(generationFile && (!generationSubmissionTokens || Array.isArray(generationSubmissionTokens) || typeof generationSubmissionTokens!=='object'
         || !Object.keys(generationSubmissionTokens).length || !token || !caseOrigin)) throw Error('Incomplete generation submission configuration');
-    const server = createXinyuzhouServer({ role, config, assetStorage, generationSubmissionTokens:generationFile?async()=>JSON.parse(await readFile(generationFile,'utf8')):generationSubmissionTokens, adminToken:token, adminPeer:origin&&token?{origin,token}:undefined,
+    const syncFile=role==='client'?process.env.MODEL_SYNC_CONFIG_FILE:undefined;
+    const syncConfig=syncFile?JSON.parse(readFileSync(syncFile,'utf8')):undefined;
+    const modelSync=syncFile?modelPoller(syncConfig):undefined;
+    if(modelSync && [token,caseToken].includes(syncConfig.token)) throw Error('Model sync requires separate credentials');
+    const server = createXinyuzhouServer({ role, config, modelSync, assetStorage, generationSubmissionTokens:generationFile?async()=>JSON.parse(await readFile(generationFile,'utf8')):generationSubmissionTokens, adminToken:token, adminPeer:origin&&token?{origin,token}:undefined,
         caseArchiveToken:role==='business-admin'?caseToken:undefined,
         caseArchivePeer:role==='client'&&caseOrigin&&caseToken?{origin:caseOrigin,token:caseToken}:undefined });
     if(server.internal && role==='business-admin')server.internal.listen(Number(process.env.CASE_ARCHIVE_INTERNAL_PORT||18090),process.env.CASE_ARCHIVE_INTERNAL_HOST||'127.0.0.1');

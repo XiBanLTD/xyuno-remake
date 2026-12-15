@@ -134,7 +134,9 @@ export interface AdminBilling {
         metadata?: Record<string,unknown>;
     }): Promise<Record<string,unknown>>;
 }
+export type ModelDistributionView = {state:'unavailable'} | {state:'active';sequence:string;models:{id:string;version:number;display_name:string;pricing_ref:string}[]};
 export interface AdminScope {
+    modelDistribution?: () => Promise<ModelDistributionView>;
     repository: AdminOperationsRepository;
     requireBilling(): Promise<AdminBilling>;
     event(account: string, type: string, resource: string, payload: Record<string, unknown>): Promise<unknown>;

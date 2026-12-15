@@ -114,6 +114,7 @@ export class HttpProviderInference {
         requireValue(saved.status === 'prepared', 'provider_result_unknown', '请求已提交但结果尚未确认，不会重复发送；请查询原任务。', 'conflict');
         const leaseOwner = await this.leasePort.acquire(account, requestId!, route);
         try {
+            await this.registry.assertAdmission?.(account, route, policy.configuration_id);
             const reserved = await this.gateway.json('/internal/v1/external/reserve', account, {
                 method: 'POST',
                 requestId,

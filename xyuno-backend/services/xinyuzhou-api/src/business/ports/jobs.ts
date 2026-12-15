@@ -70,7 +70,9 @@ export interface ModelResult extends Record<string, unknown> {
     skipped?: string;
     creator_fallback?: boolean;
 }
+export interface JobModelTarget { tenant_id: string; node_id: string; }
 export interface JobInput {
+    model_target?: JobModelTarget;
     text: string;
     conversation: JobConversation;
     target?: Message;
@@ -227,6 +229,7 @@ export interface JobsUnitOfWork extends JobsScope {
     mutation<T>(account: JobAccount, key: unknown, request: unknown, run: (scope: JobsScope) => Promise<T>): Promise<T>;
 }
 export interface JobsOptions {
+    modelTarget?: JobModelTarget;
     provenance?: import('../content-provenance/record.js').ProducerConfig;
     signals?: { watch(key: string, wake: () => void): () => void; publish(key: string): Promise<void>; close(): Promise<void> };
     executionEnabled?: boolean;
@@ -240,6 +243,7 @@ export interface JobsOptions {
         open(value: string | null): string;
     };
     inference: {
+        review?(account: JobAccount | null, request: ModelRequest, options: {requestId: string; configuration: string; signal: AbortSignal}, result: ModelResult): Promise<void>;
         budget(account: JobAccount, configuration: string, signal: AbortSignal, model: string): Promise<Budget>;
         cancel(account: JobAccount | null, requestId: string): Promise<unknown>;
         generate(account: JobAccount | null, request: ModelRequest, options: {

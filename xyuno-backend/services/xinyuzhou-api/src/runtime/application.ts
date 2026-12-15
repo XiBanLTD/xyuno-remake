@@ -1,3 +1,6 @@
+import { pricedInference } from './inference-pricing.js';
+import { runtimeModelAdmission, admittedInference } from './model-admission.js';
+import type {ModelTarget} from '../business/model-sync.js';
 import {createContentProvenance,createCompletionRetention} from './content-provenance.js';
 import { taxonomyReader, taxonomySnapshotReader } from '../infrastructure/taxonomy/http.js';
 import { AnnouncementsService } from '../business/announcements/service.js';
@@ -16,7 +19,8 @@ import type { ApplicationAccount } from '../business/ports/application.js';
 import type { JobAccount, Budget, ModelResult } from '../business/ports/jobs.js';
 import type { BrowserAccount } from '../business/ports/browser-sessions.js';
 type RuntimeAccount = ApplicationAccount & JobAccount & BrowserAccount;
-interface RuntimeInference {
+export interface RuntimeInference {
+    review?(account: {id: string; credential?: string} | null, request: unknown, options: {requestId: string; configuration: string; signal: AbortSignal}, result: ModelResult): Promise<void>;
     budget(account: {
         id: string;
         credential?: string;
@@ -71,6 +75,7 @@ import type { RuntimeRole } from './role.js';
 import { WorkerLease } from './worker-lease.js';
 import { ClientReportingRuntime } from './client-reporting.js';
 export interface BusinessApiOptions {
+    modelTarget?: ModelTarget;
     caseArchivePeer?:CasePeer;
     workerMode?: 'full' | 'ingest-only';
     clientIngestEnabled?: boolean;
@@ -90,7 +95,7 @@ export interface BusinessApiOptions {
     emailAuth?: Parameters<typeof createEmail>[2] | null;
     browserSession?: Parameters<typeof createBrowserSessions>[3];
 }
-export function createBusinessApi({ postgres, schema = 'webapp2', upstream, credentialFile, inference, readLegacy, legacyAbsent = false, assetStorage, management, adminAuthOrigin = management, registrationAppId, emailAuth, browserSession, caseArchivePeer, workerMode = 'full', clientIngestEnabled = true, clientReportingNodeId, role = 'legacy', }: BusinessApiOptions) {
+export function createBusinessApi({ postgres, schema = 'webapp2', upstream, credentialFile, inference, readLegacy, legacyAbsent = false, assetStorage, management, adminAuthOrigin = management, registrationAppId, emailAuth, browserSession, caseArchivePeer, workerMode = 'full', clientIngestEnabled = true, clientReportingNodeId, role = 'legacy', modelTarget, }: BusinessApiOptions) {
     if (role === 'worker' && workerMode === 'ingest-only' && clientIngestEnabled && !caseArchivePeer) throw new Error('ingest-only worker requires a Business peer');
     const maxRunning = Number(process.env.XINYUZHOU_JOB_CONCURRENCY || 16);
     if (!Number.isSafeInteger(maxRunning) || maxRunning < 1 || maxRunning > 100)
@@ -112,7 +117,7 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
     const assetPorts = { references, privateAccess: assets.privateAccess.bind(assets), grant: assets.grant.bind(assets), remove: assets.remove.bind(assets) };
     const works = new WorksService(db, assets, caseArchivePeer ? taxonomySnapshotReader(caseArchivePeer) : undefined), conversations = new ConversationsService(db, { scope: works.scope.bind(works), publicGet: works.publicGet.bind(works), assets: assetPorts });
     const billing = new BillingService(db, { schema: schema === 'webapp2' ? 'billing' : `${schema.slice(0, 54)}_billing` });
-    const product = new ProductService(db, { taxonomySnapshot: caseArchivePeer ? taxonomySnapshotReader(caseArchivePeer) : undefined, billing, works, background: role === 'legacy' });
+    const product = new ProductService(db, { modelTarget: role === 'client' ? modelTarget : undefined, taxonomySnapshot: caseArchivePeer ? taxonomySnapshotReader(caseArchivePeer) : undefined, billing, works, background: role === 'legacy' });
     const control = new ControlService(db, { onlineMigration: role === 'legacy' });
     works.product = {
         // These facade result types describe selected columns; SELECT * preserves
@@ -131,12 +136,16 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
         appId: registrationAppId || '', legalVersion: '', loginOnly: true, publicOrigin: browserSession?.publicOrigin ?? '',
         management, managementTokenFile:process.env.WEBAPP2_MANAGEMENT_TOKEN_FILE,
     });
-    const registry = new ModelRegistry(db, credential, adminAuthOrigin);
-    const gateway = new LingxinInference({ upstream, credential });
-    const executor: RuntimeInference = inference ||
+    const admission = modelTarget ? runtimeModelAdmission(db, modelTarget, credential) : undefined;
+    const registry = new ModelRegistry(db, credential, adminAuthOrigin, admission);
+    const gateway = new LingxinInference({ upstream, credential, admission });
+    const rawExecutor: RuntimeInference = inference ||
         new InferenceService(gateway, new HttpProviderInference({ db, registry, gateway, credential }));
+    const moderatedExecutor = admission ? pricedInference(rawExecutor, db, modelTarget!, admission) : rawExecutor;
+    const executor = admission ? admittedInference(moderatedExecutor, admission, registry, async (account, configuration, signal) => (await gateway.json('/internal/v1/execution-policy', account, {configuration, signal})).configuration_id) : rawExecutor;
     conversations.inference = executor;
     const jobs = new JobsService({
+        modelTarget,
         executionEnabled: role === 'legacy',
         db,
         assets: assetPorts,
@@ -229,7 +238,7 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
             readiness = 'failed';
         void close().catch(() => { });
     });
-    const sockets = businessSockets({ db, identity: { authenticate: identity.authenticate, browserSessions: sessions }, jobs, ready, product });
+    const sockets = businessSockets({ db, identity: { authenticate: identity.authenticate, browserSessions: sessions }, jobs, ready, product, managed: Boolean(admission) });
     const socialSockets = productSockets({ identity: { authenticate: identity.authenticate, browserSessions: sessions }, product, ready, background: role === 'legacy' });
     async function upstreamJson(account: {
         credential?: string;
@@ -256,6 +265,7 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
         enforce: (account, options) => product.enforce(account, options),
         policy: (account, configuration) => gateway.json('/internal/v1/execution-policy', account, { ...{ configuration, signal: AbortSignal.timeout(10000) } }),
         models: (account, configuration) => registry.available(account, configuration),
+        admittedModels: admission ? (account, configuration) => registry.service.admittedAvailable(account, configuration) : undefined,
         upstreamCapabilities: account => upstreamJson(account, '/gateway/v1/capabilities'),
         productCapabilities: () => product.capabilities(),
         accountCapabilities: (account, configuration) => control.forAccount(account, configuration),

@@ -30,6 +30,10 @@ export class PgModelsRepository implements ModelsRepository {
         }
         return pgResult(await drizzle({ client: this.connection }).execute<T>(query));
     }
+    bindingProviders(ids: string[]) {
+        const p = tables.modelProviders;
+        return this.query(async orm => await orm.select({id: p.id, revision: p.revision, base_url: p.base_url, credential: p.credential}).from(p).where(sql`${p.enabled} AND ${p.id}=ANY(${sql.param(ids)}::text[])`));
+    }
     configurations(_values: [], provider: boolean): Promise<{rows:(ProviderRow|ModelRoute)[];rowCount:number}> {
         if (provider) return this.query(async orm => rowsResult(await orm.select({
             ...getTableColumns(tables.modelProviders),
@@ -55,7 +59,7 @@ export class PgModelsRepository implements ModelsRepository {
         return this.query(async orm => rowsResult(await orm.insert(tables.modelRoutes).values({ id: values[0], provider_id: values[1], upstream_model: values[2], context_tokens: values[3], output_tokens: values[4], output_parameter: values[5], allowed_tenants: values[6], allowed_configurations: values[7], enabled: values[8] }).onConflictDoUpdate({ target: [tables.modelRoutes.id], set: { provider_id: values[1], upstream_model: values[2], context_tokens: values[3], output_tokens: values[4], output_parameter: values[5], allowed_tenants: values[6], allowed_configurations: values[7], enabled: values[8], revision: sql`model_routes.revision+1` } }).returning()));
     }
     available(values: Parameters<ModelsRepository['available']>[0]) {
-        return this.query(async orm => rowsResult(await orm.select(getTableColumns(alias(tables.modelRoutes,"m"))).from(alias(tables.modelRoutes,"m")).innerJoin(alias(tables.modelProviders,"p"), sql`${alias(tables.modelProviders,"p").id}=${alias(tables.modelRoutes,"m").provider_id}`).where(sql`${alias(tables.modelRoutes,"m").enabled} AND ${alias(tables.modelProviders,"p").enabled} AND ${sql.param(values[0])}=ANY(${alias(tables.modelRoutes,"m").allowed_tenants})
+        return this.query(async orm => rowsResult(await orm.select({...getTableColumns(alias(tables.modelRoutes,"m")), provider_revision: alias(tables.modelProviders,"p").revision, base_url: alias(tables.modelProviders,"p").base_url}).from(alias(tables.modelRoutes,"m")).innerJoin(alias(tables.modelProviders,"p"), sql`${alias(tables.modelProviders,"p").id}=${alias(tables.modelRoutes,"m").provider_id}`).where(sql`${alias(tables.modelRoutes,"m").enabled} AND ${alias(tables.modelProviders,"p").enabled} AND ${sql.param(values[0])}=ANY(${alias(tables.modelRoutes,"m").allowed_tenants})
       AND (cardinality(${alias(tables.modelRoutes,"m").allowed_configurations})=0 OR ${sql.param(values[1])}=ANY(${alias(tables.modelRoutes,"m").allowed_configurations}))`).orderBy(sql`${alias(tables.modelRoutes,"m").id}`)));
     }
     resolve(values: Parameters<ModelsRepository['resolve']>[0]) {

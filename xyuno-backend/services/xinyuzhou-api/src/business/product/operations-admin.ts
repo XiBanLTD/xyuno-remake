@@ -310,7 +310,7 @@ export class ProductAdminOperations {
             requireValue(actor.role === 'superadmin', 'permission_denied', '仅超级管理员可以查看模型价格设置。', 'forbidden');
             const prices = await (await c.requireBilling()).prices({});
             const {rows: routes} = await c.repository.billingRoutes(tenant);
-            return {...prices, routes};
+            return {...prices, routes, ...(c.modelDistribution ? {distribution:await c.modelDistribution()} : {})};
         }
         if (parts[0] === 'tickets' && !parts[1]) {
             const after = order ? null : ticketCursor(cursor);

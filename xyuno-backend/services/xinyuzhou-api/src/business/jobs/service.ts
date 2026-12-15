@@ -24,6 +24,7 @@ function assistantSnapshot(data: ContextData, innerOs = '') {
 }
 export class JobsService {
     private readonly provenance:ProducerConfig;
+    readonly modelTarget: JobsOptions['modelTarget'];
     readonly signals: JobsOptions['signals'];
     readonly algorithms: JobsOptions['algorithms'];
     readonly unit: JobsUnitOfWork;
@@ -42,7 +43,8 @@ export class JobsService {
     timer: ReturnType<typeof setInterval> | null;
     scanning: Promise<void> | null;
     readonly changes: EventEmitter;
-    constructor({ provenance, signals, algorithms, unit, identity, inference, credential, product, control, pollMs = 300, idleMs = 120000, maxRunning = 16, executionEnabled = true }: JobsOptions) {
+    constructor({ modelTarget, provenance, signals, algorithms, unit, identity, inference, credential, product, control, pollMs = 300, idleMs = 120000, maxRunning = 16, executionEnabled = true }: JobsOptions) {
+        this.modelTarget = modelTarget;
         this.provenance=provenance??{producer_name:'',content_producer:'',algorithm_name:''};
         this.executionEnabled = executionEnabled;
         this.signals = signals;
@@ -197,7 +199,7 @@ export class JobsService {
                 await c.jobs.cancelAutomaticCloses([convId]);
             const jid = id('task');
             const actionId = id('action');
-            const snapshot: JobInput = { text: input, conversation: conv };
+            const snapshot: JobInput = { text: input, conversation: conv, ...(this.modelTarget ? { model_target: this.modelTarget } : {}) };
             if (osTarget)
                 snapshot.target = osTarget;
             if (voice)
@@ -257,7 +259,13 @@ export class JobsService {
         return this.get(account, result.id);
     }
     async get(account: JobAccount, jobId: string) {
-        return publicTask(await owned(this.unit, account, 'generation_jobs', jobId));
+        const job = await owned(this.unit, account, 'generation_jobs', jobId);
+        if (job.result && this.inference.review) {
+            this.assertModelTarget(job, account);
+            const result = {text:JSON.stringify(job.result)} as ModelResult;
+            await this.inference.review(account, {model:job.input.conversation.model,messages:[{role:'user',content:job.input.text ?? ''}]}, {requestId:job.request_id,configuration:job.input.conversation.configuration_id,signal:new AbortController().signal}, result);
+        }
+        return publicTask(job);
     }
     async syncAction(jobId: string, status: string, result: JobResult | null = {}, error: JobProblem | null = null) {
         try {
@@ -287,7 +295,7 @@ export class JobsService {
             const actionId = id('action');
             const row = (await c.jobs.insertAssistJob([
                 id('task'), account.id, key, kind, fingerprint(body),
-                JSON.stringify({ text: value, ...(body.creator_mode ? { creator_mode: body.creator_mode } : {}), conversation: { model, configuration_id: configuration } }),
+                JSON.stringify({ ...(this.modelTarget ? { model_target: this.modelTarget } : {}), text: value, ...(body.creator_mode ? { creator_mode: body.creator_mode } : {}), conversation: { model, configuration_id: configuration } }),
                 this.credential.seal(account.credential), actionId,
             ])).rows[0];
             await c.actions.record({
@@ -392,6 +400,13 @@ export class JobsService {
             return data;
         });
     }
+    assertModelTarget(job: Job, account: JobAccount | null) {
+        const target = job.input.model_target;
+        if (!target && !this.modelTarget) return;
+        requireValue(!!target && !!this.modelTarget && target.tenant_id === this.modelTarget.tenant_id
+            && target.node_id === this.modelTarget.node_id && account?.tenant_id === target.tenant_id,
+            'model_not_available', '模型不存在或未授权给当前应用。', 'forbidden');
+    }
     async step(job: Job, entry: RunningEntry, name: string, request: ModelRequest, { optional = false, timeoutMs, metadata = {}, reuseKey, validateResult, discardRejectedSummary = false }: StepOptions = {}): Promise<ModelResult> {
         entry.stage = 'prepare_step';
         const row = await this.unit.transaction(async (c) => {
@@ -412,6 +427,8 @@ export class JobsService {
         if (discardRejectedSummary)
             requireValue(fingerprint(row.request) === fingerprint(request), 'summary_context_changed', '摘要策略或上下文已变化，请重试；原文及已有摘要均已保留。', 'conflict');
         if (row.result) {
+            if (this.inference.review) this.assertModelTarget(job, entry.account);
+            await this.inference.review?.(entry.account, row.request, {requestId:row.request_id,configuration:job.input.conversation.configuration_id,signal:entry.controller.signal},row.result);
             validateResult?.(row.result);
             return row.result;
         }
@@ -424,6 +441,7 @@ export class JobsService {
         }
         let result;
         try {
+            this.assertModelTarget(job, entry.account);
             entry.stage = 'model';
             result = await this.inference.generate(entry.account, row.request, {
                 requestId: row.request_id,
@@ -770,6 +788,7 @@ export class JobsService {
                     await c.jobs.refreshAutomaticInput([job.id, conv.revision, JSON.stringify(job.input), this.owner]);
                 });
             }
+            this.assertModelTarget(job, entry.account);
             const budget = await this.inference.budget(entry.account, job.input.conversation.configuration_id, entry.controller.signal, job.input.conversation.model);
             if (!job.conversation_id) {
                 const instructions: Record<string, string> = {
@@ -1077,6 +1096,7 @@ export class JobsService {
                             JSON.stringify({
                                 text: '',
                                 conversation: { ...conv, revision: result.revision },
+                                ...(job.input.model_target ? { model_target: job.input.model_target } : {}),
                                 automatic: true,
                                 summary_triggered: summaryOnly,
                             }),
