@@ -6,7 +6,7 @@ const nullable = {
 };
 const column = (name, type, extra = {}) => ({name, type, not_null: false, default: null, identity: '', ...extra});
 const addedColumns = {
-  provider_executions: [column('observed_usage', 'jsonb')],
+  provider_executions: [column('observed_usage', 'jsonb'), column('supplier_request_id', 'text'), column('supplier_response_id', 'text')],
   registration_invites: [column('policy_tenant_id', 'text'), column('share_text', 'text', {not_null: true, default: "'欢迎参加内测 🎉'::text"})],
   product_tickets: [column('review_attempt_id', 'text')],
   product_reports: [column('target_revision', 'integer'), column('target_review_id', 'text'), column('conclusion', 'text'), column('disposition', 'text')],
@@ -42,6 +42,10 @@ export function migratedTable(table) {
     'CREATE INDEX product_likes_target_cover ON inventory.product_likes USING btree (target_type, target_id) INCLUDE (like_count)', primary:false, unique:false});
   if (measurementColumns[table.name]) triggers.push({name:'content_statistics_sync', definition:
     `CREATE TRIGGER content_statistics_sync AFTER INSERT OR DELETE OR UPDATE OF ${measurementColumns[table.name]} ON inventory.${table.name} FOR EACH ROW EXECUTE FUNCTION sync_statistics_${table.name}()`});
+  if (table.name === 'accounts') triggers.push({name:'client_reporting_accounts', definition:'CREATE TRIGGER client_reporting_accounts AFTER INSERT OR UPDATE ON inventory.accounts FOR EACH ROW EXECUTE FUNCTION client_reporting_invalidate()'});
+  if (table.name === 'email_accounts') triggers.push({name:'client_reporting_email', definition:'CREATE TRIGGER client_reporting_email AFTER INSERT OR DELETE OR UPDATE ON inventory.email_accounts FOR EACH ROW EXECUTE FUNCTION client_reporting_invalidate()'});
+  if (table.name === 'assets') triggers.push({name:'register_ready_content_asset', definition:'CREATE TRIGGER register_ready_content_asset AFTER INSERT OR UPDATE OF status, account_id ON inventory.assets FOR EACH ROW EXECUTE FUNCTION register_ready_content_asset()'});
+  if (table.name === 'provider_executions') indexes.push({name:'provider_executions_supplier_request',definition:'CREATE INDEX provider_executions_supplier_request ON inventory.provider_executions USING btree (supplier_request_id) WHERE (supplier_request_id IS NOT NULL)',primary:false,unique:false});
   const domain = archiveDomains[table.name];
   if (domain) {
     const name = 'archive_' + table.name.slice('product_'.length);

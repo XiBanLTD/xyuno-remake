@@ -33,7 +33,16 @@ export async function applyMigrations(client:PoolClient,schema:string,migrations
     if(migration.baseline.sourceSchema==='billing')await client.query("SELECT set_config('search_path',$1,true)",['pg_catalog']);
     const actual=await readCatalog(client,schema);
     await client.query("SELECT set_config('search_path',$1,true)",[oldPath]);
-    const differences=catalogDifferences(migration.baseline.catalog,actual,migration.baseline.sourceSchema,schema);
+    let adoptionCatalog = migration.baseline.catalog;
+    // Core's acknowledged reporting increment adds a trigger to accounts, which
+    // is also checked by the product baseline. Validate that real additive state
+    // rather than demanding the original pre-increment trigger list.
+    if (migration.component === 'product') {
+     const coreEntries=(await client.query<Entry>(`SELECT component,version,checksum,mode FROM ${qualified(schema)} WHERE component='core' ORDER BY version`)).rows;
+     validateEntries(coreEntries,componentMigrations('core',schema));
+     if(coreEntries.some(entry=>entry.version===8)) adoptionCatalog={...adoptionCatalog,tables:adoptionCatalog.tables.map(table=>table.name==='accounts'?{...table,triggers:[...table.triggers,{name:'client_reporting_accounts',definition:`CREATE TRIGGER client_reporting_accounts AFTER INSERT OR UPDATE ON ${migration.baseline!.sourceSchema}.accounts FOR EACH ROW EXECUTE FUNCTION client_reporting_invalidate()`}].sort((a,b)=>String(a.name).localeCompare(String(b.name)))}:table)};
+    }
+    const differences=catalogDifferences(adoptionCatalog,actual,migration.baseline.sourceSchema,schema);
     if(differences.length)throw new Error(`Cannot adopt ${migration.component} baseline: ${differences.slice(0,12).join('; ')}`);
     mode='adopted';
    }

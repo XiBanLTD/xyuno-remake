@@ -8,6 +8,7 @@ import {components,componentMigrations} from '../../src/data/migrations/manifest
 import {migratedTable} from '../../scripts/migrated-table.mjs';
 import {readCatalog,catalogDifferences} from '../../src/data/migrations/catalog.js';
 import {temporaryPostgres} from '../helpers/postgres.mjs';
+import {localCaseDatabase} from '../helpers/case-split-postgres.js';
 import {localPilotDatabase} from '../helpers/local-pilot-database.mjs';
 const frozen=JSON.parse(readFileSync(new URL('../../backend/migrations/0001-catalog.json',import.meta.url),'utf8'));
 const read=path=>readFileSync(new URL('../../backend/'+path,import.meta.url),'utf8');
@@ -28,7 +29,7 @@ async function oldInstall(db,billing){
 }
 const migration=(version,sql)=>({component:'test_increment',version,checksum:createHash('sha256').update(sql).digest('hex'),statements:[sql]});
 test('versioned migrations preserve legacy catalog, adoption and component transactions',async t=>{
- const temporary=process.env.XYUNO_PILOT_LOCAL_PG==='1'?await localPilotDatabase():temporaryPostgres();const databases=[];const db=name=>{const d=new Database(temporary.config,name);databases.push(d);return d};
+ const temporary=process.env.XYUNO_CASE_TEST_LOOPBACK==='1'?await localCaseDatabase():process.env.XYUNO_PILOT_LOCAL_PG==='1'?await localPilotDatabase():temporaryPostgres();const databases=[];const db=name=>{const d=new Database(temporary.config,name);databases.push(d);return d};
  try{
   await t.test('empty database installs complete catalog; repeated runs preserve journal and trigger OIDs',async()=>{
    const d=db('fresh');await install(d,{billing:'bill_fresh'});await assertMigrations(d,{email:true,billing:'bill_fresh'});
@@ -42,6 +43,23 @@ test('versioned migrations preserve legacy catalog, adoption and component trans
    await install(d,{billing:'bill_fresh'});
    assert.deepEqual((await d.query('SELECT * FROM __xyuno_migrations ORDER BY component,version')).rows,before);
    assert.deepEqual((await d.query("SELECT oid FROM pg_trigger WHERE tgname='billing_entries_immutable' AND tgrelid='bill_fresh.entries'::regclass")).rows,trigger);
+  });
+  await t.test('billing version 1 upgrades without model sync and preserves prior reservations and replay',async()=>{
+   const d=db('billing_upgrade');await d.query('CREATE SCHEMA billing_upgrade; CREATE SCHEMA bill_upgrade');
+   const versions=componentMigrations('billing','bill_upgrade');
+   await d.transaction(c=>applyMigrations(c,'bill_upgrade',versions.slice(0,1)));
+   await d.query("INSERT INTO bill_upgrade.prices(model,mode) VALUES('explicit-free','free')");
+   const reserve=async(id,model)=>(await d.query("SELECT bill_upgrade.reserve('t','u',$1,$1,$2,1) value",[id,model])).rows[0].value;
+   const old=await reserve('before','explicit-free');assert.equal(old.ok,true);
+   const price=(await d.query("SELECT to_jsonb(p) p FROM bill_upgrade.prices p")).rows;
+   await d.transaction(c=>applyMigrations(c,'bill_upgrade',versions));
+   await d.transaction(c=>applyMigrations(c,'bill_upgrade',versions));
+   assert.deepEqual((await d.query("SELECT to_jsonb(p) p FROM bill_upgrade.prices p")).rows,price);
+   assert.deepEqual((await reserve('before','explicit-free')).execution,old.execution);
+   assert.equal((await reserve('before','explicit-free')).replay,true);
+   assert.equal((await reserve('after','unmanaged')).execution.price.mode,'free');
+   assert.equal((await d.query("SELECT to_regclass('billing_upgrade.client_model_snapshots') relation")).rows[0].relation,null);
+   assert.equal((await d.query("SELECT count(*)::int n FROM bill_upgrade.__xyuno_migrations WHERE component='billing'")).rows[0].n,versions.length);
   });
   await t.test('existing complete legacy database is adopted without rerunning DDL or backfills',async()=>{
    const d=db('adopted');await oldInstall(d,'bill_adopted');
