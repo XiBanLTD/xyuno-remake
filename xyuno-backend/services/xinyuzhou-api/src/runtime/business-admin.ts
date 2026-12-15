@@ -1,6 +1,10 @@
 import {RiskReviews} from '../business/security-audit/risk-reviews.js';
 import {PgRiskReviewStore} from '../data/security-audit/risk-reviews.js';
 import {riskReviewPath,riskReviewAdmin} from '../api/security-audit/risk-reviews.js';
+import {ModerationService,type ModerationPolicy} from '../business/moderation/service.js';
+import {GatewayTextDetector} from '../infrastructure/security-audit/text-detector.js';
+import {PgModerationStore} from '../data/security-audit/moderation.js';
+import {registerModeration} from '../api/security-audit/moderation.js';
 import {localAuditDatabase,withLocalAuditSource} from './security-audit-local.js';
 import {ContentVerifications} from '../business/content-provenance/verifications.js';
 import {PgVerificationStore} from '../data/content-provenance/verifications.js';
@@ -62,6 +66,7 @@ export function createBusinessAdmin(
 ) {
     const db = new Database(postgres, 'public');
     const auditDb=localAuditDatabase(process.env.SECURITY_AUDIT_LOCAL_DATABASE_URL);
+    const moderation=new ModerationService(JSON.parse(process.env.GUARDRAIL_POLICIES_JSON??'[]') as ModerationPolicy[],new GatewayTextDetector(process.env.GUARDRAIL_GATEWAY_URL,process.env.GUARDRAIL_GATEWAY_TOKEN),new PgModerationStore(db));
     const contentVerifications=new ContentVerifications(new PgVerificationStore(auditDb??db),(actor,body)=>forwardAdmin(peer,{actor,method:'POST',path:'/admin/v1/product/content-provenance/inspect',url:new URL('http://local/admin/v1/product/content-provenance/inspect'),body,requestId:undefined}) as Promise<Record<string,unknown>>);
     const taxonomyRepository = new PgTaxonomyRepository(db);
     const taxonomy = new TaxonomyService(taxonomyRepository);
@@ -210,7 +215,7 @@ export function createBusinessAdmin(
         caseListener(token:string) {
             if(!cases || token!==caseArchiveToken) throw Error('Business case archive is not configured');
             return caseListener(token,async event=>{await ensureReady();await cases.receive(event);},
-                app=>{registerTaxonomy(app,taxonomy,async()=>{await ensureReady();await ensureTaxonomyReady();});registerUserSummaryIngest(app,userSummaries,ensureReady);registerIngestSettings(app,ingestSettings,ensureReady);
+                app=>{registerModeration(app,moderation,ensureReady);registerTaxonomy(app,taxonomy,async()=>{await ensureReady();await ensureTaxonomyReady();});registerUserSummaryIngest(app,userSummaries,ensureReady);registerIngestSettings(app,ingestSettings,ensureReady);
                     registerIngestMetrics(app,ingestMetrics,ensureReady);
                     if(workflows)registerCaseResults(app,workflows,ensureReady);});
         },

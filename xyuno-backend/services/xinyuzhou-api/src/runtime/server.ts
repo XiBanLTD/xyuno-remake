@@ -22,6 +22,7 @@ type BusinessOptions = Parameters<typeof createBusinessApi>[0];
 export interface ServerOptions {
     modelSync?: ReturnType<typeof modelPoller>;
     caseArchivePeer?: CasePeer;
+    inferenceModerationPeer?: CasePeer;
     caseArchiveToken?: string;
     generationSubmissionTokens?:import('../api/cases/generation.js').GenerationCredentials | (()=>import('../api/cases/generation.js').GenerationCredentials|Promise<import('../api/cases/generation.js').GenerationCredentials>);
     role?: HttpRole;
@@ -57,7 +58,7 @@ export function createXinyuzhouServer(options: ServerOptions = {}) {
                 deliveryToken?{credential:credentialFromToken(deliveryToken)}:undefined);
         } else {
             clientRuntime = createBusinessApi({
-                role, modelTarget: options.modelSync?.target, caseArchivePeer:options.caseArchivePeer, postgres: config.postgres, upstream: config.upstream,
+                role, modelTarget: options.modelSync?.target, caseArchivePeer:options.caseArchivePeer, inferenceModerationPeer:options.inferenceModerationPeer, postgres: config.postgres, upstream: config.upstream,
                 schema: options.schema || process.env.XINYUZHOU_SCHEMA || 'webapp2',
                 credentialFile: config.credentialFile, management: config.management, adminAuthOrigin: config.adminAuthOrigin, emailAuth: config.emailAuth, registrationAppId: config.registrationAppId,
                 browserSession: config.browserSession, inference: options.inference,

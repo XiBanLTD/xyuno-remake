@@ -1,4 +1,5 @@
 import { pricedInference } from './inference-pricing.js';
+import { moderatedInference } from './inference-moderation.js';
 import { runtimeModelAdmission, admittedInference } from './model-admission.js';
 import type {ModelTarget} from '../business/model-sync.js';
 import {createContentProvenance,createCompletionRetention} from './content-provenance.js';
@@ -77,6 +78,7 @@ import { ClientReportingRuntime } from './client-reporting.js';
 export interface BusinessApiOptions {
     modelTarget?: ModelTarget;
     caseArchivePeer?:CasePeer;
+    inferenceModerationPeer?:CasePeer;
     workerMode?: 'full' | 'ingest-only';
     clientIngestEnabled?: boolean;
     clientReportingNodeId?: string;
@@ -95,7 +97,7 @@ export interface BusinessApiOptions {
     emailAuth?: Parameters<typeof createEmail>[2] | null;
     browserSession?: Parameters<typeof createBrowserSessions>[3];
 }
-export function createBusinessApi({ postgres, schema = 'webapp2', upstream, credentialFile, inference, readLegacy, legacyAbsent = false, assetStorage, management, adminAuthOrigin = management, registrationAppId, emailAuth, browserSession, caseArchivePeer, workerMode = 'full', clientIngestEnabled = true, clientReportingNodeId, role = 'legacy', modelTarget, }: BusinessApiOptions) {
+export function createBusinessApi({ postgres, schema = 'webapp2', upstream, credentialFile, inference, readLegacy, legacyAbsent = false, assetStorage, management, adminAuthOrigin = management, registrationAppId, emailAuth, browserSession, caseArchivePeer, inferenceModerationPeer = caseArchivePeer, workerMode = 'full', clientIngestEnabled = true, clientReportingNodeId, role = 'legacy', modelTarget, }: BusinessApiOptions) {
     if (role === 'worker' && workerMode === 'ingest-only' && clientIngestEnabled && !caseArchivePeer) throw new Error('ingest-only worker requires a Business peer');
     const maxRunning = Number(process.env.XINYUZHOU_JOB_CONCURRENCY || 16);
     if (!Number.isSafeInteger(maxRunning) || maxRunning < 1 || maxRunning > 100)
@@ -141,7 +143,7 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
     const gateway = new LingxinInference({ upstream, credential, admission });
     const rawExecutor: RuntimeInference = inference ||
         new InferenceService(gateway, new HttpProviderInference({ db, registry, gateway, credential }));
-    const moderatedExecutor = admission ? pricedInference(rawExecutor, db, modelTarget!, admission) : rawExecutor;
+    const moderatedExecutor = admission ? moderatedInference(pricedInference(rawExecutor, db, modelTarget!, admission), admission, inferenceModerationPeer) : rawExecutor;
     const executor = admission ? admittedInference(moderatedExecutor, admission, registry, async (account, configuration, signal) => (await gateway.json('/internal/v1/execution-policy', account, {configuration, signal})).configuration_id) : rawExecutor;
     conversations.inference = executor;
     const jobs = new JobsService({
