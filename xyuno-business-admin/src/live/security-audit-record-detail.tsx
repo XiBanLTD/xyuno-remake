@@ -48,8 +48,8 @@ export function AuditRecordDetailContent({ record, serviceName, sceneName, revie
   const detectedAt = record.request_time ? new Date(str(record.request_time)).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false }) : "未提供";
   return <div className="grid min-w-0 gap-4 text-sm">
     <section aria-label="检测摘要" className="grid min-w-0 gap-3 rounded-lg border bg-muted/30 p-3 sm:p-4">
-      <div className="flex flex-wrap items-center gap-2">{localReview ? <Badge variant="outline">{reviewStatus}</Badge> : riskTag}{associationTag}<span className="text-xs text-muted-foreground">{sceneName}</span></div>
-      <Fields items={[["检测服务", serviceName], [localReview ? "申请时间" : "检测时间", detectedAt], ...(!localReview ? [["处理建议", present(record.suggestion) ? valueNames[str(record.suggestion)] || str(record.suggestion) : "未提供"] as [string, ReactNode]] : [])]} />
+      <div className="flex flex-wrap items-center gap-2">{localReview ? <Badge variant="outline">{reviewStatus}</Badge> : riskTag}{associationTag}<span className="text-xs text-muted-foreground">{object(record.raw).input_attribution==='mixed_context'?'混合上下文检测':sceneName}</span></div>
+      <Fields items={[["输入归属", ({current_user:"当前用户输入",mixed_context:"混合上下文（不可归因用户）",model_output:"模型输出"} as Record<string,string>)[str(object(record.raw).input_attribution)] || "未确认"], ["检测服务", serviceName], [localReview ? "申请时间" : "检测时间", detectedAt], ...(!localReview ? [["处理建议", present(record.suggestion) ? valueNames[str(record.suggestion)] || str(record.suggestion) : "未提供"] as [string, ReactNode]] : [])]} />
       {localReview && <p className="text-xs leading-5 text-muted-foreground">本地历史发布审核记录，没有云端检测结论。</p>}
     </section>
 

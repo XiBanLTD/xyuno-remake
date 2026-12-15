@@ -331,3 +331,17 @@ test('nonLabel sentinel never becomes a risk TOP label',async()=>{
  const found=auditResultEvidence({risk_level:'high',labels:'nonLabel,realRisk',scan_result:null,raw:{Detail:[{Type:'contentModeration',Level:'S1',Result:[{Label:'nonLabel',Level:'S1'},{Label:'realRisk',Level:'S1'}]}]}});
  assert.deepEqual(found.labels,['realRisk']);assert.deepEqual([...(found.dimension_labels.get('contentModeration')??[])],['realRisk']);
 });
+
+test('all documented text services agree across dashboard, user profile and exports after ingestion',async t=>{
+ const {auditInputServices,auditOutputServices}=await import('../../src/shared/security-audit-results.js');
+ const {auditDashboardPeriod}=await import('../../src/business/security-audit/service.js');const period=auditDashboardPeriod();
+ const pg=await localCaseDatabase(),db=new Database(pg.config,'public');t.after(async()=>{await db.close();await pg.close();});await migrateCaseSchema(db);const store=new PgAuditStore(db);
+ const codes=[...auditInputServices,...auditOutputServices,'img_query_security_check','future_query_check'];
+ const records=codes.map((code,index)=>({...normalizeAuditRecord({...raw,RequestId:`registry-${index}`,ServiceCode:code,RequestTime:period.start_at,RiskLevel:'provider_unknown',Labels:'future_label',ScanResult:'{}'}),account_id:'registry-user',tenant_id:'registry-tenant'}));
+ await store.change({revision:0,enabled:false,start_at:period.start_at,interval_minutes:5},'root');const lease=await store.claim(true);assert.ok(lease);await store.finish(lease,records,true);
+ const scope={superadmin:true};const dashboard=await store.dashboard(scope,period);
+ assert.equal(dashboard.stages.find(s=>s.id==='input')?.total,7);assert.equal(dashboard.stages.find(s=>s.id==='output')?.total,8);assert.equal(dashboard.stages.find(s=>s.id==='unknown')?.total,2);
+ const profile=await store.user(scope,period,'registry-user','registry-tenant');assert.ok(profile);assert.deepEqual([profile.user.input_count,profile.user.output_count,profile.user.unknown_count],[7,8,2]);
+ const exported=await store.exportUsers(scope,period,{page:1,page_size:20,q:'',risk:'all'},100);assert.deepEqual([exported.items[0].input_count,exported.items[0].output_count,exported.items[0].unknown_count],[7,8,2]);
+ const details=await store.exportRecords(scope,{kind:'conversation_content',page:1,page_size:20},100);assert.deepEqual(new Set(details.items.map(item=>item.service_code)),new Set(codes));assert.ok(details.items.every(item=>item.risk_level==='provider_unknown'));
+});

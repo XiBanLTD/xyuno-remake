@@ -69,7 +69,9 @@ test("同步概况、设置及任务使用一致的过去时间，内容与导�
 });
 test('用户演示日期范围贯通汇总、明细、画像和导出', () => {
  const full=auditDemoRead('/users');
- const date=String((full.summary_trend as {date:string}[]).at(-1)!.date);
+ // 画像仅包含已关联账号，选有账号的日期；最新日期可能只有待关联检测。
+ const linked=auditDemoRecords.find(record=>record.account_id&&record.tenant_id)!;
+ const date=new Date(Date.parse(linked.request_time)+8*3600000).toISOString().slice(0,10);
  const query=new URLSearchParams({start_date:date,end_date:date});
  const selected=auditDemoRead('/users?'+query);
  expect((selected.trend as unknown[]).length).toBe(1);

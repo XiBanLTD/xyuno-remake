@@ -5,6 +5,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { AuditUsersPage } from "@/live/security-audit-users";
+vi.mock("@/live/infra/query", () => ({ useQuery: () => [{}, vi.fn()] }));
 vi.mock("@/live/auth/session", () => ({ useAdmin: () => ({ token: "safety-test", target: { version: "v1" } }) }));
 vi.mock("@tanstack/react-router", () => ({ useRouter: () => undefined, Link: ({ children, search, params, ...props }: { children: React.ReactNode; search?: Record<string, string>; params?: Record<string, string> }) => <a {...props} href={"/" + params?.module + "?" + new URLSearchParams(search)}>{children}</a> }));
 vi.mock("@/live/domains/analytics/dashboard-trend", () => ({ DashboardTrend: ({ items, fields, renderHeader }: { items: unknown[]; fields: string[]; renderHeader?: (legend: React.ReactNode) => React.ReactNode }) => <>{renderHeader?.(null)}<div data-testid="behavior-trend" data-fields={JSON.stringify(fields)} data-points={JSON.stringify(items)} /></> }));

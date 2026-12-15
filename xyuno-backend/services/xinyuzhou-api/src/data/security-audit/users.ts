@@ -1,7 +1,7 @@
 import type {PoolClient} from 'pg';
 import type {Database} from '../database.js';
 import type {AuditScope,AuditPeriod,AuditUserFilter,AuditUserStats,AuditUsers,AuditUserDetail,AuditRecord,AuditUserActivity,AuditMetricComparison,AuditSummaryComparison,AuditSummaryPoint,AuditUserExport,AuditRecentRecord} from '../../business/ports/security-audit.js';
-import {auditResultEvidence,auditRequestStage} from '../../shared/security-audit-results.js';
+import {auditResultEvidence,auditRequestStage,auditInputServices,auditOutputServices} from '../../shared/security-audit-results.js';
 const publication="r.service_code = 'card_publication_review'";
 const cloud=`NOT(${publication})`;
 const risk=`${cloud} AND r.risk_level IN ('high','medium','low')`;
@@ -9,8 +9,8 @@ const sourceStats=`count(*) FILTER(WHERE ${cloud})::integer cloud_record_count,
  count(*) FILTER(WHERE ${publication})::integer publication_review_count,
  count(*) FILTER(WHERE ${publication} AND r.raw->>'status'='rejected')::integer publication_rejected_count`;
 const linked='r.account_id IS NOT NULL AND r.tenant_id IS NOT NULL';
-const input="r.service_code IN ('query_security_check_pro','query_security_check')";
-const output="r.service_code IN ('response_security_check_pro','response_security_check')";
+const input=`r.service_code IN (${auditInputServices.map(code=>`'${code}'`).join(',')})`;
+const output=`r.service_code IN (${auditOutputServices.map(code=>`'${code}'`).join(',')})`;
 function scopeQuery(scope:AuditScope,period:AuditPeriod){
  return {args:[period.start_at,period.end_at,scope.superadmin,scope.tenant_id??null] as unknown[],where:`WHERE r.raw->>'excluded_test_data' IS DISTINCT FROM 'true' AND r.request_time >= $1::timestamptz AND r.request_time < $2::timestamptz AND ($3 OR (r.tenant_id=$4 AND ${linked}))`};
 }

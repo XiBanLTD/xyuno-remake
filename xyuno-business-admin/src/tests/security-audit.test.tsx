@@ -158,6 +158,8 @@ test("卡片使用业务名称并保留发布审核状态", async () => {
 });
 
 test.each([
+  ...["query_security_check_cb", "qwen_query_check", "qwen_query_check_pro", "bl_query_guard", "bl_query_guard_pro"].map(code => [code, "用户输入"]),
+  ...["response_security_check_cb", "response_security_check_hp", "qwen_response_check", "qwen_response_check_pro", "bl_response_guard", "bl_response_guard_pro"].map(code => [code, "模型输出"]),
   ["query_security_check", "用户输入"], ["query_security_check_pro", "用户输入"],
   ["response_security_check", "模型输出"], ["response_security_check_pro", "模型输出"],
 ])("标准及pro检测服务使用一致中文场景（%s）", async (service, scene) => {

@@ -1,3 +1,5 @@
+import { useQuery } from './infra/query';
+import { auditRequestStage } from "../../../xyuno-backend/packages/xinyuzhou-contracts/runtime/security-audit-services.mjs";
 import { AuditRiskTag } from './security-audit-badges';
 import { RequestNotification } from "@/live/shared/lists/request-notification";
 import { toast } from "sonner";
@@ -93,7 +95,7 @@ function UserBehaviorDetail({ account, close, range }: { account: Row; close: ()
   }
   const riskLabels = rows(read.data?.top_labels).slice().sort((a, b) => Number(b.count) - Number(a.count));
   const maxLabelCount = Math.max(1, ...riskLabels.map(item => Number(item.count)));
-  const scene = (code: unknown) => ["query_security_check", "query_security_check_pro"].includes(str(code)) ? "用户输入" : ["response_security_check", "response_security_check_pro"].includes(str(code)) ? "模型输出" : code === "card_publication_review" ? "卡片发布审核" : code === "card_security_check" ? "卡片内容" : "场景未分类";
+  const scene = (code: unknown) => auditRequestStage(str(code)) === "input" ? "用户输入" : auditRequestStage(str(code)) === "output" ? "模型输出" : code === "card_publication_review" ? "卡片发布审核" : code === "card_security_check" ? "卡片内容" : "场景未分类";
 
   return <RightDrawer title="用户安全行为" description={str(account.account_id)} onClose={close}>
     <div className="grid gap-5"><State read={read} />{read.data && <>
@@ -101,7 +103,7 @@ function UserBehaviorDetail({ account, close, range }: { account: Row; close: ()
       <section className="grid gap-3 border-t pt-4"><h3 className="text-sm font-semibold">检测趋势</h3><SafetyTrend trend={rows(read.data.trend)} available={Number(user.record_count) > 0} /></section>
       <section className="grid gap-3 border-t pt-4"><h3 className="text-sm font-semibold">审核场景</h3><BehaviorDistribution stages={rows(read.data.stages)} available={Number(user.record_count) > 0} /></section>
       <section aria-label="最近记录" className="grid gap-4 border-t pt-4"><h3 className="text-sm font-semibold">最近记录</h3>{recordGroups.size ? [...recordGroups].map(([day, records]) => <div key={day} className="grid gap-2"><h4 className="text-xs font-medium text-muted-foreground">{day}</h4><ol className="ml-1 border-l border-border">{records.map(item => {
-        const isInput = ["query_security_check", "query_security_check_pro"].includes(str(item.service_code));
+        const isInput = auditRequestStage(str(item.service_code)) === "input";
         const summary = isInput ? str(item.input_summary).trim() : "";
         return <li key={str(item.id)} className="relative ml-3 even:bg-muted/30"><span aria-hidden="true" className="absolute -left-[17px] top-4 size-2 rounded-full border-2 border-background bg-muted-foreground/60" /><Link to="/$module" params={{ module: "content-audits" }} search={{ tab: item.service_code === "card_publication_review" ? "card" : "conversation", record_id: str(item.id) }} aria-label={`查看 ${time(item.request_time)} 的检测记录`} className="grid min-w-0 gap-2 rounded-md px-2 py-2.5 transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><div className="flex min-w-0 items-center justify-between gap-3"><div className="flex min-w-0 items-center gap-3"><time dateTime={str(item.request_time)} className="shrink-0 text-xs tabular-nums text-muted-foreground">{item.request_time ? new Date(str(item.request_time)).toLocaleTimeString("zh-CN", { timeZone: "Asia/Shanghai", hour: "2-digit", minute: "2-digit", hour12: false }) : "—"}</time><span className="text-xs">{scene(item.service_code)}</span></div>{item.service_code === "card_publication_review" ? <Badge tone="neutral" className="text-[10px]">业务审核记录</Badge> : <AuditRiskTag value={item.risk_level} className="text-[10px]" />}</div><p className={`line-clamp-2 break-words text-xs leading-relaxed ${summary ? "text-foreground/80" : "text-muted-foreground"}`}>{summary || (item.service_code === "card_publication_review" ? "卡片发布审核申请；不代表云端风险检测" : isInput ? "未提供用户输入摘要" : scene(item.service_code) === "模型输出" ? "此条为模型输出记录" : "未提供用户输入摘要")}</p><span className="justify-self-end text-[10px] text-primary">查看记录</span></Link></li>;
       })}</ol></div>) : <p className="rounded-md bg-muted/30 px-3 py-5 text-center text-xs text-muted-foreground">暂无最近检测记录</p>}</section>
@@ -116,8 +118,9 @@ export function AuditUsersPage() {
   const [range, setRange] = useState(() => ({ start: shiftDay(today, -29), end: today }));
   const {token}=useAdmin();
   const [exporting,setExporting]=useState(false);
-  const [query, setQuery] = useState("");
-  const [search, setSearch] = useState("");
+  const [routeQuery] = useQuery();
+  const [query, setQuery] = useState(routeQuery.account_id || "");
+  const [search, setSearch] = useState(routeQuery.account_id || "");
   const [risk, setRisk] = useState("all");
   const [stageOrder, setStageOrder] = useState("desc");
   const [publicationOrder, setPublicationOrder] = useState("desc");
@@ -127,7 +130,7 @@ export function AuditUsersPage() {
   const [size, setSize] = useState<number>(defaultTablePageSize);
   const [selected, setSelected] = useState<Row>();
   const [detailMode, setDetailMode] = useState(demo);
-  useEffect(() => { setSelected(undefined); setPage(1); setQuery(""); setSearch(""); setRisk("all"); }, [demo]);
+  useEffect(() => { setSelected(undefined); setPage(1); setQuery(routeQuery.account_id || ""); setSearch(routeQuery.account_id || ""); setRisk("all"); }, [demo]);
   const params = new URLSearchParams({ page: String(page), page_size: String(size), risk, start_date: range.start, end_date: range.end });
   if (search) params.set("q", search);
   const read = useSafetyRead("/users?" + params);
@@ -174,7 +177,7 @@ export function AuditUsersPage() {
   const unlinkedColumns:DataColumn<Row>[]=[
         {id:'time',header:'检测时间',defaultWidth:185,cell:item=>time(item.request_time)},
         {id:'request',header:'检测请求 ID',cell:item=><span className="block max-w-64 break-all font-mono text-xs">{str(item.detection_request_id)}</span>},
-        {id:'service',header:'检测场景',defaultWidth:170,cell:item=><Badge variant="outline">{['query_security_check','query_security_check_pro'].includes(str(item.service_code))?'用户输入':['response_security_check','response_security_check_pro'].includes(str(item.service_code))?'模型输出':str(item.service_code)}</Badge>},
+        {id:'service',header:'检测场景',defaultWidth:170,cell:item=><Badge variant="outline">{auditRequestStage(str(item.service_code)) === "input"?'用户输入':auditRequestStage(str(item.service_code)) === "output"?'模型输出':str(item.service_code)}</Badge>},
         {id:'result',header:'风险等级',defaultWidth:100,cell:item=><AuditRiskTag value={item.risk_level} />},
         {id:'detail',header:'操作',defaultWidth:100,cell:item=><Button size="sm" variant="link" asChild><Link to="/$module" params={{module:'content-audits'}} search={{tab:"conversation",record_id:str(item.id)}}>查看记录</Link></Button>},
       ];

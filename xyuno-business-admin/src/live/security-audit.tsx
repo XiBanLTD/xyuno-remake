@@ -1,3 +1,4 @@
+import { auditRequestStage } from "../../../xyuno-backend/packages/xinyuzhou-contracts/runtime/security-audit-services.mjs";
 import { AuditRiskTag, auditRecordSource } from './security-audit-badges';
 import { RequestNotification } from "@/live/shared/lists/request-notification";
 import { toast } from "sonner";
@@ -19,7 +20,7 @@ import { useQuery } from "./infra/query";
 import { useAdmin } from "./auth/session";
 import { ListToolbar } from "./shared/lists/list-toolbar";
 import { ListPagination } from "./shared/lists/list-pagination";
-import { AuditOverview, type AuditDimension, type AuditScenario } from "./security-audit-dashboard";
+import { AuditOverview, auditDimensions, type AuditDimension, type AuditScenario } from "./security-audit-dashboard";
 import { SecurityAuditSyncHealth } from "./security-audit-sync-health";
 import { AuditScopeInfo } from "./security-audit-info";
 import { downloadAuditCsv } from "./security-audit-export";
@@ -42,8 +43,8 @@ const syncErrors: Record<string, string> = {
 };
 const reviewTone = (status: unknown): import('@xinyuzhou/admin-ui').BadgeTone => ({ approved: 'success', rejected: 'danger', pending: 'warning' } as const)[str(status)] ?? 'neutral';
 const reviewStatusName = (row: Row) => ({ approved: "已通过", rejected: "已拒绝", pending: "待审核", cancelled: "已取消" }[str(object(row.raw).status)] || "状态未确认");
-const auditServiceName = (code: unknown) => str(code) === "card_publication_review" ? "发布审核" : str(code) === "card_security_check" ? "卡片内容审核" : ["query_security_check", "query_security_check_pro", "response_security_check", "response_security_check_pro"].includes(str(code)) ? "AI 安全护栏" : "其他检测";
-const auditSceneName = (code: unknown) => str(code) === "card_publication_review" ? "卡片发布审核" : str(code) === "card_security_check" ? "卡片内容" : ["query_security_check", "query_security_check_pro"].includes(str(code)) ? "用户输入" : ["response_security_check", "response_security_check_pro"].includes(str(code)) ? "模型输出" : "环节未确认";
+const auditServiceName = (code: unknown) => str(code) === "card_publication_review" ? "发布审核" : str(code) === "card_security_check" ? "卡片内容审核" : auditRequestStage(str(code)) !== "unknown" ? "AI 安全护栏" : "其他检测";
+const auditSceneName = (code: unknown) => str(code) === "card_publication_review" ? "卡片发布审核" : str(code) === "card_security_check" ? "卡片内容" : auditRequestStage(str(code)) === "input" ? "用户输入" : auditRequestStage(str(code)) === "output" ? "模型输出" : "环节未确认";
 function AuditAssociationTag({ linked }: { linked: boolean }) {
   return <AuditBadge tone={linked ? "success" : "neutral"}>{linked ? "已关联" : "未关联"}</AuditBadge>;
 }
@@ -59,15 +60,19 @@ function ReadState({ read }: { read: ReturnType<typeof useAuditRead> }) {
 
 
 export function AuditDashboardPage() {
-  const demo = useAuditDemo();
   const today = beijingDay();
-  const [range, setRange] = useState(() => ({ start: shiftDay(today, -29), end: today }));
-  const [dimension, setDimension] = useState<AuditDimension>("all");
-  const [scenario, setScenario] = useState<AuditScenario>("all");
-  useEffect(() => { setDimension("all"); setScenario("all"); }, [demo]);
+  const [query, patchQuery] = useQuery();
+  const validDay = (value: string | undefined) => /^\d{4}-\d{2}-\d{2}$/.test(value || "") && Number.isFinite(Date.parse(value + "T00:00:00Z")) && new Date(value + "T00:00:00Z").toISOString().slice(0, 10) === value;
+  const end = validDay(query.end_date) && query.end_date <= today ? query.end_date : today;
+  const start = validDay(query.start_date) && query.start_date <= end && query.start_date >= shiftDay(end, -89) ? query.start_date : shiftDay(end, -29);
+  const [range, setRange] = useState({ start, end });
+  const [dimension, updateDimension] = useState<AuditDimension>(() => auditDimensions.some(item => item.id === query.dimension) ? query.dimension as AuditDimension : "all");
+  const [scenario, updateScenario] = useState<AuditScenario>(() => ["input", "output", "card"].includes(query.scenario) ? query.scenario as AuditScenario : "all");
+  const setDimension = (value: AuditDimension) => { updateDimension(value); patchQuery({ dimension: value }); };
+  const setScenario = (value: AuditScenario) => { updateScenario(value); patchQuery({ scenario: value }); };
   const read = useAuditRead("/dashboard?dimension=" + encodeURIComponent(dimension) + "&scenario=" + encodeURIComponent(scenario) + "&start_date=" + range.start + "&end_date=" + range.end);
   return <>
-    <ListToolbar embedded refresh={read.refresh} loading={read.loading}><DatePicker required label="开始日期" value={range.start} min={shiftDay(range.end, -89)} max={range.end} onChange={start => setRange(value => ({ ...value, start }))} /><span className="text-muted-foreground" aria-hidden="true">—</span><DatePicker required label="结束日期" value={range.end} min={range.start} max={shiftDay(range.start, 89) < today ? shiftDay(range.start, 89) : today} onChange={end => setRange(value => ({ ...value, end }))} /><AuditScopeInfo label="日期范围说明"><p>按北京时间自然日统计，包含开始和结束日期，最多查询 90 天。</p></AuditScopeInfo></ListToolbar>
+    <ListToolbar embedded refresh={read.refresh} loading={read.loading}><DatePicker required label="开始日期" value={range.start} min={shiftDay(range.end, -89)} max={range.end} onChange={start => { setRange({ ...range, start }); patchQuery({ start_date: start, end_date: range.end }); }} /><span className="text-muted-foreground" aria-hidden="true">—</span><DatePicker required label="结束日期" value={range.end} min={range.start} max={shiftDay(range.start, 89) < today ? shiftDay(range.start, 89) : today} onChange={end => { setRange({ ...range, end }); patchQuery({ start_date: range.start, end_date: end }); }} /><AuditScopeInfo label="日期范围说明"><p>按北京时间自然日统计，包含开始和结束日期，最多查询 90 天。</p></AuditScopeInfo></ListToolbar>
     <ReadState read={read} /><AuditOverview data={read.data} dimension={dimension} onDimensionChange={setDimension} scenario={scenario} onScenarioChange={setScenario} loading={read.loading} />
   </>;
 }
@@ -75,6 +80,8 @@ export function AuditDashboardPage() {
 function RecordDetail({ id, close }: { id: string; close: () => void }) {
   const read = useAuditRead("/records/" + encodeURIComponent(id));
   const record = read.data;
+  const {profile}=useAdmin();
+  const [query,patchQuery]=useQuery();
   return <GuardedDialog title="检测结果详情" onClose={close} wide scrollBody initialFocus="title" showCloseButton={false} footer={<Button variant="outline" onClick={close}>关闭</Button>}>
     <ReadState read={read} />
     {record && <AuditRecordDetailContent record={record} serviceName={auditServiceName(record.service_code)} sceneName={auditSceneName(record.service_code)} reviewStatus={reviewStatusName(record)} riskTag={<AuditRiskTag value={record.risk_level} />} associationTag={<AuditAssociationTag linked={!!record.account_id} />} />}
@@ -127,7 +134,7 @@ function AuditRecords({ kind }: { kind: "card" | "conversation" }) {
     { id: "user", header: "用户", defaultWidth: 140, cell: row => display(row.account_id) },
     { id: "object", header: "对象", cell: row => row.card_id || row.conversation_id ? display(row.card_id || row.conversation_id) : "未关联对象" },
     { id: "service", header: "检测服务", defaultWidth: 150, cell: row => auditServiceName(row.service_code) },
-    ...(kind === "conversation" ? [{ id: "scene", header: "审核场景", defaultWidth: 90, cell: (row: Row) => auditSceneName(row.service_code) }] : []),
+    ...(kind === "conversation" ? [{ id: "scene", header: "审核场景", defaultWidth: 90, cell: (row: Row) => object(row.raw).input_attribution === "mixed_context" ? "混合上下文" : auditSceneName(row.service_code) }] : []),
     { id: "risk", header: kind === "card" ? "发布审核状态" : "风险等级", defaultWidth: 100, cell: row => kind === "card" ? <Badge tone={reviewTone(object(row.raw).status)}>{reviewStatusName(row)}</Badge> : <AuditRiskTag value={row.risk_level} /> },
     { id: "association", header: "关联状态", defaultWidth: 100, cell: row => <AuditAssociationTag linked={!!row.account_id} /> },
     { id: "time", header: kind === "card" ? "申请时间" : "检测时间", defaultWidth: 170, cell: row => time(row.request_time) },
