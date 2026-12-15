@@ -1,0 +1,107 @@
+name: xyuno-legacy-local
+x-build: &build
+  context: ../..
+  dockerfile: deploy/docker/Dockerfile
+services:
+  db:
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: xyuno
+      POSTGRES_USER: xyuno
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    networks: [private]
+    healthcheck:
+      test: [CMD, pg_isready, -U, xyuno, -d, xyuno]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+  control:
+    build:
+      <<: *build
+      target: control
+      args:
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+    restart: unless-stopped
+    depends_on:
+      db: {condition: service_healthy}
+    networks: [private]
+    volumes:
+      - control_state:/state
+      - ./.runtime/admin_token:/state/admin.token:ro
+    secrets: [db_password, mock_keys, mock_enterprise]
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; from pathlib import Path; token=Path('/state/admin.token').read_text().strip(); req=urllib.request.Request('http://127.0.0.1:19190/api/bootstrap',headers={'Authorization':'Bearer '+token}); assert urllib.request.urlopen(req,timeout=3).status == 200"
+      interval: 15s
+      timeout: 5s
+      retries: 8
+  gateway:
+    image: xyuno-legacy-local-gateway
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Gateway.Dockerfile
+    restart: unless-stopped
+    network_mode: service:control
+    depends_on:
+      control: {condition: service_healthy}
+    secrets: [db_password]
+    healthcheck:
+      test: [CMD, python, -c, "import socket; socket.create_connection(('127.0.0.1', 18081), 2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  webapp2:
+    build:
+      <<: *build
+      target: webapp2
+    restart: unless-stopped
+    network_mode: service:control
+    depends_on:
+      control: {condition: service_healthy}
+      gateway: {condition: service_healthy}
+    environment:
+      WEBAPP2_EMAIL_AUTH_CONFIG_FILE: /state/email-auth.json
+      WEBAPP2_UPSTREAM: http://127.0.0.1:18081
+      WEBAPP2_MANAGEMENT_URL: http://127.0.0.1:19190
+      WEBAPP2_SERVICE_TOKEN_FILE: /run/secrets/service_token
+      WEBAPP2_MANAGEMENT_TOKEN_FILE: /run/secrets/admin_token
+      WEBAPP2_DATABASE: /state/workspaces.sqlite
+      WEBAPP2_PUBLIC_ORIGIN: http://${BIND_ADDRESS:-127.0.0.1}:${BUSINESS_PORT:-32804}
+      WEBAPP2_ALLOW_INSECURE_AUTH: 'true'
+      NODE_ENV: test
+    volumes: [business_state:/state, "./start.sh:/usr/local/bin/xyuno-start:ro"]
+    secrets: [db_password, service_token, admin_token]
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:18084/app2-api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+
+  ingress:
+    image: haproxy:3.0-alpine
+    restart: unless-stopped
+    networks: [edge, private]
+    ports: ["127.0.0.1:32804:18084", "127.0.0.1:32910:19190"]
+    volumes: ["./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro"]
+    depends_on:
+      control: {condition: service_healthy}
+
+networks:
+  edge: {}
+  private: {internal: true}
+volumes:
+  pgdata: {}
+  control_state: {}
+  business_state: {}
+secrets:
+  db_password: {file: ./.runtime/db_password}
+  service_token: {file: ./.runtime/service_token}
+  admin_token: {file: ./.runtime/admin_token}
+  mock_keys: {file: ./.runtime/mock_keys}
+  mock_enterprise: {file: ./.runtime/mock_enterprise}
