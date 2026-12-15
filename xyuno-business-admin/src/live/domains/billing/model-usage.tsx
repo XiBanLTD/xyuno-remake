@@ -1,3 +1,4 @@
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { RequestNotification } from "../../shared/lists/request-notification";
 import { useTableColumns } from "@/lib/table-columns";
 import { Checkbox } from '@/components/ui/checkbox'
@@ -196,6 +197,8 @@ export function ModelUsagePage({ billing = false }: { billing?: boolean }) {
 
 function SystemModels() {
   const [query, setQuery] = useQuery();
+  const view = query.view === "usage" ? "usage" : "access";
+  const [refreshVersion, setRefreshVersion] = useState(0);
   const [autoRefresh, setAutoRefresh] = useState(false);
   const period = dateRange(7, query.date_to && /^\d{4}-\d{2}-\d{2}$/.test(query.date_to) && Number.isFinite(Date.parse(query.date_to))
     ? new Date(query.date_to + "T00:00:00Z") : undefined);
@@ -205,7 +208,7 @@ function SystemModels() {
   const summary = useResourceRead("product/model-usage/summary?" + params, true);
   useEffect(() => {
     if (!autoRefresh || summary.loading) return;
-    const timer = window.setTimeout(summary.refresh, 60_000);
+    const timer = window.setTimeout(() => { summary.refresh(); setRefreshVersion(value => value + 1); }, 60_000);
     return () => window.clearTimeout(timer);
   }, [autoRefresh, summary.loading, summary.refresh]);
   return <section className="grid min-w-0 gap-5">
@@ -214,15 +217,18 @@ function SystemModels() {
           checked={autoRefresh} onCheckedChange={event => setAutoRefresh((event === true))} />每分钟刷新</label>
         <Button size="sm" variant="outline" asChild><Link to="/$module" params={{module:"data-statistics"}}
           search={{...filterSearch(effectiveQuery), view:"users", sort:"total_tokens"}}>用户用量明细</Link></Button>
-        <Button size="sm" variant="outline" disabled={summary.loading} onClick={summary.refresh}>
+        <Button size="sm" variant="outline" disabled={summary.loading} onClick={() => { summary.refresh(); setRefreshVersion(value => value + 1); }}>
           <ListIcon name="refresh" />{summary.loading && summary.data ? "刷新中…" : "刷新"}
         </Button>
       </>} />
         {summary.loading && !summary.data && <DeferredLoading><p role="status">正在汇总模型用量…</p></DeferredLoading>}
         <RequestNotification message={summary.error} retained={!!summary.data} onRetry={summary.refresh}/>
-        {summary.data && <><ProviderMonitor data={summary.data} channel={query.channel} select={channel => setQuery({channel, cursor: undefined})} /><ModelMetrics data={summary.data} dashboard /><ModelBreakdown data={summary.data} /></>}
+      <Tabs value={view} onValueChange={value => setQuery({view: value})}>
+        <TabsList aria-label="系统模型视图"><TabsTrigger value="access">模型接入</TabsTrigger><TabsTrigger value="usage">用量分析</TabsTrigger></TabsList>
+        <TabsContent value="usage">
+        {view === "usage" && summary.data && <><ProviderMonitor data={summary.data} channel={query.channel} select={channel => setQuery({channel, cursor: undefined})} /><ModelMetrics data={summary.data} dashboard /><ModelBreakdown data={summary.data} /></>}
 
-      <ModelPricesPage embedded summary={summary.data} channel={query.channel} model={query.model} />
+      </TabsContent><TabsContent value="access" forceMount hidden={view !== "access"}><ModelPricesPage detailQuery={effectiveQuery} refreshVersion={refreshVersion} embedded summaryPending={summary.loading || !!summary.error} summary={summary.data} channel={query.channel} model={query.model} /></TabsContent></Tabs>
     </section>;
 }
 
@@ -357,6 +363,8 @@ function RequestDetail({
                   ["客户售价", priceText(price)],
                   ["单次上限（积分）", price.mode === "free" ? "—" : credits(price.max_charge)],
                   ["价格版本", str(price.revision ?? "—")],
+                  ["调用价格引用", str(price.pricing_ref || data.pricing_ref) || "未记录"],
+                  ["模型售价", <Link to="/$module" params={{module:"system-models"}} search={{view:"access",model:str(data.model)}}>查看当前模型售价</Link>],
                 ]}
               />
             </Panel>

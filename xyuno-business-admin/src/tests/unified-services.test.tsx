@@ -14,17 +14,19 @@ beforeEach(()=>{vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);sessionStorage.cl
 afterEach(async()=>{await act(async()=>root.unmount());host.remove();vi.unstubAllGlobals();});
 function fixture(failModels=false){
  const client=new AdminClient('/api','test');
- const clientRead=vi.spyOn(client,'request').mockImplementation(async path=>{if(path.endsWith('/capabilities'))return {diagnostics:false} as never;const url=new URL(path,'http://local');const term=url.searchParams.get('q')?.toLowerCase()??'';const filtered=clients.filter(item=>[item.address,item.description].some(value=>value.toLowerCase().includes(term)));const page=Number(url.searchParams.get('page'));return {items:filtered.slice((page-1)*20,page*20),total:filtered.length,page,page_size:20} as never;});
+ const clientRead=vi.spyOn(client,'request').mockImplementation(async path=>{if(path.endsWith('/capabilities'))return {diagnostics:false} as never;const url=new URL(path,'http://local');const term=url.searchParams.get('q')?.toLowerCase()??'';const filtered=clients.filter(item=>[item.address,item.description].some(value=>value.toLowerCase().includes(term)));const page=Number(url.searchParams.get('page'));const size=Number(url.searchParams.get('page_size'));return {items:filtered.slice((page-1)*size,page*size),total:filtered.length,page,page_size:size} as never;});
  const modelRead=vi.fn(async(path:string)=>{if(path.endsWith('/prompts'))return {items:[{id:'p1',name:'已发布Prompt',versions:[1]}]};if(failModels)throw new Error('Model API 不可用');return {items:models};});
  const modelClient={request:modelRead as never};
  return {clientRead,modelRead,render:()=>root.render(<Manager client={client} actor="test-admin" app="business" modelClient={modelClient}/>)};
 }
 async function click(name:string){const button=[...document.querySelectorAll<HTMLButtonElement>('button')].find(node=>node.textContent?.trim()===name||node.getAttribute('aria-label')===name);expect(button).toBeDefined();await act(async()=>button!.click());}
-const rowNames=()=>[...host.querySelectorAll('table tbody tr')].map(row=>row.querySelector('td:nth-child(2)')?.textContent);
+const rowNames=()=>[...host.querySelectorAll('table tbody tr')].map(row=>row.querySelector('td:nth-child(2) button')?.textContent ?? row.querySelector('td:nth-child(2)')?.textContent);
 it('uses one table and one exact global page across the Client/Model boundary',async()=>{
- const f=fixture();await act(async()=>f.render());expect(host.querySelectorAll('table')).toHaveLength(1);expect(rowNames()).toHaveLength(20);expect(host.textContent).toContain('共 47 条');expect(host.textContent).not.toContain('Model 1');
- await click('下一页');expect(rowNames()).toHaveLength(20);expect(rowNames().slice(0,4)).toEqual(['192.168.1.21','192.168.1.22','192.168.1.23','Model 1']);expect(rowNames().at(-1)).toBe('Model 17');
- await click('下一页');expect(rowNames()).toEqual(models.slice(17).map(m=>m.name));expect(f.clientRead.mock.calls.some(([path])=>path.includes('page=3'))).toBe(true);
+ const f=fixture();await act(async()=>f.render());expect(host.querySelectorAll('table')).toHaveLength(1);expect(rowNames()).toEqual(clients.slice(0,10).map(item=>item.address));expect(host.textContent).toContain('共 47 条');expect(host.textContent).not.toContain('Model 1');
+ await click('下一页');expect(rowNames()).toEqual(clients.slice(10,20).map(item=>item.address));
+ await click('下一页');expect(rowNames()).toEqual([...clients.slice(20).map(item=>item.address),...models.slice(0,7).map(item=>item.name)]);
+ await click('下一页');expect(rowNames()).toEqual(models.slice(7,17).map(item=>item.name));
+ await click('下一页');expect(rowNames()).toEqual(models.slice(17).map(item=>item.name));expect(f.clientRead.mock.calls.some(([path])=>path.includes('page=5')&&path.includes('page_size=10'))).toBe(true);
 });
 it('searches the full Model source and refreshes both sources from the shared toolbar',async()=>{
  const f=fixture();await act(async()=>f.render());const input=host.querySelector<HTMLInputElement>('[aria-label="搜索服务"]')!;
@@ -35,11 +37,11 @@ it('searches the full Model source and refreshes both sources from the shared to
 });
 it('filters a complete source by category',async()=>{
  const f=fixture();await act(async()=>f.render());await click('筛选服务类别，全部');const modelLabel=[...document.querySelectorAll('label')].find(label=>label.textContent==='Model')!;await act(async()=>modelLabel.querySelector<HTMLButtonElement>('[role="checkbox"]')!.click());
- expect(rowNames()).toEqual(models.slice(0,20).map(item=>item.name));expect(host.textContent).toContain('共 24 条');
+ expect(rowNames()).toEqual(models.slice(0,10).map(item=>item.name));expect(host.textContent).toContain('共 24 条');await click('下一页');expect(rowNames()).toEqual(models.slice(10,20).map(item=>item.name));await click('下一页');expect(rowNames()).toEqual(models.slice(20).map(item=>item.name));
 });
 it('filters the full Model source by enabled state without including Client rows',async()=>{
  const f=fixture();await act(async()=>f.render());await click('筛选服务状态，全部');expect([...document.querySelectorAll('label')].map(label=>label.textContent)).toContain('Model · 已启用');const enabledLabel=[...document.querySelectorAll('label')].find(label=>label.textContent?.trim()==='Model · 已启用')!;await act(async()=>enabledLabel.querySelector<HTMLButtonElement>('[role="checkbox"]')!.click());
- expect(rowNames()).toEqual(models.filter(item=>item.enabled).map(item=>item.name));expect(host.textContent).toContain('共 12 条');
+ expect(rowNames()).toEqual(models.filter(item=>item.enabled).slice(0,10).map(item=>item.name));expect(host.textContent).toContain('共 12 条');await click('下一页');expect(rowNames()).toEqual(models.filter(item=>item.enabled).slice(10).map(item=>item.name));
 });
 it('does not show a partial combined total when either source fails',async()=>{
  const f=fixture(true);await act(async()=>f.render());expect(host.textContent).not.toContain('Model API 不可用');expect(toast.error).toHaveBeenCalledWith('读取服务配置失败',expect.objectContaining({description:'Model API 不可用'}));expect(host.textContent).not.toContain('共 23 条');expect(host.querySelector('table tbody')?.textContent).not.toContain('192.168');
