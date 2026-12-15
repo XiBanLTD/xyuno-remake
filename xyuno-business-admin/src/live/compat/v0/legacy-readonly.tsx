@@ -33,7 +33,7 @@ import { legacyCanAccess, legacyDashboardViews, legacyDetailModules, legacyDispl
 /** Keep the remake shell; adapt old data before any v1 page/workflow mounts. */
 export function LegacyReadonlyApp({ children }: { children: ReactNode }) {
   const target = useAdminTarget();
-  const path = useRouterState({ select: state => state.location.pathname });
+  const path = useRouterState({ select: state => state.matches[state.matches.length - 1].pathname });
   const { profile } = useAdmin();
   const module = path.split("/")[1];
   const shared = (sharedLegacyOperationModules.has(module) || module === "messages") && legacyCanAccess(profile, module);
@@ -41,7 +41,7 @@ export function LegacyReadonlyApp({ children }: { children: ReactNode }) {
 }
 function LegacyRoute() {
   const { profile } = useAdmin();
-  const path = useRouterState({ select: state => state.location.pathname });
+  const path = useRouterState({ select: state => state.matches[state.matches.length - 1].pathname });
   const navigate = useNavigate();
   const module = path.split("/")[1] || legacyHome(profile);
   const supported = legacyModules.find(item => item.id === module);

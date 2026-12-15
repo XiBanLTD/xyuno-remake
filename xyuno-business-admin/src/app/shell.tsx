@@ -286,7 +286,7 @@ export function Shell({ children }: { children: ReactNode }) {
               <span className="rounded-md border px-2 py-1 text-xs whitespace-nowrap">{target.label}</span>
               {profile.access !== "review_tickets" && <MessageBell />}
               <ThemeSwitch />
-              {limitedMenu ? <Button variant="outline" size="sm" onClick={() => void navigate({ to: "/sign-out", search: {} })}>退出并切换版本</Button> : <DropdownMenu>
+              {limitedMenu ? <Button variant="outline" size="sm" aria-label="退出并切换版本" onClick={() => void navigate({ to: "/sign-out", search: {} })}><span className="sm:hidden">切换版本</span><span className="hidden sm:inline">退出并切换版本</span></Button> : <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button ref={avatarButton} size="icon" variant="ghost" aria-label="用户菜单" className="rounded-full">
                     <ProfileAvatar src={str(profile.avatar)} />

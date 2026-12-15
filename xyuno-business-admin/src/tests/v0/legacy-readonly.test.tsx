@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 const state = vi.hoisted(() => ({ version: "v0", path: "/accounts", profile: { role: "superadmin" } as Record<string, string>, request: vi.fn(), navigate: vi.fn() }));
 vi.mock("@/live/infra/target", () => ({ useAdminTarget: () => ({ id: "old-local", version: state.version }), getActiveTarget: () => ({ id: "old-local" }), getTargetEpoch: () => 0 }));
 vi.mock("@/live/auth/session", () => ({ useAdmin: () => ({ token: "old-token", profile: state.profile }) }));
-vi.mock("@tanstack/react-router", () => ({ useRouterState: ({ select }: { select: (value: unknown) => unknown }) => select({ location: { pathname: state.path } }), useNavigate: () => state.navigate }));
+vi.mock("@tanstack/react-router", () => ({ useRouterState: ({ select }: { select: (value: unknown) => unknown }) => select({ matches: [{ pathname: state.path }] }), useRouter: () => undefined, useNavigate: () => state.navigate }));
 vi.mock("@/live/infra/api", async importOriginal => ({ ...await importOriginal<typeof import("@/live/infra/api")>(), adminRequest: state.request }));
 vi.mock("@/live/domains/support/ticket-conversation", () => ({ TicketConversation: ({ ticket }: { ticket: { id: string } }) => <p>共享客服会话 {ticket.id}</p> }));
 vi.mock("@/live/infra/query", () => ({ useQuery: () => [{}, vi.fn()] }));
@@ -129,3 +129,17 @@ test("old invitation generation only submits count and retains generated codes",
   expect(button("复制生成结果")).toBeTruthy();
 });
 
+test.each(["/messages", "/sign-out"])("v0 preserves the shared route %s", async path => {
+  state.path = path;
+  await mount();
+  expect(host.textContent).toBe("v1 原页面");
+  expect(state.request).not.toHaveBeenCalled();
+});
+
+test("v0 index redirects to the accessible legacy home", async () => {
+  state.path = "/";
+  state.profile = { role: "admin", access: "review_tickets" };
+  await mount();
+  expect(host.textContent).not.toContain("v1 原页面");
+  expect(state.navigate).toHaveBeenCalledWith({ to: "/$module", params: { module: "reviews" }, search: {}, replace: true });
+});
