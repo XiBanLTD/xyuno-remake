@@ -27,6 +27,6 @@ export const tableDefaultHidden: Record<string, readonly string[]> = {
   'prompt-records-send': ['ip', 'delivery'],
 };
 
-export function useTableColumns<T>(app: "business", tableId: string, columns: readonly DataColumn<T>[]) {
-  return useSharedTableColumns(app, tableId, columns, { hidden: tableDefaultHidden[tableId.split(':')[0]] });
+export function useTableColumns<T>(app: "business", tableId: string, columns: readonly DataColumn<T>[], defaults?: { hidden?: readonly string[] }) {
+  return useSharedTableColumns(app, tableId, columns, defaults ?? { hidden: tableDefaultHidden[tableId.split(':')[0]] });
 }

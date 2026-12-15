@@ -17,12 +17,12 @@ export { operationActions as actions } from "./config";
 export function OperationsPage({ module, accountTabs }: { module: string; accountTabs?: ReactNode }) {
   const state = useOperationsController(module);
   const { refresh, realtime, editAccount, setEditAccount, spec, setSpec, status, numbered, accountPage, goToAccountPage, paging, data, items, busy, saved, isList } = state;
-  const columnPrefs = useTableColumns("business", module, operationColumns(state));
+  const columnPrefs = useTableColumns("business", module, operationColumns(state), state.legacy && module === "accounts" ? { hidden: [] } : undefined);
   const pagination = isList && <ListPagination page={paging.page} pageSize={paging.pageSize}
         onPageChange={numbered ? goToAccountPage : paging.goToPage} lastVisitedPage={numbered ? undefined : paging.lastVisitedPage} onPageSizeChange={paging.setPageSize} onPrevious={paging.previous} onFirst={paging.first}
         hasPrevious={paging.hasPrevious} hasNext={numbered && typeof data.total==="number" ? accountPage * paging.pageSize < data.total : !!data.next_cursor} onNext={() => paging.next(str(data.next_cursor))}
         total={data.total != null ? Number(data.total) : undefined} count={Array.isArray(data.items) ? items.length : undefined}
-        summary={module === "accounts" && data.online != null ? `在线 ${str(data.online)}` : undefined} loading={busy} />;
+        summary={module === "accounts" && data.online != null ? state.legacy ? `${state.profile.role === "superadmin" ? "全部可见租户" : "当前租户"}近 5 分钟活跃账号 ${str(data.online)} 人` : `在线 ${str(data.online)}` : undefined} loading={busy} />;
   return <>
     {module === "billing" ? <><OperationsFilters state={state} /><OperationsResults state={state} columnPrefs={columnPrefs} /></> : <ListPage
       tabs={accountTabs} filters={<OperationsFilters state={state} />} pagination={pagination}>

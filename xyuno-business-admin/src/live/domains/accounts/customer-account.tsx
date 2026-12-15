@@ -85,11 +85,13 @@ function CustomerProfile({row, editing = false, legacy = false}: {row: Row; edit
       ["最近活跃", display(row.last_active_at, "last_active_at")],
     ]} />
     <CustomerOnlineTrend days={days} />
+    {legacy && !operations.length && <section><h3 className="mb-2 text-sm font-semibold">最近操作</h3><p className="text-sm text-muted-foreground">暂无操作记录。</p></section>}
     {!!operations.length && <section><h3 className="mb-2 text-sm font-semibold">最近操作</h3>
       <ul className="divide-y rounded-lg border px-3">{operations.map((op, i) => <li key={i} className="grid grid-cols-[6em_minmax(0,1fr)] gap-3 py-2 text-sm">
         <span>{operationNames[str(op.action)] || "运营操作"}</span>
         <span className="break-words text-start text-muted-foreground">{display(op.created_at, "created_at")}
           {op.actor_id && <span className="block">操作人：{str(op.actor_id)}</span>}
+          {legacy && object(op.details).xiaohongshu_id && <span className="block">小红书号：{str(object(op.details).xiaohongshu_id)}</span>}
           {object(op.details).reason && <span className="block">原因：{str(object(op.details).reason)}</span>}
         </span>
       </li>)}</ul>

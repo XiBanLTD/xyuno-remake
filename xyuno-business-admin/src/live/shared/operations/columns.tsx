@@ -35,10 +35,10 @@ export function operationColumns(state: OperationsState) {
         <Link to="/$module" params={{ module: "work-orders" }} search={{ source: workflowSources[module], record: str(row.work_order_id) }}>{name}</Link>
       </Button>;
       return <Button variant="link" className={primaryLinkClass} disabled={ticketCommand.locked}
-        onClick={() => open(row)}>{name}{module === "accounts"&&<AccountSourceBadge row={row}/>}</Button>;
+        aria-label={legacy && module === "accounts" ? title(row) : undefined} onClick={() => open(row)}>{name}{legacy && module === "accounts" && <span className="block text-xs text-muted-foreground">{str(row.id)}</span>}{module === "accounts"&&<AccountSourceBadge row={row}/>}</Button>;
     },
   });
-  for (const field of operationDefinitions[module]?.columns || []) {
+  for (const field of new Set([...(operationDefinitions[module]?.columns || []), ...(legacy && module === "accounts" ? ["created_at"] : [])])) {
     if (legacy && (field === "size_summary" || module === "accounts" && ["is_beta", "used_data_bytes"].includes(field))) continue;
     if (["reviews","publications"].includes(module) && field === "size_summary") {
       tableColumns.push(...contentSizeColumns(legacy));
@@ -72,7 +72,7 @@ export function operationColumns(state: OperationsState) {
       onChange: (next: string[]) => changeFilter("visibilities", next),
     } : undefined;
     const numeric = isOperationNumber(field);
-    const fieldLabel = legacy && legacyOperationAmounts.has(field) ? label(field).replace("（积分）", "") + "（旧单位）" : field === "size_summary" ? "内容大小" : field === "online_ms" ? "累计在线"
+    const fieldLabel = legacy && module === "accounts" && field === "created_at" ? "注册时间" : legacy && module === "accounts" && field === "id" ? "账号 ID" : legacy && legacyOperationAmounts.has(field) ? label(field).replace("（积分）", "") + "（旧单位）" : field === "size_summary" ? "内容大小" : field === "online_ms" ? "累计在线"
       : field === "is_beta" ? "内测资格" : module === "accounts" && field === "product_status" ? "停用账号" : label(field);
     tableColumns.push({
       id: field, label: fieldLabel, filter,

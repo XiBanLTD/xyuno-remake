@@ -7,12 +7,15 @@ import { PageSelectionCheckbox } from "../../shared/lists/page-selection-checkbo
 import type { Dispatch, SetStateAction } from "react";
 import { SuspensionSwitch,formatOnlineDuration } from "./customer-account";
 
-export function customerSelectionColumn({ items, selected, setSelected, busy }: {
-  items: Row[]; selected: string[]; setSelected: Dispatch<SetStateAction<string[]>>; busy: boolean;
+export function customerSelectionColumn({ items, selected, setSelected, busy, legacy = false }: {
+  items: Row[]; selected: string[]; setSelected: Dispatch<SetStateAction<string[]>>; busy: boolean; legacy?: boolean;
 }): DataColumn<Row> {
   return {
     id: "select", kind: "selection", fixed: true, label: "选择", headerClassName: "w-12",
-    header: <PageSelectionCheckbox label="选择本页可停用账号" selected={selected} onChange={setSelected}
+    header: <PageSelectionCheckbox label="选择本页可停用账号" selected={selected} onChange={ids => setSelected(previous => legacy
+        ? ids.length ? [...new Set([...previous, ...ids])].slice(0, 200)
+          : previous.filter(id => !items.some(row => str(row.id) === id))
+        : ids)}
       ids={items.filter(row => row.product_status === "active").map(row => str(row.id))} disabled={busy} />,
     cell: row => <Checkbox  aria-label={"选择 " + title(row)}
       checked={selected.includes(str(row.id))}

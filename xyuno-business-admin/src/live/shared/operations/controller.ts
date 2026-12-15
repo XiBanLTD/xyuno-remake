@@ -12,7 +12,7 @@ import { useContentOperations,workflowSources } from "../../domains/content/cont
 import { useTicketOperations } from "../../domains/support/controller";
 import { adminRequest,download,object,rows,str,type Row } from "../../infra/api";
 import { useQuery } from "../../infra/query";
-import { useAdminTarget } from "../../infra/target";
+import { getTargetEpoch, useAdminTarget } from "../../infra/target";
 import { display } from "../display";
 import { useUrlListPaging } from "../lists/list-pagination";
 import { operationActions,operationDefinitions } from "./config";
@@ -98,8 +98,12 @@ export function useOperationsController(module: string) {
     "product/" + (module === "cdk" ? "overview" : module) + "?" + key;
   const { data, setData, items, setItems, busy, setBusy, error, setError, epoch } = useOperationList({
     token, module, listPath, legacy, version, numbered, accountPage, accountId: query.account_id,
-    onReload: () => setSelected([]),
+    onReload: () => { if (!(legacy && module === "accounts")) setSelected([]); },
   });
+  const selectionScope = legacy && module === "accounts"
+    ? JSON.stringify([target.id, getTargetEpoch(), token, module, query.q || "", status, query.missing || ""])
+    : "";
+  useEffect(() => { setSelected([]); }, [selectionScope]);
   useEffect(() => {
     // Registration invites report request failures through reportRequestError already.
     if (error && module !== "registration-invites") toast.error(error, { id: "business-list-error" });
@@ -166,6 +170,13 @@ export function useOperationsController(module: string) {
     setTimeout(() => lastFocus.current?.focus(), 0);
   }
   function act(action: string, row: Row = {}) {
+    if (legacy && module === "accounts" && action === "批量停用") {
+      const ids = [...selected];
+      if (!ids.length || ids.length > 200) { toast.error("请选择 1 至 200 个账号，单次最多停用 200 个。"); return; }
+      setSpec({ ...formSpec(module, action, row, ids), confirm: true, statusPath: listPath,
+        description: `将停用选中的 ${ids.length} 个账号。停用后无法登录，同一个小红书号也不能再注册。请核对停用原因并确认执行。` });
+      return;
+    }
     setSpec(legacy && module === "accounts" && action !== "批量停用" ? legacyWriteSpec(action === "停用账号" ? "suspend" : "activate", row) : { ...formSpec(module, action, row, selected), statusPath: listPath });
   }
   function saved(result: Row) {

@@ -12,7 +12,7 @@ import type { OperationsState } from "./controller";
 import { OperationsToolbar } from "./list";
 
 export function OperationsFilters({ state }: { state: OperationsState }) {
-  const { module, query, setQuery, legacy, refresh, selected, draft, setDraft, isInviteList, status, selectedStatuses, data, busy, error, act, exportAccounts, refreshPage, policyIds, inviteFiltered, inviteCreationDisabled, isList, operationName, hasPageActions, actions, statusOptions } = state;
+  const { module, query, setQuery, legacy, refresh, selected, setSelected, draft, setDraft, isInviteList, status, selectedStatuses, data, busy, error, act, exportAccounts, refreshPage, policyIds, inviteFiltered, inviteCreationDisabled, isList, operationName, hasPageActions, actions, statusOptions } = state;
   const inviteCreationActions = !legacy && isInviteList && <>
     <Button variant="outline" disabled={inviteCreationDisabled} onClick={() => act("添加邀请码", data)}>添加邀请码</Button>
     <Button disabled={inviteCreationDisabled} onClick={() => act("批量生成", data)}>批量生成</Button>
@@ -23,6 +23,8 @@ export function OperationsFilters({ state }: { state: OperationsState }) {
     </Button>}
     {module === "accounts" && <>
       <Button variant="outline" disabled={busy || !!error} onClick={() => void exportAccounts()}>导出 CSV</Button>
+      {legacy && <span role="status" className="text-sm text-muted-foreground">已选 {selected.length} / 200 个账号（跨页保留；单次最多 200 个）</span>}
+      {legacy && selected.length > 0 && <Button variant="outline" disabled={busy} onClick={() => setSelected([])}>清空选择</Button>}
       {!legacy && <Button disabled={busy || !!error} onClick={() => act("创建账号")}><ListIcon name="plus" />创建账号</Button>}
       <Button variant="outline" disabled={busy || !selected.length} onClick={() => act("批量停用")}>
         {selected.length ? "停用选中账号（" + selected.length + "）" : "停用选中账号"}

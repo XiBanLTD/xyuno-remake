@@ -92,13 +92,13 @@ export function OperationsResults({ state, columnPrefs }: { state: OperationsSta
         empty={!busy && !error && (module === "accounts" ? Array.isArray(data.items) && <ListEmpty
             icon={<ListIcon name={filteredAccounts ? "search" : "user"} large />}
             title={filteredAccounts ? "没有符合条件的账号" : "还没有客户账号"}
-            description={filteredAccounts ? "试试其他名称或调整筛选条件。" : "创建账号后，可在这里管理状态与内测资格。"}
+            description={filteredAccounts ? "试试其他名称或调整筛选条件。" : legacy ? "暂无账号记录。" : "创建账号后，可在这里管理状态与内测资格。"}
             action={filteredAccounts
               ? <Button variant="outline" onClick={() => {
                   setDraft({ q: "", account_id: "", tenant_id: "" });
                   setQuery({ q: undefined, status: undefined, beta: undefined, sources: undefined, missing: undefined, cursor: undefined, account_id: undefined, tenant_id: undefined, record: undefined });
                 }}>重置筛选</Button>
-              : <Button variant="outline" onClick={() => act("创建账号")}><ListIcon name="plus" />创建账号</Button>} />
+              : legacy ? undefined : <Button variant="outline" onClick={() => act("创建账号")}><ListIcon name="plus" />创建账号</Button>} />
           : <p className={operationName ? "grid h-24 place-items-center text-sm text-muted-foreground" : "p-2 text-sm"}>
               {isInviteList && inviteFiltered ? "没有符合条件的邀请码" : "暂无记录"}
             </p>)} />}
