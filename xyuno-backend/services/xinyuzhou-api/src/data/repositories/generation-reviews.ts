@@ -40,6 +40,12 @@ export class PgGenerationStore implements GenerationStore {
     transaction<T>(run:(tx:PgGenerationTransaction)=>Promise<T>) {
         return this.db.transaction(client=>run(new PgGenerationTransaction(client)));
     }
+    async lookup(tenant:string,ids:string[]) {
+        return (await this.db.query<GenerationRow>(`SELECT r.id,r.status,r.source_version::float8,
+          jsonb_build_object('input_text',r.input_text,'input_images',r.input_images,'generated_text',r.generated_text,'generated_images',r.generated_images) material
+          FROM generation_reviews r JOIN accounts a ON a.id=r.account_id
+          WHERE a.tenant_id=$1 AND a.product_status='active' AND r.id=ANY($2::text[]) ORDER BY r.id`,[tenant,ids])).rows;
+    }
     async delivered(owner:string,cursor:string,limit:number) {
         return (await this.db.query<Awaited<ReturnType<GenerationStore['delivered']>>[number]>(`SELECT r.id,r.source_id,r.source_version::float8,r.generated_text,r.generated_images,r.decided_at,
             COALESCE((SELECT jsonb_agg(jsonb_build_object('id',s.id,'width',s.width,'height',s.height,'object_key',s.object_key) ORDER BY i.n)

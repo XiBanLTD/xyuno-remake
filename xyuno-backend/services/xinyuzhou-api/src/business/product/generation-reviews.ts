@@ -6,6 +6,9 @@ import type { GenerationMaterial, GenerationStore } from '../ports/generation-re
 import type { ProductQuery } from '../ports/product-query.js';
 import { pagination } from './query.js';
 
+function digest(m:GenerationMaterial) {
+    return createHash('sha256').update(JSON.stringify([m.input_text,m.input_images,m.generated_text,m.generated_images])).digest('hex');
+}
 function images(value:unknown) {
     if(value===undefined) return [];
     requireValue(Array.isArray(value) && value.length<=32 && value.every(id=>typeof id==='string' && /^asset_[a-f0-9-]{36}$/i.test(id)),
@@ -23,6 +26,7 @@ export class GenerationReviews {
             input_text:body.input_text===undefined?null:text(body.input_text,'input_text',128000), input_images:images(body.input_images),
             generated_text:body.generated_text===undefined?null:text(body.generated_text,'generated_text',128000), generated_images:images(body.generated_images),
         };
+        const snapshot_digest=digest(material);
         const id='gen_'+createHash('sha256').update(JSON.stringify([tenant_id,account_id,source_id,source_version])).digest('hex');
         const persist=()=>this.store.transaction(async tx=>{
             requireValue(await tx.enabled(),'case_archive_unavailable','尚未启用案卷归档。','unavailable');
@@ -31,16 +35,20 @@ export class GenerationReviews {
             if(previous) {
                 requireValue(Object.entries(material).every(([key,value])=>JSON.stringify(previous.material[key as keyof GenerationMaterial])===JSON.stringify(value)),
                     'idempotency_conflict','同一来源版本的提交材料不同。','conflict');
-                return {id:previous.id,status:previous.status,source_version};
+                return {id:previous.id,status:previous.status,source_version,snapshot_digest,attempt_id:previous.id};
             }
             requireValue((await tx.latest(account_id,source_id)??0)<source_version,'case_superseded','该业务已有更新的提交。','conflict');
             const ids=[...new Set([...material.input_images,...material.generated_images])];
             requireValue(await tx.retain(id,account_id,ids,material.generated_images)===ids.length,'invalid_asset','素材无效：输入须属于接收账号，生成图须通过私有暂存上传。');
             await tx.supersede(account_id,source_id);
             await tx.create(id,{tenant_id,account_id,source_id,source_version,...material});
-            return {id,status:'pending',source_version};
+            return {id,status:'pending',source_version,snapshot_digest,attempt_id:id};
         });
         return confirm ? confirm(id,persist) : persist();
+    }
+    async lookup(tenant:string,ids:unknown) {
+        requireValue(Array.isArray(ids) && ids.length>0 && ids.length<=100 && ids.every(id=>typeof id==='string' && /^gen_[a-f0-9]{64}$/.test(id)), 'invalid_field','审核 ID 列表无效。');
+        return {items:(await this.store.lookup(tenant,[...new Set(ids as string[])])).map(({material,...row})=>({...row,attempt_id:row.id,snapshot_digest:digest(material)}))};
     }
     async inbox(owner:string,query:ProductQuery) {
         const {cursor,limit}=pagination(query);

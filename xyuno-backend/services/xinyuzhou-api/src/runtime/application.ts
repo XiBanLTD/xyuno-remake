@@ -354,6 +354,7 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
     return {
         db,
         supportEventsForToken,
+        lookupGeneration:(tenant:string,ids:unknown)=>generation.lookup(tenant,ids),
         submitGeneration:(tenant:string,body:unknown)=>generation.submit(tenant,body,
             archive?(id,run)=>archive.request(()=>archiveRequestId('generation',tenant,id),run):undefined),
         assets,

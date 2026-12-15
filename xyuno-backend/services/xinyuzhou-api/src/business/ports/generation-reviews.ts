@@ -22,6 +22,7 @@ interface GenerationTransaction {
     create(id:string,input:GenerationSubmission):Promise<void>;
 }
 export interface GenerationStore {
+    lookup(tenant:string,ids:string[]):Promise<GenerationRow[]>;
     transaction<T>(run:(tx:GenerationTransaction)=>Promise<T>):Promise<T>;
     delivered(owner:string,cursor:string,limit:number):Promise<Delivery[]>;
 }

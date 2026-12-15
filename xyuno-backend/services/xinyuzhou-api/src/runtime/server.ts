@@ -3,6 +3,7 @@ import {generationIngress} from '../api/cases/generation.js';
 import {createCaseEnrichment} from './case-enrichment.js';
 import type {CasePeer} from '../infrastructure/case-delivery/http.js';
 import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { adminListener, type AdminPeer } from '../api/review-http.js';
 import http from 'node:http';
 import { pathToFileURL } from 'node:url';
@@ -20,7 +21,7 @@ type BusinessOptions = Parameters<typeof createBusinessApi>[0];
 export interface ServerOptions {
     caseArchivePeer?: CasePeer;
     caseArchiveToken?: string;
-    generationSubmissionTokens?:Record<string,string>;
+    generationSubmissionTokens?:import('../api/cases/generation.js').GenerationCredentials | (()=>import('../api/cases/generation.js').GenerationCredentials|Promise<import('../api/cases/generation.js').GenerationCredentials>);
     role?: HttpRole;
     drainTimeoutMs?: number;
     adminPeer?: AdminPeer;
@@ -81,7 +82,7 @@ export function createXinyuzhouServer(options: ServerOptions = {}) {
         },async(tenant,account,key,data)=>{
             await dispatcher.ready;
             return dispatcher.assets.stageGeneration(tenant,account,key,data);
-        }) : undefined;
+        },async(tenant,ids)=>{ await dispatcher.ready; return dispatcher.lookupGeneration(tenant,ids); }) : undefined;
     const internal = role === 'client' && token && dispatcher ? adminListener(token, async input => {
         await dispatcher.ready;
         return dispatcher.dispatchAdmin(input);
@@ -159,7 +160,7 @@ export function main(role: HttpRole = 'legacy', assetStorage?: ServerOptions['as
     const generationSubmissionTokens=generationFile?JSON.parse(readFileSync(generationFile,'utf8')):undefined;
     if(generationFile && (!generationSubmissionTokens || Array.isArray(generationSubmissionTokens) || typeof generationSubmissionTokens!=='object'
         || !Object.keys(generationSubmissionTokens).length || !token || !caseOrigin)) throw Error('Incomplete generation submission configuration');
-    const server = createXinyuzhouServer({ role, config, assetStorage, generationSubmissionTokens, adminToken:token, adminPeer:origin&&token?{origin,token}:undefined,
+    const server = createXinyuzhouServer({ role, config, assetStorage, generationSubmissionTokens:generationFile?async()=>JSON.parse(await readFile(generationFile,'utf8')):generationSubmissionTokens, adminToken:token, adminPeer:origin&&token?{origin,token}:undefined,
         caseArchiveToken:role==='business-admin'?caseToken:undefined,
         caseArchivePeer:role==='client'&&caseOrigin&&caseToken?{origin:caseOrigin,token:caseToken}:undefined });
     if(server.internal && role==='business-admin')server.internal.listen(Number(process.env.CASE_ARCHIVE_INTERNAL_PORT||18090),process.env.CASE_ARCHIVE_INTERNAL_HOST||'127.0.0.1');
