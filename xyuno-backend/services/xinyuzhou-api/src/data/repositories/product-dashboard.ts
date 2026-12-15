@@ -16,6 +16,18 @@ function statement(source: string, values: readonly unknown[]): SQL { return sql
 // snapshots have no tenant, but carry the seed's reserved record prefix.
 const demoTenant = 'local-board-demo';
 const dashboardTenant = (column: string) => `(${column} IS DISTINCT FROM '${demoTenant}' AND ($1::text IS NULL OR ${column}=$1))`;
+// Resolve the large snapshot once per active conversation, not once per work/message pair.
+// Work rankings include all readers. Card attribution additionally scopes the reader.
+function conversationTurns(start: number, end: number, scopedReaders: boolean) {
+    return `conversation_turns AS MATERIALIZED (
+        SELECT v.work_id, v.work_snapshot->>'publication_id' AS publication_id, m.turns
+        FROM (SELECT conversation_id, count(*) AS turns FROM messages
+              WHERE active AND role='user' AND created_at BETWEEN $${start} AND $${end}
+              GROUP BY conversation_id) m
+        JOIN conversations v ON v.id=m.conversation_id
+        ${scopedReaders ? `JOIN accounts reader ON reader.id=v.account_id WHERE ${dashboardTenant('reader.tenant_id')}` : ''}
+    )`;
+}
 const samples = tables.dashboardOnlineSnapshots;
 const scopeFilter = (scope: string | null) => scope === null ? sql`${samples.tenant_id} IS NULL` : sql`${samples.tenant_id}=${scope}`;
 const versionedSample = sql`starts_with(${samples.id}, 'online2_')`;
@@ -77,15 +89,19 @@ export class PgDashboardRepository implements DashboardRepository {
             FROM product_usage_events WHERE ${dashboardTenant('tenant_id')} AND created_at >= $${start} AND created_at < $${end}
                 AND (created_at AT TIME ZONE 'Asia/Shanghai')::date >= (SELECT min(day) FROM days)
             GROUP BY day
+        ), daily_conversations AS MATERIALIZED (
+            SELECT m.day,v.work_id,v.work_snapshot->>'publication_id' AS publication_id
+            FROM (SELECT DISTINCT conversation_id,(created_at AT TIME ZONE 'Asia/Shanghai')::date AS day
+                  FROM messages WHERE active AND role='user' AND created_at >= $${start} AND created_at < $${end}
+                    AND (created_at AT TIME ZONE 'Asia/Shanghai')::date >= (SELECT min(day) FROM days)) m
+            JOIN conversations v ON v.id=m.conversation_id
         ), active AS (
-            SELECT (m.created_at AT TIME ZONE 'Asia/Shanghai')::date AS day,count(DISTINCT p.id)::integer AS active_works
+            SELECT v.day,count(DISTINCT p.id)::integer AS active_works
             FROM shared_works p JOIN accounts a ON a.id=p.account_id
-            JOIN conversations v ON v.work_id=p.source_work_id OR v.work_snapshot->>'publication_id'=p.id
-            JOIN messages m ON m.conversation_id=v.id AND m.active AND m.role='user'
+            JOIN daily_conversations v ON v.work_id=p.source_work_id OR v.publication_id=p.id
             WHERE ${f.where} AND (p.visibility IN ('public','unlisted') OR p.moderation_status='taken_down')
-                AND p.moderation_status=$${status} AND m.created_at >= $${start} AND m.created_at < $${end}
-                AND (m.created_at AT TIME ZONE 'Asia/Shanghai')::date >= (SELECT min(day) FROM days)
-            GROUP BY day
+                AND p.moderation_status=$${status}
+            GROUP BY v.day
         ) SELECT days.day::text,activity.average_online_minutes,coalesce(activity.dau,0) AS dau,
             coalesce(registrations.new_users,0) AS new_users,
             CASE WHEN days.day+2 <= (now() AT TIME ZONE 'Asia/Shanghai')::date THEN registrations.d1_retention END AS d1_retention,
@@ -122,6 +138,7 @@ export class PgDashboardRepository implements DashboardRepository {
         f.values.push(status);
         const statusParam = f.values.length;
         return this.run<WorkMetricRow>(statement(`
+    WITH ${conversationTurns(statusParam + 1, statusParam + 2, false)}
     SELECT p.id,p.name,p.kind,p.published_at,p.read_count,p.account_id AS author_id,
       COALESCE(NULLIF(btrim(a.display->>'name'),''),NULLIF(btrim(p.author_name),''),p.account_id) AS author_label,
       ARRAY(SELECT DISTINCT btrim(category #>> '{}')
@@ -133,8 +150,8 @@ export class PgDashboardRepository implements DashboardRepository {
       COALESCE(x.multiplier_bps,10000)::integer AS multiplier_bps,
       x.expires_at AS weight_expires_at
     FROM shared_works p JOIN accounts a ON a.id=p.account_id
-    LEFT JOIN LATERAL (SELECT count(*)::integer AS turns FROM messages m JOIN conversations v ON v.id=m.conversation_id
-      WHERE m.active AND m.role='user' AND (v.work_id=p.source_work_id OR v.work_snapshot->>'publication_id'=p.id) AND m.created_at BETWEEN $${f.values.length + 1} AND $${f.values.length + 2}) w ON true
+    LEFT JOIN LATERAL (SELECT sum(v.turns) AS turns FROM conversation_turns v
+      WHERE v.work_id=p.source_work_id OR v.publication_id=p.id) w ON true
     LEFT JOIN LATERAL (SELECT COALESCE(sum(like_count),0)::integer AS likes FROM product_likes WHERE target_type='publication' AND target_id=p.id) l ON true
     LEFT JOIN LATERAL (SELECT count(*)::integer AS collections FROM product_collections WHERE publication_id=p.id) k ON true
     LEFT JOIN publication_push_weights x ON x.publication_id=p.id AND (x.expires_at IS NULL OR x.expires_at>now())
@@ -144,19 +161,22 @@ export class PgDashboardRepository implements DashboardRepository {
     cardRows(input: DashboardFilters, from: Date, to: Date) {
         const f = filters(input);
         const start = f.values.length + 1, end = start + 1;
-        return this.run<CardMetricRow>(statement(`SELECT p.id,p.name,p.kind,
+        return this.run<CardMetricRow>(statement(`WITH ${conversationTurns(start, end, true)},
+            views AS (
+                SELECT e.publication_id,count(*) AS n FROM product_usage_events e
+                WHERE e.feature='work_view' AND e.result='success' AND ${dashboardTenant('e.tenant_id')}
+                    AND e.created_at BETWEEN $${start} AND $${end}
+                GROUP BY e.publication_id
+            )
+            SELECT p.id,p.name,p.kind,
             COALESCE(views.n,0)::integer AS views, COALESCE(uses.n,0)::integer AS uses
             FROM shared_works p JOIN accounts a ON a.id=p.account_id
-            LEFT JOIN LATERAL (SELECT count(*) AS n FROM product_usage_events e
-                WHERE e.publication_id=p.id AND e.feature='work_view' AND e.result='success'
-                    AND ${dashboardTenant('e.tenant_id')} AND e.created_at BETWEEN $${start} AND $${end}) views ON true
-            LEFT JOIN LATERAL (SELECT count(*) AS n FROM messages m JOIN conversations v ON v.id=m.conversation_id
-                JOIN accounts reader ON reader.id=v.account_id
-                WHERE m.active AND m.role='user' AND ${dashboardTenant('reader.tenant_id')}
-                    AND (v.work_snapshot->>'publication_id'=p.id OR
-                        (NULLIF(v.work_snapshot->>'publication_id','') IS NULL AND v.work_id=p.source_work_id
-                            AND NOT EXISTS (SELECT 1 FROM shared_works sibling WHERE sibling.source_work_id=p.source_work_id AND sibling.id<>p.id)))
-                    AND m.created_at BETWEEN $${start} AND $${end}) uses ON true
+            LEFT JOIN views ON views.publication_id=p.id
+            LEFT JOIN LATERAL (SELECT sum(v.turns) AS n FROM conversation_turns v
+                WHERE v.publication_id=p.id OR
+                    (NULLIF(v.publication_id,'') IS NULL AND v.work_id=p.source_work_id
+                        AND NOT EXISTS (SELECT 1 FROM shared_works sibling WHERE sibling.source_work_id=p.source_work_id AND sibling.id<>p.id))
+            ) uses ON true
             WHERE ${f.where} AND p.kind='character' AND p.visibility IN ('public','unlisted') AND p.moderation_status='approved'
             ORDER BY p.id`, [...f.values, from, to]));
     }

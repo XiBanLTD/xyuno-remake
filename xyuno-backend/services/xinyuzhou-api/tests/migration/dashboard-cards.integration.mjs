@@ -35,4 +35,15 @@ test('published character rankings count scoped period views and active user mes
  const repository=new PgDashboardRepository(db);
  assert.deepEqual((await repository.cardRows({scope:'ta',kind:'story'},new Date(query.from),new Date(query.to))).rows,[]);
  assert.deepEqual((await repository.cardRows({scope:'tb'},new Date(query.from),new Date(query.to))).rows.map(r=>r.id),['other']);
+ // Work metrics match either key, once per message even if both keys match.
+ const start=new Date(query.from), end=new Date(query.to);
+ const works=await repository.workRows({scope:'ta',kind:'character'},'approved',start,end);
+ assert.deepEqual(works.rows.map(r=>[r.id,r.conversation_turns]),[['p1',5],['p2',5]]);
+ // Only an unambiguous legacy source may supply missing publication attribution.
+ await db.query("INSERT INTO shared_works(id,account_id,kind,name,content,visibility,moderation_status,source_work_id) VALUES('p3','a','character','独立作品','{}','public','approved','unique')");
+ await db.query("INSERT INTO conversations(id,account_id,work_id,title,kind,work_snapshot) VALUES('c4','a','unique','旧会话','character','{}')");
+ await db.query(`INSERT INTO messages(id,conversation_id,seq,role,content,created_at) VALUES
+   ('first','c4',1,'user','1',$1),('last','c4',2,'user','2',$2)`,[start,end]);
+ const cards=await repository.cardRows({scope:'ta',workName:'独立作品'},start,end);
+ assert.deepEqual(cards.rows.map(r=>[r.id,r.views,r.uses]),[['p3',0,2]]);
 });
