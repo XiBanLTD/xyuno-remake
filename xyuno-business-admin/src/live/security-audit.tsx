@@ -1,3 +1,4 @@
+import { canReviewRisk, RiskReviewsPage } from './security-audit-risk-reviews';
 import { auditRequestStage } from "../../../xyuno-backend/packages/xinyuzhou-contracts/runtime/security-audit-services.mjs";
 import { AuditRiskTag, auditRecordSource } from './security-audit-badges';
 import { RequestNotification } from "@/live/shared/lists/request-notification";
@@ -84,6 +85,7 @@ function RecordDetail({ id, close }: { id: string; close: () => void }) {
   const [query,patchQuery]=useQuery();
   return <GuardedDialog title="检测结果详情" onClose={close} wide scrollBody initialFocus="title" showCloseButton={false} footer={<Button variant="outline" onClick={close}>关闭</Button>}>
     <ReadState read={read} />
+    {record && object(record.raw).source==='realtime_guardrail' && canReviewRisk(profile) && <Button variant="outline" onClick={()=>patchQuery({tab:'risk',audit_record_id:str(record.id),audit_return_tab:query.tab==='card'?'card':'conversation',record_id:undefined})}>查看对应风险复核</Button>}
     {record && <AuditRecordDetailContent record={record} serviceName={auditServiceName(record.service_code)} sceneName={auditSceneName(record.service_code)} reviewStatus={reviewStatusName(record)} riskTag={<AuditRiskTag value={record.risk_level} />} associationTag={<AuditAssociationTag linked={!!record.account_id} />} />}
   </GuardedDialog>;
 }
@@ -95,15 +97,15 @@ function AuditRecords({ kind }: { kind: "card" | "conversation" }) {
 
   const exportLock = useRef(false);
   const scope = kind === "conversation" ? "conversation_content" : "card";
-  const [q, setQ] = useState("");
-  const [search, setSearch] = useState("");
-  const [linked, setLinked] = useState("");
-  const [risk, setRisk] = useState("");
-  const [page, setPage] = useState(1);
-  const [size, setSize] = useState<number>(defaultTablePageSize);
+  const [q, setQ] = useState(routeQuery.audit_q || "");
+  const [search, setSearch] = useState(routeQuery.audit_q || "");
+  const [linked, setLinked] = useState(routeQuery.audit_linked || "");
+  const [risk, setRisk] = useState(routeQuery.audit_risk || "");
+  const [page, setPage] = useState(Number(routeQuery.audit_page) || 1);
+  const [size, setSize] = useState<number>(Number(routeQuery.audit_size) || defaultTablePageSize);
   const [selected, setSelected] = useState("");
   const [detailMode, setDetailMode] = useState(demo);
-  useEffect(() => { setSelected(""); setPage(1); setQ(""); setSearch(""); setLinked(""); setRisk(""); }, [demo, kind]);
+  useEffect(() => { patchQuery({audit_q:search||undefined,audit_linked:linked||undefined,audit_risk:risk||undefined,audit_page:String(page),audit_size:String(size)}); }, [search,linked,risk,page,size]);
   useEffect(() => {
     setDetailMode(demo); setSelected(routeQuery.record_id || "");
   }, [routeQuery.record_id, kind]);
@@ -162,13 +164,14 @@ function AuditRecords({ kind }: { kind: "card" | "conversation" }) {
 }
 export function UserContentAuditsPage() {
   const [query, patchQuery] = useQuery();
-  const tab = query.tab === "conversation" ? "conversation" : "card";
-  return <Tabs value={tab} onValueChange={value => patchQuery({ tab: value, record_id: undefined })} className="gap-4">
+  const tab = query.tab === "risk" ? "risk" : query.tab === "conversation" ? "conversation" : "card";
+  return <Tabs value={tab} onValueChange={value => patchQuery({ tab: value, record_id: undefined, audit_q:undefined, audit_linked:undefined, audit_risk:undefined, audit_page:undefined, audit_size:undefined, audit_record_id:undefined, audit_return_tab:undefined })} className="gap-4">
     <TabsList aria-label="用户内容审计类型">
       <TabsTrigger value="card">卡片审计</TabsTrigger>
       <TabsTrigger value="conversation">用户对话审计</TabsTrigger>
+      <TabsTrigger value="risk">风险复核工单</TabsTrigger>
     </TabsList>
-    <TabsContent value={tab} key={tab}><AuditRecords kind={tab} /></TabsContent>
+    <TabsContent value={tab} key={tab}>{tab === "risk" ? <RiskReviewsPage /> : <AuditRecords kind={tab} />}</TabsContent>
   </Tabs>;
 }
 export function CardAuditsPage() { return <AuditRecords kind="card" />; }

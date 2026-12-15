@@ -34,7 +34,7 @@ export function useContentOperations({ module, legacy, detail, items, spec, reco
     const publication =
       detail?.publication_id || (module === "publications" ? detail?.id : null);
     let active = true;
-    if (!legacy && publication && profile.access !== "review_tickets")
+    if (publication && profile.access !== "review_tickets")
       void adminRequest(
         token,
         "product/publications/" +

@@ -1,3 +1,6 @@
+import {RiskReviews} from '../business/security-audit/risk-reviews.js';
+import {PgRiskReviewStore} from '../data/security-audit/risk-reviews.js';
+import {riskReviewPath,riskReviewAdmin} from '../api/security-audit/risk-reviews.js';
 import {localAuditDatabase,withLocalAuditSource} from './security-audit-local.js';
 import {ContentVerifications} from '../business/content-provenance/verifications.js';
 import {PgVerificationStore} from '../data/content-provenance/verifications.js';
@@ -78,6 +81,7 @@ export function createBusinessAdmin(
     const userSummaries=new UserSummaries(summaryStore);
     const ingestSettings=new IngestSettingsService(new PgIngestSettingsStore(db));
     const ingestMetrics=new IngestMetrics(new PgIngestMetricsStore(db));
+    const riskReviews=new RiskReviews(new PgRiskReviewStore(db));
     const securityAudit=new SecurityAudit(new PgAuditStore(auditDb??db),new AliyunScanReader(),peer?async ids=>{
         const path='/admin/v1/product/security-audit-links';
         const result=await forwardAdmin(peer,{actor:{id:'system:security-audit',role:'superadmin',tenant_id:null},method:'POST',path,url:new URL(path,peer.origin),body:{bailian_request_ids:ids},requestId:undefined}) as {items:import('../business/ports/security-audit.js').AuditLink[]};
@@ -137,6 +141,7 @@ export function createBusinessAdmin(
                 return auditDb?Promise.resolve(result).then(withLocalAuditSource):result;
             }
             if(contentProvenancePath.test(input.path)) return forwardAdmin(peer,input);
+            if(riskReviewPath.test(input.path)) return riskReviewAdmin(riskReviews,input);
             if(securityAuditPath.test(input.path)){
                 if(auditDb&&input.method!=='GET')throw new BusinessError(409,'local_audit_read_only','当前为脱敏演练数据集，接入设置与供应商同步请切回真实来源后操作。');
                 const result=securityAuditAdmin(securityAudit,input);

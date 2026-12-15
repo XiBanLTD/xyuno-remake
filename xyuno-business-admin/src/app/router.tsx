@@ -118,7 +118,8 @@ function SupportAccess({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const path = useRouterState({ select: state => state.location.pathname });
   const limited = profile.access === "review_tickets";
-  const allowed = ["/reviews", "/tickets", "/sign-out"].includes(path);
+  const riskReviewer = profile.role === "reviewer" && [profile.permissions,profile.capabilities].some(value => Array.isArray(value) && value.includes("product.security-risk.review"));
+  const allowed = ["/reviews", "/tickets", "/sign-out"].includes(path) || riskReviewer && ["/content-audits", "/user-safety"].includes(path);
   useEffect(() => {
     if (limited && !allowed) void navigate({ to: "/$module", params: { module: "tickets" }, search: {}, replace: true });
   }, [limited, allowed, navigate]);

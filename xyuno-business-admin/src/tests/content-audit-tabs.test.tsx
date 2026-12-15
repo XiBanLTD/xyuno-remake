@@ -27,7 +27,7 @@ test("页签固定独立范围，切换清除深链并隔离筛选与导出", as
   expect([...host.querySelectorAll("label")].some(label=>label.textContent?.startsWith("风险等级"))).toBe(false);
 
   await act(async () => host.querySelector<HTMLElement>('[role="tab"][data-state="inactive"]')!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 })));
-  expect(route.patch).toHaveBeenCalledWith({ tab: "conversation", record_id: undefined });
+  expect(route.patch).toHaveBeenCalledWith(expect.objectContaining({ tab: "conversation", record_id: undefined }));
   route.query = { tab: "conversation" };
   await render(<UserContentAuditsPage />);
   expect(filter("风险等级").textContent).toBe("全部");
