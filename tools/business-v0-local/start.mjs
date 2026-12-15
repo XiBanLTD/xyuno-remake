@@ -1,4 +1,7 @@
-// Local integration harness: executes unchanged legacy sources in place.
+import { legacyDependencyParent } from './legacy-dependencies.mjs';
+import { isLegacyReadPath } from '../../xyuno-business-admin/src/live/compat/v0/legacy-routes.ts';
+import { prepareWorkflowBaseline } from './prepare-baseline.mjs';
+// Local integration harness: executes the fixed exported legacy commit.
 // Management uses the unchanged legacy Python Console/Handler, with isolated SQLite state.
 import { registerHooks, createRequire } from 'node:module';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
@@ -8,8 +11,9 @@ import { spawn } from 'node:child_process';
 import net from 'node:net';
 import { localAssetStorage } from '../../xyuno-backend/services/xinyuzhou-api/backend/assets/local-storage.mjs';
 import { fileURLToPath } from 'node:url';
+import { supportSockets } from '../../xyuno-backend/services/xinyuzhou-api/src/api/product/support-socket.ts';
 const root = fileURLToPath(new URL('../../', import.meta.url)).replace(/\/$/, '');
-const legacy = fileURLToPath(new URL('../xyuno/', pathToFileURL(root + '/'))).replace(/\/$/, '');
+const legacy = prepareWorkflowBaseline();
 const runtime = `${root}/.runtime/business-v0-local`;
 // Reject an existing listener before starting Python, migrations or workers.
 for (const port of [18084, 19190]) {
@@ -29,8 +33,7 @@ registerHooks({ resolve(specifier, context, nextResolve) {
     return { url: pathToFileURL(`${contractPackage}/${contractExports[key]}`).href, shortCircuit: true };
   }
   if (context.parentURL?.startsWith(pathToFileURL(`${legacy}/`).href) && !specifier.startsWith('.') && !specifier.startsWith('/') && !specifier.startsWith('node:')) {
-    const dependencyParent = specifier === 'parse5' || specifier === 'css-tree' ? `${root}/xyuno-backend/packages/xinyuzhou-contracts/index.mjs` : `${root}/xyuno-backend/services/xinyuzhou-api/server.mjs`;
-    return nextResolve(specifier, { ...context, parentURL: pathToFileURL(dependencyParent).href });
+    return nextResolve(specifier, { ...context, parentURL: legacyDependencyParent(legacy, context.parentURL) });
   }
   return nextResolve(specifier, context);
 } });
@@ -38,7 +41,7 @@ const { default: pg } = await import(pathToFileURL(dependencies.resolve('pg')).h
 const local = JSON.parse(readFileSync(`${root}/.runtime/dev-admin/environment.json`, 'utf8'));
 const postgres = new URL(local.WEBAPP2_DATABASE_URL);
 if (postgres.hostname !== 'localhost' || !postgres.searchParams.get('host')?.startsWith('/private/tmp/xyuno-admin-pg-')) throw new Error('Expected verified isolated local PostgreSQL socket');
-const metadataFile = `${runtime}/metadata.json`;
+const metadataFile = `${runtime}/baseline-metadata.json`;
 let metadata;
 if (existsSync(metadataFile)) metadata = JSON.parse(readFileSync(metadataFile, 'utf8'));
 else {
@@ -48,8 +51,11 @@ else {
   try { await admin.query(`CREATE DATABASE "${metadata.database}"`); } finally { await admin.end(); }
   writeFileSync(metadataFile, JSON.stringify(metadata, null, 2) + '\n', { mode: 0o600 });
 }
+metadata.legacySource = `${legacy}/services/xinyuzhou-api/server.mjs`;
+metadata.baselineCommit = '6b2807d962d1d7534dc5ed73b796aa715ab4e661';
 if (metadata.api !== 'http://127.0.0.1:18084' || metadata.auth !== 'http://127.0.0.1:19190') throw new Error('Expected fixed loopback-only v0 targets');
 if (!/^xyuno_v0_readonly_[0-9a-f]{12}$/.test(metadata.database)) throw new Error('Invalid isolated database identity');
+writeFileSync(metadataFile, JSON.stringify(metadata, null, 2) + '\n', { mode: 0o600 });
 postgres.pathname = `/${metadata.database}`;
 const tokenFile = `${runtime}/admin.token`;
 const credentialFile = `${runtime}/service.token`;
@@ -101,12 +107,34 @@ globalThis.fetch = (input, options) => {
 const { createXinyuzhouServer } = await import(`${legacy}/services/xinyuzhou-api/server.mjs`);
 const assets = localAssetStorage({directory:`${runtime}/private-assets`, origin:metadata.api, secret:readFileSync(credentialFile,'utf8').trim()});
 const server = createXinyuzhouServer({ schema: 'webapp2', assetStorage: assets, config: { postgres: postgres.href, upstream: 'http://127.0.0.1:19998', management: metadata.auth, credentialFile, legacyMode: 'none', emailAuth: null } });
+// Initialize the fixed schema before applying the separately versioned compatibility SQL.
+await server.business.ready;
+const migration = new pg.Client({ connectionString: postgres.href });
+await migration.connect();
+try {
+  await migration.query('SET search_path TO webapp2, public');
+  await migration.query(readFileSync(`${root}/xyuno-backend/legacy-v0/workflows.sql`, 'utf8'));
+} finally { await migration.end(); }
+const support = supportSockets(async (token, after) => {
+  const request = { method: 'GET', headers: { authorization: `Bearer ${token}` } };
+  const sessionUrl = new URL('/admin/v1/product/session', metadata.api);
+  const actor = await server.business.route(request, sessionUrl, {});
+  const eventUrl = new URL('/admin/v1/product/tickets/events', metadata.api);
+  if (after !== null) eventUrl.searchParams.set('after_seq', String(after));
+  const page = await server.business.route(request, eventUrl, {});
+  const fresh = await server.business.route(request, sessionUrl, {});
+  if (JSON.stringify(fresh) !== JSON.stringify(actor)) throw Object.assign(new Error('Permission scope changed'), { status: 403 });
+  return { ...page, actor_id: actor.id };
+}, 0);
 const handler = server.listeners('request')[0];
 server.removeAllListeners('request');
 server.on('request', async (req, res) => {
   try { if (await assets.serve(req,res)) return; } catch { return send(res,503,{error:{code:'local_asset_read_failed'}}); }
   const url = new URL(req.url, metadata.api);
   const path = url.pathname;
+  const legacyRead = req.method === 'GET' && path.startsWith('/admin/v1/') && (isLegacyReadPath((req.url || '').slice('/admin/v1/'.length)) || path === '/admin/v1/product/reviewers'
+    || /^\/admin\/v1\/product\/(?:creators|reports|reviews)\/[A-Za-z0-9_-]+\/receipt$/.test(path));
+
   const userRoute = userHttp && (
     ((path === '/api/v1/support/tickets' && ['GET','POST'].includes(req.method)) ||
       (/^\/api\/v1\/support\/tickets\/[\w-]+$/.test(path) && ['GET','PATCH'].includes(req.method)) ||
@@ -114,29 +142,33 @@ server.on('request', async (req, res) => {
     (path === '/api/v1/assets' && req.method === 'POST') ||
     (/^\/api\/v1\/assets\/[\w-]+(?:\/content)?$/.test(path) && req.method === 'GET') ||
     (/^\/api\/v1\/social\/(events|inbox)$/.test(path) && req.method === 'GET'));
+  if (req.method === 'GET' && !legacyRead && !userRoute && !['/healthz', '/readyz'].includes(path)) return send(res, 403, { error: { code: 'legacy_target_route_unavailable' } });
+  if (req.method !== 'GET' && url.search) return send(res, 403, { error: { code: 'legacy_target_query_write_forbidden' } });
   const accountWrite = (req.method === 'POST' && path === '/admin/v1/product/accounts/batch-suspend') || req.method === 'PATCH' && /^\/admin\/v1\/product\/accounts\/[A-Za-z0-9_-]+$/.test(path) && !['create', 'batch-suspend', 'export'].includes(path.split('/').at(-1));
   const reportWrite = req.method === 'POST' && /^\/admin\/v1\/product\/reports\/[A-Za-z0-9_-]+\/resolve$/.test(path);
   const creatorWrite = req.method === 'POST' && /^\/admin\/v1\/product\/creators\/[A-Za-z0-9_-]+\/decision$/.test(path);
+  // Internal work-order peer executes decisions and reads receipts directly on this loopback upstream.
+  // Browser entry proxies block direct review decisions; keep this route for authoritative execution.
   const reviewWrite = req.method === 'POST' && /^\/admin\/v1\/product\/reviews\/[A-Za-z0-9_-]+\/decision$/.test(path);
   const supportWrite = req.method === 'POST' && /^\/admin\/v1\/product\/tickets\/[A-Za-z0-9_-]+\/messages$/.test(path);
+  const baselineOperationWrite = !url.search && ((req.method === 'POST' && /^\/admin\/v1\/product\/(?:catalog|activities|cdk|prices|invite-policy|dashboard\/push-weights)$/.test(path)));
   const operationWrite = (req.method === 'PATCH' && /^\/admin\/v1\/product\/(catalog|activities)\/[A-Za-z0-9_-]+$/.test(path))
     || (req.method === 'POST' && (/^\/admin\/v1\/product\/(participations|withdrawals)\/[A-Za-z0-9_-]+\/decision$/.test(path)
       || /^\/admin\/v1\/product\/publications\/[A-Za-z0-9_-]+\/takedown$/.test(path)
       || /^\/admin\/v1\/product\/earnings\/[A-Za-z0-9_-]+\/settle$/.test(path)));
-  if (req.method !== 'GET' && !operationWrite && !userRoute && !supportWrite && !accountWrite && !reviewWrite && !creatorWrite && !reportWrite) return send(res, 405, { error: { code: 'legacy_target_write_unavailable', message: '本地目标仅开放已授权的账号、审核、举报与客服操作。' } });
-  // Ticket detail intentionally preserves the original read marker. Cross-tenant dashboard auditing stays disabled.
-  if (req.method === 'GET' && (path.startsWith('/admin/v1/product/dashboard') && url.searchParams.has('tenant_id'))) return send(res, 405, { error: { code: 'legacy_target_mutating_read_unavailable' } });
+  if (req.method !== 'GET' && !baselineOperationWrite && !operationWrite && !userRoute && !supportWrite && !accountWrite && !reviewWrite && !creatorWrite && !reportWrite) return send(res, 405, { error: { code: 'legacy_target_write_unavailable', message: '本地目标仅开放已授权的账号、审核、举报与客服操作。' } });
+  // Dashboard tenant audit and ticket read markers are authorized by the legacy handler.
   if (!(userRoute || path.startsWith('/admin/v1/') || ['/healthz', '/readyz'].includes(path))) return send(res, 404, { error: { code: 'legacy_target_route_unavailable' } });
   return handler(req, res);
 });
 server.removeAllListeners('upgrade');
 server.on('upgrade', (req, socket, head) => {
   if(userHttp && new URL(req.url,metadata.api).pathname==='/api/v1/social/ws')return server.business.upgradeSocial(req,socket,head);
-  if(new URL(req.url,metadata.api).pathname==='/admin/v1/product/tickets/events/ws')return server.business.upgradeSupport(req,socket,head);
+  if(new URL(req.url,metadata.api).pathname==='/admin/v1/product/tickets/events/ws')return support.upgrade(req,socket,head);
   socket.end('HTTP/1.1 405 Method Not Allowed\r\nConnection: close\r\n\r\n');
 });
 await new Promise(resolve => server.listen(18084, '127.0.0.1', resolve));
 writeFileSync(`${runtime}/server.pid`, `${process.pid}\n`);
-console.log(JSON.stringify({ ...metadata, userHttp, identityBoundary: userHttp ? 'local contract double; not real gateway' : 'disabled', allowedWrites: ['PATCH /admin/v1/product/catalog/:id', 'PATCH /admin/v1/product/activities/:id', 'POST /admin/v1/product/participations/:id/decision', 'POST /admin/v1/product/withdrawals/:id/decision', 'POST /admin/v1/product/earnings/:id/settle', 'POST /admin/v1/product/publications/:id/takedown', 'POST /admin/v1/product/accounts/batch-suspend', 'PATCH /admin/v1/product/accounts/:id', 'POST /admin/v1/product/reviews/:id/decision', 'POST /admin/v1/product/tickets/:id/messages'], credentialFile: tokenFile, dependencies: 'existing remake dependency installation; legacy contract sources' }));
-for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { control.kill('SIGTERM'); server.close(); });
-control.once('exit', () => { server.close(); });
+console.log(JSON.stringify({ ...metadata, userHttp, identityBoundary: userHttp ? 'local contract double; not real gateway' : 'disabled', allowedWrites: ['PATCH /admin/v1/product/catalog/:id', 'PATCH /admin/v1/product/activities/:id', 'POST /admin/v1/product/participations/:id/decision', 'POST /admin/v1/product/withdrawals/:id/decision', 'POST /admin/v1/product/earnings/:id/settle', 'POST /admin/v1/product/publications/:id/takedown', 'POST /admin/v1/product/accounts/batch-suspend', 'PATCH /admin/v1/product/accounts/:id', 'POST /admin/v1/product/reviews/:id/decision', 'POST /admin/v1/product/tickets/:id/messages'], credentialFile: tokenFile, dependencies: 'fixed legacy package-lock installation; fixed legacy contract sources' }));
+for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { support.close(); control.kill('SIGTERM'); server.close(); });
+control.once('exit', () => { support.close(); server.close(); });

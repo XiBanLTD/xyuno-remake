@@ -28,7 +28,7 @@ for(const version of ['v0','v1']) {
   const env=JSON.parse(readFileSync(new URL('.runtime/dev-admin/environment.json',root),'utf8'));
   const url=new URL(env.WEBAPP2_DATABASE_URL);
   if(url.hostname!=='localhost'||!url.searchParams.get('host')?.startsWith('/private/tmp/xyuno-admin-pg-'))throw Error('Refuse non-isolated external v0 seed');
-  const meta=JSON.parse(readFileSync(new URL('.runtime/business-v0-local/metadata.json',root),'utf8'));
+  const meta=JSON.parse(readFileSync(new URL('.runtime/business-v0-local/baseline-metadata.json',root),'utf8'));
   if(!/^xyuno_v0_readonly_[0-9a-f]{12}$/.test(meta.database))throw Error('Unexpected external local authority database');
   url.pathname='/'+meta.database;client=new Client({connectionString:url.href});await client.connect();await client.query('SET search_path=webapp2,public');
   token=readFileSync(new URL('.runtime/business-v0-local/admin.token',root),'utf8').trim();

@@ -14,7 +14,7 @@ Bun.plugin({name:'legacy-sdk-existing-dependencies',setup(build){
 }});
 const {GatewayApi}=await import(legacy+'/webapp2/src/services/api.ts');
 const {BusinessWorkspace}=await import(legacy+'/webapp2/src/services/business.ts');
-const meta=JSON.parse(readFileSync(runtime+'/metadata.json','utf8'));
+const meta=JSON.parse(readFileSync(runtime+'/baseline-metadata.json','utf8'));
 assert.equal(meta.api,'http://127.0.0.1:18084');
 const dsn=new URL(JSON.parse(readFileSync(root+'/.runtime/dev-admin/environment.json','utf8')).WEBAPP2_DATABASE_URL);
 assert.equal(dsn.hostname,'localhost');assert.match(dsn.searchParams.get('host')!,/^\/private\/tmp\/xyuno-admin-pg-/);assert.match(meta.database,/^xyuno_v0_readonly_[a-f0-9]{12}$/);dsn.pathname='/'+meta.database;

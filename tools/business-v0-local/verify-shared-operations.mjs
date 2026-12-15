@@ -1,3 +1,5 @@
+import { legacyDependencyParent } from './legacy-dependencies.mjs';
+import { prepareWorkflowBaseline } from './prepare-baseline.mjs';
 // Isolated PostgreSQL verification of the real legacy report transaction methods.
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -5,7 +7,7 @@ import { createRequire, registerHooks } from 'node:module';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = fileURLToPath(new URL('../../', import.meta.url)).replace(/\/$/, '');
-const legacy = fileURLToPath(new URL('../xyuno/', pathToFileURL(root + '/'))).replace(/\/$/, '');
+const legacy = prepareWorkflowBaseline();
 const deps = createRequire(`${root}/xyuno-backend/services/xinyuzhou-api/package.json`);
 const exports = JSON.parse(readFileSync(`${legacy}/packages/xinyuzhou-contracts/package.json`)).exports;
 registerHooks({ resolve(specifier, context, next) {
@@ -14,13 +16,13 @@ registerHooks({ resolve(specifier, context, next) {
     return { url: pathToFileURL(`${legacy}/packages/xinyuzhou-contracts/${exports[key]}`).href, shortCircuit: true };
   }
   if (context.parentURL?.startsWith(pathToFileURL(legacy + '/').href) && !specifier.startsWith('.') && !specifier.startsWith('/') && !specifier.startsWith('node:'))
-    return next(specifier, { ...context, parentURL: pathToFileURL(`${root}/xyuno-backend/${['parse5','css-tree'].includes(specifier) ? 'packages/xinyuzhou-contracts/index.mjs' : 'services/xinyuzhou-api/server.mjs'}`).href });
+    return next(specifier, { ...context, parentURL: legacyDependencyParent(legacy, context.parentURL) });
   return next(specifier, context);
 } });
 const { Database } = await import(`${legacy}/services/xinyuzhou-api/backend/db/database.mjs`);
 const { BillingService } = await import(`${legacy}/services/xinyuzhou-api/backend/billing/service.mjs`);
 const { ProductService } = await import(`${legacy}/services/xinyuzhou-api/backend/product/service.mjs`);
-const meta = JSON.parse(readFileSync(`${root}/.runtime/business-v0-local/metadata.json`));
+const meta = JSON.parse(readFileSync(`${root}/.runtime/business-v0-local/baseline-metadata.json`));
 const dsn = new URL(JSON.parse(readFileSync(`${root}/.runtime/dev-admin/environment.json`)).WEBAPP2_DATABASE_URL);
 assert.equal(dsn.hostname, 'localhost');
 assert.match(dsn.searchParams.get('host'), /^\/private\/tmp\/xyuno-admin-pg-/);

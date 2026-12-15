@@ -11,7 +11,7 @@ const {default:pg}=await import(require.resolve('pg'));
 const local=JSON.parse(readFileSync(root+'/.runtime/dev-admin/environment.json','utf8'));
 const postgres=new URL(local.WEBAPP2_DATABASE_URL);
 if(postgres.hostname!=='localhost'||!postgres.searchParams.get('host')?.startsWith('/private/tmp/xyuno-admin-pg-')) throw Error('Expected isolated local PostgreSQL socket');
-const file=runtime+'/work-orders.json';
+const file=runtime+'/baseline-work-orders.json';
 const targetId='legacy-local-18084-19190';
 let metadata;
 if(existsSync(file)) metadata=JSON.parse(readFileSync(file,'utf8'));

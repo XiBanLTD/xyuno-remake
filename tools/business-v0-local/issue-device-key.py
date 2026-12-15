@@ -5,10 +5,13 @@ not call Console's create_application wrapper, which would schedule cloud sync.
 Stdout is private protocol data consumed by verify-auth.mjs, never logged.
 """
 import os
+import json
 from pathlib import Path
 import sys
 root = Path(__file__).resolve().parents[2]
-legacy = root.parent / 'xyuno'
+legacy = Path(json.loads((root / '.runtime/business-v0-local/baseline-metadata.json').read_text())['legacySource']).parents[2]
+if not (legacy / 'baseline-manifest.json').exists():
+    raise RuntimeError('Run node tools/business-v0-local/prepare-baseline.mjs first')
 sys.path.insert(0, str(legacy))
 from webui.tenancy import Tenancy
 from webui.access import ROOT

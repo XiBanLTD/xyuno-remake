@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 const require=createRequire(new URL('../../xyuno-backend/services/xinyuzhou-api/package.json',import.meta.url));
 const {Client}=require('pg'),id='shared_account_'+randomBytes(6).toString('hex'),dir='.runtime/docker-versions/shared-accounts',results=[];
 mkdirSync(dir,{recursive:true});const dsn=new URL(JSON.parse(readFileSync('.runtime/dev-admin/environment.json')).WEBAPP2_DATABASE_URL);
-assert.equal(dsn.hostname,'localhost');assert.match(dsn.searchParams.get('host'),/^\/private\/tmp\/xyuno-admin-pg-/);dsn.pathname='/'+JSON.parse(readFileSync('.runtime/business-v0-local/metadata.json')).database;
+assert.equal(dsn.hostname,'localhost');assert.match(dsn.searchParams.get('host'),/^\/private\/tmp\/xyuno-admin-pg-/);dsn.pathname='/'+JSON.parse(readFileSync('.runtime/business-v0-local/baseline-metadata.json')).database;
 const db=new Client({connectionString:dsn.href});await db.connect();await db.query('SET search_path=webapp2,public');
 for(const key of [id,id+'_batch'])await db.query('INSERT INTO accounts(id,tenant_id,upstream_user_id,display) VALUES($1,$2,$1,$3)',[key,'shared_account_local',JSON.stringify({name:'[本地合成]共享账号 '+key})]);
 await db.query('INSERT INTO account_activity_days(account_id,day,active_ms) VALUES($1,current_date,60000)',[id]);

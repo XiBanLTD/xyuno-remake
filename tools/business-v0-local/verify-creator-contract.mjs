@@ -1,3 +1,5 @@
+import { legacyDependencyParent } from './legacy-dependencies.mjs';
+import { prepareWorkflowBaseline } from './prepare-baseline.mjs';
 // Isolated PostgreSQL verification of the real legacy creator transaction methods.
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -5,7 +7,7 @@ import { createRequire, registerHooks } from 'node:module';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = fileURLToPath(new URL('../../', import.meta.url)).replace(/\/$/, '');
-const legacy = fileURLToPath(new URL('../xyuno/', pathToFileURL(root + '/'))).replace(/\/$/, '');
+const legacy = prepareWorkflowBaseline();
 const deps = createRequire(`${root}/xyuno-backend/services/xinyuzhou-api/package.json`);
 const exports = JSON.parse(readFileSync(`${legacy}/packages/xinyuzhou-contracts/package.json`)).exports;
 registerHooks({ resolve(specifier, context, next) {
@@ -14,12 +16,12 @@ registerHooks({ resolve(specifier, context, next) {
     return { url: pathToFileURL(`${legacy}/packages/xinyuzhou-contracts/${exports[key]}`).href, shortCircuit: true };
   }
   if (context.parentURL?.startsWith(pathToFileURL(legacy + '/').href) && !specifier.startsWith('.') && !specifier.startsWith('/') && !specifier.startsWith('node:'))
-    return next(specifier, { ...context, parentURL: pathToFileURL(`${root}/xyuno-backend/${['parse5','css-tree'].includes(specifier) ? 'packages/xinyuzhou-contracts/index.mjs' : 'services/xinyuzhou-api/server.mjs'}`).href });
+    return next(specifier, { ...context, parentURL: legacyDependencyParent(legacy, context.parentURL) });
   return next(specifier, context);
 } });
 const { Database } = await import(`${legacy}/services/xinyuzhou-api/backend/db/database.mjs`);
 const { ProductService } = await import(`${legacy}/services/xinyuzhou-api/backend/product/service.mjs`);
-const meta = JSON.parse(readFileSync(`${root}/.runtime/business-v0-local/metadata.json`));
+const meta = JSON.parse(readFileSync(`${root}/.runtime/business-v0-local/baseline-metadata.json`));
 const dsn = new URL(JSON.parse(readFileSync(`${root}/.runtime/dev-admin/environment.json`)).WEBAPP2_DATABASE_URL);
 assert.equal(dsn.hostname, 'localhost');
 assert.match(dsn.searchParams.get('host'), /^\/private\/tmp\/xyuno-admin-pg-/);
@@ -37,17 +39,17 @@ const receipt = (body, requestId, principal = actor) => service.adminHandle({ ac
 const error = code => err => err.code === code;
 try {
   await db.migrate();
-  await service.migrate();
+  await service.migrate(); await db.query(readFileSync(`${root}/xyuno-backend/legacy-v0/workflows.sql`, 'utf8'));
   // Exercise the pre-contract installation upgrade with a real historical creator row.
   await db.query("INSERT INTO accounts(id,tenant_id,upstream_user_id,display) VALUES('account-historical','tenant-a','historical-user','{}')");
   await db.query("INSERT INTO product_creators(id,account_id,statement,status,created_at) VALUES('creator-historical','account-historical','历史申请','pending','2020-01-02T03:04:05Z')");
   await db.query('ALTER TABLE product_creators DROP COLUMN attempt_submitted_at');
-  await service.migrate();
+  await service.migrate(); await db.query(readFileSync(`${root}/xyuno-backend/legacy-v0/workflows.sql`, 'utf8'));
   await check('existing installation backfills submitted time from created_at', async () => {
     const row = (await db.query("SELECT * FROM product_creators WHERE id='creator-historical'")).rows[0];
     assert.equal(row.attempt_submitted_at.toISOString(), '2020-01-02T03:04:05.000Z');
   });
-  await service.migrate();
+  await service.migrate(); await db.query(readFileSync(`${root}/xyuno-backend/legacy-v0/workflows.sql`, 'utf8'));
   await db.query("INSERT INTO accounts(id,tenant_id,upstream_user_id,display) VALUES('account-one','tenant-a','user-one','{\"name\":\"合成申请人\"}')");
   const submit = statement => db.transaction(c => service.creatorApplications(c, { account: { id: 'account-one' }, method: 'POST', body: { statement } }));
   let first = await submit('同样材料');

@@ -15,6 +15,7 @@ for port in (18084, 19190):
         connection.settimeout(1)
         if connection.connect_ex(('127.0.0.1', port)) == 0:
             raise RuntimeError(f'Local port {port} is already in use; inspect the existing process before stopping it')
+runtime.mkdir(parents=True, exist_ok=True, mode=0o700)
 node = shutil.which('node')
 if node is None:
     raise RuntimeError('Node is required')

@@ -91,7 +91,7 @@ async function main() {
   }
   const [api, auth] = await Promise.all([listening(18084), listening(19190)]);
   if (!api && !auth && !args.has('--status') && !args.has('--external-legacy')) {
-    for (const path of ['.runtime/dev-admin/environment.json', '.runtime/business-v0-local/metadata.json', '../xyuno/services/xinyuzhou-api/server.mjs']) {
+    for (const path of ['.runtime/dev-admin/environment.json', 'tools/business-v0-local/prepare-baseline.mjs', 'xyuno-backend/legacy-v0/6b2807d-workflows.patch', 'xyuno-backend/legacy-v0/workflows.sql']) {
       if (!existsSync(path)) throw new Error(`自动启动旧服务缺少 ${path}；请先配置隔离的本地旧服务依赖。`);
     }
     run('python3', ['tools/business-v0-local/launch.py']);

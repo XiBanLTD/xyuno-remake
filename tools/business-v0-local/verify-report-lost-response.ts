@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import {createV0Creators} from '../../xyuno-backend/services/xinyuzhou-api/src/runtime/v0-creators.ts';
 const root=new URL('../../',import.meta.url);
 const runtimeDir=new URL('.runtime/business-v0-local/',root);
-const metadata=JSON.parse(readFileSync(new URL('work-orders.json',runtimeDir),'utf8'));
+const metadata=JSON.parse(readFileSync(new URL('baseline-work-orders.json',runtimeDir),'utf8'));
 const postgres=new URL(JSON.parse(readFileSync(new URL('.runtime/dev-admin/environment.json',root),'utf8')).WEBAPP2_DATABASE_URL);
 postgres.pathname='/'+metadata.database;
 const input=JSON.parse(readFileSync(process.argv[2],'utf8'));

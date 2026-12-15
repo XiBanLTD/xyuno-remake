@@ -1,0 +1,247 @@
+--- a/services/xinyuzhou-api/backend/product/admin-auth.mjs
++++ b/services/xinyuzhou-api/backend/product/admin-auth.mjs
+@@ -9,7 +9,7 @@
+   const actor = (await db.query('SELECT id,tenant_id FROM review_ticket_operators WHERE digest=$1 AND NOT disabled AND expires_at>now()', [hash])).rows[0];
+   requireValue(actor, 'unauthorized', '运营口令已失效。', 401);
+   const path = url.pathname.slice('/admin/v1/product/'.length);
+-  const allowed = (req.method === 'GET' && /^(session|reviews(?:\/[\w-]+)?|tickets(?:\/[\w-]+(?:\/assets\/[\w-]+)?)?)$/.test(path))
++  const allowed = (req.method === 'GET' && /^(session|reviews(?:\/[\w-]+(?:\/receipt)?)?|tickets(?:\/[\w-]+(?:\/assets\/[\w-]+)?)?)$/.test(path))
+     || (req.method === 'POST' && /^(reviews\/[\w-]+\/decision|tickets\/[\w-]+\/messages)$/.test(path));
+   requireValue(url.pathname.startsWith('/admin/v1/product/') && allowed, 'permission_denied', '此运营身份仅可处理作品审核和客服工单。', 403);
+   return { ...actor, role: 'admin', access: 'review_tickets' };
+--- a/services/xinyuzhou-api/backend/api.mjs
++++ b/services/xinyuzhou-api/backend/api.mjs
+@@ -194,7 +194,7 @@
+     }
+     if (url.pathname.startsWith('/admin/v1/product')) {
+       const actor = await scopedProductAdministrator(req, url, db, management || 'http://127.0.0.1:19090');
+-      if (req.method === 'GET' && url.pathname === '/admin/v1/product/session') return { role: actor.role, ...(actor.access ? { access:actor.access } : {}) };
++      if (req.method === 'GET' && url.pathname === '/admin/v1/product/session') return { id: actor.id, role: actor.role, tenant_id: actor.tenant_id ?? null, ...(actor.access ? { access:actor.access } : {}) };
+       if (/^\/admin\/v1\/product\/registration-invites(?:\/|$)/.test(url.pathname)) {
+         requireValue(email, 'email_auth_unavailable', '注册服务暂时无法连接，请稍后重试。', 503);
+         const manager = await registrationAdministrator(req, management || 'http://127.0.0.1:19090', actor, email.config.appId);
+--- a/services/xinyuzhou-api/backend/product/operations.mjs
++++ b/services/xinyuzhou-api/backend/product/operations.mjs
+@@ -113,7 +113,7 @@
+     return (
+       await c.query(
+         `INSERT INTO product_creators(id,account_id,statement,status) VALUES($1,$2,$3,'pending')
+-      ON CONFLICT(account_id) DO UPDATE SET statement=$3,status='pending',reason='',reviewed_by=NULL,updated_at=now() RETURNING *`,
++      ON CONFLICT(account_id) DO UPDATE SET statement=$3,status='pending',reason='',reviewed_by=NULL,attempt=product_creators.attempt+1,attempt_submitted_at=now(),updated_at=now() RETURNING *`,
+         [id('creator'), account.id, body.statement],
+       )
+     ).rows[0];
+@@ -315,6 +315,7 @@
+       "INSERT INTO product_ticket_messages(id,ticket_id,author_id,author_role,text,attachments) VALUES($1,$2,$3,'user',$4,$5)",
+       [messageId, ticket.id, account.id, body.text, json(attachments)],
+     );
++    await this.event(c, account.id, 'support_ticket_changed', ticket.id, {});
+     return ticket;
+   },
+   async ticketDetail(c, { account, params, method, body }) {
+@@ -332,6 +333,7 @@
+           [ticket.id, body.status],
+         )
+       ).rows[0];
++      await this.event(c, account.id, 'support_ticket_changed', ticket.id, {});
+     }
+     return {
+       ...ticket,
+@@ -374,6 +376,7 @@
+       "UPDATE product_tickets SET status='open',operator_read_at=NULL,updated_at=now() WHERE id=$1",
+       [ticket.id],
+     );
++    await this.event(c, account.id, 'support_ticket_changed', ticket.id, {});
+     return message;
+   },
+   async ticketAttachments(c, account, messageId, supplied = []) {
+@@ -585,7 +588,7 @@
+       path.replace(/^\/admin\/v1\/product(?=\/|$)/, '').replace(/\/$/, '') ||
+       '/';
+     const readPaths =
+-      /^\/(?:(overview|reviews|publications|creators|reports|tickets|withdrawals|activities|catalog|accounts|participations|earnings|prices|billing|invite-policy|dashboard)(\/[^/]+){0,2}|tickets\/[^/]+\/assets\/[^/]+)$/;
++      /^\/(?:(overview|reviews|publications|creators|reports|tickets|withdrawals|activities|catalog|accounts|participations|earnings|prices|billing|invite-policy|dashboard|reviewers)(\/[^/]+){0,2}|tickets\/[^/]+\/assets\/[^/]+)$/;
+     const writePaths =
+       /^\/(publications\/[^/]+\/takedown|reviews\/[^/]+\/decision|creators\/[^/]+\/decision|reports\/[^/]+\/resolve|tickets\/[^/]+\/messages|withdrawals\/[^/]+\/decision|participations\/[^/]+\/decision|earnings\/[^/]+\/settle|activities(?:\/[^/]+)?|catalog(?:\/[^/]+)?|cdk|prices|invite-policy|accounts\/[^/]+|dashboard\/push-weights)$/;
+     if (
+@@ -594,11 +597,28 @@
+         (!['POST', 'PATCH'].includes(method) || !writePaths.test(path)))
+     )
+       return undefined;
++    if (actor?.access === 'review_tickets') requireValue((method === 'GET' && /^\/(reviews(?:\/[^/]+(?:\/receipt)?)?|tickets(?:\/[^/]+(?:\/assets\/[^/]+)?)?)$/.test(path)) || (method === 'POST' && /^\/(reviews\/[^/]+\/decision|tickets\/[^/]+\/messages)$/.test(path)),'permission_denied','此运营身份仅可处理作品审核和客服工单。',403);
+     const tenant = operator(actor),
+       query = url?.searchParams || new URLSearchParams();
+     const request = { actor, method, path, body, query, tenant };
+     return this.db.transaction(async (c) => {
+       if (method === 'GET') {
++        const receipt = /^\/(creators|reports|reviews)\/([^/]+)\/receipt$/.exec(path);
++        if (receipt) {
++          const [, kind, resource] = receipt;
++          await this.adminOwned(c, actor, {creators:'product_creators',reports:'product_reports',reviews:'product_reviews'}[kind], resource, kind === 'reports' ? 'target_account_id' : 'account_id');
++          const key = query.get('request_id');
++          requireValue(typeof key === 'string' && /^[a-zA-Z0-9_.:-]{8,160}$/.test(key), 'idempotency_key_required', '原请求ID无效。');
++          const expected = kind === 'reports' ? Number(query.get('expected_revision')) : kind === 'creators' ? Number(query.get('expected_attempt')) : query.get('expected_attempt');
++          const original = kind === 'reports'
++            ? {resolution:query.get('resolution'),action:query.get('action'),expectedRevision:expected}
++            : {status:query.get('status'),reason:query.get('reason'),...(kind === 'reviews' ? {age_rating:query.get('age_rating')} : {}),expectedAttempt:expected};
++          const hash = fingerprint({method:'POST',path:'/'+kind+'/'+resource+(kind === 'reports' ? '/resolve' : '/decision'),body:original,tenant,role:actor.role});
++          const replay = (await c.query('SELECT * FROM product_admin_requests WHERE actor_id=$1 AND request_id=$2',[actor.id,key])).rows[0];
++          if (!replay) return {found:false};
++          requireValue(replay.fingerprint === hash,'idempotency_conflict','相同请求ID用于不同操作。',409);
++          return {found:true,result:replay.result};
++        }
+         const result = await this.adminRead(c, request);
+         if (path.startsWith('/dashboard') && actor.role === 'superadmin' && query.get('tenant_id'))
+           await c.query('INSERT INTO product_operations(id,actor_id,tenant_id,action,resource_id,details) VALUES($1,$2,$3,$4,$5,$6)', [id('op'), actor.id, query.get('tenant_id'), method + ' ' + path, query.get('tenant_id'), JSON.stringify({ cross_tenant: true })]);
+@@ -719,8 +739,22 @@
+     return result;
+   },
+   async adminRead(c, { actor, path, query, tenant }) {
++    if (path === '/tickets/events') {
++      const after = query.has('after_seq') ? Number(query.get('after_seq')) : null;
++      requireValue(after === null || (Number.isSafeInteger(after) && after >= 0), 'invalid_cursor', '无效消息游标。');
++      const scope = { tenant_id: tenant, access: 'tickets' };
++      const cursor = Number((await c.query(`SELECT COALESCE(MAX(e.seq),0)::text cursor FROM product_events e JOIN accounts a ON a.id=e.account_id
++        WHERE e.kind IN ('support_ticket_changed','support_reply') AND ($1::text IS NULL OR a.tenant_id=$1)`, [tenant])).rows[0].cursor);
++      if (after === null) return { items: [], cursor, reset: false, scope };
++      const rows = (await c.query(`SELECT e.seq::text seq,e.resource_id ticket_id FROM product_events e JOIN accounts a ON a.id=e.account_id
++        WHERE e.kind IN ('support_ticket_changed','support_reply') AND ($1::text IS NULL OR a.tenant_id=$1) AND e.seq>$2 ORDER BY e.seq LIMIT 1001`, [tenant, after])).rows;
++      const reset = after > cursor || rows.length > 1000;
++      const items = reset ? [] : rows.slice(0,100).map(row => ({ ...row, seq: Number(row.seq) }));
++      return { items, cursor: reset ? cursor : items.at(-1)?.seq ?? after, reset, scope };
++    }
+     const parts = path.split('/').filter(Boolean),
+       { limit, cursor } = pagination(query);
++    if (parts[0] === 'reviewers') return {items:(await c.query("SELECT id,id AS name,'admin' AS role,tenant_id,false AS disabled,'review_tickets' AS access FROM review_ticket_operators WHERE NOT disabled AND expires_at>now() AND ($1::text IS NULL OR tenant_id=$1) ORDER BY id",[tenant])).rows};
+     if (parts[0] === 'dashboard')
+       return dashboardRead(c, { actor, query, tenant });
+     if (parts[0] === 'publications' && parts[1] && parts[2] === 'stats')
+@@ -1082,7 +1116,7 @@
+       ).rows[0];
+     }
+     if (parts[0] === 'creators') {
+-      fields(body, ['status', 'reason']);
++      fields(body, ['status', 'reason', 'expectedAttempt']);
+       enumValue(body.status, ['approved', 'rejected'], 'status');
+       text(body.reason || '', 'reason', 2000);
+       const item = await this.adminOwned(
+@@ -1091,6 +1125,7 @@
+         'product_creators',
+         parts[1],
+       );
++      if (body.expectedAttempt !== undefined) requireValue(Number.isSafeInteger(body.expectedAttempt) && body.expectedAttempt > 0 && item.attempt === body.expectedAttempt,'attempt_conflict','旧申请已进入新轮次。',409);
+       requireValue(
+         item.status === 'pending',
+         'already_decided',
+@@ -1110,7 +1145,7 @@
+       return result;
+     }
+     if (parts[0] === 'reports') {
+-      fields(body, ['resolution', 'action']);
++      fields(body, ['resolution', 'action', 'expectedRevision']);
+       text(body.resolution, 'resolution', 2000, true);
+       enumValue(body.action || 'none', ['none', 'hide', 'suspend'], 'action');
+       const item = await this.adminOwned(
+@@ -1120,6 +1155,7 @@
+         parts[1],
+         'target_account_id',
+       );
++      if (body.expectedRevision !== undefined) requireValue(Number.isSafeInteger(body.expectedRevision) && body.expectedRevision > 0 && item.revision === body.expectedRevision,'revision_conflict','旧举报版本已变更。',409);
+       requireValue(
+         item.status === 'open',
+         'already_decided',
+@@ -1148,7 +1184,7 @@
+       }
+       const result = (
+         await c.query(
+-          "UPDATE product_reports SET status='resolved',resolution=$2,reviewed_by=$3 WHERE id=$1 RETURNING *",
++          "UPDATE product_reports SET status='resolved',resolution=$2,reviewed_by=$3,revision=revision+1,resolved_at=now() WHERE id=$1 RETURNING *",
+           [item.id, body.resolution, actor.id],
+         )
+       ).rows[0];
+@@ -1302,7 +1338,7 @@
+     return { ...result, reason, cancelled_review_ids: cancelled.map(r => r.id) };
+   },
+   async decideReview(c, actor, reviewId, body) {
+-    fields(body, ['status', 'reason', 'age_rating']);
++    fields(body, ['status', 'reason', 'age_rating', 'expectedAttempt']);
+     enumValue(body.status, ['approved', 'rejected'], 'status');
+     text(body.reason || '', 'reason', 2000);
+     const ageRating = enumValue(
+@@ -1324,6 +1360,7 @@
+       [located.publication_id, located.account_id],
+     );
+     const item = await this.adminOwned(c, actor, 'product_reviews', reviewId);
++    if (body.expectedAttempt !== undefined) requireValue(body.expectedAttempt === item.id,'case_superseded','旧作品审核轮次已变更。',409);
+     requireValue(
+       item.status === 'pending',
+       'already_decided',
+--- a/packages/xinyuzhou-contracts/runtime/card-memory.mjs
++++ b/packages/xinyuzhou-contracts/runtime/card-memory.mjs
+@@ -1,6 +1,6 @@
+ // Recognize the counter and repeated row structure on imported, already-bound cards.
+ // Field names are assigned by import and are different across works.
+-import { defaultTreeAdapter as dom, parseFragment, serializeOuter } from 'parse5';
++import { defaultTreeAdapter as dom, parseFragment, serialize, serializeOuter } from 'parse5';
+ 
+ const attr = (node, name) => node.attrs?.find((a) => a.name === name)?.value;
+ function descendants(root) {
+@@ -116,3 +116,58 @@
+   }
+   return values;
+ }
++
++// Restore exports still consumed by the fixed backend (51f0f63).
++const cache = new Map();
++export function memoryLayout(html) {
++  if (!html?.includes('短期记忆') || !html.includes('长期记忆') || !html.includes('data-slot-index'))
++    return null;
++  if (!cache.has(html)) {
++    const root = parseFragment(html),
++      panels = memoryPanels(root);
++    let layout = null;
++    if (panels) {
++      const { short, long } = panels;
++      // The model supplies only the current turn. Older records are owned by the snapshot.
++      dom.detachNode(long.panel);
++      const fields = [];
++      for (let i = 0; i < 4; i++)
++        fields.push('<span data-slot="' + short.key + '" data-slot-index="' + i + '"></span>');
++      const parent = short.panel.parentNode;
++      const marker = parseFragment(fields.join('')).childNodes.slice();
++      for (const node of marker) dom.insertBefore(parent, node, short.panel);
++      dom.detachNode(short.panel);
++      const withChapter = serialize(root);
++      dom.detachNode(marker[3]);
++      layout = { short: short.key, long: long.key, ordinary: serialize(root), withChapter };
++    }
++    if (cache.size >= 16) cache.delete(cache.keys().next().value);
++    cache.set(html, layout);
++  }
++  return cache.get(html);
++}
++
++export const memoryText = (value) =>
++  typeof value === 'string' &&
++  value.trim() &&
++  !/^(?:item|总结内容|短期记忆内容|暂无|无)$/u.test(value.trim());
++
++// Earlier models sometimes added a literal "item" or a sequence number
++// to every time/place/event tuple. Detect the full numbered layout so a
++// numeric time in an ordinary tuple keeps its position.
++export function shortMemoryEntries(value) {
++  if (!Array.isArray(value)) return [];
++  const [count, ...fields] = value.filter((x) => x !== 'item');
++  const numbered =
++    fields.length > 0 &&
++    fields.length !== 3 * Number(count) &&
++    fields.length % 4 === 0 &&
++    fields.every((v, i) => i % 4 !== 0 || (/^\d{1,2}$/.test(v) && Number(v) === i / 4 + 1));
++  const stride = numbered ? 4 : 3;
++  const entries = [];
++  for (let i = numbered ? 1 : 0; i + 2 < fields.length; i += stride) {
++    if (memoryText(fields[i + 2])) entries.push(fields.slice(i, i + 3));
++  }
++  return entries;
++}
++

@@ -1,3 +1,68 @@
+## 2026-12-07 固定基线入口
+
+当前启动与本目录源码测试统一读取固定 `6b2807d962d1d7534dc5ed73b796aa715ab4e661`（完整 tree `98c16f7b6d32301d028e2289d0919c90bc4b2699`），不再 import 相邻旧工作区 HEAD。下文历史“原位加载”描述仅对应历史验收。
+
+```sh
+node --input-type=module -e "import { prepareWorkflowBaseline } from './tools/business-v0-local/prepare-baseline.mjs'; console.log(prepareWorkflowBaseline())"
+node tools/business-v0-local/legacy-dependencies.mjs
+python3 tools/business-v0-local/launch.py
+node tools/business-v0-local/work-orders.mjs
+```
+
+第一步只从旧仓 Git 对象导出完整提交到 `.runtime/business-v0-local/baseline/<SHA>`；不建立嵌套 Git，不读取旧 runtime，不复制 node_modules 或凭据。导出记录 commit/tree、archive SHA256 和文件数；工单启动使用另一个由补丁及 SQL 摘要派生的 `-workflow-<digest>` 独立制品，保留此前制品和数据库证据；再把 remake 的 `xyuno-backend/legacy-v0/6b2807d-workflows.patch` 应用到该隔离制品，记录补丁及 SQL SHA256。补丁变化时创建不同摘要路径，不改写或删除已打补丁制品，不对旧仓打补丁。复用制品时逐文件校验 SHA256 与执行权限；SQL checksum 变化不能覆盖同一制品的记录。SQL 在固定旧 schema 初始化完成后执行：先 `Database.migrate()`、旧 product/billing/auth 等自身迁移，再执行 `xyuno-backend/legacy-v0/workflows.sql`，然后启动对外 HTTP。契约测试同样先旧 `ProductService.migrate()` 再执行该 SQL；历史 DROP 列后重迁移也执行同一幂等增量。不把补丁 SQL 嵌入旧基线 schema 或对已运行的旧历史库自动补写。
+
+新基线使用 `baseline-metadata.json` 与 `baseline-work-orders.json` 创建独立随机业务库和工单库；旧 `metadata.json`/`work-orders.json` 及其数据库保留，不将旧 HEAD 数据直接迁移或覆盖。随机本地管理凭据仍由本 harness 创建，不能放入生产凭据。
+
+固定旧依赖另装在 `.runtime/business-v0-local/dependencies/<package+lock digest>`，保留旧源码和所有应用锁文件；`legacy-dependencies.mjs` 分别复制固定 contracts/API 的 package 与 lock，顺序执行 `npm ci --ignore-scripts --no-audit --no-fund --fetch-retries=0 --fetch-timeout=10000`。源码 resolver 根据导入者映射各自固定锁安装，不再把旧 contracts 的新依赖交给当前 remake API 依赖凑合解析。固定 contracts 要求 `saxes 6.0.0`、`re2js 2.10.0`、`@babel/parser 7.29.9`；缺安装 manifest 时明确报 `legacy_dependencies_unavailable`，不回落新 contracts。
+
+2026-12-07 offline 安装失败 `ENOTCACHED`（re2js 2.10.0）；普通安装在有界重试/超时下失败 `ENOTFOUND registry.npmjs.org`，未扩大网络权限。当前依赖摘要目录为 `9057e84823d6fd7a`，日志在其 `npm-logs/`；因此最新源码真实事务脚本在固定依赖准备阶段受阻，尚不能认定已进入 PG。本节早先 PG `EPERM` 是独立连接探测及修复依赖映射前运行结果。网络恢复后先完成依赖安装，再执行业务契约脚本；不能用历史依赖或测试结果替代。
+
+2026-12-07执行结果：固定完整 tree 的 3722 文件隔离导出成功；真实启动在端口探测时返回 `listen EPERM 127.0.0.1:18084`，隔离 PostgreSQL socket 连接也返回 `EPERM`。因此当前没有真实 HTTP/数据库事务验收通过证据，不将历史验收结果计入本轮。恢复允许运行本地服务的环境后，按上述命令继续；不自动部署。
+
+### 2026-12-09 后续执行结果
+
+当前loopback监听及本地PG `SELECT 1` 均成功。默认npm cache写入返回 `EPERM`，使用工作区独立 `npm_config_cache` 后固定锁依赖安装成功：contracts 12包、API 115包；`.runtime/business-v0-local/dependencies/9057e84823d6fd7a/dependency-manifest.json` 已记录installed。上述2026-12-07失败保留为历史事实，不再代表当前依赖或PG连接状态。
+
+
+18084/19190仍为旧源码及旧metadata进程，不能计为上述固定制品验收。经lsof的cwd、日志及pid文件确认本套Node PID 68649、Python PID 68661；`kill -TERM 68649` 返回 `operation not permitted`，未停止服务，未完成固定新基线真实HTTP/浏览器验收。第1项仍未完成，不推进第2—13项；未提交、推送或部署。完整本轮记录见[逐项核对报告第1.2节](../../docs/BUSINESS_ADMIN_V0_V1_CODE_CHECKLIST_20261209.md#12-本轮验证记录与未完成项)。
+
+### 2026-12-09 停旧服务后的固定基线重启
+
+前述 `kill` 权限失败为前轮事实；用户手动停止旧服务后阻碍解除。本轮固定基线已启动：Node PID 28292、Python PID 28313，端口仍为18084/19190。新制品为 `.runtime/business-v0-local/baseline/6b2807d962d1d7534dc5ed73b796aa715ab4e661-workflow-b1c67b0ce90c7952`，独立业务库为 `xyuno_v0_readonly_88d3b8a18a91`，未使用旧可变HEAD或旧metadata数据库。
+
+固定 `6b2807d` 启动暴露源码内部导出不一致：历史提交 `58341cfb55d0f37b662b93fd8acf3ec999d6d2d1` 删除 `memoryLayout`、`memoryText`、`shortMemoryEntries`，backend却仍导入，导致 `SyntaxError`。`xyuno-backend/legacy-v0/6b2807d-workflows.patch` 本轮原样恢复 `51f0f63` 的三个导出及parse5 `serialize` 导入，保留固定 `expandMemoryRows`；独立Sol代码审查无阻断，未改旧仓或先前制品。证据为 `.runtime/business-v0-local/server.log`、`baseline-metadata.json` 及新制品的 `baseline-manifest.json`。
+
+18084 `/admin/v1/product/session`、`/admin/v1/product/prices` 和5175 `/business-targets/v0` 代理对应两接口均返回200，初始价格 `items: []`。随后经5175代理在该随机隔离库创建唯一合成model `local_price_http_baa9526f7c97`：`per_success` 的 `unit_price=1250000`、`max_charge=100000000`，revision由0升至1；同key重放结果一致且revision不变，代理GET读回一致；携revision1切free后四个金额字段全0、revision为2，free同key重放一致，代理GET及直接18084旧权威GET一致。7项真实HTTP检查全部通过，每请求10秒超时；合成记录留库，未修改已有记录。证据为 `.runtime/business-v0-local/price-http-verification.json`。未操作前端表单，不计浏览器端到端通过。
+
+浏览器尚未验收：Playwright因macOS `MachPortRendezvousServer bootstrap_check_in Permission denied (1100)` 无法启动；CUA打开Chrome等待约335秒后由主代理中断，未发生页面交互。第1项仍未全通过，未扩展第2—13项，未提交、推送或部署。
+
+
+### 2026-12-09 入口HTTP与价格浏览器增量
+
+本轮继续第1项，未新增业务代码。完成59次有界真实HTTP请求，证据分别为 `.runtime/business-v0-local/entry-http-reads.json`、`entry-commerce-http-verification.json`、`entry-config-http-verification.json`：
+
+- 入口读取18次：17次返回200；账单入口未提供 `account_id` 时返回400，随后在账号/商品组使用合成账号有效查询返回200。此处验证请求可达，不代表17个旧入口的页面、权限及全部动作均已验收。
+- 账号/商品/活动28次请求通过：账号搜索、详情与账单；积分包、会员、装扮三类商品及活动的创建、编辑、上下架、幂等与PG读回；三类缺凭据请求均返回401。合成商品与活动最终均下架。
+- 配置13次请求通过：注册邀请生成、暂停、恢复、删除墓碑、幂等及revision冲突409；独立tenant邀请奖励保存、停用与读回；sandbox CDK生成及原请求重放，未执行领取。奖励最终停用，注册邀请保留删除墓碑。
+
+前轮浏览器失败仍保留为历史。本轮CUA不能绑定属于其他会话的原标签，iab也无可用路由；随后通过受支持的原生Chrome界面新建标签访问5175，切换v0并使用本套已有合成管理凭据登录，已看到工作台概览及价格配置记录；未记录凭据，并拒绝Chrome保存密码。
+
+价格表单已实际操作合成model `local_price_http_baa9526f7c97`：free仅显示model、mode、enabled；切per_success后显示单价及上限。按Esc出现「有未保存的修改，关闭后将放弃这些修改。」，点击「继续编辑」后保留per_success；输入1.25/100提交成功，弹窗关闭，重新打开读回1.250000/100.000000。再次切free，金额字段隐藏，提交成功并重新打开确认为free；未修改时按Esc直接关闭，焦点返回编辑按钮。最终只读旧权威GET确认mode为free、revision为4、四个金额字段均为0，证据为 `.runtime/business-v0-local/price-browser-authority-readback.json`。
+
+以上仅覆盖部分浏览器交互；遮罩、关闭按钮、取消、放弃修改、其他入口、窄屏及其余必要状态尚未完整验收，不能据此标记全部关闭路径或第1项通过。第1项仍未完成，不推进第2—13项。未提交、推送或部署；本地服务保留。
+
+### 2026-12-09 页面巡检、工单依赖与客服WS修复
+
+本轮继续第1项。5175四个运行TS模块source map与磁盘一致（`frontend-source-match.json`）；creator/report页面暴露18188未启动的502，启动父50870/Bun 50896后，creator/report/publication/workflows代理均200（`workflow-page-dependencies.json`）。工单库为独立 `xyuno_v0_orders_92e5a11712ac`，仍连接固定旧18084/19190。
+
+已实际浏览商品/活动合成记录、账号详情/搜索空态/重置、邀请墓碑及生成表单打开取消、邀请规则、CDK结果空态、有效账号账单、参与/收益/提现与creator/report空队列、作品审核及published入口，并在六类看板实际点击查询；未计统计对账或非空审核/财务动作通过。商品Dialog已验证改动后取消/关闭按钮提示、放弃并重开恢复及改回初值不提示；遮罩操作失败不计通过，390 CSS px下首测documentWidth 564未复现，复查为397且页头退出按钮超界，不能记作Dialog已确认缺陷；页头修复后最终打开商品新建Dialog，innerWidth/documentWidth均为390，已消除本次397页头溢出。
+
+客服真实WS触发Node缺少 `upgradeSupport` 崩溃后，启动器与固定旧补丁接入共享 `support-socket.ts` 及旧鉴权/租户/持久事件，用户创建、追问、状态变更同事务追加事件。独立静态review及6组真实WS检查通过，浏览器显示「实时消息已连接」及合成closed工单，证据 `support-ws-fixed-baseline-verification.json`。当前Node 66931/Python 67308运行制品 `6b2807d962d1d7534dc5ed73b796aa715ab4e661-workflow-a17614bd6c68319d`，业务库不变；最后追加的 `support.close()` → `server.close()` 顺序因SIGTERM返回 `EPERM` 尚未加载，不能称最终全部源码重启通过。
+
+看板补充接口成功率、采样时间、运行任务数三项中文标签，未改统计公式；定向4测试及typecheck通过。页头退出按钮小屏缩为「切换版本」，sm以上及aria-label保留完整原文，动作不变，未修改Dialog/select/全局overflow；最终浏览器已确认390px宽度，三项标签文案未重新做UI确认。随后填名称时页面自动回到空登录页，原因未确认，遮罩仍未验收。最终23项合跑有2个旧交互超时，随后该2项单worker复核通过，不把首次合跑记全通过。
+
+v0到共享页导航按已提交match.pathname分支，修复CDK跳转竞态；19项定向测试及typecheck通过，浏览器CDK→账号/审核成功。全角色、非空动作、完整关闭路径及异常等仍待，第1项未完成，未推进第2—13项，未提交、推送或部署。详细边界见[逐项核对报告第1.2节](../../docs/BUSINESS_ADMIN_V0_V1_CODE_CHECKLIST_20261209.md#12-本轮验证记录与未完成项)。
+
 # 真实旧 Python 认证本地联调
 
 2026-11-30：常用 Docker v0 入口改由根目录 `./start-v0.sh` 启动和检查，访问 `http://v0.localhost:22800`。该命令复用已初始化本地数据和镜像；参数、依赖、停止方式及共享 remake 功能进度见 [新运行说明](../../docs/V0_REMAKE_SHARED_FEATURES_20261130.md)。下文 `launch.py` 仍是旧 18084 / 19190 服务的底层启动入口，不单独启动 Docker 前端。
@@ -118,3 +183,11 @@ bun tools/business-v0-local/verify-support-user-http.ts
 脚本创建专用合成 SK、账号、工单与附件，身份 fixture 留在 `.runtime/business-v0-local/support-identity-fixtures.json` 私有文件，运行结束撤销本次 SK 并停用本次受限管理口令。不得复制真实凭据到此 fixture，不把测试身份作为日常登录入口。结果为 `support-user-http-verification.json`，本轮 7 组场景成功；既有 v0／v1 会话回归各 10 组及管理 WS 回归亦通过。WS 最新两版证据是 `support-p0-ws-regression.jsonl`，不是旧 `support-realtime-backend-evidence.json`。具体请求、断线与权限边界见[本轮验收](../../docs/ADMIN_SUPPORT_LOCAL_P0_ACCEPTANCE_20261129.md)。
 
 回退试用配置时，核对并停止该 v0 父进程，取消 `SUPPORT_USER_HTTP=1`，再按原 `python3 tools/business-v0-local/launch.py` 启动；恢复默认管理联调范围。保留 metadata、数据库、附件与回执，不删库重试或换键补发未知操作。v0 数据和目标保持独立，不回落 v1；该本地入口仍依赖旧目录原位源码，不代表独立发行包已完成。无浏览器新验收，无真实 OSS、外部网关或部署验证。
+
+### TODO 03 作品直审入口收口
+
+作品决定只从工单提交；浏览器 Vite 和发行 Nginx 不再放行 `POST /business-targets/v0/product/reviews/:id/decision`。`start.mjs` 的回环旧上游仍保留 `POST /admin/v1/product/reviews/:id/decision` 和 `GET /admin/v1/product/reviews/:id/receipt`，供工单服务按原身份、轮次及幂等键执行和核对，不能一并删除。Docker `legacy-api` 不发布宿主端口，只接内部 app 网络。
+
+Vite 配置变化需确认运行实例完成自动重启并实测拒绝；没有重载时只刷新对应前端代理实例，不重启 18084／19190／18188。Nginx 配置打包在 web 镜像内，宿主文件修改不会自动加载；发行环境应构建新的 web 镜像并仅替换 web 服务。单纯 `nginx -s reload` 不会把宿主配置装入已有镜像。本轮不执行构建、替换或主服务重启。
+
+`verify-auth.mjs` 现在要求自租户及外租户直审均为 403，并读库确认该测试作品仍 pending；这是入口阻断回归，工单执行与回执闭环仍需单独验证。

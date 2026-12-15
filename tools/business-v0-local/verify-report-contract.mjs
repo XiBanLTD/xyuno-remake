@@ -1,3 +1,5 @@
+import { legacyDependencyParent } from './legacy-dependencies.mjs';
+import { prepareWorkflowBaseline } from './prepare-baseline.mjs';
 // Isolated PostgreSQL verification of the real legacy report transaction methods.
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -5,7 +7,7 @@ import { createRequire, registerHooks } from 'node:module';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = fileURLToPath(new URL('../../', import.meta.url)).replace(/\/$/, '');
-const legacy = fileURLToPath(new URL('../xyuno/', pathToFileURL(root + '/'))).replace(/\/$/, '');
+const legacy = prepareWorkflowBaseline();
 const deps = createRequire(`${root}/xyuno-backend/services/xinyuzhou-api/package.json`);
 const exports = JSON.parse(readFileSync(`${legacy}/packages/xinyuzhou-contracts/package.json`)).exports;
 registerHooks({ resolve(specifier, context, next) {
@@ -14,13 +16,13 @@ registerHooks({ resolve(specifier, context, next) {
     return { url: pathToFileURL(`${legacy}/packages/xinyuzhou-contracts/${exports[key]}`).href, shortCircuit: true };
   }
   if (context.parentURL?.startsWith(pathToFileURL(legacy + '/').href) && !specifier.startsWith('.') && !specifier.startsWith('/') && !specifier.startsWith('node:'))
-    return next(specifier, { ...context, parentURL: pathToFileURL(`${root}/xyuno-backend/${['parse5','css-tree'].includes(specifier) ? 'packages/xinyuzhou-contracts/index.mjs' : 'services/xinyuzhou-api/server.mjs'}`).href });
+    return next(specifier, { ...context, parentURL: legacyDependencyParent(legacy, context.parentURL) });
   return next(specifier, context);
 } });
 const { Database } = await import(`${legacy}/services/xinyuzhou-api/backend/db/database.mjs`);
 const { BrowserSessions } = await import(`${legacy}/services/xinyuzhou-api/backend/auth/browser-sessions.mjs`);
 const { ProductService } = await import(`${legacy}/services/xinyuzhou-api/backend/product/service.mjs`);
-const meta = JSON.parse(readFileSync(`${root}/.runtime/business-v0-local/metadata.json`));
+const meta = JSON.parse(readFileSync(`${root}/.runtime/business-v0-local/baseline-metadata.json`));
 const dsn = new URL(JSON.parse(readFileSync(`${root}/.runtime/dev-admin/environment.json`)).WEBAPP2_DATABASE_URL);
 assert.equal(dsn.hostname, 'localhost');
 assert.match(dsn.searchParams.get('host'), /^\/private\/tmp\/xyuno-admin-pg-/);
@@ -36,7 +38,7 @@ const call = (body, key, report = 'report-none', principal = actor) => service.a
 const receipt = (body, key, report = 'report-none', principal = actor) => service.adminHandle({actor: principal,method:'GET',path:`/admin/v1/product/reports/${report}/receipt`,url:new URL('http://local/?'+new URLSearchParams({request_id:key,expected_revision:String(body.expectedRevision),resolution:body.resolution,action:body.action}))});
 const error = code => e => e.code === code;
 try {
- await db.migrate(); await service.migrate(); await new BrowserSessions(db).migrate();
+ await db.migrate(); await service.migrate(); await db.query(readFileSync(`${root}/xyuno-backend/legacy-v0/workflows.sql`, 'utf8')); await new BrowserSessions(db).migrate();
  await db.query("INSERT INTO accounts(id,tenant_id,upstream_user_id,display) VALUES('reporter','tenant-b','reporter','{}'),('target','tenant-a','target','{}')");
  const seed = async (id,type='account',target='target') => db.query('INSERT INTO product_reports(id,account_id,target_type,target_id,target_account_id,reason) VALUES($1,$2,$3,$4,$5,$6)',[id,'reporter',type,target,'target','合成举报']);
  for (const id of ['report-none','report-suspend','report-invalid','report-race','report-compat','report-stale']) await seed(id);
@@ -71,7 +73,7 @@ try {
  await check('suspend never resurrects deactivated account',async()=>{await seed('report-deactivated');await db.query("UPDATE accounts SET product_status='deactivated' WHERE id='target'");await call({...body,action:'suspend'},'report-deactivated-0001','report-deactivated');assert.equal((await db.query("SELECT product_status FROM accounts WHERE id='target'")).rows[0].product_status,'deactivated');});
  await check('concurrent distinct operators resolve only once',async()=>{const r=await Promise.allSettled([call(body,'report-race-0001','report-race'),call(body,'report-race-0002','report-race',{...actor,id:'operator-two'})]);assert.equal(r.filter(x=>x.status==='fulfilled').length,1);assert.equal(r.find(x=>x.status==='rejected').reason.code,'revision_conflict');});
  await check('direct old resolve without expectedRevision stays compatible',async()=>assert.equal((await call({resolution:'旧入口',action:'none'},'report-compat-0001','report-compat')).status,'resolved'));
- await check('historical migration infers resolved revision without invented time',async()=>{await db.query('ALTER TABLE product_reports DROP COLUMN revision');await db.query('ALTER TABLE product_reports DROP COLUMN resolved_at');await service.migrate();const rows=(await db.query("SELECT status,revision,resolved_at FROM product_reports")).rows;assert.ok(rows.every(x=>x.revision===(x.status==='resolved'?2:1)&&x.resolved_at===null));});
+ await check('historical migration infers resolved revision without invented time',async()=>{await db.query('ALTER TABLE product_reports DROP COLUMN revision');await db.query('ALTER TABLE product_reports DROP COLUMN resolved_at');await service.migrate(); await db.query(readFileSync(`${root}/xyuno-backend/legacy-v0/workflows.sql`, 'utf8'));const rows=(await db.query("SELECT status,revision,resolved_at FROM product_reports")).rows;assert.ok(rows.every(x=>x.revision===(x.status==='resolved'?2:1)&&x.resolved_at===null));});
  writeFileSync(`${root}/.runtime/business-v0-local/report-contract-verification.json`,JSON.stringify({at:new Date().toISOString(),results,count:results.length,source:`${legacy}/services/xinyuzhou-api/backend/product/operations.mjs`,isolation:'random schema in verified local v0 database; dropped after test'},null,2)+'\n');
  console.log(JSON.stringify({passed:results.length,results}));
 } finally {clearInterval(service.dashboardSampler);await db.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);await db.pool.end();}

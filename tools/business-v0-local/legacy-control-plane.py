@@ -15,7 +15,9 @@ from urllib.parse import urlsplit
 
 os.umask(0o077)
 root = Path(__file__).resolve().parents[2]
-legacy = root.parent / 'xyuno'
+legacy = Path(json.loads((root / '.runtime/business-v0-local/baseline-metadata.json').read_text())['legacySource']).parents[2]
+if not (legacy / 'baseline-manifest.json').exists():
+    raise RuntimeError('Run node tools/business-v0-local/prepare-baseline.mjs first')
 runtime = root / '.runtime/business-v0-local'
 state = runtime / 'python-control-plane'
 state.mkdir(parents=True, exist_ok=True, mode=0o700)
