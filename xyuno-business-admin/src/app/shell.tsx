@@ -1,3 +1,4 @@
+import { BackLink } from "@/live/shared/back-link";
 import { legacyCanAccess } from "@/live/compat/v0/legacy-product";
 import { canSeeV1Module, supportModules } from "./support-access";
 import { useAdminTarget } from "@/live/infra/target";
@@ -319,7 +320,7 @@ export function Shell({ children }: { children: ReactNode }) {
             fluid
             className={isBoard ? "flex min-w-0 flex-1 flex-col gap-3 py-3" : "flex flex-1 flex-col gap-4 sm:gap-6"}
           >
-            <HeaderActionTarget.Provider value={headerActionTarget}>{children}</HeaderActionTarget.Provider>
+            <HeaderActionTarget.Provider value={headerActionTarget}><BackLink />{children}</HeaderActionTarget.Provider>
           </Main>
         </SidebarInset>
         <CommandDialog open={searchOpen} onOpenChange={setSearchOpen}>

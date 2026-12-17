@@ -48,7 +48,7 @@ export type Search = {
   [key: string]: string | string[] | number | undefined;
 };
 const keys = [
-  "dashboard_tenant_id", "error_code", "failure_feature", "failure_page", "failure_from", "failure_to", "dimension", "scenario", "start_date", "end_date", "audit_source", "model_id", "model_version", "policy_ref", "policy_version", "metric", "risk_category", "from_dashboard", "audit_view", "msg_filter",
+  "dashboard_tenant_id", "error_code", "failure_feature", "failure_page", "failure_from", "failure_to", "dimension", "scenario", "start_date", "end_date", "audit_source", "model_id", "model_version", "policy_ref", "policy_version", "metric", "risk_category", "from_dashboard", "audit_view", "msg_filter", "back",
   "q",
   "tab",
   "page",

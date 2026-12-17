@@ -117,7 +117,7 @@ test("person drawer loads detail with the same range and links held and recent o
   expect(drawer.textContent).toContain("张晓雯");
   expect(drawer.textContent).toContain("当前持有");
   const links = [...drawer.querySelectorAll("a")].map(a => a.getAttribute("href"));
-  expect(links).toContain("/work-orders?record=o1");
+  expect(links.some(href => href?.startsWith("/work-orders?record=o1&back="))).toBe(true);
   expect(drawer.textContent).toContain("举报成立");
   const close = [...drawer.querySelectorAll("button")].find(b => b.textContent === "关闭")!;
   await act(async () => close.click());

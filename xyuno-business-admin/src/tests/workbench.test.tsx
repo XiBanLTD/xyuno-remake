@@ -67,7 +67,7 @@ test("personal queues stay distinct and link to the matching order, messages and
   expect(available.textContent).toContain("2");
   await act(async () => available.click());
   expect(host.querySelector('a[href="/work-orders?queue=available&record=a"]')?.textContent).toContain("申请材料");
-  expect(host.querySelector('a[href="/work-orders?record=m"]')).toBeNull();
+  expect(host.querySelector('a[href^="/work-orders?record=m"]')).toBeNull();
   expect(host.querySelector('a[href="/work-orders?record=r"]')?.textContent).toContain("举报成立");
   const stats = host.querySelector('[aria-label="我的工单统计"]')!;
   for (const [label, search] of [
@@ -80,7 +80,7 @@ test("personal queues stay distinct and link to the matching order, messages and
   expect(figures.textContent).toContain("我已处理4");
   expect(figures.textContent).toContain("工单查看次数暂未记录");
   await act(async () => root.render(<WorkbenchProvider active><MessageCenter /></WorkbenchProvider>));
-  expect(host.querySelector('a[href="/work-orders?record=m"]')?.textContent).toContain("已转派给我");
+  expect(host.querySelector('a[href^="/work-orders?record=m&back="]')?.textContent).toContain("已转派给我");
   const read = [...host.querySelectorAll("button")].find(button => button.textContent === "全部标为已读")!;
   await act(async () => read.click());
   expect(read.disabled).toBe(true);

@@ -89,7 +89,7 @@ function OrderDetail({ id, close, changed, selectNext, scope }: { id: string; cl
             <Field label="来源"><WorkOrderSourceBadge value={str(order.source)} /></Field>
             <Field label="当前审核人">{assignee || "未分配"}</Field>
             <Field label="租户">{str(order.tenant_id)}</Field>
-            <Field label={order.source === "credit_grant" ? "目标账号" : order.domain === "report" ? "举报人" : "提交用户"}>{v1 ? <UserReference id={str(order.account_id)} tenantId={str(order.tenant_id)} canOpen={profile.access !== "review_tickets"} empty="-" /> : str(order.account_id)}</Field>
+            <Field label={order.source === "credit_grant" ? "目标账号" : order.domain === "report" ? "举报人" : "提交用户"}>{v1 ? <UserReference id={str(order.account_id)} tenantId={str(order.tenant_id)} canOpen={profile.access !== "review_tickets"} empty="-" backLabel="审核工单" /> : str(order.account_id)}</Field>
             <Field label="业务对象">{str(order.case_id)}</Field>
             <Field label="提交轮次">{str(order.attempt_id)}</Field>
             <Field label="提交时间">{detailDate(order.created_at)}</Field>

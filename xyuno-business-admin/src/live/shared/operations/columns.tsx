@@ -90,7 +90,7 @@ export function operationColumns(state: OperationsState) {
           const customerCell = customerFieldCell(field, row, act);
           if (customerCell !== undefined) return customerCell;
         }
-        if (!legacy && field === "account_id" && ["earnings","withdrawals","participations"].includes(module)) return <UserReference id={str(row.account_id)} tenantId={str(row.tenant_id)} canOpen />;
+        if (!legacy && field === "account_id" && ["earnings","withdrawals","participations"].includes(module)) return <UserReference id={str(row.account_id)} tenantId={str(row.tenant_id)} canOpen backLabel={({earnings:"收益结算",withdrawals:"沙箱提现",participations:"参与审核"} as Record<string,string>)[module]} />;
         if (isInviteList && field === "state") return <Badge tone={inviteStatusTone(row)}>{inviteStatusName(row)}</Badge>;
         if (field === "status" || field === "review_status") {
           const text = display(row[field], field);

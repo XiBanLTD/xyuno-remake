@@ -1,3 +1,5 @@
+import { getModule } from "@/app/navigation";
+import { UserReference } from "../../domains/accounts/user-reference";
 import { ReportIdentities } from "./report-identities";
 import { legacyDisplayData } from "../../compat/v0/legacy-product";
 import { legacyOperationAmounts } from "../../compat/v0/shared-operations";
@@ -48,7 +50,7 @@ export function OperationsDetail({ module, row, legacy = false }: { module: stri
         return <div key={key} className={`grid min-w-0 grid-cols-[5em_minmax(0,1fr)] items-baseline gap-x-2 bg-card px-3 py-1.5 ${long ? "sm:col-span-2" : ""}`}>
           <dt className="text-xs text-muted-foreground">{legacy && legacyOperationAmounts.has(key) ? label(key).replace("（积分）", "") + "（旧单位）" : fieldNames[key] || label(key)}</dt>
           <dd className="min-w-0 whitespace-pre-wrap break-words text-sm [overflow-wrap:anywhere]">
-            {legacy && legacyOperationAmounts.has(key) ? str(value) || "—" : value && typeof value === "object" ? <DataView data={legacy ? legacyDisplayData(value) : value} /> : display(value, key) || "—"}
+            {!legacy && ["account_name","account_id"].includes(key) && row[key === "account_name" ? "account_id" : key] ? <UserReference id={str(row.account_id)} text={key === "account_name" ? str(value) : undefined} tenantId={str(row.tenant_id)} canOpen backLabel={getModule(module)?.title} /> : legacy && legacyOperationAmounts.has(key) ? str(value) || "—" : value && typeof value === "object" ? <DataView data={legacy ? legacyDisplayData(value) : value} /> : display(value, key) || "—"}
           </dd>
         </div>;
       })}

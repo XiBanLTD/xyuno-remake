@@ -1,3 +1,4 @@
+import { useBackSearch } from "../../shared/back-link";
 import { Link } from "@tanstack/react-router";
 import { useMemo } from "react";
 import { Bar, CartesianGrid, ComposedChart, Legend, Line, Tooltip, XAxis, YAxis } from "recharts";
@@ -35,6 +36,7 @@ function DailyChart({ person, bySource }: { person: Person; bySource: { day: str
 export function PersonDrawer({ id, from, to, source, member, summary, close }: {
   id: string; from: string; to: string; source: string; member?: Member; summary?: Person; close: () => void;
 }) {
+  const back = useBackSearch("人员工作量");
   const detail = useResource(`${workloadPath}/${encodeURIComponent(id)}?${rangeQuery(from, to, source)}`, true);
   const page = detail.page;
   const person = useMemo(() => page?.person ? parsePerson(page.person as never) : summary, [page, summary]);
@@ -61,7 +63,7 @@ export function PersonDrawer({ id, from, to, source, member, summary, close }: {
           <h3 className="font-medium">当前持有 {person.holding} 张 <span className="font-normal text-muted-foreground">· 按等待时长排序</span></h3>
           {rows(page.holding).length ? <ul className={list}>{rows(page.holding).map(o => {
             const waited = waitHours(o.assigned_at ? str(o.assigned_at) : null);
-            return <li key={str(o.id)}><Link to="/$module" params={{ module: "work-orders" }} search={{ record: str(o.id) }}
+            return <li key={str(o.id)}><Link to="/$module" params={{ module: "work-orders" }} search={{ record: str(o.id), ...back }}
               className="flex min-w-0 items-center gap-2 px-3 py-2 hover:bg-muted/50 focus-visible:outline-primary">
               <span className="shrink-0 rounded bg-muted px-1.5 text-xs text-muted-foreground">{sourceNames[str(o.source)] ?? str(o.source)}</span>
               <span className="min-w-0 flex-1 truncate">{orderTitle(o.display_title, str(o.id))}</span>
@@ -71,7 +73,7 @@ export function PersonDrawer({ id, from, to, source, member, summary, close }: {
         <section aria-label="最近操作" className={section}><h3 className="font-medium">最近操作</h3>
           {rows(page.recent).length ? <ul className={list}>{rows(page.recent).map((r, i) => {
             const event = str(r.event), label = (event === "decide" && conclusionNames[str(r.conclusion)]) || eventNames[event] || event;
-            return <li key={str(r.order_id) + i}><Link to="/$module" params={{ module: "work-orders" }} search={{ record: str(r.order_id) }}
+            return <li key={str(r.order_id) + i}><Link to="/$module" params={{ module: "work-orders" }} search={{ record: str(r.order_id), ...back }}
               className="grid gap-0.5 px-3 py-2 hover:bg-muted/50 focus-visible:outline-primary">
               <span className="flex items-baseline justify-between gap-3"><span className="font-medium">{label}</span>
                 <time dateTime={str(r.at)} className="text-xs tabular-nums text-muted-foreground">{stamp.format(new Date(str(r.at)))}</time></span>

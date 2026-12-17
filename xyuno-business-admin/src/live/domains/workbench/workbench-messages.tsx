@@ -1,3 +1,4 @@
+import { useBackSearch } from "../../shared/back-link";
 import { SelectControl } from '@xinyuzhou/admin-ui'
 import { ListPagination } from "../../shared/lists/list-pagination";
 import { useLocalListPaging } from "../../shared/lists/local-list-paging";
@@ -53,9 +54,10 @@ export function usePersonalWorkbench() {
 
 function NoticeList({ items, onOpen }: { items: Row[]; onOpen?: () => void }) {
   const { isUnread, markRead } = usePersonalWorkbench();
+  const back = useBackSearch("消息中心");
   return <ul className="divide-y">{items.map(item => {
     const id = str(item.order_id);
-    return <li key={noticeKey(item)}><Link to="/$module" params={{ module: "work-orders" }} search={{ record: id }}
+    return <li key={noticeKey(item)}><Link to="/$module" params={{ module: "work-orders" }} search={{ record: id, ...(onOpen ? {} : back) }}
       onClick={() => { markRead([item]); onOpen?.(); }}
       className="grid min-w-0 gap-1 rounded px-2 py-2.5 hover:bg-muted focus-visible:outline-ring">
       <span className="flex flex-wrap items-center justify-between gap-2">
