@@ -1,4 +1,5 @@
 import { BackLink } from "@/live/shared/back-link";
+import { CommandLookup } from "./command-lookup";
 import { legacyCanAccess } from "@/live/compat/v0/legacy-product";
 import { canSeeV1Module, supportModules } from "./support-access";
 import { useAdminTarget } from "@/live/infra/target";
@@ -245,6 +246,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const nextPanel = useRef<"profile" | "settings" | null>(null);
   const [accountPanel, setAccountPanel] = useState<"profile" | "settings" | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [searchText, setSearchText] = useState("");
   const [headerActionTarget, setHeaderActionTarget] = useState<HTMLSpanElement | null>(null);
   const navigate = useNavigate();
   const path = useRouterState({ select: (s) => s.location.pathname });
@@ -323,10 +325,11 @@ export function Shell({ children }: { children: ReactNode }) {
             <HeaderActionTarget.Provider value={headerActionTarget}><BackLink />{children}</HeaderActionTarget.Provider>
           </Main>
         </SidebarInset>
-        <CommandDialog open={searchOpen} onOpenChange={setSearchOpen}>
-          <CommandInput placeholder="搜索页面…" />
+        <CommandDialog open={searchOpen} onOpenChange={open => { setSearchOpen(open); if (!open) setSearchText(""); }}>
+          <CommandInput placeholder="搜索页面，或输入工单、账号、模型编号…" value={searchText} onValueChange={setSearchText} />
           <CommandList>
             <CommandEmpty>没有找到相关页面。</CommandEmpty>
+            <CommandLookup query={searchText} close={() => { setSearchOpen(false); setSearchText(""); }} />
             {[...groups, ...(limitedMenu ? [] : [systemInfo.group])].map((group) => (
               <CommandGroup heading={group} key={group}>
                 {[...visibleModules, ...(limitedMenu ? [] : [systemInfo])]
