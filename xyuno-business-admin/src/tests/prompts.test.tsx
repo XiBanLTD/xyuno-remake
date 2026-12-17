@@ -6,6 +6,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { PromptRecordsPage } from '../live/domains/prompts/records';
 import { PromptsPage } from '../live/domains/prompts/page';
+import { searchStore, setSearch } from './router-search-store';
+vi.mock('@tanstack/react-router', () => import('./router-search-store'));
 import { PublishedPromptDialog } from '../live/domains/prompts/list-actions';
 import { ContentEditor, PromptPreview } from '../live/domains/prompts/content-editor';
 import { ApiError } from '../live/infra/api';
@@ -18,7 +20,7 @@ const section = { id: 'stable-a', title: '角色', body: '你好。', enabled: t
 const content = { sections: [section], variables: [], configText: '{}' };
 const prompt = { id: 'p1', name: '测试方案', purpose: '', tags: [], visibility: 'private', owner_id: null, archived: false, revision: 1, updated_at: '2026-11-26T00:00:00Z', latest_version: null, editable: true, content };
 let root: Root, host: HTMLElement;
-beforeEach(() => { (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true; host = document.createElement('div'); document.body.append(host); root = createRoot(host); mode.preview = false; mode.role = 'superadmin'; mode.actorId = 'root'; mode.tenantId = null; mode.permissions = []; mode.capabilities = []; sessionStorage.clear(); request.mockReset(); });
+beforeEach(() => { setSearch({}); (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true; host = document.createElement('div'); document.body.append(host); root = createRoot(host); mode.preview = false; mode.role = 'superadmin'; mode.actorId = 'root'; mode.tenantId = null; mode.permissions = []; mode.capabilities = []; sessionStorage.clear(); request.mockReset(); });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
 async function more() { const trigger = [...host.querySelectorAll('button')].find(b => b.textContent === '更多')!; await act(async () => trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))); }
 async function click(text: string) {
@@ -32,6 +34,18 @@ async function open() { await act(async () => root.render(<PromptsPage />)); awa
 function serve() { request.mockImplementation(async (path: string) => { if (path.startsWith('product/prompts?')) return { items: [prompt], total: 1 }; if (path === 'product/prompts/p1') return prompt; if (path.endsWith('/versions')||path==='product/prompts/tags') return { items: [] }; throw new Error('未预期请求 ' + path); }); }
 it('moves sections without changing stable IDs or content and reports meaningful differences', () => { const before = { ...content, sections: [section, { ...section, id: 'stable-b', title: '任务' }] }; const after = moveSection(before, 'stable-b', 0); expect(after.sections.map(s => s.id)).toEqual(['stable-b', 'stable-a']); expect(after.sections[1]).toEqual(section); expect(sectionChanges(before, after)).toContain('段落顺序：角色'); });
 it('旧演示偏好不阻止真实方案查询', async () => { mode.preview = true; serve(); await act(async () => root.render(<PromptsPage />)); expect(request).toHaveBeenCalled(); expect(host.textContent).not.toContain('演示模式'); });
+it('方案筛选与页码来自地址，搜索停顿后写入地址并回到第一页', async () => {
+ serve(); setSearch({ ownership: 'own', status: 'archived', tags: JSON.stringify(['客服']), page: '2' });
+ await act(async () => root.render(<PromptsPage />));
+ const listPath = () => new URLSearchParams(String(request.mock.calls.map(([path]) => path).filter((path: string) => path.startsWith('product/prompts?')).at(-1)).split('?')[1]);
+ expect(Object.fromEntries(listPath())).toMatchObject({ ownership: 'own', status: 'archived', tags: JSON.stringify(['客服']), page: '2' });
+ const input = host.querySelector<HTMLInputElement>('input[aria-label="搜索提示词方案"]')!;
+ await act(async () => setInput(input, ' 审核 '));
+ expect(searchStore.value.q).toBeUndefined();
+ await act(async () => { await new Promise(resolve => setTimeout(resolve, 350)); });
+ expect(searchStore.value).toEqual({ ownership: 'own', status: 'archived', tags: JSON.stringify(['客服']), q: '审核' });
+ expect(listPath().get('page')).toBe('1');
+});
 it('preserves edits on revision conflict and does not automatically save over server changes', async () => {
  serve(); await open();
  const body = host.querySelector<HTMLTextAreaElement>('textarea')!; await act(async () => setInput(body, '本地修改'));

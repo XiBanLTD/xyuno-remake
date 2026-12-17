@@ -54,7 +54,7 @@ const keys = [
   "page",
   "status",
   "statuses",
-  "roles", "methods",
+  "roles", "methods", "ownership", "tags",
   "visibilities",
   "filter_age_rating","filter_is_read","filter_target_type","filter_kind","filter_enabled",
   "states",
