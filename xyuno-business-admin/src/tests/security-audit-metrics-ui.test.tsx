@@ -10,10 +10,11 @@ import { AuditRecordDetailContent } from "@/live/security-audit-record-detail";
 const mock = vi.hoisted(() => ({
   request: vi.fn(), csv: vi.fn(), profile: {role: "superadmin"} as {role: string; permissions?: string[]},
 }));
+import { searchStore, setSearch } from "./router-search-store";
 vi.mock("@/live/auth/session", () => ({useAdmin: () => ({token: "fixture", profile: mock.profile, target: {version: "v1"}})}));
 vi.mock("@/live/infra/api", async original => ({...await original<object>(), adminRequest: mock.request}));
 vi.mock("@/live/security-audit-export", () => ({downloadAuditCsv: mock.csv}));
-vi.mock("@tanstack/react-router", () => ({useRouter: () => undefined,
+vi.mock("@tanstack/react-router", async () => ({...await import("./router-search-store"),
   Link: ({children, search}: {children: React.ReactNode; search: unknown}) => <a data-search={JSON.stringify(search)}>{children}</a>,
 }));
 const start = "2026-12-01", end = "2026-12-02";
@@ -28,6 +29,7 @@ const summary = {
 };
 let host: HTMLDivElement, root: Root;
 beforeEach(() => {
+  setSearch({});
   Object.assign(globalThis, {IS_REACT_ACT_ENVIRONMENT: true});
   mock.request.mockReset();
   mock.csv.mockReset().mockResolvedValue(1);
@@ -107,6 +109,18 @@ test("alert claim with a lost response uses the exact version and queries its re
   expect(host.textContent).toContain("已认领");
   expect(mock.request.mock.calls.filter(call => call[2] === "POST")).toEqual([["fixture", base + "/alerts/test-alert/claim", "POST", {revision: 2}]]);
   expect(mock.request).toHaveBeenCalledWith("fixture", base + "/alerts/test-alert");
+});
+
+test("告警状态与页码来自地址，切换状态写入独立键并回到第一页", async () => {
+  mock.request.mockImplementation(async (_token, path: string) => path.includes("review-quality") ? {queues: [], sample_scope: {}} : {items: [], total: 30});
+  setSearch({alert_status: "claimed", alert_page: "2", audit_page: "3"});
+  await render(<AuditResponseOperations start={start} end={end} refreshKey={0} />);
+  const alertCall = () => new URLSearchParams(String(mock.request.mock.calls.map(call => call[1]).filter((path: string) => path.startsWith(base + "/alerts?")).at(-1)).split("?")[1]);
+  expect(Object.fromEntries(alertCall())).toMatchObject({status: "claimed", page: "2"});
+  const select = host.querySelector<HTMLSelectElement>('select[aria-label="告警状态"]')!;
+  await act(async () => { select.value = "open"; select.dispatchEvent(new Event("change", {bubbles: true})); });
+  expect(searchStore.value).toEqual({alert_status: "open", audit_page: "3"});
+  expect(alertCall().get("page")).toBe("1");
 });
 
 test("review quality separates ordinary outcomes, AI agreement and restricted confirmations", async () => {

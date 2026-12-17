@@ -10,7 +10,8 @@ import { useAdmin } from "../../auth/session";
 import { adminRequest, ApiError, object, rows, str, type Row } from "../../infra/api";
 import { useResourceRead } from "../../infra/resource";
 import { FormFieldRow } from "../../shared/form-field-row";
-import { ListPagination } from "../../shared/lists/list-pagination";
+import { ListPagination, useUrlNumberedPaging } from "../../shared/lists/list-pagination";
+import { useQuery } from "../../infra/query";
 import { RequestNotification } from "../../shared/lists/request-notification";
 import { canReviewRisk } from "../../security-audit-risk-reviews";
 import { auditNumber, auditTime } from "./metrics";
@@ -31,9 +32,11 @@ function AuditOperations({start, end, tenant, refreshKey}: {
   start: string; end: string; tenant?: string; refreshKey: number;
 }) {
   const {profile, token} = useAdmin();
-  const [page, setPage] = useState(1);
-  const [size, setSize] = useState(10);
-  const [status, setStatus] = useState("all");
+  // Alert filters use their own keys: the dashboard on this route already owns page, status and audit_* keys.
+  const [route, patchRoute] = useQuery();
+  const paging = useUrlNumberedPaging(route, patchRoute, { page: "alert_page", size: "alert_size" }, 10);
+  const { page, pageSize: size } = paging;
+  const status = Object.hasOwn(alertState, route.alert_status ?? "") ? route.alert_status : "all";
   const [selection, setSelection] = useState<{row: Row; action: "claim" | "close"}>();
   const [message, setMessage] = useState("");
   const [spotcheck, setSpotcheck] = useState(false);
@@ -42,7 +45,8 @@ function AuditOperations({start, end, tenant, refreshKey}: {
   const scope: Record<string, string> = tenant ? {tenant_id: tenant} : {};
   const alerts = useResourceRead(alertPath + "?" + new URLSearchParams({...scope, page: String(page), page_size: String(size), ...(status === "all" ? {} : {status})}), false);
   const quality = useResourceRead("product/security-audit/review-quality?" + new URLSearchParams({...scope, start_date: start, end_date: end}), false);
-  useEffect(() => {setPage(1);}, [tenant]);
+  const shownTenant = useRef(tenant);
+  useEffect(() => { if (shownTenant.current !== tenant) { shownTenant.current = tenant; paging.first(); } }, [tenant]);
   useEffect(() => {if (refreshKey) {alerts.refresh(); quality.refresh();}}, [refreshKey]);
   const items = rows(alerts.data?.items);
   const total = typeof alerts.data?.total === "number" ? alerts.data.total : undefined;
@@ -53,7 +57,7 @@ function AuditOperations({start, end, tenant, refreshKey}: {
     <ListPanel label="异常告警">
       <div className="flex flex-wrap items-end gap-3">
         <h2 className="mr-auto self-center font-semibold">异常告警</h2>
-        <FilterField label="告警状态"><SelectControl aria-label="告警状态" value={status} onValueChange={value => {setStatus(value); setPage(1);}}>
+        <FilterField label="告警状态"><SelectControl aria-label="告警状态" value={status} onValueChange={value => patchRoute({ alert_status: value === "all" ? undefined : value, ...paging.reset })}>
           {Object.entries(alertState).map(([value, title]) => <option key={value} value={value}>{title}</option>)}
         </SelectControl></FilterField>
         <Button asChild variant="outline" size="sm"><Link to="/$module" params={{module:"content-audits"}} search={{tab:"risk"}}>风险复核队列</Link></Button>
@@ -74,8 +78,8 @@ function AuditOperations({start, end, tenant, refreshKey}: {
             <Button size="sm" variant="outline" onClick={() => setSelection({row, action: "close"})}>关闭告警</Button>}</TableCell>
       </TableRow>)}</TableBody></Table> : <p className="text-sm text-muted-foreground">没有符合条件的告警。</p>)}
       {alerts.data && <ListPagination page={page} pageSize={size} count={items.length} total={total} loading={alerts.loading}
-        hasPrevious={page > 1} hasNext={alerts.data.has_more === true || total !== undefined && page * size < total} onPageChange={setPage}
-        onPageSizeChange={value => {setSize(value); setPage(1);}} onPrevious={() => setPage(page - 1)} onNext={() => setPage(page + 1)} />}
+        hasPrevious={page > 1} hasNext={alerts.data.has_more === true || total !== undefined && page * size < total} onPageChange={paging.goToPage}
+        onPageSizeChange={paging.setPageSize} onPrevious={paging.previous} onNext={paging.next} />}
     </ListPanel>
     {selection && <AlertDialog token={token} {...selection} cancel={() => setSelection(undefined)}
       completed={notice => {setMessage(notice); setSelection(undefined); alerts.refresh();}} />}
