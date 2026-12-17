@@ -249,6 +249,7 @@ function WorkOrderList({ query, patch, fixedSource, allowedSources }: { fixedSou
     {v1 ? <ListReadState loading={loading} error={error} retained={!!page} retry={refresh} label="工单" /> :
       (!page || error) && <ReadFeedback error={error} refresh={refresh} />}
     {page &&
-      <DataTable columnEditor={prefs.editor} sorting={{value:sort,onChange}} className="min-w-[48rem]" rows={items} empty={<ListState title={filtered ? "没有符合条件的工单" : "当前队列没有工单"} description={filtered ? "请调整筛选条件后重试。" : undefined} />} columns={prefs.visibleColumns} sizing={prefs.sizing} rowOffset={(paging.page - 1) * paging.pageSize} rowKey={row => str(row.id)} />}
+      <DataTable columnEditor={prefs.editor} sorting={{value:sort,onChange}} className="min-w-[48rem]" rows={items} empty={<ListState title={filtered ? "没有符合条件的工单" : "当前队列没有工单"} description={filtered ? "请调整筛选条件后重试。" : undefined}
+        action={filtered && v1 && appliedItems.length > 0 && <Button type="button" variant="outline" onClick={clearApplied}>清除筛选</Button>} />} columns={prefs.visibleColumns} sizing={prefs.sizing} rowOffset={(paging.page - 1) * paging.pageSize} rowKey={row => str(row.id)} />}
   </ListPage>;
 }

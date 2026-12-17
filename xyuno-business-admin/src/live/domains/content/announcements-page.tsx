@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { useQuery } from "../../infra/query";
 import { defaultTablePageSize, DataTable, DeferredLoading, ListPage, type DataColumn } from "@xinyuzhou/admin-ui";
 import { Button } from "@/components/ui/button";
+import { ListState } from "../../shared/lists/list-layout";
 import { Input } from "@/components/ui/input";
 import { GuardedDialog } from "@/components/shared/dialog";
 import { useTableColumns } from "@/lib/table-columns";
@@ -96,7 +97,8 @@ export function AnnouncementsPage() {
       <RequestNotification message={error} retained={!!data} onRetry={reload}/>
       {!data && loading && <DeferredLoading><p role="status">正在读取公告…</p></DeferredLoading>}
       {data && <DataTable columns={table.visibleColumns} sizing={table.sizing} columnEditor={table.editor} rows={items} rowKey={row => str(row.id)} rowOffset={(query.page - 1) * query.pageSize}
-        tableLabel="公告列表" empty={<p className="p-8 text-center text-sm text-muted-foreground">{query.q || query.status || query.tenant ? "没有符合条件的公告。" : "暂无公告，可新建草稿后发布。"}</p>} />}
+        tableLabel="公告列表" empty={<ListState title={query.q || query.status || query.tenant ? "没有符合条件的公告" : "暂无公告"} description={query.q || query.status || query.tenant ? "请调整筛选条件后重试。" : "可新建草稿后发布。"}
+          action={(query.q || query.status || query.tenant) && <Button type="button" variant="outline" onClick={() => { setSearch(""); setTenantSearch(""); setQuery({ ...query, q: "", status: "", tenant: "", page: 1 }); }}>清除筛选</Button>} />} />}
     </ListPage>
     {selected && <GuardedDialog wide title="公告详情与预览" onClose={() => setSelected(undefined)} footer={detail && allowed && !detailError ? <div className="flex flex-wrap gap-2">
       <Button variant="outline" onClick={() => openAction("edit")}>编辑草稿</Button>

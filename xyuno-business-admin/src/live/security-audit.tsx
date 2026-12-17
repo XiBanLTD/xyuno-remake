@@ -19,6 +19,7 @@ import { Badge } from "@/components/shared/ui";
 import { Badge as AuditBadge } from "@/components/ui/badge";
 import { GuardedDialog } from "@/components/shared/dialog";
 import { Button } from "@/components/ui/button";
+import { ListState } from "./shared/lists/list-layout";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
 import { useTableColumns } from "@/lib/table-columns";
@@ -319,7 +320,8 @@ function AuditRecords({ kind }: { kind: "card" | "conversation" }) {
     <ReadState read={read} />
       <DataTable tableLabel="检测记录" columns={prefs.visibleColumns} sizing={prefs.sizing} columnEditor={prefs.editor} rows={items} rowKey={row => str(row.id)} rowOffset={(page - 1) * size}
         loading={read.loading && !read.data ? <DeferredLoading><p className="py-6 text-sm text-muted-foreground">正在读取检测记录…</p></DeferredLoading> : undefined}
-        empty={!read.data ? <span /> : <p role="status" className="py-8 text-center text-sm text-muted-foreground">{search || linked || risk ? "没有符合条件的检测记录" : "暂无已同步的检测记录"}</p>} />
+        empty={!read.data ? <span /> : <ListState compact title={search || linked || risk ? "没有符合条件的检测记录" : "暂无已同步的检测记录"}
+          action={(search || linked || risk) && <Button type="button" variant="outline" onClick={() => { setQ(""); setSearch(""); setLinked(""); setRisk(""); setPage(1); }}>清除筛选</Button>} />} />
       <ListPagination page={page} pageSize={size} count={items.length} total={read.data ? Number(read.data.total) : undefined} loading={read.loading} hasPrevious={page > 1} hasNext={!!read.data && page * size < Number(read.data.total)} onPageChange={setPage} onPageSizeChange={value => { setSize(value); setPage(1); }} onPrevious={() => setPage(page - 1)} onNext={() => setPage(page + 1)} />
 
     </ListPanel>{selected && detailMode === demo && <RecordDetail key={String(demo) + selected} id={selected} close={closeDetail} />}
