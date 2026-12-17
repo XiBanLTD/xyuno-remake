@@ -1,0 +1,327 @@
+# 业务管理端剩余增强方案（需接口或决策）
+
+2026-12-17 ｜ 方案稿，待确认后分项实施 ｜ 前置：组件提升 P1/P2 与列表状态写入地址已在本地 `mark` 提交（`c0c6b860`…`f1ecf79d`）。
+
+本文覆盖前端单独无法完成的 9 项。每项给出现状（含源码位置）、接口与数据设计、前端改动、权限与异常处理、验证方式和需要确认的问题。路径中 `API` 指 `xyuno-backend/services/xinyuzhou-api`，`ADMIN` 指 `xyuno-backend/services/service-admin-server`，`FE` 指 `xyuno-business-admin/src/live`。
+
+后端实施遵守 `xyuno-backend/AGENTS.md`：路由只在 API 层匹配 `input.path`，业务层只依赖 Repository/UoW 端口，数据层不编排；旧接口的校验顺序、事务、幂等与权限不变，新能力以新增接口提供。接口约定沿用 `{code,data,message}`、请求编号与 Idempotency-Key，超时按结果未知处理。
+
+## 0. 总览与建议顺序
+
+| 序 | 项目 | 类型 | 后端改动 | 规模 | 需确认 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 工单与公告状态页签计数 | 接口 | 2 个只读接口，无表结构变更 | 中 | 计数口径（§1.4） |
+| 2 | 命令面板按编号查找 | 接口 | 1 个只读接口 | 中 | 支持的对象（§2.4） |
+| 3 | 账号悬停预览 | 接口 | 1 个只读接口 | 小 | 是否新增依赖 `@radix-ui/react-hover-card` |
+| 4 | 消息已读持久化 | 接口 + 表 | 1 张表、2 个接口 | 中 | 保留期限（§4.4） |
+| 5 | 管理员账号操作 | 接口 + 前端 | 第一步只用现有接口；第二步新增停用/启用 | 中 | 是否授权在 ADMIN 新增接口（§5.4） |
+| 6 | 安全审计时间口径 | 决策 | 视决定，可能为 0 | 小 | 选项（§6.3） |
+| 7 | 工单处理时限（SLA） | 决策 + 接口 | 流程配置增加字段、列表增加队列 | 大 | 计时规则（§7.3） |
+| 8 | 公告定时发布 | 决策 + 接口 + 调度 | 文档字段、2 个接口、调度任务 | 大 | 范围（§8.4） |
+| 9 | 告警订阅 | 决策 + 接口 + 表 | 订阅表、接入消息中心 | 中 | 渠道（§9.3） |
+
+建议先做 1–5（不改业务流程，只读或独立写入），再按决策结果做 6–9。每项一个独立 commit，后端与前端分开提交；同一功能的前后端提交相邻。
+
+---
+
+## 1. 工单与公告状态页签计数
+
+### 1.1 现状
+
+- 工单列表 `GET product/work-orders` 为游标分页，不返回 `total`（`API/src/business/cases/workflows.ts` `orders()`，`API/src/business/list-sort.ts`）。
+- 队列条件集中在 `API/src/data/cases/workflows.ts` 的 `queues` 映射（team、available、mine、unassigned、exception、completed、focused、priority、await_detection），`handled`／`reviewed` 由 `history` 事件按操作人与北京时间日期筛选。
+- 已有 `GET product/work-orders/summary` 只按来源统计未结的 team/mine/available/unassigned/exception，不受当前筛选影响，不含 completed、focused 等。
+- 公告列表 `GET product/announcements` 已返回所选状态的 `total`（`API/src/data/announcements/repository.ts`），没有各状态的计数。
+- 举报列表由 Client 提供（`API/src/api/product/operations-admin.ts` 转发），本方案不涉及。
+
+### 1.2 接口
+
+**`GET /admin/v1/product/work-orders/counts`**
+
+- 查询参数与列表相同，去掉 `queue`、`cursor`、`limit`、`sort`：`domain, source, tenant_id, states, conclusions, activity_date`。
+- 返回：
+  ```json
+  { "counts": { "team": 12, "available": 3, "mine": 2, "exception": 1, "completed": 40,
+                "unassigned": 0, "handled": 5, "reviewed": 4 },
+    "as_of": "2026-12-17T08:00:00.000Z" }
+  ```
+  `unassigned` 仅流程管理者可见（与 `summary()` 一致）；`handled`／`reviewed` 只在提供 `activity_date` 时计算，否则为 `null`。
+- 业务层：复用 `orders()` 的参数校验、`scope(actor)`、跨租户拒绝和 `viewer` 规则，抽出共用的校验函数，不改变 `orders()` 的行为与顺序。
+- 数据层：一条 SQL，`count(*) FILTER (WHERE <queue 条件>)` 对每个队列求值，`WHERE` 部分与 `orders()` 的 `scopeFilter`、domain/source、facets 相同。`handled`／`reviewed` 使用同一 `activityFilter` 片段。
+
+**`GET /admin/v1/product/announcements/summary`**
+
+- 参数：`q, tenant_id`（与列表相同的租户规则）。
+- 返回 `{ "counts": { "all": 9, "draft": 2, "published": 5, "offline": 1, "expired": 1 }, "as_of": "…" }`。
+- 数据层复用列表中的状态 `CASE`，改为 `count(*) FILTER`。
+
+### 1.3 前端
+
+- 工单页：队列选择器旁显示数量；新增共享 `useListCounts(path)`，筛选变化时与列表同时读取。读取失败或进行中显示「—」，不显示 0。
+- 公告页：状态 `Choice` 改为带数量的页签。
+- 文案说明计数为读取时刻的快照（`as_of`），与列表可能有短暂差异；不写成「共 N 条」以外的推断。
+
+### 1.4 需确认
+
+1. 工单计数是否也要应用当前的 `states`／`conclusions` 列筛选（建议：要，和用户看到的列表一致）。
+2. 是否需要 focused/priority/await_detection 三个专审队列的计数（当前队列选择器未展示，建议暂不加入）。
+
+### 1.5 验证
+
+- 后端：隔离库造多租户、多来源、多状态工单，断言每个计数与以同参数调用列表并翻完全部页的条数一致；跨租户 `tenant_id` 返回 `permission_denied`；非管理者看不到 `unassigned`。
+- 前端：计数读取失败显示「—」；切换筛选后计数与列表同时刷新。
+
+---
+
+## 2. 命令面板按编号查找
+
+### 2.1 现状
+
+- `xyuno-business-admin/src/app/shell.tsx` 的 `CommandDialog` 只搜索可见页面。
+- 可按编号读取：工单 `GET product/work-orders/:uuid`（`mayRead`），账号 `GET product/accounts/:id`（`findAccount` 带租户隔离）。兑换码只存 `code_hash`，没有按码读取的接口；公开模型没有单独的按 ID 接口。
+
+### 2.2 接口
+
+**`GET /admin/v1/product/lookup?q=<编号>`**
+
+- 只做精确匹配，不做模糊或全文搜索；`q` 去除首尾空白，长度 1–160。
+- 业务层按格式判断候选类型，逐类调用已有的权限判断，返回当前身份可见的结果：
+
+  | 类型 | 识别 | 读取与权限 | 返回 |
+  | --- | --- | --- | --- |
+  | 工单 | UUID | 现有 `store.order(id, scope)` + `mayRead` | 标题、来源、进度 |
+  | 账号 | 任意编号 | 现有 `findAccount(id, tenant)` | 显示名、状态、租户 |
+  | 兑换码 | 兑换码格式 | 对 `q` 计算哈希后按 `code_hash` 与租户查找（新增 Repository 方法） | 批次、状态；不回显完整码 |
+  | 公开模型 | 模型 ID | 仅平台超级管理员，读现有路由/售价数据 | 模型 ID、路由状态 |
+
+- 返回 `{ "items": [{ "kind": "work_order", "id": "…", "label": "…", "module": "work-orders", "search": { "record": "…" } }] }`，最多每类 1 条。
+- 无权限与不存在统一不返回该项，不区分提示，避免探测。
+- 客服受限身份（`review_tickets`）只查工单。
+
+### 2.3 前端
+
+- 输入满足编号格式时，在页面结果上方出现「按编号查找」分组，停顿 300 ms 后请求；结果项跳转到对应页面并带 `back`。
+- 固定快捷项：「我的待办」「结果待核实」（跳转到对应队列，纯前端）。
+
+### 2.4 需确认
+
+1. 兑换码是否纳入（涉及按码哈希查询；你曾说兑换码页由你处理，建议本项先不含兑换码）。
+2. 公开模型是否纳入（建议纳入，仅超级管理员）。
+
+### 2.5 验证
+
+- 每类各测：存在且有权、存在但跨租户、不存在，后两者返回一致。
+- 请求日志不记录完整兑换码。
+
+---
+
+## 3. 账号悬停预览
+
+### 3.1 现状
+
+- `FE/domains/accounts/user-reference.tsx` 只渲染跳转链接。
+- 账号详情 `GET product/accounts/:id` 会同时读取 90 天活跃与操作记录，作为悬停数据过重（`API/src/business/product/accounts.ts`）。
+
+### 3.2 接口
+
+**`GET /admin/v1/product/accounts/:id/summary`**
+
+- 与详情相同的 `findAccount(id, tenant)` 与权限；只返回账号行字段：`id, display_name, status, tenant_id, created_at, last_active_at, beta, sources`。不含联系方式与操作记录。
+
+### 3.3 前端
+
+- `UserReference` 在可打开时，悬停 500 ms 或键盘聚焦后显示预览卡；同一页面内按 `tenant:id` 缓存，失败显示「暂时无法读取」与重试，不影响链接跳转。
+- 客服受限身份与 `canOpen=false` 不请求。
+- 需要新增依赖 `@radix-ui/react-hover-card`；如不新增，可用现有 Popover 实现，但键盘与触屏行为需自行处理。
+
+### 3.4 验证
+
+- 跨租户返回 `not_found`；预览不出现手机号、邮箱。
+- 列表中快速划过多行不产生重复请求（缓存与延迟生效）。
+
+---
+
+## 4. 消息已读持久化
+
+### 4.1 现状
+
+- 已读状态只存在 `WorkbenchProvider` 的内存 `Set`，刷新即丢失（`FE/domains/workbench/workbench-messages.tsx`）。
+- 消息来自 `GET product/work-orders/workbench` 的 `messages`，只取最近 8 条，由 `work_orders.history` 事件生成（`API/src/data/cases/workflows.ts` `workbench()`）。
+
+### 4.2 数据与接口
+
+**表 `business_archive.work_order_notice_reads`**（新迁移）
+
+| 列 | 类型 | 说明 |
+| --- | --- | --- |
+| actor_id | text | 管理员 ID |
+| order_id | uuid | 工单 |
+| event | text | assigned / transferred_in / transferred_out / failed / unknown |
+| at | timestamptz | 事件时间，与消息键一致 |
+| read_at | timestamptz | 标记时间 |
+
+主键 `(actor_id, order_id, event, at)`。
+
+**`GET /admin/v1/product/work-orders/notices?cursor&limit&unread=1`**：消息中心完整列表（游标分页），每项带 `read`。工作台 `messages` 同步增加 `read` 字段与 `unread_count`。
+
+**`POST /admin/v1/product/work-orders/notices/read`**：请求体 `{ "items": [{ "order_id", "event", "at" }] }` 或 `{ "all_before": "<at>" }`。按主键 `ON CONFLICT DO NOTHING` 写入，重复提交结果相同；仍按项目约定携带 Idempotency-Key。只能标记本人可见的消息（服务端用与 `activity` 相同的条件校验）。
+
+### 4.3 前端
+
+- 未读以服务端为准；点击消息后先跳转，标记请求在后台发送。标记失败时该条保持未读并提示，不在本地伪装成功。
+- 「全部标为已读」使用 `all_before`，以当前列表最新一条的时间为界，避免把读取后新到的消息一并标记。
+- 消息中心改用新列表接口分页，不再局限于 8 条。
+
+### 4.4 需确认
+
+1. 已读记录保留期限（建议 180 天，由现有唯一调度器定期清理）。
+
+### 4.5 验证
+
+- 刷新、换浏览器后未读一致；多次标记无重复行；不能标记他人或跨租户消息。
+- `all_before` 之后到达的消息仍为未读。
+
+---
+
+## 5. 管理员账号操作
+
+### 5.1 现状
+
+- ADMIN 已有：创建、列表、详情、`PATCH /:id` 改用户名、`sessions` 与 `sessions/revoke-all`、`password-setup`、手机号绑定（`ADMIN/src/api/admin-auth.ts`）。
+- 缺少：停用/启用（有 `disabled` 字段，但没有接口写入）、管理范围或租户调整。
+- 业务端 `AdminAccountsPane` 只用了创建与绑定手机号；`FE/domains/accounts/admin-accounts-api.ts` 只支持 GET/POST，无法调用 PATCH。
+
+### 5.2 第一步：接入现有接口（只改前端）
+
+- `admin-accounts-api.ts` 增加 PATCH。
+- 详情对话框增加：修改用户名（带 revision）、查看会话并「全部下线」、发起「设置／重置密码」并显示链接状态。
+- 均沿用后端已有的近期登录复核、超级管理员只能改自己等规则；按钮禁用与原因说明以接口返回的权限为准。
+- 写操作结果未知时保留原请求核实，不换请求重试。
+
+### 5.3 第二步：新增停用/启用（需授权）
+
+- `POST /api/admin-users/:id/disable`、`/enable`，请求体 `{ revision, reason }`，仅平台超级管理员。
+- 规则：不能停用自己；不能停用最后一个启用的超级管理员；停用与吊销该账号全部会话在同一事务内完成；写审计记录。
+- 管理范围与租户调整涉及权限模型，本方案不做，单独评审。
+
+### 5.4 需确认
+
+1. ADMIN 是旧 Python 管理后端的重写，约束为「保持旧 API」。第二步属于新增接口，需要你明确授权。
+
+### 5.5 验证
+
+- 第一步：每个操作的成功、revision 冲突、需要重新验证身份、结果未知四种路径。
+- 第二步：停用后旧会话立即失效；最后一个超级管理员不可停用。
+
+---
+
+## 6. 安全审计时间口径（决策）
+
+### 6.1 现状
+
+- 检测记录、明细、导出与告警按 `request_time`（请求发生时间）筛选（`API/src/data/security-audit/repository.ts`、`operations.ts`）。
+- 风险指标（moderation metrics）按 `occurred_at`（事件发生时间）筛选（`API/src/data/security-audit/metrics.ts`）。
+- 页面只写「按北京时间自然日统计」，没有说明两者不同。检查清单 L271 要求「页面时间范围与采样口径一致」，仍未验收。
+
+### 6.2 影响
+
+同一日期范围下，指标页和明细页可能因为两种时间不同而对不上数，例如跨零点导入的历史检测。
+
+### 6.3 选项
+
+| 选项 | 做法 | 改动 | 风险 |
+| --- | --- | --- | --- |
+| A（建议） | 保持两种口径，页面明确标注「指标按事件时间」「明细按请求时间」，从指标跳明细时提示可能差异 | 只改文案与说明 | 无 |
+| B | 指标改为按 `request_time` | 改指标 SQL 与索引 | 改变已有统计结果，需对照验证 |
+| C | 页面提供口径切换 | 两套查询 | 复杂度高 |
+
+---
+
+## 7. 工单处理时限（SLA，决策 + 接口）
+
+### 7.1 现状
+
+工单与流程表都没有时限字段（`API/backend/migrations/business/0002-workflows.sql`），流程配置存于 `workflows.draft/published` jsonb 并随版本冻结。
+
+### 7.2 建议设计
+
+- 流程配置增加 `sla_hours`（可空，1–720），随流程版本发布冻结，已创建工单沿用创建时绑定的版本配置。
+- 不新增工单列：到期时间在查询时由 `created_at + config.sla_hours` 计算。
+- 列表增加两个队列 `due_soon`（剩余不足 20%）与 `overdue`，加入 `queues` 映射与 `orders()` 的枚举；工作台增加「近期到期」。
+- 流程编辑页增加时限字段；工单详情显示「剩余 / 已超时」。
+
+### 7.3 需确认
+
+1. 从什么时间开始计时：提交时间（建议）、进入待领取，还是领取时间。
+2. 是否只计工作时间（建议先按自然时间）。
+3. 「材料不足」「结果待核实」期间是否暂停计时（建议不暂停，但在详情说明）。
+4. 超时是否只是提示（建议只提示，不自动转派或升级）。
+
+---
+
+## 8. 公告定时发布（决策 + 接口 + 调度）
+
+### 8.1 现状
+
+公告存于 `product_announcements.document` jsonb；发布与下线即时生效；「已过期」在读取时判断，没有调度任务（`API/src/business/announcements/service.ts`）。后端已有单实例任务基础（`API/src/runtime/worker-lease.ts`）与 `due_at … FOR UPDATE SKIP LOCKED` 的轮询写法（`API/src/data/repositories/product-social.ts`）。
+
+### 8.2 建议设计
+
+- 文档增加 `schedule: { publish_at, revision, actor_id, state: "pending"|"done"|"failed", error }`。
+- `POST /:id/schedule` `{ revision, publish_at }`：`publish_at` 至少晚于当前 5 分钟、早于 `expires_at`；`POST /:id/unschedule` `{ revision }`。均需 Idempotency-Key，写审计。
+- 调度：在现有唯一业务调度器中注册任务，每分钟取到期的 pending 项，逐条调用与手动发布相同的业务方法（相同校验、锁与审计，操作人记为排期人），成功置 done，校验失败置 failed 并写明原因。
+- 排期之后又修改草稿时，按排期时的 revision 判断：revision 变化则排期失效并提示重新排期，避免发布未审阅的内容。
+- 前端：编辑对话框增加「定时发布」；列表增加「待发布」状态与排期时间；失败显示原因与重新排期入口。
+
+### 8.3 风险
+
+调度器宕机期间到期的排期会延后发布；需在页面显示「计划时间」与「实际发布时间」。
+
+### 8.4 需确认
+
+1. 是否允许对已发布公告排期「发布更新」（建议允许，同样按 revision 冻结）。
+2. 是否需要定时下线（`expires_at` 已覆盖到期隐藏，建议不另做）。
+
+---
+
+## 9. 告警订阅（决策 + 接口 + 表）
+
+### 9.1 现状
+
+告警由 SQL 汇总生成并可认领、关闭（`API/src/data/security-audit/operations.ts`）；后端没有邮件、短信以外的外部通知或 webhook 基础设施。
+
+### 9.2 建议设计（站内）
+
+- 表 `business_archive.moderation_alert_subscriptions(admin_id, tenant_id, kinds text[], levels text[], updated_at)`，每人每租户一行。
+- `GET/PUT /admin/v1/product/security-audit/alert-subscription`，只能读写本人；租户范围受 `scope(actor)` 限制。
+- 新告警或合并次数增加时，向订阅人写入站内消息，进入第 4 项的消息中心（新增事件类型 `alert_opened`），点击跳到告警。
+- 不发送外部通知，不包含原文。
+
+### 9.3 需确认
+
+1. 是否只做站内（建议）；如需短信/邮件/企业微信，需要另行确定渠道、凭据管理与发送频率限制。
+2. 订阅默认值：R4 默认订阅、R3 默认不订阅（建议）。
+3. 本项依赖第 4 项的消息表结构，需在第 4 项之后实施。
+
+---
+
+## 10. 交付与验收
+
+- 每项实施前在 `xyuno-backend/docs/` 或 `docs/designs/` 补接口说明，沿用现有 `*_DESIGN.md` 格式。
+- 后端：隔离数据库的定向测试，覆盖权限、租户隔离、幂等与结果未知；不连接生产业务库，不新增调度器实例。
+- 前端：`tsc`、定向测试与全量 vitest；视觉由你在 5175 登录确认。
+- 每项单独 commit，推送 GitHub 与 GitLab 的 `mark`；不合并到 `dev`。
+
+## 11. 需要你确认的事项汇总
+
+| 编号 | 问题 | 建议 |
+| --- | --- | --- |
+| 1.4 | 工单计数是否应用列筛选；是否含专审队列 | 应用；不含 |
+| 2.4 | 兑换码、公开模型是否纳入编号查找 | 兑换码暂不含；模型纳入 |
+| 3 | 是否新增 `@radix-ui/react-hover-card` | 新增 |
+| 4.4 | 已读记录保留期限 | 180 天 |
+| 5.4 | 是否授权在 service-admin-server 新增停用/启用接口 | 先做第一步，第二步待授权 |
+| 6.3 | 审计时间口径 | 选项 A |
+| 7.3 | SLA 计时起点、工作时间、暂停、超时处理 | 提交时间；自然时间；不暂停；只提示 |
+| 8.4 | 是否允许排期发布更新；是否定时下线 | 允许；不做 |
+| 9.3 | 订阅渠道与默认值 | 站内；R4 默认订阅 |
