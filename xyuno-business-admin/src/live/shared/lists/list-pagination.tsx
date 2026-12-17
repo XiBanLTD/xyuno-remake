@@ -1,4 +1,4 @@
-import { defaultTablePageSize } from "@xinyuzhou/admin-ui";
+import { defaultTablePageSize, type TableSort } from "@xinyuzhou/admin-ui";
 import { useState } from "react";
 export { ListPagination } from "@xinyuzhou/admin-ui";
 
@@ -18,6 +18,30 @@ export function useListPaging(scope: string, initialSize = defaultTablePageSize)
       ? cursors : [...cursors.slice(0,index + 1),cursor]}),
     setPageSize: (size: number) => { changeSize(size); first(); }, first };
 }
+
+/**
+ * Page-number paging kept in the URL. Keys are configurable so several lists can share one route.
+ * Filter changes should merge `reset` into the same patch, so the page and the filter move together.
+ */
+export function useUrlNumberedPaging(query: Record<string, string>, setQuery: (patch: Record<string, string | undefined>) => void,
+  { page: pageKey = "page", size: sizeKey = "limit" }: { page?: string; size?: string } = {}, initialSize = defaultTablePageSize) {
+  const requestedSize = Number(query[sizeKey]);
+  const pageSize = Number.isInteger(requestedSize) && requestedSize >= 1 && requestedSize <= 100 ? requestedSize : initialSize;
+  const requestedPage = Number(query[pageKey]);
+  const page = Number.isInteger(requestedPage) && requestedPage > 1 ? requestedPage : 1;
+  const reset = { [pageKey]: undefined } as Record<string, undefined>;
+  const goToPage = (target: number) => setQuery({ [pageKey]: target > 1 ? String(target) : undefined });
+  return { page, pageSize, hasPrevious: page > 1, reset, goToPage, first: () => goToPage(1),
+    previous: () => goToPage(page - 1), next: () => goToPage(page + 1),
+    setPageSize: (size: number) => setQuery({ [sizeKey]: size !== initialSize ? String(size) : undefined, [pageKey]: undefined }) };
+}
+
+/** A table sort stored as "column:direction". */
+export function parseUrlSort(value: string | undefined): TableSort {
+  const [columnId, direction] = (value || "").split(":");
+  return columnId && (direction === "asc" || direction === "desc") ? { columnId, direction } : null;
+}
+export const urlSort = (sort: TableSort) => sort ? sort.columnId + ":" + sort.direction : undefined;
 
 export function useUrlListPaging(scope: string, query: Record<string, string>,
   setQuery: (patch: Record<string, string | undefined>) => void, initialSize = defaultTablePageSize) {

@@ -3,6 +3,8 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { AdminAccountsPane } from "@/live/domains/accounts/admin-accounts-pane";
+import { searchStore, setSearch } from "./router-search-store";
+vi.mock("@tanstack/react-router", () => import("./router-search-store"));
 
 let host: HTMLDivElement, root: Root;
 beforeEach(() => {
@@ -10,6 +12,7 @@ beforeEach(() => {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
+  setSearch({});
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -89,4 +92,19 @@ test("stale verification asks for the signed-in administrator’s credential bef
   expect(reauthorized).toBe(true);
   expect(submits).toBe(2);
   expect(document.querySelector('[role="dialog"]')).toBeNull();
+});
+
+test("搜索、筛选、排序与页码写入地址，刷新后按同一条件读取", async () => {
+  const urls: URL[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => { urls.push(new URL(url, "http://localhost")); return Response.json({items:[{id:"a", name:"运营", role:"dealer"}], total: 30, can_create:false}); }));
+  setSearch({ q: "运营", roles: "dealer", sort: "lastLogin:desc", page: "2" });
+  await act(async () => root.render(<AdminAccountsPane token="ams-test" />));
+  const first = urls.at(-1)!.searchParams;
+  expect(Object.fromEntries(first)).toMatchObject({ q: "运营", roles: "dealer", sort: "last_login_at:desc", page: "2" });
+  expect(host.querySelector<HTMLInputElement>('input[type="search"], input')?.value).toBe("运营");
+  const input = host.querySelector<HTMLInputElement>("form input")!;
+  await enter(input, "  客服 ");
+  await act(async () => { input.form!.dispatchEvent(new Event("submit", {bubbles:true,cancelable:true})); });
+  expect(searchStore.value).toEqual({ q: "客服", roles: "dealer", sort: "lastLogin:desc" });
+  expect(urls.at(-1)!.searchParams.get("page")).toBe("1");
 });

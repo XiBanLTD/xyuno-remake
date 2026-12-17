@@ -4,8 +4,8 @@ import { useTableColumns } from "@/lib/table-columns";
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { Badge as StatusBadge } from "@/components/shared/ui";
 import { TableText } from "@/components/ui/table";
-import { useNumberedPaging, defaultTablePageSize } from "@xinyuzhou/admin-ui";
-import { ListPagination } from "../../shared/lists/list-pagination";
+import { ListPagination, parseUrlSort, urlSort, useUrlNumberedPaging } from "../../shared/lists/list-pagination";
+import { useQuery } from "../../infra/query";
 import { ListEmpty, ListIcon, ListSearch } from "../../shared/lists/list-layout";
 import { DataTable, ListPage, type TableSort } from "@xinyuzhou/admin-ui";
 import { ListToolbar } from "../../shared/lists/list-toolbar";
@@ -129,19 +129,22 @@ function exportAdminPage(items: Row[]) {
   download("管理员账号-当前页.csv", "\uFEFF" + csv, "text/csv;charset=utf-8");
 }
 
+const facetKeys = ["roles", "methods", "statuses"] as const;
 export function AdminAccountsPane({token, tabs}: {token: string; tabs?: ReactNode}) {
-  const [query, setQuery] = useState("");
-  const [search, setSearch] = useState("");
-  const [facets, setFacets] = useState<Record<string,string[]>>({});
+  // Search, facets, sort and page live in the URL so a refresh or a shared link keeps the same view.
+  const [route, patchRoute] = useQuery();
+  const paging = useUrlNumberedPaging(route, patchRoute);
+  const query = route.q || "";
+  const [search, setSearch] = useState(query);
+  useEffect(() => setSearch(query), [query]);
+  const facets = Object.fromEntries(facetKeys.map(key => [key, route[key]?.split(",").filter(Boolean) ?? []]));
   const hasFacets = Object.values(facets).some(values => values.length);
-  function facet(key: string, options: readonly (readonly [string,string])[]) {
-    return {options, values: facets[key] ?? [], onChange: (values:string[]) => {
-      setFacets(previous => ({...previous,[key]:values}));
-      paging.first();
-    }};
+  const resetView = () => patchRoute({ q: undefined, sort: undefined, ...Object.fromEntries(facetKeys.map(key => [key, undefined])), ...paging.reset });
+  function facet(key: typeof facetKeys[number], options: readonly (readonly [string,string])[]) {
+    return {options, values: facets[key], onChange: (values:string[]) => patchRoute({ [key]: values.join(",") || undefined, ...paging.reset })};
   }
-  const [sort, setSort] = useState<TableSort>(null);
-  const paging = useNumberedPaging(JSON.stringify([token, query, facets, sort]),defaultTablePageSize);
+  const sort = parseUrlSort(route.sort);
+  const setSort = (next: TableSort) => patchRoute({ sort: urlSort(next), ...paging.reset });
   const [version, setVersion] = useState(0);
   const [create, setCreate] = useState(false);
   const [binding, setBinding] = useState<Row>();
@@ -179,8 +182,7 @@ export function AdminAccountsPane({token, tabs}: {token: string; tabs?: ReactNod
     </>} embedded loading={loading} refresh={() => setVersion(v => v + 1)}>
       <form className="flex min-w-0 max-w-full flex-wrap items-center gap-2" onSubmit={event => {
         event.preventDefault();
-        paging.first();
-        setQuery(search.trim());
+        patchRoute({ q: search.trim() || undefined, ...paging.reset });
       }}>
         <ListSearch value={search} onChange={setSearch} placeholder="搜索名称、用户名或账号 ID…" />
 
@@ -196,7 +198,7 @@ export function AdminAccountsPane({token, tabs}: {token: string; tabs?: ReactNod
         title={query || hasFacets ? "没有符合条件的账号" : "暂无管理员账号"}
         description={query || hasFacets ? "试试其他名称或调整筛选条件。" : "管理员账号会显示在这里。"}
         action={query || hasFacets ? <Button variant="outline" onClick={() => {
-          paging.first(); setQuery(""); setSearch(""); setFacets({});
+          setSearch(""); resetView();
         }}>重置筛选</Button> : page.can_create === true && <Button variant="outline" onClick={() => setCreate(true)}><ListIcon name="plus" />创建账号</Button>} />} />
     </ListPage>
     {detail && <GuardedDialog title={str(detail.name)} onClose={() => setDetail(undefined)}>
@@ -216,7 +218,7 @@ export function AdminAccountsPane({token, tabs}: {token: string; tabs?: ReactNod
       setBinding(undefined); setVersion(v => v + 1);
     }} />}
     {create && <CreateAdministrator token={token} close={() => setCreate(false)} saved={() => {
-      setCreate(false); paging.first(); setQuery(""); setSearch(""); setFacets({}); setVersion(v => v + 1);
+      setCreate(false); setSearch(""); resetView(); setVersion(v => v + 1);
     }} />}
   </>;
 }
