@@ -14,17 +14,25 @@ import { ActionDialog } from "../../shared/action-dialog";
 import { display } from "../../shared/display";
 import { formSpec, type FormSpec } from "../../shared/operations/forms";
 import { inviteRuleName } from "./invite-content";
-import { ListPagination, useListPaging } from "../../shared/lists/list-pagination";
+import { ListPagination, parseUrlSort, urlSort, useListPaging, useUrlListPaging } from "../../shared/lists/list-pagination";
+import { useQuery } from "../../infra/query";
 import { DataTable, ListPage, type TableSort } from "@xinyuzhou/admin-ui";
 import { ListToolbar } from "../../shared/lists/list-toolbar";
 
 
-function useRecordPage(resource: string, filters: Record<string, string>) {
-
-  const [sort,onChange]=useState<TableSort>(null);
+type UrlState = { query: Record<string, string>; setQuery: (patch: Record<string, string | undefined>) => void };
+const noUrl: UrlState = { query: {}, setQuery: () => undefined };
+/** The page list keeps sort and cursor in the URL; the codes dialog passes no URL state and stays local. */
+function useRecordPage(resource: string, filters: Record<string, string>, url?: UrlState) {
+  const [localSort,setLocalSort]=useState<TableSort>(null);
+  const sort = url ? parseUrlSort(url.query.sort) : localSort;
+  const onChange = url ? (next: TableSort) => url.setQuery({ sort: urlSort(next), cursor: undefined }) : setLocalSort;
   const params=new URLSearchParams(filters);
   if(sort) params.set("sort",sort.columnId+":"+sort.direction);
-  const paging = useListPaging(resource+"?"+params);
+  const scope = resource+"?"+params;
+  const localPaging = useListPaging(scope);
+  const urlPaging = useUrlListPaging(scope, (url ?? noUrl).query, (url ?? noUrl).setQuery);
+  const paging = url ? urlPaging : localPaging;
   params.set("limit", String(paging.pageSize));
   const cursor = paging.cursor;
   if (cursor) params.set("cursor", cursor);
@@ -34,7 +42,7 @@ function useRecordPage(resource: string, filters: Record<string, string>) {
   const next = str(current.data?.next_cursor);
   return {
     sorting:{value:sort,onChange},
-    rowOffset: (paging.page - 1) * paging.pageSize,
+    rowOffset: paging.page === undefined ? undefined : (paging.page - 1) * paging.pageSize,
     data: current?.data,
     items: rows(current?.data?.items),
     error: current?.error,
@@ -74,8 +82,10 @@ function points(amount: Row[string]) {
 }
 
 export function InvitePolicyPage({ tenant }: { tenant: string }) {
-  const [values,onChange] = useState<string[]>([]);
-  const page = useRecordPage("product/invite-policy/records", { ...(tenant ? {tenant_id:tenant} : {}), enabled:values.join(",") });
+  const [query, setQuery] = useQuery();
+  const values = query.enabled?.split(",").filter(Boolean) ?? [];
+  const onChange = (next: string[]) => setQuery({ enabled: next.join(",") || undefined, cursor: undefined });
+  const page = useRecordPage("product/invite-policy/records", { ...(tenant ? {tenant_id:tenant} : {}), enabled:values.join(",") }, { query, setQuery });
   const [editor, setEditor] = useState<FormSpec>();
   const [codes, setCodes] = useState("");
   const managed = str(page.data?.managed_tenant);
