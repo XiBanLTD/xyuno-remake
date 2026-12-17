@@ -14,4 +14,4 @@ export const useSearch = () => useSyncExternalStore(listener => {
 }, () => searchStore.value);
 export const useNavigate = () => (options: { search: (previous: Record<string, string>) => Record<string, string | undefined> }) =>
   setSearch(Object.fromEntries(Object.entries(options.search(searchStore.value)).filter((entry): entry is [string, string] => entry[1] !== undefined)));
-export const Link = ({ children }: { children: ReactNode }) => <a>{children}</a>;
+export const Link = ({ children }: { children: ReactNode }) => <a href="#">{children}</a>;
