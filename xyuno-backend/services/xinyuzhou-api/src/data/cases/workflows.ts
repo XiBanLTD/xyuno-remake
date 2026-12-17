@@ -3,7 +3,7 @@ import {workloadSql,workloadDetailSql} from './workload.js';
 import type {ListSort} from '../../business/ports/list-sort.js';
 import type { PoolClient } from 'pg';
 import type { Database } from '../database.js';
-import type { CreditRequestSnapshot, Workflow, WorkflowSource, WorkflowDomain, WorkflowConfig, SupportOrderLink, WorkOrder, WorkCommand, WorkflowTransaction, WorkflowStore, PersonalWorkbench, WorkloadWindow, WorkloadSnapshot, WorkloadDetailExtras, CaseResultRow } from '../../business/ports/workflows.js';
+import type { CreditRequestSnapshot, Workflow, WorkflowSource, WorkflowDomain, WorkflowConfig, SupportOrderLink, WorkOrder, WorkCommand, WorkflowTransaction, WorkflowStore, PersonalWorkbench, WorkloadWindow, WorkloadSnapshot, WorkloadDetailExtras, CaseResultRow, WorkOrderCounts } from '../../business/ports/workflows.js';
 import type { JsonObject } from '../../business/ports/case-archive.js';
 import { BusinessError } from '../../shared/errors.js';
 import { ordinaryCase, orderReviewRoute } from './moderation.js';
@@ -251,6 +251,25 @@ export class PgWorkflowStore implements WorkflowStore {
             `count(*) FILTER (WHERE ${queues[key]})::int AS ${key}`).join(',');
         return (await this.db.query<Counts>(`SELECT o.source,${columns} FROM ${ordersFrom}
             WHERE ${scopeFilter} AND o.state NOT IN ('superseded','completed') GROUP BY o.source`,[tenant,viewer,actor])).rows;
+    }
+    async counts(tenant:string|null,viewer:string|null,actor:string,domain:string,source:string,states:string,conclusions:string,activityDate:string){
+        // Same scope, domain/source and facet predicates as orders(); each queue becomes one FILTER over a single scan.
+        const activity=(events:string)=>`EXISTS (
+            SELECT FROM jsonb_array_elements(o.history) e
+            WHERE e->>'actor'=$3 AND e->>'event' IN (${events})
+                AND ($8='' OR ((e->>'at')::timestamptz >= (nullif($8,'')::date::timestamp AT TIME ZONE 'Asia/Shanghai')
+                    AND (e->>'at')::timestamptz < ((nullif($8,'')::date+1)::timestamp AT TIME ZONE 'Asia/Shanghai')))
+        )`;
+        const filters:Record<keyof WorkOrderCounts,string>={all:'true',team:queues.team!,available:queues.available!,mine:queues.mine!,
+            unassigned:queues.unassigned!,exception:queues.exception!,completed:queues.completed!,
+            handled:activity("'check','check_issue','check_resolved','decide'"),reviewed:activity("'decide'")};
+        const columns=Object.entries(filters).map(([key,condition])=>`count(*) FILTER (WHERE ${condition})::int AS ${key}`).join(',');
+        const {rows:[row]}=await this.db.query<WorkOrderCounts>(`SELECT ${columns} FROM ${ordersFrom}
+            WHERE ${scopeFilter} AND $3::text IS NOT NULL AND ($4='' OR o.domain=$4) AND ($5='' OR o.source=$5)
+            AND ($6='' OR o.state=ANY(string_to_array($6,',')))
+            AND ($7='' OR COALESCE(o.conclusion,'undecided')=ANY(string_to_array($7,',')))`,
+            [tenant,viewer,actor,domain,source,states,conclusions,activityDate]);
+        return row!;
     }
     async workload(tenant:string|null,window:WorkloadWindow,source:string){
         const {rows:[row]}=await this.db.query<WorkloadSnapshot>(workloadSql(workloadFragments),[tenant,null,window.from,window.to,source]);

@@ -25,6 +25,12 @@ export function workflowAdmin(service:WorkflowService,cases:CaseService,peer:Adm
     return legacyAsync(async()=>{
         if(input.method==='GET' && input.path.replace(/\/$/,'')==='/admin/v1/product/work-orders/summary')
             return service.summary(input.actor);
+        if(input.method==='GET' && input.path.replace(/\/$/,'')==='/admin/v1/product/work-orders/counts') {
+            const search=input.url.searchParams, value=(key:string)=>search.get(key) ?? undefined;
+            return service.counts({actor:input.actor,body:input.body,key:input.requestId,path:input.path.replace(/\/$/,''),
+                query:{domain:value('domain'),activity_date:value('activity_date'),states:value('states'),conclusions:value('conclusions'),
+                    source:value('source'),tenant_id:value('tenant_id')}});
+        }
         if(input.method==='GET' && input.path.replace(/\/$/,'')==='/admin/v1/product/work-orders/workbench')
             return service.workbench(input.actor);
         if(input.method==='GET' && input.path.replace(/\/$/,'')==='/admin/v1/product/work-orders/workbench/trend')

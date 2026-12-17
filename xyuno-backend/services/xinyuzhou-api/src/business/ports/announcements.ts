@@ -31,6 +31,8 @@ export interface AnnouncementStore {
         items: Announcement[];
         total: number;
     }>;
+    /** Totals per derived status under the same tenant and search predicates as list(). */
+    counts(tenant: string | null, query: { q: string; now: string }): Promise<Record<'all' | 'draft' | 'published' | 'offline' | 'expired', number>>;
     get(tenant: string | null, id: string): Promise<Announcement | undefined>;
     put(row: Announcement): Promise<void>;
     remove(tenant: string, id: string): Promise<void>;

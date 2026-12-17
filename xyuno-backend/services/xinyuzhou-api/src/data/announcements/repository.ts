@@ -2,6 +2,14 @@ import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Database } from '../database.js';
 import type { Announcement, AnnouncementOperation, AnnouncementRepository } from '../../business/ports/announcements.js';
+// Status is derived from the stored document; list and counts share the same expression.
+const statusCase = (now: string) => sql`CASE
+                        WHEN document->'published'='null'::jsonb THEN 'draft'
+                        WHEN NOT (document->>'online')::boolean THEN 'offline'
+                        WHEN document->'published'->>'expires_at' IS NOT NULL
+                            AND document->'published'->>'expires_at'<=${now} THEN 'expired'
+                        ELSE 'published' END`;
+const matches = (q: string) => sql`position(lower(${q}) in lower((document->>'title')||chr(10)||(document->>'content')))>0`;
 export class PgAnnouncementRepository implements AnnouncementRepository {
     constructor(private readonly database: Database) { }
     transaction<T>(tenant: string | null, write: boolean, run: Parameters<AnnouncementRepository['transaction']>[2]): Promise<T> {
@@ -11,19 +19,24 @@ export class PgAnnouncementRepository implements AnnouncementRepository {
                 await db.execute(sql`SELECT pg_advisory_xact_lock(hashtext('business_announcement.write'))`);
             return await run({
                 list: async (tenant, query) => {
-                    const status = sql`CASE
-                        WHEN document->'published'='null'::jsonb THEN 'draft'
-                        WHEN NOT (document->>'online')::boolean THEN 'offline'
-                        WHEN document->'published'->>'expires_at' IS NOT NULL
-                            AND document->'published'->>'expires_at'<=${query.now} THEN 'expired'
-                        ELSE 'published' END`;
+                    const status = statusCase(query.now);
                     const where = sql`(${tenant}::text IS NULL OR tenant_id=${tenant})
                         AND (${query.status}='all' OR ${status}=${query.status})
-                        AND position(lower(${query.q}) in lower((document->>'title')||chr(10)||(document->>'content')))>0`;
+                        AND ${matches(query.q)}`;
                     const total = Number((await db.execute(sql`SELECT count(*) AS n FROM product_announcements WHERE ${where}`)).rows[0]!.n);
                     const order = query.client ? sql`document->'published'->>'published_at' DESC,id` : sql`document->>'updated_at' DESC,id`;
                     const items = (await db.execute(sql`SELECT document FROM product_announcements WHERE ${where} ORDER BY ${order} LIMIT ${query.page_size} OFFSET ${(query.page - 1) * query.page_size}`)).rows.map(row => row.document as Announcement);
                     return { items, total };
+                },
+                counts: async (tenant, query) => {
+                    const status = statusCase(query.now);
+                    const row = (await db.execute(sql`SELECT count(*)::int AS all,
+                        count(*) FILTER (WHERE ${status}='draft')::int AS draft,
+                        count(*) FILTER (WHERE ${status}='published')::int AS published,
+                        count(*) FILTER (WHERE ${status}='offline')::int AS offline,
+                        count(*) FILTER (WHERE ${status}='expired')::int AS expired
+                        FROM product_announcements WHERE (${tenant}::text IS NULL OR tenant_id=${tenant}) AND ${matches(query.q)}`)).rows[0]!;
+                    return { all: Number(row.all), draft: Number(row.draft), published: Number(row.published), offline: Number(row.offline), expired: Number(row.expired) };
                 },
                 get: async (tenant, id) => (await db.execute(sql`SELECT document FROM product_announcements WHERE (${tenant}::text IS NULL OR tenant_id=${tenant}) AND id=${id}`)).rows[0]?.document as Announcement | undefined,
                 put: async (row) => {

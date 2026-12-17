@@ -6,6 +6,8 @@ export const announcementPath = /^\/admin\/v1\/product\/announcements(?:\/([^/]+
 export function announcementsAdmin(service: AnnouncementsService, input: AdminRequest) {
     const match = announcementPath.exec(input.path)!;
     return legacyAsync(() => {
+        if (input.method === 'GET' && match[1] === 'summary' && !match[2])
+            return service.summary(input.actor, new Map(input.url.searchParams));
         if (input.method === 'GET' && !match[2])
             return service.read(input.actor, match[1], new Map(input.url.searchParams));
         if (input.method === 'GET')

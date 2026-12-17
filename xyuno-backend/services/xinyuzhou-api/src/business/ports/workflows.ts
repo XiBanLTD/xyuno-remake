@@ -72,6 +72,8 @@ export interface CaseResultRow {
     domain:string; case_id:string; attempt_id:string; case_status:string; submitted_at:string;
     order_id:string|null; state:string|null; conclusion:string|null; action:string|null; reason:string|null; decided_at:string|null;
 }
+/** Per-queue totals under the same scope and filters as the work-order list. */
+export type WorkOrderCounts = Record<'all'|'team'|'available'|'mine'|'unassigned'|'exception'|'completed'|'handled'|'reviewed', number>;
 export interface WorkflowStore {
     transaction<T>(fn:(tx:WorkflowTransaction)=>Promise<T>):Promise<T>;
     supportCandidateTenants(tenants:string[],actor:string):Promise<string[]>;
@@ -83,6 +85,7 @@ export interface WorkflowStore {
     workload(tenant:string|null,window:WorkloadWindow,source:string):Promise<WorkloadSnapshot>;
     workloadDetail(tenant:string|null,window:WorkloadWindow,source:string,admin:string):Promise<WorkloadDetailExtras>;
     summary(tenant:string|null,viewer:string|null,actor:string):Promise<{source:WorkflowSource;team:number;mine:number;available:number;unassigned:number;exception:number}[]>;
+    counts(tenant:string|null,viewer:string|null,actor:string,domain:string,source:string,states:string,conclusions:string,activityDate:string):Promise<WorkOrderCounts>;
     order(id:string,tenant:string|null):Promise<WorkOrder|undefined>;
     finish(id:string,state:'failed'|'unknown'|'completed',message:string|null,result:unknown):Promise<void>;
     generationCaseResults(tenant:string,ids:string[]):Promise<Pick<CaseResultRow,'case_id'|'order_id'|'state'|'conclusion'>[]>;

@@ -79,11 +79,11 @@
 | ↳ | WS `/tickets/events/ws` |  |
 | 工作流 | GET/POST `/workflows` | Business 保存定义与版本 |
 | ↳ | POST `/workflows/:id/{draft,publish,disable}` |  |
-| 工作单 | GET `/work-orders`、`/work-orders/:id`、`/work-orders/summary`、`/work-orders/workbench`、`/work-orders/workbench/trend`、`/work-orders/workload`、`/work-orders/workload/:id` | 工作单状态不等于 Client 执行结果；unknown 要 reconcile |
+| 工作单 | GET `/work-orders`、`/work-orders/:id`、`/work-orders/summary`、`/work-orders/counts`（按列表同一范围与筛选返回各队列数量及 `as_of`；`unassigned` 仅流程管理者）、`/work-orders/workbench`、`/work-orders/workbench/trend`、`/work-orders/workload`、`/work-orders/workload/:id` | 工作单状态不等于 Client 执行结果；unknown 要 reconcile |
 | ↳ | POST `/work-orders/:id/{claim,assign,check,decide,reconcile}` |  |
 | 增长与商务 | `/activities`、`/participations`、`/invite-policy`、`/invite-policy/records`、`/registration-invites`、`/catalog`、`/prices`、`/cdk`、`/earnings`、`/withdrawals` | 邀请码需要注册 APP 配置；钱包仍在 Client |
 | 提示词 | GET/POST `/prompts` 及方案、版本、调用方子路径 | Business 本地；旧出站发送写操作返回 `delivery_direction_changed`，当前方向为调用方读取 |
-| 公告 | GET `/announcements`、`/announcements/:id`，及草稿/发布/下线变更入口 | 经原业务分流；按 announcement API 校验方法和状态 |
+| 公告 | GET `/announcements`、`/announcements/summary`（按租户与搜索返回各状态数量）、`/announcements/:id`，及草稿/发布/下线变更入口 | 经原业务分流；按 announcement API 校验方法和状态 |
 | 词库 | GET `/taxonomy`、`/taxonomy/:id` | Business 的平台词库 |
 | ↳ | POST `/taxonomy` |  |
 | ↳ | PATCH `/taxonomy/:id` |  |

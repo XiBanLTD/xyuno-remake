@@ -341,6 +341,21 @@ test('published workflows enforce assignments, isolate tenants and apply decisio
     assert.equal((await call('GET','creators/'+creator.id)).approved_at,acceptedCreator.approved_at);
     assert.equal((await call('GET','creators/'+creator.id)).status,'approved');
     assert.equal((await overview('root')).team.creator,0);
+    // Queue counts follow the list's scope and filters exactly.
+    for(const [actor,filter] of [['root',''],['root','&source=creator'],['root','&states=completed'],['dealer',''],['other-operator','']]){
+        const {counts,as_of}=await call('GET','work-orders/counts?'+filter.slice(1),undefined,{actor});
+        assert.ok(Date.parse(as_of));
+        for(const queue of ['team','available','mine','exception','completed','handled','reviewed','unassigned']){
+            if(!(queue in counts)) { assert.equal(queue,'unassigned');assert.notEqual(actor,'root');continue; }
+            const listed=await call('GET','work-orders?limit=100&queue='+queue+filter,undefined,{actor});
+            assert.equal(listed.next_cursor,null);
+            assert.equal(counts[queue],listed.items.length,actor+' '+queue+filter);
+        }
+        assert.equal(counts.all,(await call('GET','work-orders?limit=100'+filter,undefined,{actor})).items.length);
+    }
+    assert.equal((await call('GET','work-orders/counts?source=creator',undefined,{actor:'root'})).counts.reviewed,1);
+    await call('GET','work-orders/counts?tenant_id='+tenant,undefined,{actor:'other-operator',status:403,code:'permission_denied'});
+    await call('GET','work-orders/counts?states=bogus',undefined,{actor:'root',status:400});
     const work=await f.call('POST','/api/v1/works',{kind:'character',name:'需审核',content:{identity:'角色',opening:'你好'}});
     await create('publication',['operator-root'],['publish']);
     const pub=await f.call('POST','/api/v1/publications',{work_id:work.id,visibility:'public'}),p=await orderFor(pub.review_id);

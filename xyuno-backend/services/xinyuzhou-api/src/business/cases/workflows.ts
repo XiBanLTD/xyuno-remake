@@ -189,6 +189,19 @@ export class WorkflowService {
         const page=sortedPage(rows,limit,order);
         return {...page,items:page.items.map(orderView),...permissions(r.actor)};
     }
+    /** Queue totals for the list's current filters; validation mirrors orders() without sort, paging or queue. */
+    async counts(r:WorkflowRequest) {
+        const domain=enumValue(r.query.domain||'',['','review','creator','report','support','credit_grant'],'domain');
+        const activityDate=r.query.activity_date||'';
+        if(activityDate) parseDay(activityDate,'activity_date');
+        const source=enumValue(r.query.source||'',['','publication','generation','creator','report','support','credit_grant'],'source');
+        const states = selected(r.query.states ?? 'all',['unconfigured','available','assigned','executing','unknown','failed','completed','superseded','insufficient'],'states');
+        const conclusions = selected(r.query.conclusions ?? 'all',['undecided','approved','rejected','upheld','dismissed'],'conclusions');
+        const tenant=scope(r.actor), requestedTenant=text(r.query.tenant_id || '', 'tenant_id', 160);
+        requireValue(!tenant || !requestedTenant || tenant===requestedTenant, 'permission_denied', '只能查看本租户工单。', 'forbidden');
+        const {unassigned,...counts}=await this.store.counts(tenant || requestedTenant || null,manage(r.actor)?null:r.actor.id,r.actor.id,domain,source,states,conclusions,activityDate);
+        return {counts:{...counts,...(manage(r.actor)?{unassigned}:{})},as_of:new Date().toISOString(),...permissions(r.actor)};
+    }
     async supportTickets(a:Principal,rows:JsonObject[]):Promise<JsonObject[]> {
         if(!rows.length) return [];
         const tenant=scope(a),manager=manage(a);

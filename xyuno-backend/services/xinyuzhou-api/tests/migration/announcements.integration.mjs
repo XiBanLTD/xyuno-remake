@@ -58,6 +58,16 @@ test('tenant announcements keep drafts separate, publish atomic snapshots, enfor
  assert.deepEqual(await change(root,'DELETE',second.id,undefined,{revision:1},'delete-request-1'),deleted);
  assert.equal((await service.read(root,undefined,new URLSearchParams('status=expired&page_size=1'))).total,1);
  const audit=(await db.query('SELECT action,tenant_id FROM product_announcement_audit')).rows;assert.ok(audit.some(row=>row.action==='delete'&&row.tenant_id==='tenant-two'));
+ // Per-status totals match the list totals under the same tenant and search.
+ for(const [actor,params] of [[root,''],[dealer,''],[other,''],[dealer,'q=草稿'],[root,'tenant_id=tenant-one']]){
+  const {counts,as_of}=await service.summary(actor,new URLSearchParams(params));assert.equal(as_of,now);
+  for(const status of ['all','draft','published','offline','expired'])
+   assert.equal(counts[status],(await service.read(actor,undefined,new URLSearchParams(params+(params?'&':'')+'status='+status))).total,status+' '+params);
+ }
+ assert.equal((await service.summary(dealer,new URLSearchParams())).counts.expired,1);
+ await assert.rejects(service.summary(dealer,new URLSearchParams('tenant_id=tenant-two')),{code:'permission_denied'});
+ const summaryInput={actor:dealer,method:'GET',path:'/admin/v1/product/announcements/summary',url:new URL('http://local/admin/v1/product/announcements/summary'),body:{},requestId:undefined};
+ assert.equal((await announcementsAdmin(service,summaryInput)).counts.all,1);
  const adminInput={actor:dealer,method:'GET',path:'/admin/v1/product/announcements',url:new URL('http://local/admin/v1/product/announcements'),body:{},requestId:undefined};
  assert.equal((await announcementsAdmin(service,adminInput)).items[0].id,created.id);
  await assert.rejects(announcementsAdmin(service,{...adminInput,method:'POST',body:draft}),{status:400,code:'idempotency_key_required'});

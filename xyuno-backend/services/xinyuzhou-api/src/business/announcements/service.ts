@@ -67,6 +67,12 @@ export class AnnouncementsService {
             return { items: rows.items.map(row => project(row, now)), total: rows.total, page, page_size: pageSize, tenant_id: tenant, can_write: true };
         });
     }
+    async summary(actor: Actor, query: ReadonlyMap<string, string>) {
+        const own = scope(actor), filter = query.get('tenant_id');
+        requireValue(!filter || own === null || filter === own, 'permission_denied', '无权读取其他租户公告。', 'forbidden');
+        const tenant = own ?? filter ?? null, now = this.now(), q = (query.get('q') ?? '').toLocaleLowerCase();
+        return this.repository.transaction(tenant, false, async (store) => ({ counts: await store.counts(tenant, { q, now }), as_of: now, tenant_id: tenant }));
+    }
     async change(actor: Actor, method: string, id: string | undefined, action: string | undefined, input: unknown, key: unknown) {
         const own = scope(actor);
         requireValue(typeof key === 'string' && /^[A-Za-z0-9_.:-]{8,160}$/.test(key), 'idempotency_key_required', '写操作需要 Idempotency-Key。');
