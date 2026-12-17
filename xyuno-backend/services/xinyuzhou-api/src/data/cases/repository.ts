@@ -6,9 +6,12 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import type { Database } from '../database.js';
 import { withOrm } from '../orm.js';
 import { caseFiles as f, received, decisions as d } from './schema.js';
-import type { CaseArchiveEvent } from '../../shared/case-archive.js';
-import type { CaseStore, CaseDomain, ArchivedCase, CaseCommand } from '../../business/ports/case-archive.js';
+import { caseEvidenceDigest,type CaseArchiveEvent } from '../../shared/case-archive.js';
+import type { CaseStore, CaseDomain, ArchivedCase, CaseCommand, CaseModeration, JsonObject } from '../../business/ports/case-archive.js';
 import { BusinessError } from '../../shared/errors.js';
+import { caseModerationRows,ordinaryCase,saveRestrictedCase } from './moderation.js';
+import { enqueueFrozenModeration } from './frozen-moderation.js';
+import type { FrozenPolicy } from '../../business/ports/frozen-moderation.js';
 function assertConflict(ok:unknown,code:string,message:string):asserts ok {
     if(!ok) throw new BusinessError(409,code,message);
 }
@@ -16,6 +19,7 @@ function assertConflict(ok:unknown,code:string,message:string):asserts ok {
 // A queue/detail must not fall back to an older, visible attempt when the current one is restricted.
 const currentRound=sql`NOT EXISTS(SELECT FROM business_archive.case_files newer
     WHERE newer.domain=case_files.domain AND newer.case_id=case_files.case_id AND newer.source_version>case_files.source_version)`;
+const ordinary=sql.raw(ordinaryCase('case_files'));
 const visibleTo=(viewer?:string)=>viewer ? sql`NOT EXISTS(SELECT 1 FROM business_archive.work_orders guard_order
     WHERE guard_order.domain=case_files.domain AND guard_order.case_id=case_files.case_id AND guard_order.attempt_id=case_files.attempt_id
     AND guard_order.assignee IS DISTINCT FROM ${viewer} AND NOT coalesce((guard_order.config->'reviewers') ? ${viewer},false))` : undefined;
@@ -29,23 +33,64 @@ export class PgCaseStore implements CaseStore {
     constructor(private readonly db: Database) {}
     async publishedOrders(reviewIds:string[],tenant:string|null,viewer?:string) {
         return (await this.db.query<{review_id:string;work_order_id:string}>(`SELECT case_id AS review_id,id AS work_order_id
-            FROM business_archive.work_orders
+            FROM business_archive.work_orders o
             WHERE domain='review' AND source='publication' AND case_id=attempt_id AND case_id=ANY($1::text[])
             AND state='completed' AND conclusion='approved' AND ($2::text IS NULL OR tenant_id=$2)
+            AND ${ordinaryCase('o')}
             AND ($3::text IS NULL OR assignee=$3 OR (config->'reviewers') ? $3)`,[reviewIds,tenant,viewer??null])).rows;
     }
-    receive(event: CaseArchiveEvent, digest: string) {
+    receive(event: CaseArchiveEvent, digest: string, moderation?: CaseModeration, policy?:FrozenPolicy) {
         return this.db.transaction(async client => {
             const orm = drizzle(client), v = BigInt(event.version);
             // Serialize all rounds of one external id, including re-submission.
             await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [event.domain + ':' + event.case_id]);
+            const identity = and(eq(f.domain,event.domain),eq(f.case_id,event.case_id),eq(f.attempt_id,event.attempt_id));
+            if(event.ai_evidence || event.status==='exposure_observed') {
+                const [item]=await orm.select({tenant_id:f.tenant_id,account_id:f.account_id,evidence:f.evidence,status:f.status}).from(f).where(identity);
+                if(!item) throw new BusinessError(503,'case_archive_not_ready','审核轮次尚未归档。');
+                assertConflict(item.tenant_id===event.tenant_id && item.account_id===event.account_id,
+                    'archive_identity_conflict','案卷归属不一致。');
+                if(event.status==='exposure_observed' && item.status!=='approved'){
+                    if(item.status==='pending') throw new BusinessError(503,'case_archive_not_ready','人工终审凭据尚未归档。');
+                    throw new BusinessError(409,'archive_exposure_conflict','交付回执没有对应的生效审核结论。');
+                }
+                if(moderation) assertConflict(moderation.frozen_digest===caseEvidenceDigest(item.evidence),
+                    'case_frozen_digest_conflict','审核分流证据与冻结案卷不一致。');
+            }
             const [accepted] = await orm.insert(received).values({event_id:event.event_id, digest, domain:event.domain,
-                case_id:event.case_id, attempt_id:event.attempt_id, source_version:v}).onConflictDoNothing().returning({id:received.event_id});
+                case_id:event.case_id, attempt_id:event.attempt_id, source_version:v,
+                ai_evidence:event.ai_evidence?{recorded_at:event.recorded_at,evidence:event.ai_evidence,
+                    ...(moderation && {routing:{...moderation.route,mode:moderation.mode}})}:null
+            }).onConflictDoNothing().returning({id:received.event_id});
             if (!accepted) {
                 const [prior] = await orm.select().from(received).where(eq(received.event_id,event.event_id));
                 assertConflict(prior?.digest === digest,'archive_event_conflict','同一事件或版本的材料不一致。');
             }
-            const identity = and(eq(f.domain,event.domain),eq(f.case_id,event.case_id),eq(f.attempt_id,event.attempt_id));
+            if(event.ai_evidence) {
+                if(accepted && moderation?.route.review==='restricted') await saveRestrictedCase(client,event,moderation);
+                if(accepted && moderation?.route.review==='restricted') await client.query(
+                    'SELECT business_archive.refresh_case_moderation_alert($1,$2,$3)',[event.tenant_id,event.case_id,event.attempt_id]);
+                return;
+            }
+            if(event.status==='exposure_observed') {
+                if(!accepted) return;
+                const values=[event.tenant_id,event.case_id,event.attempt_id,event.recorded_at,event.event_id];
+                await client.query(`INSERT INTO business_archive.moderation_outcome_evidence
+                    (tenant_id,case_id,attempt_id,kind,occurred_at,evidence_id) VALUES($1,$2,$3,'exposure',$4,$5)
+                    ON CONFLICT DO NOTHING`,values);
+                await client.query(`INSERT INTO business_archive.moderation_outcome_evidence
+                    (tenant_id,case_id,attempt_id,kind,occurred_at,evidence_id)
+                    SELECT $1,$2,$3,'guardrail_bypass',$4,$5 WHERE EXISTS (
+                        SELECT 1 FROM business_archive.frozen_moderation_jobs j WHERE j.tenant_id=$1 AND j.case_id=$2 AND j.attempt_id=$3
+                        AND j.created_at<=$4 AND j.policy->>'mode'='enforce' AND j.state<>'cancelled'
+                    ) AND NOT EXISTS (
+                        SELECT 1 FROM business_archive.received_events mr WHERE mr.domain='review' AND mr.case_id=$2
+                        AND mr.attempt_id=$3 AND mr.ai_evidence#>>'{routing,coverage}'='complete'
+                        AND mr.ai_evidence#>>'{routing,mode}'='enforce' AND (mr.ai_evidence->>'recorded_at')::timestamptz<=$4
+                    ) ON CONFLICT DO NOTHING`,values);
+                await client.query('SELECT business_archive.refresh_case_moderation_alert($1,$2,$3)',values.slice(0,3));
+                return;
+            }
             const target=event.evidence.target_evidence as {redacted?:boolean;text_sha256?:string}|undefined;
             if(event.domain==='report' && target?.redacted===true && target.text_sha256) {
                 // Erasure survives delayed event replay and cannot restore the removed text.
@@ -66,6 +111,7 @@ export class PgCaseStore implements CaseStore {
                 await orm.insert(f).values({domain:event.domain,case_id:event.case_id,attempt_id:event.attempt_id,
                     tenant_id:event.tenant_id, account_id:event.account_id,evidence:event.evidence,outcome:event.outcome,
                     status:event.status,source_version:v,submitted_at:event.submitted_at,recorded_at:event.recorded_at});
+                if(policy) await enqueueFrozenModeration(client,event,policy);
                 return;
             }
             assertConflict(existing.tenant_id===event.tenant_id && existing.account_id===event.account_id,
@@ -77,7 +123,7 @@ export class PgCaseStore implements CaseStore {
     }
     history(domain:CaseDomain,id:string,tenant:string|null,cursor:string,limit:number,viewer?:string) {
         return withOrm(this.db,async orm=>(await orm.select().from(f).where(and(eq(f.domain,domain),eq(f.case_id,id),
-            tenant===null?undefined:eq(f.tenant_id,tenant),gt(f.attempt_id,cursor),visibleTo(viewer)))
+            tenant===null?undefined:eq(f.tenant_id,tenant),gt(f.attempt_id,cursor),visibleTo(viewer),ordinary))
             .orderBy(f.attempt_id).limit(limit)).map(toCase));
     }
     decisions(domain:CaseDomain,id:string,attempts:string[],tenant:string|null) {
@@ -89,7 +135,7 @@ export class PgCaseStore implements CaseStore {
     }
     async current(domain:CaseDomain,id:string,tenant:string|null,viewer?:string) {
         return withOrm(this.db,async orm => {
-            const [item] = await orm.select(caseWithOrder).from(f).where(and(eq(f.domain,domain),eq(f.case_id,id),currentRound,visibleTo(viewer),
+            const [item] = await orm.select(caseWithOrder).from(f).where(and(eq(f.domain,domain),eq(f.case_id,id),currentRound,visibleTo(viewer),ordinary,
                 tenant===null?undefined:eq(f.tenant_id,tenant))).orderBy(desc(f.source_version)).limit(1);
             return item && item.status!=='deleted' ? toCase(item) : undefined;
         });
@@ -97,7 +143,7 @@ export class PgCaseStore implements CaseStore {
     list(domain:CaseDomain,tenant:string|null,cursor:string,status:string,limit:number,viewer?:string,order?:ListSort,visibility = '',targetType = '') {
         return withOrm(this.db,async orm => {
             // Choose the current creator round before filtering by its approval state.
-            const current = orm.selectDistinctOn([f.case_id],caseWithOrder).from(f).where(and(eq(f.domain,domain),currentRound,visibleTo(viewer),
+            const current = orm.selectDistinctOn([f.case_id],caseWithOrder).from(f).where(and(eq(f.domain,domain),currentRound,visibleTo(viewer),ordinary,
                 tenant===null?undefined:eq(f.tenant_id,tenant),order ? undefined : gt(f.case_id,cursor)))
                 .orderBy(f.case_id,desc(f.source_version)).as('current');
             const archivedKey = () => {
@@ -134,6 +180,21 @@ export class PgCaseStore implements CaseStore {
             const [latest] = await orm.select().from(f).where(and(eq(f.domain,item.domain),eq(f.case_id,item.case_id)))
                 .orderBy(desc(f.source_version)).limit(1);
             assertConflict(latest?.attempt_id===item.attempt_id && latest.status!=='deleted','case_superseded','本次申请已失效。');
+            if(item.domain==='review') {
+                const {rows:[routing]}=await client.query<{restricted:boolean;has_enforced_evidence:boolean;ready:boolean;awaiting:boolean}>(
+                    `SELECT coalesce(bool_or(mr.ai_evidence#>>'{routing,level}'='R4'),false) AS restricted,
+                        count(*) FILTER(WHERE mr.ai_evidence#>>'{routing,mode}' IS DISTINCT FROM 'observe')>0 AS has_enforced_evidence,
+                        coalesce(bool_or(mr.ai_evidence#>>'{routing,coverage}'='complete' AND mr.ai_evidence#>>'{routing,mode}' IS DISTINCT FROM 'observe'),false) AS ready,
+                        EXISTS(SELECT 1 FROM business_archive.frozen_moderation_jobs j WHERE j.case_id=$2 AND j.attempt_id=$3
+                          AND j.tenant_id=$4 AND j.policy->>'mode'='enforce' AND j.state IN ('pending','claimed','recorded')) AS awaiting
+                    ${caseModerationRows}
+                    AND mr.domain=$1 AND mr.case_id=$2 AND mr.attempt_id=$3`,
+                    [item.domain,item.case_id,item.attempt_id,item.tenant_id]);
+                assertConflict(!routing.restricted,'case_restricted','该审核轮次已进入受限专审。');
+                const approving=(command.body as JsonObject).status==='approved';
+                assertConflict(!approving || (!routing.awaiting && (!routing.has_enforced_evidence || routing.ready)),
+                    'case_detection_pending','该审核轮次仍需补充检测。');
+            }
             const {rows:[order]}=await client.query(`SELECT id,operation FROM business_archive.work_orders
                 WHERE domain=$1 AND case_id=$2 AND attempt_id=$3`,[item.domain,item.case_id,item.attempt_id]);
             const [active] = await orm.select().from(d).where(and(eq(d.domain,item.domain),eq(d.case_id,item.case_id),

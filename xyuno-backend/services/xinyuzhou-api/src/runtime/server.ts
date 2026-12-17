@@ -1,6 +1,7 @@
 import {modelPoller} from './model-sync.js';
 import { credentialFromToken } from '../infrastructure/inference/credentials.js';
 import {generationIngress} from '../api/cases/generation.js';
+import {generationNotificationsPeer} from '../infrastructure/case-delivery/generation-notifications.js';
 import {createCaseEnrichment} from './case-enrichment.js';
 import type {CasePeer} from '../infrastructure/case-delivery/http.js';
 import { readFileSync } from 'node:fs';
@@ -34,6 +35,7 @@ export interface ServerOptions {
     config?: Config;
     schema?: string;
     inference?: BusinessOptions['inference'];
+    frozenModeration?: Parameters<typeof createBusinessAdmin>[6];
     assetStorage?: BusinessOptions['assetStorage'];
 }
 export function createXinyuzhouServer(options: ServerOptions = {}) {
@@ -55,7 +57,7 @@ export function createXinyuzhouServer(options: ServerOptions = {}) {
             const deliveryToken=config.credentialFile?readFileSync(config.credentialFile,'utf8').trim():options.adminToken??options.adminPeer?.token;
             business = createBusinessAdmin(config.postgres, config.adminAuthOrigin || config.management, options.adminPeer ?? options.reviewPeer,
                 config.registrationAppId ?? config.emailAuth?.appId, options.caseArchiveToken,
-                deliveryToken?{credential:credentialFromToken(deliveryToken)}:undefined);
+                deliveryToken?{credential:credentialFromToken(deliveryToken)}:undefined,options.frozenModeration);
         } else {
             clientRuntime = createBusinessApi({
                 role, modelTarget: options.modelSync?.target, caseArchivePeer:options.caseArchivePeer, inferenceModerationPeer:options.inferenceModerationPeer, postgres: config.postgres, upstream: config.upstream,
@@ -75,17 +77,18 @@ export function createXinyuzhouServer(options: ServerOptions = {}) {
     let draining = false;
     const app = createHttpApp(business, error => error instanceof BusinessError
         ? { status: error.status, code: error.code, message: error.message, details: error.extra || error.details }
-        : undefined, role, () => draining);
+        : undefined, role, () => draining, role==='client'?clientRuntime?.observeCaseExposure:undefined);
     const token = options.adminToken ?? options.reviewToken;
     const dispatcher = clientRuntime;
     const intake = dispatcher && options.caseArchivePeer && options.generationSubmissionTokens
         ? generationIngress(options.generationSubmissionTokens,[token,archiveToken],async (tenant,body)=>{
             await dispatcher.ready;
             return dispatcher.submitGeneration(tenant,body);
-        },async(tenant,account,key,data)=>{
+        },async(tenant,account,key,data,audio)=>{
             await dispatcher.ready;
-            return dispatcher.assets.stageGeneration(tenant,account,key,data);
-        },async(tenant,ids)=>{ await dispatcher.ready; return dispatcher.lookupGeneration(tenant,ids); }) : undefined;
+            return dispatcher.assets.stageGeneration(tenant,account,key,data,audio);
+        },async(tenant,ids)=>{ await dispatcher.ready; return dispatcher.lookupGeneration(tenant,ids); },
+        generationNotificationsPeer(options.caseArchivePeer)) : undefined;
     const internal = role === 'client' && token && dispatcher ? adminListener(token, async input => {
         await dispatcher.ready;
         return dispatcher.dispatchAdmin(input);

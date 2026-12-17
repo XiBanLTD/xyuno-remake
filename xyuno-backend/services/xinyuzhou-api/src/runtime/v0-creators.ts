@@ -74,19 +74,22 @@ export function createV0Creators(config:{postgres:string|PoolConfig;targetId:str
                 });
             }
             if(!isWorkflowPath(path)) throw new BusinessError(404,'not_found','旧工单入口不存在。');
+            const workflowInput = input.body as {domain?:string;source?:unknown;tenant_id?:unknown;config?:{actions?:unknown}} | null | undefined;
+            const domain = workflowInput?.domain;
+            const source = workflowInput?.source;
             if(path==='/admin/v1/product/workflows'&&input.method==='POST'&&
-                (!['creator','report','review'].includes((input.body as any)?.domain)||((input.body as any)?.domain==='review'?(input.body as any)?.source!=='publication':(input.body as any)?.domain!==(input.body as any)?.source)))
+                (!domain||!['creator','report','review'].includes(domain)||(domain==='review'?source!=='publication':domain!==source)))
                 throw new BusinessError(400,'invalid_domain','旧目标当前仅接入作品审核、创作者与举报处理流程。');
             // A failed authority sync fails the queue read; stale pending data cannot appear current.
             await sync();
             let body=input.body;
             if(input.method==='POST'&&path.startsWith('/admin/v1/product/workflows')){
-                const actions=(body as any)?.config?.actions;
+                const actions=workflowInput?.config?.actions;
                 if(Array.isArray(actions)&&actions.some((a:unknown)=>!['approve','publish','none','hide','suspend'].includes(String(a))))
                     throw new BusinessError(400,'invalid_action','旧举报仅支持不处罚、下架或停用账号。');
             }
             // Superadmin's explicit old tenant is its own root authority, never a v1 mapping.
-            if(path==='/admin/v1/product/workflows'&&input.method==='POST'&&!(body as any)?.tenant_id)
+            if(path==='/admin/v1/product/workflows'&&input.method==='POST'&&!workflowInput?.tenant_id)
                 body={...(body as object),tenant_id:actor.tenant_id??actor.id};
             const request={...input,body,actor};
             let result:unknown=await workflowAdmin(workflows,cases,undefined,request,(tenant,ids,source)=>(source==='publication'?publications:service).directory(tenant,ids),undefined,

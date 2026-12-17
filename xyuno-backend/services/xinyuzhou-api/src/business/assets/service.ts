@@ -1,3 +1,4 @@
+import { stagedAudio } from "./staged-audio.js";
 import { randomUUID } from 'node:crypto';
 import { BusinessError, fields, requireValue } from '../rules.js';
 import { fingerprint } from '../idempotency/mutation.js';
@@ -16,7 +17,7 @@ export class AssetService {
     constructor(private readonly unit: AssetUnitOfWork, readonly storage: AssetStorage | null, private readonly normalizer: AssetImageNormalizer, private readonly legacy: LegacyImageReader) { }
     async privateAccess(c: AssetScope, account: AssetAccount, assetId: string) {
         const row = (await c.repository.privateAccess(assetId, account.id)).rows[0];
-        if (!row)
+        if (!row || row.object_key.endsWith('.wav'))
             throw new BusinessError('missing', 'asset_not_found', '图片不存在或没有使用权限。');
         return row;
     }
@@ -46,7 +47,7 @@ export class AssetService {
     async readable(account: AssetAccount, assetId: string) {
         requireValue(!!this.storage, 'assets_unavailable', '暂时无法加载图片，请稍后重试。', 'unavailable');
         const row = (await this.unit.repository.readable(assetId, account.id)).rows[0];
-        if (!row)
+        if (!row || row.object_key.endsWith('.wav'))
             throw new BusinessError('missing', 'asset_not_found', '图片不存在或没有访问权限。');
         return row;
     }
@@ -84,7 +85,7 @@ export class AssetService {
             throw new BusinessError('upstream', 'asset_storage_error', '封面读取失败，请稍后重试。');
         }
     }
-    async upload(account: AssetAccount, key: unknown, body: unknown, stagingTenant?:string) {
+    async upload(account: AssetAccount, key: unknown, body: unknown, stagingTenant?:string, audio=false) {
         fields(body, stagingTenant ? ['data'] : ['data', 'legacy_image_id']);
         requireValue(!!this.storage, 'assets_unavailable', '暂时无法上传图片，请稍后重试。', 'unavailable');
         requireValue((typeof body.data === 'string') !== 'legacy_image_id' in body, 'invalid_image', '请选择上传图片或迁移旧图片。');
@@ -98,7 +99,8 @@ export class AssetService {
             : body.legacy_image_id
                 ? await this.readLegacy(account, body.legacy_image_id)
                 : body.data;
-        const normalized = mapped ? null : await this.normalizer.normalize(encoded), digest = fingerprint(stagingTenant?{generation_staging:stagingTenant,body}:body);
+        const normalized = mapped ? null : audio ? stagedAudio(encoded) : await this.normalizer.normalize(encoded),
+            digest = fingerprint(stagingTenant?{generation_staging:stagingTenant,body,...(audio&&{audio:true})}:body);
         const asset = await this.unit.mutate(account, key + ':prepare', { digest }, async (c) => {
             if(stagingTenant) requireValue(await c.repository.ownerInTenant(account.id,stagingTenant),'account_unavailable','接收账号不存在。','missing');
             await c.enforce(account);
@@ -106,7 +108,7 @@ export class AssetService {
                 return mapped;
             const count = (await c.repository.count(account.id)).rows[0].n;
             requireValue(count < 200, 'asset_quota', '图片库已满，请整理不再使用的图片。', 'payload_too_large');
-            const aid = id('asset'), object = `webapp2-assets/${aid}.webp`;
+            const aid = id('asset'), object = `webapp2-assets/${aid}.${audio?'wav':'webp'}`;
             return (await c.repository.create(aid, account.id, object, normalized!.width, normalized!.height, normalized!.data.length)).rows[0];
         });
         const current = (await this.unit.repository.status(asset.id)).rows[0];
@@ -129,7 +131,7 @@ export class AssetService {
                 if(!stagingTenant) await this.grant(c, account, asset.id, 'upload', asset.id);
                 if (body.legacy_image_id)
                     await c.repository.mapLegacy(account.id, body.legacy_image_id, asset.id);
-                return info(asset);
+                return {...info(asset),...(audio&&{mime:'audio/wav'})};
             });
         }
         catch (error) {

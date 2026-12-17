@@ -8,7 +8,7 @@ import {localPilotDatabase} from '../helpers/local-pilot-database.mjs';
 test('likes covering index upgrades product v10 and repeated migration preserves index and journal',async t=>{
    const temporary=process.env.XYUNO_PILOT_LOCAL_PG==='1'?await localPilotDatabase():temporaryPostgres();
    const d=new Database(temporary.config,'likes_cover');t.after(async()=>{await d.close();await temporary.close()});await d.migrate();
-   const versions=componentMigrations('product',d.schema);
+   const versions=componentMigrations('product',d.schema).slice(0,11);
    await d.transaction(c=>applyMigrations(c,d.schema,versions.slice(0,10)));
    await d.query("INSERT INTO accounts(id,tenant_id,upstream_user_id) VALUES('a','t','u'); INSERT INTO product_likes(account_id,target_type,target_id,like_count) VALUES('a','publication','work',3)");
    const index=async()=>(await d.query(`SELECT i.indexrelid::int AS oid,i.indisvalid,i.indisready,i.indnkeyatts,i.indnatts,

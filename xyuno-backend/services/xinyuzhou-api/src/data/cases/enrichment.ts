@@ -20,20 +20,22 @@ export class PgCaseEnrichment {
                 ${domain==='review'?sql`UNION ALL SELECT g.id,a.display->>'name',a.upstream_user_id FROM generation_reviews g
                     JOIN accounts a ON a.id=g.account_id WHERE g.id=ANY(${sql.param(ids)}::text[]) AND (${tenant}::text IS NULL OR a.tenant_id=${tenant})`:sql.empty()}`)).rows);
     }
-    previews(ids:string[],tenant:string|null) {
+    previews(ids:string[],tenant:string|null,mediaOwner?:string) {
         // The exact review references and the private retention mapping both bind the asset to this case.
-        return withOrm(this.db,async orm=>(await orm.execute<{review_id:string;id:string;width:number;height:number;object_key:string;content:ImageContent}>(
-            sql`SELECT r.id AS review_id,s.id,s.width,s.height,s.object_key,r.snapshot->'content' AS content
+        return withOrm(this.db,async orm=>(await orm.execute<{review_id:string;id:string;width:number;height:number;bytes:number;object_key:string;content:ImageContent}>(
+            sql`SELECT r.id AS review_id,s.id,s.width,s.height,s.bytes,s.object_key,r.snapshot->'content' AS content
                 FROM product_reviews r JOIN accounts a ON a.id=r.account_id
                 JOIN LATERAL (
                     SELECT ar.asset_id FROM asset_references ar WHERE ar.account_id=r.account_id AND ar.kind='publication' AND ar.resource_id=r.id
                     UNION SELECT ar.asset_id FROM case_archive_assets ar WHERE ar.review_id=r.id
                 ) eligible ON true JOIN assets s ON s.id=eligible.asset_id AND s.status='ready'
                 WHERE r.id=ANY(${sql.param(ids)}::text[]) AND (${tenant}::text IS NULL OR a.tenant_id=${tenant})
-                UNION ALL SELECT g.id,s.id,s.width,s.height,s.object_key,jsonb_build_object('imageId',s.id)
+                AND (${mediaOwner??null}::text IS NULL OR r.account_id=${mediaOwner??null})
+                UNION ALL SELECT g.id,s.id,s.width,s.height,s.bytes,s.object_key,jsonb_build_object('imageId',s.id)
                 FROM generation_reviews g JOIN accounts a ON a.id=g.account_id
                 JOIN case_archive_assets ref ON ref.review_id=g.id JOIN assets s ON s.id=ref.asset_id AND s.status='ready'
                 WHERE g.id=ANY(${sql.param(ids)}::text[]) AND (${tenant}::text IS NULL OR a.tenant_id=${tenant})
-                AND s.id=ANY(g.input_images || g.generated_images)`)).rows);
+                AND (${mediaOwner??null}::text IS NULL OR g.account_id=${mediaOwner??null})
+                AND s.id=ANY(g.input_images || g.generated_images || g.generated_audio)`)).rows);
     }
 }

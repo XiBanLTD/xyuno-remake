@@ -243,12 +243,15 @@ export interface JobsOptions {
         open(value: string | null): string;
     };
     inference: {
-        review?(account: JobAccount | null, request: ModelRequest, options: {requestId: string; configuration: string; signal: AbortSignal}, result: ModelResult): Promise<void>;
+        review?(account: JobAccount | null, request: ModelRequest, options: {requestId: string; configuration: string; signal: AbortSignal; conversationId?: string; messageId?: string; roleCardVersion?: string}, result: ModelResult): Promise<void>;
         budget(account: JobAccount, configuration: string, signal: AbortSignal, model: string): Promise<Budget>;
         cancel(account: JobAccount | null, requestId: string): Promise<unknown>;
         generate(account: JobAccount | null, request: ModelRequest, options: {
             requestId: string;
             parentRequestId: string;
+            conversationId?: string;
+            messageId?: string;
+            roleCardVersion?: string;
             billingPurpose: string;
             configuration: string;
             signal: AbortSignal;

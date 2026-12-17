@@ -1,8 +1,21 @@
+import {legacyAsync} from '../api/failures.js';
+import {AuditMetrics} from '../business/security-audit/metrics.js';
+import {PgAuditMetrics} from '../data/security-audit/metrics.js';
+import {auditMetricsAdmin,auditMetricsPath} from '../api/security-audit/metrics.js';
+import {GuardrailPolicies} from '../business/moderation/policies.js';
+import {PgGuardrailPolicies} from '../data/security-audit/policies.js';
+import {guardrailPolicyAdmin} from '../api/security-audit/policies.js';
+import {AccountHistory} from '../business/ingest/account-history.js';
+import {PgAccountHistory} from '../data/repositories/account-history.js';
+import {accountHistoryPath,accountHistoryAdmin} from '../api/ingest/account-history.js';
+import {riskSuspension} from '../api/security-audit/risk-suspension.js';
+import {modelGuardrailAdminView} from '../api/moderation/model-view.js';
 import {RiskReviews} from '../business/security-audit/risk-reviews.js';
 import {PgRiskReviewStore} from '../data/security-audit/risk-reviews.js';
 import {riskReviewPath,riskReviewAdmin} from '../api/security-audit/risk-reviews.js';
 import {ModerationService,type ModerationPolicy} from '../business/moderation/service.js';
 import {GatewayTextDetector} from '../infrastructure/security-audit/text-detector.js';
+import {aliyunActiveGuardFromEnv,aliyunApprovedContextScopes,aliyunTextDetector} from '../infrastructure/security-audit/aliyun-active.js';
 import {PgModerationStore} from '../data/security-audit/moderation.js';
 import {registerModeration} from '../api/security-audit/moderation.js';
 import {localAuditDatabase,withLocalAuditSource} from './security-audit-local.js';
@@ -14,6 +27,9 @@ import {SecurityAudit} from '../business/security-audit/service.js';
 import {PgAuditStore} from '../data/security-audit/repository.js';
 import {AliyunScanReader} from '../infrastructure/security-audit/aliyun.js';
 import {securityAuditAdmin,securityAuditPath} from '../api/security-audit/admin.js';
+import {moderationOperationsAdmin,moderationOperationsPath} from '../api/security-audit/operations.js';
+import {ModerationOperations} from '../business/security-audit/operations.js';
+import {PgModerationOperations} from '../data/security-audit/operations.js';
 import { TaxonomyService } from '../business/taxonomy/service.js';
 import { PgTaxonomyRepository } from '../data/taxonomy/repository.js';
 import { taxonomyPath, taxonomyAdmin, registerTaxonomy } from '../api/taxonomy.js';
@@ -34,6 +50,8 @@ import { supportReviewAdmin, supportReviewPath } from '../api/cases/support.js';
 import { creditApplication, creditApplicationPath } from '../api/cases/credit-grants.js';
 import { workflowAdmin,isWorkflowPath } from '../api/cases/workflows.js';
 import { registerCaseResults } from '../api/cases/case-results.js';
+import { registerGenerationNotifications } from '../api/cases/generation-notifications.js';
+import { pgGenerationNotifications } from '../data/cases/generation-notifications.js';
 import { dataAccessSettingsAdmin, dataAccessSettingsPath, registerIngestSettings } from '../api/ingest/ingest-settings.js';
 import { IngestSettingsService } from '../business/ingest/ingest-settings.js';
 import { PgIngestSettingsStore } from '../data/ingest/ingest-settings.js';
@@ -59,14 +77,33 @@ import { BusinessError } from '../api/errors.js';
 import { readRestrictedSupportEvents,forwardAdmin, type AdminPeer } from '../api/review-http.js';
 import { Database } from '../data/database.js';
 import { createAdminAuthorization } from './admin-authorization.js';
+import { PgModerationQuota } from '../data/security-audit/provider-quota.js';
+import { frozenModerationRuntime } from './frozen-moderation.js';
+
+import { ModerationMonitor, moderationNode } from './moderation-monitor.js';
+import { moderationMonitorAdmin, moderationMonitorPath } from '../api/security-audit/monitor.js';
+
+import type { AuditLinkReader } from '../business/ports/security-audit.js';
+import { LateAuditLinks } from '../business/security-audit/late-links.js';
+import { PgLateAuditLinks } from '../data/security-audit/late-links.js';
+import { auditAccountBindings } from './security-audit-late-links.js';
 
 export function createBusinessAdmin(
     postgres: string | PoolConfig, management: string, peer: AdminPeer | undefined,
     registrationAppId: string | undefined, caseArchiveToken?:string, promptDelivery?:{credential:DeliveryCredential;transport?:PromptDeliveryTransport},
+    frozenModeration?:Parameters<typeof frozenModerationRuntime>[3],
 ) {
-    const db = new Database(postgres, 'public');
+    const node = moderationNode();
+    const db = new Database(postgres,'public',node);
+    const monitor = new ModerationMonitor(db,node);
     const auditDb=localAuditDatabase(process.env.SECURITY_AUDIT_LOCAL_DATABASE_URL);
-    const moderation=new ModerationService(JSON.parse(process.env.GUARDRAIL_POLICIES_JSON??'[]') as ModerationPolicy[],new GatewayTextDetector(process.env.GUARDRAIL_GATEWAY_URL,process.env.GUARDRAIL_GATEWAY_TOKEN),new PgModerationStore(db));
+    const guardrailStore=new PgGuardrailPolicies(db);
+    const guardrailPolicies=new GuardrailPolicies(guardrailStore);
+    const aliyunGuard = aliyunActiveGuardFromEnv(process.env, {quota: new PgModerationQuota(db), observeProvider: monitor.provider});
+    const textDetector = aliyunGuard
+        ? aliyunTextDetector(aliyunGuard, aliyunApprovedContextScopes())
+        : new GatewayTextDetector(process.env.GUARDRAIL_GATEWAY_URL, process.env.GUARDRAIL_GATEWAY_TOKEN);
+    const moderation=new ModerationService(JSON.parse(process.env.GUARDRAIL_POLICIES_JSON??'[]') as ModerationPolicy[],textDetector,new PgModerationStore(db),guardrailStore);
     const contentVerifications=new ContentVerifications(new PgVerificationStore(auditDb??db),(actor,body)=>forwardAdmin(peer,{actor,method:'POST',path:'/admin/v1/product/content-provenance/inspect',url:new URL('http://local/admin/v1/product/content-provenance/inspect'),body,requestId:undefined}) as Promise<Record<string,unknown>>);
     const taxonomyRepository = new PgTaxonomyRepository(db);
     const taxonomy = new TaxonomyService(taxonomyRepository);
@@ -80,25 +117,38 @@ export function createBusinessAdmin(
     const delivery=new PromptDeliveryService(promptRepository,modelRepository,promptDelivery?.transport??new HttpPromptDeliveryTransport(),promptDelivery?.credential);
     let available = false;
     let closed = false;
-    const cases=caseArchiveToken?new CaseService(new PgCaseStore(db),caseEnrichmentPeer(peer)):undefined;
+    const enrich=caseEnrichmentPeer(peer);
+    const frozen=caseArchiveToken?frozenModerationRuntime(db,enrich,event=>cases!.receive(event),frozenModeration,aliyunGuard,monitor.retry):undefined;
+    const cases:CaseService|undefined=caseArchiveToken?new CaseService(new PgCaseStore(db),enrich,frozen?.policy):undefined;
     const workflows=cases?new WorkflowService(new PgWorkflowStore(db),caseEnrichmentPeer(peer)):undefined;
     const summaryStore=new PgUserSummaryStore(db);
     const userSummaries=new UserSummaries(summaryStore);
+    const accountHistory=new AccountHistory(userSummaries,new PgAccountHistory(db));
     const ingestSettings=new IngestSettingsService(new PgIngestSettingsStore(db));
     const ingestMetrics=new IngestMetrics(new PgIngestMetricsStore(db));
     const riskReviews=new RiskReviews(new PgRiskReviewStore(db));
-    const securityAudit=new SecurityAudit(new PgAuditStore(auditDb??db),new AliyunScanReader(),peer?async ids=>{
+    const moderationOpsStore=new PgModerationOperations(db);
+    const moderationOps=new ModerationOperations(moderationOpsStore);
+    const auditLinks:AuditLinkReader|undefined=peer?async ids=>{
         const path='/admin/v1/product/security-audit-links';
         const result=await forwardAdmin(peer,{actor:{id:'system:security-audit',role:'superadmin',tenant_id:null},method:'POST',path,url:new URL(path,peer.origin),body:{bailian_request_ids:ids},requestId:undefined}) as {items:import('../business/ports/security-audit.js').AuditLink[]};
         if(!Array.isArray(result.items)||result.items.some(item=>!ids.includes(item.bailian_request_id)||!item.account_id||!item.tenant_id||!item.evidence)||new Set(result.items.map(item=>item.bailian_request_id)).size!==result.items.length)throw new BusinessError(502,'invalid_audit_links','审计关联响应无效，未推进同步水位。');
         return result.items;
-    }:undefined);
+    }:undefined;
+    const securityAudit=new SecurityAudit(new PgAuditStore(auditDb??db,db),new AliyunScanReader(),auditLinks);
+    const auditBindings=auditAccountBindings(process.env.SECURITY_AUDIT_BAILIAN_ACCOUNT_BINDINGS_JSON??'{}');
+    const lateAuditLinks=cases&&!auditDb&&auditLinks&&auditBindings.size
+        ? new LateAuditLinks(new PgLateAuditLinks(db),auditLinks,auditBindings) : undefined;
+    const auditMetrics=new AuditMetrics(new PgAuditMetrics(auditDb??db));
+    const auditMetricsReady=async()=>!auditDb || Boolean((await auditDb.query<{present:boolean}>(
+        "SELECT to_regclass('business_archive.moderation_metric_facts') IS NOT NULL present"
+    )).rows[0]?.present);
     const health=async()=>{
         available=!closed && await db.ping();
         if (available && process.env.BUSINESS_ADMIN_PREPROVISIONED_SCHEMA === '1') {
             try { await ensureTaxonomyReady(); } catch { available = false; }
         }
-        if (available && cases) {
+        if (available && (cases || aliyunGuard)) {
             try { await assertCaseSchema(db); }
             catch { available=false; }
         }
@@ -140,13 +190,40 @@ export function createBusinessAdmin(
         const id=named==='create'?(result as {id?:unknown}|undefined)?.id:named&&!['export','batch-suspend'].includes(named)?decodeURIComponent(named):undefined;
         if(typeof id==='string') await refreshAccount(id);
     };
-    const route=(input:Parameters<Parameters<typeof createAdminIngress>[2]>[0])=>{
+    const route=async(input:Parameters<Parameters<typeof createAdminIngress>[2]>[0])=>{
+            if(input.body&&typeof input.body==='object'&&Object.hasOwn(input.body,'risk_source')) return riskSuspension(input,riskReviews,securityAudit,peer,caseArchiveToken,!!auditDb);
+            if(input.method==='GET' && /^\/admin\/v1\/product\/prices\/?$/.test(input.path))
+                return modelGuardrailAdminView(input.actor,()=>forwardAdmin(peer,input),moderation);
             if(/^\/admin\/v1\/product\/content-provenance\/(?:inspect|verifications)(?:\/|$)/.test(input.path)){
                 const result=contentVerificationsAdmin(contentVerifications,input);
                 return auditDb?Promise.resolve(result).then(withLocalAuditSource):result;
             }
             if(contentProvenancePath.test(input.path)) return forwardAdmin(peer,input);
             if(riskReviewPath.test(input.path)) return riskReviewAdmin(riskReviews,input);
+            if(moderationMonitorPath.test(input.path)) return moderationMonitorAdmin(input,providerDays=>{
+                if(!cases) throw new BusinessError(503,'case_archive_required','审核运行监控需要案卷归档。');
+                return monitor.store.read(providerDays);
+            });
+            if(moderationOperationsPath.test(input.path)) {
+                if(!cases) throw new BusinessError(503,'case_archive_required','安全审核运营需要案卷归档。');
+                if(auditDb && input.method!=='GET') throw new BusinessError(409,'local_audit_read_only','当前来源只允许查询。');
+                return moderationOperationsAdmin(moderationOps,input);
+            }
+            if(/^\/admin\/v1\/product\/security-audit\/guardrail-policies(?:\/|$)/.test(input.path))
+                return guardrailPolicyAdmin(guardrailPolicies,input);
+            if(auditMetricsPath.test(input.path)) {
+                if(auditDb && !(await auditMetricsReady()))
+                    throw new BusinessError(503,'audit_metrics_unavailable','当前安全审计来源的统计尚未初始化。');
+                const exporting=/\/records\/export\/?$/.test(input.path) && input.method==='GET';
+                if(!exporting) return auditMetricsAdmin(auditMetrics,input);
+                return legacyAsync(async ()=>{
+                    securityAudit.requireExport(input.actor);
+                    const value=await auditMetricsAdmin(auditMetrics,input);
+                    const count=value && 'record_count' in value ? Number(value.record_count) : 0;
+                    await securityAudit.recordExport(input.actor,input.url.searchParams.get('tenant_id')??input.actor.tenant_id??null,'moderation_metrics',count);
+                    return value;
+                });
+            }
             if(securityAuditPath.test(input.path)){
                 if(auditDb&&input.method!=='GET')throw new BusinessError(409,'local_audit_read_only','当前为脱敏演练数据集，接入设置与供应商同步请切回真实来源后操作。');
                 const result=securityAuditAdmin(securityAudit,input);
@@ -154,6 +231,10 @@ export function createBusinessAdmin(
             }
             if(taxonomyPath.test(input.path)) return ensureTaxonomyReady().then(() => taxonomyAdmin(taxonomy,input));
             if(promptPath.test(input.path)) return ensurePromptsReady().then(()=>promptsAdmin(prompts,input,delivery,callers));
+            if(accountHistoryPath.test(input.path)) {
+                if(!cases) throw new BusinessError(503,'case_archive_required','用户历史需要先启用案卷归档。');
+                return accountHistoryAdmin(accountHistory,input);
+            }
             if(userSummaryPath.test(input.path)) return userSummaryAdmin(userSummaries,input);
             if(dataAccessSettingsPath.test(input.path)) return dataAccessSettingsAdmin(ingestSettings,input);
             if(dataAccessStatusPath.test(input.path)) return dataAccessStatusAdmin(ingestMetrics,input);
@@ -208,6 +289,48 @@ export function createBusinessAdmin(
         auditSyncing=ensureReady().then(()=>securityAudit.sync()).catch(error=>console.error('Security audit sync failed',error instanceof Error?error.name:'unknown error')).finally(()=>{auditSyncing=undefined;});
     },1000);
     auditTimer.unref();
+    let linkingAudit:Promise<void>|undefined;
+    const lateAuditTimer=lateAuditLinks?setInterval(()=>{
+        if(closed||linkingAudit)return;
+        linkingAudit=ensureReady().then(()=>lateAuditLinks.tick())
+            .catch(error=>console.error('Late audit association failed',error instanceof Error?error.name:'unknown error'))
+            .finally(()=>{linkingAudit=undefined;});
+    },10000):undefined;
+    lateAuditTimer?.unref();
+    const outageWindow=Number(process.env.GUARDRAIL_ALERT_WINDOW_MINUTES??5);
+    const outageMinimum=Number(process.env.GUARDRAIL_ALERT_MIN_FAILURES??3);
+    const outageSpan=Number(process.env.GUARDRAIL_ALERT_MIN_SPAN_SECONDS??60);
+    if (!Number.isInteger(outageWindow)||outageWindow<1||outageWindow>60||
+        !Number.isInteger(outageMinimum)||outageMinimum<2||outageMinimum>100||
+        !Number.isInteger(outageSpan)||outageSpan<1||outageSpan>=outageWindow*60)
+        throw Error('Invalid guardrail alert thresholds');
+    let alertsScanning:Promise<void>|undefined;
+    const alertsTimer=cases&&!auditDb?setInterval(()=>{
+        if(closed||alertsScanning) return;
+        alertsScanning=ensureReady().then(()=>moderationOpsStore.scanOutages(outageWindow,outageMinimum,outageSpan))
+            .catch(error=>console.error('Moderation alert scan failed',error instanceof Error?error.name:'unknown error'))
+            .finally(()=>{alertsScanning=undefined;});
+    },10000):undefined;
+    alertsTimer?.unref();
+    let monitoring:Promise<void>|undefined;
+    const monitorTimer=(cases||aliyunGuard)?setInterval(()=>{
+        if(closed||monitoring) return;
+        monitoring=ensureReady().then(()=>monitor.flush())
+            .catch(error=>console.error('Moderation monitor publish failed',error instanceof Error?error.name:'unknown error'))
+            .finally(()=>{monitoring=undefined;});
+    },5000):undefined;
+    monitorTimer?.unref();
+    let frozenRunning:Promise<void>|undefined;
+    const frozenTimer=frozen?setInterval(()=>{
+        if(closed||frozenRunning) return;
+        frozenRunning=ensureReady().then(()=>frozen.worker.drain(()=>!closed)).catch(error=>{
+            const failures=error instanceof AggregateError ? error.errors : [error];
+            for(const _ of failures) monitor.workerFailure();
+            console.error('Frozen moderation failed',error instanceof Error?error.name:'unknown error');
+        })
+            .finally(()=>{frozenRunning=undefined;});
+    },1000):undefined;
+    frozenTimer?.unref();
     return {
         db, ready,
         upgradeSupport:support.upgrade,closeSupportSockets:support.close,
@@ -215,15 +338,19 @@ export function createBusinessAdmin(
         caseListener(token:string) {
             if(!cases || token!==caseArchiveToken) throw Error('Business case archive is not configured');
             return caseListener(token,async event=>{await ensureReady();await cases.receive(event);},
-                app=>{registerModeration(app,moderation,ensureReady);registerTaxonomy(app,taxonomy,async()=>{await ensureReady();await ensureTaxonomyReady();});registerUserSummaryIngest(app,userSummaries,ensureReady);registerIngestSettings(app,ingestSettings,ensureReady);
+                app=>{registerModeration(app,moderation,ensureReady,monitor.request);registerTaxonomy(app,taxonomy,async()=>{await ensureReady();await ensureTaxonomyReady();});registerUserSummaryIngest(app,userSummaries,ensureReady);registerIngestSettings(app,ingestSettings,ensureReady);
                     registerIngestMetrics(app,ingestMetrics,ensureReady);
-                    if(workflows)registerCaseResults(app,workflows,ensureReady);});
+                    if(workflows) {
+                        registerCaseResults(app,workflows,ensureReady);
+                        registerGenerationNotifications(app,pgGenerationNotifications(db),ensureReady);
+                    }});
         },
         async route(...args: Parameters<typeof ingress>) {
             await ensureReady();
             if(promptIntegrationPath.test(args[1].pathname)){await ensurePromptsReady();return promptIntegration(callers,args[0],args[1],args[3]);}
             return ingress(...args);
         },
-        close: async () => { support.close(); closed = true; available = false; clearInterval(syncTimer); clearInterval(expiryTimer); clearInterval(auditTimer); await auditSyncing; await syncing; await expiring; await auditDb?.close(); return db.close(); },
+        close: async () => { support.close(); closed = true; available = false; clearInterval(syncTimer); clearInterval(expiryTimer); clearInterval(auditTimer); clearInterval(lateAuditTimer); clearInterval(alertsTimer); await alertsScanning; clearInterval(frozenTimer); clearInterval(monitorTimer); await frozenRunning; await monitoring;
+            if(cases||aliyunGuard) await monitor.flush().catch(error=>console.error('Moderation monitor shutdown publish failed',error instanceof Error?error.name:'unknown error')); await auditSyncing; await linkingAudit; await syncing; await expiring; await auditDb?.close(); return db.close(); },
     };
 }

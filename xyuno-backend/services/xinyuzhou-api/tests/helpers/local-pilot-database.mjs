@@ -4,7 +4,8 @@ import { userInfo } from 'node:os';
 
 // Optional for local machines at their PostgreSQL shared-memory limit.
 export async function localPilotDatabase() {
-  const config = { host: '/tmp', port: 5432, user: userInfo().username, database: 'postgres' };
+  const host = process.env.XYUNO_CASE_TEST_LOOPBACK === '1' ? '127.0.0.1' : '/tmp';
+  const config = { host, port: 5432, user: userInfo().username, database: 'postgres' };
   const admin = new pg.Client(config);
   const database = 'xyuno_pilot_' + randomUUID().replaceAll('-', '');
   await admin.connect();

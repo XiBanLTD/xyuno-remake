@@ -15,6 +15,7 @@ export interface ManagementCredentials {
     matchesRootAuthorization(authorization: string): boolean;
     digest(token: string): string;
 }
+export type TenantOperator = { tenantId: string; accountId: string };
 export interface BootstrapConfiguration {
     settings: Record<string, unknown>;
     voices: string[];
@@ -23,6 +24,10 @@ export interface BootstrapConfiguration {
     configuredSnCount: number;
     /** Exact management account IDs allowed to grant sandbox credits within their tenant. */
     creditGrantOperatorIds?: readonly string[];
+    /** Active management principals explicitly assigned to restricted safety review in their own tenant. */
+    securityRiskReviewOperators?: readonly TenantOperator[];
+    securityAuditContentOperators?: readonly TenantOperator[];
+    securityAuditExportOperators?: readonly TenantOperator[];
 }
 export interface PublicResponseCleaner {
     clean(value: unknown): unknown;

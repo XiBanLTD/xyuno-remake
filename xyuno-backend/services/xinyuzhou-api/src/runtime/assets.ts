@@ -42,8 +42,8 @@ export class AssetsService {
     resolve(account: AssetAccount, id: string) { return legacyAsync(() => this.service.resolve(account, id)); }
     content(account: AssetAccount, id: string) { return legacyAsync(() => this.service.content(account, id)); }
     upload(account: AssetAccount, key: unknown, body: unknown) { return legacyAsync(() => this.service.upload(account, key, body)); }
-    stageGeneration(tenant:string,account:string,key:unknown,data:unknown) {
-        return legacyAsync(()=>this.service.upload({id:account},key,{data},tenant));
+    stageGeneration(tenant:string,account:string,key:unknown,data:unknown,audio=false) {
+        return legacyAsync(()=>this.service.upload({id:account},key,{data},tenant,audio));
     }
     readLegacy(account: AssetAccount, id: unknown) { return legacyAsync(() => this.service.readLegacy(account, id)); }
     remove(c: Connection, account: AssetAccount, id: string, body: unknown) { return legacyAsync(() => this.service.remove(this.scope(c), account, id, body)); }

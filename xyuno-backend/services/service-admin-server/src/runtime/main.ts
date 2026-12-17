@@ -13,6 +13,16 @@ if (!config || typeof config !== 'object' || !('postgres' in config) || !('rootT
     throw Error('Explicit isolated service configuration is incomplete');
 const host = process.env.SERVICE_ADMIN_HOST || '127.0.0.1';
 const options = config as ManagementServerOptions;
+for (const [environment,field] of [
+    ['SECURITY_AUDIT_CONTENT_OPERATORS_JSON','securityAuditContentOperators'],
+    ['SECURITY_AUDIT_EXPORT_OPERATORS_JSON','securityAuditExportOperators'],
+] as const) {
+    const raw=process.env[environment];
+    if (raw!==undefined) {
+        try { options.bootstrap[field]=JSON.parse(raw); }
+        catch { throw Error(environment+' must be a JSON operator list'); }
+    }
+}
 if (options.modelCatalog !== undefined && typeof options.modelCatalog !== 'boolean') throw Error('modelCatalog must be a boolean');
 if (process.env.SERVICE_ADMIN_READONLY_SLICE === '1' && (options.modelCatalog === true || process.env.SERVICE_ADMIN_MODEL_CATALOG_MODE === '1')) throw Error('Read-only mode cannot enable model catalog writes');
 if (process.env.SERVICE_ADMIN_MODEL_CATALOG_MODE === '1') options.modelCatalog = true;

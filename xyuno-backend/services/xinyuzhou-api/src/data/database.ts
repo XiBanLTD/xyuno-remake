@@ -37,10 +37,11 @@ export function databaseError(error: unknown, phase: string): unknown {
 export class Database {
     readonly schema: string;
     readonly pool: pg.Pool;
+    observeAcquisition?: (elapsedMs:number) => void;
     private readonly initialized: WeakSet<PoolClient>;
     private probe: Promise<boolean> | null = null;
     private readonly connectionConfig: PoolConfig;
-    constructor(config: string | PoolConfig, schema = 'webapp2') {
+    constructor(config: string | PoolConfig, schema = 'webapp2', private readonly applicationName?:string) {
         if (!/^[a-z][a-z0-9_]{0,62}$/.test(schema))
             throw new Error('Invalid business schema');
         this.schema = schema;
@@ -53,6 +54,7 @@ export class Database {
         this.pool.on('error', () => { });
     }
     async connect(): Promise<PoolClient> {
+        const acquisitionStarted = this.observeAcquisition ? performance.now() : 0;
         let client: PoolClient;
         try {
             client = await this.pool.connect();
@@ -60,11 +62,15 @@ export class Database {
         catch (error) {
             throw databaseError(error, 'connect');
         }
+        finally {
+            this.observeAcquisition?.(performance.now()-acquisitionStarted);
+        }
         try {
             if (!this.initialized.has(client)) {
                 // Each Database owns a pool for exactly one validated schema. Bind it
                 // before exposing a new connection, including after reconnection.
                 await client.query("SELECT set_config('search_path',$1,false)", [`"${this.schema}", public`]);
+                if (this.applicationName) await client.query("SELECT set_config('application_name',$1,false)",[this.applicationName]);
                 this.initialized.add(client);
             }
             return serialClient(client);

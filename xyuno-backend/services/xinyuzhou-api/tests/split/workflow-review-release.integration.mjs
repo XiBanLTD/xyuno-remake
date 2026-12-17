@@ -1,0 +1,76 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {endpointFixture} from '../helpers/endpoint-fixture.mjs';
+
+test('workflow review release preserves snapshots, live revisions, authority and concurrent decisions',async t=>{
+ assert.equal(process.env.XYUNO_ENDPOINT_DATA_SEED,undefined);
+ assert.equal(process.env.XYUNO_CASE_TEMPLATE,undefined);
+ assert.equal(process.env.XYUNO_ENDPOINT_SCHEMA_ARCHIVE,undefined);
+ assert.equal(process.env.XYUNO_SPLIT_ENDPOINTS,'1');
+ assert.equal(process.env.XYUNO_TEST_CASE_ARCHIVE,'1');
+ assert.equal(process.env.XYUNO_CASE_TEST_LOOPBACK,'1');
+ const f=await endpointFixture(t,'workflow-review-release',{separateAdminDatabase:true,upstreamHandler:(req,res)=>{
+  if(req.url==='/api/admin-users/tenant-a' && req.headers.authorization==='Bearer mk-root-fixture'){res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({id:'tenant-a',role:'admin',disabled:false}));return true;}
+  if(req.url!=='/api/bootstrap'||req.headers.authorization!=='Bearer mk-other-fixture')return false;
+  res.writeHead(200,{'Content-Type':'application/json'});res.end(JSON.stringify({principal:{id:'tenant-b',role:'admin'}}));return true;
+ }});
+ const databaseName=async db=>(await db.query('SELECT current_database() db')).rows[0].db;
+ assert.notEqual(await databaseName(f.db),await databaseName(f.adminServer.business.db));
+ const flow=await f.call('POST','/admin/v1/product/workflows',{tenant_id:'tenant-a',domain:'review',source:'publication',config:{name:'独立发布审核',reviewers:['tenant-a'],actions:['publish'],reasons:[],checks:[]}},{actor:'root'});
+ await f.call('POST','/admin/v1/product/workflows/'+flow.id+'/publish',{revision:flow.revision},{actor:'root'});
+ let work=await f.call('POST','/api/v1/works',{kind:'character',name:'审核版本1',content:{identity:'测试角色',opening:'你好'}});
+ const first=await f.call('POST','/api/v1/publications',{work_id:work.id,visibility:'public'});
+ const pub='/api/v1/publications/'+first.id;
+ const read=(expected=200)=>f.call('GET','/api/v1/catalog/works/'+first.id+'/view',undefined,{actor:'bob',status:expected,route:'/api/v1/catalog/works/:id/view'});
+ const edit=async name=>{work=await f.call('PATCH','/api/v1/works/'+work.id,{revision:work.revision,name},{route:'/api/v1/works/:id'});};
+ const refresh=async()=>{const current=await f.call('GET',pub,undefined,{route:'/api/v1/publications/:id'});
+  return f.call('PATCH',pub,{revision:current.revision,visibility:'public',refresh_content:true},{route:'/api/v1/publications/:id'});};
+ const review=id=>f.call('GET','/admin/v1/product/reviews/'+id,undefined,{actor:'dealer',route:'/admin/v1/product/reviews/:id'});
+ const order=async id=>{const rows=(await f.adminServer.business.db.query("SELECT id,revision,state FROM business_archive.work_orders WHERE domain='review' AND case_id=$1 ORDER BY created_at DESC",[id])).rows;assert.equal(rows.length,1);return rows[0];};
+ const decide=async(id,status,opts={})=>{
+  if(opts.status===404||opts.status===401)return f.call('POST','/admin/v1/product/reviews/'+id+'/decision',{status,age_rating:'general',reason:'验收'},{actor:'dealer',...opts});
+  const o=await order(id);return f.call('POST','/admin/v1/product/work-orders/'+o.id+'/decide',{revision:o.revision,conclusion:status,age_rating:'general',reason:'验收'},{actor:'dealer',...opts});
+ };
+ const counts=async id=>(await f.db.query("SELECT (SELECT count(*)::int FROM product_events WHERE resource_id=$1 AND kind='work_reviewed') events,(SELECT count(*)::int FROM product_operations WHERE resource_id=$1) audits",[id])).rows[0];
+ const internalPath='/internal/v1/publication-reviews/'+first.review_id+'/decision';
+ assert.equal((await fetch(f.base+internalPath)).status,404);
+ assert.equal((await fetch(f.reviewPeer.origin+internalPath,{method:'POST'})).status,401);
+ await decide(first.review_id,'approved',{actor:'mk-other-fixture',status:404,code:'not_found'});
+ await decide(first.review_id,'approved',{actor:null,status:401,code:'unauthorized'});
+ const firstOrder=await order(first.review_id);
+ for(const [actor,status,code] of [['mk-other-fixture',404,'not_found'],[null,401,'unauthorized']]) await f.call('POST','/admin/v1/product/work-orders/'+firstOrder.id+'/decide',{revision:firstOrder.revision,conclusion:'approved',age_rating:'general'},{actor,status,code});
+ const queue=await f.call('GET','/admin/v1/product/reviews?q='+encodeURIComponent('审核版本1'),undefined,{actor:'dealer',route:'/admin/v1/product/reviews'});
+ assert.ok(queue.items.some(item=>item.id===first.review_id));
+ await read(404);
+ await edit('审核版本2');
+ assert.equal((await review(first.review_id)).snapshot.name,'审核版本1');
+ await f.call('POST','/admin/v1/product/reviews/'+first.review_id+'/decision',{status:'approved',age_rating:'general'},{actor:'dealer',status:409,code:'workflow_decision_required'});
+ assert.equal((await decide(first.review_id,'approved')).state,'completed');
+ const live=(await read()).publication;
+ assert.equal(live.name,'审核版本1');
+ assert.deepEqual(await counts(first.review_id),{events:1,audits:1});
+ const second=await refresh();assert.deepEqual((await read()).publication,live);await edit('审核版本3');const third=await refresh();
+ assert.equal(second.id,first.id);assert.equal(third.id,first.id);
+ assert.equal((await review(second.review_id)).status,'cancelled');
+ await decide(second.review_id,'approved',{status:403,code:'permission_denied'});
+ assert.deepEqual((await read()).publication,live);
+ await decide(third.review_id,'rejected');
+ assert.equal((await review(third.review_id)).status,'rejected');
+ assert.deepEqual((await read()).publication,live);
+ const pending=await refresh(),rid=pending.review_id;
+ const o=await order(rid), body={revision:o.revision,conclusion:'approved',age_rating:'general',reason:'并发验收'};
+ const post=async()=>{const r=await fetch(f.adminBase+'/admin/v1/product/work-orders/'+o.id+'/decide',{method:'POST',headers:{Authorization:'Bearer '+f.token('dealer'),'Content-Type':'application/json','Idempotency-Key':randomUUID()},body:JSON.stringify(body)});return {status:r.status,body:await r.json()};};
+ const results=await Promise.all([post(),post()]);
+ assert.deepEqual(results.map(x=>x.status).sort(),[200,409]);
+ assert.equal(results.find(x=>x.status===200).body.data.state,'completed');
+ assert.equal(results.find(x=>x.status===409).body.code,'revision_conflict');
+ assert.deepEqual(await counts(rid),{events:1,audits:1});
+ assert.equal((await review(rid)).status,'approved');
+ const final=(await read()).publication;
+ assert.equal(final.name,'审核版本3');assert.equal(Number(final.revision),Number(live.revision)+1);
+ assert.equal((await f.adminServer.business.db.query("SELECT to_regclass('webapp2.product_reviews') AS relation")).rows[0].relation,null);
+ for(const origin of f.clientBases){const r=await fetch(origin+'/api/v1/catalog/works/'+first.id+'/view',{headers:{Authorization:'Bearer '+f.token('bob')}});assert.equal(r.status,200);assert.deepEqual((await r.json()).publication,final);}
+ await f.adminServer.shutdown();
+ assert.deepEqual((await read()).publication,final);
+});

@@ -42,8 +42,9 @@ export function route(direction, request) {
   const [path] = request.url.split('?')
   if (!/^\/internal\/v1\/[\w%./~-]+$/.test(path) || path.includes('//') ||
       /%(?:25|2f|5c|2e)|(?:^|\/)\.{1,2}(?:\/|$)/i.test(path)) return false
-  if (direction === directions[1]) return ['/internal/v1/case-events','/internal/v1/ingest/entities','/internal/v1/ingest/metrics','/internal/v1/ingest/checkpoints'].includes(path) && request.method === 'POST' ||
-    (path === '/internal/v1/ingest/settings' || /^\/internal\/v1\/case-results\/[\w.:-]+\/[\w.:%-]+$/.test(path)) && request.method === 'GET'
+  if (direction === directions[1]) return ['/internal/v1/case-events','/internal/v1/generation-reviews/case-results','/internal/v1/generation-reviews/result-notifications','/internal/v1/ingest/entities','/internal/v1/ingest/metrics','/internal/v1/ingest/checkpoints','/internal/v1/inference-moderation','/internal/v1/inference-moderation/unavailable','/internal/v1/inference-moderation/blocked'].includes(path) && request.method === 'POST' ||
+    (path === '/internal/v1/taxonomy' || path === '/internal/v1/taxonomy/snapshot' || path === '/internal/v1/ingest/settings' || /^\/internal\/v1\/case-results\/[\w.:-]+\/[\w.:%-]+$/.test(path) ||
+     /^\/internal\/v1\/guardrail-policies\/[\w.%~-]+$/.test(path)) && request.method === 'GET'
   if (path === '/internal/v1/case-display' || /^\/internal\/v1\/credit-grant-orders\/(execute|receipt)$/.test(path)) return request.method === 'POST'
   return /^\/internal\/v1\/(publication-reviews|business-admin)(\/|$)/.test(path) &&
     ['GET','HEAD','PATCH','PUT','POST','DELETE'].includes(request.method)

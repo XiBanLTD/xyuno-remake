@@ -97,6 +97,7 @@ export interface ApiDependencies {
         get(account: ApplicationAccount, id: string): Promise<unknown>;
     };
     announcements(account: ApplicationAccount, id: string | undefined, query: URLSearchParams): Promise<unknown>;
+    moderation?: { enabled: boolean; token(account: ApplicationAccount): Promise<unknown>; report(body: unknown): Promise<unknown> };
     taxonomy?(query: URLSearchParams): Promise<unknown>;
     generationInbox(accountId:string,query:ProductQuery):Promise<unknown>;
     exportAccount(id: string): Promise<unknown>;
@@ -113,11 +114,11 @@ export interface ApiDependencies {
 }
 // A local password identity owns its business workspace, but has no gateway resource grant.
 const localClientReads = new Set([
-    '/api/v1/taxonomy', '/api/v1/me/generated-results', '/api/v1/me', '/api/v1/capabilities', '/api/v1/works', '/api/v1/personas', '/api/v1/conversations',
+    '/api/v1/moderation/token', '/api/v1/taxonomy', '/api/v1/me/generated-results', '/api/v1/me', '/api/v1/capabilities', '/api/v1/works', '/api/v1/personas', '/api/v1/conversations',
     '/api/v1/catalog/works', '/api/v1/catalog/works/status', '/api/v1/catalog/tags', '/api/v1/library/collections',
     '/api/v1/social/relations', '/api/v1/social/threads', '/api/v1/social/inbox',
 ]);
-const localClientWrites = new Set(['/api/v1/migration/workspace', '/api/v1/account/activity']);
+const localClientWrites = new Set(['/api/v1/moderation/report', '/api/v1/migration/workspace', '/api/v1/account/activity']);
 const localTicketRead = /^\/api\/v1\/support\/tickets(?:\/[^/]+)?$/;
 const localTicketWrite = /^\/api\/v1\/support\/tickets(?:\/[^/]+\/messages)?$/;
 const localPlatformCapabilities = { text: false, audio_input: false, audio_output: false, models: [] };
@@ -241,6 +242,7 @@ export function createApiRouter(dependencies: ApiDependencies, dispatchAdmin = c
         const account = await identity.authenticate(req);
         req.__dashboardAccount = account;
         const local = account.identityKind === 'local';
+        const inputModeration = Boolean(dependencies.moderation?.enabled && account.grants.includes('chat:text'));
         if (url.pathname.startsWith('/api/v1/platform/')) {
             const path = url.pathname.slice('/api/v1/platform/'.length);
             const allowed = (req.method! === 'GET' && ['capabilities', 'configurations', 'webapp/consent'].includes(path)) ||
@@ -251,7 +253,7 @@ export function createApiRouter(dependencies: ApiDependencies, dispatchAdmin = c
                 if (path === 'webapp/consent')
                     return application.localConsent(account, req.method!, body, email?.config.legalVersion || defaultWebappLegalVersion);
                 if (path === 'configurations') return { data: [], default: '' };
-                return localPlatformCapabilities;
+                return path === 'capabilities' ? { ...localPlatformCapabilities, input_moderation: inputModeration } : localPlatformCapabilities;
             }
             const response = await fetch(upstream + '/gateway/v1/' + path, {
                 method: req.method!, redirect: 'error', signal: AbortSignal.timeout(10000),
@@ -262,7 +264,8 @@ export function createApiRouter(dependencies: ApiDependencies, dispatchAdmin = c
                 await response.body?.cancel();
                 throw new BusinessError(response.status < 500 ? response.status : 503, 'platform_unavailable', '暂时无法读取账号配置，请稍后重试。');
             }
-            return response.json();
+            const result = await response.json();
+            return path === 'capabilities' ? { ...result, input_moderation: inputModeration } : result;
         }
         if (local) {
             const permitted = req.method === 'GET' ? localClientReads.has(url.pathname) || localTicketRead.test(url.pathname) || /^\/api\/v1\/announcements(?:\/[^/]+)?$/.test(url.pathname)
@@ -273,6 +276,12 @@ export function createApiRouter(dependencies: ApiDependencies, dispatchAdmin = c
         // ProductService enforces account status inside the mutation for new writes.
         if (!product.enforcesRequestAccess(req.method!, url.pathname))
             await product.enforce(account, { kind: url.pathname.startsWith('/api/v1/support/') ? 'support' : 'read' });
+        if ((url.pathname === '/api/v1/moderation/token' && req.method === 'GET') ||
+            (url.pathname === '/api/v1/moderation/report' && req.method === 'POST')) {
+            const moderation = dependencies.moderation;
+            requireValue(moderation?.enabled && account.grants.includes('chat:text'), req.method === 'GET' ? 'moderation_unavailable' : 'permission_denied', '当前账号未启用输入检测。', 403);
+            return req.method === 'GET' ? moderation.token(account) : moderation.report(body);
+        }
         if (url.pathname === '/api/v1/taxonomy') {
             requireValue(req.method === 'GET', 'method_not_allowed', '不支持此请求方法。', 405);
             taxonomyQuery(url.searchParams, true);
@@ -298,10 +307,12 @@ export function createApiRouter(dependencies: ApiDependencies, dispatchAdmin = c
             return resources.me(account, url.searchParams.get('view') === 'directory');
         if (path === '/models' && method === 'GET')
             return application.models(account, url.searchParams.get('configuration_id') || '');
-        if (path === '/capabilities' && method === 'GET')
-            return local
+        if (path === '/capabilities' && method === 'GET') {
+            const capabilities = local
                 ? { ...localPlatformCapabilities, business: { accounts: true, server_generation: false } }
-                : application.capabilities(account, url.searchParams.get('configuration_id') || '');
+                : await application.capabilities(account, url.searchParams.get('configuration_id') || '');
+            return { ...capabilities, input_moderation: inputModeration };
+        }
         const presentationPreview = method === 'POST' && parts[0] === 'works' &&
             ((parts.length === 2 && parts[1] === 'preview') ||
                 (parts.length === 3 && parts[2] === 'preview'));

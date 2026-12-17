@@ -73,6 +73,8 @@ for t in inventory['tables']:
   lines.append('  '+expr+',')
  for idx in t['indexes']:
   if idx['name'] in constraint_indexes:continue
+  # PostgreSQL INCLUDE is owned by versioned SQL and tracked in migration-indexes.ts.
+  if idx['name']=='product_likes_target_cover' and t['name']=='product_likes' and ' INCLUDE ' in idx['definition']:continue
   m=re.search(r'USING (\w+) \((.*)\)(?: WHERE (.*))?$',idx['definition'])
   if not m:raise Exception('index '+idx['definition'])
   # Separate WHERE before parsing expressions so greedy parentheses do not absorb the predicate.

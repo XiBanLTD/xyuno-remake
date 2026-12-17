@@ -25,9 +25,12 @@ export class GatewayTextDetector implements TextDetector {
       return false;
     }
   }
-  async check(input: ModerationInput): Promise<ModerationResult> {
+  async check(input: ModerationInput, signal?: AbortSignal): Promise<ModerationResult> {
     if (!this.configured()) throw Error("moderation_not_configured");
-    const response = await this.fetcher(this.endpoint!, {
+    const timeout = AbortSignal.timeout(10000);
+    let response: Response;
+    try {
+      response = await this.fetcher(this.endpoint!, {
       method: "POST",
       redirect: "error",
       headers: {
@@ -42,9 +45,20 @@ export class GatewayTextDetector implements TextDetector {
         data_id: input.operation_id,
         text: input.text,
       }),
-      signal: AbortSignal.timeout(10000),
-    });
-    if (!response.ok) throw Error("moderation_upstream_failed");
+        signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      });
+    } catch (error) {
+      if (timeout.aborted || signal?.aborted)
+        return {suggestion: "unconfirmed", request_id: null, labels: [], risk_level: null,
+          provider: "moderation_gateway", failure_reason: "moderation_timeout"};
+      throw error;
+    }
+    if (!response.ok) {
+      await response.body?.cancel();
+      return {suggestion: "unconfirmed", request_id: null, labels: [], risk_level: null, provider: "moderation_gateway",
+        failure_reason: response.status === 429 ? "moderation_rate_limited"
+          : response.status === 401 || response.status === 403 ? "moderation_permission_denied" : "moderation_upstream_failed"};
+    }
     const body = (await response.json()) as {
       Code?: number;
       RequestId?: string;
@@ -64,20 +78,17 @@ export class GatewayTextDetector implements TextDetector {
           body.Data.Labels.some((x) => typeof x !== "string")))
     )
       throw Error("moderation_invalid_response");
+    if (body.Code !== 200) throw Error("moderation_invalid_response");
     const suggestion = body.Data.Suggestion.toLowerCase();
-    if (
-      body.Code !== 200 ||
-      !body.RequestId ||
-      !["pass", "block", "watch", "mask"].includes(suggestion ?? "")
-    )
-      throw Error("moderation_invalid_response");
+    const knownSuggestion = ["pass", "block", "watch", "mask"].includes(suggestion);
     return {
-      suggestion: suggestion as ModerationResult["suggestion"],
+      suggestion: knownSuggestion ? suggestion as ModerationResult["suggestion"] : "unconfirmed",
+      provider: "moderation_gateway",
+      original_suggestion: body.Data.Suggestion,
+      ...(!knownSuggestion && { failure_reason: "moderation_invalid_response" }),
       request_id: body.RequestId,
-      labels: Array.isArray(body.Data?.Labels)
-        ? body.Data.Labels.filter((x) => typeof x === "string")
-        : [],
-      risk_level: body.Data?.RiskLevel ?? null,
+      labels: body.Data.Labels ?? [],
+      risk_level: body.Data.RiskLevel ?? null,
     };
   }
 }

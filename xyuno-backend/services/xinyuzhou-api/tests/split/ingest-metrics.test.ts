@@ -1,3 +1,5 @@
+import {readFileSync,readdirSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {localCaseDatabase} from '../helpers/case-split-postgres.js';
@@ -120,12 +122,16 @@ test('the internal listener takes the node from the verified header, never from 
 
 test('checkpoint upgrade retains NULL history as local and managed nodes own separate watermarks',async t=>{
     const {db,service}=await setup(t);
-    // Recreate the previous release shape and journal, then run the actual incremental migration.
-    await db.query(`ALTER TABLE business_archive.ingest_checkpoints DROP CONSTRAINT ingest_checkpoints_pkey;
-        ALTER TABLE business_archive.ingest_checkpoints ALTER COLUMN client_node DROP NOT NULL;
-        ALTER TABLE business_archive.ingest_checkpoints ADD PRIMARY KEY(stream);
-        DELETE FROM business_archive.migrations WHERE version=16;
-        INSERT INTO business_archive.ingest_checkpoints(stream,acked_through_seq,pending,blocked,client_node)
+    // Build a contiguous v15 baseline: deleting only v16 from the latest journal
+    // leaves later versions present and correctly fails the production checksum guard.
+    await db.query('DROP SCHEMA business_archive CASCADE; CREATE SCHEMA business_archive; CREATE TABLE business_archive.migrations(version integer PRIMARY KEY,checksum text NOT NULL,applied_at timestamptz NOT NULL DEFAULT now())');
+    const migrationDir=new URL('../../backend/migrations/business/',import.meta.url);
+    for(const name of readdirSync(migrationDir).filter(name=>/^\d{4}-.*\.sql$/.test(name)&&Number(name.slice(0,4))<=15).sort()){
+        const source=readFileSync(new URL(name,migrationDir),'utf8');
+        await db.query(source);
+        await db.query('INSERT INTO business_archive.migrations(version,checksum) VALUES($1,$2)',[Number(name.slice(0,4)),createHash('sha256').update(source).digest('hex')]);
+    }
+    await db.query(`INSERT INTO business_archive.ingest_checkpoints(stream,acked_through_seq,pending,blocked,client_node)
         VALUES('account.summary',100,2,1,NULL),('account.stats',200,0,0,'local')`);
     await migrateCaseSchema(db);
     const cp={stream:'account.summary',acked_through_seq:'3',pending:0,blocked:0};

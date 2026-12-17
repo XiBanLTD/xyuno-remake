@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { serviceApis, serviceApiRules, validateServiceApiIds, serviceApiDirections } from 'xinyuzhou-api/shared/service-apis';
-import { accessLogPaths } from 'xinyuzhou-api/api/middleware/access-log-paths';
+import { accessLogPaths } from '../../xinyuzhou-api/src/api/middleware/access-log-paths.js';
 import { authorizedByRules, compileRules } from 'xinyuzhou-api/api/direct-authorization';
 // @ts-expect-error The node is plain JavaScript without declarations.
 import { compileAuthorization, authorizedApi } from '../../communication-node/config.mjs';
@@ -48,6 +48,53 @@ test('announcement authorization registers each real operation separately and ke
   assert.equal(authorizedByRules(undefined, 'GET', base), true, 'unconfigured direct directions keep their established defaults');
 });
 
+test('generation result batch has a separate Client-to-Business choice and the moderation monitor stays local', () => {
+  const batch = '/internal/v1/generation-reviews/case-results';
+  const direction = 'client-to-business';
+  assert.equal(route(direction, {method:'POST',url:batch}), true);
+  assert.equal(route(direction, {method:'GET',url:batch}), false);
+  assert.equal(route('business-to-client', {method:'POST',url:batch}), false);
+  const enabled = compileAuthorization({rules:serviceApiRules(direction, ['c2b.case.generation-results'])});
+  const legacy = compileAuthorization({rules:serviceApiRules(direction, ['c2b.case.results'])});
+  assert.equal(authorizedApi(enabled, 'POST', batch), true);
+  assert.equal(authorizedApi(legacy, 'POST', batch), false);
+  const monitor = '/admin/v1/product/security-audit/monitor';
+  assert.ok(accessLogPaths.includes(monitor));
+  assert.equal(serviceApis.some(api=>api.path.endsWith('/product/security-audit/monitor')), false);
+  assert.equal(route('business-to-client', {method:'GET',url:monitor}), false);
+});
+
+test('taxonomy GET choices belong to Client-to-Business and catalog management stays in Business', () => {
+  const direction = 'client-to-business';
+  const options = '/internal/v1/taxonomy';
+  const snapshot = options+'/snapshot';
+  const listOnly = compileAuthorization({rules:serviceApiRules(direction, ['c2b.taxonomy.read'])});
+  const snapshotOnly = compileAuthorization({rules:serviceApiRules(direction, ['c2b.taxonomy.snapshot'])});
+  for(const methodPath of [options,snapshot]) {
+    assert.equal(route(direction, {method:'GET',url:methodPath}), true);
+    assert.equal(route(direction, {method:'POST',url:methodPath}), false);
+    assert.equal(route('business-to-client', {method:'GET',url:methodPath}), false);
+  }
+  assert.equal(authorizedApi(listOnly,'GET',options),true);
+  assert.equal(authorizedApi(listOnly,'GET',snapshot),false);
+  assert.equal(authorizedApi(snapshotOnly,'GET',snapshot),true);
+  assert.equal(authorizedApi(snapshotOnly,'GET',options),false);
+  for(const path of ['/admin/v1/product/taxonomy','/admin/v1/product/taxonomy/:id'])
+    assert.equal(serviceApis.some(api=>api.path===path.replace('/admin/v1','/internal/v1/business-admin')),false);
+});
+
+test('block receipts are separately authorized only from Client to Business', () => {
+  const blocked = '/internal/v1/inference-moderation/blocked';
+  const direction = 'client-to-business';
+  const authorized = compileAuthorization({rules:serviceApiRules(direction, ['c2b.guardrails.blocked'])});
+  const unavailableOnly = compileAuthorization({rules:serviceApiRules(direction, ['c2b.guardrails.unavailable'])});
+  assert.equal(route(direction, {method:'POST',url:blocked}), true);
+  assert.equal(route(direction, {method:'GET',url:blocked}), false);
+  assert.equal(route('business-to-client', {method:'POST',url:blocked}), false);
+  assert.equal(authorizedApi(authorized, 'POST', blocked), true);
+  assert.equal(authorizedApi(unavailableOnly, 'POST', blocked), false);
+});
+
 test('every catalogued API passes the node path allowlist and is authorized by its own choice only', () => {
   const sample = (path: string) => path.replace(/:[a-z_]+/g, 'sample');
   for (const api of serviceApis) {
@@ -83,6 +130,13 @@ test('a list of ids is validated: unknown ids, duplicates and the other directio
 // Business-owned or Service Admin-owned routes that never cross the communication nodes.
 const notForwarded = [
   '/admin/v1/product/user-summaries', '/admin/v1/product/data-access/settings', '/admin/v1/product/data-access/status',
+  '/admin/v1/product/security-audit/monitor',
+  '/admin/v1/product/security-audit/dashboard/metrics',
+  '/admin/v1/product/security-audit/dashboard/metrics/records',
+  '/admin/v1/product/security-audit/dashboard/metrics/records/export',
+  '/admin/v1/product/security-audit/guardrail-policies',
+  '/admin/v1/product/security-audit/guardrail-policies/rollback',
+  '/admin/v1/product/taxonomy', '/admin/v1/product/taxonomy/:id',
 ];
 test('every product admin route that Business forwards to the Client is in the catalog', () => {
   const catalogued = new Set(serviceApis.filter(api => api.direction === 'business-to-client')

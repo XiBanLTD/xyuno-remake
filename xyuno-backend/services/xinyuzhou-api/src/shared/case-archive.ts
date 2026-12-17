@@ -2,6 +2,16 @@ import {createHash} from 'node:crypto';
 export const caseDomains = ['review', 'creator', 'report', 'participation', 'withdrawal', 'support'] as const;
 export type CaseDomain = typeof caseDomains[number];
 
+function canonical(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map(canonical);
+    if (value && typeof value === 'object') return Object.fromEntries(Object.keys(value).sort()
+        .map(key=>[key,canonical((value as Record<string, unknown>)[key])]));
+    return value;
+}
+
+export const caseEvidenceDigest = (value: unknown) =>
+    createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
+
 export interface CaseArchiveEvent {
     event_id: string;
     operation?: string | null;
@@ -16,6 +26,8 @@ export interface CaseArchiveEvent {
     recorded_at: string;
     evidence: Record<string, unknown>;
     outcome: Record<string, unknown>;
+    /** Supplemental review evidence. Only state events advance the archive version. */
+    ai_evidence?: Record<string, unknown>;
 }
 
 /** Correlates a committed event to one exact command. The existing actor/key

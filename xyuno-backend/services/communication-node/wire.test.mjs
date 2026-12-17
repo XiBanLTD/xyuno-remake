@@ -47,6 +47,11 @@ test('both directions use real mTLS, candidate isolation, activation fencing, in
         {id:'ingest.metrics',methods:['POST'],path:'/internal/v1/ingest/metrics',allowed:true},
         {id:'ingest.settings',methods:['GET'],path:'/internal/v1/ingest/settings',allowed:true},
         {id:'case.results',methods:['GET'],path:'/internal/v1/case-results/:domain/:case_id',allowed:true},
+        {id:'case.generation-results',methods:['POST'],path:'/internal/v1/generation-reviews/case-results',allowed:true},
+        {id:'case.result-notifications',methods:['POST'],path:'/internal/v1/generation-reviews/result-notifications',allowed:true},
+        {id:'taxonomy.read',methods:['GET'],path:'/internal/v1/taxonomy',allowed:true},
+        {id:'taxonomy.snapshot',methods:['GET'],path:'/internal/v1/taxonomy/snapshot',allowed:true},
+        {id:'guardrails.blocked',methods:['POST'],path:'/internal/v1/inference-moderation/blocked',allowed:true},
         {id:'ingest.checkpoints',methods:['POST'],path:'/internal/v1/ingest/checkpoints',allowed:false},
       ]}}:{})}
   }
@@ -159,6 +164,21 @@ test('both directions use real mTLS, candidate isolation, activation fencing, in
     assert.equal(call.headers['x-xyuno-peer-node'],src)
     assert.equal(call.service,dst);assert.equal(call.body,'{"test":true}');assert.equal(call.url,apiPath)
     assert.equal(call.headers['x-review-actor'],'delegated');assert.equal(call.headers['idempotency-key'],'id-1');assert.equal(call.headers['x-forwarded-for'],undefined)
+    if(dst==='client') {
+      for(const path of ['/internal/v1/taxonomy','/internal/v1/taxonomy/snapshot'])
+        await assert.rejects(jsonRequest(http,{host:'127.0.0.1',port:ports[src][direction],path,method:'GET',headers:requestHeaders}),/404/)
+    }
+    if(dst==='business') {
+      for(const path of ['/internal/v1/taxonomy','/internal/v1/taxonomy/snapshot']) {
+        const request={host:'127.0.0.1',port:ports[src][direction],path:path+'?revision=1',method:'GET',headers:requestHeaders}
+        assert.deepEqual(await jsonRequest(http,request),{received:true})
+        assert.equal(businessCalls.at(-1).url,path+'?revision=1')
+        assert.equal(businessCalls.at(-1).headers['x-xyuno-peer-node'],'client')
+        await assert.rejects(jsonRequest(http,{...request,method:'POST'}),/404/)
+      }
+      for(const path of ['/internal/v1/taxonomy/extra','/internal/v1/taxonomy/snapshot/extra','/internal/v1/taxonomy-other'])
+        await assert.rejects(jsonRequest(http,{host:'127.0.0.1',port:ports[src][direction],path,method:'GET',headers:requestHeaders}),/404/)
+    }
     // Account summaries use the same client-to-business direction; other internal paths stay closed.
     if(dst==='business') {
       const entities=await jsonRequest(http,{host:'127.0.0.1',port:ports[src][direction],path:'/internal/v1/ingest/entities',method:'POST',headers:requestHeaders},{items:[]})
@@ -168,6 +188,25 @@ test('both directions use real mTLS, candidate isolation, activation fencing, in
       const outcome=await jsonRequest(http,{host:'127.0.0.1',port:ports[src][direction],path:'/internal/v1/case-results/review/case-1?attempt_id=a1',method:'GET',headers:requestHeaders})
       assert.deepEqual(outcome,{received:true});assert.equal(businessCalls.at(-1).url,'/internal/v1/case-results/review/case-1?attempt_id=a1')
       await assert.rejects(jsonRequest(http,{host:'127.0.0.1',port:ports[src][direction],path:'/internal/v1/case-results/review/case-1',method:'POST',headers:requestHeaders},{}),/404/)
+      const caseBatch='/internal/v1/generation-reviews/case-results'
+      const batch={tenant_id:'tenant-a',ids:['gen_'+'a'.repeat(64)]}
+      assert.deepEqual(await jsonRequest(http,{host:'127.0.0.1',port:ports[src][direction],path:caseBatch,method:'POST',headers:requestHeaders},batch),{received:true})
+      assert.equal(businessCalls.at(-1).url,caseBatch)
+      assert.equal(businessCalls.at(-1).headers['x-xyuno-peer-node'],src)
+      assert.deepEqual(JSON.parse(businessCalls.at(-1).body),batch)
+      await assert.rejects(jsonRequest(http,{host:'127.0.0.1',port:ports[src][direction],path:caseBatch,method:'GET',headers:requestHeaders}),/404/)
+      const blocked='/internal/v1/inference-moderation/blocked'
+      const receipt={operation_id:'synthetic',failure_reason:'moderation_blocked'}
+      assert.deepEqual(await jsonRequest(http,{host:'127.0.0.1',port:ports[src][direction],path:blocked,method:'POST',headers:requestHeaders},receipt),{received:true})
+      assert.equal(businessCalls.at(-1).url,blocked)
+      assert.equal(businessCalls.at(-1).headers['x-xyuno-peer-node'],src)
+      assert.deepEqual(JSON.parse(businessCalls.at(-1).body),receipt)
+      await assert.rejects(jsonRequest(http,{host:'127.0.0.1',port:ports[src][direction],path:blocked,method:'GET',headers:requestHeaders}),/404/)
+      const notifications='/internal/v1/generation-reviews/result-notifications'
+      assert.deepEqual(await jsonRequest(http,{host:'127.0.0.1',port:ports[src][direction],path:notifications,method:'POST',headers:requestHeaders},
+        {tenant_id:'tenant-a',node_id:'node-a',request:{ids:['review-a'],acknowledge:[]}}),{received:true})
+      assert.equal(businessCalls.at(-1).url,notifications)
+      await assert.rejects(jsonRequest(http,{host:'127.0.0.1',port:ports[src][direction],path:notifications,method:'GET',headers:requestHeaders}),/404/)
       assert.deepEqual(await jsonRequest(http,{host:'127.0.0.1',port:ports[src][direction],path:'/internal/v1/ingest/settings',method:'GET',headers:requestHeaders}),{received:true})
       await assert.rejects(jsonRequest(http,{host:'127.0.0.1',port:ports[src][direction],path:'/internal/v1/ingest/settings',method:'POST',headers:requestHeaders},{}),/404/)
       const metrics='/internal/v1/ingest/metrics',checkpoints='/internal/v1/ingest/checkpoints'
@@ -265,8 +304,8 @@ test('both directions use real mTLS, candidate isolation, activation fencing, in
   const delayed=await afterCrash.execute(lost)
   assert.equal(delayed.outcome,'unknown')
   assert.ok(delayed.sequence < checked.sequence)
-  // Five forwarded calls plus the authorized case-results, settings and metrics calls; unknown and unauthorized paths never reach Business.
-  assert.equal(businessCalls.length,8)
+  // The generation batch, notification exchange and guardrail receipt reach the application with the established calls.
+  assert.equal(businessCalls.length,13)
   const drifted=structuredClone(configs.business)
   drifted.credentials_by_direction[directions[0]]['shared-catalog-v1']=file(directions[1])
   assert.throws(()=>new Controller(drifted,transports.business),/installed material differs from confirmed selection/,

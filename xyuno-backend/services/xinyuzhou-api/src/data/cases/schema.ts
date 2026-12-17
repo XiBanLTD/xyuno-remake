@@ -1,5 +1,6 @@
 import { bigint, jsonb, pgSchema, text, timestamp } from 'drizzle-orm/pg-core';
 import type { CaseDomain, JsonObject } from '../../business/ports/case-archive.js';
+import type { ModerationRoute } from '../../business/ports/moderation-routing.js';
 const archive = pgSchema('business_archive');
 export const caseFiles = archive.table('case_files', {
     domain: text().$type<CaseDomain>().notNull(), case_id: text().notNull(), attempt_id: text().notNull(),
@@ -12,6 +13,7 @@ export const caseFiles = archive.table('case_files', {
 export const received = archive.table('received_events', {
     event_id: text().primaryKey(), digest: text().notNull(), domain: text().notNull(),
     case_id: text().notNull(), attempt_id: text().notNull(), source_version: bigint({mode:'bigint'}).notNull(),
+    ai_evidence: jsonb().$type<{recorded_at:string; evidence:JsonObject; routing?:(ModerationRoute & {mode:"observe"|"enforce"})}>(),
 });
 export const decisions = archive.table('case_decisions', {
     id: bigint({mode:'bigint'}).generatedAlwaysAsIdentity().primaryKey(),

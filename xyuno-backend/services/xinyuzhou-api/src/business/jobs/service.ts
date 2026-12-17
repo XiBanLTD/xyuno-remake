@@ -1,3 +1,4 @@
+import { caseEvidenceDigest } from "../../shared/case-archive.js";
 import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { owned, id, publicTask, problem } from './support.js';
@@ -427,8 +428,14 @@ export class JobsService {
         if (discardRejectedSummary)
             requireValue(fingerprint(row.request) === fingerprint(request), 'summary_context_changed', '摘要策略或上下文已变化，请重试；原文及已有摘要均已保留。', 'conflict');
         if (row.result) {
-            if (this.inference.review) this.assertModelTarget(job, entry.account);
-            await this.inference.review?.(entry.account, row.request, {requestId:row.request_id,configuration:job.input.conversation.configuration_id,signal:entry.controller.signal},row.result);
+            if (this.inference.review) {
+                this.assertModelTarget(job, entry.account);
+                // Terminal optional/summary outcomes contain no model text to release.
+                const emptyFallback = row.result.text === '' && (row.result.skipped || row.result.summary_discarded === true) &&
+                    !row.result.transcript && !row.result.audio && !row.result.audio_url;
+                if (!emptyFallback)
+                    await this.inference.review(entry.account, row.request, {requestId:row.request_id,configuration:job.input.conversation.configuration_id,signal:entry.controller.signal,conversationId:job.conversation_id ?? undefined,roleCardVersion:job.input.conversation.work_snapshot ? caseEvidenceDigest(job.input.conversation.work_snapshot) : undefined},row.result);
+            }
             validateResult?.(row.result);
             return row.result;
         }
@@ -446,6 +453,8 @@ export class JobsService {
             result = await this.inference.generate(entry.account, row.request, {
                 requestId: row.request_id,
                 parentRequestId: job.request_id,
+                conversationId: job.conversation_id ?? undefined,
+                roleCardVersion: job.input.conversation.work_snapshot ? caseEvidenceDigest(job.input.conversation.work_snapshot) : undefined,
                 billingPurpose: /profile/i.test(name) ? 'profile' : /summary|compress/i.test(name) || ['summary', 'close'].includes(job.kind) ? 'summary' : 'user',
                 configuration: job.input.conversation.configuration_id,
                 signal: timeoutMs ? AbortSignal.any([entry.controller.signal, AbortSignal.timeout(timeoutMs)]) : entry.controller.signal,

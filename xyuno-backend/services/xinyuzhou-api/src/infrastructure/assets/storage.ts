@@ -1,4 +1,4 @@
-import { localAssetStorage } from '../../../backend/assets/local-storage.mjs';
+import { localAssetStorage } from './local-storage.js';
 import { existsSync, readFileSync } from 'node:fs';
 import OSS from 'ali-oss';
 import { MAX_ASSET_READ_BYTES } from '../../business/assets/normalization.js';
@@ -89,7 +89,7 @@ export function assetStorageFromConfig({ allowLegacyFiles = true } = {}) {
         timeout: 15000,
     });
     const check = (key: string) => {
-        if (!/^webapp2-assets\/asset_[a-f0-9-]{36}\.webp$/.test(key))
+        if (!/^webapp2-assets\/asset_[a-f0-9-]{36}\.(?:webp|wav)$/.test(key))
             throw new Error('Invalid asset object key');
     };
     return {
@@ -99,7 +99,7 @@ export function assetStorageFromConfig({ allowLegacyFiles = true } = {}) {
             await client.put(key, data, {
                 headers: {
                     'x-oss-object-acl': 'private',
-                    'Content-Type': 'image/webp',
+                    'Content-Type': key.endsWith('.wav')?'audio/wav':'image/webp',
                     'Cache-Control': 'private, max-age=300',
                 },
             });

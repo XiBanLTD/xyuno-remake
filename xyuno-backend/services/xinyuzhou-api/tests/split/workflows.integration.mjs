@@ -5,9 +5,9 @@ import { endpointFixture } from '../helpers/endpoint-fixture.mjs';
 
 test('published workflows enforce assignments, isolate tenants and apply decisions through Client',async t=>{
     assert.equal(process.env.XYUNO_SPLIT_ENDPOINTS,'1');
-    const tenant='tenant-a',token=randomUUID();
-    const f=await endpointFixture(t,'workflows',{caseArchive:true,separateAdminDatabase:true,
-        generationSubmissionTokens:{[tenant]:token},upstreamHandler(req,res){
+    const tenant='tenant-a',token=randomUUID(),nodeB=randomUUID(),otherTenant=randomUUID();
+    const f=await endpointFixture(t,'workflows',{caseArchive:true,separateAdminDatabase:true,secondAdminPeer:true,
+        generationSubmissionTokens:{[tenant]:{nodeA:token,nodeB},'tenant-b':otherTenant},upstreamHandler(req,res){
             let data;
             if(req.url==='/api/admin-users/tenant-a' && req.headers.authorization==='Bearer mk-root-fixture')
                 data={id:tenant,role:'admin',disabled:false};
@@ -47,11 +47,52 @@ test('published workflows enforce assignments, isolate tenants and apply decisio
             body:JSON.stringify({tenant_id:tenant,account_id:person.account_id,source_id,source_version:version,...material})});
         const payload=await resp.json();assert.equal(resp.status,200,JSON.stringify(payload));return payload.data;
     }
+    async function lookup(ids,credential=nodeB,status=200){
+        const resp=await fetch(f.secondClientOrigin+'/internal/v1/generation-reviews/lookup',{method:'POST',
+            headers:{Authorization:'Bearer '+credential,'Content-Type':'application/json'},body:JSON.stringify({ids})});
+        const payload=await resp.json();
+        assert.equal(resp.status,status,JSON.stringify(payload));
+        assert.equal(resp.headers.get('cache-control'),'no-store');
+        return payload.data;
+    }
+    async function notifications(ids,acknowledge=[],credential=nodeB,status=200,dropResponse=false){
+        const resp=await fetch(f.secondClientOrigin+'/internal/v1/generation-reviews/result-notifications',{method:'POST',
+            headers:{Authorization:'Bearer '+credential,'Content-Type':'application/json'},body:JSON.stringify({ids,acknowledge})});
+        if(dropResponse) {
+            assert.equal(resp.status,200);
+            await resp.body.cancel();
+            return;
+        }
+        const payload=await resp.json();
+        assert.equal(resp.status,status,JSON.stringify(payload));
+        if(status===200) assert.equal(resp.headers.get('cache-control'),'no-store');
+        return payload.data;
+    }
     const orderFor=async id=>(await call('GET','work-orders')).items.find(o=>o.case_id===id);
     const generationRow=await submit('generated-case',{input_text:'输入',generated_text:'仅本人收件'});
+    assert.deepEqual(await notifications([generationRow.id]),{items:[]});
+    const pending=(await lookup([generationRow.id])).items[0];
+    assert.deepEqual(pending,{id:generationRow.id,attempt_id:generationRow.attempt_id,snapshot_digest:generationRow.snapshot_digest,
+        source_id:'generated-case',source_version:1,status:'pending',decision:null,
+        execution:{status:'not_started',applied_at:null},validity:{status:'valid',invalidated_at:null}});
     const initial=await orderFor(generationRow.id);
     assert.ok(initial);assert.equal(initial.approved_at,null);assert.equal(initial.state,'available');assert.equal(initial.display_title,'输入');
-    assert.equal((await call('GET','work-orders/'+initial.id)).evidence.generated_text,'仅本人收件');
+    const generationOrder = await call('GET','work-orders/'+initial.id);
+    assert.equal(generationOrder.evidence.generated_text,'仅本人收件');
+    const now = new Date().toISOString();
+    const screening = await fetch(f.archiveOrigin+'/internal/v1/case-events',{method:'POST',
+        headers:{Authorization:'Bearer '+f.archivePeer.token,'Content-Type':'application/json'},
+        body:JSON.stringify({
+            event_id:'routing:'+randomUUID(),domain:'review',case_id:generationRow.id,attempt_id:generationRow.attempt_id,
+            version:'1',tenant_id:tenant,account_id:person.account_id,status:'pending',submitted_at:now,recorded_at:now,
+            evidence:{},outcome:{},ai_evidence:{moderation:{
+                schema_version:1,frozen_digest:generationOrder.frozen_digest,policy_version:'test-c14',
+                assessments:[{level:'R1',categories:['political']},{level:'R0',categories:[]}],
+            }},
+        }),
+    });
+    assert.equal(screening.status,200);
+    assert.equal((await call('GET','work-orders/'+initial.id)).ai_evidence[0].routing.action,'await_final_review');
     assert.equal((await f.call('GET','/api/v1/me/generated-results')).items.length,0);
     await call('GET','work-orders/'+initial.id,undefined,{actor:'other-operator',status:404});
     await call('POST','reviews/'+generationRow.id+'/decision',{status:'approved',action:'release'},{status:409,code:'workflow_decision_required'});
@@ -111,6 +152,8 @@ test('published workflows enforce assignments, isolate tenants and apply decisio
     try { uncertain=await call('POST','work-orders/'+owned.id+'/decide',send,{actor,key}); }
     finally { f.reviewPeer.origin=originalOrigin; }
     assert.equal(uncertain.state,'unknown');assert.equal(uncertain.conclusion,'approved');
+    const decided=(await lookup([generationRow.id])).items[0];
+    assert.deepEqual(decided,{...pending,decision:{status:'approved'},execution:{status:'unknown',applied_at:null}});
     assert.equal((await f.call('GET','/api/v1/me/generated-results')).items.length,0);
     assert.equal((await call('GET','work-orders/summary')).team.generation,0);
     assert.equal((await call('GET','work-orders/summary')).exception,1);
@@ -126,6 +169,37 @@ test('published workflows enforce assignments, isolate tenants and apply decisio
     assert.equal(checked.state,'unknown','A different manager may check receipts but cannot send the command.');
     const done=await call('POST','work-orders/'+owned.id+'/reconcile',{revision:uncertain.revision},{actor});
     assert.equal(done.state,'completed',done.error);assert.equal(done.action,'release');
+    const completed=(await lookup([generationRow.id])).items[0];
+    assert.ok(Date.parse(completed.execution.applied_at));
+    assert.deepEqual(completed,{...decided,status:'approved',execution:{status:'applied',applied_at:completed.execution.applied_at}});
+    const watched=[generationRow.id];
+    const firstPoll=await notifications(watched);
+    assert.ok(firstPoll.items.length>=2);
+    assert.equal(new Set(firstPoll.items.map(item=>item.event_id)).size,firstPoll.items.length);
+    assert.ok(firstPoll.items.every(item=>item.case_id===generationRow.id && item.attempt_id===generationRow.attempt_id));
+    // A lost response leaves the same IDs available. Lookup by the submitted ID works without that response.
+    await notifications(watched,[],nodeB,200,true);
+    assert.deepEqual(await notifications(watched),firstPoll);
+    assert.deepEqual((await lookup(watched)).items,[completed]);
+    const eventIds=firstPoll.items.map(item=>item.event_id);
+    assert.deepEqual(await notifications(watched,eventIds,otherTenant),{items:[]});
+    assert.deepEqual(await notifications(watched),firstPoll);
+    await notifications(watched,[...eventIds,eventIds[0]],nodeB,200,true);
+    assert.deepEqual(await notifications(watched,eventIds),{items:[]},'lost ACK response is safe to retry');
+    assert.deepEqual(await notifications(watched,[],token),firstPoll,'node B acknowledgment cannot affect A');
+    await notifications(watched,[],f.archivePeer.token,401);
+    const notificationDb=f.adminServer.business.db;
+    const durableReceipts=await notificationDb.query('SELECT event_id,node_id FROM business_archive.generation_result_receipts');
+    assert.equal(durableReceipts.rows.length,eventIds.length);
+    assert.ok(durableReceipts.rows.every(receipt=>receipt.node_id==='nodeB' && eventIds.includes(receipt.event_id)));
+    await assert.rejects(notificationDb.transaction(async tx=>{
+        await tx.query('ALTER TABLE business_archive.generation_result_outbox ADD CONSTRAINT test_reject_new_event CHECK (false) NOT VALID');
+        await tx.query("UPDATE business_archive.work_orders SET state='unknown',revision=revision+1 WHERE id=$1",[done.id]);
+    }),/test_reject_new_event/);
+    assert.equal((await call('GET','work-orders/'+owned.id)).state,'completed');
+    assert.deepEqual(await notifications(watched,[],token),firstPoll);
+    const generatedEffects=await f.db.query("SELECT count(*)::int AS count FROM product_operations WHERE resource_id=$1",[generationRow.id]);
+    assert.equal(generatedEffects.rows[0].count,1);
     assert.equal((await call('POST','work-orders/'+owned.id+'/decide',send,{actor,key})).state,'completed');
     assert.deepEqual((await f.call('GET','/api/v1/me/generated-results')).items.map(x=>x.generated_text),['仅本人收件']);
     for(const third of ['bob','carol']) assert.equal((await f.call('GET','/api/v1/me/generated-results',undefined,{actor:third})).items.length,0);
@@ -187,6 +261,9 @@ test('published workflows enforce assignments, isolate tenants and apply decisio
     assert.equal(w.state,'assigned');assert.equal(w.version,2);
     await call('POST','work-orders/'+w.id+'/decide',{revision:w.revision,conclusion:'approved'},{status:400,code:'missing_output'});
     assert.equal((await call('POST','work-orders/'+w.id+'/decide',{revision:w.revision,conclusion:'rejected',reason:'材料不足'})).state,'completed');
+    const rejected=(await lookup([second.id])).items[0];
+    assert.deepEqual(rejected.decision,{status:'rejected'});
+    assert.equal(rejected.execution.status,'applied');
     const disabled=await call('POST','workflows/'+generation.id+'/disable',{revision:draft.revision+1});
     // The wire format has millisecond precision. Exercise the exact exclusive end without sleeping.
     const versionTimes=(await f.adminServer.business.db.query(`SELECT started_at,ended_at,
@@ -202,7 +279,43 @@ test('published workflows enforce assignments, isolate tenants and apply decisio
     const waiting=await submit('waiting',{generated_text:'稍后处理'});assert.equal((await orderFor(waiting.id)).state,'unconfigured');
     await call('POST','workflows/'+generation.id+'/publish',{revision:disabled.revision});
     assert.equal((await orderFor(waiting.id)).state,'assigned');
-    const reportFlow=await create('report',['operator-root'],['none','hide','suspend']);
+    const nextWaiting=await submit('waiting',{generated_text:'新版本'},2);
+    const missing='gen_'+'0'.repeat(64);
+    const ids=[waiting.id,nextWaiting.id,generationRow.id,missing,waiting.id];
+    const batch=await lookup(ids);
+    assert.deepEqual(batch.items.map(row=>row.id),[waiting.id,nextWaiting.id,generationRow.id].sort());
+    assert.deepEqual(batch.errors,[{id:missing,code:'not_found'}]);
+    const cancelled=batch.items.find(row=>row.id===waiting.id);
+    assert.equal(cancelled.status,'cancelled');
+    assert.equal(cancelled.validity.status,'superseded');
+    assert.ok(Date.parse(cancelled.validity.invalidated_at));
+    assert.equal(cancelled.attempt_id,waiting.attempt_id);
+    assert.equal(cancelled.snapshot_digest,waiting.snapshot_digest);
+    assert.equal(batch.items.find(row=>row.id===nextWaiting.id).source_version,2);
+    assert.deepEqual(await lookup([generationRow.id,missing],otherTenant),{items:[],
+        errors:[generationRow.id,missing].sort().map(id=>({id,code:'not_found'}))});
+    const distinctMissing=Array.from({length:99},(_,i)=>'gen_'+i.toString(16).padStart(64,'0'));
+    const maxBatch=await lookup([generationRow.id,...distinctMissing]);
+    assert.deepEqual(maxBatch.items,[completed]);
+    assert.deepEqual(maxBatch.errors,distinctMissing.map(id=>({id,code:'not_found'})));
+    await lookup(Array(101).fill(generationRow.id),nodeB,400);
+    await lookup([generationRow.id,'invalid-id'],nodeB,400);
+    const scopedCase=new URL('/internal/v1/case-results/review/'+nextWaiting.id,f.archiveOrigin);
+    scopedCase.searchParams.set('attempt_id',nextWaiting.id);
+    scopedCase.searchParams.set('tenant_id','tenant-b');
+    const wrongTenant=await fetch(scopedCase,{headers:{Authorization:'Bearer '+f.archivePeer.token}});
+    assert.equal(wrongTenant.status,404);
+    assert.equal((await wrongTenant.json()).code,'case_not_found');
+    const archiveOrigin=f.archivePeer.origin;
+    f.archivePeer.origin='http://127.0.0.1:1';
+    try {
+        const partial=await lookup([generationRow.id,nextWaiting.id,missing]);
+        assert.deepEqual(partial.errors,[{id:missing,code:'not_found'},{id:nextWaiting.id,code:'lookup_unavailable'}]
+            .sort((a,b)=>a.id.localeCompare(b.id)));
+        assert.deepEqual(partial.items.find(row=>row.id===generationRow.id),completed);
+        assert.equal(partial.items.find(row=>row.id===nextWaiting.id).execution.status,'unconfirmed');
+    } finally { f.archivePeer.origin=archiveOrigin; }
+    const reportFlow=await create('report',['operator-root'],['none','hide','suspend','hide_suspend']);
     assert.equal(reportFlow.version,1);
     const creator=await f.call('POST','/api/v1/creator/applications',{statement:'申请开通创作者'});
     const pendingCreator=await orderFor(creator.id);
@@ -263,6 +376,57 @@ test('published workflows enforce assignments, isolate tenants and apply decisio
     assert.equal(result.result.action_results[0].target_id,pub.id);
     assert.equal((await call('GET','publications?status=withdrawn')).items.find(row=>row.id===pub.id).work_order_id,nextApproval.id);
     await f.call('GET','/api/v1/catalog/works/'+pub.id+'/view',undefined,{actor:'bob',status:404});
+    const reporter=await f.account('bob');
+    const accountState=async id=>(await f.db.query('SELECT product_status FROM accounts WHERE id=$1',[id])).rows[0].product_status;
+    assert.equal(await accountState(person.account_id),'active');
+    assert.equal(await accountState(reporter.account_id),'active');
+    for (const conclusion of ['upheld','dismissed']) {
+        const recorded=await f.call('POST','/api/v1/reports',{target_type:'account',target_id:person.account_id,reason:'仅记录'+conclusion},{actor:'bob'});
+        const ro=await orderFor(recorded.id);
+        const body={revision:ro.revision,conclusion,action:'none',reason:'人工记录'}, key=randomUUID();
+        const done=await call('POST','work-orders/'+ro.id+'/decide',body,{key});
+        assert.equal(done.state,'completed');
+        assert.equal((await call('POST','work-orders/'+ro.id+'/decide',body,{key})).id,done.id);
+        assert.equal(await accountState(person.account_id),'active');
+        assert.equal(await accountState(reporter.account_id),'active');
+    }
+    const accountReport=await f.call('POST','/api/v1/reports',{target_type:'account',target_id:person.account_id,reason:'账号举报'},{actor:'bob'});
+    const comboWork=await f.call('POST','/api/v1/works',{kind:'character',name:'组合处置',content:{identity:'角色',opening:'你好'}},{actor:'alice'});
+    const comboAuthor=await f.account('alice');
+    const comboPub=await f.call('POST','/api/v1/publications',{work_id:comboWork.id,visibility:'public'},{actor:'alice'});
+    const co=await orderFor(comboPub.review_id);
+    await call('POST','work-orders/'+co.id+'/decide',{revision:co.revision,conclusion:'approved'});
+    const staleReport=await f.call('POST','/api/v1/reports',{target_type:'publication',target_id:comboPub.id,reason:'旧版本'},{actor:'bob'});
+    const staleOrder=await orderFor(staleReport.id);
+    const before=await f.call('GET','/api/v1/publications/'+comboPub.id,undefined,{actor:'alice'});
+    await f.call('PATCH','/api/v1/publications/'+comboPub.id,{revision:before.revision,visibility:'public',refresh_content:true},{actor:'alice'});
+    const staleResult=await call('POST','work-orders/'+staleOrder.id+'/decide',{revision:staleOrder.revision,conclusion:'upheld',action:'hide_suspend',reason:'旧版本不得处罚'});
+    assert.notEqual(staleResult.state,'completed');
+    const staleAuthority=(await f.db.query('SELECT status FROM product_reports WHERE id=$1',[staleReport.id])).rows[0];
+    assert.equal(staleAuthority.status,'open');
+    assert.equal((await f.db.query('SELECT moderation_status FROM shared_works WHERE id=$1',[comboPub.id])).rows[0].moderation_status,'approved');
+    assert.equal(await accountState(comboAuthor.account_id),'active');
+    await f.call('GET','/api/v1/catalog/works/'+comboPub.id+'/view',undefined,{actor:'bob'});
+    const comboReport=await f.call('POST','/api/v1/reports',{target_type:'publication',target_id:comboPub.id,reason:'最新版本'},{actor:'bob'});
+    const cro=await orderFor(comboReport.id),comboBody={revision:cro.revision,conclusion:'upheld',action:'hide_suspend',reason:'明确组合'},comboKey=randomUUID();
+    await call('POST','work-orders/'+cro.id+'/decide',comboBody,{actor:'manager-readonly',status:403});
+    const combo=await call('POST','work-orders/'+cro.id+'/decide',comboBody,{key:comboKey});
+    assert.equal(combo.state,'completed',combo.error);
+    assert.deepEqual(combo.result.action_results.map(x=>x.action),['hide','suspend']);
+    assert.equal((await call('POST','work-orders/'+cro.id+'/decide',comboBody,{key:comboKey})).id,combo.id);
+    await f.call('GET','/api/v1/catalog/works/'+comboPub.id+'/view',undefined,{actor:'bob',status:404});
+    assert.equal((await f.db.query('SELECT moderation_status FROM shared_works WHERE id=$1',[comboPub.id])).rows[0].moderation_status,'taken_down');
+    assert.equal((await f.db.query('SELECT status FROM product_reports WHERE id=$1',[comboReport.id])).rows[0].status,'resolved');
+    assert.equal(await accountState(comboAuthor.account_id),'suspended');
+    assert.equal(await accountState(reporter.account_id),'active');
+    const ar=await orderFor(accountReport.id);
+    await call('POST','work-orders/'+ar.id+'/decide',{revision:ar.revision,conclusion:'upheld',action:'suspend',reason:'停用被举报账号'},{actor:'other-operator',status:404});
+    assert.equal(await accountState(person.account_id),'suspended');
+    const suspended=await call('POST','work-orders/'+ar.id+'/decide',{revision:ar.revision,conclusion:'upheld',action:'suspend',reason:'停用被举报账号'});
+    assert.equal(suspended.state,'completed',suspended.error);
+    assert.equal(await accountState(person.account_id),'suspended');
+    assert.equal(await accountState(reporter.account_id),'active','The reporter must never be suspended');
+    assert.equal(suspended.result.action_results[0].target_id,person.account_id);
     await call('POST','workflows',{...autoFlow,tenant_id:'tenant-b'});
     assert.equal((await call('GET','workflows?limit=1')).create_tenant_id,null);
     await call('POST','workflows',autoFlow,{status:400,code:'workflow_scope_required'});

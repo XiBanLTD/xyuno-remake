@@ -16,6 +16,7 @@ export const caseOutbox = pgTable('case_archive_outbox',{
     attempt_id:text().notNull(), operation:text(), status:text().notNull(), outcome:jsonb().$type<Record<string,unknown>>().notNull(),
     recorded_at:timestamp({withTimezone:true,mode:'string'}).notNull(),
     acknowledged_at:timestamp({withTimezone:true,mode:'string'}),retry_after:timestamp({withTimezone:true,mode:'string'}).notNull(),
+    lease_generation:int8().notNull().default('0'),
 });
 export const caseAssets = pgTable('case_archive_assets',{
     review_id:text().notNull(),asset_id:text().notNull(),

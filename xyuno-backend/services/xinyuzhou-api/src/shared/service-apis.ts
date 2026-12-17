@@ -110,6 +110,12 @@ const toClient: Group = [
     ]],
 ];
 const toBusiness: Group = [
+    ['实时护栏', [
+        ['guardrails.blocked', '补录内容实际阻断回执', ['POST'], '/internal/v1/inference-moderation/blocked'],
+        ['guardrails.unavailable', '补录防护服务未确认事件', ['POST'], '/internal/v1/inference-moderation/unavailable'],
+        ['guardrails.check', '检查生成输入与输出', ['POST'], '/internal/v1/inference-moderation'],
+        ['guardrails.policy', '核对已发布护栏策略', ['GET'], '/internal/v1/guardrail-policies/:ref'],
+    ]],
     ['作品词库', [
         ['taxonomy.snapshot', '读取作品词库身份与历史别名（内部）', ['GET'], '/internal/v1/taxonomy/snapshot'],
         ['taxonomy.read', '读取创作与发现作品词库', ['GET'], '/internal/v1/taxonomy'],
@@ -117,6 +123,8 @@ const toBusiness: Group = [
     ['案卷与审核', [
         ['case.events', '上报案卷事件', ['POST'], '/internal/v1/case-events'],
         ['case.results', '查询案卷审核结果', ['GET'], '/internal/v1/case-results/:domain/:case_id'],
+        ['case.generation-results', '批量查询生成案卷审核结果', ['POST'], '/internal/v1/generation-reviews/case-results'],
+        ['case.result-notifications', '拉取和确认生成审核结果通知', ['POST'], '/internal/v1/generation-reviews/result-notifications'],
     ]],
     ['用户数据', [
         ['ingest.entities', '上报用户摘要与统计', ['POST'], '/internal/v1/ingest/entities'],

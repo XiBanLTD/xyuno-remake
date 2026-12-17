@@ -11,7 +11,7 @@ test('generation identity persists across independent PostgreSQL pools', {skip:p
  const config={host:'127.0.0.1',user:process.env.PGUSER || userInfo().username,database:'postgres'};
  const admin=new pg.Client(config); await admin.connect();
  const name=`generation_identity_${process.pid}_${Date.now()}`;
- let a,b;
+ let a,b,c;
  try {
   await admin.query(`CREATE DATABASE "${name}"`);
   a=new Database({...config,database:name},'identity_test'); b=new Database({...config,database:name},'identity_test');
@@ -20,20 +20,22 @@ test('generation identity persists across independent PostgreSQL pools', {skip:p
    INSERT INTO accounts VALUES('a','t','active');
    CREATE TABLE case_archive_settings(singleton boolean PRIMARY KEY,enabled boolean);
    INSERT INTO case_archive_settings VALUES(true,true);
-   CREATE TABLE assets(id text PRIMARY KEY,account_id text,status text);
+   CREATE TABLE assets(id text PRIMARY KEY,account_id text,status text,object_key text);
    CREATE TABLE asset_references(asset_id text);
    CREATE TABLE case_archive_assets(review_id text,asset_id text);
    CREATE TABLE generation_reviews(id text PRIMARY KEY,account_id text REFERENCES accounts(id),source_id text,source_version bigint,
-    input_text text,input_images text[],generated_text text,generated_images text[],status text DEFAULT 'pending',decided_at timestamptz,
+    input_text text,input_images text[],generated_text text,generated_images text[],generated_audio text[] NOT NULL DEFAULT '{}',
+    status text DEFAULT 'pending',decided_at timestamptz,
     UNIQUE(account_id,source_id,source_version));`);
-  const services=[a,b].map(db=>new GenerationReviews(new PgGenerationStore(db)));
+  c=new Database({...config,database:name},'identity_test');
+  const services=[a,b,c].map(db=>new GenerationReviews(new PgGenerationStore(db)));
   const {default:express}=await import('express');
   const {generationIngress}=await import('../../src/api/cases/generation.js');
   const tokenA='a'.repeat(32),tokenB='b'.repeat(32),tokenC='c'.repeat(32);
   let credentials={t:{nodeA:tokenA,nodeB:tokenB},other:{nodeC:tokenC}};
   const app=express();
   generationIngress(async()=>credentials,[],(tenant,body)=>services[0].submit(tenant,body),async()=>null,
-   (tenant,ids)=>services[1].lookup(tenant,ids))(app);
+   (tenant,ids)=>services[2].lookup(tenant,ids))(app);
   const server=app.listen(0,'127.0.0.1');await new Promise(resolve=>server.once('listening',resolve));
   const call=async(token,path,body)=>{
    const r=await fetch(`http://127.0.0.1:${server.address().port}/internal/v1/generation-reviews${path}`,{
@@ -45,8 +47,13 @@ test('generation identity persists across independent PostgreSQL pools', {skip:p
    assert.equal(submitted.status,200);
    const ids=[submitted.body.data.id,'gen_'+'0'.repeat(64)];
    assert.equal((await call(tokenB,'/lookup',{ids})).body.data.items.length,1);
-   assert.deepEqual((await call(tokenC,'/lookup',{ids})).body.data,{items:[]});
-   assert.deepEqual(await call(tokenC,'/lookup',{ids:[ids[0]]}),await call(tokenC,'/lookup',{ids:[ids[1]]}));
+   const duplicate=await call(tokenB,'/lookup',{ids:[ids[0],ids[1],ids[0]]});
+   assert.deepEqual(duplicate.body.data.items.map(row=>row.id),[ids[0]]);
+   assert.equal((await call(tokenB,'/lookup',{ids:[]})).status,400);
+   assert.equal((await call(tokenB,'/lookup',{ids:Array(101).fill(ids[0])})).status,400);
+   assert.equal((await call(tokenB,'/lookup',{ids:Array(100).fill(ids[0])})).body.data.items.length,1);
+   assert.deepEqual((await call(tokenC,'/lookup',{ids})).body.data,
+    {items:[],errors:ids.toSorted().map(id=>({id,code:'not_found'}))});
    credentials={t:{nodeA:tokenA},other:{nodeC:tokenC}};
    assert.equal((await call(tokenB,'/lookup',{ids})).status,401);
    assert.equal((await call(tokenA,'/lookup',{ids})).status,200);
@@ -63,9 +70,9 @@ test('generation identity persists across independent PostgreSQL pools', {skip:p
   await assert.rejects(services[0].submit('t',{...body,source_version:6}),e=>e.code==='case_superseded');
   const found=await services[1].lookup('t',[results[0].id,next.id]);assert.equal(found.items.length,2);
   assert.equal(found.items.find(r=>r.id===next.id).snapshot_digest,next.snapshot_digest);
-  assert.deepEqual(await services[0].lookup('other',[next.id]),{items:[]});
+  assert.deepEqual(await services[0].lookup('other',[next.id]),{items:[],errors:[{id:next.id,code:'not_found'}]});
  } finally {
-  await Promise.all([a?.close(),b?.close()]);
+  await Promise.all([a?.close(),b?.close(),c?.close()]);
   await admin.query(`DROP DATABASE IF EXISTS "${name}" WITH (FORCE)`);await admin.end();
  }
 });

@@ -95,6 +95,19 @@ export async function forwardCreditOrder(peer:AdminPeer|undefined,caseArchiveTok
         throw new BusinessError(502,'invalid_credit_receipt','积分入账回执与审批工单不一致，结果待核实。');
     return reply;
 }
+const riskSuspensionPath=/^\/admin\/v1\/product\/accounts\/[^/]+\/?$/;
+function hasRiskSource(body:unknown):body is Record<string,unknown> {return !!body&&typeof body==='object'&&Object.hasOwn(body,'risk_source');}
+function riskSuspensionSignature(secret:string,method:string,path:string,principal:string,key:string,body:unknown){
+ return createHmac('sha256',secret).update(JSON.stringify(['xyuno:business-risk-suspension:v1',method,path,principal,key,body])).digest('hex');
+}
+export async function forwardRiskSuspension(peer:AdminPeer|undefined,secret:string|undefined,input:AdminRequest){
+ if(!peer||!secret||Buffer.byteLength(secret)<32||secret===peer.token)throw new BusinessError(503,'risk_source_unavailable','风险来源关联尚未配置。');
+ if(input.actor.role!=='superadmin'||input.method!=='PATCH'||!riskSuspensionPath.test(input.path)||!hasRiskSource(input.body)||input.body.status!=='suspended'||input.body.expected_status!=='active'||typeof input.requestId!=='string'||!input.requestId)
+  throw new BusinessError(403,'risk_source_invalid','风险来源关联请求无效。');
+ const principal=Buffer.from(JSON.stringify(delegate(input.actor,input.path))).toString('base64url');
+ const target=new URL(internalOperations+input.path.slice(publicPrefix.length),peer.origin);target.search=input.url.search;
+ return sendAdmin(peer,input,target,false,principal,undefined,riskSuspensionSignature(secret,input.method,input.path,principal,input.requestId,input.body));
+}
 export async function forwardAdmin(peer: AdminPeer | undefined, input: AdminRequest) {
     const { actor, method, path, url } = input;
     if (!ownsHttpPath('business-admin', path)) throw new BusinessError(404, 'not_found', '接口不存在。');
@@ -104,7 +117,7 @@ export async function forwardAdmin(peer: AdminPeer | undefined, input: AdminRequ
     target.search = url.search;
     return sendAdmin(peer,input,target,review,Buffer.from(JSON.stringify(delegate(actor,path))).toString('base64url'));
 }
-async function sendAdmin(peer:AdminPeer,input:AdminRequest,target:URL,review:boolean,principal:string,creditProof?:string) {
+async function sendAdmin(peer:AdminPeer,input:AdminRequest,target:URL,review:boolean,principal:string,creditProof?:string,riskProof?:string) {
     const {method,body,requestId}=input;
     let response: Response;
     let payload: string;
@@ -114,6 +127,7 @@ async function sendAdmin(peer:AdminPeer,input:AdminRequest,target:URL,review:boo
             headers: {
                 Authorization: 'Bearer ' + peer.token, 'X-Review-Actor': principal,
                 ...(creditProof ? {'X-Credit-Order-Proof':creditProof} : {}),
+                ...(riskProof ? {'X-Risk-Suspension-Proof':riskProof} : {}),
                 ...(input.replayOnly ? {'X-Case-Replay-Only':'1'} : {}),
                 ...(input.expectedCaseAttempt ? {'X-Case-Attempt':input.expectedCaseAttempt} : {}), 'Content-Type': 'application/json',
                 ...(input.parentRequestId ? {'X-Parent-Request-Id': input.parentRequestId} : {}),
@@ -196,9 +210,18 @@ export function adminListener(token: string, handle: (input: AdminRequest) => Pr
                     throw new BusinessError(403,'credit_approval_required','工单审批授权无效。');
                 path=url.pathname;
             } else path=externalPath(url.pathname, req.method);
-            if (/^\/admin\/v1\/product\/accounts\/[^/]+\/sk\/?$/.test(path)) res.setHeader('Cache-Control','private, no-store');
+            if (/^\/admin\/v1\/product\/(?:accounts\/[^/]+\/sk|cdk)\/?$/.test(path)) res.setHeader('Cache-Control','private, no-store');
             url.pathname = path;
-            const actor = delegatedActor(req.get('X-Review-Actor'), path);
+            const actor:Actor&{riskSourceVerified?:boolean} = delegatedActor(req.get('X-Review-Actor'), path);
+            if(hasRiskSource(req.body)){
+                if(actor.role!=='superadmin'||req.method!=='PATCH'||!riskSuspensionPath.test(path)||req.body.status!=='suspended'||req.body.expected_status!=='active'||!req.get('Idempotency-Key')||!creditOrderSecret||creditOrderSecret===token||Buffer.byteLength(creditOrderSecret)<32)
+                    throw new BusinessError(403,'risk_source_invalid','风险来源关联授权无效。');
+                const proof=req.get('X-Risk-Suspension-Proof')??'';
+                const expected=riskSuspensionSignature(creditOrderSecret,req.method,path,req.get('X-Review-Actor')??'',req.get('Idempotency-Key')!,req.body);
+                if(!/^[a-f0-9]{64}$/.test(proof)||!timingSafeEqual(Buffer.from(expected,'hex'),Buffer.from(proof,'hex')))
+                    throw new BusinessError(403,'risk_source_invalid','风险来源关联授权无效。');
+                actor.riskSourceVerified=true;
+            }
             if(actor.access==='review_tickets' && !restrictedSupportPath(req.method,path))throw new BusinessError(403,'permission_denied','此运营身份仅可处理作品审核和客服工单。');
             const replayOnly = req.get('X-Case-Replay-Only')==='1';
             const expectedCaseAttempt = req.get('X-Case-Attempt');

@@ -63,8 +63,11 @@ function mayRead(a:Principal,o:WorkOrder){
     requireValue(manage(a)||o.assignee===a.id||o.config?.reviewers.includes(a.id),'not_found','工单不存在或无权查看。','missing');
 }
 function orderView(o:WorkOrder) {
-    const {command:_command,operation:_operation,evidence:_evidence,...visible}=o;
-    return visible;
+    const {command:_command,operation:_operation,evidence:_evidence,ai_evidence:_aiEvidence,moderation_review,...visible}=o;
+    return moderation_review ? {...visible,moderation_review} : visible;
+}
+function routedEvidence(order:WorkOrder) {
+    return order.ai_evidence?.flatMap(entry=>entry.routing ? [entry.routing] : []) ?? [];
 }
 function commandFor(order:WorkOrder,a:Principal,b:JsonObject){
     const report=order.domain==='report';
@@ -94,7 +97,8 @@ function commandFor(order:WorkOrder,a:Principal,b:JsonObject){
         action=conclusion==='rejected'?'reject':order.source==='generation'?'release':order.source==='creator'?'approve':order.source==='support'?'resolve':'publish';
         requireValue(conclusion==='rejected'||order.config!.actions.includes(action),'invalid_action','流程未启用该动作。');
         if(action==='release') requireValue(typeof order.evidence.generated_text==='string' && order.evidence.generated_text.trim() ||
-            Array.isArray(order.evidence.generated_images) && order.evidence.generated_images.length,'missing_output','该轮没有可发放的生成结果。');
+            Array.isArray(order.evidence.generated_images) && order.evidence.generated_images.length ||
+            Array.isArray(order.evidence.generated_audio) && order.evidence.generated_audio.length,'missing_output','该轮没有可发放的生成结果。');
         body={status:conclusion,reason};
         if(order.source==='publication') body.age_rating=enumValue(b.age_rating??'unrated',['unrated','general','adult'],'age_rating');
         if(action==='release') body.action='release';
@@ -106,10 +110,11 @@ function commandFor(order:WorkOrder,a:Principal,b:JsonObject){
 export class WorkflowService {
     constructor(private readonly store:WorkflowStore,private readonly enrich:EnrichCases){}
     /** Read-only review outcome for Client; Client still receives decisions through the order's command. */
-    async caseResult(domain:string,caseId:string,attemptId?:string){
+    async caseResult(domain:string,caseId:string,attemptId?:string,tenantId?:string){
         requireValue(['review','creator','report','support','credit_grant'].includes(domain),'invalid_domain','案卷类型无效。');
         const id=text(caseId,'case_id',512,true),attempt=attemptId===undefined?null:text(attemptId,'attempt_id',512,true);
-        const row=await this.store.caseResult(domain,id,attempt);
+        const tenant=tenantId===undefined?null:text(tenantId,'tenant_id',160,true);
+        const row=await this.store.caseResult(domain,id,attempt,tenant);
         requireValue(row,'case_not_found','案卷不存在。','missing');
         const decided=row.order_id!==null && row.conclusion!==null;
         return {domain:row.domain,case_id:row.case_id,attempt_id:row.attempt_id,case_status:row.case_status,submitted_at:row.submitted_at,
@@ -117,6 +122,23 @@ export class WorkflowService {
                 reason:row.reason,decided_at:row.decided_at},
             // Confirmed means the decision was applied to Client; unknown or failed rounds must not be shown as final.
             result_confirmed:decided && row.state==='completed'};
+    }
+    async generationCaseResults(tenantId:unknown,ids:unknown) {
+        const tenant=text(tenantId,'tenant_id',160,true);
+        requireValue(Array.isArray(ids) && ids.length>0 && ids.length<=100 &&
+            ids.every(id=>typeof id==='string' && /^gen_[a-f0-9]{64}$/.test(id)), 'invalid_field','审核 ID 列表无效。');
+        const requested=[...new Set<string>(ids)];
+        const rows=await this.store.generationCaseResults(tenant,requested);
+        const byId=new Map(rows.map(row=>[row.case_id,row]));
+        return {tenant_id:tenant,items:requested.map(id=>{
+            const row=byId.get(id);
+            if(!row) return {id,result:null};
+            return {id,result:{
+                domain:'review',case_id:row.case_id,attempt_id:row.case_id,
+                result_confirmed:row.order_id!==null && row.conclusion!==null && row.state==='completed',
+                work_order:row.order_id===null?null:{state:row.state,conclusion:row.conclusion},
+            }};
+        })};
     }
     private creditReceipt(o:WorkOrder){
         return {account_id:o.account_id,operation_id:o.evidence.operation_id as string,work_order_id:o.id,
@@ -155,7 +177,7 @@ export class WorkflowService {
         const order=readListSort('work-orders',r.query.sort,cursor,operationSortFields['work-orders']);
         const {limit}=pagination(order ? {limit:r.query.limit} : r.query);
         const domain=enumValue(r.query.domain||'',['','review','creator','report','support','credit_grant'],'domain');
-        const queue=enumValue(r.query.queue||'',['','team','available','mine','exception','completed','unassigned','handled','reviewed'],'queue');
+        const queue=enumValue(r.query.queue||'',['','team','available','mine','exception','completed','unassigned','handled','reviewed','focused','priority','await_detection'],'queue');
         const activityDate=r.query.activity_date||'';
         if(activityDate) parseDay(activityDate,'activity_date');
         const source=enumValue(r.query.source||'',['','publication','generation','creator','report','support','credit_grant'],'source');
@@ -281,9 +303,12 @@ export class WorkflowService {
         if(Array.isArray(evidence.assets)) evidence.assets=evidence.assets.map(({id,width,height,bytes})=>({id,width,height,bytes}));
         // Sign only the material the Client still authorizes for the current operator.
         const needsImages=(Array.isArray(evidence.assets)&&evidence.assets.length)||(Array.isArray(evidence.input_images)&&evidence.input_images.length)||
-            (Array.isArray(evidence.generated_images)&&evidence.generated_images.length);
+            (Array.isArray(evidence.generated_images)&&evidence.generated_images.length)||
+            (Array.isArray(evidence.generated_audio)&&evidence.generated_audio.length);
         const live=o.domain==='review' && needsImages?(await this.enrich(a,o.domain,[o.case_id]))[0]:undefined;
-        return {...orderView(o),evidence,review_assets:live?.review_assets??{},...permissions(a)};
+        return {...orderView(o),evidence,...(o.ai_evidence&&{ai_evidence:o.ai_evidence}),
+            ...((o.source==='publication'||o.source==='generation') && {frozen_digest:digest(o.evidence)}),
+            review_assets:live?.review_assets??{},...permissions(a)};
     }
     private async write(r:WorkflowRequest,fn:(tx:WorkflowTransaction)=>Promise<string>) {
         requireValue(typeof r.key==='string'&&/^[a-zA-Z0-9_.:-]{8,160}$/.test(r.key),'idempotency_key_required','写操作需要 Idempotency-Key。');
@@ -413,6 +438,11 @@ export class WorkflowService {
                 return id;
             }
             const d=commandFor(o,a,b);
+            if(d.action==='publish'||d.action==='release'){
+                const routes=routedEvidence(o).filter(route=>route.mode!=='observe');
+                requireValue(!o.moderation_pending && (!routes.length||routes.some(route=>route.coverage==='complete')),
+                    'case_detection_pending','该审核轮次仍需补充检测。','conflict');
+            }
             if(d.conclusion==='approved'||d.conclusion==='upheld'){
                 const issue=checks.find(check=>results.get(check.id)?.event==='check_issue');
                 requireValue(!issue,'checks_have_issues','请先处理检查项中的问题：'+issue?.title+'。');

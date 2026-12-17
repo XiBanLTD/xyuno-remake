@@ -9,7 +9,7 @@ function accepted(result: unknown): boolean {
   return typeof result === 'object' && result !== null && 'task_id' in result && !!result.task_id &&
     'status' in result && (result.status === 'pending' || result.status === 'running');
 }
-export function createHttpApp(business: Pick<BusinessHttpPort, 'health' | 'route'>, identifyFailure: IdentifyHttpFailure, role: HttpRole = 'legacy', isDraining: () => boolean = () => false) {
+export function createHttpApp(business: Pick<BusinessHttpPort, 'health' | 'route'>, identifyFailure: IdentifyHttpFailure, role: HttpRole = 'legacy', isDraining: () => boolean = () => false, exposure?: (path:string,body:unknown)=>void) {
   const app = express();
   app.disable('x-powered-by');
   app.disable('etag');
@@ -30,6 +30,7 @@ export function createHttpApp(business: Pick<BusinessHttpPort, 'health' | 'route
         res.end(result); return;
       }
       const status = req.method === 'POST' && accepted(result) ? 202 : 200;
+      if(exposure && req.method==='GET') res.once('finish',()=>{if(res.statusCode===200) exposure(res.locals.url.pathname,result);});
       return json(res, status, role === 'business-admin'
         ? { code: 'ok', data: result ?? null, message: status === 202 ? '已受理' : '成功' }
         : result);

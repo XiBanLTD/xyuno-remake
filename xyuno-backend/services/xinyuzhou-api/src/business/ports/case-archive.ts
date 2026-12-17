@@ -1,6 +1,8 @@
 import type {ListSort} from './list-sort.js';
 export type { ImageContent } from '../assets/images.js';
 import type { CaseArchiveEvent } from '../../shared/case-archive.js';
+import type { ModerationRoute } from './moderation-routing.js';
+import type { FrozenPolicy } from './frozen-moderation.js';
 export type CaseDomain = CaseArchiveEvent['domain'];
 export type JsonObject = Record<string, unknown>;
 export type Scope = { id: string; role: string; tenant_id?: string | null };
@@ -34,11 +36,17 @@ export interface Decision {
     attempt_id: string;
     state: 'sending' | 'applied' | 'unknown' | 'refused';
 }
+export interface CaseModeration {
+    frozen_digest:string;
+    policy_version:string;
+    mode:"observe"|"enforce";
+    route:ModerationRoute;
+}
 export interface CaseStore {
     publishedOrders(reviewIds:string[],tenant:string|null,viewer?:string):Promise<{review_id:string;work_order_id:string}[]>;
     history(domain:CaseDomain, id:string, tenant:string|null, cursor:string, limit:number,viewer?:string):Promise<ArchivedCase[]>;
     decisions(domain:CaseDomain,id:string,attempts:string[],tenant:string|null):Promise<JsonObject[]>;
-    receive(event: CaseArchiveEvent, digest: string): Promise<void>;
+    receive(event: CaseArchiveEvent, digest: string, moderation?: CaseModeration, policy?:FrozenPolicy): Promise<void>;
     current(domain: CaseDomain, id: string, tenant: string | null,viewer?:string): Promise<ArchivedCase | undefined>;
     list(domain: CaseDomain, tenant: string | null, cursor: string, status: string, limit: number,viewer?:string,order?:ListSort,visibility?:string,targetType?:string): Promise<ArchivedCase[]>;
     reserve(item: ArchivedCase, command: CaseCommand): Promise<Decision>;
@@ -52,4 +60,4 @@ export interface LiveCaseFields {
     upstream_user_id: string | null;
     review_assets?: JsonObject;
 }
-export type EnrichCases = (actor: Scope, domain: CaseDomain, ids: string[], previews?:boolean) => Promise<LiveCaseFields[]>;
+export type EnrichCases = (actor: Scope, domain: CaseDomain, ids: string[], previews?:boolean, mediaOwner?:string) => Promise<LiveCaseFields[]>;

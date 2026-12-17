@@ -8,10 +8,23 @@ const column = (name, type, extra = {}) => ({name, type, not_null: false, defaul
 const addedColumns = {
   provider_executions: [column('observed_usage', 'jsonb'), column('supplier_request_id', 'text'), column('supplier_response_id', 'text')],
   registration_invites: [column('policy_tenant_id', 'text'), column('share_text', 'text', {not_null: true, default: "'欢迎参加内测 🎉'::text"})],
+  product_cdk: [column('created_by', 'text'), column('batch_id', 'text'), column('revoked_at', 'timestamp with time zone'), column('revoked_by', 'text')],
   product_tickets: [column('review_attempt_id', 'text')],
   product_reports: [column('target_revision', 'integer'), column('target_review_id', 'text'), column('conclusion', 'text'), column('disposition', 'text')],
 };
 const check = (name, definition) => ({name, kind: 'c', definition, deferrable: false, deferred: false});
+const cdkIndex = (name, table, keys, where = '') => ({name, definition:
+  `CREATE INDEX ${name} ON inventory.${table} USING btree (${keys})${where}`, primary:false, unique:false});
+const cdkIndexes = {
+  product_cdk: [
+    cdkIndex('product_cdk_batch_idx', 'product_cdk', 'batch_id', ' WHERE (batch_id IS NOT NULL)'),
+    cdkIndex('product_cdk_created_idx', 'product_cdk', 'created_at DESC, id DESC'),
+    cdkIndex('product_cdk_tenant_created_idx', 'product_cdk', 'tenant_id, created_at DESC, id DESC'),
+  ],
+  product_cdk_claims: [
+    cdkIndex('product_cdk_claims_created_idx', 'product_cdk_claims', 'code_id, created_at DESC, account_id DESC'),
+  ],
+};
 const addedChecks = {
   email_accounts: [check('email_allocation_pair', 'CHECK (((credential IS NULL) = (allocation_subject IS NULL)))')],
   product_reports: [
@@ -35,7 +48,7 @@ export function migratedTable(table) {
   if (table.schema !== 'inventory') return table;
   const columns = table.columns.map(c => nullable[table.name]?.includes(c.name) ? {...c, not_null:false} : c);
   const triggers = [...table.triggers];
-  const indexes = [...table.indexes];
+  const indexes = [...table.indexes, ...(cdkIndexes[table.name] ?? [])];
   if (table.name === 'product_reviews') indexes.push({name:'product_approved_publication_review', definition:
     "CREATE INDEX product_approved_publication_review ON inventory.product_reviews USING btree (publication_id, decided_at) WHERE (status = 'approved'::text)", primary:false, unique:false});
   if (table.name === 'product_likes') indexes.push({name:'product_likes_target_cover', definition:

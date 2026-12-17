@@ -32,12 +32,12 @@ export async function endpointFixture(t,name,options={}){
  let databaseFixture=dataSeed?pg.metadata:{mode:'fresh-schema'};
  const report=[],upstreamCalls=[],identities=new Map(),revoked=new Set(),objects=new Map();let server,upstreamServer,adminServer,reviewClient,adminPg;
  const forwarded=new Set();
- const listenInternal=async instance=>{
+ const listenInternal=async (instance,listenServer=listen)=>{
   instance.internal.on('request',req=>{
    const parent=req.headers['x-parent-request-id'];
    if(typeof parent==='string' && req.headers.authorization==='Bearer '+reviewToken)forwarded.add(parent);
   });
-  return listen(instance.internal);
+  return listenServer(instance.internal);
  };
  // Valid loopback placeholder until the Client internal listener starts below; never an external target.
  const reviewToken=randomUUID(),reviewPeer={origin:"http://127.0.0.1:1",token:reviewToken}; const splitServers=[]; const splitBases={}; let requestIndex=0;
@@ -118,12 +118,13 @@ export async function endpointFixture(t,name,options={}){
    const instance=createXinyuzhouServer({...serverOptions,role,
     config:role==='business-admin' && adminPg?{...config,postgres:adminPg.config}:config,
     caseArchiveToken:options.caseArchive && role==='business-admin'?archiveToken:undefined,
-    caseArchivePeer:role==='client'?archivePeer:undefined,
+    caseArchivePeer:role==='client' || (role==='worker' && options.clientReporting)?archivePeer:undefined,
     inferenceModerationPeer:role==='client'?options.inferenceModerationPeer:undefined,
-    reviewPeer:role==='business-admin'?reviewPeer:undefined,reviewToken:role==='client'?reviewToken:undefined});splitServers.push(instance);await instance.business.ready;
+    reviewPeer:role==='business-admin'?reviewPeer:undefined,reviewToken:role==='client'?reviewToken:undefined,
+    frozenModeration:role==='business-admin'?options.frozenModeration:undefined});splitServers.push(instance);await instance.business.ready;
    if(role==='client'){
     reviewClient=instance;
-    reviewPeer.origin=await listenInternal(instance);
+    reviewPeer.origin=await listenInternal(instance,options.reviewListener);
    }
    if(role==='business-admin'){
     adminServer=instance;

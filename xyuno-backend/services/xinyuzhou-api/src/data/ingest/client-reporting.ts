@@ -7,7 +7,7 @@ import { accountContentBytes } from '../repositories/account-content-bytes.js';
 import type { ClientReportingStore, ClientReportingSettings, ClientReportingRecord, ClientReportingCheckpoint } from '../../business/ports/client-reporting.js';
 
 const streams = ['account.summary', 'account.stats'] as const;
-type Key = {stream:string;seq:string};
+type Key = {stream:string;seq:string;attempts:number};
 export class PgClientReportingStore implements ClientReportingStore {
  constructor(private readonly db:Database) {}
  async readSettings():Promise<ClientReportingSettings|null> {
@@ -80,11 +80,11 @@ export class PgClientReportingStore implements ClientReportingStore {
    FROM due WHERE o.stream=due.stream AND o.seq=due.seq RETURNING o.stream,o.seq::text,o.payload,o.attempts`,[owner,limit,leaseMs]);
   return rows;
  }
- async confirm(owner:string,outcomes:{stream:string;seq:string;result:'accepted'|'duplicate'|'stale'|'rejected';reason?:string;field?:string}[]) {
+ async confirm(owner:string,outcomes:{stream:string;seq:string;attempts:number;result:'accepted'|'duplicate'|'stale'|'rejected';reason?:string;field?:string}[]) {
   await this.db.transaction(async client=>{
    for(const outcome of outcomes) {
     const result=await client.query(`UPDATE client_reporting_outbox SET state=$4,receipt=$5,last_error=$6,owner=NULL,lease_until=NULL
-     WHERE stream=$1 AND seq=$2 AND owner=$3 AND state='sending' AND lease_until>clock_timestamp() RETURNING account_id,revision,payload`,[outcome.stream,outcome.seq,owner,outcome.result==='accepted'||outcome.result==='duplicate'?'acked':'blocked',JSON.stringify(outcome),outcome.reason??null]);
+     WHERE stream=$1 AND seq=$2 AND owner=$3 AND state='sending' AND lease_until>clock_timestamp() AND attempts=$7 RETURNING account_id,revision,payload`,[outcome.stream,outcome.seq,owner,outcome.result==='accepted'||outcome.result==='duplicate'?'acked':'blocked',JSON.stringify(outcome),outcome.reason??null,outcome.attempts]);
     if ((outcome.result==='rejected'||outcome.result==='stale') && result.rows[0]) {
      const row=result.rows[0];
      await client.query(`UPDATE client_reporting_outbox old SET state='superseded',replacement_seq=newer.seq
@@ -105,7 +105,7 @@ export class PgClientReportingStore implements ClientReportingStore {
  async fail(owner:string,keys:Key[],nextAttemptAt:Date,error:string,blocked=false) {
   await this.db.transaction(async client=>{
    for(const key of keys) await client.query(`UPDATE client_reporting_outbox SET state=$4,next_attempt_at=$5,last_error=$6,owner=NULL,lease_until=NULL
-    WHERE stream=$1 AND seq=$2 AND owner=$3 AND state='sending' AND lease_until>clock_timestamp()`,[key.stream,key.seq,owner,blocked?'blocked':'pending',nextAttemptAt,error]);
+    WHERE stream=$1 AND seq=$2 AND owner=$3 AND state='sending' AND lease_until>clock_timestamp() AND attempts=$7`,[key.stream,key.seq,owner,blocked?'blocked':'pending',nextAttemptAt,error,key.attempts]);
   });
  }
  async checkpoints():Promise<ClientReportingCheckpoint[]> {

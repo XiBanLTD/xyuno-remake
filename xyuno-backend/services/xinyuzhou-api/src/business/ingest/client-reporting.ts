@@ -45,7 +45,7 @@ export class ClientReporting {
         for (const record of records) {
             const bytes = new TextEncoder().encode(JSON.stringify(record.payload)).byteLength + 1;
             if (bytes > 990000) {
-                await this.store.confirm(claimOwner, [{ stream: record.stream, seq: record.seq, result: 'rejected', reason: 'payload_too_large' }]);
+                await this.store.confirm(claimOwner, [{ stream: record.stream, seq: record.seq, attempts: record.attempts, result: 'rejected', reason: 'payload_too_large' }]);
                 continue;
             }
             if (size + bytes > 990000 && batch.length) { batches.push(batch); batch = []; size = 12; }
@@ -76,7 +76,7 @@ export class ClientReporting {
             const results = await this.transport.entities(records.map(r => r.payload));
             if (this.stopped) return;
             await this.store.confirm(owner, results.map(result => ({ stream: records[result.index]!.stream,
-                seq: records[result.index]!.seq, result: result.result, ...(result.reason ? { reason: result.reason } : {}), ...(result.field ? { field: result.field } : {}) })));
+                seq: records[result.index]!.seq, attempts: records[result.index]!.attempts, result: result.result, ...(result.reason ? { reason: result.reason } : {}), ...(result.field ? { field: result.field } : {}) })));
         } catch (error) {
             if (!(error instanceof ClientReportingTransportError)) throw error;
             if (this.stopped) return;
@@ -85,14 +85,14 @@ export class ClientReporting {
                     const middle = Math.ceil(records.length / 2);
                     await this.deliver(records.slice(0, middle), now, owner);
                     if (!this.stopped) await this.deliver(records.slice(middle), now, owner);
-                } else await this.store.confirm(owner, records.map(r => ({ stream: r.stream, seq: r.seq, result: 'rejected' as const, reason: 'payload_too_large' })));
+                } else await this.store.confirm(owner, records.map(r => ({ stream: r.stream, seq: r.seq, attempts: r.attempts, result: 'rejected' as const, reason: 'payload_too_large' })));
                 return;
             }
             const blocked = error.status === 401 || error.status === 403;
             const attempts = Math.max(...records.map(r => r.attempts));
             const delay = blocked ? 60000 : Math.max(error.retryAfterMs ?? 0,
                 Math.min(60000, 1000 * 2 ** Math.min(6, Math.max(0, attempts - 1))) * (0.8 + this.random() * 0.4));
-            await this.store.fail(owner, records.map(r => ({ stream: r.stream, seq: r.seq })), new Date(now.getTime() + delay), error.code, blocked);
+            await this.store.fail(owner, records.map(r => ({ stream: r.stream, seq: r.seq, attempts: r.attempts })), new Date(now.getTime() + delay), error.code, blocked);
             this.log('client_ingest_delivery_pending', error.code);
         }
     }

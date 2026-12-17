@@ -752,11 +752,18 @@ export const productCdk = pgTable("product_cdk", {
   expires_at: timestamp({ withTimezone: true, mode: 'date' }),
   enabled: boolean().notNull().default(sql.raw("true")),
   created_at: timestamp({ withTimezone: true, mode: 'date' }).notNull().default(sql.raw("now()")),
+  created_by: text(),
+  batch_id: text(),
+  revoked_at: timestamp({ withTimezone: true, mode: 'date' }),
+  revoked_by: text(),
 }, t => [
   check("product_cdk_amount_check", sql.raw("((amount > 0))")),
   unique("product_cdk_code_hash_key").on(t.code_hash),
   check("product_cdk_max_uses_check", sql.raw("((max_uses > 0))")),
   primaryKey({ name: "product_cdk_pkey", columns: [t.id] }),
+  index("product_cdk_batch_idx").using("btree", sql.raw("batch_id")).where(sql.raw("(batch_id IS NOT NULL)")),
+  index("product_cdk_created_idx").using("btree", sql.raw("created_at DESC, id DESC")),
+  index("product_cdk_tenant_created_idx").using("btree", sql.raw("tenant_id, created_at DESC, id DESC")),
 ]);
 
 export const productCdkClaims = pgTable("product_cdk_claims", {
@@ -767,6 +774,7 @@ export const productCdkClaims = pgTable("product_cdk_claims", {
   foreignKey({ name: "product_cdk_claims_account_id_fkey", columns: [t.account_id], foreignColumns: [accounts.id] }),
   foreignKey({ name: "product_cdk_claims_code_id_fkey", columns: [t.code_id], foreignColumns: [productCdk.id] }),
   primaryKey({ name: "product_cdk_claims_pkey", columns: [t.code_id, t.account_id] }),
+  index("product_cdk_claims_created_idx").using("btree", sql.raw("code_id, created_at DESC, account_id DESC")),
 ]);
 
 export const productCheckins = pgTable("product_checkins", {
@@ -1094,6 +1102,7 @@ export const productReviews = pgTable("product_reviews", {
   primaryKey({ name: "product_reviews_pkey", columns: [t.id] }),
   check("product_reviews_requested_visibility_check", sql.raw("((requested_visibility = ANY (ARRAY['public'::text, 'unlisted'::text, 'private'::text])))")),
   check("product_reviews_status_check", sql.raw("((status = ANY (ARRAY['pending'::text, 'approved'::text, 'rejected'::text, 'cancelled'::text])))")),
+  index("product_approved_publication_review").using("btree", sql.raw("publication_id, decided_at")).where(sql.raw("(status = 'approved'::text)")),
   uniqueIndex("product_review_pending").using("btree", sql.raw("publication_id")).where(sql.raw("(status = 'pending'::text)")),
 ]);
 
@@ -1174,6 +1183,7 @@ export const productTickets = pgTable("product_tickets", {
   created_at: timestamp({ withTimezone: true, mode: 'date' }).notNull().default(sql.raw("now()")),
   updated_at: timestamp({ withTimezone: true, mode: 'date' }).notNull().default(sql.raw("now()")),
   operator_read_at: timestamp({ withTimezone: true, mode: 'date' }),
+  review_attempt_id: text(),
 }, t => [
   foreignKey({ name: "product_tickets_account_id_fkey", columns: [t.account_id], foreignColumns: [accounts.id] }),
   primaryKey({ name: "product_tickets_pkey", columns: [t.id] }),
@@ -1231,8 +1241,6 @@ export const profileWatermarks = pgTable("profile_watermarks", {
 ]);
 
 export const providerExecutions = pgTable("provider_executions", {
-  supplier_request_id: text(),
-  supplier_response_id: text(),
   account_id: text().notNull(),
   request_id: text().notNull(),
   fingerprint: text().notNull(),
@@ -1244,12 +1252,14 @@ export const providerExecutions = pgTable("provider_executions", {
   error_code: text(),
   created_at: timestamp({ withTimezone: true, mode: 'date' }).notNull().default(sql.raw("now()")),
   observed_usage: jsonb().$type<unknown>(),
+  supplier_request_id: text(),
+  supplier_response_id: text(),
 }, t => [
   foreignKey({ name: "provider_executions_account_id_fkey", columns: [t.account_id], foreignColumns: [accounts.id] }),
   primaryKey({ name: "provider_executions_pkey", columns: [t.account_id, t.request_id] }),
-  index("provider_executions_supplier_request").using("btree", t.supplier_request_id).where(sql`${t.supplier_request_id} IS NOT NULL`),
   foreignKey({ name: "provider_executions_route_id_fkey", columns: [t.route_id], foreignColumns: [modelRoutes.id] }),
   check("provider_executions_status_check", sql.raw("((status = ANY (ARRAY['prepared'::text, 'submitted'::text, 'completed'::text, 'failed'::text])))")),
+  index("provider_executions_supplier_request").using("btree", sql.raw("supplier_request_id")).where(sql.raw("(supplier_request_id IS NOT NULL)")),
 ]);
 
 export const providerLeases = pgTable("provider_leases", {

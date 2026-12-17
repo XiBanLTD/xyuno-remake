@@ -6,6 +6,7 @@ import type { Database } from '../database.js';
 import type { CreditRequestSnapshot, Workflow, WorkflowSource, WorkflowDomain, WorkflowConfig, SupportOrderLink, WorkOrder, WorkCommand, WorkflowTransaction, WorkflowStore, PersonalWorkbench, WorkloadWindow, WorkloadSnapshot, WorkloadDetailExtras, CaseResultRow } from '../../business/ports/workflows.js';
 import type { JsonObject } from '../../business/ports/case-archive.js';
 import { BusinessError } from '../../shared/errors.js';
+import { ordinaryCase, orderReviewRoute } from './moderation.js';
 const ns='business_archive.';
 // Project a short label without adding the full evidence payload to queue responses.
 const titleColumn=`left(CASE o.source
@@ -16,24 +17,39 @@ const titleColumn=`left(CASE o.source
         WHEN 'generation' THEN coalesce(nullif(trim(f.evidence->>'input_text'),''),nullif(trim(f.evidence->>'generated_text'),''),f.evidence->>'source_id')
         WHEN 'report' THEN coalesce(nullif(f.evidence#>>'{target_evidence,name}',''),nullif(f.evidence#>>'{target_evidence,text}',''),f.evidence->>'target_id')
     END,100)`;
-const orderColumns=`o.*,${approvalTimeColumn} AS approved_at,f.account_id,f.status,f.source_version::text,${titleColumn} AS display_title`;
+const orderColumns=`o.*,${approvalTimeColumn} AS approved_at,f.account_id,f.status,f.source_version::text,
+    ${titleColumn} AS display_title,${orderReviewRoute} AS moderation_review`;
 const ordersFrom=`${ns}work_orders o JOIN ${ns}case_files f USING(domain,case_id,attempt_id)`;
 // Messages can be appended during review. Keep the immutable first submission in case_files.evidence.
 const evidenceColumn=`CASE WHEN o.source='support' THEN f.evidence || jsonb_strip_nulls(jsonb_build_object(
     'messages', f.outcome->'messages', 'ticket_status', f.outcome->'ticket_status'))
     ELSE f.evidence END AS evidence`;
-const readOrder=`SELECT ${orderColumns},${evidenceColumn} FROM ${ordersFrom} WHERE o.id=$1 AND ($2::text IS NULL OR o.tenant_id=$2)`;
+const aiEvidenceColumn=`CASE WHEN o.domain='review' THEN (
+        SELECT jsonb_agg(jsonb_build_object('event_id',r.event_id)||r.ai_evidence ORDER BY r.event_id)
+        FROM ${ns}received_events r WHERE r.domain='review' AND r.case_id=o.case_id AND r.attempt_id=o.attempt_id
+        AND r.ai_evidence IS NOT NULL
+    ) END AS ai_evidence`;
+const readOrder=(extraColumns='')=>`SELECT ${orderColumns},${evidenceColumn}${extraColumns}
+    FROM ${ordersFrom} WHERE o.id=$1 AND ($2::text IS NULL OR o.tenant_id=$2) AND ${ordinaryCase('o')}`;
+const pendingFrozenScan=`EXISTS(SELECT 1 FROM business_archive.frozen_moderation_jobs j WHERE o.domain='review'
+    AND j.case_id=o.case_id AND j.attempt_id=o.attempt_id AND j.tenant_id=o.tenant_id
+    AND j.policy->>'mode'='enforce' AND j.state IN ('pending','claimed','recorded')) AS moderation_pending`;
 const scopeFilter=`($1::text IS NULL OR o.tenant_id=$1)
-    AND ($2::text IS NULL OR (o.config->'reviewers') ? $2 OR o.assignee=$2)`;
+    AND ($2::text IS NULL OR (o.config->'reviewers') ? $2 OR o.assignee=$2) AND ${ordinaryCase('o')}`;
 const currentRound=`f.status=(CASE WHEN o.domain='report' THEN 'open' ELSE 'pending' END)
     AND NOT EXISTS (SELECT FROM business_archive.case_files newer WHERE newer.domain=o.domain
         AND newer.case_id=o.case_id AND newer.source_version>f.source_version)`;
 const insufficientEvidence=`o.source='generation' AND coalesce(trim(evidence->>'generated_text'),'')='' AND
-                jsonb_array_length(coalesce(evidence->'generated_images','[]'))=0 AND coalesce(trim(evidence->>'input_text'),'')='' AND
+                jsonb_array_length(coalesce(evidence->'generated_images','[]'))=0 AND
+                jsonb_array_length(coalesce(evidence->'generated_audio','[]'))=0 AND coalesce(trim(evidence->>'input_text'),'')='' AND
                 jsonb_array_length(coalesce(evidence->'input_images','[]'))=0`;
 const workloadFragments={ordersFrom,scopeFilter,currentRound,insufficient:insufficientEvidence,titleColumn};
+const openOrder=`o.state IN ('unconfigured','available','assigned') AND ${currentRound}`;
 const queues:Record<string,string>={
-    team:`o.state IN ('unconfigured','available','assigned') AND ${currentRound}`,
+    team:openOrder,
+    focused:`${openOrder} AND ${orderReviewRoute}='focused'`,
+    priority:`${openOrder} AND ${orderReviewRoute}='priority'`,
+    await_detection:`${openOrder} AND ${orderReviewRoute}='await_detection'`,
     available:`o.state='available' AND (o.config->'reviewers') ? $3 AND ${currentRound}`,
     mine:`o.state='assigned' AND o.assignee=$3 AND ${currentRound}`,
     unassigned:`o.state='unconfigured' AND ${currentRound}`,
@@ -106,7 +122,7 @@ class Transaction implements WorkflowTransaction {
         await this.db.query(`UPDATE ${ns}workflows SET enabled=false,revision=revision+1 WHERE id=$1`,[f.id]);
     }
     async order(id:string,tenant:string|null){
-        return (await this.db.query<WorkOrder>(readOrder+' FOR UPDATE OF o',[id,tenant])).rows[0];
+        return (await this.db.query<WorkOrder>(readOrder(','+aiEvidenceColumn+','+pendingFrozenScan)+' FOR UPDATE OF o',[id,tenant])).rows[0];
     }
     async confirmCheck(id:string,event:JsonObject){
         await this.db.query(`UPDATE ${ns}work_orders SET revision=revision+1, history=history || $2::jsonb WHERE id=$1`,[id,JSON.stringify([event])]);
@@ -182,15 +198,22 @@ export class PgWorkflowStore implements WorkflowStore {
     async flows(tenant:string|null,cursor:string,limit:number){
         return (await this.db.query<Workflow>(`SELECT * FROM ${ns}workflows WHERE ($1::text IS NULL OR tenant_id=$1) AND id>$2 ORDER BY id LIMIT $3`,[tenant,cursor,limit])).rows;
     }
-    async order(id:string,tenant:string|null){return (await this.db.query<WorkOrder>(readOrder,[id,tenant])).rows[0];}
-    async caseResult(domain:string,caseId:string,attemptId:string|null){
+    async order(id:string,tenant:string|null){return (await this.db.query<WorkOrder>(readOrder(','+aiEvidenceColumn),[id,tenant])).rows[0];}
+    async generationCaseResults(tenant:string,ids:string[]) {
+        return (await this.db.query<Pick<CaseResultRow,'case_id'|'order_id'|'state'|'conclusion'>>(`SELECT
+            f.case_id,o.id AS order_id,o.state,o.conclusion
+            FROM ${ns}case_files f LEFT JOIN ${ns}work_orders o ON (o.domain,o.case_id,o.attempt_id)=(f.domain,f.case_id,f.attempt_id)
+            WHERE f.domain='review' AND f.tenant_id=$1 AND f.case_id=ANY($2::text[]) AND f.attempt_id=f.case_id`,[tenant,ids])).rows;
+    }
+    async caseResult(domain:string,caseId:string,attemptId:string|null,tenant:string|null){
         // Without an attempt the newest submitted round answers; its order may not exist yet.
         const {rows:[row]}=await this.db.query<CaseResultRow>(`SELECT f.domain,f.case_id,f.attempt_id,f.status AS case_status,f.submitted_at::text AS submitted_at,
                 o.id AS order_id,o.state,o.conclusion,o.action,o.reason,
                 (SELECT e->>'at' FROM jsonb_array_elements(o.history) WITH ORDINALITY h(e,seq) WHERE e->>'event'='decide' ORDER BY seq DESC LIMIT 1) AS decided_at
             FROM ${ns}case_files f LEFT JOIN ${ns}work_orders o ON (o.domain,o.case_id,o.attempt_id)=(f.domain,f.case_id,f.attempt_id)
             WHERE f.domain=$1 AND f.case_id=$2 AND ($3::text IS NULL OR f.attempt_id=$3)
-            ORDER BY f.source_version DESC LIMIT 1`,[domain,caseId,attemptId]);
+            AND ($4::text IS NULL OR f.tenant_id=$4)
+            ORDER BY f.source_version DESC LIMIT 1`,[domain,caseId,attemptId,tenant]);
         return row;
     }
     async orders(tenant:string|null,viewer:string|null,domain:string,source:string,queue:string,actor:string,cursor:string,limit:number,order?:ListSort,states='',conclusions='',activityDate=''){

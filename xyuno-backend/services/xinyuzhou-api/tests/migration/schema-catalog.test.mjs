@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {getTableConfig,PgDialect,isPgSequence} from 'drizzle-orm/pg-core';
 import {migratedTable} from '../../scripts/migrated-table.mjs';
+import {productLikesTargetCover} from '../../src/data/schema/migration-indexes.js';
 import {allTables} from '../../src/data/schema/tables.js';
 import * as schemaObjects from '../../src/data/schema/tables.js';
 const inventory=JSON.parse(readFileSync(fileURLToPath(import.meta.url).split('/services/xinyuzhou-api/')[0]+'/docs/records/orm-completion-20261117/schema-inventory.json', 'utf8'));
@@ -20,7 +21,16 @@ test('all original PostgreSQL tables/columns/defaults/constraints/indexes have c
   for(const c of expected.constraints.filter(c=>c.kind==='p'||c.kind==='u')){const columns=/\(([^)]+)\)/.exec(c.definition)[1].split(',').map(s=>s.trim());const mapped=(c.kind==='p'?table.primaryKeys:table.uniqueConstraints).find(v=>v.getName()===c.name);assert.deepEqual(mapped.columns.map(v=>v.name),columns,expected.name+' constraint columns '+c.name)}
   for(const c of expected.constraints.filter(c=>c.kind==='f')){const mapped=table.foreignKeys.find(v=>v.getName()===c.name);const ref=mapped.reference();const match=/FOREIGN KEY \(([^)]+)\) REFERENCES (?:(\w+)\.)?(\w+)\(([^)]+)\)(.*)/.exec(c.definition);assert.deepEqual(ref.columns.map(v=>v.name),match[1].split(',').map(s=>s.trim()));assert.deepEqual(ref.foreignColumns.map(v=>v.name),match[4].split(',').map(s=>s.trim()));assert.equal(getTableConfig(ref.foreignTable).name,match[3]);assert.equal(getTableConfig(ref.foreignTable).schema??'inventory',match[2]??expected.schema);for(const action of ['Update','Delete']){const m=new RegExp('ON '+action.toUpperCase()+' (CASCADE|RESTRICT|SET NULL|SET DEFAULT|NO ACTION)').exec(match[5]);assert.equal(mapped['on'+action]??'no action',m?m[1].toLowerCase():'no action')}}
   for(const c of expected.constraints.filter(c=>c.kind==='c'))assert.equal(sqlText(table.checks.find(v=>v.name===c.name).value),clean(c.definition.slice(6)),expected.name+' check '+c.name);
-  const constraintNames=new Set(expected.constraints.filter(c=>c.kind==='p'||c.kind==='u').map(c=>c.name));assert.deepEqual(table.indexes.map(i=>i.config.name).sort(),expected.indexes.filter(i=>!constraintNames.has(i.name)).map(i=>i.name).sort(),expected.name+' indexes');
+  const constraintNames=new Set(expected.constraints.filter(c=>c.kind==='p'||c.kind==='u').map(c=>c.name));const covering=table.name===getTableConfig(productLikesTargetCover.table).name&&expected.schema==='inventory'?[productLikesTargetCover]:[];
+  for(const index of covering){
+   const actual=expected.indexes.find(item=>item.name===index.name);
+   const keyColumns=index.columns.map(column=>column.name).join(', ');
+   const includedColumns=index.include.map(column=>column.name).join(', ');
+   assert.equal(actual?.definition,`CREATE INDEX ${index.name} ON inventory.${table.name} USING ${index.method} (${keyColumns}) INCLUDE (${includedColumns})`);
+   const ddl=readFileSync(new URL('../../backend/migrations/0011-product-likes-target-cover.sql',import.meta.url),'utf8').trim().replace(/\s+/g,' ');
+   assert.equal(ddl,`CREATE INDEX ${index.name} ON ${table.name} (${keyColumns}) INCLUDE (${includedColumns});`);
+  }
+  assert.deepEqual([...table.indexes.map(i=>i.config.name),...covering.map(i=>i.name)].sort(),expected.indexes.filter(i=>!constraintNames.has(i.name)).map(i=>i.name).sort(),expected.name+' indexes');
   for(const idx of table.indexes){const expectedIndex=expected.indexes.find(v=>v.name===idx.config.name);assert.equal(idx.config.unique,expectedIndex.unique);const [before,predicate]=expectedIndex.definition.split(' WHERE ');const match=/USING (\w+) \((.*)\)$/.exec(before);assert.equal(idx.config.method,match[1]);assert.equal(sqlText(idx.config.columns[0]),clean(match[2]));assert.equal(idx.config.where?sqlText(idx.config.where):undefined,predicate?clean(predicate):undefined)}
  }
 });

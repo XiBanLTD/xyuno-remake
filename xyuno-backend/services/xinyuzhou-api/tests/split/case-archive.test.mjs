@@ -77,8 +77,169 @@ test('two SQL databases: publication archive, original version, cancellation, te
  };
  assert.deepEqual((await Promise.all([rawDecision(),rawDecision()])).sort(),[200,409]);
  assert.equal((await business.query("SELECT count(*)::int n FROM business_archive.case_decisions WHERE case_id=$1 AND state='applied'",[fourth.review_id])).rows[0].n,1);
- assert.equal((await publicView()).publication.name,'送审作品二');
+ const published=(await publicView()).publication;
+ assert.equal(published.name,'送审作品二');
  const live=(await file(fourth.review_id));
+ const sendEvidence=async event=>{
+  const response=await fetch(f.archiveOrigin+'/internal/v1/case-events',{method:'POST',
+   headers:{Authorization:'Bearer '+f.archivePeer.token,'Content-Type':'application/json'},body:JSON.stringify(event)});
+  return {status:response.status,code:(await response.json()).code};
+ };
+ const lateEvidence={
+  event_id:'ai:'+fourth.review_id,domain:'review',case_id:fourth.review_id,attempt_id:fourth.review_id,
+  version:String(BigInt(live.source_version)+1n),tenant_id:live.tenant_id,account_id:live.account_id,
+  status:'rejected',outcome:{reason:'AI suggestion'},
+  evidence:{snapshot:{name:'Do not replace frozen snapshot'}},submitted_at:live.submitted_at,
+  recorded_at:new Date().toISOString(),ai_evidence:{audit_id:'test-audit-finding',suggestion:'rejected'}
+ };
+ assert.deepEqual(await sendEvidence({...lateEvidence,attempt_id:'missing-attempt'}),{status:503,code:'case_archive_not_ready'});
+ assert.deepEqual(await sendEvidence({...lateEvidence,tenant_id:'tenant-b'}),{status:409,code:'archive_identity_conflict'});
+ assert.deepEqual(await sendEvidence({...lateEvidence,account_id:'unrelated-account'}),{status:409,code:'archive_identity_conflict'});
+ assert.deepEqual(await sendEvidence({...lateEvidence,operation:'reserved-human-decision'}),{status:400,code:'invalid_case_event'});
+ assert.deepEqual(await Promise.all([sendEvidence(lateEvidence),sendEvidence(lateEvidence)]),
+  [{status:200,code:'ok'},{status:200,code:'ok'}]);
+ assert.deepEqual(await sendEvidence({...lateEvidence,ai_evidence:{suggestion:'approved'}}),{status:409,code:'archive_event_conflict'});
+ const oldRound=await file(second.review_id);
+ const oldEvidence={...lateEvidence,event_id:'ai:'+second.review_id,case_id:second.review_id,attempt_id:second.review_id,
+  version:oldRound.source_version,ai_evidence:{audit_id:'older-finding',suggestion:'approved'}};
+ assert.deepEqual(await sendEvidence(oldEvidence),{status:200,code:'ok'});
+ const workOrderDetail=await product('GET','work-orders/'+fourthOrder.id,undefined,{actor:'dealer'});
+ assert.equal(workOrderDetail.conclusion,'approved');
+ assert.deepEqual(workOrderDetail.ai_evidence,
+  [{event_id:lateEvidence.event_id,recorded_at:lateEvidence.recorded_at,evidence:lateEvidence.ai_evidence}]);
+ await product('GET','work-orders/'+fourthOrder.id,undefined,{actor:'test-other-tenant',status:404});
+ assert.deepEqual(await file(fourth.review_id),live);
+ assert.equal(oldRound.status,'cancelled');
+ assert.deepEqual(await file(second.review_id),oldRound);
+ assert.deepEqual((await publicView()).publication,published);
+ const pending = await refresh();
+ const pendingFile = await file(pending.review_id);
+ const pendingOrder = await order(pending.review_id);
+ const pendingPath = 'work-orders/'+pendingOrder.id;
+ const {frozen_digest} = await product('GET',pendingPath,undefined,{actor:'dealer'});
+ const routingEvent = (identity, digest, assessments) => ({
+  ...lateEvidence, event_id:'route:'+randomUUID(), case_id:identity.case_id, attempt_id:identity.attempt_id,
+  version:String(identity.source_version), ai_evidence:{moderation:{
+   schema_version:1, frozen_digest:digest, policy_version:'test-c14', assessments,
+  }},
+ });
+ const r0 = {level:'R0',categories:[]};
+ const r4 = {level:'R4',categories:['minor','violence']};
+ assert.deepEqual(await sendEvidence(routingEvent(pendingFile,'0'.repeat(64),[r4])),
+  {status:409,code:'case_frozen_digest_conflict'});
+ assert.deepEqual(await sendEvidence(routingEvent(pendingFile,frozen_digest,[r0,null])),
+  {status:200,code:'ok'});
+ assert.ok((await product('GET','work-orders?queue=await_detection',undefined,{actor:'dealer'}))
+  .items.some(item=>item.id===pendingOrder.id));
+ await decide(pending.review_id,'approved',{status:409,code:'case_detection_pending'});
+ assert.equal((await product('GET',pendingPath,undefined,{actor:'dealer'})).ai_evidence[0].routing.coverage,'partial');
+ assert.deepEqual(await sendEvidence(routingEvent(pendingFile,frozen_digest,[{level:'R2',categories:['political']},r0])),
+  {status:200,code:'ok'});
+ assert.ok((await product('GET','work-orders?queue=focused',undefined,{actor:'dealer'}))
+  .items.some(item=>item.id===pendingOrder.id));
+ assert.deepEqual(await sendEvidence(routingEvent(pendingFile,frozen_digest,[{level:'R3',categories:['violence']},r0])),
+  {status:200,code:'ok'});
+ assert.deepEqual(await sendEvidence(routingEvent(pendingFile,frozen_digest,[r0,r0])),
+  {status:200,code:'ok'});
+ assert.ok((await product('GET','work-orders?queue=priority',undefined,{actor:'dealer'}))
+  .items.some(item=>item.id===pendingOrder.id));
+ assert.equal((await file(pending.review_id)).status,'pending');
+ assert.equal((await decide(pending.review_id,'approved')).state,'completed');
+ const restricted = await refresh();
+ const restrictedFile = await file(restricted.review_id);
+ const restrictedOrder = await order(restricted.review_id);
+ const restrictedPath = 'work-orders/'+restrictedOrder.id;
+ const restrictedDigest = (await product('GET',restrictedPath,undefined,{actor:'dealer'})).frozen_digest;
+ const seriousEvent = routingEvent(restrictedFile,restrictedDigest,[r4,null]);
+ const lateSeriousEvent = routingEvent(pendingFile,frozen_digest,[r4]);
+ for (const result of await Promise.all([
+  sendEvidence(seriousEvent),sendEvidence(seriousEvent),
+  sendEvidence(routingEvent(restrictedFile,restrictedDigest,[r4])),
+  sendEvidence(lateSeriousEvent),
+ ])) assert.deepEqual(result,{status:200,code:'ok'});
+ assert.deepEqual(await sendEvidence(routingEvent(restrictedFile,restrictedDigest,[r0,r0])),
+  {status:200,code:'ok'});
+ await admin('GET',restricted.review_id,undefined,{status:404});
+ await admin('GET',restricted.review_id+'/archive',undefined,{status:404});
+ await product('GET',restrictedPath,undefined,{actor:'dealer',status:404});
+ await product('GET',restrictedPath,undefined,{actor:'root',status:404});
+ await decide(restricted.review_id,'approved',{status:404});
+ assert.ok(!(await product('GET','work-orders?source=publication&queue=team',undefined,{actor:'dealer'}))
+  .items.some(item=>item.id===restrictedOrder.id));
+ const incidents=(await business.query(`SELECT r.id, r.state, a.raw->>'attempt_id' attempt_id, a.content
+   FROM business_archive.risk_reviews r JOIN business_archive.security_audit_records a ON a.id=r.audit_record_id
+   WHERE r.direction='card' ORDER BY a.raw->>'attempt_id'`)).rows;
+ assert.equal(incidents.length,2);
+ assert.deepEqual(new Set(incidents.map(item=>item.attempt_id)),new Set([restricted.review_id,pending.review_id]));
+ assert.ok(incidents.every(item=>item.state==='pending' && item.content===null));
+ const incident = incidents.find(item=>item.attempt_id===restricted.review_id);
+ const specializedPath = 'security-audit/risk-reviews/'+incident.id;
+ await product('GET',specializedPath,undefined,{actor:'dealer',status:403});
+ const specialized = await product('GET',specializedPath);
+ assert.equal(specialized.evidence.case_id,restricted.review_id);
+ assert.equal(specialized.evidence.attempt_id,restricted.review_id);
+ assert.equal(specialized.evidence.coverage,'partial');
+ const dismissed = await product('POST',specializedPath+'/decision',{
+  revision:specialized.revision,conclusion:'dismissed',reason:'复核记录',
+ });
+ assert.equal(dismissed.state,'dismissed');
+ const wrongTicket=await f.call('POST','/api/v1/support/tickets',{subject:'不同账号',text:'核对请求'},{actor:'bob'});
+ await product('POST',specializedPath+'/appeal',{revision:dismissed.revision,support_case_id:wrongTicket.id},{status:404});
+ const support=await f.call('POST','/api/v1/support/tickets',{subject:'审核申诉',text:'请复核本轮'});
+ const appeal={revision:dismissed.revision,support_case_id:support.id};
+ await product('POST',specializedPath+'/appeal',appeal,{actor:'dealer',status:403});
+ const reopened=await product('POST',specializedPath+'/appeal',appeal);
+ assert.equal(reopened.state,'pending');
+ assert.equal(reopened.appeals[0].prior_decision.state,'dismissed');
+ assert.equal((await product('POST',specializedPath+'/appeal',appeal)).revision,reopened.revision);
+ await product('POST',specializedPath+'/decision',{
+  revision:dismissed.revision,conclusion:'confirmed',reason:'过期的决定',
+ },{status:409,code:'revision_conflict'});
+ await product('GET',restrictedPath,undefined,{actor:'root',status:404});
+ assert.equal((await file(restricted.review_id)).status,'pending');
+ assert.equal((await file(pending.review_id)).status,'approved');
+ assert.equal((await order(pending.review_id)).state,'completed');
+ const alertPath='security-audit/alerts';
+ const prefetch=(await product('GET',alertPath)).items;
+ assert.equal(prefetch.filter(a=>a.kind==='r4_exposure').length,0,'approval did not evidence a returned response');
+ assert.equal((await publicView()).publication.name,'送审作品二');
+ let alert;
+ for(let i=0;i<40&&!alert;i++){
+  alert=(await product('GET',alertPath)).items.find(row=>row.kind==='r4_exposure');
+  if(!alert) await new Promise(resolve=>setTimeout(resolve,100));
+ }
+ assert.ok(alert,'successful work view records a durable exposure receipt');
+ assert.equal(alert.count,1);
+ assert.equal(alert.risk_review_id,incidents.find(item=>item.attempt_id===pending.review_id).id);
+ await product('GET',alertPath+'/'+alert.id,undefined,{actor:'dealer',status:403});
+ const claimed=await product('POST',alertPath+'/'+alert.id+'/claim',{revision:alert.revision});
+ await product('POST',alertPath+'/'+alert.id+'/claim',{revision:alert.revision},{status:409});
+ await product('POST',alertPath+'/'+alert.id+'/close',{revision:claimed.revision,reason:'专审已处理'});
+ assert.equal((await product('GET',alertPath+'/'+alert.id)).status,'closed');
+ const quality=await product('GET','security-audit/review-quality');
+ assert.equal(quality.queues.length,4);
+ assert.ok(quality.queues.some(q=>q.queue==='restricted'&&q.pending>=1));
+ assert.equal(quality.sample_scope.sampled,0);
+ await product('POST','security-audit/review-quality/spotchecks',{
+  case_id:pending.review_id,attempt_id:pending.review_id,conclusion:'confirmed',
+ },{status:404,code:'sample_not_eligible'});
+ const {PgModerationOperations}=await import('../../src/data/security-audit/operations.js');
+ const outageStore=new PgModerationOperations(business);
+ const fixed=Math.floor(Date.now()/300000)*300000;
+ for(const [i,delta] of [5,45,85].entries()) {
+  await business.query(`INSERT INTO business_archive.security_audit_records
+    (id,detection_request_id,service_code,request_time,raw,tenant_id)
+    VALUES($1,$1,'query_security_check_pro',$2,$3,'tenant-a')`,
+   ['outage-fixture-'+i,new Date(fixed-300000+delta*1000).toISOString(),{
+    source:'realtime_guardrail',mode:'enforce',moderation_disposition:'unconfirmed',
+    failure_reason:'moderation_timeout',model_id:'route-model',direction:'input',request_id:'failure-'+i,
+   }]);
+ }
+ await outageStore.scanOutages(5,3,60);
+ await outageStore.scanOutages(5,3,60);
+ const outage=(await product('GET',alertPath)).items.filter(row=>row.kind==='guardrail_unavailable');
+ assert.equal(outage.length,1);
+ assert.equal(outage[0].count,3);
  await f.reviewClient.shutdown();
  const archive=await admin('GET',fourth.review_id+'/archive');assert.ok(archive);
  assert.deepEqual((await file(fourth.review_id)).evidence,live.evidence);

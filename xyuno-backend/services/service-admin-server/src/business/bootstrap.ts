@@ -1,12 +1,27 @@
 import type { BootstrapConfiguration, BootstrapRepository, ManagementCredentials, Principal } from '../ports/bootstrap.js';
 import { ManagementFailure } from './errors.js';
+import type {TenantOperator} from '../ports/bootstrap.js';
+
+function tenantOperators(grants: readonly TenantOperator[]|undefined, field: string): ReadonlySet<string> {
+    if (grants !== undefined && (!Array.isArray(grants) || grants.some(grant => !grant ||
+        typeof grant.accountId !== 'string' || !grant.accountId.trim() || grant.accountId.trim()!==grant.accountId ||
+        typeof grant.tenantId !== 'string' || !grant.tenantId.trim() || grant.tenantId.trim()!==grant.tenantId)))
+        throw new Error('bootstrap.'+field+' must contain explicit tenant and management account IDs');
+    return new Set(grants?.map(({ tenantId, accountId }) => JSON.stringify([tenantId, accountId])));
+}
 export class BootstrapService {
     private readonly creditGrantOperators: ReadonlySet<string>;
+    private readonly securityRiskReviewOperators: ReadonlySet<string>;
+    private readonly securityAuditContentOperators: ReadonlySet<string>;
+    private readonly securityAuditExportOperators: ReadonlySet<string>;
     constructor(private readonly repository: BootstrapRepository, private readonly credentials: ManagementCredentials, private readonly configuration: BootstrapConfiguration, private readonly nowSeconds: () => number = () => Math.floor(Date.now() / 1000), private readonly session?: (authorization:string)=>Promise<Principal>) {
         const ids = configuration.creditGrantOperatorIds;
         if (ids !== undefined && (!Array.isArray(ids) || ids.some(id => typeof id !== 'string' || !id.trim() || id !== id.trim())))
             throw new Error('bootstrap.creditGrantOperatorIds must be a list of management account IDs');
         this.creditGrantOperators = new Set(ids);
+        this.securityRiskReviewOperators = tenantOperators(configuration.securityRiskReviewOperators,'securityRiskReviewOperators');
+        this.securityAuditContentOperators = tenantOperators(configuration.securityAuditContentOperators,'securityAuditContentOperators');
+        this.securityAuditExportOperators = tenantOperators(configuration.securityAuditExportOperators,'securityAuditExportOperators');
     }
     isServiceAuthorization(authorization: string) { return this.credentials.matchesRootAuthorization(authorization); }
     async authenticate(authorization: string): Promise<Principal> {
@@ -38,9 +53,18 @@ export class BootstrapService {
             }
             count = new Set(rows.map(row => row.sn)).size;
         }
+        const permissions: string[] = [];
+        if (this.creditGrantOperators.has(actor.id)) permissions.push('product.account.credit.grant');
+        // A management dealer's tenant is its platform account ID.
+        if (actor.role === 'dealer') {
+            const identity = JSON.stringify([actor.id,actor.id]);
+            if (this.securityRiskReviewOperators.has(identity)) permissions.push('product.security-risk.review');
+            if (this.securityAuditContentOperators.has(identity)) permissions.push('product.security-audit.content');
+            if (this.securityAuditExportOperators.has(identity)) permissions.push('product.security-audit.export');
+        }
         return { settings: actor.role === 'superadmin' ? this.configuration.settings : {}, voices: this.configuration.voices,
             client_url: this.configuration.clientUrl, prompt_variable: this.configuration.promptVariable,
             principal: { id: actor.id, name: actor.name, role: actor.role,
-                ...(this.creditGrantOperators.has(actor.id) ? {permissions:['product.account.credit.grant']} : {}) }, sn_count: count, credential_source: '仅服务端读取 keys / keyready' };
+                ...(permissions.length ? {permissions} : {}) }, sn_count: count, credential_source: '仅服务端读取 keys / keyready' };
     }
 }

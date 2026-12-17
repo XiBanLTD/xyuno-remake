@@ -29,7 +29,7 @@ export class PgAssetRepository implements AssetRepository {
     }
     async privateAccess(id: string, accountId: string) { return this.run<AssetRow>(statement(`SELECT a.* FROM assets a WHERE a.id=$1 AND a.status='ready' AND EXISTS(SELECT 1 FROM asset_references r WHERE r.asset_id=a.id AND r.account_id=$2) FOR UPDATE`, [id, accountId])); }
     async clearReferences(accountId: string, kind: string, resource: string) { return this.query(async orm => orm.delete(tables.assetReferences).where(and(eq(tables.assetReferences.account_id, accountId), eq(tables.assetReferences.kind, kind), eq(tables.assetReferences.resource_id, resource))).execute()); }
-    async lockReady(id: string) { return this.query(async orm => rowsResult(await orm.select({ id: tables.assets.id }).from(tables.assets).where(and(eq(tables.assets.id, id), eq(tables.assets.status, 'ready'))).for('update'))); }
+    async lockReady(id: string) { return this.query(async orm => rowsResult(await orm.select({ id: tables.assets.id }).from(tables.assets).where(and(eq(tables.assets.id, id), eq(tables.assets.status, 'ready'), sql`${tables.assets.object_key} NOT LIKE '%.wav'`)).for('update'))); }
     async grant(id: string, accountId: string, kind: string, resource: string) { return this.query(async orm => orm.insert(tables.assetReferences).values({ asset_id: id, account_id: accountId, kind, resource_id: resource }).onConflictDoNothing().execute()); }
     async readable(id: string, accountId: string) {
         return this.run<AssetRow>(statement(`SELECT a.* FROM assets a WHERE a.id=$1 AND a.status='ready' AND EXISTS(

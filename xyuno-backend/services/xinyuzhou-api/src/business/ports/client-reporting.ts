@@ -13,7 +13,7 @@ export interface ClientEntity {
     data?: Record<string, unknown>;
     deleted?: true;
 }
-export interface ClientReportingKey { stream: string; seq: string }
+export interface ClientReportingKey { stream: string; seq: string; attempts: number }
 export interface ClientReportingRecord extends ClientReportingKey {
     payload: ClientEntity;
     attempts: number;

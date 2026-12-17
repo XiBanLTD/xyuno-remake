@@ -67,7 +67,9 @@ test('case evidence, generation and GC share source commits; the archive grants 
         const earlier=(await delivery.pending('initial')).find(row=>row.domain==='report')!;
         assert.deepEqual(earlier.evidence.target_evidence,erased.evidence.target_evidence);
         assert.equal(earlier.evidence.reason,'original reason');
-        await delivery.acknowledge(events[0].version);
+        const claimed = await delivery.claimForConfirmation(events[0].version);
+        assert.ok(claimed);
+        assert.equal(await delivery.acknowledge(claimed.event.version, claimed.generation),true);
         assert.equal((await delivery.pending('initial')).length,2);
         const delayed=(await delivery.pending('initial'))[0].version;
         const sent:string[]=[];
@@ -80,7 +82,7 @@ test('case evidence, generation and GC share source commits; the archive grants 
         const pending=(await db.query("SELECT version,retry_after='infinity' AS blocked FROM case_archive_outbox WHERE acknowledged_at IS NULL ORDER BY version")).rows;
         assert.ok(pending.find(e=>e.version===delayed)?.blocked);
         assert.ok(pending.length<sent.length);
-        assert.ok(!(await delivery.claim()).some(e=>e.version===delayed));
+        assert.ok(!(await delivery.claim()).some(({event})=>event.version===delayed));
     } finally {
         await db.close();
         await cluster.close();

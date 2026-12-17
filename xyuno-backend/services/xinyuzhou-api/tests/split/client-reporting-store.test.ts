@@ -22,7 +22,7 @@ test('reporting transactional facts, frozen versions, retry and contiguous check
  assert.equal((a.payload as any).data.display_name,'old');
  await db.query("UPDATE accounts SET display='{\"name\":\"new\"}' WHERE id='a'");
  await store.produceSummaries(10);
- await store.confirm('first',batch.map(r=>({stream:r.stream,seq:r.seq,result:r===a?'rejected':'accepted',reason:r===a?'invalid':undefined})));
+ await store.confirm('first',batch.map(r=>({stream:r.stream,seq:r.seq,attempts:r.attempts,result:r===a?'rejected':'accepted',reason:r===a?'invalid':undefined})));
  let cp=(await store.checkpoints()).find(c=>c.stream==='account.summary')!;
  assert.equal(cp.acked_through_seq,'0');assert.equal(cp.pending,2);assert.equal(cp.blocked,1);
  batch=await store.claim('second',10,1000);
@@ -104,4 +104,22 @@ test('parallel capture, identity contacts and reversed correction receipts prese
  await store.confirm('restarted',recovered.map(r=>({...r,result:'stale' as const,reason:'unexpected-version-source'})));
  assert.equal((await store.checkpoints()).find(c=>c.stream==='account.summary')!.blocked,1);
  assert.equal((await store.claim('no-retry',10,1000)).length,0);
+});
+
+test('same owner reclaim fences late receipts and failures by attempt',async t=>{
+ const pg=await localCaseDatabase(),db=new Database(pg.config);
+ t.after(async()=>{await db.close();await pg.close();});
+ await db.migrate();await db.transaction(c=>migrateComponent(c,'product',db.schema));
+ const store=new PgClientReportingStore(db);
+ await db.query("INSERT INTO accounts(id,tenant_id) VALUES('a','t')");
+ await store.produceSummaries(10);
+ const [old]=await store.claim('same-owner',1,10000);
+ await db.query("UPDATE client_reporting_outbox SET lease_until=clock_timestamp()-interval '1 second'");
+ const [current]=await store.claim('same-owner',1,10000);
+ assert.equal(current.attempts,old.attempts+1);
+ await store.confirm('same-owner',[{...old,result:'accepted'}]);
+ await store.fail('same-owner',[old],new Date(),'late-failure');
+ assert.deepEqual((await db.query('SELECT state,attempts,last_error FROM client_reporting_outbox')).rows[0],{state:'sending',attempts:current.attempts,last_error:null});
+ await store.confirm('same-owner',[{...current,result:'duplicate'}]);
+ assert.equal((await db.query('SELECT state FROM client_reporting_outbox')).rows[0].state,'acked');
 });

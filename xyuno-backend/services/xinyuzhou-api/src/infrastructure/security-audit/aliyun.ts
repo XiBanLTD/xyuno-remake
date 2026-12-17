@@ -35,6 +35,6 @@ export class AliyunScanReader implements ScanReader {
   if(!response.ok||result.Success!==true||Number(result.Code)!==200){const code=typeof result.Code==='string'&&/^[\w.]+$/.test(result.Code)?result.Code:String(Number(result.Code)||response.status);throw new BusinessError('upstream','scan_query_rejected','阿里云历史查询未成功（'+code+'），请检查 GetScanResult 授权。');}
   const data=result.Data as Record<string,unknown>|undefined;
   if(!data||!Array.isArray(data.Items)||!Number.isSafeInteger(Number(data.TotalCount))||Number(data.TotalCount)<0||data.Items.some(x=>!x||typeof x!=='object'||Array.isArray(x)))throw new BusinessError('upstream','invalid_scan_response','阿里云历史查询返回格式无效，未推进同步水位。');
-  return {items:data.Items,total:Number(data.TotalCount),query_request_id:typeof result.RequestId==='string'?result.RequestId:null};
+  return {provider_identity:{provider:'aliyun_green',region:'cn-shanghai'},items:data.Items,total:Number(data.TotalCount),query_request_id:typeof result.RequestId==='string'?result.RequestId:null};
  }
 }

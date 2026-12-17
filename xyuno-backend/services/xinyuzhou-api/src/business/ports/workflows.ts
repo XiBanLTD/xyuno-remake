@@ -1,5 +1,6 @@
 import type {ListSort} from './list-sort.js';
 import type { JsonObject, Scope } from './case-archive.js';
+import type { ModerationRoute } from './moderation-routing.js';
 export type WorkflowDomain='review'|'creator'|'report'|'support'|'credit_grant';
 export type WorkflowSource='generation'|'publication'|'creator'|'report'|'support'|'credit_grant';
 export type WorkflowCheck={id:string;title:string;description:string;required:boolean};
@@ -16,6 +17,9 @@ export interface WorkOrder {
     display_title:string|null; account_id:string; status:string; source_version:string; revision:number; state:WorkState; conclusion:string|null;
     action:string|null; reason:string|null; command:WorkCommand|null; operation:string|null; result:unknown;
     error:string|null; evidence:JsonObject; history:JsonObject[]; created_at:string; approved_at:string|null;
+    ai_evidence?:{event_id:string;recorded_at:string;evidence:JsonObject;routing?:ModerationRoute & {mode?:"observe"|"enforce"}}[]|null;
+    moderation_review?:Extract<ModerationRoute['review'],'standard'|'focused'|'priority'|'await_detection'>|null;
+    moderation_pending?:boolean;
 }
 export interface SupportOrderLink {
     case_id:string; attempt_id:string; tenant_id:string; work_order_id:string; work_order_state:WorkState;
@@ -81,5 +85,6 @@ export interface WorkflowStore {
     summary(tenant:string|null,viewer:string|null,actor:string):Promise<{source:WorkflowSource;team:number;mine:number;available:number;unassigned:number;exception:number}[]>;
     order(id:string,tenant:string|null):Promise<WorkOrder|undefined>;
     finish(id:string,state:'failed'|'unknown'|'completed',message:string|null,result:unknown):Promise<void>;
-    caseResult(domain:string,caseId:string,attemptId:string|null):Promise<CaseResultRow|undefined>;
+    generationCaseResults(tenant:string,ids:string[]):Promise<Pick<CaseResultRow,'case_id'|'order_id'|'state'|'conclusion'>[]>;
+    caseResult(domain:string,caseId:string,attemptId:string|null,tenant:string|null):Promise<CaseResultRow|undefined>;
 }

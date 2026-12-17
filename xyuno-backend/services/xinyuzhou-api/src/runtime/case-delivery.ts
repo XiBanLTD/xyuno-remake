@@ -16,6 +16,7 @@ export class ClientCaseDelivery {
     private readonly delivery?: CaseDelivery;
     private timer?: NodeJS.Timeout;
     private active?: Promise<void>;
+    private readonly exposureWrites=new Set<Promise<void>>();
     constructor(db:Database,peer?:CasePeer) {
         this.repository=new PgCaseDelivery(db);
         if (peer) this.delivery=new CaseDelivery(this.repository,caseHttp(peer));
@@ -46,8 +47,23 @@ export class ClientCaseDelivery {
         }
         return result;
     }
+    observeExposure(path:string,body:unknown) {
+        if(!this.delivery||!body||typeof body!=='object') return;
+        const data=body as {publication?:{id?:unknown;revision?:unknown};items?:{id?:unknown}[]};
+        const publication=/^\/api\/v1\/catalog\/works\/[^/]+\/view\/?$/.test(path) &&
+            typeof data.publication?.id==='string' && typeof data.publication.revision==='number'
+            ? {id:data.publication.id,revision:data.publication.revision}:null;
+        const ids=/^\/api\/v1\/me\/generated-results\/?$/.test(path) && Array.isArray(data.items)
+            ? data.items.flatMap(item=>typeof item?.id==='string'?[item.id]:[]) : [];
+        if(!publication&&!ids.length) return;
+        const write=this.repository.observeExposure(publication,ids)
+            .catch(()=>console.error('Case exposure receipt could not be saved'))
+            .finally(()=>this.exposureWrites.delete(write));
+        this.exposureWrites.add(write);
+    }
     async close() {
         clearInterval(this.timer);
         await this.active;
+        await Promise.all(this.exposureWrites);
     }
 }

@@ -55,7 +55,8 @@ test('versioned migrations preserve legacy catalog, adoption and component trans
    await d.transaction(c=>applyMigrations(c,'bill_upgrade',versions));
    await d.transaction(c=>applyMigrations(c,'bill_upgrade',versions));
    assert.deepEqual((await d.query("SELECT to_jsonb(p) p FROM bill_upgrade.prices p")).rows,price);
-   assert.deepEqual((await reserve('before','explicit-free')).execution,old.execution);
+   // Legacy executions have no verified model version to backfill.
+   assert.deepEqual((await reserve('before','explicit-free')).execution,{...old.execution,model_version:null});
    assert.equal((await reserve('before','explicit-free')).replay,true);
    assert.equal((await reserve('after','unmanaged')).execution.price.mode,'free');
    assert.equal((await d.query("SELECT to_regclass('billing_upgrade.client_model_snapshots') relation")).rows[0].relation,null);

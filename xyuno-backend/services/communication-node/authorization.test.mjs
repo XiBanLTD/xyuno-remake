@@ -7,6 +7,7 @@ const rules=compileAuthorization({rules:[
   {id:'accounts.export',methods:['GET'],path:'/internal/v1/business-admin/product/accounts/export',allowed:false},
   {id:'ingest.entities',methods:['POST'],path:'/internal/v1/ingest/entities',allowed:true},
   {id:'ingest.metrics',methods:['POST'],path:'/internal/v1/ingest/metrics',allowed:false},
+  {id:'case.generation-results',methods:['POST'],path:'/internal/v1/generation-reviews/case-results',allowed:false},
   {id:'case.results',methods:['GET'],path:'/internal/v1/case-results/:domain/:case_id',allowed:true},
 ]})
 test('without api authorization the existing path allowlist is unchanged',()=>{
@@ -27,6 +28,7 @@ test('a rule authorizes only its method and path; parameters match one segment; 
   assert.equal(ok('POST','/internal/v1/ingest/checkpoints'),false,'a path that is not listed')
   assert.equal(ok('GET','/internal/v1/case-results/review/case-1'),true)
   assert.equal(ok('GET','/internal/v1/case-results/review'),false)
+  assert.equal(ok('POST','/internal/v1/generation-reviews/case-results'),false)
 })
 test('the most specific rule decides, so a literal path is judged apart from a parameter path',()=>{
   assert.equal(authorizedApi(rules,'GET','/internal/v1/business-admin/product/accounts/export'),false,'export is refused although /accounts/:id is allowed')

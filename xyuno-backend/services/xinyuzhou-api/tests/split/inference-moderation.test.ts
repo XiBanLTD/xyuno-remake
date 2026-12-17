@@ -52,7 +52,7 @@ test("input and output checked with correlated identity; blocked output never re
         data: {
           operation_id: body.operation_id,
           direction: body.direction,
-          allowed: body.direction === "input",
+          policy_version: null, allowed: body.direction === "input",
         },
       });
     },
@@ -99,7 +99,7 @@ test("checked text callbacks release only after full output passes; replay does 
       return Response.json({
         code: "ok",
         data: {
-          allowed: true,
+          policy_version: null, allowed: true,
           operation_id: body.operation_id,
           direction: body.direction,
         },
@@ -144,13 +144,13 @@ test("checked text callbacks release only after full output passes; replay does 
   }
 });
 test("tenant mismatch, unsupported multimodal and overlong input never reach supplier", async () => {
-  let calls = 0,
-    checks = 0;
+  let calls = 0;
+  const checks: any[] = [];
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
-    fetch: async () => {
-      checks++;
+    fetch: async (req) => {
+      checks.push(await req.json());
       return Response.json({});
     },
   });
@@ -178,7 +178,9 @@ test("tenant mismatch, unsupported multimodal and overlong input never reach sup
       await expect(executor.generate(who, req, options)).rejects.toThrow();
     }
     expect(calls).toBe(0);
-    expect(checks).toBe(0);
+    expect(checks.map(check => [check.client_failure, check.text])).toEqual([
+      ["unsupported_content", ""], ["text_too_long", ""],
+    ]);
   } finally {
     server.stop(true);
   }
@@ -195,7 +197,7 @@ test("latest user and historical context have separate attribution and operation
       return Response.json({
         code: "ok",
         data: {
-          allowed: true,
+          policy_version: null, allowed: true,
           operation_id: body.operation_id,
           direction: body.direction,
         },
@@ -231,5 +233,34 @@ test("latest user and historical context have separate attribution and operation
     expect(inputs[0].operation_id).not.toBe(inputs[1].operation_id);
   } finally {
     server.stop(true);
+  }
+});
+
+test("fault matrix: rate limit, malformed reply, timeout and partial input failure never expose supplier text", async () => {
+  for (const fault of ["rate", "malformed", "timeout", "partial", "output"]) {
+    let checks = 0, calls = 0;
+    const exposed: unknown[] = [];
+    const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: async req => {
+      const body = await req.json();
+      checks++;
+      if (fault === "rate") return new Response("limited", { status: 429 });
+      if (fault === "malformed") return new Response("{bad");
+      if (fault === "timeout") { await new Promise(resolve => setTimeout(resolve, 50)); }
+      if ((fault === "partial" && checks === 2) || (fault === "output" && body.direction === "output")) return new Response("failed", { status: 503 });
+      return Response.json({ code: "ok", data: { policy_version: null, allowed: true, operation_id: body.operation_id, direction: body.direction } });
+    }});
+    try {
+      const source = { budget: async () => ({ budget: 1 }), cancel: async () => {}, generate: async (_a: any, _r: any, o: any) => {
+        calls++; await o.onEvent?.({ type: "response.text.delta", delta: "PRIVATE" }); return { text: "PRIVATE" };
+      }} as any;
+      const executor = moderatedInference(source, admission, { origin: server.url.toString(), token: "x".repeat(32) });
+      await expect(executor.generate(account, { model: "m", messages: [{ role: "system", content: "context" }, { role: "user", content: "hello" }] }, {
+        ...options, signal: fault === "timeout" ? AbortSignal.timeout(5) : options.signal,
+        onEvent: async event => { exposed.push(event); },
+      })).rejects.toThrow();
+      expect(exposed).toEqual([]);
+      expect(calls).toBe(fault === "output" ? 1 : 0);
+      if (fault === "partial") expect(checks).toBe(2);
+    } finally { server.stop(true); }
   }
 });

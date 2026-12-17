@@ -46,7 +46,7 @@ test('unknown receipts retry unchanged frozen records and checkpoint failure doe
   return [{index:0,result:'duplicate'}];
  },checkpoints:async()=>{heartbeats++;throw new ClientReportingTransportError('http_503',503);}}),'worker',()=>{},()=>0.5);
  await reporting.tick(now);
- assert.equal(store.confirmations.length,0);assert.deepEqual(store.failures[0].keys,[{stream:'account.summary',seq:'1'}]);
+ assert.equal(store.confirmations.length,0);assert.deepEqual(store.failures[0].keys,[{stream:'account.summary',seq:'1',attempts:1}]);
  assert.equal(store.failures[0].at.getTime(),now.getTime()+1000);
  store.time=now.getTime()+1000;await reporting.tick(new Date(store.time));
  assert.equal(store.confirmations[0][0].result,'duplicate');assert.equal(requests,2);assert.notEqual(store.owners[0],store.owners[1]);
@@ -59,8 +59,8 @@ test('mixed accepted and rejected receipts preserve independent keys and reason 
  await new ClientReporting(store,transport({entities:async()=>[
   {index:1,result:'rejected',reason:'invalid_field',field:'data.email'}, {index:0,result:'accepted'},
  ]}),'worker').tick(now);
- assert.deepEqual(store.confirmations[0],[{stream:'account.summary',seq:'2',result:'rejected',reason:'invalid_field',field:'data.email'},
- {stream:'account.summary',seq:'1',result:'accepted'}]);assert.equal(store.failures.length,0);
+ assert.deepEqual(store.confirmations[0],[{stream:'account.summary',seq:'2',attempts:1,result:'rejected',reason:'invalid_field',field:'data.email'},
+ {stream:'account.summary',seq:'1',attempts:1,result:'accepted'}]);assert.equal(store.failures.length,0);
 });
 
 for(const status of [401,403])test(`${status} blocks for 60 seconds then resumes the same payload`,async()=>{

@@ -1,7 +1,5 @@
-export type FailureKind = 'invalid' | 'missing' | 'forbidden' | 'conflict' | 'unavailable' | 'unauthorized' | 'method_not_allowed' | 'rate_limited' | 'upstream' | 'unprocessable' | 'payment_required' | 'payload_too_large' | 'gateway_timeout';
-export class BusinessError extends Error {
-    constructor(readonly kind: FailureKind, readonly code: string, message: string, readonly details: Record<string, unknown> = {}) { super(message); }
-}
+import { BusinessError, type FailureKind } from '../shared/rule-error.js';
+export { BusinessError, type FailureKind } from '../shared/rule-error.js';
 export function requireValue(ok: unknown, code: string, message: string, kind: FailureKind = 'invalid'): asserts ok {
     if (!ok)
         throw new BusinessError(kind, code, message);

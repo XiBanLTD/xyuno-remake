@@ -46,10 +46,14 @@ test('generation privacy and versioning, report targets and atomic dispositions'
         },{actor:{id:'moderator',role,tenant_id:tenant},method:'POST',
             path:'/admin/v1/product/'+(report?'reports/'+id+'/resolve':'reviews/'+id+'/decision'),requestId:key,body});
         const release={status:'approved',action:'release'};
-        await assert.rejects(cmd(first.id,release,'old-release'),{code:'already_decided'});
         await assert.rejects(cmd(submitted.id,release,'wrong-tenant',false,'u'),{code:'not_found'});
         const accepted=await cmd(submitted.id,release,'same-release');
         assert.equal((await cmd(submitted.id,release,'same-release')).id,accepted.id);
+        await assert.rejects(cmd(first.id,release,'old-release'),{code:'already_decided'});
+        assert.deepEqual((await db.query(`SELECT source_version::int AS version,status FROM generation_reviews
+            WHERE account_id='owner' AND source_id='origin' ORDER BY source_version`)).rows,
+            [{version:1,status:'cancelled'},{version:2,status:'approved'}]);
+        assert.deepEqual((await inbox('owner')).items.map(item=>item.id),[submitted.id]);
         assert.equal((await inbox('owner')).items[0].images[0].url,sign(stored[0]));
         assert.deepEqual((await inbox('other')).items,[]);
         assert.deepEqual((await inbox('otherTenant')).items,[]);

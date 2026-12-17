@@ -5,19 +5,16 @@ import { measureContent, PageContentSizes, MeasuredSizePage, needsAssetMeasureme
 import type { Snapshot } from '../ports/works.js';
 import { managesWorkflows } from './workflow-access.js';
 import { createHash } from 'node:crypto';
-import { caseCommandOperation,type CaseArchiveEvent } from '../../shared/case-archive.js';
+import { caseCommandOperation,caseEvidenceDigest,type CaseArchiveEvent } from '../../shared/case-archive.js';
+import { caseModeration } from './moderation.js';
+import { frozenScene } from './frozen-moderation.js';
+import type { FrozenPolicyReader } from '../ports/frozen-moderation.js';
 import { validateCaseDecision } from '../product/case-decision-input.js';
 import { pagination } from '../product/values.js';
 import { requireValue, text } from '../rules.js';
 import type { CaseDomain, CaseStore, Scope, ArchivedCase, JsonObject, CaseCommand, EnrichCases, LiveCaseFields } from '../ports/case-archive.js';
 
-function canonical(value: unknown): unknown {
-    if (Array.isArray(value)) return value.map(canonical);
-    if (value && typeof value==='object') return Object.fromEntries(Object.keys(value).sort()
-        .map(k=>[k,canonical((value as JsonObject)[k])]));
-    return value;
-}
-export const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
+export const digest = caseEvidenceDigest;
 export interface CaseRequest {
     workflowOrderId?:string;
     actor: Scope;
@@ -82,7 +79,7 @@ const tenant = (actor:Scope) => {
     return actor.tenant_id;
 };
 export class CaseService {
-    constructor(private readonly store:CaseStore, private readonly enrich:EnrichCases) {}
+    constructor(private readonly store:CaseStore, private readonly enrich:EnrichCases, private readonly frozenPolicy?:FrozenPolicyReader) {}
     async workflowLink(domain:CaseDomain,id:string,actor:Scope) {
         const item=await this.store.current(domain,id,tenant(actor),managesWorkflows(actor)?undefined:actor.id);
         return item?.work_order_id ? {work_order_id:item.work_order_id,can_open_work_order:true} : {can_open_work_order:false};
@@ -97,6 +94,18 @@ export class CaseService {
         });
     }
     async receive(event:CaseArchiveEvent) {
+        if(event.status==='exposure_observed') {
+            requireValue(event.domain==='review' && event.operation==null && event.ai_evidence===undefined &&
+                event.outcome.evidence==='client_http_response',
+                'invalid_case_event','交付回执必须关联审核轮次。');
+            return this.store.receive(event,digest(event));
+        }
+        if(event.ai_evidence!==undefined) {
+            requireValue(event.domain==='review' && event.operation==null && event.ai_evidence &&
+                typeof event.ai_evidence==='object' && !Array.isArray(event.ai_evidence) &&
+                Object.keys(event.ai_evidence).length>0,'invalid_case_event','AI 证据必须关联审核轮次。');
+            return this.store.receive(event,digest(event),caseModeration(event.ai_evidence));
+        }
         const target=event.evidence.target_evidence as JsonObject|undefined;
         if(event.domain==='report' && target && typeof target.text_sha256==='string') {
             requireValue(/^[0-9a-f]{64}$/.test(target.text_sha256),'invalid_case_event','举报证据摘要无效。');
@@ -107,7 +116,10 @@ export class CaseService {
             // Once C erases text, a retry of an old event carries only its original commitment.
             return this.store.receive(event,digest({...event,evidence:{...event.evidence,target_evidence:{text_sha256:target.text_sha256}}}));
         }
-        return this.store.receive(event,digest(event));
+        const eligible = event.domain==='review' && event.status==='pending' &&
+            (event.evidence.source==='generation'||['public','unlisted'].includes(String(event.evidence.requested_visibility)));
+        const policy = eligible ? await this.frozenPolicy?.(event.tenant_id,frozenScene(event.evidence)) : undefined;
+        return this.store.receive(event,digest(event),undefined,policy);
     }
     confirmWorkflowReceipt(actor:Scope,path:string,key:string,body:JsonObject,result:unknown){
         const method='POST';
