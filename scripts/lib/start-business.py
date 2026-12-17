@@ -6,6 +6,22 @@ BACKEND = ROOT / 'xyuno-backend'
 API = BACKEND / 'services/xinyuzhou-api'
 UI = ROOT / 'xyuno-business-admin'
 
+def child_environment(env, name, case_archive_enabled):
+    child_env = env.copy()
+    if name in ('business-admin', 'frontend'):
+        for key in ('WEBAPP2_DATABASE_URL', 'CLIENT_DATABASE_URL', 'WEBAPP2_SERVICE_TOKEN_FILE', 'WEBAPP2_EMAIL_AUTH_CONFIG_FILE'):
+            child_env.pop(key, None)
+    if name != 'business-admin':
+        child_env.pop('BUSINESS_ADMIN_DATABASE_URL', None)
+    if name in ('worker', 'frontend'):
+        for key in ('ADMIN_SERVICE_TOKEN_FILE', 'ADMIN_CLIENT_ORIGIN'):
+            child_env.pop(key, None)
+    if name == 'frontend' or not case_archive_enabled:
+        for key in ('CASE_ARCHIVE_TOKEN_FILE', 'CASE_ARCHIVE_BUSINESS_ORIGIN'):
+            child_env.pop(key, None)
+    return child_env
+
+
 def main():
     parser = argparse.ArgumentParser(description='启动运营前端、business-admin-server、client-server 和唯一 worker；Ctrl-C 全部停止。')
     parser.add_argument('--install', action='store_true', help='重新冻结安装全部依赖')
@@ -82,14 +98,7 @@ def main():
         commands=[('worker',API,['bun','run','start:worker']),('client',BACKEND/'services/client-server',['bun','run','start']),('business-admin',BACKEND/'services/business-admin-server',['bun','run','start']),('frontend',UI,['npm','run','dev','--','--port',str(ports[2]),'--strictPort'])]
         for name,directory,command in commands:
             log=open(runtime/(name+'.log'),'w');os.chmod(log.name,0o600);logs.append(log)
-            child_env=env.copy()
-            if name in ('business-admin','frontend'):
-                for key in ('WEBAPP2_DATABASE_URL','CLIENT_DATABASE_URL','WEBAPP2_SERVICE_TOKEN_FILE','WEBAPP2_EMAIL_AUTH_CONFIG_FILE'):
-                    child_env.pop(key,None)
-            if name!='business-admin': child_env.pop('BUSINESS_ADMIN_DATABASE_URL',None)
-            if name in ('worker','frontend'):
-                for key in ('CASE_ARCHIVE_TOKEN_FILE','CASE_ARCHIVE_BUSINESS_ORIGIN','ADMIN_SERVICE_TOKEN_FILE','ADMIN_CLIENT_ORIGIN'):
-                    child_env.pop(key,None)
+            child_env = child_environment(env, name, bool(archive_key))
             processes.append(subprocess.Popen(command,cwd=directory,env=child_env,stdout=log,stderr=subprocess.STDOUT,start_new_session=True))
         active=processes[-4:]
         urls=[f'http://{h if h != "0.0.0.0" else "127.0.0.1"}:{p}/'+('readyz' if i<2 else '') for i,(h,p) in enumerate(zip(hosts[:3],ports[:3]))]

@@ -42,7 +42,7 @@ if [[ "$mode" == stop ]]; then
     [[ ! -f "$instance" ]] || { echo "服务尚未完成退出，请查看 $run 下的日志。" >&2; exit 1; }
     stopped=1
   done
-  if (( stopped )); then echo '本地前后端服务已停止。'; else echo '本地前后端服务未运行。'; fi
+  if (( stopped )); then echo '本地前后端服务已停止。'; else echo '没有本启动器管理的活动服务；其他进程的端口占用不受影响。'; fi
   exit 0
 fi
 services="$root/xyuno-backend/services"
@@ -62,9 +62,12 @@ done
 socket_dir="$(cat "$dev/socket-path")"
 [[ "$socket_dir" =~ ^/private/tmp/xyuno-admin-pg-[a-zA-Z0-9]+$ ]] || { echo '本地数据库 socket 路径不符' >&2; exit 1; }
 pg=(psql -X -h "$socket_dir" -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 -At)
-client=18185
-admin=18187
-peer=18189
+port_base="${BUSINESS_ADMIN_PORT_BASE-18180}"
+[[ "$port_base" =~ ^[1-9][0-9]{0,4}$ ]] && (( port_base <= 65525 )) || { echo 'BUSINESS_ADMIN_PORT_BASE 必须是 1–65525 的整数' >&2; exit 1; }
+client=$((port_base + 5))
+admin=$((port_base + 7))
+peer=$((port_base + 9))
+case_port=$((port_base + 10))
 ui=5175
 client_db=xyuno_client_admin_local
 case_client=()
@@ -74,6 +77,7 @@ for name in AIGC_PRODUCER_NAME AIGC_CONTENT_PRODUCER AIGC_ALGORITHM_NAME; do
   if [[ ${!name+x} ]]; then provenance_options+=("$name=${!name}"); fi
 done
 ports=("$client" "$admin" "$peer" "$ui")
+technical_port=
 technical_config="$dev/technical-readonly.json"
 if [[ -f "$technical_config" ]]; then
   technical_port="$(python3 -c 'import json,sys; v=json.load(open(sys.argv[1]))["port"]; assert isinstance(v,int) and not isinstance(v,bool) and 1<=v<=65535; print(v)' "$technical_config")"
@@ -84,10 +88,16 @@ if [[ -f "$run/history-preview.enabled" ]]; then
   client_db=xyuno_client_admin_history_20261117
   provenance_options+=(CONTENT_PROVENANCE_HISTORY_SOURCE="阿里云历史快照（2026-11-17）")
   [[ -s "$run/case.token" ]] || { echo '缺少预览案卷内部凭据' >&2; exit 1; }
-  ports+=(18190)
-  case_client=(CASE_ARCHIVE_BUSINESS_ORIGIN=http://127.0.0.1:18190 CASE_ARCHIVE_TOKEN_FILE="$run/case.token")
-  case_admin=(CASE_ARCHIVE_INTERNAL_PORT=18190 CASE_ARCHIVE_TOKEN_FILE="$run/case.token")
+  ports+=("$case_port")
+  case_client=(CASE_ARCHIVE_BUSINESS_ORIGIN="http://127.0.0.1:$case_port" CASE_ARCHIVE_TOKEN_FILE="$run/case.token")
+  case_admin=(CASE_ARCHIVE_INTERNAL_PORT="$case_port" CASE_ARCHIVE_TOKEN_FILE="$run/case.token")
 fi
+# Reject overlapping configured listeners before selecting authentication.
+for ((i=0;i<${#ports[@]};i++)); do
+  for ((j=0;j<i;j++)); do
+    [[ "${ports[i]}" != "${ports[j]}" ]] || { echo '本地服务监听端口配置重复' >&2; exit 1; }
+  done
+done
 # Never attach this workspace to an unknown authentication process.
 # An explicit port is strict; automatic selection skips every occupied/reserved port.
 auth_port="${BUSINESS_ADMIN_AUTH_PORT:-}"
@@ -120,13 +130,25 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 port_conflict=0
+fixed_port_conflict=0
 for port in "${ports[@]}"; do
   if listeners="$(lsof -nP -iTCP:"$port" -sTCP:LISTEN)"; then
     printf '端口 %s 已被占用：\n%s\n' "$port" "$listeners" >&2
+    for listener_pid in $(printf '%s\n' "$listeners" | awk 'NR > 1 {print $2}' | sort -u); do
+      [[ "$listener_pid" =~ ^[1-9][0-9]*$ ]] || continue
+      listener_cwd="$(lsof -w -a -p "$listener_pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p' || true)"
+      printf '  PID %s 工作目录：%s\n' "$listener_pid" "${listener_cwd:-无法读取}" >&2
+    done
+    [[ "$port" != "$ui" && "$port" != "${technical_port:-}" && "$port" != "$auth_port" ]] || fixed_port_conflict=1
     port_conflict=1
   fi
 done
 if (( port_conflict )); then
+  if (( ! fixed_port_conflict )); then
+    suggested_base=18380
+    [[ "$port_base" != "$suggested_base" ]] || suggested_base=18580
+    printf '可使用另一组业务端口，例如：BUSINESS_ADMIN_PORT_BASE=%s bash "%s/scripts/run-business-admin.sh" %s（前端仍使用 5175）。\n' "$suggested_base" "$root" "$mode" >&2
+  fi
   active_launcher=0
   for recorded_instance in "$run"/supervisor.*.pid; do
     [[ -f "$recorded_instance" ]] || continue
@@ -231,7 +253,7 @@ cd "$root/xyuno-business-admin"
 vite=(node node_modules/vite/bin/vite.js)
 if [[ "$mode" == run ]]; then
   dist="$run/frontend-dist"
-  "${base[@]}" BUSINESS_ADMIN_AUTH_TARGET="$auth_origin" node "$root/scripts/lib/local-service-output.mjs" frontend-build "$run/frontend-build.log" "${vite[@]}" build --outDir "$dist" --emptyOutDir || {
+  "${base[@]}" BUSINESS_ADMIN_AUTH_TARGET="$auth_origin" BUSINESS_ADMIN_API_TARGET="http://127.0.0.1:$admin" node "$root/scripts/lib/local-service-output.mjs" frontend-build "$run/frontend-build.log" "${vite[@]}" build --outDir "$dist" --emptyOutDir || {
     echo "前端构建失败：$run/frontend-build.log" >&2; exit 1
   }
   vite+=(preview --outDir "$dist")
@@ -251,6 +273,9 @@ done
 [[ "$ready" == 1 ]] || { echo "管理 API 或运营前端未就绪，查看 $run/*.log" >&2; exit 1; }
 if [[ -f "$technical_config" ]]; then
   curl -fsS --max-time 3 "http://127.0.0.1:$technical_port/readyz" >/dev/null || { echo '只读技术 API 尚未就绪' >&2; exit 1; }
+fi
+if [[ "$port_base" != 18180 ]]; then
+  printf '客户端另行启动时使用：CLIENT_API_ORIGIN=http://127.0.0.1:%s bash "%s/scripts/start-v1-client.sh"\n' "$client" "$root"
 fi
 printf '实时日志使用 [服务名] 前缀，同时保存在：%s/*.log\n' "$run"
 printf '启动模式：%s\n运营管理台：http://127.0.0.1:%s/\n另开终端执行：pbcopy < "%s/service.token"\n选择「Token 登录」，粘贴到「管理令牌」并点击「登录」。Ctrl-C 停止本次应用。\n' "$mode" "$ui" "$dev"
