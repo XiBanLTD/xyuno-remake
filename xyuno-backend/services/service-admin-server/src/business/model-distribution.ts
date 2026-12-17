@@ -73,6 +73,7 @@ export function distributionBatch(
           context_tokens,
           output_tokens,
           thinking_levels,
+          ...(release.model.thinking_level !== undefined ? { thinking_level: release.model.thinking_level } : {}),
           pricing_ref,
           guardrail_policy_ref,
           ...(id === "qwen3.7-plus" && provider_id === "lingxin" && upstream_model === "qwen3.7-plus"

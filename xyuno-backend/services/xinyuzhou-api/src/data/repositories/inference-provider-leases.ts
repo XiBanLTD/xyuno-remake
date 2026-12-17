@@ -49,7 +49,7 @@ export class PgProviderLeasesRepository implements ProviderLeasesRepository {
         ), attributed AS (
             INSERT INTO procurement_calls(user_account,request_id,account_id,model,rate_id)
             SELECT c.account_id,c.request_id,k.account_id,$3,(
-                SELECT id FROM procurement_rates WHERE account_id=k.account_id AND model=$3
+                SELECT id FROM procurement_rates WHERE account_id=k.account_id AND model=$3 AND effective_at<=statement_timestamp()
                 ORDER BY effective_at DESC,id DESC LIMIT 1)
             FROM claimed c JOIN provider_leases l USING(account_id,request_id)
             JOIN procurement_connections k ON k.provider_id=l.provider_id WHERE $3::text IS NOT NULL

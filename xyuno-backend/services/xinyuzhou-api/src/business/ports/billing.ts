@@ -43,7 +43,7 @@ export interface PriceInput {
 export interface BillingRepository {
     owner(id: string): Promise<BillingOwner | undefined>;
     wallet(owner: BillingOwner): Promise<BillingWallet>;
-    entries(owner: BillingOwner, cursor: unknown, limit: number, order?: ListSort,kinds?:string): Promise<BillingValue[]>;
+    entries(owner: BillingOwner, cursor: unknown, limit: number, order?: ListSort,kinds?:string,entryId?:string): Promise<BillingValue[]>;
     adjust(owner: BillingOwner, operation: unknown, amount: number, reason: unknown, metadata: string): Promise<BillingOutcome>;
     prices(): Promise<BillingValue[]>;
     lockPrice(model: string): Promise<void>;

@@ -103,6 +103,8 @@ export class ApplicationService {
         const available = await this.listModels(account, policy.configuration_id);
         const capabilities = available.some(model => model.id === 'qwen3.7-plus')
             ? await this.ports.upstreamCapabilities(account) : {};
+        const signals = this.ports.modelSignals ? await this.ports.modelSignals(account) : null;
+        const signal = (id: string) => signals ? signals.get(id) ?? '普通' : '暂无数据';
         const canUseVoice = account.grants.includes('chat:voice');
         const audioInput = canUseVoice && capabilities.audio_input === true;
         const audioOutput = canUseVoice && capabilities.audio_output === true;
@@ -127,11 +129,11 @@ export class ApplicationService {
         };
         return {
             items: available.map(r => r.id === 'qwen3.7-plus' ? {
-                id: r.id, provider: 'lingxin', text: true,
+                id: r.id, signal: signal(r.id), provider: 'lingxin', text: true,
                 audio: (audioInput && r.audio_input === true) || (audioOutput && r.audio_output === true),
                 audio_input: audioInput && r.audio_input === true, audio_output: audioOutput && r.audio_output === true,
                 unit: 'utf16', context: 12000, pricing: pricing(r.id),
-            } : {id: r.id, provider: 'openai-compatible', text: true, audio: false,
+            } : {id: r.id, signal: signal(r.id), provider: 'openai-compatible', text: true, audio: false,
                 audio_input: false, audio_output: false, unit: 'estimated_tokens',
                 context: r.context_tokens, output: r.output_tokens, pricing: pricing(r.id)}),
         };

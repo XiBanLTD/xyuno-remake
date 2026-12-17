@@ -1,3 +1,4 @@
+import {thinkingLevels, thinkingParameters} from '@xinyuzhou/contracts/model-thinking';
 import type { ProviderExecutionsRepository } from '../ports/inference-repositories.js';
 import type { InferenceAccount, InferenceOptions, InferenceRequest, InferenceStrategy, InferenceCredential, InferenceMessage, ModelRegistryPort, GatewayPort, ProviderTransport, ProviderLeasePort } from '../ports/inference.js';
 import { BusinessError, requireValue, fields } from '../rules.js';
@@ -32,7 +33,7 @@ export class HttpProviderInference {
             contextVersion: fingerprint({ policy, route }),
         };
     }
-    async generate(account: InferenceAccount, request: unknown, { requestId, signal, configuration = '', billingPurpose = 'user', parentRequestId }: InferenceOptions = {}) {
+    async generate(account: InferenceAccount, request: unknown, { requestId, signal, configuration = '', billingPurpose = 'user', parentRequestId, admissionVersion }: InferenceOptions = {}) {
         fields(request, [
             'model',
             'messages',
@@ -67,6 +68,10 @@ export class HttpProviderInference {
         const fp = fingerprint({ request, configuration, billingPurpose, parentRequestId });
         const policy = await this.policy(account, configuration, signal);
         const route = await this.registry.resolve(account, request.model, policy.configuration_id);
+        requireValue(admissionVersion === undefined || route.admission_version === admissionVersion, 'model_not_available', '模型发布版本已更新，请重试。', 'conflict');
+        requireValue(route.thinking_level === undefined || thinkingLevels(route.upstream_model).includes(route.thinking_level),
+            'invalid_thinking_level', '该模型不支持此思考档位。');
+        const thinking = route.thinking_level === undefined ? {} : thinkingParameters(route.thinking_level);
         const messages = [...policy.messages, ...request.messages];
         const output = (request.max_tokens ??
             request.max_completion_tokens ??
@@ -171,6 +176,7 @@ export class HttpProviderInference {
         try {
             const response = await this.transport.send(route.base_url + '/chat/completions', this.credential.open(route.credential), {
                 model: route.upstream_model,
+                ...thinking,
                 messages: saved.reservation.messages,
                 stream: false,
                 [route.output_parameter]: output,

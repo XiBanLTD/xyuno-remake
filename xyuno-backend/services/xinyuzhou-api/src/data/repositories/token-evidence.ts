@@ -12,6 +12,8 @@ export function tokenEvidence(includeDisplay = false) {
             min(source_order) FILTER (WHERE prompt IS NOT NULL AND completion IS NOT NULL) source_order,
             count(DISTINCT prompt)>1 OR count(DISTINCT completion)>1 inconsistent,
             min(total) total_min,max(total) total_max,
+            count(DISTINCT cached) FILTER (WHERE prompt IS NOT NULL AND completion IS NOT NULL) cached_values,
+            min(cached) FILTER (WHERE prompt IS NOT NULL AND completion IS NOT NULL) cached,
             bool_or(u ?| ARRAY['prompt_tokens','completion_tokens','total_tokens','invalid_total']) IS TRUE seen,
             ${includeDisplay ? display : sql`` }
             bool_or((u ? 'total_tokens' AND total IS NULL) OR u->'invalid_total'='true'::jsonb) IS TRUE bad_total

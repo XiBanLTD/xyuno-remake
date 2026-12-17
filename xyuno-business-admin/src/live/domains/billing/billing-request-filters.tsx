@@ -1,3 +1,4 @@
+import { getActiveTarget } from "../../infra/target";
 import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
 import { useState } from "react";
 import { FilterField } from "@xinyuzhou/admin-ui";
@@ -14,16 +15,18 @@ const fields = {
 type Query = Record<string, string>;
 type Field = keyof typeof fields;
 type Apply = (patch: Record<string, string | undefined>) => void;
-const editable = ["request_id", "user_name", "model", "date_from", "date_to"] as const;
+const editableFields = ["request_id", "user_name", "user_id", "tenant_id", "model", "date_from", "date_to"] as const;
 
 export function BillingRequestFilters({ query, apply }: { query: Query; apply: Apply }) {
+  const v1 = getActiveTarget().version === "v1";
+  const editable = editableFields.filter(key => v1 || !["user_id", "tenant_id"].includes(key));
   const [expanded, setExpanded] = useState(false);
   const [changes, setChanges] = useState<Query>({});
   const value = (key: Field) => changes[key] ?? query[key] ?? "";
   const change = (key: Field, text: string) => setChanges(old => ({ ...old, [key]: text }));
   const active = (Object.keys(fields) as Field[]).filter(key => query[key]);
 
-  function field(key: "user_name" | "model") {
+  function field(key: "user_name" | "user_id" | "tenant_id" | "model") {
     return <FilterField label={fields[key]}>
       <Input value={value(key)} onChange={e => change(key, e.target.value)}
         className="text-foreground" />
@@ -48,7 +51,7 @@ export function BillingRequestFilters({ query, apply }: { query: Query; apply: A
     </div>
     <div id="billing-request-conditions" hidden={!expanded} className="mt-2 border-t pt-2">
       <div className="flex flex-wrap items-center gap-2">
-        {field("user_name")}{field("model")}
+        {field("user_name")}{v1 && <>{field("user_id")}{field("tenant_id")}</>}{field("model")}
         <div role="group" aria-label="请求日期（北京时间）" className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
           <DatePicker label={fields.date_from} value={value("date_from")} max={value("date_to")} onChange={v => change("date_from", v)} />
           <DatePicker label={fields.date_to} value={value("date_to")} min={value("date_from")} onChange={v => change("date_to", v)} />

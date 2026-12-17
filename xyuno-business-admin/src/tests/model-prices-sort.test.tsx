@@ -116,7 +116,7 @@ test("有效分发独立于路由，展示名称与版本而不提供售价操�
     await act(async () => root.render(<ModelPricesPage embedded />));
     const row = Array.from(host.querySelectorAll("tbody tr")).find(row => row.textContent?.includes("distributed-only"))!;
     expect(row.textContent).toContain("公开分发模型");
-    expect(row.textContent).toContain("已分发 · v3 · 序列 42");
+    expect(row.textContent).toContain("已收录 · 模型 v3 · 快照序列 42");
     expect(row.textContent).toContain("待配置路由");
     expect(row.lastElementChild?.querySelector("button")).toBeNull();
   } finally { await act(async () => root.unmount()); }

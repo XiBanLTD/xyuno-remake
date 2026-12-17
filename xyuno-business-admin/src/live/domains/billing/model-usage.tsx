@@ -1,3 +1,8 @@
+import { PricingAudit, supplierMoney } from "./pricing-audit";
+import { modelPricingReturnSearch } from "./model-prices";
+import { accountReturnSearch } from "../accounts/account-return";
+import { ModelReference } from "./model-reference";
+import { getActiveTarget } from "../../infra/target";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { RequestNotification } from "../../shared/lists/request-notification";
 import { useTableColumns } from "@/lib/table-columns";
@@ -21,7 +26,7 @@ import { object, rows, str, type Row } from "../../infra/api";
 import { Panel } from "../../shared/panel";
 import { display } from "../../shared/display";
 import { useQuery } from "../../infra/query";
-import { dateRange, filterSearch, numberText, ModelMetrics, ModelBreakdown } from "../analytics/statistics-summary";
+import { dateRange, filterSearch, numberText, ModelMetrics, ModelBreakdown, purposes } from "../analytics/statistics-summary";
 import { BillingUser } from "./billing-user";
 import { BillingRequestFilters } from "./billing-request-filters";
 import { ModelPricesPage } from "./model-prices";
@@ -36,6 +41,8 @@ const creditSort = { ...identitySort, user: "user_name", reserved: "reserved", c
 const tokenSort = { ...identitySort, user: "user_name", prompt_tokens: "prompt_tokens", completion_tokens: "completion_tokens" };
 const modelUsageSort = { ...tokenSort, user: "user_id", tenant: "tenant_id", charged: "charged" };
 const filterKeys = [
+  "pricing_ref",
+  "price_revision",
   "tenant_id",
   "user_id",
   "model",
@@ -123,7 +130,7 @@ function UsageScope({ query, apply, actions }: {
     ["request_id", "请求"], ["status", "结算状态"],
   ].filter(([key]) => query[key]);
   return (
-    <section className="min-w-0 rounded-xl border bg-card px-4 py-3" aria-label="用量查询范围">
+    <section className="min-w-0" aria-label="用量查询范围">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <h2 className="text-sm font-semibold">统计周期</h2>
@@ -165,7 +172,7 @@ function requestColumns(query: Record<string, string>,
   const result: DataColumn<Row>[] = [
     { id: "request", header: "请求编号", defaultWidth: 176, cell: row =>
       <Link to="/$module" params={{module:"billing"}}
-        search={{...query, usage_id:str(row.id), source:"billing"}}
+        search={{...query, usage_id:str(row.id), source:getActiveTarget().version === "v1" && ["model-usage-list", "model-prices-list"].includes(query.source) ? query.source : "billing"}}
         className="font-medium text-primary hover:underline">
         <TableText interactive className="max-w-40">{str(row.request_id)}</TableText>
       </Link> },
@@ -192,7 +199,8 @@ function requestColumns(query: Record<string, string>,
 }
 
 export function ModelUsagePage({ billing = false }: { billing?: boolean }) {
-  return billing ? <BillingRequests /> : <SystemModels />;
+  const [query] = useQuery();
+  return <div className="grid gap-3">{query.return_account_id && query.return_account_tenant && <Button variant="outline" asChild className="justify-self-start"><Link to="/$module" params={{module:"accounts"}} search={accountReturnSearch(query)}>返回用户档案</Link></Button>}{billing ? <BillingRequests /> : <SystemModels />}</div>;
 }
 
 function SystemModels() {
@@ -211,10 +219,11 @@ function SystemModels() {
     const timer = window.setTimeout(() => { summary.refresh(); setRefreshVersion(value => value + 1); }, 60_000);
     return () => window.clearTimeout(timer);
   }, [autoRefresh, summary.loading, summary.refresh]);
-  return <section className="grid min-w-0 gap-5">
+  return <section className="grid min-w-0 grid-cols-1 gap-5">
       <UsageScope query={effectiveQuery} apply={setQuery} actions={<>
         <label className="inline-flex items-center gap-2 text-sm"><Checkbox
           checked={autoRefresh} onCheckedChange={event => setAutoRefresh((event === true))} />每分钟刷新</label>
+        {getActiveTarget().version === "v1" && view === "usage" && <Button size="sm" variant="outline" asChild><Link to="/$module" params={{module:"billing"}} search={{...Object.fromEntries(filterKeys.map(key => [key, effectiveQuery[key]])), source:"model-usage-list"}}>查看调用账单</Link></Button>}
         <Button size="sm" variant="outline" asChild><Link to="/$module" params={{module:"data-statistics"}}
           search={{...filterSearch(effectiveQuery), view:"users", sort:"total_tokens"}}>用户用量明细</Link></Button>
         <Button size="sm" variant="outline" disabled={summary.loading} onClick={() => { summary.refresh(); setRefreshVersion(value => value + 1); }}>
@@ -223,12 +232,12 @@ function SystemModels() {
       </>} />
         {summary.loading && !summary.data && <DeferredLoading><p role="status">正在汇总模型用量…</p></DeferredLoading>}
         <RequestNotification message={summary.error} retained={!!summary.data} onRetry={summary.refresh}/>
-      <Tabs value={view} onValueChange={value => setQuery({view: value})}>
+      <Tabs className="min-w-0" value={view} onValueChange={value => setQuery({view: value})}>
         <TabsList aria-label="系统模型视图"><TabsTrigger value="access">模型接入</TabsTrigger><TabsTrigger value="usage">用量分析</TabsTrigger></TabsList>
-        <TabsContent value="usage">
-        {view === "usage" && summary.data && <><ProviderMonitor data={summary.data} channel={query.channel} select={channel => setQuery({channel, cursor: undefined})} /><ModelMetrics data={summary.data} dashboard /><ModelBreakdown data={summary.data} /></>}
+        <TabsContent className="min-w-0" value="usage">
+        {view === "usage" && summary.data && <><ProviderMonitor data={summary.data} channel={query.channel} select={channel => setQuery({channel, cursor: undefined})} /><ModelMetrics data={summary.data} dashboard /><ModelBreakdown data={summary.data} />{getActiveTarget().version === "v1" && <PricingAudit data={summary.data} />}</>}
 
-      </TabsContent><TabsContent value="access" forceMount hidden={view !== "access"}><ModelPricesPage detailQuery={effectiveQuery} refreshVersion={refreshVersion} embedded summaryPending={summary.loading || !!summary.error} summary={summary.data} channel={query.channel} model={query.model} /></TabsContent></Tabs>
+      </TabsContent><TabsContent className="min-w-0" value="access" forceMount hidden={view !== "access"}><ModelPricesPage onModelDetailChange={record => setQuery({record})} onGuardrailReturn={() => setQuery({feature: undefined})} detailQuery={effectiveQuery} refreshVersion={refreshVersion} embedded summaryPending={summary.loading || !!summary.error} summary={summary.data} channel={query.channel} model={query.model} /></TabsContent></Tabs>
     </section>;
 }
 
@@ -249,7 +258,7 @@ function BillingRequests() {
   const params = new URLSearchParams();
   if (detail) params.set("usage_id", query.usage_id);
   else {
-    for (const key of queryKeys) if (effectiveQuery[key]) params.set(key, effectiveQuery[key]);
+    appendBillingRequestFilters(params, effectiveQuery);
     params.set("limit", String(paging.pageSize));
     const legacyIdSort = /^(user_id|tenant_id):(asc|desc)$/.test(query.sort || "");
     if (apiSort(query.sort,requestSort) || legacyIdSort) params.set("sort", query.sort);
@@ -262,9 +271,18 @@ function BillingRequests() {
   if (detail)
     return <RequestDetail query={query} data={data} loading={loading} error={error} refresh={refresh} />;
   return (
-    <section className="grid min-w-0 gap-5">
+    <section className="grid min-w-0 grid-cols-1 gap-5">
       <ListPage
-        tabs={<BillingTabs wallet={false} />}
+        tabs={<div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+          <BillingTabs wallet={false} />
+          {getActiveTarget().version === "v1" && ["model-usage-list", "model-prices-list"].includes(query.source) &&
+            <Button size="sm" variant="outline" asChild>
+              <Link to="/$module" params={{module:"system-models"}}
+                search={modelPricingReturnSearch(query)}>
+                {query.source === "model-prices-list" ? "返回模型售价" : "返回用量分析"}
+              </Link>
+            </Button>}
+        </div>}
         filters={<div className="grid gap-3"><ListToolbar embedded refresh={refresh} loading={loading}>
           <BillingRequestFilters query={effectiveQuery} apply={setQuery} />
         </ListToolbar>
@@ -307,11 +325,12 @@ function RequestDetail({
   const ledger = useLocalListPaging(sortReport(visibleEntries,ledgerSort.value,["amount","held_change"]),
     JSON.stringify([query.usage_id, selectedKinds,ledgerSort.value]));
   const fromUsage = query.source === "model-usage" || (!query.source && !query.account_id);
-  const back = fromUsage ? "系统模型" : query.account_id ? "账号钱包" : "调用账单";
+  const fromWallet = query.from_wallet === "1" || (!!query.account_id && query.source !== "model-usage-list");
+  const back = fromUsage ? "系统模型" : fromWallet ? "账号钱包" : "调用账单";
   const price = object(data?.price),
     usage = object(data?.usage);
   return (
-    <section className="grid min-w-0 gap-5">
+    <section className="grid min-w-0 grid-cols-1 gap-5">
       <ListPageHeader
         title="单次调用账单"
         description={str(data?.request_id)}
@@ -321,7 +340,7 @@ function RequestDetail({
               <Link
                 to="/$module"
                 params={{ module: fromUsage ? "system-models" : "billing" }}
-                search={{ ...query, source: undefined, usage_id: undefined }}
+                search={{ ...query, source: ["model-usage-list", "model-prices-list"].includes(query.source) ? query.source : undefined, usage_id: undefined, from_wallet: undefined, ...(fromWallet ? {view:"wallet"} : {}) }}
               >
                 返回{back}
               </Link>
@@ -341,11 +360,12 @@ function RequestDetail({
               entries={[
                 ["公开模型", str(data.model)],
                 ["接入渠道", channelName(data.channel)],
+                ...(getActiveTarget().version === "v1" ? [["模型发布版本", data.model_version == null ? "历史版本未知" : `v${str(data.model_version)}`] as [string, string]] : []),
                 ["结算状态", <Status value={data.status} />],
                 ["用户 UID", str(data.user_id)],
                 ["租户", str(data.tenant_id)],
                 ["请求时间", display(data.created_at, "created_at")],
-                ...(data.purpose ? ([["调用用途", display(data.purpose)]] as [string, string][]) : []),
+                ...(data.purpose ? ([["调用用途", getActiveTarget().version === "v1" ? purposes[str(data.purpose)] || display(data.purpose) : display(data.purpose)]] as [string, string][]) : []),
                 ...(data.parent_request_id
                   ? ([["父请求", str(data.parent_request_id)]] as [string, string][])
                   : []),
@@ -355,7 +375,7 @@ function RequestDetail({
               ]}
             />
           </Panel>
-          <div className="grid min-w-0 gap-4 lg:grid-cols-2">
+          <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-2">
             <Panel title="调用时价格">
               <Facts
                 entries={[
@@ -363,11 +383,13 @@ function RequestDetail({
                   ["客户售价", priceText(price)],
                   ["单次上限（积分）", price.mode === "free" ? "—" : credits(price.max_charge)],
                   ["价格版本", str(price.revision ?? "—")],
+                  ...(getActiveTarget().version === "v1" ? [] : [["供应商采购成本", "未知"], ["采购成本币种", "未知"]] as [string, string][]),
                   ["调用价格引用", str(price.pricing_ref || data.pricing_ref) || "未记录"],
-                  ["模型售价", <Link to="/$module" params={{module:"system-models"}} search={{view:"access",model:str(data.model)}}>查看当前模型售价</Link>],
+                  ["模型售价", getActiveTarget().version === "v1" ? <ModelReference id={str(data.model)} search={query}>查看当前模型售价</ModelReference> : <Link to="/$module" params={{module:"system-models"}} search={{view:"access",model:str(data.model)}}>查看当前模型售价</Link>],
                 ]}
               />
             </Panel>
+            {getActiveTarget().version === "v1" && <Panel title="供应商预估成本"><Facts entries={[["预估成本（货币）", supplierMoney(data.supplier_cost, data.currency)], ["币种", str(data.currency) || "未知"]]} /></Panel>}
             <Panel title="实际用量">
               <Facts
                 entries={[
@@ -381,21 +403,47 @@ function RequestDetail({
               />
             </Panel>
           </div>
-          <Panel title="积分流水">
+          <div className="min-w-0 [&>div]:min-w-0"><Panel title="积分流水">
             <p className="mb-4 text-sm font-medium tabular-nums">
               预留 {credits(data.reserved)} · 实扣 {credits(data.charged)} · 已退回可用积分{" "}
               {credits(data.released)}
             </p>
-            <ReportTable<Row> id="billing-request-ledger" sort={ledgerSort} label="积分流水" rows={ledger.items} rowKey={row=>str(row.kind)} columns={[
+            <div className="min-w-0 max-w-full overflow-x-auto">
+            <ReportTable<Row> id="billing-request-ledger" sort={ledgerSort} label="积分流水" rows={ledger.items} rowKey={row=>str(row.id) || [row.kind,row.created_at,row.amount,row.held_change].map(str).join(":")} columns={[
+              ...(getActiveTarget().version === "v1" ? [{id:"id",header:"流水编号",cell:(row: Row) => {
+                const search = requestLedgerSearch(query, data, row);
+                return search ? <Link title="查看对应钱包流水" className="text-primary hover:underline" to="/$module"
+                  params={{module:"billing"}} search={search}>{str(row.id)}</Link> : str(row.id || "—");
+              }}] : []),
               {id:"created_at",sortable:true,header:"时间",cell:row=>display(row.created_at,"created_at")},
               {id:"kind",header:"操作",filter:{options:["reserve","settle","release"].map(k=>[k,ledgerKinds[k]]),values:selectedKinds,onChange:setKinds},cell:row=>ledgerKinds[str(row.kind)] || str(row.kind)},
               {id:"amount",sortable:true,header:"余额变动（积分）",headerAccessory:<MetricHelp label="余额变动（积分）" />,label:"余额变动（积分）",align:"end",cell:row=>credits(row.amount)},
               {id:"held_change",sortable:true,header:"预留变动（积分）",headerAccessory:<MetricHelp label="预留变动（积分）" />,label:"预留变动（积分）",align:"end",cell:row=>credits(row.held_change)},
             ]} />
+            </div>
             <ListPagination {...ledger.pagination} count={ledger.items.length} />
-          </Panel>
+          </Panel></div>
         </>
       )}
     </section>
   );
+}
+
+export function requestLedgerSearch(query: Record<string, string>, data: Row, row: Row) {
+  if (getActiveTarget().version !== "v1" || !data.account_id || !row.id ||
+      !data.id || str(data.id) !== query.usage_id) return undefined;
+  return {
+    ...query,
+    usage_view: query.view,
+    view: "wallet",
+    usage_id: undefined,
+    work_order_id: undefined,
+    account_id: str(data.account_id),
+    ledger_entry_id: str(row.id),
+    from_usage_id: str(data.id),
+  };
+}
+
+export function appendBillingRequestFilters(params: URLSearchParams, query: Record<string, string | undefined>) {
+  for (const key of [...filterKeys, "user_name"]) if (query[key]) params.set(key, query[key]!);
 }

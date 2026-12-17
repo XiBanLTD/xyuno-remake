@@ -22,12 +22,22 @@ export class BillingUseCase {
         const c = client || this.unit.read;
         return c.wallet(await this.owner(account, c));
     }
-    async entries(account: BillingAccount | null | undefined, { limit = 50, cursor, sort, kinds }: {
+    async entries(account: BillingAccount | null | undefined, { limit = 50, cursor, sort, kinds, entryId }: {
         limit?: number;
         sort?: string;
         kinds?:string;
+        entryId?:unknown;
         cursor?: unknown;
     } = {}, client?: BillingRepository) {
+        if (entryId !== undefined) {
+            requireValue(typeof entryId === 'string' && /^[1-9][0-9]{0,18}$/.test(entryId) && BigInt(entryId) <= 9223372036854775807n,
+                'invalid_pagination', '无效账本流水编号。');
+            requireValue(cursor === undefined && sort === undefined && kinds === undefined,
+                'invalid_pagination', '流水编号不能与账本分页、排序或类型筛选同时使用。');
+            const c = client || this.unit.read;
+            const items = await c.entries(await this.owner(account, c), null, 1, undefined, '', entryId);
+            return {items, has_more:false, next_cursor:null};
+        }
         requireValue(Number.isSafeInteger(limit) && limit >= 1 && limit <= 100, 'invalid_pagination', '分页大小应为1至100。');
         const order = readListSort('wallet-ledger',sort,String(cursor ?? ''),ledgerFields);
         if (order?.after) {

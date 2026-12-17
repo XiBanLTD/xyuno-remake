@@ -1,3 +1,4 @@
+import { BusinessError } from '../business/rules.js';
 import type {ModelAdmission} from '../business/inference/model-admission.js';
 import {gatewayModelRoute} from '../business/inference/model-admission.js';
 import { LingxinInference as GatewayBusiness } from '../business/inference/service.js';
@@ -23,9 +24,10 @@ export class LingxinInference extends GatewayBusiness {
     readonly admission?: ModelAdmission;
     readonly upstream: string;
     readonly credential: InferenceCredential;
-    constructor({ upstream, credential, timeout = 180000, admission }: Options) { super(new GatewayJson(upstream, credential), { generate: (account, request, options) => mediaBusiness(mediaConnection(upstream, credential, timeout), account, request, options) }, timeout, admission ? async (account, request, configuration, signal) => {
+    constructor({ upstream, credential, timeout = 180000, admission }: Options) { super(new GatewayJson(upstream, credential), { generate: (account, request, options) => mediaBusiness(mediaConnection(upstream, credential, timeout), account, request, options) }, timeout, admission ? async (account, request, configuration, signal, admissionVersion) => {
         const policy = await this.json('/internal/v1/execution-policy', account, {configuration, signal});
         await admission.assert(account, gatewayModelRoute, policy.configuration_id, ['text', ...(request.audio?.input ? ['audio_input'] : []), ...(request.audio?.output ? ['audio_output'] : [])]);
+        if (admissionVersion !== undefined && (await admission.current())?.models.find(row => row.id === gatewayModelRoute.id)?.version !== admissionVersion) throw new BusinessError('conflict', 'model_not_available', '模型发布版本已更新，请重试。');
         return policy.configuration_id;
     } : undefined); this.admission = admission; this.upstream = upstream; this.credential = credential; }
     override json(...args: Parameters<GatewayBusiness['json']>) { return inferenceAsync(() => super.json(...args)); }

@@ -110,12 +110,25 @@ test("real step retries retain request identity and cached completion never invo
   await assert.rejects(service.step(job, entry, "answer", request), /synthetic moderation block/);
   assert.equal(reviews,1);
   assert.equal(calls,1);
+  // Recover the optional technical fallback without rechecking nonexistent content
+  // or sending another supplier request.
+  row.result = null;
+  service.inference.generate = async () => {
+    calls++;
+    throw Object.assign(new Error("synthetic outage"), {code: "inference_unavailable"});
+  };
+  const optional = {optional: true};
+  const fallback = await service.step(job, entry, "answer", request, optional);
+  assert.deepEqual(fallback, {text: "", skipped: "inference_unavailable"});
+  assert.deepEqual(await service.step(job, entry, "answer", request, optional), fallback);
+  assert.equal(reviews,1);
+  assert.equal(calls,2);
   row.result = null;
   job.input.model_target = undefined;
   await assert.rejects(service.step(job, entry, "answer", request), {
     code: "model_not_available",
   });
-  assert.equal(calls, 1);
+  assert.equal(calls, 2);
 });
 
 test("execute rejects unbound historical jobs on managed workers before budget or billing", async () => {

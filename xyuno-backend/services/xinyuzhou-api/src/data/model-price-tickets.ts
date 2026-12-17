@@ -20,6 +20,7 @@ export class PgModelPriceTickets {
     request: string,
     model: string,
     reference: string,
+    version?: number,
   ) {
     return this.db.transaction(async (client) => {
       const owner = (
@@ -53,12 +54,12 @@ export class PgModelPriceTickets {
         `DELETE FROM "${this.billing}".model_request_price_bindings WHERE ctid IN (SELECT ctid FROM "${this.billing}".model_request_price_bindings WHERE expires_at<=now() ORDER BY expires_at LIMIT 1000 FOR UPDATE SKIP LOCKED)`,
       );
       await client.query(
-        `INSERT INTO "${this.billing}".model_request_price_bindings(tenant_id,user_id,request_id,node_id,model,pricing_ref) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING`,
-        [...key, this.node, model, reference],
+        `INSERT INTO "${this.billing}".model_request_price_bindings(tenant_id,user_id,request_id,node_id,model,pricing_ref,model_version) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`,
+        [...key, this.node, model, reference, version ?? null],
       );
       const ticket = await client.query(
-        `SELECT 1 FROM "${this.billing}".model_request_price_bindings WHERE tenant_id=$1 AND user_id=$2 AND request_id=$3 AND node_id=$4 AND model=$5 AND pricing_ref=$6 AND expires_at>now()`,
-        [...key, this.node, model, reference],
+        `SELECT 1 FROM "${this.billing}".model_request_price_bindings WHERE tenant_id=$1 AND user_id=$2 AND request_id=$3 AND node_id=$4 AND model=$5 AND pricing_ref=$6 AND model_version IS NOT DISTINCT FROM $7::integer AND expires_at>now()`,
+        [...key, this.node, model, reference, version ?? null],
       );
       return Boolean(ticket.rowCount);
     });

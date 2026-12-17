@@ -4,7 +4,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, test, vi } from 'vitest';
 import { ModelPricesPage, accessChecks } from '../live/domains/billing/model-prices';
-import { ModelUsagePage } from '../live/domains/billing/model-usage';
+import { requestLedgerSearch, ModelUsagePage } from '../live/domains/billing/model-usage';
 
 const state = vi.hoisted(() => ({
   query: { channel: 'qwen', view: 'access', date_from: '2026-12-01', date_to: '2026-12-14', user_id: 'u1', tenant_id: 't1', request_id: 'req1', status: 'settled', sort: 'model:asc', cursor: 'old' } as Record<string, string>,
@@ -81,7 +81,7 @@ test('系统模型页签保留状态筛选和查询，清除恢复并联动刷�
     expect(params.get('model')).toBe('disabled-model');
     expect(params.get('channel')).toBe('qwen');
     expect(Object.fromEntries(params)).toEqual({
-      model: 'disabled-model', channel: 'qwen', date_from: '2026-12-01', date_to: '2026-12-14',
+      source: 'model-prices-list', model: 'disabled-model', channel: 'qwen', date_from: '2026-12-01', date_to: '2026-12-14',
       user_id: 'u1', tenant_id: 't1', request_id: 'req1', status: 'settled',
     });
     expect(params.has('sort')).toBe(false);
@@ -182,4 +182,93 @@ test('历史筛选按分发目录、当前售价与真实请求区分', async ()
     await act(async () => root.render(<ModelPricesPage embedded summary={summary} />));
     expect(history().textContent).toContain('2');
   } finally { state.distribution = undefined; await act(async () => root.unmount()); host.remove(); }
+});
+
+test('分发快照收录独立于路由且不表示节点或调用确认', async () => {
+  Object.assign(globalThis, {IS_REACT_ACT_ENVIRONMENT: true});
+  const host = document.createElement('div'); document.body.append(host);
+  const root = createRoot(host);
+  try {
+    state.distribution = {state:'active', sequence:12, models:[{id:'enabled-model',version:3}]};
+    await act(async () => root.render(<ModelPricesPage embedded />));
+    expect(host.textContent).toContain('分发快照');
+    expect(host.textContent).toContain('已收录 · 模型 v3 · 快照序列 12');
+    expect(host.textContent).toContain('路由启用');
+    expect(host.textContent).toContain('未收录');
+    expect(host.textContent).not.toContain('已分发');
+    expect(host.textContent).not.toContain('全部节点确认');
+    state.distribution = {state:'unavailable'};
+    await act(async () => root.render(<ModelPricesPage embedded />));
+    expect(host.textContent).toContain('状态不可用');
+    expect(host.textContent).not.toContain('未收录');
+    state.distribution = {state:'disabled'};
+    await act(async () => root.render(<ModelPricesPage embedded />));
+    expect(host.textContent).toContain('未启用');
+    expect(host.textContent).not.toContain('未收录');
+  } finally {state.distribution = undefined; await act(async () => root.unmount()); host.remove();}
+});
+
+test('快照收录缺路由时用量未读取不遮蔽检查', async()=>{
+ Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+ try{state.distribution={state:'active',sequence:9,models:[{id:'snapshot-only',version:2,pricing_ref:'price:snapshot-only:1'}]};await act(async()=>root.render(<ModelPricesPage embedded/>));await act(async()=>Array.from(host.querySelectorAll<HTMLButtonElement>('button')).find(b=>b.textContent==='snapshot-only')!.click());const detail=document.querySelector('[role="dialog"]')!;
+ expect(detail.textContent).toContain('当前快照已收录，但本地路由缺失或停用');expect(detail.textContent).toContain('已收录 · 模型 v2 · 快照序列 9');expect(detail.textContent).toContain('暂无路由');expect(detail.textContent).toContain('受管售价缺失，调用将被拒绝');expect(detail.textContent).not.toContain('当前免费');expect(Array.from(detail.querySelectorAll('button')).some(b=>b.textContent==='设置售价')).toBe(false);expect(detail.textContent).toContain('用量尚未读取，暂无法判断历史调用');expect(detail.textContent).not.toContain('可能仅有历史记录');expect(detail.textContent).not.toContain('模型接入信息尚未确认');
+ }finally{state.distribution=undefined;await act(async()=>root.unmount());host.remove();}
+});
+
+test('用量到调用账单传递同口径筛选并标记返回来源', async () => {
+  Object.assign(globalThis, {IS_REACT_ACT_ENVIRONMENT: true});
+  state.query = {view:'usage',user_id:'u1',tenant_id:'t1',model:'historical-model',date_from:'2026-12-01',date_to:'2026-12-14',channel:'qwen',status:'settled',request_id:'req1'};
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<ModelUsagePage />));
+    const link = [...host.querySelectorAll('a')].find(item => item.textContent === '查看调用账单')!;
+    const search = new URL(link.href, 'http://localhost').searchParams;
+    for (const key of ['user_id','tenant_id','model','date_from','date_to','channel','status','request_id']) expect(search.get(key)).toBe(state.query[key]);
+    expect(search.get('source')).toBe('model-usage-list');
+    expect(search.has('view')).toBe(false);
+  } finally { await act(async () => root.unmount()); }
+});
+
+ test('账单流水目标严格匹配调用身份且保留原筛选', () => {
+   const query = {usage_id:'usage1',tenant_id:'filter-tenant',source:'model-usage-list',work_order_id:'old'};
+   const data = {id:'usage1',account_id:'account1',tenant_id:'actual-tenant',price:{revision:1, input_price:'0'}};
+   const row = {id:'entry1'};
+   expect(requestLedgerSearch(query,data,row)).toMatchObject({account_id:'account1',ledger_entry_id:'entry1',from_usage_id:'usage1',tenant_id:'filter-tenant',source:'model-usage-list',work_order_id:undefined,usage_id:undefined});
+   expect(requestLedgerSearch(query,{...data,id:'other'},row)).toBeUndefined();
+   expect(requestLedgerSearch(query,{...data,id:undefined},row)).toBeUndefined();
+   expect(requestLedgerSearch(query,{...data,account_id:null},row)).toBeUndefined();
+   expect(data.price).toEqual({revision:1,input_price:'0'});
+ });
+
+test('防护深链直接打开指定模型策略，返回详情保留筛选', async () => {
+ Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
+ const returned=vi.fn();
+ state.distribution={state:'active',sequence:'9',models:[{id:'enabled-model',version:2,guardrail_policy_ref:'policy-a',guardrail_policy:{ref:'policy-a',configured:true,available:true,mode:'observe',version:'p2',source:'business_configuration'}}]};
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+ try {
+  await act(async()=>root.render(<ModelPricesPage model="enabled-model" detailQuery={{feature:'guardrail'}} onGuardrailReturn={returned}/>));
+  const drawer=()=>document.querySelector('[role="dialog"]')!;
+  expect(drawer().textContent).toContain('模型防护策略');expect(drawer().textContent).toContain('policy-a');expect(drawer().textContent).toContain('p2');
+  await act(async()=>Array.from(drawer().querySelectorAll('button')).find(b=>b.textContent==='返回模型详情')!.click());
+  expect(drawer().textContent).toContain('模型详情');expect(drawer().textContent).toContain('查看防护策略');expect(returned).toHaveBeenCalledOnce();
+  expect(host.querySelectorAll('tbody tr')).toHaveLength(1);
+ } finally {await act(async()=>root.unmount());host.remove();state.distribution=undefined;}
+});
+
+test('防护通用关闭回列表且再开模型不残留策略，usage视图不处理防护深链',async()=>{
+ Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);const returned=vi.fn();
+ try {
+  await act(async()=>root.render(<ModelPricesPage model="enabled-model" detailQuery={{feature:'guardrail',view:'usage'}} onGuardrailReturn={returned}/>));
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  await act(async()=>root.render(<ModelPricesPage model="enabled-model" detailQuery={{feature:'guardrail',view:'access'}} onGuardrailReturn={returned}/>));
+  const drawer=()=>document.querySelector('[role="dialog"]');
+  expect(drawer()?.textContent).toContain('模型防护策略');
+  await act(async()=>Array.from(drawer()!.querySelectorAll('button')).find(b=>b.textContent==='关闭')!.click());
+  expect(drawer()).toBeNull();expect(returned).toHaveBeenCalledOnce();
+  await act(async()=>Array.from(host.querySelectorAll('button')).find(b=>b.textContent==='enabled-model')!.click());
+  expect(drawer()?.textContent).toContain('模型详情');expect(drawer()?.textContent).not.toContain('返回模型详情');
+  expect(host.querySelectorAll('tbody tr')).toHaveLength(1);
+ }finally{await act(async()=>root.unmount());host.remove();}
 });

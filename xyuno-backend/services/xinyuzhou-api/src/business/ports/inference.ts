@@ -21,6 +21,7 @@ export interface InferenceRequest extends Record<string, unknown> {
     };
 }
 export interface InferenceOptions {
+    admissionVersion?: number;
     requestId?: string;
     signal?: AbortSignal;
     configuration?: string;
@@ -28,6 +29,7 @@ export interface InferenceOptions {
     billingPurpose?: string;
     onUsage?: (usage: unknown) => Promise<void>;
     parentRequestId?: string;
+    roleCardVersion?: string;
 }
 export interface InferenceResult extends Record<string, unknown> {
     text: string;
@@ -107,6 +109,8 @@ export interface ProviderRow extends Record<string, unknown> {
     concurrency_used?: string | number;
 }
 export interface ModelRoute extends Record<string, unknown> {
+    thinking_level?: string;
+    admission_version?: number;
     credential?: string;
     id: string;
     provider_id: string;

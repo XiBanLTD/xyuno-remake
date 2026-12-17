@@ -1,3 +1,4 @@
+import { thinkingLevels, isTextOnlyModel } from "@xinyuzhou/contracts/model-thinking";
 import { distribution, distributionBatch } from "./model-distribution.js";
 import type { ModelCatalogStore } from "../ports/model-catalog.js";
 import type { Principal } from "../ports/bootstrap.js";
@@ -39,6 +40,7 @@ function model(value: unknown, id: string) {
     "output_tokens",
     "capabilities",
     "thinking_levels",
+    "thinking_level",
     "scopes",
     "pricing_ref",
     "guardrail_policy_ref",
@@ -78,7 +80,15 @@ function model(value: unknown, id: string) {
   )
     fail("输出上限不得超过上下文。");
   if (!strings(v.capabilities).length) fail("请明确模型能力。");
-  strings(v.thinking_levels);
+  const thinking = strings(v.thinking_levels);
+  const upstream = String(v.upstream_model).toLowerCase();
+  const supported = thinkingLevels(upstream);
+  if (new Set(thinking).size !== thinking.length || thinking.some(level => !supported.includes(level)))
+    fail("思考档位超出上游模型能力。");
+  if (v.thinking_level !== undefined && (typeof v.thinking_level !== "string" || !thinking.includes(v.thinking_level)))
+    fail("所选思考档位不在模型能力中。");
+  if (isTextOnlyModel(upstream) && strings(v.capabilities).some(capability => capability !== "text"))
+    fail("纯文本模型仅支持文本能力。");
   if (!Array.isArray(v.scopes) || v.scopes.length > 1000)
     fail("授权范围无效。");
   for (const s of v.scopes as unknown[]) {
@@ -206,7 +216,7 @@ export class ModelCatalogService {
             );
             if (!target)
               throw new ManagementFailure("not_found", "目标版本不存在。");
-            draft = model(target.model, id); // Revalidate current authority; historical scope must never restore revoked grants.
+            draft = target.action === "publish" ? model(target.model, id) : structuredClone(target.model); // Withdrawal keeps the immutable historical payload; publish revalidates current capability.
             if (
               JSON.stringify(draft.scopes) !==
                 JSON.stringify(old.draft.scopes) ||

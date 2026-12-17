@@ -1,3 +1,9 @@
+import {ModerationUnavailableDelivery} from "./moderation-unavailable.js";
+import { LegacyModerationTokenService } from '../business/moderation/legacy-token.js';
+import { AliyunLegacyModerationIssuer } from '../infrastructure/moderation/legacy-token.js';
+import { legacyModerationReport, parseLegacyModerationTemplates, LEGACY_MODERATION_TEMPLATE_KEY } from '../business/moderation/legacy-report.js';
+import { PgLegacyModerationTemplates } from '../data/repositories/legacy-moderation.js';
+import { modelSignalReaderForDatabase } from './model-signals.js';
 import { pricedInference } from './inference-pricing.js';
 import { moderatedInference } from './inference-moderation.js';
 import { runtimeModelAdmission, admittedInference } from './model-admission.js';
@@ -13,6 +19,7 @@ import {PgGenerationStore} from '../data/repositories/generation-reviews.js';
 import {caseCommandOperation} from '../shared/case-archive.js';
 import {ClientCaseDelivery,archiveRequestId} from './case-delivery.js';
 import type {CasePeer} from '../infrastructure/case-delivery/http.js';
+import {generationArchiveReader} from '../infrastructure/case-delivery/generation-results.js';
 import { assertMigrations, withMigrationLock } from '../data/migrations/runner.js';
 import type { PoolConfig, PoolClient } from 'pg';
 import type { IncomingMessage } from 'node:http';
@@ -21,7 +28,7 @@ import type { JobAccount, Budget, ModelResult } from '../business/ports/jobs.js'
 import type { BrowserAccount } from '../business/ports/browser-sessions.js';
 type RuntimeAccount = ApplicationAccount & JobAccount & BrowserAccount;
 export interface RuntimeInference {
-    review?(account: {id: string; credential?: string} | null, request: unknown, options: {requestId: string; configuration: string; signal: AbortSignal}, result: ModelResult): Promise<void>;
+    review?(account: {id: string; credential?: string} | null, request: unknown, options: {requestId: string; configuration: string; signal: AbortSignal; conversationId?: string; messageId?: string; roleCardVersion?: string}, result: ModelResult): Promise<void>;
     budget(account: {
         id: string;
         credential?: string;
@@ -34,7 +41,11 @@ export interface RuntimeInference {
         configuration: string;
         signal: AbortSignal;
         parentRequestId?: string;
+        conversationId?: string;
+        messageId?: string;
+        roleCardVersion?: string;
         billingPurpose?: string;
+        admissionVersion?: number;
         onEvent?: (event: unknown) => Promise<void>;
     }): Promise<ModelResult>;
     cancel(account: {
@@ -114,7 +125,8 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
         authenticate: (request: Pick<IncomingMessage, 'headers'>) => identitySource.authenticate(request as IncomingMessage) as Promise<RuntimeAccount>,
     };
     const assets = new AssetsService(db, assetStorage, upstream);
-    const generation=new GenerationReviews(new PgGenerationStore(db),assetStorage?key=>assetStorage.sign(key):undefined);
+    const generation=new GenerationReviews(new PgGenerationStore(db),assetStorage?key=>assetStorage.sign(key):undefined,
+        caseArchivePeer?generationArchiveReader(caseArchivePeer):undefined);
     const references = assets.references.bind(assets);
     const assetPorts = { references, privateAccess: assets.privateAccess.bind(assets), grant: assets.grant.bind(assets), remove: assets.remove.bind(assets) };
     const works = new WorksService(db, assets, caseArchivePeer ? taxonomySnapshotReader(caseArchivePeer) : undefined), conversations = new ConversationsService(db, { scope: works.scope.bind(works), publicGet: works.publicGet.bind(works), assets: assetPorts });
@@ -134,6 +146,8 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
     identity.browserSessions = sessions;
     // Slow mail/control-plane requests must not exhaust the business query pool.
     // This bounded pool uses the same durable schema and shared rate counters.
+    const legacyModerationToken = new LegacyModerationTokenService(new AliyunLegacyModerationIssuer());
+    const legacyModerationTemplates = new PgLegacyModerationTemplates(db);
     const email = createEmail(new Database(postgres, schema), credential, emailAuth ?? {
         appId: registrationAppId || '', legalVersion: '', loginOnly: true, publicOrigin: browserSession?.publicOrigin ?? '',
         management, managementTokenFile:process.env.WEBAPP2_MANAGEMENT_TOKEN_FILE,
@@ -143,7 +157,11 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
     const gateway = new LingxinInference({ upstream, credential, admission });
     const rawExecutor: RuntimeInference = inference ||
         new InferenceService(gateway, new HttpProviderInference({ db, registry, gateway, credential }));
-    const moderatedExecutor = admission ? moderatedInference(pricedInference(rawExecutor, db, modelTarget!, admission), admission, inferenceModerationPeer) : rawExecutor;
+    const moderationDelivery = admission && inferenceModerationPeer
+        ? new ModerationUnavailableDelivery(db, inferenceModerationPeer)
+        : undefined;
+    const moderatedExecutor = admission ? moderatedInference(pricedInference(rawExecutor, db, modelTarget!, admission, registry), admission, inferenceModerationPeer, role === 'worker' ? 'worker' : 'direct',
+        moderationDelivery?.outbox.record.bind(moderationDelivery.outbox)) : rawExecutor;
     const executor = admission ? admittedInference(moderatedExecutor, admission, registry, async (account, configuration, signal) => (await gateway.json('/internal/v1/execution-policy', account, {configuration, signal})).configuration_id) : rawExecutor;
     conversations.inference = executor;
     const jobs = new JobsService({
@@ -232,6 +250,7 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
         }
         await archive?.start();
         reporting?.start();
+        moderationDelivery?.start();
         if (readiness === 'starting')
             readiness = 'ready';
     })();
@@ -262,11 +281,13 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
         }
         return response.json();
     }
+    const modelSignals = modelSignalReaderForDatabase(db);
     const application = createApplicationController(db, billing.schema, {
         require: (account, capability, configuration) => control.require(account, capability, configuration),
         enforce: (account, options) => product.enforce(account, options),
         policy: (account, configuration) => gateway.json('/internal/v1/execution-policy', account, { ...{ configuration, signal: AbortSignal.timeout(10000) } }),
         models: (account, configuration) => registry.available(account, configuration),
+        modelSignals: async account => { const details = await modelSignals.read(account.tenant_id); return details && new Map([...details].map(([id, value]) => [id, value.signal])); },
         admittedModels: admission ? (account, configuration) => registry.service.admittedAvailable(account, configuration) : undefined,
         upstreamCapabilities: account => upstreamJson(account, '/gateway/v1/capabilities'),
         productCapabilities: () => product.capabilities(),
@@ -320,6 +341,21 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
         registry, voices: { stream: voices.stream.bind(voices), handle: input => voices.handle(input as Parameters<typeof voices.handle>[0]) }, works, assets,
         jobs: { assist: (account, kind, body, key) => jobs.assist(account as RuntimeAccount, kind, body, key), cancel: (account, id, key) => jobs.cancel(account as RuntimeAccount, id, key), get: (account, id) => jobs.get(account as RuntimeAccount, id) },
         taxonomy: query => generationHttpResult(() => taxonomyReader(caseArchivePeer)(query)),
+        moderation: {
+            enabled: legacyModerationToken.enabled,
+            token: account => generationHttpResult(() => legacyModerationToken.token(account)),
+            report: async body => {
+                try { return await legacyModerationReport(body, async () => {
+                    const row = await legacyModerationTemplates.read(LEGACY_MODERATION_TEMPLATE_KEY);
+                    return parseLegacyModerationTemplates(row?.template, row?.revision ?? 0);
+                }); }
+                catch (error) {
+                    if (error instanceof Error && ['invalid_moderation_report', 'invalid_rules'].includes(error.message))
+                        throw new BusinessError(400, error.message, '检测报告无效。');
+                    throw error;
+                }
+            },
+        },
         announcements: (account, id, query) => generationHttpResult(() => announcements.forClient(account.tenant_id!, id, new Map(query))),
         generationInbox:(account,query)=>generationHttpResult(()=>generation.inbox(account,query)),
         exportAccount: id => exportWorkspace(db, id),
@@ -353,6 +389,7 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
             };
             await release(async () => reporting?.close());
             await release(async () => archive?.close());
+            await release(async () => moderationDelivery?.close());
             await release(() => jobs.close());
             await release(() => product.events.close());
             await release(() => sessions.close());
@@ -364,6 +401,7 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
         return closing;
     }
     return {
+        observeCaseExposure:(path:string,result:unknown)=>archive?.observeExposure(path,result),
         db,
         supportEventsForToken,
         lookupGeneration:(tenant:string,ids:unknown)=>generation.lookup(tenant,ids),

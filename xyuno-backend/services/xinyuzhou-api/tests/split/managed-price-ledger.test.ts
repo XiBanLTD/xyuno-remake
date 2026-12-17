@@ -30,6 +30,7 @@ test("managed ledger fences missing, disabled and changed prices and preserves r
         "utf8",
       ).replace(/\bbilling(?=\.|;)/g, "public_billing"),
     );
+    await pool.query(readFileSync(new URL('../../backend/migrations/0003-managed-price-snapshot-reference.sql', import.meta.url), 'utf8').replace(/\bbilling(?=\.|;)/g, 'public_billing'));
     const store = await snapshotStore(pool, "public", {
       tenant_id: "t",
       node_id: "n",
@@ -175,6 +176,26 @@ test("managed ledger fences missing, disabled and changed prices and preserves r
       ).rows[0].n,
       countBefore,
     );
+    // Exact node adoption selects the charged price, including paid strategies.
+    await pool.query("SELECT public_billing.adjust('t','u','paid-funding',1000,'fixture')");
+    await pool.query("UPDATE public_billing.prices SET mode='per_success',unit_price=37,max_charge=50,revision=4 WHERE model='m'");
+    assert.equal((await reserve('paid-stale', 'm', 'second', 'price:m:3')).code, 'managed_model_price_unavailable');
+    await pool.query("UPDATE client_model_snapshots SET payload=$1 WHERE tenant_id='t' AND node_id='second'",
+      [JSON.stringify({models: [{id: 'm', pricing_ref: 'price:m:4'}]})]);
+    const paid = await reserve('paid-current', 'm', 'second', 'price:m:4');
+    assert.equal(paid.ok, true);
+    assert.equal(paid.execution.price.pricing_ref, 'price:m:4');
+    assert.equal(paid.execution.price.revision, 4);
+    assert.equal(paid.execution.price.unit_price, 37);
+    assert.equal(Number(paid.execution.reserved), 37);
+    await pool.query("DELETE FROM public_billing.model_request_price_bindings WHERE request_id='paid-current'");
+    await pool.query("UPDATE public_billing.prices SET revision=5 WHERE model='m'");
+    assert.equal((await reserve('paid-current', 'm', 'second', 'price:m:4')).execution.price.pricing_ref, 'price:m:4');
+    await pool.query("DELETE FROM public_billing.prices WHERE model='m'");
+    const replay = await reserve('paid-current', 'm', 'second', 'price:m:4');
+    assert.equal(replay.replay, true);
+    assert.equal(replay.execution.price.pricing_ref, 'price:m:4');
+    assert.equal((await reserve('unmanaged-reference', 'unmanaged')).execution.price.pricing_ref, undefined);
     await store.invalidate();
     assert.equal(
       (await reserve("revoked")).code,

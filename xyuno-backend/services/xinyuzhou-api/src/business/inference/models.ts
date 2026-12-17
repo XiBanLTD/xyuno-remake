@@ -157,12 +157,23 @@ export class ModelRegistry {
         }));
     }
     async assertAdmission(account: InferenceAccount, route: ModelRoute, configuration: string) {
-        await this.admission?.assert(account, route, configuration);
+        if (!this.admission) return;
+        const snapshot = await this.admission.current();
+        const model = snapshot?.models.find(model => model.id === route.id);
+        requireValue(this.admission.matches(snapshot, account, route, configuration)
+            && model?.version === route.admission_version && model?.thinking_level === route.thinking_level,
+            'model_not_available', '模型配置已更新或当前应用未获授权。', 'forbidden');
     }
     async resolve(account: InferenceAccount, model: unknown, configuration: string, capabilities: string[] = ['text']) {
         const row = (await this.unit.repository.resolve([model, account.tenant_id, configuration])).rows[0];
         requireValue(!!row, 'model_not_available', '模型不存在或未授权给当前应用。', 'forbidden');
-        await this.admission?.assert(account, row, configuration, capabilities);
-        return row;
+        // Only the active, signed distribution selects thinking parameters.
+        // Local rows and terminal request fields are not authoritative.
+        const snapshot = this.admission ? await this.admission.current() : null;
+        requireValue(!this.admission || this.admission.matches(snapshot, account, row, configuration, capabilities),
+            'model_not_available', '模型不存在或未授权给当前应用。', 'forbidden');
+        const selected = snapshot?.models.find(model => model.id === row.id
+            && model.provider_id === row.provider_id && model.upstream_model === row.upstream_model);
+        return {...row, thinking_level: selected?.thinking_level, admission_version: selected?.version};
     }
 }

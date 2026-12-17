@@ -9,11 +9,12 @@ export function modelPublicationCommands(row: RecordValue): Command[] {
     return [
         ...(['publish', 'disable', 'emergency_disable'] as const).map((action, index): Command => ({
             title: ['发布模型', '发布下架', '紧急停用'][index],
+            successMessage: `${['发布', '下架', '紧急停用'][index]}版本已保存，请查看目录快照节点回执。`,
             refreshOnConflict: true, path: path + '/publications', confirm: model,
             hint: '提交后生成 Platform 发布版本；Client 是否生效以节点回执为准。',
             fields: [reason], payload: values => ({ revision, action, reason: values.reason }),
         })),
-        { title: '回滚并重新发布', refreshOnConflict: true, path: path + '/rollback', confirm: model,
+        { title: '回滚并重新发布', successMessage: '回滚版本已保存，请查看目录快照节点回执。', refreshOnConflict: true, path: path + '/rollback', confirm: model,
             hint: '重新核验当前授权并发布更高版本，Client 生效状态以节点回执为准。',
             fields: [{ key: 'target_version', label: '目标历史版本', kind: 'number', required: true }, reason],
             payload: values => {

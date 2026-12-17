@@ -71,9 +71,9 @@ export function Meter({ row }: { row: Row }) {
     );
   return <span className="text-muted-foreground">—</span>;
 }
-export function Facts({ entries }: { entries: [string, ReactNode][] }) {
+export function Facts({ entries, columns = 3 }: { entries: [string, ReactNode][]; columns?: 2 | 3 }) {
   return (
-    <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2 xl:grid-cols-3">
+    <dl className={columns === 2 ? "grid gap-x-6 gap-y-4 sm:grid-cols-2" : "grid gap-x-6 gap-y-4 sm:grid-cols-2 xl:grid-cols-3"}>
       {entries.map(([name, value]) => (
         <div key={name} className="min-w-0">
           <dt className="text-xs text-muted-foreground"><MetricLabel label={name} /></dt>

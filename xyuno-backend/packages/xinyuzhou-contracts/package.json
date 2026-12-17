@@ -25,6 +25,7 @@
     "./artwork-crop": "./runtime/artwork-crop.mjs",
     "./operation-sort": "./runtime/operation-sort.mjs",
     "./security-audit-services": "./runtime/security-audit-services.mjs",
-    "./beta-account": "./runtime/beta-account.mjs"
+    "./beta-account": "./runtime/beta-account.mjs",
+    "./model-thinking": "./runtime/model-thinking.mjs"
   }
 }

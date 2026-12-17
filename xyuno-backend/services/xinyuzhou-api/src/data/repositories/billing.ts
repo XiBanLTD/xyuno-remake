@@ -35,7 +35,8 @@ export class PgBillingRepository implements BillingRepository {
     async wallet(owner: BillingOwner) { return (await this.run<{
         value: BillingWallet;
     }>(statement(`SELECT ${this.schema}.wallet_view($1,$2) value`, owner))).rows[0].value; }
-    async entries(owner: BillingOwner, cursor: unknown, limit: number, order?: ListSort,kinds='') {
+    async entries(owner: BillingOwner, cursor: unknown, limit: number, order?: ListSort,kinds='',entryId?:string) {
+        if (entryId !== undefined) return (await this.run<{value:BillingValue}>(statement(`SELECT to_jsonb(e) value FROM ${this.schema}.entries e WHERE tenant_id=$1 AND user_id=$2 AND id=$3::bigint`, [...owner,entryId]))).rows.map(row=>row.value);
         if (order) {
             const parts = orderedSql(order,sql`e.${sql.identifier(order.field)}`,sql`e.id`);
             const result = await this.run<{value:BillingValue}>(sql`SELECT to_jsonb(e) || jsonb_build_object('sort_value',${parts.value},'sort_id',e.id::text) AS value

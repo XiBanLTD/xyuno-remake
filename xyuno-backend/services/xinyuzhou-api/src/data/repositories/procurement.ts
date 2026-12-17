@@ -75,13 +75,6 @@ export class PgProcurement implements PurchaseRepository {
             THEN ((u->>'prompt_tokens')::numeric*input_rate + (u->>'completion_tokens')::numeric*output_rate
               + coalesce((u->>'cached_tokens')::numeric,0)*(cached_rate-input_rate))/1000000 END AS cost
           FROM measured
-          UNION ALL
-          SELECT a.id,CASE WHEN e.status='settled' THEN r.call_rate END
-          FROM procurement_accounts a CROSS JOIN bounds JOIN ${this.billing}.executions e ON e.model='qwen3.7-plus'
-            AND e.created_at>=lo AND e.created_at<hi
-          LEFT JOIN LATERAL (SELECT call_rate FROM procurement_rates WHERE account_id=a.id AND model=e.model
-            AND effective_at<=e.created_at ORDER BY effective_at DESC,id DESC LIMIT 1) r ON true
-          WHERE a.vendor='lingxin' AND e.created_at>=a.created_at
         ), totals AS (
           SELECT account_id,count(*) AS calls,count(*)-count(cost) AS unpriced,sum(cost) AS estimate FROM costs GROUP BY account_id
         )

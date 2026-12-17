@@ -8,6 +8,8 @@ export type AdmissionSnapshot = {
         guardrail_policy_ref?: string;
         pricing_ref?: string;
         version?: number;
+        thinking_levels?: string[];
+        thinking_level?: string;
         provider_id: string;
         upstream_model: string;
         binding_digest?: string;

@@ -256,3 +256,20 @@ test("withdrawal while acquiring a lease rejects before reservation and releases
   assert.equal(reservations, 0);
   assert.equal(releases, 1);
 });
+
+test('submission rejects a snapshot version or thinking selection changed after resolution', async () => {
+  const route = {id:'alias',provider_id:'p',upstream_model:'qwen4-max'};
+  let model = {...route,version:1,thinking_level:'high',thinking_levels:['none','high'],permissions:[{configuration_ids:[],capabilities:['text']}]};
+  const admission = new ModelAdmission(async()=>({tenant_id:'tenant',models:[model]}));
+  const registry = new ModelRegistry({repository:{resolve:async()=>({rows:[route]})}} as unknown as ModelsUnit, {} as never, admission);
+  const account = {id:'a',tenant_id:'tenant'};
+  const resolved = await registry.resolve(account,'alias','app');
+  await registry.assertAdmission(account,resolved,'app');
+  model={...model,version:2};
+  await assert.rejects(()=>registry.assertAdmission(account,resolved,'app'),{code:'model_not_available'});
+  model={...model,version:1,thinking_level:'none'};
+  await assert.rejects(()=>registry.assertAdmission(account,resolved,'app'),{code:'model_not_available'});
+  const current = await registry.resolve(account,'alias','app');
+  assert.equal(current.thinking_level,'none');
+  await registry.assertAdmission(account,current,'app');
+});

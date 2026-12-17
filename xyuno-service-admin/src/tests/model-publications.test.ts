@@ -5,6 +5,7 @@ describe('Platform publication commands', () => {
   const [publish, disable, emergency, rollback] = modelPublicationCommands({id:'a/b',revision:7})
   expect(publish.path).toBe('/model-catalog/a%2Fb/publications')
   expect(publish.payload({reason:'test'},'')).toEqual({revision:7,action:'publish',reason:'test'})
+  expect(disable.successMessage).toContain('下架版本已保存')
   expect(disable.payload({reason:'test'},'').action).toBe('disable')
   expect(emergency.payload({reason:'test'},'').action).toBe('emergency_disable')
   expect(() => rollback.payload({target_version:0},'')).toThrow('正整数')

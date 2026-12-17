@@ -36,6 +36,7 @@ export interface ApplicationRepository {
     findConversation(accountId: string, id: string): Promise<Conversation | undefined>;
 }
 export interface ApplicationPorts {
+    modelSignals?(account: ApplicationAccount): Promise<Map<string, import('../inference/model-signals.js').ModelSignal> | null>;
     repository: ApplicationRepository;
     require(account: ApplicationAccount, capability: string, configuration: string): Promise<unknown>;
     enforce(account: ApplicationAccount, options?: {

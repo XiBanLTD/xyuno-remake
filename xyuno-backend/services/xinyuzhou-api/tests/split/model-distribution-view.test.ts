@@ -142,7 +142,7 @@ test(
       assert.deepEqual((await read()).distribution, {
         state: "active",
         sequence: "1",
-        models: [{ id: "public", version: 2, display_name: "公开", pricing_ref: "price:public:2" }],
+        models: [{ id: "public", version: 2, display_name: "公开", pricing_ref: "price:public:2", guardrail_policy_ref: route.guardrail_policy_ref }],
       });
       const old = await legacy.adminHandle(request);
       assert.equal(Object.hasOwn(old, "distribution"), false);
@@ -174,3 +174,19 @@ test(
     }
   },
 );
+
+test('price signals project only existing public models and preserve unavailable source', async () => {
+  const service = new ProductAdminOperations({} as never);
+  const scope = {
+    requireBilling: async () => ({prices: async () => ({items:[]})}),
+    repository: {billingRoutes:async () => ({rows:[{model:'public',channel:'text',enabled:false}]})},
+    modelSignals: async () => new Map([['public',{model:'public',signal:'故障',total:101,failures:101,fault_count:99,timeout_count:1,rate_limited_count:1}]]),
+  } as unknown as AdminScope;
+  const request = {actor:{id:'root',role:'superadmin'},path:'/prices',query:{},tenant:null} as const;
+  assert.deepEqual((await service.adminRead(scope, request)).model_signals, {public:{model:'public',signal:'故障',total:101,failures:101,fault_count:99,timeout_count:1,rate_limited_count:1}});
+  scope.modelSignals = async () => null;
+  assert.deepEqual((await service.adminRead(scope, request)).model_signals, {public:{signal:'暂无数据',total:null,failures:null,timeout_count:null,rate_limited_count:null,fault_count:null}});
+  scope.modelSignals = async () => new Map();
+  assert.deepEqual((await service.adminRead(scope, request)).model_signals, {public:{model:'public',signal:'普通',total:0,failures:0,timeout_count:0,rate_limited_count:0,fault_count:0}});
+  await assert.rejects(service.adminRead(scope,{...request,actor:{id:'dealer',role:'dealer',tenant_id:'other'}}));
+});

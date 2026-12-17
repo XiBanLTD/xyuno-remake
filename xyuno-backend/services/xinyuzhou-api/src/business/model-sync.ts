@@ -1,3 +1,4 @@
+import {thinkingLevels} from '@xinyuzhou/contracts/model-thinking';
 import {createHash} from 'node:crypto';
 
 import type {AppliedRelease, FailureCode, ModelPeer, ModelTarget, ReleaseNotice, SnapshotStore} from './ports/model-sync.js';
@@ -30,8 +31,9 @@ export function validate(payload: string, event: ReleaseNotice, target: ModelTar
     }
     const ids = new Set<string>();
     for (const model of snapshot.models) {
+        const selected = !!model && typeof model === 'object' && Object.hasOwn(model, 'thinking_level');
         const bound = !!model && typeof model === 'object' && Object.hasOwn(model, 'binding_digest');
-        record(model, 'id version display_name provider_id upstream_model context_tokens output_tokens thinking_levels pricing_ref guardrail_policy_ref permissions' + (bound ? ' binding_digest' : ''));
+        record(model, 'id version display_name provider_id upstream_model context_tokens output_tokens thinking_levels pricing_ref guardrail_policy_ref permissions' + (bound ? ' binding_digest' : '') + (selected ? ' thinking_level' : ''));
         if (bound && (typeof model.binding_digest !== 'string' || !/^[a-f0-9]{64}$/.test(model.binding_digest)
             || (model.id === 'qwen3.7-plus' && model.provider_id === 'lingxin' && model.upstream_model === 'qwen3.7-plus'))) {
             throw Error('Invalid model binding digest');
@@ -44,6 +46,12 @@ export function validate(payload: string, event: ReleaseNotice, target: ModelTar
             || !list(model.thinking_levels) || !Array.isArray(model.permissions)
             || !model.permissions.length || model.permissions.length > 1000) {
             throw Error('Invalid model release');
+        }
+        const supported = thinkingLevels(model.upstream_model as string);
+        if ((model.thinking_levels as string[]).some(level => !supported.includes(level))
+            || new Set(model.thinking_levels as string[]).size !== (model.thinking_levels as string[]).length
+            || (selected && (typeof model.thinking_level !== 'string' || !(model.thinking_levels as string[]).includes(model.thinking_level)))) {
+            throw Error('Invalid model thinking level');
         }
         ids.add(model.id);
         for (const grant of model.permissions) {
