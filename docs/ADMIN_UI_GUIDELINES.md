@@ -43,7 +43,7 @@
 | 业务实体引用 | `live/shared/entity-link.tsx` 与领域 Reference | 授权入口及返回参数，当前接入用户、模型、工单、审计四类真实引用，内容引用无同义入口时不造空封装 |
 | 业务端图表面板 | `live/shared/charts/chart-panel.tsx` | 时间范围、图例、数据口径及请求状态 |
 | 普通文本复制 | `packages/admin-ui/src/copyable-text.tsx`，由本端提供按钮及反馈 | 可复制字段范围，不接管 SK 等秘密生命周期 |
-| 表格与列设置 | 共享 `DataTable`、`useTableColumns`、`useColumnWidths`；本端 table 再导出层 | 业务列、单元格内容、稳定行标识、排序与数据来源 |
+| 表格与列设置 | 共享 `DataTable`、`useTableColumns`、`useColumnWidths`；本端 table 再导出层。末列为 `actions`／`action`／`row-actions` 时自动固定在行尾，横向滚动时显示分隔阴影；列设置内可选标准／紧凑行高，按表格保存在浏览器 | 业务列、单元格内容、稳定行标识、排序与数据来源；行操作列放在末列才会固定 |
 | 筛选 | 共享 `FilterField`、`Select`／`SelectControl` | 查询条件、选项含义、提交查询的时机 |
 | 日期范围 | 共享 `@xinyuzhou/admin-ui/date-picker` 的 `DateRangePicker`，预设按北京时间自然日（今天、昨天、近 7 天、近 30 天、本月、上月），可传 `max`、`maxDays`、`presets` | 只报告起止草稿值；何时查询、跨度上限与默认范围由页面按接口契约决定，不再成对手写两个 `DatePicker` 或原生 `type="date"` |
 | 上传 | 共享 `FileInput` | 文件约束、上传过程、结果和失败反馈；不直接露出浏览器原生英文文件控件 |

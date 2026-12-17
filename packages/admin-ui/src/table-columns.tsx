@@ -1,7 +1,7 @@
 import { Checkbox } from './checkbox'
 import { useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
-import { useColumnWidths } from "./column-widths";
+import { useColumnWidths, type TableDensity } from "./column-widths";
 import { Columns3 } from "./icons/columns-3";
 import type { DataColumn } from "./data-table";
 
@@ -24,6 +24,14 @@ function readPreferences(key: string): Preferences {
   return { key, message: "保存的列设置格式无效，当前使用默认列。" };
 }
 
+function readDensity(key: string): TableDensity {
+  try {
+    return window.localStorage.getItem(key) === "compact" ? "compact" : "standard";
+  } catch {
+    return "standard";
+  }
+}
+
 export function useTableColumns<T>(app: "business" | "service", tableId: string, columns: readonly DataColumn<T>[], defaults: { hidden?: readonly string[] } = {}) {
   // Hiding the last column moves the editor to another header and remounts its popover.
   const [editorOpen, setEditorOpen] = useState(false);
@@ -32,6 +40,20 @@ export function useTableColumns<T>(app: "business" | "service", tableId: string,
   const [saved, setSaved] = useState(() => readPreferences(key));
   const current = saved.key === key ? saved : readPreferences(key);
   if (saved.key !== key) setSaved(current);
+
+  const densityKey = `xyuno:${app}:table-density:v1:${tableId}`;
+  const [density, setDensity] = useState<{ key: string; value: TableDensity }>(() => ({ key: densityKey, value: readDensity(densityKey) }));
+  const currentDensity = density.key === densityKey ? density.value : readDensity(densityKey);
+  if (density.key !== densityKey) setDensity({ key: densityKey, value: currentDensity });
+  function saveDensity(value: TableDensity) {
+    try {
+      if (value === "compact") window.localStorage.setItem(densityKey, value);
+      else window.localStorage.removeItem(densityKey);
+    } catch {
+      // Unsaved density still applies to the current page.
+    }
+    setDensity({ key: densityKey, value });
+  }
 
   const editable = columns.filter(column => !column.fixed);
   const hidden = new Set(editable.filter(column => (current.hidden ?? defaults.hidden ?? []).includes(column.id)).map(column => column.id));
@@ -57,7 +79,15 @@ export function useTableColumns<T>(app: "business" | "service", tableId: string,
     <Popover.Portal>
       <Popover.Content aria-label="编辑列" align="end" sideOffset={5}
         className="z-50 flex max-h-[var(--radix-popover-content-available-height)] w-56 max-w-[calc(100vw-2rem)] flex-col gap-2 rounded-lg border bg-popover p-3 text-sm text-popover-foreground shadow-md">
-        <p className="font-medium">显示的列</p>
+        <div className="flex items-center justify-between gap-2">
+          <p className="font-medium">行高</p>
+          <div role="group" aria-label="行高" className="inline-flex rounded-md bg-muted p-0.5">
+            {([["standard", "标准"], ["compact", "紧凑"]] as const).map(([value, label]) =>
+              <button key={value} type="button" aria-pressed={currentDensity === value} onClick={() => saveDensity(value)}
+                className="rounded px-2 py-0.5 text-xs text-muted-foreground outline-none aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm focus-visible:ring-2 focus-visible:ring-ring">{label}</button>)}
+          </div>
+        </div>
+        <p className="border-t pt-2 font-medium">显示的列</p>
         <div className="min-h-0 max-h-[min(45vh,20rem)] overflow-y-auto">
           {columns.map(column => <label key={column.id} className="flex items-center gap-2 rounded px-1 py-1.5 has-disabled:text-muted-foreground">
             <Checkbox className="size-4 accent-primary" checked={!hidden.has(column.id)}
@@ -80,5 +110,5 @@ export function useTableColumns<T>(app: "business" | "service", tableId: string,
       </Popover.Content>
     </Popover.Portal>
   </Popover.Root>;
-  return { visibleColumns, editor, sizing };
+  return { visibleColumns, editor, sizing: { ...sizing, density: currentDensity } };
 }

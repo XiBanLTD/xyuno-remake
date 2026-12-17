@@ -115,3 +115,29 @@ th[aria-sort="descending"] > .admin-table-sort path:first-child { opacity: .25; 
 }
 
 .admin-column-drag-preview thead { position: static; }
+/* Row actions pinned to the inline end; the shadow only shows once the table scrolls sideways. */
+:is(th, td).admin-pinned-end {
+  position: sticky;
+  inset-inline-end: 0;
+  z-index: 2;
+  background: var(--card);
+}
+thead :is(th, td).admin-pinned-end {
+  background: color-mix(in oklab, var(--muted) 65%, var(--card));
+}
+tr:hover > td.admin-pinned-end {
+  background: color-mix(in oklab, var(--muted) 50%, var(--card));
+}
+tr[data-state=selected] > td.admin-pinned-end {
+  background: var(--muted);
+}
+table[data-overflowing] :is(th, td).admin-pinned-end {
+  box-shadow: inset 1px 0 0 var(--border), -8px 0 8px -8px color-mix(in oklab, var(--foreground) 25%, transparent);
+}
+table[data-density=compact] tbody tr,
+table[data-density=compact] tbody td {
+  height: 2.25rem;
+}
+table[data-density=compact] tbody td {
+  padding-block: .25rem;
+}

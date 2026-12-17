@@ -45,7 +45,9 @@ export function useColumnWidths(key: string) {
   } };
 }
 
-export type ColumnWidths = ReturnType<typeof useColumnWidths>;
+export type TableDensity = "standard" | "compact";
+/** Saved widths plus the row density chosen in the same column editor. */
+export type ColumnWidths = ReturnType<typeof useColumnWidths> & { density?: TableDensity };
 
 export function ColumnResizer({ label, width, preview, commit }: {
   label: string; width: number; preview: (width?: number) => void; commit: (width?: number) => void;

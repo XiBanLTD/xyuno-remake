@@ -126,16 +126,23 @@ export function DataTable<T>({ columns, rows, rowKey, rowOffset, rowProps, class
     : [...numberColumn, ...arranged];
   const actionsIndex = ordered.findIndex(column => ["actions", "action", "row-actions"].includes(column.id));
   const editorIndex = actionsIndex < 0 ? ordered.length - 1 : actionsIndex;
+  // A trailing row-action column stays in view while wide tables scroll sideways.
+  const pinnedIndex = actionsIndex >= 0 && actionsIndex === ordered.length - 1 ? actionsIndex : -1;
+  const [overflowing, setOverflowing] = useState(false);
   const table = useRef<HTMLTableElement>(null);
   const hasData = !loading && rows.length > 0;
   const [containerWidth, setContainerWidth] = useState<number>();
   useLayoutEffect(() => {
     const container = table.current!.parentElement!;
-    const measure = () => setContainerWidth(container.clientWidth);
+    const measure = () => {
+      setContainerWidth(container.clientWidth);
+      setOverflowing(table.current!.scrollWidth > container.clientWidth + 1);
+    };
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(measure);
     observer.observe(container);
+    observer.observe(table.current!);
     return () => observer.disconnect();
   }, []);
   const layoutKey = JSON.stringify([sizing.key, containerWidth,
@@ -190,6 +197,7 @@ export function DataTable<T>({ columns, rows, rowKey, rowOffset, rowProps, class
   return <div className={listTable}>
     {orderMessage && <span className="sr-only" role="status" aria-live="polite">{orderMessage}</span>}
     <Table ref={table} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropColumn(undefined); }} scrollWithinCard={scrollWithinCard} aria-label={tableLabel} className={className} data-sized={widths ? true : undefined}
+      data-density={sizing.density === "compact" ? "compact" : undefined} data-overflowing={overflowing || undefined}
       style={widths ? { tableLayout: "fixed", minWidth: fillColumn ? "100%" : undefined, width: tableWidth } : undefined}>
       {colWidths && <colgroup>{colWidths.map((width, index) =>
         <col key={index} style={{ width: widths && ordered[index] === fillColumn ? undefined : width }} />
@@ -231,7 +239,7 @@ export function DataTable<T>({ columns, rows, rowKey, rowOffset, rowProps, class
               const target = sorted[at + (event.key === "ArrowLeft" ? -1 : 1)];
               if (target) moveColumn(column.id, target.id);
             }}
-            scope="col" key={column === rowNumber ? "row-number" : "column:" + column.id} className={["relative", column.headerClassName, columnAlignment(column)].join(" ")}
+            scope="col" key={column === rowNumber ? "row-number" : "column:" + column.id} className={["relative", column.headerClassName, columnAlignment(column), i === pinnedIndex ? "admin-pinned-end" : ""].join(" ")}
             aria-sort={direction === "asc" ? "ascending" : direction === "desc" ? "descending" : undefined}
             style={widths && column === fillColumn ? { width: "auto" } : undefined}>
             <div className={i === editorIndex && columnEditor ? "flex min-w-0 items-center justify-between gap-2" : undefined}>
@@ -252,8 +260,8 @@ export function DataTable<T>({ columns, rows, rowKey, rowOffset, rowProps, class
       <TableBody>
         {!loading && rows.map((row, index) =>
           <TableRow key={rowKey(row, index)} {...rowProps?.(row, index)}>
-            {ordered.map(column =>
-              <TableCell data-column-moving={movingColumn === column.id || undefined} data-column-drop={dropSide(column.id)} {...columnDropHandlers(column)} key={column === rowNumber ? "row-number" : "column:" + column.id} className={[column.cellClassName, columnAlignment(column)].join(" ")}>{column.fixed && ["actions", "action", "row-actions"].includes(column.id)
+            {ordered.map((column, columnIndex) =>
+              <TableCell data-column-moving={movingColumn === column.id || undefined} data-column-drop={dropSide(column.id)} {...columnDropHandlers(column)} key={column === rowNumber ? "row-number" : "column:" + column.id} className={[column.cellClassName, columnAlignment(column), columnIndex === pinnedIndex ? "admin-pinned-end" : ""].join(" ")}>{column.fixed && ["actions", "action", "row-actions"].includes(column.id)
                 ? <TableActions>{column.cell(row, index)}</TableActions> : column.cell(row, index)}</TableCell>
             )}
           </TableRow>
