@@ -19,7 +19,7 @@ export interface AccountsWriteRequest {
 }
 export class ProductAccountsController {
     constructor(private readonly service: ProductAccountsService) { }
-    read({ parts, query, tenant, actor }: AccountsReadRequest) { return this.service.read({ actor, operation: parts[1] === 'export' ? 'export' : parts[1] ? 'detail' : 'list', accountId: parts[1], tenant, query: { status: query.get('status'), sources: query.get('sources'), q: query.get('q'), missing: query.get('missing'), beta: query.get('beta'), before: query.get('before'), limit: query.get('limit'), page: query.get('page'), cursor: query.get('cursor'), sort: query.get('sort') } }); }
+    read({ parts, query, tenant, actor }: AccountsReadRequest) { return this.service.read({ actor, operation: parts[1] === 'export' ? 'export' : parts[1] && parts[2] === 'summary' ? 'summary' : parts[1] ? 'detail' : 'list', accountId: parts[1], tenant, query: { status: query.get('status'), sources: query.get('sources'), q: query.get('q'), missing: query.get('missing'), beta: query.get('beta'), before: query.get('before'), limit: query.get('limit'), page: query.get('page'), cursor: query.get('cursor'), sort: query.get('sort') } }); }
     write({ actor, parts, body, tenant, method }: AccountsWriteRequest) {
         const operation = parts[1] === 'batch-suspend' ? 'batch-suspend' : method === 'DELETE' ? 'delete' : 'patch';
         if (operation === 'batch-suspend')

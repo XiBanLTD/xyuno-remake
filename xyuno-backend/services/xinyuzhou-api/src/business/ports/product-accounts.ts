@@ -48,7 +48,7 @@ export interface VisitRow extends Record<string, unknown> {
 export type AccountRiskSource = { risk_review_id: string; audit_record_id: string; tenant_id: string };
 export interface AccountRead {
     actor?: { role?: string };
-    operation: 'detail' | 'export' | 'list';
+    operation: 'detail' | 'summary' | 'export' | 'list';
     accountId?: string;
     tenant: unknown;
     query: {

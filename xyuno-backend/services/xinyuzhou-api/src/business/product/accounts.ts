@@ -76,6 +76,15 @@ export function redactAccountRiskSource<T>(value:T, role?:string):T {
 }
 export async function betaAccountsRead(repository: ProductAccountsRepository, { operation, accountId, query, tenant, actor }: AccountRead) {
     const f = filters(query, tenant);
+    if (operation === 'summary') {
+        // Same tenant-scoped lookup as detail, without contact details, activity days or operation history.
+        const { rows: [account], } = await repository.findAccount([accountId!, tenant]);
+        requireValue(account, 'not_found', '账号不存在或无权访问。', 'missing');
+        const display = account.display && typeof account.display === 'object' ? account.display as Record<string, unknown> : {};
+        return { id: account.id, tenant_id: account.tenant_id, name: typeof display.name === 'string' ? display.name : null,
+            product_status: account.product_status, is_beta: account.is_beta, registration_source: account.registration_source,
+            created_at: account.created_at, last_active_at: account.last_active_at };
+    }
     if (operation === 'detail') {
         const { rows: [account], } = await repository.findAccount([accountId!, tenant]);
         requireValue(account, 'not_found', '账号不存在或无权访问。', 'missing');

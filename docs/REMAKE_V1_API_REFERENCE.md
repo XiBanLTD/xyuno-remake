@@ -66,7 +66,7 @@
 
 | 模块 | 主要方法与路径 | 当前归属 |
 |---|---|---|
-| 会话与客户 | GET `/session`、`/accounts`、`/accounts/:id`、`/accounts/export`、`/user-summaries` 及详情/导出 | 读取由 Business 副本承接；命令转 Client |
+| 会话与客户 | GET `/session`、`/accounts`、`/accounts/:id`、`/accounts/:id/summary`（悬停预览：同详情租户范围，只含名称、状态、内测、来源与时间，不含联系方式和记录）、`/accounts/export`、`/user-summaries` 及详情/导出 | 读取由 Business 副本承接；命令转 Client |
 | ↳ | POST `/accounts/create`、`/accounts/batch-suspend` |  |
 | ↳ | PATCH `/accounts/:id` |  |
 | 看板与统计 | GET `/overview`、`/dashboard`、`/data-statistics/overview`、`/model-usage`、`/model-usage/summary`、`/billing`、`/billing/request` | 运行事实按具体接口查询，不能一概视为本地指标副本 |

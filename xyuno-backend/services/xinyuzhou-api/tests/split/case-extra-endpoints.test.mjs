@@ -8,6 +8,11 @@ test('current account, invitation and billing endpoints on the dual database Bus
  const admin=(method,path,body,options={})=>f.call(method,'/admin/v1/product'+path,body,{actor:'dealer',...options});
  const customer=await admin('POST','/accounts/create',{email:randomUUID()+'@example.test',password:'local-fixture-password',name:'本地验收',is_beta:true});
  assert.ok(customer.id);
+ // The hover summary uses the detail's tenant scope and omits contact details and history.
+ const brief=await admin('GET','/accounts/'+customer.id+'/summary',undefined,{route:'/admin/v1/product/accounts/:id/summary'});
+ assert.deepEqual(Object.keys(brief).sort(),['created_at','id','is_beta','last_active_at','name','product_status','registration_source','tenant_id']);
+ assert.equal(brief.name,'本地验收');assert.equal(brief.is_beta,true);assert.equal(brief.registration_source,'admin');
+ await admin('GET','/accounts/acc_missing/summary',undefined,{route:'/admin/v1/product/accounts/:id/summary',status:404,code:'not_found'});
  await admin('DELETE','/accounts/'+customer.id,{expected_status:'active'},{route:'/admin/v1/product/accounts/:id'});
  const invitation=await admin('POST','/invite-policy/records',{tenant_id:'tenant-a',enabled:false,bind_reward:7});
  assert.equal(invitation.tenant_id,'tenant-a');
