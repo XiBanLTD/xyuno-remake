@@ -4,6 +4,16 @@
 
 **开发统一使用本地 `mark`。** 1212 是原版 xyuno 的业务基准。remake 保留 v1 的独立服务和数据库，不合并两个仓库的 Git 历史。v0 冻结，旧用户端继续沿用，按需要适配接口。以下兼列目标设计和本地实现，已验收范围见统一 TODO 及下方 M 阶段记录。
 
+当前进度（2026-12-17）阶段 A、M 已通过本地验收，阶段 B 的 C04–C08 已通过本地隔离验收，阶段 C、D 各十项已通过本地隔离验收，阶段 E 的 C09、C10、C11、V1-14 已通过本地隔离验收，C12 仅在本地隔离原 fd 模式两次 14/14 通过，总计 48/49。仅剩本轮明确排除的 V1-15 真实云联调，默认直连失败仍保留。以下历史章节保留当时口径，v0 和跨模块人工验收状态保持原记录。
+
+## 2026-12-17 后续本地复核
+
+主线现为 48/49（C12 仅按文末原 fd 模式验收），人工验收不代签。用户已正式确认固定送审快照、编辑草稿保留原待审、主动重送才替换、仅通过版本可交付；`workflow-review-release.integration.mjs` 已在隔离环境验证。此前编辑规则“待确认”及 88/91、10/12 属历史时点，当前结论见本节和[统一 TODO](BUSINESS_ADMIN_V1_REVIEW_CHECKLIST.md)。
+
+架构边界与索引问题修复后通用后端 91/91，服务 API 目录 9/9；通用启动器修复唯一 Worker 的统计 peer 装配。Business 0033 的历史迟到关联依赖 `SECURITY_AUDIT_BAILIAN_ACCOUNT_BINDINGS_JSON` 显式绑定，专项 28/28，14 天前样例验证租户隔离。词库 mTLS 权限 8/8、统计词库 44/44、Prompt 溯源 39/39、受权拉取与轮换撤权 1/1、认证生命周期 1/1、权限 10/10；实际开发库与真实历史数据未据此验收。
+
+容量发压端改用 worker 线程独立事件循环，服务保持相同单入口。本机 `capacity-isolated-burst.json` 历史为 11/12：预热 1,000 请求全成功，P95 56.05 ms；冷连接成功 867、重置 133，当时 C12 未通过，后续验收见文末。此前预热 281.92 ms 保留为旧发压方式记录。原 12 模块及 R01–R16 的逐项证据与未覆盖见[后续登记](BUSINESS_CROSS_MODULE_REVIEW_20261215.md#六2026-12-17-后续本地复核登记)。组合间不累加，云联调排除，未提交、推送或部署。
+
 ## 1. 1212 带来的变化
 
 以北京时间 2026-12-12 日终为截点，原仓库 `origin/main` 第一父链最后一个提交为 `fddef8b7ccbcc423822d7b795380c144cbaa9fc8`。相对原核对点 `6b2807d` 共 5 个提交、37 个文件。12/13 的备份和作品导出改动不在范围内。复核以该提交的完整目录树为准，不依赖旧仓库当前检出的分支。
@@ -285,12 +295,20 @@ M03 本地验收完成。阶段 M 为 8/12，总计 14/49，剩余 35 项。下�
 | --- | --- | --- |
 | 受管模型发布 | Platform 的 `model-catalog`、`model-delivery`；显式 `SERVICE_ADMIN_MODEL_CATALOG_MODE=1`，配合 `MODEL_SYNC_NODES_FILE`；Client/Worker 使用 `MODEL_SYNC_CONFIG_FILE` 与 `MODEL_PROVIDER_BINDINGS_FILE` | 目录写入与只读模式互斥；节点租约、授权、绑定、价格和策略引用均需核对，草稿不等于节点采用 |
 | 实际报价 | `runtime/billing.ts`、`data/repositories/billing.ts` 与 `model-release-references.ts` 连接发布引用与计价；业务端模型详情、价格页提供关联入口 | 当前售价与历史价格快照分开；改价不得重写历史。拒绝调用无新增账本需由账本测试证明 |
-| AI 策略 | Business 启动读取 `GUARDRAIL_POLICIES_JSON`，数组项为 `ref` 和 `mode`；mode 支持 `enforce`、`observe`、`off` | 当前 policy 查询不接受 off 作为有效受管策略；不把 off 当作自动免检放行。策略引用须与发布版本一致 |
+| AI 策略 | Business 启动读取 `GUARDRAIL_POLICIES_JSON`，数组项为 `ref`、`mode` 和可选独立 `version`；mode 支持 `enforce`、`observe`、`off`。发布版引用深链到业务模型防护只读摘要 | `/product/prices` 仅为超级管理员解析有效授权分发模型的策略；`available` 仅表示配置就绪，不是探活。off、缺失策略或网关未配置不自动免检放行；引用须与发布版本一致 |
 | 审核网关 | `GUARDRAIL_GATEWAY_URL`、`GUARDRAIL_GATEWAY_TOKEN` 由 Business 的 `GatewayTextDetector` 使用；输入服务码 `query_security_check_pro`，输出 `response_security_check_pro` | 内部网关负责云凭据与签名；本实现不能证明已接真实阿里云。返回需校验 Code、RequestId、Suggestion |
 | Client/Worker 审核 | `runtime/inference-moderation.ts` 调用 Business `/internal/v1/inference-moderation`；对端配置复用 `CASE_ARCHIVE_BUSINESS_ORIGIN`、`CASE_ARCHIVE_TOKEN_FILE` | 非回环对端要求 HTTPS；受管文本先输入检测、再生成、再输出检测后交付。缓存读回亦有审核入口；音频、超限和事件结构边界需独立验证 |
-| R4 人工复核 | `business/security-audit/risk-reviews.ts` 与 `data/security-audit/risk-reviews.ts`；独立风险复核页支持证据、revision 和结论 | superadmin 或有 `product.security-risk.review` 的 reviewer 可处理；租户隔离。R4 不等于已执行账号处罚；observe 对有效 R4 记录并转复核，enforce 拦截，技术未知两种模式均拒绝 |
+| R4 人工复核 | `business/security-audit/risk-reviews.ts` 与 `data/security-audit/risk-reviews.ts`；独立风险复核页支持证据、revision 和结论 | 正式管理入口仅 superadmin 可读写；业务层支持带 `product.security-risk.review` 的模拟 reviewer，不能据此认定正式签发已打通；租户隔离。R4 不等于已执行账号处罚；observe 对有效 R4 记录并转复核，enforce 拦截，技术未知两种模式均拒绝 |
 | 用户风险画像 | `data/security-audit/users.ts` 与业务前端 `security-audit-users.tsx` | 已确认且明确归因当前用户输入才计用户违规；模型输出、混合上下文与未确认检测须分开，审计关联账号不等于处罚依据 |
 | Dashboard 异常 | `business/product/dashboard.ts`、`data/repositories/product-dashboard.ts` 与前端 `domains/analytics/failure-events.tsx` | 明细延续时间、租户及来源范围；来源间标识与处置入口按真实关联展示，异常数量不能代替已处理结果 |
+
+2026-12-16 第 8 项补充：受管文本输入与输出绑定同一发布防护引用，独立策略版本由 Business 配置提供，审计以 `policy_version` 记录，模型版本另存；未配置策略版本时不推断或回填。独立 PostgreSQL 与模拟检测服务已验证策略版本 8、模型版本 1 及输入／输出引用，不能据此认定真实云端、生产调用、完整场景覆盖或部署已完成；只读摘要也不提供策略编辑。发布入口浏览器跳转及最终链接已确认；v1 登录深链与模型查询编码已修复并经真实回调、路由及合成登录边界测试。独立静态组件交互通过，5185 真实登录后全链路仍待浏览器复核和用户确认，详见[第 8 项专项复核](BUSINESS_CROSS_MODULE_REVIEW_20261215.md#第-8-项专项复核2026-12-16)。
+
+2026-12-16 第 9 项补充：审计记录与既有 R4 风险复核工单按原始审计 ID、方向关联，以 `operation_id`／`request_id` 及模型、策略版本定位证据；`revision` 仅作工单并发控制，不代表业务轮次，缺失内容版本与轮次不补造。AI 建议保留于原检测记录，人工结论、理由、操作人和时间仍在风险工单，未新增独立人工事件表。正式管理 ingress 及认证 controller、service、handler 的五类身份测试仅 superadmin 可读写风险工单，admin、dealer、reviewer、mk-ops 均 403；未发现专岗正式签发流程，业务层模拟 reviewer 测试不代表正式授权。后端 `tsc`、Node 36/36（含隔离 PostgreSQL、HTTP 与并发裁决）、Bun 11/11 均通过。Chrome 隔离预览通过真实页面组件、路由参数白名单、业务及 HTTP handler 和临时 PostgreSQL 验证审计与工单双向返回、结论刷新及 390×844 布局；使用模拟含权限 reviewer 与合成检测，非正式账号登录或真实云检测。4 条检测产生 3 张 R4 工单，读回待复核 1、确认 1、驳回 1、用户违规 0。业务前端构建及 136 文件 866/866 通过，构建仍有大于 500 kB 提示。本地技术复核完成，待用户验收；多节点及派单阈值未改，人工未勾选、14/49 不变，详见[第 9 项专项复核](BUSINESS_CROSS_MODULE_REVIEW_20261215.md#第-9-项专项复核2026-12-16)。
+
+第 10 项补充（本地技术验证完成，待用户验收）：用户审计详情新增 `risk_profile`，列表支持 `realtime` 筛选，保留原云检测 high／medium／low 口径及 CSV 列。按检测北京时间日期、账号、租户与可靠归因统计实时 R1–R4，分别展示待复核、驳回、已确认用户输入、首次之外的重复确认及已确认模型输出；模型输出、混合上下文、单纯 AI 提示和举报不计用户违规。风险画像详情限 superadmin 或业务层受限专岗，正式签发仍受第 9 项边界限制；仅 superadmin 可从已确认用户违规进入人工账号处置，不自动执行或改变处罚阈值。关联手动停用由 Business 重核证据，独立案卷密钥作专用域签名，Client 验签并在锁内复核租户；缺独立密钥、模拟库或无权限不放行。关联仅存 `product_operations.details.risk_source`，不进入用户可见原因，普通读取隐藏，普通独立账号流程不变。Chrome 真实组件与审计 handler、隔离 PostgreSQL 及合成身份样例验证画像、筛选、返回和表单，未在浏览器提交停用。签名 HTTP 使用模拟账号仓储，另以独立临时 PostgreSQL 真实仓储验证停用、会话撤销和读回，未验证真实账号或真实分布式完整链路。后端类型检查、Node 61/61、Bun 11/11 无跳过；前端构建与 137 文件 909/909 通过，一次并发登录用例 5 秒超时后原样单跑及降低并发全跑通过，Vite 仍有大包提示。独立原文授权及全量同轮分母等未覆盖，不代表 C16／C22 完整完成。人工未勾选、14/49 不变，详见[第 10 项专项复核](BUSINESS_CROSS_MODULE_REVIEW_20261215.md#第-10-项专项复核)。
+
+2026-12-16（上海时间）第 11 项补充：运营 `/dashboard` 下钻冻结原时间区间，保留分页特征和租户，展示事件来源；仅在权限及账号、租户关联可靠时提供业务入口并按需查询当前档案状态。独立 PostgreSQL 验证 SQL 聚合、精确时间及同毫秒翻页。安全 `/audit-dashboard` 总检测、检出风险按日期、租户、来源、场景、维度、模型策略及版本同条件下钻和 CSV 导出（5000 条）；风险口径包含实时 R1–R4 与历史高／中／低，分维统计依证据，命中不等于自动拦截或处罚，人工复核关联要求授权且唯一。真实 Chrome 隔离临时页面以合成数据连接真实安全 API 和临时 PostgreSQL，读到实时 7 条、风险 6 条，抽检第 3 行的检测记录与对应已确认工单链接，返回及刷新保留全部 12 项原参数；运营浏览器使用合成接口，与独立 PostgreSQL 证据分开。浏览器未提交真实决定，告警等级、自动策略与真实用户验收留待 review，未部署；前 10 项历史有效，人工勾选、14/49、V1-10 和 C19 状态不变，不提前推进 R01–R16。详见[第 11 项专项复核](BUSINESS_CROSS_MODULE_REVIEW_20261215.md#第-11-项专项复核2026-12-16)。
 
 Business 内部监听由 `CASE_ARCHIVE_INTERNAL_HOST`、`CASE_ARCHIVE_INTERNAL_PORT` 控制；默认回环地址、18090。`BUSINESS_ADMIN_DATABASE_URL` 指向 Business 自有库。凭据只通过各服务受控环境或配置文件提供，不在文档、仓库、快照或普通日志中填入真实值。
 
@@ -346,3 +364,172 @@ Platform 的 `src/infrastructure/model-release-references.ts` 分别读取以下
 上述为本地研发验证，不勾选跨模块人工 review，不增加原 49 项的通过数。未连接外部云、未实施生产切换。
 
 最终后端验证中的第 16 项 Bun 覆盖当前用户、混合上下文及模型输出来源校验。风险复核浏览器预览验证混合上下文必须填写理由、确认后可读回以及刷新还原；该预览为匿名合成数据，仅内存操作，没有执行账号动作，不替代逐项人工验收。
+
+
+## M09–M11：本地核验（2026-12-17）
+
+M09、M10 已通过本地验收。M09 以 `packages/xinyuzhou-contracts/runtime/model-thinking.mjs` 的上游模型能力为依据：授权档位进入配置与发布快照，调用按选定档位发送 `enable_thinking` 和 `reasoning_effort`；无能力模型不发送思考字段，无效档位拒绝，纯文本模型不开放音频。Chrome 5197 使用独立合成草稿，将 medium 改为 high 后保存、刷新读回修订 2，未发布；390px 窄屏核验通过。这不是生产配置变更。
+
+M10 的 `services/xinyuzhou-api/src/business/inference/model-signals.ts` 与对应仓储按租户统计近 10 分钟请求，60 秒缓存并复用进行中的查询。样本不超过 100 为普通；超过 100 后失败率小于 10% 为流畅，10% 至不足 30% 为普通，30% 至不足 50% 为缓慢，50% 至 80% 为堵塞，超过 80% 为故障。审核拦截不计模型故障。分发状态与可用性独立展示，故障、延迟及限流分别提供信息；鉴权失败返回 403，信号读取失败为未知，不伪装健康。
+
+真实回环 PostgreSQL HTTP 验证 `services/xinyuzhou-api/tests/split/model-signals.test.mjs` 3/3，另 model-admission-ledger 1/1、model-history-billing 1/1；前一轮服务前端 97、平台 22 通过。5175 启动 PostgreSQL 的共享内存申请被系统拒绝，本轮未走真实业务库、未部署；上述证据仅覆盖本地合成环境与回环上游，不代表线上运行。
+
+M11 已通过本地验收。billing v3→4 正式迁移在隔离 PostgreSQL 通过 17 项断言，空旧记录不回填、迁移幂等、迁移后可续结算。执行版本与 ticket 绑定，提交前校验版本漂移，v1/v2 跨版本重放不新增上游调用或扣款；覆盖预留、结算、释放、unknown 与退款对账。
+
+采购归因验证上游名与公开名不同的路径，未来费率不提前生效，内置调用无匹配不分摊，CNY/USD 分列；缓存用量为 0、正值、缺失与冲突，以及零费率、仅部分用量有价均有覆盖，部分有价时总额保持未知。采购预估与用户积分分列，预估不等于供应商实付。历史未匹配记录继续保留原边界，不据此宣称全部历史账单已关联或云支付已验收。
+
+本轮后端 70 项通过：`tests/split/{model-admission-ledger,model-signals,model-history-billing}.test.mjs` 共 5，TypeScript 测试 49（含 `tests/procurement-attribution`），Bun `tests/split/{model-version-upgrade,billing-failure-reconcile,inference-moderation*,business-moderation}.test.ts` 共 16；路径相对 `services/xinyuzhou-api/`。平台 22、服务前端 97、业务前端 942 通过，构建仍有大包提醒。Chrome 5196 隔离样例核对用量 200=170+20+6+4、版本用量→账单→返回当前模型，390px 窄屏仅表内横滚。M09 的 Chrome 5197 证据保持上述独立草稿边界。
+
+本轮未迁移实际用户库、未部署，5175 因 PostgreSQL 共享内存申请被系统拒绝仍无法启动。M12 后续本地模拟证据见下节；v0 与跨模块人工验收状态不变。
+
+## M12：本地模拟验收（2026-12-17）
+
+按原清单完成同链路模拟：`/api/v1/moderation/token`、`/api/v1/moderation/report` 及 `/api/v1/capabilities`、`/api/v1/platform/capabilities`。STS 仅验证合成授权，期限 900 秒，账号与租户隔离；缓存最长 13 分钟且提前于实际过期 2 分钟失效，失败短缓存 5 秒。兼容旧端每段 600、新端 5000 码点，最多 32 段；保留默认 39 项词规则、21 项拦截，核对重叠范围合并与偏移。浏览器报告只作线索，不能据此放行，也不能推断实际发送了原文。
+
+受管调用按租户、账号和 request 固定策略版本与模型，使用正式 Business 0023 迁移持久化，覆盖输入、上下文与输出。跨进程重复不新增检测，6 个并发请求仅检测一次；实际 HTTP 和隔离 PostgreSQL 账本证明输入拒绝不调用上游、输出拒绝不泄露内容、批准后的重放仅扣费一次。事件保留方向、版本、耗时、是否执行及处置字段，供 C13 后续消费。
+
+超过 2000 码点按设计拒绝，流式响应缓冲全文、审核后交付；崩溃遗留 pending 不自动重试，补偿归 C13。本项仅完成本地模拟，未做真实云验证、部署或线上迁移，不提前确认 C13、人工项及历史未确认事项。阶段 M 为 12/12，总计 18/49，剩余 31；下一项为阶段 B 的 C04 按审核 ID 精确查询。
+
+## 本轮最终回归（2026-12-17）
+
+模型／审核专项 120/120 通过（API build 后 PostgreSQL 5、tsx 49、Bun 19、旧端／安全审计 Node 34、Bun 13），平台 22/22；业务前端 942、服务前端 97，共 1039 项通过，均无跳过，构建仍有既有大包提示。
+
+其它后端通用回归以 `XYUNO_CASE_TEST_LOOPBACK=1 XYUNO_PILOT_LOCAL_PG=1` 运行，88/91 通过：`architecture.test.mjs` 两项仍涉及 account-history、risk-reviews 的传输类型及旧 data、assets、v0 等分层；`schema-catalog.test.mjs` 一项仍为 `product_likes_target_cover` 索引映射。新增 signal、模板仓储和 ModerationStore 的依赖已移出失败清单，但通用回归尚未清零。本轮不代表真实云验证或整体发布验收。
+
+
+## 阶段 B 接续验收（2026-12-17）
+
+C04–C08 已通过本地隔离验收，阶段 B 为 5/5，总计 23/49。下一项为阶段 C 的 C14。结果查询沿用审核 ID 和节点凭据，从 Client 已执行记录及 Business 工单决定分别读取权威状态，响应明确区分决定、执行、失效和逐项查询失败。未决项的 Business 读取限定租户及轮次，共享单批超时并限制为 8 个并发。单批 1–100 个 ID，重复 ID 去重，缺失和越权统一返回 `not_found`。
+
+C06 在 product v12 增加 `lease_generation`，数据库时钟和租约代次共同约束 ACK、冲突写入。C08 在 Business 0024 为既有案卷事件入口追加 AI 证据，按事件幂等且固定身份与轮次。迟到证据保持人工决定、案卷水位、快照及公开版本。第 7 节送审后编辑规则未实施。生成送审的可信模型及策略关联、阶段 C 的供应商生产者和真实云联调仍待完成。
+
+在 `xyuno-backend/services/xinyuzhou-api` 执行以下命令复跑相应证据。
+
+```sh
+npm run check
+XYUNO_SPLIT_ENDPOINTS=1 XYUNO_TEST_CASE_ARCHIVE=1 XYUNO_CASE_TEST_LOOPBACK=1 GENERATION_IDENTITY_PG=1 node --import tsx --test tests/split/workflows.integration.mjs tests/split/case-command-recovery.test.mjs tests/split/generation-tenant-ingress.test.ts tests/full-data/generation-identity-postgres.test.mjs
+XYUNO_CASE_TEST_LOOPBACK=1 node --import tsx --test tests/migration/case-outbox-lease.integration.ts tests/migration/case-capture.integration.ts
+XYUNO_CASE_TEST_LOOPBACK=1 XYUNO_SPLIT_ENDPOINTS=1 node --import tsx --test tests/split/case-archive.test.mjs tests/migration/workflow-actions.integration.ts tests/split/case-late-version.integration.test.ts
+```
+
+上述三组分别为 8/8、2/2、3/3，通过时无跳过，部分场景有重叠，不合计为独立功能数。C04/C05 的跨节点验证使用同一测试进程内独立 HTTP 监听器。官方 `scripts/package-server.ts` 生成的 Client、Business 两包另经安装，在隔离数据库和独立进程完成迁移、投递、持久 ACK 及回滚检查。首次打包与编辑同时进行，混合数据结构曾使上报返回 400；完整改动后重新打包通过。
+
+本机 5175 未启动，实际开发库迁移和页面读回尚未验证。既有 `architecture.test.mjs` 两项及 `schema-catalog.test.mjs` 一项仍失败。改动保留本地工作区，未提交、推送、部署或接入真实云服务。
+
+本轮版本迁移回归 13/13 通过，旧预约回放严格核对 `model_version:null`，实际 PostgreSQL catalog 精确比对通过。Drizzle 的 `schema-catalog` 仍缺索引 INCLUDE 映射，对应既有失败继续保留。
+
+C07 的 `POST /internal/v1/generation-reviews/result-notifications` 接收 `{ids, acknowledge?}`，返回 `event_id`、`case_id`、`attempt_id`、`order_revision`。节点以稳定事件身份消费信号，通过 lookup 查询权威结果，再调用同一路由 ACK。Business 0025 的独立 Outbox 与工单更新同事务持久化，节点回执在随后 ACK 时单独持久化。双 Client、Business HTTP 及隔离 PostgreSQL 验证强制通知写入失败时工单回滚、通知及 ACK 响应丢失、重复通知与 ACK、同租户 A/B 独立确认、跨租户不可读或确认、实际执行仅一次。生产节点消费者尚未接入，本轮使用模拟节点，部署需放行 `c2b.case.result-notifications`。包含前述 13 项的最终迁移组合回归为 17/17。
+
+最终合并复跑为 12/12，在前述 8 项基础上加入 `case-archive`、`case-extra-endpoints`、`case-late-version` 和 `business-case-store`。两端重新打包后的验收为 1/1，`npm run check` 通过，`npm test` 为 88/91，三项既有失败如上保留。
+
+通信节点在 `xyuno-backend/services/communication-node` 执行 `node --test wire.test.mjs`，真实 mTLS 验证通知 POST 转发及拒绝 GET，1/1 通过。服务目录测试为 4/6，另两项失败涉及 taxonomy 方向和 Business 自有管理路由，通知相关验证通过。
+
+发布时先排空旧 Client relay，再升级 product v12 并启动新版，避免旧版 ACK SQL 绕过租约代次校验。Business 0025 仅采集后续工单更新，历史工单继续通过 lookup 查询，不补发历史通知。
+
+
+## 阶段 C 接续记录（2026-12-17）
+
+本节保留 C14、V1-04 首批验收时点。当前进度为 48/49，C12 仅本地隔离原 fd 模式通过，剩余 V1-15，见下方阶段 E 本地隔离验收记录。
+
+当时 C14 与 V1-04 通过本地验收，总计 25/49，剩余 24 项，随后推进 V1-05。共享文本分流位于 `business/moderation/routing.ts`，内部 R0–R4、风险类别与检测覆盖分别记录。Client 直接生成和完整 Worker 沿用同一执行器，普通私聊不常规派人工单。明确 R4 在仅记录模式也阻断，未知建议或未确认结果不能凭低风险值放行。供应商原始建议、原始风险、内部分流版本、覆盖与实际动作分别留存。
+
+历史仅记录模式下已放行的 R4 重放，使用持久化检测证据重新判断，无需再次调用供应商。Worker 恢复空文本兜底结果时不重复检测或生成，带模型文本的缓存结果继续检查后才可交付。定向单测 22 项、隔离集成 4 项通过，覆盖 Client HTTP 与账本、完整 Worker、输入阻断、输出不泄露、故障兜底、PostgreSQL 跨进程重放。公开及对外交付的冻结版本保留人工终审，已接入检测但缺项时暂缓补检。专岗权限按租户与管理账号双绑定，普通审计列表、详情、导出及用户明细隔离 R4。R4 工单驳回不会自动解除隔离，人工终审后的迟到证据不会自动下架。
+
+本轮本机 5173 和 8000 属于 latest-xbtt，remake 历史业务端口未监听。测试采用工作区源码、模拟上游、隔离 PostgreSQL 与临时监听端口。实际开发库迁移、运行页面读回、真实云接口和生产消费者仍未验证。第 7 节编辑规则保持待确认。改动保留本地 `mark`，未提交、推送或部署。
+
+最终合并验收中，Bun 的 `moderation-routing`、`business-moderation`、`inference-moderation`、`inference-moderation-policy-runtime`、`legacy-moderation-report` 与 `legacy-moderation-token` 为 35/35。Node 的 `legacy-moderation-http`、`model-admission*.test.ts`、`risk-*.test.ts`、`case-archive` 与 `workflows.integration` 为 38/38，`security-audit*.test.ts` 为 31/31。双库 5/5 与路由矩阵 3/3 包含重叠场景。Platform bootstrap 2/2、独立包安装投递和回滚 1/1，三组件类型检查通过。
+
+前端默认初跑为 939/943，失败涉及超时、焦点与客服存储。在 Node 26 使用 `NODE_OPTIONS=--no-experimental-webstorage node_modules/.bin/vitest run --maxWorkers=4` 后为 943/943。后端通用回归保持 88/91，既有两项分层检查与一项索引 INCLUDE 映射失败未消除。
+
+本轮合成审核证据经正式入口验证。主动扫描、完整应检项生成及告警仍由后续任务实现，不能据本轮验收认定供应商生产接入或全模态覆盖完成。
+
+
+## 阶段 C 十项本地隔离验收（2026-12-17）
+
+阶段 C 为 10/10，总计 33/49，剩余 16 项。V1-05 接入主动文本、图片及异步音频适配，历史 GetScanResult 继续使用独立读取路径。V1-08 提供按租户、渠道、场景与方向发布的策略和版本记录。V1-06、V1-07 覆盖模型调用前输入检查、可见输出与重放检查。C13 将检测及未确认事件纳入审计，补投保持幂等并按供应商身份对账。V1-11、V1-12 按冻结版本生成应检项并保留素材覆盖。V1-13 复用受限专审及客服申诉关联，按 revision 和同一用户校验，人工结论独立留存。
+
+启用主动阿里云适配须配置 `GUARDRAIL_ACTIVE_PROVIDER=aliyun`、`GUARDRAIL_BAILIAN_NATIVE_ENABLED=0`，同时不能配置 Gateway URL 或 Token。地域、账号和凭据分别使用 `GUARDRAIL_ALIYUN_REGION`、`GUARDRAIL_ALIYUN_ACCOUNT_ID`、`GUARDRAIL_ALIYUN_ACCESS_KEY_ID`、`GUARDRAIL_ALIYUN_ACCESS_KEY_SECRET` 及可选 `GUARDRAIL_ALIYUN_SECURITY_TOKEN`，凭据支持对应 `_FILE`。历史读取沿用 `ALIBABA_CLOUD_*`，主动与历史 AccessKey ID 必须分开。混合上下文仅在 `GUARDRAIL_ALIYUN_CONTEXT_SCOPES_JSON` 明确配置 `[tenant_id,model_id,policy_ref]` 后送检。Gateway 与 `GUARDRAIL_POLICIES_JSON` 保留兼容路径。
+
+冻结作品检测还需 `GUARDRAIL_WORK_POLICY_REF`，以及对应租户、公开或交付场景、publication 或 delivery 渠道的已发布 output 策略。关闭或缺失策略不启动该检测。公开版本仍须人工终审，缺项和未确认不能计通过。授权素材中的图片支持 JPEG、PNG、WebP、GIF，最大 10 MiB；音频暂存限 16 位单声道 PCM WAV、最长 120 秒、最大 5 MiB；送检使用 HTTPS 授权地址，文件须大于 44 字节。异步音频任务持久化后补查，超过 10 分钟仍未确认保持未确认。R4 专审驳回不自动解除隔离，迟到检测不自动下架已终审作品。
+
+Client 迁移包含 core 0016 未确认事件 Outbox、product 0013 生成音频字段。Business 0026、0027、0028 分别支持策略、供应商对账与冻结作品检测。通信须授权 `c2b.guardrails.check`、`c2b.guardrails.policy`、`c2b.guardrails.unavailable`，并通过实际 mTLS 验证。未将这些迁移应用到业务开发库。
+
+初轮联合测试 85/85、Bun 37/37、迁移 17/17、独立包安装验收 1/1，三条 mTLS 授权测试通过。Chromium 在 `/audit-settings` 使用模拟登录验证权限、关闭检查和响应丢失保护。后端通用回归为 88/91，既有两项分层及一项索引映射失败保留。本轮采用合成 HTTP、模拟供应商及隔离数据库，实际管理服务和 5175 未启动，未验证真实云调用、线上数据或部署。
+
+适配参考阿里云官方接口文档 [2937221](https://help.aliyun.com/zh/document_detail/2937221.html) 和 [3041783](https://help.aliyun.com/zh/document_detail/3041783.html)。前述 C14、V1-04 及阶段 B 记录保留当时状态。
+
+最终重复合并回归为 Node 85/85、Bun 37/37、迁移 17/17、独立包 1/1、mTLS 3/3，后端通用保持 88/91。前端在 Node 26 使用 `NODE_OPTIONS=--no-experimental-webstorage node_modules/.bin/vitest run --maxWorkers=4`，144 个文件 952/952。初跑 951/952 的失败源于测试缺失 profile，补齐后全量通过。申诉关联保留历史记录，浏览器本轮未验证实际音频解码。
+
+
+## 阶段 D 本地隔离验收（2026-12-17）
+
+阶段 D 十项已通过本地隔离验收，总计 43/49，剩余阶段 E 的 6 项。Business 0029 建立审核统计投影，0030 增加告警、人工质量及访问记录。记录对账沿用可靠供应商身份与业务轮次，统计统一时间、租户、来源、版本和策略筛选，多标签总数按对象并集。输入输出仅在同轮两侧有检测证据时进入关联分母，模型输出不计用户违规。
+
+模型及角色卡分析区分样本量与每万次命中，分组明细的最低样本量为 10，导出仍受 5000 条上限和独立权限约束。抽检仅适用于可访问且已公开的低风险作品轮次，漏检估计的分母为实际记录的公开作品抽检样本。普通、重点、专审队列分别记录质量指标，人工确认、改判、申诉与 AI 命中分别保留。原文读取和导出独立授权并留痕，正式配置使用 `bootstrap.securityAuditContentOperators` 和 `bootstrap.securityAuditExportOperators`，分别按 `tenantId` 与 `accountId` 双绑定签发。风险复核权限独立，普通账号默认无原文和导出权限，超级管理员沿用现有权限。
+
+严重事件告警通过站内入口合并、认领和关闭，消息不包含敏感原文。持续不可用默认在 5 分钟窗口内至少 3 个请求且首尾跨度达到 60 秒才触发。HTTP 响应成功可作为送达证据，不能据此判定用户已阅读。本轮不外发告警。聚合回补、跨小时用户去重与明细对账已纳入隔离验收。
+
+测试采用工作区源码、合成样本和隔离数据库。实际业务开发库及 5175 未启动或迁移，真实云、外部通知与生产容量未验证。
+
+阶段 D 最终回归为 Node 组合 86/86（包含新增正式签发权限测试）、Bun 37/37、独立 `audit-metrics.integration.test.ts` 4/4、Platform bootstrap 2/2、迁移 17/17、独立包 1/1、Chromium 6/6。业务前端 145 个文件 957/957。正式通用回归保持 88/91，三项既有失败和其他历史未覆盖项仍保留。浏览器合成样例为应检 100、完整 90、超时 6、未送检 4、风险 12、严重 2、阻断 7。
+
+性能在隔离 PostgreSQL 的 1 万条合成记录上，以四个并发执行方各发起 20 个请求测量。初轮 P95 为 11882 ms，未通过 2 秒测试门槛。优化关联查询、事务局部计划和旧维度按修订复用后，冷表 P95 为 105 ms，ANALYZE 后为 181 ms，旧看板缓存为 138 ms。保留首轮失败及后续各轮条件，不将本地合成结果作为生产容量承诺。
+
+阶段 D 的正式 Platform → Business 授权、迟到 R4 抽检等针对性测试为 3/3，与主体组合有重叠。C21 将普通审批与 AI 一致性分别统计，只有专审确认计入确认风险。C22 的运行环境配置为 `SECURITY_AUDIT_CONTENT_OPERATORS_JSON` 和 `SECURITY_AUDIT_EXPORT_OPERATORS_JSON`，默认均为 `[]`。
+
+## 阶段 E 本地隔离验收（2026-12-17）
+
+本轮从阶段 D 的 43/49 推进至 47/49，C09、C10、C11、V1-14 通过本地隔离验收。C12 两个突发场景未通过，V1-15 尚未获真实云联调授权。容量关键数字和回归计数统一保存在[阶段 E 验收记录](BUSINESS_ADMIN_V1_REVIEW_CHECKLIST.md#阶段-e-本地隔离验收2026-12-17)，原始 README 与 capacity.json 位于本机被忽略的 `xyuno-backend/docs/records/moderation-capacity-20261217/`，不作为仓库中可访问的证据附件。
+
+Business 0031 通过共享 PostgreSQL 按服务端配置的账号、地域、服务码管理预算。同一云账号的多个 RAM 主体和轮换密钥共用账号身份；所有相关 Business 实例必须连接同一 Business 库。实时 `realtime` 与异步 `async_work` 分别配置账号总预算（`service_code='*'`）和服务预算，合计不得超过实际可分配额度，缺少任一级预算即返回未确认。真实额度需要结合账号开通额度及其他系统调用量配置，本地合成测试不证明线上配额已具备。
+
+配额以一秒滑动窗口、并发和队列共同约束，实时最多排队 1 秒，异步 2 秒，总调用期限 12 秒并服从更短业务期限。429 在同账号、地域和服务的两个通道间共享退避，至少 2 秒或供应商更长的 Retry-After，到期重新经过配额，不立即重发原检测。配置入口及模拟验证命令见[服务 README](../xyuno-backend/services/xinyuzhou-api/README.md#主动-aliyun-审核配额)。
+
+Business 0032 保存节点快照、实际出站调用观察及请求级供应商账单。监控仅向平台超级管理员开放，节点窗口为最近 15 个自然分钟，出站调用与已导入账单支持 24 小时、7 天和 30 天。连接获取耗时包含建连及池等待，锁等待为读取时快照；调用观察每 5 秒从有界缓冲写入，进程异常可能丢失未落库样本，满缓冲丢弃量可核查。账单按供应商请求号关联，重复导入幂等、同源行冲突整批拒绝；本轮仅验证合成账单对账及权限，不证明实际账单、真实计费或云检测效果。导入格式见[数据库迁移说明](../xyuno-backend/docs/DATABASE_MIGRATIONS.md#business-案卷数据库-0032)。
+
+0031、0032 已在本地隔离 PostgreSQL 验证；实际开发库及运行页面读取本次改动未在本轮证明。容量测试四组稳态全部通过、26,000 个计划请求全部成功，但冷连接 1,000 并发突发失败 871 个，预热突发查询 P95 为 281.92 ms，故 C12 保持未勾选。负载主进程共置、临时库关闭 fsync、检测为本地模拟，这些条件保留在验收记录中。末轮回归为新增后端 9/9、Node 组合 90/90、Bun 37/37、迁移 17/17、独立包 1/1、业务前端 145 文件 959/959；通用后端仍为 88/91，三项既有失败未清零。未部署或调用真实云。
+
+C12 加入 SIGKILL 断言后的短测仍为 10/12，两个突发场景未通过，未替代正式 10 秒容量记录。
+
+2026-12-17 后续末轮补充：`npm run check`、通用后端 91/91、阶段 E 与迟到补关联专项 11/11 通过。0033 仅临时 PostgreSQL，真实账号绑定默认空。通用启动器隔离 E2E 1/1 验证四进程、迁移、Vite 代理、令牌交换、授权、退出拒绝及端口冲突保护；前端认证 store／数据 24/24。词库真实 mTLS 8/8 已纠正为 Client→Business，两 GET 经实际 adapter 使用受控样例；Prompt 外部采用未验。
+
+2026-12-17 最新启动器检查合计 **4/4**：隔离 E2E 1/1、Worker 装配 1/1、认证与端口 2/2；前文 E2E 1/1 是其中子集，不另行累加。本机监听 backlog 使用默认值、1024、4096 时，实际均为 128；本轮未修改全局系统参数，默认直连冷连接突发仍未通过；后续仅原 fd 模式验收见文末。
+
+## C12 本地隔离原 fd 模式验收（2026-12-17）
+
+C12 仅按显式启用 `XYUNO_CAPACITY_NATIVE_ACCEPT=1` 的本地隔离模式通过，主线更新为 **48/49**；剩余 V1-15 真实云联调，本轮明确排除。原 12 模块及 R01–R16 人工验收不代签。
+
+两次完整正式运行分别保存为本机 `xyuno-backend/docs/records/moderation-capacity-20261217/capacity-native-fd.json` 和 `capacity-native-fd-repeat.json`，均 **14/14**，失败、执行错误和跳过均为零。原 12 项中的单次冷连接场景扩大为连续三轮，因此检查项为 14，主线仍只增加 C12 一项。
+
+| 完整运行 | 三轮冷连接成功数 | 三轮冷连接 P95（ms） | 预热 1,000 请求 P95（ms） |
+| --- | --- | --- | --- |
+| 首次 | 每轮 1,000/1,000 | 93.97 / 65.88 / 78.66 | 41.14 |
+| 重复 | 每轮 1,000/1,000 | 91.48 / 64.06 / 70.78 | 38.49 |
+
+每轮冷请求使用新连接，没有预热、重试或降低目标；重复请求和出站非环回请求均为零。发压端使用独立 worker 线程事件循环，接收端本机专职线程直接接受 TCP，将原 fd 交给原 Node HTTP Client 处理器，保持原单入口，不经过代理。稳态、故障注入、隔离和恢复检查保留在两份完整 JSON 中。原始证据目录被 Git 忽略，关键数字在根文档留档。
+
+默认直连失败保留：最初 10/12，独立发压线程后 11/12（冷连接 867 成功、133 重置；预热 P95 56.05 ms）。本机 backlog 默认、1024、4096 实际均为 128，未修改全局系统参数。上述验收没有修复或证明默认直连模式，也没有修改生产监听；Bun、线上和真实云容量不由此证明。临时 PostgreSQL 关闭 fsync、检测为本地模拟，其余环境边界继续保留。
+
+从工作区根目录复制以下命令复跑完整本地模式（默认 10 秒稳态）：
+
+```sh
+cd /Users/markqin/xb-project/xyuno-remake/xyuno-backend/services/xinyuzhou-api
+env -i PATH="$PATH" HOME="$HOME" TMPDIR="$TMPDIR" USER="$USER" LOGNAME="$LOGNAME" SHELL="$SHELL" LANG="$LANG" XYUNO_SPLIT_ENDPOINTS=1 XYUNO_CAPACITY_NATIVE_ACCEPT=1 XINYUZHOU_TEST_PG_BIN="$(pg_config --bindir)" node --import tsx --test tests/split/moderation-capacity.local.mjs
+```
+
+未提交、推送、部署或调用真实云。
+
+## V1-15 离线预演入口（2026-12-17）
+
+主线保持 **48/49**，V1-15 真实云联调仍未勾选且本轮排除。统一脚本 [check-v1-15-offline.mjs](../xyuno-backend/services/xinyuzhou-api/scripts/check-v1-15-offline.mjs) 已在本地复跑，输出固定 JSON：**5 组 pass，fail/error/skip 均为 0**，退出码 0；具体测试断言数随用例补充，以当次输出为准。
+
+五组分别覆盖签名与多模态适配、共享配额及 429 退避、运行监控与计费对账、租户局部策略变更与回退、主动检测／历史补录／合成账单核对。[局部变更测试](../xyuno-backend/services/xinyuzhou-api/tests/split/guardrail-local-rollout.integration.test.ts) 核对租户、渠道和方向范围、超时与上游失败、回退后新请求及在途判定；[离线预演测试](../xyuno-backend/services/xinyuzhou-api/tests/split/v1-15-offline-rehearsal.integration.test.mjs) 串联签名检测、跨节点共享配额、审计幂等、历史关联及供应商请求号账单核对。
+
+```sh
+cd /Users/markqin/xb-project/xyuno-remake/xyuno-backend/services/xinyuzhou-api
+XINYUZHOU_TEST_PG_BIN="$(pg_config --bindir)" node scripts/check-v1-15-offline.mjs
+```
+
+入口需本机 Node、Bun 和 PostgreSQL 工具，使用清理后的子进程环境、本地模拟传输与临时 Unix Socket PostgreSQL，并限制 HTTP 出站为环回地址；不需要真实账号或凭据，不应用到实际开发库。此结果只证明离线流程：真实云标签、时延、历史可见性、真实账单及线上灰度仍未验证，须另行授权后验收。未提交、推送或部署。
+
+同轮本地反例另验证监控关联歧义修复：两个租户在相同供应商账号、地域及服务下出现同一供应商请求号时，不再任选一条检测归属；样例由修复前 2 条关联降为修复后 1 条确定关联。该证据不扩大为真实云账单验收。

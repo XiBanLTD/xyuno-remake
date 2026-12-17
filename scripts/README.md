@@ -7,11 +7,25 @@
 | 入口 | 用途 |
 | --- | --- |
 | `./scripts/start-business.sh [配置文件] [--check\|--migrate\|--install]` | 使用显式开发配置启动 Business、Client、worker 和运营前端；配置见 [Business 一键启动](../docs/BUSINESS_STARTUP.md) |
-| `./scripts/run-business-admin.sh dev\|run\|stop` | 使用已有 `.runtime/dev-admin` 隔离本地环境；`dev` 热更新，`run` 构建并预览，`stop` 只停止本启动器管理的进程 |
+| `./scripts/run-business-admin.sh dev\|run\|stop` | 使用已有 `.runtime/dev-admin` 隔离本地环境；`dev` 热更新，`run` 构建并预览，`stop` 只停止本启动器管理的进程，保留独立服务 |
 | `./scripts/start-v1-client.sh` | 启动 v1 用户端，默认 `http://127.0.0.1:5188/webapp2/`，默认 API 为 `http://127.0.0.1:18185` |
 | `watch-local-service.mjs` | `run-business-admin.sh dev` 使用的 Node watch/Bun 运行入口，保留稳定路径供活动 supervisor 重启使用，无需手动运行 |
 
 两个 Business 启动器对应不同配置方式；按实际使用的环境选择。启动时不会替换已占用端口上的服务。
+
+`run-business-admin.sh` 的 `BUSINESS_ADMIN_PORT_BASE` 默认为 `18180`，Client 使用 `18185`、Business 使用 `18187`、内部接口使用 `18189`，启用案卷时使用 `18190`。若独立测试服务占用了默认端口，可将基数改为 `18380`。
+
+```sh
+BUSINESS_ADMIN_PORT_BASE=18380 ./scripts/run-business-admin.sh dev
+```
+
+管理前端仍使用 `5175`。用户端另开终端启动，并将 API 指向新的 Client 端口。
+
+```sh
+CLIENT_API_ORIGIN=http://127.0.0.1:18385 ./scripts/start-v1-client.sh
+```
+
+切换端口不会切换数据库，也不支持同时启动两套管理台。
 
 ## 按用途查找
 

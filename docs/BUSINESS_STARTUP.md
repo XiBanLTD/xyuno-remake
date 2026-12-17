@@ -17,6 +17,7 @@ chmod 600 .env.business.local
 - `WEBAPP2_DATABASE_URL`：已创建的开发库 PostgreSQL URL。迁移只建业务 schema/表，不创建 PostgreSQL 实例或数据库。
 - `BUSINESS_ADMIN_DATABASE_URL`：已创建的独立运营管理数据库。内部管理请求通过回环端口 `ADMIN_INTERNAL_PORT`（默认 18089）转发到 client，脚本为本次进程生成专用凭据。
 - `WEBAPP2_SERVICE_TOKEN_FILE`：现有开发服务签名密钥的绝对路径，与开发服务配置配套；不要填管理员令牌或用户 SK。
+- `CASE_ARCHIVE_TOKEN_FILE`：可选的专用案卷密钥绝对路径。启用后，`CASE_ARCHIVE_INTERNAL_PORT` 指定本次 Business 案卷回环端口，默认 18090。
 - `XINYUZHOU_SCHEMA`：默认 `webapp2`；同库 worker 唯一性由后端控制。
 - `WEBAPP2_MANAGEMENT_URL`：现有开发管理控制面，默认 `http://127.0.0.1:19090`，供原有资源接口使用。
 - `ADMIN_AUTH_ORIGIN`：Node 管理认证地址，默认本机 18086。运营前端和业务授权共用此地址，技术服务 JSON 的 `technical.config.adminAuthOrigin` 也须指向同一服务。脚本只启动业务侧进程，管理认证服务需单独启动。旧 Python 环境将该值指向旧控制面，两个管理端统一使用 `VITE_ADMIN_AUTH_MODE=legacy`。
@@ -58,7 +59,7 @@ chmod 600 .env.business.local
 | client-server | http://127.0.0.1:18085/readyz | `.runtime/business/client.log` |
 | worker | 无 HTTP 端口；唯一后台任务执行器 | `.runtime/business/worker.log` |
 
-端口通过 `BUSINESS_ADMIN_UI_PORT`、`BUSINESS_ADMIN_SERVER_PORT`、`CLIENT_SERVER_PORT` 配置。前端自动代理到该次管理 API。遇到端口占用直接失败，不杀已有服务；已有同库 worker 时后端会拒绝第二个 worker。
+端口通过 `BUSINESS_ADMIN_UI_PORT`、`BUSINESS_ADMIN_SERVER_PORT`、`CLIENT_SERVER_PORT` 配置。前端自动代理到该次管理 API。同一个 worker 使用专用案卷凭据和本次启动的 Business 案卷地址执行数据上报。上报需要显式配置 `CASE_ARCHIVE_TOKEN_FILE`，也可以通过 `CLIENT_INGEST_ENABLED=0` 关闭。Client 管理接口凭据和 Business 数据库地址限定在对应的 HTTP 服务进程。遇到端口占用直接失败，不杀已有服务；已有同库 worker 时后端会拒绝第二个 worker。
 
 脚本等待服务就绪后打印地址；数据库 ready 不等于网关、管理控制面、邮件、OSS 已通过业务验收。会话模式先用用户名密码或管理 Token 换取短期会话，再查询身份和真实运营概览；显式 legacy 模式使用原管理令牌。
 

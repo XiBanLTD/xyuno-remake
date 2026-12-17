@@ -6,6 +6,8 @@
 
 2026-12-03 同步两端 Tag／Badge 语义配色入口与风险映射；具体浏览器验收范围以本次交付记录为准。
 
+14 项 UI 候选的计划内实现、复用或延后决定及最新核验见 [UI TODO](ADMIN_UI_V1_TODO.md#14-项计划内收尾状态)。计划内处理完成与整站验收分别记录，不改变本文交付门槛。UI09 保留四类实际引用，内容引用无同义入口时延后；UI10、UI11、UI13 继续复用行内动作、领域展示和既有关闭守卫，不为凑齐组件数量新增封装。
+
 用户端 `xyuno-client` 的实施仍按其暂停范围处理；本文不授权恢复用户端开发。业务权限、租户隔离、认证、幂等、revision、服务端分页、异步任务及结果未知处理，继续以现有业务契约为准。
 
 注意现有影响面：`xyuno-client` 依赖共享包，Vite 别名引用业务管理端 `src`，样式也直接引入业务管理端样式。修改业务端全局样式或共享包时需评估此依赖；这不代表用户端已独立，也不要求本次重构用户端。
@@ -31,16 +33,33 @@
 | 需求 | 当前优先入口 | 页面负责的内容 |
 | --- | --- | --- |
 | 列表骨架 | `packages/admin-ui` 的 `ListPage`、`ListPageHeader`、`ListPanel` | 标题、说明、主操作、筛选、内容与分页的组合 |
+| 业务端指标卡 | `xyuno-business-admin/src/live/shared/metrics/metric-card.tsx`，复用 `MetricLabel` | 指标单位、比较、统计口径与跳转条件，缺失数据不得伪装为零 |
+| 业务端只读字段 | `xyuno-business-admin/src/live/shared/detail-fields.tsx` 的 DetailFields／DetailField | 领域文案、时间和数值格式、MetricLabel 说明及原操作行为，保留 legacy 分支 |
+| 业务端工作区块 | `xyuno-business-admin/src/live/shared/section-card.tsx`，复用 `ListPanel` | 标题、动作、内容与滚动归属，按任务优先级排列区块 |
+| 列表工具栏排列 | `packages/admin-ui` 的 `ListToolbarLayout`，经两端原 ListToolbar 包装使用 | 查询时机、刷新及列设置节点，业务端额外保留 actions、embedded、below |
+| 业务端表单字段 | `live/shared/form-field-row.tsx` | 提交、dirty 与校验，控件接收字段行生成的 describedBy |
+| 已生效筛选摘要 | `live/shared/lists/applied-filters.tsx` 的 AppliedFilters | 由已生效查询生成条件，提供移除、清空及焦点返回动作，草稿和分页语义留在领域 |
+| 业务端筛选组合 | `live/shared/lists/filter-bar.tsx` | 是否显式提交、已生效条件、查询与分页 |
+| 业务实体引用 | `live/shared/entity-link.tsx` 与领域 Reference | 授权入口及返回参数，当前接入用户、模型、工单、审计四类真实引用，内容引用无同义入口时不造空封装 |
+| 业务端图表面板 | `live/shared/charts/chart-panel.tsx` | 时间范围、图例、数据口径及请求状态 |
+| 普通文本复制 | `packages/admin-ui/src/copyable-text.tsx`，由本端提供按钮及反馈 | 可复制字段范围，不接管 SK 等秘密生命周期 |
 | 表格与列设置 | 共享 `DataTable`、`useTableColumns`、`useColumnWidths`；本端 table 再导出层 | 业务列、单元格内容、稳定行标识、排序与数据来源 |
 | 筛选 | 共享 `FilterField`、`Select`／`SelectControl` | 查询条件、选项含义、提交查询的时机 |
 | 上传 | 共享 `FileInput` | 文件约束、上传过程、结果和失败反馈；不直接露出浏览器原生英文文件控件 |
 | 勾选 | 共享 `Checkbox`；本端再导出层 | 选择范围、批量操作权限和跨页语义 |
 | 分页 | 共享 `ListPagination`、`PagePicker`、`useNumberedPaging` 或本端既有分页封装 | 接口的页码／游标契约与有效页回退，不凭组件外观改变分页方式 |
+| 列表读取与空态 | 共享 ListState、ListLoadingLayout，经两端 list-state 包装使用，业务端另有 ListReadState | 判定首次读取、保留数据刷新、失败、空队列与无匹配，提供重试动作及业务文案 |
 | 延迟加载提示 | 共享 `DeferredLoading` | 首次加载、刷新与已有内容的状态区分 |
 | Dialog／Drawer | 本端 `components/shared/dialog.tsx`、`right-drawer.tsx` | 实际提交数据、初始化快照、不可中断状态与业务成功关闭 |
 | 按钮、输入、标签等 | 本端 `components/ui/` 已有组件 | 文案、variant、禁用原因、可访问名称 |
 
 两端样式入口已引入 `packages/admin-ui/src/dialog.css`、`form.css`，并扫描共享包源码。不要把共享样式再复制到页面。Dialog／Drawer 使用本端 Radix 表面封装，底层关闭守卫来自 `@xinyuzhou/admin-ui/admin`（`packages/admin-ui/src/navigation.tsx`）；不因底层共享就把两端弹层 props 当成完全相同。现有本端 `Input` 的 `type="file"` 也会转交共享 `FileInput`。
+
+`ListToolbarLayout` 只排列 children 与可折行、右对齐的 controls。业务端包装由 refresh 函数及 loading 创建刷新按钮，actions 在刷新前，columnEditor 在刷新后。服务端仍由调用方传 refresh、editor 节点，标题动作不迁移。两端 API 与查询时机保持原样，草稿筛选须显式提交，刷新只沿用已生效条件。
+
+`AppliedFilters` 用于工单与看板的已生效条件摘要，接收 key、label、value、onRemove，按需提供 onClear 和 focusOnEmpty。无条件时不显示，多个条件时才按调用方授权显示清空。键盘移除后焦点移到剩余条件，全部清空后由页面指定返回控件。不得用未提交草稿生成摘要，不能为统一外观改变服务端分页，或在当前页假做全量分组、通过拖拽修改业务状态。
+
+`ListState` 统一标题、说明、图标、动作与普通／紧凑布局，`ListLoadingLayout` 复用 DeferredLoading 并接收本端 Skeleton。业务端 ListReadState 组合读取状态与既有 RequestNotification，保留数据刷新不替换成整块骨架，ListEmpty 保持别名兼容。服务端保留 text、illustration 等原参数。页面负责判断空队列、无匹配及可用动作，不能用空态掩盖读取失败。
 
 同类组件在本端已有再导出路径时继续沿用，避免同一目录混用多条 import 路径。跨端可复用、无业务依赖的修复优先放共享包；仅某个业务模块使用的组合保留在该模块。抽取的依据是已出现的复用需求，不预先造一整套页面配置引擎。
 
@@ -86,6 +105,8 @@
 
 ### Tag／Badge 语义配色
 
+业务端 v1 优先使用 `live/shared/status-badge.tsx` 的展示封装，显式传入 `label`、`tone`，复用本端 shadcn Badge。空白保持中性，长文本允许换行。工单在 `live/domains/workflows/badges.tsx` 分别映射来源、进度与结论，风险复核使用 `live/security-audit-badges.tsx`。列表 evidence 不含 risk_level，队列仅展示归因、复核进度和人工结论，详情才展示原检测等级。结果待核实不等于审核通过，未知枚举使用中文展示并在 title 保留原码，不得按未决定处理。服务端保持既有组件及模型、节点的原始状态映射，不新增全局状态字典。节点“仅看异常”包含失败与租期过期，读取失败应显示状态未知。
+
 状态标签使用本端 `components/ui/badge.tsx` 的 `tone`，文字、淡底和边框共用 `packages/admin-ui/src/badge-tone.ts`。领域组件依据原始状态显式选择 tone，不根据中文显示文案猜色；业务端 `components/shared/ui.tsx` 的文案适配仅为历史原型保留。服务端沿用 `components/shared/status-badge.tsx` 的原始值与字段语义映射。
 
 | tone | 颜色与用途 | 安全审计风险 |
@@ -102,7 +123,7 @@
 
 空间足够时，配置表单采用双列：左列为左对齐的字段标题与说明，右列为控件；同一表单的字段列宽一致。文本域、上传和开关遵循同一规则。窄屏、长文本或复杂编辑器可以改为上下布局，但不能给每一行独立选择布局。
 
-当前共享表单样式需要显式使用 `.admin-form` 与 `.admin-form-field`：容器查询在容器达到 `24rem` 时启用 `9rem` 标题列、`1rem` 间距和剩余控件列，窄于该值时单列。确有需要通过 `--admin-form-label-width` 调整整组标题列，或用 `.admin-form-field--stacked` 声明上下布局例外。搜索筛选组不套此配置表单布局。只读 `.dialog-fields` 左侧标题使用 `min(34%, 8rem)`，右侧展示值并有行间分隔。
+当前共享表单样式需要显式使用 `.admin-form` 与 `.admin-form-field`：容器查询在容器达到 `24rem` 时启用 `9rem` 标题列、`1rem` 间距和剩余控件列，窄于该值时单列。确有需要通过 `--admin-form-label-width` 调整整组标题列，或用 `.admin-form-field--stacked` 声明上下布局例外。搜索筛选组不套此配置表单布局。只读 `.dialog-fields` 左侧标题使用 `min(34%, 8rem)`，右侧展示值并有行间分隔。 业务端 v1 已接入的工单、异常范围和账号字段优先使用 DetailFields／DetailField，容器达到 20rem 时双列，窄于该值时单列。空值和空白字符串显示 —，保留 0、多行文字及长 ID 换行。时间和业务状态由领域格式化，不根据其他时间补猜批准时间，不将只读布局用于接管编辑表单。
 
 必填提示、说明、字段错误贴近对应控件；跨字段或提交级错误放表单区域。错误保留用户输入。保存操作有明确加载状态，并防止重复提交；禁用态不能只靠颜色表达。
 
@@ -177,6 +198,8 @@ dirty 比较实际提交数据与初始化快照。异步初始化、只读详�
 | 写操作状态 | 业务端 `src/live/shared/action-dialog.tsx` 的 `ActionDialog`；服务端 `src/features/command-dialog.tsx` | 参考提交、结果未知和幂等状态；不是可随意复制的通用表单 |
 | 多模块列表／详情 | `xyuno-service-admin/src/features/module-page.tsx` | 多种 API 与本地／服务分页混合，只参考相同业务场景，不整体照抄 |
 
+动作较少时保留行内按钮。当前工单时间线与风险理由展示由领域增强，只有一处同义时间线时不提炼通用 Timeline。确认操作继续复用 GuardedDialog 及原关闭守卫，不叠加第二层确认，也不改变未知结果保护。
+
 ## 10. 已知差异与后续治理顺序
 
 以下保留尚待治理的源码差异。后续触及相关页面时先处理共性，不批量翻新所有页面。
@@ -184,8 +207,9 @@ dirty 比较实际提交数据与初始化快照。异步初始化、只读详�
 | 优先级 | 当前差异／风险 | 处理方式与完成判据 |
 | --- | --- | --- |
 | P0：每次开工执行 | 历史原型／规划易被误当当前实现 | 先查当前路由、本文和本端 README；选样板并说明差异；不新造第三套基础控件 |
-| P1：相关页修改时 | 两端 `ListToolbar` props 不同，业务端 `ListEmpty` 与服务端 `ListState`／`ListLoading` 高度字号不同 | 保持业务状态语义，先统一可见布局与状态表达；多处确需共用后再提取兼容接口 |
-| P1：相关弹层修改时 | Dialog／Drawer props 与成功关闭参数存在端别差异 | 使用本端现封装，补全关闭路径验收；提取前列清行为差异，不能机械替换 |
+| P1：相关页修改时 | 两端工具栏已接入 ListToolbarLayout，原 props 差异保留。两端列表状态已接入共享 ListState／ListLoadingLayout，原包装 API 保留 | UI04 已完成本地合成数据预览，保留各端查询与刷新语义，未作真实登录或接口验收。UI05 已实现并完成本地合成数据预览，覆盖工单、看板、异常明细及服务端状态组件样例，未作真实登录和接口验收 |
+| P1：相关详情修改时 | 业务端 v1 已提炼 DetailFields／DetailField，legacy 保留原布局。未扩到服务端或跨端共享包 | UI06 已完成业务端合成数据预览，覆盖长 ID、多行理由、空值与 0 及原交互。未做真实登录或真实 API 验收 |
+| P1：相关弹层修改时 | Dialog／Drawer props 与成功关闭参数存在端别差异 | 使用本端现封装，补全关闭路径验收；UI13 本轮继续沿用 GuardedDialog，不新增确认层。保留领域行为，不能机械替换 |
 | P2：主题改动时 | Toast 表现不同：业务端中性表面配状态边框／图标，服务端使用 richColors；Button／Header 仍有端别实现 | 明确需要保留的端别差异，公共尺寸与行为优先归一；浅深主题分别验收 |
 | 持续 | 页面 CSS 容易重复覆盖，业务端全局样式影响暂停用户端 | 新规则限定作用域；共享改动检查调用方和用户端耦合，不借此扩建用户功能 |
 

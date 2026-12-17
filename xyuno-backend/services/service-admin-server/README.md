@@ -60,6 +60,10 @@ XINYUZHOU_TEST_PG_BIN=/opt/homebrew/opt/postgresql/bin bun test tests
 
 配置结构见 `src/runtime/server.ts` 的 `ManagementServerOptions`：`postgres`、`rootToken`、`bootstrap`、`secrets` 必填；`inspection.benchmarkReportPath` 启用报告/同步读取；`catalog.{sqlitePath,namespace,configuredSns,defaultAppCode}` 启用目录。secrets 需要保持原脱敏秘密集合及顺序；configuredSnCount 是旧 pairs 数量，不能用去重 SN 数量代替。禁止填写生产连接做隔离验收。旧 keys/keyready 自动装配尚未迁移。
 
+安全审计原文和导出分别由 `bootstrap.securityAuditContentOperators` 与 `bootstrap.securityAuditExportOperators` 签发。两项均为可选的 `{ "tenantId": "...", "accountId": "..." }` 数组，默认不给代理商授予对应权限。运行入口也接受 `SECURITY_AUDIT_CONTENT_OPERATORS_JSON` 和 `SECURITY_AUDIT_EXPORT_OPERATORS_JSON`，各自覆盖对应配置项的列表。当前代理商的平台账号 ID 同时是租户 ID，两个值均须与该账号匹配。受限专审继续由 `bootstrap.securityRiskReviewOperators` 单独控制。
+
+撤回时从对应列表删除条目，或配置空数组，再重启 Platform 载入新配置。Business 每次请求都向 Platform 核验当前身份与权限，并记录成功的原文读取和导出。
+
 ## 未完成与下一批
 
 未迁接口或未配置模块目前明确返回 503，**这不是原全路径协议已兼容**。原非 GET/POST 的 501、未知路径 404、静态资源和 guide 等完整传输行为还需补齐。
