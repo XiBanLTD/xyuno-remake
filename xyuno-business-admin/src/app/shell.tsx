@@ -1,5 +1,5 @@
 import { legacyCanAccess } from "@/live/compat/v0/legacy-product";
-import { supportModules } from "./support-access";
+import { canSeeV1Module, supportModules } from "./support-access";
 import { useAdminTarget } from "@/live/infra/target";
 import { GuardedDialog } from '@/components/shared/dialog';
 import { memo, useEffect, useRef, useState, type ReactNode } from "react";
@@ -65,7 +65,7 @@ const SidebarGroupIcon = memo(Icon);
 function BusinessSidebar() {
   const { profile } = useAdmin();
   const target = useAdminTarget();
-  const visibleModules = (target.version === "v0" || profile.access === "review_tickets") ? modules.filter(item => profile.access === "review_tickets" ? supportModules(profile).includes(item.id) : legacyCanAccess(profile, item.id)) : modules.filter(item => !["work-categories", "recommended-tags"].includes(item.id) || profile.role === "superadmin");
+  const visibleModules = (target.version === "v0" || profile.access === "review_tickets") ? modules.filter(item => profile.access === "review_tickets" ? supportModules(profile).includes(item.id) : legacyCanAccess(profile, item.id)) : modules.filter(item => canSeeV1Module(profile, item.id));
   const groups = [...new Set(visibleModules.map(item => item.group))];
   const path = useRouterState({ select: (s) => s.location.pathname });
   const id = path.split("/")[1] || "overview";
@@ -235,7 +235,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const target = useAdminTarget();
   const isV0 = target.version === "v0";
   const limitedMenu = isV0 || profile.access === "review_tickets";
-  const visibleModules = limitedMenu ? modules.filter(item => profile.access === "review_tickets" ? supportModules(profile).includes(item.id) : legacyCanAccess(profile, item.id)) : modules.filter(item => !["work-categories", "recommended-tags"].includes(item.id) || profile.role === "superadmin");
+  const visibleModules = limitedMenu ? modules.filter(item => profile.access === "review_tickets" ? supportModules(profile).includes(item.id) : legacyCanAccess(profile, item.id)) : modules.filter(item => canSeeV1Module(profile, item.id));
   const groups = [...new Set(visibleModules.map(item => item.group))];
   const [confirmReset,setConfirmReset]=useState(false);
   const [resetting,setResetting]=useState(false);
