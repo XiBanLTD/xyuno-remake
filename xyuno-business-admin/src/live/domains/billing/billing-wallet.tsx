@@ -19,7 +19,7 @@ import { display } from "../../shared/display";
 import { ListEmpty } from "../../shared/lists/list-layout";
 import { ListToolbar } from "../../shared/lists/list-toolbar";
 import { useQuery } from "../../infra/query";
-import { ListPagination, useListPaging } from "../../shared/lists/list-pagination";
+import { ListPagination, parseUrlSort, urlSort, useUrlListPaging } from "../../shared/lists/list-pagination";
 
 const initialPageSize = defaultTablePageSize;
 
@@ -58,7 +58,7 @@ export function BillingWalletPage() {
           row[key] != null && actual[key] != null && str(row[key]) === str(actual[key]))));
   const verifiedEntry = usageLinked ? usageEntry : linked ? entry : undefined;
   const refreshWallet = () => { refresh(); if (linked && located) orderRead.refresh(); if (usageLinked && located) usageRead.refresh(); };
-  const clearLocation = () => setQuery({ledger_entry_id:undefined});
+  const clearLocation = () => setQuery({ledger_entry_id:undefined, ...walletListReset});
   return (
     <section className="grid min-w-0 grid-cols-1 gap-5">
       {(linked || usageLinked || located) && <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border p-3 text-sm">
@@ -91,7 +91,7 @@ export function BillingWalletPage() {
               e.preventDefault();
               const id = account.trim();
               if (id === query.account_id) refreshWallet();
-              else setQuery({ account_id: id, view: "wallet", ledger_entry_id:undefined, work_order_id:undefined, from_usage_id:undefined, from_wallet:undefined, usage_view:undefined, usage_id:undefined, tenant_id:undefined });
+              else setQuery({ ...walletListReset, account_id: id, view: "wallet", ledger_entry_id:undefined, work_order_id:undefined, from_usage_id:undefined, from_wallet:undefined, usage_view:undefined, usage_id:undefined, tenant_id:undefined });
             }}
           >
             <FilterField label="账号 ID">
@@ -127,6 +127,13 @@ export function BillingWalletPage() {
     </section>
   );
 }
+const walletKeys = {
+  executions: { sort: "exec_sort", cursor: "exec_cursor", limit: "exec_limit", facets: ["execution_channel", "execution_status"] },
+  ledger: { sort: "ledger_sort", cursor: "ledger_cursor", limit: "ledger_limit", facets: ["ledger_kinds"] },
+} as const;
+/** Switching account starts both tables from their defaults. */
+export const walletListReset = Object.fromEntries(Object.values(walletKeys).flatMap(keys => [keys.sort, keys.cursor, keys.limit, ...keys.facets]).map(key => [key, undefined]));
+
 function WalletList({
   kind,
   initial,
@@ -139,12 +146,17 @@ function WalletList({
   account: string;
   located?: boolean;
 }) {
-  const [sort,setSort] = useState<TableSort>(null);
-  const [filters,setFilters]=useState<Record<string,string>>({});
-  const facet=(key:string,options:Record<string,string>)=>({options:Object.entries(options),values:filters[key]?.split(",").filter(Boolean) ?? [],
-    onChange:(values:string[])=>setFilters(old=>({...old,[key]:values.join(",")}))});
-  const paging = useListPaging(JSON.stringify([account,sort,filters]), initialPageSize);
+  // Both wallet tables share the billing route, so each keeps its sort, filters and cursor under its own keys.
   const execution = kind === "executions";
+  const keys = walletKeys[kind];
+  const [query, setQuery] = useQuery();
+  const sort = located ? null : parseUrlSort(query[keys.sort]);
+  const filters: Record<string,string> = located ? {} : Object.fromEntries(keys.facets.filter(key => query[key]).map(key => [key, query[key]]));
+  const reset = { [keys.cursor]: undefined };
+  const setSort = (next: TableSort) => setQuery({ [keys.sort]: urlSort(next), ...reset });
+  const facet=(key:string,options:Record<string,string>)=>({options:Object.entries(options),values:filters[key]?.split(",").filter(Boolean) ?? [],
+    onChange:(values:string[])=>setQuery({ [key]: values.join(",") || undefined, ...reset })});
+  const paging = useUrlListPaging(JSON.stringify([account,sort,filters]), query, setQuery, initialPageSize, { cursor: keys.cursor, limit: keys.limit });
   const params = new URLSearchParams({ account_id: account });
   const fields: Record<string,string> = execution ? {time:"created_at",request:"request_id",model:"model",reserved:"reserved",charged:"charged"} : {time:"created_at",amount:"amount",held:"held_change"};
   for(const [key,value] of Object.entries(filters)) if(value) params.set(key,value);
@@ -188,7 +200,7 @@ function WalletList({
       </CardHeader>
       <CardContent className="min-w-0">
       <div className="min-w-0 overflow-x-auto">
-      <DataTable columnEditor={prefs.editor} sorting={located ? undefined : {value:sort,onChange:setSort}} columns={prefs.visibleColumns} sizing={prefs.sizing} rowOffset={(paging.page - 1) * paging.pageSize} rows={items} rowKey={row => str(row.id)} />
+      <DataTable columnEditor={prefs.editor} sorting={located ? undefined : {value:sort,onChange:setSort}} columns={prefs.visibleColumns} sizing={prefs.sizing} rowOffset={paging.page === undefined ? undefined : (paging.page - 1) * paging.pageSize} rows={items} rowKey={row => str(row.id)} />
       </div>
       {loading && !data && <DeferredLoading><p role="status">正在读取…</p></DeferredLoading>}
       {!error && page && !items.length && <p className="py-4 text-sm text-muted-foreground">暂无记录</p>}

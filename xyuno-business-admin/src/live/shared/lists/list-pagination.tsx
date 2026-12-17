@@ -44,28 +44,31 @@ export function parseUrlSort(value: string | undefined): TableSort {
 export const urlSort = (sort: TableSort) => sort ? sort.columnId + ":" + sort.direction : undefined;
 
 export function useUrlListPaging(scope: string, query: Record<string, string>,
-  setQuery: (patch: Record<string, string | undefined>) => void, initialSize = defaultTablePageSize) {
-  const requestedSize = Number(query.limit);
+  setQuery: (patch: Record<string, string | undefined>) => void, initialSize = defaultTablePageSize,
+  { cursor: cursorKey = "cursor", limit: limitKey = "limit" }: { cursor?: string; limit?: string } = {}) {
+  // The default keys also close the open record; prefixed keys belong to a secondary list on the same route.
+  const move = (value: string | undefined) => cursorKey === "cursor" ? { cursor: value, record: undefined } : { [cursorKey]: value };
+  const requestedSize = Number(query[limitKey]);
   const pageSize = Number.isInteger(requestedSize) && requestedSize >= 1 && requestedSize <= 100 ? requestedSize : initialSize;
-  const cursor = query.cursor || "";
+  const cursor = query[cursorKey] || "";
   const key = JSON.stringify([scope, pageSize]);
   const [history, setHistory] = useState({ key, cursors: [cursor] });
   const cursors = history.key === key ? history.cursors : [cursor];
   if (history.key !== key) setHistory({ key, cursors });
   const index = cursors.indexOf(cursor);
-  const first = () => setQuery({ cursor: undefined, record: undefined });
+  const first = () => setQuery(move(undefined));
   const page = !cursor ? 1 : index >= 0 && cursors[0] === "" ? index + 1 : undefined;
   return { page, pageSize, cursor, hasPrevious: index > 0,
     lastVisitedPage: cursors.length,
     goToPage: (target: number) => {
       if (page !== undefined && target >= 1 && target <= cursors.length)
-        setQuery({cursor:cursors[target - 1] || undefined, record:undefined});
+        setQuery(move(cursors[target - 1] || undefined));
     },
-    previous: () => setQuery({ cursor: cursors[index - 1] || undefined, record: undefined }),
+    previous: () => setQuery(move(cursors[index - 1] || undefined)),
     next: (nextCursor: string) => {
       const preceding = index < 0 ? [cursor] : cursors.slice(0, index + 1);
       if (index < 0 || cursors[index + 1] !== nextCursor) setHistory({ key, cursors: [...preceding, nextCursor] });
-      setQuery({ cursor: nextCursor, record: undefined });
+      setQuery(move(nextCursor));
     },
-    setPageSize: (size: number) => setQuery({ limit: String(size), cursor: undefined, record: undefined }), first };
+    setPageSize: (size: number) => setQuery({ [limitKey]: String(size), ...move(undefined) }), first };
 }
