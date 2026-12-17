@@ -16,6 +16,7 @@ let host: HTMLDivElement, root: Root;
 const changed = vi.fn();
 const ticket = { id: "t1", status: "open", messages: [{ id: "m1", author_role: "user", text: "请帮忙", created_at: "2026-11-27T00:00:00.000Z" }] };
 beforeEach(() => {
+  sessionStorage.clear();
   vi.useFakeTimers(); vi.stubGlobal("crypto", webcrypto); state.request.mockReset(); changed.mockReset(); state.token = "operator"; state.epoch = 1;
   state.target = { id: "v1-local", version: "v1", configured: true };
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -23,7 +24,15 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.useRealTimers(); });
 async function mount() { await act(async () => root.render(<TicketConversation ticket={ticket} onStateChange={changed} />)); }
+// Flush React on each poll; waiting inside one act prevents pending renders from committing.
+async function waitForReact(assertion: () => void) {
+  await vi.waitFor(async () => {
+    await act(async () => {});
+    assertion();
+  });
+}
 async function input(text: string) {
+  await waitForReact(() => expect(host.querySelector("textarea")!.disabled).toBe(false));
   const node = host.querySelector("textarea")!;
   await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(node, text); node.dispatchEvent(new Event("input", { bubbles: true })); });
 }
@@ -45,13 +54,13 @@ test("unknown reply queries its original receipt without another POST, absent re
   const sent = state.request.mock.calls[0]; const key = sent[4];
   expect(host.querySelector("textarea")!.value).toBe("原回复"); expect(changed).toHaveBeenLastCalledWith({ dirty: true, busy: true });
   state.request.mockResolvedValueOnce({ found: false }); await click("核实发送结果");
-  await act(async () => { await vi.waitFor(() => expect(state.request).toHaveBeenCalledTimes(2)); });
+  await waitForReact(() => expect(state.request).toHaveBeenCalledTimes(2));
   expect(state.request.mock.calls[1][1]).toContain(`request_id=${key}`);
   expect(state.request.mock.calls[1][1]).toMatch(/text_sha256=[a-f0-9]{64}/);
   expect(state.request.mock.calls[1][1]).not.toContain(encodeURIComponent("原回复")); expect(host.textContent).toContain("仍待核实");
   state.request.mockImplementation(async (_: string, path: string) => path.includes("receipt") ? { found: true, result: { id: "r1", ticket_id: "t1", text: "原回复" } } : ticket);
   await click("核实发送结果");
-  await act(async () => { await vi.waitFor(() => expect(host.textContent).toContain("回复已发送")); }); expect(changed).toHaveBeenLastCalledWith({ dirty: false, busy: false });
+  await waitForReact(() => expect(host.textContent).toContain("回复已发送")); expect(changed).toHaveBeenLastCalledWith({ dirty: false, busy: false });
   expect(state.request.mock.calls.filter(call => call[2] === "POST")).toHaveLength(1);
 });
 test("realtime events update messages without clearing draft", async () => {
@@ -95,7 +104,7 @@ test("a 4000-character Chinese reply reconciles through a short hash URL without
   state.request.mockRejectedValueOnce(new ApiError("connection lost", 0, "network_error", {}, true));
   await mount(); await input(text); await send();
   state.request.mockResolvedValueOnce({ found: false }); await click("核实发送结果");
-  await act(async () => { await vi.waitFor(() => expect(state.request).toHaveBeenCalledTimes(2)); });
+  await waitForReact(() => expect(state.request).toHaveBeenCalledTimes(2));
   const path = String(state.request.mock.calls[1][1]);
   expect(path.length).toBeLessThan(256); expect(path).toMatch(/text_sha256=[a-f0-9]{64}$/);
   expect(path).not.toContain("%E4%B8%AD"); expect(host.querySelector("textarea")!.value).toBe(text);
@@ -105,4 +114,48 @@ test("message timestamps display China local time instead of raw UTC ISO", async
   await mount();
   expect(host.textContent).toContain("2026/11/27 08:00:00");
   expect(host.textContent).not.toContain("2026-11-27T00:00:00.000Z");
+});
+
+test("unknown reply survives reopening and resolves only its original receipt", async () => {
+  state.request.mockRejectedValueOnce(new ApiError("lost", 0, "network_error", {}, true));
+  await mount(); await input("恢复原回复"); await send();
+  const originalKey = state.request.mock.calls[0][4];
+  await act(async () => root.unmount()); root = createRoot(host);
+  await mount();
+  await waitForReact(() => expect(host.textContent).toContain("核实发送结果"));
+  state.request.mockResolvedValueOnce({ found: true, result: { id: "restored", ticket_id: "t1", text: "恢复原回复" } });
+  state.request.mockResolvedValueOnce(ticket);
+  await click("核实发送结果");
+  await waitForReact(() => expect(host.textContent).toContain("回复已发送"));
+  expect(state.request.mock.calls.filter(call => call[2] === "POST")).toHaveLength(1);
+  expect(String(state.request.mock.calls[1][1])).toContain(originalKey);
+  expect(sessionStorage.length).toBe(0);
+});
+test("another authenticated session cannot recover a different operator's pending reply", async () => {
+  state.request.mockRejectedValueOnce(new ApiError("lost", 0, "network_error", {}, true));
+  await mount(); await input("原会话消息"); await send();
+  await act(async () => root.unmount()); root = createRoot(host); state.token = "another-session";
+  await mount();
+  await waitForReact(() => expect(host.querySelector("textarea")!.disabled).toBe(false));
+  expect(host.textContent).not.toContain("核实发送结果");
+  expect(state.request).toHaveBeenCalledTimes(1);
+});
+test("unavailable recovery storage blocks sending without claiming success", async () => {
+  await mount(); await input("不能丢失请求身份");
+  const originalStorage = sessionStorage;
+  vi.stubGlobal("sessionStorage", { getItem: originalStorage.getItem.bind(originalStorage), removeItem: originalStorage.removeItem.bind(originalStorage), setItem: () => { throw new Error("storage unavailable"); } });
+  await send();
+  expect(state.request).not.toHaveBeenCalled();
+  expect(host.textContent).toContain("storage unavailable");
+  expect(host.textContent).not.toContain("回复已发送");
+  vi.stubGlobal("sessionStorage", originalStorage);
+});
+test("a confirmed response after identity changes cannot update the new session", async () => {
+  let finish!: (value: unknown) => void;
+  state.request.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  await mount(); await input("旧身份回复"); await send();
+  state.token = "new-session"; await mount();
+  await act(async () => finish({ id: "late", ticket_id: "t1", text: "旧身份回复" }));
+  expect(host.textContent).not.toContain("回复已发送");
+  expect(sessionStorage.length).toBe(1);
 });

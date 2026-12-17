@@ -1,3 +1,5 @@
+import { UserReference } from "../../domains/accounts/user-reference";
+import { ReportIdentities } from "./report-identities";
 import { AccountSourceBadge } from '../../domains/accounts/source';
 import { operationStatusTone } from './status-tone';
 import { Badge } from "@/components/shared/ui";
@@ -30,6 +32,7 @@ export function operationColumns(state: OperationsState) {
     headerClassName: module === "accounts" ? "w-44" : operationName ? "min-w-40" : undefined,
     cellClassName: operationName ? "min-w-40" : undefined,
     cell: row => {
+      if (!legacy && module === "reports") return <ReportIdentities row={row} />;
       const name = <TableText interactive className={module === "accounts" ? "max-w-40" : undefined}>{title(row) || "详情"}</TableText>;
       if (module !== "tickets" && workflowSources[module] && row.work_order_id && row.can_open_work_order !== false) return <Button variant="link" className={primaryLinkClass} asChild>
         <Link to="/$module" params={{ module: "work-orders" }} search={{ source: workflowSources[module], record: str(row.work_order_id) }}>{name}</Link>
@@ -87,6 +90,7 @@ export function operationColumns(state: OperationsState) {
           const customerCell = customerFieldCell(field, row, act);
           if (customerCell !== undefined) return customerCell;
         }
+        if (!legacy && field === "account_id" && ["earnings","withdrawals","participations"].includes(module)) return <UserReference id={str(row.account_id)} tenantId={str(row.tenant_id)} canOpen />;
         if (isInviteList && field === "state") return <Badge tone={inviteStatusTone(row)}>{inviteStatusName(row)}</Badge>;
         if (field === "status" || field === "review_status") {
           const text = display(row[field], field);

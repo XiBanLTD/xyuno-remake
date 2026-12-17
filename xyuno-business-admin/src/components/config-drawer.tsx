@@ -68,7 +68,7 @@ export function ConfigDrawer({ open, onClose, onCloseAutoFocus }: {
           <Button
             variant='destructive'
             onClick={handleReset}
-            aria-label='Reset all settings to default values'
+            aria-label='恢复默认外观设置'
           >
             恢复默认外观
           </Button>
@@ -131,7 +131,7 @@ function RadioGroupItem({
     <Item
       value={item.value}
       className={cn('group outline-none', 'transition duration-200 ease-in')}
-      aria-label={`Select ${item.label.toLowerCase()}`}
+      aria-label={item.label}
       aria-describedby={`${item.value}-description`}
     >
       <div
@@ -142,7 +142,7 @@ function RadioGroupItem({
         )}
         role='img'
         aria-hidden='false'
-        aria-label={`${item.label} option preview`}
+        aria-label={`${item.label}预览`}
       >
         <CircleCheck
           className={cn(
@@ -179,7 +179,7 @@ function ThemeConfig() {
         title='主题'
         showReset={theme !== defaultTheme}
         onReset={() => setTheme(defaultTheme)}
-        resetAriaLabel='Reset theme preference to default'
+        resetAriaLabel='恢复默认主题'
       />
       <Radio
         value={theme}
@@ -228,13 +228,13 @@ function SidebarConfig() {
         title='侧栏'
         showReset={defaultVariant !== variant}
         onReset={() => setVariant(defaultVariant)}
-        resetAriaLabel='Reset sidebar style to default'
+        resetAriaLabel='恢复默认侧栏样式'
       />
       <Radio
         value={variant}
         onValueChange={setVariant}
         className='grid w-full max-w-md grid-cols-3 gap-4'
-        aria-label='Select sidebar style'
+        aria-label='侧栏样式'
         aria-describedby='sidebar-description'
       >
         {[
@@ -258,7 +258,7 @@ function SidebarConfig() {
         ))}
       </Radio>
       <div id='sidebar-description' className='sr-only'>
-        Choose between inset, floating, or standard sidebar layout
+        选择内嵌、浮动或标准侧栏。
       </div>
     </div>
   )
@@ -279,7 +279,7 @@ function LayoutConfig() {
           setOpen(true)
           setCollapsible(defaultCollapsible)
         }}
-        resetAriaLabel='Reset layout options to default'
+        resetAriaLabel='恢复默认布局'
       />
       <Radio
         value={radioState}
@@ -292,7 +292,7 @@ function LayoutConfig() {
           setCollapsible(v as Collapsible)
         }}
         className='grid w-full max-w-md grid-cols-3 gap-4'
-        aria-label='Select layout style'
+        aria-label='布局样式'
         aria-describedby='layout-description'
       >
         {[
@@ -316,7 +316,7 @@ function LayoutConfig() {
         ))}
       </Radio>
       <div id='layout-description' className='sr-only'>
-        Choose between default expanded, compact icon-only, or full layout mode
+        选择默认展开、紧凑图标或全宽布局。
       </div>
     </div>
   )
@@ -330,26 +330,26 @@ function DirConfig() {
         title='方向'
         showReset={defaultDir !== dir}
         onReset={() => setDir(defaultDir)}
-        resetAriaLabel='Reset text direction to default'
+        resetAriaLabel='恢复默认文字方向'
       />
       <Radio
         value={dir}
         onValueChange={setDir}
         className='grid w-full max-w-md grid-cols-3 gap-4'
-        aria-label='Select site direction'
+        aria-label='文字方向'
         aria-describedby='direction-description'
       >
         {[
           {
             value: 'ltr',
-            label: 'Left to Right',
+            label: '从左到右',
             icon: (props: SVGProps<SVGSVGElement>) => (
               <IconDir dir='ltr' {...props} />
             ),
           },
           {
             value: 'rtl',
-            label: 'Right to Left',
+            label: '从右到左',
             icon: (props: SVGProps<SVGSVGElement>) => (
               <IconDir dir='rtl' {...props} />
             ),
@@ -359,7 +359,7 @@ function DirConfig() {
         ))}
       </Radio>
       <div id='direction-description' className='sr-only'>
-        Choose between left-to-right or right-to-left site direction
+        选择从左到右或从右到左的文字方向。
       </div>
     </div>
   )

@@ -96,7 +96,7 @@ export function useOperationsController(module: string) {
   }, [key, query.record]);
   const listPath = legacy ? legacyOperationListPath(module, { ...query, status }, paging.cursor, paging.pageSize) :
     "product/" + (module === "cdk" ? "overview" : module) + "?" + key;
-  const { data, setData, items, setItems, busy, setBusy, error, setError, epoch } = useOperationList({
+  const { data, setData, items, setItems, busy, setBusy, error, setError, denied, epoch } = useOperationList({
     token, module, listPath, legacy, version, numbered, accountPage, accountId: query.account_id,
     onReload: () => { if (!(legacy && module === "accounts")) setSelected([]); },
   });
@@ -118,7 +118,7 @@ export function useOperationsController(module: string) {
     setError("");
     void adminRequest(
       token,
-      "product/" + module + "/" + encodeURIComponent(query.record),
+      "product/" + module + "/" + encodeURIComponent(query.record) + (!legacy && module === "publications" ? "?statuses=published,withdrawn" : ""),
     )
       .then(async (result) => {
         if (legacy && module === "reviews") [result] = await linkLegacyReviews(token, [result]);
@@ -269,6 +269,6 @@ export function useOperationsController(module: string) {
   const primaryLinkClass = "h-8 justify-start px-0 text-start";
   const filteredAccounts = Boolean(query.sources || query.q || status || query.beta || query.missing || query.cursor || (numbered && accountPage>1));
   const hasPageActions = legacy ? ["catalog", "activities"].includes(module) : (!!workflowSources[module] || ["catalog", "activities", "prices", "cdk"].includes(module));
-  return { module, query, setQuery, token, profile, legacy, rowActions, refresh, realtime, conversationState, setConversationState, ticketCommand, ensureTicket, detail, setDetail, editAccount, setEditAccount, notice, setNotice, selected, setSelected, spec, setSpec, draft, setDraft, isInviteList, DetailContainer, status, hasStatusFilter, statusField, selectedStatuses, selectedVisibilities, changeFilter, sortableFields, facetOptions, tableSort, numbered, accountPage, goToAccountPage, paging, data, setData, items, setItems, busy, setBusy, error, setError, epoch, stats, move, open, closeDetail, act, saved, exportAccounts, moreDetail, moreBilling, refreshPage, invitePolicies, policyIds, inviteFiltered, inviteCreationDisabled, isList, operationName, primaryLinkClass, filteredAccounts, hasPageActions, actions, statusOptions };
+  return { module, query, setQuery, token, profile, legacy, rowActions, refresh, realtime, conversationState, setConversationState, ticketCommand, ensureTicket, detail, setDetail, editAccount, setEditAccount, notice, setNotice, selected, setSelected, spec, setSpec, draft, setDraft, isInviteList, DetailContainer, status, hasStatusFilter, statusField, selectedStatuses, selectedVisibilities, changeFilter, sortableFields, facetOptions, tableSort, numbered, accountPage, goToAccountPage, paging, data, setData, items, setItems, busy, setBusy, error, setError, denied, epoch, stats, move, open, closeDetail, act, saved, exportAccounts, moreDetail, moreBilling, refreshPage, invitePolicies, policyIds, inviteFiltered, inviteCreationDisabled, isList, operationName, primaryLinkClass, filteredAccounts, hasPageActions, actions, statusOptions };
 }
 export type OperationsState = ReturnType<typeof useOperationsController>;

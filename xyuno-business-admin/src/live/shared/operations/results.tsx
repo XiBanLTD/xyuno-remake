@@ -8,14 +8,16 @@ import { WriteFeedback } from "../../domains/workflows/shared";
 import { download,object,rows,str,type Row } from "../../infra/api";
 import { DataView } from "../data-view";
 import { label } from "../display";
-import { ListEmpty,ListIcon } from "../lists/list-layout";
+import { ListEmpty,ListIcon,ListState } from "../lists/list-layout";
 import { formatBytes } from "../metrics/content-size";
 import { Panel } from "../panel";
 import type { OperationsState } from "./controller";
 import { ExchangeCodeResult } from "./record-detail";
 
 export function OperationsResults({ state, columnPrefs }: { state: OperationsState; columnPrefs: ReturnType<typeof useTableColumns<Row>> }) {
-  const { module, query, setQuery, legacy, ticketCommand, notice, setNotice, setDraft, isInviteList, status, sortableFields, tableSort, paging, data, items, busy, error, setError, act, moreBilling, invitePolicies, inviteFiltered, isList, operationName, filteredAccounts } = state;
+  const { module, query, setQuery, legacy, ticketCommand, notice, setNotice, setDraft, isInviteList, status, sortableFields, tableSort, paging, data, items, busy, error, denied, setError, act, moreBilling, refreshPage, invitePolicies, inviteFiltered, isList, operationName, filteredAccounts } = state;
+  // Without retained rows, a failed read must not look like an empty list.
+  const failed = isList && !!error && !busy && !items.length && !Object.keys(data).length;
   const content = <>
       {legacy && ["catalog", "activities", "participations", "earnings", "withdrawals"].includes(module) &&
         <p role="note" className="rounded-md border bg-muted/30 p-3 text-sm">{module === "withdrawals" ? "沙箱记录，不代表真实付款；金额沿用旧服务单位。" : "金额沿用旧服务单位。"}</p>}
@@ -80,12 +82,10 @@ export function OperationsResults({ state, columnPrefs }: { state: OperationsSta
           ))}
         </>
       )}
-      {["reviews","publications"].includes(module) && data.size_summary && <p className="rounded-md bg-muted/45 px-3 py-2 text-xs text-muted-foreground tabular-nums">
-        本页 {String(object(data.size_summary).item_count)} 项 · 正文 {formatBytes(object(data.size_summary).structured_bytes)} ·
-        已知附件（本页去重）{formatBytes(object(data.size_summary).referenced_asset_bytes)}
-        {Number(object(data.size_summary).unknown_reference_count)>0 && " · 部分附件大小未知"}
-      </p>}
-      {isList && <DataTable columnEditor={columnPrefs.editor} sorting={Object.keys(sortableFields).length ? { value: tableSort, onChange: next => setQuery({
+      {/* The reason is already raised as a notification; the body only replaces the misleading empty table. */}
+      {failed && <ListState error title={denied ? "当前账号无权查看此页面" : "未能读取记录"}
+        action={denied ? undefined : <Button type="button" variant="outline" onClick={refreshPage}>重试</Button>} />}
+      {isList && !failed && <DataTable columnEditor={columnPrefs.editor} sorting={Object.keys(sortableFields).length ? { value: tableSort, onChange: next => setQuery({
         sort: next ? next.columnId + ":" + next.direction : undefined, cursor: undefined, record: undefined,
       }) } : undefined} rowOffset={paging.page === undefined ? undefined : (paging.page - 1) * paging.pageSize} columns={columnPrefs.visibleColumns} sizing={columnPrefs.sizing} rows={items} rowKey={(row, i) => str(row.id || row.model) || i}
         className={operationName ? (["reviews", "publications", "activities"].includes(module) ? "min-w-[58rem]" : "min-w-[45rem]") : undefined}
@@ -102,6 +102,11 @@ export function OperationsResults({ state, columnPrefs }: { state: OperationsSta
           : <p className={operationName ? "grid h-24 place-items-center text-sm text-muted-foreground" : "p-2 text-sm"}>
               {isInviteList && inviteFiltered ? "没有符合条件的邀请码" : "暂无记录"}
             </p>)} />}
+      {["reviews","publications"].includes(module) && data.size_summary && <p className="text-xs text-muted-foreground tabular-nums">
+        本页 {String(object(data.size_summary).item_count)} 项 · 正文 {formatBytes(object(data.size_summary).structured_bytes)} ·
+        已知附件（本页去重）{formatBytes(object(data.size_summary).referenced_asset_bytes)}
+        {Number(object(data.size_summary).unknown_reference_count)>0 && " · 部分附件大小未知"}
+      </p>}
     </>;
   return content;
 }

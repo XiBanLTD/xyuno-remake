@@ -9,7 +9,18 @@ import { supportsReplay } from "@/live/shared/operations/forms";
 import { AnnouncementsPage } from "@/live/domains/content/announcements-page";
 const state = vi.hoisted(() => ({ profile: { role: "superadmin", tenant_id: "" } }));
 vi.mock("@/live/auth/session", () => ({ useAdmin: () => ({ token: "t", profile: state.profile }) }));
-vi.mock("@tanstack/react-router", () => ({ useRouter: () => undefined }));
+const searchStore = vi.hoisted(() => ({ value: {} as Record<string, string>, listeners: new Set<() => void>() }));
+vi.mock("@tanstack/react-router", async () => {
+  const { useSyncExternalStore } = await import("react");
+  return {
+    useRouter: () => undefined,
+    useSearch: () => useSyncExternalStore(listener => { searchStore.listeners.add(listener); return () => { searchStore.listeners.delete(listener); }; }, () => searchStore.value),
+    useNavigate: () => (options: { search: (previous: Record<string, string>) => Record<string, string> }) => {
+      searchStore.value = Object.fromEntries(Object.entries(options.search(searchStore.value)).filter(([, value]) => value !== undefined));
+      searchStore.listeners.forEach(listener => listener());
+    },
+  };
+});
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), dismiss: vi.fn() } }));
 const item = { id: "a1", tenant_id: "tenant-a", title: "新标题", content: "新正文<script>文本</script>", expires_at: null, revision: 4, status: "published", draft_changed: true,
   published: { title: "线上标题", content: "线上正文", expires_at: null } };
@@ -25,7 +36,7 @@ beforeEach(() => {
   host = document.createElement("div"); document.body.append(host); root = createRoot(host);
 });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); });
-const render = () => act(async () => { root.render(<AnnouncementsPage />); });
+const render = () => act(async () => { searchStore.value = {}; root.render(<AnnouncementsPage />); });
 const click = async (text: string) => act(async () => {
   const node = [...document.querySelectorAll("button")].find(button => button.textContent === text);
   if (!node) throw new Error("找不到按钮：" + text);

@@ -19,6 +19,7 @@ export function useOperationList({ token, module, listPath, legacy, version, num
   const [items, setItems] = useState<Row[]>(() => snapshots.get(snapshotKey)?.records ?? []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [denied, setDenied] = useState(false);
   const epoch = useRef(0);
   const [dataKey, setDataKey] = useState(snapshotKey);
   useEffect(() => {
@@ -32,6 +33,7 @@ export function useOperationList({ token, module, listPath, legacy, version, num
     const started = readSnapshotGeneration();
     onReload();
     setError("");
+    setDenied(false);
     if (module === "billing" && !accountId) return;
     setBusy(true);
     void readOperationPage(token, module, listPath, legacy)
@@ -51,6 +53,7 @@ export function useOperationList({ token, module, listPath, legacy, version, num
         if (n !== epoch.current) return;
         snapshots.delete(snapshotKey);
         if (e.status === 401 || e.status === 403) { setData({}); setItems([]); }
+        setDenied(e.status === 403);
         setError(e.message);
         if (module === "registration-invites") reportRequestError(e, toast.error);
       })
@@ -62,5 +65,5 @@ export function useOperationList({ token, module, listPath, legacy, version, num
     };
   }, [token, listPath, module, version, snapshotKey]);
   const displayed = dataKey === snapshotKey ? { data, records: items } : snapshots.get(snapshotKey);
-  return { data: displayed?.data ?? {}, setData, items: displayed?.records ?? [], setItems, busy, setBusy, error, setError, epoch };
+  return { data: displayed?.data ?? {}, setData, items: displayed?.records ?? [], setItems, busy, setBusy, error, setError, denied, epoch };
 }

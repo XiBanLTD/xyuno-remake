@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { ListSearch } from "../lists/list-layout";
 import { ListToolbar } from "../lists/list-toolbar";
 
 const listNames: Record<string, string> = {
@@ -32,24 +32,16 @@ export function OperationsToolbar({ module, options, statuses, changeStatus, sea
   search: string; appliedSearch: string; changeSearch: (value: string) => void; submitSearch: (value: string) => void;
   actions?: ReactNode; refresh: () => void; columnEditor?: ReactNode; busy: boolean;
 }) {
-  const [expanded, setExpanded] = useState(Boolean(appliedSearch));
   const searchable = module === "reviews" || module === "publications";
-  return <ListToolbar embedded actions={actions} columnEditor={columnEditor} refresh={refresh} loading={busy}
-    below={searchable && expanded && <form id="operation-search" role="search" className="flex flex-wrap items-center gap-2 border-t mt-2 pt-2"
-      onSubmit={event => { event.preventDefault(); submitSearch(search); }}>
-      <Input aria-label="搜索作品" placeholder="搜索作品" value={search} onChange={event => changeSearch(event.target.value)}
-        className="h-8 w-56 min-w-0 max-w-full" />
-      <Button size="sm">查询</Button>
-      {(search || appliedSearch) && <Button type="button" size="sm" variant="ghost" onClick={() => {
-        changeSearch(""); submitSearch("");
-      }}>清除</Button>}
-    </form>}>
+  return <ListToolbar embedded actions={actions} columnEditor={columnEditor} refresh={refresh} loading={busy}>
     {options && <div role="group" aria-label="状态" className="flex max-w-full flex-wrap gap-0.5 rounded-lg bg-muted p-1">
         {options.map(([value, text]) => <Button type="button" key={value} aria-pressed={value ? statuses.includes(value) : !statuses.length}
           variant="ghost" size="sm" className="h-7 px-2.5 text-muted-foreground aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm"
           onClick={() => changeStatus(value)}>{text}</Button>)}
       </div>}
-    {searchable && <Button type="button" variant="outline" size="sm" aria-expanded={expanded} aria-controls="operation-search"
-          onClick={() => setExpanded(!expanded)}>{expanded ? "收起搜索" : appliedSearch ? "搜索 · 1" : "搜索"}</Button>}
+    {searchable && <form role="search" className="flex items-center gap-1" onSubmit={event => { event.preventDefault(); submitSearch(search); }}>
+      <ListSearch value={search} onChange={changeSearch} placeholder="搜索作品" />
+      {(search || appliedSearch) && <Button type="button" size="sm" variant="ghost" onClick={() => { changeSearch(""); submitSearch(""); }}>清除</Button>}
+    </form>}
   </ListToolbar>;
 }

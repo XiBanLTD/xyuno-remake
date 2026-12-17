@@ -58,3 +58,59 @@ it.each([undefined, 'title'] as const)('restores the opener after discard and su
   expect(document.querySelector('[role="alertdialog"]')).toBeNull()
   expect(document.activeElement).toBe(opener)
 })
+
+const closePaths = ['Escape', '关闭', '遮罩', '取消'] as const
+async function requestVia(path: typeof closePaths[number]) {
+  if (path === 'Escape') {
+    await act(async () => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+  } else if (path === '遮罩') {
+    await act(async () => {
+      const event = new MouseEvent('pointerdown', { bubbles: true, button: 0 })
+      Object.defineProperty(event, 'pointerType', { value: 'mouse' })
+      document.querySelector('[data-slot="dialog-overlay"]')!.dispatchEvent(event)
+    })
+  } else await click(path)
+  await flushTimers()
+}
+function ClosePathsHarness({ busy = false }: { busy?: boolean }) {
+  const [open, setOpen] = useState(true)
+  const [value, setValue] = useState('初值')
+  return <>
+    <button onClick={() => { setValue('初值'); setOpen(true) }}>重新打开</button>
+    {open && <GuardedDialog title="关闭路径" busy={busy} dirty={value !== '初值'} onClose={() => setOpen(false)}>
+      <input value={value} readOnly />
+      <button onClick={() => setValue('修改值')}>修改</button>
+      <button onClick={() => setValue('初值')}>还原</button>
+    </GuardedDialog>}
+  </>
+}
+it.each(closePaths)('%s shares dirty confirmation, restores baseline and closes unchanged drafts', async path => {
+  await act(async () => root.render(<ClosePathsHarness />))
+  await flushTimers()
+  await click('修改')
+  await requestVia(path)
+  expect(document.querySelector('[role="alertdialog"]')).not.toBeNull()
+  await click('继续编辑')
+  expect(document.querySelector('input')?.value).toBe('修改值')
+  await requestVia(path)
+  await click('放弃修改')
+  expect(document.querySelector('[role="dialog"]')).toBeNull()
+  await click('重新打开')
+  expect(document.querySelector('input')?.value).toBe('初值')
+  await click('修改')
+  await click('还原')
+  await requestVia(path)
+  expect(document.querySelector('[role="dialog"]')).toBeNull()
+  expect(document.querySelector('[role="alertdialog"]')).toBeNull()
+})
+it.each(closePaths)('%s cannot bypass the submitting or uncertain-result busy lock', async path => {
+  await act(async () => root.render(<ClosePathsHarness busy />))
+  await flushTimers()
+  await click('修改')
+  await requestVia(path)
+  expect(document.querySelector('[role="dialog"]')).not.toBeNull()
+  expect(document.querySelector('[role="alertdialog"]')).toBeNull()
+  await act(async () => root.render(<ClosePathsHarness />))
+  await requestVia(path)
+  expect(document.querySelector('[role="alertdialog"]')).not.toBeNull()
+})

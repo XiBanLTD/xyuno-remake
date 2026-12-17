@@ -85,7 +85,7 @@ export function OperationDetailDialog({ state }: { state: OperationsState }) {
               {["reviews", "publications"].includes(module) ? (
                 <ContentPreview module={module as "reviews" | "publications"} row={detail} legacy={legacy} />
               ) : (
-                module === "accounts" ? <CustomerAccountDetails row={detail} legacy={legacy} /> : isInviteList ? <InviteDetails row={detail} /> : <OperationsDetail module={module} row={detail} legacy={legacy} />
+                module === "accounts" ? <CustomerAccountDetails row={detail} legacy={legacy} onRefresh={() => refresh(value => value + 1)} /> : isInviteList ? <InviteDetails row={detail} /> : <OperationsDetail module={module} row={detail} legacy={legacy} />
               )}
               {stats && (
                 <Panel title="作品统计">

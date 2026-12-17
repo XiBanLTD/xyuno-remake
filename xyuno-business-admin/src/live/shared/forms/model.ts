@@ -35,6 +35,7 @@ export type FormSpec = {
   requireChange?: boolean;
   description?: string;
   destructive?: boolean;
+  submitLabel?: string;
   conflictRequiresRefresh?: boolean;
 };
 

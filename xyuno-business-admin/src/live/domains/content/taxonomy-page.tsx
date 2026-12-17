@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { RequestNotification } from "../../shared/lists/request-notification";
 import { useListRead } from '../../infra/list-read';
 import { useState } from 'react';
@@ -20,7 +21,6 @@ export function TaxonomyPage({kind}: {kind:TaxonomyKind}) {
   const [q,setQ] = useState('');
   const [status,setStatus] = useState('');
   const [scope,setScope] = useState('');
-  const [notice,setNotice] = useState('');
   const { data, loading, error } = useListRead(token, 'product/taxonomy?kind='+kind, refresh, allowed);
   const terms = rows(data?.items);
   const filtered = terms.filter(row=>(!q || [row.name,...(Array.isArray(row.aliases)?row.aliases:[])].some(x=>str(x).toLocaleLowerCase().includes(q.trim().toLocaleLowerCase()))) &&
@@ -42,12 +42,11 @@ export function TaxonomyPage({kind}: {kind:TaxonomyKind}) {
       <Choice inline label="状态" value={status} options={[["","全部状态"],["true","已启用"],["false","已停用"]]} onChange={setStatus}/>
       {kind==='tag' && <Choice inline label="适用作品" value={scope} options={[["","全部作品"],...taxonomyScopes]} onChange={setScope}/>}
     </ListToolbar>}>
-      {notice && <p role="status" className="text-sm text-success">{notice}</p>}
       <p className="text-sm text-muted-foreground">平台统一词库，独立控制创建页与发现页展示及顺序。停用不移除已有作品中的分类或标签。</p>
       <RequestNotification message={error} retained={!!data} onRetry={()=>setRefresh(x=>x+1)}/>
       {loading && !data && <DeferredLoading><p role="status" className="text-sm text-muted-foreground">正在读取词库…</p></DeferredLoading>}
       {data && <><DataTable rowOffset={0} rows={filtered} rowKey={row=>str(row.id)} columns={table.visibleColumns} sizing={table.sizing} columnEditor={table.editor} tableLabel={taxonomyNames[kind]} empty={terms.length ? '没有匹配的词条。' : '暂无词条。'}/><p className="text-sm text-muted-foreground">显示 {filtered.length} / {terms.length} 个词条</p></>}
     </ListPage>
-    {edit && <ActionDialog spec={taxonomySpec(kind,edit.row)} onClose={()=>setEdit(undefined)} onSaved={()=>{setEdit(undefined);setNotice('词库已保存。');setRefresh(x=>x+1);}}/>}
+    {edit && <ActionDialog spec={taxonomySpec(kind,edit.row)} onClose={()=>setEdit(undefined)} onSaved={()=>{setEdit(undefined);toast.success('词库已保存。');setRefresh(x=>x+1);}}/>}
   </>;
 }

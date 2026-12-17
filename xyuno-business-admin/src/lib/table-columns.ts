@@ -18,7 +18,7 @@ export const tableDefaultHidden: Record<string, readonly string[]> = {
   'wallet-ledger': [],
   'statistics-users': ['token_io', 'average', 'assets', 'last_request'],
   'model-prices': [],
-  'system-models': [],
+  'system-models': ['distributed_pricing_ref'],
   'invite-policy-codes': [], 'invite-policy': [],
   'billing-requests': ['reserved', 'released'],
   'billing-request-tokens': [],

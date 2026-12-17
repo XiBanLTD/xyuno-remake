@@ -1,3 +1,5 @@
+import { useContext } from 'react';
+import { RiskSourceContext, suspensionRiskSource } from '../domains/accounts/risk-context';
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -32,7 +34,9 @@ export function ActionDialog({
   const fieldRowClass = "admin-form-field";
   const caption = (label: string) => <span className="font-medium">{label}</span>;
   const Container = drawer ? RightDrawer : GuardedDialog;
-  const { token } = useAdmin();
+  const { token, profile, target } = useAdmin();
+  const riskContext = useContext(RiskSourceContext);
+  const riskSource = riskContext && spec.title === '停用账号' ? suspensionRiskSource(riskContext, profile?.role, target?.version, spec, {status:'suspended',expected_status:'active'}) : undefined;
   const [value, setValue] = useState(spec.initial),
     [busy, setBusy] = useState(false),
     [unknown, setUnknown] = useState(false),
@@ -70,6 +74,11 @@ export function ActionDialog({
         return;
       }
       const body = unknown ? last.current!.body : spec.body(value);
+      if (!unknown && riskContext && spec.title === '停用账号') {
+        const source = suspensionRiskSource(riskContext, profile?.role, target?.version, spec, body);
+        if (!source) throw new Error('风险来源与当前停用账号不一致，请关闭并重新核实。');
+        body.risk_source = source;
+      }
       if (!unknown) spec.validate?.(body);
       if (spec.confirm && !confirmed) {
         setConfirmed(true);
@@ -139,7 +148,7 @@ export function ActionDialog({
                 ? (checkStatus ? "查询业务状态" : "重试原请求")
                 : confirmed
                   ? "确认执行"
-                  : spec.destructive ? "确认删除" : spec.requireChange ? "保存修改" : "提交"}
+                  : spec.submitLabel ?? (spec.destructive ? "确认删除" : spec.requireChange ? "保存修改" : "提交")}
           </Button>
           </>
         }
@@ -152,6 +161,7 @@ export function ActionDialog({
             void submit();
           }}
         >
+          {riskSource && <p role="status">本次手动停用将关联已核实的风险复核工单。</p>}
           {visibleFields(spec, value).map((f) => (
             <div key={f.key}>
               {f.type === "select" ? (

@@ -1,3 +1,4 @@
+import { ReportIdentities } from "./report-identities";
 import { legacyDisplayData } from "../../compat/v0/legacy-product";
 import { legacyOperationAmounts } from "../../compat/v0/shared-operations";
 import { Button } from "@/components/ui/button";
@@ -39,6 +40,7 @@ export function OperationsDetail({ module, row, legacy = false }: { module: stri
     ));
   }
   return <div className="grid min-w-0 gap-2">
+    {!legacy && module === "reports" && <ReportIdentities row={row} />}
     <dl className="grid overflow-hidden rounded-lg border bg-border gap-px sm:grid-cols-2">
       {fields.filter(key => key === "approved_at" || key in row).map(key => {
         const value = row[key];

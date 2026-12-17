@@ -4,6 +4,7 @@ import { useResourceRead } from "../../infra/resource";
 import { Button } from "@/components/ui/button";
 import { object, type Value } from "../../infra/api";
 import { Panel } from "../../shared/panel";
+import { ListState } from "../../shared/lists/list-layout";
 
 
 function enabled(value: Value | undefined) {
@@ -35,15 +36,12 @@ export function SystemInfo() {
     <>
       <section aria-labelledby="feature-status" className="space-y-4">
         <div className="flex items-center justify-between gap-3">
-          <div>
-            <h2 id="feature-status" className="text-lg font-semibold">功能状态</h2>
-            <p className="text-sm text-muted-foreground">当前生效的功能与服务策略，只读。</p>
-          </div>
-          <Button variant="outline" disabled={loading} onClick={refresh}>刷新</Button>
+          <h2 id="feature-status" className="text-lg font-semibold">功能状态</h2>
+          <Button variant="outline" size="sm" disabled={loading} onClick={refresh}>刷新</Button>
         </div>
         <RequestNotification message={error} retained={!!data} onRetry={refresh} />
         {!data ? !error && <DeferredLoading><p role="status">正在读取功能状态…</p></DeferredLoading>
-          : !Object.keys(data).length ? <p>暂无功能状态</p>
+          : !Object.keys(data).length ? <ListState title="暂无功能状态" />
           : <div className="grid items-start gap-4 lg:grid-cols-2">
             <Fields title="社交与账号" items={[
               ["社交功能", enabled(data.social)], ["人工审核", enabled(data.manual_moderation)],

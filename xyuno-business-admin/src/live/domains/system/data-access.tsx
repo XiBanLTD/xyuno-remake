@@ -95,7 +95,7 @@ export function DataAccessPage() {
           <p className="text-xs leading-5 text-muted-foreground">保存后约 60 秒内生效</p>
           <div className="admin-form-control grid gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              {attempt ? <Button type="button" disabled={pending} onClick={() => void save(attempt)}>确认上次保存结果</Button>
+              {attempt ? <Button type="button" disabled={pending} onClick={() => void save(attempt)}>按原版本重新提交</Button>
                 : <Button type="submit" disabled={pending || !changed}>{pending ? "正在保存…" : "保存"}</Button>}
               <Button type="button" variant="outline" disabled={pending || !!attempt || !changed}
                 onClick={() => { setValue(str(current)); setError(""); }}>撤销修改</Button>

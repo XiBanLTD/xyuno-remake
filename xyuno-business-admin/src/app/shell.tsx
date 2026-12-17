@@ -72,7 +72,8 @@ function BusinessSidebar() {
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [menuGroup, setMenuGroup] = useState<string | null>(null);
   useEffect(() => {
-    if (currentGroup) setOpenGroups(previous => ({ ...previous, [currentGroup]: true }));
+    // Navigating collapses other groups so the menu stays short; manual toggles still apply until the next page change.
+    if (currentGroup) setOpenGroups({ [currentGroup]: true });
   }, [currentGroup, id]);
   const { collapsible, variant } = useLayout();
   const { setOpenMobile, state, isMobile, toggleSidebar } = useSidebar();
@@ -179,7 +180,7 @@ function BusinessSidebar() {
           );
         })}
       </SidebarContent>
-      <SidebarFooter>
+      <SidebarFooter className="border-t border-sidebar-border">
         <SidebarMenu>
           {collapsible !== "none" && (
             <SidebarMenuItem>
@@ -203,7 +204,7 @@ function BusinessSidebar() {
   );
 }
 
-function PageBreadcrumb({ path }: { path: string }) {
+function PageBreadcrumb({ path, compactMobile = false }: { path: string; compactMobile?: boolean }) {
   const id = path.replace(/^\/|\/$/g, "");
   const page = getModule(id || "overview");
   const linkStyle = "truncate rounded-sm hover:text-foreground hover:underline focus-visible:outline-ring";
@@ -211,8 +212,8 @@ function PageBreadcrumb({ path }: { path: string }) {
     <nav aria-label="面包屑导航" className="min-w-0 text-sm">
       <ol className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-muted-foreground">
         {id && <>
-          <li className="shrink-0"><Link to="/" search={{}} activeOptions={{ exact: true }} className={linkStyle}>首页</Link></li>
-          <li aria-hidden="true">/</li>
+          <li className={compactMobile ? "hidden shrink-0 sm:block" : "shrink-0"}><Link to="/" search={{}} activeOptions={{ exact: true }} className={linkStyle}>首页</Link></li>
+          <li aria-hidden="true" className={compactMobile ? "hidden sm:block" : undefined}>/</li>
         </>}
         <li className="min-w-0 truncate font-medium text-foreground">
           {page ? (
@@ -263,10 +264,10 @@ export function Shell({ children }: { children: ReactNode }) {
         <SidebarInset className="@container/content has-data-[layout=fixed]:h-svh peer-data-[variant=inset]:has-data-[layout=fixed]:h-[calc(100svh-(var(--spacing)*4))]">
 
 
-          <Header fixed>
+          <Header fixed className={!isV0 ? "max-sm:[&>div]:grid-cols-[minmax(0,1fr)_auto_auto] max-sm:[&>div]:gap-1 max-sm:[&>div]:px-2" : undefined}>
             <div className="flex min-w-0 items-center gap-1">
               <SidebarTrigger variant="outline" className="size-8 me-1 sm:me-3 md:hidden" aria-label="打开侧栏" />
-              <PageBreadcrumb path={path} />
+              <PageBreadcrumb path={path} compactMobile={!isV0} />
               <span ref={setHeaderActionTarget} className="flex shrink-0 empty:hidden" />
             </div>
             <Button
@@ -282,8 +283,8 @@ export function Shell({ children }: { children: ReactNode }) {
                 <span className="text-xs">⌘</span>K
               </kbd>
             </Button>
-            <div className="flex items-center justify-self-end gap-2">
-              <span className="rounded-md border px-2 py-1 text-xs whitespace-nowrap">{target.label}</span>
+            <div className={isV0 ? "flex items-center justify-self-end gap-2" : "flex items-center justify-self-end gap-1 sm:gap-2"}>
+              <span className={isV0 ? "rounded-md border px-2 py-1 text-xs whitespace-nowrap" : "rounded-md border px-1 py-1 text-xs whitespace-nowrap sm:px-2"} title={isV0 ? undefined : target.label}>{isV0 ? target.label : <><span className="sm:hidden">v1</span><span className="hidden sm:inline">{target.label}</span></>}</span>
               {profile.access !== "review_tickets" && <MessageBell />}
               <ThemeSwitch />
               {limitedMenu ? <Button variant="outline" size="sm" aria-label="退出并切换版本" onClick={() => void navigate({ to: "/sign-out", search: {} })}><span className="sm:hidden">切换版本</span><span className="hidden sm:inline">退出并切换版本</span></Button> : <DropdownMenu>
@@ -299,7 +300,7 @@ export function Shell({ children }: { children: ReactNode }) {
                   setAccountPanel(nextPanel.current);
                   nextPanel.current = null;
                 }}>
-                  <DropdownMenuItem onSelect={() => { nextPanel.current = "profile"; }}><Icon name="user" />个人信息</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => { nextPanel.current = "profile"; }}><Icon name="user" />个人资料</DropdownMenuItem>
                   <DropdownMenuItem onSelect={() => { nextPanel.current = "settings"; }}><Icon name="settings" />设置</DropdownMenuItem>
                   <DropdownMenuItem asChild>
                     <Link to="/$module" params={{ module: systemInfo.id }} search={{}}><Icon name="info" />{systemInfo.title}</Link>

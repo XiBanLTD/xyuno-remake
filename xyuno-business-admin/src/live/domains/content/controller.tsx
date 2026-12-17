@@ -18,7 +18,8 @@ export function LinkedWorkOrder({ module, row, ensureTicket, locked }: { module:
   const caption = module === "tickets" ? "关联审核工单" : processing ? "处理审核工单" : "查看发布审核记录";
   if (module === "tickets" && !row.work_order_id) return row.can_create_work_order === true
     ? <Button size="sm" disabled={locked} onClick={() => ensureTicket(str(row.id))}>{caption}</Button> : null;
-  if (!row.work_order_id || locked) return <Button size="sm" disabled>{caption}</Button>;
+  if (!row.work_order_id) return <span className="text-xs text-muted-foreground">审核工单尚未生成</span>;
+  if (locked) return <Button size="sm" disabled>{caption}</Button>;
   return <Button size="sm" variant={processing ? "default" : "outline"} asChild><Link to="/$module" params={{ module: "work-orders" }}
     search={{ source, record: str(row.work_order_id) }}>{caption}</Link></Button>;
 }

@@ -1,3 +1,6 @@
+import { accountReturnSearch } from "../../domains/accounts/account-return";
+import { Link } from "@tanstack/react-router";
+import { useQuery } from "../../infra/query";
 import { useTableColumns } from "@/lib/table-columns";
 import { ListPage } from "@xinyuzhou/admin-ui";
 import { type ReactNode } from "react";
@@ -16,6 +19,7 @@ export { operationActions as actions } from "./config";
 
 export function OperationsPage({ module, accountTabs }: { module: string; accountTabs?: ReactNode }) {
   const state = useOperationsController(module);
+  const [query] = useQuery();
   const { refresh, realtime, editAccount, setEditAccount, spec, setSpec, status, numbered, accountPage, goToAccountPage, paging, data, items, busy, saved, isList } = state;
   const columnPrefs = useTableColumns("business", module, operationColumns(state), state.legacy && module === "accounts" ? { hidden: [] } : undefined);
   const pagination = isList && <ListPagination page={paging.page} pageSize={paging.pageSize}
@@ -24,6 +28,8 @@ export function OperationsPage({ module, accountTabs }: { module: string; accoun
         total={data.total != null ? Number(data.total) : undefined} count={Array.isArray(data.items) ? items.length : undefined}
         summary={module === "accounts" && data.online != null ? state.legacy ? `${state.profile.role === "superadmin" ? "全部可见租户" : "当前租户"}近 5 分钟活跃账号 ${str(data.online)} 人` : `在线 ${str(data.online)}` : undefined} loading={busy} />;
   return <>
+    {module === "publications" && query.return_account_id && query.return_account_tenant && <Link className="text-sm text-primary underline" to="/$module" params={{module:"accounts"}} search={accountReturnSearch(query)}>返回用户档案</Link>}
+    {!state.legacy && ["accounts", "publications"].includes(module) && query.work_order_id && <Link className="text-sm text-primary underline" to="/$module" params={{module:"work-orders"}} search={{source:"report",record:query.work_order_id}}>返回举报工单</Link>}
     {module === "billing" ? <><OperationsFilters state={state} /><OperationsResults state={state} columnPrefs={columnPrefs} /></> : <ListPage
       tabs={accountTabs} filters={<OperationsFilters state={state} />} pagination={pagination}>
       {module === "tickets" && <TicketRealtimeStatus status={realtime} />}

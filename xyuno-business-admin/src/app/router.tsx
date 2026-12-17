@@ -14,6 +14,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { Shell } from "./shell";
+import { ExchangeCodesPage } from "@/live/domains/exchange-codes/page";
 import { OperationsPage } from "@/live/shared/operations/page";
 import { TaxonomyPage } from "@/live/domains/content/taxonomy-page";
 import { PromptsPage } from "@/live/domains/prompts/page";
@@ -36,6 +37,8 @@ import { AuditDashboardPage, UserContentAuditsPage, UserSafetyPage, AuditSetting
 import { ContentProvenancePage } from "@/live/domains/content-provenance/page";
 import { Analytics } from "@/live/domains/analytics/dashboard";
 import { getModule, systemInfo } from "@/app/navigation";
+import { Button } from "@/components/ui/button";
+import { ListState } from "@/live/shared/lists/list-layout";
 export type Search = {
   q?: string;
   status?: string | string[];
@@ -44,6 +47,7 @@ export type Search = {
   [key: string]: string | string[] | number | undefined;
 };
 const keys = [
+  "dashboard_tenant_id", "error_code", "failure_feature", "failure_page", "failure_from", "failure_to", "dimension", "scenario", "start_date", "end_date", "audit_source", "model_id", "model_version", "policy_ref", "policy_version", "metric", "risk_category", "from_dashboard", "audit_view", "msg_filter",
   "q",
   "tab",
   "page",
@@ -56,11 +60,12 @@ const keys = [
   "conclusions",
   "tenant_id",
   "policy_tenant_id",
+  "return_account_id", "return_account_tenant", "return_account_query",
   "account_id",
   "user_id",
   "user_name",
   "model",
-  "usage_id",
+  "usage_id", "pricing_ref", "price_revision", "model_return_query",
   "channel",
   "request_id",
   "metric",
@@ -82,6 +87,7 @@ const keys = [
   "source",
   "queue",
   "activity_date",
+  "ledger_entry_id", "work_order_id", "from_usage_id", "from_wallet", "usage_view",
   "wb_queue", "wb_trend", "wb_from", "wb_to",
   "moderation_status",
   "tag",
@@ -91,6 +97,7 @@ const keys = [
   "push_page",
   "push_limit",
   "push_q",
+  "audit_record_id", "audit_return_tab", "audit_q", "audit_risk", "audit_size", "audit_page", "audit_linked", "risk_page", "risk_review_id", "risk_return_id",
 ];
 const root = createRootRoute({
   component: () => (
@@ -104,15 +111,12 @@ const root = createRootRoute({
         .filter((k) => typeof s[k] === "string" || ((k === "limit" || k === "page") && Number.isInteger(s[k])))
         .map((k) => [k, String(s[k])]),
     ),
-  notFoundComponent: () => (
-    <div>
-      <h1>页面不存在</h1>
-      <Link to="/" search={{}}>
-        返回工作台
-      </Link>
-    </div>
-  ),
+  notFoundComponent: PageNotFound,
 });
+function PageNotFound() {
+  return <ListState title="页面不存在" description="链接可能已失效，或该页面已调整。"
+    action={<Button variant="outline" asChild><Link to="/" search={{}}>返回工作台</Link></Button>} />;
+}
 function SupportAccess({ children }: { children: ReactNode }) {
   const { profile } = useAdmin();
   const navigate = useNavigate();
@@ -161,7 +165,7 @@ function ModulePage() {
   if (id === "billing" && !search.usage_id && (search.view === "wallet" || search.account_id))
     return <BillingWalletPage />;
   if (id === "billing") return <ModelUsagePage key={id} billing />;
-  if (!getModule(id)) return <h1>页面不存在</h1>;
+  if (!getModule(id)) return <PageNotFound />;
   if (id === "invite-policy") {
     const tenant = typeof search.tenant_id === "string" ? search.tenant_id : "";
     return <InvitePolicyPage key={tenant} tenant={tenant} />;
@@ -179,6 +183,7 @@ function ModulePage() {
   if (id === "workload") return <WorkloadPage />;
   if (id === "data-statistics") return <DataStatisticsPage />;
   if (id === "accounts") return <AccountsPage />;
+  if (id === "cdk") return <ExchangeCodesPage />;
   if (id === "announcements") return <AnnouncementsPage />;
   if (id === systemInfo.id) return <SystemInfo />;
   return id === "dashboard" ? (

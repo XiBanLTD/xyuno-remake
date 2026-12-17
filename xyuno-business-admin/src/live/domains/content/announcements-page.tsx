@@ -1,6 +1,8 @@
+import { toast } from "sonner";
 import { RequestNotification } from "../../shared/lists/request-notification";
 import { useListRead } from '../../infra/list-read';
 import { useEffect, useState } from "react";
+import { useQuery } from "../../infra/query";
 import { defaultTablePageSize, DataTable, DeferredLoading, ListPage, type DataColumn } from "@xinyuzhou/admin-ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,16 +31,24 @@ export function AnnouncementsPage() {
   const { token, profile } = useAdmin();
   const superadmin = profile.role === "superadmin";
   const target = useAdminTarget();
-  const [query, setQuery] = useState({ q: "", status: "", tenant: "", page: 1, pageSize: defaultTablePageSize });
-  const [tenantSearch, setTenantSearch] = useState("");
-  const [search, setSearch] = useState("");
+  const [route, patchRoute] = useQuery();
+  type AnnouncementQuery = { q: string; status: string; tenant: string; page: number; pageSize: number };
+  const query: AnnouncementQuery = { q: route.q || "", status: route.status || "", tenant: route.tenant_id || "",
+    page: Math.max(1, Number(route.page) || 1), pageSize: Number(route.limit) || defaultTablePageSize };
+  const setQuery = (next: AnnouncementQuery | ((previous: AnnouncementQuery) => AnnouncementQuery)) => {
+    const value = typeof next === "function" ? next(query) : next;
+    patchRoute({ q: value.q || undefined, status: value.status || undefined, tenant_id: value.tenant || undefined,
+      page: value.page > 1 ? String(value.page) : undefined, limit: value.pageSize !== defaultTablePageSize ? String(value.pageSize) : undefined });
+  };
+  const [tenantSearch, setTenantSearch] = useState(query.tenant);
+  const [search, setSearch] = useState(query.q);
   const [refresh, setRefresh] = useState(0);
-  const [selected, setSelected] = useState<string>();
+  const selected = route.record || undefined;
+  const setSelected = (id?: string) => patchRoute({ record: id });
   const [detail, setDetail] = useState<Row>();
   const [detailError, setDetailError] = useState("");
   const [detailBusy, setDetailBusy] = useState(false);
   const [action, setAction] = useState<{ kind: AnnouncementAction; row?: Row }>();
-  const [notice, setNotice] = useState("");
   const reload = () => setRefresh(value => value + 1);
   const params = new URLSearchParams({ ...(query.tenant ? { tenant_id: query.tenant } : {}), q: query.q, status: query.status || "all", page: String(query.page), page_size: String(query.pageSize) });
   const { data, loading, error } = useListRead(token, "product/announcements?" + params, refresh, target.version === "v1");
@@ -82,12 +92,11 @@ export function AnnouncementsPage() {
       pagination={data && <ListPagination page={query.page} pageSize={query.pageSize} count={items.length} total={Number(data.total)} loading={loading}
         hasPrevious={query.page > 1} hasNext={query.page * query.pageSize < Number(data.total)} lastVisitedPage={Math.max(1, Math.ceil(Number(data.total) / query.pageSize))}
         onPageChange={page => setQuery({ ...query, page })} onPrevious={() => setQuery({ ...query, page: query.page - 1 })} onNext={() => setQuery({ ...query, page: query.page + 1 })} onPageSizeChange={pageSize => setQuery({ ...query, pageSize, page: 1 })} />}>
-      {data && <p className="text-sm text-muted-foreground">租户范围：{data.tenant_id ? str(data.tenant_id) : query.tenant || "全部租户（创建时指定目标租户）"}</p>}
-      {notice && <p role="status" className="text-sm">{notice}</p>}
+      {data && <p className="text-sm text-muted-foreground">租户范围：{data.tenant_id ? str(data.tenant_id) : query.tenant || "全部租户（创建时指定目标租户）"}{data.can_write !== true && " · 当前身份仅可查看公告"}</p>}
       <RequestNotification message={error} retained={!!data} onRetry={reload}/>
       {!data && loading && <DeferredLoading><p role="status">正在读取公告…</p></DeferredLoading>}
       {data && <DataTable columns={table.visibleColumns} sizing={table.sizing} columnEditor={table.editor} rows={items} rowKey={row => str(row.id)} rowOffset={(query.page - 1) * query.pageSize}
-        tableLabel="公告列表" empty={<p className="p-8 text-center text-sm text-muted-foreground">{query.q || query.status ? "没有符合条件的公告。" : "暂无公告，可新建草稿后发布。"}</p>} />}
+        tableLabel="公告列表" empty={<p className="p-8 text-center text-sm text-muted-foreground">{query.q || query.status || query.tenant ? "没有符合条件的公告。" : "暂无公告，可新建草稿后发布。"}</p>} />}
     </ListPage>
     {selected && <GuardedDialog wide title="公告详情与预览" onClose={() => setSelected(undefined)} footer={detail && allowed && !detailError ? <div className="flex flex-wrap gap-2">
       <Button variant="outline" onClick={() => openAction("edit")}>编辑草稿</Button>
@@ -105,7 +114,7 @@ export function AnnouncementsPage() {
       </div>}
     </GuardedDialog>}
     {action && <ActionDialog spec={announcementSpec(action.kind, action.row, { superadmin, tenant: query.tenant })} onClose={() => setAction(undefined)} onSaved={() => {
-      setAction(undefined); setNotice(({ create: "公告草稿已创建。", edit: "草稿已保存，线上版本保持不变。", publish: "公告已发布。", offline: "公告已下线。", delete: "公告草稿已删除。" })[action.kind]); reload();
+      setAction(undefined); toast.success(({ create: "公告草稿已创建。", edit: "草稿已保存，线上版本保持不变。", publish: "公告已发布。", offline: "公告已下线。", delete: "公告草稿已删除。" })[action.kind]); reload();
     }}>
       {action.row && <p className="text-sm">租户范围：{str(action.row.tenant_id)}（创建后不可更改）</p>}
       {!action.row && !superadmin && <p className="text-sm">租户范围：{str(data?.tenant_id || profile.tenant_id)}</p>}
