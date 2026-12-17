@@ -94,9 +94,12 @@ test('下一条我的待办不带进度与结论筛选，并跳过当前工单',
   expect(session.query.record).toBe('o9');
 });
 
-test('结果待核实给出核实入口', async () => {
+test('结果待核实显示进度与核实入口，不显示为完成', async () => {
   detailState = 'unknown';
   session.query = { record: 'o1' };
   await act(async () => root.render(<WorkOrdersPage />));
+  const progress = host.querySelector('ol[aria-label="工单进度"]')!;
+  expect(progress.querySelector('[aria-current="step"]')?.getAttribute('aria-label')).toBe('执行：结果待核实');
+  expect(progress.querySelector('[aria-label="完成：未开始"]')).not.toBeNull();
   expect(host.querySelector('[role="status"]')?.textContent).toContain('核实前不要按成功继续处理');
 });

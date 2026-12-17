@@ -29,6 +29,7 @@ import { OrderChecklist, orderChecks, useCheckConfirmation } from "./checklist";
 import { Evidence } from "./evidence";
 import { useQuery } from "../../infra/query";
 import { CopyLinkButton, useDetailShortcuts } from "../../shared/detail-header";
+import { WorkOrderProgress } from "./progress";
 import { OrderAction, type Operation } from "./decision";
 import { actionNames, conclusionNames, date, domainNames, sourceMatchesDomain, ReadFeedback, selectClass, sourceNames, stateNames, strings, useResource } from "./shared";
 
@@ -122,6 +123,7 @@ function OrderDetail({ id, close, changed, selectNext, scope, neighbors, navigat
       <div className={report ? "grid min-w-0 content-start gap-0 [&>section]:mb-4" : "grid min-w-0 content-start gap-4"}>
         <OrderChecklist order={order} command={checkCommand} canConfirm={own && !readOnly} />
         <section className="rounded-lg border p-4"><div className="flex items-center justify-between"><h2 className="font-semibold">工单处理</h2><WorkOrderProgressBadge value={state} /></div>
+          {v1 && <WorkOrderProgress state={state} />}
           {report && <ReportDecisionSummary order={order} />}
           {state === "unconfigured" && <p className="mt-3 text-sm">此工单尚未匹配已发布流程。{!!order.can_manage && <Link to="/$module" params={{ module: "workflows" }} search={{domain:str(order.domain),source:str(order.source),...(order.tenant_id ? {tenant_id:str(order.tenant_id)} : {})}} className="ml-1 text-primary underline">前往流程配置</Link>}</p>}
           {state === "insufficient" && <p className="mt-3 text-sm">材料不足，暂不能提交审核。</p>}
