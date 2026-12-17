@@ -13,6 +13,7 @@ import { display, type RecordValue } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import {
   Card,
+  CardAction,
   CardContent,
   CardDescription,
   CardHeader,
@@ -69,6 +70,25 @@ export function licenseSummary(items: RecordValue[]) {
     ["绑定不一致", items.filter((r) => r.binding_matches === false).length],
     ["尚未核实绑定", items.filter((r) => r.binding_matches == null).length],
   ] as const;
+}
+
+function SnapshotFields({ fields }: {
+  fields: readonly (readonly [label: string, value: string | number])[];
+}) {
+  return (
+    <div className="@container">
+      <dl className={fields.length === 4
+        ? "grid gap-2 @sm:grid-cols-2 @3xl:grid-cols-4"
+        : "grid gap-2 @2xl:grid-cols-3"}>
+        {fields.map(([label, value]) => (
+          <div key={label} className="min-w-0 rounded-md border bg-muted/30 px-3 py-2.5">
+            <dt className="text-xs text-muted-foreground">{label}</dt>
+            <dd className="mt-1 text-sm font-medium break-words whitespace-pre-wrap">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
 }
 
 export function Workspace({ dashboard }: { dashboard: boolean }) {
@@ -332,22 +352,17 @@ export function Workspace({ dashboard }: { dashboard: boolean }) {
       {dashboard ? (
         <>
           {root && (
-            <section className="board-panel">
-              <header>
-                <h2>授权检查</h2>
-                <Destination id="licenses">查看 SN ↗</Destination>
-              </header>
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Card>
+              <CardHeader>
+                <CardTitle>授权检查</CardTitle>
+                <CardAction><Destination id="licenses">查看 SN ↗</Destination></CardAction>
+              </CardHeader>
+              <CardContent>
                 {licenses
-                  ? licenseSummary(licenses).map(([k, v]) => (
-                      <div key={k}>
-                        <small>{k}</small>
-                        <p className="text-xl font-semibold">{v}</p>
-                      </div>
-                    ))
+                  ? <SnapshotFields fields={licenseSummary(licenses)} />
                   : unavailable("licenses")}
-              </div>
-            </section>
+              </CardContent>
+            </Card>
           )}
           {root && (
             <Card>
@@ -359,32 +374,12 @@ export function Workspace({ dashboard }: { dashboard: boolean }) {
               </CardHeader>
               <CardContent>
                 {bench?.available ? (
-                  <div className="grid gap-4 sm:grid-cols-4">
-                    {[
-                      [
-                        "成功请求",
-                        display(bench.successful) +
-                          " / " +
-                          display(bench.requests),
-                      ],
-                      [
-                        "首文本 P95（秒）",
-                        display((bench.ttft_seconds as RecordValue)?.p95),
-                      ],
-                      ["总耗时（秒）", display(bench.elapsed_seconds)],
-                      [
-                        "编号回忆正确",
-                        display(bench.second_turn_correct) +
-                          " / " +
-                          display(bench.second_turn_count),
-                      ],
-                    ].map(([label, value]) => (
-                      <div key={label}>
-                        <p className="text-xs text-muted-foreground">{label}</p>
-                        <strong className="text-xl">{value}</strong>
-                      </div>
-                    ))}
-                  </div>
+                  <SnapshotFields fields={[
+                    ["成功请求", display(bench.successful) + " / " + display(bench.requests)],
+                    ["首文本 P95（秒）", display((bench.ttft_seconds as RecordValue)?.p95)],
+                    ["总耗时（秒）", display(bench.elapsed_seconds)],
+                    ["编号回忆正确", display(bench.second_turn_correct) + " / " + display(bench.second_turn_count)],
+                  ]} />
                 ) : bench ? (
                   "暂无历史测试记录"
                 ) : (
@@ -408,21 +403,13 @@ export function Workspace({ dashboard }: { dashboard: boolean }) {
             {dashboard ? "默认应用配置" : "所选日期内最近操作"}
           </CardTitle>
         </CardHeader>
-        <CardContent className="divide-y">
+        <CardContent className={dashboard ? undefined : "divide-y"}>
           {dashboard
-            ? [
-                ["默认应用", bootstrap?.settings?.app_code],
-                ["设备型号", bootstrap?.settings?.device_code],
-                ["对话变量", bootstrap?.settings?.conversation_variable],
-              ].map(([k, v]) => (
-                <div
-                  key={String(k)}
-                  className="flex justify-between py-2 text-sm"
-                >
-                  <span>{String(k)}</span>
-                  {display(v)}
-                </div>
-              ))
+            ? <SnapshotFields fields={[
+                ["默认应用", display(bootstrap?.settings?.app_code)],
+                ["设备型号", display(bootstrap?.settings?.device_code)],
+                ["对话变量", display(bootstrap?.settings?.conversation_variable)],
+              ]} />
             : audit
               ? audit.length
                 ? audit.slice(0, 6).map((r, i) => (

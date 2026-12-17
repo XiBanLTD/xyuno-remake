@@ -44,3 +44,15 @@ export function ListPage({ title, description, actions, tabs, label, filters, ch
     </ListPanel>
   </>;
 }
+
+export function ListToolbarLayout({ children, controls, label, role }: {
+  children?: ReactNode;
+  controls?: ReactNode;
+  label?: string;
+  role?: 'group';
+}) {
+  return <div aria-label={label} role={role} className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+    {children}
+    {controls && <div className="ms-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2 self-start">{controls}</div>}
+  </div>;
+}

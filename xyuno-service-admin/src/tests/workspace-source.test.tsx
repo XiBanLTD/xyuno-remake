@@ -11,12 +11,14 @@ const { request } = vi.hoisted(() => ({ request: vi.fn() }))
 const client = new AdminClient('/platform-api', 'workspace-fixture')
 client.request = request
 vi.mock('../api/session', () => ({ useSession: () => ({ platform: client,
-  bootstrap: { principal: { role: 'superadmin' } }, preview: false }) }))
+  bootstrap: { principal: { role: 'superadmin' }, settings: {
+    app_code: 'demo-app', device_code: 'demo-device', conversation_variable: 'demo-variable',
+  } }, preview: false }) }))
 vi.mock('@tanstack/react-router', () => ({ useSearch: () => ({}), useNavigate: () => vi.fn(),
   Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a> }))
 vi.mock('../features/board-charts', () => ({ BoardCharts: () => null }))
 
-it('shows generated benchmark values as a simulated report rather than historical measured performance', async () => {
+it('shows the default application settings directly and identifies simulated benchmark values', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
   const host = document.createElement('div'), root = createRoot(host)
   document.body.append(host)
@@ -34,6 +36,12 @@ it('shows generated benchmark values as a simulated report rather than historica
     expect(host.textContent).toContain('116 / 120')
     expect(host.textContent).not.toContain('最近一次对话压测')
     expect(host.textContent).not.toContain('历史测试记录')
+    const settingsTitle = [...host.querySelectorAll('h2')].find(title => title.textContent === '默认应用配置')
+    const settings = settingsTitle?.closest('[data-slot="card"]')
+    expect(settings?.textContent).toContain('demo-app')
+    expect(settings?.textContent).toContain('demo-device')
+    expect(settings?.textContent).toContain('demo-variable')
+    expect(settings?.querySelector('button, details, [hidden]')).toBeNull()
   } finally {
     await act(async () => root.unmount()); host.remove(); invalidateReadSnapshots()
   }

@@ -276,5 +276,5 @@ export function ModulePage({module:m}:{module:Module}){
  </>
 }
 function Empty(props: { title: string; text: string }) {
- return <ListState {...props} illustration={<div aria-hidden="true" className="mb-4 flex size-12 items-center justify-center rounded-xl border bg-muted/30"><AlertCircle className="size-5 text-muted-foreground"/></div>} />
+ return <ListState {...props} illustration={<div aria-hidden="true" className="flex size-12 items-center justify-center rounded-xl border bg-muted/30"><AlertCircle className="size-5 text-muted-foreground"/></div>} />
 }

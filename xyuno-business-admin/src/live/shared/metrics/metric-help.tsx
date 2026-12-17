@@ -1,8 +1,8 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 import { metricDescriptions } from "./metric-descriptions";
 
-export function MetricHelp({label, description = metricDescriptions[label]}: {label: string; description?: string}) {
+export function MetricHelp({label, description = metricDescriptions[label], marker = "?"}: {label: string; description?: ReactNode; marker?: "?" | "!"}) {
   const [mode, setMode] = useState<"closed" | "preview" | "pinned">("closed");
   const id = useId();
   const leaveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -21,7 +21,7 @@ export function MetricHelp({label, description = metricDescriptions[label]}: {la
     <PopoverAnchor asChild>
       <button type="button" aria-label={label + "的指标说明"} aria-expanded={mode !== "closed"}
         aria-controls={mode === "closed" ? undefined : id} aria-describedby={mode === "closed" ? undefined : id}
-        className="ms-1 inline-flex size-6 shrink-0 cursor-help items-center justify-center align-middle text-muted-foreground hover:text-foreground focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-primary after:grid after:size-4 after:place-content-center after:rounded-full after:border after:text-[11px] after:font-semibold after:leading-none after:content-['?']"
+        className={"ms-1 inline-flex size-6 shrink-0 items-center justify-center align-middle text-muted-foreground hover:text-foreground focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-primary after:grid after:size-4 after:place-content-center after:rounded-full after:border after:text-[11px] after:font-semibold after:leading-none " + (marker === "!" ? "cursor-pointer after:content-['!']" : "cursor-help after:content-['?']")}
         onPointerEnter={event => { if (event.pointerType === "mouse") preview(); }}
         onPointerLeave={leave} onFocus={preview} onBlur={() => setMode("closed")}
         onClick={() => { cancelLeave(); setMode(previous => previous === "pinned" ? "closed" : "pinned"); }}

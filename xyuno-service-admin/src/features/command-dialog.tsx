@@ -9,17 +9,24 @@ import { Textarea } from '@/components/ui/textarea';
 export type Field = {
     key: string;
     label: string;
-    kind?: 'number' | 'json' | 'list' | 'boolean' | 'password' | 'select' | 'file' | 'url' | 'textarea' | 'csv' | 'scopes';
+    kind?: 'number' | 'json' | 'list' | 'boolean' | 'password' | 'select' | 'file' | 'url' | 'textarea' | 'csv' | 'scopes' | 'choices';
     initial?: unknown;
     options?: string[];
     optionLabels?: Record<string, string>;
     required?: boolean;
     locked?: boolean;
+    disabled?: boolean;
+    description?: string;
 };
 export type Command = {
     title: string;
+    wide?: boolean;
+    themeClassName?: string;
     hint?: string;
+    successMessage?: string;
     fields?: Field[];
+    resolveFields?: (values: RecordValue) => Field[];
+    changeValues?: (values: RecordValue, key: string, value: unknown) => RecordValue;
     confirm?: string;
     path: string;
     patch?: boolean;
@@ -38,7 +45,7 @@ export class CommandFieldError extends Error {
     }
 }
 function valueOf(field: Field) {
-    if (field.kind === 'scopes')
+    if (field.kind === 'scopes' || field.kind === 'choices')
         return Array.isArray(field.initial) ? field.initial : [];
     if (field.kind === 'json')
         return JSON.stringify(field.initial ?? {}, null, 2);
@@ -90,11 +97,16 @@ function CommandField({ field, value, id, error, change, choose }: {
 }) {
     const { key, label, kind, required } = field;
     const props = {
-        id, name: key, 'aria-describedby': error ? id + '-error' : undefined,
+        id, name: key, disabled: field.disabled, 'aria-describedby': error ? id + '-error' : undefined,
         'aria-invalid': error ? true : undefined,
     };
     let control;
     switch (kind) {
+        case 'choices': {
+            const selected = (Array.isArray(value) ? value : []) as string[];
+            control = <div className="flex flex-wrap gap-3">{field.options?.map(option => <label key={option} className="flex items-center gap-2"><Checkbox disabled={field.disabled} checked={selected.includes(option)} onCheckedChange={checked => change(checked === true ? [...selected, option] : selected.filter(item => item !== option))}/>{field.optionLabels?.[option] ?? option}</label>)}</div>;
+            break;
+        }
         case 'scopes': {
             const rows = (Array.isArray(value) ? value : []) as RecordValue[];
             const update = (index: number, key: string, next: unknown) => change(rows.map((row, i) => i === index ? { ...row, [key]: next } : row));
@@ -126,6 +138,7 @@ function CommandField({ field, value, id, error, change, choose }: {
     <label htmlFor={id} className="font-medium">{label}{required && <span aria-hidden="true" className="ms-1 text-destructive">*</span>}</label>
     <div className={`admin-form-control${kind === 'boolean' ? ' flex min-h-9 items-center' : ' grid gap-1.5'}`}>
       {control}
+      {field.description && <p className="text-sm text-muted-foreground">{field.description}</p>}
       {error && <p id={id + '-error'} className="text-sm text-destructive">{error}</p>}
     </div>
   </div>;
@@ -221,7 +234,7 @@ export function CommandDialog({ command: c, client, onClose, onSaved }: {
             }
             const outcome = String(state?.state ?? result.status ?? 'completed');
             const proof = result.reconciliation as RecordValue | undefined;
-            setMessage(display(proof?.message ?? state?.message ?? (result.result as RecordValue)?.message ?? result.message ?? outcome));
+            setMessage(display(proof?.message ?? state?.message ?? (result.result as RecordValue)?.message ?? result.message ?? (outcome === 'completed' ? c.successMessage ?? outcome : outcome)));
             if (!proof && ['uncertain', 'running', 'pending_reconcile'].includes(outcome)) {
                 setUnknown(true);
                 return;
@@ -268,18 +281,18 @@ export function CommandDialog({ command: c, client, onClose, onSaved }: {
     }
     function renderField(field: Field) {
         const key = field.key;
-        return <CommandField key={key} field={field} id={formId + '-' + key} value={values[key]} error={nativeErrors[key] || (fieldError?.key === key ? fieldError.message : undefined)} change={value => { clearIssue(key); setValues(current => ({ ...current, [key]: value })); }} choose={next => { clearIssue(key); setFile(next); }}/>;
+        return <CommandField key={key} field={field} id={formId + '-' + key} value={values[key]} error={nativeErrors[key] || (fieldError?.key === key ? fieldError.message : undefined)} change={value => { clearIssue(key); setValues(current => c.changeValues?.(current, key, value) ?? ({ ...current, [key]: value })); }} choose={next => { clearIssue(key); setFile(next); }}/>;
     }
     const audioSource = (field: Field) => c.upload && (field.kind === 'file' || field.key === 'audio_file_url');
     const sourceFields = fields.filter(audioSource);
-    return <GuardedDialog title={c.title} description={c.hint} onClose={onClose} dirty={!done && dirty} busy={busy || unknown} footer={unknown ? <Button disabled={busy} onClick={() => void submit(true)}>核实原操作</Button> : done ? <Button onClick={onClose}>完成</Button> : <Button disabled={busy || conflict || !!c.confirm && confirmation !== c.confirm} form={formId} type="submit">{busy ? '处理中…' : '确认提交'}</Button>}>
+    return <GuardedDialog wide={c.wide} themeClassName={c.themeClassName} title={c.title} description={c.hint} onClose={onClose} dirty={!done && dirty} busy={busy || unknown} footer={unknown ? <Button disabled={busy} onClick={() => void submit(true)}>核实原操作</Button> : done ? <Button onClick={onClose}>完成</Button> : <Button disabled={busy || conflict || !!c.confirm && confirmation !== c.confirm} form={formId} type="submit">{busy ? '处理中…' : '确认提交'}</Button>}>
     <form id={formId} ref={form} className="admin-form grid gap-4" onInvalid={e => {
             const control = e.target as CommandControl;
             const message = nativeError(control);
             setNativeErrors(current => ({ ...current, [control.name]: message }));
         }} onSubmit={e => { e.preventDefault(); void submit(); }}>
       <fieldset disabled={frozen} className="grid min-w-0 gap-4">
-        {fields.filter(field => !audioSource(field)).map(renderField)}
+        {(c.resolveFields?.(values) ?? fields).filter(field => !audioSource(field)).map(renderField)}
         {sourceFields.length > 0 && <fieldset className="admin-form grid min-w-0 gap-3 rounded-md border p-3">
           <legend className="px-1 text-sm font-medium">音频来源</legend>
           {sourceFields.length > 1 && <p className="text-sm text-muted-foreground">上传本地文件或填写公网地址，选择一种方式即可。</p>}

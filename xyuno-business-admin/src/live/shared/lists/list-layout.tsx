@@ -1,6 +1,4 @@
 import type { ReactNode } from "react";
-import { DeferredLoading } from "@xinyuzhou/admin-ui";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
 import search from "@/assets/icons/search.svg";
 import plus from "@/assets/icons/plus.svg";
@@ -22,23 +20,8 @@ export function ListFooter({ summary, children }: { summary?: ReactNode; childre
   </footer>;
 }
 
-export function ListEmpty({ title, description, action, icon }: {
-  title: string; description?: string; action?: ReactNode; icon?: ReactNode;
-}) {
-  return <div className="flex min-h-52 flex-col items-center justify-center px-3 py-9 text-center sm:min-h-[clamp(16rem,39vh,27rem)]">
-    {icon && <div className="mb-4 text-muted-foreground/65">{icon}</div>}
-    <h2 className="text-lg font-semibold">{title}</h2>
-    {description && <p className="mt-2 text-sm text-muted-foreground">{description}</p>}
-    {action && <div className="mt-5">{action}</div>}
-  </div>;
-}
-
-export function ListLoading() {
-  return <DeferredLoading><div role="status" aria-busy="true" className="space-y-3 p-3">
-    <span className="sr-only">加载中</span>
-    {Array.from({ length: 5 }, (_, index) => <Skeleton key={index} aria-hidden="true" className="h-9 bg-muted motion-reduce:animate-none" />)}
-  </div></DeferredLoading>;
-}
+export { ListState, ListReadState, ListLoading } from "./list-state";
+export { ListState as ListEmpty } from "./list-state";
 
 // The search button submits the enclosing filter form, as does Enter in the field.
 export function ListSearch({ value, onChange, placeholder }: {
