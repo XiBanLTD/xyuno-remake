@@ -10,6 +10,7 @@ import { dateRange } from "../analytics/statistics-summary";
 const fields = {
   request_id: "请求编号", user_name: "用户显示名", user_id: "用户 UID", tenant_id: "租户 ID", model: "公开模型",
   date_from: "开始日期", date_to: "结束日期", channel: "接入渠道", status: "结算状态",
+  pricing_ref: "价格引用", price_revision: "价格版本",
 } as const;
 
 type Query = Record<string, string>;

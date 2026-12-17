@@ -127,7 +127,7 @@ function UsageScope({ query, apply, actions }: {
   const [expanded, setExpanded] = useState(false);
   const active = [
     ["model", "模型"], ["channel", "渠道"], ["user_id", "用户"], ["tenant_id", "租户"],
-    ["request_id", "请求"], ["status", "结算状态"],
+    ["request_id", "请求"], ["status", "结算状态"], ["pricing_ref", "价格引用"], ["price_revision", "价格版本"],
   ].filter(([key]) => query[key]);
   return (
     <section className="min-w-0" aria-label="用量查询范围">

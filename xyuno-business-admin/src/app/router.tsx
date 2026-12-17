@@ -14,6 +14,7 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { Shell } from "./shell";
+import { supportModules } from "./support-access";
 import { ExchangeCodesPage } from "@/live/domains/exchange-codes/page";
 import { OperationsPage } from "@/live/shared/operations/page";
 import { TaxonomyPage } from "@/live/domains/content/taxonomy-page";
@@ -122,8 +123,7 @@ function SupportAccess({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const path = useRouterState({ select: state => state.location.pathname });
   const limited = profile.access === "review_tickets";
-  const riskReviewer = profile.role === "reviewer" && [profile.permissions,profile.capabilities].some(value => Array.isArray(value) && value.includes("product.security-risk.review"));
-  const allowed = ["/reviews", "/tickets", "/sign-out"].includes(path) || riskReviewer && ["/content-audits", "/user-safety"].includes(path);
+  const allowed = path === "/sign-out" || supportModules(profile).some(id => path === "/" + id);
   useEffect(() => {
     if (limited && !allowed) void navigate({ to: "/$module", params: { module: "tickets" }, search: {}, replace: true });
   }, [limited, allowed, navigate]);

@@ -181,7 +181,7 @@ export function ModelPricesPage({ onModelDetailChange, onGuardrailReturn, embedd
     ...(distribution ? [{ id: "distribution", header: "分发快照", cell: ({model}: {model: string}) => distribution.state === "unavailable" ? "状态不可用" : distributed.has(model) ? `已收录 · 模型 v${str(distributed.get(model)?.version)} · 快照序列 ${str(distribution.sequence)}` : distribution.state === "disabled" ? "未启用" : "未收录" }] : []),
     { id: "actions", fixed: true, header: "操作", cell: ({price, route, model}) => !price && !route ? <span className="text-muted-foreground">{data ? distributed.has(model) ? "待配置路由" : isHistoryOnly(model) ? "仅历史用量" : "状态待确认" : "售价不可用"}</span> :
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="outline" onClick={() => setEditor(priceForm(price ?? { model }, [modelOption(model)]))}>{price ? "编辑售价" : "设置售价"}</Button>
+        <Button size="sm" variant="outline" onClick={() => setEditor(priceForm(price ?? { model }, [modelOption(model)], str(distributed.get(model)?.pricing_ref)))}>{price ? "编辑售价" : "设置售价"}</Button>
         {route && (model === "qwen3.7-plus" ? <span className="text-muted-foreground">内置接入</span> : <ModelAccessLink model={model} />)}
       </div> },
   ];
@@ -260,8 +260,8 @@ export function ModelPricesPage({ onModelDetailChange, onGuardrailReturn, embedd
                 {check.price && (detailRoute || detailPrice) && <Button size="sm" variant="outline" className="justify-self-start"
                   disabled={checksPending}
                   onClick={() => {
-                    const spec = priceForm(detailPrice ?? { model: detailModel }, [modelOption(detailModel)]);
-                    setDetailModel(undefined);
+                    const spec = priceForm(detailPrice ?? { model: detailModel }, [modelOption(detailModel)], str(distributed.get(detailModel)?.pricing_ref));
+                    selectDetail(undefined);
                     setEditor(spec);
                   }}>设置售价</Button>}
               </div>

@@ -2,14 +2,19 @@ import { decimal, decimalUnits, str, type Row } from "../../infra/api";
 import { field, type FormSpec } from "../../shared/forms/model";
 
 export type PriceModelOption = { model: string; label: string; channel: string; channelLabel: string };
-export function priceForm(row: Row, routes: PriceModelOption[] = []): FormSpec {
+export function priceForm(row: Row, routes: PriceModelOption[] = [], distributedRef = ""): FormSpec {
+  // A managed release pins price:{model}:{revision}; saving bumps the revision and the pinned reference stops matching.
+  const managed = /^price:.+:[1-9]\d*$/.test(distributedRef);
   const model = str(row.model);
   const channel = model ? routes.find(route => route.model === model)?.channel || "unknown" : "";
   const channelLabels = new Map(routes.map(route => [route.channel, route.channelLabel]));
   if (model && !channelLabels.has(channel)) channelLabels.set(channel, "渠道未记录");
   return {
     title: row.revision ? "编辑客户售价" : "设置客户售价",
-    description: "新调用使用启用的售价，历史账单保留当时的价格。",
+    description: managed
+      ? `该模型已按 ${distributedRef} 分发。保存后售价版本将变为 price:${str(row.model)}:${Number(row.revision || 0) + 1}，已分发的引用失效，受管调用会被拒绝，直到服务管理端用新引用重新发布。历史账单保留当时的价格。`
+      : "新调用使用启用的售价，历史账单保留当时的价格。",
+    confirm: managed,
     method: "POST",
     path: "product/prices",
     statusPath: "product/prices",
