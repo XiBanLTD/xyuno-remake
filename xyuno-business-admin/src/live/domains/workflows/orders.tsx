@@ -218,7 +218,17 @@ function WorkOrderList({ query, patch, fixedSource, allowedSources }: { fixedSou
   if (source) params.set("source", source);
   if (queue) params.set("queue", queue);
   if (tenant) params.set("tenant_id", tenant);
-  const { page, error, refresh, loading } = useResource(orderPath + "?" + params);
+  const { page, error, refresh: refreshList, loading } = useResource(orderPath + "?" + params);
+  // Queue totals use the list's filters without queue or paging; unknown totals read as "—", never as zero.
+  const countParams = new URLSearchParams(params);
+  for (const key of ["cursor", "limit", "sort", "queue"]) countParams.delete(key);
+  const counts = useResource(getActiveTarget().version === "v1" ? orderPath + "/counts?" + countParams : "");
+  const queueCount = (key: string) => {
+    if (!counts.page || counts.error) return "—";
+    const value = object(counts.page.counts)[key || "all"];
+    return typeof value === "number" ? value.toLocaleString("zh-CN") : "—";
+  };
+  const refresh = () => { refreshList(); counts.refresh(); };
   const items = rows(page?.items);
   const v1 = getActiveTarget().version === "v1";
   const Filters = v1 ? FilterBar : "div";
@@ -304,7 +314,7 @@ function WorkOrderList({ query, patch, fixedSource, allowedSources }: { fixedSou
         <FilterFields pinnedCount={0} items={[
           { id: "queue", label: "队列", pinned: true, active: true, node: <FilterField label="队列">
           <SelectControl id={v1 ? queueControlId : undefined} className={selectClass + " text-foreground"} value={queue} onValueChange={e => patch({ queue: e || undefined, activity_date: ["handled", "reviewed"].includes(e) ? query.activity_date : undefined })}>
-            {Object.entries(queueNames).filter(([key]) => key !== "unassigned" || !!page?.can_manage).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
+            {Object.entries(queueNames).filter(([key]) => key !== "unassigned" || !!page?.can_manage).map(([value, label]) => <option value={value} key={value}>{v1 ? label + " · " + queueCount(value) : label}</option>)}
           </SelectControl>
         </FilterField> },
           ...(["handled", "reviewed"].includes(queue) ? [{ id: "activity_date", label: "操作日期", pinned: true, active: !!query.activity_date, node: <DatePicker label="操作日期（北京时间）" value={query.activity_date || ""} onChange={value => patch({ activity_date: value || undefined })} /> }] : []),

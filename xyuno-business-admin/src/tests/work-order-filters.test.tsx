@@ -34,7 +34,8 @@ const controls = () => [...host.querySelectorAll<HTMLSelectElement>('select')];
 const typeSelect = () => controls()[1];
 const sourceSelect = () => controls()[2];
 const values = (select: HTMLSelectElement) => [...select.options].map(option => option.value);
-const latest = () => new URL(requests.at(-1)!, 'http://localhost');
+// Queue counts load beside the list; filter assertions read the list request.
+const latest = () => new URL(requests.filter(url => !url.includes('/work-orders/counts')).at(-1)!, 'http://localhost');
 async function choose(select: HTMLSelectElement, value: string) {
   await chooseSelect(select.parentElement!.querySelector('[role="combobox"]')!, value);
 }
@@ -228,4 +229,27 @@ test('v1 clear preserves locked source and does not expose restricted tenant', a
   expect(latest().searchParams.get('domain')).toBe('review');
   expect(latest().searchParams.get('tenant_id')).toBe('private-tenant');
   expect(latest().searchParams.get('queue')).toBe('mine');
+});
+test('v1 队列显示与列表同一筛选的数量，读取失败显示占位而不是 0', async () => {
+  selectAdminTarget(adminTargets[1]);
+  let fail = false;
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    requests.push(url);
+    if (url.includes('/work-orders/counts')) return fail ? Response.json({ code: 'unavailable', message: '暂不可用' }, { status: 503 })
+      : Response.json({ counts: { all: 12, team: 7, available: 3, mine: 2, exception: 0, completed: 5, handled: 4, reviewed: 1, unassigned: 1 }, as_of: '2026-12-17T00:00:00Z' });
+    return Response.json({ items: [], can_manage: true });
+  }));
+  await act(async () => root.render(<WorkOrdersPage />));
+  const queueOptions = () => [...controls()[0].options].map(option => option.textContent);
+  expect(queueOptions()).toContain('我的待办 · 2');
+  expect(queueOptions()).toContain('全部工单 · 12');
+  expect(queueOptions()).toContain('执行异常 · 0');
+  await choose(typeSelect(), 'review');
+  const counted = new URL(requests.filter(url => url.includes('/work-orders/counts')).at(-1)!, 'http://localhost');
+  expect(counted.searchParams.get('domain')).toBe('review');
+  expect(counted.searchParams.has('queue')).toBe(false);
+  expect(counted.searchParams.has('cursor')).toBe(false);
+  fail = true;
+  await choose(sourceSelect(), 'generation');
+  expect(queueOptions()).toContain('我的待办 · —');
 });

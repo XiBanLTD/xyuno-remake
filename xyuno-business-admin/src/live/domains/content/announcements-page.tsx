@@ -53,6 +53,13 @@ export function AnnouncementsPage() {
   const reload = () => setRefresh(value => value + 1);
   const params = new URLSearchParams({ ...(query.tenant ? { tenant_id: query.tenant } : {}), q: query.q, status: query.status || "all", page: String(query.page), page_size: String(query.pageSize) });
   const { data, loading, error } = useListRead(token, "product/announcements?" + params, refresh, target.version === "v1");
+  // Status totals share the tenant and search of the list; an unknown total reads as "—".
+  const summaryParams = new URLSearchParams({ ...(query.tenant ? { tenant_id: query.tenant } : {}), q: query.q });
+  const summary = useListRead(token, "product/announcements/summary?" + summaryParams, refresh, target.version === "v1");
+  const statusCount = (key: string) => {
+    const value = summary.data && !summary.error ? object(summary.data.counts)[key || "all"] : undefined;
+    return typeof value === "number" ? value.toLocaleString("zh-CN") : "—";
+  };
   useEffect(() => {
     if (data && !loading && !rows(data.items).length && query.page > 1) {
       setQuery(previous => ({ ...previous, page: Math.max(1, Math.ceil(Number(data.total) / previous.pageSize)) }));
@@ -83,7 +90,7 @@ export function AnnouncementsPage() {
   return <>
     <ListPage label="公告管理"
       filters={<ListToolbar actions={<Button disabled={!allowed || loading || !!error} onClick={() => setAction({ kind: "create" })}>新建公告</Button>} embedded refresh={reload} loading={loading}>
-        <Choice inline label="状态" value={query.status} options={[["", "全部状态"], ...Object.entries(announcementStates)]} onChange={status => setQuery({ ...query, status, page: 1 })} />
+        <Choice inline label="状态" value={query.status} options={[["", "全部状态"], ...Object.entries(announcementStates)].map(([value, name]) => [value, name + " · " + statusCount(value)] as [string, string])} onChange={status => setQuery({ ...query, status, page: 1 })} />
         <form className="flex max-w-full flex-wrap items-center gap-2" role="search" onSubmit={event => { event.preventDefault(); setQuery({ ...query, q: search.trim(), tenant: tenantSearch.trim(), page: 1 }); }}>
           <Input aria-label="搜索公告" placeholder="搜索公告标题或正文" className="w-56 max-w-full" value={search} onChange={event => setSearch(event.target.value)} />
           {superadmin && <Input aria-label="筛选租户 ID" placeholder="全部租户（可填写 ID）" className="w-48" value={tenantSearch} onChange={event => setTenantSearch(event.target.value)} />}

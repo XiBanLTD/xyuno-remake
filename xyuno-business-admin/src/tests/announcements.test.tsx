@@ -137,11 +137,13 @@ test("announcement tables default to 10 rows and preserve page size selection", 
   const requests: URLSearchParams[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     const query = new URL(url, "http://localhost").searchParams;
+    if (url.includes("/announcements/summary")) return Response.json({ counts: { all: 45, draft: 3, published: 40, offline: 1, expired: 1 }, as_of: "2026-12-17T00:00:00Z" });
     requests.push(query);
     return Response.json({ items: [item], total: 45, page: Number(query.get("page")), page_size: Number(query.get("page_size")), can_write: true });
   }));
   await render();
   expect(requests.at(-1)?.get("page_size")).toBe("10");
+  expect(host.querySelector('[aria-label="状态"]')?.textContent).toContain("全部状态 · 45");
   const pagination = host.querySelector('[aria-label="分页"]')!;
   await act(async () => [...pagination.querySelectorAll("button")].find(button => button.textContent === "下一页")!.click());
   expect(requests.at(-1)?.get("page")).toBe("2");
