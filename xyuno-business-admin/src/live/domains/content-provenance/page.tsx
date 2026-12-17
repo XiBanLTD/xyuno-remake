@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { defaultTablePageSize, DataTable, DeferredLoading, FilterField, ListPage, SelectControl, useNumberedPaging, type DataColumn } from '@xinyuzhou/admin-ui';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { DateRangePicker } from '@xinyuzhou/admin-ui/date-picker';
 import { GuardedDialog } from '@/components/shared/dialog';
 import { useTableColumns } from '@/lib/table-columns';
 import { useAdmin } from '../../auth/session';
@@ -90,8 +91,7 @@ function Records({demo}:{demo:boolean}) {
     <FilterField label="输入摘要"><Input value={draft.input_summary} maxLength={160} placeholder="输入摘要包含" onChange={e=>setDraft({...draft,input_summary:e.target.value})}/></FilterField>
     <FilterField label="用户ID"><Input value={draft.user_query} maxLength={320} placeholder="手机号 / 邮箱 / 用户ID / 昵称" onChange={e=>setDraft({...draft,user_query:e.target.value})}/></FilterField>
     <FilterField label="备案状态"><SelectControl value={draft.filing_status} onValueChange={filing_status=>setDraft({...draft,filing_status})} title="按当前租户与模型的备案配置筛选。"><option value="">全部</option>{Object.entries(filingStatusNames).map(([key,label])=><option key={key} value={key}>{label}</option>)}</SelectControl></FilterField>
-    <FilterField label="记录时间（起）"><Input type="date" value={draft.start_date} max={draft.end_date||undefined} onChange={e=>setDraft({...draft,start_date:e.target.value})} title="文本为留存生成或原任务创建时间；图片为素材更新时间。"/></FilterField>
-    <FilterField label="记录时间（止）"><Input type="date" value={draft.end_date} min={draft.start_date||undefined} onChange={e=>setDraft({...draft,end_date:e.target.value})}/></FilterField>
+    <span title="文本为留存生成或原任务创建时间；图片为素材更新时间。"><DateRangePicker label="记录时间" fromLabel="记录时间（起）" toLabel="记录时间（止）" value={{from:draft.start_date,to:draft.end_date}} onChange={next=>setDraft({...draft,start_date:next.from,end_date:next.to})}/></span>
     <Button type="submit" size="sm">查询</Button><Button type="button" size="sm" variant="outline" onClick={()=>{setDraft({...emptyFilters});setFilters({...emptyFilters});paging.goToPage(1);}}>重置</Button>
     </ListToolbar></form>} pagination={(!read.error||!!read.data)&&<ListPagination page={paging.page} pageSize={paging.pageSize} total={total} hasPrevious={paging.hasPrevious} hasNext={total!==undefined&&paging.page*paging.pageSize<total} loading={read.loading} onPageChange={paging.goToPage} onPageSizeChange={paging.setPageSize} onPrevious={paging.previous} onNext={paging.next}/> }>
     <RequestNotification title={read.data?'台账刷新失败':'台账加载失败'} message={read.error} retained={!!read.data} onRetry={read.refresh}/>

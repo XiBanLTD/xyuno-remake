@@ -7,7 +7,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { RequestNotification } from "../../shared/lists/request-notification";
 import { useTableColumns } from "@/lib/table-columns";
 import { Checkbox } from '@/components/ui/checkbox'
-import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
+import { DateRangePicker } from "@xinyuzhou/admin-ui/date-picker";
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { TableText } from "@/components/ui/table";
 import { ProviderIcon, FilterField, DataTable, ListPage, type DataColumn } from "@xinyuzhou/admin-ui";
@@ -97,8 +97,8 @@ function FilterForm({
       {field("model", "公开模型", "模型 ID")}
       {field("user_id", "用户 UID")}
       {field("tenant_id", "租户", "租户 ID")}
-      <DatePicker label="开始日期" value={draft.date_from} max={draft.date_to} onChange={v => change("date_from", v)} />
-      <DatePicker label="结束日期" value={draft.date_to} min={draft.date_from} onChange={v => change("date_to", v)} />
+      <DateRangePicker label="用量日期（北京时间）" value={{ from: draft.date_from, to: draft.date_to }}
+        onChange={range => setDraft(old => ({ ...old, date_from: range.from, date_to: range.to }))} />
       {field("request_id", "请求编号", "完整请求编号")}
       <div className="flex items-center gap-2">
         <Button size="sm">查询</Button>

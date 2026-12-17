@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { presetRange } from '@xinyuzhou/admin-ui/date-picker';
 import {act,StrictMode} from 'react';
 import {toast, type Action} from 'sonner';
 import {createRoot,type Root} from 'react-dom/client';
@@ -382,10 +383,11 @@ test('筛选与对应列同名，组合提交到服务端并重置分页与全�
  expect(latest().get('page')).toBe('2');
  await fill('内容ID',' content-one ');await fill('ProduceID','aigc-one');await fill('内容名称','真实名称');await fill('任务ID','job-one');await fill('输入摘要','实际输入');await fill('用户ID','user-one');
  await select('内容类型','text');await select('附件ID','unlinked');await select('备案状态','not_recorded');
- await fill('记录时间（起）','2026-12-01');await fill('记录时间（止）','2026-12-03');
+ const preset=host.querySelector<HTMLSelectElement>('select[aria-label="记录时间快捷范围"]')!;await act(async()=>{preset.value='last7';preset.dispatchEvent(new Event('change',{bubbles:true}));});
+ const week=presetRange('last7');
  await act(async()=>click('查询'));
  const query=latest();expect(query.get('page')).toBe('1');
- expect(Object.fromEntries(query)).toMatchObject({content_id:'content-one',produce_id:'aigc-one',content_name:'真实名称',task_id:'job-one',input_summary:'实际输入',user_query:'user-one',content_type:'text',attachment_status:'unlinked',filing_status:'not_recorded',start_date:'2026-12-01',end_date:'2026-12-03'});
+ expect(Object.fromEntries(query)).toMatchObject({content_id:'content-one',produce_id:'aigc-one',content_name:'真实名称',task_id:'job-one',input_summary:'实际输入',user_query:'user-one',content_type:'text',attachment_status:'unlinked',filing_status:'not_recorded',start_date:week.from,end_date:week.to});
  await act(async()=>click('重置'));
  expect(latest().get('page')).toBe('1');for(const [key,v] of latest())if(!['page','page_size'].includes(key))expect(v).toBe('');
  for(const input of host.querySelectorAll('input:not([type=hidden])'))if(input.closest('form'))expect((input as HTMLInputElement).value).toBe('');

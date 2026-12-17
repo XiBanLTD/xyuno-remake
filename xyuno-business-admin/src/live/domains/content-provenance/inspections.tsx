@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { defaultTablePageSize, DataTable, DeferredLoading, FilterField, ListPage, SelectControl, useNumberedPaging, type DataColumn } from '@xinyuzhou/admin-ui';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { DateRangePicker } from '@xinyuzhou/admin-ui/date-picker';
 import { Badge } from '@/components/ui/badge';
 import { GuardedDialog } from '@/components/shared/dialog';
 import { useTableColumns } from '@/lib/table-columns';
@@ -153,8 +154,7 @@ function VerificationHistory({ demo, version, lookup, onStart }: { demo: boolean
     <ListPage label="核验记录" filters={<form onSubmit={event => { event.preventDefault(); setFilters({ ...draft }); }}><ListToolbar embedded refresh={read.refresh} loading={read.loading} actions={<Button type="button" onClick={onStart}>发起文件核验</Button>}>
       <FilterField label="搜索"><Input aria-label="文件名、核验编号或请求编号" placeholder="文件名、编号或摘要" value={draft.q} onChange={event => setDraft({ ...draft, q: event.target.value })}/></FilterField>
       <FilterField label="结论"><SelectControl value={draft.status} onValueChange={status => setDraft({ ...draft, status })}><option value="">全部</option>{Object.entries(statusNames).map(([code, label]) => <option key={code} value={code}>{label}</option>)}</SelectControl></FilterField>
-      <FilterField label="开始日期"><Input type="date" max={draft.end_date || undefined} value={draft.start_date} onChange={event => setDraft({ ...draft, start_date: event.target.value })}/></FilterField>
-      <FilterField label="结束日期"><Input type="date" min={draft.start_date || undefined} value={draft.end_date} onChange={event => setDraft({ ...draft, end_date: event.target.value })}/></FilterField>
+      <DateRangePicker label="核验日期" value={{ from: draft.start_date, to: draft.end_date }} onChange={next => setDraft({ ...draft, start_date: next.from, end_date: next.to })}/>
       <Button type="submit" size="sm">查询记录</Button><Button type="button" variant="outline" size="sm" onClick={() => { setDraft(initialFilters); setFilters(initialFilters); }}>重置</Button>
     </ListToolbar></form>} pagination={(!read.error||!!read.data)&&<ListPagination page={paging.page} pageSize={paging.pageSize} total={total} hasPrevious={paging.hasPrevious} hasNext={total !== undefined && paging.page * paging.pageSize < total} loading={read.loading} onPageChange={paging.goToPage} onPageSizeChange={paging.setPageSize} onPrevious={paging.previous} onNext={paging.next}/> }>
       <RequestNotification title={read.data ? '核验记录刷新失败' : '核验记录加载失败'} message={read.error} retained={!!read.data} onRetry={read.refresh}/>

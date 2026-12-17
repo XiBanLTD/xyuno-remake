@@ -8,8 +8,8 @@ import { ListReadState, ListState } from "../../shared/lists/list-layout";
 import { type TableSort } from "@xinyuzhou/admin-ui";
 import { useReportSort, sortReport } from "../../shared/lists/report-sort";
 import { defaultTablePageSize, FilterField } from "@xinyuzhou/admin-ui";
-import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { DateRangePicker } from "@xinyuzhou/admin-ui/date-picker";
+import { useEffect, useRef, useState } from "react";
 import { WorksCharts } from "./works-charts";
 import { useOverviewComparison } from "./overview-comparison";
 import { Button } from "@/components/ui/button";
@@ -52,16 +52,6 @@ function customDay(value?: string) {
   return Number.isFinite(+instant) ? shanghaiDay.format(instant) : "";
 }
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(to + "T00:00:00Z") - Date.parse(from + "T00:00:00Z")) / 86400000);
-function shiftDay(day: string, days: number) {
-  return new Date(Date.parse(day + "T00:00:00Z") + days * 86400000).toISOString().slice(0, 10);
-}
-/** The other end bounds each picker so the span never exceeds the limit; no date after today. */
-function customLimits(field: string, from: string, to: string) {
-  const today = shanghaiDay.format(new Date());
-  if (field === "from") return { max: to || today, ...(to ? { min: shiftDay(to, 1 - MAX_CUSTOM_DAYS) } : {}) };
-  const latest = from ? shiftDay(from, MAX_CUSTOM_DAYS - 1) : today;
-  return { max: latest < today ? latest : today, ...(from ? { min: from } : {}) };
-}
 export function Analytics() {
   const { token, profile, target } = useAdmin();
   const [query, patchQuery] = useQuery();
@@ -309,13 +299,11 @@ export function Analytics() {
                   options={k === "kind" ? kindOptions : moderationOptions}
                   onChange={value => setDraft({ ...draft, [k]: value })}
                 />
-              ) : k === "from" || k === "to" ? (
-                <Fragment key={k}>
-                  <DatePicker label={k === "from" ? "开始日期" : "结束日期"} value={customDay(v)}
-                    {...customLimits(k, customDay(draft.from), customDay(draft.to))}
-                    onChange={value => setDraft({ ...draft, [k]: value })} />
-                  {k === "to" && <p className="self-center text-xs text-muted-foreground">按北京时间自然日统计，含结束日，最多 {MAX_CUSTOM_DAYS} 天。</p>}
-                </Fragment>
+              ) : k === "to" ? null : k === "from" ? (
+                <DateRangePicker key={k} label="自定义时间范围" value={{ from: customDay(draft.from), to: customDay(draft.to) }}
+                  max={shanghaiDay.format(new Date())} maxDays={MAX_CUSTOM_DAYS} presets={["yesterday", "thisMonth", "lastMonth"]}
+                  note={`按北京时间自然日统计，含结束日，最多 ${MAX_CUSTOM_DAYS} 天。`}
+                  onChange={next => setDraft({ ...draft, from: next.from, to: next.to })} />
               ) : (
                 <FilterField key={k} label={{ tenant_id: "租户", tag: "标签", author: "作者 / 账号 ID", push_q: "搜索作品" }[k]!}>
                   <Input

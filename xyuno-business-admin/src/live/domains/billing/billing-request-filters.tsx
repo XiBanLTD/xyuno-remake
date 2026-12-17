@@ -1,11 +1,10 @@
 import { getActiveTarget } from "../../infra/target";
-import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
+import { DateRangePicker } from "@xinyuzhou/admin-ui/date-picker";
 import { useState } from "react";
 import { FilterField } from "@xinyuzhou/admin-ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { channels, states } from "./billing-display";
-import { dateRange } from "../analytics/statistics-summary";
 
 const fields = {
   request_id: "请求编号", user_name: "用户显示名", user_id: "用户 UID", tenant_id: "租户 ID", model: "公开模型",
@@ -53,19 +52,9 @@ export function BillingRequestFilters({ query, apply }: { query: Query; apply: A
     <div id="billing-request-conditions" hidden={!expanded} className="mt-2 border-t pt-2">
       <div className="flex flex-wrap items-center gap-2">
         {field("user_name")}{v1 && <>{field("user_id")}{field("tenant_id")}</>}{field("model")}
-        <div role="group" aria-label="请求日期（北京时间）" className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
-          <DatePicker label={fields.date_from} value={value("date_from")} max={value("date_to")} onChange={v => change("date_from", v)} />
-          <DatePicker label={fields.date_to} value={value("date_to")} min={value("date_from")} onChange={v => change("date_to", v)} />
-          <span className="text-xs text-muted-foreground">北京时间</span>
-          <div className="flex max-w-full flex-wrap gap-1">
-            {[1, 7, 30].map(days => {
-              const range = dateRange(days);
-              return <Button key={days} type="button" size="sm" variant="outline"
-                aria-pressed={value("date_from") === range.date_from && value("date_to") === range.date_to}
-                onClick={() => setChanges(old => ({ ...old, ...range }))}>{days === 1 ? "今天" : "近 " + days + " 天"}</Button>;
-            })}
-          </div>
-        </div>
+        <DateRangePicker label="请求日期（北京时间）" fromLabel={fields.date_from} toLabel={fields.date_to} note="北京时间"
+          value={{ from: value("date_from"), to: value("date_to") }}
+          onChange={range => setChanges(old => ({ ...old, date_from: range.from, date_to: range.to }))} />
       </div>
     </div>
     {active.length > 0 && <ul aria-label="已应用的筛选" className="mt-2 flex flex-wrap gap-1.5">

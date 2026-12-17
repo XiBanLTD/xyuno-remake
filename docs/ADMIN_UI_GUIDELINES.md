@@ -45,6 +45,7 @@
 | 普通文本复制 | `packages/admin-ui/src/copyable-text.tsx`，由本端提供按钮及反馈 | 可复制字段范围，不接管 SK 等秘密生命周期 |
 | 表格与列设置 | 共享 `DataTable`、`useTableColumns`、`useColumnWidths`；本端 table 再导出层 | 业务列、单元格内容、稳定行标识、排序与数据来源 |
 | 筛选 | 共享 `FilterField`、`Select`／`SelectControl` | 查询条件、选项含义、提交查询的时机 |
+| 日期范围 | 共享 `@xinyuzhou/admin-ui/date-picker` 的 `DateRangePicker`，预设按北京时间自然日（今天、昨天、近 7 天、近 30 天、本月、上月），可传 `max`、`maxDays`、`presets` | 只报告起止草稿值；何时查询、跨度上限与默认范围由页面按接口契约决定，不再成对手写两个 `DatePicker` 或原生 `type="date"` |
 | 上传 | 共享 `FileInput` | 文件约束、上传过程、结果和失败反馈；不直接露出浏览器原生英文文件控件 |
 | 勾选 | 共享 `Checkbox`；本端再导出层 | 选择范围、批量操作权限和跨页语义 |
 | 分页 | 共享 `ListPagination`、`PagePicker`、`useNumberedPaging` 或本端既有分页封装 | 接口的页码／游标契约与有效页回退，不凭组件外观改变分页方式 |

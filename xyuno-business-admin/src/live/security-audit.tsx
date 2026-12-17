@@ -13,7 +13,7 @@ import { SecurityAuditLocalHealth } from "./security-audit-local-health";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { defaultTablePageSize, DeferredLoading, FilterField, ListPanel, SelectControl, DataTable, type DataColumn } from "@xinyuzhou/admin-ui";
-import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
+import { DateRangePicker } from "@xinyuzhou/admin-ui/date-picker";
 import { Badge } from "@/components/shared/ui";
 import { Badge as AuditBadge } from "@/components/ui/badge";
 import { GuardedDialog } from "@/components/shared/dialog";
@@ -164,8 +164,8 @@ function LinkedAuditDashboard() {
     return <>
     <ListToolbar embedded refresh={() => { summary.refresh(); read.refresh(); setMetricsRefresh(value => value + 1); }} loading={summary.loading || read.loading}>
       <AuditPeriodControl value={period} change={value => change({audit_period: value, start_date: value === "custom" ? start : undefined, end_date: value === "custom" ? end : undefined })}/>
-      {period === "custom" && <><DatePicker required label="开始日期" value={start} max={end} min={shiftDay(end, -89)} onChange={value => change({ start_date: value, end_date: end })}/>
-      <DatePicker required label="结束日期" value={end} min={start} max={shiftDay(start, 89) < today ? shiftDay(start, 89) : today} onChange={value => change({ start_date: start, end_date: value })}/></>}
+      {period === "custom" && <DateRangePicker required label="检测日期（北京时间）" value={{ from: start, to: end }} max={today} maxDays={90}
+        presets={["yesterday", "thisMonth", "lastMonth"]} onChange={next => change({ start_date: next.from, end_date: next.to })}/>}
       <FilterField label="检测来源"><SelectControl aria-label="检测来源" value={source} onValueChange={selectSource}><option value="all">全部来源</option><option value="realtime">实时检测</option><option value="cloud">历史检测</option><option value="card">作品</option></SelectControl></FilterField>
 
     </ListToolbar>
@@ -211,7 +211,7 @@ function LegacyAuditDashboardPage() {
   const setScenario = (value: AuditScenario) => { updateScenario(value); patchQuery({ scenario: value }); };
   const read = useAuditRead("/dashboard?dimension=" + encodeURIComponent(dimension) + "&scenario=" + encodeURIComponent(scenario) + "&start_date=" + range.start + "&end_date=" + range.end);
   return <>
-    <ListToolbar embedded refresh={read.refresh} loading={read.loading}><DatePicker required label="开始日期" value={range.start} min={shiftDay(range.end, -89)} max={range.end} onChange={start => { setRange({ ...range, start }); patchQuery({ start_date: start, end_date: range.end }); }} /><span className="text-muted-foreground" aria-hidden="true">—</span><DatePicker required label="结束日期" value={range.end} min={range.start} max={shiftDay(range.start, 89) < today ? shiftDay(range.start, 89) : today} onChange={end => { setRange({ ...range, end }); patchQuery({ start_date: range.start, end_date: end }); }} /><AuditScopeInfo label="日期范围说明"><p>按北京时间自然日统计，包含开始和结束日期，最多查询 90 天。</p></AuditScopeInfo></ListToolbar>
+    <ListToolbar embedded refresh={read.refresh} loading={read.loading}><DateRangePicker required label="统计日期（北京时间）" value={{ from: range.start, to: range.end }} max={today} maxDays={90} onChange={next => { setRange({ start: next.from, end: next.to }); patchQuery({ start_date: next.from, end_date: next.to }); }} /><AuditScopeInfo label="日期范围说明"><p>按北京时间自然日统计，包含开始和结束日期，最多查询 90 天。</p></AuditScopeInfo></ListToolbar>
     <ReadState read={read} /><AuditOverview data={read.data} dimension={dimension} onDimensionChange={setDimension} scenario={scenario} onScenarioChange={setScenario} loading={read.loading} />
   </>;
 }

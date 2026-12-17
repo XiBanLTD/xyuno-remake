@@ -2,7 +2,7 @@ import { accountReturnFilters } from "../accounts/account-return";
 import { RequestNotification } from "@/live/shared/lists/request-notification";
 import { useTableColumns } from "@/lib/table-columns";
 import { SelectControl } from '@xinyuzhou/admin-ui'
-import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
+import { DateRangePicker } from "@xinyuzhou/admin-ui/date-picker";
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { TableText } from "@/components/ui/table";
 import { ListPagination, useUrlListPaging } from "../../shared/lists/list-pagination";
@@ -73,8 +73,8 @@ function Filters({query, onApply, views, refreshControl}: {
     {open && <form className="mt-2 flex min-w-0 flex-wrap items-center gap-2 border-t pt-2"
       onSubmit={e => {e.preventDefault(); submit();}}>
       {field("tenant_id","所属租户")}
-      <DatePicker required label="开始日期" value={draft.date_from} max={draft.date_to} onChange={v => change("date_from", v)} />
-      <DatePicker required label="结束日期" value={draft.date_to} min={draft.date_from} onChange={v => change("date_to", v)} />
+      <DateRangePicker required label="统计日期（北京时间）" value={{ from: draft.date_from, to: draft.date_to }}
+        onChange={range => setDraft(prev => ({ ...prev, date_from: range.from, date_to: range.to }))} />
       {field("model","公开模型")}
       <FilterField label="接入渠道">
         <SelectControl className={selectClass} value={draft.channel} onValueChange={e => change("channel", e)}>
@@ -182,8 +182,8 @@ export function AccountStatistics({row}: {row: Row}) {
   const window = object(data?.window);
   return <Tabs value={tab} onValueChange={setTab}>
     <form aria-label="账号用量筛选" className="flex flex-wrap items-end gap-2" onSubmit={event=>{event.preventDefault();update({date_from:draft.date_from,date_to:draft.date_to,model:draft.model || undefined});}}>
-      <DatePicker required label="开始日期" value={draft.date_from} max={draft.date_to} onChange={value=>setDraft(previous=>({...previous,date_from:value}))} />
-      <DatePicker required label="结束日期" value={draft.date_to} min={draft.date_from} onChange={value=>setDraft(previous=>({...previous,date_to:value}))} />
+      <DateRangePicker required label="统计日期（北京时间）" value={{ from: draft.date_from, to: draft.date_to }}
+        onChange={range => setDraft(previous => ({ ...previous, date_from: range.from, date_to: range.to }))} />
       <FilterField label="公开模型"><Input placeholder="全部" value={draft.model} onChange={event=>setDraft(previous=>({...previous,model:event.target.value}))} /></FilterField>
       <Button size="sm">查询</Button>
     </form>

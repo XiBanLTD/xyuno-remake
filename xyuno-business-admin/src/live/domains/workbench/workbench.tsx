@@ -6,7 +6,7 @@ import { SectionCard } from "../../shared/section-card";
 import { DashboardTrend } from "../analytics/dashboard-trend";
 import { MetricCard } from "../../shared/metrics/metric-card";
 
-import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
+import { DateRangePicker } from "@xinyuzhou/admin-ui/date-picker";
 import { metricDescriptions } from "../../shared/metrics/metric-descriptions";
 import { addDays, isDay, resolveRange, shanghaiToday } from "../workload/model";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
@@ -44,12 +44,8 @@ function MyTrend({ snapshot }: { snapshot: Row[] }) {
   const items = range ? rows(ranged.page?.trend) : snapshot;
   return <ChartPanel title="我的工单趋势" actions={
       <div className="flex flex-wrap items-center gap-2">
-        {preset === "custom" && <>
-          <DatePicker required label="开始日期" value={custom.from} max={custom.to}
-            min={addDays(custom.to, -30)} onChange={from => patch({ wb_from: from, wb_to: custom.to })} />
-          <DatePicker required label="结束日期" value={custom.to} min={custom.from}
-            max={addDays(custom.from, 30) < yesterday ? addDays(custom.from, 30) : yesterday} onChange={to => patch({ wb_from: custom.from, wb_to: to })} />
-        </>}
+        {preset === "custom" && <DateRangePicker required label="趋势日期（北京时间）" value={custom} max={yesterday} maxDays={31}
+          presets={["yesterday", "lastMonth"]} onChange={next => patch({ wb_from: next.from, wb_to: next.to })} />}
         <div className="board-periods" role="group" aria-label="时间范围">
           {trendPresets.map(([value, label]) => <button key={value} type="button" aria-pressed={preset === value}
             onClick={() => patch({ wb_trend: value })}>{label}</button>)}
