@@ -1281,9 +1281,14 @@ test('product resources: scoped social, immutable reviews, durable cursors and a
   await t.test(
     'operator billing queries reuse the real ledger and cannot escape tenant scope',
     async () => {
+      const model = 'billing-ledger-fixture';
+      const price = await admin(superadmin, '/prices', 'POST', {
+        model, mode:'per_success', enabled:true, unit_price:100, max_charge:100, revision:0,
+      });
+      assert.equal(price.revision,1);
       await db.query(
-        `SELECT ${billingSchema}.reserve($1,$2,$3,'fixture','product-test-model',12)`,
-        [alice.tenant_id, alice.upstream_user_id, 'usage-fixture-a'],
+        `SELECT ${billingSchema}.reserve($1,$2,$3,'fixture',$4,12)`,
+        [alice.tenant_id, alice.upstream_user_id, 'usage-fixture-a',model],
       );
       await db.query(`SELECT ${billingSchema}.finish($1,$2,$3,'success',20)`, [
         alice.tenant_id,
