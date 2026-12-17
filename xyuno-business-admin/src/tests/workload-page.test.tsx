@@ -91,6 +91,24 @@ test("metric switch, sorting, search and opening a person write to the URL", asy
   await click(host.querySelector('button[aria-label="下一周期"]')!);
   expect(state.patch).toHaveBeenLastCalledWith({ from: "2026-11-22", to: "2026-11-24", record: undefined });
 });
+test("compact help opens on focus or click and closes with Escape or outside interaction", async () => {
+  await render();
+  expect(host.textContent).not.toContain("日界线为北京时间");
+  expect(host.textContent).not.toContain("按天移动日期范围");
+  const team = host.querySelector<HTMLButtonElement>('[aria-label="团队合计的指标说明"]')!;
+  await act(async () => team.focus());
+  expect(document.querySelector('[role="tooltip"]')?.textContent).toContain("最多显示 12 人");
+  await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+  expect(team.getAttribute("aria-expanded")).toBe("false");
+  const help = host.querySelector<HTMLButtonElement>('[aria-label="工作量操作与统计的指标说明"]')!;
+  // A click without mouse hover also exposes the explanation on touch screens.
+  await act(async () => help.click());
+  expect(document.querySelector('[role="tooltip"]')?.textContent).toContain("日界线为北京时间");
+  await settle();
+  await act(async () => document.body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true })));
+  expect(help.getAttribute("aria-expanded")).toBe("false");
+  expect(state.patch).not.toHaveBeenCalled();
+});
 test("person drawer loads detail with the same range and links held and recent orders", async () => {
   state.query = { from: days[0], to: days[2], record: "a" };
   await render();

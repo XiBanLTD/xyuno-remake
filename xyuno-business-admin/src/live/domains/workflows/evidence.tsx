@@ -1,4 +1,7 @@
+import { getActiveTarget } from "../../infra/target";
+import { ReportTarget } from "./report-target";
 import { credits } from "../billing/billing-display";
+import { audioIds, reviewAudioAsset } from "./review-audio";
 import { useState } from "react";
 import { WorkPreview } from "../content/preview";
 import { DataView } from "../../shared/data-view";
@@ -21,6 +24,25 @@ function imageIds(images: Value | undefined): string[] {
 function Gallery({ ids, assets }: { ids: string[]; assets: Row }) {
   return <div className="flex flex-wrap items-start gap-2">
     {ids.map((id, i) => <Material key={i + ":" + id + ":" + str(object(assets[id]).url)} id={id} asset={object(assets[id])} />)}
+  </div>;
+}
+
+function ReviewAudio({ label, asset }: { label: string; asset: ReturnType<typeof reviewAudioAsset> }) {
+  const [status, setStatus] = useState<"expired" | "failed">();
+  if (!asset || status || asset.expires <= Date.now()) {
+    const message = !asset ? "音频暂不可用" : status === "failed" ? "音频加载失败，请重新打开工单" : "音频链接已过期，请重新打开工单";
+    return <p className="text-sm text-muted-foreground" role="status">{label} · {message}</p>;
+  }
+  return <div className="grid gap-1">
+    <p className="text-sm font-medium">{label}</p>
+    <audio className="max-w-full" aria-label={label} tabIndex={0} controls preload="none" src={asset.url}
+      onError={() => setStatus(asset.expires <= Date.now() ? "expired" : "failed")}
+      onPlay={event => {
+        if (asset.expires <= Date.now()) {
+          event.currentTarget.pause();
+          setStatus("expired");
+        }
+      }} />
   </div>;
 }
 
@@ -50,11 +72,16 @@ export function Evidence({ order }: { order: Row }) {
     {(["input", "generated"] as const).map(type => {
       const text = str(evidence[type + "_text"]);
       const ids = imageIds(evidence[type + "_images"]);
+      const audio = type === "generated" ? audioIds(evidence.generated_audio) : [];
       return <section key={type} className="grid min-w-0 gap-3 rounded-lg border p-4">
         <h2 className="font-semibold">{type === "input" ? "用户输入" : "生成结果"}</h2>
         {text.trim() && <p className="max-h-56 overflow-y-auto whitespace-pre-wrap break-words text-sm">{text}</p>}
         {ids.length > 0 && <Gallery ids={ids} assets={assets} />}
-        {!text.trim() && ids.length === 0 && <p className="text-sm text-muted-foreground">
+        {audio.map((id, index) => {
+          const asset = reviewAudioAsset(assets, id);
+          return <ReviewAudio key={JSON.stringify([id, asset?.url, asset?.expires])} label={"生成音频 " + (index + 1)} asset={asset} />;
+        })}
+        {!text.trim() && ids.length === 0 && audio.length === 0 && <p className="text-sm text-muted-foreground">
           {type === "input" ? "本轮未提供用户输入。" : "本轮未提供可发放的生成结果。"}
         </p>}
       </section>;
@@ -72,6 +99,7 @@ export function Evidence({ order }: { order: Row }) {
     <dl className="grid gap-2 text-sm"><dt className="text-muted-foreground">申请账号</dt><dd>{str(order.account_id)}</dd>
       <dt className="text-muted-foreground">申请说明</dt><dd className="whitespace-pre-wrap break-words">{str(evidence.statement) || "未提供"}</dd>
     </dl></section>;
+  if (order.domain === "report" && getActiveTarget().version === "v1") return <ReportTarget key={str(order.id) + ":" + str(order.revision)} order={order} />;
   if (order.domain === "report") return <section className="rounded-lg border p-4">
     <h2 className="mb-3 font-semibold">举报证据</h2>
     <dl className="grid gap-2 text-sm"><dt className="text-muted-foreground">举报原因</dt><dd className="whitespace-pre-wrap break-words">{str(evidence.reason) || "未提供"}</dd>

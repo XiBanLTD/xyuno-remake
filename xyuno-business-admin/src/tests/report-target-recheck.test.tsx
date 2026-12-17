@@ -1,0 +1,46 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, expect, it, vi } from "vitest";
+const { read, refresh } = vi.hoisted(() => ({ read: vi.fn(), refresh: vi.fn() }));
+vi.mock("../live/infra/resource", () => ({ useResourceRead: read }));
+vi.mock("@tanstack/react-router", () => ({ Link: ({children}: {children: React.ReactNode}) => <a>{children}</a> }));
+import { ReportTarget } from "../live/domains/workflows/report-target";
+import type { Row } from "../live/infra/api";
+Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
+afterEach(() => { vi.useRealTimers(); vi.clearAllMocks(); });
+it("相反读回只延迟核对一次，随后保留真实正常状态，卸载取消核对", async () => {
+  vi.useFakeTimers();
+  const data: Row = {id:"author",tenant_id:"t",product_status:"active",sync_state:"synced",synced_at:"2026-12-01T02:00:00Z"};
+  read.mockImplementation(() => ({data,refresh}));
+  const order: Row = {id:"o",revision:2,tenant_id:"t",state:"completed",conclusion:"upheld",history:[{event:"completed",at:"2026-12-01T01:00:00Z"}],evidence:{target_account_id:"author"},result:{action_results:[{action:"suspend",status:"applied",target_id:"author"}]}};
+  const host = document.createElement("div"); const root = createRoot(host);
+  await act(async () => root.render(<ReportTarget order={order}/>));
+  expect(host.textContent).toContain("正在重新核对");
+  await act(async () => vi.advanceTimersByTime(4000));
+  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(host.textContent).toContain("当前正常，与历史停用回执不同");
+  await act(async () => vi.advanceTimersByTime(10000));
+  expect(refresh).toHaveBeenCalledTimes(1);
+  data.synced_at = "2026-12-01T00:00:00Z";
+  await act(async () => root.render(<ReportTarget order={order}/>));
+  expect(host.textContent).toContain("账号状态待同步");
+  expect(host.textContent).not.toContain("已同步");
+  expect(host.textContent).not.toContain("当前正常");
+  await act(async () => root.render(<ReportTarget key="next" order={{...order,id:"next"}}/>));
+  await act(async () => root.unmount());
+  await act(async () => vi.advanceTimersByTime(4000));
+  expect(refresh).toHaveBeenCalledTimes(1);
+});
+it("错对象不触发核对，长证据保留，下架状态不误作撤回", async () => {
+  vi.useFakeTimers();
+  read.mockImplementation((path:string) => ({refresh,data:path.includes("publications") ? {id:"p",account_id:"author",status:"withdrawn",moderation_status:"taken_down"} : {id:"other",tenant_id:"t",product_status:"active"}}));
+  const host = document.createElement("div");const root = createRoot(host);
+  const text = "完整举报证据".repeat(200);
+  await act(async () => root.render(<ReportTarget order={{id:"o",tenant_id:"t",created_at:"2026-12-01T01:00:00Z",state:"completed",conclusion:"upheld",evidence:{target_type:"publication",target_id:"p",target_account_id:"author",target_evidence:{text}},result:{action_results:[{action:"suspend",status:"applied",target_id:"author"}]}}}/>));
+  expect(host.textContent).toContain(text);expect(host.textContent).toContain("已下架");
+  expect(host.textContent).not.toContain("已撤回");expect(host.textContent).not.toContain("T01:00");
+  expect(host.textContent).toContain("归属不一致");
+  await act(async () => vi.advanceTimersByTime(1000));expect(refresh).not.toHaveBeenCalled();
+  await act(async () => root.unmount());
+});

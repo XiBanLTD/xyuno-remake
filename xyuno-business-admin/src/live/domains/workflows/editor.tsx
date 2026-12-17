@@ -2,6 +2,7 @@ import { SelectControl } from '@xinyuzhou/admin-ui'
 import { Checkbox } from '@/components/ui/checkbox'
 import { ListPagination, useListPaging } from "../../shared/lists/list-pagination";
 import { useState } from "react";
+import { toast } from "sonner";
 import { WorkflowDialog } from "./dialog";
 import { Badge } from "@/components/shared/ui";
 import { Button } from "@/components/ui/button";
@@ -125,7 +126,10 @@ export function WorkflowPage({ initialDomain = "", initialSource = "", creditTen
   const preferredSource = allowedSources?.length === 1 ? allowedSources[0]
     : scopeKind === "source" && Object.hasOwn(sourceNames, selected) && (!allowedSources || allowedSources.includes(selected))
       ? selected : allowedSources?.[0] || "";
-  const saved = () => { setChange(undefined); setEditing(undefined); refresh(); };
+  const saved = () => {
+    toast.success(change ? change.operation === "publish" ? "流程版本已发布" : "流程已停用" : "流程草稿已保存");
+    setChange(undefined); setEditing(undefined); refresh();
+  };
   return <><ListPage
     pagination={page && <ListPagination page={paging.page} lastVisitedPage={paging.lastVisitedPage} onPageChange={paging.goToPage} pageSize={paging.pageSize} onPageSizeChange={paging.setPageSize}
         hasPrevious={paging.hasPrevious} onPrevious={paging.previous}

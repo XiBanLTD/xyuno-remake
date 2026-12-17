@@ -1,5 +1,9 @@
+import { accountReturnSearch } from "../accounts/account-return";
+import { UserReference } from "../accounts/user-reference";
+import { ReportDecisionSummary } from "./report-order-summary";
+import { AppliedFilters, type AppliedFilterItem } from "../../shared/lists/applied-filters";
 import { getActiveTarget } from "../../infra/target";
-import { workflowStatusTone } from './status-tone';
+import { WorkOrderSourceBadge, WorkOrderProgressBadge, WorkOrderConclusionBadge } from "./badges";
 import { useTableColumns } from "@/lib/table-columns";
 import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
 import { SelectControl } from '@xinyuzhou/admin-ui'
@@ -8,15 +12,18 @@ import { useAdmin } from "../../auth/session";
 import { adminRequest } from "../../infra/api";
 import { TableText } from "@/components/ui/table";
 import { ListPagination, useListPaging } from "../../shared/lists/list-pagination";
-import { useState } from "react";
+import { useId, useState, type ReactNode } from "react";
+import { DetailFields, DetailField } from "../../shared/detail-fields";
 import { Link } from "@tanstack/react-router";
-import { Badge } from "@/components/shared/ui";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { toast } from "sonner";
 import { object, rows, str, type Row } from "../../infra/api";
 import { DataView } from "../../shared/data-view";
 import { FilterField, DataTable, ListPage, type DataColumn, type TableSort } from "@xinyuzhou/admin-ui";
-import { ListEmpty, ListPageHeader } from "../../shared/lists/list-layout";
-import { ListToolbar } from "../../shared/lists/list-toolbar";
+import { ListState, ListReadState, ListPageHeader } from "../../shared/lists/list-layout";
+import { FilterBar } from "../../shared/lists/filter-bar";
+import { filterFields, ListToolbar } from "../../shared/lists/list-toolbar";
 import { OrderChecklist, orderChecks, useCheckConfirmation } from "./checklist";
 import { Evidence } from "./evidence";
 import { useQuery } from "../../infra/query";
@@ -31,8 +38,17 @@ function titleFor(order: Row) {
 const historyTitles: Record<string, string> = { received: "接收案卷", created: "创建工单", assigned: "分配审核人员", claim: "领取工单", assign: "转派工单", decide: "提交审核决定", transferred: "转派工单",
   check: "确认检查项", check_issue: "发现检查项问题", check_resolved: "重新核对通过", decided: "提交审核决定", executing: "开始执行", completed: "执行完成", unknown: "结果待核实", failed: "执行失败", superseded: "本轮失效", configured: "绑定流程版本" };
 
+
+function LegacyOrderFields({ children }: { children: ReactNode; className?: string }) {
+  return <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 text-sm [&_dt]:text-muted-foreground [&_dd]:break-all">{children}</dl>;
+}
+function LegacyOrderField({ label, children }: { label: ReactNode; children: ReactNode }) {
+  return <><dt>{label}</dt><dd>{children}</dd></>;
+}
+
 function OrderDetail({ id, close, changed, selectNext, scope }: { id: string; close: () => void; changed: () => void; selectNext: (id: string) => void; scope: URLSearchParams }) {
-  const { token } = useAdmin();
+  const { token, profile } = useAdmin();
+  const [returnQuery] = useQuery();
   const [finding, setFinding] = useState(false);
   const [nextNotice, setNextNotice] = useState("");
   async function findNext() {
@@ -51,54 +67,76 @@ function OrderDetail({ id, close, changed, selectNext, scope }: { id: string; cl
   const [operation, setOperation] = useState<Operation>();
   const checkCommand = useCheckConfirmation(replace, str(order?.source));
   if (!order) return <><Button variant="outline" className="self-start" onClick={close}>返回工单列表</Button><ReadFeedback error={error} refresh={refresh} /></>;
+  const v1 = getActiveTarget().version === "v1";
+  const report = v1 && order.domain === "report";
+  const Fields = v1 ? DetailFields : LegacyOrderFields;
+  const Field = v1 ? DetailField : LegacyOrderField;
+  const detailDate = (value: unknown) => v1 && value && Number.isNaN(new Date(str(value)).getTime()) ? "-" : date(value);
   const config = object(order.config), state = str(order.state), actor = str(order.actor_id), assignee = str(order.assignee);
   const own = !!actor && assignee === actor, reviewers = strings(config.reviewers);
   const readOnly = state === "completed" || state === "superseded";
   const checks = orderChecks(order), hasIssues = checks.some(check => check.issue);
   const needsChecks = checks.some(check => check.required && !check.issue && !check.confirmation);
   const earlyConclusion = order.domain === "report" ? "dismissed" : "rejected";
-  const saved = () => { setOperation(undefined); refresh(); changed(); };
-  return <section aria-label="工单详情" className="grid min-w-0 gap-4 [&_header_p]:break-all"><ListPageHeader title={titleFor(order)} description={(sourceNames[str(order.source)] || "工单") + " · " + id}
-    actions={<>{state === "completed" && <Button disabled={finding} onClick={findNext}>下一条我的待办</Button>}<Button variant="outline" onClick={close}>返回工单列表</Button><Button variant="outline" disabled={loading || checkCommand.busy} onClick={refresh}>刷新详情</Button></>} />
+  const saved = () => {
+    if (operation) toast.success({ claim: "已领取工单", decide: "审核决定已提交", assign: "工单已转派", reconcile: "已更新执行结果" }[operation]);
+    setOperation(undefined); refresh(); changed();
+  };
+  const orderInfo = (          <details open={!report && readOnly || undefined} className={report ? "border-t px-1 py-3 text-sm" : "mt-4 border-t pt-3"}><summary className="cursor-pointer text-sm font-medium">工单信息</summary>
+          <Fields className="mt-3">
+            {report && <Field label="工单编号">{id}</Field>}
+            <Field label="流程">{str(config.name) || "等待匹配"}{Number(order.version) > 0 && " · 流程版本 " + str(order.version)}</Field>
+            <Field label="来源"><WorkOrderSourceBadge value={str(order.source)} /></Field>
+            <Field label="当前审核人">{assignee || "未分配"}</Field>
+            <Field label="租户">{str(order.tenant_id)}</Field>
+            <Field label={order.source === "credit_grant" ? "目标账号" : order.domain === "report" ? "举报人" : "提交用户"}>{v1 ? <UserReference id={str(order.account_id)} tenantId={str(order.tenant_id)} canOpen={profile.access !== "review_tickets"} empty="-" /> : str(order.account_id)}</Field>
+            <Field label="业务对象">{str(order.case_id)}</Field>
+            <Field label="提交轮次">{str(order.attempt_id)}</Field>
+            <Field label="提交时间">{detailDate(order.created_at)}</Field>
+            <Field label="通过时间">{order.approved_at ? detailDate(order.approved_at) : "-"}</Field>
+            <Field label="审核结论"><WorkOrderConclusionBadge value={str(order.conclusion)} /></Field>
+            {order.reason && <Field label="审核原因">{str(order.reason)}</Field>}
+            {order.action && <Field label="执行动作">{actionNames[str(order.action)] || str(order.action)}</Field>}
+          </Fields>
+          </details>);
+  const AuditSection = report ? "details" : "section";
+  const AuditHeading = report ? "summary" : "h3";
+  return <section aria-label="工单详情" className={"grid min-w-0 gap-4 [&_header_p]:break-all" + (v1 ? " [&_header]:min-w-0 [&_header_h1]:[overflow-wrap:anywhere] [&_header_h2]:[overflow-wrap:anywhere]" : "")}><ListPageHeader title={titleFor(order)} description={report ? undefined : (sourceNames[str(order.source)] || "工单") + " · " + id}
+    actions={<>{returnQuery.return_account_id && returnQuery.return_account_tenant && <Button variant="outline" asChild><Link to="/$module" params={{module:"accounts"}} search={accountReturnSearch(returnQuery)}>返回用户档案</Link></Button>}{state === "completed" && <Button disabled={finding} onClick={findNext}>下一条我的待办</Button>}<Button variant="outline" onClick={close}>返回工单列表</Button><Button variant="outline" disabled={loading || checkCommand.busy} onClick={refresh}>刷新详情</Button></>} />
     {error && <ReadFeedback error={error} refresh={refresh} />}
     {nextNotice && <p role="status" className="text-sm">{nextNotice}</p>}
-    <section className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,0.58fr)]">
-      <div className="min-w-0"><Evidence order={order} /></div>
-      <div className="grid min-w-0 content-start gap-4">
+    <section className={report ? "grid min-w-0 gap-4" : "grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,0.58fr)]"}>
+      <div className="grid min-w-0 content-start gap-4"><Evidence order={order} /></div>
+      <div className={report ? "grid min-w-0 content-start gap-0 [&>section]:mb-4" : "grid min-w-0 content-start gap-4"}>
         <OrderChecklist order={order} command={checkCommand} canConfirm={own && !readOnly} />
-        <section className="rounded-lg border p-4"><div className="flex items-center justify-between"><h2 className="font-semibold">工单处理</h2><Badge tone={workflowStatusTone(state)}>{stateNames[state] || state}</Badge></div>
+        <section className="rounded-lg border p-4"><div className="flex items-center justify-between"><h2 className="font-semibold">工单处理</h2><WorkOrderProgressBadge value={state} /></div>
+          {report && <ReportDecisionSummary order={order} />}
           {state === "unconfigured" && <p className="mt-3 text-sm">此工单尚未匹配已发布流程。{!!order.can_manage && <Link to="/$module" params={{ module: "workflows" }} search={{domain:str(order.domain),source:str(order.source),...(order.tenant_id ? {tenant_id:str(order.tenant_id)} : {})}} className="ml-1 text-primary underline">前往流程配置</Link>}</p>}
           {state === "insufficient" && <p className="mt-3 text-sm">材料不足，暂不能提交审核。</p>}
           {state === "unknown" && <p role="status" className="mt-3 text-sm">审核决定已保存，动作结果待核实。</p>}
-          {!readOnly && <div className="mt-4 flex flex-wrap gap-2">
-            {reviewers.includes(actor) && <Button disabled={state !== "available" || checkCommand.locked} onClick={() => setOperation("claim")}>领取工单</Button>}
+          {!readOnly && <div className={report ? "mt-4 flex flex-wrap gap-2 [&_button:disabled]:order-last" : "mt-4 flex flex-wrap gap-2"}>
+            {reviewers.includes(actor) && <Button variant={report && state !== "available" ? "outline" : "default"} disabled={state !== "available" || checkCommand.locked} onClick={() => setOperation("claim")}>领取工单</Button>}
             {own && <Button disabled={state !== "assigned" || checkCommand.locked} onClick={() => setOperation("decide")}>审核处理</Button>}
             {!!order.can_manage && <Button variant="outline" disabled={!["available", "assigned"].includes(state) || checkCommand.locked} onClick={() => setOperation("assign")}>转派工单</Button>}
-            {(own || !!order.can_manage) && <Button disabled={!["unknown", "failed", "executing"].includes(state) || checkCommand.locked} onClick={() => setOperation("reconcile")}>核实执行结果</Button>}
+            {(own || !!order.can_manage) && <Button variant={report && !["unknown", "failed", "executing"].includes(state) ? "outline" : "default"} disabled={!["unknown", "failed", "executing"].includes(state) || checkCommand.locked} onClick={() => setOperation("reconcile")}>核实执行结果</Button>}
           </div>}
-          <details open={readOnly || undefined} className="mt-4 border-t pt-3"><summary className="cursor-pointer text-sm font-medium">工单信息</summary>
-          <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 text-sm [&_dt]:text-muted-foreground [&_dd]:break-all">
-            <dt>流程</dt><dd>{str(config.name) || "等待匹配"}{Number(order.version) > 0 && " · 流程版本 " + str(order.version)}</dd>
-            <dt>当前审核人</dt><dd>{assignee || "未分配"}</dd><dt>租户</dt><dd>{str(order.tenant_id)}</dd><dt>{order.source === "credit_grant" ? "目标账号" : "提交用户"}</dt><dd>{str(order.account_id)}</dd>
-            <dt>业务对象</dt><dd>{str(order.case_id)}</dd><dt>提交轮次</dt><dd>{str(order.attempt_id)}</dd><dt>提交时间</dt><dd>{date(order.created_at)}</dd>
-            <dt>通过时间</dt><dd>{order.approved_at ? date(order.approved_at) : "-"}</dd>
-            <dt>审核结论</dt><dd>{conclusionNames[str(order.conclusion)] || "未决定"}</dd>
-            {order.reason && <><dt>审核原因</dt><dd>{str(order.reason)}</dd></>}
-            {order.action && <><dt>执行动作</dt><dd>{actionNames[str(order.action)] || str(order.action)}</dd></>}
-          </dl>
-          </details>
+
+          {!report && orderInfo}
         </section>
+        {report && order.error != null && <div role="alert" className="rounded-lg border border-destructive p-3"><DataView data={order.error} /></div>}
+        {report && orderInfo}
+        {v1 && order.source === "credit_grant" && order.account_id && profile.access !== "review_tickets" && <Link className="text-sm text-primary underline" to="/$module" params={{module:"billing"}} search={{view:"wallet",account_id:str(order.account_id),tenant_id:str(order.tenant_id),ledger_entry_id:state === "completed" && order.conclusion === "approved" ? str(object(order.result).entry_id) : undefined,work_order_id:id}}>{state === "completed" && order.conclusion === "approved" && object(order.result).entry_id ? "查看目标钱包与对应流水" : "查看目标钱包"}</Link>}
         {order.source === "credit_grant" && state === "completed" && order.conclusion === "rejected" && <p className="rounded-lg border p-4 text-sm">申请已驳回，本次未入账。</p>}
-        {(order.result != null || !!order.error) && <section className="rounded-lg border p-4"><h3 className="mb-2 font-semibold">执行回执</h3>
-          {order.error != null && <DataView data={order.error} />}{order.result != null && (order.source === "credit_grant" && state === "completed" ? (
-            object(order.result).entry_id ? <p className="break-words text-sm">已到账 {credits(object(order.result).amount_microcredits)} 积分 · 流水编号 {str(object(order.result).entry_id)} · 入账后余额 {credits(object(object(order.result).wallet).balance)} 积分</p> :
-            <DataView data={order.result} />) : <DataView data={order.result} />)}</section>}
-        <section className="rounded-lg border p-4"><h3 className="mb-3 font-semibold">操作时间线</h3>
-          <ol className="grid gap-3">{rows(order.history).map((entry, i) => <li key={i} className="border-s-2 ps-3 text-sm">
-            <strong>{historyTitles[str(entry.event)] || stateNames[str(entry.event)] || str(entry.event)}</strong> <time className="text-xs text-muted-foreground">{date(entry.at)}</time>
+        {(order.result != null || !!order.error) && <AuditSection className={report ? "border-t px-1 py-3 text-sm" : "rounded-lg border p-4"}><AuditHeading className={report ? "cursor-pointer text-sm font-medium" : "mb-2 font-semibold"}>执行回执</AuditHeading>
+          {!report && order.error != null && <DataView data={order.error} />}{order.result != null && (order.source === "credit_grant" && state === "completed" ? (
+            object(order.result).entry_id && (!v1 || order.conclusion === "approved" && object(order.result).amount_microcredits != null && object(object(order.result).wallet).balance != null) ? <p className="break-words text-sm">{v1 ? "执行回执（待钱包流水核验）：" : "已到账"} {credits(object(order.result).amount_microcredits)} 积分 · 流水编号 {str(object(order.result).entry_id)} · 入账后余额 {credits(object(object(order.result).wallet).balance)} 积分</p> :
+            <DataView data={order.result} />) : <DataView data={order.result} />)}</AuditSection>}
+        <AuditSection className={report ? "border-t px-1 py-3 text-sm" : "rounded-lg border p-4"}><AuditHeading className={report ? "cursor-pointer text-sm font-medium" : "mb-3 font-semibold"}>操作时间线</AuditHeading>
+          <ol className={"grid gap-3" + (v1 ? " min-w-0 [&_li]:min-w-0 [&_li]:[overflow-wrap:anywhere] [&_li_p]:whitespace-pre-wrap" : "")}>{rows(order.history).map((entry, i) => <li key={i} className="border-s-2 ps-3 text-sm">
+            <strong>{historyTitles[str(entry.event)] || stateNames[str(entry.event)] || str(entry.event)}</strong> <time className={"text-xs text-muted-foreground" + (v1 ? " block" : "")}>{v1 ? detailDate(entry.at) : date(entry.at)}</time>
             {entry.title && <div>{str(entry.title)}</div>}{entry.actor && <div>操作人 {str(entry.actor)}</div>}{entry.assignee && <div>{entry.strategy === "round_robin" ? "系统轮流分配给 " : "审核人 "}{str(entry.assignee)}</div>}
-            {(entry.reason || entry.message) && <p>{str(entry.reason || entry.message)}</p>}</li>)}</ol>
-          {!rows(order.history).length && <p className="text-sm text-muted-foreground">暂无操作记录。</p>}</section>
+            {v1 ? <>{entry.reason && <p><span className="text-muted-foreground">理由：</span>{str(entry.reason)}</p>}{entry.message && <p><span className="text-muted-foreground">说明：</span>{str(entry.message)}</p>}</> : (entry.reason || entry.message) && <p>{str(entry.reason || entry.message)}</p>}</li>)}</ol>
+          {!rows(order.history).length && <p className="text-sm text-muted-foreground">暂无操作记录。</p>}</AuditSection>
       </div></section>
     {operation && <OrderAction order={order} operation={operation} initialConclusion={operation === "decide" && (needsChecks || hasIssues) ? earlyConclusion : ""} close={() => setOperation(undefined)} saved={saved} />}</section>;
 }
@@ -109,6 +147,7 @@ export function WorkOrdersPage({ fixedSource = "", allowedSources }: { fixedSour
 }
 function WorkOrderList({ query, patch, fixedSource, allowedSources }: { fixedSource: string; allowedSources?: string[]; query: Record<string, string>; patch: (next: Record<string, string | undefined>) => void }) {
   const { profile } = useAdmin();
+  const queueControlId = useId();
   const restricted = profile.access === "review_tickets";
   const domain = query.domain || "", source = query.source || "", queue = query.queue || "", selected = query.record || "";
   const tenant = query.tenant_id || "";
@@ -128,14 +167,43 @@ function WorkOrderList({ query, patch, fixedSource, allowedSources }: { fixedSou
   if (tenant) params.set("tenant_id", tenant);
   const { page, error, refresh, loading } = useResource(orderPath + "?" + params);
   const items = rows(page?.items);
+  const v1 = getActiveTarget().version === "v1";
+  const Filters = v1 ? FilterBar : "div";
+  const appliedItems: AppliedFilterItem[] = [];
+  const clearPatch: Record<string, undefined> = {};
+  const removeFilter = (next: Record<string, string | undefined>) => patch({ ...next, record: undefined });
+  const filterLabel = (names: Record<string, string>, value: string) => Object.prototype.hasOwnProperty.call(names, value) ? names[value] : value;
+  const addApplied = (item: AppliedFilterItem, keys = [item.key]) => {
+    appliedItems.push(item);
+    for (const key of keys) clearPatch[key] = undefined;
+  };
+  if (v1) {
+    for (const [key, label, names] of [["states", "进度", stateNames], ["conclusions", "结论", { undecided: "未决定", ...conclusionNames }]] as const) {
+      for (const value of [...new Set((params.get(key) || "").split(",").filter(Boolean))]) {
+        addApplied({ key: key + ":" + value, label, value: filterLabel(names, value),
+          onRemove: () => removeFilter({ [key]: query[key].split(",").filter(item => item !== value).join(",") || undefined }) }, [key]);
+      }
+    }
+    if (!fixedSource) {
+      if (domain) addApplied({ key: "domain", label: "类型", value: filterLabel(domainNames, domain), onRemove: () => removeFilter({ domain: undefined, source: undefined }) }, ["domain", "source"]);
+      if (source) addApplied({ key: "source", label: "来源", value: filterLabel(sourceNames, source), onRemove: () => removeFilter({ source: undefined }) });
+    }
+    if (params.has("activity_date")) addApplied({ key: "activity_date", label: "操作日期（北京时间）", value: params.get("activity_date")!, onRemove: () => removeFilter({ activity_date: undefined }) });
+    if (tenant && page?.actor_tenant_id === null) addApplied({ key: "tenant_id", label: "租户", value: tenant, onRemove: () => removeFilter({ tenant_id: undefined }) });
+  }
+  const filtered = v1 && (appliedItems.length > 0 || !!tenant);
+  const clearApplied = () => removeFilter(clearPatch);
   const columns: DataColumn<Row>[] = [
     { id: "order", header: "工单", cell: row =>
-      <button onClick={() => patch({ record: str(row.id) })} className="text-start font-medium text-primary underline-offset-4 hover:underline">
-        <TableText interactive>{titleFor(row)}
-        <span className="text-xs font-normal text-muted-foreground"> · {sourceNames[str(row.source)]} · #{str(row.id)}</span></TableText>
+      <button onClick={() => patch({ record: str(row.id) })} className="block w-full min-w-0 max-w-48 text-start font-medium text-primary underline-offset-4 hover:underline sm:max-w-80">
+        <TableText interactive className="block max-w-full">{titleFor(row)}</TableText>
+        <span className="mt-1 flex min-w-0 items-center gap-1.5 text-xs font-normal text-muted-foreground">
+          <span className="shrink-0"><WorkOrderSourceBadge value={str(row.source)} /></span>
+          <span className="min-w-0 truncate" title={str(row.id)}>#{str(row.id)}</span>
+        </span>
       </button> },
-    { id: "state", filter: facet("states",stateNames), header: "进度", cell: row => <Badge tone={workflowStatusTone(str(row.state))}>{stateNames[str(row.state)] || str(row.state)}</Badge> },
-    { id: "conclusion", filter: facet("conclusions",{undecided:"未决定", ...conclusionNames}), header: "结论", cell: row => <Badge tone={workflowStatusTone(str(row.conclusion))}>{conclusionNames[str(row.conclusion)] || "未决定"}</Badge> },
+    { id: "state", filter: facet("states",stateNames), header: "进度", cell: row => <WorkOrderProgressBadge value={str(row.state)} /> },
+    { id: "conclusion", filter: facet("conclusions",{undecided:"未决定", ...conclusionNames}), header: "结论", cell: row => <WorkOrderConclusionBadge value={str(row.conclusion)} /> },
     { id: "assignee", header: "租户 / 审核人", cell: row => <TableText>
       {str(row.tenant_id)}<span className="text-xs text-muted-foreground"> · {str(row.assignee) || "未分配"}</span>
     </TableText> },
@@ -149,16 +217,18 @@ function WorkOrderList({ query, patch, fixedSource, allowedSources }: { fixedSou
         hasPrevious={paging.hasPrevious} onPrevious={paging.previous}
         hasNext={!!page.next_cursor} onNext={() => paging.next(str(page.next_cursor))}
         count={items.length} total={typeof page.total === "number" ? page.total : undefined} />}
-    filters={<ListToolbar actions={!restricted && <Button variant="outline" asChild><Link to="/$module" params={{ module: "workflows" }} search={{ domain: domain || undefined, source: source || undefined, tenant_id: tenant || undefined }}>查看流程配置</Link></Button>} embedded refresh={refresh} loading={loading}>
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        {page?.actor_tenant_id === null && <FilterField label="租户"><input aria-label="租户 ID" placeholder="全部租户" value={tenant} onChange={e=>patch({tenant_id:e.target.value || undefined})}/></FilterField>}
+    filters={<ListToolbar actions={!restricted && <Button variant="outline" asChild><Link to="/$module" params={{ module: "workflows" }} search={{ domain: domain || undefined, source: source || undefined, tenant_id: tenant || undefined }}>查看流程配置</Link></Button>} embedded refresh={refresh} loading={loading}
+      below={getActiveTarget().version === "v1" && ["handled", "reviewed"].includes(queue) && <p className="mt-2 text-sm text-muted-foreground">按本人{query.activity_date ? "在所选北京时间日期内" : ""}的{queue === "reviewed" ? "审核" : "处理"}操作筛选，同一工单只计一次，与工单提交时间无关。</p>}>
+      <Filters className={filterFields}>
+        {page?.actor_tenant_id === null && <FilterField label="租户"><Input key={tenant} aria-label="租户 ID" placeholder="全部租户，回车查询" defaultValue={tenant} className="h-8 w-40"
+          onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); patch({tenant_id:e.currentTarget.value.trim() || undefined, record: undefined}); } }}
+          onBlur={e => { const next = e.currentTarget.value.trim(); if (next !== tenant) patch({tenant_id:next || undefined, record: undefined}); }}/></FilterField>}
         <FilterField label="队列">
-          <SelectControl className={selectClass + " text-foreground"} value={queue} onValueChange={e => patch({ queue: e || undefined, activity_date: ["handled", "reviewed"].includes(e) ? query.activity_date : undefined })}>
+          <SelectControl id={v1 ? queueControlId : undefined} className={selectClass + " text-foreground"} value={queue} onValueChange={e => patch({ queue: e || undefined, activity_date: ["handled", "reviewed"].includes(e) ? query.activity_date : undefined })}>
             {Object.entries(queueNames).filter(([key]) => key !== "unassigned" || !!page?.can_manage).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
           </SelectControl>
         </FilterField>
-        {["handled", "reviewed"].includes(queue) && <FilterField label="操作日期（北京时间）"><DatePicker label="操作日期（北京时间）" value={query.activity_date || ""} onChange={value => patch({ activity_date: value || undefined })} /></FilterField>}
-        {getActiveTarget().version === "v1" && ["handled", "reviewed"].includes(queue) && <p className="basis-full text-sm text-muted-foreground">按本人{query.activity_date ? "在所选北京时间日期内" : ""}的{queue === "reviewed" ? "审核" : "处理"}操作筛选，同一工单只计一次，与工单提交时间无关。</p>}
+        {["handled", "reviewed"].includes(queue) && <DatePicker label="操作日期（北京时间）" value={query.activity_date || ""} onChange={value => patch({ activity_date: value || undefined })} />}
         <FilterField label="类型">
           <SelectControl className={selectClass + " text-foreground"} value={domain} disabled={!!fixedSource} onValueChange={e => patch({ domain: e || undefined, source: undefined })}>
             <option value="">全部类型</option>{Object.entries(domainNames).filter(([key]) => (!fixedSource || sourceMatchesDomain(fixedSource, key)) && (!allowedSources || allowedSources.some(source => sourceMatchesDomain(source, key)))).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
@@ -169,11 +239,13 @@ function WorkOrderList({ query, patch, fixedSource, allowedSources }: { fixedSou
             <option value="">全部来源</option>{Object.entries(sourceNames).filter(([key]) => ((!fixedSource || key === fixedSource) && (!allowedSources || allowedSources.includes(key))) && sourceMatchesDomain(key, domain)).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
           </SelectControl>
         </FilterField>
-      </div>
+      </Filters>
     </ListToolbar>}>
+    {v1 && <AppliedFilters items={appliedItems} onClear={clearApplied} focusOnEmpty={() => document.getElementById(queueControlId)?.focus()} />}
     {fixedSource && <p role="note" className="rounded-md border bg-muted/30 p-3 text-sm">旧环境{fixedSource === "report" ? "举报" : fixedSource === "publication" ? "作品投稿" : "创作者申请"}自动进入审核工单；审核决定在旧环境执行，结果待核实时请沿原工单核实。</p>}
-    {page && error && <ReadFeedback error={error} refresh={refresh} />}
-    {!page ? <ReadFeedback error={error} refresh={refresh} /> :
-      <DataTable columnEditor={prefs.editor} sorting={{value:sort,onChange}} className="min-w-[48rem]" rows={items} empty={<ListEmpty title="当前队列没有工单" />} columns={prefs.visibleColumns} sizing={prefs.sizing} rowOffset={(paging.page - 1) * paging.pageSize} rowKey={row => str(row.id)} />}
+    {v1 ? <ListReadState loading={loading} error={error} retained={!!page} retry={refresh} label="工单" /> :
+      (!page || error) && <ReadFeedback error={error} refresh={refresh} />}
+    {page &&
+      <DataTable columnEditor={prefs.editor} sorting={{value:sort,onChange}} className="min-w-[48rem]" rows={items} empty={<ListState title={filtered ? "没有符合条件的工单" : "当前队列没有工单"} description={filtered ? "请调整筛选条件后重试。" : undefined} />} columns={prefs.visibleColumns} sizing={prefs.sizing} rowOffset={(paging.page - 1) * paging.pageSize} rowKey={row => str(row.id)} />}
   </ListPage>;
 }

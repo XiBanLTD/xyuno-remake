@@ -61,3 +61,21 @@ test("工作台操作队列的日期传给服务端，筛选呈现实际口径",
     expect(host.querySelector('[aria-label="操作日期（北京时间）：2026-11-19"]')).not.toBeNull();
   }
 });
+
+test.each([
+  ['assigned', 'undecided', null],
+  ['completed', 'rejected', null],
+  ['completed', 'approved', 'invalid-time'],
+])('v1 工单 %s/%s 缺失或无效通过时间不借用其他时间', async (status, conclusion, approved_at) => {
+  state.query = { record: `detail-${conclusion}` };
+  const reason = '第一行审核原因\n' + '长理由与对象'.repeat(80);
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ ...order, id: state.query.record, state: status, conclusion, approved_at, reason, case_id: 'long-id'.repeat(80), completed_at: approvedAt, updated_at: approvedAt })));
+  await act(async () => root.render(<WorkOrdersPage />));
+  const field = [...host.querySelectorAll('dt')].find(node => node.textContent === '通过时间');
+  expect(field?.nextElementSibling?.textContent).toBe('-');
+  expect(host.textContent).not.toContain('Invalid Date');
+  const reasonField = [...host.querySelectorAll('dt')].find(node => node.textContent === '审核原因');
+  expect(reasonField?.nextElementSibling?.textContent).toBe(reason);
+  expect(host.textContent).toContain('作品发布审核');
+  expect(host.querySelector('details summary')?.textContent).toBe('工单信息');
+});

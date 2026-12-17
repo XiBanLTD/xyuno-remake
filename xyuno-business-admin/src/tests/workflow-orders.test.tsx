@@ -82,6 +82,46 @@ test("generation input can be reviewed without output, but cannot be approved fo
   await choose("rejected"); expect(button("提交审核决定").disabled).toBe(true);
   await edit(document.querySelector("textarea")!, "材料不符合"); expect(button("提交审核决定").disabled).toBe(false);
 });
+test("generation audio uses signed detail assets, is keyboard focusable and can be approved", async () => {
+  const expiry = Math.floor(Date.now() / 1000) + 60;
+  const order: Row = { ...report, source: "generation", domain: "review", config: {actions: ["release"]},
+    evidence: {generated_audio: ["recording"]},
+    review_assets: {recording: {id: "recording", mime: "audio/wav", url: "https://assets.invalid/review.wav", expires_at: expiry}} };
+  await act(async () => root.render(<Evidence order={order} />));
+  const player = host.querySelector<HTMLAudioElement>("audio")!;
+  expect(player.getAttribute("aria-label")).toBe("生成音频 1");
+  expect(player.controls).toBe(true);
+  expect(player.preload).toBe("none");
+  expect(player.src).toBe("https://assets.invalid/review.wav");
+  player.focus();
+  expect(document.activeElement).toBe(player);
+  await act(async () => player.dispatchEvent(new Event("error")));
+  expect(host.textContent).toContain("音频加载失败");
+  expect(host.querySelector("audio")).toBeNull();
+  await act(async () => root.render(<OrderAction order={order} operation="decide" close={vi.fn()} saved={vi.fn()} />));
+  expect(document.querySelector<HTMLOptionElement>('option[value="approved"]')?.disabled).toBe(false);
+  await choose("approved");
+  expect(button("提交审核决定").disabled).toBe(false);
+});
+
+test("generated audio cannot be approved when signed evidence is missing or expired", async () => {
+  const order: Row = { ...report, source: "generation", domain: "review", config: {actions: ["release"]},
+    evidence: {generated_audio: ["missing", "expired"]},
+    review_assets: {
+      expired: {id: "expired", mime: "audio/wav", url: "https://assets.invalid/expired.wav", expires_at: 1},
+      unrelated: {id: "unrelated", mime: "audio/wav", url: "https://assets.invalid/unrelated.wav", expires_at: 4000000000},
+    },
+  };
+  await act(async () => root.render(<><Evidence order={order} /><OrderAction order={order} operation="decide" close={vi.fn()} saved={vi.fn()} /></>));
+  expect(host.querySelector("audio")).toBeNull();
+  expect(host.textContent).toContain("生成音频 1 · 音频暂不可用");
+  expect(host.textContent).toContain("生成音频 2 · 音频链接已过期");
+  expect(document.querySelector<HTMLOptionElement>('option[value="approved"]')?.disabled).toBe(true);
+  await choose("rejected");
+  await edit(document.querySelector("textarea")!, "无法核对生成音频");
+  expect(button("提交审核决定").disabled).toBe(false);
+});
+
 test("editor guards actual draft changes, keeps inputs when continuing and reopens at the saved baseline", async () => {
   const flow = { id:"f", tenant_id:"t", source:"report",revision:1,version:0,draft:{name:"举报流程",reviewers:["a"],actions:["hide"],reasons:[]} };
   vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json(url.startsWith("/api/admin-users") ? {items:[]} : {items:[flow],can_manage:true,actor_id:"a",can_suspend:false})));

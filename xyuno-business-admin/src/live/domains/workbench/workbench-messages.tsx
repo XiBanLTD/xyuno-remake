@@ -11,6 +11,7 @@ import { rows, str, type Row } from "../../infra/api";
 import { ListToolbar } from "../../shared/lists/list-toolbar";
 import { ListPage } from "@xinyuzhou/admin-ui";
 import { date, ReadFeedback, selectClass, useResource } from "../workflows/shared";
+import { useQuery } from "../../infra/query";
 
 const noticeLabels: Record<string, string> = {
   assigned: "已分配给我", transferred_in: "已转派给我", transferred_out: "已从我转出",
@@ -83,7 +84,10 @@ export function MessageBell() {
 }
 export function MessageCenter() {
   const { resource, notices, isUnread, markRead } = usePersonalWorkbench();
-  const [filter, setFilter] = useState("all"), [query, setQuery] = useState("");
+  const [routeQuery, patchQuery] = useQuery();
+  const filter = routeQuery.msg_filter || "all", query = routeQuery.q || "";
+  const setFilter = (value: string) => patchQuery({ msg_filter: value === "all" ? undefined : value });
+  const setQuery = (value: string) => patchQuery({ q: value || undefined });
   const search = query.trim().toLowerCase();
   const items = notices.filter(item =>
     (filter === "all" || (filter === "unread" ? isUnread(item) : item.event === filter)) &&

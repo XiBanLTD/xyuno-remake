@@ -1,6 +1,6 @@
 import { SelectControl } from "@xinyuzhou/admin-ui";
 import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut } from "lucide-react";
-import { useEffect, useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from "react";
+import { useEffect, useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,7 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { ListEmpty, ListIcon } from "../../shared/lists/list-layout";
 import { ListToolbar } from "../../shared/lists/list-toolbar";
-import { MetricLabel } from "../../shared/metrics/metric-help";
+import { MetricHelp, MetricLabel } from "../../shared/metrics/metric-help";
 import { useQuery } from "../../infra/query";
 import { sourceNames, ReadFeedback, selectClass, useResource } from "../workflows/shared";
 import { useAdminDirectory, roleName, type Member } from "./directory";
@@ -23,6 +23,9 @@ const directoryNotice = "workload-directory";
 const panel = "min-w-0 rounded-xl border bg-card text-card-foreground";
 const activeHelp = "估算值，不是打卡工时：本人相邻两次操作间隔不超过 15 分钟视为连续处理，每段末尾另加 5 分钟，按北京时间分日累计。阅读材料但未操作的时间不计入。";
 const sortKeys: SortKey[] = ["name", "total", "decided", "holding", "duration"];
+function WorkloadHelp({ label, children }: { label: string; children: ReactNode }) {
+  return <MetricHelp label={label} marker="!" description={children} />;
+}
 function parseSort(value: string | undefined): { key: SortKey; direction: 1 | -1 } {
   const [key, dir] = (value ?? "").split(":");
   return sortKeys.includes(key as SortKey) ? { key: key as SortKey, direction: dir === "asc" ? 1 : -1 } : { key: "total", direction: -1 };
@@ -234,7 +237,11 @@ function MatrixTable({ days, people, metric, sort, onSort, members, open, select
         </tr>;
       })}</tbody>
       <tfoot><tr className="bg-muted/40 font-semibold">
-        <th scope="row" className="sticky start-0 z-10 border-e bg-muted px-3 py-3 text-start">团队合计<span className="block text-xs font-normal text-muted-foreground">{people.length} 名人员 · 圆点为当日有操作的人数</span></th>
+        <th scope="row" className="sticky start-0 z-10 border-e bg-muted px-3 py-3 text-start">
+          <span className="flex items-center gap-1 whitespace-nowrap">团队合计<span className="ms-1 text-xs font-normal text-muted-foreground">{people.length} 人</span>
+            <WorkloadHelp label="团队合计">每个亮点代表当天有操作的 1 人，最多显示 12 人。</WorkloadHelp>
+          </span>
+        </th>
         {days.map((d, i) => {
           const worked = people.filter(p => p.daily[i] && (p.daily[i].handled || p.daily[i].active_seconds)).length;
           const v = people.reduce((n, p) => n + (p.daily[i] ? metricValue(p.daily[i], metric) : 0), 0);
@@ -248,7 +255,6 @@ function MatrixTable({ days, people, metric, sort, onSort, members, open, select
         <td style={pinEnd(3)} className="sticky z-10 bg-muted px-1 text-center tabular-nums">{formatDuration(durations.length ? durations[Math.floor(durations.length / 2)] : null)}</td>
       </tr></tfoot>
     </table></div></div>
-    <p className="border-t px-3 py-1.5 text-xs text-muted-foreground">{scrollable ? "按住拖动、横向滑动或用 ← → 键查看其他日期" : "左右拖动或用 ← → 键按天移动日期范围"}，Ctrl/⌘ + 滚轮缩放。</p>
   </div>;
 }
 function ZoomControl({ zoom, setZoom }: { zoom: number; setZoom: (update: (z: number) => number) => void }) {
@@ -314,7 +320,12 @@ export function WorkloadPage({ allowedSources }: { allowedSources?: string[] } =
     <Cards current={data} previous={compare} loading={loading} />
     <section aria-label="人员工作量" className={cn(panel, "overflow-hidden")}>
       <div className="border-b p-3">
-        <ListToolbar embedded refresh={refresh} loading={loading}>
+        <ListToolbar embedded refresh={refresh} loading={loading} actions={
+          <WorkloadHelp label="工作量操作与统计">
+            <p className="mb-2 hidden md:block">左右拖动或聚焦表格后按 ← →，按天移动日期范围。表格超宽时可横向滚动查看日期。Ctrl / ⌘ + 滚轮可缩放。</p>
+            <p>{allowedSources ? "统计范围：创作者与举报处理工单的操作记录。" : "统计范围：审核、创作者、举报、客服、额度发放工单的操作记录；客服逐条回复、活动、提现与结算不在其中。"}日界线为北京时间。</p>
+          </WorkloadHelp>
+        }>
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
             <Button variant="outline" size="icon" aria-label="上一周期" onClick={() => range(shiftRange(from, to, -1, today))}>‹</Button>
             <Button variant="outline" size="icon" aria-label="下一周期" disabled={nextDisabled} onClick={() => range(shiftRange(from, to, 1, today))}>›</Button>
@@ -348,7 +359,6 @@ export function WorkloadPage({ allowedSources }: { allowedSources?: string[] } =
             label={directory.label} members={directory.known} open={open} selected={selected} zoom={zoom} setZoom={setZoom} pan={pan} /></div>
           <div className="p-3 md:hidden"><PeopleCards people={people} members={directory.known} open={open} /></div>
         </>}
-      <p className="border-t px-3 py-2 text-xs text-muted-foreground">{allowedSources ? "统计范围：创作者与举报处理工单的操作记录。" : "统计范围：审核、创作者、举报、客服、额度发放工单的操作记录；客服逐条回复、活动、提现与结算不在其中。"}日界线为北京时间。</p>
     </section>
     {selected && data && <PersonDrawer key={selected} id={selected} from={from} to={to} source={source}
       member={directory.known.get(selected)} summary={data.people.find(p => p.admin_id === selected)} close={() => patch({ record: undefined })} />}

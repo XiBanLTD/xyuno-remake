@@ -1,3 +1,4 @@
+import { SectionCard } from "../../shared/section-card";
 import { RequestNotification } from "@/live/shared/lists/request-notification";
 import { SelectControl } from '@xinyuzhou/admin-ui'
 import { Button } from '@/components/ui/button'
@@ -45,7 +46,7 @@ const workflowQueues: [string, string, string][] = [
   ["unassigned", "待配置", "amber"],
   ["exception", "执行异常", "red"],
 ];
-const todoGrid = "grid grid-cols-2 gap-2 @min-[49rem]:grid-cols-3";
+const todoGrid = "grid grid-cols-1 gap-2 @min-[30rem]:grid-cols-2 @min-[49rem]:grid-cols-3";
 const iconBox = "size-8 rounded-lg flex items-center justify-center flex-none";
 const iconStyles: Record<string, string> = {
   green: "bg-primary/12 text-primary",
@@ -70,7 +71,7 @@ function TodoLink({ module, label, count, search, icon, tone }: {
     <span className={iconBox + " " + iconClass + (hasData ? "" : " opacity-50")}>
       <TodoIcon name={icon} />
     </span>
-    <span className="min-w-0 flex-1"><span className={"block text-sm " + (hasData ? "font-medium" : "")}>{label}</span>
+    <span className="min-w-0 flex-1"><span className={"block whitespace-nowrap text-sm " + (hasData ? "font-medium" : "")}>{label}</span>
       <span className="text-xs text-muted-foreground">{group}</span></span>
     <span className={"text-lg font-semibold tabular-nums leading-none " + (hasData ? "" : "text-muted-foreground")}>{count}</span>
     <svg aria-hidden="true" className="size-4 text-muted-foreground flex-none" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M6 4l4 4-4 4"/></svg>
@@ -99,28 +100,30 @@ export function TodoOverview({ summary, pending, loading, error }: { summary?: R
     || typeof summary?.unassigned === "number" || typeof summary?.exception === "number";
   const selected = scope === "mine" && canMine || !canTeam ? "mine" : "team";
   const counts = selected === "mine" ? mine : team;
+  const visibleWorkflowQueues = workflowQueues.filter(([key]) =>
+    (selected === "mine" ? key === "available" : key !== "available") && typeof summary?.[key] === "number");
   if (!loading && !error && !canMine && !canTeam) return null;
-  return <section className={card + " @container sm:p-5"} aria-label="今日待办">
-    <header className="mb-3 flex flex-wrap items-center justify-between gap-2">
-      <h2 className="text-lg font-semibold">今日待办</h2>
+  return <SectionCard title="当前待办" actions={
       <div className="board-periods" aria-label="待办范围">
         {canMine && <button type="button" aria-pressed={selected === "mine"} onClick={() => setScope("mine")}>我的待办</button>}
         {canTeam && <button type="button" aria-pressed={selected === "team"} onClick={() => setScope("team")}>团队待办</button>}
       </div>
-    </header>
+    }>
+    <div className="@container">
     {loading && <p role="status" className="text-sm text-muted-foreground empty:hidden"><DeferredLoading>正在读取待办数量…</DeferredLoading></p>}
     <RequestNotification message={error} retained={!!summary} />
+    <div className={(visibleWorkflowQueues.length === 1 ? "grid grid-cols-1 gap-2" : todoGrid) + " mb-2 empty:hidden"}>
+      {visibleWorkflowQueues.map(([queue, label, tone]) =>
+        <TodoLink key={queue} module="work-orders" label={label} count={Number(summary?.[queue])} search={{ queue }} icon="clipboard-list" tone={tone} />)}
+    </div>
     <div className={todoGrid}>
       {reviewQueues.map(([source, label, icon, tone]) => typeof counts[source] === "number" &&
         <TodoLink key={source} module="work-orders" label={label} count={counts[source]} search={{ queue: selected, source }} icon={icon} tone={tone} />)}
       {selected === "team" && otherQueues.map(([module, label, icon, tone, status]) => typeof pending[module] === "number" &&
         <TodoLink key={module} module={module} label={label} count={pending[module]} search={{ status }} icon={icon} tone={tone} />)}
     </div>
-    <div className={todoGrid + " mt-2 empty:hidden"}>
-      {workflowQueues.filter(([key]) => selected === "mine" ? key === "available" : key !== "available").map(([queue, label, tone]) => typeof summary?.[queue] === "number" &&
-        <TodoLink key={queue} module="work-orders" label={label} count={summary[queue]} search={{ queue }} icon="clipboard-list" tone={tone} />)}
     </div>
-  </section>;
+  </SectionCard>;
 }
 const dateText = (value: unknown, time = false) =>
   new Date(str(value)).toLocaleString("zh-CN", {
@@ -129,7 +132,6 @@ const dateText = (value: unknown, time = false) =>
     day: "2-digit",
     ...(time ? { hour: "2-digit", minute: "2-digit", hour12: false } : {}),
   });
-const card = "min-w-0 rounded-xl border bg-card p-4";
 const more =
   "text-xs font-medium text-foreground underline-offset-4 hover:underline";
 

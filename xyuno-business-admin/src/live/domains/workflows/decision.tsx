@@ -10,6 +10,7 @@ import { useAdmin } from "../../auth/session";
 import { ReviewerPicker } from "./reviewers";
 import { actionNames, conclusionNames, selectClass, strings, useCommand, WriteFeedback } from "./shared";
 
+import { audioIds, reviewAudioAsset } from "./review-audio";
 import { orderChecks } from "./checklist";
 
 export type Operation = "claim" | "assign" | "decide" | "reconcile";
@@ -27,7 +28,13 @@ export function OrderAction({ order, operation, initialConclusion = "", close, s
   const incomplete = checks.some(check => check.required && !check.confirmation && !check.issue);
   const positiveBlocked = incomplete || issues.length > 0;
   const summary = issues.map(check => check.title + "：" + str(check.issue?.reason)).join("\n");
-  const hasOutput = !!str(evidence.generated_text).trim() || (Array.isArray(evidence.generated_images) && evidence.generated_images.length > 0);
+  const audio = audioIds(evidence.generated_audio);
+  const assets = object(order.review_assets);
+  const hasUnavailableAudio = () => audio.some(id => (reviewAudioAsset(assets, id)?.expires ?? 0) <= Date.now());
+  const [audioExpired, setAudioExpired] = useState(false);
+  const audioUnavailable = audioExpired || hasUnavailableAudio();
+  const hasOutput = !!str(evidence.generated_text).trim() || (Array.isArray(evidence.generated_images) && evidence.generated_images.length > 0) || audio.length > 0;
+  const releaseBlocked = order.source === "generation" && (!hasOutput || audioUnavailable);
   const [conclusion, setConclusion] = useState(initialConclusion), [editedReason, setReason] = useState<string>(), [assignee, setAssignee] = useState(""),
     [action, setAction] = useState(""), [rating, setRating] = useState("unrated");
   const defaultReason = operation === "decide" && ["rejected", "dismissed"].includes(conclusion) ? summary : "";
@@ -40,7 +47,7 @@ export function OrderAction({ order, operation, initialConclusion = "", close, s
   const dirty = operation === "decide" ? Boolean(conclusion !== initialConclusion || reason.trim() !== defaultReason.trim() || rating !== "unrated" || action) : operation === "assign" && !!(assignee || reason.trim());
   const support = order.source === "support";
   const requireReason = operation === "assign" || (operation === "decide" && (conclusion === "rejected" || isReport || support));
-  const allowed = operation === "decide" ? !!conclusion && reason.trim().length <= 2000 && !(positiveBlocked && ["approved", "upheld"].includes(conclusion)) && !(conclusion === "approved" && order.source === "generation" && !hasOutput) && (!isReport || conclusion !== "upheld" || !!reportAction)
+  const allowed = operation === "decide" ? !!conclusion && reason.trim().length <= 2000 && !(positiveBlocked && ["approved", "upheld"].includes(conclusion)) && !(conclusion === "approved" && releaseBlocked) && (!isReport || conclusion !== "upheld" || !!reportAction)
     : operation === "assign" ? !!assignee && assignee !== order.assignee : true;
   const { token } = useAdmin();
   const origin = useRef({ target: getActiveTarget(), epoch: getTargetEpoch() }).current;
@@ -72,17 +79,25 @@ export function OrderAction({ order, operation, initialConclusion = "", close, s
   return <WorkflowDialog title={title} busy={locked} dirty={dirty} onClose={close}
     footer={awaiting ? <Button disabled={checking || command.locked} onClick={checkResult}>核实执行结果</Button> :
       <Button form="order-action" type="submit" disabled={locked || !allowed || (requireReason && !reason.trim())}>{title}</Button>}>
-    <form id="order-action" onSubmit={e => { e.preventDefault(); if (!locked && allowed && (!requireReason || reason.trim())) command.submit(path + "/" + operation, body); }}>
+    <form id="order-action" onSubmit={e => {
+      e.preventDefault();
+      if (operation === "decide" && order.source === "generation" && conclusion === "approved" && hasUnavailableAudio()) {
+        setAudioExpired(true);
+        return;
+      }
+      if (!locked && allowed && (!requireReason || reason.trim())) command.submit(path + "/" + operation, body);
+    }}>
       <fieldset disabled={locked} className="grid gap-3 text-sm"><p className="break-all text-muted-foreground">工单 {str(order.id)} · 轮次 {str(order.attempt_id)}</p>
         {operation === "claim" && <p>领取后此工单将分配给你。</p>}
         {operation === "reconcile" && <p>{order.actor_id === order.assignee ? "查询原决定的回执，未执行时可按原请求继续执行。" : "仅查询原审核决定的回执。需要重新执行时，由原审核人操作。"}</p>}
         {operation === "assign" && <section className="grid gap-1"><h3>新审核人员</h3><ReviewerPicker single actor={str(order.actor_id)} tenant={str(order.tenant_id)}
           selected={assignee ? [assignee] : []} set={ids => setAssignee(ids[0] || "")} /></section>}
         {operation === "decide" && <><label className="admin-form-field"><span className="font-medium">审核结论</span><span className="admin-form-control grid gap-1.5"><SelectControl className={selectClass} required value={conclusion} onValueChange={e => setConclusion(e)}>
-          <option value="">选择审核结论</option>{(isReport ? ["upheld", "dismissed"] : ["approved", "rejected"]).map(k => <option key={k} value={k} disabled={(positiveBlocked && ["approved", "upheld"].includes(k)) || (k === "approved" && order.source === "generation" && !hasOutput)}>{conclusionNames[k]}</option>)}</SelectControl></span></label>
+          <option value="">选择审核结论</option>{(isReport ? ["upheld", "dismissed"] : ["approved", "rejected"]).map(k => <option key={k} value={k} disabled={(positiveBlocked && ["approved", "upheld"].includes(k)) || (k === "approved" && releaseBlocked)}>{conclusionNames[k]}</option>)}</SelectControl></span></label>
           {issues.length > 0 && <section className="rounded-md border border-destructive/40 p-3"><h3 className="font-semibold">未解决问题（{issues.length}）</h3><ul className="mt-1 list-disc ps-5">{issues.map(check => <li key={check.id} className="whitespace-pre-wrap break-words">{check.title}：{str(check.issue?.reason)}</li>)}</ul></section>}
           {incomplete && <p role="status">请先确认全部必填检查项，才能提交{isReport ? "举报成立" : "审核通过"}。</p>}
           {order.source === "generation" && !hasOutput && <p>本轮没有可发放的生成结果。</p>}
+          {order.source === "generation" && audioUnavailable && <p role="status">生成音频暂不可用，请重新打开工单核对后再批准发放。</p>}
           {isReport && conclusion === "upheld" && <label className="admin-form-field"><span className="font-medium">处置方案</span><span className="admin-form-control grid gap-1.5"><SelectControl className={selectClass} required value={reportAction} onValueChange={e => setAction(e)}>
             <option value="">选择处置方案</option>{choices.map(k => <option key={k} value={k}>{actionNames[k]}</option>)}</SelectControl>{!choices.length && <span role="status">没有可执行的处置方案。</span>}</span></label>}
           {publish && <label className="admin-form-field"><span className="font-medium">年龄分级</span><span className="admin-form-control grid gap-1.5"><SelectControl className={selectClass} value={rating} onValueChange={e => setRating(e)}>

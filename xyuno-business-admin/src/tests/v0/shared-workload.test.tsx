@@ -30,7 +30,9 @@ test('shared workload offers only old configured sources and does not turn a v1 
  state.query={source:'publication'};await act(async()=>root.render(<WorkloadPage allowedSources={['creator','report']}/>));
  await act(async()=>{(host.querySelector('[aria-label="来源"]') as HTMLButtonElement).click();});
  const options=[...document.querySelectorAll('[role="option"]')].map(o=>o.textContent);
- expect(host.textContent).toContain('创作者与举报处理工单');expect(state.paths.every(path=>path.includes('source=publication'))).toBe(true);
+ expect(host.textContent).not.toContain('创作者与举报处理工单');
+ await act(async()=>{(host.querySelector('[aria-label="工作量操作与统计的指标说明"]') as HTMLButtonElement).click();});
+ expect(document.querySelector('[role="tooltip"]')?.textContent).toContain('创作者与举报处理工单');expect(state.paths.every(path=>path.includes('source=publication'))).toBe(true);
  expect(options).toEqual(['全部来源','创作者申请','举报处理']);
 });
 test('v0 exact GET statistics and directory paths are allowed while arbitrary depth, writes, and foreign directory stay blocked',()=>{

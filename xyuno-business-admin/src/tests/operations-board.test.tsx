@@ -175,22 +175,23 @@ test("an empty online period preserves unknown readings in single and expanded c
 
 test("todo counts link to the same source, queue and status and omit inaccessible modules", async () => {
   await act(async () => root.render(<TodoOverview loading={false} error="" summary={{
-    mine: { creator: 1, publication: 0, support: 2 }, team: { creator: 3, publication: 1, support: 3 }, available: 0, exception: 1,
+    mine: { creator: 1, publication: 0, support: 2 }, team: { creator: 3, publication: 1, support: 3 }, available: 0, unassigned: 2, exception: 1,
   }} pending={{ tickets: 4, earnings: 2 }} />));
   const links = () => [...host.querySelectorAll("a")].map(node => [node.textContent, node.getAttribute("href")]);
   expect(links()).toEqual([
+    ["我可领取工单队列0", "/work-orders?queue=available"],
     ["作品发布审核审核工单0", "/work-orders?queue=mine&source=publication"],
     ["创作者申请审核工单1", "/work-orders?queue=mine&source=creator"],
     ["客服工单审核审核工单2", "/work-orders?queue=mine&source=support"],
-    ["我可领取工单队列0", "/work-orders?queue=available"],
   ]);
   await act(async () => [...host.querySelectorAll("button")].find(node => node.textContent === "团队待办")!.click());
   expect(links()).toEqual([
+    ["待配置工单队列2", "/work-orders?queue=unassigned"],
+    ["执行异常工单队列1", "/work-orders?queue=exception"],
     ["作品发布审核审核工单1", "/work-orders?queue=team&source=publication"],
     ["创作者申请审核工单3", "/work-orders?queue=team&source=creator"],
     ["客服工单审核审核工单3", "/work-orders?queue=team&source=support"],
     ["客服待处理客服工单4", "/tickets?status=open"],
     ["收益结算财务管理2", "/earnings?status=ready"],
-    ["执行异常工单队列1", "/work-orders?queue=exception"],
   ]);
 });

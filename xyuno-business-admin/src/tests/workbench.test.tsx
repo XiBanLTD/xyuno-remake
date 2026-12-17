@@ -46,7 +46,13 @@ test("personal queues stay distinct and link to the matching order, messages and
     ? { mine: { creator: 1 }, team: { creator: 3 } }
     : url.endsWith("/overview") ? { pending: { tickets: 5 } } : result)); vi.stubGlobal("fetch", fetcher);
   await act(async () => root.render(<WorkbenchProvider active><Workbench /></WorkbenchProvider>));
-  expect(host.querySelector('[aria-label="我的工单"]')?.textContent).toContain("通过时间：-");
+  expect(host.querySelector('[aria-label="我的工单"]')?.textContent).not.toContain("通过时间：");
+  const queueSection = host.querySelector('[aria-label="我的工单"]')!;
+  const todoSection = host.querySelector('[aria-label="当前待办"]')!;
+  const trendSection = host.querySelector('[aria-label="我的工单趋势"]')!;
+  expect(queueSection.compareDocumentPosition(todoSection) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(todoSection.compareDocumentPosition(trendSection) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(queueSection.querySelector('time')?.getAttribute('datetime')).toBe(at);
   const trend = host.querySelector('[aria-label="我的工单趋势"]')!;
   expect(trend.textContent).not.toContain("数据明细");
   expect(trend.querySelector('[role="combobox"]')).toBeNull();
@@ -157,4 +163,68 @@ test.each([
   const yesterday = addDays(shanghaiToday(), -1);
   expect(trend).toContain(`from=${addDays(yesterday, -6)}&to=${yesterday}`);
   expect(host.querySelector('[aria-label="查看昨日已处理工单"]')?.getAttribute('href')).toBe('/work-orders?queue=handled&activity_date=2026-11-19');
+});
+
+test.each([null, 0])("统计缺失值和零值保留各自入口语义：%s", async value => {
+  const data = { ...result, mine_count: value, available_count: value,
+    yesterday: { ...result.yesterday, handled: value, reviewed: value } };
+  vi.stubGlobal("fetch", async (url: string) => Response.json(url.endsWith("/workbench") ? data : {}));
+  await act(async () => root.render(<WorkbenchProvider active><Workbench /></WorkbenchProvider>));
+  const stats = host.querySelector('[aria-label="我的工单统计"]')!;
+  const cards = [...stats.querySelectorAll('dl > div')];
+  expect(cards).toHaveLength(4);
+  for (const [index, query] of ["queue=mine", "queue=available",
+    "queue=handled&activity_date=2026-11-19", "queue=reviewed&activity_date=2026-11-19"].entries()) {
+    const card = cards[index];
+    expect(card.querySelector("dd")?.textContent).toContain(value == null ? "—" : "0");
+    expect(card.querySelector("a")?.getAttribute("href") ?? null).toBe(value == null ? null : "/work-orders?" + query);
+    expect(card.querySelector("dt button")).not.toBeNull();
+    expect(card.querySelector("a button")).toBeNull();
+    if (value === 0) {
+      const link = card.querySelector("a")!;
+      const description = document.getElementById(link.getAttribute("aria-describedby")!);
+      expect(description?.textContent).toBe("0");
+    }
+  }
+});
+
+test("昨日日期无效时保留统计并只关闭昨日入口", async () => {
+  const data = { ...result, yesterday: { ...result.yesterday, date: "2026-99-99" } };
+  vi.stubGlobal("fetch", async (url: string) => Response.json(url.endsWith("/workbench") ? data : {}));
+  await act(async () => root.render(<WorkbenchProvider active><Workbench /></WorkbenchProvider>));
+  const stats = host.querySelector('[aria-label="我的工单统计"]')!;
+  expect([...stats.querySelectorAll("dd")].map(item => item.textContent)).toEqual(["7查看工单", "2查看工单", "4", "3"]);
+  expect([...stats.querySelectorAll("a")].map(item => item.getAttribute("href"))).toEqual([
+    "/work-orders?queue=mine", "/work-orders?queue=available",
+  ]);
+});
+
+
+test.each([null, "", "invalid-time"])("队列空或非法时间 %s 显示缺失，切换保留零和未知计数", async value => {
+  const title = "完整可读的长工单标题".repeat(12);
+  const data = { ...result, mine_count: 0, available_count: null,
+    mine: [{ ...result.mine[0], display_title: title, created_at: value, approved_at: value }],
+    available: [{ ...result.available[0], created_at: at, approved_at: at }],
+    recent: [{ ...result.recent[0], at: value }] };
+  vi.stubGlobal("fetch", async (url: string) => Response.json(url.endsWith("/workbench") ? data : {}));
+  await act(async () => root.render(<WorkbenchProvider active><Workbench /></WorkbenchProvider>));
+  const section = host.querySelector('[aria-label="我的工单"]')!;
+  const buttons = [...section.querySelectorAll("button")];
+  expect(buttons[0].textContent).toBe("待我处理 0");
+  expect(buttons[1].textContent).toBe("我可领取 —");
+  expect(buttons[0].getAttribute("aria-pressed")).toBe("true");
+  expect(section.querySelector("li time")).toBeNull();
+  expect(section.querySelector("li")?.textContent).toContain("—");
+  expect(section.textContent).not.toMatch(/Invalid Date|1970/);
+  const titleNode = section.querySelector(`[title="${title}"]`)!;
+  expect(titleNode.textContent).toBe(title);
+  expect(titleNode.className).not.toContain("truncate");
+  if (value) expect(section.textContent).toContain("通过时间：—");
+  else expect(section.textContent).not.toContain("通过时间：");
+  await act(async () => buttons[1].click());
+  expect(queryStore.value.wb_queue).toBe("available");
+  expect(buttons[1].getAttribute("aria-pressed")).toBe("true");
+  expect(section.querySelector('a[href="/work-orders?queue=available"]')).not.toBeNull();
+  expect(section.querySelector("time")?.getAttribute("datetime")).toBe(at);
+  expect(section.textContent).toContain("通过时间：" + new Date(at).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }));
 });
