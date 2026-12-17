@@ -52,6 +52,7 @@
 | 分页 | 共享 `ListPagination`、`PagePicker`、`useNumberedPaging` 或本端既有分页封装 | 接口的页码／游标契约与有效页回退，不凭组件外观改变分页方式 |
 | 列表读取与空态 | 共享 ListState、ListLoadingLayout，经两端 list-state 包装使用，业务端另有 ListReadState | 判定首次读取、保留数据刷新、失败、空队列与无匹配，提供重试动作及业务文案 |
 | 延迟加载提示 | 共享 `DeferredLoading` | 首次加载、刷新与已有内容的状态区分 |
+| 全页详情头部 | 业务端 `live/shared/detail-header.tsx` 的 `CopyLinkButton`、`useDetailShortcuts`（Esc 返回、J／K 切换相邻记录；输入中或有弹层、菜单打开时不响应） | 相邻记录只取当前列表页，快捷键只浏览，不触发领取、审核等写操作；工单详情为当前样板 |
 | Dialog／Drawer | 本端 `components/shared/dialog.tsx`、`right-drawer.tsx` | 实际提交数据、初始化快照、不可中断状态与业务成功关闭 |
 | 按钮、输入、标签等 | 本端 `components/ui/` 已有组件 | 文案、variant、禁用原因、可访问名称 |
 
