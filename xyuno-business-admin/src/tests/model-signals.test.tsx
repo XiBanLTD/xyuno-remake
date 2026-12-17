@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, test, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
+import { setSearch } from "./router-search-store";
+vi.mock("@tanstack/react-router", () => import("./router-search-store"));
+beforeEach(() => setSearch({}));
 import { ModelPricesPage, ModelSignalDetails } from "../live/domains/billing/model-prices";
 const state = vi.hoisted(() => ({ version: "v1", signals: { sample: {signal:"普通",total:0} } as Record<string,Record<string,unknown>> | undefined }));
 vi.mock("../live/infra/target", async original => ({ ...await original<typeof import("../live/infra/target")>(), getActiveTarget: () => ({version:state.version}) }));

@@ -9,7 +9,8 @@ import { useTableColumns } from "@/lib/table-columns";
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { Badge as StatusBadge } from "@/components/shared/ui";
 import { TableText } from "@/components/ui/table";
-import { ListPagination } from "../../shared/lists/list-pagination";
+import { ListPagination, parseUrlSort, urlSort } from "../../shared/lists/list-pagination";
+import { useQuery } from "../../infra/query";
 import { useLocalListPaging } from "../../shared/lists/local-list-paging";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -72,14 +73,30 @@ export function ModelPricesPage({ onModelDetailChange, onGuardrailReturn, embedd
   const { data, loading, error, code, refresh } = useResourceRead("product/prices", true);
   const priceDenied = !data && code === "permission_denied";
   useEffect(() => { if (refreshVersion) refresh(); }, [refreshVersion]);
-  const [historyOnly, setHistoryOnly] = useState(false);
-  const [needsCheck, setNeedsCheck] = useState(false);
-  const [routeState, setRouteState] = useState("");
-  const [search, setSearch] = useState("");
-  const [selectedChannels, setChannels] = useState<string[]>([]);
-  const [selectedModes, setModes] = useState<string[]>([]);
-  const [selectedStates, setStates] = useState<string[]>([]);
-  const [sort, setSort] = useState<TableSort>(null);
+  // Access filters use access_* keys: the usage tab on the same route already owns channel, model, sort and paging.
+  const [route, patchRoute] = useQuery();
+  const listOf = (key: string) => route[key]?.split(",").filter(Boolean) ?? [];
+  const historyOnly = route.access_history === "1", needsCheck = route.access_check === "1";
+  const routeState = ["enabled", "disabled", "missing"].includes(route.access_route) ? route.access_route : "";
+  const search = route.access_q || "";
+  const selectedChannels = listOf("access_channels"), selectedModes = listOf("access_modes"), selectedStates = listOf("access_states");
+  const sort = parseUrlSort(route.access_sort);
+  const list = (values: string[]) => values.join(",") || undefined;
+  const setChannels = (values: string[]) => patchRoute({ access_channels: list(values) });
+  const setModes = (values: string[]) => patchRoute({ access_modes: list(values) });
+  const setSort = (next: TableSort) => patchRoute({ access_sort: urlSort(next) });
+  const setStatusFilter = (next: { history?: boolean; check?: boolean; route?: string; states?: string[] }) => patchRoute({
+    access_history: next.history ? "1" : undefined, access_check: next.check ? "1" : undefined,
+    access_route: next.route || undefined, access_states: list(next.states ?? []) });
+  const current = { history: historyOnly, check: needsCheck, route: routeState, states: selectedStates };
+  const setStates = (states: string[]) => setStatusFilter({ ...current, states });
+  const [searchDraft, setSearchDraft] = useState(search);
+  useEffect(() => { setSearchDraft(value => value.trim() === search ? value : search); }, [search]);
+  useEffect(() => {
+    if (searchDraft.trim() === search) return;
+    const timer = setTimeout(() => patchRoute({ access_q: searchDraft.trim() || undefined }), 300);
+    return () => clearTimeout(timer);
+  }, [searchDraft, search]);
   const [detailModel, setDetailModel] = useState<string>();
   const selectDetail = (model?: string) => { setDetailModel(model); onModelDetailChange?.(model); };
   useEffect(() => { if (embedded && data) { setDetailModel(modelDetailSelection(detailQuery)); if (detailQuery.view === "usage") setGuardrailDetail(false); } }, [embedded, detailQuery.record, detailQuery.view, !!data]);
@@ -206,32 +223,32 @@ export function ModelPricesPage({ onModelDetailChange, onGuardrailReturn, embedd
             <Input
               aria-label="搜索模型"
               placeholder="搜索公开模型 ID…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              value={searchDraft}
+              onChange={(e) => setSearchDraft(e.target.value)}
               className="h-8 w-52 min-w-0 max-w-full"
             />
 
           </div>
         </ListToolbar>}>
         {embedded && data && <div className="flex flex-wrap gap-2" role="group" aria-label="模型状态快捷筛选">
-          <Button size="sm" variant="outline" aria-pressed={!historyOnly && !needsCheck && !routeState && !selectedStates.length} className={!historyOnly && !needsCheck && !routeState && !selectedStates.length ? "border-primary/35 bg-primary/10 text-primary" : undefined} onClick={() => { setRouteState(""); setStates([]); setNeedsCheck(false); setHistoryOnly(false); }}>全部模型 {models.length}</Button>
+          <Button size="sm" variant="outline" aria-pressed={!historyOnly && !needsCheck && !routeState && !selectedStates.length} className={!historyOnly && !needsCheck && !routeState && !selectedStates.length ? "border-primary/35 bg-primary/10 text-primary" : undefined} onClick={() => setStatusFilter({})}>全部模型 {models.length}</Button>
           <Button size="sm" variant="outline" aria-pressed={needsCheck} disabled={checksPending}
             className={needsCheck ? "border-primary/35 bg-primary/10 text-primary" : undefined}
-            onClick={() => { setNeedsCheck(!needsCheck); setHistoryOnly(false); }}>
+            onClick={() => setStatusFilter({ ...current, check: !needsCheck, history: false })}>
             待核对 {checksPending ? "—" : models.filter(id => checksFor(id).length > 0).length}
           </Button>
-          <Button size="sm" variant="outline" aria-pressed={historyOnly} disabled={historyPending} className={historyOnly ? "border-primary/35 bg-primary/10 text-primary" : undefined} onClick={() => { setHistoryOnly(!historyOnly); setNeedsCheck(false); }}>仅历史用量 {historyPending ? "—" : models.filter(isHistoryOnly).length}</Button>
+          <Button size="sm" variant="outline" aria-pressed={historyOnly} disabled={historyPending} className={historyOnly ? "border-primary/35 bg-primary/10 text-primary" : undefined} onClick={() => setStatusFilter({ ...current, history: !historyOnly, check: false })}>仅历史用量 {historyPending ? "—" : models.filter(isHistoryOnly).length}</Button>
           <div className="flex flex-wrap items-center gap-1 rounded-md bg-muted/40 p-1">
             <span className="px-2 text-xs text-muted-foreground">路由</span>
             {[["enabled", "路由启用"], ["disabled", "路由已停用"], ["missing", "暂无路由"]].map(([value, label]) =>
-              <Button key={value} size="sm" variant="outline" className={routeState === value ? "border-primary/35 bg-primary/10 text-primary" : undefined} aria-pressed={routeState === value} onClick={() => setRouteState(routeState === value ? "" : value)}>{label} <span className="text-xs tabular-nums opacity-70">{models.filter(id => routeStatus(id) === value).length}</span></Button>)}
+              <Button key={value} size="sm" variant="outline" className={routeState === value ? "border-primary/35 bg-primary/10 text-primary" : undefined} aria-pressed={routeState === value} onClick={() => setStatusFilter({ ...current, route: routeState === value ? "" : value })}>{label} <span className="text-xs tabular-nums opacity-70">{models.filter(id => routeStatus(id) === value).length}</span></Button>)}
           </div>
           <div className="flex flex-wrap items-center gap-1 rounded-md bg-muted/40 p-1">
             <span className="px-2 text-xs text-muted-foreground">售价</span>
             {[["missing", "售价缺失"], ["disabled", "售价停用"]].map(([value, label]) =>
               <Button key={value} size="sm" variant="outline" className={selectedStates.includes(value) ? "border-primary/35 bg-primary/10 text-primary" : undefined} aria-pressed={selectedStates.includes(value)} onClick={() => setStates(selectedStates.includes(value) ? [] : [value])}>{label} <span className="text-xs tabular-nums opacity-70">{models.filter(id => availability(prices.get(id)) === value).length}</span></Button>)}
           </div>
-          {(historyOnly || needsCheck || routeState || selectedStates.length > 0) && <Button size="sm" variant="ghost" onClick={() => { setRouteState(""); setStates([]); setNeedsCheck(false); setHistoryOnly(false); }}>清除状态筛选</Button>}
+          {(historyOnly || needsCheck || routeState || selectedStates.length > 0) && <Button size="sm" variant="ghost" onClick={() => setStatusFilter({})}>清除状态筛选</Button>}
         </div>}
         {!priceDenied && !(embedded && historyOnly) && <p role="note" className="text-xs text-muted-foreground">受管分发模型要求已启用且版本匹配的售价，否则拒绝调用。未受管模型保持原计费规则。</p>}
         {historyOnly && historyPending && <p role="status" className="text-sm text-muted-foreground">正在等待用量和模型信息确认，暂无法筛选仅历史用量。</p>}

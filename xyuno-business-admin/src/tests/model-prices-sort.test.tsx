@@ -2,7 +2,10 @@ import './ui-controls'
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, test, vi } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
+import { searchStore, setSearch } from "./router-search-store";
+vi.mock("@tanstack/react-router", () => import("./router-search-store"));
+beforeEach(() => setSearch({}));
 import { ModelPricesPage } from "../live/domains/billing/model-prices";
 
 vi.mock("../live/infra/resource", async importOriginal => ({
@@ -120,4 +123,22 @@ test("有效分发独立于路由，展示名称与版本而不提供售价操�
     expect(row.textContent).toContain("待配置路由");
     expect(row.lastElementChild?.querySelector("button")).toBeNull();
   } finally { await act(async () => root.unmount()); }
+});
+test("模型接入的筛选与排序来自地址，使用独立键不影响用量分析的同名条件", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  setSearch({ access_states: "disabled", access_sort: "max:desc", channel: "qwen", sort: "model:asc" });
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<ModelPricesPage embedded />));
+    const rows = Array.from(host.querySelectorAll("tbody tr"));
+    expect(rows).toHaveLength(1);
+    expect(rows[0].textContent).toContain("model-26");
+    expect(host.querySelector('button[aria-label^="单次上限"]')?.closest("th")?.getAttribute("aria-sort")).toBe("descending");
+    const pending = Array.from(host.querySelectorAll("button")).find(button => button.textContent?.startsWith("待核对"))!;
+    await act(async () => pending.click());
+    expect(searchStore.value).toEqual({ access_check: "1", access_states: "disabled", access_sort: "max:desc", channel: "qwen", sort: "model:asc" });
+  } finally {
+    await act(async () => root.unmount());
+  }
 });

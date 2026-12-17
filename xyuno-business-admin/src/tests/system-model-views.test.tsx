@@ -2,7 +2,7 @@
 import './ui-controls';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { expect, test, vi } from 'vitest';
+import { beforeEach, expect, test, vi } from 'vitest';
 import { ModelPricesPage, accessChecks } from '../live/domains/billing/model-prices';
 import { requestLedgerSearch, ModelUsagePage } from '../live/domains/billing/model-usage';
 
@@ -11,14 +11,16 @@ const state = vi.hoisted(() => ({
   distribution: undefined as undefined | Record<string, unknown>,
   pricesRefresh: vi.fn(), usageRefresh: vi.fn(),
 }));
+// Every useQuery call shares one search object, as the router does.
+const listeners = vi.hoisted(() => new Set<() => void>());
 vi.mock('../live/infra/query', async () => {
-  const { useState } = await import('react');
+  const { useSyncExternalStore } = await import('react');
   return { useQuery: () => {
-    const [query, setQuery] = useState(state.query);
-    return [query, (patch: Record<string, string>) => setQuery(previous => {
-      state.query = {...previous, ...patch};
-      return state.query;
-    })];
+    const query = useSyncExternalStore(listener => { listeners.add(listener); return () => { listeners.delete(listener); }; }, () => state.query);
+    return [query, (patch: Record<string, string>) => {
+      state.query = {...state.query, ...patch};
+      listeners.forEach(listener => listener());
+    }];
   }};
 });
 vi.mock('@tanstack/react-router', async () => {
@@ -29,6 +31,8 @@ vi.mock('@tanstack/react-router', async () => {
     useLocation: () => ({pathname: '/system-models'}),
   };
 });
+// Access filters live in the shared query now; each test starts without them.
+beforeEach(() => { state.query = Object.fromEntries(Object.entries(state.query).filter(([key]) => !key.startsWith('access_'))); });
 vi.mock('../live/infra/resource', () => ({ useResourceRead: (path: string) => ({
   data: path.includes('prices') ? {
     distribution: state.distribution,
