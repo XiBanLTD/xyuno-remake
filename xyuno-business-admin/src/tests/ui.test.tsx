@@ -1744,7 +1744,11 @@ test("调用账单按用户显示名排序，搜索和筛选从首页查询并�
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, " R-123 ");
     search.dispatchEvent(new Event("input", { bubbles:true }));
   });
-  await click("更多筛选");
+  for (const condition of ["请求日期", "用户显示名"]) {
+    const trigger = [...form.querySelectorAll("button")].find(button => button.textContent === "添加条件")!;
+    await act(async () => trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })));
+    await act(async () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(item => item.textContent === condition)!.click());
+  }
   const preset = form.querySelector<HTMLSelectElement>('select[aria-label="请求日期（北京时间）快捷范围"]')!;
   await act(async () => { preset.value = "last7"; preset.dispatchEvent(new Event("change", { bubbles: true })); });
   const name = [...form.querySelectorAll("label")].find(label => label.textContent === "用户显示名")!.querySelector("input")!;

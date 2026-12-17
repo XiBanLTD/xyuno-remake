@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { defaultTablePageSize, DeferredLoading, FilterField, ListPanel, SelectControl, DataTable, type DataColumn } from "@xinyuzhou/admin-ui";
 import { DateRangePicker } from "@xinyuzhou/admin-ui/date-picker";
+import { FilterFields } from "./shared/lists/filter-fields";
 import { Badge } from "@/components/shared/ui";
 import { Badge as AuditBadge } from "@/components/ui/badge";
 import { GuardedDialog } from "@/components/shared/dialog";
@@ -74,6 +75,7 @@ export function dashboardDateRange(query: Record<string, string>, today: string)
 }
 const dashboardFilterKeys = ["tenant_id", "model_id", "model_version", "policy_ref", "policy_version"] as const;
 const metricsFilterKeys = [...dashboardFilterKeys, "role_card_version", "channel", "scene"] as const;
+const metricsFilterNames: Record<string, string> = { tenant_id: "租户", model_id: "模型", model_version: "模型版本", policy_ref: "策略", policy_version: "策略版本", role_card_version: "角色卡版本", channel: "渠道", scene: "场景" };
 export function AuditDashboardPage() {
     const { target } = useAdmin();
     return target.version === "v1" ? <LinkedAuditDashboard /> : <LegacyAuditDashboardPage />;
@@ -169,14 +171,15 @@ function LinkedAuditDashboard() {
       <FilterField label="检测来源"><SelectControl aria-label="检测来源" value={source} onValueChange={selectSource}><option value="all">全部来源</option><option value="realtime">实时检测</option><option value="cloud">历史检测</option><option value="card">作品</option></SelectControl></FilterField>
 
     </ListToolbar>
-      <details open={metricsFilterKeys.some(key => !!query[key]) || undefined}><summary className="cursor-pointer text-sm">租户、模型与策略{metricsFilterKeys.some(key => !!query[key]) ? "（已筛选）" : ""}</summary><form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={event => { event.preventDefault(); change(Object.fromEntries(metricsFilterKeys.map(key => [key, draft[key]?.trim() || undefined]))); }}>
-      {metricsFilterKeys.filter(key => key !== "channel" && key !== "scene").map(key => <FilterField key={key} label={({ tenant_id: "租户", model_id: "模型", model_version: "模型版本", policy_ref: "策略", policy_version: "策略版本", role_card_version: "角色卡版本" })[key]}><Input value={draft[key]} onChange={event => setDraft({ ...draft, [key]: event.target.value })}/></FilterField>)}
-      <FilterField label="渠道"><SelectControl aria-label="渠道" value={draft.channel || "all"} onValueChange={value => setDraft({...draft, channel: value === "all" ? "" : value})}>
+      <form className="flex flex-wrap items-center gap-2" aria-label="租户、模型与策略筛选" onSubmit={event => { event.preventDefault(); change(Object.fromEntries(metricsFilterKeys.map(key => [key, draft[key]?.trim() || undefined]))); }}>
+      <FilterFields pinnedCount={0} items={metricsFilterKeys.map(key => ({ id: key, label: metricsFilterNames[key], active: !!(draft[key] || query[key]),
+        onClear: () => { setDraft(value => ({ ...value, [key]: "" })); if (query[key]) change({ [key]: undefined }); },
+        node: key === "channel" ? <FilterField label="渠道"><SelectControl aria-label="渠道" value={draft.channel || "all"} onValueChange={value => setDraft({...draft, channel: value === "all" ? "" : value})}>
         <option value="all">全部渠道</option><option value="direct">Client 直接生成</option><option value="worker">后台任务</option><option value="conversation">会话</option><option value="publication">作品发布</option><option value="delivery">对外交付</option>
-      </SelectControl></FilterField>
-      <FilterField label="场景"><SelectControl aria-label="场景" value={draft.scene || "all"} onValueChange={value => setDraft({...draft, scene: value === "all" ? "" : value})}>
+      </SelectControl></FilterField> : key === "scene" ? <FilterField label="场景"><SelectControl aria-label="场景" value={draft.scene || "all"} onValueChange={value => setDraft({...draft, scene: value === "all" ? "" : value})}>
         <option value="all">全部场景</option><option value="private_chat">私聊</option><option value="private_draft">私有草稿</option><option value="public_work">公开作品</option><option value="external_delivery">对外交付</option>
-      </SelectControl></FilterField><Button type="submit" variant="outline">查询</Button></form></details>
+      </SelectControl></FilterField> : <FilterField label={metricsFilterNames[key]}><Input value={draft[key]} onChange={event => setDraft({ ...draft, [key]: event.target.value })}/></FilterField> }))}/>
+      {metricsFilterKeys.some(key => draft[key] || query[key]) && <Button type="submit" size="sm" variant="outline">查询</Button>}</form>
     <Tabs value={auditView} onValueChange={value => patch({ audit_view: value })} className="gap-4">
       <TabsList aria-label="审计总览视图"><TabsTrigger value="metrics">风险指标</TabsTrigger><TabsTrigger value="records">检测记录与接入</TabsTrigger>{showOperations && <TabsTrigger value="operations">告警与运行</TabsTrigger>}</TabsList>
       <TabsContent value="metrics" forceMount hidden={auditView !== "metrics"} className="grid min-w-0 gap-4">

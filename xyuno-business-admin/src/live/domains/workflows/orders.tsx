@@ -23,6 +23,7 @@ import { DataView } from "../../shared/data-view";
 import { FilterField, DataTable, ListPage, type DataColumn, type TableSort } from "@xinyuzhou/admin-ui";
 import { ListState, ListReadState, ListPageHeader } from "../../shared/lists/list-layout";
 import { FilterBar } from "../../shared/lists/filter-bar";
+import { FilterFields } from "../../shared/lists/filter-fields";
 import { filterFields, ListToolbar } from "../../shared/lists/list-toolbar";
 import { OrderChecklist, orderChecks, useCheckConfirmation } from "./checklist";
 import { Evidence } from "./evidence";
@@ -220,25 +221,27 @@ function WorkOrderList({ query, patch, fixedSource, allowedSources }: { fixedSou
     filters={<ListToolbar actions={!restricted && <Button variant="outline" asChild><Link to="/$module" params={{ module: "workflows" }} search={{ domain: domain || undefined, source: source || undefined, tenant_id: tenant || undefined }}>查看流程配置</Link></Button>} embedded refresh={refresh} loading={loading}
       below={getActiveTarget().version === "v1" && ["handled", "reviewed"].includes(queue) && <p className="mt-2 text-sm text-muted-foreground">按本人{query.activity_date ? "在所选北京时间日期内" : ""}的{queue === "reviewed" ? "审核" : "处理"}操作筛选，同一工单只计一次，与工单提交时间无关。</p>}>
       <Filters className={filterFields}>
-        {page?.actor_tenant_id === null && <FilterField label="租户"><Input key={tenant} aria-label="租户 ID" placeholder="全部租户，回车查询" defaultValue={tenant} className="h-8 w-40"
-          onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); patch({tenant_id:e.currentTarget.value.trim() || undefined, record: undefined}); } }}
-          onBlur={e => { const next = e.currentTarget.value.trim(); if (next !== tenant) patch({tenant_id:next || undefined, record: undefined}); }}/></FilterField>}
-        <FilterField label="队列">
+        <FilterFields pinnedCount={0} items={[
+          { id: "queue", label: "队列", pinned: true, active: true, node: <FilterField label="队列">
           <SelectControl id={v1 ? queueControlId : undefined} className={selectClass + " text-foreground"} value={queue} onValueChange={e => patch({ queue: e || undefined, activity_date: ["handled", "reviewed"].includes(e) ? query.activity_date : undefined })}>
             {Object.entries(queueNames).filter(([key]) => key !== "unassigned" || !!page?.can_manage).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
           </SelectControl>
-        </FilterField>
-        {["handled", "reviewed"].includes(queue) && <DatePicker label="操作日期（北京时间）" value={query.activity_date || ""} onChange={value => patch({ activity_date: value || undefined })} />}
-        <FilterField label="类型">
+        </FilterField> },
+          ...(["handled", "reviewed"].includes(queue) ? [{ id: "activity_date", label: "操作日期", pinned: true, active: !!query.activity_date, node: <DatePicker label="操作日期（北京时间）" value={query.activity_date || ""} onChange={value => patch({ activity_date: value || undefined })} /> }] : []),
+          { id: "domain", label: "类型", pinned: true, active: !!domain, node: <FilterField label="类型">
           <SelectControl className={selectClass + " text-foreground"} value={domain} disabled={!!fixedSource} onValueChange={e => patch({ domain: e || undefined, source: undefined })}>
             <option value="">全部类型</option>{Object.entries(domainNames).filter(([key]) => (!fixedSource || sourceMatchesDomain(fixedSource, key)) && (!allowedSources || allowedSources.some(source => sourceMatchesDomain(source, key)))).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
           </SelectControl>
-        </FilterField>
-        <FilterField label="来源">
+        </FilterField> },
+          { id: "source", label: "来源", pinned: true, active: !!source, node: <FilterField label="来源">
           <SelectControl className={selectClass + " text-foreground"} value={source} disabled={!!fixedSource} onValueChange={e => patch({ source: e || undefined })}>
             <option value="">全部来源</option>{Object.entries(sourceNames).filter(([key]) => ((!fixedSource || key === fixedSource) && (!allowedSources || allowedSources.includes(key))) && sourceMatchesDomain(key, domain)).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
           </SelectControl>
-        </FilterField>
+        </FilterField> },
+          ...(page?.actor_tenant_id === null ? [{ id: "tenant_id", label: "租户", active: !!tenant, onClear: () => patch({ tenant_id: undefined, record: undefined }), node: <FilterField label="租户"><Input key={tenant} aria-label="租户 ID" placeholder="全部租户，回车查询" defaultValue={tenant} className="h-8 w-40"
+          onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); patch({tenant_id:e.currentTarget.value.trim() || undefined, record: undefined}); } }}
+          onBlur={e => { const next = e.currentTarget.value.trim(); if (next !== tenant) patch({tenant_id:next || undefined, record: undefined}); }}/></FilterField> }] : []),
+        ]} />
       </Filters>
     </ListToolbar>}>
     {v1 && <AppliedFilters items={appliedItems} onClear={clearApplied} focusOnEmpty={() => document.getElementById(queueControlId)?.focus()} />}

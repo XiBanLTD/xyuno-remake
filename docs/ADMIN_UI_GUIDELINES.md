@@ -40,6 +40,7 @@
 | 业务端表单字段 | `live/shared/form-field-row.tsx` | 提交、dirty 与校验，控件接收字段行生成的 describedBy |
 | 已生效筛选摘要 | `live/shared/lists/applied-filters.tsx` 的 AppliedFilters | 由已生效查询生成条件，提供移除、清空及焦点返回动作，草稿和分页语义留在领域 |
 | 业务端筛选组合 | `live/shared/lists/filter-bar.tsx` | 是否显式提交、已生效条件、查询与分页 |
+| 表格筛选条件超过 3 个 | `live/shared/lists/filter-fields.tsx` 的 FilterFields：常用条件 `pinned` 常驻，其余经「添加条件」加入，有值的条件始终显示，移除时调用页面的 `onClear` 并把焦点交回「添加条件」 | 选定常驻条件；`onClear` 同时清草稿，已生效时按原语义重新查询并重置分页。不做 AND/OR 嵌套，不改查询参数 |
 | 业务实体引用 | `live/shared/entity-link.tsx` 与领域 Reference | 授权入口及返回参数，当前接入用户、模型、工单、审计四类真实引用，内容引用无同义入口时不造空封装 |
 | 业务端图表面板 | `live/shared/charts/chart-panel.tsx` | 时间范围、图例、数据口径及请求状态 |
 | 普通文本复制 | `packages/admin-ui/src/copyable-text.tsx`，由本端提供按钮及反馈 | 可复制字段范围，不接管 SK 等秘密生命周期 |

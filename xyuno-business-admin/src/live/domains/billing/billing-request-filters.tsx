@@ -1,6 +1,7 @@
 import { getActiveTarget } from "../../infra/target";
 import { DateRangePicker } from "@xinyuzhou/admin-ui/date-picker";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { FilterFields, type FilterItem } from "../../shared/lists/filter-fields";
 import { FilterField } from "@xinyuzhou/admin-ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,11 +21,17 @@ const editableFields = ["request_id", "user_name", "user_id", "tenant_id", "mode
 export function BillingRequestFilters({ query, apply }: { query: Query; apply: Apply }) {
   const v1 = getActiveTarget().version === "v1";
   const editable = editableFields.filter(key => v1 || !["user_id", "tenant_id"].includes(key));
-  const [expanded, setExpanded] = useState(false);
   const [changes, setChanges] = useState<Query>({});
   const value = (key: Field) => changes[key] ?? query[key] ?? "";
   const change = (key: Field, text: string) => setChanges(old => ({ ...old, [key]: text }));
   const active = (Object.keys(fields) as Field[]).filter(key => query[key]);
+
+  // Removing a condition drops the draft and, when applied, the query value as well.
+  function clear(keys: Field[]) {
+    setChanges(old => { const next = { ...old }; for (const key of keys) delete next[key]; return next; });
+    if (keys.some(key => query[key])) apply({ ...Object.fromEntries(keys.map(key => [key, undefined])), cursor: undefined });
+  }
+  const condition = (key: Field, node: ReactNode): FilterItem => ({ id: key, label: fields[key], node, active: !!value(key), onClear: () => clear([key]) });
 
   function field(key: "user_name" | "user_id" | "tenant_id" | "model") {
     return <FilterField label={fields[key]}>
@@ -41,21 +48,18 @@ export function BillingRequestFilters({ query, apply }: { query: Query; apply: A
     <div className="flex flex-wrap items-center gap-2">
       <Input type="search" aria-label="请求编号" placeholder="输入完整请求编号"
         className="h-8 w-64 min-w-0 max-w-full" value={value("request_id")} onChange={e => change("request_id", e.target.value)} />
+      <FilterFields pinnedCount={0} items={[
+        ...(["user_name", ...(v1 ? ["user_id", "tenant_id"] as const : []), "model"] as const).map(key => condition(key, field(key))),
+        { id: "dates", label: "请求日期", active: !!(value("date_from") || value("date_to")), onClear: () => clear(["date_from", "date_to"]),
+          node: <DateRangePicker label="请求日期（北京时间）" fromLabel={fields.date_from} toLabel={fields.date_to} note="北京时间"
+            value={{ from: value("date_from"), to: value("date_to") }}
+            onChange={range => setChanges(old => ({ ...old, date_from: range.from, date_to: range.to }))} /> },
+      ]} />
       <Button type="submit" size="sm">查询</Button>
-      <Button type="button" size="sm" variant="outline" aria-expanded={expanded} aria-controls="billing-request-conditions"
-        onClick={event => { if (event.currentTarget.form?.reportValidity()) setExpanded(!expanded); }}>{expanded ? "收起筛选" : "更多筛选"}</Button>
       {(active.length > 0 || Object.keys(changes).length > 0) && <Button type="button" size="sm" variant="ghost" onClick={() => {
         setChanges({});
         apply({ ...Object.fromEntries(Object.keys(fields).map(key => [key, undefined])), cursor: undefined });
       }}>重置</Button>}
-    </div>
-    <div id="billing-request-conditions" hidden={!expanded} className="mt-2 border-t pt-2">
-      <div className="flex flex-wrap items-center gap-2">
-        {field("user_name")}{v1 && <>{field("user_id")}{field("tenant_id")}</>}{field("model")}
-        <DateRangePicker label="请求日期（北京时间）" fromLabel={fields.date_from} toLabel={fields.date_to} note="北京时间"
-          value={{ from: value("date_from"), to: value("date_to") }}
-          onChange={range => setChanges(old => ({ ...old, date_from: range.from, date_to: range.to }))} />
-      </div>
     </div>
     {active.length > 0 && <ul aria-label="已应用的筛选" className="mt-2 flex flex-wrap gap-1.5">
       {active.map(key => {

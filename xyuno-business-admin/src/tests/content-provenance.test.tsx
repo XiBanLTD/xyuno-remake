@@ -370,9 +370,18 @@ for (const inspect of [false, true]) {
 }
 
 
+async function addCondition(text:string){
+ const trigger=[...host.querySelectorAll('button')].find(button=>button.textContent==='添加条件')!;
+ await act(async()=>trigger.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true})));
+ const item=[...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(node=>node.textContent===text)!;
+ await act(async()=>item.click());
+}
 test('筛选与对应列同名，组合提交到服务端并重置分页与全部字段',async()=>{
  state.records=Array.from({length:30},(_,index)=>({id:`filter-${index}`}));
  await act(async()=>root.render(<ContentProvenancePage/>));
+ expect([...host.querySelectorAll('label')].some(node=>node.querySelector('span')?.textContent==='ProduceID')).toBe(false);
+ for(const text of ['ProduceID','内容名称','附件ID','附件ID查询','任务ID','输入摘要','备案状态'])await addCondition(text);
+ expect([...host.querySelectorAll('button')].some(button=>button.textContent==='添加条件')).toBe(false);
  const labels=['内容ID','ProduceID','内容类型','内容名称','附件ID','任务ID','输入摘要','用户ID','备案状态'];
  for(const text of labels){expect([...host.querySelectorAll('label')].some(node=>node.querySelector('span')?.textContent===text)).toBe(true);expect([...host.querySelectorAll('th')].some(node=>node.textContent===text)).toBe(true);}
  const field=(text:string)=>[...host.querySelectorAll('label')].find(node=>node.querySelector('span')?.textContent===text)!;
