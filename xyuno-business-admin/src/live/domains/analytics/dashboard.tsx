@@ -1,8 +1,10 @@
+import { AppliedFilters, type AppliedFilterItem } from "../../shared/lists/applied-filters";
+import { FilterBar } from "../../shared/lists/filter-bar";
 import { FailureEvents } from "./failure-events";
 import { RequestNotification } from "@/live/shared/lists/request-notification";
 import { ReadSnapshots, readSnapshotGeneration } from "@xinyuzhou/admin-ui";
 import { getActiveTarget, getTargetEpoch } from "../../infra/target";
-import { DeferredLoading } from "@xinyuzhou/admin-ui";
+import { ListReadState, ListState } from "../../shared/lists/list-layout";
 import { type TableSort } from "@xinyuzhou/admin-ui";
 import { useReportSort, sortReport } from "../../shared/lists/report-sort";
 import { defaultTablePageSize, FilterField } from "@xinyuzhou/admin-ui";
@@ -11,6 +13,7 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { WorksCharts } from "./works-charts";
 import { useOverviewComparison } from "./overview-comparison";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
 import { GuardedDialog } from "@/components/shared/dialog";
@@ -34,12 +37,17 @@ const views: [string, string][] = [
   ["users", "用户"],
   ["push", "推流"],
 ];
+const kindOptions: [string, string][] = [["", "全部"], ["character", "角色"], ["story", "故事"]];
+const moderationOptions: [string, string][] = [["", "全部"], ["approved", "通过"], ["taken_down", "已下架"]];
 const MAX_CUSTOM_DAYS = 92;
 const shanghaiDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" });
 /** Shanghai date of a query value; older links carrying instants map to their Shanghai day. */
 function customDay(value?: string) {
   if (!value) return "";
-  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const parsed = new Date(value + "T00:00:00Z");
+    return Number.isFinite(+parsed) && parsed.toISOString().slice(0, 10) === value ? value : "";
+  }
   const instant = new Date(value);
   return Number.isFinite(+instant) ? shanghaiDay.format(instant) : "";
 }
@@ -56,14 +64,21 @@ function customLimits(field: string, from: string, to: string) {
 }
 export function Analytics() {
   const { token, profile, target } = useAdmin();
-  const [query, setQuery] = useQuery();
+  const [query, patchQuery] = useQuery();
+  const clearFailure = {error_code: undefined, failure_feature: undefined, failure_page: undefined, failure_from: undefined, failure_to: undefined};
+  const setQuery = (patch: Record<string, string | undefined>) => {
+    const parentChanged = ["view", "range", "tenant_id", "from", "to", "kind", "moderation_status", "tag", "author"].some(key => key in patch && patch[key] !== query[key]);
+    return patchQuery({... (parentChanged ? clearFailure : {}), ...patch});
+  };
   const view = query.view || "overview",
     range = query.range || (view === "overview" ? "30d" : "24h");
   const isCustomRange = range === "custom";
+  const filterTrigger = useRef<HTMLButtonElement>(null);
   const [filtersOpen, setFiltersOpen] = useState(isCustomRange);
+  const [customDraft, setCustomDraft] = useState(false);
   useEffect(() => { setFiltersOpen(isCustomRange); }, [isCustomRange]);
-  const filterCount = ["tenant_id", "kind", "moderation_status", "tag", "author", ...(view === "push" ? ["push_q"] : [])]
-    .filter(field => query[field]).length + Number(isCustomRange);
+  const appliedFilterCount = ["tenant_id", "kind", "moderation_status", "tag", "author", ...(view === "push" ? ["push_q"] : [])]
+    .filter(field => query[field]).length;
   const [draft, setDraft] = useState({
     tenant_id: query.tenant_id || "",
     kind: query.kind || "",
@@ -74,7 +89,7 @@ export function Analytics() {
     to: query.to || "",
     push_q: query.push_q || "",
   });
-  const [loadedData, setData] = useState<Row>({}),
+  const [loadedData, setData] = useState<Row | undefined>(),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(false),
     [selected, setSelected] = useState<string[]>([]),
@@ -121,11 +136,13 @@ export function Analytics() {
   const key = params.toString();
   const snapshotKey = JSON.stringify([getActiveTarget().id, getTargetEpoch(), token, key]);
   const [dataKey, setDataKey] = useState("");
-  const data = dataKey === snapshotKey ? loadedData : view === 'push' ? pushSnapshots.get(snapshotKey) ?? {} : {};
+  const result = dataKey === snapshotKey ? loadedData : view === "push" ? pushSnapshots.get(snapshotKey) : undefined;
+  const hasData = result !== undefined;
+  const data = result ?? {};
 
   useEffect(() => {
     setDataKey(snapshotKey);
-    setData(view === 'push' ? pushSnapshots.get(snapshotKey) ?? {} : {});
+    setData(view === 'push' ? pushSnapshots.get(snapshotKey) : undefined);
     setSelected([]);
     setDetail(undefined);
   }, [token, key, validation]);
@@ -160,7 +177,7 @@ export function Analytics() {
       } catch (e) {
         if (active && n === epoch.current) {
           pushSnapshots.delete(snapshotKey);
-          if ([401,403].includes((e as {status:number}).status)) setData({});
+          if ([401,403].includes((e as {status:number}).status)) setData(undefined);
           setError((e as Error).message);
         }
       } finally {
@@ -179,29 +196,37 @@ export function Analytics() {
       window.removeEventListener("dashboard-interval-changed", load);
     };
   }, [token, key, validation, version, view]);
-  useEffect(
-    () =>
-      setDraft({
-        tenant_id: query.tenant_id || "",
-        kind: query.kind || "",
-        moderation_status: query.moderation_status || "",
-        tag: query.tag || "",
-        author: query.author || "",
-        from: query.from || "",
-        to: query.to || "",
-        push_q: query.push_q || "",
-      }),
-    [
-      query.tenant_id,
-      query.kind,
-      query.moderation_status,
-      query.tag,
-      query.author,
-      query.from,
-      query.to,
-      query.push_q,
-    ],
-  );
+  const previousQuery = useRef(query);
+  useEffect(() => {
+    const previous = previousQuery.current;
+    setDraft(current => {
+      let next = current;
+      for (const field of Object.keys(current) as (keyof typeof current)[]) {
+        if (previous[field] !== query[field]) next = { ...next, [field]: query[field] || "" };
+      }
+      return next;
+    });
+    previousQuery.current = query;
+  }, [query]);
+  function removeFilter(fields: (keyof typeof draft)[], custom = false) {
+    setDraft(current => ({ ...current, ...Object.fromEntries(fields.map(field => [field, ""])) }));
+    setQuery({ ...Object.fromEntries(fields.map(field => [field, undefined])), push_page: undefined,
+      ...(custom ? { range: view === "overview" ? "30d" : "24h" } : {}) });
+  }
+  function resetFilters() {
+    setCustomDraft(false);
+    removeFilter(Object.keys(draft) as (keyof typeof draft)[], isCustomRange);
+  }
+  const filterLabels: Partial<Record<keyof typeof draft, string>> = {
+    tenant_id: "租户", kind: "作品类型", moderation_status: "审核状态", tag: "标签", author: "作者 / 账号 ID", push_q: "搜索作品",
+  };
+  const appliedFilters: AppliedFilterItem[] = (Object.keys(filterLabels) as (keyof typeof draft)[])
+    .filter(field => query[field] && (field !== "push_q" || view === "push"))
+    .map(field => ({ key: field, label: filterLabels[field]!, value: ["kind", "moderation_status"].includes(field) ? (field === "kind" ? kindOptions : moderationOptions).find(([value]) => value === query[field])?.[1] || query[field] : query[field], onRemove: () => removeFilter([field]) }));
+  if (isCustomRange && !validation) appliedFilters.push({ key: "dates", label: "时间范围", value: `${customDay(query.from)} 至 ${customDay(query.to)}`, onRemove: () => removeFilter(["from", "to"], true) });
+  const filterCount = appliedFilters.length;
+  const hasFilters = appliedFilterCount > 0;
+  const hasHeat = ["works", "works_top", "authors_top", "genres_top", "cards_top", "cards_top_by_usage"].some(field => rows(data[field]).length > 0);
   const pushOffset = data.push_page && data.push_page_size ? (Number(data.push_page) - 1) * Number(data.push_page_size) : undefined;
   const workRows = rows(data.works || data.works_top);
   const works = view === "push" ? workRows : sortReport(workRows,workSort,["heat","conversation_turns","likes","collections","multiplier"]);
@@ -213,7 +238,7 @@ export function Analytics() {
   function detailPanel(kind: string) {
     if (data[kind] === undefined) return null;
     return <Panel title={labels[kind]}>
-      {["alerts", "errors"].includes(kind) ? <FailureReasons items={rows(data[kind])} onDetail={row => setQuery({error_code: str(row.error_code), failure_page: undefined, failure_feature: undefined})} /> : <AnalyticsDetail kind={kind} data={data[kind]} featureLabels={featureLabels} />}
+      <AnalyticsDetail kind={kind} data={data[kind]} featureLabels={featureLabels} />
     </Panel>;
   }
   return (
@@ -229,7 +254,7 @@ export function Analytics() {
         </TabsList>
         <div className="flex min-w-0 flex-wrap items-center gap-2 py-1.5">
           <PeriodSelector range={range} onChange={range => setQuery({ range, push_page: undefined })} />
-          <Button type="button" variant="outline" size="sm" aria-expanded={filtersOpen}
+          <Button ref={filterTrigger} type="button" variant="outline" size="sm" aria-expanded={filtersOpen}
             aria-controls="analytics-filters" onClick={() => setFiltersOpen(open => !open)}>
             筛选{filterCount > 0 && ` · ${filterCount}`}
           </Button>
@@ -239,31 +264,39 @@ export function Analytics() {
           </div>
         </div>
       </div>
+      <AppliedFilters items={appliedFilters} onClear={filtersOpen ? undefined : resetFilters} focusOnEmpty={() => filterTrigger.current?.focus()} />
       <div id="analytics-filters" hidden={!filtersOpen}>
-        <form
-          className="flex min-w-0 flex-wrap items-center gap-2"
+        <FilterBar
           onSubmit={(e) => {
             e.preventDefault();
-            setQuery({ ...draft, push_page: undefined });
+            setQuery({ ...draft, ...(customDraft ? { range: "custom" } : {}), push_page: undefined });
+            setCustomDraft(false);
           }}
         >
           <Choice
             inline
             label="时间范围"
-            value={range}
+            value={customDraft ? "custom" : range}
             options={[
-              ["24h", "24小时"],
-              ["7d", "7日"],
-              ["30d", "30日"],
-              ["90d", "90日"],
+              ["24h", "24 小时"],
+              ["3d", "3 天"],
+              ["7d", "7 天"],
+              ["15d", "15 天"],
+              ["30d", "30 天"],
+              ["90d", "90 天"],
               ["custom", "自定义"],
             ]}
-            onChange={(v) => setQuery({ range: v, push_page: undefined })}
+            onChange={(v) => {
+              // Custom dates take effect on 应用筛选, so an empty range never replaces the board.
+              if (v === "custom" && !isCustomRange) { setCustomDraft(true); return; }
+              setCustomDraft(false);
+              setQuery({ range: v, push_page: undefined });
+            }}
           />
           {Object.entries(draft)
             .filter(
               ([k]) =>
-                !(["from", "to"].includes(k) && range !== "custom") &&
+                !(["from", "to"].includes(k) && range !== "custom" && !customDraft) &&
                 !(k === "push_q" && view !== "push"),
             )
             .map(([k, v]) =>
@@ -273,9 +306,7 @@ export function Analytics() {
                   key={k}
                   label={k === "kind" ? "作品类型" : "审核状态"}
                   value={v}
-                  options={k === "kind"
-                    ? [["", "全部"], ["character", "角色"], ["story", "故事"]]
-                    : [["", "全部"], ["approved", "通过"], ["taken_down", "已下架"]]}
+                  options={k === "kind" ? kindOptions : moderationOptions}
                   onChange={value => setDraft({ ...draft, [k]: value })}
                 />
               ) : k === "from" || k === "to" ? (
@@ -301,38 +332,16 @@ export function Analytics() {
               type="button"
               size="sm"
               variant="ghost"
-              onClick={() => {
-                setDraft({
-                  tenant_id: "",
-                  kind: "",
-                  moderation_status: "",
-                  tag: "",
-                  author: "",
-                  from: "",
-                  to: "",
-                  push_q: "",
-                });
-                setQuery({
-                  tenant_id: undefined,
-                  kind: undefined,
-                  moderation_status: undefined,
-                  tag: undefined,
-                  author: undefined,
-                  push_q: undefined,
-                  push_page: undefined,
-                  from: undefined, to: undefined,
-                  range: range === "custom" ? (view === "overview" ? "30d" : "24h") : range,
-                });
-              }}
+              onClick={resetFilters}
             >
               重置筛选
             </Button>
           </div>
-        </form>
+        </FilterBar>
       </div>
       <TabsContent value={view} className="grid min-w-0 gap-4">
-      {loading && !Object.keys(data).length && <DeferredLoading><p role="status">正在读取…</p></DeferredLoading>}
-      <RequestNotification message={error} retained={!!Object.keys(data).length} onRetry={() => refresh(v => v + 1)} />
+      {validation ? <RequestNotification message={validation} /> : <ListReadState loading={loading} error={error} retained={hasData} retry={() => refresh(v => v + 1)} label="数据看板" />}
+      {!validation && hasData && <>
       <RequestNotification message={comparison.error} title="前期统计读取失败" />
       <RequestNotification message={data.snapshot_stale === true ? "统计快照已超过更新周期，仍显示上次汇总。" : undefined} tone="warning" />
       <RequestNotification message={view === "realtime" && data.sample_status === "stale" ? "采样延迟，仅显示最后一次读数。" : undefined} tone="warning" />
@@ -347,18 +356,24 @@ export function Analytics() {
         </section>
         <BoardCharts data={data} range={range} filters={query} comparison={comparison}/>
       </>}
-      {view === "realtime" && <><RealtimeView data={data} chartKey={key} />{data.errors !== undefined && <Section id="realtime-errors" title="所选时段业务异常">{detailPanel("errors")}</Section>}</>}
+      {view === "realtime" && <RealtimeView data={data} chartKey={key} />}
       {view === "features" && <FeaturesView {...{data, range, query, setQuery, detail, featureLabels, featureSort, detailPanel}} chartKey={key} />}
       {view === "users" && <UsersView data={data} chartKey={key} range={range} detailPanel={detailPanel} />}
-      {view === "works" && <WorksCharts key={key} works={workRows} />}
+      {view === "works" && workRows.length > 0 && <WorksCharts key={key} works={workRows} />}
       <ContentHeat enabled={view === "overview"}>
-      {Object.keys(data).length > 0 && ["overview", "works", "push"].includes(view) && <WorksPanel {...{view, data, works, workSort, setWorkSort, activeSort, changeWorkSort, selected, setSelected, loading, query, setQuery, pushOffset, setDetail, setSpec}} />}
-      {view === "overview" && data.authors_top && <TopLists data={data} cardSort={cardSort} setDetail={setDetail} />}
+      {view === "overview" && !hasHeat && <ListState compact title={hasFilters ? "没有符合筛选条件的内容热度记录" : "所选时段暂无内容热度记录"} />}
+      {(view !== "overview" || workRows.length > 0) && ["overview", "works", "push"].includes(view) && <WorksPanel {...{view, data, works, workSort, setWorkSort, activeSort, changeWorkSort, selected, setSelected, loading, setQuery, pushOffset, setDetail, setSpec, hasFilters}} />}
+      {view === "overview" && hasHeat && <TopLists data={data} cardSort={cardSort} setDetail={setDetail} />}
       </ContentHeat>
-      {view === "overview" && data.alerts !== undefined && <Section id="overview-alerts" title="业务异常统计">{detailPanel("alerts")}</Section>}
       {view === "push" && detailPanel("audits")}
+      {((view === "overview" && data.alerts !== undefined) || (view === "realtime" && data.errors !== undefined)) && <section id={view === "overview" ? "overview-alerts" : "realtime-errors"}>
+        <Card className="py-4"><CardContent>
+          <FailureReasons title="所选时段业务异常" items={rows(view === "overview" ? data.alerts : data.errors)} onDetail={row => setQuery({error_code: str(row.error_code), failure_page: undefined, failure_feature: undefined, failure_from: str((data.period as Row)?.from), failure_to: str((data.period as Row)?.to)})} />
+        </CardContent></Card>
+      </section>}
+      </>}
       </TabsContent>
-      {query.error_code && <FailureEvents filters={query} range={range} period={data.period as Row | undefined} onClose={() => setQuery({error_code: undefined, failure_page: undefined, failure_feature: undefined})} />}
+      {query.error_code && <FailureEvents filters={query} range={range} period={data.period as Row | undefined} onPageChange={page => setQuery({failure_page:String(page)})} onClose={() => setQuery(clearFailure)} />}
       {detail && !query.error_code && (
         <GuardedDialog
           title={str(detail.name || detail.label) || "详情"}
@@ -372,7 +387,7 @@ export function Analytics() {
                 ["调用次数", str(detail.calls)], ["调用人数", str(detail.users)], ["成功次数", str(detail.successes)],
                 ["取消次数", str(detail.cancelled)],
               ]} />
-              <section><h3 className="mb-2 font-medium">业务异常</h3><FailureReasons items={rows(detail.failure_reasons)} onDetail={row => setQuery({error_code:str(row.error_code), failure_feature:str(detail.feature), failure_page:undefined})} /></section>
+              <section><FailureReasons title="业务异常" items={rows(detail.failure_reasons)} onDetail={row => setQuery({error_code:str(row.error_code), failure_feature:str(detail.feature), failure_page:undefined, failure_from:str((data.period as Row)?.from), failure_to:str((data.period as Row)?.to)})} /></section>
             </>
           ) : 'views' in detail && 'uses' in detail ? <>
             <MetricCards items={[["浏览量", detail.views == null ? "未采集" : str(detail.views)], ["使用量", detail.uses == null ? "未采集" : str(detail.uses)]]} />

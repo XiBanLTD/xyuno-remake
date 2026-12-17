@@ -1,3 +1,4 @@
+import { ChartPanel } from "../../shared/charts/chart-panel";
 import { SelectControl } from '@xinyuzhou/admin-ui'
 import { MetricHelp } from "../../shared/metrics/metric-help";
 import { useState, type ReactNode } from "react";
@@ -31,8 +32,14 @@ export function PeriodTargets({ periods, onPick }: { periods: string[]; onPick: 
   })}</g></ZIndexLayer>;
 }
 
-export function DashboardTrend({ title, items, fields, periodField, seriesLabels, units, description, bar = false, barFields, detail = true, renderHeader, curveType = "linear" }: {
+function TrendFrame({ panel, title, description, children }: { panel: boolean; title?: string; description?: string; children: ReactNode }) {
+  return panel ? <ChartPanel title={title} titleAccessory={description && title ? <MetricHelp label={title} description={description} /> : undefined}>{children}</ChartPanel>
+    : <div className={title ? "min-w-0 rounded-xl border bg-card p-4 text-card-foreground sm:p-5" : "min-w-0"}>{children}</div>;
+}
+
+export function DashboardTrend({ title, items, fields, periodField, seriesLabels, units, description, bar = false, barFields, detail = true, renderHeader, curveType = "linear", panel = false }: {
   title?: string;
+  panel?: boolean;
   curveType?: "linear" | "monotone";
   /** Compose a custom heading around the interactive series legend. */
   renderHeader?: (legend: ReactNode) => ReactNode;
@@ -50,11 +57,12 @@ export function DashboardTrend({ title, items, fields, periodField, seriesLabels
 }) {
   const [pinned, setPinned] = useState("");
   const [hidden, setHidden] = useState<string[]>([]);
-  if (!items.length) return <div className={title ? "min-w-0 rounded-xl border bg-card p-4 text-card-foreground sm:p-5" : "min-w-0"}>
+
+  if (!items.length && !panel) return <TrendFrame {...{panel, title, description}}>{renderHeader?.(null)}{(title || description) && <h3 className="inline-flex items-center text-sm font-semibold">{title}<MetricHelp label={title || "统计口径"} description={description} /></h3>}<p className="grid min-h-32 place-items-center text-sm text-muted-foreground">暂无趋势数据</p></TrendFrame>;
+  if (!items.length) return <ChartPanel title={title} titleAccessory={description && title ? <MetricHelp label={title} description={description} /> : undefined} empty actions={<>
     {renderHeader?.(null)}
-    {(title || description) && <h3 className="inline-flex items-center text-sm font-semibold">{title}<MetricHelp label={title || "统计口径"} description={description} /></h3>}
-    <p className="grid min-h-32 place-items-center text-sm text-muted-foreground">暂无趋势数据</p>
-  </div>;
+    {description && !title && <MetricHelp label="统计口径" description={description} />}
+  </>} />;
 
   const periods = items.map(item => str(item[periodField]));
   const selected = pinned ? items.find(item => item[periodField] === pinned) : undefined;
@@ -73,9 +81,9 @@ export function DashboardTrend({ title, items, fields, periodField, seriesLabels
         <span aria-hidden="true" className="size-2 rounded-full" style={{background: metricColor(field, i)}} />{seriesLabels[field] || field}
       </button><MetricHelp label={name} description={description} /></span>;
     })}</div>;
-  return <div className={title ? "min-w-0 rounded-xl border bg-card p-4 text-card-foreground sm:p-5" : "min-w-0"}>
+  return <TrendFrame {...{panel, title, description}}>
     {renderHeader ? renderHeader(legend) : <div className="mb-3 flex flex-wrap items-center gap-x-5 gap-y-2">
-    {(title || description) && <h3 className="inline-flex items-center text-sm font-semibold">{title}<MetricHelp label={title || "统计口径"} description={description} /></h3>}
+    {!panel && (title || description) ? <h3 className="inline-flex items-center text-sm font-semibold">{title}<MetricHelp label={title || "统计口径"} description={description} /></h3> : !title && description && <MetricHelp label="统计口径" description={description} />}
     {legend}
     {detail && <label className="ms-auto flex min-w-0 items-center gap-2 text-xs text-muted-foreground"><span className="sr-only">数据明细</span>
       <SelectControl aria-label="选择时间点" value={selected ? pinned : ""} onValueChange={e => setPinned(e)}
@@ -119,7 +127,7 @@ export function DashboardTrend({ title, items, fields, periodField, seriesLabels
         <dd className="tabular-nums">{selected[field] == null ? "无记录" : count(selected[field]) + " " + unit(field)}</dd>
       </div>)}
     </dl>}
-  </div>;
+  </TrendFrame>;
 }
 
 export function featureTrendSeries(items: Row[]) {

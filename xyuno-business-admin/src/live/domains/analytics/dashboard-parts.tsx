@@ -1,3 +1,4 @@
+import { ListState } from "../../shared/lists/list-layout";
 import { metricColor, seriesColor } from "../../shared/charts/chart-style";
 import { ReportTable } from "../../shared/lists/report-table";
 import { useReportSort, sortReport } from "../../shared/lists/report-sort";
@@ -90,7 +91,7 @@ export function HeatRanking({ title, dimension, items }: { title: string; dimens
         {id:"name",header:dimension,sortable:true,cell:item=>str(item.name)},
         {id:"work_count",header:"作品数",sortable:true,align:"end",cell:item=>str(item.work_count)},
         {id:"heat",header:"总热度",sortable:true,align:"end",cell:item=>str(item.heat)},
-      ]}/> : <p className="py-6 text-center text-sm text-muted-foreground">暂无符合条件的{dimension}</p>}
+      ]}/> : <ListState compact title={`所选时段暂无${dimension}记录`} />}
   </Panel>;
 }
 export function WorkTrend({work, onDetails}: {work: Row; onDetails: () => void}) {
@@ -153,10 +154,10 @@ export function AnalyticsDetail({
             </Table>
             <p className="text-sm text-muted-foreground">“—”表示截至数据更新时间，观察日还没过完（按北京时间）。观察日结束后才显示百分比，无人回访时显示 0.0%。</p>
           </>
-        ) : <p className="text-sm text-muted-foreground">所选时段暂无新注册用户。</p>}
+        ) : <ListState compact title="所选时段暂无新注册用户" />}
       </div>
     );
-  if (!items.length) return <p className="text-muted-foreground">暂无记录</p>;
+  if (!items.length) return <ListState compact title="所选时段暂无记录" />;
   if (
     [
       "duration_buckets",

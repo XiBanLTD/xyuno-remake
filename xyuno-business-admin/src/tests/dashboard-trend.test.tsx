@@ -86,3 +86,23 @@ test("custom header keeps the interactive legend and at least one series visible
   expect(buttons[0].disabled).toBe(true);
   expect(buttons[1].getAttribute("aria-pressed")).toBe("false");
 });
+
+test("titled chart uses one section heading and one compact empty state", async () => {
+  await act(async () => root.render(<DashboardTrend panel title="功能趋势" items={[]} periodField="day"
+    fields={["calls"]} seriesLabels={{ calls: "调用" }} units="次" description="已记录调用" />));
+  expect(host.querySelectorAll("h2")).toHaveLength(1);
+  expect([...host.querySelectorAll("h3")].some(node => !node.textContent?.trim())).toBe(false);
+  expect(host.querySelector("h2 button")).not.toBeNull();
+  expect(host.querySelector("h2")?.textContent).toBe("功能趋势");
+  expect(host.textContent?.match(/暂无趋势数据/g)).toHaveLength(1);
+  expect(host.querySelector("svg.recharts-surface")).toBeNull();
+  expect(host.querySelector("[class*=h-60]")).toBeNull();
+});
+
+test("default chart keeps the original heading and empty container", async () => {
+  await act(async () => root.render(<DashboardTrend title="旧图表" items={[]} periodField="day"
+    fields={["calls"]} seriesLabels={{calls:"调用"}} units="次" />));
+  expect(host.querySelector("h3")?.textContent).toBe("旧图表");
+  expect(host.querySelector("h2")).toBeNull();
+  expect(host.querySelector("p")?.className).toContain("min-h-32");
+});

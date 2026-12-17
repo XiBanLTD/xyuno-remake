@@ -1,13 +1,15 @@
-import { DeferredLoading } from "@xinyuzhou/admin-ui";
+import { ListState } from "../../shared/lists/list-layout";
+import { DeferredLoading, SelectControl, type TableSort } from "@xinyuzhou/admin-ui";
 import { ReportTable } from "../../shared/lists/report-table";
 import { sortReport,useReportSort } from "../../shared/lists/report-sort";
-import { MetricHelp, MetricLabel } from "../../shared/metrics/metric-help";
+import { MetricHelp } from "../../shared/metrics/metric-help";
+import { MetricCard as SharedMetricCard } from "../../shared/metrics/metric-card";
 import { metricDescriptions } from "../../shared/metrics/metric-descriptions";
 import "./overview-metric-comparison.css";
-import { type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { dailyOnlineSamples, dailyOnlineStats, MetricSparkline } from "../../shared/metrics/metric-sparkline";
 import { KpiDailyBars } from "../../shared/charts/kpi-daily-bars";
-import { TableText } from "@/components/ui/table";
+import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/shared/ui";
 import type { OverviewComparison } from "./overview-comparison";
 import { object, rows, str, type Row, type Value } from "../../infra/api";
@@ -24,7 +26,7 @@ type Column = [field: string, title: string, format?: (value: Value | undefined)
 
 function Records({ items, columns, empty, descriptions, sortable = false }: { items: Row[]; columns: Column[]; empty: string; descriptions?: Record<string, string>; sortable?: boolean }) {
   const sort = useReportSort();
-  if (!items.length) return <p className="text-sm text-muted-foreground">{empty}</p>;
+  if (!items.length) return <ListState compact title={empty} />;
   return <ReportTable<Row> id={"dashboard-detail-" + columns.map(([key])=>key).join("-")} label={columns.map(c=>c[1]).join(" / ")}
     sort={sortable ? sort : undefined} rows={sortReport(items,sort.value,["count"])} rowKey={(_,i)=>i}
     columns={columns.map(([id,header,format,align])=>({id,header,align,sortable,
@@ -33,17 +35,44 @@ function Records({ items, columns, empty, descriptions, sortable = false }: { it
     }))}/>;
 }
 
-export function FailureReasons({ items, onDetail }: {items: Row[]; onDetail?: (row: Row) => void}) {
-  const sort = useReportSort();
-  const reasons = sortReport(items.filter(row => str(row.label)),sort.value,["count"]);
-  if (!reasons.length) return <p className="text-sm text-muted-foreground">所选时段内没有业务异常记录</p>;
-  return <ReportTable<Row> id="dashboard-failure-reasons" label="失败原因" sort={sort} rows={reasons} rowKey={r=>str(r.error_code)} columns={[
-    {id:"label",header:"业务原因",sortable:true,cell:r=>str(r.label)},
-    {id:"count",header:"发生次数",align:"end",sortable:true,headerAccessory:<MetricHelp label="发生次数"/>,cell:r=>count(r.count)},
-    {id:"detail",header:"详情",cell:r=>onDetail ? <button type="button" className="text-primary underline" onClick={() => onDetail(r)}>查看明细</button> : <details className="open:flex open:items-center open:gap-2">
-      <summary className="cursor-pointer text-primary" aria-label={str(r.label) + "详情"}>查看详情</summary>
-      <TableText>错误码：<code>{str(r.error_code)}</code></TableText></details>},
-  ]}/>;
+const canDrill = (row: Row) => row.count != null && Number(row.count) > 0 && !!str(row.error_code).trim();
+
+const failureSortOptions: { value: string; label: string; sort: TableSort }[] = [
+  { value: "default", label: "默认顺序", sort: null },
+  { value: "count-desc", label: "次数从高到低", sort: { columnId: "count", direction: "desc" } },
+  { value: "count-asc", label: "次数从低到高", sort: { columnId: "count", direction: "asc" } },
+  { value: "label-asc", label: "原因名称升序", sort: { columnId: "label", direction: "asc" } },
+  { value: "label-desc", label: "原因名称降序", sort: { columnId: "label", direction: "desc" } },
+];
+
+export function FailureReasons({ items, title, onDetail }: { items: Row[]; title?: string; onDetail?: (row: Row) => void }) {
+  const [sortValue, setSortValue] = useState("default");
+  const sort = failureSortOptions.find(option => option.value === sortValue)?.sort ?? null;
+  const reasons = sortReport(items.filter(row => str(row.label) || str(row.error_code).trim()), sort, ["count"]);
+  return <div className="@container min-w-0 space-y-3">
+    {(title || reasons.length > 1) && <div className="flex flex-wrap items-center justify-end gap-2">
+      {title && <h3 className="me-auto text-base font-semibold">{title}</h3>}
+      {reasons.length > 1 && <SelectControl aria-label="异常原因排序" value={sortValue} onValueChange={setSortValue} className="h-8 min-w-0">
+        {failureSortOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </SelectControl>}
+    </div>}
+    {reasons.length ? <dl aria-label="异常原因" className="grid gap-2 @2xl:grid-cols-3">
+      {reasons.map((row, index) => {
+        const label = str(row.label) || "业务异常";
+        const errorCode = str(row.error_code).trim();
+        const occurrences = row.count == null ? "未采集" : `${count(row.count)} 次`;
+        return <div key={errorCode || `${label}-${index}`} className="flex min-w-0 flex-wrap content-start items-baseline gap-x-3 gap-y-0.5 rounded-md border bg-muted/30 px-3 py-2.5">
+          <dt className="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">{label}</dt>
+          <dd className="shrink-0 text-sm font-semibold tabular-nums">
+            {onDetail && canDrill(row)
+              ? <Button variant="link" className="h-auto p-0 underline" aria-label={`${label} ${occurrences}，查看明细`} onClick={() => onDetail(row)}>{occurrences}</Button>
+              : occurrences}
+          </dd>
+          {errorCode && errorCode !== label && <dd className="basis-full text-xs text-muted-foreground [overflow-wrap:anywhere]"><code>{errorCode}</code></dd>}
+        </div>;
+      })}
+    </dl> : <ListState compact title="所选时段内没有业务异常记录" />}
+  </div>;
 }
 
 export function WeightHistory({ items, showWork = true }: {items: Row[]; showWork?: boolean}) {
@@ -61,12 +90,10 @@ type MetricCard = [label: string, value: string, comparison?: ReactNode, detail?
 export function MetricCards({ items, columns = "sm:grid-cols-4" }: { items: MetricCard[]; columns?: string }) {
   const charted = items.some(item => item[4]);
   return <dl className={`grid gap-3 ${charted ? "grid-cols-1" : "grid-cols-2"} ${columns}`}>
-    {items.map(([title, value, comparison, detail, trend]) => <div key={title} className={`min-w-0 rounded-lg border bg-card px-4 py-3 ${trend ? "metric-with-trend" : ""}`}>
-      <dt className="mb-1 text-xs text-muted-foreground"><MetricLabel label={title} /></dt>
-      <dd className="text-2xl font-semibold tabular-nums">{value}</dd>
+    {items.map(([title, value, comparison, detail, trend]) => <SharedMetricCard key={title} label={title} value={value} className={`min-w-0 rounded-lg border bg-card px-4 py-3 ${trend ? "metric-with-trend" : ""}`}>
       {comparison && <dd className="mt-1 text-xs leading-relaxed text-muted-foreground tabular-nums" title={detail}>{comparison}</dd>}
       {trend && <dd className="metric-trend-slot">{trend}</dd>}
-    </div>)}
+    </SharedMetricCard>)}
   </dl>;
 }
 
@@ -80,18 +107,20 @@ function OverviewMetricCards({items, samples}: {items: MetricCard[]; samples: Ro
     {items.map(([title, value, comparison, detail, trend, description, metricKey], index) => {
       const wide = index < 2;
       const sample = index === 0 ? latest : peak;
-      return <div key={title} data-metric={metricKey} className={`overview-metric${wide ? " overview-metric-wide" : " overview-metric-compact"}`}>
-        <dt className="overview-metric-title text-xs text-muted-foreground">{wide && <span className={index === 0 ? "overview-metric-icon-current" : "overview-metric-icon-peak"}><Icon name={index === 0 ? "activity" : "trending-up"} /></span>}<MetricLabel label={title} description={description} /></dt>
-        <dd className="overview-metric-reading">
+      return <SharedMetricCard key={title} metricKey={metricKey} label={title} description={description}
+        className={`overview-metric${wide ? " overview-metric-wide" : " overview-metric-compact"}`}
+        titleClassName="overview-metric-title text-xs text-muted-foreground"
+        titlePrefix={wide && <span className={index === 0 ? "overview-metric-icon-current" : "overview-metric-icon-peak"}><Icon name={index === 0 ? "activity" : "trending-up"} /></span>}
+        valueClassName="overview-metric-reading" value={<>
           <span className="overview-metric-number">{value}{value !== "—" && units[index] && <small>{units[index]}</small>}</span>
           {comparison && <span className="overview-metric-comparison" title={detail}>{comparison}</span>}
-        </dd>
+        </>}>
         {wide && <dd className="overview-metric-time">{sample?.captured_at && value !== "—"
           ? <>{index === 0 ? "采样于 " : "峰值出现于 "}<time dateTime={str(sample.captured_at)}>{new Date(str(sample.captured_at)).toLocaleString("zh-CN", {
             timeZone:"Asia/Shanghai", year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit", minute:"2-digit", hourCycle:"h23",
           })}</time></> : "暂无采样时间"}</dd>}
         {trend && <dd className={wide ? "metric-trend-slot" : "overview-compact-chart-slot"}>{trend}</dd>}
-      </div>;
+      </SharedMetricCard>;
     })}
   </dl>;
 }

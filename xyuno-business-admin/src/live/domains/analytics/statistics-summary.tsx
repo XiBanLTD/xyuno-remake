@@ -7,7 +7,6 @@ import { MetricLabel, MetricHelp } from "../../shared/metrics/metric-help";
 import { useState, type ReactNode } from "react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { cardScroll } from "@/components/ui/table";
 import { object, rows, str, type Row } from "../../infra/api";
 import { channelName, credits } from "../billing/billing-display";
 import { display } from "../../shared/display";
@@ -37,7 +36,7 @@ export const categoryNames: Record<string,string> = {
   messages: "消息", message_candidates: "候选消息", conversation_memories: "记忆", conversation_summaries: "摘要",
   conversation_states: "会话状态", conversation_saves: "存档", conversation_shares: "分享副本", account_profiles: "账号画像", assets: "附件",
 };
-const purposes: Record<string,string> = {user: "用户直接请求", summary: "辅助 · 摘要", profile: "辅助 · 画像", system_preview: "辅助 · 系统预览", unknown: "未分类"};
+export const purposes: Record<string,string> = {user: "用户直接请求", summary: "辅助 · 摘要", profile: "辅助 · 画像", system_preview: "辅助 · 系统预览", unknown: "未分类"};
 
 function Metric({label, value, note}: {label: string; value: ReactNode; note?: ReactNode}) {
   return <div className="min-w-0 rounded-xl border bg-card px-4 py-3">
@@ -53,6 +52,9 @@ function ReportTime({data}: {data: Row}) {
 const overviewPanel = "grid min-w-0 content-start overflow-hidden rounded-xl border bg-card";
 const overviewHeading = "flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b px-4 py-2.5";
 const overviewMetrics = "grid grid-cols-1 gap-px bg-border min-[370px]:grid-cols-2 @min-[56rem]:grid-cols-4 [&>div]:rounded-none [&>div]:border-0 [&>div]:px-4 [&>div]:py-3";
+const statisticsFacts = "grid gap-2 @md:grid-cols-2 @2xl:grid-cols-3";
+const statisticsFact = "min-w-0 rounded-md border bg-muted/30 px-3 py-2.5";
+const statisticsValue = "mt-1 text-sm font-medium tabular-nums [overflow-wrap:anywhere]";
 
 export function ModelMetrics({data, dashboard = false, overview = false}: {data: Row; dashboard?: boolean; overview?: boolean}) {
   const model = object(data.model);
@@ -64,11 +66,6 @@ export function ModelMetrics({data, dashboard = false, overview = false}: {data:
     ["处理中（已预留）",numberText(model.reserved_count)],["账本实扣（积分）",credits(model.charged_microcredits)],
     ["期间最早请求",display(model.first_request_at,"created_at")],["最近用量更新",display(model.updated_at,"updated_at")],
   ];
-  const audit = (
-      <dl className={"grid gap-x-5 gap-y-1 text-muted-foreground sm:grid-cols-2 " + (overview ? "@min-[56rem]:grid-cols-4" : "")}>
-        {auditMetrics.map(([key,value,attention])=><div key={key} className="flex justify-between gap-2 py-0.5 sm:pe-3"><dt><MetricLabel label={key} /></dt><dd className={(attention ? "font-semibold text-warning" : "text-foreground") + " tabular-nums"}>{value}</dd></div>)}
-      </dl>
-  );
   return <section className={overview ? overviewPanel : "grid gap-3"} aria-label="期间模型用量">
     {dashboard ? (
       <dl className="grid overflow-hidden rounded-xl border bg-card min-[370px]:grid-cols-2 xl:grid-cols-4">
@@ -96,13 +93,20 @@ export function ModelMetrics({data, dashboard = false, overview = false}: {data:
         <Metric label="单次平均 Token" value={numberText(model.tokens_per_request)} note="完整记录的 Token ÷ 完整记录请求数" />
       </dl>
     </>}
-    <div className={overview ? "grid gap-1.5 border-t px-4 py-2.5 text-xs" : dashboard ? "grid gap-y-2 rounded-lg border bg-muted/20 px-4 py-2.5 text-xs" : "grid gap-y-2 text-xs"}>
+    <div className={"@container min-w-0 " + (overview ? "grid gap-2 border-t px-4 py-2.5 text-xs" : dashboard ? "grid gap-2 rounded-lg border bg-muted/20 px-4 py-2.5 text-xs" : "grid gap-2 text-xs")}>
       <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-muted-foreground">
         <span className="font-medium text-foreground"><MetricLabel label="Token 记录覆盖率" /> {percent(model.coverage_pct)}</span>
         <span><MetricLabel label="完整" /> {numberText(model.complete_count)} 次 · <MetricLabel label="部分" /> {numberText(model.partial_count)} 次 · <MetricLabel label="缺失" /> {numberText(model.missing_count)} 次</span>
       </p>
-      <h3 className="font-medium text-foreground">用量核对</h3>
-      {audit}
+      <h3 className="text-sm font-medium">用量核对</h3>
+      <dl className={statisticsFacts}>
+        {auditMetrics.map(([label, value, attention]) => (
+          <div key={label} className={statisticsFact}>
+            <dt className="text-xs text-muted-foreground"><MetricLabel label={label} /></dt>
+            <dd className={statisticsValue + (attention ? " text-warning" : "")}>{value}</dd>
+          </div>
+        ))}
+      </dl>
     </div>
   </section>;
 }
@@ -150,12 +154,21 @@ export function ContentBreakdown({data, compact = false}: {data: Row; compact?: 
         {id:"structured_bytes",header:"结构化内容",align:"end",sortable:true,headerAccessory:<MetricHelp label="结构化内容"/>,cell:r=><Bytes value={r.structured_bytes}/>},
         {id:"asset_bytes",header:"去重附件",align:"end",sortable:true,headerAccessory:<MetricHelp label="去重附件"/>,cell:r=><Bytes value={r.asset_bytes}/>},
       ]}/>
-    {!!dimensions.length && <details className="mt-3 text-sm"><summary className="cursor-pointer">按内容类型和状态展开</summary>
-      <dl className={cardScroll + " mt-2 grid gap-1"}>{dimensions.map(r => <div key={str(r.category) + ":" + str(r.dimension)} className="flex flex-wrap justify-between gap-x-3 border-b py-1.5">
-        <dt>{categoryNames[str(r.category)]} · {str(r.dimension).split("/").map(part => dimensionNames[part] || display(part)).join(" / ")}</dt>
-        <dd className="tabular-nums">{numberText(r.item_count)} 条 · <Bytes value={r.category === "assets" ? r.asset_bytes : r.structured_bytes} /></dd>
-      </div>)}</dl>
-    </details>}
+    {dimensions.length > 0 && <section className="@container mt-3 grid min-w-0 gap-2">
+      <h3 className="text-sm font-medium">按内容类型和状态</h3>
+      <dl className={statisticsFacts}>
+        {dimensions.map(r => (
+          <div key={str(r.category) + ":" + str(r.dimension)} className={statisticsFact}>
+            <dt className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+              {categoryNames[str(r.category)]} · {str(r.dimension).split("/").map(part => dimensionNames[part] || display(part)).join(" / ")}
+            </dt>
+            <dd className={statisticsValue}>
+              {numberText(r.item_count)} 条 <span className="text-xs font-normal text-muted-foreground">· <Bytes value={r.category === "assets" ? r.asset_bytes : r.structured_bytes} /></span>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>}
   </StatisticsPanel>;
 }
 function UsageDistribution({data, compact}: {data: Row; compact?: boolean}) {
@@ -166,7 +179,7 @@ function UsageDistribution({data, compact}: {data: Row; compact?: boolean}) {
   const controls = <Tabs value={group} onValueChange={setGroup} className={compact ? "" : "mb-3"}><TabsList aria-label="用量分组">
       <TabsTrigger value="by_model">公开模型</TabsTrigger><TabsTrigger value="by_channel">接入渠道</TabsTrigger><TabsTrigger value="by_purpose">请求用途</TabsTrigger>
     </TabsList></Tabs>;
-  return <StatisticsPanel title="用量分布" compact={compact} fixedHeight={compact} controls={controls}>
+  return <StatisticsPanel title="用量分布" compact={compact} fixedHeight={compact && items.length > 0} controls={controls}>
     {!items.length ? <p className="text-sm text-muted-foreground">所选期间无记录</p> :
       <ReportTable<Row> id={"usage-" + group} label="用量分布" rows={items} rowKey={r=>str(r.key)} sort={sort}
         columns={[["key","分组"],["total_tokens","已知 Token"],["request_count","请求数"],["coverage_pct","覆盖率"]].map(([id,header])=>({
@@ -193,7 +206,7 @@ function UsageTrend({data, compact}: {data: Row; compact?: boolean}) {
   const controls = <div className={"flex items-center gap-1 " + (compact ? "" : "mb-3")}><Tabs value={metric} onValueChange={setMetric}><TabsList aria-label="每日指标">
       <TabsTrigger value="total_tokens">已知 Token</TabsTrigger><TabsTrigger value="request_count">请求数</TabsTrigger>
     </TabsList></Tabs><MetricHelp label={metric === "total_tokens" ? "已知 Token" : "请求数"} /></div>;
-  return <StatisticsPanel title="每日趋势" compact={compact} fixedHeight={compact} controls={controls}>
+  return <StatisticsPanel title="每日趋势" compact={compact} fixedHeight={compact && !!observed.length && !!points.length} controls={controls}>
     {observed.length && points.length ? <>{metric === "total_tokens" && !hasTokenData ? (
       <p className="statistics-usage-trend grid h-32 place-items-center rounded-lg bg-muted/30 px-3 text-center text-sm text-muted-foreground">所选期间的请求尚无完整 Token 记录</p>
     ) : <div className="statistics-usage-trend flex h-32 gap-2" role="group" aria-label={label + "每日趋势"}>
@@ -223,5 +236,5 @@ function UsageTrend({data, compact}: {data: Row; compact?: boolean}) {
   </StatisticsPanel>;
 }
 export function ModelBreakdown({data, compact = false}: {data: Row; compact?: boolean}) {
-  return <div className={"grid min-w-0 items-start gap-4 " + (compact ? "@min-[56rem]:grid-cols-2" : "lg:grid-cols-2")}><UsageTrend data={data} compact={compact} /><UsageDistribution data={data} compact={compact} /></div>;
+  return <div className={"grid min-w-0 grid-cols-1 items-start gap-4 [&>*]:min-w-0 [&>*>*]:min-w-0 " + (compact ? "@min-[56rem]:grid-cols-2" : "lg:grid-cols-2")}><UsageTrend data={data} compact={compact} /><UsageDistribution data={data} compact={compact} /></div>;
 }

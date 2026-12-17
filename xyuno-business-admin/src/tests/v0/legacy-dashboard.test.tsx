@@ -32,11 +32,11 @@ test('legacy errors without labels remain visible in overview and feature explor
  const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
  cleanup=async()=>{await act(async()=>root.unmount());host.remove();};
  await act(async()=>root.render(<LegacyDashboard view="overview" range="7d" data={{alerts:[{error_code:'legacy_timeout',count:7}]}}/>));
- expect(host.querySelector('table[aria-label="失败原因"]')?.textContent).toContain('legacy_timeout');
- expect(host.querySelector('table[aria-label="失败原因"]')?.textContent).toContain('7');
+ expect(host.querySelector('dl[aria-label="异常原因"]')?.textContent).toContain('legacy_timeout');
+ expect(host.querySelector('dl[aria-label="异常原因"]')?.textContent).toContain('7');
  await act(async()=>root.render(<LegacyDashboard view="features" range="7d" data={{features:[{feature:'chat',label:'旧对话',failure_reasons:[{error_code:'old_failure',count:3}]}]}}/>));
  await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='旧对话')!.click());
- expect(document.querySelector('[role="dialog"] table')?.textContent).toContain('old_failure');
+ expect(document.querySelector('[role="dialog"] dl[aria-label="异常原因"]')?.textContent).toContain('old_failure');
  await act(async()=>[...document.querySelectorAll('button')].find(b=>b.textContent==='关闭')!.click());
  await act(async()=>root.render(<LegacyDashboard view="push" range="7d" data={{audits:[{publication_id:'old-work',action:'boost',created_at:'2026-01-01',old_multiplier_bps:10000,new_multiplier_bps:20000,reason:'运营加精'}]}}/>));
  const panel=[...host.querySelectorAll('section')].find(node=>node.textContent?.includes('权重变更时间线'));
