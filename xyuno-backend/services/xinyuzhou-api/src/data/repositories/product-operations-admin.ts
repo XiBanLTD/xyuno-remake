@@ -1,3 +1,4 @@
+import { supplierCost, purchaseRate } from './supplier-cost.js';
 import { orderedSql } from '../list-sort.js';
 import type { ListSort } from '../../business/ports/list-sort.js';
 // Bind unvalidated legacy inputs and pre-serialized JSON without a column encoder.
@@ -23,6 +24,14 @@ const executionPurchase = sql`LEFT JOIN procurement_calls pc ON pc.user_account=
         LEFT JOIN procurement_accounts pa ON pa.id=pc.account_id`;
 import { tokenEvidence } from './token-evidence.js';
 import { PgStatisticsRepository } from './data-statistics.js';
+const cdkStatus = sql`CASE WHEN NOT c.enabled THEN 'revoked'
+    WHEN c.expires_at <= now() THEN 'expired' WHEN c.uses >= c.max_uses THEN 'exhausted' ELSE 'active' END`;
+const cdkColumns = sql`c.id, c.tenant_id, c.amount, c.max_uses, c.uses, c.expires_at, c.enabled,
+    to_char(c.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at,
+    c.created_by, c.batch_id, ${cdkStatus} AS status, c.revoked_at, c.revoked_by`;
+function cdkTenant(tenant: string | null) {
+    return tenant === null ? sql`TRUE` : sql`c.tenant_id=${tenant}`;
+}
 export class PgAdminOperationsRepository implements M.AdminOperationsRepository {
     readonly statistics: PgStatisticsRepository;
     constructor(private readonly client: PoolClient, private readonly billingSchema: () => string) { this.statistics=new PgStatisticsRepository(client,billingSchema); }
@@ -72,7 +81,7 @@ export class PgAdminOperationsRepository implements M.AdminOperationsRepository 
     async lockGeneration(id:string,tenant:string|null) {
         return (await this.client.query<{id:string;account_id:string;status:string;product_status:string;has_output:boolean}>(
           `SELECT r.id,r.account_id,r.status,a.product_status,
-              (COALESCE(trim(r.generated_text),'')<>'' OR cardinality(r.generated_images)>0) has_output
+              (COALESCE(trim(r.generated_text),'')<>'' OR cardinality(r.generated_images)>0 OR cardinality(r.generated_audio)>0) has_output
            FROM generation_reviews r JOIN accounts a ON a.id=r.account_id
            WHERE r.id=$1 AND ($2::text IS NULL OR a.tenant_id=$2) FOR UPDATE OF r`,[id,tenant])).rows[0];
     }
@@ -175,6 +184,8 @@ export class PgAdminOperationsRepository implements M.AdminOperationsRepository 
     modelUsage(filter: Parameters<M.AdminOperationsRepository['modelUsage']>[0]) {
         const schema = sql.identifier(this.billingSchema());
         const predicates: SQL[] = [sql`r.kind='reserve'`];
+        if (filter.pricingRef) predicates.push(sql`e.price->>'pricing_ref'=${filter.pricingRef}`);
+        if (filter.priceRevision) predicates.push(sql`e.price->>'revision'=${filter.priceRevision}`);
         if (filter.tenant) predicates.push(sql`r.tenant_id=${filter.tenant}`);
         if (filter.user) predicates.push(sql`e.user_id=${filter.user}`);
         if (filter.userName) predicates.push(sql`strpos(lower(a.display->>'name'), lower(${filter.userName})) > 0`);
@@ -188,13 +199,14 @@ export class PgAdminOperationsRepository implements M.AdminOperationsRepository 
         if (filter.entry) predicates.push(sql`r.id=${filter.entry}::bigint`);
         // Reserve and finish use unique owner-scoped operation IDs. Released is the
         // unused portion returned to available balance, including capped settlements.
-        const detail = filter.entry ? sql`, e.price, e.reason, e.parent_request_id,
-            (SELECT jsonb_agg(jsonb_build_object('kind',l.kind,'amount',l.amount::text,
+        const detail = filter.entry ? sql`, a.id AS account_id, e.price, e.reason, e.parent_request_id,
+            ${supplierCost}::text AS supplier_cost,pa.unit AS currency,
+            (SELECT jsonb_agg(jsonb_build_object('id',l.id::text,'kind',l.kind,'amount',l.amount::text,
                 'held_change',l.held_change::text,'created_at',l.created_at) ORDER BY l.id)
              FROM ${schema}.entries l WHERE l.tenant_id=e.tenant_id AND l.user_id=e.user_id
                AND l.operation_id IN (r.operation_id,'finish:'||e.request_id)) AS ledger` : sql``;
         const source = sql`SELECT r.id::text AS id,e.request_id,e.tenant_id,e.user_id,
-            COALESCE(NULLIF(btrim(a.display->>'name'),''),e.user_id) AS user_name,e.model,e.status,
+            COALESCE(NULLIF(btrim(a.display->>'name'),''),e.user_id) AS user_name,e.model,e.model_version,e.status,
             e.purpose,e.created_at,e.reserved,e.charged,e.input_characters,e.output_characters,
             ${executionChannel} AS channel,e.price->>'mode' AS mode,
             CASE WHEN NOT integrity.conflict THEN obs.display_usage END AS usage,integrity.conflict AS usage_conflict,p.error_code,
@@ -206,6 +218,7 @@ export class PgAdminOperationsRepository implements M.AdminOperationsRepository 
             LEFT JOIN gateway_token_observations g ON g.account_id=a.id AND g.request_id=e.request_id
             ${tokenEvidence(true)}
             ${executionPurchase}
+            ${purchaseRate}
             WHERE ${sql.join(predicates, sql` AND `)}`;
         if (filter.order) return this.sortedExecutions(source, filter.order, filter.limit);
         return this.run<M.AdminId>(sql`${source} ORDER BY r.id DESC LIMIT ${filter.limit}`);
@@ -454,14 +467,49 @@ case 'earnings': { const x=alias(tables.productEarnings,"x"), a=tables.accounts;
         reason: unknown,
         actor: string
     ]) { return this.query(async orm => rowsResult(await orm.update(tables.productWithdrawals).set({ status: values[1], reason: sql`${sql.param(values[2])}`, reviewed_by: values[3] }).where(sql`${tables.productWithdrawals.id}=${sql.param(values[0])}`).returning())); }
-    createCdk(values: [
-        id: string,
-        tenant: string,
-        hash: string,
-        amount: unknown,
-        uses: unknown,
-        expires: Date | null
-    ]) { return this.query(async orm => rowsResult(await orm.insert(tables.productCdk).values({ id: values[0], tenant_id: values[1], code_hash: values[2], amount: sql`${sql.param(values[3])}`, max_uses: sql`${sql.param(values[4])}`, expires_at: sql`${sql.param(values[5])}` }).returning({ id: tables.productCdk.id, tenant_id: tables.productCdk.tenant_id, amount: tables.productCdk.amount, max_uses: tables.productCdk.max_uses, expires_at: tables.productCdk.expires_at }))); }
+    async createCdk(values: readonly M.CdkCreate[]) {
+        const tuples = values.map(v => sql`(${v.id}, ${v.tenant}, ${v.hash}, ${v.amount},
+            ${v.maxUses}, ${v.expires}, ${v.actor}, ${v.batch})`);
+        return (await this.run<M.AdminCdk>(sql`WITH inserted AS (
+            INSERT INTO product_cdk (id, tenant_id, code_hash, amount, max_uses, expires_at, created_by, batch_id)
+            VALUES ${sql.join(tuples, sql`, `)} RETURNING *
+        ) SELECT ${cdkColumns} FROM inserted c`)).rows;
+    }
+    async listCdk(filters: M.CdkListFilters) {
+        const conditions = [cdkTenant(filters.tenant)];
+        if (filters.batch !== null) conditions.push(sql`c.batch_id=${filters.batch}`);
+        if (filters.status !== null) conditions.push(sql`${cdkStatus}=${filters.status}`);
+        if (filters.createdFrom !== null) conditions.push(sql`c.created_at>=${filters.createdFrom}`);
+        if (filters.createdTo !== null) conditions.push(sql`c.created_at<${filters.createdTo}`);
+        if (filters.expiresFrom !== null) conditions.push(sql`c.expires_at>=${filters.expiresFrom}`);
+        if (filters.expiresTo !== null) conditions.push(sql`c.expires_at<${filters.expiresTo}`);
+        if (filters.cursor !== null) conditions.push(sql`(c.created_at,c.id)<(${filters.cursor[0]}::timestamptz,${filters.cursor[1]})`);
+        return (await this.run<M.AdminCdk>(sql`
+            SELECT ${cdkColumns} FROM product_cdk c WHERE ${sql.join(conditions, sql` AND `)}
+            ORDER BY c.created_at DESC,c.id DESC LIMIT ${filters.limit}`
+        )).rows;
+    }
+    async cdkOwned(id: string, tenant: string | null) {
+        return (await this.run(sql`SELECT 1 FROM product_cdk c WHERE c.id=${id} AND ${cdkTenant(tenant)}`)).rows.length > 0;
+    }
+    async listCdkClaims(id: string, tenant: string | null, cursor: M.CdkCursor | null, limit: number) {
+        const after = cursor === null ? sql`` : sql`AND (p.created_at,p.account_id)<(${cursor[0]}::timestamptz,${cursor[1]})`;
+        return (await this.run<M.CdkClaim & Record<string, unknown>>(sql`
+            SELECT p.account_id,c.amount,
+              to_char(p.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS created_at
+            FROM product_cdk c JOIN product_cdk_claims p ON p.code_id=c.id
+            WHERE c.id=${id} AND ${cdkTenant(tenant)} ${after}
+            ORDER BY p.created_at DESC,p.account_id DESC LIMIT ${limit}`
+        )).rows;
+    }
+    async revokeCdk(id: string, tenant: string | null, actor: string) {
+        // UPDATE locks the same row as commerce redemption's SELECT FOR UPDATE.
+        return (await this.run<M.AdminCdk>(sql`WITH revoked AS (
+            UPDATE product_cdk c SET enabled=false, revoked_at=COALESCE(c.revoked_at,now()),
+                revoked_by=COALESCE(c.revoked_by,${actor})
+            WHERE c.id=${id} AND ${cdkTenant(tenant)} RETURNING c.*
+        ) SELECT ${cdkColumns} FROM revoked c`)).rows[0];
+    }
     lockPublication(values: [
         id: string,
         tenant: string | null

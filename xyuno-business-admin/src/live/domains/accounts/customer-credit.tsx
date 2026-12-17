@@ -143,13 +143,14 @@ function CreditWallet({row, storageKey}: {row: Row; storageKey: string}) {
       {([["总积分","balance"],["预留积分","held"],["可用积分","available"]]).map(([label,key])=><div key={key}><dt className="text-xs text-muted-foreground">{label}</dt>
         <dd className="break-all font-medium tabular-nums">{credits(wallet[key])}</dd></div>)}
     </dl>
+    {!pending && data && data.can_grant !== true && <p className="text-xs text-muted-foreground">当前身份不能为该账号发放积分，或账号未处于正常状态。</p>}
     {initial.error && <p role="alert">{initial.error}</p>}
     {error && <p role="alert">{code === "billing_unavailable" ? "请先完成 SK 或计费身份绑定。" : error} <Button variant="ghost" size="sm" onClick={refresh}>重查钱包</Button></p>}
     {loading && !data && <DeferredLoading><p role="status">正在读取钱包…</p></DeferredLoading>}
     {result && (result.legacy_direct === true
       ? <p role="status">历史发放已到账 {credits(result.amount_microcredits)} 积分 · 流水编号 {str(result.entry_id)}</p>
       : <div role="status" className="grid gap-1"><p>已提交 {credits(result.amount_microcredits)} 积分申请 · {stateNames[str(result.work_order_state)] || str(result.work_order_state)}</p>
-          <Link className="break-all text-primary underline" to="/$module" params={{module:"work-orders"}} search={{source:"credit_grant",record:str(result.work_order_id)}}>查看工单 {str(result.work_order_id)}</Link>
+          <Link className="break-all text-primary underline" to="/$module" params={{module:"work-orders"}} search={{source:"credit_grant",record:str(result.work_order_id),return_account_id:str(row.id),return_account_tenant:str(row.tenant_id)}}>查看工单 {str(result.work_order_id)}</Link>
         </div>)}
     {data && <div className="grid gap-2 border-t pt-2"><h4 className="font-medium">积分流水</h4>
       {entries.length ? <ul className="divide-y">{entries.map(entry=><li key={str(entry.id)} className="grid grid-cols-[1fr_auto] gap-x-2 py-2">

@@ -26,4 +26,5 @@ export interface RiskReviewStore {
     list(tenant: string | null, account: string | null, page: number, auditRecord?: string): Promise<RiskReview[]>;
     get(id: string, tenant: string | null): Promise<RiskReview | undefined>;
     decide(id: string, tenant: string | null, revision: number, conclusion: 'confirmed' | 'dismissed', reason: string, actor: string): Promise<RiskReview | undefined>;
+    appeal?(id:string,tenant:string|null,revision:number,ticket:string,actor:string):Promise<'accepted'|'missing'|'conflict'>;
 }

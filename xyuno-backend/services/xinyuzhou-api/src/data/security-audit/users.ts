@@ -1,3 +1,4 @@
+import {readUserRiskProfile,realtimeRiskEligibility,realtimeRiskUnit} from './user-risk-profile.js';
 import type {PoolClient} from 'pg';
 import type {Database} from '../database.js';
 import type {AuditScope,AuditPeriod,AuditUserFilter,AuditUserStats,AuditUsers,AuditUserDetail,AuditRecord,AuditUserActivity,AuditMetricComparison,AuditSummaryComparison,AuditSummaryPoint,AuditUserExport,AuditRecentRecord} from '../../business/ports/security-audit.js';
@@ -12,7 +13,7 @@ const linked='r.account_id IS NOT NULL AND r.tenant_id IS NOT NULL';
 const input=`r.service_code IN (${auditInputServices.map(code=>`'${code}'`).join(',')})`;
 const output=`r.service_code IN (${auditOutputServices.map(code=>`'${code}'`).join(',')})`;
 function scopeQuery(scope:AuditScope,period:AuditPeriod){
- return {args:[period.start_at,period.end_at,scope.superadmin,scope.tenant_id??null] as unknown[],where:`WHERE r.raw->>'excluded_test_data' IS DISTINCT FROM 'true' AND r.request_time >= $1::timestamptz AND r.request_time < $2::timestamptz AND ($3 OR (r.tenant_id=$4 AND ${linked}))`};
+ return {args:[period.start_at,period.end_at,scope.superadmin,scope.tenant_id??null] as unknown[],where:`WHERE r.reconciled_to IS NULL AND coalesce(r.raw->>'source','') NOT IN ('case_moderation_routing','frozen_work_coverage') AND r.raw->>'excluded_test_data' IS DISTINCT FROM 'true' AND r.request_time >= $1::timestamptz AND r.request_time < $2::timestamptz AND ($3 OR (r.tenant_id=$4 AND ${linked}))${scope.superadmin||scope.include_risk_profile?"":" AND r.risk_level IS DISTINCT FROM 'R4'"}`};
 }
 const stats=`r.account_id,r.tenant_id,${sourceStats},count(*)::integer record_count,count(*) FILTER(WHERE ${risk})::integer risk_count,
  count(DISTINCT (r.request_time AT TIME ZONE 'Asia/Shanghai')::date)::integer active_days,max(r.request_time)::text last_detected_at,
@@ -66,7 +67,7 @@ export function readAuditUsers(db:Database,scope:AuditScope,period:AuditPeriod,f
  return db.transaction(async client=>{
   const {where,args}=scopeQuery(scope,period);
   const summary=(await client.query<{record_count:number;linked_count:number;unlinked_count:number;participant_count:number;linked_risk_count:number;cloud_record_count:number;publication_review_count:number;publication_rejected_count:number;linked_cloud_record_count:number}>(`SELECT ${sourceStats},count(*) FILTER(WHERE ${linked} AND ${cloud})::integer linked_cloud_record_count,count(*)::integer record_count,count(*) FILTER(WHERE ${linked})::integer linked_count,count(*) FILTER(WHERE NOT(${linked}))::integer unlinked_count,count(DISTINCT (r.tenant_id,r.account_id)) FILTER(WHERE ${linked})::integer participant_count,count(*) FILTER(WHERE ${linked} AND ${risk})::integer linked_risk_count FROM business_archive.security_audit_records r ${where}`,args)).rows[0];
-  const grouped=`SELECT ${stats} FROM business_archive.security_audit_records r ${where} AND ${linked} AND ($5='' OR strpos(lower(r.account_id),lower($5))>0) GROUP BY r.account_id,r.tenant_id HAVING ($6='all' OR count(*) FILTER(WHERE ${risk})>0)`;
+  const grouped=`SELECT ${stats}${scope.include_risk_profile?',count(DISTINCT '+realtimeRiskUnit+') FILTER(WHERE '+realtimeRiskEligibility+')::integer realtime_hit_count':''} FROM business_archive.security_audit_records r ${where} AND ${linked} AND ($5='' OR strpos(lower(r.account_id),lower($5))>0) GROUP BY r.account_id,r.tenant_id HAVING ($6='all' OR ($6='risk' AND count(*) FILTER(WHERE ${risk})>0) OR ($6='realtime' AND count(*) FILTER(WHERE ${realtimeRiskEligibility})>0))`;
   const filtered=[...args,filter.q,filter.risk];
   const total=Number((await client.query(`SELECT count(*)::integer total FROM (${grouped}) accounts`,filtered)).rows[0].total);
   const page=(await client.query<StatsRow>(`${grouped} ORDER BY record_count DESC,risk_count DESC,r.tenant_id,r.account_id LIMIT $7 OFFSET $8`,[...filtered,filter.page_size,(filter.page-1)*filter.page_size])).rows;
@@ -89,15 +90,16 @@ export function readAuditUser(db:Database,scope:AuditScope,period:AuditPeriod,ac
   const labels=await labelsFor(client,where,args),top_labels=top(labels.get(identity(tenantId,accountId))??new Map());
   const user={...row,risk_rate:row.cloud_record_count?row.risk_count/row.cloud_record_count:null,top_labels};
   const by_risk=(await client.query<{name:string;count:number}>(`SELECT COALESCE(r.risk_level,'unknown') name,count(*)::integer count FROM business_archive.security_audit_records r ${where} AND ${cloud} GROUP BY r.risk_level ORDER BY count DESC,name`,args)).rows;
-  const recent_records=(await client.query<AuditRecentRecord>(`SELECT r.id,r.request_time::text,r.service_code,r.risk_level,r.conversation_id,CASE WHEN ${input} THEN NULLIF(left(regexp_replace(r.content,'[[:space:]]+',' ','g'),120),'') ELSE NULL END AS input_summary FROM business_archive.security_audit_records r ${where} ORDER BY r.request_time DESC,r.id LIMIT 8`,args)).rows;
-  return {user,top_labels,by_risk,recent_records,...await activity(client,where,args,period)};
+  const recent_records=(await client.query<AuditRecentRecord>(`SELECT r.id,r.request_time::text,r.service_code,r.risk_level,r.conversation_id,NULL::text AS input_summary FROM business_archive.security_audit_records r ${where}
+  AND ($7 OR r.risk_level IS DISTINCT FROM 'R4') ORDER BY r.request_time DESC,r.id LIMIT 8`,[...args,scope.include_risk_profile===true])).rows;
+  return {user,top_labels,by_risk,recent_records,...(scope.include_risk_profile?{risk_profile:await readUserRiskProfile(client,where,args)}:{}),...await activity(client,where,args,period)};
  },{readOnlySnapshot:true});
 }
 
 export function readAuditUserExport(db:Database,scope:AuditScope,period:AuditPeriod,filter:AuditUserFilter,limit:number):Promise<{items:AuditUserExport[];total:number}>{
  return db.transaction(async client=>{
   const {where,args}=scopeQuery(scope,period);
-  const grouped=`SELECT ${stats} FROM business_archive.security_audit_records r ${where} AND ${linked} AND ($5='' OR strpos(lower(r.account_id),lower($5))>0) GROUP BY r.account_id,r.tenant_id HAVING ($6='all' OR count(*) FILTER(WHERE ${risk})>0)`;
+  const grouped=`SELECT ${stats}${scope.include_risk_profile?',count(DISTINCT '+realtimeRiskUnit+') FILTER(WHERE '+realtimeRiskEligibility+')::integer realtime_hit_count':''} FROM business_archive.security_audit_records r ${where} AND ${linked} AND ($5='' OR strpos(lower(r.account_id),lower($5))>0) GROUP BY r.account_id,r.tenant_id HAVING ($6='all' OR ($6='risk' AND count(*) FILTER(WHERE ${risk})>0) OR ($6='realtime' AND count(*) FILTER(WHERE ${realtimeRiskEligibility})>0))`;
   const values=[...args,filter.q,filter.risk];
   const total=Number((await client.query(`SELECT count(*)::integer total FROM (${grouped}) accounts`,values)).rows[0].total);
   if(total>limit)return {items:[],total};

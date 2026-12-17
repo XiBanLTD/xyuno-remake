@@ -1,5 +1,5 @@
 import type { Database } from '../database.js';
-import type { SupportOperatorStore } from '../../business/auth/support-operator.js';
+import type { SupportOperatorStore } from '../../business/ports/support-operator.js';
 export class PgSupportOperatorStore implements SupportOperatorStore {
     constructor(private readonly db:Database){}
     async find(digest:string){

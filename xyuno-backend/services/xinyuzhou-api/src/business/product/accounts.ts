@@ -1,6 +1,6 @@
 import { emailLockKey, loginEmail } from '../auth/email-address.js';
 import { randomUUID } from 'node:crypto';
-import type { ProductAccountsRepository, AccountRead, AccountWrite, AccountStatus, AccountFilters, AccountOrder, AccountPosition } from '../ports/product-accounts.js';
+import type { ProductAccountsRepository, AccountRead, AccountWrite, AccountStatus, AccountFilters, AccountOrder, AccountPosition, AccountRiskSource } from '../ports/product-accounts.js';
 const id = (prefix: string) => `${prefix}_${randomUUID()}`;
 import { BusinessError, fields, requireValue, revision, text } from '../rules.js';
 import { xiaohongshuError, normalizeXiaohongshu, } from '@xinyuzhou/contracts/beta-account';
@@ -60,7 +60,21 @@ function accountPosition(cursor: string, order: AccountOrder): AccountPosition |
     return { value, id };
 }
 
-export async function betaAccountsRead(repository: ProductAccountsRepository, { operation, accountId, query, tenant }: AccountRead) {
+export function redactAccountRiskSource<T>(value:T, role?:string):T {
+    if(role==='superadmin'||!value||typeof value!=='object')return value;
+    const redactAction=(action:unknown)=>{
+        if(!action||typeof action!=='object')return action;
+        const row=action as Record<string,unknown>,details=row.details;
+        if(!details||typeof details!=='object'||Array.isArray(details))return action;
+        const {risk_source,...ordinary}=details as Record<string,unknown>;
+        return {...row,details:ordinary};
+    };
+    if(Array.isArray(value))return value.map(redactAction) as T;
+    const row=value as Record<string,unknown>;
+    return {...row,...(Array.isArray(row.actions)?{actions:row.actions.map(redactAction)}:{}),
+        ...(row.detail&&typeof row.detail==='object'?{detail:redactAccountRiskSource(row.detail,role)}:{})} as T;
+}
+export async function betaAccountsRead(repository: ProductAccountsRepository, { operation, accountId, query, tenant, actor }: AccountRead) {
     const f = filters(query, tenant);
     if (operation === 'detail') {
         const { rows: [account], } = await repository.findAccount([accountId!, tenant]);
@@ -76,7 +90,7 @@ export async function betaAccountsRead(repository: ProductAccountsRepository, { 
             ...await repository.contactDetails(account.id),
             days: days.slice(0, 90),
             next_day: days.length > 90 ? days[89].day : null,
-            actions,
+            actions: redactAccountRiskSource(actions,actor?.role),
             timezone: 'Asia/Shanghai',
         };
     }
@@ -150,7 +164,7 @@ async function record(repository: ProductAccountsRepository, actor: {
 }
 export async function changeAccountStatus(repository: ProductAccountsRepository, actor: {
     id: string;
-}, account: AccountStatus, status: string, reason: string) {
+}, account: AccountStatus, status: string, reason: string, riskSource?: AccountRiskSource) {
     await repository.setStatus([account.id, status, status === 'suspended' ? reason : '']);
     // Re-enabling also revokes restricted appeal cookies; no old browser
     // session can be promoted to a normal login by a status change.
@@ -160,7 +174,7 @@ export async function changeAccountStatus(repository: ProductAccountsRepository,
     await repository.removeVisits([
         account.id,
     ]);
-    await record(repository, actor, account, status === 'suspended' ? 'account_suspend' : 'account_enable', { from: account.product_status, to: status, reason });
+    await record(repository, actor, account, status === 'suspended' ? 'account_suspend' : 'account_enable', { from: account.product_status, to: status, reason, ...(riskSource?{risk_source:{...riskSource,account_id:account.id}}:{}) });
     return { id: account.id, product_status: status };
 }
 const profileFields = ['display_name', 'display_bio', 'display_avatar', 'email', 'phone', 'xiaohongshu_id', 'is_beta'];
@@ -240,6 +254,16 @@ async function editProfile(repository: ProductAccountsRepository, actor: Account
     return result;
 }
 export async function betaAccountsWrite(repository: ProductAccountsRepository, { actor, accountId, body, tenant, operation }: AccountWrite) {
+    let riskSource: AccountRiskSource | undefined;
+    if(body && typeof body==='object' && Object.hasOwn(body,'risk_source')) {
+        const value=(body as Record<string,unknown>).risk_source;
+        requireValue(operation==='patch'&&actor.role==='superadmin'&&actor.riskSourceVerified===true,'permission_denied','风险来源未通过服务端验证。','forbidden');
+        fields(body,['status','expected_status','reason','risk_source']);
+        requireValue(body.status==='suspended'&&body.expected_status==='active','invalid_risk_source','风险来源仅可用于停用正常账号。');
+        fields(value,['risk_review_id','audit_record_id','tenant_id']);
+        requireValue(['risk_review_id','audit_record_id','tenant_id'].every(key=>typeof value[key]==='string'&&value[key].length>0&&value[key].length<=160&&!value[key].includes('\0')),'invalid_risk_source','风险来源无效。');
+        riskSource=value as AccountRiskSource;
+    }
     if (operation === 'delete') {
         fields(body, ['expected_status']);
         requireValue(typeof body.expected_status === 'string' && Object.hasOwn(statusNames, body.expected_status),
@@ -300,9 +324,10 @@ export async function betaAccountsWrite(repository: ProductAccountsRepository, {
     }
     if (body && typeof body === 'object' && profileFields.some(key => Object.hasOwn(body, key)))
         return editProfile(repository, actor, accountId!, tenant, body);
-    fields(body, ['status', 'reason', 'expected_status']);
+    fields(body, ['status', 'reason', 'expected_status', ...(riskSource?['risk_source']:[])]);
     const { rows: [account] } = await repository.lockAccount([accountId!, tenant]);
     requireValue(account, 'not_found', '账号不存在或无权访问。', 'missing');
+    requireValue(!riskSource||riskSource.tenant_id===account.tenant_id,'invalid_risk_source','风险来源租户与账号不一致。','forbidden');
     requireValue(account.product_status !== 'deactivated', 'account_deactivated', '已注销账号不可修改或重新启用。', 'conflict');
     requireValue(typeof body.status === 'string' && ['active', 'suspended'].includes(body.status), 'invalid_status', '只允许停用或启用账号。');
     requireValue(!body.expected_status || account.product_status === body.expected_status, 'status_conflict', '账号状态已变化，请刷新后重试。', 'conflict');
@@ -316,7 +341,7 @@ export async function betaAccountsWrite(repository: ProductAccountsRepository, {
             product_status: account.product_status,
             unchanged: true,
         };
-    return changeAccountStatus(repository, actor, account, body.status, reason);
+    return changeAccountStatus(repository, actor, account, body.status, reason, riskSource);
 }
 export async function recordActivity(repository: ProductAccountsRepository, account: {
     id: string;

@@ -1,3 +1,8 @@
+import { accountReturnFilters } from "./account-return";
+import { Link } from '@tanstack/react-router';
+import { AccountRiskSummary } from './risk-source';
+import { CopyableText } from "../../shared/copyable-text";
+import { DetailField, DetailFields } from "../../shared/detail-fields";
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { MetricLabel } from "../../shared/metrics/metric-help";
 import { useEffect, useState } from "react";
@@ -8,6 +13,7 @@ import { adminRequest, rows, object, str, type Row } from "../../infra/api";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { CustomerOnlineTrend } from "./customer-online-trend";
 import { CustomerCredit } from "./customer-credit";
+import { CustomerHistory } from "./customer-history";
 import { CustomerSk } from "./customer-sk";
 import { AccountStatistics } from "../analytics/data-statistics";
 import { useQuery } from "../../infra/query";
@@ -22,21 +28,23 @@ export function formatOnlineDuration(milliseconds: number) {
   return `${Math.floor(milliseconds / 1000)} 秒`;
 }
 
-function FieldGroup({ heading, fields }: { heading: string; fields: [string, string][] }) {
+function FieldGroup({ heading, fields, legacy = false }: { heading: string; fields: [string, string, "copy"?][]; legacy?: boolean }) {
   return <section className="min-w-0">
     <h3 className="mb-2 text-sm font-semibold">{heading}</h3>
-    <dl className="divide-y rounded-lg border px-3">
+    {legacy ? <dl className="divide-y rounded-lg border px-3">
       {fields.map(([name, value]) => <div key={name} className="grid grid-cols-[6em_minmax(0,1fr)] items-baseline gap-3 py-2 text-sm">
         <dt className="text-muted-foreground"><MetricLabel label={name} /></dt>
         <dd className="break-words text-start [overflow-wrap:anywhere]">{value || "—"}</dd>
       </div>)}
-    </dl>
+    </dl> : <DetailFields className="rounded-lg border px-3">
+      {fields.map(([name, value, mode]) => <DetailField key={name} label={<MetricLabel label={name} />}>{mode === "copy" ? <CopyableText value={value} label={name} /> : value}</DetailField>)}
+    </DetailFields>}
   </section>;
 }
 
-function Identity({ row, editing = false }: { row: Row; editing?: boolean }) {
-  return <FieldGroup heading={editing ? "只读账号信息" : "账号信息"} fields={[
-    ...(!editing ? [["显示名", str(object(row.display).name)] as [string, string]] : []), ["账号 ID", str(row.id)], ["所属租户", str(row.tenant_id)],
+function Identity({ row, editing = false, legacy = false }: { row: Row; editing?: boolean; legacy?: boolean }) {
+  return <FieldGroup legacy={legacy} heading={editing ? "只读账号信息" : "账号信息"} fields={[
+    ...(!editing ? [["显示名", str(object(row.display).name)] as [string, string]] : []), ["账号 ID", str(row.id), "copy"], ["所属租户", str(row.tenant_id), "copy"],
     ...(!editing ? [["账号状态", display(row.product_status)] as [string, string]] : []), ["注册来源", display(row.registration_source, "registration_source")],
     ["注册时间", display(row.created_at, "created_at")],
     ...(row.product_status === "suspended" ? [["停用原因", str(row.suspension_reason)] as [string, string]] : []),
@@ -50,23 +58,28 @@ const operationNames: Record<string, string> = {
   account_xiaohongshu_update: "修改小红书号", account_create: "创建账号",
 };
 
-export function CustomerAccountDetails({ row, editing = false, legacy = false }: { row: Row; editing?: boolean; legacy?: boolean }) {
+export function CustomerAccountDetails({ row, editing = false, legacy = false, onRefresh }: { row: Row; editing?: boolean; legacy?: boolean; onRefresh?: () => void }) {
   if (legacy) return <CustomerProfile row={row} legacy />;
   if (editing) return <CustomerProfile row={row} editing />;
-  return <CustomerDetailTabs key={str(row.id)} row={row} />;
+  return <CustomerDetailTabs key={str(row.id)} row={row} onRefresh={onRefresh} />;
 }
-function CustomerDetailTabs({ row }: { row: Row }) {
-  const [query] = useQuery();
-  return <Tabs defaultValue={query.view === "statistics" ? "statistics" : "profile"}>
+function CustomerDetailTabs({ row, onRefresh }: { row: Row; onRefresh?: () => void }) {
+  const [query, update] = useQuery();
+  return <Tabs value={query.view === "statistics" ? "statistics" : "profile"} onValueChange={view => update({view: view === "statistics" ? view : undefined})}>
     <TabsList aria-label="客户详情"><TabsTrigger value="profile">账号资料</TabsTrigger><TabsTrigger value="statistics">数据与用量</TabsTrigger></TabsList>
-    <TabsContent value="profile" className="pt-3"><CustomerProfile row={row} /></TabsContent>
+    <TabsContent value="profile" className="pt-3"><CustomerProfile row={row} onRefresh={onRefresh} /></TabsContent>
     <TabsContent value="statistics" className="pt-3"><AccountStatistics row={row} /></TabsContent>
   </Tabs>;
 }
-function CustomerProfile({row, editing = false, legacy = false}: {row: Row; editing?: boolean; legacy?: boolean}) {
+function CustomerProfile({row, editing = false, legacy = false, onRefresh}: {row: Row; editing?: boolean; legacy?: boolean; onRefresh?: () => void}) {
   const days = rows(row.days), operations = rows(row.actions);
+  const { profile } = useAdmin();
+  const [query] = useQuery();
   return <div className="grid min-w-0 gap-5">
-    <Identity row={row} editing={editing} />
+    {!legacy && !editing && <AccountRiskSummary row={row} onRefresh={onRefresh} />}
+    <Identity row={row} editing={editing} legacy={legacy} />
+    {!editing && !legacy && profile.role === 'superadmin' && <Button variant="outline" asChild className="justify-self-start"><Link to="/$module" params={{module:'user-safety'}} search={{tenant_id:str(row.tenant_id),account_id:str(row.id),return_account_id:str(row.id),return_account_tenant:str(row.tenant_id),return_account_query:JSON.stringify(accountReturnFilters(query))}}>查看风险与人工复核依据</Link></Button>}
+    {!editing && !legacy && <CustomerHistory account={row} />}
     {!editing && !legacy && <CustomerSk row={row} />}
     {!editing && !legacy && <CustomerCredit row={row} />}
     {!editing && !legacy && <section className="grid gap-2">
@@ -74,13 +87,13 @@ function CustomerProfile({row, editing = false, legacy = false}: {row: Row; edit
       {object(row.display).avatar && <img src={str(object(row.display).avatar)} alt="客户头像" referrerPolicy="no-referrer" className="size-14 rounded-full object-cover" />}
       <p className="whitespace-pre-wrap break-words text-sm">{str(object(row.display).bio) || "暂无个人简介"}</p>
     </section>}
-    {editing ? <FieldGroup heading="绑定信息" fields={[
-      ["上游用户 ID", str(row.upstream_user_id)],
-    ]} /> : <FieldGroup heading={legacy ? "绑定信息" : "联系方式与资格"} fields={legacy ? [["小红书号", str(row.xiaohongshu_id)]] : [
+    {editing ? <FieldGroup legacy={legacy} heading="绑定信息" fields={[
+      ["上游用户 ID", str(row.upstream_user_id), "copy"],
+    ]} /> : <FieldGroup legacy={legacy} heading={legacy ? "绑定信息" : "联系方式与资格"} fields={legacy ? [["小红书号", str(row.xiaohongshu_id)]] : [
       ["登录邮箱", str(row.email)], ["手机号", str(row.phone)], ["小红书号", str(row.xiaohongshu_id)],
-      ["内测资格", display(row.is_beta, "is_beta")], ["上游用户 ID", str(row.upstream_user_id)],
+      ["内测资格", display(row.is_beta, "is_beta")], ["上游用户 ID", str(row.upstream_user_id), "copy"],
     ]} />}
-    <FieldGroup heading="活跃情况" fields={[
+    <FieldGroup legacy={legacy} heading="活跃情况" fields={[
       ["累计在线", legacy ? (typeof row.online_ms === "number" ? formatOnlineDuration(row.online_ms) : "未提供") : formatOnlineDuration(Number(row.online_ms || 0))],
       ["最近活跃", display(row.last_active_at, "last_active_at")],
     ]} />
@@ -93,6 +106,7 @@ function CustomerProfile({row, editing = false, legacy = false}: {row: Row; edit
           {op.actor_id && <span className="block">操作人：{str(op.actor_id)}</span>}
           {legacy && object(op.details).xiaohongshu_id && <span className="block">小红书号：{str(object(op.details).xiaohongshu_id)}</span>}
           {object(op.details).reason && <span className="block">原因：{str(object(op.details).reason)}</span>}
+          {!legacy && profile.role === 'superadmin' && op.action === 'account_suspend' && object(object(op.details).risk_source).tenant_id === row.tenant_id && object(object(op.details).risk_source).account_id === row.id && str(object(object(op.details).risk_source).risk_review_id) && str(object(object(op.details).risk_source).audit_record_id) && <Link className="block text-primary underline" to="/$module" params={{module:'content-audits'}} search={{tab:'risk',risk_review_id:str(object(object(op.details).risk_source).risk_review_id)}}>查看关联复核工单</Link>}
         </span>
       </li>)}</ul>
     </section>}

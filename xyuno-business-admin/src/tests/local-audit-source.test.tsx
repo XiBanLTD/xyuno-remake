@@ -9,9 +9,9 @@ import {auditRecordSource} from '@/live/security-audit-badges';
 
 test('explicit seed provenance labels generated list and detail without changing metadata or inferring IDs',async()=>{
  const row={id:'normal-id',content:'保持原文',metadata:{ProduceID:'original-id'},source_provenance:{synthetic:true,source:'local_development_examples',batch:'batch-one'}};
- expect(recordSource(row)).toBe('本地模拟样例');expect(recordSource({id:'seed_audit_content_20261203_job_33'})).toBe('实时生成留存');expect(recordSource({source:'历史快照'})).toBe('历史快照');
+ expect(recordSource(row)).toBe('—');expect(recordSource({id:'seed_audit_content_20261203_job_33'})).toBe('实时生成留存');expect(recordSource({source:'历史快照'})).toBe('历史快照');
  Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});const host=document.createElement('div'),root=createRoot(host);
- try{await act(async()=>root.render(<RecordBody record={row}/>));expect(host.textContent).toContain('本地模拟样例');expect(host.textContent).not.toContain('非真实模型生成');expect(host.textContent).not.toContain('batch-one');expect(host.textContent).toContain('保持原文');expect(row.metadata.ProduceID).toBe('original-id');}finally{await act(async()=>root.unmount());}
+ try{await act(async()=>root.render(<RecordBody record={row}/>));expect(host.textContent).not.toContain('本地模拟样例');expect(host.textContent).not.toContain('非真实模型生成');expect(host.textContent).not.toContain('batch-one');expect(host.textContent).toContain('保持原文');expect(row.metadata.ProduceID).toBe('original-id');}finally{await act(async()=>root.unmount());}
 });
 test('simulated files keep actual inspection distinct from real-origin files and historical outcomes',()=>{
  expect(inspectionSource({provenance:{kind:'local_example',synthetic:true}})).toBe('文件核验');expect(inspectionSource({provenance:{kind:'local_example'}})).toBe('文件核验');expect(inspectionSource({provenance:{kind:'historical_snapshot'}})).toBe('历史核验记录');

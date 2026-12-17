@@ -29,7 +29,9 @@ export async function readStatistics(c: AdminScope,{tenant,query,path,actor}: Ad
     const scope = tenant || target || null;
     if (account) requireValue((await c.repository.billingAccount([text(account,'account_id',120,true),scope])).rows.length,
         'not_found','账号不存在或无权访问。','missing');
-    const filter: StatisticsFilter = { tenant:scope, account, from,to,
+    requireValue(!query.model_version,'unsupported_filter','历史执行未记录模型版本，不能按模型版本筛选。');
+    const filter: StatisticsFilter = { pricingRef:text(query.pricing_ref||'','pricing_ref',240),
+        priceRevision:text(query.price_revision||'','price_revision',40),modelVersion:text(query.model_version||'','model_version',40),tenant:scope, account, from,to,
         user:text(query.user_id||'','user_id',180),model:text(query.model||'','model',200),request:text(query.request_id||'','request_id',180),
         channel:billingSelection(query.channel,'channel'),
         status:billingSelection(query.status,'status'),

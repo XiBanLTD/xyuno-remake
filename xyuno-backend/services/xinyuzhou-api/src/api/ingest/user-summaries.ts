@@ -1,3 +1,4 @@
+import {redactAccountRiskSource} from '../../business/product/accounts.js';
 import express from 'express';
 import { BusinessError, requireValue } from '../errors.js';
 import { legacyAsync } from '../failures.js';
@@ -34,7 +35,7 @@ export function userSummaryAdmin(service: UserSummaries, input: AdminRequest) {
         readOnly(input);
         const segment = userSummaryPath.exec(input.path)?.[1];
         if (segment === 'export') return service.export(input.actor, query(input));
-        if (segment) return service.detail(input.actor, decodeURIComponent(segment), input.url.searchParams.get('before') || '');
+        if (segment) return redactAccountRiskSource(await service.detail(input.actor, decodeURIComponent(segment), input.url.searchParams.get('before') || ''),input.actor.role);
         return service.list(input.actor, query(input));
     });
 }
@@ -67,7 +68,7 @@ export function accountsLocalAdmin(service: UserSummaries, input: AdminRequest) 
     return legacyAsync(async () => {
         const segment = accountsPath.exec(input.path)?.[1];
         if (segment === 'export') return service.export(input.actor, query(input));
-        if (segment) return legacyDetail(await service.detail(input.actor, decodeURIComponent(segment), input.url.searchParams.get('before') || ''));
+        if (segment) return redactAccountRiskSource(legacyDetail(await service.detail(input.actor, decodeURIComponent(segment), input.url.searchParams.get('before') || '')),input.actor.role);
         const { items, ...rest } = await service.list(input.actor, query(input));
         return { items: items.map(legacyRow), ...rest };
     });

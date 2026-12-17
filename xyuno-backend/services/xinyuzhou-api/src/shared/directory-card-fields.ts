@@ -1,0 +1,1 @@
+export const cardFields = ['subtitle', 'introduction', 'tags', 'categories', 'cover', 'imageId', 'artwork', 'allowStories', 'identity', 'personality'];

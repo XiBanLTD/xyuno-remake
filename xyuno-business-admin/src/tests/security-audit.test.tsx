@@ -4,10 +4,11 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { AuditDashboardPage, AuditSettingsPage, ConversationAuditsPage, CardAuditsPage, UserSafetyPage } from "@/live/security-audit";
-vi.mock("@/live/auth/session", () => ({ useAdmin: () => ({ token: "audit-test", target: { version: "v1" } }) }));
+vi.mock("@/live/auth/session", () => ({ useAdmin: () => ({ token: "audit-test", profile: auth.profile, target: { version: "v1" } }) }));
 vi.mock("@tanstack/react-router", () => ({ useRouter: () => undefined, Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a> }));
 const notifications = vi.hoisted(() => ({ error: vi.fn(), warning: vi.fn(), success: vi.fn(), dismiss: vi.fn() }));
 vi.mock("sonner", () => ({ toast: notifications }));
+const auth = vi.hoisted(() => ({profile: {role: "admin", permissions: [] as string[]}}));
 const config = { revision: 1, enabled: false, start_at: "2026-12-01 16:29:38.185605+08", interval_minutes: 10, credential_configured: true, region: "cn-shanghai", resource_type: "multiModal", state: { status: "idle", next_page: 1, last_success_at: null, watermark: null } };
 let host: HTMLDivElement, root: Root;
 let calls: { url: string; init: RequestInit }[];
@@ -15,7 +16,7 @@ let writeFailure: "" | "network" | "conflict";
 beforeEach(() => {
   vi.clearAllMocks();
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  calls = []; writeFailure = ""; route.query = {}; route.patch.mockClear();
+  calls = []; writeFailure = ""; auth.profile.permissions = []; route.query = {}; route.patch.mockClear();
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
     calls.push({ url, init });
     if (init.method !== "GET") {
@@ -24,7 +25,8 @@ beforeEach(() => {
       return Response.json({ ...config, ...JSON.parse(String(init.body)) });
     }
     if (url.includes("/settings")) return Response.json(config);
-    if (url.includes("/records/")) return Response.json({ id: "r1", detection_request_id: "supplier-001", request_time: config.start_at, service_code: "query_security_check", risk_level: "high", content: "<script>用户文本</script>", scan_result: "{}", account_id: null, raw: {} });
+    if (url.endsWith("/records/r1/content")) return Response.json({ id: "r1", content: "<script>已授权的用户文本</script>" });
+    if (url.includes("/records/")) return Response.json({ id: "r1", content_available: true, detection_request_id: "supplier-001", request_time: config.start_at, service_code: "query_security_check", risk_level: "high", content: "<script>用户文本</script>", scan_result: "{}", account_id: null, raw: {} });
     if (url.includes("/records?")) return Response.json({ items: [{ id: "r1", detection_request_id: "supplier-001", request_time: config.start_at, service_code: "query_security_check", risk_level: "high", account_id: null }], total: 1, page: 1, page_size: 20 });
     if (url.includes("/users")) return Response.json({ items: [], total: 0, page: 1, page_size: 20, summary: { record_count: 0, linked_count: 0, unlinked_count: 0, participant_count: 0, linked_risk_count: 0, risk_rate: null }, trend: [], stages: [] });
     return Response.json({ total: 7, risk_count: 2, linked_count: 0, unlinked_count: 7, by_service: [], by_risk: [], state: config.state });
@@ -44,14 +46,22 @@ const fill = (label: string, value: string) => act(async () => {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
   input.dispatchEvent(new Event("input", { bubbles: true }));
 });
-test("对话默认展示所有结果；未关联身份留空，详情纯文本显示供应商证据", async () => {
+test("普通对话详情保留证据编号，原文经过独立授权后才显示", async () => {
   await render(<ConversationAuditsPage />);
   expect(calls[0].url).toContain("kind=conversation_content");
   expect(host.textContent).toContain("未关联");
   expect(host.textContent).not.toContain("默认展示全部检测结果");
   await click("查看详情");
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain("supplier-001");
-  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("<script>用户文本</script>");
+  expect(document.querySelector('[role="dialog"]')?.textContent).not.toContain("<script>用户文本</script>");
+  expect(document.querySelector('[role="dialog"]')?.textContent).not.toContain("查看审核原文");
+  expect(calls.some(call => call.url.endsWith("/content"))).toBe(false);
+  auth.profile.permissions = ["product.security-audit.content"];
+  await render(<ConversationAuditsPage />);
+  expect(calls.some(call => call.url.endsWith("/content"))).toBe(false);
+  await click("查看审核原文");
+  expect(calls.filter(call => call.url.endsWith("/content"))).toHaveLength(1);
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("<script>已授权的用户文本</script>");
   expect(document.querySelector("script")).toBeNull();
   await click("关闭");
   expect(document.querySelector('[role="dialog"]')).toBeNull();
@@ -178,19 +188,26 @@ test("日期范围按北京时间传真实查询，改变日期保留场景和�
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-12-02T17:00:00Z"));
   try {
+    const historyQuery = () => calls.filter(call => new URL(call.url, "http://localhost").pathname.endsWith("/dashboard")).at(-1)!.url;
     await render(<AuditDashboardPage />);
-    expect(calls.at(-1)?.url).toContain("start_date=2026-11-04&end_date=2026-12-03");
-    expect(host.textContent).not.toContain("最近 30 天");
+    const liveRequest = calls.find(call => new URL(call.url, "http://localhost").pathname.endsWith("/dashboard/metrics"))!;
+    const live = new URL(liveRequest.url, "http://localhost").searchParams;
+    expect(live.get("from")).toBe("2026-12-01T17:00:00.000Z");
+    expect(live.get("to")).toBe("2026-12-02T17:00:00.000Z");
+    const period = host.querySelector('[role="combobox"][aria-label="统计时间"]')!;
+    await chooseSelect(period, "30d");
+    expect(historyQuery()).toContain("start_date=2026-11-04&end_date=2026-12-03");
+    await chooseSelect(period, "custom");
     expect(host.textContent).not.toContain("查看接入设置");
     await chooseSelect(host.querySelector('[role="combobox"][aria-label="审核场景"]')!, "input");
-    let query = new URL(calls.at(-1)!.url, "http://localhost").searchParams;
+    let query = new URL(historyQuery(), "http://localhost").searchParams;
     expect(query.get("scenario")).toBe("input"); expect(query.get("dimension")).toBe("all");
     await chooseSelect(host.querySelector('[role="combobox"][aria-label="检测分类"]')!, "contentModeration");
-    query = new URL(calls.at(-1)!.url, "http://localhost").searchParams;
+    query = new URL(historyQuery(), "http://localhost").searchParams;
     expect(query.get("scenario")).toBe("input"); expect(query.get("dimension")).toBe("contentModeration");
     await act(async () => host.querySelector<HTMLButtonElement>('[aria-label^="开始日期："]')!.click());
     await act(async () => document.querySelector<HTMLButtonElement>('[data-day="2026-11-05"]:not([data-outside]) button')!.click());
-    query = new URL(calls.at(-1)!.url, "http://localhost").searchParams;
+    query = new URL(historyQuery(), "http://localhost").searchParams;
     expect(query.get("start_date")).toBe("2026-11-05"); expect(query.get("end_date")).toBe("2026-12-03");
     expect(query.get("scenario")).toBe("input"); expect(query.get("dimension")).toBe("contentModeration");
     await act(async () => host.querySelector<HTMLButtonElement>('[aria-label^="结束日期："]')!.click());
@@ -200,7 +217,7 @@ test("日期范围按北京时间传真实查询，改变日期保留场景和�
     await act(async () => futureDay.click());
     expect(calls).toHaveLength(requestCount);
     await act(async () => document.querySelector<HTMLButtonElement>('[data-day="2026-12-02"]:not([data-outside]) button')!.click());
-    query = new URL(calls.at(-1)!.url, "http://localhost").searchParams;
+    query = new URL(historyQuery(), "http://localhost").searchParams;
     expect(query.get("end_date")).toBe("2026-12-02"); expect(query.get("scenario")).toBe("input"); expect(query.get("dimension")).toBe("contentModeration");
   } finally { vi.useRealTimers(); }
 });
@@ -212,7 +229,10 @@ test("接入设置只读取运行配置，不再加载分析汇总", async () =>
 });
 
 const route = vi.hoisted(() => ({ query: {} as Record<string, string>, patch: vi.fn() }));
-vi.mock("@/live/infra/query", () => ({ useQuery: () => [route.query, route.patch] }));
+vi.mock("@/live/infra/query", async () => {
+  const {useState}=await import("react");
+  return {useQuery:()=>{const [query,setQuery]=useState(route.query);return [query,(patch:Record<string,string|undefined>)=>{route.patch(patch);setQuery(previous=>({...previous,...patch} as Record<string,string>));}];}};
+});
 
 test("record_id深链直接读取具体详情，关闭仅清除详情参数", async () => {
   route.query = { record_id: "r1", q: "保留条件" };

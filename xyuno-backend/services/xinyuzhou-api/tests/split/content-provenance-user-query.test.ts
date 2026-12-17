@@ -105,7 +105,14 @@ test('mixed-source pages keep complete filtered totals, stable order and full de
  const scope={superadmin:false,tenant_id:'tenant-a'},whole=await store.list(scope,{page_size:'100'});assert.equal(whole.total,6);
  const pages=[];for(let page=1;page<=3;page++){const result=await store.list(scope,{page:String(page),page_size:'2'});assert.equal(result.total,6);assert.equal(result.items.length,2);pages.push(...result.items);}
  assert.deepEqual(pages.map(r=>r.id),whole.items.map(r=>r.id));assert.equal(new Set(pages.map(r=>r.id)).size,6);assert.ok(pages.every(r=>r.tenant_id==='tenant-a'));
- for(const row of pages)assert.deepEqual(row,await store.detail(scope,row.id));
+ for(const row of pages){
+  const {asset_references,...fields}=await store.detail(scope,row.id);
+  assert.deepEqual(row,fields);
+  if(row.id==='asset_image-one')assert.deepEqual(asset_references,[{kind:'work',id:'image-work',name:'needle image'}]);
+  else if(row.content_type==='image')assert.deepEqual(asset_references,[]);
+  else assert.equal(asset_references,undefined);
+ }
+ assert.equal(await store.detail({superadmin:false,tenant_id:'tenant-b'},'asset_image-one'),undefined);
  const first=await store.list(scope,{content_name:'needle',page_size:'1',page:'1'}),second=await store.list(scope,{content_name:'needle',page_size:'1',page:'2'});assert.equal(first.total,2);assert.equal(second.total,2);assert.notEqual(first.items[0].id,second.items[0].id);assert.deepEqual([first.items[0].content_name,second.items[0].content_name].sort(),['needle historical','needle image']);
  const input=await store.list(scope,{input_summary:'needle',page_size:'1'});assert.equal(input.total,1);assert.equal(input.items[0].job_id,'history-one');assert.equal(input.items[0].content,'needle historical');
  assert.equal((await store.list(scope,{attachment_status:'unlinked'})).total,2);assert.equal((await store.list({superadmin:false,tenant_id:'tenant-other'},{})).total,0);

@@ -11,7 +11,7 @@ const notifications = vi.hoisted(() => ({ error: vi.fn(), warning: vi.fn(), succ
 vi.mock("sonner", () => ({ toast: notifications }));
 const state = vi.hoisted(() => ({ exportCsv: vi.fn(async () => 7) }));
 vi.mock("@/live/security-audit-export", () => ({ downloadAuditCsv: state.exportCsv }));
-vi.mock("@/live/auth/session", () => ({ useAdmin: () => ({ token: "records-ui-test", target: { version: "v1" } }) }));
+vi.mock("@/live/auth/session", () => ({ useAdmin: () => ({ token: "records-ui-test", target: { version: "v1" }, profile: { role: "admin", permissions: ["product.security-audit.export"] } }) }));
 vi.mock("@tanstack/react-router", () => ({ useRouter: () => undefined, Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a> }));
 let host: HTMLDivElement, root: Root;
 beforeEach(() => {

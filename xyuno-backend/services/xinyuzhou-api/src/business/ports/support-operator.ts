@@ -1,0 +1,1 @@
+export interface SupportOperatorStore { find(digest:string):Promise<{id:string;tenant_id:string}|undefined> }

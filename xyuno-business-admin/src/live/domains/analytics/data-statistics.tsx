@@ -1,3 +1,4 @@
+import { accountReturnFilters } from "../accounts/account-return";
 import { RequestNotification } from "@/live/shared/lists/request-notification";
 import { useTableColumns } from "@/lib/table-columns";
 import { SelectControl } from '@xinyuzhou/admin-ui'
@@ -48,8 +49,8 @@ function Filters({query, onApply, views, refreshControl}: {
     onApply(Object.fromEntries(Object.entries(draft).map(([k,v]) => [k, v.trim() || undefined])));
     setOpen(false);
   };
-  return <section aria-label="统计筛选" className="min-w-0 rounded-xl border bg-card">
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5">
+  return <section aria-label="统计筛选" className="min-w-0">
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
       {views}
       <div className="flex min-w-0 flex-1 basis-72 flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
         <span className="font-medium">期间用量</span>
@@ -69,7 +70,7 @@ function Filters({query, onApply, views, refreshControl}: {
         {refreshControl}
       </div>
     </div>
-    {open && <form className="flex min-w-0 flex-wrap items-center gap-2 border-t bg-muted/15 px-4 py-2"
+    {open && <form className="mt-2 flex min-w-0 flex-wrap items-center gap-2 border-t pt-2"
       onSubmit={e => {e.preventDefault(); submit();}}>
       {field("tenant_id","所属租户")}
       <DatePicker required label="开始日期" value={draft.date_from} max={draft.date_to} onChange={v => change("date_from", v)} />
@@ -172,13 +173,21 @@ export function DataStatisticsPage() {
   </section>;
 }
 export function AccountStatistics({row}: {row: Row}) {
-  const [query] = useQuery();
+  const [query,update] = useQuery();
+  const [draft,setDraft] = useState({...dateRange(7),model:"",...filterSearch(query)});
   const [tab, setTab] = useState("summary");
   const filters = filterSearch(query);
   const params = tab === "content" ? new URLSearchParams({include:"content"}) : new URLSearchParams(filters);
   const {data,loading,error,refresh} = useResourceRead("product/accounts/" + encodeURIComponent(str(row.id)) + "/data-statistics?" + params, true);
   const window = object(data?.window);
-  return <Tabs value={tab} onValueChange={setTab}><TabsList aria-label="账号统计视图"><TabsTrigger value="summary">概览</TabsTrigger>
+  return <Tabs value={tab} onValueChange={setTab}>
+    <form aria-label="账号用量筛选" className="flex flex-wrap items-end gap-2" onSubmit={event=>{event.preventDefault();update({date_from:draft.date_from,date_to:draft.date_to,model:draft.model || undefined});}}>
+      <DatePicker required label="开始日期" value={draft.date_from} max={draft.date_to} onChange={value=>setDraft(previous=>({...previous,date_from:value}))} />
+      <DatePicker required label="结束日期" value={draft.date_to} min={draft.date_from} onChange={value=>setDraft(previous=>({...previous,date_to:value}))} />
+      <FilterField label="公开模型"><Input placeholder="全部" value={draft.model} onChange={event=>setDraft(previous=>({...previous,model:event.target.value}))} /></FilterField>
+      <Button size="sm">查询</Button>
+    </form>
+    <TabsList aria-label="账号统计视图"><TabsTrigger value="summary">概览</TabsTrigger>
     <TabsTrigger value="model">模型用量</TabsTrigger><TabsTrigger value="content">内容构成</TabsTrigger></TabsList>
     {loading && !data && <DeferredLoading><p role="status">正在读取账号统计…</p></DeferredLoading>}
     <RequestNotification message={error} retained={!!data} onRetry={refresh} />
@@ -187,7 +196,7 @@ export function AccountStatistics({row}: {row: Row}) {
         <><ModelMetrics data={data} />
         {tab === "summary" ? <ContentMetrics data={data} /> : <>
           {row.upstream_user_id && <Button size="sm" variant="outline" asChild className="justify-self-start"><Link to="/$module" params={{module:"system-models"}}
-            search={{...filters,tenant_id:str(row.tenant_id),user_id:str(row.upstream_user_id),date_from:str(window.date_from),date_to:str(window.date_to)}}>查看系统模型用量</Link></Button>}
+            search={{...filters,tenant_id:str(row.tenant_id),user_id:str(row.upstream_user_id),date_from:str(window.date_from),date_to:str(window.date_to),return_account_id:str(row.id),return_account_tenant:str(row.tenant_id),return_account_query:JSON.stringify(accountReturnFilters(query))}}>查看系统模型用量</Link></Button>}
           <ModelBreakdown data={data} />
         </>}</>}
     </TabsContent>}

@@ -29,8 +29,26 @@ test('formal Business migrations and risk decisions work in an isolated database
         const result = await store.decide(a.id, 't', 0, 'confirmed', '人工复核', 'r');
         assert.equal(result?.revision, 1);
         assert.equal(await store.decide(a.id, 't', 0, 'dismissed', '重复', 'r'), undefined);
+        for (const [id, account, raw, link, visible, counted] of [
+            ['raw-conflict', 'a', {input_attribution:'current_user',direction:'output'}, {}, false, 0],
+            ['link-conflict', 'a', {input_attribution:'current_user',direction:'input'}, {direction:'output'}, false, 0],
+            ['indirect-user', null, {input_attribution:'current_user',related_account_id:'a'}, {}, false, 0],
+            ['foreign-account', 'other', {input_attribution:'current_user',related_account_id:'a'}, {}, false, 0],
+            ['foreign-tenant', 'a', {input_attribution:'current_user'}, {}, false, 0],
+            ['legacy', 'a', {input_attribution:'current_user',allowed:'false'}, {}, true, 1],
+            ['context', null, {input_attribution:'mixed_context',related_account_id:'a',allowed:false}, {}, true, 0],
+        ] as const) {
+            await db.query(`INSERT INTO business_archive.security_audit_records(id,detection_request_id,service_code,request_time,raw,account_id,tenant_id,link_evidence) VALUES($1,$1,'query_security_check_pro',now(),$2,$3,$4,$5)`, [id,raw,account,id==='foreign-tenant'?'other':'t',link]);
+            const review = await store.open({audit_record_id:id,tenant_id:'t',account_id:'a',direction:'input'});
+            await store.decide(review.id,'t',0,'confirmed','证据核对','r');
+            const detail = await store.get(review.id,'t');
+            assert.equal(detail?.evidence !== null,visible,id);
+            assert.equal((await store.list('t','a',1,id))[0].evidence !== null,visible,id);
+            assert.equal((await store.summary('t','a',id)).confirmed_user_violations,counted,id);
+            if (visible) assert.equal(detail?.evidence?.allowed,id==='context'?false:null,id);
+        }
         const summary = await store.summary('t', 'a');
-        assert.equal(summary.confirmed_user_violations, 0);
+        assert.equal(summary.confirmed_user_violations, 1);
         assert.equal(summary.model_output_confirmed, 1);
     }
     finally {

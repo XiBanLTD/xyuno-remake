@@ -7,7 +7,7 @@ import {PgAuditStore} from '../../src/data/security-audit/repository.js';
 import {SecurityAudit,normalizeAuditRecord} from '../../src/business/security-audit/service.js';
 import {AliyunScanReader} from '../../src/infrastructure/security-audit/aliyun.js';
 import type {ScanReader} from '../../src/business/ports/security-audit.js';
-const root={id:'root',role:'superadmin'},tenant={id:'operator',role:'dealer',tenant_id:'tenant-a'};
+const root={id:'root',role:'superadmin'},tenant={id:'operator',role:'dealer',tenant_id:'tenant-a',permissions:['product.security-audit.export']};
 const raw={RequestId:'detection-one',BailianRequestId:'bailian-one',ServiceCode:'query_security_check_pro',RequestTime:'2026-11-30 10:00:00',RiskLevel:'high',Labels:'political',Suggestion:'review',ScanResult:'{"Suggestion":"review"}'};
 test('security audit: idempotent page writes, verified association, tenant isolation, raw preservation, resume, failures and settings CAS',async t=>{
  const pg=await localCaseDatabase(),db=new Database(pg.config,'public');t.after(async()=>{await db.close();await pg.close();});await migrateCaseSchema(db);
@@ -20,7 +20,8 @@ test('security audit: idempotent page writes, verified association, tenant isola
  await assert.rejects(service.change(root,{revision:0,enabled:true,start_at:'2026-11-29T00:00:00Z',interval_minutes:5}),{code:'revision_conflict'});
  assert.equal((await service.sync(root)).processed,2);assert.equal(calls,1);
  const filter={kind:'all',q:'',risk_level:'',linked:'',page:1,page_size:25};
- const all=await service.list(root,filter);assert.equal(all.total,2);const linked=all.items.find(x=>x.account_id)!;assert.equal(linked.content,null);assert.deepEqual(linked.raw,raw);assert.equal(linked.scan_result,raw.ScanResult);assert.equal(linked.detection_request_id,'detection-one');
+ const all=await service.list(root,filter);assert.equal(all.total,2);const linked=all.items.find(x=>x.account_id)!;assert.equal(linked.content,null);assert.deepEqual(linked.raw,{});assert.equal(linked.scan_result,null);assert.equal(linked.detection_request_id,'detection-one');
+ const stored=await store.detail({superadmin:true},linked.id);assert.deepEqual(stored?.raw,raw);assert.equal(stored?.scan_result,raw.ScanResult);
  assert.equal((await service.list(tenant,filter)).total,1);assert.equal((await service.list({...tenant,tenant_id:'other'},filter)).total,0);
  assert.equal((await service.list(root,{...filter,q:'bailian-one'})).total,1);assert.equal((await service.list(root,{...filter,kind:'card_context'})).total,1);
  await assert.rejects(service.detail(tenant,all.items.find(x=>!x.account_id)!.id),{code:'record_not_found'});
@@ -195,7 +196,7 @@ test('user safety analysis has full-scope summaries, true pagination, scoped beh
  assert.equal(first.trend.length,30);assert.deepEqual([first.trend[0].total,first.trend[0].risk_count,first.trend[0].active_users],[2,1,1]);assert.equal(first.trend[5].total,0,'unlinked-only day has zero imported linked audit records');assert.equal(first.trend[5].risk_count,null,'no linked cloud sample must not become zero risk');assert.equal(first.stages.find(stage=>stage.id==='unknown')?.total,1);
  const scoped=await service.users(tenant,{...filter,page_size:10});assert.deepEqual([scoped.total,scoped.summary.record_count,scoped.summary.unlinked_count,scoped.summary.linked_risk_count],[2,5,undefined,2]);assert.equal(scoped.visibility.unlinked,false);assert.equal(scoped.overall_trend.reduce((sum,point)=>sum+(point.total??0),0),5);assert.equal(scoped.overall_trend.reduce((sum,point)=>sum+(point.risk_count??0),0),2);assert.equal(scoped.overall_trend[5].total,0,'tenant overall scope cannot expose global unlinked records');assert.equal('unlinked_count' in JSON.parse(JSON.stringify(scoped.summary)),false);
  const detail=await service.user(tenant,'account-a');assert.equal(detail.user.record_count,3);assert.deepEqual(detail.top_labels,[{label:'content-hit',count:2}]);assert.equal(detail.by_risk.find(item=>item.name==='none')?.count,1);assert.ok(!detail.top_labels.some(item=>item.label==='private-label'));
- assert.equal(detail.recent_records.length,3);assert.equal(detail.recent_records.find(item=>item.id===records[0].id)?.input_summary,'输入摘要'.repeat(30));assert.equal(detail.recent_records.find(item=>item.id===records[1].id)?.input_summary,null);assert.ok(detail.recent_records.every(item=>!('content' in item)&&!('raw' in item)&&item.id!==records[5].id));
+ assert.equal(detail.recent_records.length,3);assert.equal(detail.recent_records.find(item=>item.id===records[0].id)?.input_summary,null);assert.equal(detail.recent_records.find(item=>item.id===records[1].id)?.input_summary,null);assert.ok(detail.recent_records.every(item=>!('content' in item)&&!('raw' in item)&&item.id!==records[5].id));
  const other=await service.user(root,'account-a','tenant-b');assert.equal(other.user.record_count,1);assert.equal(other.user.output_count,1);
  await assert.rejects(service.user(tenant,'account-a','tenant-b'),{code:'user_audit_not_found'});await assert.rejects(service.user(root,'account-a'),{code:'tenant_required'});await assert.rejects(service.user(root,'missing','tenant-a'),{code:'user_audit_not_found'});
  const empty=await service.users({...tenant,tenant_id:'no-data'},filter);assert.equal(empty.total,0);assert.equal(empty.summary.record_count,0);assert.equal(empty.summary.risk_rate,null);assert.equal(empty.items.length,0);

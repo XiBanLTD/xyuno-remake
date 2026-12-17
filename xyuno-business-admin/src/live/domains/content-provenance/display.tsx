@@ -7,7 +7,7 @@ export function normalize(record:Row):Row {return {...record,produce_id:record.p
 export const displayId=(id:unknown)=>str(id).replace(/^(?:history|aigc|task|acc|asset)_/,'');
 export function Identifier({id}:{id:unknown}) {return <span title={str(id)}>{displayId(id)||'—'}</span>;}
 export function isSimulatedRecord(record:Row) {const source=object(record.source_provenance);return source.synthetic===true&&source.source==='local_development_examples';}
-export const recordSource=(record:Row)=>isSimulatedRecord(record)?'本地模拟样例':str(record.source)||'实时生成留存';
+export const recordSource=(record:Row)=>isSimulatedRecord(record)?'—':str(record.source)||'实时生成留存';
 export const types: Record<string,string> = {text:'文本',image:'图片',audio:'音频',video:'视频'};
 export const value = (v:unknown) => v === null || v === undefined || v === '' ? '—' : str(v);
 export const time = (v:unknown) => v ? new Date(str(v)).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}) : '—';

@@ -1,3 +1,4 @@
+import { AccountRiskSource } from './risk-source';
 import { Link } from "@tanstack/react-router";
 import { AdminAccountsPane } from "./admin-accounts-pane";
 import { OperationsPage } from "../../shared/operations/page";
@@ -23,7 +24,8 @@ export function AccountsPage() {
       </nav>
   );
   // The customer list, export and detail are answered from the data Business keeps locally.
+  const content = admins ? <AdminAccountsPane token={token} tabs={tabs} /> : <OperationsPage module="accounts" accountTabs={legacy ? undefined : tabs} />;
   return <section className="grid min-w-0 gap-5" aria-label="账号管理">
-    {admins ? <AdminAccountsPane token={token} tabs={tabs} /> : <OperationsPage module="accounts" accountTabs={legacy ? undefined : tabs} />}
+    {!legacy && (query.risk_review_id || query.audit_record_id) ? <AccountRiskSource query={query}>{content}</AccountRiskSource> : content}
   </section>;
 }

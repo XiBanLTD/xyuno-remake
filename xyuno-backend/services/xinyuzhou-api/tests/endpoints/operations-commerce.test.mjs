@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
+import {setTimeout as delay} from 'node:timers/promises';
 import {endpointFixture} from '../helpers/endpoint-fixture.mjs';
 export const manifest=[];
 const add=(methods,path,domain)=>{for(const method of methods.split('|'))manifest.push({method,path,domain});};
@@ -12,7 +13,7 @@ for(const[methods,path]of [['GET|POST','capabilities'],['PATCH','capabilities/:i
 export const uncovered=[];
 
 test('HTTP commerce, growth, creator, support and admin workflows preserve ledger and tenant scope',async t=>{
- const f=await endpointFixture(t,'operations-commerce');const alice={...await f.account('alice')},bob={...await f.account('bob')},carol={...await f.account('carol')};for(const a of [alice,bob,carol])a.id=a.account_id;
+ const f=await endpointFixture(t,'operations-commerce',{clientReporting:true});const alice={...await f.account('alice')},bob={...await f.account('bob')},carol={...await f.account('carol')};for(const a of [alice,bob,carol])a.id=a.account_id;
  const verifyJson=(value)=>assert.ok(value&&typeof value==='object','endpoint returns a JSON object');
  const user=(method,path,body={},options={})=>f.call(method,'/api/v1'+path,method==='GET'?undefined:body,{actor:'alice',status:200,verify:verifyJson,...options,route:'/api/v1'+(options.route||path.split('?')[0])});
  const admin=(method,path,body={},options={})=>f.call(method,'/admin/v1/product'+path,method==='GET'?undefined:body,{actor:'dealer',status:200,verify:verifyJson,...options,route:'/admin/v1/product'+(options.route||path.split('?')[0])});
@@ -66,9 +67,26 @@ test('HTTP commerce, growth, creator, support and admin workflows preserve ledge
  assert.equal(permissionResult.items[0].publication_id,publication.id);
  for(const method of ['POST','PATCH'])await admin(method,'/dashboard/push-weights',{publication_id:publication.id,action:method==='POST'?'boost':'revoke',multiplier_bps:15000,reason:'HTTP权重'},{actor:'root'});
  await admin('PATCH',`/publications/${publication.id}/takedown`,{revision:publication.revision,reason:'下架'},{status:405,code:'invalid_method',route:'/publications/:id/takedown'});await admin('POST',`/publications/${publication.id}/takedown`,{revision:publication.revision,reason:'下架'},{route:'/publications/:id/takedown'});
- for(const[method,revision]of [['POST',0],['PATCH',1]]){const price=await admin(method,'/prices',{model:'endpoint-model',mode:'per_success',unit_price:10,max_charge:100,revision});assert.equal(price.revision,revision+1);}
- await admin('GET','/prices');await admin('GET','/billing?account_id='+alice.id);await detail('catalog',topup.id);
+ for(const [method,revision] of [['POST',0],['PATCH',1]]){
+  const requested={model:'endpoint-model',mode:'per_success',unit_price:10,max_charge:100,revision};
+  await admin(method,'/prices',requested,{actor:'dealer',status:403,code:'permission_denied'});
+  await admin(method,'/prices',requested,{actor:'alice',status:401,code:'permission_denied'});
+  const price=await admin(method,'/prices',requested,{actor:'root'});
+  assert.equal(price.revision,revision+1);
+ }
+ await admin('GET','/prices',{}, {actor:'dealer',status:403,code:'permission_denied'});
+ await admin('GET','/prices',{}, {actor:'alice',status:401,code:'permission_denied'});
+ const currentPrices=await admin('GET','/prices',{}, {actor:'root'});
+ assert.equal(currentPrices.items.find(row=>row.model==='endpoint-model')?.revision,2);
+ await admin('GET','/billing?account_id='+alice.id);await detail('catalog',topup.id);
  for(const resource of ['overview','reviews','publications','creators','reports','tickets','withdrawals','activities','catalog','participations','earnings','accounts'])await admin('GET','/'+resource);
+ if(archived){
+  const deadline=performance.now()+8000;
+  const reports=async()=>Number((await f.db.query(`SELECT count(DISTINCT account_id)::int n
+    FROM client_reporting_outbox WHERE stream='account.summary' AND account_id=ANY($1::text[]) AND state='acked'`,[[alice.id,carol.id]])).rows[0].n);
+  while(await reports()!==2 && performance.now()<deadline)await delay(50);
+  assert.equal(await reports(),2,'Client reports both synthetic accounts before the tenant-scoped Business reads');
+ }
  const exported=await admin('GET','/accounts/export');assert.match(exported.csv,/账号ID/);await detail('accounts',alice.id);await detail('accounts',carol.id,{status:404,code:'not_found'});
  await admin('POST',`/accounts/${bob.id}`,{status:'suspended',reason:'HTTP测试'},{status:400,code:'invalid_method',route:'/accounts/:id'});await admin('PATCH',`/accounts/${bob.id}`,{status:'suspended',reason:'HTTP停用'},{route:'/accounts/:id'});await admin('PATCH',`/accounts/${bob.id}`,{status:'active',reason:'HTTP恢复'},{route:'/accounts/:id'});
  await admin('PATCH','/accounts/batch-suspend',{ids:[bob.id],reason:'HTTP批量'},{status:400,code:'invalid_method'});await admin('POST','/accounts/batch-suspend',{ids:[bob.id],reason:'HTTP批量'});

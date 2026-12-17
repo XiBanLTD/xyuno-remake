@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { requireValue } from '../rules.js';
-export interface SupportOperatorStore { find(digest:string):Promise<{id:string;tenant_id:string}|undefined> }
+import type { SupportOperatorStore } from '../ports/support-operator.js';
+export type { SupportOperatorStore } from '../ports/support-operator.js';
 export class SupportOperatorAuthorization {
     constructor(private readonly store:SupportOperatorStore){}
     async authenticate(token:string){

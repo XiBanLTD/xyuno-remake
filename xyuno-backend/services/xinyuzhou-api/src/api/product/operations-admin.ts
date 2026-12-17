@@ -10,8 +10,15 @@ export function adminSearch(query: AdminQuery): URLSearchParams { const result =
         result.set(key, value); return result; }
 export function adminRequest(input: LegacyAdminRequest): AdminHandleRequest | undefined {
     const path = input.path.replace(/^\/admin\/v1\/product(?=\/|$)/, '').replace(/\/$/, '') || '/';
+    if (path === '/cdk' || path.startsWith('/cdk/')) {
+        const read = /^\/cdk(?:\/export|\/[^/]+\/claims)?$/.test(path) && input.method === 'GET';
+        const write = (path === '/cdk' && ['POST', 'PATCH'].includes(input.method))
+            || (input.method === 'POST' && /^\/cdk\/[^/]+\/revoke$/.test(path));
+        if (!read && !write) return undefined;
+        return { ...input, path, query: adminQuery(input.url?.searchParams || new URLSearchParams()) };
+    }
     const readPaths = /^\/(?:(overview|reviews|publications|creators|reports|tickets|withdrawals|activities|catalog|accounts|participations|earnings|prices|billing|invite-policy|dashboard)(\/[^/]+){0,2}|data-statistics\/(overview|users|trends)|model-usage(?:\/summary)?|tickets\/[^/]+\/assets\/[^/]+)$/;
-    const writePaths = /^\/(publications\/[^/]+\/takedown|reviews\/[^/]+\/decision|creators\/[^/]+\/decision|reports\/[^/]+\/resolve|tickets\/[^/]+\/(?:messages|decision|ensure-review)|withdrawals\/[^/]+\/decision|participations\/[^/]+\/decision|earnings\/[^/]+\/settle|activities(?:\/[^/]+)?|catalog(?:\/[^/]+)?|cdk|prices|invite-policy|accounts\/[^/]+|dashboard\/(?:push-weights|settings))$/;
+    const writePaths = /^\/(publications\/[^/]+\/takedown|reviews\/[^/]+\/decision|creators\/[^/]+\/decision|reports\/[^/]+\/resolve|tickets\/[^/]+\/(?:messages|decision|ensure-review)|withdrawals\/[^/]+\/decision|participations\/[^/]+\/decision|earnings\/[^/]+\/settle|activities(?:\/[^/]+)?|catalog(?:\/[^/]+)?|prices|invite-policy|accounts\/[^/]+|dashboard\/(?:push-weights|settings))$/;
     if (input.method === 'POST' && path === '/security-audit-links') return { ...input, path, query: {} };
     const grant=accountCreditGrantPath.exec(path);
     if (grant) return input.method==='GET' && grant[2] ? {...input,path,query:adminQuery(input.url?.searchParams||new URLSearchParams())} : undefined;

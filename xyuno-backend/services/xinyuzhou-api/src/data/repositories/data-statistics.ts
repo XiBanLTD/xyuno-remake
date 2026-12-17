@@ -1,3 +1,4 @@
+import { supplierCost, purchaseRate } from './supplier-cost.js';
 import { contentFacts } from './account-content-bytes.js';
 import { tokenEvidence } from './token-evidence.js';
 import { sql } from 'drizzle-orm';
@@ -18,22 +19,27 @@ function modelFacts(schema: string, f: StatisticsFilter) {
     if (f.user) predicates.push(sql`e.user_id=${f.user}`);
     if (f.account) predicates.push(sql`a.id=${f.account}`);
     if (f.model) predicates.push(sql`e.model=${f.model}`);
+    if (f.pricingRef) predicates.push(sql`e.price->>'pricing_ref'=${f.pricingRef}`);
+    if (f.priceRevision) predicates.push(sql`e.price->>'revision'=${f.priceRevision}`);
     if (f.request) predicates.push(sql`e.request_id=${f.request}`);
     if (f.status) predicates.push(sql`e.status=ANY(string_to_array(${f.status},','))`);
     if (f.channel) predicates.push(sql`${channel}=ANY(string_to_array(${f.channel},','))`);
     if (f.purpose) predicates.push(sql`${purpose}=${f.purpose}`);
-    return sql`SELECT e.tenant_id,e.user_id,e.request_id,a.id AS account_id,e.model,e.status,
-        e.created_at,e.updated_at,${purpose} AS purpose,${channel} AS channel,
+    return sql`SELECT e.tenant_id,e.user_id,e.request_id,a.id AS account_id,e.model,e.model_version,e.status,
+        e.price,e.reason,p.error_code,e.created_at,e.updated_at,${purpose} AS purpose,${channel} AS channel,
         (e.created_at AT TIME ZONE 'Asia/Shanghai')::date AS day,
         CASE WHEN obs.pairs=1 AND NOT integrity.conflict THEN obs.prompt END AS input,
         CASE WHEN obs.pairs=1 AND NOT integrity.conflict THEN obs.completion END AS output,
-        obs.seen, integrity.conflict, obs.source_order, e.charged
+        obs.seen, integrity.conflict, obs.source_order, e.charged,
+        pa.unit AS currency,
+        ${supplierCost} AS supplier_cost
       FROM ${sql.identifier(schema)}.executions e
       LEFT JOIN accounts a ON a.tenant_id=e.tenant_id AND a.upstream_user_id=e.user_id
       LEFT JOIN provider_executions p ON p.account_id=a.id AND p.request_id=e.request_id
       LEFT JOIN gateway_token_observations g ON g.account_id=a.id AND g.request_id=e.request_id
       LEFT JOIN procurement_calls pc ON pc.user_account=a.id AND pc.request_id=e.request_id
       LEFT JOIN procurement_accounts pa ON pa.id=pc.account_id
+      ${purchaseRate}
       ${tokenEvidence()} WHERE ${sql.join(predicates,sql` AND `)}`;
 }
 const modelCounters = sql`count(DISTINCT (tenant_id,user_id))::text user_count,count(*)::text request_count,
@@ -83,7 +89,20 @@ export class PgStatisticsRepository implements StatisticsRepository {
             if (kind==='total') total=metrics;
             else groups[kind].push(kind==='day'?{day:key,...metrics}:{key,...metrics});
         }
-        return {model:total,trend:groups.day,by_model:groups.model,by_purpose:groups.purpose,by_channel:groups.channel};
+        const pricing = await this.orm.execute<Row>(sql`WITH facts AS (${modelFacts(this.schema(),f)})
+            SELECT day::text AS date,model AS model_id,model_version,
+                price->>'pricing_ref' AS pricing_ref,price->>'revision' AS price_revision,
+                price AS price_snapshot,count(*)::text AS calls,
+                count(*) FILTER (WHERE charged>0)::text AS charged_calls,
+                count(*) FILTER (WHERE error_code IS NOT NULL)::text AS failed_calls,NULL::bigint AS supplier_failure_calls,
+                NULL::bigint AS guardrail_rejected_calls,
+                sum(input)::text AS input_tokens,sum(output)::text AS output_tokens,
+                (sum(charged)::numeric/1000000)::text AS charged_points,
+                CASE WHEN count(supplier_cost)=count(*) THEN sum(supplier_cost)::text END AS supplier_cost,currency,
+                count(supplier_cost)::text AS supplier_cost_known_calls,
+                count(*) FILTER (WHERE supplier_cost IS NULL)::text AS supplier_cost_unknown_calls
+            FROM facts GROUP BY day,model,model_version,price,currency ORDER BY day,model,model_version,price::text,currency`);
+        return {daily_pricing:pricing.rows,model:total,trend:groups.day,by_model:groups.model,by_purpose:groups.purpose,by_channel:groups.channel};
     }
     async contentSummary(f: StatisticsFilter) {
         const {rows} = await this.orm.execute<Row & {kind:string;category:string|null;dimension:string|null;pending:string[]}>(sql`

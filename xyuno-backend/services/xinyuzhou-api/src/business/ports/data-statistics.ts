@@ -1,4 +1,5 @@
 export interface StatisticsFilter {
+    pricingRef?: string; priceRevision?: string; modelVersion?: string;
     tenant: string | null; account: string | null; user: string; model: string; channel: string;
     purpose: string; status: string; request: string; from: string; to: string;
 }

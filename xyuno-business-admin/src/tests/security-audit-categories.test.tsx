@@ -31,7 +31,9 @@ beforeEach(() => {
   vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
   respond = async dimension => Response.json(dimension === "contentModeration" ? content : dimension === "sensitiveData" ? sensitive : all);
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-    const query = new URL(url, "http://localhost").searchParams;
+    const endpoint = new URL(url, "http://localhost");
+    if (!endpoint.pathname.endsWith("/dashboard")) return Response.json({overview: {}});
+    const query = endpoint.searchParams;
     const dimension = query.get("dimension")!, scenario = query.get("scenario")!;
     calls.push(dimension); parameters.push({ dimension, scenario }); return respond(dimension, scenario);
   }));
@@ -168,4 +170,7 @@ test("切场景清旧结果，输出场景错误不会显示成功空结果；�
   await allScenarios(); expect(metric("已同步检测记录")).toBe("10");
 });
 
-vi.mock("@/live/infra/query", () => ({ useQuery: () => [{}, () => {}] }));
+vi.mock("@/live/infra/query", async () => {
+  const {useState}=await import("react");
+  return {useQuery:()=>{const [query,setQuery]=useState<Record<string,string|undefined>>({});return [query,(patch:Record<string,string|undefined>)=>setQuery(previous=>({...previous,...patch}))];}};
+});

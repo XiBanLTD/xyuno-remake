@@ -9,9 +9,10 @@ import { billingDay, readStatistics, statisticsPath } from './data-statistics.js
 import { measureContent, PageContentSizes, MeasuredSizePage, needsAssetMeasurement, type SizeSource } from './content-size.js';
 import type { WorkContent } from '../ports/works.js';
 import { validateCaseDecision } from './case-decision-input.js';
-import { randomBytes, createHash } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { fields, text, requireValue, BusinessError } from '../rules.js';
 import { id, bool, enumValue, positive, nonnegative, pagination, page, json } from './values.js';
+import { readCdk, writeCdk } from './cdk-admin.js';
 import { validateCardBudget } from '../works/service.js';
 import { imageIds } from '../assets/images.js';
 import type { AdminBillingAccount, AdminActor, AdminResource, AdminOwned, AdminScope, AdminAsset, AdminPreview, AdminResult, AdminHandleRequest, AdminReadRequest, AdminWriteRequest, AdminUnitOfWork } from '../ports/product-operations-admin.js';
@@ -99,7 +100,7 @@ export class ProductAdminOperations {
                 await c.repository.audit([
                     id('op'),
                     actor.id,
-                    tenant || '*',
+                    tenant || ((path === '/cdk' || path.startsWith('/cdk/')) && typeof result.tenant_id === 'string' ? result.tenant_id : '*'),
                     method + ' ' + path,
                     result.id || '',
                 ]);
@@ -182,7 +183,9 @@ export class ProductAdminOperations {
         }
         return ranked.page();
     }
-    async adminRead(c: AdminScope, { actor, path, query, tenant }: AdminReadRequest): Promise<AdminResult> {
+    async adminRead(c: AdminScope, request: AdminReadRequest): Promise<AdminResult> {
+        const { actor, path, query, tenant } = request;
+        if (path === '/cdk' || path.startsWith('/cdk/')) return readCdk(c, request);
         if(path==='/tickets/events') {
             const after=query.after_seq===undefined || query.after_seq===null ? null : Number(query.after_seq);
             requireValue(after===null || (Number.isSafeInteger(after) && after>=0),'invalid_cursor','无效消息游标。');
@@ -238,6 +241,7 @@ export class ProductAdminOperations {
             return {...result,items,size_summary,next_cursor:filters.next(result.next_cursor)};
         }
         if (path === '/model-usage' || path === '/billing/request') {
+            requireValue(!query.model_version,'unsupported_filter','历史执行未记录模型版本，不能按模型版本筛选。');
             const requestedTenant = text(query.tenant_id || '', 'tenant_id', 120);
             requireValue(!tenant || !requestedTenant || requestedTenant === tenant, 'permission_denied', '只能查看本租户用量。', 'forbidden');
             const detail = path === '/billing/request';
@@ -249,6 +253,7 @@ export class ProductAdminOperations {
             const dateFrom = billingDay(query.date_from), dateTo = billingDay(query.date_to);
             requireValue(!dateFrom || !dateTo || dateFrom <= dateTo, 'invalid_date', '开始日期不能晚于结束日期。');
             const result = await c.repository.modelUsage({
+                pricingRef:text(query.pricing_ref||'','pricing_ref',240),priceRevision:text(query.price_revision||'','price_revision',40),
                 userName: text((query.user_name || '').trim(), 'user_name', 200),
                 order, dateFrom, dateTo, request: text(query.request_id || '', 'request_id', 180),
                 channel: billingSelection(query.channel,'channel'),
@@ -268,9 +273,10 @@ export class ProductAdminOperations {
             const wallet = await billing.wallet(account, {});
             const ledger = await billing.entries(account, {
                 limit,
-                kinds: query.ledger_kinds || undefined,
-                sort: query.ledger_sort || undefined,
-                cursor: cursor || undefined,
+                entryId: query.ledger_entry_id ?? undefined,
+                kinds: query.ledger_entry_id != null ? query.ledger_kinds ?? undefined : query.ledger_kinds || undefined,
+                sort: query.ledger_entry_id != null ? query.ledger_sort ?? undefined : query.ledger_sort || undefined,
+                cursor: query.ledger_entry_id != null ? query.cursor ?? undefined : cursor || undefined,
             });
             const rows = (await c.repository.executions([
                 account.tenant_id,
@@ -310,7 +316,9 @@ export class ProductAdminOperations {
             requireValue(actor.role === 'superadmin', 'permission_denied', '仅超级管理员可以查看模型价格设置。', 'forbidden');
             const prices = await (await c.requireBilling()).prices({});
             const {rows: routes} = await c.repository.billingRoutes(tenant);
-            return {...prices, routes, ...(c.modelDistribution ? {distribution:await c.modelDistribution()} : {})};
+            const distribution = c.modelDistribution ? await c.modelDistribution() : undefined;
+            const result = {...prices, routes, ...(distribution ? {distribution} : {})};
+            return c.modelSignals ? priceModelSignals(result, await c.modelSignals()) : result;
         }
         if (parts[0] === 'tickets' && !parts[1]) {
             const after = order ? null : ticketCursor(cursor);
@@ -373,7 +381,7 @@ export class ProductAdminOperations {
                 ...(resourceKind==='reviews' && {size_summary:await this.measureWorks(c,result.items,'review_snapshot')})};
         }
         if (parts[0] === 'accounts')
-            return c.related.accountsRead({ parts, query, tenant });
+            return c.related.accountsRead({ actor, parts, query, tenant });
         const resourceKind = parts[0] === 'activities' ? 'activities' : 'catalog';
         const result=sortedPage((await c.repository.activitiesOrCatalog([tenant,cursor,limit+1],resourceKind,order,filters.facets)).rows,limit,order);
         return {...result,next_cursor:filters.next(result.next_cursor)};
@@ -391,7 +399,9 @@ export class ProductAdminOperations {
             refreshed_at: new Date().toISOString(),
         };
     }
-    async adminWrite(c: AdminScope, { actor, path, body, tenant, method, expectedCaseAttempt }: AdminWriteRequest): Promise<AdminResult> {
+    async adminWrite(c: AdminScope, request: AdminWriteRequest): Promise<AdminResult> {
+        const { actor, path, body, tenant, method, expectedCaseAttempt } = request;
+        if (path === '/cdk' || path.startsWith('/cdk/')) return writeCdk(c, request);
         const parts = path.split('/').filter(Boolean);
         if (path === '/dashboard/settings') {
             requireValue(method === 'PATCH', 'invalid_method', '修改数据更新间隔需要 PATCH。', 'method_not_allowed');
@@ -587,24 +597,6 @@ export class ProductAdminOperations {
         }
         if (parts[0] === 'accounts')
             return c.related.accountsWrite({ actor, parts, body, tenant, method });
-        if (parts[0] === 'cdk') {
-            fields(body, ['amount', 'max_uses', 'expires_at', 'tenant_id']);
-            positive(body.amount);
-            positive(body.max_uses || 1, 'max_uses', 10000);
-            const targetTenant = tenant || text(body.tenant_id || '*', 'tenant_id', 120, true);
-            const code = randomBytes(18).toString('hex'), expires = body.expires_at ? new Date(body.expires_at as string) : null;
-            requireValue(!expires ||
-                (Number.isFinite(expires.getTime()) && expires > new Date()), 'invalid_expiry', '到期时间必须在未来。');
-            const row = (await c.repository.createCdk([
-                id('cdk'),
-                targetTenant,
-                createHash('sha256').update(code).digest('hex'),
-                body.amount,
-                body.max_uses || 1,
-                expires,
-            ])).rows[0];
-            return { ...row, code, mode: 'sandbox' };
-        }
         if (parts[0] === 'catalog')
             return c.related.adminCatalog({
                 actor,
@@ -693,4 +685,21 @@ export class ProductAdminOperations {
         });
         return result;
     }
+}
+
+
+/** Project diagnostics only onto models already returned by the authorized price read. */
+export function priceModelSignals(result: AdminResult, signals: Map<string, import('../inference/model-signals.js').ModelSignalDetails> | null): AdminResult {
+    const routes = result.routes as {model:string}[];
+    const distribution = result.distribution as import('../ports/product-operations-admin.js').ModelDistributionView | undefined;
+    const ids = new Set([
+        ...routes.map(route => route.model),
+        ...(distribution?.state === 'active' ? distribution.models.map(model => model.id) : []),
+    ]);
+    const model_signals = Object.fromEntries([...ids].map(id => [id, signals === null ? {
+        signal:'暂无数据', total:null, failures:null, timeout_count:null, rate_limited_count:null, fault_count:null,
+    } : signals.get(id) ?? {
+        model:id, signal:'普通', total:0, failures:0, timeout_count:0, rate_limited_count:0, fault_count:0,
+    }]));
+    return {...result, model_signals};
 }

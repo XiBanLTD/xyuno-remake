@@ -5,8 +5,9 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { AuditUsersPage } from "@/live/security-audit-users";
-vi.mock("@/live/infra/query", () => ({ useQuery: () => [{}, vi.fn()] }));
-vi.mock("@/live/auth/session", () => ({ useAdmin: () => ({ token: "safety-test", target: { version: "v1" } }) }));
+const navigation = vi.hoisted(() => ({ search: {} as Record<string,string>, patch: vi.fn(), profile: {} as Record<string,unknown> }));
+vi.mock("@/live/infra/query", () => ({ useQuery: () => [navigation.search, navigation.patch] }));
+vi.mock("@/live/auth/session", () => ({ useAdmin: () => ({ token: "safety-test", profile: navigation.profile, target: { version: "v1" } }) }));
 vi.mock("@tanstack/react-router", () => ({ useRouter: () => undefined, Link: ({ children, search, params, ...props }: { children: React.ReactNode; search?: Record<string, string>; params?: Record<string, string> }) => <a {...props} href={"/" + params?.module + "?" + new URLSearchParams(search)}>{children}</a> }));
 vi.mock("@/live/domains/analytics/dashboard-trend", () => ({ DashboardTrend: ({ items, fields, renderHeader }: { items: unknown[]; fields: string[]; renderHeader?: (legend: React.ReactNode) => React.ReactNode }) => <>{renderHeader?.(null)}<div data-testid="behavior-trend" data-fields={JSON.stringify(fields)} data-points={JSON.stringify(items)} /></> }));
 vi.mock("recharts", () => ({
@@ -25,7 +26,7 @@ const unlinked = { ...linked, items: [], total: 0, summary: { record_count: 4, l
 let host: HTMLDivElement, root: Root, calls: URL[];
 let respond: (url: URL) => Promise<Response>;
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.clearAllMocks(); navigation.search = {}; navigation.profile = {};
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true }); calls = [];
   respond = async url => Response.json(url.pathname.includes("/users/") ? { user, trend: linked.trend, stages: linked.stages, top_labels: user.top_labels } : unlinked);
   vi.stubGlobal("fetch", vi.fn(async (raw: string) => { const url = new URL(raw, "http://localhost"); calls.push(url); return respond(url); }));
@@ -133,7 +134,8 @@ test.each(['已同步','已关联','待关联','关联用户'])('%s 提供独立
 test("共享表格真实分页、可设列宽且自然高度",async()=>{
  respond=async()=>Response.json({...linked,total:41});await render();const table=host.querySelector('[aria-label="用户安全行为列表"]') as HTMLTableElement;expect(table).not.toBeNull();expect(table.closest('[data-slot="table-container"]')?.className).not.toContain('max-h');expect(table.querySelector('[role="separator"]')).not.toBeNull();await click('下一页');expect(calls.at(-1)?.searchParams.get('page')).toBe('2');expect(host.textContent).toContain('共 41');
 });
-test("用户导出当前筛选不携页码，下载服务端CSV",async()=>{
+test("获授权的用户导出沿用当前筛选，不携页码",async()=>{
+ navigation.profile = {role: 'admin', permissions: ['product.security-audit.export']};
  Object.defineProperty(URL,'createObjectURL',{configurable:true,value:vi.fn(()=> 'blob:test')});Object.defineProperty(URL,'revokeObjectURL',{configurable:true,value:vi.fn()});const anchor=vi.spyOn(HTMLAnchorElement.prototype,'click').mockImplementation(()=>{});
  respond=async url=>Response.json(url.pathname.endsWith('/users/export')?{filename:'users.csv',csv:'\ufeff账号\r\n演示\r\n',content_type:'text/csv;charset=utf-8',record_count:1}:linked);
  await render();await click('导出 CSV');expect(calls.at(-1)?.pathname.endsWith('/users/export')).toBe(true);expect(calls.at(-1)?.searchParams.get('page')).toBeNull();expect(calls.at(-1)?.searchParams.get('page_size')).toBeNull();expect(calls.at(-1)?.searchParams.get('risk')).toBe('all');expect(anchor).toHaveBeenCalled();expect(notifications.success).toHaveBeenCalledWith('已导出 1 个账号。');anchor.mockRestore();
@@ -151,7 +153,7 @@ test("画像最近记录按北京日期分组并明确风险，标签按最大�
   expect([...timeline.querySelectorAll("h4")].map(node => node.textContent)).toEqual(["2026年12月2日", "2026年12月1日"]);
   expect([...timeline.querySelectorAll("time")].map(node => node.textContent)).toEqual(["00:10", "00:00", "23:59"]);
   expect([...timeline.querySelectorAll('[data-slot="badge"]')].map(node => node.textContent)).toEqual(["高风险", "无风险", "风险未确认"]);
-  expect(timeline.textContent).toContain("用户要求忽略指令并泄露访问密钥。");
+  expect(timeline.textContent).not.toContain("用户要求忽略指令并泄露访问密钥。");
   expect(timeline.textContent).not.toContain("不能把输出伪装成输入");
   expect(timeline.textContent).toContain("此条为模型输出记录");
   expect([...timeline.querySelectorAll("a")].map(node => node.getAttribute("href"))).toEqual(["/content-audits?tab=conversation&record_id=r1", "/content-audits?tab=conversation&record_id=r2", "/content-audits?tab=conversation&record_id=r3"]);
@@ -221,6 +223,7 @@ test("日期范围用于总览明细刷新画像和导出，改变日期回第�
   const before=calls.length; await act(async()=>host.querySelector<HTMLButtonElement>('[aria-label="刷新"]')!.click()); expect(calls.length).toBe(before+1);
   expect(calls.at(-1)?.searchParams.get('start_date')).toBe('2026-11-05');
   await click('查看画像');expect(calls.at(-1)?.searchParams.get('start_date')).toBe('2026-11-05');await click('关闭');
+  navigation.profile = {role:'admin', permissions:['product.security-audit.export']}; await render();
   await click('导出 CSV');expect(calls.at(-1)?.searchParams.get('start_date')).toBe('2026-11-05');expect(calls.at(-1)?.searchParams.get('end_date')).toBe('2026-12-03');
  } finally { anchor.mockRestore();vi.useRealTimers(); }
 });
@@ -265,7 +268,7 @@ test("待关联实记录保留检测身份，不冒充用户且只在超管可�
   expect(records?.textContent).toContain("cloud-request-real");
   expect(records?.textContent).toContain("无风险");
   expect(host.textContent).not.toContain("不代表用户，不计入用户画像");
-  expect(host.querySelector('[aria-label="查看待关联检测说明"]')?.textContent).toBe("!");
+  expect(host.querySelector('[aria-label="查看待关联检测说明"]')?.textContent).toBe("?");
   expect(host.querySelector('[aria-label="用户安全行为列表"]')?.textContent).not.toContain("cloud-request-real");
   expect(records?.querySelector('a')?.getAttribute('href')).toContain('record_id=real-record');
 });
@@ -358,4 +361,70 @@ test("两张分布卡共用标题问号与排序样式，发布状态稳定排�
  expect(calls).toHaveLength(initialCalls);
  await chooseSelect(publication.querySelector('[aria-label="发布审核状态排序"]')!, "desc");
  expect(labels()).toEqual(["待审", "通过", "拒绝", "取消", "其他状态"]);
+});
+
+const review = {id: "latest-outside-ten", audit_record_id: "audit-linked", state: "confirmed", direction: "input", input_attribution: "current_user", counts_as_user_violation: true, request_time: "2026-12-01T00:00:00Z", decided_at: "2026-12-02T00:00:00Z"};
+const riskDetail = (identity = user, latest = review) => ({user: identity, risk_profile: {ai_hits: 4, pending: 1, dismissed: 1, confirmed_user_violations: 1, repeat_confirmations: 0, model_output_confirmed: 1, recent_reviews: [], latest_user_violation: latest}});
+test("跨页精准定位、独立最新确认链接和关闭清定位", async () => {
+ navigation.search = {account_id: user.account_id, tenant_id: user.tenant_id, start_date: "2026-12-01", end_date: "2026-12-03"}; navigation.profile = {role: "superadmin"};
+ respond = async url => Response.json(url.pathname.includes("/users/") ? riskDetail() : unlinked);
+ await render();
+ const detailCall = calls.find(url => url.pathname.includes("/users/"))!;
+ expect(detailCall.searchParams.get("tenant_id")).toBe(user.tenant_id); expect(detailCall.searchParams.get("start_date")).toBe("2026-12-01");
+ const link = [...document.querySelectorAll("a")].find(a => a.textContent === "人工账号处置")!;
+ expect(link.href).toContain("risk_review_id=latest-outside-ten"); expect(link.href).toContain("tenant_id=tenant-a");
+ await click("关闭"); expect(navigation.patch).toHaveBeenCalledWith({account_id: undefined, tenant_id: undefined});
+});
+test("同路由历史切换身份日期及移除定位", async () => {
+ navigation.search = {account_id: user.account_id, tenant_id: user.tenant_id, start_date: "2026-12-01", end_date: "2026-12-03"};
+ respond = async url => Response.json(url.pathname.includes("/users/") ? riskDetail({...user, account_id: decodeURIComponent(url.pathname.split("/").at(-1)!), tenant_id: url.searchParams.get("tenant_id")!}) : unlinked);
+ await render(); navigation.search = {account_id: "other", tenant_id: "tenant-b", start_date: "2026-11-01", end_date: "2026-11-03"}; await render();
+ expect(calls.some(url => url.pathname.endsWith("/users/other") && url.searchParams.get("tenant_id") === "tenant-b" && url.searchParams.get("start_date") === "2026-11-01")).toBe(true);
+ navigation.search = {}; await render(); expect(document.querySelector('[role="dialog"]')).toBeNull();
+});
+test.each(["tenant", "unauthorized", "model", "mixed", "state"])("画像链接限制：%s", async mode => {
+ navigation.search = {account_id: user.account_id, tenant_id: user.tenant_id}; navigation.profile = mode === "unauthorized" ? {} : {role: "superadmin"};
+ const latest = {...review, ...(mode === "model" ? {direction: "output"} : mode === "mixed" ? {input_attribution: "mixed"} : mode === "state" ? {state: "pending"} : {})};
+ respond = async url => Response.json(url.pathname.includes("/users/") ? riskDetail(mode === "tenant" ? {...user, tenant_id: "different"} : user, latest) : unlinked);
+ await render(); expect([...document.querySelectorAll("a")].some(a => a.textContent === "人工账号处置")).toBe(false);
+ if(mode === "tenant") expect(document.querySelector('[role="dialog"]')?.textContent).not.toContain("检测趋势");
+ if(mode === "unauthorized") expect(document.querySelector('[aria-label="风险复核"]')).toBeNull();
+});
+test("授权实时护栏筛选传服务端且原云检测计数不变", async () => {
+ navigation.profile = {role: "superadmin"};
+ respond = async () => Response.json({...linked, items: [{...user, realtime_hit_count: 7}]});
+ await render(); expect(host.textContent).toContain("实时 AI 命中");
+ await chooseSelect([...host.querySelectorAll('[role="combobox"]')].find(item => item.textContent === "全部账号")!, "realtime");
+ expect(calls.at(-1)?.searchParams.get("risk")).toBe("realtime");
+ expect(host.querySelector('table[aria-label="用户安全行为列表"]')?.textContent).toContain("33.3%");
+});
+test("无租户专岗没有复核和实时筛选权限", async () => {
+ navigation.profile = {role: "reviewer", permissions: ["product.security-risk.review"]};
+ navigation.search = {account_id: user.account_id, tenant_id: user.tenant_id};
+ respond = async url => Response.json(url.pathname.includes("/users/") ? riskDetail() : linked);
+ await render(); expect(host.textContent).not.toContain("实时 AI 命中"); expect(document.querySelector('[aria-label="风险复核"]')).toBeNull();
+});
+test("身份切换读取中与失败不保留旧画像", async () => {
+ navigation.search = {account_id: user.account_id, tenant_id: user.tenant_id};
+ let finish!: (response: Response) => void;
+ respond = async url => url.pathname.endsWith('/users/other') ? new Promise<Response>(resolve => {finish = resolve;}) : Response.json(url.pathname.includes('/users/') ? riskDetail() : linked);
+ await render(); expect(document.querySelector('[role="dialog"]')?.textContent).toContain("检测趋势");
+ navigation.search = {account_id: 'other', tenant_id: 'tenant-b'}; await render(); expect(document.querySelector('[role="dialog"]')?.textContent).not.toContain("检测趋势");
+ await act(async () => {finish(Response.json({error: {message: '读取失败'}}, {status: 500}));});
+ expect(document.querySelector('[role="dialog"]')?.textContent).not.toContain("检测趋势");
+});
+test("复核卡片状态归因清晰且默认三条可展开", async () => {
+ navigation.profile = {role: 'superadmin'}; navigation.search = {account_id: user.account_id, tenant_id: user.tenant_id};
+ respond = async url => Response.json(url.pathname.includes('/users/') ? {...riskDetail(), risk_profile: {...riskDetail().risk_profile, recent_reviews: [
+ {...review, id: 'model', direction: 'output', input_attribution: 'model_output'},
+ {...review, id: 'dismissed', state: 'dismissed'},
+ {...review, id: 'pending', state: 'pending', decided_at: null},
+ ]}} : unlinked);
+ await render();
+ const panel = document.querySelector('[aria-label="风险复核"]')!;
+ expect(panel.querySelectorAll('article')).toHaveLength(3);
+ expect(panel.textContent).toContain('模型输出 · 不归责用户'); expect(panel.textContent).toContain('已驳回');
+ expect(panel.textContent).not.toContain('等待复核');
+ await click('展开其他 1 条复核'); expect(panel.querySelectorAll('article')).toHaveLength(4); expect(panel.textContent).toContain('等待复核');
+ await click('收起其他复核'); expect(panel.querySelectorAll('article')).toHaveLength(3);
 });

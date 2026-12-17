@@ -1,6 +1,7 @@
 import { fields, requireValue } from '../rules.js';
 
-export const cardFields = ['subtitle', 'introduction', 'tags', 'categories', 'cover', 'imageId', 'artwork', 'allowStories', 'identity', 'personality'];
+import { cardFields } from '../../shared/directory-card-fields.js';
+export { cardFields } from '../../shared/directory-card-fields.js';
 type ObjectValue = Record<string, unknown>;
 const object = (value: unknown): value is ObjectValue => !!value && typeof value === 'object' && !Array.isArray(value);
 export function directoryPreferences(preferences: ObjectValue = {}) {

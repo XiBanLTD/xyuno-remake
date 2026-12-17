@@ -1,6 +1,6 @@
 import type {Database} from '../database.js';
 import type {ProvenanceStore,ProvenanceRecord,ProvenanceScope,FilingSetting} from '../../business/ports/content-provenance.js';
-import {BusinessError} from '../../business/rules.js';
+import {BusinessError} from '../../shared/rule-error.js';
 export type LocalImageExample={id:string;tenant_id:string;account_id:string;job_id:string;step_name:string;conversation_id:string;request_id:string;created_at:string;producer_name:string;algorithm_name:string;model:string;input_summary:string;asset_display_url?:string;preview_display_url?:string;metadata:ProvenanceRecord['metadata']};
 export type LocalBusinessFields={kind:'business_fields';id:string;tenant_id:string;account_id:string;input_summary?:string;asset_display_url?:string;preview_display_url?:string};
 export class PgProvenanceStore implements ProvenanceStore{

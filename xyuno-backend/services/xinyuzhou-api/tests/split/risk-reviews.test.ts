@@ -12,7 +12,7 @@ function fixture() {
 test('risk review rejects ordinary admins and foreign tenant lists', async () => {
     const s = fixture();
     await assert.rejects(s.detail({ ...actor, role: 'admin' }, 'order'));
-    await assert.rejects(s.list(actor, new URLSearchParams('tenant_id=other')));
+    await assert.rejects(s.list(actor, {tenant_id:'other'}));
     await assert.rejects(s.detail({ ...actor, tenant_id: 'other' }, 'order'));
 });
 test('output confirmation never becomes user violation and stale decisions fail', async () => {

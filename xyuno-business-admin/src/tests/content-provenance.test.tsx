@@ -256,12 +256,13 @@ for (const inspect of [false, true]) {
       expect(host.textContent).not.toContain(inspect ? '暂无核验记录' : '暂无生成内容记录');
       await act(async () => vi.advanceTimersByTime(250));
       expect(host.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(5);
-      expect(host.querySelector('[aria-busy="true"]')?.textContent).toBe('加载中');
+      expect(host.querySelector('[role="status"][aria-busy="true"]')?.textContent).toBe('加载中');
       expect(host.textContent).not.toContain('正在加载台账');
       expect(host.textContent).not.toContain('正在读取核验记录');
       state.readLoading = false;
       await act(async () => root.render(<ContentProvenancePage inspect={inspect}/>));
       expect(host.querySelector('[data-slot="skeleton"]')).toBeNull();
+      expect(host.querySelector('[role="status"][aria-busy="true"]')).toBeNull();
       expect(host.textContent).toContain(inspect ? '暂无核验记录' : '暂无生成内容记录');
     } finally {
       vi.useRealTimers();

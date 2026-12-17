@@ -1,10 +1,11 @@
+import {modelSignalReaderForDatabase} from './model-signals.js';
 import {activeSnapshot, type ModelTarget} from '../business/model-sync.js';
 import {readAuthorizedModelSnapshot} from '../data/model-sync.js';
 import {createContentProvenance} from './content-provenance.js';
 import {contentProvenanceAdmin,contentProvenancePath} from '../api/content-provenance/admin.js';
 import type { PoolClient } from 'pg';
 import type { Database } from '../data/database.js';
-import { ProductAdminOperations } from '../business/product/operations-admin.js';
+import { ProductAdminOperations, priceModelSignals } from '../business/product/operations-admin.js';
 import { PgAdminOperationsRepository } from '../data/repositories/product-operations-admin.js';
 import type { AdminScope, AdminActor, AdminResource, AdminBilling, AdminResult, AdminReadRequest, AdminWriteRequest, AdminPreview } from '../business/ports/product-operations-admin.js';
 import { adminRequest, adminQuery, adminSearch, type LegacyAdminRequest } from '../api/product/operations-admin.js';
@@ -71,7 +72,7 @@ function scope(host: LegacyAdminHost, client: PoolClient): AdminScope {
     return {
         modelDistribution: host.modelTarget ? async () => {
             const snapshot = activeSnapshot(await readAuthorizedModelSnapshot(client, host.db.schema, host.modelTarget!), host.modelTarget!);
-            return snapshot ? {state:'active',sequence:snapshot.sequence as string,models:(snapshot.models as {id:string;version:number;display_name:string;pricing_ref:string}[]).map(model => ({id:model.id,version:model.version,display_name:model.display_name,pricing_ref:model.pricing_ref}))} : {state:'unavailable'};
+            return snapshot ? {state:'active',sequence:snapshot.sequence as string,models:(snapshot.models as {id:string;version:number;display_name:string;pricing_ref:string;guardrail_policy_ref:string}[]).map(model => ({id:model.id,version:model.version,display_name:model.display_name,pricing_ref:model.pricing_ref,guardrail_policy_ref:model.guardrail_policy_ref}))} : {state:'unavailable'};
         } : undefined,
         repository: new PgAdminOperationsRepository(client, () => currentBilling!.schema),
         requireBilling: () => ruleAsync(async () => {
@@ -99,7 +100,13 @@ function scope(host: LegacyAdminHost, client: PoolClient): AdminScope {
 function service(host: LegacyAdminHost) { return new ProductAdminOperations({ transaction: (run,options) => host.db.transaction(client => run(scope(host, client)),options), fingerprint }); }
 const resources: Record<string, AdminResource> = { product_reviews: 'reviews', product_creators: 'creators', product_reports: 'reports', product_tickets: 'tickets', product_withdrawals: 'withdrawals', product_participations: 'participations', product_earnings: 'earnings' };
 export const adminOperationMethods = {
-    async adminHandle(this: LegacyAdminHost, input: LegacyAdminRequest) { if(contentProvenancePath.test(input.path)) return legacyAsync(()=>contentProvenanceAdmin(createContentProvenance(this.db,this.works?.assets?.storage),input)); const request = adminRequest(input); return request ? legacyAsync(() => service(this).adminHandle(request)) : undefined; },
+    async adminHandle(this: LegacyAdminHost, input: LegacyAdminRequest) { if(contentProvenancePath.test(input.path)) return legacyAsync(()=>contentProvenanceAdmin(createContentProvenance(this.db,this.works?.assets?.storage),input)); const request = adminRequest(input); return request ? legacyAsync(async () => {
+            const result = await service(this).adminHandle(request);
+            if (request.method === 'GET' && request.path === '/prices' && this.modelTarget && result) {
+                return priceModelSignals(result, await modelSignalReaderForDatabase(this.db).read(this.modelTarget.tenant_id));
+            }
+            return result;
+        }) : undefined; },
     adminRead(this: LegacyAdminHost, client: PoolClient, input: Omit<AdminReadRequest, 'query'> & {
         query: URLSearchParams;
     }) { return legacyAsync(() => service(this).adminRead(scope(this, client), { ...input, query: adminQuery(input.query) })); },

@@ -1,3 +1,4 @@
+import type {ModelSignalDetails} from '../inference/model-signals.js';
 import type { ListSort } from './list-sort.js';
 import type { Snapshot, WorkContent } from './works.js';
 export interface AdminActor {
@@ -12,6 +13,48 @@ export type AdminQuery = Readonly<Record<string, string | null>>;
 export type AdminResult = Record<string, unknown>;
 export interface AdminId extends Record<string, unknown> {
     id: string;
+}
+export type CdkStatus = 'active' | 'expired' | 'exhausted' | 'revoked';
+export type CdkCursor = readonly [createdAt: string, id: string];
+export interface AdminCdk extends AdminId {
+    tenant_id: string;
+    amount: string;
+    max_uses: number;
+    uses: number;
+    expires_at: Date | null;
+    enabled: boolean;
+    created_at: string;
+    created_by: string | null;
+    batch_id: string | null;
+    status: CdkStatus;
+    revoked_at: Date | null;
+    revoked_by: string | null;
+}
+export interface CdkClaim {
+    account_id: string;
+    amount: string;
+    created_at: string;
+}
+export interface CdkListFilters {
+    tenant: string | null;
+    batch: string | null;
+    status: CdkStatus | null;
+    createdFrom: Date | null;
+    createdTo: Date | null;
+    expiresFrom: Date | null;
+    expiresTo: Date | null;
+    cursor: CdkCursor | null;
+    limit: number;
+}
+export interface CdkCreate {
+    id: string;
+    tenant: string;
+    hash: string;
+    amount: number;
+    maxUses: number;
+    expires: Date | null;
+    actor: string;
+    batch: string | null;
 }
 export interface AdminBillingAccount extends AdminId {
     product_status: string;
@@ -119,6 +162,7 @@ export interface AdminBilling {
         sort?: string;
         limit: number;
         kinds?:string;
+        entryId?:unknown;
         cursor?: string;
     }): Promise<unknown>;
     prices(options: Record<string, never>): Promise<AdminResult>;
@@ -134,9 +178,10 @@ export interface AdminBilling {
         metadata?: Record<string,unknown>;
     }): Promise<Record<string,unknown>>;
 }
-export type ModelDistributionView = {state:'unavailable'} | {state:'active';sequence:string;models:{id:string;version:number;display_name:string;pricing_ref:string}[]};
+export type ModelDistributionView = {state:'unavailable'} | {state:'active';sequence:string;models:{id:string;version:number;display_name:string;pricing_ref:string;guardrail_policy_ref?:string}[]};
 export interface AdminScope {
     modelDistribution?: () => Promise<ModelDistributionView>;
+    modelSignals?: () => Promise<Map<string, ModelSignalDetails> | null>;
     repository: AdminOperationsRepository;
     requireBilling(): Promise<AdminBilling>;
     event(account: string, type: string, resource: string, payload: Record<string, unknown>): Promise<unknown>;
@@ -158,6 +203,7 @@ export interface AdminScope {
         dashboardRead(input: Omit<AdminReadRequest, 'path'>): Promise<AdminResult>;
         dashboardWrite(input: Omit<AdminWriteRequest, 'method'>): Promise<AdminResult>;
         accountsRead(input: {
+            actor: AdminActor;
             parts: string[];
             query: AdminQuery;
             tenant: string | null;
@@ -266,6 +312,7 @@ export interface AdminOperationsRepository {
     }>;
     billingRoutes(tenant: string | null): Promise<{rows: {model: string; channel: string; enabled: boolean}[]}>;
     modelUsage(filter: {
+        pricingRef?: string; priceRevision?: string;
         userName: string;
         order?: ListSort;
         tenant: string | null; user: string; model: string; cursor: string; entry: string; limit: number;
@@ -431,16 +478,11 @@ export interface AdminOperationsRepository {
         reason: unknown,
         actor: string
     ]): Promise<{ rows: Pick<AdminWithdrawal,'id'|'account_id'|'status'|'amount'>[] }>;
-    createCdk(values: [
-        id: string,
-        tenant: string,
-        hash: string,
-        amount: unknown,
-        uses: unknown,
-        expires: Date | null
-    ]): Promise<{
-        rows: AdminId[];
-    }>;
+    createCdk(values: readonly CdkCreate[]): Promise<AdminCdk[]>;
+    listCdk(filters: CdkListFilters): Promise<AdminCdk[]>;
+    cdkOwned(id: string, tenant: string | null): Promise<boolean>;
+    listCdkClaims(id: string, tenant: string | null, cursor: CdkCursor | null, limit: number): Promise<CdkClaim[]>;
+    revokeCdk(id: string, tenant: string | null, actor: string): Promise<AdminCdk | undefined>;
     lockPublication(values: [
         id: string,
         tenant: string | null

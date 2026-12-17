@@ -78,7 +78,7 @@ test("统计口径通过圆形按钮展开，Esc 关闭并返回焦点，主界�
     await act(async () => root.render(<AuditOverview data={fixture} />));
     const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="查看统计口径"]')!;
     expect(trigger).toBeTruthy();
-    expect(trigger.textContent).toBe("!");
+    expect(trigger.textContent).toBe("?");
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
     expect(document.querySelector('[role="dialog"][aria-label="统计口径"]')).toBeNull();
     expect(host.querySelectorAll(".audit-note, details")).toHaveLength(0);

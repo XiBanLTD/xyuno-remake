@@ -1,0 +1,9 @@
+import type {AccountHistory} from '../../business/ingest/account-history.js';
+import type {AdminRequest} from '../router.js';
+import {BusinessError} from '../errors.js';
+import {legacyAsync} from '../failures.js';
+export const accountHistoryPath=/^\/admin\/v1\/product\/accounts\/([^/]+)\/history\/?$/;
+export function accountHistoryAdmin(service:AccountHistory,input:AdminRequest){
+ if(input.method!=='GET')throw new BusinessError(405,'method_not_allowed','该入口仅支持查询。');
+ return legacyAsync(()=>service.list(input.actor,decodeURIComponent(accountHistoryPath.exec(input.path)![1]),{limit:input.url.searchParams.get('limit'),cursor:input.url.searchParams.get('cursor')}));
+}

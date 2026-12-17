@@ -1,4 +1,10 @@
-import { canReviewRisk, RiskReviewsPage } from './security-audit-risk-reviews';
+import { AuditRuntimeMonitor } from "./domains/security-audit/monitor";
+import { AuditMetricsDashboard, AuditPeriodControl } from "./domains/security-audit/metrics";
+import { AuditResponseOperations } from "./domains/security-audit/operations";
+import { canAuditAccess } from "./domains/security-audit/access";
+import { AuditGuardrailSettings } from "./security-audit-guardrails";
+import { useResourceRead } from "./infra/resource";
+import { canReviewRisk, hasRiskIdentity, riskDateSearch, RiskReviewsPage } from './security-audit-risk-reviews';
 import { auditRequestStage } from "../../../xyuno-backend/packages/xinyuzhou-contracts/runtime/security-audit-services.mjs";
 import { AuditRiskTag, auditRecordSource } from './security-audit-badges';
 import { RequestNotification } from "@/live/shared/lists/request-notification";
@@ -60,7 +66,139 @@ function ReadState({ read }: { read: ReturnType<typeof useAuditRead> }) {
 }
 
 
+export function dashboardDateRange(query: Record<string, string>, today: string) {
+    const valid = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value || "") && Number.isFinite(Date.parse(value + "T00:00:00Z")) && new Date(value + "T00:00:00Z").toISOString().slice(0, 10) === value;
+    const end = valid(query.end_date) && query.end_date <= today ? query.end_date : today;
+    const start = valid(query.start_date) && query.start_date <= end && query.start_date >= shiftDay(end, -89) ? query.start_date : shiftDay(end, -29);
+    return { start, end };
+}
+const dashboardFilterKeys = ["tenant_id", "model_id", "model_version", "policy_ref", "policy_version"] as const;
+const metricsFilterKeys = [...dashboardFilterKeys, "role_card_version", "channel", "scene"] as const;
 export function AuditDashboardPage() {
+    const { target } = useAdmin();
+    return target.version === "v1" ? <LinkedAuditDashboard /> : <LegacyAuditDashboardPage />;
+}
+function LinkedAuditDashboard() {
+    const [query, patch] = useQuery();
+    const { token, profile } = useAdmin();
+    const demo = useAuditDemo();
+    const [metricsRefresh, setMetricsRefresh] = useState(0);
+    const [exporting, setExporting] = useState(false);
+    const lock = useRef(false);
+    const [draft, setDraft] = useState<Record<string, string>>(() => Object.fromEntries(metricsFilterKeys.map(key => [key, query[key] || ""])));
+    useEffect(() => { setDraft(Object.fromEntries(metricsFilterKeys.map(key => [key, query[key] || ""]))); }, [query.tenant_id, query.model_id, query.model_version, query.policy_ref, query.policy_version, query.role_card_version, query.channel, query.scene]);
+    const today = beijingDay();
+    const period = query.audit_period === "7d" || query.audit_period === "30d" || query.audit_period === "custom" || query.audit_period === "24h"
+      ? query.audit_period : query.start_date && query.end_date ? "custom" : "24h";
+    const { start, end } = dashboardDateRange(
+      period === "7d" || period === "30d" ? {start_date: shiftDay(today, period === "7d" ? -6 : -29), end_date: today} :
+      period === "24h" ? {start_date: today, end_date: today} : query, today);
+    const dimension = query.audit_source !== "card" && query.scenario !== "card" && auditDimensions.some(item => item.id === query.dimension) ? query.dimension as AuditDimension : "all";
+    const source = ["realtime", "cloud", "card"].includes(query.audit_source) ? query.audit_source : "all";
+    const scenario = source === "card" ? "card" : ["input", "output", "card"].includes(query.scenario) ? query.scenario as AuditScenario : "all";
+    const metric = query.metric === "risk" ? "risk" : "total";
+    const page = /^\d+$/.test(query.audit_page || "") && Number.isSafeInteger(Number(query.audit_page)) && Number(query.audit_page) > 0 ? Number(query.audit_page) : 1, size = [10, 20, 50, 100].includes(Number(query.audit_size)) ? Number(query.audit_size) : 10;
+    const params = new URLSearchParams({ start_date: start, end_date: end, dimension, scenario, audit_source: source });
+    dashboardFilterKeys.forEach(key => { if (query[key])
+        params.set(key, query[key]); });
+    const summary = useAuditRead("/dashboard?" + params);
+    const details = new URLSearchParams(params);
+    details.set("metric", metric);
+    if (query.risk_category && metric === "risk" && scenario !== "card") details.set("risk_category", query.risk_category);
+    details.set("page", String(page));
+    details.set("page_size", String(size));
+    const expanded = query.metric === "total" || (scenario !== "card" && query.metric === "risk");
+    const detailRef = useRef<HTMLDivElement>(null);
+    const read = useResourceRead(expanded ? base + "/dashboard/records?" + details : "", true);
+    useEffect(() => { if (expanded) {
+        detailRef.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
+        detailRef.current?.focus();
+    } }, [expanded, query.metric, read.loading]);
+    const locateDetails = () => { detailRef.current?.scrollIntoView?.({ block: "start", behavior: "smooth" }); detailRef.current?.focus(); };
+    const change = (values: Record<string, string | undefined>) => patch({ risk_category: undefined, ...values, audit_page: "1" });
+    const selectSource = (value: string) => change({
+        audit_source: value, scenario: value === "card" ? "card" : scenario === "card" ? "all" : scenario,
+        dimension: value === "card" ? "all" : dimension, metric: undefined,
+    });
+    const selectScenario = (value: AuditScenario) => change({
+        scenario: value, audit_source: value === "card" ? "card" : source === "card" ? "all" : source,
+        dimension: value === "card" ? "all" : dimension, metric: undefined,
+    });
+    useEffect(() => {
+        if (scenario === "card" && query.metric === "risk")
+            patch({ metric: undefined });
+    }, [scenario, query.metric]);
+    const returnSearch = { ...Object.fromEntries(params), audit_period: period, tenant_id: undefined, dashboard_tenant_id: query.tenant_id, risk_category: query.risk_category, metric, audit_page: String(page), audit_size: String(size), from_dashboard: "audit" };
+    async function exportRows() {
+        if (lock.current)
+            return;
+        lock.current = true;
+        setExporting(true);
+        try {
+            const count = await downloadAuditCsv(token, "/dashboard/records/export?" + details, demo);
+            toast.success(`已导出 ${count} 条记录`);
+        }
+        catch (error) {
+            toast.error((error as Error).message);
+        }
+        finally {
+            lock.current = false;
+            setExporting(false);
+        }
+    }
+    const columns: DataColumn<Row>[] = [
+        { id: "time", header: "检测时间", cell: row => time(row.request_time) },
+        { id: "source", header: "检测来源", cell: row => ({ realtime: "实时检测", cloud: "历史检测", card: "作品" }[str(row.audit_source)] || "来源未确认") },
+        { id: "risk", header: "风险等级", cell: row => <AuditRiskTag value={row.risk_level}/> },
+        { id: "tenant", header: "租户 / 用户", cell: row => display(row.tenant_id) + " / " + display(row.account_id) },
+        { id: "model", header: "模型 / 版本", cell: row => display(row.model_id) + " / " + display(row.model_version) },
+        { id: "policy", header: "策略 / 版本", cell: row => display(row.policy_ref) + " / " + display(row.policy_version) },
+        { id: "state", header: "处理状态", cell: row => ({ pending: "待复核", confirmed: "已确认风险", dismissed: "已驳回", restricted: "无权查看", not_applicable: "不适用" }[str(row.review_state)] || "状态未确认") },
+        { id: "actions", header: "业务处置", cell: row => <Button variant="ghost" size="sm" asChild><Link to="/$module" params={{ module: "content-audits" }} search={{ ...returnSearch, tab: row.audit_source === "card" ? "card" : "conversation", record_id: str(row.id) }}>查看记录与处置</Link></Button> },
+    ];
+    const prefs = useTableColumns("business", "dashboard-audit-records", columns);
+    // Drill-down links land on the records tab; the metrics tab is the default entry.
+    const showOperations = canReviewRisk(profile ?? {}) || profile?.role === "superadmin";
+    const auditView = query.audit_view === "operations" && showOperations ? "operations" : query.audit_view === "records" || (!query.audit_view && expanded) ? "records" : "metrics";
+    const items = rows(read.data?.items);
+    return <>
+    <ListToolbar embedded refresh={() => { summary.refresh(); read.refresh(); setMetricsRefresh(value => value + 1); }} loading={summary.loading || read.loading}>
+      <AuditPeriodControl value={period} change={value => change({audit_period: value, start_date: value === "custom" ? start : undefined, end_date: value === "custom" ? end : undefined })}/>
+      {period === "custom" && <><DatePicker required label="开始日期" value={start} max={end} min={shiftDay(end, -89)} onChange={value => change({ start_date: value, end_date: end })}/>
+      <DatePicker required label="结束日期" value={end} min={start} max={shiftDay(start, 89) < today ? shiftDay(start, 89) : today} onChange={value => change({ start_date: start, end_date: value })}/></>}
+      <FilterField label="检测来源"><SelectControl aria-label="检测来源" value={source} onValueChange={selectSource}><option value="all">全部来源</option><option value="realtime">实时检测</option><option value="cloud">历史检测</option><option value="card">作品</option></SelectControl></FilterField>
+
+    </ListToolbar>
+      <details open={metricsFilterKeys.some(key => !!query[key]) || undefined}><summary className="cursor-pointer text-sm">租户、模型与策略{metricsFilterKeys.some(key => !!query[key]) ? "（已筛选）" : ""}</summary><form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={event => { event.preventDefault(); change(Object.fromEntries(metricsFilterKeys.map(key => [key, draft[key]?.trim() || undefined]))); }}>
+      {metricsFilterKeys.filter(key => key !== "channel" && key !== "scene").map(key => <FilterField key={key} label={({ tenant_id: "租户", model_id: "模型", model_version: "模型版本", policy_ref: "策略", policy_version: "策略版本", role_card_version: "角色卡版本" })[key]}><Input value={draft[key]} onChange={event => setDraft({ ...draft, [key]: event.target.value })}/></FilterField>)}
+      <FilterField label="渠道"><SelectControl aria-label="渠道" value={draft.channel || "all"} onValueChange={value => setDraft({...draft, channel: value === "all" ? "" : value})}>
+        <option value="all">全部渠道</option><option value="direct">Client 直接生成</option><option value="worker">后台任务</option><option value="conversation">会话</option><option value="publication">作品发布</option><option value="delivery">对外交付</option>
+      </SelectControl></FilterField>
+      <FilterField label="场景"><SelectControl aria-label="场景" value={draft.scene || "all"} onValueChange={value => setDraft({...draft, scene: value === "all" ? "" : value})}>
+        <option value="all">全部场景</option><option value="private_chat">私聊</option><option value="private_draft">私有草稿</option><option value="public_work">公开作品</option><option value="external_delivery">对外交付</option>
+      </SelectControl></FilterField><Button type="submit" variant="outline">查询</Button></form></details>
+    <Tabs value={auditView} onValueChange={value => patch({ audit_view: value })} className="gap-4">
+      <TabsList aria-label="审计总览视图"><TabsTrigger value="metrics">风险指标</TabsTrigger><TabsTrigger value="records">检测记录与接入</TabsTrigger>{showOperations && <TabsTrigger value="operations">告警与运行</TabsTrigger>}</TabsList>
+      <TabsContent value="metrics" forceMount hidden={auditView !== "metrics"} className="grid min-w-0 gap-4">
+    <AuditMetricsDashboard filters={{...query, audit_source: source}} start={start} end={end} period={period} refreshKey={metricsRefresh} />
+      </TabsContent>
+      <TabsContent value="records" forceMount hidden={auditView !== "records"} className="grid min-w-0 gap-4">
+    <ReadState read={summary}/><AuditOverview onMetric={(value, category) => { if (value === "risk" && scenario === "card")
+        return; change({ metric: value, risk_category: category, audit_period: period, start_date: start, end_date: end }); if (expanded)
+        locateDetails(); }} data={summary.data} dimension={dimension} scenario={scenario} onDimensionChange={value => change({ dimension: value })} onScenarioChange={selectScenario} loading={summary.loading}/>
+    {expanded && <div ref={detailRef} tabIndex={-1}><ListPanel label="检测明细"><ListToolbar embedded refresh={read.refresh} loading={read.loading} actions={canAuditAccess(profile, "export") && <Button size="sm" variant="outline" disabled={exporting || !read.data || !!read.error} onClick={exportRows}>{exporting ? "导出中…" : "导出 CSV"}</Button>}><h2 className="text-sm font-semibold">{metric === "risk" ? "检出风险明细" : "总检测明细"}</h2>
+    </ListToolbar>{query.risk_category && <Button variant="outline" size="sm" onClick={() => change({ metric: "risk" })}>退出分类，查看全部风险</Button>}<ReadState read={read}/><div className="hidden sm:block"><DataTable tableLabel="检测明细" columns={prefs.visibleColumns} sizing={prefs.sizing} rowOffset={(page - 1) * size} rows={items} rowKey={row => str(row.id)} empty={read.data ? <p role="status">没有符合条件的检测记录</p> : <span />}/></div><div className="grid gap-2 sm:hidden">{items.map(row => <article key={str(row.id)} className="grid gap-2 rounded-lg border p-3"><div className="flex items-center justify-between gap-2"><AuditRiskTag value={row.risk_level}/>{columns.find(column => column.id === "actions")?.cell(row, 0)}</div><p className="text-xs text-muted-foreground">{time(row.request_time)} · {columns.find(column => column.id === "source")?.cell(row, 0)}</p><p className="break-all text-xs">租户 {display(row.tenant_id)} · 用户 {display(row.account_id)}</p><p className="text-xs">人工处理：{columns.find(column => column.id === "state")?.cell(row, 0)}</p><details className="text-xs"><summary>模型与策略</summary><p className="break-all">{display(row.model_id)} / {display(row.model_version)}<br />{display(row.policy_ref)} / {display(row.policy_version)}</p></details></article>)}{read.data && !items.length && <p role="status">没有符合条件的检测记录</p>}</div>
+    <ListPagination page={page} pageSize={size} count={items.length} total={read.data ? Number(read.data.total) : undefined} loading={read.loading} hasPrevious={page > 1} hasNext={!!read.data && page * size < Number(read.data.total)} onPageChange={value => patch({ audit_page: String(value) })} onPageSizeChange={value => change({ audit_size: String(value) })} onPrevious={() => patch({ audit_page: String(page - 1) })} onNext={() => patch({ audit_page: String(page + 1) })}/></ListPanel></div>}
+      </TabsContent>
+      {showOperations && <TabsContent value="operations" forceMount hidden={auditView !== "operations"} className="grid min-w-0 gap-4">
+    <AuditResponseOperations start={start} end={end} tenant={query.tenant_id} refreshKey={metricsRefresh} />
+    <AuditRuntimeMonitor />
+      </TabsContent>}
+    </Tabs>
+  </>;
+}
+
+function LegacyAuditDashboardPage() {
   const today = beijingDay();
   const [query, patchQuery] = useQuery();
   const validDay = (value: string | undefined) => /^\d{4}-\d{2}-\d{2}$/.test(value || "") && Number.isFinite(Date.parse(value + "T00:00:00Z")) && new Date(value + "T00:00:00Z").toISOString().slice(0, 10) === value;
@@ -78,21 +216,42 @@ export function AuditDashboardPage() {
   </>;
 }
 
-function RecordDetail({ id, close }: { id: string; close: () => void }) {
+export function RecordDetail({ id, close }: { id: string; close: () => void }) {
   const read = useAuditRead("/records/" + encodeURIComponent(id));
   const record = read.data;
-  const {profile}=useAdmin();
-  const [query,patchQuery]=useQuery();
+  const {profile,target}=useAdmin();
   return <GuardedDialog title="检测结果详情" onClose={close} wide scrollBody initialFocus="title" showCloseButton={false} footer={<Button variant="outline" onClick={close}>关闭</Button>}>
     <ReadState read={read} />
-    {record && object(record.raw).source==='realtime_guardrail' && canReviewRisk(profile) && <Button variant="outline" onClick={()=>patchQuery({tab:'risk',audit_record_id:str(record.id),audit_return_tab:query.tab==='card'?'card':'conversation',record_id:undefined})}>查看对应风险复核</Button>}
-    {record && <AuditRecordDetailContent record={record} serviceName={auditServiceName(record.service_code)} sceneName={auditSceneName(record.service_code)} reviewStatus={reviewStatusName(record)} riskTag={<AuditRiskTag value={record.risk_level} />} associationTag={<AuditAssociationTag linked={!!record.account_id} />} />}
+    {record && object(record.raw).source === 'realtime_guardrail' && target.version === 'v1' && canReviewRisk(profile) && <AuditHumanReview record={record} />}
+
+    {record && target.version === "v1" && canReviewRisk(profile) && hasRiskIdentity(record) && object(record.raw).input_attribution !== "mixed_context" && <Button variant="outline" asChild><Link to="/$module" params={{ module: "user-safety" }} search={{ account_id: str(record.account_id), tenant_id: str(record.tenant_id), ...riskDateSearch(record.request_time) }}>用户风险画像</Link></Button>}
+    {record && <AuditRecordDetailContent record={record} canReadContent={target.version === "v1" && canAuditAccess(profile, "content")} serviceName={auditServiceName(record.service_code)} sceneName={auditSceneName(record.service_code)} reviewStatus={reviewStatusName(record)} riskTag={<AuditRiskTag value={record.risk_level} />} associationTag={<AuditAssociationTag linked={!!record.account_id} />} />}
   </GuardedDialog>;
 }
+function AuditHumanReview({ record }: { record: Row }) {
+  const read = useAuditRead('/risk-reviews?audit_record_id=' + encodeURIComponent(str(record.id)));
+  const [query, patchQuery] = useQuery();
+  const raw = object(record.raw);
+  const matches = !read.error && !read.loading ? rows(read.data?.items).filter(row =>
+    str(row.audit_record_id) === str(record.id) && str(row.tenant_id) === str(record.tenant_id) &&
+    str(row.direction) === auditRequestStage(str(record.service_code)) &&
+    (!raw.direction || str(raw.direction) === str(row.direction)) &&
+    (!object(record.link_evidence).direction || str(object(record.link_evidence).direction) === str(row.direction)) &&
+    str(row.account_id) === str(raw.input_attribution === 'mixed_context' ? raw.related_account_id : record.account_id)) : [];
+  const returning = matches.find(row => str(row.id) === query.risk_return_id);
+  return <section className="grid gap-2 rounded-lg border p-3" aria-label="人工复核结论">
+    <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-semibold">人工复核结论</h3>
+      {matches.length > 0 && <Button variant="outline" onClick={() => patchQuery(returning ? {tab:'risk',risk_review_id:str(returning.id),record_id:undefined,risk_return_id:undefined} : {tab:'risk',audit_record_id:str(record.id),audit_return_tab:query.tab === 'card' ? 'card' : 'conversation',account_id:undefined,tenant_id:undefined,risk_page:undefined,risk_review_id:matches.length === 1 ? str(matches[0].id) : undefined,record_id:undefined,risk_return_id:undefined})}>{returning ? '返回原复核工单' : '查看对应风险复核'}</Button>}
+    </div>
+    <ReadState read={read} />
+    {!read.loading && !read.error && (matches.length ? matches.map(row => <div key={str(row.id)}><p>{row.state === 'pending' ? '待人工复核' : row.state === 'confirmed' ? '已确认风险' : row.state === 'dismissed' ? '已驳回' : '状态未确认'}</p>{str(row.reason) && <details><summary className="cursor-pointer text-xs">人工理由</summary><p className="whitespace-pre-wrap break-words">{str(row.reason)}</p></details>}</div>) : <p>暂无已核实的关联人工工单</p>)}
+  </section>;
+}
+
 function AuditRecords({ kind }: { kind: "card" | "conversation" }) {
   const [routeQuery, patchQuery] = useQuery();
   const demo = useAuditDemo();
-  const { token } = useAdmin();
+  const { token, profile } = useAdmin();
   const [exporting, setExporting] = useState(false);
 
   const exportLock = useRef(false);
@@ -105,7 +264,8 @@ function AuditRecords({ kind }: { kind: "card" | "conversation" }) {
   const [size, setSize] = useState<number>(Number(routeQuery.audit_size) || defaultTablePageSize);
   const [selected, setSelected] = useState("");
   const [detailMode, setDetailMode] = useState(demo);
-  useEffect(() => { patchQuery({audit_q:search||undefined,audit_linked:linked||undefined,audit_risk:risk||undefined,audit_page:String(page),audit_size:String(size)}); }, [search,linked,risk,page,size]);
+  const filtersInitialized = useRef(false);
+  useEffect(() => { if (!filtersInitialized.current) { filtersInitialized.current = true; return; } patchQuery({audit_q:search||undefined,audit_linked:linked||undefined,audit_risk:risk||undefined,audit_page:String(page),audit_size:String(size)}); }, [search,linked,risk,page,size]);
   useEffect(() => {
     setDetailMode(demo); setSelected(routeQuery.record_id || "");
   }, [routeQuery.record_id, kind]);
@@ -116,7 +276,7 @@ function AuditRecords({ kind }: { kind: "card" | "conversation" }) {
       if (routeQuery.record_id) patchQuery({ record_id: undefined });
     }
   }, [demo, routeQuery.record_id, patchQuery]);
-  function closeDetail() { setSelected(""); if (routeQuery.record_id) patchQuery({ record_id: undefined }); }
+  function closeDetail() { setSelected(""); if (routeQuery.record_id) patchQuery({ record_id: undefined, risk_return_id:undefined, risk_review_id:undefined, audit_record_id:undefined, audit_return_tab:undefined }); }
   const params = new URLSearchParams({ kind: scope, page: String(page), page_size: String(size) });
   if (search) params.set("q", search);
   if (linked) params.set("linked", linked);
@@ -140,18 +300,18 @@ function AuditRecords({ kind }: { kind: "card" | "conversation" }) {
     { id: "risk", header: kind === "card" ? "发布审核状态" : "风险等级", defaultWidth: 100, cell: row => kind === "card" ? <Badge tone={reviewTone(object(row.raw).status)}>{reviewStatusName(row)}</Badge> : <AuditRiskTag value={row.risk_level} /> },
     { id: "association", header: "关联状态", defaultWidth: 100, cell: row => <AuditAssociationTag linked={!!row.account_id} /> },
     { id: "time", header: kind === "card" ? "申请时间" : "检测时间", defaultWidth: 170, cell: row => time(row.request_time) },
-    { id: "actions", header: "操作", defaultWidth: 96, fixed: true, cell: row => <Button variant="ghost" size="sm" onClick={() => { setDetailMode(demo); setSelected(str(row.id)); }}>查看详情</Button> },
+    { id: "actions", header: "操作", defaultWidth: 96, fixed: true, cell: row => <Button variant="ghost" size="sm" onClick={() => { setDetailMode(demo); setSelected(str(row.id)); patchQuery({record_id:str(row.id),risk_return_id:undefined,risk_review_id:undefined,audit_record_id:undefined,audit_return_tab:undefined}); }}>查看详情</Button> },
   ];
   const prefs = useTableColumns("business", "audit-records:v2:" + kind, columns);
   return <>
 
     <ListPanel label="检测记录">
-    <ListToolbar embedded refresh={read.refresh} loading={read.loading} actions={<><Button size="sm" variant="outline" disabled={exporting || !read.data} onClick={exportRecords}>{exporting ? "导出中…" : "导出 CSV"}</Button><SettingsLink /></>}>
+    <ListToolbar embedded refresh={read.refresh} loading={read.loading} actions={<>{canAuditAccess(profile, "export") && <Button size="sm" variant="outline" disabled={exporting || !read.data} onClick={exportRecords}>{exporting ? "导出中…" : "导出 CSV"}</Button>}<SettingsLink /></>}>
       <form className="flex flex-wrap items-end gap-2" onSubmit={event => { event.preventDefault(); setSearch(q.trim()); setPage(1); }}>
         <FilterField label="记录搜索"><Input value={q} onChange={event => setQ(event.target.value)} placeholder="请求编号或关联对象" /></FilterField><Button type="submit" variant="outline">查询</Button>
       </form>
       <FilterField label="关联状态"><SelectControl value={linked} onValueChange={value => { setLinked(value); setPage(1); }}><option value="">全部</option><option value="true">已关联</option><option value="false">未关联</option></SelectControl></FilterField>
-      {kind !== "card" && <FilterField label="风险等级"><SelectControl value={risk} onValueChange={value => { setRisk(value); setPage(1); }}><option value="">全部</option><option value="none">无风险</option><option value="low">低风险</option><option value="medium">中风险</option><option value="high">高风险</option></SelectControl></FilterField>}
+      {kind !== "card" && <FilterField label="风险等级"><SelectControl value={risk} onValueChange={value => { setRisk(value); setPage(1); }}><option value="">全部</option><option value="none">无风险</option><option value="low">低风险</option><option value="medium">中风险</option><option value="high">高风险</option>{[0,1,2,3,4].map(level => <option key={level} value={`R${level}`}>{`R${level}`}</option>)}</SelectControl></FilterField>}
     </ListToolbar>
     <ReadState read={read} />
       <DataTable tableLabel="检测记录" columns={prefs.visibleColumns} sizing={prefs.sizing} columnEditor={prefs.editor} rows={items} rowKey={row => str(row.id)} rowOffset={(page - 1) * size}
@@ -164,15 +324,18 @@ function AuditRecords({ kind }: { kind: "card" | "conversation" }) {
 }
 export function UserContentAuditsPage() {
   const [query, patchQuery] = useQuery();
-  const tab = query.tab === "risk" ? "risk" : query.tab === "conversation" ? "conversation" : "card";
-  return <Tabs value={tab} onValueChange={value => patchQuery({ tab: value, record_id: undefined, audit_q:undefined, audit_linked:undefined, audit_risk:undefined, audit_page:undefined, audit_size:undefined, audit_record_id:undefined, audit_return_tab:undefined })} className="gap-4">
+  const { target, profile = {} } = useAdmin();
+  const showRiskReviews = target.version === "v1" && canReviewRisk(profile);
+  const tab = query.tab === "risk" && showRiskReviews ? "risk" : query.tab === "conversation" ? "conversation" : "card";
+  const dashboardReturn = query.from_dashboard === "audit" ? {...Object.fromEntries(["start_date","end_date","dimension","scenario","tenant_id","audit_source","model_id","model_version","policy_ref","policy_version","metric","risk_category","audit_page","audit_size","audit_period","role_card_version","channel","scene"].filter(key=>query[key]).map(key=>[key,query[key]])),tenant_id:query.dashboard_tenant_id} : undefined;
+  return <>{dashboardReturn && <Button variant="outline" size="sm" asChild><Link to="/$module" params={{module:"audit-dashboard"}} search={dashboardReturn}>返回安全看板并刷新状态</Link></Button>}<Tabs value={tab} onValueChange={value => patchQuery({ tab: value, record_id: undefined, audit_q:undefined, audit_linked:undefined, audit_risk:undefined, audit_page:undefined, audit_size:undefined, audit_record_id:undefined, audit_return_tab:undefined, risk_return_id:undefined, risk_review_id:undefined, account_id:undefined, tenant_id:undefined, risk_page:undefined })} className="gap-4">
     <TabsList aria-label="用户内容审计类型">
       <TabsTrigger value="card">卡片审计</TabsTrigger>
       <TabsTrigger value="conversation">用户对话审计</TabsTrigger>
-      <TabsTrigger value="risk">风险复核工单</TabsTrigger>
+      {showRiskReviews && <TabsTrigger value="risk">风险复核工单</TabsTrigger>}
     </TabsList>
     <TabsContent value={tab} key={tab}>{tab === "risk" ? <RiskReviewsPage /> : <AuditRecords kind={tab} />}</TabsContent>
-  </Tabs>;
+  </Tabs></>;
 }
 export function CardAuditsPage() { return <AuditRecords kind="card" />; }
 export function ConversationAuditsPage() { return <AuditRecords kind="conversation" />; }
@@ -305,7 +468,7 @@ export function AuditSettingsPage() {
       <div className="grid min-w-0 gap-4 xl:col-span-2">
         <ListPanel label="连接概况">
           <div className="flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-2"><h2 className="font-semibold">连接概况</h2><AuditScopeInfo label="接入说明"><p>仅读取已有检测结果，不重新送审卡片或对话；检出风险不代表实际拦截。</p><p>每批最多 100 条，追平后按设定间隔检查；暂停时可手动同步一批。</p><p>只读凭据由服务端管理，配置完成后单独验证连接。</p></AuditScopeInfo></div><div className="flex flex-wrap items-center gap-2"><Button size="sm" variant="outline" disabled={!canAct || busy} onClick={() => { { setAction("connection-check"); setMessage(""); } }}>{busy ? "处理中…" : "验证连接"}</Button><Button size="sm" variant="outline" disabled={read.loading || busy} onClick={() => { read.refresh(); refreshLocal(); }}>刷新</Button></div></div>
-          <dl className="grid gap-4 sm:grid-cols-2">{[["检测服务", rehearsal ? "历史记录与脱敏模拟" : "阿里云 AI 安全护栏"], ["服务地域", "华东 2（上海）"], ["接入方式", rehearsal ? "独立本地库 · 只读浏览" : "历史检测结果 · 只读查询"], ["凭据状态", !data ? "状态待读取" : configured ? "已配置" : rehearsal ? "未配置 · 本地浏览无需凭据" : "未配置"], ["最近验证结果", verification], ["最近连接成功时间", time(verifiedAt)]].map(([label, value]) => <div key={label} className="grid gap-1"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="text-sm font-medium">{label === "凭据状态" || label === "最近验证结果" ? <Badge tone={label === "凭据状态" ? configured ? "success" : rehearsal || !data ? "neutral" : "warning" : connectionError ? "danger" : !rehearsal && verifiedAt ? "success" : "neutral"}>{value}</Badge> : value}</dd></div>)}</dl>
+          <dl className="grid gap-4 sm:grid-cols-2">{[...(rehearsal ? [] : [["检测服务", "阿里云 AI 安全护栏"]]), ["服务地域", "华东 2（上海）"], ["接入方式", rehearsal ? "独立本地库 · 只读浏览" : "历史检测结果 · 只读查询"], ["凭据状态", !data ? "状态待读取" : configured ? "已配置" : rehearsal ? "未配置 · 本地浏览无需凭据" : "未配置"], ["最近验证结果", verification], ["最近连接成功时间", time(verifiedAt)]].map(([label, value]) => <div key={label} className="grid gap-1"><dt className="text-xs text-muted-foreground">{label}</dt><dd className="text-sm font-medium">{label === "凭据状态" || label === "最近验证结果" ? <Badge tone={label === "凭据状态" ? configured ? "success" : rehearsal || !data ? "neutral" : "warning" : connectionError ? "danger" : !rehearsal && verifiedAt ? "success" : "neutral"}>{value}</Badge> : value}</dd></div>)}</dl>
           {data && !rehearsal && !configured && <div className="grid gap-3 rounded-lg border border-warning/25 bg-warning/5 p-4"><p className="text-sm font-medium">完成服务端配置后即可开始同步</p><ol className="grid gap-2 text-xs text-muted-foreground sm:grid-cols-3">{["配置只读访问凭据", "重新启动审计服务", "验证连接并启用调度"].map((step, index) => <li key={step} className="flex items-center gap-2"><span className="grid size-5 shrink-0 place-items-center rounded-full border bg-background text-foreground">{index + 1}</span>{step}</li>)}</ol><details className="text-xs"><summary className="cursor-pointer text-primary">查看配置指引</summary><div className="mt-3 grid gap-2 leading-6 text-muted-foreground"><p>请管理员在服务端配置阿里云只读访问凭据，重启服务后点击「验证连接」。凭据不通过此页面录入。</p><p className="break-all font-mono">ALIBABA_CLOUD_ACCESS_KEY_ID / ALIBABA_CLOUD_ACCESS_KEY_SECRET</p><p>临时凭据还需配置 ALIBABA_CLOUD_SECURITY_TOKEN；也可使用对应的 _FILE 文件配置。仅需历史结果查询权限。</p></div></details></div>}
           {rehearsal && <div className="grid gap-3 border-t pt-4"><div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{[["本地记录总量", dataset.total], ["历史记录", dataset.historical_count], ["脱敏模拟", dataset.synthetic_count], ["其他来源", dataset.other_count]].map(([label, value]) => <div key={String(label)}><p className="text-xs text-muted-foreground">{String(label)}</p><p className="mt-1 text-lg font-semibold">{value == null ? "—" : Number(value).toLocaleString("zh-CN")}</p></div>)}</div></div>}
         </ListPanel>
@@ -327,6 +490,7 @@ export function AuditSettingsPage() {
       </div>
     </div>
     <ListPanel label="同步任务"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-sm font-semibold">同步任务</h2><Button size="sm" disabled={!canAct || busy || state.status === "running"} onClick={() => { { setAction("sync"); setMessage(""); } }}>同步一批历史结果</Button></div><DataTable tableLabel="同步任务" columns={tasks.visibleColumns} sizing={tasks.sizing} columnEditor={tasks.editor} rows={taskRows} rowKey={row => str(row.id)} rowOffset={undefined} showRowNumber={false} empty={data ? <p className="py-6 text-sm text-muted-foreground">尚无同步任务</p> : <span />} /></ListPanel>
+    <AuditGuardrailSettings />
     {message && !action && <p role="status" className="rounded-lg border bg-muted/20 px-4 py-3 text-sm">{message}</p>}
 
     {editing && data && <SettingsDialog demo={demo} data={data} close={() => setEditing(false)} saved={() => { setEditing(false); setMessage("同步设置已保存"); read.refresh(); refreshLocal(); }} />}

@@ -106,8 +106,12 @@ test('operator migration retains moderation locks, scoped reads, idempotency and
   const done=await call('/earnings/earning/settle',{method:'POST'});assert.equal(done.status,'settled');assert.ok(done.settled_at instanceof Date);
   assert.equal((await call('/earnings/earning/settle',{method:'POST'})).replay,true);
  });
- await t.test('existing dealer pricing permission, policy validation and sandbox code stay unchanged',async()=>{
-  await call('/prices',{method:'POST',body:{model:'model',price:12},who:{id:'dealer',role:'dealer',tenant_id:'tenant'}});assert.equal(prices,1);
+ await t.test('model price mutations require superadmin and sandbox codes retain their contract',async()=>{
+  const pricing={model:'model',price:12};
+  await assert.rejects(call('/prices',{method:'POST',body:pricing,who:{id:'dealer',role:'dealer',tenant_id:'tenant'}}),{code:'permission_denied',status:403});
+  assert.equal(prices,0);
+  await call('/prices',{method:'POST',body:pricing,who:{id:'root',role:'superadmin'}});
+  assert.equal(prices,1);
   await assert.rejects(call('/invite-policy',{method:'POST',body:{tenant_id:'other'}}),{code:'permission_denied'});
   const policy=await call('/invite-policy',{method:'POST',body:{enabled:true,bind_reward:2}});assert.equal(policy.tenant_id,'tenant');
   const code=await call('/cdk',{method:'POST',body:{amount:1}});assert.equal(code.mode,'sandbox');assert.match(code.code,/^[a-f0-9]{36}$/);

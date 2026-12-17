@@ -13,6 +13,7 @@ test('credit requests, assigned reviews and lost payment acknowledgements span t
             const principals = {
                 [applicant]:{id:'grant-operator',tenant_id:'tenant-a',role:'admin',permissions:['product.account.credit.grant']},
                 [reviewer]:{id:'reviewer',tenant_id:'tenant-a',role:'admin'},
+                'test-foreign-reviewer':{id:'foreign-reviewer',tenant_id:'tenant-b',role:'admin'},
             };
             const token = req.headers.authorization?.slice(7);
             const result = req.url === '/api/bootstrap' ? principals[token] && {principal:principals[token]} :
@@ -75,12 +76,55 @@ test('credit requests, assigned reviews and lost payment acknowledgements span t
     const completed=await admin('POST',order+'/reconcile',{revision:uncertain.revision},reviewer);
     assert.equal(completed.state,'completed');assert.ok(completed.result.entry_id);
     assert.equal(completed.result.reviewer_id,'reviewer');
+    const ledger = (await admin('GET','billing?account_id='+account)).ledger.items;
+    assert.equal(ledger.length,1);
+    assert.equal(String(ledger[0].id),String(completed.result.entry_id));
+    assert.equal(ledger[0].operation_id,'adjust:admin-credit-order:'+first.work_order_id);
+    assert.equal(ledger[0].amount,1000001);
+    assert.equal(ledger[0].metadata.order_id,first.work_order_id);
+    assert.equal(ledger[0].metadata.applicant_id,'grant-operator');
+    const repeats=await Promise.all(Array.from({length:4},()=>
+        admin('POST',order+'/decide',{revision:selected.revision,conclusion:'approved'},reviewer,{status:409})));
+    assert.equal(repeats.length,4);
+    assert.equal((await wallet()).balance,1000001);
+    assert.equal((await admin('GET','billing?account_id='+account)).ledger.items.length,1);
     const next=await submit(randomUUID());
     const nextPath='work-orders/'+next.work_order_id;
     const pending=await admin('GET',nextPath,undefined,reviewer);
     const rejected=await admin('POST',nextPath+'/decide',{revision:pending.revision,conclusion:'rejected',reason:'无需补发'},reviewer);
     assert.equal(rejected.conclusion,'rejected');assert.equal(rejected.state,'completed');
     assert.equal((await wallet()).balance,1000001);
+
+    // Race the first decision with the same valid revision and distinct request keys.
+    const racing=await submit(randomUUID());
+    const racingPath='work-orders/'+racing.work_order_id;
+    const racingOrder=await admin('GET',racingPath,undefined,reviewer);
+    const responses=await Promise.all(Array.from({length:4},()=>fetch(
+        f.adminBase+'/admin/v1/product/'+racingPath+'/decide',{
+            method:'POST',headers:{Authorization:'Bearer '+reviewer,Origin:f.adminBase,
+                'Content-Type':'application/json','Idempotency-Key':randomUUID()},
+            body:JSON.stringify({revision:racingOrder.revision,conclusion:'approved'}),
+        })));
+    assert.deepEqual(responses.map(r=>r.status).sort(),[200,409,409,409]);
+    const winner=await responses.find(r=>r.status===200).json();
+    assert.equal(winner.data.state,'completed');
+    const raced=await admin('GET','billing?account_id='+account);
+    assert.equal(raced.wallet.balance,2000002);
+    const racedEntries=raced.ledger.items.filter(e=>e.metadata.order_id===racing.work_order_id);
+    assert.equal(racedEntries.length,1);
+    assert.equal(String(racedEntries[0].id),String(winner.data.result.entry_id));
+    assert.equal(racedEntries[0].amount,1000001);
+
+    const exactPath='billing?account_id='+account+'&limit=1&ledger_entry_id='+completed.result.entry_id;
+    const historical=await admin('GET',exactPath);
+    assert.equal(historical.ledger.items.length,1);
+    assert.equal(String(historical.ledger.items[0].id),String(completed.result.entry_id));
+    const {account_id:otherAccount}=await f.account('bob');
+    const mismatch=await admin('GET','billing?account_id='+otherAccount+'&ledger_entry_id='+completed.result.entry_id);
+    assert.deepEqual(mismatch.ledger.items,[]);
+    for(const invalid of ['0','-1','1.5','abc','9223372036854775808'])
+        await admin('GET','billing?account_id='+account+'&ledger_entry_id='+invalid,undefined,'root',{status:400});
+    await admin('GET',exactPath,undefined,'test-foreign-reviewer',{status:404});
 
     // An applicant who already is an assigned reviewer may review their own request.
     const draft=await admin('GET','workflows');
@@ -92,5 +136,5 @@ test('credit requests, assigned reviews and lost payment acknowledgements span t
     const ownOrder=await admin('GET',ownPath);
     const done=await admin('POST',ownPath+'/decide',{revision:ownOrder.revision,conclusion:'approved'});
     assert.equal(done.state,'completed');assert.equal(done.result.applicant_id,done.result.reviewer_id);
-    assert.equal((await wallet()).balance,2000002);
+    assert.equal((await wallet()).balance,3000003);
 });

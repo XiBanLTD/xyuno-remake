@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { ClientReporting } from '../../src/business/ingest/client-reporting.js';
+import { PgClientReportingStore } from '../../src/data/ingest/client-reporting.js';
+import { HttpClientReporting } from '../../src/infrastructure/ingest/client-reporting.js';
 import { test } from 'node:test';
 import { endpointFixture } from '../helpers/endpoint-fixture.mjs';
 import { localPilotDatabase } from '../helpers/local-pilot-database.mjs';
 
 test('statistics HTTP reads tenant-scoped request usage, retained bytes and stable rankings',async t=>{
-    const {db,call}=await endpointFixture(t,'statistics',{createTestDatabase:process.env.XYUNO_PILOT_LOCAL_PG==='1'?localPilotDatabase:undefined});
+    const {db,call,archivePeer}=await endpointFixture(t,'statistics',{createTestDatabase:process.env.XYUNO_PILOT_LOCAL_PG==='1'?localPilotDatabase:undefined});
     const prefix='/admin/v1/product',admin=(path,extra={})=>call('GET',prefix+path,undefined,{actor:'dealer',...extra});
     await db.query(`INSERT INTO accounts(id,tenant_id,upstream_user_id) VALUES
         ('sa','tenant-a','alpha'),('sb','tenant-a','beta'),('other','tenant-b','alpha');
@@ -36,7 +40,17 @@ test('statistics HTTP reads tenant-scoped request usage, retained bytes and stab
     assert.equal(stats.content.dimensions.find(x=>x.dimension==='user/inactive').item_count,'1');
     const account=await admin('/accounts/sa/data-statistics?'+window);
     assert.equal(account.model.user_count,'1');
-    const customers = async () => (await admin('/accounts')).items;
+    // Split Business reads committed ingest snapshots. Drive the real producer and
+    // HTTP transport before reading; Client-only inserts cannot populate that DB.
+    const reporting = archivePeer ? new ClientReporting(new PgClientReportingStore(db),new HttpClientReporting(archivePeer),randomUUID()) : null;
+    let reportingTime = Date.now();
+    const customers = async () => {
+        if (reporting) {
+            reportingTime += 1441 * 60000;
+            await reporting.tick(new Date(reportingTime));
+        }
+        return (await admin('/accounts')).items;
+    };
     const list = await customers();
     assert.deepEqual(Object.fromEntries(list.map(row => [row.id,row.used_data_bytes])), {sa:account.content.total_bytes,sb:'0'});
     assert.equal((await admin('/accounts/sb/data-statistics?'+window)).model.total_tokens,null);
@@ -45,6 +59,15 @@ test('statistics HTTP reads tenant-scoped request usage, retained bytes and stab
     const onlyModel=await admin('/model-usage/summary?'+window+'&request_id=r&user_id=alpha');
     assert.equal(onlyModel.model.total_tokens,'120');
     assert.ok(!onlyModel.content);
+    assert.equal(onlyModel.daily_pricing.length,1);
+    assert.equal(onlyModel.daily_pricing[0].calls,'1');
+    assert.equal(onlyModel.daily_pricing[0].model_version,null);
+    assert.equal(onlyModel.daily_pricing[0].supplier_cost,null);
+    assert.equal(onlyModel.daily_pricing[0].supplier_failure_calls,null);
+    assert.equal((await admin('/model-usage/summary?'+window+'&pricing_ref=missing')).daily_pricing.length,0);
+    await admin('/model-usage/summary?'+window+'&model_version=1',{status:400});
+    await admin('/model-usage?model_version=1',{status:400});
+    assert.equal((await admin('/model-usage?pricing_ref=missing')).items.length,0);
     await admin('/accounts/other/data-statistics',{status:404});
     await admin('/data-statistics/overview?tenant_id=tenant-b',{status:403});
     await admin('/model-usage/summary?date_from=2026-01-01&date_to=2026-05-01',{status:400});
