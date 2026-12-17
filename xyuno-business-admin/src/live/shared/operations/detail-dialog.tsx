@@ -11,6 +11,7 @@ import { metricDescriptions } from "../metrics/metric-descriptions";
 import { Panel } from "../panel";
 import type { OperationsState } from "./controller";
 import { OperationsDetail } from "./record-detail";
+import { CopyLinkButton } from "../detail-header";
 
 export function OperationDetailDialog({ state }: { state: OperationsState }) {
   const { module, query, profile, legacy, rowActions, refresh, conversationState, setConversationState, ticketCommand, ensureTicket, detail, setDetail, isInviteList, DetailContainer, data, items, busy, error, stats, move, closeDetail, act, moreDetail, actions } = state;
@@ -37,6 +38,7 @@ export function OperationDetailDialog({ state }: { state: OperationsState }) {
             </div>
           ) : (
             <div className="flex flex-wrap gap-2">
+              {detail && query.record && <CopyLinkButton />}
               {detail && legacy && <LegacyWriteActions module={module} row={detail} profile={profile} onSaved={() => { closeDetail(); refresh(value => value + 1); }} />}
               {legacy && module === "reviews" && detail?.status === "pending" && (!detail.work_order_id || detail.can_open_work_order === false) && (
                 <p className="text-sm text-muted-foreground">当前快照仅供查看，请从审核工单处理作品。</p>

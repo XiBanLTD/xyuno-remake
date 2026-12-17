@@ -12,7 +12,7 @@ import { useAdmin } from "../../auth/session";
 import { adminRequest } from "../../infra/api";
 import { TableText } from "@/components/ui/table";
 import { ListPagination, useListPaging } from "../../shared/lists/list-pagination";
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { DetailFields, DetailField } from "../../shared/detail-fields";
 import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
@@ -28,6 +28,7 @@ import { filterFields, ListToolbar } from "../../shared/lists/list-toolbar";
 import { OrderChecklist, orderChecks, useCheckConfirmation } from "./checklist";
 import { Evidence } from "./evidence";
 import { useQuery } from "../../infra/query";
+import { CopyLinkButton, useDetailShortcuts } from "../../shared/detail-header";
 import { OrderAction, type Operation } from "./decision";
 import { actionNames, conclusionNames, date, domainNames, sourceMatchesDomain, ReadFeedback, selectClass, sourceNames, stateNames, strings, useResource } from "./shared";
 
@@ -47,7 +48,10 @@ function LegacyOrderField({ label, children }: { label: ReactNode; children: Rea
   return <><dt>{label}</dt><dd>{children}</dd></>;
 }
 
-function OrderDetail({ id, close, changed, selectNext, scope }: { id: string; close: () => void; changed: () => void; selectNext: (id: string) => void; scope: URLSearchParams }) {
+type Neighbors = { previous?: string; next?: string };
+function OrderDetail({ id, close, changed, selectNext, scope, neighbors, navigate, split, queueToggle }: { id: string; close: () => void; changed: () => void; selectNext: (id: string) => void; scope: URLSearchParams;
+  /** Adjacent orders on the current list page; J/K only browse, they never claim or decide. */
+  neighbors: Neighbors; navigate: (id: string) => void; split?: boolean; queueToggle?: ReactNode }) {
   const { token, profile } = useAdmin();
   const [returnQuery] = useQuery();
   const [finding, setFinding] = useState(false);
@@ -55,10 +59,12 @@ function OrderDetail({ id, close, changed, selectNext, scope }: { id: string; cl
   async function findNext() {
     setFinding(true); setNextNotice("");
     const params = new URLSearchParams(scope);
-    params.set("queue","mine"); params.set("limit","1"); params.delete("cursor"); params.delete("sort"); params.delete("activity_date");
+    // Progress and conclusion facets would only match finished orders, so the next to-do keeps type, source and tenant only.
+    params.set("queue","mine"); params.set("limit","2");
+    for (const key of ["cursor", "sort", "activity_date", "states", "conclusions"]) params.delete(key);
     try {
       const result = await adminRequest(token, orderPath + "?" + params);
-      const [next] = rows(result.items);
+      const next = rows(result.items).find(item => str(item.id) !== id);
       if (next) selectNext(str(next.id));
       else setNextNotice("当前筛选范围内没有其他分配给你的待办。");
     } catch (cause) { setNextNotice((cause as Error).message); }
@@ -67,6 +73,7 @@ function OrderDetail({ id, close, changed, selectNext, scope }: { id: string; cl
   const { page: order, error, refresh, replace, loading } = useResource(orderPath + "/" + encodeURIComponent(id));
   const [operation, setOperation] = useState<Operation>();
   const checkCommand = useCheckConfirmation(replace, str(order?.source));
+  useDetailShortcuts({ close, previous: neighbors.previous ? () => navigate(neighbors.previous!) : undefined, next: neighbors.next ? () => navigate(neighbors.next!) : undefined });
   if (!order) return <><Button variant="outline" className="self-start" onClick={close}>返回工单列表</Button><ReadFeedback error={error} refresh={refresh} /></>;
   const v1 = getActiveTarget().version === "v1";
   const report = v1 && order.domain === "report";
@@ -103,10 +110,14 @@ function OrderDetail({ id, close, changed, selectNext, scope }: { id: string; cl
   const AuditSection = report ? "details" : "section";
   const AuditHeading = report ? "summary" : "h3";
   return <section aria-label="工单详情" className={"grid min-w-0 gap-4 [&_header_p]:break-all" + (v1 ? " [&_header]:min-w-0 [&_header_h1]:[overflow-wrap:anywhere] [&_header_h2]:[overflow-wrap:anywhere]" : "")}><ListPageHeader title={titleFor(order)} description={report ? undefined : (sourceNames[str(order.source)] || "工单") + " · " + id}
-    actions={<>{returnQuery.return_account_id && returnQuery.return_account_tenant && <Button variant="outline" asChild><Link to="/$module" params={{module:"accounts"}} search={accountReturnSearch(returnQuery)}>返回用户档案</Link></Button>}{state === "completed" && <Button disabled={finding} onClick={findNext}>下一条我的待办</Button>}<Button variant="outline" onClick={close}>返回工单列表</Button><Button variant="outline" disabled={loading || checkCommand.busy} onClick={refresh}>刷新详情</Button></>} />
+    actions={<>{returnQuery.return_account_id && returnQuery.return_account_tenant && <Button variant="outline" asChild><Link to="/$module" params={{module:"accounts"}} search={accountReturnSearch(returnQuery)}>返回用户档案</Link></Button>}{state === "completed" && <Button disabled={finding} onClick={findNext}>下一条我的待办</Button>}
+      <Button variant="outline" disabled={!neighbors.previous} aria-keyshortcuts="K" title="上一条（K）" onClick={() => navigate(neighbors.previous!)}>上一条</Button>
+      <Button variant="outline" disabled={!neighbors.next} aria-keyshortcuts="J" title="下一条（J）" onClick={() => navigate(neighbors.next!)}>下一条</Button>
+      <CopyLinkButton />{queueToggle}
+      <Button variant="outline" aria-keyshortcuts="Escape" title="返回工单列表（Esc）" onClick={close}>返回工单列表</Button><Button variant="outline" disabled={loading || checkCommand.busy} onClick={refresh}>刷新详情</Button></>} />
     {error && <ReadFeedback error={error} refresh={refresh} />}
     {nextNotice && <p role="status" className="text-sm">{nextNotice}</p>}
-    <section className={report ? "grid min-w-0 gap-4" : "grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,0.58fr)]"}>
+    <section className={report ? "grid min-w-0 gap-4" : split ? "grid gap-4 2xl:grid-cols-[minmax(0,1fr)_minmax(18rem,0.58fr)]" : "grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(18rem,0.58fr)]"}>
       <div className="grid min-w-0 content-start gap-4"><Evidence order={order} /></div>
       <div className={report ? "grid min-w-0 content-start gap-0 [&>section]:mb-4" : "grid min-w-0 content-start gap-4"}>
         <OrderChecklist order={order} command={checkCommand} canConfirm={own && !readOnly} />
@@ -114,12 +125,16 @@ function OrderDetail({ id, close, changed, selectNext, scope }: { id: string; cl
           {report && <ReportDecisionSummary order={order} />}
           {state === "unconfigured" && <p className="mt-3 text-sm">此工单尚未匹配已发布流程。{!!order.can_manage && <Link to="/$module" params={{ module: "workflows" }} search={{domain:str(order.domain),source:str(order.source),...(order.tenant_id ? {tenant_id:str(order.tenant_id)} : {})}} className="ml-1 text-primary underline">前往流程配置</Link>}</p>}
           {state === "insufficient" && <p className="mt-3 text-sm">材料不足，暂不能提交审核。</p>}
-          {state === "unknown" && <p role="status" className="mt-3 text-sm">审核决定已保存，动作结果待核实。</p>}
+          {(state === "unknown" || state === "failed") && <div role={state === "failed" ? "alert" : "status"}
+            className={"mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border p-3 text-sm " + (state === "failed" ? "border-destructive/40 bg-destructive/5" : "border-warning/40 bg-warning/5")}>
+            <p className="min-w-0">{state === "failed" ? "审核决定已保存，动作执行失败。原因见执行回执，确认后请核实执行结果。" : "审核决定已保存，动作结果待核实。核实前不要按成功继续处理。"}</p>
+            {(own || !!order.can_manage) && <Button size="sm" disabled={checkCommand.locked} onClick={() => setOperation("reconcile")}>核实执行结果</Button>}
+          </div>}
           {!readOnly && <div className={report ? "mt-4 flex flex-wrap gap-2 [&_button:disabled]:order-last" : "mt-4 flex flex-wrap gap-2"}>
             {reviewers.includes(actor) && <Button variant={report && state !== "available" ? "outline" : "default"} disabled={state !== "available" || checkCommand.locked} onClick={() => setOperation("claim")}>领取工单</Button>}
             {own && <Button disabled={state !== "assigned" || checkCommand.locked} onClick={() => setOperation("decide")}>审核处理</Button>}
             {!!order.can_manage && <Button variant="outline" disabled={!["available", "assigned"].includes(state) || checkCommand.locked} onClick={() => setOperation("assign")}>转派工单</Button>}
-            {(own || !!order.can_manage) && <Button variant={report && !["unknown", "failed", "executing"].includes(state) ? "outline" : "default"} disabled={!["unknown", "failed", "executing"].includes(state) || checkCommand.locked} onClick={() => setOperation("reconcile")}>核实执行结果</Button>}
+            {(own || !!order.can_manage) && !["unknown", "failed"].includes(state) && <Button variant={report && !["unknown", "failed", "executing"].includes(state) ? "outline" : "default"} disabled={!["unknown", "failed", "executing"].includes(state) || checkCommand.locked} onClick={() => setOperation("reconcile")}>核实执行结果</Button>}
           </div>}
 
           {!report && orderInfo}
@@ -140,6 +155,41 @@ function OrderDetail({ id, close, changed, selectNext, scope }: { id: string; cl
           {!rows(order.history).length && <p className="text-sm text-muted-foreground">暂无操作记录。</p>}</AuditSection>
       </div></section>
     {operation && <OrderAction order={order} operation={operation} initialConclusion={operation === "decide" && (needsChecks || hasIssues) ? earlyConclusion : ""} close={() => setOperation(undefined)} saved={saved} />}</section>;
+}
+
+const wideQuery = "(min-width: 1280px)";
+function useWideLayout() {
+  return useSyncExternalStore(listener => {
+    if (typeof window.matchMedia !== "function") return () => undefined;
+    const media = window.matchMedia(wideQuery);
+    media.addEventListener("change", listener);
+    return () => media.removeEventListener("change", listener);
+  }, () => typeof window.matchMedia === "function" && window.matchMedia(wideQuery).matches);
+}
+const splitKey = "xyuno:business:work-orders:split:v1";
+function useSplitPreference() {
+  const [value, setValue] = useState(() => { try { return window.localStorage.getItem(splitKey) !== "off"; } catch { return true; } });
+  return [value, (next: boolean) => {
+    try { if (next) window.localStorage.removeItem(splitKey); else window.localStorage.setItem(splitKey, "off"); } catch { /* the choice still applies to this page */ }
+    setValue(next);
+  }] as const;
+}
+/** Read-only queue beside the detail: the current list page only, so J/K and this list agree. */
+function OrderQueue({ items, selected, open, hasMore }: { items: Row[]; selected: string; open: (id: string) => void; hasMore: boolean }) {
+  const current = useRef<HTMLButtonElement>(null);
+  useEffect(() => { current.current?.scrollIntoView?.({ block: "nearest" }); }, [selected]);
+  return <nav aria-label="当前页工单" className="sticky top-20 grid max-h-[calc(100dvh-6rem)] min-w-0 content-start gap-1 overflow-y-auto rounded-lg border bg-card p-2">
+    <p className="px-2 py-1 text-xs text-muted-foreground">当前页 {items.length} 条{hasMore ? "，其他页请返回列表翻页" : ""} · J／K 切换</p>
+    {items.map(row => {
+      const id = str(row.id), active = id === selected;
+      return <button key={id} ref={active ? current : undefined} type="button" aria-current={active ? "true" : undefined} onClick={() => open(id)}
+        className="grid min-w-0 gap-1 rounded-md px-2 py-2 text-start text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring aria-[current]:bg-accent aria-[current]:text-accent-foreground">
+        <span className="truncate font-medium">{titleFor(row)}</span>
+        <span className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground"><WorkOrderProgressBadge value={str(row.state)} /><span className="truncate">#{id}</span></span>
+      </button>;
+    })}
+    {!items.some(row => str(row.id) === selected) && <p className="px-2 py-1 text-xs text-muted-foreground">当前工单不在本页列表中。</p>}
+  </nav>;
 }
 
 export function WorkOrdersPage({ fixedSource = "", allowedSources }: { fixedSource?: string; allowedSources?: string[] } = {}) {
@@ -196,7 +246,7 @@ function WorkOrderList({ query, patch, fixedSource, allowedSources }: { fixedSou
   const clearApplied = () => removeFilter(clearPatch);
   const columns: DataColumn<Row>[] = [
     { id: "order", header: "工单", cell: row =>
-      <button onClick={() => patch({ record: str(row.id) })} className="block w-full min-w-0 max-w-48 text-start font-medium text-primary underline-offset-4 hover:underline sm:max-w-80">
+      <button data-order-id={str(row.id)} onClick={() => openOrder(str(row.id))} className="block w-full min-w-0 max-w-48 text-start font-medium text-primary underline-offset-4 hover:underline sm:max-w-80">
         <TableText interactive className="block max-w-full">{titleFor(row)}</TableText>
         <span className="mt-1 flex min-w-0 items-center gap-1.5 text-xs font-normal text-muted-foreground">
           <span className="shrink-0"><WorkOrderSourceBadge value={str(row.source)} /></span>
@@ -212,7 +262,35 @@ function WorkOrderList({ query, patch, fixedSource, allowedSources }: { fixedSou
     { id: "approved_at", header: "通过时间", cell: row => row.approved_at ? date(row.approved_at) : "-" },
   ];
   const prefs = useTableColumns("business", "work-orders", columns);
-  if (selected) return <OrderDetail key={selected} id={selected} close={() => patch({ record: undefined })} changed={refresh} scope={params} selectNext={record => patch({record, queue:"mine", activity_date: undefined})} />;
+  const wide = useWideLayout();
+  const [splitPreference, setSplitPreference] = useSplitPreference();
+  const split = wide && splitPreference;
+  // Returning from a detail puts focus and scroll back on the order that was opened.
+  const returnTo = useRef<{ id: string; scroll: number }>(undefined);
+  const openOrder = (id: string) => {
+    if (!selected) returnTo.current = { id, scroll: window.scrollY };
+    else if (returnTo.current) returnTo.current.id = id;
+    patch({ record: id });
+  };
+  const closeOrder = () => patch({ record: undefined });
+  useEffect(() => {
+    const target = returnTo.current;
+    if (selected || !target || !page) return;
+    returnTo.current = undefined;
+    window.scrollTo({ top: target.scroll });
+    [...document.querySelectorAll<HTMLElement>("[data-order-id]")].find(element => element.dataset.orderId === target.id)?.focus({ preventScroll: true });
+  }, [selected, page]);
+  const at = items.findIndex(row => str(row.id) === selected);
+  const neighbors: Neighbors = at < 0 ? {} : { previous: at > 0 ? str(items[at - 1].id) : undefined, next: at < items.length - 1 ? str(items[at + 1].id) : undefined };
+  if (selected) {
+    const detail = <OrderDetail key={selected} id={selected} close={closeOrder} changed={refresh} scope={params} neighbors={neighbors} navigate={openOrder} split={split}
+      selectNext={record => patch({record, queue:"mine", activity_date: undefined})}
+      queueToggle={wide && <Button variant="outline" aria-pressed={split} onClick={() => setSplitPreference(!split)}>{split ? "收起队列" : "并排显示队列"}</Button>} />;
+    return split ? <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(16rem,20rem)_minmax(0,1fr)]">
+      <OrderQueue items={items} selected={selected} open={openOrder} hasMore={!!page?.next_cursor || paging.page > 1} />
+      {detail}
+    </div> : detail;
+  }
   return <ListPage
     pagination={page && <ListPagination page={paging.page} lastVisitedPage={paging.lastVisitedPage} onPageChange={paging.goToPage} pageSize={paging.pageSize} onPageSizeChange={paging.setPageSize}
         hasPrevious={paging.hasPrevious} onPrevious={paging.previous}
