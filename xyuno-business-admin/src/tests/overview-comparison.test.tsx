@@ -99,16 +99,22 @@ test("real-time cards use the scoped sample even while trend data is cached", ()
   expect(cardValues({...data, sample_status:"missing", sampled_at:null, online:{}}, {}, "realtime")["待处理及运行中任务"]).toContain("—暂无快照");
 });
 
-test("business failure summaries show a translated reason and disclose the code only in details", () => {
+// 12-17 changed the summary from a table with folded codes to cards: the translated reason leads, the code sits under it,
+// and an untranslated code is still listed as "业务异常" rather than dropped.
+test("business failure summaries lead with the translated reason and keep the code as secondary text", () => {
   const host = document.createElement("div");
   host.innerHTML = renderToStaticMarkup(<FailureReasons items={[
     { label: "会话存档数量已达上限", error_code: "save_limit_reached", count: 2 },
     { error_code: "demo_timeout", count: 20 },
+    { label: "", error_code: " ", count: 5 },
   ]} />);
-  expect(host.querySelector("tbody tr")?.textContent).toContain("会话存档数量已达上限");
-  expect(host.querySelector("details")?.open).toBe(false);
-  expect(host.querySelector("details code")?.textContent).toBe("save_limit_reached");
-  expect(host.textContent).not.toContain("demo_timeout");
+  const cards = [...host.querySelectorAll('dl[aria-label="异常原因"] > div')];
+  expect(cards).toHaveLength(2);
+  const saved = cards.find(card => card.querySelector("dt")?.textContent === "会话存档数量已达上限")!;
+  expect(saved.textContent).toContain("2 次");
+  expect(saved.querySelector("code")?.textContent).toBe("save_limit_reached");
+  const unnamed = cards.find(card => card.querySelector("code")?.textContent === "demo_timeout")!;
+  expect(unnamed.querySelector("dt")?.textContent).toBe("业务异常");
 });
 
 test("compact charts use daily samples, preserve zeroes and retain aggregate comparisons", () => {

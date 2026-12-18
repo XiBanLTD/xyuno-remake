@@ -36,7 +36,15 @@ async function input(text: string) {
   const node = host.querySelector("textarea")!;
   await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(node, text); node.dispatchEvent(new Event("input", { bubbles: true })); });
 }
-async function send() { await act(async () => host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }))); }
+// Sending hashes the text with WebCrypto, which settles outside React's act queue; under a loaded test run it can
+// finish after a single act. Wait for the POST itself and one more commit instead of assuming one tick is enough.
+async function send(settled?: () => void) {
+  const posts = () => state.request.mock.calls.filter(call => call[2] === "POST").length;
+  const before = posts();
+  await act(async () => host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  await waitForReact(settled ?? (() => expect(posts()).toBeGreaterThan(before)));
+  await act(async () => {});
+}
 async function click(text: string) { await act(async () => [...host.querySelectorAll("button")].find(button => button.textContent === text)!.click()); }
 test("confirmed reply remains sent when the following detail refresh fails", async () => {
   state.request.mockImplementation(async (_: string, _path: string, method = "GET") => {
@@ -144,7 +152,7 @@ test("unavailable recovery storage blocks sending without claiming success", asy
   await mount(); await input("不能丢失请求身份");
   const originalStorage = sessionStorage;
   vi.stubGlobal("sessionStorage", { getItem: originalStorage.getItem.bind(originalStorage), removeItem: originalStorage.removeItem.bind(originalStorage), setItem: () => { throw new Error("storage unavailable"); } });
-  await send();
+  await send(() => expect(host.textContent).toContain("storage unavailable"));
   expect(state.request).not.toHaveBeenCalled();
   expect(host.textContent).toContain("storage unavailable");
   expect(host.textContent).not.toContain("回复已发送");
