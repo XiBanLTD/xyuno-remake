@@ -1,3 +1,4 @@
+import { AuditScopeInfo } from "../../security-audit-info";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { FilterField, ListPanel, SelectControl } from "@xinyuzhou/admin-ui";
@@ -106,7 +107,8 @@ export function AuditMetricsDashboard({filters, start, end, period, refreshKey}:
     <ListPanel label="风险与检测覆盖">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="font-semibold">风险与检测覆盖</h2>
-        <span className="text-xs text-muted-foreground">{periodNames[period]} · {auditTime(params.get("from"))} — {auditTime(params.get("to"))}（北京时间）</span>
+        <span className="text-xs text-muted-foreground">{periodNames[period]} · {auditTime(params.get("from"))} — {auditTime(params.get("to"))}（北京时间）· 按事件发生时间统计</span>
+        <AuditScopeInfo label="时间口径"><p>风险指标按审核事件的发生时间归入日期；检测记录与明细按请求时间筛选。跨零点导入或延迟回写的记录，可能使两处同一日期的数量不同。</p></AuditScopeInfo>
       </div>
       <RequestNotification message={read.error} retained={false} onRetry={read.refresh} />
       {read.loading && <p role="status" className="text-sm text-muted-foreground">正在读取审计指标…</p>}
