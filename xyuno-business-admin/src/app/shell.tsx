@@ -100,7 +100,7 @@ function BusinessSidebar() {
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarHeader>
-      <SidebarContent>
+      <SidebarContent className="[scrollbar-gutter:stable] group-data-[collapsible=icon]:[scrollbar-gutter:auto]">
         {groups.map((group, index) => {
           const items = visibleModules.filter((m) => m.group === group);
           const groupOpen = openGroups[group] ?? (group === currentGroup || (!currentGroup && index === 0));
@@ -108,7 +108,7 @@ function BusinessSidebar() {
           return (
             <Collapsible key={group} open={groupOpen}
               onOpenChange={open => setOpenGroups(previous => ({ ...previous, [group]: open }))} asChild>
-              <SidebarGroup>
+              <SidebarGroup className="shrink-0">
                 <DropdownMenu open={!expanded && menuGroup === group}
                   onOpenChange={open => { if (!expanded) setMenuGroup(open ? group : null); }}>
                   <DropdownMenuTrigger asChild>
@@ -137,7 +137,7 @@ function BusinessSidebar() {
                       <SidebarGroupIcon name={moduleGroupIcons[group]} />
                       <span className="business-sidebar-label admin-sidebar-motion" data-visible={expanded}>{group}</span>
                       <ChevronRight aria-hidden="true" data-visible={expanded}
-                        className={`business-sidebar-chevron admin-sidebar-motion ms-auto size-4 shrink-0 transition-[transform,opacity] ${groupOpen ? "rotate-90" : ""}`} />
+                        className={`business-sidebar-chevron admin-sidebar-motion ms-auto size-4 shrink-0 transition-[rotate,opacity] ${groupOpen ? "rotate-90" : ""}`} />
                     </SidebarMenuButton>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent side="right" align="start">
