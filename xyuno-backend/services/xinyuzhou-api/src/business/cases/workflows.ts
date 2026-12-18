@@ -211,6 +211,8 @@ export class WorkflowService {
         return {items:page.map(({seq:_seq,...notice})=>notice),
             next_cursor:rows.length>limit&&last?Buffer.from(JSON.stringify([last.at,last.order_id,last.seq])).toString('base64url'):null};
     }
+    /** Read marks are kept for 180 days. */
+    purgeNoticeReads() { return this.store.purgeNoticeReads(180); }
     /** Marks listed notices, or every visible notice up to a time, as read for the actor. Repeating a mark changes nothing. */
     async markNoticesRead(a:Principal,body:unknown) {
         fields(body,['items','before']);

@@ -275,11 +275,11 @@ export function createBusinessAdmin(
             .finally(()=>{syncing=undefined;});
     },5000):undefined;
     syncTimer?.unref();
-    // Expired statistics are removed hourly (day values after 60 days, minute values after 7 days).
+    // Expired statistics are removed hourly (day values after 60 days, minute values after 7 days), and notice read marks after 180 days.
     let expiring:Promise<unknown>|undefined;
     const expiryTimer=cases?setInterval(()=>{
         if(expiring||closed) return;
-        expiring=ensureReady().then(()=>ingestMetrics.expire()).catch(error=>console.error('Metric expiry failed',error instanceof Error?error.name:'unknown error'))
+        expiring=ensureReady().then(async()=>{await ingestMetrics.expire();await workflows?.purgeNoticeReads();}).catch(error=>console.error('Metric expiry failed',error instanceof Error?error.name:'unknown error'))
             .finally(()=>{expiring=undefined;});
     },3600000):undefined;
     expiryTimer?.unref();

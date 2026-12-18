@@ -90,6 +90,8 @@ export interface WorkflowStore {
     workloadDetail(tenant:string|null,window:WorkloadWindow,source:string,admin:string):Promise<WorkloadDetailExtras>;
     summary(tenant:string|null,viewer:string|null,actor:string):Promise<{source:WorkflowSource;team:number;mine:number;available:number;unassigned:number;exception:number}[]>;
     notices(tenant:string|null,viewer:string|null,actor:string,after:NoticePosition|null,limit:number,filter:{unread:boolean;event:string;q:string}):Promise<(WorkOrderNotice & {seq:string})[]>;
+    /** Removes read marks older than the retention window; an expired mark only makes an old notice show as unread. */
+    purgeNoticeReads(days:number):Promise<number>;
     markNoticesRead(tenant:string|null,viewer:string|null,actor:string,mark:{items:NoticeKey[]}|{before:string}):Promise<number>;
     counts(tenant:string|null,viewer:string|null,actor:string,domain:string,source:string,states:string,conclusions:string,activityDate:string):Promise<WorkOrderCounts>;
     order(id:string,tenant:string|null):Promise<WorkOrder|undefined>;

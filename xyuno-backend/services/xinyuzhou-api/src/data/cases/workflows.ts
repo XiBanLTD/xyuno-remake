@@ -271,6 +271,9 @@ export class PgWorkflowStore implements WorkflowStore {
             [tenant,viewer,actor,after?.at??null,after?.order_id??null,after?.seq??null,filter.unread,limit,filter.event,filter.q]);
         return rows;
     }
+    async purgeNoticeReads(days:number){
+        return (await this.db.query(`DELETE FROM ${ns}work_order_notice_reads WHERE read_at < clock_timestamp() - make_interval(days => $1)`,[days])).rowCount ?? 0;
+    }
     async markNoticesRead(tenant:string|null,viewer:string|null,actor:string,mark:{items:NoticeKey[]}|{before:string}){
         // Only notices the actor can currently see are recorded; repeats leave the existing mark.
         const match='items' in mark

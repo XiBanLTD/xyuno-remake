@@ -223,6 +223,14 @@ test('published workflows enforce assignments, isolate tenants and apply decisio
     assert.ok(unknownNotices.length && unknownNotices.every(n=>n.event==='unknown'));
     assert.deepEqual((await call('GET','work-orders/notices?limit=100&q='+firstNotice.order_id.slice(0,8).toUpperCase(),undefined,{actor})).items.map(n=>n.order_id).filter((id,i,all)=>all.indexOf(id)===i),[firstNotice.order_id]);
     await call('GET','work-orders/notices?event=claim',undefined,{actor,status:400});
+    {
+        const readsDb=f.adminServer.business.db,count=async()=>(await readsDb.query('SELECT count(*)::int n FROM business_archive.work_order_notice_reads')).rows[0].n;
+        const before=await count();
+        await readsDb.query("UPDATE business_archive.work_order_notice_reads SET read_at=now()-interval '181 days' WHERE order_id=$1",[firstNotice.order_id]);
+        const {PgWorkflowStore}=await import('../../src/data/cases/workflows.js');
+        const purged=await new PgWorkflowStore(readsDb).purgeNoticeReads(180);
+        assert.ok(purged>=1);assert.equal(await count(),before-purged);
+    }
     const checked=await call('POST','work-orders/'+owned.id+'/reconcile',{revision:uncertain.revision},{actor:'manager-readonly'});
     assert.equal(checked.state,'unknown','A different manager may check receipts but cannot send the command.');
     const done=await call('POST','work-orders/'+owned.id+'/reconcile',{revision:uncertain.revision},{actor});
