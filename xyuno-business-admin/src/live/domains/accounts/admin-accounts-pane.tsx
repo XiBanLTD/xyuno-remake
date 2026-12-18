@@ -6,6 +6,8 @@ import { Badge as StatusBadge } from "@/components/shared/ui";
 import { TableText } from "@/components/ui/table";
 import { ListPagination, parseUrlSort, urlSort, useUrlNumberedPaging } from "../../shared/lists/list-pagination";
 import { useQuery } from "../../infra/query";
+import { useAdmin } from "../../auth/session";
+import { AdminAccountActions } from "./admin-account-actions";
 import { ListEmpty, ListIcon, ListSearch } from "../../shared/lists/list-layout";
 import { DataTable, ListPage, type TableSort } from "@xinyuzhou/admin-ui";
 import { ListToolbar } from "../../shared/lists/list-toolbar";
@@ -155,6 +157,8 @@ export function AdminAccountsPane({token, tabs}: {token: string; tabs?: ReactNod
     return () => { active = false; };
   }, [token]);
   const [detail, setDetail] = useState<Row>();
+  const [detailState, setDetailState] = useState({ dirty: false, busy: false });
+  const { profile } = useAdmin();
   const { page:pageNumber, pageSize } = paging;
   const params = new URLSearchParams({ q: query, page:String(pageNumber), limit: String(pageSize) });
   for (const [key,values] of Object.entries(facets)) if (values.length) params.set(key,values.join(','));
@@ -201,7 +205,8 @@ export function AdminAccountsPane({token, tabs}: {token: string; tabs?: ReactNod
           setSearch(""); resetView();
         }}>重置筛选</Button> : page.can_create === true && <Button variant="outline" onClick={() => setCreate(true)}><ListIcon name="plus" />创建账号</Button>} />} />
     </ListPage>
-    {detail && <GuardedDialog title={str(detail.name)} onClose={() => setDetail(undefined)}>
+    {detail && <GuardedDialog title={str(detail.name)} onClose={() => { setDetail(undefined); setDetailState({ dirty: false, busy: false }); }}
+      dirty={detailState.dirty} busy={detailState.busy} wide>
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-3 text-sm">
         <dt>账号 ID</dt><dd className="break-all">{str(detail.id)}</dd>
         <dt>用户名</dt><dd>{str(detail.username) || "未设置"}</dd>
@@ -211,8 +216,9 @@ export function AdminAccountsPane({token, tabs}: {token: string; tabs?: ReactNod
         <dt>状态</dt><dd>{detail.disabled ? "已停用" : "正常"}</dd>
         <dt>最近登录</dt><dd>{lastLogin(detail)}</dd>
       </dl>
-      {sms && <Button variant="outline" disabled={!!detail.disabled} onClick={() => { setBinding(detail); setDetail(undefined); }}>
+      {sms && <Button variant="outline" disabled={!!detail.disabled || detailState.busy} onClick={() => { setBinding(detail); setDetail(undefined); }}>
         {detail.phone_verified ? "更换手机号" : detail.phone_masked ? "验证手机号" : "绑定手机号"}</Button>}
+      <AdminAccountActions key={str(detail.id)} token={token} user={detail} actorId={str(profile.id)} onState={setDetailState} onChanged={() => setVersion(v => v + 1)} />
     </GuardedDialog>}
     {binding && <BindPhone token={token} user={binding} close={() => setBinding(undefined)} saved={() => {
       setBinding(undefined); setVersion(v => v + 1);

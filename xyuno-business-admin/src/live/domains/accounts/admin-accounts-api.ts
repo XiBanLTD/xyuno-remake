@@ -2,7 +2,7 @@ import { invalidateReadSnapshots } from "@xinyuzhou/admin-ui";
 import { getActiveTarget, getTargetEpoch, beginTargetRead } from "../../infra/target";
 import { ApiError, object, str, type Row } from "../../infra/api";
 
-export async function accountsRequest(token: string, path: string, body?: Row, signal?: AbortSignal) {
+export async function accountsRequest(token: string, path: string, body?: Row, signal?: AbortSignal, method: "POST" | "PATCH" = "POST") {
   if (body) invalidateReadSnapshots();
   const target = getActiveTarget();
   const epoch = getTargetEpoch();
@@ -13,7 +13,7 @@ export async function accountsRequest(token: string, path: string, body?: Row, s
   let result: Row;
   try {
     response = await fetch("/api/admin-users" + path, {
-      method: body ? "POST" : "GET",
+      method: body ? method : "GET",
       headers: { Authorization: "Bearer " + token, ...(body ? { "Content-Type": "application/json" } : {}) },
       body: body && JSON.stringify(body),
       cache: "no-store",
