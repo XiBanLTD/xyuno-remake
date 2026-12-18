@@ -47,6 +47,7 @@
 | 表格与列设置 | 共享 `DataTable`、`useTableColumns`、`useColumnWidths`；本端 table 再导出层。末列为 `actions`／`action`／`row-actions` 时自动固定在行尾，横向滚动时显示分隔阴影；列设置内可选标准／紧凑行高，按表格保存在浏览器 | 业务列、单元格内容、稳定行标识、排序与数据来源；行操作列放在末列才会固定 |
 | 筛选 | 共享 `FilterField`、`Select`／`SelectControl` | 查询条件、选项含义、提交查询的时机 |
 | 日期范围 | 共享 `@xinyuzhou/admin-ui/date-picker` 的 `DateRangePicker`，预设按北京时间自然日（今天、昨天、近 7 天、近 30 天、本月、上月），可传 `max`、`maxDays`、`presets` | 只报告起止草稿值；何时查询、跨度上限与默认范围由页面按接口契约决定，不再成对手写两个 `DatePicker` 或原生 `type="date"` |
+| 带单位的数值 | 业务端 `components/ui/unit-input.tsx` 的 `UnitInput`，单位显示在输入框内并加入 `aria-describedby` | 字段标题不再括注单位；范围与精度校验仍由页面按接口规则执行 |
 | 上传 | 共享 `FileInput` | 文件约束、上传过程、结果和失败反馈；不直接露出浏览器原生英文文件控件 |
 | 勾选 | 共享 `Checkbox`；本端再导出层 | 选择范围、批量操作权限和跨页语义 |
 | 分页 | 共享 `ListPagination`、`PagePicker`、`useNumberedPaging` 或本端既有分页封装 | 接口的页码／游标契约与有效页回退，不凭组件外观改变分页方式 |

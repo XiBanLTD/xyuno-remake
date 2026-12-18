@@ -1,3 +1,4 @@
+import { UnitInput } from "@/components/ui/unit-input";
 import { ListPagination } from "../../shared/lists/list-pagination";
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { useEffect, useRef, useState } from "react";
@@ -83,7 +84,7 @@ function GrantDialog({ account, storageKey, pending, clearPending, close, succes
         {busy ? "处理中…" : ({edit:"核对申请信息",confirm:"提交申请",verify:"核实原请求",retry:"按原请求重试"})[stage]}
       </Button></>}>
     {stage === "edit" ? <>
-      <label className="admin-form-field"><span className="font-medium">申请积分</span><span className="admin-form-control grid gap-1.5"><Input value={amount} inputMode="decimal" placeholder="最多六位小数" onChange={e=>setAmount(e.target.value)}/></span></label>
+      <label className="admin-form-field"><span className="font-medium">申请积分</span><span className="admin-form-control grid gap-1.5"><UnitInput unit="积分" className="w-48" value={amount} inputMode="decimal" placeholder="最多六位小数" onChange={e=>setAmount(e.target.value)}/></span></label>
       <label className="admin-form-field"><span className="font-medium">发放原因</span><span className="admin-form-control grid gap-1.5"><Textarea className="min-h-20" value={reason} onChange={e=>setReason(e.target.value)}/></span></label>
     </> : <div className="grid gap-2 text-sm">
       <p>工单审核通过并执行成功后，积分将计入钱包。</p><p>申请数量 <strong>{amount.trim()} 积分</strong></p><p className="break-words whitespace-pre-wrap">发放原因　{reason.trim()}</p>

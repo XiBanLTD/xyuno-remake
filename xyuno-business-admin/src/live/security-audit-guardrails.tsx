@@ -4,6 +4,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { GuardedDialog } from "@/components/shared/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { UnitInput } from "@/components/ui/unit-input";
 import { Textarea } from "@/components/ui/textarea";
 import { FormFieldRow } from "./shared/form-field-row";
 import { useAdmin } from "./auth/session";
@@ -90,8 +91,8 @@ function PolicyDialog({token, scope, current, rollback, close, update}: {
     <form id="guardrail-policy-form" className="grid gap-4" onSubmit={submit}>
       {!rollback && <>
         <FormFieldRow label="防护模式" htmlFor="guardrail-mode">{() => <SelectControl id="guardrail-mode" value={mode} disabled={locked} onValueChange={setMode}>{options(modes)}</SelectControl>}</FormFieldRow>
-        <FormFieldRow label="检测超时（毫秒）" htmlFor="guardrail-timeout" description="250–10000 的整数">{describedBy => <Input id="guardrail-timeout" aria-describedby={describedBy} type="number" min={250} max={10000} value={timeout} disabled={locked} onChange={event => setTimeoutValue(event.target.value)} />}</FormFieldRow>
-        <FormFieldRow label="每分钟请求数" htmlFor="guardrail-limit" description="1–10000 的整数">{describedBy => <Input id="guardrail-limit" aria-describedby={describedBy} type="number" min={1} max={10000} value={limit} disabled={locked} onChange={event => setLimit(event.target.value)} />}</FormFieldRow>
+        <FormFieldRow label="检测超时" htmlFor="guardrail-timeout" description="250–10000 的整数">{describedBy => <UnitInput unit="毫秒" className="w-40" id="guardrail-timeout" aria-describedby={describedBy} type="number" min={250} max={10000} value={timeout} disabled={locked} onChange={event => setTimeoutValue(event.target.value)} />}</FormFieldRow>
+        <FormFieldRow label="每分钟请求数" htmlFor="guardrail-limit" description="1–10000 的整数">{describedBy => <UnitInput unit="次/分钟" className="w-40" id="guardrail-limit" aria-describedby={describedBy} type="number" min={1} max={10000} value={limit} disabled={locked} onChange={event => setLimit(event.target.value)} />}</FormFieldRow>
       </>}
       <FormFieldRow label={rollback ? "回退原因" : "变更原因"} htmlFor="guardrail-reason">{() => <Textarea id="guardrail-reason" maxLength={1000} value={reason} disabled={locked} onChange={event => setReason(event.target.value)} />}</FormFieldRow>
       {unknown && <p role="status" className="text-sm">请求结果待确认，请核实策略版本。</p>}

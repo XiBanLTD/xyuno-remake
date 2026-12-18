@@ -1,3 +1,4 @@
+import { UnitInput } from "@/components/ui/unit-input";
 import { RequestNotification } from "@/live/shared/lists/request-notification";
 import { DeferredLoading, ListPanel } from "@xinyuzhou/admin-ui";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -78,10 +79,9 @@ export function DataAccessPage() {
             <span className="text-xs text-muted-foreground">账号统计的同步周期</span></span>
           <span className="admin-form-control grid gap-1.5">
             <span className="flex items-center gap-2">
-              <Input className="w-32" inputMode="numeric" aria-label="同步间隔（分钟）" value={value} disabled={pending || !!attempt}
+              <UnitInput unit="分钟" className="w-36" inputMode="numeric" aria-label="同步间隔（分钟）" value={value} disabled={pending || !!attempt}
                 aria-describedby={valid ? "stats-interval-help" : "stats-interval-help stats-interval-error"}
                 aria-invalid={!valid} onChange={e => { setValue(e.target.value.trim()); setNotice(""); }} />
-              <span className="text-sm text-muted-foreground">分钟</span>
             </span>
             <span id="stats-interval-help" className="text-xs leading-5 text-muted-foreground">同步在线时长、最近活跃和已用数据量，可设置为 1 至 1440 分钟。</span>
             {!valid && <span id="stats-interval-error" className="text-xs text-destructive">请输入 1 至 1440 之间的整数。</span>}
