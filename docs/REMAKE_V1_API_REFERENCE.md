@@ -78,7 +78,7 @@
 | ↳ | POST/PATCH `/tickets/:id/messages` |  |
 | ↳ | WS `/tickets/events/ws` |  |
 | 工作流 | GET/POST `/workflows` | Business 保存定义与版本 |
-| ↳ | POST `/workflows/:id/{draft,publish,disable}` |  |
+| ↳ | POST `/workflows/:id/{draft,publish,disable}` | 流程配置可选 `sla_hours`（1–720 整数小时，自提交时起算，随版本冻结）；工单返回 `due_at`，列表与计数增加 `due_soon`（剩余不足 20%）与 `overdue` 队列，超时只提示、不改变工单状态 |
 | 工作单 | GET `/work-orders`、`/work-orders/:id`、`/work-orders/summary`、`/work-orders/counts`（按列表同一范围与筛选返回各队列数量及 `as_of`；`unassigned` 仅流程管理者）、`/work-orders/notices`（本人工单消息，游标分页；`unread=1` 只看未读，`event` 按提醒类型，`q` 按标题或工单编号；每项带 `read`）、`/work-orders/workbench`、`/work-orders/workbench/trend`、`/work-orders/workload`、`/work-orders/workload/:id` | 工作单状态不等于 Client 执行结果；unknown 要 reconcile |
 | ↳ | POST `/work-orders/:id/{claim,assign,check,decide,reconcile}` |  |
 | ↳ | POST `/work-orders/notices/read` | 请求体 `items`（order_id、event、at，至多 100 条）或 `before`（时间）二选一；只记录本人当前可见的消息，重复提交不变；工作台 `messages` 同步带 `read`，并返回 `unread_count`。需先执行 business 迁移 0034 |

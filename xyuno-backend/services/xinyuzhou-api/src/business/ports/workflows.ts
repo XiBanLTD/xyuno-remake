@@ -4,7 +4,8 @@ import type { ModerationRoute } from './moderation-routing.js';
 export type WorkflowDomain='review'|'creator'|'report'|'support'|'credit_grant';
 export type WorkflowSource='generation'|'publication'|'creator'|'report'|'support'|'credit_grant';
 export type WorkflowCheck={id:string;title:string;description:string;required:boolean};
-export type WorkflowConfig={name:string;reviewers:string[];actions:string[];reasons:string[];checks?:WorkflowCheck[]};
+/** sla_hours: optional processing window from submission; frozen with the published version. Overdue is only reported, never acted on. */
+export type WorkflowConfig={name:string;reviewers:string[];actions:string[];reasons:string[];checks?:WorkflowCheck[];sla_hours?:number};
 export interface Workflow {
     id:string; tenant_id:string; domain:WorkflowDomain; source:WorkflowSource;
     revision:number; version:number; enabled:boolean; draft:WorkflowConfig; published:WorkflowConfig|null;
@@ -76,7 +77,7 @@ export interface NoticeKey { order_id:string; event:string; at:string }
 export interface WorkOrderNotice extends NoticeKey { title:string; read:boolean }
 export interface NoticePosition { at:string; order_id:string; seq:string }
 /** Per-queue totals under the same scope and filters as the work-order list. */
-export type WorkOrderCounts = Record<'all'|'team'|'available'|'mine'|'unassigned'|'exception'|'completed'|'handled'|'reviewed', number>;
+export type WorkOrderCounts = Record<'all'|'team'|'available'|'mine'|'unassigned'|'exception'|'completed'|'handled'|'reviewed'|'due_soon'|'overdue', number>;
 export interface WorkflowStore {
     transaction<T>(fn:(tx:WorkflowTransaction)=>Promise<T>):Promise<T>;
     supportCandidateTenants(tenants:string[],actor:string):Promise<string[]>;

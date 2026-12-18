@@ -44,7 +44,7 @@ function strings(value:unknown,max:number,length:number,field:string):string[]{
     return items;
 }
 function config(value:unknown,source:WorkflowSource):WorkflowConfig {
-    fields(value,['name','reviewers','actions','reasons','checks']);
+    fields(value,['name','reviewers','actions','reasons','checks','sla_hours']);
     const rawChecks=value.checks===undefined?[]:value.checks;
     requireValue(Array.isArray(rawChecks)&&rawChecks.length<=30,'invalid_checks','最多可配置 30 个检查项。');
     const checks=rawChecks.map(check=>{
@@ -56,8 +56,10 @@ function config(value:unknown,source:WorkflowSource):WorkflowConfig {
     requireValue(new Set(checks.map(c=>c.id)).size===checks.length,'invalid_check','检查项标识不可重复。');
     const choices=strings(value.actions,8,25,'actions');
     requireValue(choices.every(a=>actions[source].includes(a)),'invalid_action','动作与来源不匹配。');
+    const sla=value.sla_hours;
+    requireValue(sla===undefined||sla===null||(Number.isInteger(sla)&&(sla as number)>=1&&(sla as number)<=720),'invalid_sla','处理时限须为 1 至 720 的整数小时。');
     return {name:text(value.name,'name',100,true).trim(),reviewers:strings(value.reviewers,30,160,'reviewers'),
-        actions:choices,reasons:strings(value.reasons,30,200,'reasons'),checks};
+        actions:choices,reasons:strings(value.reasons,30,200,'reasons'),checks,...(typeof sla==='number'?{sla_hours:sla}:{})};
 }
 function mayRead(a:Principal,o:WorkOrder){
     requireValue(manage(a)||o.assignee===a.id||o.config?.reviewers.includes(a.id),'not_found','工单不存在或无权查看。','missing');
@@ -177,7 +179,7 @@ export class WorkflowService {
         const order=readListSort('work-orders',r.query.sort,cursor,operationSortFields['work-orders']);
         const {limit}=pagination(order ? {limit:r.query.limit} : r.query);
         const domain=enumValue(r.query.domain||'',['','review','creator','report','support','credit_grant'],'domain');
-        const queue=enumValue(r.query.queue||'',['','team','available','mine','exception','completed','unassigned','handled','reviewed','focused','priority','await_detection'],'queue');
+        const queue=enumValue(r.query.queue||'',['','team','available','mine','exception','completed','unassigned','handled','reviewed','focused','priority','await_detection','due_soon','overdue'],'queue');
         const activityDate=r.query.activity_date||'';
         if(activityDate) parseDay(activityDate,'activity_date');
         const source=enumValue(r.query.source||'',['','publication','generation','creator','report','support','credit_grant'],'source');

@@ -108,9 +108,32 @@ test('published workflows enforce assignments, isolate tenants and apply decisio
     assert.deepEqual(ranged.trend.slice(-7),waitingBoard.trend);
     await call('GET',`work-orders/workbench/trend?from=${day(-32)}&to=${day(-1)}`,undefined,{actor:'dealer',status:400,code:'invalid_range'});
     await call('GET',`work-orders/workbench/trend?from=${day(-1)}&to=${day(0)}`,undefined,{actor:'dealer',status:400,code:'invalid_range'});
-    const newConfig={...generation.published,reviewers:['operator-root'],checks:[{...checks[0],title:'新版校验名称'}]};
+    // Processing windows: validated on the flow, frozen in the order config, reported through queues only.
+    await call('POST','workflows/'+generation.id+'/draft',{revision:generation.revision,config:{...generation.published,sla_hours:0}},{status:400,code:'invalid_sla'});
+    await call('POST','workflows/'+generation.id+'/draft',{revision:generation.revision,config:{...generation.published,sla_hours:1.5}},{status:400,code:'invalid_sla'});
+    {
+        const slaDb=f.adminServer.business.db;
+        const {rows:[original]}=await slaDb.query('SELECT config,created_at,state,revision FROM business_archive.work_orders WHERE id=$1',[initial.id]);
+        const place=hours=>slaDb.query(`UPDATE business_archive.work_orders SET config=config||'{"sla_hours":10}',created_at=now()-make_interval(hours=>$2) WHERE id=$1`,[initial.id,hours]);
+        const inQueue=async queue=>(await call('GET','work-orders?limit=100&queue='+queue,undefined,{actor:'root'})).items.some(o=>o.id===initial.id);
+        await place(5);
+        assert.equal(await inQueue('due_soon'),false);assert.equal(await inQueue('overdue'),false);
+        await place(9);
+        assert.equal(await inQueue('due_soon'),true);assert.equal(await inQueue('overdue'),false);
+        const due=(await call('GET','work-orders/'+initial.id,undefined,{actor:'root'})).due_at;
+        assert.ok(Math.abs(Date.parse(due)-Date.now()-3600000)<60000,due);
+        await place(11);
+        assert.equal(await inQueue('overdue'),true);assert.equal(await inQueue('due_soon'),false);
+        const {counts}=await call('GET','work-orders/counts',undefined,{actor:'root'});
+        assert.equal(counts.overdue,(await call('GET','work-orders?limit=100&queue=overdue',undefined,{actor:'root'})).items.length);
+        const after=(await slaDb.query('SELECT state,revision FROM business_archive.work_orders WHERE id=$1',[initial.id])).rows[0];
+        assert.deepEqual(after,{state:original.state,revision:original.revision},'Overdue never changes the order');
+        await slaDb.query('UPDATE business_archive.work_orders SET config=$2,created_at=$3 WHERE id=$1',[initial.id,original.config,original.created_at]);
+        assert.equal((await call('GET','work-orders/'+initial.id,undefined,{actor:'root'})).due_at,null);
+    }
+    const newConfig={...generation.published,reviewers:['operator-root'],checks:[{...checks[0],title:'新版校验名称'}],sla_hours:48};
     const draft=await call('POST','workflows/'+generation.id+'/draft',{revision:generation.revision,config:newConfig});
-    await call('POST','workflows/'+generation.id+'/publish',{revision:draft.revision});
+    assert.equal((await call('POST','workflows/'+generation.id+'/publish',{revision:draft.revision})).published.sla_hours,48);
     assert.equal((await call('GET','work-orders/'+initial.id)).version,1);
     const contender=async actor=>{
         const res=await fetch(f.adminBase+'/admin/v1/product/work-orders/'+initial.id+'/claim',{method:'POST',

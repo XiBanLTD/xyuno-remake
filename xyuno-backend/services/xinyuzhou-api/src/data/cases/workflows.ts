@@ -17,7 +17,9 @@ const titleColumn=`left(CASE o.source
         WHEN 'generation' THEN coalesce(nullif(trim(f.evidence->>'input_text'),''),nullif(trim(f.evidence->>'generated_text'),''),f.evidence->>'source_id')
         WHEN 'report' THEN coalesce(nullif(f.evidence#>>'{target_evidence,name}',''),nullif(f.evidence#>>'{target_evidence,text}',''),f.evidence->>'target_id')
     END,100)`;
-const orderColumns=`o.*,${approvalTimeColumn} AS approved_at,f.account_id,f.status,f.source_version::text,
+// Due time follows the processing window frozen in the order's workflow version; no window means no due time.
+const dueAt=`(o.created_at + make_interval(hours => (o.config->>'sla_hours')::int))`;
+const orderColumns=`o.*,${approvalTimeColumn} AS approved_at,${dueAt} AS due_at,f.account_id,f.status,f.source_version::text,
     ${titleColumn} AS display_title,${orderReviewRoute} AS moderation_review`;
 const ordersFrom=`${ns}work_orders o JOIN ${ns}case_files f USING(domain,case_id,attempt_id)`;
 // Messages can be appended during review. Keep the immutable first submission in case_files.evidence.
@@ -55,6 +57,8 @@ const queues:Record<string,string>={
     unassigned:`o.state='unconfigured' AND ${currentRound}`,
     exception:"o.state IN ('executing','unknown','failed','insufficient')",
     completed:"o.state IN ('completed','superseded')",
+    overdue:`${openOrder} AND ${dueAt} <= now()`,
+    due_soon:`${openOrder} AND ${dueAt} > now() AND ${dueAt} - now() <= make_interval(hours => (o.config->>'sla_hours')::int) * 0.2`,
 };
 // A notice is read when the actor marked the same order, derived event and history time.
 const noticeRead=(row:string)=>`EXISTS (SELECT FROM ${ns}work_order_notice_reads r
@@ -288,7 +292,7 @@ export class PgWorkflowStore implements WorkflowStore {
                     AND (e->>'at')::timestamptz < ((nullif($8,'')::date+1)::timestamp AT TIME ZONE 'Asia/Shanghai')))
         )`;
         const filters:Record<keyof WorkOrderCounts,string>={all:'true',team:queues.team!,available:queues.available!,mine:queues.mine!,
-            unassigned:queues.unassigned!,exception:queues.exception!,completed:queues.completed!,
+            unassigned:queues.unassigned!,exception:queues.exception!,completed:queues.completed!,due_soon:queues.due_soon!,overdue:queues.overdue!,
             handled:activity("'check','check_issue','check_resolved','decide'"),reviewed:activity("'decide'")};
         const columns=Object.entries(filters).map(([key,condition])=>`count(*) FILTER (WHERE ${condition})::int AS ${key}`).join(',');
         const {rows:[row]}=await this.db.query<WorkOrderCounts>(`SELECT ${columns} FROM ${ordersFrom}
