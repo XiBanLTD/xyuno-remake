@@ -3,7 +3,7 @@ import {workloadSql,workloadDetailSql} from './workload.js';
 import type {ListSort} from '../../business/ports/list-sort.js';
 import type { PoolClient } from 'pg';
 import type { Database } from '../database.js';
-import type { CreditRequestSnapshot, Workflow, WorkflowSource, WorkflowDomain, WorkflowConfig, SupportOrderLink, WorkOrder, WorkCommand, WorkflowTransaction, WorkflowStore, PersonalWorkbench, WorkloadWindow, WorkloadSnapshot, WorkloadDetailExtras, CaseResultRow, WorkOrderCounts } from '../../business/ports/workflows.js';
+import type { CreditRequestSnapshot, Workflow, WorkflowSource, WorkflowDomain, WorkflowConfig, SupportOrderLink, WorkOrder, WorkCommand, WorkflowTransaction, WorkflowStore, PersonalWorkbench, WorkloadWindow, WorkloadSnapshot, WorkloadDetailExtras, CaseResultRow, WorkOrderCounts, NoticeKey, NoticePosition, WorkOrderNotice } from '../../business/ports/workflows.js';
 import type { JsonObject } from '../../business/ports/case-archive.js';
 import { BusinessError } from '../../shared/errors.js';
 import { ordinaryCase, orderReviewRoute } from './moderation.js';
@@ -56,6 +56,11 @@ const queues:Record<string,string>={
     exception:"o.state IN ('executing','unknown','failed','insufficient')",
     completed:"o.state IN ('completed','superseded')",
 };
+// A notice is read when the actor marked the same order, derived event and history time.
+const noticeRead=(row:string)=>`EXISTS (SELECT FROM ${ns}work_order_notice_reads r
+    WHERE r.actor_id=$3 AND r.order_id=${row}.order_id AND r.event=${row}.notice AND r.at=${row}.at)`;
+// Notices only need the visible/entries/activity part of the workbench CTE; the date window is unused.
+const noticeCte=()=>workbenchCte('CURRENT_DATE','CURRENT_DATE');
 class Transaction implements WorkflowTransaction {
     constructor(private readonly db:PoolClient){}
     async createCreditRequest(caseId:string,evidence:CreditRequestSnapshot) {
@@ -252,6 +257,28 @@ export class PgWorkflowStore implements WorkflowStore {
         return (await this.db.query<Counts>(`SELECT o.source,${columns} FROM ${ordersFrom}
             WHERE ${scopeFilter} AND o.state NOT IN ('superseded','completed') GROUP BY o.source`,[tenant,viewer,actor])).rows;
     }
+    async notices(tenant:string|null,viewer:string|null,actor:string,after:NoticePosition|null,limit:number,filter:{unread:boolean;event:string;q:string}){
+        const {rows}=await this.db.query<WorkOrderNotice & {seq:string}>(`WITH ${noticeCte()}
+        SELECT order_id,title,notice AS event,to_jsonb(at)#>>'{}' AS at,seq::text AS seq,${noticeRead('activity')} AS read
+        FROM activity WHERE notice IS NOT NULL AND (NOT $7::boolean OR NOT ${noticeRead('activity')})
+            AND ($4::timestamptz IS NULL OR (at,order_id,seq) < ($4::timestamptz,$5::text,$6::bigint))
+            AND ($9='' OR notice=$9) AND ($10='' OR position(lower($10) in lower(coalesce(title,'')||chr(10)||order_id))>0)
+        ORDER BY at DESC,order_id DESC,seq DESC LIMIT $8`,
+            [tenant,viewer,actor,after?.at??null,after?.order_id??null,after?.seq??null,filter.unread,limit,filter.event,filter.q]);
+        return rows;
+    }
+    async markNoticesRead(tenant:string|null,viewer:string|null,actor:string,mark:{items:NoticeKey[]}|{before:string}){
+        // Only notices the actor can currently see are recorded; repeats leave the existing mark.
+        const match='items' in mark
+            ? `JOIN jsonb_to_recordset($4::jsonb) k(order_id text,event text,at timestamptz)
+                ON k.order_id=a.order_id AND k.event=a.notice AND k.at=a.at`
+            : `WHERE a.at <= $4::timestamptz`;
+        const result=await this.db.query(`WITH ${noticeCte()}
+        INSERT INTO ${ns}work_order_notice_reads(actor_id,order_id,event,at)
+        SELECT DISTINCT $3,a.order_id,a.notice,a.at FROM activity a ${match} ${'items' in mark ? 'WHERE' : 'AND'} a.notice IS NOT NULL
+        ON CONFLICT DO NOTHING`,[tenant,viewer,actor,'items' in mark ? JSON.stringify(mark.items) : mark.before]);
+        return result.rowCount ?? 0;
+    }
     async counts(tenant:string|null,viewer:string|null,actor:string,domain:string,source:string,states:string,conclusions:string,activityDate:string){
         // Same scope, domain/source and facet predicates as orders(); each queue becomes one FILTER over a single scan.
         const activity=(events:string)=>`EXISTS (
@@ -297,8 +324,9 @@ export class PgWorkflowStore implements WorkflowStore {
             (SELECT count(*)::int FROM visible WHERE ${q}) AS ${q}_count,
             ARRAY(SELECT to_jsonb(v) FROM (SELECT id,source,display_title,created_at,approved_at FROM visible
                 WHERE ${q} ORDER BY created_at,id LIMIT 5) v) AS ${q}`).join(',')},
-            ARRAY(SELECT jsonb_build_object('order_id',order_id,'title',title,'event',notice,'at',at)
+            ARRAY(SELECT jsonb_build_object('order_id',order_id,'title',title,'event',notice,'at',at,'read',${noticeRead('activity')})
                 FROM activity WHERE notice IS NOT NULL ORDER BY at DESC,order_id,seq DESC LIMIT 8) AS messages,
+            (SELECT count(*)::int FROM activity WHERE notice IS NOT NULL AND NOT ${noticeRead('activity')}) AS unread_count,
             ARRAY(SELECT jsonb_build_object('order_id',order_id,'title',title,'event',kind,'at',at,'conclusion',conclusion)
                 FROM activity WHERE actor=$3 AND kind IN ('claim','assign','check','check_issue','check_resolved','decide')
                 ORDER BY at DESC,order_id,seq DESC LIMIT 8) AS recent,

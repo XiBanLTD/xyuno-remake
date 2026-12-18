@@ -189,6 +189,41 @@ export class WorkflowService {
         const page=sortedPage(rows,limit,order);
         return {...page,items:page.items.map(orderView),...permissions(r.actor)};
     }
+    /** The actor's work-order notices, newest first, with read marks kept on the server. */
+    async notices(a:Principal,query:{cursor?:string;limit?:string;unread?:string;event?:string;q?:string}) {
+        const limit=query.limit===undefined?20:Number(query.limit);
+        requireValue(Number.isInteger(limit)&&limit>=1&&limit<=100,'invalid_pagination','每页条数须为 1 至 100。');
+        requireValue(query.unread===undefined||['0','1'].includes(query.unread),'invalid_filter','未读筛选无效。');
+        let after=null;
+        if(query.cursor) {
+            let parts:unknown;
+            try { parts=JSON.parse(Buffer.from(text(query.cursor,'cursor',1000),'base64url').toString()); } catch { parts=null; }
+            requireValue(Array.isArray(parts)&&parts.length===3&&parts.every(part=>typeof part==='string')&&Number.isFinite(Date.parse(parts[0]))&&/^\d{1,18}$/.test(parts[2]),
+                'invalid_pagination','分页标识无效。');
+            after={at:parts[0],order_id:parts[1],seq:parts[2]};
+        }
+        const event=enumValue(query.event||'',['','assigned','transferred_in','transferred_out','failed','unknown'],'event');
+        const q=text((query.q||'').trim(),'q',200);
+        const rows=await this.store.notices(scope(a),manage(a)?null:a.id,a.id,after,limit+1,{unread:query.unread==='1',event,q});
+        const page=rows.slice(0,limit),last=page.at(-1);
+        return {items:page.map(({seq:_seq,...notice})=>notice),
+            next_cursor:rows.length>limit&&last?Buffer.from(JSON.stringify([last.at,last.order_id,last.seq])).toString('base64url'):null};
+    }
+    /** Marks listed notices, or every visible notice up to a time, as read for the actor. Repeating a mark changes nothing. */
+    async markNoticesRead(a:Principal,body:unknown) {
+        fields(body,['items','before']);
+        requireValue((body.items===undefined)!==(body.before===undefined),'invalid_request','须提供 items 或 before 之一。');
+        const time=(value:unknown,name:string)=>{ requireValue(typeof value==='string'&&value.length<=40&&Number.isFinite(Date.parse(value)),'invalid_field',name+' 须为有效时间。'); return value; };
+        let mark:{items:{order_id:string;event:string;at:string}[]}|{before:string};
+        if(body.items!==undefined) {
+            requireValue(Array.isArray(body.items)&&body.items.length>=1&&body.items.length<=100,'invalid_field','items 须为 1 至 100 条。');
+            mark={items:body.items.map(item=>{
+                fields(item,['order_id','event','at']);
+                return {order_id:text(item.order_id,'order_id',160,true),event:enumValue(item.event,['assigned','transferred_in','transferred_out','failed','unknown'] as const,'event'),at:time(item.at,'at')};
+            })};
+        } else mark={before:time(body.before,'before')};
+        return {marked:await this.store.markNoticesRead(scope(a),manage(a)?null:a.id,a.id,mark)};
+    }
     /** Queue totals for the list's current filters; validation mirrors orders() without sort, paging or queue. */
     async counts(r:WorkflowRequest) {
         const domain=enumValue(r.query.domain||'',['','review','creator','report','support','credit_grant'],'domain');

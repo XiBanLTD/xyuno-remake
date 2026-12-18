@@ -165,6 +165,41 @@ test('published workflows enforce assignments, isolate tenants and apply decisio
     assert.ok((await workbench(winner)).messages.some(m=>m.event==='transferred_out'));
     assert.ok(!(await workbench(winner)).recent.some(m=>m.event==='decide'));
     assert.deepEqual((await workbench('other-operator')).messages,[]);
+    // Read marks persist per actor, only cover visible notices, and repeat without effect.
+    assert.ok(exceptionBoard.messages.every(m=>m.read===false));
+    assert.equal(exceptionBoard.unread_count,exceptionBoard.messages.length);
+    const noticePage=await call('GET','work-orders/notices?limit=1',undefined,{actor});
+    assert.equal(noticePage.items.length,1);assert.ok(noticePage.next_cursor);
+    assert.deepEqual(noticePage.items[0],{...exceptionBoard.messages[0],at:noticePage.items[0].at});
+    const allNotices=[...noticePage.items];
+    for(let cursor=noticePage.next_cursor;cursor;){
+        const next=await call('GET','work-orders/notices?limit=1&cursor='+cursor,undefined,{actor});
+        allNotices.push(...next.items);cursor=next.next_cursor;
+    }
+    assert.equal(allNotices.length,exceptionBoard.unread_count);
+    assert.equal(new Set(allNotices.map(n=>JSON.stringify([n.order_id,n.event,n.at]))).size,allNotices.length);
+    const firstNotice=allNotices[0],noticeKey={order_id:firstNotice.order_id,event:firstNotice.event,at:firstNotice.at};
+    assert.deepEqual(await call('POST','work-orders/notices/read',{items:[noticeKey]},{actor:'other-operator'}),{marked:0});
+    assert.deepEqual(await call('POST','work-orders/notices/read',{items:[noticeKey]},{actor}),{marked:1});
+    assert.deepEqual(await call('POST','work-orders/notices/read',{items:[noticeKey]},{actor}),{marked:0});
+    const markedBoard=await workbench(actor);
+    assert.equal(markedBoard.messages.find(m=>m.order_id===firstNotice.order_id&&m.event===firstNotice.event&&m.at===firstNotice.at)?.read,true);
+    assert.equal(markedBoard.unread_count,exceptionBoard.unread_count-1);
+    assert.equal((await workbench(winner)).messages.filter(m=>m.read).length,0);
+    assert.equal((await call('GET','work-orders/notices?unread=1&limit=100',undefined,{actor})).items.length,exceptionBoard.unread_count-1);
+    const oldestNotice=allNotices.at(-1);
+    await call('POST','work-orders/notices/read',{before:oldestNotice.at},{actor});
+    assert.equal((await workbench(actor)).unread_count,exceptionBoard.unread_count-1-(allNotices.length>1?1:0));
+    await call('POST','work-orders/notices/read',{before:new Date().toISOString()},{actor});
+    assert.equal((await workbench(actor)).unread_count,0);
+    await call('POST','work-orders/notices/read',{items:[noticeKey],before:oldestNotice.at},{actor,status:400,code:'invalid_request'});
+    await call('POST','work-orders/notices/read',{items:[{...noticeKey,event:'claim'}]},{actor,status:400});
+    await call('GET','work-orders/notices?cursor=bogus',undefined,{actor,status:400,code:'invalid_pagination'});
+    const unknownNotices=(await call('GET','work-orders/notices?limit=100&event=unknown',undefined,{actor})).items;
+    assert.equal(unknownNotices.length,allNotices.filter(n=>n.event==='unknown').length);
+    assert.ok(unknownNotices.length && unknownNotices.every(n=>n.event==='unknown'));
+    assert.deepEqual((await call('GET','work-orders/notices?limit=100&q='+firstNotice.order_id.slice(0,8).toUpperCase(),undefined,{actor})).items.map(n=>n.order_id).filter((id,i,all)=>all.indexOf(id)===i),[firstNotice.order_id]);
+    await call('GET','work-orders/notices?event=claim',undefined,{actor,status:400});
     const checked=await call('POST','work-orders/'+owned.id+'/reconcile',{revision:uncertain.revision},{actor:'manager-readonly'});
     assert.equal(checked.state,'unknown','A different manager may check receipts but cannot send the command.');
     const done=await call('POST','work-orders/'+owned.id+'/reconcile',{revision:uncertain.revision},{actor});

@@ -79,8 +79,9 @@
 | ↳ | WS `/tickets/events/ws` |  |
 | 工作流 | GET/POST `/workflows` | Business 保存定义与版本 |
 | ↳ | POST `/workflows/:id/{draft,publish,disable}` |  |
-| 工作单 | GET `/work-orders`、`/work-orders/:id`、`/work-orders/summary`、`/work-orders/counts`（按列表同一范围与筛选返回各队列数量及 `as_of`；`unassigned` 仅流程管理者）、`/work-orders/workbench`、`/work-orders/workbench/trend`、`/work-orders/workload`、`/work-orders/workload/:id` | 工作单状态不等于 Client 执行结果；unknown 要 reconcile |
+| 工作单 | GET `/work-orders`、`/work-orders/:id`、`/work-orders/summary`、`/work-orders/counts`（按列表同一范围与筛选返回各队列数量及 `as_of`；`unassigned` 仅流程管理者）、`/work-orders/notices`（本人工单消息，游标分页；`unread=1` 只看未读，`event` 按提醒类型，`q` 按标题或工单编号；每项带 `read`）、`/work-orders/workbench`、`/work-orders/workbench/trend`、`/work-orders/workload`、`/work-orders/workload/:id` | 工作单状态不等于 Client 执行结果；unknown 要 reconcile |
 | ↳ | POST `/work-orders/:id/{claim,assign,check,decide,reconcile}` |  |
+| ↳ | POST `/work-orders/notices/read` | 请求体 `items`（order_id、event、at，至多 100 条）或 `before`（时间）二选一；只记录本人当前可见的消息，重复提交不变；工作台 `messages` 同步带 `read`，并返回 `unread_count`。需先执行 business 迁移 0034 |
 | 增长与商务 | `/activities`、`/participations`、`/invite-policy`、`/invite-policy/records`、`/registration-invites`、`/catalog`、`/prices`、`/cdk`、`/earnings`、`/withdrawals` | 邀请码需要注册 APP 配置；钱包仍在 Client |
 | 提示词 | GET/POST `/prompts` 及方案、版本、调用方子路径 | Business 本地；旧出站发送写操作返回 `delivery_direction_changed`，当前方向为调用方读取 |
 | 公告 | GET `/announcements`、`/announcements/summary`（按租户与搜索返回各状态数量）、`/announcements/:id`，及草稿/发布/下线变更入口 | 经原业务分流；按 announcement API 校验方法和状态 |

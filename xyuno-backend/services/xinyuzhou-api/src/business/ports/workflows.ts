@@ -48,7 +48,7 @@ export type WorkbenchActivity={order_id:string; title:string|null; event:string;
 export interface PersonalWorkbench {
     trend:{day:string;pending:number;handled:number}[];
     mine:WorkbenchOrder[]; available:WorkbenchOrder[]; mine_count:number; available_count:number;
-    messages:WorkbenchActivity[]; recent:WorkbenchActivity[];
+    messages:(WorkbenchActivity & {read:boolean})[]; recent:WorkbenchActivity[]; unread_count:number;
     yesterday:{date:string;claimed:number;assigned:number;handled:number;reviewed:number;approved:number;rejected:number;upheld:number;dismissed:number};
 }
 export const ACTIVE_GAP_MINUTES=15;
@@ -72,6 +72,9 @@ export interface CaseResultRow {
     domain:string; case_id:string; attempt_id:string; case_status:string; submitted_at:string;
     order_id:string|null; state:string|null; conclusion:string|null; action:string|null; reason:string|null; decided_at:string|null;
 }
+export interface NoticeKey { order_id:string; event:string; at:string }
+export interface WorkOrderNotice extends NoticeKey { title:string; read:boolean }
+export interface NoticePosition { at:string; order_id:string; seq:string }
 /** Per-queue totals under the same scope and filters as the work-order list. */
 export type WorkOrderCounts = Record<'all'|'team'|'available'|'mine'|'unassigned'|'exception'|'completed'|'handled'|'reviewed', number>;
 export interface WorkflowStore {
@@ -85,6 +88,8 @@ export interface WorkflowStore {
     workload(tenant:string|null,window:WorkloadWindow,source:string):Promise<WorkloadSnapshot>;
     workloadDetail(tenant:string|null,window:WorkloadWindow,source:string,admin:string):Promise<WorkloadDetailExtras>;
     summary(tenant:string|null,viewer:string|null,actor:string):Promise<{source:WorkflowSource;team:number;mine:number;available:number;unassigned:number;exception:number}[]>;
+    notices(tenant:string|null,viewer:string|null,actor:string,after:NoticePosition|null,limit:number,filter:{unread:boolean;event:string;q:string}):Promise<(WorkOrderNotice & {seq:string})[]>;
+    markNoticesRead(tenant:string|null,viewer:string|null,actor:string,mark:{items:NoticeKey[]}|{before:string}):Promise<number>;
     counts(tenant:string|null,viewer:string|null,actor:string,domain:string,source:string,states:string,conclusions:string,activityDate:string):Promise<WorkOrderCounts>;
     order(id:string,tenant:string|null):Promise<WorkOrder|undefined>;
     finish(id:string,state:'failed'|'unknown'|'completed',message:string|null,result:unknown):Promise<void>;
