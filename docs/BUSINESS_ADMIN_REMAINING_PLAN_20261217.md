@@ -2,6 +2,22 @@
 
 2026-12-17 ｜ 方案稿，待确认后分项实施 ｜ 前置：组件提升 P1/P2 与列表状态写入地址已在本地 `mark` 提交（`c0c6b860`…`f1ecf79d`）。
 
+## 实施状态（2026-12-18）
+
+9 项均已按 §11 的建议值在本地 `mark` 实施，未部署、未做浏览器验收。部署前须执行 business 迁移 0034、0035；service-admin-server 依赖本地 `xinyuzhou-api` 副本，拉取后需在该目录 `bun install`。
+
+| 项 | 结果 | 与方案的差异 |
+| --- | --- | --- |
+| 1 计数 | `work-orders/counts`、`announcements/summary` 及前端数量 | 无 |
+| 2 编号查找 | 前端复用工单详情、账号摘要与售价读取 | 未新增 `lookup` 接口：服务端只会串联同样的读取；兑换码未纳入 |
+| 3 悬停预览 | `accounts/:id/summary`、HoverCard | 无 |
+| 4 已读持久化 | 迁移 0034、`notices`、`notices/read`，保留 180 天 | 消息列表另增 `event`、`q` 服务端筛选，避免本页筛选冒充全量 |
+| 5 管理员操作 | 改用户名、签发密码设置凭据、撤销全部会话 | 停用/启用未新增接口：服务管理端「代理商与权益」已有原 `disable_dealer` 操作，且会影响代理商同步权限，业务端只显示状态并指向原入口 |
+| 6 时间口径 | 选项 A，页面标注 | 无 |
+| 7 处理时限 | `sla_hours`、`due_at`、`due_soon`/`overdue` 队列与计数 | 工作台“近期到期”未做，使用工单队列 |
+| 8 定时发布 | `schedule`/`unschedule`，唯一调度器每分钟执行 | 无 |
+| 9 告警订阅 | 迁移 0035、订阅与站内告警消息，默认全部类别 R4 | 以已读时间点记录告警已读，不逐条记录 |
+
 本文覆盖前端单独无法完成的 9 项。每项给出现状（含源码位置）、接口与数据设计、前端改动、权限与异常处理、验证方式和需要确认的问题。路径中 `API` 指 `xyuno-backend/services/xinyuzhou-api`，`ADMIN` 指 `xyuno-backend/services/service-admin-server`，`FE` 指 `xyuno-business-admin/src/live`。
 
 后端实施遵守 `xyuno-backend/AGENTS.md`：路由只在 API 层匹配 `input.path`，业务层只依赖 Repository/UoW 端口，数据层不编排；旧接口的校验顺序、事务、幂等与权限不变，新能力以新增接口提供。接口约定沿用 `{code,data,message}`、请求编号与 Idempotency-Key，超时按结果未知处理。
