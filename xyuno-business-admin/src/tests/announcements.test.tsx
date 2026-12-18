@@ -87,6 +87,9 @@ test("superadmin must choose target tenant; unchanged or restored fields close d
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   await click("新建公告");
   expect(([...document.querySelectorAll("label")].find(label => label.textContent === "公告标题")?.querySelector("input") as HTMLInputElement).value).toBe("");
+  // Date-time fields use the shared picker instead of the browser's native control.
+  expect(document.querySelector('[role="dialog"] input[type="datetime-local"]')).toBeNull();
+  expect(document.querySelector('[role="dialog"] button[aria-label="截止时间：未选择"]')).not.toBeNull();
   await fill("目标租户 ID", "tenant-z"); await fill("公告标题", "新公告"); await fill("公告正文", "内容");
   await act(async () => document.querySelector("form#live-action")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
   expect(JSON.parse(String(writes[0].body))).toEqual({ tenant_id: "tenant-z", title: "新公告", content: "内容", expires_at: null });

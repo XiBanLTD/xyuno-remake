@@ -1,3 +1,4 @@
+import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
 import { useContext } from 'react';
 import { RiskSourceContext, suspensionRiskSource } from '../domains/accounts/risk-context';
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -221,6 +222,16 @@ export function ActionDialog({
                     />
                   </span>
                 </label>
+              ) : f.type === "datetime-local" ? (
+                <div className={fieldRowClass}>
+                  <span className="font-medium">{caption(f.label)}</span>
+                  <span className="grid min-w-0 justify-items-start">
+                    <DatePicker withTime showLabel={false} label={f.label} value={value[f.key] || ""} required={f.required}
+                      disabled={locked || f.disabled} onChange={next => { setValue({ ...value, [f.key]: next }); setConfirmed(false); }} />
+                    {/* Mirrors the value so the form's native required check still covers the picker. */}
+                    <input aria-hidden="true" tabIndex={-1} className="sr-only" required={f.required} value={value[f.key] || ""} onChange={() => undefined} />
+                  </span>
+                </div>
               ) : (
                 <label className={fieldRowClass}>
                   <span className="font-medium">{caption(f.label)}</span>

@@ -16,6 +16,8 @@ type Props = {
   disabled?: boolean;
   min?: string;
   max?: string;
+  /** Hide the caption inside the trigger when a form row already shows it; it stays in the accessible name. */
+  showLabel?: boolean;
 };
 
 const pad = (value: number) => String(value).padStart(2, "0");
@@ -23,7 +25,7 @@ const dateText = (date: Date) => [String(date.getFullYear()).padStart(4, "0"), p
 const timeText = (date: Date) => pad(date.getHours()) + ":" + pad(date.getMinutes());
 const dayOf = (value: string) => new Date(value.slice(0, 10) + "T12:00:00");
 
-export function DatePicker({ label, value, onChange, withTime, required, disabled, min, max }: Props) {
+export function DatePicker({ label, value, onChange, withTime, required, disabled, min, max, showLabel = true }: Props) {
   const [open, setOpen] = useState(false);
   const parsed = withTime ? new Date(value) : dayOf(value);
   const selected = Number.isFinite(+parsed) ? parsed : undefined;
@@ -51,7 +53,7 @@ export function DatePicker({ label, value, onChange, withTime, required, disable
   }}>
     <Popover.Trigger type="button" disabled={disabled} aria-label={label + "：" + (preview || "未选择")}
       className="inline-flex h-8 max-w-full items-center gap-1.5 whitespace-nowrap rounded-md border border-input bg-background px-2 text-sm shadow-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50">
-      <span className="text-muted-foreground">{label}</span>
+      {showLabel && <span className="text-muted-foreground">{label}</span>}
       <span className="tabular-nums">{preview || (withTime ? "选择日期时间" : "选择日期")}</span>
       <span aria-hidden="true" className="size-4 shrink-0 bg-muted-foreground" style={{mask: 'url("' + calendarIcon + '") center / contain no-repeat'}} />
     </Popover.Trigger>
