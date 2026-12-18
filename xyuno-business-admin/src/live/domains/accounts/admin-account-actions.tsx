@@ -104,6 +104,8 @@ export function AdminAccountActions({ token, user, actorId, onChanged, onState }
     </div>}
     {protectedAccount && <p className="text-muted-foreground">其他超级管理员的账号只能由本人维护。</p>}
     {rootSetup && <p className="text-muted-foreground">受保护账号须先通过受控初始化命令开通用户名，再由本人维护。</p>}
+    {/* Disabling a dealer login also stops that dealer's synchronisation rights; it stays on the original service-admin action. */}
+    {account.role === "dealer" && <p className="text-muted-foreground">账号{account.disabled === true ? "已停用" : "正常"}。停用或启用请在服务管理端「租户与访问 › 代理商与权益」中操作，会同时影响该代理商的同步权限。</p>}
     <fieldset className="grid gap-3" disabled={!ready || busy || !!uncertain || protectedAccount}>
       <label className="admin-form-field"><span className="font-medium">登录用户名</span><span className="admin-form-control flex gap-2">
         <Input value={username} onChange={event => setUsername(event.target.value)} />

@@ -34,6 +34,7 @@ test('改用户名带 revision 用 PATCH；需要重新验证时显示验证并�
   const onState = vi.fn();
   await render({ onState });
   expect(host.textContent).toContain('密码');
+  expect(host.textContent).toContain('代理商与权益');
   const input = host.querySelector<HTMLInputElement>('section input')!;
   await type(input, ' Ops2 ');
   expect(onState).toHaveBeenLastCalledWith({ dirty: true, busy: false });
