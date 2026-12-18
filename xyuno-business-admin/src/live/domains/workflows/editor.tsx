@@ -35,8 +35,11 @@ function Editor({ item, actor, tenantDefault, preferredSource, allowedSources, a
   const [actions, setActions] = useState(item ? strings(base.actions) : initialActions(startSource)), [reasonText, setReasonText] = useState(strings(base.reasons).join("\n"));
   const initialChecks = item ? readChecks(base) : defaultChecks(startSource);
   const [checks, setChecks] = useState(initialChecks);
-  const config = { checks: checks.map(c => ({ ...c, title: c.title.trim(), description: c.description.trim() })), name: name.trim(), reviewers: canonicalSet(reviewers), actions: canonicalSet(actions), reasons: [...new Set(reasonText.split("\n").map(r => r.trim()).filter(Boolean))] };
-  const initial = { checks: initialChecks, name: str(base.name) || sourceNames[startSource], reviewers: canonicalSet(strings(base.reviewers)), actions: canonicalSet(item ? strings(base.actions) : initialActions(startSource)), reasons: strings(base.reasons) };
+  const initialSla = typeof base.sla_hours === "number" ? String(base.sla_hours) : "";
+  const [slaText, setSlaText] = useState(initialSla);
+  const sla = slaText.trim(), slaValid = !sla || (/^\d+$/.test(sla) && Number(sla) >= 1 && Number(sla) <= 720);
+  const config = { ...(sla && slaValid ? { sla_hours: Number(sla) } : {}), checks: checks.map(c => ({ ...c, title: c.title.trim(), description: c.description.trim() })), name: name.trim(), reviewers: canonicalSet(reviewers), actions: canonicalSet(actions), reasons: [...new Set(reasonText.split("\n").map(r => r.trim()).filter(Boolean))] };
+  const initial = { ...(initialSla ? { sla_hours: Number(initialSla) } : {}), checks: initialChecks, name: str(base.name) || sourceNames[startSource], reviewers: canonicalSet(strings(base.reviewers)), actions: canonicalSet(item ? strings(base.actions) : initialActions(startSource)), reasons: strings(base.reasons) };
   const dirty = source !== startSource || JSON.stringify(initial) !== JSON.stringify(config);
   const command = useCommand(saved);
   const changeSource = (value: string) => {
@@ -46,10 +49,10 @@ function Editor({ item, actor, tenantDefault, preferredSource, allowedSources, a
   };
   const approve = actions.map(a => actionNames[a]).join(" / ");
   return <WorkflowDialog title={item ? "编辑流程草稿" : "新建流程"} dirty={dirty} busy={command.locked} onClose={close} wide
-    footer={<Button type="submit" form="workflow-editor" disabled={command.locked || !tenant || checks.some(c => !c.title.trim()) || (!!item && !dirty)}>保存草稿</Button>}>
+    footer={<Button type="submit" form="workflow-editor" disabled={command.locked || !tenant || checks.some(c => !c.title.trim()) || !slaValid || (!!item && !dirty)}>保存草稿</Button>}>
     <form id="workflow-editor" onSubmit={e => {
       e.preventDefault();
-      if (!config.name || !tenant.trim() || checks.some(c => !c.title.trim())) return;
+      if (!config.name || !tenant.trim() || checks.some(c => !c.title.trim()) || !slaValid) return;
       const path = item ? workflowPath + "/" + encodeURIComponent(str(item.id)) + "/draft" : workflowPath;
       command.submit(path, item ? { revision: item.revision, config } : { ...(source === "credit_grant" || explicitTenant ? {tenant_id:tenant} : {}), domain: ["report", "creator", "support", "credit_grant"].includes(source) ? source : "review", source, config });
     }}>
@@ -59,6 +62,9 @@ function Editor({ item, actor, tenantDefault, preferredSource, allowedSources, a
         {(source === "credit_grant" || explicitTenant) && tenant && <p>流程所属租户　{tenant}</p>}
         {!tenant && <p role="alert" className="text-destructive">无法确定新流程的归属。请使用有明确归属的管理账号创建流程。</p>}
         <label className="admin-form-field"><span className="font-medium">流程名称</span><span className="admin-form-control grid gap-1.5"><Input required maxLength={80} value={name} onChange={e => setName(e.target.value)} /></span></label>
+        <label className="admin-form-field"><span className="font-medium">处理时限<span className="block text-xs font-normal text-muted-foreground">自提交时起算，留空不设时限；超时只提示，不会自动转派。</span></span>
+          <span className="admin-form-control grid gap-1.5"><span className="flex items-center gap-2"><Input className="w-28" inputMode="numeric" aria-invalid={!slaValid} aria-describedby="workflow-sla-hint" value={slaText} onChange={e => setSlaText(e.target.value)} placeholder="不限" /><span>小时</span></span>
+            <span id="workflow-sla-hint" className={slaValid ? "text-xs text-muted-foreground" : "text-xs text-destructive"}>{slaValid ? "1–720 的整数，随发布的版本生效。" : "请输入 1–720 的整数小时。"}</span></span></label>
         <section className="grid gap-2 rounded-lg border p-3"><h3 className="font-semibold">审核人员</h3>
           <ReviewerPicker selected={reviewers} set={setReviewers} actor={actor} tenant={tenant.trim()} />
           <p className="text-xs text-muted-foreground">{reviewers.length === 1 ? "新工单将直接分配给此人。" : "选择多人后，由其中一人领取工单。"}</p></section>
@@ -84,7 +90,8 @@ function ChangeVersion({ item, operation, close, saved }: { item: Row; operation
     <p>{publish ? "新工单将使用此版本。已进入审核的工单保留原流程。" : "新工单将等待流程配置。已进入审核的工单继续使用原版本。"}</p>
     {publish && <dl className="grid gap-1 text-sm"><dt>审核人员</dt><dd>{strings(config.reviewers).join("、") || "未配置"}</dd>
       <dt>审核检查项</dt><dd>{readChecks(config).map(c => c.title + (c.required ? "（必填）" : "（选填）")).join("、") || "未配置"}</dd>
-      <dt>通过或成立后的动作</dt><dd>{strings(config.actions).map(a => actionNames[a]).join(" / ") || "未配置"}</dd></dl>}
+      <dt>通过或成立后的动作</dt><dd>{strings(config.actions).map(a => actionNames[a]).join(" / ") || "未配置"}</dd>
+      <dt>处理时限</dt><dd>{typeof config.sla_hours === "number" ? config.sla_hours + " 小时" : "不限"}</dd></dl>}
     <WriteFeedback command={command} />
   </WorkflowDialog>;
 }
@@ -106,6 +113,7 @@ function ConfigSummary({ item }: { item: Row }) {
         <li key={check.id}>{check.title}（{check.required ? "必填" : "选填"}）{check.description && <p className="text-muted-foreground">{check.description}</p>}</li>)}</ol> : "未配置"}</dd></div>
       <div><dt className="text-muted-foreground">处置动作</dt><dd>{strings(config.actions).map(action => actionNames[action] || action).join("、") || "未配置"}</dd></div>
       <div><dt className="text-muted-foreground">常用原因</dt><dd>{strings(config.reasons).join("、") || "未配置"}</dd></div>
+      <div><dt className="text-muted-foreground">处理时限</dt><dd>{typeof config.sla_hours === "number" ? config.sla_hours + " 小时（自提交时起算）" : "不限"}</dd></div>
     </dl>
   </div>;
 }

@@ -34,7 +34,15 @@ import { OrderAction, type Operation } from "./decision";
 import { actionNames, conclusionNames, date, domainNames, sourceMatchesDomain, ReadFeedback, selectClass, sourceNames, stateNames, strings, useResource } from "./shared";
 
 const orderPath = "product/work-orders";
-const queueNames = { "": "全部工单", available: "待领取", mine: "我的待办", team: "团队待办", unassigned: "待配置", exception: "执行异常", completed: "已完成", handled: "我已处理", reviewed: "我已审核" };
+const queueNames = { "": "全部工单", available: "待领取", mine: "我的待办", team: "团队待办", due_soon: "即将到期", overdue: "已超时", unassigned: "待配置", exception: "执行异常", completed: "已完成", handled: "我已处理", reviewed: "我已审核" };
+/** Remaining time against the order's frozen processing window; only open orders are shown as due or overdue. */
+export function dueText(order: Row, now = Date.now()) {
+  const due = Date.parse(str(order.due_at));
+  if (!Number.isFinite(due) || !["unconfigured", "available", "assigned"].includes(str(order.state))) return undefined;
+  const hours = Math.abs(due - now) / 3600000;
+  const span = hours >= 24 ? Math.floor(hours / 24) + " 天 " + Math.floor(hours % 24) + " 小时" : hours >= 1 ? Math.floor(hours) + " 小时" : Math.max(1, Math.floor(hours * 60)) + " 分钟";
+  return due <= now ? { overdue: true, label: "已超时 " + span } : { overdue: false, label: "剩余 " + span };
+}
 function titleFor(order: Row) {
   return str(order.display_title).trim() || sourceNames[str(order.source)] || "审核工单";
 }
@@ -102,6 +110,7 @@ function OrderDetail({ id, close, changed, selectNext, scope, neighbors, navigat
             <Field label="业务对象">{str(order.case_id)}</Field>
             <Field label="提交轮次">{str(order.attempt_id)}</Field>
             <Field label="提交时间">{detailDate(order.created_at)}</Field>
+            {v1 && order.due_at != null && <Field label="处理时限">{detailDate(order.due_at)}{dueText(order) && <span className={dueText(order)!.overdue ? " text-destructive" : " text-muted-foreground"}> · {dueText(order)!.label}</span>}</Field>}
             <Field label="通过时间">{order.approved_at ? detailDate(order.approved_at) : "-"}</Field>
             <Field label="审核结论"><WorkOrderConclusionBadge value={str(order.conclusion)} /></Field>
             {order.reason && <Field label="审核原因">{str(order.reason)}</Field>}
@@ -270,7 +279,8 @@ function WorkOrderList({ query, patch, fixedSource, allowedSources }: { fixedSou
     { id: "assignee", header: "租户 / 审核人", cell: row => <TableText>
       {str(row.tenant_id)}<span className="text-xs text-muted-foreground"> · {str(row.assignee) || "未分配"}</span>
     </TableText> },
-    { id: "created_at", sortable:true, header: "提交时间", cell: row => date(row.created_at) },
+    { id: "created_at", sortable:true, header: "提交时间", cell: row => { const due = v1 ? dueText(row) : undefined;
+      return <TableText>{date(row.created_at)}{due && <span className={"block text-xs " + (due.overdue ? "text-destructive" : "text-muted-foreground")}>{due.label}</span>}</TableText>; } },
     { id: "approved_at", header: "通过时间", cell: row => row.approved_at ? date(row.approved_at) : "-" },
   ];
   const prefs = useTableColumns("business", "work-orders", columns);

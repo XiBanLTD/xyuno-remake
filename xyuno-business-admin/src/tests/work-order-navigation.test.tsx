@@ -103,3 +103,13 @@ test('结果待核实显示进度与核实入口，不显示为完成', async ()
   expect(progress.querySelector('[aria-label="完成：未开始"]')).not.toBeNull();
   expect(host.querySelector('[role="status"]')?.textContent).toContain('核实前不要按成功继续处理');
 });
+
+test('处理时限只对未结工单显示剩余或超时', async () => {
+  const { dueText } = await import('@/live/domains/workflows/orders');
+  const now = Date.parse('2026-12-18T00:00:00Z');
+  expect(dueText({ state: 'assigned', due_at: '2026-12-18T03:30:00Z' }, now)).toEqual({ overdue: false, label: '剩余 3 小时' });
+  expect(dueText({ state: 'available', due_at: '2026-12-16T22:00:00Z' }, now)).toEqual({ overdue: true, label: '已超时 1 天 2 小时' });
+  expect(dueText({ state: 'assigned', due_at: '2026-12-18T00:20:00Z' }, now)).toEqual({ overdue: false, label: '剩余 20 分钟' });
+  expect(dueText({ state: 'completed', due_at: '2026-12-16T22:00:00Z' }, now)).toBeUndefined();
+  expect(dueText({ state: 'assigned', due_at: null }, now)).toBeUndefined();
+});
