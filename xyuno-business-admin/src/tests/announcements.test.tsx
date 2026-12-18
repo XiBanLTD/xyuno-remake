@@ -151,3 +151,18 @@ test("announcement tables default to 10 rows and preserve page size selection", 
   expect(requests.at(-1)?.get("page_size")).toBe("20");
   expect(requests.at(-1)?.get("page")).toBe("1");
 });
+test("定时发布按当前修订提交，校验 5 分钟与截止时间", () => {
+  const row = { id: "a1", revision: 4, expires_at: new Date(Date.now() + 2 * 3600000).toISOString(), published: null };
+  const spec = announcementSpec("schedule", row);
+  expect(spec.path).toBe("product/announcements/a1/schedule");
+  expect(spec.method).toBe("POST");
+  const local = (offset: number) => { const d = new Date(Date.now() + offset); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
+  const soon = spec.body({ publish_at: local(60000) });
+  expect(() => spec.validate!(soon)).toThrow("至少 5 分钟");
+  const late = spec.body({ publish_at: local(3 * 3600000) });
+  expect(() => spec.validate!(late)).toThrow("早于截止时间");
+  const ok = spec.body({ publish_at: local(3600000) });
+  expect(ok.revision).toBe(4);
+  expect(() => spec.validate!(ok)).not.toThrow();
+  expect(announcementSpec("unschedule", row).path).toBe("product/announcements/a1/unschedule");
+});

@@ -13,7 +13,7 @@ import { adminRequest, object, rows, str, type Row } from "../../infra/api";
 import { ActionDialog } from "../../shared/action-dialog";
 import { Choice } from "../../shared/choice";
 import { display } from "../../shared/display";
-import { announcementSpec, announcementStates, canDeleteAnnouncement, type AnnouncementAction } from "./announcements";
+import { announcementSpec, announcementStates, canDeleteAnnouncement, pendingSchedule, type AnnouncementAction } from "./announcements";
 import { ListToolbar } from "../../shared/lists/list-toolbar";
 import { ListPagination } from "../../shared/lists/list-pagination";
 import { useAdmin } from "../../auth/session";
@@ -76,7 +76,9 @@ export function AnnouncementsPage() {
   }, [token, target.id, target.version, selected, refresh]);
   const columns: DataColumn<Row>[] = [
     { id: "title", header: "公告标题", cell: row => <Button variant="link" className="h-auto max-w-full justify-start whitespace-normal break-words p-0 text-start" onClick={() => { setDetail(undefined); setDetailError(""); setSelected(str(row.id)); }}>{str(row.title)}</Button> },
-    { id: "status", header: "状态", cell: row => <div className="grid gap-1"><span>{announcementStates[str(row.status)] || str(row.status)}</span>{row.draft_changed === true && <span className="text-xs text-muted-foreground">有未发布修改</span>}</div> },
+    { id: "status", header: "状态", cell: row => <div className="grid gap-1"><span>{announcementStates[str(row.status)] || str(row.status)}</span>{row.draft_changed === true && <span className="text-xs text-muted-foreground">有未发布修改</span>}
+      {pendingSchedule(row) && <span className="text-xs text-info">定时 {display(pendingSchedule(row)!.publish_at, "publish_at")}</span>}
+      {object(row.schedule).state === "failed" && <span className="text-xs text-destructive" title={str(object(row.schedule).error)}>定时发布未执行</span>}</div> },
     { id: "tenant_id", header: "租户范围", cell: row => str(row.tenant_id) },
     { id: "expires_at", header: "线上截止时间", cell: row => { const published = object(row.published); return row.published ? published.expires_at ? display(published.expires_at, "expires_at") : "长期有效" : "尚未发布"; } },
     { id: "updated_at", header: "更新时间", cell: row => display(row.updated_at, "updated_at") },
@@ -111,6 +113,8 @@ export function AnnouncementsPage() {
       <Button variant="outline" onClick={() => openAction("edit")}>编辑草稿</Button>
       <Button disabled={detail.status === "published" && detail.draft_changed !== true} onClick={() => openAction("publish")}>{detail.published ? "发布更新" : "发布"}</Button>
       {detail.status === "published" && <Button variant="outline" onClick={() => openAction("offline")}>下线</Button>}
+      {pendingSchedule(detail) ? <Button variant="outline" onClick={() => openAction("unschedule")}>取消定时</Button>
+        : (detail.status !== "published" || detail.draft_changed === true) && <Button variant="outline" onClick={() => openAction("schedule")}>定时发布</Button>}
       {canDeleteAnnouncement(detail) && <Button variant="destructive" onClick={() => openAction("delete")}>删除草稿</Button>}
     </div> : undefined}>
       {detailBusy && <p role="status">正在读取详情…</p>}
@@ -120,14 +124,17 @@ export function AnnouncementsPage() {
         <AnnouncementPreview row={detail} heading="当前草稿预览" />
         {detail.published ? <AnnouncementPreview row={object(detail.published)} heading={detail.status === "published" ? "当前线上版本" : "最近发布版本（当前不可见）"} /> : <p>此公告从未发布。</p>}
         {detail.draft_changed === true && <p>草稿有未发布修改；保存草稿后需另行发布才会影响线上版本。</p>}
+        {pendingSchedule(detail) && <p className="rounded-md border border-info/40 bg-info/5 p-3">将于 {display(pendingSchedule(detail)!.publish_at, "publish_at")} 定时发布当前草稿（每分钟检查一次，可能有约 1 分钟延迟）。</p>}
+        {object(detail.schedule).state === "failed" && <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 p-3">定时发布未执行：{str(object(detail.schedule).error) || "原因未知"}。如需发布，请重新排期或立即发布。</p>}
+        {object(detail.schedule).state === "done" && <p className="text-muted-foreground">最近一次定时发布：计划 {display(object(detail.schedule).publish_at, "publish_at")}，实际 {display(object(detail.schedule).published_at, "published_at")}。</p>}
       </div>}
     </GuardedDialog>}
     {action && <ActionDialog spec={announcementSpec(action.kind, action.row, { superadmin, tenant: query.tenant })} onClose={() => setAction(undefined)} onSaved={() => {
-      setAction(undefined); toast.success(({ create: "公告草稿已创建。", edit: "草稿已保存，线上版本保持不变。", publish: "公告已发布。", offline: "公告已下线。", delete: "公告草稿已删除。" })[action.kind]); reload();
+      setAction(undefined); toast.success(({ create: "公告草稿已创建。", edit: "草稿已保存，线上版本保持不变。", publish: "公告已发布。", offline: "公告已下线。", delete: "公告草稿已删除。", schedule: "已设置定时发布。", unschedule: "已取消定时发布。" })[action.kind]); reload();
     }}>
       {action.row && <p className="text-sm">租户范围：{str(action.row.tenant_id)}（创建后不可更改）</p>}
       {!action.row && !superadmin && <p className="text-sm">租户范围：{str(data?.tenant_id || profile.tenant_id)}</p>}
-      {action.row && action.kind !== "edit" && <div className="grid gap-3 text-sm"><p>租户范围：{str(action.row.tenant_id)}</p><AnnouncementPreview row={action.kind === "offline" ? object(action.row.published) : action.row} heading={action.kind === "offline" ? "即将下线的线上版本" : "公告草稿"} /></div>}
+      {action.row && !["edit", "schedule", "unschedule"].includes(action.kind) && <div className="grid gap-3 text-sm"><p>租户范围：{str(action.row.tenant_id)}</p><AnnouncementPreview row={action.kind === "offline" ? object(action.row.published) : action.row} heading={action.kind === "offline" ? "即将下线的线上版本" : "公告草稿"} /></div>}
     </ActionDialog>}
   </>;
 }
