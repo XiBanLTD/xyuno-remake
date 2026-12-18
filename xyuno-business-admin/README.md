@@ -90,7 +90,7 @@ XINYUZHOU_TEST_PG_BIN=/opt/homebrew/opt/postgresql/bin bun test --timeout 30000 
 - `src/app/`：路由、真实导航、布局；退出也经过导航关闭保护。
 - `src/live/compat/v0/`：真实旧目标的兼容适配，保留既有接口和流程边界；不属于历史原型。
 - `src/demo/`：历史演示实现与测试资料；已从运行时 API 和认证入口断开，不作为当前启动方式。
-- `src/mock/`、`src/features/`：保留的早期原型，不是当前路由或显式演示入口。其 `RecordDialog` 与浏览器存储迁移测试单独放在 `src/tests/legacy-prototype.test.tsx`；`src/tests/ui.test.tsx` 的核心真实路由烟测使用当前 `app/navigation` 元数据，不以原型菜单代表现有导航，也不代表所有业务分支已验收。
+- 早期原型 `src/mock/`、`src/features/` 已于 2026-12-18 删除（未被任何路由引用）；当前页面全部在 `src/live/`。
 - `scripts/live-api.integration.ts`：18 模块真实 API 联调；`scripts/preview-fixture.ts`：可复现的隔离浏览器验收环境，普通启动脚本不会调用它。
 
 `xyuno-client` 仍通过 Vite 别名使用业务管理端 `src` 中的 UI，并直接引入业务管理端全局样式，同时依赖 `packages/admin-ui`。本轮结构整理未解除应用耦合；修改共享 UI、主题或全局样式时仍须评估用户端影响。
