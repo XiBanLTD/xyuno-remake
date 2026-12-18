@@ -1,6 +1,9 @@
 import { useBackSearch } from "../../shared/back-link";
 import { SelectControl } from '@xinyuzhou/admin-ui'
-import { ListPagination } from "../../shared/lists/list-pagination";
+import { ListPagination, useUrlListPaging } from "../../shared/lists/list-pagination";
+import { toast } from "sonner";
+import { useAdmin } from "../../auth/session";
+import { useAdminTarget } from "../../infra/target";
 import { useLocalListPaging } from "../../shared/lists/local-list-paging";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
@@ -8,7 +11,7 @@ import { Icon } from "@/components/shared/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { rows, str, type Row } from "../../infra/api";
+import { adminRequest, rows, str, type Row } from "../../infra/api";
 import { ListToolbar } from "../../shared/lists/list-toolbar";
 import { ListPage } from "@xinyuzhou/admin-ui";
 import { date, ReadFeedback, selectClass, useResource } from "../workflows/shared";
@@ -24,27 +27,60 @@ function noticeKey(item: Row) {
 type WorkbenchState = {
   resource: ReturnType<typeof useResource>;
   notices: Row[];
+  /** Unread total across all notices when the server keeps read marks; otherwise among loaded ones. */
+  unreadCount: number;
+  /** v1 keeps read marks on the server; v0 only within this page session. */
+  persisted: boolean;
   open: boolean;
   setOpen: (open: boolean) => void;
   isUnread: (item: Row) => boolean;
   markRead: (items: Row[]) => void;
+  markAllRead: () => Promise<void>;
 };
 const Context = createContext<WorkbenchState | null>(null);
 export function WorkbenchProvider({ active, children }: { active: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(false);
+  const { token } = useAdmin();
+  const persisted = useAdminTarget().version === "v1";
+  // Marks the server has confirmed since the last workbench read; cleared once a fresh read reflects them.
   const [read, setRead] = useState<Set<string>>(() => new Set());
+  const [readBefore, setReadBefore] = useState<string>();
   const resource = useResource("product/work-orders/workbench", true);
   const { refresh } = resource;
+  const snapshot = resource.page;
+  useEffect(() => { if (persisted) { setRead(new Set()); setReadBefore(undefined); } }, [snapshot, persisted]);
   const wasActive = useRef(active);
   useEffect(() => {
     if (active && !wasActive.current) refresh();
     wasActive.current = active;
   }, [active, refresh]);
   const notices = rows(resource.page?.messages);
+  const isUnread = (item: Row) => item.read !== true && !read.has(noticeKey(item))
+    && !(readBefore && Date.parse(str(item.at)) <= Date.parse(readBefore));
+  const confirm = (items: Row[]) => setRead(previous => new Set([...previous, ...items.map(noticeKey)]));
+  // A failed mark leaves the notice unread; nothing is shown as read before the server accepts it.
   function markRead(items: Row[]) {
-    setRead(previous => new Set([...previous, ...items.map(noticeKey)]));
+    const unread = items.filter(isUnread);
+    if (!unread.length) return;
+    if (!persisted) return confirm(unread);
+    void adminRequest(token, "product/work-orders/notices/read", "POST", { items: unread.map(item => ({ order_id: str(item.order_id), event: str(item.event), at: str(item.at) })) })
+      .then(() => { confirm(unread); refresh(); }, cause => { toast.error("未能标记已读：" + (cause as Error).message); });
   }
-  return <Context.Provider value={{ resource, notices, open, setOpen, markRead, isUnread: item => !read.has(noticeKey(item)) }}>{children}</Context.Provider>;
+  // Marks up to the newest loaded notice, so notices arriving afterwards stay unread.
+  async function markAllRead() {
+    const newest = str(notices[0]?.at);
+    if (!newest) return;
+    if (!persisted) return confirm(notices);
+    try {
+      await adminRequest(token, "product/work-orders/notices/read", "POST", { before: newest });
+      setReadBefore(newest); refresh();
+    } catch (cause) { toast.error("未能全部标为已读：" + (cause as Error).message); }
+  }
+  const serverUnread = snapshot?.unread_count;
+  const unreadCount = persisted && typeof serverUnread === "number"
+    ? (readBefore ? notices.filter(isUnread).length : Math.max(0, serverUnread - notices.filter(item => item.read !== true && read.has(noticeKey(item))).length))
+    : notices.filter(isUnread).length;
+  return <Context.Provider value={{ resource, notices, unreadCount, persisted, open, setOpen, markRead, markAllRead, isUnread }}>{children}</Context.Provider>;
 }
 export function usePersonalWorkbench() {
   const state = useContext(Context);
@@ -70,8 +106,7 @@ function NoticeList({ items, onOpen }: { items: Row[]; onOpen?: () => void }) {
   })}</ul>;
 }
 export function MessageBell() {
-  const { resource, notices, open, setOpen, isUnread } = usePersonalWorkbench();
-  const count = notices.filter(isUnread).length;
+  const { resource, notices, open, setOpen, unreadCount: count } = usePersonalWorkbench();
   return <Popover open={open} onOpenChange={setOpen}><PopoverTrigger asChild>
     <Button size="icon" variant="ghost" className="relative" aria-label={count ? `工单消息，${count} 条未读` : "工单消息"}>
       <Icon name="bell" />{count > 0 && <span className="absolute end-0 top-0 rounded-full bg-primary px-1 text-[10px] leading-4 text-primary-foreground">{count}</span>}
@@ -85,31 +120,69 @@ export function MessageBell() {
     </PopoverContent></Popover>;
 }
 export function MessageCenter() {
-  const { resource, notices, isUnread, markRead } = usePersonalWorkbench();
+  const { resource, notices, unreadCount, persisted, markAllRead } = usePersonalWorkbench();
   const [routeQuery, patchQuery] = useQuery();
   const filter = routeQuery.msg_filter || "all", query = routeQuery.q || "";
-  const setFilter = (value: string) => patchQuery({ msg_filter: value === "all" ? undefined : value });
-  const setQuery = (value: string) => patchQuery({ q: value || undefined });
+  const setFilter = (value: string) => patchQuery({ msg_filter: value === "all" ? undefined : value, cursor: undefined });
+  const [draft, setDraft] = useState(query);
+  useEffect(() => { setDraft(current => current.trim() === query ? current : query); }, [query]);
+  useEffect(() => {
+    if (draft.trim() === query) return;
+    const timer = setTimeout(() => patchQuery({ q: draft.trim() || undefined, cursor: undefined }), 300);
+    return () => clearTimeout(timer);
+  }, [draft, query]);
+  const [marking, setMarking] = useState(false);
+  const markAll = async () => { setMarking(true); try { await markAllRead(); } finally { setMarking(false); } };
+  const actions = <>
+    <Button variant="outline" asChild><Link to="/" search={{}}>返回工作台</Link></Button>
+    <Button disabled={marking || unreadCount === 0} onClick={() => void markAll()}>全部标为已读</Button>
+  </>;
+  const controls = <div className="flex flex-wrap items-center gap-2">
+    <SelectControl aria-label="筛选工单消息" className={selectClass} value={filter} onValueChange={e => setFilter(e)}>
+      <option value="all">全部消息</option><option value="unread">未读消息</option>
+      {Object.entries(noticeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+    </SelectControl>
+    <Input className="h-8 w-56 min-w-0 max-w-full" type="search" aria-label="搜索工单消息" placeholder="搜索标题或工单编号" value={draft} onChange={e => setDraft(e.target.value)} />
+  </div>;
+  return persisted ? <ServerMessages filter={filter} query={query} actions={actions} controls={controls} />
+    : <LocalMessages resource={resource} notices={notices} filter={filter} query={query} actions={actions} controls={controls} />;
+}
+
+/** v1: the full notice history, filtered and paged on the server. */
+function ServerMessages({ filter, query, actions, controls }: { filter: string; query: string; actions: ReactNode; controls: ReactNode }) {
+  const [routeQuery, patchQuery] = useQuery();
+  const paging = useUrlListPaging(JSON.stringify([filter, query]), routeQuery, patchQuery);
+  const params = new URLSearchParams({ limit: String(paging.pageSize) });
+  if (paging.cursor) params.set("cursor", paging.cursor);
+  if (filter === "unread") params.set("unread", "1"); else if (filter !== "all") params.set("event", filter);
+  if (query) params.set("q", query);
+  const list = useResource("product/work-orders/notices?" + params, true);
+  const items = rows(list.page?.items);
+  const next = str(list.page?.next_cursor);
+  const filtered = filter !== "all" || !!query;
+  return <ListPage
+    pagination={list.page && <ListPagination page={paging.page} lastVisitedPage={paging.lastVisitedPage} onPageChange={paging.goToPage} pageSize={paging.pageSize}
+      onPageSizeChange={paging.setPageSize} hasPrevious={paging.hasPrevious} onPrevious={paging.previous} hasNext={!!next} onNext={() => paging.next(next)}
+      count={items.length} loading={list.loading} />}
+    filters={<ListToolbar actions={actions} embedded refresh={list.refresh} loading={list.loading}>{controls}</ListToolbar>}>
+    {list.page && list.error && <ReadFeedback error={list.error} refresh={list.refresh} />}
+    {!list.page ? <ReadFeedback error={list.error} refresh={list.refresh} /> : items.length
+      ? <NoticeList items={items} /> : <p className="py-6 text-sm text-muted-foreground">{filtered ? "没有符合条件的消息。" : "暂无与你有关的工单提醒。"}</p>}
+  </ListPage>;
+}
+
+/** v0: only the notices in the workbench snapshot, with read marks kept in this page session. */
+function LocalMessages({ resource, notices, filter, query, actions, controls }: { resource: ReturnType<typeof useResource>; notices: Row[]; filter: string; query: string; actions: ReactNode; controls: ReactNode }) {
+  const { isUnread } = usePersonalWorkbench();
   const search = query.trim().toLowerCase();
   const items = notices.filter(item =>
     (filter === "all" || (filter === "unread" ? isUnread(item) : item.event === filter)) &&
-    [item.title, item.order_id, noticeLabels[str(item.event)]].some(value => str(value).toLowerCase().includes(search)));
+    [item.title, item.order_id].some(value => str(value).toLowerCase().includes(search)));
   const paging = useLocalListPaging(items, JSON.stringify([query, filter]));
   return <ListPage
     pagination={resource.page && <ListPagination {...paging.pagination} count={paging.items.length} />}
-    filters={<ListToolbar actions={<>
-      <Button variant="outline" asChild><Link to="/" search={{}}>返回工作台</Link></Button>
-      <Button disabled={!notices.some(isUnread)} onClick={() => markRead(notices)}>全部标为已读</Button>
-    </>} embedded refresh={resource.refresh} loading={resource.loading}>
-        <div className="flex flex-wrap items-center gap-2">
-        <SelectControl aria-label="筛选工单消息" className={selectClass} value={filter} onValueChange={e => setFilter(e)}>
-          <option value="all">全部消息</option><option value="unread">未读消息</option>
-          {Object.entries(noticeLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-        </SelectControl>
-        <Input className="h-8 w-56 min-w-0 max-w-full" type="search" aria-label="搜索工单消息" placeholder="搜索标题、工单编号或提醒" value={query} onChange={e => setQuery(e.target.value)} />
-        </div>
-      </ListToolbar>}>
-      <p role="note" className="rounded-md border bg-muted/30 p-3 text-sm">已读状态保留在当前页面会话，刷新页面后会重置。</p>
+    filters={<ListToolbar actions={actions} embedded refresh={resource.refresh} loading={resource.loading}>{controls}</ListToolbar>}>
+      <p role="note" className="rounded-md border bg-muted/30 p-3 text-sm">旧环境的已读状态保留在当前页面会话，刷新页面后会重置。</p>
       {resource.page && resource.error && <ReadFeedback error={resource.error} refresh={resource.refresh} />}
       {!resource.page ? <ReadFeedback error={resource.error} refresh={resource.refresh} /> : items.length
         ? <NoticeList items={paging.items} /> : <p className="py-6 text-sm text-muted-foreground">{notices.length ? "没有符合条件的消息。" : "暂无与你有关的工单提醒。"}</p>}

@@ -42,9 +42,15 @@ const result = {
   yesterday: { date: "2026-11-19", claimed: 2, assigned: 0, handled: 4, reviewed: 3, approved: 1, rejected: 0, upheld: 2, dismissed: 0 },
 };
 test("personal queues stay distinct and link to the matching order, messages and decisions", async () => {
-  const fetcher = vi.fn(async (url: string) => Response.json(url.endsWith("/summary")
-    ? { mine: { creator: 1 }, team: { creator: 3 } }
-    : url.endsWith("/overview") ? { pending: { tickets: 5 } } : result)); vi.stubGlobal("fetch", fetcher);
+  let readAll = false;
+  const marks: unknown[] = [];
+  const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.endsWith("/notices/read")) { marks.push(JSON.parse(String(init?.body))); readAll = true; return Response.json({ marked: 1 }); }
+    const messages = result.messages.map(item => ({ ...item, read: readAll }));
+    if (url.includes("/work-orders/notices?")) return Response.json({ items: messages, next_cursor: null });
+    return Response.json(url.endsWith("/summary") ? { mine: { creator: 1 }, team: { creator: 3 } }
+      : url.endsWith("/overview") ? { pending: { tickets: 5 } } : { ...result, messages, unread_count: readAll ? 0 : 1 });
+  }); vi.stubGlobal("fetch", fetcher);
   await act(async () => root.render(<WorkbenchProvider active><Workbench /></WorkbenchProvider>));
   expect(host.querySelector('[aria-label="我的工单"]')?.textContent).not.toContain("通过时间：");
   const queueSection = host.querySelector('[aria-label="我的工单"]')!;
@@ -81,10 +87,15 @@ test("personal queues stay distinct and link to the matching order, messages and
   expect(figures.textContent).toContain("工单查看次数暂未记录");
   await act(async () => root.render(<WorkbenchProvider active><MessageCenter /></WorkbenchProvider>));
   expect(host.querySelector('a[href^="/work-orders?record=m&back="]')?.textContent).toContain("已转派给我");
+  expect(host.querySelector('[aria-label="未读"]')).not.toBeNull();
+  expect(host.textContent).not.toContain("刷新页面后会重置");
   const read = [...host.querySelectorAll("button")].find(button => button.textContent === "全部标为已读")!;
+  expect(read.disabled).toBe(false);
   await act(async () => read.click());
+  // Marks go to the server up to the newest loaded notice; the read state then comes from a fresh workbench read.
+  expect(marks).toEqual([{ before: at }]);
   expect(read.disabled).toBe(true);
-  expect(fetcher.mock.calls.filter(([url]) => url.endsWith("/workbench"))).toHaveLength(1);
+  expect(fetcher.mock.calls.filter(([url]) => url.endsWith("/workbench")).length).toBeGreaterThan(1);
   await act(async () => root.render(<WorkbenchProvider active><Workbench /></WorkbenchProvider>));
   expect(host.querySelector('a[href="/work-orders?queue=available&record=a"]')).not.toBeNull();
 });
@@ -227,4 +238,22 @@ test.each([null, "", "invalid-time"])("队列空或非法时间 %s 显示缺失�
   expect(section.querySelector('a[href="/work-orders?queue=available"]')).not.toBeNull();
   expect(section.querySelector("time")?.getAttribute("datetime")).toBe(at);
   expect(section.textContent).toContain("通过时间：" + new Date(at).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" }));
+});
+test("消息标记失败时保持未读并提示；消息中心按服务端筛选分页", async () => {
+  const urls: string[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    urls.push(url);
+    if (url.endsWith("/notices/read")) return Response.json({ code: "unavailable", message: "暂不可用" }, { status: 503 });
+    if (url.includes("/work-orders/notices?")) return Response.json({ items: [{ ...result.messages[0], read: false }], next_cursor: "n2" });
+    return Response.json({ ...result, messages: [{ ...result.messages[0], read: false }], unread_count: 3 });
+  }));
+  queryStore.value = { msg_filter: "unread", q: "待审" };
+  await act(async () => root.render(<WorkbenchProvider active><MessageCenter /></WorkbenchProvider>));
+  const listed = new URL(urls.find(url => url.includes("/work-orders/notices?"))!, "http://localhost").searchParams;
+  expect(Object.fromEntries(listed)).toMatchObject({ unread: "1", q: "待审", limit: "10" });
+  const link = host.querySelector<HTMLAnchorElement>('a[href^="/work-orders?record=m"]')!;
+  await act(async () => link.click());
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+  expect(notifications.error).toHaveBeenCalledWith(expect.stringContaining("未能标记已读"));
+  expect(host.querySelector('[aria-label="未读"]')).not.toBeNull();
 });
