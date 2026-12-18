@@ -240,6 +240,25 @@ test('two SQL databases: publication archive, original version, cancellation, te
  const outage=(await product('GET',alertPath)).items.filter(row=>row.kind==='guardrail_unavailable');
  assert.equal(outage.length,1);
  assert.equal(outage[0].count,3);
+ // In-app subscriptions: R4 by default; level and kind filters apply; read marks move forward only.
+ assert.deepEqual(await product('GET','security-audit/alert-subscription'),{kinds:['r4_exposure','guardrail_bypass','guardrail_unavailable'],levels:['R4'],defaulted:true});
+ await product('GET','security-audit/alert-subscription',undefined,{actor:'dealer',status:403});
+ const notices=async()=>product('GET','security-audit/alert-notices');
+ const wanted=(await product('GET',alertPath)).items.filter(row=>row.status!=='closed'&&row.level==='R4');
+ let inbox=await notices();
+ assert.deepEqual(inbox.items.map(row=>row.id),wanted.map(row=>row.id));
+ assert.equal(inbox.unread_count,wanted.length);
+ const saved=await product('POST','security-audit/alert-subscription',{kinds:['guardrail_unavailable'],levels:['R3','R4']});
+ assert.deepEqual(saved,{kinds:['guardrail_unavailable'],levels:['R3','R4'],defaulted:false});
+ inbox=await notices();
+ assert.ok(inbox.items.length>=1 && inbox.items.every(row=>row.kind==='guardrail_unavailable'&&row.read===false));
+ await product('POST','security-audit/alert-subscription',{kinds:['bogus'],levels:[]},{status:400,code:'invalid_subscription'});
+ await product('POST','security-audit/alert-notices/read',{before:inbox.items[0].last_at});
+ inbox=await notices();
+ assert.equal(inbox.unread_count,0);assert.ok(inbox.items.every(row=>row.read));
+ await product('POST','security-audit/alert-notices/read',{before:'2000-01-01T00:00:00Z'});
+ assert.equal((await notices()).unread_count,0,'An older mark never resurfaces read alerts');
+ await product('POST','security-audit/alert-notices/read',{before:'yesterday'},{status:400,code:'invalid_field'});
  await f.reviewClient.shutdown();
  const archive=await admin('GET',fourth.review_id+'/archive');assert.ok(archive);
  assert.deepEqual((await file(fourth.review_id)).evidence,live.evidence);

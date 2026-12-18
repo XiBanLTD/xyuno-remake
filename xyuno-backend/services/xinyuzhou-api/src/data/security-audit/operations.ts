@@ -1,11 +1,32 @@
 import type { Database } from "../database.js";
 import type { AuditPeriod } from "../../business/ports/security-audit.js";
-import type { AlertStatus, ModerationAlert, ModerationOperationsStore, ReviewQualityRow } from "../../business/ports/moderation-operations.js";
+import type { AlertStatus, AlertSubscription, ModerationAlert, ModerationOperationsStore, ReviewQualityRow } from "../../business/ports/moderation-operations.js";
+const subscriptions="business_archive.moderation_alert_subscriptions";
 
 const table="business_archive.moderation_alerts";
 const columns="id,tenant_id,kind,level,status,revision,count,first_at::text,last_at::text,claimed_by,closed_at::text,risk_review_id";
 export class PgModerationOperations implements ModerationOperationsStore {
   constructor(private readonly db:Database){}
+  async subscription(admin:string) {
+    return (await this.db.query<AlertSubscription>(`SELECT kinds,levels,seen_at::text FROM ${subscriptions} WHERE admin_id=$1`,[admin])).rows[0];
+  }
+  async saveSubscription(admin:string,kinds:string[],levels:string[]) {
+    await this.db.query(`INSERT INTO ${subscriptions}(admin_id,kinds,levels) VALUES($1,$2,$3)
+      ON CONFLICT(admin_id) DO UPDATE SET kinds=excluded.kinds,levels=excluded.levels,updated_at=clock_timestamp()`,[admin,kinds,levels]);
+  }
+  async alertNotices(tenant:string|null,subscription:AlertSubscription,limit:number) {
+    const where=`($1::text IS NULL OR tenant_id=$1) AND kind=ANY($2::text[]) AND level=ANY($3::text[]) AND status<>'closed'`;
+    const args=[tenant,subscription.kinds,subscription.levels,subscription.seen_at];
+    const items=(await this.db.query<ModerationAlert & {read:boolean}>(`SELECT ${columns},($4::timestamptz IS NOT NULL AND last_at<=$4::timestamptz) AS read
+      FROM ${table} WHERE ${where} ORDER BY last_at DESC,id DESC LIMIT $5`,[...args,limit])).rows;
+    const {rows:[count]}=await this.db.query<{n:number}>(`SELECT count(*)::int AS n FROM ${table}
+      WHERE ${where} AND ($4::timestamptz IS NULL OR last_at>$4::timestamptz)`,args);
+    return {items,unread_count:count!.n};
+  }
+  async markAlertsSeen(admin:string,before:string,defaults:AlertSubscription) {
+    await this.db.query(`INSERT INTO ${subscriptions}(admin_id,kinds,levels,seen_at) VALUES($1,$2,$3,$4)
+      ON CONFLICT(admin_id) DO UPDATE SET seen_at=greatest(${subscriptions}.seen_at,excluded.seen_at)`,[admin,defaults.kinds,defaults.levels,before]);
+  }
   async alert(id:string,tenant:string|null) {
     return (await this.db.query<ModerationAlert>(`SELECT ${columns} FROM ${table}
       WHERE id=$1::uuid AND ($2::text IS NULL OR tenant_id=$2)`,[id,tenant])).rows[0];

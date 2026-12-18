@@ -3,7 +3,7 @@ import type { AdminRequest } from "../router.js";
 import { legacyAsync } from "../failures.js";
 import { BusinessError } from "../errors.js";
 
-export const moderationOperationsPath = /^\/admin\/v1\/product\/security-audit\/(alerts|review-quality)(?:\/|$)/;
+export const moderationOperationsPath = /^\/admin\/v1\/product\/security-audit\/(alerts|alert-notices|alert-subscription|review-quality)(?:\/|$)/;
 export function moderationOperationsAdmin(service:ModerationOperations,input:AdminRequest) {
   return legacyAsync(async()=>{
     const path=input.path.replace(/^\/admin\/v1\/product\/security-audit/,"").replace(/\/$/,"");
@@ -11,6 +11,10 @@ export function moderationOperationsAdmin(service:ModerationOperations,input:Adm
     if(path==="/alerts"&&input.method==="GET") return service.alerts(input.actor,{
       tenant_id,page:query.get("page")??undefined,page_size:query.get("page_size")??undefined,status:query.get("status")??undefined,
     });
+    if(path==="/alert-subscription"&&input.method==="GET") return service.subscription(input.actor);
+    if(path==="/alert-subscription"&&input.method==="POST") return service.saveSubscription(input.actor,input.body);
+    if(path==="/alert-notices"&&input.method==="GET") return service.alertNotices(input.actor,{limit:query.get("limit")??undefined});
+    if(path==="/alert-notices/read"&&input.method==="POST") return service.markAlertsSeen(input.actor,input.body);
     if(path==="/review-quality"&&input.method==="GET") return service.quality(input.actor,{
       tenant_id,start_date:query.get("start_date")??undefined,end_date:query.get("end_date")??undefined,
     });

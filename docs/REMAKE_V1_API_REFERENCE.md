@@ -85,6 +85,7 @@
 | 增长与商务 | `/activities`、`/participations`、`/invite-policy`、`/invite-policy/records`、`/registration-invites`、`/catalog`、`/prices`、`/cdk`、`/earnings`、`/withdrawals` | 邀请码需要注册 APP 配置；钱包仍在 Client |
 | 提示词 | GET/POST `/prompts` 及方案、版本、调用方子路径 | Business 本地；旧出站发送写操作返回 `delivery_direction_changed`，当前方向为调用方读取 |
 | 公告 | GET `/announcements`、`/announcements/summary`（按租户与搜索返回各状态数量）、`/announcements/:id`，及草稿/发布/下线变更入口；POST `/:id/schedule`（`revision`、`publish_at`，至少晚 5 分钟且早于截止时间）与 `/:id/unschedule` | 经原业务分流；按 announcement API 校验方法和状态。定时发布由唯一业务调度器每分钟执行，与手动发布相同校验并记审计 `scheduled_publish`；排期后修改草稿、手动发布或下线均取消原排期 |
+| 安全告警订阅 | GET/POST `/security-audit/alert-subscription`（`kinds`、`levels`，只读写本人；未保存时默认订阅全部类别的 R4）；GET `/security-audit/alert-notices`，POST `/security-audit/alert-notices/read`（`before`） | 仅站内消息，不外发、不含原文；与告警列表同一复核权限与租户范围；未关闭告警按 `last_at` 晚于已读时间计未读。需先执行 business 迁移 0035 |
 | 词库 | GET `/taxonomy`、`/taxonomy/:id` | Business 的平台词库 |
 | ↳ | POST `/taxonomy` |  |
 | ↳ | PATCH `/taxonomy/:id` |  |

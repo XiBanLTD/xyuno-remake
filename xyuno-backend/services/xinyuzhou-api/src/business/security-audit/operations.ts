@@ -1,4 +1,4 @@
-import type { AlertStatus, ModerationOperationsStore } from "../ports/moderation-operations.js";
+import { alertKinds, alertLevels, defaultAlertSubscription, type AlertStatus, type ModerationOperationsStore } from "../ports/moderation-operations.js";
 import { fields,requireValue,text } from "../rules.js";
 import { auditDashboardPeriod } from "./service.js";
 import { mayReviewSafetyRisk } from "./risk-reviews.js";
@@ -13,6 +13,36 @@ export class ModerationOperations {
     const own=actor.role==="superadmin"?null:actor.tenant_id!;
     requireValue(!own||!desired||desired===own,"permission_denied","不能访问其他租户。","forbidden");
     return own??desired??null;
+  }
+  async subscription(actor:Actor) {
+    this.scope(actor);
+    const saved=await this.store.subscription(actor.id);
+    return {kinds:(saved??defaultAlertSubscription).kinds,levels:(saved??defaultAlertSubscription).levels,defaulted:!saved};
+  }
+  async saveSubscription(actor:Actor,body:unknown) {
+    this.scope(actor);
+    fields(body,["kinds","levels"]);
+    const pick=(value:unknown,allowed:readonly string[],name:string)=>{
+      requireValue(Array.isArray(value)&&value.length<=allowed.length&&value.every(item=>allowed.includes(item)),"invalid_subscription",name+"无效。");
+      return [...new Set(value as string[])].sort();
+    };
+    await this.store.saveSubscription(actor.id,pick(body.kinds,alertKinds,"告警类别"),pick(body.levels,alertLevels,"告警等级"));
+    return this.subscription(actor);
+  }
+  /** In-app alert messages for the operator's own subscription within their tenant scope; nothing is sent externally. */
+  async alertNotices(actor:Actor,q:{limit?:string}) {
+    const tenant=this.scope(actor),limit=Number(q.limit??20);
+    requireValue(Number.isInteger(limit)&&limit>=1&&limit<=100,"invalid_query","条数须为 1 至 100。");
+    const subscription=await this.store.subscription(actor.id)??defaultAlertSubscription;
+    return this.store.alertNotices(tenant,subscription,limit);
+  }
+  async markAlertsSeen(actor:Actor,body:unknown) {
+    this.scope(actor);
+    fields(body,["before"]);
+    // Accepts the alert's own last_at text so the boundary keeps database precision.
+    requireValue(typeof body.before==="string"&&/^\d{4}-\d\d-\d\d[ T]\d\d:\d\d:\d\d(\.\d{1,6})?(Z|[+-]\d\d(:?\d\d)?)$/.test(body.before),"invalid_field","before 须为有效时间。");
+    await this.store.markAlertsSeen(actor.id,body.before,defaultAlertSubscription);
+    return {ok:true};
   }
   async alerts(actor:Actor,q:AlertQuery) {
     const tenant=this.scope(actor,q.tenant_id),page=Number(q.page??1),page_size=Number(q.page_size??25),status=q.status;
