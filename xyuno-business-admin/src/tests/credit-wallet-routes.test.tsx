@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import {Link,RouterContextProvider,createMemoryHistory,createRouter} from '@tanstack/react-router';
-import {expect,test} from 'vitest';
-import {router} from '@/app/router';
+import { beforeAll,expect,test} from 'vitest';
+import {router, preloadPages } from '@/app/router';
+// Module pages are lazy; load them once so page switches render within the usual tick.
+beforeAll(() => preloadPages(), 60000);
 test('credit order wallet location survives the real router and back navigation',async()=>{
  const history=createMemoryHistory({initialEntries:['/work-orders?source=credit_grant&record=order-7']});
  const app=createRouter({routeTree:router.routeTree,history});await app.load();

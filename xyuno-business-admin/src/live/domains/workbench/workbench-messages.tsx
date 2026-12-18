@@ -5,9 +5,11 @@ import { toast } from "sonner";
 import { useAdmin } from "../../auth/session";
 import { useAdminTarget } from "../../infra/target";
 import { useResourceRead } from "../../infra/resource";
-import { AlertNotices, alertNoticesPath, mayFollowAlerts } from "../security-audit/alert-subscription";
+import { alertNoticesPath, mayFollowAlerts } from "../security-audit/alert-access";
+// The alert list and its settings dialog load only for operators who follow alerts.
+const AlertNotices = lazy(async () => ({ default: (await import("../security-audit/alert-subscription")).AlertNotices }));
 import { useLocalListPaging } from "../../shared/lists/local-list-paging";
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, lazy, Suspense, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
 import { Icon } from "@/components/shared/ui";
 import { Button } from "@/components/ui/button";
@@ -154,7 +156,7 @@ export function MessageCenter() {
     </SelectControl>
     <Input className="h-8 w-56 min-w-0 max-w-full" type="search" aria-label="搜索工单消息" placeholder="搜索标题或工单编号" value={draft} onChange={e => setDraft(e.target.value)} />
   </div>;
-  return persisted ? <>{alerts && <AlertNotices resource={alerts} />}<ServerMessages filter={filter} query={query} actions={actions} controls={controls} /></>
+  return persisted ? <>{alerts && <Suspense fallback={null}><AlertNotices resource={alerts} /></Suspense>}<ServerMessages filter={filter} query={query} actions={actions} controls={controls} /></>
     : <LocalMessages resource={resource} notices={notices} filter={filter} query={query} actions={actions} controls={controls} />;
 }
 

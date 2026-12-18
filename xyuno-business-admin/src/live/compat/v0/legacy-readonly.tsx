@@ -31,15 +31,8 @@ import { LegacyWriteActions } from "./legacy-write-actions";
 import { legacyCanAccess, legacyDashboardViews, legacyDetailModules, legacyDisplayData, legacyHome, legacyListModules, legacyModules, legacyPage, legacyPushPage, legacyPushSourcePage, legacyResourcePath, legacySearchModules, legacyStatusLabels, legacyStatusModules, mapLegacyAccount } from "./legacy-product";
 
 /** Keep the remake shell; adapt old data before any v1 page/workflow mounts. */
-export function LegacyReadonlyApp({ children }: { children: ReactNode }) {
-  const target = useAdminTarget();
-  const path = useRouterState({ select: state => state.matches[state.matches.length - 1].pathname });
-  const { profile } = useAdmin();
-  const module = path.split("/")[1];
-  const shared = (sharedLegacyOperationModules.has(module) || module === "messages") && legacyCanAccess(profile, module);
-  return target.version === "v0" && path !== "/sign-out" && !shared ? <LegacyRoute /> : children;
-}
-function LegacyRoute() {
+export { LegacyReadonlyApp } from "./legacy-gate";
+export function LegacyRoute() {
   const { profile } = useAdmin();
   const path = useRouterState({ select: state => state.matches[state.matches.length - 1].pathname });
   const navigate = useNavigate();

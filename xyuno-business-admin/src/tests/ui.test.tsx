@@ -4,7 +4,7 @@ import { webcrypto } from "node:crypto";
 import type { Action } from "sonner";
 import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { beforeAll, afterEach, beforeEach, expect, test, vi } from "vitest";
 import { GuardedDialog } from "@/components/shared/dialog";
 import { BindPhone } from "@/live/auth/bind-phone";
 import { AdminSession } from "@/live/auth/session";
@@ -12,8 +12,10 @@ import * as adminAuth from "@/live/auth/admin-auth";
 import { ThemeProvider } from "@/context/theme-provider";
 import { DirectionProvider } from "@/context/direction-provider";
 import { RouterProvider, createMemoryHistory } from "@tanstack/react-router";
-import { router } from "@/app/router";
+import { router, preloadPages } from "@/app/router";
 import { getModule } from "@/app/navigation";
+// Module pages are lazy; load them once so page switches render within the usual tick.
+beforeAll(() => preloadPages(), 60000);
 let root: Root, host: HTMLDivElement;
 beforeEach(() => {
   vi.stubGlobal("crypto", webcrypto);

@@ -1,6 +1,7 @@
-import { LegacyReadonlyApp } from "@/live/compat/v0/legacy-readonly";
+import { LegacyReadonlyApp } from "@/live/compat/v0/legacy-gate";
 import { ErrorRecovery } from "@xinyuzhou/admin-ui/admin";
-import { useEffect, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, type ComponentType, type ReactNode } from "react";
+import { DeferredLoading } from "@xinyuzhou/admin-ui";
 import { useAdmin } from "@/live/auth/session";
 import {
   createRootRoute,
@@ -15,31 +16,44 @@ import {
 } from "@tanstack/react-router";
 import { Shell } from "./shell";
 import { supportModules } from "./support-access";
-import { ExchangeCodesPage } from "@/live/domains/exchange-codes/page";
-import { OperationsPage } from "@/live/shared/operations/page";
-import { TaxonomyPage } from "@/live/domains/content/taxonomy-page";
-import { PromptsPage } from "@/live/domains/prompts/page";
-import { PromptRecordsPage } from "@/live/domains/prompts/records";
-import { InvitePolicyPage } from "@/live/domains/invitations/invite-policy-page";
-import { WorkflowPage } from "@/live/domains/workflows/editor";
-import { MessageCenter } from "@/live/domains/workbench/workbench-messages";
-import { Workbench } from "@/live/domains/workbench/workbench";
-import { WorkOrdersPage } from "@/live/domains/workflows/orders";
-import { WorkloadPage } from "@/live/domains/workload/page";
-import { AnnouncementsPage } from "@/live/domains/content/announcements-page";
-import { AccountsPage } from "@/live/domains/accounts/accounts-page";
-import { BillingWalletPage } from "@/live/domains/billing/billing-wallet";
-import { DataStatisticsPage } from "@/live/domains/analytics/data-statistics";
-import { ModelUsagePage } from "@/live/domains/billing/model-usage";
-import { SystemInfo } from "@/live/domains/system/system-info";
-import { BusinessCommunication } from "@/live/domains/system/business-communication";
-import { DataAccessPage } from "@/live/domains/system/data-access";
-import { AuditDashboardPage, UserContentAuditsPage, UserSafetyPage, AuditSettingsPage } from "@/live/security-audit";
-import { ContentProvenancePage } from "@/live/domains/content-provenance/page";
-import { Analytics } from "@/live/domains/analytics/dashboard";
 import { getModule, systemInfo } from "@/app/navigation";
 import { Button } from "@/components/ui/button";
 import { ListState } from "@/live/shared/lists/list-layout";
+const pageLoading = <DeferredLoading><p role="status" className="text-sm text-muted-foreground">正在加载页面…</p></DeferredLoading>;
+// Module pages load on first visit; the shell, workbench and message center stay in the main bundle.
+const pageLoaders: (() => Promise<unknown>)[] = [];
+function page<M, K extends keyof M>(load: () => Promise<M>, name: K) {
+  type Page = M[K] extends ComponentType<infer P> ? ComponentType<P> : never;
+  pageLoaders.push(load);
+  return lazy(async () => ({ default: (await load())[name] as Page }));
+}
+/** Loads every module page ahead of time, e.g. before tests that switch pages within one tick. */
+export const preloadPages = () => Promise.all(pageLoaders.map(load => load()));
+const Workbench = page(() => import("@/live/domains/workbench/workbench"), "Workbench");
+const MessageCenter = page(() => import("@/live/domains/workbench/workbench-messages"), "MessageCenter");
+const ExchangeCodesPage = page(() => import("@/live/domains/exchange-codes/page"), "ExchangeCodesPage");
+const OperationsPage = page(() => import("@/live/shared/operations/page"), "OperationsPage");
+const TaxonomyPage = page(() => import("@/live/domains/content/taxonomy-page"), "TaxonomyPage");
+const PromptsPage = page(() => import("@/live/domains/prompts/page"), "PromptsPage");
+const PromptRecordsPage = page(() => import("@/live/domains/prompts/records"), "PromptRecordsPage");
+const InvitePolicyPage = page(() => import("@/live/domains/invitations/invite-policy-page"), "InvitePolicyPage");
+const WorkflowPage = page(() => import("@/live/domains/workflows/editor"), "WorkflowPage");
+const WorkOrdersPage = page(() => import("@/live/domains/workflows/orders"), "WorkOrdersPage");
+const WorkloadPage = page(() => import("@/live/domains/workload/page"), "WorkloadPage");
+const AnnouncementsPage = page(() => import("@/live/domains/content/announcements-page"), "AnnouncementsPage");
+const AccountsPage = page(() => import("@/live/domains/accounts/accounts-page"), "AccountsPage");
+const BillingWalletPage = page(() => import("@/live/domains/billing/billing-wallet"), "BillingWalletPage");
+const DataStatisticsPage = page(() => import("@/live/domains/analytics/data-statistics"), "DataStatisticsPage");
+const ModelUsagePage = page(() => import("@/live/domains/billing/model-usage"), "ModelUsagePage");
+const SystemInfo = page(() => import("@/live/domains/system/system-info"), "SystemInfo");
+const BusinessCommunication = page(() => import("@/live/domains/system/business-communication"), "BusinessCommunication");
+const DataAccessPage = page(() => import("@/live/domains/system/data-access"), "DataAccessPage");
+const ContentProvenancePage = page(() => import("@/live/domains/content-provenance/page"), "ContentProvenancePage");
+const Analytics = page(() => import("@/live/domains/analytics/dashboard"), "Analytics");
+const AuditDashboardPage = page(() => import("@/live/security-audit"), "AuditDashboardPage");
+const UserContentAuditsPage = page(() => import("@/live/security-audit"), "UserContentAuditsPage");
+const UserSafetyPage = page(() => import("@/live/security-audit"), "UserSafetyPage");
+const AuditSettingsPage = page(() => import("@/live/security-audit"), "AuditSettingsPage");
 export type Search = {
   q?: string;
   status?: string | string[];
@@ -135,7 +149,7 @@ function SupportAccess({ children }: { children: ReactNode }) {
 const index = createRoute({
   getParentRoute: () => root,
   path: "/",
-  component: Workbench,
+  component: () => <Suspense fallback={pageLoading}><Workbench /></Suspense>,
 });
 const moduleRoute = createRoute({
   getParentRoute: () => root,
@@ -148,7 +162,7 @@ const moduleRoute = createRoute({
     if (params.module === "business-capabilities")
       throw redirect({ to: "/$module", params: { module: systemInfo.id }, search: {}, replace: true });
   },
-  component: ModulePage,
+  component: () => <Suspense fallback={pageLoading}><ModulePage /></Suspense>,
 });
 function ModulePage() {
   const { module: id } = useParams({ from: "/$module" });
@@ -203,7 +217,7 @@ function SignOut() {
   }, [navigate, logout]);
   return null;
 }
-const messages = createRoute({ getParentRoute: () => root, path: "messages", component: MessageCenter });
+const messages = createRoute({ getParentRoute: () => root, path: "messages", component: () => <Suspense fallback={pageLoading}><MessageCenter /></Suspense> });
 const signOut = createRoute({
   getParentRoute: () => root,
   path: "sign-out",

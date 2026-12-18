@@ -7,16 +7,14 @@ import { GuardedDialog } from "@/components/shared/dialog";
 import { useAdmin } from "../../auth/session";
 import { adminRequest, rows, str, type Row } from "../../infra/api";
 import { useResourceRead } from "../../infra/resource";
-import { canReviewRisk } from "../../security-audit-risk-reviews";
+import { alertNoticesPath, mayFollowAlerts } from "./alert-access";
 import { auditTime } from "./metrics";
 
 export const alertKindNames: Record<string, string> = { r4_exposure: "严重事件已曝光", guardrail_bypass: "强制防护绕过", guardrail_unavailable: "防护持续不可用" };
 const levelNames: Record<string, string> = { R4: "R4（严重）", R3: "R3（较高）" };
 const list = (value: unknown) => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 const subscriptionPath = "product/security-audit/alert-subscription";
-export const alertNoticesPath = "product/security-audit/alert-notices";
-/** Alert messages follow the same review permission as the alert list. */
-export const mayFollowAlerts = (profile: Row) => canReviewRisk(profile) || profile.role === "superadmin";
+export { alertNoticesPath, mayFollowAlerts };
 
 /** The operator's own in-app alert subscription; nothing is delivered outside the console. */
 export function AlertSubscriptionDialog({ close }: { close: () => void }) {

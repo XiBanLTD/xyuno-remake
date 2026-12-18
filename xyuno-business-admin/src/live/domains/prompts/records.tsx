@@ -14,7 +14,7 @@ import { useQuery } from '../../infra/query';
 import { ListEmpty } from '../../shared/lists/list-layout';
 import { date as displayChinaTime } from '../workflows/shared';
 import { createPromptClient } from './api';
-import { canManagePrompts } from './page';
+import { canManagePrompts } from './access';
 
 type FileRecord = {
   id:string; kind:'export'|'send'; actor_id:string; actor_name:string; created_at:string;

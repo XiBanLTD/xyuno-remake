@@ -41,12 +41,8 @@ type Results = { items: Prompt[]; total: number; page: number; page_size: number
 const metadataOf = (p: Metadata): Metadata => ({ name: p.name, purpose: p.purpose, tags: p.tags, tag_colors:p.tag_colors??{}, visibility: p.visibility });
 const pathFor = (id: string) => '/prompts/' + encodeURIComponent(id);
 
-export function canManagePrompts(profile: Row) {
-  if (profile.role === 'superadmin') return true;
-  const tenant = profile.tenant_id || profile.id;
-  const hasTenant = typeof tenant === 'string' && !!tenant;
-  return hasTenant && (profile.role === 'dealer' || profile.role === 'admin' && [profile.permissions, profile.capabilities].some(value => Array.isArray(value) && value.includes('product.prompt.manage')));
-}
+export { canManagePrompts } from './access';
+import { canManagePrompts } from './access';
 
 function parseTags(value: string | undefined): string[] {
   if (!value) return [];

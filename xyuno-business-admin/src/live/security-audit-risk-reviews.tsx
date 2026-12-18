@@ -43,13 +43,8 @@ const reviewTime = (value: unknown) => {
   return Number.isNaN(parsed.getTime()) ? "—" : parsed.toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false });
 };
 
-export const canReviewRisk = (profile: Row) =>
-  profile.role === "superadmin" ||
-  (["dealer", "reviewer"].includes(str(profile.role)) && !!profile.tenant_id &&
-    [profile.permissions, profile.capabilities].some(
-      (value) =>
-        Array.isArray(value) && value.includes("product.security-risk.review"),
-    ));
+export { canReviewRisk } from "./security-audit-access";
+import { canReviewRisk } from "./security-audit-access";
 export const riskAttribution = (row: Row) =>
   ({
     current_user: "当前用户输入",

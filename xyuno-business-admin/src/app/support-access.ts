@@ -1,4 +1,4 @@
-import { canManagePrompts } from "@/live/domains/prompts/page";
+import { canManagePrompts } from "@/live/domains/prompts/access";
 import type { Row } from "@/live/infra/api";
 
 // Restricted support identities reach only these modules; the menu and the route guard share this list.
