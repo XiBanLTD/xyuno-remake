@@ -2,7 +2,7 @@ import type { AnnouncementsService } from '../business/announcements/service.js'
 import type { AdminRequest } from './router.js';
 import { BusinessError } from './errors.js';
 import { legacyAsync } from './failures.js';
-export const announcementPath = /^\/admin\/v1\/product\/announcements(?:\/([^/]+)(?:\/(publish|offline))?)?\/?$/;
+export const announcementPath = /^\/admin\/v1\/product\/announcements(?:\/([^/]+)(?:\/(publish|offline|schedule|unschedule))?)?\/?$/;
 export function announcementsAdmin(service: AnnouncementsService, input: AdminRequest) {
     const match = announcementPath.exec(input.path)!;
     return legacyAsync(() => {

@@ -38,6 +38,9 @@ export class PgAnnouncementRepository implements AnnouncementRepository {
                         FROM product_announcements WHERE (${tenant}::text IS NULL OR tenant_id=${tenant}) AND ${matches(query.q)}`)).rows[0]!;
                     return { all: Number(row.all), draft: Number(row.draft), published: Number(row.published), offline: Number(row.offline), expired: Number(row.expired) };
                 },
+                dueSchedules: async (now, limit) => (await db.execute(sql`SELECT tenant_id,id FROM product_announcements
+                    WHERE document->'schedule'->>'state'='pending' AND document->'schedule'->>'publish_at'<=${now}
+                    ORDER BY document->'schedule'->>'publish_at',tenant_id,id LIMIT ${limit}`)).rows as { tenant_id: string; id: string }[],
                 get: async (tenant, id) => (await db.execute(sql`SELECT document FROM product_announcements WHERE (${tenant}::text IS NULL OR tenant_id=${tenant}) AND id=${id}`)).rows[0]?.document as Announcement | undefined,
                 put: async (row) => {
                     await db.execute(sql`INSERT INTO product_announcements(tenant_id,id,document) VALUES(${row.tenant_id},${row.id},${JSON.stringify(row)}::jsonb) ON CONFLICT(tenant_id,id) DO UPDATE SET document=excluded.document`);

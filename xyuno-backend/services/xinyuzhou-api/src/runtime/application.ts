@@ -244,6 +244,7 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
                     registry.procurement?.syncDue(),
                     email?.collect(),
                     sessions.collect(),
+                    announcements.publishDue(),
                 ]);
         }, 60000);
         assetTimer.unref();

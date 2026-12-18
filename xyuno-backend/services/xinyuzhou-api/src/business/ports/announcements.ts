@@ -12,8 +12,18 @@ export interface Announcement extends AnnouncementContent {
         published_at: string;
         revision: number;
     }) | null;
+    /** A planned publish of the draft at `revision`; any later draft change invalidates it. */
+    schedule?: AnnouncementSchedule | null;
     created_at: string;
     updated_at: string;
+}
+export interface AnnouncementSchedule {
+    publish_at: string;
+    revision: number;
+    actor_id: string;
+    state: 'pending' | 'done' | 'failed';
+    error?: string;
+    published_at?: string;
 }
 export interface AnnouncementOperation {
     fingerprint: string;
@@ -34,6 +44,8 @@ export interface AnnouncementStore {
     /** Totals per derived status under the same tenant and search predicates as list(). */
     counts(tenant: string | null, query: { q: string; now: string }): Promise<Record<'all' | 'draft' | 'published' | 'offline' | 'expired', number>>;
     get(tenant: string | null, id: string): Promise<Announcement | undefined>;
+    /** Pending schedules due by `now`, oldest first. */
+    dueSchedules(now: string, limit: number): Promise<{ tenant_id: string; id: string }[]>;
     put(row: Announcement): Promise<void>;
     remove(tenant: string, id: string): Promise<void>;
     operation(tenant: string, actor: string, key: string): Promise<AnnouncementOperation | undefined>;

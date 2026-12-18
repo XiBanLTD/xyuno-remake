@@ -77,8 +77,8 @@ export class AnnouncementsService {
         const own = scope(actor);
         requireValue(typeof key === 'string' && /^[A-Za-z0-9_.:-]{8,160}$/.test(key), 'idempotency_key_required', '写操作需要 Idempotency-Key。');
         const create = method === 'POST' && !id;
-        requireValue(create || method === 'PATCH' && !!id && !action || method === 'DELETE' && !!id && !action || method === 'POST' && !!id && ['publish', 'offline'].includes(action ?? ''), 'method_not_allowed', '不支持此操作。', 'method_not_allowed');
-        fields(input, create ? ['title', 'content', 'expires_at', ...(own === null ? ['tenant_id'] : [])] : method === 'PATCH' ? ['title', 'content', 'expires_at', 'revision'] : ['revision']);
+        requireValue(create || method === 'PATCH' && !!id && !action || method === 'DELETE' && !!id && !action || method === 'POST' && !!id && ['publish', 'offline', 'schedule', 'unschedule'].includes(action ?? ''), 'method_not_allowed', '不支持此操作。', 'method_not_allowed');
+        fields(input, create ? ['title', 'content', 'expires_at', ...(own === null ? ['tenant_id'] : [])] : method === 'PATCH' ? ['title', 'content', 'expires_at', 'revision'] : action === 'schedule' ? ['revision', 'publish_at'] : ['revision']);
         const fingerprint = createHash('sha256').update(canonical({ method, id: id ?? null, action: action ?? null, input })).digest('hex');
         return this.repository.transaction(own, true, async (store) => {
             const operationScope = own ?? '';
@@ -97,8 +97,27 @@ export class AnnouncementsService {
                 row = existing!;
                 revision(input, row.revision);
                 row = { ...row, revision: row.revision + 1, updated_at: now };
-                if (method === 'PATCH')
+                const pending = row.schedule?.state === 'pending';
+                if (method === 'PATCH') {
                     Object.assign(row, content(input));
+                    // The scheduled publish was reviewed against the old draft; it never publishes edited text.
+                    if (pending)
+                        row.schedule = { ...row.schedule!, state: 'failed', error: '草稿已修改，原定时发布已取消，请重新排期。' };
+                }
+                if (pending && (action === 'publish' || action === 'offline'))
+                    row.schedule = null;
+                if (action === 'schedule') {
+                    const at = input.publish_at;
+                    requireValue(typeof at === 'string' && /^\d{4}-\d\d-\d\dT/.test(at) && Number.isFinite(Date.parse(at)), 'invalid_schedule', '定时发布时间无效。');
+                    const publishAt = new Date(at).toISOString();
+                    requireValue(Date.parse(publishAt) >= Date.parse(now) + 5 * 60000, 'invalid_schedule', '定时发布时间须晚于当前至少 5 分钟。');
+                    requireValue(row.expires_at === null || row.expires_at > publishAt, 'invalid_schedule', '定时发布时间须早于截止时间。');
+                    row.schedule = { publish_at: publishAt, revision: row.revision, actor_id: actor.id, state: 'pending' };
+                }
+                if (action === 'unschedule') {
+                    requireValue(pending, 'not_scheduled', '当前没有待执行的定时发布。', 'conflict');
+                    row.schedule = null;
+                }
                 if (method === 'DELETE')
                     requireValue(row.published === null, 'published_announcement', '仅从未发布的草稿可删除。', 'conflict');
                 if (action === 'publish') {
@@ -120,6 +139,35 @@ export class AnnouncementsService {
             await store.saveOperation(operationScope, actor.id, key, { fingerprint, result });
             return result;
         });
+    }
+    /**
+     * Publishes due schedules one by one, each in its own write transaction, with the same checks as a manual publish.
+     * A schedule whose draft changed or whose window passed is marked failed instead of published.
+     */
+    async publishDue(limit = 50) {
+        const now = this.now();
+        const due = await this.repository.transaction(null, false, store => store.dueSchedules(now, limit));
+        let published = 0;
+        for (const item of due) {
+            published += await this.repository.transaction(item.tenant_id, true, async (store) => {
+                const row = await store.get(item.tenant_id, item.id);
+                const schedule = row?.schedule;
+                if (!row || schedule?.state !== 'pending' || schedule.publish_at > now)
+                    return 0;
+                const at = this.now();
+                if (schedule.revision !== row.revision || (row.expires_at !== null && row.expires_at <= at)) {
+                    await store.put({ ...row, schedule: { ...schedule, state: 'failed', error: schedule.revision !== row.revision ? '草稿已变化，未执行定时发布。' : '截止时间已到，未执行定时发布。' } });
+                    return 0;
+                }
+                const next: Announcement = { ...row, revision: row.revision + 1, updated_at: at, online: true,
+                    published: { ...draft(row), published_at: at, revision: row.revision + 1 },
+                    schedule: { ...schedule, state: 'done', published_at: at } };
+                await store.put(next);
+                await store.audit(row.tenant_id, schedule.actor_id, 'scheduled_publish', next);
+                return 1;
+            });
+        }
+        return published;
     }
     async forClient(tenant: string, id?: string, query: ReadonlyMap<string, string> = new Map()) {
         requireValue(typeof tenant === 'string' && tenant.length > 0 && tenant.length <= 512 && !tenant.includes('\0'), 'invalid_tenant', '租户身份无效。');
