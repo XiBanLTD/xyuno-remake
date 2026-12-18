@@ -4,6 +4,8 @@ import { ListPagination, useUrlListPaging } from "../../shared/lists/list-pagina
 import { toast } from "sonner";
 import { useAdmin } from "../../auth/session";
 import { useAdminTarget } from "../../infra/target";
+import { useResourceRead } from "../../infra/resource";
+import { AlertNotices, alertNoticesPath, mayFollowAlerts } from "../security-audit/alert-subscription";
 import { useLocalListPaging } from "../../shared/lists/local-list-paging";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
@@ -36,12 +38,17 @@ type WorkbenchState = {
   isUnread: (item: Row) => boolean;
   markRead: (items: Row[]) => void;
   markAllRead: () => Promise<void>;
+  /** Subscribed security alerts, only for operators who may review them. */
+  alerts?: ReturnType<typeof useResourceRead>;
 };
 const Context = createContext<WorkbenchState | null>(null);
 export function WorkbenchProvider({ active, children }: { active: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(false);
-  const { token } = useAdmin();
+  const { token, profile } = useAdmin();
   const persisted = useAdminTarget().version === "v1";
+  const followsAlerts = persisted && mayFollowAlerts(profile);
+  const alertRead = useResourceRead(followsAlerts ? alertNoticesPath : "", true);
+  const alerts = followsAlerts ? alertRead : undefined;
   // Marks the server has confirmed since the last workbench read; cleared once a fresh read reflects them.
   const [read, setRead] = useState<Set<string>>(() => new Set());
   const [readBefore, setReadBefore] = useState<string>();
@@ -51,7 +58,7 @@ export function WorkbenchProvider({ active, children }: { active: boolean; child
   useEffect(() => { if (persisted) { setRead(new Set()); setReadBefore(undefined); } }, [snapshot, persisted]);
   const wasActive = useRef(active);
   useEffect(() => {
-    if (active && !wasActive.current) refresh();
+    if (active && !wasActive.current) { refresh(); alerts?.refresh(); }
     wasActive.current = active;
   }, [active, refresh]);
   const notices = rows(resource.page?.messages);
@@ -80,7 +87,7 @@ export function WorkbenchProvider({ active, children }: { active: boolean; child
   const unreadCount = persisted && typeof serverUnread === "number"
     ? (readBefore ? notices.filter(isUnread).length : Math.max(0, serverUnread - notices.filter(item => item.read !== true && read.has(noticeKey(item))).length))
     : notices.filter(isUnread).length;
-  return <Context.Provider value={{ resource, notices, unreadCount, persisted, open, setOpen, markRead, markAllRead, isUnread }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ resource, notices, unreadCount, persisted, open, setOpen, markRead, markAllRead, isUnread, alerts }}>{children}</Context.Provider>;
 }
 export function usePersonalWorkbench() {
   const state = useContext(Context);
@@ -106,7 +113,9 @@ function NoticeList({ items, onOpen }: { items: Row[]; onOpen?: () => void }) {
   })}</ul>;
 }
 export function MessageBell() {
-  const { resource, notices, open, setOpen, unreadCount: count } = usePersonalWorkbench();
+  const { resource, notices, open, setOpen, unreadCount, alerts } = usePersonalWorkbench();
+  const alertUnread = Number(alerts?.data?.unread_count ?? 0);
+  const count = unreadCount + alertUnread;
   return <Popover open={open} onOpenChange={setOpen}><PopoverTrigger asChild>
     <Button size="icon" variant="ghost" className="relative" aria-label={count ? `工单消息，${count} 条未读` : "工单消息"}>
       <Icon name="bell" />{count > 0 && <span className="absolute end-0 top-0 rounded-full bg-primary px-1 text-[10px] leading-4 text-primary-foreground">{count}</span>}
@@ -116,11 +125,12 @@ export function MessageBell() {
       {!resource.page ? <ReadFeedback error={resource.error} refresh={resource.refresh} /> : notices.length
         ? <NoticeList items={notices.slice(0, 4)} onOpen={() => setOpen(false)} />
         : <p className="px-2 py-4 text-sm text-muted-foreground">暂无与你有关的工单提醒。</p>}
+      {alertUnread > 0 && <p className="mt-2 rounded-md bg-muted px-2 py-1.5 text-sm">安全告警 {alertUnread} 条未读</p>}
       <Button variant="outline" className="mt-2 w-full" asChild><Link to="/messages" search={{}} onClick={() => setOpen(false)}>查看消息中心</Link></Button>
     </PopoverContent></Popover>;
 }
 export function MessageCenter() {
-  const { resource, notices, unreadCount, persisted, markAllRead } = usePersonalWorkbench();
+  const { resource, notices, unreadCount, persisted, markAllRead, alerts } = usePersonalWorkbench();
   const [routeQuery, patchQuery] = useQuery();
   const filter = routeQuery.msg_filter || "all", query = routeQuery.q || "";
   const setFilter = (value: string) => patchQuery({ msg_filter: value === "all" ? undefined : value, cursor: undefined });
@@ -144,7 +154,7 @@ export function MessageCenter() {
     </SelectControl>
     <Input className="h-8 w-56 min-w-0 max-w-full" type="search" aria-label="搜索工单消息" placeholder="搜索标题或工单编号" value={draft} onChange={e => setDraft(e.target.value)} />
   </div>;
-  return persisted ? <ServerMessages filter={filter} query={query} actions={actions} controls={controls} />
+  return persisted ? <>{alerts && <AlertNotices resource={alerts} />}<ServerMessages filter={filter} query={query} actions={actions} controls={controls} /></>
     : <LocalMessages resource={resource} notices={notices} filter={filter} query={query} actions={actions} controls={controls} />;
 }
 

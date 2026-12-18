@@ -15,6 +15,7 @@ import { useQuery } from "../../infra/query";
 import { RequestNotification } from "../../shared/lists/request-notification";
 import { canReviewRisk } from "../../security-audit-risk-reviews";
 import { auditNumber, auditTime } from "./metrics";
+import { AlertSubscriptionDialog } from "./alert-subscription";
 
 const alertPath = "product/security-audit/alerts";
 const alertState = {all: "全部状态", open: "待认领", claimed: "已认领", closed: "已关闭"};
@@ -40,6 +41,7 @@ function AuditOperations({start, end, tenant, refreshKey}: {
   const [selection, setSelection] = useState<{row: Row; action: "claim" | "close"}>();
   const [message, setMessage] = useState("");
   const [spotcheck, setSpotcheck] = useState(false);
+  const [subscribing, setSubscribing] = useState(false);
   const [spotcheckNotice, setSpotcheckNotice] = useState("");
   const actorId = str(profile.id ?? profile.account_id);
   const scope: Record<string, string> = tenant ? {tenant_id: tenant} : {};
@@ -61,6 +63,7 @@ function AuditOperations({start, end, tenant, refreshKey}: {
           {Object.entries(alertState).map(([value, title]) => <option key={value} value={value}>{title}</option>)}
         </SelectControl></FilterField>
         <Button asChild variant="outline" size="sm"><Link to="/$module" params={{module:"content-audits"}} search={{tab:"risk"}}>风险复核队列</Link></Button>
+        <Button variant="outline" size="sm" onClick={() => setSubscribing(true)}>告警订阅</Button>
         <Button variant="outline" size="sm" onClick={alerts.refresh} disabled={alerts.loading}>刷新告警</Button>
       </div>
       <RequestNotification message={alerts.error} retained={false} onRetry={alerts.refresh} />
@@ -81,6 +84,7 @@ function AuditOperations({start, end, tenant, refreshKey}: {
         hasPrevious={page > 1} hasNext={alerts.data.has_more === true || total !== undefined && page * size < total} onPageChange={paging.goToPage}
         onPageSizeChange={paging.setPageSize} onPrevious={paging.previous} onNext={paging.next} />}
     </ListPanel>
+    {subscribing && <AlertSubscriptionDialog close={() => setSubscribing(false)} />}
     {selection && <AlertDialog token={token} {...selection} cancel={() => setSelection(undefined)}
       completed={notice => {setMessage(notice); setSelection(undefined); alerts.refresh();}} />}
     <ListPanel label="人工审核质量">
