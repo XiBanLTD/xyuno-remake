@@ -1,0 +1,60 @@
+// Local-only open-loop load for per-turn guardrail checks on the business side (loopback PG only).
+// Each chat turn sends the checks a client node issues before and after generation:
+// current-user input, mixed context input, and model output (POST /internal/v1/inference-moderation).
+// The real ModerationService, PgModerationStore and PgGuardrailPolicies run on one pool; only the
+// detector is simulated with a fixed delay (no DB connection is held while it waits).
+// Run: env XYUNO_CASE_TEST_LOOPBACK=1 TURNS=20,40,80 POOL=4,8 DETECT_MS=150 node --import tsx tests/bench-guardrail.local.ts
+import {localCaseDatabase} from './helpers/case-split-postgres.js';
+import {Database} from '../src/data/database.js';
+import {migrateCaseSchema} from '../src/data/cases/migrations.js';
+import {ModerationService,type ModerationInput} from '../src/business/moderation/service.js';
+import {PgModerationStore} from '../src/data/security-audit/moderation.js';
+import {PgGuardrailPolicies} from '../src/data/security-audit/policies.js';
+const TURNS=(process.env.TURNS??'20,40,80').split(',').map(Number),POOLS=(process.env.POOL??'4,8').split(',').map(Number);
+const SECONDS=Number(process.env.SECONDS??10),DETECT_MS=Number(process.env.DETECT_MS??150);
+const percentile=(v:number[],p:number)=>{if(!v.length)return 0;const s=[...v].sort((a,b)=>a-b);return s[Math.min(s.length-1,Math.floor(p*s.length))]!;};
+const pgc=await localCaseDatabase(),seed=new Database(pgc.config,'public');
+try{
+  await migrateCaseSchema(seed);await seed.close();
+  for(const poolSize of POOLS) for(const turns of TURNS){
+    const db=new Database({...pgc.config,max:poolSize},'public');
+    const waits:number[]=[];db.observeAcquisition=ms=>waits.push(ms);
+    const detector={configured:()=>true,check:async(input:ModerationInput)=>{
+      await new Promise(r=>setTimeout(r,DETECT_MS));
+      return {suggestion:'pass' as const,request_id:'det-'+input.operation_id,labels:[],risk_level:'none',provider:'aliyun_green' as const};
+    }};
+    const service=new ModerationService([{ref:'guard',version:'1',mode:'enforce'}],detector,new PgModerationStore(db),new PgGuardrailPolicies(db));
+    const base=(turn:number,direction:'input'|'output',attribution:'current_user'|'mixed_context'|'model_output',text:string):ModerationInput=>({
+      operation_id:`t${poolSize}-${turns}-${turn}:${direction}:${attribution}`,request_id:`t${poolSize}-${turns}-${turn}`,
+      tenant_id:'t'+(turn%5),account_id:'a'+(turn%3000),model_id:'qwen3.7-plus',model_version:'1',policy_ref:'guard',
+      direction,input_attribution:attribution,channel:'conversation',scene:'private_chat',conversation_id:'c'+(turn%3000),message_id:'m'+turn,text});
+    // One turn: two input checks before generation, one output check after it.
+    const turn=async(n:number)=>{
+      const started=performance.now();
+      await service.check(base(n,'input','current_user','你好，今天想聊点什么？'+n));
+      await service.check(base(n,'input','mixed_context','之前的对话内容……'+n));
+      const before=performance.now()-started;
+      await service.check(base(n,'output','model_output','这是模型的回复内容。'+n));
+      return {before,total:performance.now()-started};
+    };
+    const pre:number[]=[],all:number[]=[];let errors=0,inflight=0,maxInflight=0;
+    const total=turns*SECONDS,start=performance.now(),jobs:Promise<void>[]=[];
+    for(let i=0;i<total;i++){
+      const wait=start+i*1000/turns-performance.now();
+      if(wait>1) await new Promise(r=>setTimeout(r,wait));
+      inflight++;maxInflight=Math.max(maxInflight,inflight);
+      jobs.push(turn(i).then(r=>{pre.push(r.before);all.push(r.total);},e=>{if(!errors)console.error('first error',e);errors++;}).finally(()=>{inflight--;}));
+    }
+    await Promise.all(jobs);
+    const elapsed=(performance.now()-start)/1000;
+    if(process.env.ROWS){
+      const {rows}=await db.query(`SELECT relname,n_tup_ins FROM pg_stat_user_tables WHERE schemaname='business_archive' AND n_tup_ins>0 ORDER BY 2 DESC`);
+      console.log('rows inserted so far:',rows.map(r=>r.relname+'='+r.n_tup_ins).join(' '));
+    }
+    await db.close();
+    // Added latency excludes the simulated detector time (2 sequential calls before, 1 after).
+    console.log(`pool ${poolSize}, ${turns} turns/s (${turns*3} checks/s), detector ${DETECT_MS} ms: done ${all.length}/${total} in ${elapsed.toFixed(1)}s, errors ${errors}; `+
+      `before generation p50 ${percentile(pre,.5).toFixed(0)} p95 ${percentile(pre,.95).toFixed(0)} ms (detector alone ${2*DETECT_MS}); `+
+      `all three p95 ${percentile(all,.95).toFixed(0)} ms; pool wait p95 ${percentile(waits,.95).toFixed(1)} ms; max turns in flight ${maxInflight}`);
+  }
+}finally{await pgc.close();}
