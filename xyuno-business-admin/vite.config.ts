@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { readReleaseTarget } from './src/live/infra/release-target'
 import { isLegacyAllowedRequest } from './src/live/compat/v0/legacy-routes'
+import { adminAuthCookiePaths, controlPlaneProxyKey, v1BackendPath, v1BusinessProxyKey } from './src/live/infra/proxy-routes'
 import { defineConfig, loadEnv, createLogger, type Connect, type ProxyOptions } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
@@ -21,9 +22,9 @@ function managementDiagnostics(service: 'auth' | 'business' | 'v0-auth' | 'v0-bu
     const requests = new WeakMap<object, { started: number; id: string }>();
     function apiId(method: string | undefined, rawUrl: string | undefined) {
       const path = (rawUrl || '').split('?')[0];
-      const auth = /^\/api\/admin-auth\/(config|me|profile|logout|reauth|login\/(?:token|password|sms)|sms\/challenges)$/.exec(path);
-      const admission = /^(?:\/admin\/v1|\/business-targets\/v0)\/product\/(session|overview)$/.exec(path);
-      return `${method || 'UNKNOWN'} ${auth ? '/api/admin-auth/' + auth[1] : admission ? path : '/[management-route]'}`;
+      const auth = /^(\/api(?:\/v1)?\/admin-auth)\/(config|me|profile|logout|reauth|login\/(?:token|password|sms)|sms\/challenges)$/.exec(path);
+      const admission = /^(?:\/admin\/v1|\/api\/v1|\/business-targets\/v0)\/product\/(session|overview)$/.exec(path);
+      return `${method || 'UNKNOWN'} ${auth ? auth[1] + '/' + auth[2] : admission ? path : '/[management-route]'}`;
     }
     proxy.on('proxyReq', (_outgoing, req) => {
       const id = randomUUID();
@@ -105,7 +106,14 @@ return {
       '/business-targets/v0/product/': { target: legacyApi!, changeOrigin: false, rewrite: (path: string) => path.replace('/business-targets/v0/product/', '/admin/v1/product/'), configure: (proxy, options) => { managementDiagnostics('v0-business')(proxy, options); proxy.on('proxyRes', response => { delete response.headers['set-cookie']; }); } },
       '/business-targets/v0/auth/': { target: legacyAuth!, changeOrigin: false, rewrite: (path: string) => path.replace('/business-targets/v0/auth/', '/api/'), configure: (proxy, options) => { managementDiagnostics('v0-auth')(proxy, options); proxy.on('proxyRes', response => { delete response.headers['set-cookie']; }); } },
     } : {}),
-    "^/api/(?:service-connections(?:/capabilities|/diagnostics|/certificates(?:/[A-Za-z0-9_-]+/download)?|/clients(?:/requests/lookup|/[A-Za-z0-9_-]+(?:/diagnostics|/certificates(?:/generate)?|/tests|/activations|/reconcile|/resume|/restorations|/download)?)?|/authorization(?:/(?:business-to-client|client-to-business))?|/catalog|/requests/lookup|/[0-9a-f-]+(?:/audit|/revisions(?:/[1-9][0-9]*/discard)?|/tests(?:/[0-9a-f-]+)?|/activations|/restorations|/operations/[0-9a-f-]+(?:/reconcile|/resume)?)?)?|admin-auth/(?:config|login/(?:password|token|sms)|sms/challenges|me|profile|logout|reauth)|admin-users(?:/[A-Za-z0-9_.%-]+(?:/phone/(?:challenges|confirm(?:/[a-fA-F0-9-]{36})?)|/password-setup(?:/[A-Za-z0-9_-]+)?|/sessions(?:/revoke-all)?)?)?)(?:\\?.*)?$": {
+    // v1 browser prefix /api/v1/*: rewritten to the unchanged backend paths. The previous
+    // /api/* and /admin/v1/* entries below stay available for rollback.
+    [controlPlaneProxyKey('/api/v1')]: {
+      target: process.env.BUSINESS_ADMIN_AUTH_TARGET || "http://127.0.0.1:18086", changeOrigin: false, configure: managementDiagnostics('auth'),
+      rewrite: v1BackendPath, cookiePathRewrite: { [adminAuthCookiePaths.backend]: adminAuthCookiePaths.browser },
+    },
+    [v1BusinessProxyKey]: { target: process.env.BUSINESS_ADMIN_API_TARGET || "http://127.0.0.1:18087", changeOrigin: false, configure: managementDiagnostics('business'), ws: true, rewrite: v1BackendPath },
+    [controlPlaneProxyKey('/api')]: {
       target: process.env.BUSINESS_ADMIN_AUTH_TARGET || "http://127.0.0.1:18086", changeOrigin: false, configure: managementDiagnostics('auth'),
     },
     "/integrations/v1": { target: process.env.BUSINESS_ADMIN_API_TARGET || "http://127.0.0.1:18087", changeOrigin: false, configure: managementDiagnostics('business') },
