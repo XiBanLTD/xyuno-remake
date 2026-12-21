@@ -195,7 +195,7 @@
 - [ ] 12. 案卷事件后台补投并发与连续领取
   - [ ] 12.1 解析补投配置并参数化领取条数
     - `src/runtime/config.ts` 为 client 角色解析 `CASE_DELIVERY_BATCH`（1–100，默认 32）、`CASE_DELIVERY_CONCURRENCY`（1–16，默认 4），非法值抛错
-    - `PgCaseDelivery.claim(limit)` 把 `LIMIT 8` 改为参数；端口 `CaseDeliveryRepository.claim` 同步修改
+    - `PgCaseDelivery.claim(limit = 8)` 把 `LIMIT 8` 改为参数；端口 `CaseDeliveryRepository.claim` 同步修改，现有无参调用的测试不变
     - _Requirements: 9.1, 9.2, 9.3_
   - [ ] 12.2 实现按 Case_Key 分组的并发补投
     - `CaseDelivery` 构造参数增加 `{batch, concurrency, now}`；`resume()` 按设计 C12 分组、组内串行、组间并发，满批且无失败时继续领取，10 秒触发上限、20 秒发送截止
@@ -214,7 +214,7 @@
 
 - [ ] 13. 指标批次合并写入
   - [ ] 13.1 实现 `PgIngestMetricsStore.applyMany`
-    - 端口 `IngestMetricsStore` 新增 `applyMany(values)`；按设计 C13 用 `unnest` 多行 upsert（按键排序）加至多一条查询区分 `duplicate`、`stale`；列类型以 `metric_values` 实际定义为准
+    - 端口 `IngestMetricsStore` 新增 `applyMany(values)`；按设计 C13 用 `unnest` 多行 upsert（按键排序，`value` 用 `numeric[]`）加至多一条查询区分 `duplicate`、`stale`
     - _Requirements: 10.1_
   - [ ] 13.2 改写 `IngestMetrics.receive` 为解析与写入两段
     - 解析和 `dry_run` 不变；批内键不重复时调用 `applyMany`，键重复或 `applyMany` 抛错时整批走现有逐条 `apply`，抛错时记录 `ingest_metrics_batch_fallback`
@@ -224,7 +224,7 @@
     - **Property 10: 指标合并写入与逐条写入等价**
     - **Validates: Requirements 10.2, 10.3, 10.4**
   - [ ] 13.4 编写合并写入的示例和边界测试
-    - 插桩 `Database` 断言 500 条一批只有 1 条写入和至多 1 条查询；构造违反约束的值，断言退回逐条写入后提交行和错误与参照一致；现有 ingest-metrics、user-summaries 测试通过
+    - 插桩 `Database` 断言 500 条一批只有 1 条写入和至多 1 条查询；注入抛错的 `applyMany`，断言退回逐条写入后提交行和错误与参照一致；现有 ingest-metrics、user-summaries 测试通过
     - _Requirements: 10.1, 10.5, 10.6, 10.8_
   - [ ]* 13.5 编写接收基准脚本
     - 新增 `tests/bench-ingest.local.ts`：500 条指标、账号摘要、账号统计各一批的耗时和语句数，修改前后对比写入整改方案文档

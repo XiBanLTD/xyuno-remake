@@ -358,7 +358,7 @@ RETURNING id, (xmax <> 0) AS reclaimed
 
 现状（`src/business/case-delivery/service.ts`、`src/data/case-delivery/repository.ts`）：每 2 秒领取 8 条，逐条 `send`，单条超时 5 秒，Business 延迟 20 ms 时约 4 条/秒，且每次触发只领一批。
 
-改动只在业务层和组合根，数据层的 `claim(limit)` 只把 `LIMIT 8` 改为参数：
+改动只在业务层和组合根，数据层的 `claim(limit = 8)` 只把 `LIMIT 8` 改为参数，默认值保持 8，现有 `tests/migration/case-outbox-lease.integration.ts`、`case-capture.integration.ts` 的无参调用不受影响：
 
 ```ts
 interface RelayOptions { batch: number; concurrency: number; now?: () => number }
@@ -399,7 +399,7 @@ async resume() {
 ```sql
 WITH input AS (
   SELECT * FROM unnest($1::text[], $2::int[], $3::text[], $4::text[], $5::timestamptz[], $6::text[],
-                       $7::float8[], $8::text[], $9::timestamptz[], $10::bigint[])
+                       $7::numeric[], $8::text[], $9::timestamptz[], $10::bigint[])
     AS t(metric, metric_version, tenant_id, grain, period_start, node_id, value, status, fact_watermark, revision)
   ORDER BY metric, metric_version, tenant_id, grain, period_start, node_id      -- 固定加锁顺序，避免同节点并发批次死锁
 )
@@ -414,7 +414,8 @@ RETURNING metric, metric_version, tenant_id, grain, period_start, node_id
 ```
 
 - 未出现在 `RETURNING` 中的键，用一条 `unnest` 联表查询读出当前 `revision`，相等为 `duplicate`，否则 `stale`，与 `apply` 的判断相同（需求 10.1、10.2）。
-- 列类型以 `metric_values` 的实际定义为准，实施时按 schema 调整数组类型。
+- 数组类型已按 `0014-ingest-metrics.sql` 核对：`value` 是 `numeric`（可空），不能用 `float8[]`，否则会丢精度；`revision` 以字符串传入 `bigint[]`，与 `apply` 一致。`metric_values` 上没有触发器，合并写入不引入额外副作用。
+- 数据库约束（`grain`、`status`、`revision >= 0`）已由解析阶段保证，正常输入不会触发语句失败；退回逐条路径的测试用注入抛错的 `applyMany` 覆盖。
 - 业务层按原输入顺序把每个值的结果归并回条目：任一值 `accepted` 则 `accepted`，否则任一 `duplicate` 则 `duplicate`，否则 `stale`。规则不变。
 - 端口 `IngestMetricsStore` 新增 `applyMany`；`apply` 保留，作为逐条路径和参照实现。
 - 账号摘要和统计接收不改（K10，需求 10.8）。基准脚本 `tests/bench-ingest.local.ts` 测三类 500 条批次的耗时和语句数（需求 10.7）。
@@ -577,7 +578,7 @@ INSERT INTO business_archive.security_audit_dashboard_state DEFAULT VALUES;
 | 示例 | 案卷补投配置边界 0 / 1 / 100 / 101、非整数；70 条待发时一次触发领取 3 批；某批有失败时不再领取；注入时钟验证 10 秒和 20 秒截止 | 9.1–9.3、9.8–9.10 |
 | 集成 | 真实 outbox 上补投：租约校验、阻塞、2 秒定时器防重入；现有 `case-delivery`、`case-archive` 测试通过 | 9.11、9.12 |
 | 示例 | 合并写入的语句数（插桩 `Database`）：一批 500 条只有 1 条写入和至多 1 条查询 | 10.1 |
-| 边界 | 合并语句失败（构造违反约束的值）时，提交行和抛出错误与逐条写入一致 | 10.5 |
+| 边界 | 注入抛错的 `applyMany` 时整批退回逐条写入，提交行和抛出错误与逐条参照一致 | 10.5 |
 | 回归 | 现有 ingest-metrics、user-summaries、user-sync 测试通过 | 10.6、10.8、11.6 |
 | 基准 | `tests/bench-ingest.local.ts`：500 条指标、摘要、统计各一批的耗时和语句数 | 10.7 |
 | 示例 | 用户同步配置边界；定时器使用配置的间隔；注入时钟验证 45 秒截止 | 11.1–11.5 |
