@@ -26,6 +26,11 @@ export function serviceConfig(env: NodeJS.ProcessEnv = process.env, businessAdmi
     const readTimeoutMs = businessAdmin ? (readTimeoutText ? Number(readTimeoutText) : 8000) : undefined;
     if (readTimeoutText && (!/^\d+$/.test(readTimeoutText) || readTimeoutMs! < 1000 || readTimeoutMs! > 60000))
         throw new Error('BUSINESS_ADMIN_READ_TIMEOUT_MS must be an integer from 1000 to 60000');
+    // Dedicated pool for guardrail checks; unset keeps 4 connections.
+    const guardrailPoolText = businessAdmin ? env.BUSINESS_ADMIN_GUARDRAIL_POOL_MAX : undefined;
+    const guardrailPoolMax = businessAdmin ? (guardrailPoolText ? Number(guardrailPoolText) : 4) : undefined;
+    if (guardrailPoolText && (!/^\d+$/.test(guardrailPoolText) || guardrailPoolMax! < 1 || guardrailPoolMax! > 32))
+        throw new Error('BUSINESS_ADMIN_GUARDRAIL_POOL_MAX must be an integer from 1 to 32');
     const registrationAppId = env.BUSINESS_ADMIN_REGISTRATION_APP_ID || undefined;
     if (registrationAppId && !/^pa_[a-zA-Z0-9_-]+$/.test(registrationAppId))
         throw new Error('BUSINESS_ADMIN_REGISTRATION_APP_ID must be a registration application ID');
@@ -33,6 +38,7 @@ export function serviceConfig(env: NodeJS.ProcessEnv = process.env, businessAdmi
         postgres,
         poolMax,
         readTimeoutMs,
+        guardrailPoolMax,
         emailAuth: businessAdmin ? null : emailAuthConfig(env),
         registrationAppId,
         browserSession: env.WEBAPP2_PUBLIC_ORIGIN ? { publicOrigin: env.WEBAPP2_PUBLIC_ORIGIN } : undefined,

@@ -55,6 +55,19 @@ test('business-admin read timeout defaults to 8 seconds and accepts only integer
   assert.equal(serviceConfig({ WEBAPP2_DATABASE_URL: 'postgres://localhost/client', WEBAPP2_SERVICE_TOKEN_FILE: new URL(import.meta.url).pathname, BUSINESS_ADMIN_READ_TIMEOUT_MS: '5000' }).readTimeoutMs, undefined);
 });
 
+test('business-admin guardrail pool defaults to 4 and accepts only integers from 1 to 32', () => {
+  const env = { BUSINESS_ADMIN_DATABASE_URL: 'postgres://localhost/admin' };
+  assert.equal(serviceConfig(env, true).guardrailPoolMax, 4);
+  assert.equal(serviceConfig({ ...env, BUSINESS_ADMIN_GUARDRAIL_POOL_MAX: '' }, true).guardrailPoolMax, 4);
+  assert.equal(serviceConfig({ ...env, BUSINESS_ADMIN_GUARDRAIL_POOL_MAX: '1' }, true).guardrailPoolMax, 1);
+  assert.equal(serviceConfig({ ...env, BUSINESS_ADMIN_GUARDRAIL_POOL_MAX: '32' }, true).guardrailPoolMax, 32);
+  for (const value of ['0', '33', '4.5', '4x', '-1', ' 4'])
+    assert.throws(() => serviceConfig({ ...env, BUSINESS_ADMIN_GUARDRAIL_POOL_MAX: value }, true),
+      /BUSINESS_ADMIN_GUARDRAIL_POOL_MAX must be an integer from 1 to 32/);
+  // Only business-admin reads the setting.
+  assert.equal(serviceConfig({ WEBAPP2_DATABASE_URL: 'postgres://localhost/client', WEBAPP2_SERVICE_TOKEN_FILE: new URL(import.meta.url).pathname, BUSINESS_ADMIN_GUARDRAIL_POOL_MAX: '8' }).guardrailPoolMax, undefined);
+});
+
 test('management sessions reach the same bootstrap and tenant ownership checks for business and technical APIs', async t => {
   const { AdminAuthorization } = await import('../src/business/auth/admin-authorization.js');
   const { HttpManagementAuthorization } = await import('../src/infrastructure/auth/management-authorization.js');
