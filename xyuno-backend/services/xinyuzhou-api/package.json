@@ -36,6 +36,7 @@
     "@types/pg": "8.23.1",
     "@types/ws": "8.18.2",
     "drizzle-kit": "0.31.11",
+    "fast-check": "5.0.1",
     "typescript": "5.9.3"
   },
   "exports": {
