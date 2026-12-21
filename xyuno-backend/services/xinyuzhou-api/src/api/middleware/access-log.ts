@@ -8,7 +8,9 @@ const dynamicPaths = accessLogPaths.filter(path => path.includes(':')).map(label
   pattern: new RegExp('^' + label.split('/').map(part => part.startsWith(':') ? '[^/]+' : part).join('/') + '$'),
 }));
 
-function routeLabel(path: string): string {
+export function routeLabel(rawPath: string): string {
+  // Route dispatchers accept one trailing slash; label it as the same operation.
+  const path = rawPath.length > 1 ? rawPath.replace(/\/$/, '') : rawPath;
   if (exactPaths.has(path)) return path;
   return dynamicPaths.find(route => route.pattern.test(path))?.label ?? 'unmatched';
 }
