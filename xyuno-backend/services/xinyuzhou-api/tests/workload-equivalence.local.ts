@@ -49,9 +49,14 @@ try{
         ORDER BY k) AS history
       FROM ev GROUP BY id,n
     )
-    UPDATE business_archive.work_orders w SET history=h.history,
+    UPDATE business_archive.work_orders w SET history=h.history||CASE WHEN w.source<>'generation' AND h.n%4 IN (1,3)
+        THEN jsonb_build_array(jsonb_build_object('event','decide','actor','r'||(h.n%12),'conclusion','approved',
+          'at',$1::timestamptz-make_interval(hours=>h.n%800)+interval '9 hours')) ELSE '[]'::jsonb END,
       state=(ARRAY['assigned','assigned','completed','available','failed','unknown','assigned','completed','superseded'])[h.n%9+1],
-      assignee=CASE WHEN h.n%13=0 THEN NULL ELSE 'r'||(h.n%12) END
+      assignee=CASE WHEN h.n%13=0 THEN NULL ELSE 'r'||(h.n%12) END,
+      -- Some orders still in a queue carry an earlier approval, so previews show approval times.
+      -- Generation orders are left out: a conclusion there feeds the result outbox trigger.
+      conclusion=CASE WHEN w.source<>'generation' THEN (ARRAY[NULL,'approved','rejected','approved'])[h.n%4+1] END
     FROM h WHERE w.id=h.id`,[anchor]);
   await db.query('ANALYZE');
   const store=new PgWorkflowStore(db);

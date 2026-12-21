@@ -145,19 +145,22 @@ class Transaction implements WorkflowTransaction {
     }
 }
 // Shared by the workbench snapshot and the ranged trend so both count pending/handled identically.
+const actorInHistory=(row:string)=>`(${row}.assignee=$3 OR ${row}.history @> jsonb_build_array(jsonb_build_object('actor',$3::text))
+                OR ${row}.history @> jsonb_build_array(jsonb_build_object('assignee',$3::text))
+                OR ${row}.history @> jsonb_build_array(jsonb_build_object('previous',$3::text)))`;
 const workbenchCte=(from:string,to:string)=>`visible AS (
-            SELECT o.id,o.source,o.created_at,${approvalTimeColumn} AS approved_at,o.history,o.assignee,o.state,${titleColumn} AS display_title,
-                (${insufficientEvidence}) AS insufficient,(${queues.mine}) AS mine,(${queues.available}) AS available
-            FROM ${ordersFrom} WHERE ${scopeFilter}
+            -- Only rows that can count: the mine/available queues, or orders the actor appears in (entries below).
+            SELECT o.id,o.source,o.created_at,o.conclusion,o.history,o.assignee,o.state,${titleColumn} AS display_title,
+                (${insufficientEvidence}) AS insufficient,(${queues.mine}) AS mine,(${queues.available}) AS available,
+                ${actorInHistory('o')} AS involved
+            FROM ${ordersFrom} WHERE ${scopeFilter} AND (o.state IN ('assigned','available') OR ${actorInHistory('o')})
         ), entries AS (
             SELECT v.id AS order_id,v.display_title AS title,v.insufficient,v.assignee,v.state,h.seq,h.e->>'event' AS kind,
                 (h.e->>'at')::timestamptz AS at,h.e->>'actor' AS actor,h.e->>'assignee' AS recipient,
                 h.e->>'previous' AS previous,h.e->>'conclusion' AS conclusion
             FROM visible v CROSS JOIN LATERAL jsonb_array_elements(v.history) WITH ORDINALITY h(e,seq)
             -- Only orders the actor appears in can yield activity or ownership rows; skip expanding the rest.
-            WHERE v.assignee=$3 OR v.history @> jsonb_build_array(jsonb_build_object('actor',$3::text))
-                OR v.history @> jsonb_build_array(jsonb_build_object('assignee',$3::text))
-                OR v.history @> jsonb_build_array(jsonb_build_object('previous',$3::text))
+            WHERE v.involved
         ), activity AS (
             SELECT *,CASE
                 WHEN recipient=$3 AND kind IN ('received','configured') THEN 'assigned'
@@ -339,8 +342,9 @@ export class PgWorkflowStore implements WorkflowStore {
         )
         SELECT ${['mine','available'].map(q=>`
             (SELECT count(*)::int FROM visible WHERE ${q}) AS ${q}_count,
-            ARRAY(SELECT to_jsonb(v) FROM (SELECT id,source,display_title,created_at,approved_at FROM visible
-                WHERE ${q} ORDER BY created_at,id LIMIT 5) v) AS ${q}`).join(',')},
+            ARRAY(SELECT to_jsonb(v) FROM (SELECT p.id,p.source,p.display_title,p.created_at,
+                    (SELECT ${approvalTimeColumn} FROM (SELECT p.conclusion,p.history) o) AS approved_at
+                FROM (SELECT * FROM visible WHERE ${q} ORDER BY created_at,id LIMIT 5) p ORDER BY p.created_at,p.id) v) AS ${q}`).join(',')},
             ARRAY(SELECT jsonb_build_object('order_id',order_id,'title',title,'event',notice,'at',at,'read',${noticeRead('activity')})
                 FROM activity WHERE notice IS NOT NULL ORDER BY at DESC,order_id,seq DESC LIMIT 8) AS messages,
             (SELECT count(*)::int FROM activity WHERE notice IS NOT NULL AND NOT ${noticeRead('activity')}) AS unread_count,
