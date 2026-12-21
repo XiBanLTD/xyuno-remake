@@ -17,8 +17,10 @@ export class PgModerationOperations implements ModerationOperationsStore {
   async alertNotices(tenant:string|null,subscription:AlertSubscription,limit:number) {
     const where=`($1::text IS NULL OR tenant_id=$1) AND kind=ANY($2::text[]) AND level=ANY($3::text[]) AND status<>'closed'`;
     const args=[tenant,subscription.kinds,subscription.levels,subscription.seen_at];
+    // Order by the timestamp column, not the last_at::text output column of the same name,
+    // so the order is chronological and can use an index.
     const items=(await this.db.query<ModerationAlert & {read:boolean}>(`SELECT ${columns},($4::timestamptz IS NOT NULL AND last_at<=$4::timestamptz) AS read
-      FROM ${table} WHERE ${where} ORDER BY last_at DESC,id DESC LIMIT $5`,[...args,limit])).rows;
+      FROM ${table} WHERE ${where} ORDER BY ${table}.last_at DESC,id DESC LIMIT $5`,[...args,limit])).rows;
     const {rows:[count]}=await this.db.query<{n:number}>(`SELECT count(*)::int AS n FROM ${table}
       WHERE ${where} AND ($4::timestamptz IS NULL OR last_at>$4::timestamptz)`,args);
     return {items,unread_count:count!.n};
@@ -34,7 +36,7 @@ export class PgModerationOperations implements ModerationOperationsStore {
   async alerts(tenant:string|null,status:AlertStatus|null,limit:number,offset:number) {
     return (await this.db.query<ModerationAlert>(`SELECT ${columns} FROM ${table}
       WHERE ($1::text IS NULL OR tenant_id=$1) AND ($2::text IS NULL OR status=$2)
-      ORDER BY last_at DESC,id DESC LIMIT $3 OFFSET $4`,[tenant,status,limit,offset])).rows;
+      ORDER BY ${table}.last_at DESC,id DESC LIMIT $3 OFFSET $4`,[tenant,status,limit,offset])).rows;
   }
   async changeAlert(id:string,tenant:string|null,rev:number,actor:string,action:"claim"|"close",reason:string|null) {
     const assignments=action==="claim"
