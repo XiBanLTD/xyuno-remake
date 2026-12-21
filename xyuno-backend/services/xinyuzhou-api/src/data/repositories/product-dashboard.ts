@@ -20,7 +20,7 @@ const dashboardTenant = (column: string) => `(${column} IS DISTINCT FROM '${demo
 // Work rankings include all readers. Card attribution additionally scopes the reader.
 function conversationTurns(start: number, end: number, scopedReaders: boolean) {
     return `conversation_turns AS MATERIALIZED (
-        SELECT v.work_id, v.work_snapshot->>'publication_id' AS publication_id, m.turns
+        SELECT m.conversation_id, v.work_id, v.work_snapshot->>'publication_id' AS publication_id, m.turns
         FROM (SELECT conversation_id, count(*) AS turns FROM messages
               WHERE active AND role='user' AND created_at BETWEEN $${start} AND $${end}
               GROUP BY conversation_id) m
@@ -95,13 +95,18 @@ export class PgDashboardRepository implements DashboardRepository {
                   FROM messages WHERE active AND role='user' AND created_at >= $${start} AND created_at < $${end}
                     AND (created_at AT TIME ZONE 'Asia/Shanghai')::date >= (SELECT min(day) FROM days)) m
             JOIN conversations v ON v.id=m.conversation_id
-        ), active AS (
-            SELECT v.day,count(DISTINCT p.id)::integer AS active_works
-            FROM shared_works p JOIN accounts a ON a.id=p.account_id
-            JOIN daily_conversations v ON v.work_id=p.source_work_id OR v.publication_id=p.id
+        ), active_works AS (
+            SELECT p.id,p.source_work_id FROM shared_works p JOIN accounts a ON a.id=p.account_id
             WHERE ${f.where} AND (p.visibility IN ('public','unlisted') OR p.moderation_status='taken_down')
                 AND p.moderation_status=$${status}
-            GROUP BY v.day
+        ), active AS (
+            -- Two equality joins instead of one OR join; DISTINCT keeps a work matched both ways counted once.
+            SELECT day,count(DISTINCT id)::integer AS active_works FROM (
+                SELECT v.day,p.id FROM active_works p JOIN daily_conversations v ON v.work_id=p.source_work_id
+                UNION ALL
+                SELECT v.day,p.id FROM active_works p JOIN daily_conversations v ON v.publication_id=p.id
+            ) matched
+            GROUP BY day
         ) SELECT days.day::text,activity.average_online_minutes,coalesce(activity.dau,0) AS dau,
             coalesce(registrations.new_users,0) AS new_users,
             CASE WHEN days.day+2 <= (now() AT TIME ZONE 'Asia/Shanghai')::date THEN registrations.d1_retention END AS d1_retention,
@@ -150,10 +155,15 @@ export class PgDashboardRepository implements DashboardRepository {
       COALESCE(x.multiplier_bps,10000)::integer AS multiplier_bps,
       x.expires_at AS weight_expires_at
     FROM shared_works p JOIN accounts a ON a.id=p.account_id
-    LEFT JOIN LATERAL (SELECT sum(v.turns) AS turns FROM conversation_turns v
-      WHERE v.work_id=p.source_work_id OR v.publication_id=p.id) w ON true
+    -- A conversation counts once per work whether it matches by source, by publication or both.
+    LEFT JOIN (SELECT id,sum(turns) AS turns FROM (
+        SELECT s.id,v.conversation_id,v.turns FROM shared_works s JOIN conversation_turns v ON v.work_id=s.source_work_id
+        UNION
+        SELECT s.id,v.conversation_id,v.turns FROM shared_works s JOIN conversation_turns v ON v.publication_id=s.id
+      ) matched GROUP BY id) w ON w.id=p.id
     LEFT JOIN LATERAL (SELECT COALESCE(sum(like_count),0)::integer AS likes FROM product_likes WHERE target_type='publication' AND target_id=p.id) l ON true
-    LEFT JOIN LATERAL (SELECT count(*)::integer AS collections FROM product_collections WHERE publication_id=p.id) k ON true
+    LEFT JOIN (SELECT publication_id,count(*)::integer AS collections FROM product_collections
+      WHERE publication_id IS NOT NULL GROUP BY publication_id) k ON k.publication_id=p.id
     LEFT JOIN publication_push_weights x ON x.publication_id=p.id AND (x.expires_at IS NULL OR x.expires_at>now())
     WHERE ${f.where} AND (p.visibility IN ('public','unlisted') OR p.moderation_status='taken_down') AND p.moderation_status=$${statusParam}
     ORDER BY p.id`, [...f.values, from, to]));
@@ -172,11 +182,17 @@ export class PgDashboardRepository implements DashboardRepository {
             COALESCE(views.n,0)::integer AS views, COALESCE(uses.n,0)::integer AS uses
             FROM shared_works p JOIN accounts a ON a.id=p.account_id
             LEFT JOIN views ON views.publication_id=p.id
-            LEFT JOIN LATERAL (SELECT sum(v.turns) AS n FROM conversation_turns v
-                WHERE v.publication_id=p.id OR
-                    (NULLIF(v.publication_id,'') IS NULL AND v.work_id=p.source_work_id
-                        AND NOT EXISTS (SELECT 1 FROM shared_works sibling WHERE sibling.source_work_id=p.source_work_id AND sibling.id<>p.id))
-            ) uses ON true
+            -- Turns with this publication id, plus turns without one on the work's source when no sibling shares it.
+            -- The two sets are disjoint (non-blank vs blank publication id), so their sums add.
+            LEFT JOIN (SELECT publication_id,sum(turns) AS n FROM conversation_turns GROUP BY publication_id) by_publication
+                ON by_publication.publication_id=p.id
+            -- No sibling shares the source exactly when this work is the only one with it.
+            LEFT JOIN (SELECT source_work_id,count(*) AS works FROM shared_works GROUP BY source_work_id) source_works
+                ON source_works.source_work_id=p.source_work_id
+            LEFT JOIN (SELECT work_id,sum(turns) AS n FROM conversation_turns WHERE NULLIF(publication_id,'') IS NULL GROUP BY work_id) by_source
+                ON by_source.work_id=p.source_work_id AND source_works.works=1
+            CROSS JOIN LATERAL (SELECT CASE WHEN by_publication.n IS NULL AND by_source.n IS NULL THEN NULL
+                ELSE COALESCE(by_publication.n,0)+COALESCE(by_source.n,0) END AS n) uses
             WHERE ${f.where} AND p.kind='character' AND p.visibility IN ('public','unlisted') AND p.moderation_status='approved'
             ORDER BY p.id`, [...f.values, from, to]));
     }

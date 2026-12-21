@@ -56,11 +56,22 @@
 - **`messages`**：表上没有 `created_at` 索引。`kpiDaily`、`workRows`、`cardRows` 都按时间范围顺序扫描整张 `messages`，一次 overview 就要扫 3 遍。`messages` 是产品库里最大的表。
 - **快照构建**：`buildSnapshot` 会算两遍，一遍当前周期，一遍上一周期。两遍都在同一个事务连接上串行执行，上面这些开销都要乘以 2。
 
-修改方向：
-- 先把 `conversation_turns` 分别按 `work_id` 和 `publication_id` 预聚合，再用等值连接。同一个会话可能同时匹配两个条件，必须扣掉重复计算的部分，结果要和 OR 语义完全一致。
-- 收藏数改成先 `GROUP BY publication_id` 再连接，或者加 `(publication_id)` 索引。
-- `active` 改成两个等值连接再 UNION，然后 `count(DISTINCT p.id)`。
-- `messages` 加 `(created_at) WHERE active AND role='user'` 部分索引。这张表写入量大，需要单独评估写入成本。
+**已完成（2026-12-21）**：
+- `conversation_turns` 增加输出 `conversation_id`，这个 CTE 只在内部使用。
+- `workRows`：会话轮次改成两个等值连接后 `UNION`，按（作品，会话）去重再求和，所以同时匹配两种条件的会话只计一次。收藏数改成先 `GROUP BY publication_id` 再连接。
+- `cardRows`：带发布 id 的轮次和"没有发布 id、按来源归属"的轮次是两个不相交的集合，分别预聚合后相加。"没有其他作品共用同一来源"改成按来源计数等于 1。
+- `kpiDaily` 的 `active`：两个等值连接 `UNION ALL` 后取 `count(DISTINCT id)`。
+- 结果一致性：`tests/dashboard-equivalence.local.ts` 造数覆盖同时匹配、只匹配一种、发布 id 为空串或缺失、共用来源、无来源、私有、下架、待审、演示租户。在 3 个时间窗口 × 7 种筛选下，共 84 组结果（`workRows` 再分两种审核状态），修改前后逐字节一致。
+- 耗时（6,000 账号、60 万消息、1,800 作品）：
+
+  | 查询 | 修改前 | 修改后 |
+  | --- | --- | --- |
+  | `kpiDaily` | 1,681 ms | 105 ms |
+  | `workRows` | 2,710 ms | 54 ms |
+  | `cardRows` | 764 ms | 55 ms |
+
+- 测试：看板相关的 9 个测试文件全部通过；生产配置类型检查通过。
+- 未处理：`messages` 的时间范围索引并入第 4 项单独评估。
 
 ## 二、逐行重复执行的子查询（中优先级）
 
@@ -111,7 +122,7 @@
 ## 建议顺序
 
 1. ~~`workload`：去掉相关子查询，加 `MATERIALIZED`。~~ 已完成。
-2. 看板 `workRows`、`cardRows`、`kpiDaily`：改成预聚合加等值连接，补收藏索引。
+2. ~~看板 `workRows`、`cardRows`、`kpiDaily`：改成预聚合加等值连接。~~ 已完成。
 3. `workbench` / `workbenchTrend` 的 `ownership` 加 `MATERIALIZED`；`counts` 里的 `currentRound` 改为每行只算一次。
 4. 新增 migration：`frozen_moderation_jobs(case_id, attempt_id)` 部分索引；`work_orders(tenant_id, created_at, id)`；`account_activity_days(day)`；`messages` 时间范围部分索引（需要先评估写入成本）。
 5. 审计看板记录 `dashboardRecords`：先确认哪些过滤条件可以下推到 SQL，再决定是否改。
