@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { once } from 'node:events';
 import { WebSocket } from 'ws';
-import { routeLabel } from '../../src/api/middleware/access-log.js';
+import express from 'express';
+import { accessLog, routeLabel } from '../../src/api/middleware/access-log.js';
+import { createAdminIngress } from '../../src/api/router.js';
 import { supportSockets } from '../../src/api/product/support-socket.js';
 
 // One concrete request per Business admin dispatcher branch that previously fell
@@ -81,7 +83,7 @@ test('unknown paths stay unmatched instead of exposing identifiers', () => {
   assert.equal(routeLabel('/admin/v1/product/prompts/p1/unknown-action'), 'unmatched');
 });
 
-test('support event socket logs one redacted access record per connection', async t => {
+test('support event socket logs one access record with the admin per connection', async t => {
   const lines = [];
   const original = console.log;
   console.log = line => { lines.push(line); };
@@ -108,5 +110,40 @@ test('support event socket logs one redacted access record per connection', asyn
   assert.equal(record.close_code, 1000);
   assert.equal(record.authorized, true);
   assert.match(record.request_id, /^[0-9a-f-]{36}$/);
-  assert.doesNotMatch(lines[0], /secret-token-value|admin_1|t1/);
+  assert.equal(record.admin_id, 'admin_1');
+  assert.equal(record.tenant_id, 't1');
+  assert.doesNotMatch(lines[0], /secret-token-value/);
+});
+
+test('Business access log records the authorized admin and tenant', async t => {
+  const lines = [];
+  const original = console.log;
+  console.log = line => { lines.push(line); };
+  t.after(() => { console.log = original; });
+  const authorization = { scoped: async req => {
+    if (req.headers.authorization !== 'Bearer ok') throw Object.assign(new Error('unauthorized'), { status: 401 });
+    return { id: 'admin_7', role: 'tenant_admin', tenant_id: 'tenant_9' };
+  } };
+  const ingress = createAdminIngress(authorization, undefined, async () => ({ ok: true }));
+  const app = express();
+  app.use(accessLog('business-admin'));
+  app.use(async (req, res) => {
+    try { res.json(await ingress(req, new URL(req.url, 'http://127.0.0.1'), {}, res)); }
+    catch { res.status(401).end(); }
+  });
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  const base = 'http://127.0.0.1:' + server.address().port;
+  await (await fetch(base + '/admin/v1/product/work-orders/counts', { headers: { authorization: 'Bearer ok' } })).text();
+  await (await fetch(base + '/admin/v1/product/work-orders/counts')).text();
+  while (lines.length < 2) await new Promise(resolve => setTimeout(resolve, 5));
+  const [authorized, anonymous] = lines.map(line => JSON.parse(line));
+  assert.equal(authorized.api_id, 'GET /admin/v1/product/work-orders/counts');
+  assert.equal(authorized.status, 200);
+  assert.equal(authorized.admin_id, 'admin_7');
+  assert.equal(authorized.admin_role, 'tenant_admin');
+  assert.equal(authorized.tenant_id, 'tenant_9');
+  assert.equal(anonymous.status, 401);
+  assert.equal('admin_id' in anonymous, false);
 });

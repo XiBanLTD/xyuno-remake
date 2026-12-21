@@ -10,8 +10,8 @@ export interface SupportEventPage {
     actor_id:string;
 }
 interface SupportConnectionLog { request_id:string; timestamp:string; started:number }
-// Same redacted shape as HTTP access logs: no token, actor, ticket or close reason text.
-function logSupportConnection(log:SupportConnectionLog,fields:{status:number;outcome:string;close_code?:number;authorized?:boolean}) {
+// Same shape as HTTP access logs; never the token, ticket or close reason text.
+function logSupportConnection(log:SupportConnectionLog,fields:{status:number;outcome:string;close_code?:number;authorized?:boolean;admin_id?:string;tenant_id?:string|null}) {
     console.log(JSON.stringify({
         event:'api_access',service:'business-admin-server',timestamp:log.timestamp,request_id:log.request_id,
         api_id:'GET /admin/v1/product/tickets/events/ws',method:'GET',...fields,
@@ -29,7 +29,7 @@ export function supportSockets(read:(token:string,after:number|null)=>Promise<Su
     const budgets=new Map<string,number>();
     let stopped=false;
     server.on('connection',(socket:WebSocket,_req:IncomingMessage,log:SupportConnectionLog)=>{
-        let token:string|undefined,cursor:number|null=null,scope:string|undefined,actor:string|undefined,busy=false,closed=false;
+        let token:string|undefined,cursor:number|null=null,scope:string|undefined,actor:string|undefined,tenant:string|null=null,busy=false,closed=false;
         let timer:ReturnType<typeof setTimeout>|undefined;
         const send=(value:unknown)=>{
             if(socket.readyState!==WebSocket.OPEN)return;
@@ -52,7 +52,7 @@ export function supportSockets(read:(token:string,after:number|null)=>Promise<Su
                 if(scope===undefined){
                     const key=page.actor_id+':'+fresh;
                     if((budgets.get(key)??0)>=4){socket.close(1013,'Connection budget exceeded');return;}
-                    actor=page.actor_id;scope=fresh;budgets.set(key,(budgets.get(key)??0)+1);
+                    actor=page.actor_id;tenant=page.scope.tenant_id;scope=fresh;budgets.set(key,(budgets.get(key)??0)+1);
                     send({type:'ready',cursor:cursor??page.cursor,version,scope:page.scope});
                 }
                 if(page.reset) send({type:'reset',cursor:page.cursor,version,scope:page.scope,reason:'cursor_out_of_range'});
@@ -76,7 +76,7 @@ export function supportSockets(read:(token:string,after:number|null)=>Promise<Su
         socket.on('error',()=>{});
         let alive=true;socket.on('pong',()=>{alive=true;});
         const heartbeat=setInterval(()=>{if(!alive || socket.readyState===WebSocket.CLOSING){socket.terminate();return;}alive=false;socket.ping();},5000);heartbeat.unref();
-        socket.on('close',code=>{logSupportConnection(log,{status:101,outcome:closeOutcome(code),close_code:code,authorized:scope!==undefined});closed=true;clearInterval(heartbeat);clearTimeout(authTimer);clearTimeout(timer);if(scope!==undefined){const key=actor+':'+scope;const n=(budgets.get(key)??1)-1;if(n)budgets.set(key,n);else budgets.delete(key);}});
+        socket.on('close',code=>{logSupportConnection(log,{status:101,outcome:closeOutcome(code),close_code:code,authorized:scope!==undefined,...(actor!==undefined?{admin_id:actor,tenant_id:tenant}:{})});closed=true;clearInterval(heartbeat);clearTimeout(authTimer);clearTimeout(timer);if(scope!==undefined){const key=actor+':'+scope;const n=(budgets.get(key)??1)-1;if(n)budgets.set(key,n);else budgets.delete(key);}});
     });
     return {
         upgrade(req:IncomingMessage,socket:Duplex,head:Buffer){

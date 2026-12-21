@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { ServerResponse } from 'node:http';
 import type { RequestHandler } from 'express';
 import { accessLogPaths } from './access-log-paths.js';
 
@@ -15,6 +16,11 @@ export function routeLabel(rawPath: string): string {
   return dynamicPaths.find(route => route.pattern.test(path))?.label ?? 'unmatched';
 }
 
+const actors = new WeakMap<ServerResponse, { id: string; role: string; tenant_id?: string | null }>();
+/** Called once authorization has resolved the admin; unauthenticated requests log without an actor. */
+export function recordAccessActor(res: ServerResponse, actor: { id: string; role: string; tenant_id?: string | null }) {
+  actors.set(res, actor);
+}
 export function accessLog(role: 'client' | 'business-admin'): RequestHandler {
   return (req, res, next) => {
     const requestId = randomUUID();
@@ -35,6 +41,7 @@ export function accessLog(role: 'client' | 'business-admin'): RequestHandler {
         event: 'api_access', service: role + '-server', timestamp,
         ...(res.locals.parentRequestId ? { parent_request_id: res.locals.parentRequestId } : {}),
         request_id: requestId, api_id: apiId, method, status, outcome,
+        ...(actors.has(res) ? { admin_id: actors.get(res)!.id, admin_role: actors.get(res)!.role, tenant_id: actors.get(res)!.tenant_id ?? null } : {}),
         ...(res.locals.failureDiagnostic ? { failure: res.locals.failureDiagnostic } : {}),
         duration_ms: Math.round((performance.now() - started) * 100) / 100,
       }));

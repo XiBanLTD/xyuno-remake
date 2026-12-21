@@ -14,6 +14,7 @@ import type { EmailController } from './auth/email.js';
 import type { BrowserSessionsController } from './auth/browser-sessions.js';
 import { BusinessError, fields, requireValue } from './errors.js';
 import type { AdminAuthorizationController } from './auth/admin-authorization.js';
+import { recordAccessActor } from './middleware/access-log.js';
 import { featureForPath, usageSource } from './product/usage.js';
 interface ApiRequest extends IncomingMessage {
     __dashboardAccount?: ApplicationAccount;
@@ -133,6 +134,7 @@ export function createAdminIngress(
 ) {
     return async (req: IncomingMessage, url: URL, body: unknown, res: ServerResponse) => {
         let actor = await authorization.scoped(req,url);
+        recordAccessActor(res, actor);
         if(req.method==='GET' && url.pathname==='/admin/v1/product/session')return {principal:actor};
         if (/^\/admin\/v1\/product\/prompts(?:\/|$)/.test(url.pathname) && req.method !== 'GET') {
             const origin = req.headers.origin, host = req.headers.host, site = req.headers['sec-fetch-site'];
