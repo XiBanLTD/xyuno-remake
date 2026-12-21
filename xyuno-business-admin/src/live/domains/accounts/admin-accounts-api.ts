@@ -1,5 +1,5 @@
 import { invalidateReadSnapshots } from "@xinyuzhou/admin-ui";
-import { getActiveTarget, getTargetEpoch, beginTargetRead } from "../../infra/target";
+import { adminUsersBase, getActiveTarget, getTargetEpoch, beginTargetRead } from "../../infra/target";
 import { ApiError, object, str, type Row } from "../../infra/api";
 
 export async function accountsRequest(token: string, path: string, body?: Row, signal?: AbortSignal, method: "POST" | "PATCH" = "POST") {
@@ -12,7 +12,7 @@ export async function accountsRequest(token: string, path: string, body?: Row, s
   let response: Response;
   let result: Row;
   try {
-    response = await fetch("/api/admin-users" + path, {
+    response = await fetch(adminUsersBase + path, {
       method: body ? method : "GET",
       headers: { Authorization: "Bearer " + token, ...(body ? { "Content-Type": "application/json" } : {}) },
       body: body && JSON.stringify(body),

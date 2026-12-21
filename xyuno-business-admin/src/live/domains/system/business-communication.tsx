@@ -3,6 +3,7 @@ import { Manager } from "@xinyuzhou/admin-ui/communication";
 import { AdminClient } from "@xinyuzhou/admin-ui/communication/client";
 import { createPromptClient } from "../prompts/api";
 import { useAdmin } from "../../auth/session";
+import { controlPlaneBase } from "../../infra/target";
 import { ListToolbar } from "../../shared/lists/list-toolbar";
 import { Button } from "@/components/ui/button";
 
@@ -13,7 +14,7 @@ export function canManageConnections(profile: {role?: unknown; id?: unknown}, to
 export function BusinessCommunication() {
   const { token, profile, logout } = useAdmin();
   const modelClient = useMemo(()=>createPromptClient(token),[token]);
-  const client = useMemo(() => new AdminClient("/api", token, () =>
+  const client = useMemo(() => new AdminClient(controlPlaneBase, token, () =>
     window.dispatchEvent(new CustomEvent("business-admin-unauthorized", { detail: token }))), [token]);
   if (!canManageConnections(profile, token) || typeof profile.id !== "string") {
     const legacy = import.meta.env.VITE_ADMIN_AUTH_MODE === "legacy";

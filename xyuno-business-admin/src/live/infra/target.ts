@@ -4,9 +4,14 @@ import { readReleaseTarget } from "./release-target";
 export type AdminTarget = Readonly<{ id: string; version: "v0" | "v1"; label: string; configured: boolean; productBase: string; authBase: string; readOnly: boolean }>;
 const config = import.meta.env;
 const release = readReleaseTarget(config);
+/** Same-origin API bases. Business code passes paths relative to one of these. */
+const legacyTargetBase = "/business-targets/v0";
+/** v1 management control plane: admin authentication, admin directory and communication. */
+export const controlPlaneBase = "/api";
+export const adminUsersBase = `${controlPlaneBase}/admin-users`;
 const targets: readonly AdminTarget[] = [
-  { id: config.VITE_BUSINESS_V0_TARGET_ID || "local-xyuno-v0", version: "v0", label: "v0 · xyuno", configured: config.VITE_BUSINESS_V0_CONFIGURED === "1", productBase: "/business-targets/v0/", authBase: "/business-targets/v0/auth/", readOnly: false },
-  { id: config.VITE_BUSINESS_V1_TARGET_ID || "local-remake-v1", version: "v1", label: "v1 · remake", configured: true, productBase: "/admin/v1/", authBase: "/api/admin-auth/", readOnly: false },
+  { id: config.VITE_BUSINESS_V0_TARGET_ID || "local-xyuno-v0", version: "v0", label: "v0 · xyuno", configured: config.VITE_BUSINESS_V0_CONFIGURED === "1", productBase: `${legacyTargetBase}/`, authBase: `${legacyTargetBase}/auth/`, readOnly: false },
+  { id: config.VITE_BUSINESS_V1_TARGET_ID || "local-remake-v1", version: "v1", label: "v1 · remake", configured: true, productBase: "/admin/v1/", authBase: `${controlPlaneBase}/admin-auth/`, readOnly: false },
 ];
 export const adminTargets: readonly AdminTarget[] = release
   ? targets.filter(target => target.version === release.version).map(target => ({ ...target, id: release.id, configured: true }))

@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { adminRequest, ApiError, rows, str, type Row } from "../../infra/api";
 import { AdminClient } from "@xinyuzhou/admin-ui/communication/client";
 import { useResourceRead } from "../../infra/resource";
+import { controlPlaneBase } from "../../infra/target";
 import { useAdmin } from "../../auth/session";
 const path = "product/data-access/settings";
 const stamp = new Intl.DateTimeFormat("zh-CN", {
@@ -137,7 +138,7 @@ function reportingRows(streams: Row[], clients: ReportingClient[] | undefined): 
 function SyncStatus() {
   const { token } = useAdmin();
   const { data, loading, error, refresh } = useResourceRead("product/data-access/status");
-  const client = useMemo(() => new AdminClient("/api", token, () =>
+  const client = useMemo(() => new AdminClient(controlPlaneBase, token, () =>
     window.dispatchEvent(new CustomEvent("business-admin-unauthorized", { detail: token }))), [token]);
   const [registry, setRegistry] = useState<{token: string; clients?: ReportingClient[]; error?: string}>();
   const [registryLoading, setRegistryLoading] = useState(true);
