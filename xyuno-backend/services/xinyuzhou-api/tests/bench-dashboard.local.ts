@@ -34,6 +34,8 @@ try{
     FROM generate_series(1,$1) a,generate_series(0,89) d WHERE (a+d)%4=0`,[A]);
   await db.query(`INSERT INTO account_activity(account_id,total_ms,last_active_at) SELECT 'a'||g,g*1000,now()-make_interval(hours=>g%720) FROM generate_series(1,$1) g`,[A]);
   await db.query(`INSERT INTO product_collections(id,account_id,publication_id) SELECT 'k'||g,'a'||(g%$2+1),'p'||(g%$3+1) FROM generate_series(1,$1) g ON CONFLICT DO NOTHING`,[A*3,A,W]);
+  // Optional statements (for example candidate indexes) applied before statistics are gathered.
+  if(process.env.EXTRA_SQL) await db.query(process.env.EXTRA_SQL);
   await db.query('ANALYZE');
   const sizes=(await db.query(`SELECT relname,n_live_tup FROM pg_stat_user_tables WHERE schemaname='bench' AND n_live_tup>0 ORDER BY 2 DESC LIMIT 8`)).rows;
   console.log('seeded in',((performance.now()-seed)/1000).toFixed(1),'s',JSON.stringify(sizes));

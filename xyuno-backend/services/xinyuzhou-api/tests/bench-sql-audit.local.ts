@@ -31,6 +31,8 @@ try{
       jsonb_build_object('event','check','actor',a.r,'at',now()-make_interval(hours=>(a.n%1700)::int)),
       jsonb_build_object('event','decide','actor',a.r,'conclusion','approved','at',now()-make_interval(hours=>(a.n%1600)::int)))
     FROM (SELECT id,row_number() OVER (ORDER BY id) n,'r'||(row_number() OVER (ORDER BY id))%50 r,'r'||((row_number() OVER (ORDER BY id))+7)%50 p FROM business_archive.work_orders) a WHERE a.id=o.id`);
+  // Optional statements (for example candidate indexes) applied before statistics are gathered.
+  if(process.env.EXTRA_SQL) await db.query(process.env.EXTRA_SQL);
   await db.query('ANALYZE');
   const store=new PgWorkflowStore(db);
   const today=new Date().toISOString().slice(0,10), from=new Date(Date.now()-29*86400e3).toISOString().slice(0,10);

@@ -124,7 +124,11 @@
 1. ~~`workload`：去掉相关子查询，加 `MATERIALIZED`。~~ 已完成。
 2. ~~看板 `workRows`、`cardRows`、`kpiDaily`：改成预聚合加等值连接。~~ 已完成。
 3. `workbench` / `workbenchTrend` 的 `ownership` 加 `MATERIALIZED`；`counts` 里的 `currentRound` 改为每行只算一次。
-4. 新增 migration：`frozen_moderation_jobs(case_id, attempt_id)` 部分索引；`work_orders(tenant_id, created_at, id)`；`account_activity_days(day)`；`messages` 时间范围部分索引（需要先评估写入成本）。
+4. 索引：每个候选索引都先在本地实测（压测脚本支持 `EXTRA_SQL`），只保留确实有收益的。
+   - **已加**：`frozen_moderation_jobs(case_id, attempt_id) WHERE state IN ('pending','claimed','recorded')`，业务 migration `0036`。造 5 万个未完成任务后，持锁读取工单的平均耗时从 9.41 ms 降到 0.54 ms。
+   - **不加**：`work_orders(created_at, id)` 或 `(tenant_id, created_at, id)`。2 万张工单按创建时间排序时，耗时都在 19–20 ms，和不加一样，因为列表的翻页条件写成了 OR，用不上索引。
+   - **不加**：`account_activity_days(day)`。规划器会改走索引嵌套循环，`activitySeries`（MAU）从 456 ms 变成 1,489 ms，`kpiDaily` 也变慢。
+   - **暂不加**：`messages(created_at) WHERE active AND role='user'`。6,000 账号时 `workRows` 和 `cardRows` 各快约 15 ms（55→38、46→32），`kpiDaily` 反而慢约 15 ms（98→113）。看板读的是快照，这点收益抵不上用户消息表每次写入都要多维护一个索引的成本，等有真实写入量数据再定。
 5. 审计看板记录 `dashboardRecords`：先确认哪些过滤条件可以下推到 SQL，再决定是否改。
 
 每一项单独提交。改动前后都要用同一份数据核对结果完全一致，并跑对应的集成测试。
