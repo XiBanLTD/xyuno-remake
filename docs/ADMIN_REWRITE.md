@@ -36,7 +36,7 @@ xyuno-remake/                     # 同一个Git仓库
 
 管理端独立应用、独立菜单、独立构建和环境配置；首次实现先各自清晰落地，稳定后再抽共享UI/请求基础设施，避免现在引入通用权限引擎或过度抽象。共享数据契约未来可提取到仓库级packages，但本次不移动现有后端contracts子包，保持其file依赖与相对路径。
 
-- business-admin → Express `/admin/v1/product/*`、注册邀请码等业务运营接口。
+- business-admin → Express `/admin/v1/product/*`、注册邀请码等业务运营接口。浏览器侧 v1 统一使用同源 `/api/v1/*`，由代理改写到上述后端路径，见 [浏览器 API 前缀](../xyuno-business-admin/README.md#浏览器-api-前缀)；后端路径不变。
 - service-admin → 原Python管理控制面 `/api/*`；另用独立客户端调用Node `/admin/v1/providers|models|capabilities|tasks|actions` 技术接口。UI归属调整不代表API或后台服务搬家。
 - 原C++网关和Python控制面仍是现有系统依赖，本轮未重写、未复制其实现到新Node后端。
 

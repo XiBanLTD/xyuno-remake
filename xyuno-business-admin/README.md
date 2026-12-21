@@ -69,6 +69,21 @@ npm run build
 
 单独启动前端：`BUSINESS_ADMIN_API_TARGET=http://127.0.0.1:18087 npm run dev`。业务接口转发到 `BUSINESS_ADMIN_API_TARGET`；登录、身份查询与退出接口转发到 `BUSINESS_ADMIN_AUTH_TARGET`（默认 `http://127.0.0.1:18086`）。发布部署时需提供等价同源反代，Vite 开发代理不会进入构建产物。
 
+### 浏览器 API 前缀
+
+前端只使用同源前缀，由 Vite 开发代理和 nginx 改写到后端原路径；后端路径、签名与幂等指纹不变。映射唯一来源为 `src/live/infra/proxy-routes.ts`，nginx 示例见 `scripts/deploy/business-admin-server/business-admin-server.nginx.conf.example` 与 `xyuno-backend/deploy/nginx/business-admin-auth.conf.example`。
+
+| 目标 | 浏览器路径 | 后端路径 | 服务 |
+| --- | --- | --- | --- |
+| v1 · remake | `/api/v1/{product,capabilities,tasks,actions}/*`（含工单事件 WS） | `/admin/v1/*` | Business（18087） |
+| v1 · remake | `/api/v1/{admin-auth,admin-users,service-connections}/*`（按白名单） | `/api/*` | 管理认证与控制面（18086） |
+| v0 · xyuno | `/business-targets/v0/product/*`、`/business-targets/v0/auth/*` | 旧 `/admin/v1/product/*`、旧 `/api/*` | 旧 xyuno（仅本地开发代理） |
+
+- v0/v1 表示选择哪套后端，不是 URL 版本号；v0 前缀本次不变。
+- 管理会话 Cookie 由认证服务以 `Path=/api/admin-auth` 设置，代理改写为 `/api/v1/admin-auth`。切换前登录的会话不会随新前缀发送，需要重新登录一次。
+- 原 `/admin/v1/*` 与 `/api/*` 代理暂时保留用于回滚，下线时间另行决定。
+- `/integrations/v1/prompts` 是对外集成接口，不属于浏览器前缀。
+
 真实接口验收先在 `xyuno-backend/services/xinyuzhou-api` 执行 `npm run build`，再在本目录运行：
 
 ```sh

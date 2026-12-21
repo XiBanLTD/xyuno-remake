@@ -55,7 +55,7 @@ bash scripts/deploy/business-admin-server/deploy-business-admin-server.sh --help
 - `BUSINESS_ADMIN_DATABASE_URL`：已创建的独立 Business PostgreSQL；不是 Client 数据库。
 - `WEBAPP2_MANAGEMENT_URL`：已有管理控制面。独立 Node 管理认证地址用 `ADMIN_AUTH_ORIGIN` 指定，两个管理端须使用一致的认证服务。
 - `ADMIN_CLIENT_ORIGIN`：Client 内部管理接口（默认本机 18089），跨机器必须 HTTPS；本机回环允许 HTTP。Client 与 Business 使用相同专用 `ADMIN_SERVICE_TOKEN_FILE`，不使用用户 SK 或管理登录令牌代替。
-- HTTP 默认 `127.0.0.1:18087`，脚本要求该 loopback 主机；通过 Nginx 代理 `/admin/v1`。内网测试示例监听 loopback HTTP 8087，不需要域名或证书。认证相关 `/api/admin-auth` 等路由另对接认证服务，见后端 `deploy/nginx/README.md` 与对应片段。不要直接向公网开放内网监听。
+- HTTP 默认 `127.0.0.1:18087`，脚本要求该 loopback 主机；通过 Nginx 代理 `/admin/v1`。运营前端使用浏览器前缀 `/api/v1/*`，示例中的对应 location 改写到原 `/admin/v1/*` 与 `/api/*` 并改写会话 Cookie 路径；原 location 保留用于回滚，映射见业务前端 README 的“浏览器 API 前缀”。内网测试示例监听 loopback HTTP 8087，不需要域名或证书。认证相关 `/api/admin-auth` 等路由另对接认证服务，见后端 `deploy/nginx/README.md` 与对应片段。不要直接向公网开放内网监听。
 - `BUSINESS_ADMIN_REGISTRATION_APP_ID`：启用注册邀请码时与 Client 一致。
 
 若当前环境已启用独立案卷模式，再配置 `CASE_ARCHIVE_TOKEN_FILE` 和案卷内网监听（默认 `127.0.0.1:18090`）。它与管理委托通道必须使用不同密钥；Client 的 `CASE_ARCHIVE_BUSINESS_ORIGIN` 须与此监听匹配。跨机监听/TLS/网络访问控制按现有环境单独配置。案卷 schema 迁移、历史回填、冻结和切换必须先按照后端 `docs/CASE_ARCHIVE_CUTOVER.md` 单独完成；本脚本不会代劳。未启用案卷模式时，后端既有需要案卷的接口会按业务规则拒绝，不能视为功能完整。
