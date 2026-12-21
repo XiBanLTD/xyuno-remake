@@ -12,8 +12,10 @@ const N=Number(process.env.ORDERS??3000), reviewers=Array.from({length:12},(_,i)
 const pg=await localCaseDatabase(),db=new Database(pg.config,'public');
 try{
   await migrateCaseSchema(db);
-  const config=JSON.stringify({name:'flow',reviewers,actions:['publish'],reasons:[]});
-  for(const [id,tenant,source] of [['wf','shop','publication'],['wf2','other','publication'],['wf3','shop','generation']] as const){
+  // One workflow carries a processing window so due/overdue queues have members.
+  const flow=(sla?:number)=>JSON.stringify({name:'flow',reviewers,actions:['publish'],reasons:[],...(sla?{sla_hours:sla}:{})});
+  for(const [id,tenant,source,sla] of [['wf','shop','publication',400],['wf2','other','publication',undefined],['wf3','shop','generation',undefined]] as const){
+    const config=flow(sla);
     await db.query(`INSERT INTO business_archive.workflows(id,tenant_id,domain,source,enabled,version,draft,published) VALUES($1,$2,'review',$3,true,1,$4,$4)`,[id,tenant,source,config]);
     await db.query(`INSERT INTO business_archive.workflow_versions(workflow_id,version,config,published_by,started_at) VALUES($1,1,$2,'root','2026-01-01T00:00:00Z')`,[id,config]);
   }
@@ -27,7 +29,8 @@ try{
     SELECT domain,case_id,case_id||'-2',tenant_id,account_id,submitted_at+interval '1 hour',evidence,outcome,status,2,now()
     FROM business_archive.case_files WHERE substr(case_id,2)::int%11=0`);
   // Deterministic ids so both runs give each case the same history and comparable output.
-  await db.query(`UPDATE business_archive.work_orders SET id='o-'||case_id||'-'||attempt_id`);
+  await db.query(`UPDATE business_archive.work_orders o SET id='o-'||o.case_id||'-'||o.attempt_id,created_at=f.submitted_at
+    FROM business_archive.case_files f WHERE (f.domain,f.case_id,f.attempt_id)=(o.domain,o.case_id,o.attempt_id)`);
   // Varied histories: handovers with and without previous owners, repeated hand-backs, decisions by
   // someone other than the holder, check issues, and events spread across window edges.
   await db.query(`WITH o AS (SELECT id,row_number() OVER (ORDER BY id)::int n FROM business_archive.work_orders),
@@ -62,6 +65,17 @@ try{
     out['workload '+key]=await store.workload(tenant,w,source);
     elapsed+=performance.now()-s;
     for(const admin of ['r3','r7','nobody']) out[`detail ${key}|${admin}`]=await store.workloadDetail(tenant,w,source,admin);
+  }
+  // Work-order list badges, summary, workbench and notices for managers and scoped reviewers.
+  for(const [tenant,viewer,actor] of [[null,null,'r3'],['shop',null,'r7'],['shop','r7','r7'],['other','r2','r2'],[null,null,'nobody']] as const){
+    const key=`${tenant}|${viewer}|${actor}`;
+    for(const [domain,source,states,conclusions,activity] of [['','','','',''],['review','publication','',''
+      ,''],['','','assigned,available','',''],['','','','approved,undecided',''],['','','','',day(-3)]])
+      out[`counts ${key}|${domain}|${source}|${states}|${conclusions}|${activity}`]=await store.counts(tenant,viewer,actor,domain,source,states,conclusions,activity);
+    out['summary '+key]=await store.summary(tenant,viewer,actor);
+    out['workbench '+key]=await store.workbench(tenant,viewer,actor);
+    out['trend '+key]=await store.workbenchTrend(tenant,viewer,actor,windows[1]!);
+    out['notices '+key]=await store.notices(tenant,viewer,actor,null,50,{unread:false,event:'',q:''});
   }
   writeFileSync(process.env.OUT??'/tmp/workload.json',JSON.stringify(out,null,1));
   const people=(out[`workload null||${windows[1]!.from}..${windows[1]!.to}`] as {people:unknown[]}).people.length;

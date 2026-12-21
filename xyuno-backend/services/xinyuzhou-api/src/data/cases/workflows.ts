@@ -168,7 +168,8 @@ const workbenchCte=(from:string,to:string)=>`visible AS (
             END AS notice
             FROM entries WHERE actor=$3 OR recipient=$3 OR previous=$3
                 OR (assignee=$3 AND state IN ('failed','unknown') AND kind=state)
-        ), ownership AS (
+        ), ownership AS MATERIALIZED (
+            -- Read once per trend day; materialize so the window runs once.
             SELECT at,lead(at) OVER (PARTITION BY order_id ORDER BY at,seq) AS next_at,
                 kind IN ('received','configured','claim','assign') AND recipient=$3 AS mine
             FROM entries
