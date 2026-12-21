@@ -299,14 +299,19 @@ export class PgWorkflowStore implements WorkflowStore {
                 AND ($8='' OR ((e->>'at')::timestamptz >= (nullif($8,'')::date::timestamp AT TIME ZONE 'Asia/Shanghai')
                     AND (e->>'at')::timestamptz < ((nullif($8,'')::date+1)::timestamp AT TIME ZONE 'Asia/Shanghai')))
         )`;
+        // The current-round check is a correlated lookup; evaluate it once per row below instead of once per queue.
+        const once=(condition:string)=>condition.replaceAll(currentRound,'o.current_round');
         const filters:Record<keyof WorkOrderCounts,string>={all:'true',team:queues.team!,available:queues.available!,mine:queues.mine!,
             unassigned:queues.unassigned!,exception:queues.exception!,completed:queues.completed!,due_soon:queues.due_soon!,overdue:queues.overdue!,
             handled:activity("'check','check_issue','check_resolved','decide'"),reviewed:activity("'decide'")};
-        const columns=Object.entries(filters).map(([key,condition])=>`count(*) FILTER (WHERE ${condition})::int AS ${key}`).join(',');
-        const {rows:[row]}=await this.db.query<WorkOrderCounts>(`SELECT ${columns} FROM ${ordersFrom}
+        const columns=Object.entries(filters).map(([key,condition])=>`count(*) FILTER (WHERE ${once(condition)})::int AS ${key}`).join(',');
+        // OFFSET 0 keeps the subquery from being flattened back into repeated per-queue evaluations.
+        const {rows:[row]}=await this.db.query<WorkOrderCounts>(`SELECT ${columns} FROM (
+            SELECT o.state,o.assignee,o.config,o.created_at,o.history,(${currentRound}) AS current_round FROM ${ordersFrom}
             WHERE ${scopeFilter} AND $3::text IS NOT NULL AND ($4='' OR o.domain=$4) AND ($5='' OR o.source=$5)
             AND ($6='' OR o.state=ANY(string_to_array($6,',')))
-            AND ($7='' OR COALESCE(o.conclusion,'undecided')=ANY(string_to_array($7,',')))`,
+            AND ($7='' OR COALESCE(o.conclusion,'undecided')=ANY(string_to_array($7,',')))
+            OFFSET 0) o`,
             [tenant,viewer,actor,domain,source,states,conclusions,activityDate]);
         return row!;
     }
