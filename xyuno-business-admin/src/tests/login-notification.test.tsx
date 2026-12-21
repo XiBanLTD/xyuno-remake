@@ -28,10 +28,10 @@ it('renders SMS feedback and failed login as real notifications on the guest log
   const storage=new Map<string,string>();
   vi.stubGlobal('localStorage',{getItem:(key:string)=>storage.get(key)??null,setItem:(key:string,value:string)=>storage.set(key,value),removeItem:(key:string)=>storage.delete(key)});
   const fetcher=vi.fn(async (url:string) => {
-    if(url==='/api/admin-auth/me')return Response.json({session_token:null});
-    if(url==='/api/admin-auth/config')return Response.json({methods:{sms:true}});
-    if(url==='/api/admin-auth/sms/challenges')return Response.json({challenge_id:'controlled-challenge',retry_after:60});
-    if(url==='/api/admin-auth/login/token')return Response.json({}, {status:401});
+    if(url==='/api/v1/admin-auth/me')return Response.json({session_token:null});
+    if(url==='/api/v1/admin-auth/config')return Response.json({methods:{sms:true}});
+    if(url==='/api/v1/admin-auth/sms/challenges')return Response.json({challenge_id:'controlled-challenge',retry_after:60});
+    if(url==='/api/v1/admin-auth/login/token')return Response.json({}, {status:401});
     throw new Error('Unexpected controlled request');
   });
   vi.stubGlobal('fetch',fetcher);
@@ -56,7 +56,7 @@ it('renders SMS feedback and failed login as real notifications on the guest log
   expect(notification!.textContent).toContain('验证码发送提醒');
   expect(notification!.textContent).toContain('仅已绑定并验证的管理员手机号会收到验证码；未绑定请先用密码或 Token 登录后绑定。');
   expect(document.querySelectorAll('[data-sonner-toaster]')).toHaveLength(1);
-  expect(fetcher.mock.calls.filter(([url])=>url==='/api/admin-auth/sms/challenges')).toHaveLength(1);
+  expect(fetcher.mock.calls.filter(([url])=>url==='/api/v1/admin-auth/sms/challenges')).toHaveLength(1);
   await act(async () => { toast.dismiss(); });
   await click('Token 登录');
   const secret=document.querySelector<HTMLInputElement>('#login-secret')!;
@@ -72,5 +72,5 @@ it('renders SMS feedback and failed login as real notifications on the guest log
     expect(document.querySelector('form')!.textContent).not.toContain('凭据无效或已过期。');
     expect(document.querySelector<HTMLButtonElement>('button[aria-live="polite"]')!.disabled).toBe(false);
   }
-  expect(fetcher.mock.calls.filter(([url])=>url==='/api/admin-auth/login/token')).toHaveLength(2);
+  expect(fetcher.mock.calls.filter(([url])=>url==='/api/v1/admin-auth/login/token')).toHaveLength(2);
 });

@@ -124,7 +124,7 @@ test("generated audio cannot be approved when signed evidence is missing or expi
 
 test("editor guards actual draft changes, keeps inputs when continuing and reopens at the saved baseline", async () => {
   const flow = { id:"f", tenant_id:"t", source:"report",revision:1,version:0,draft:{name:"举报流程",reviewers:["a"],actions:["hide"],reasons:[]} };
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json(url.startsWith("/api/admin-users") ? {items:[]} : {items:[flow],can_manage:true,actor_id:"a",can_suspend:false})));
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json(url.startsWith("/api/v1/admin-users") ? {items:[]} : {items:[flow],can_manage:true,actor_id:"a",can_suspend:false})));
   await act(async () => root.render(<WorkflowPage />));
   await click(button("编辑草稿"));
   const name = document.querySelector<HTMLInputElement>('input[maxlength="80"]')!;
@@ -139,7 +139,7 @@ test("reviewer search narrows as you type, appends pages and keeps checked peopl
   const person = (id: string) => ({ id, name: "审核员", username: id + "_login", tenant_id: "team", role: "admin", disabled: false });
   const requests: URLSearchParams[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-    if (!url.startsWith("/api/admin-users")) return Response.json({ items: [], can_manage: true, create_tenant_id: "team" });
+    if (!url.startsWith("/api/v1/admin-users")) return Response.json({ items: [], can_manage: true, create_tenant_id: "team" });
     const params = new URL(url, "http://localhost").searchParams;
     requests.push(params);
     if (params.get("q") === "dealer" && !params.get("cursor"))
@@ -254,7 +254,7 @@ test("creator review shows the application and previews the grant before submitt
   await choose("approved");
   expect(document.body.textContent).toContain("授予账号 candidate 创作者资格");
   await click(button("提交审核决定"));
-  expect(fetcher).toHaveBeenCalledWith("/admin/v1/product/work-orders/creator-order/decide",
+  expect(fetcher).toHaveBeenCalledWith("/api/v1/product/work-orders/creator-order/decide",
     expect.objectContaining({ body: JSON.stringify({ revision: 3, conclusion: "approved", reason: "" }) }));
   expect(saved).toHaveBeenCalledOnce();
 });

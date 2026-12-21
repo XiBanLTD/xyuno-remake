@@ -266,7 +266,7 @@ for ((i=0;i<60;i++)); do
   if curl -fsS --max-time 2 "$auth_origin/healthz" >/dev/null 2>&1 &&
      curl -fsS --max-time 2 "http://127.0.0.1:$ui/" >/dev/null 2>&1 &&
      { printf 'Authorization: Bearer '; tr -d '\r\n' < "$dev/service.token"; printf '\n'; } |
-       curl -fsS --max-time 3 -H @- "http://127.0.0.1:$ui/admin/v1/product/overview" 2>/dev/null |
+       curl -fsS --max-time 3 -H @- "http://127.0.0.1:$ui/api/v1/product/overview" 2>/dev/null |
        python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(d.get("code")!="ok" or "reviews" not in (d.get("data") or {}))' 2>/dev/null; then ready=1; break; fi
   sleep 1
 done

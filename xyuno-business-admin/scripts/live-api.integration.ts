@@ -11,6 +11,7 @@ import {
   type Row,
 } from "../src/live/infra/api";
 import { inviteMessage } from "../src/live/domains/invitations/invite-content";
+import { v1ApiPrefix, v1BackendPath } from "../src/live/infra/proxy-routes";
 import { formSpec, type FormSpec } from "../src/live/shared/operations/forms";
 test("18 modules: real business-admin HTTP with frontend form bodies and legacy state transitions", async (t) => {
   const emailAuth = {
@@ -40,11 +41,11 @@ test("18 modules: real business-admin HTTP with frontend form bodies and legacy 
   globalThis.fetch = (async (input, init) => {
     const url = String(input),
       response = await original(
-        url.startsWith("/admin/v1/") ? base + url : input,
+        url.startsWith(v1ApiPrefix + "/") ? base + v1BackendPath(url) : input,
         init,
       );
     if (
-      url.startsWith("/admin/v1/") &&
+      url.startsWith(v1ApiPrefix + "/") &&
       init?.method === "POST" &&
       url.includes("/cdk")
     ) {

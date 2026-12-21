@@ -30,7 +30,7 @@ test("同时启动仅恢复一次；后端校验通过前不挂载受保护页�
   await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(3));
   expect(auth.store.getState()).toMatchObject({ phase: "checking", entry: "restore", profile: {} });
   expect(fetcher.mock.calls.map(([url, init]) => [url, init.method])).toEqual([
-    ["/api/admin-auth/me", "POST"], ["/api/admin-auth/me", "GET"], ["/admin/v1/product/overview", "GET"],
+    ["/api/v1/admin-auth/me", "POST"], ["/api/v1/admin-auth/me", "GET"], ["/api/v1/product/overview", "GET"],
   ]);
   finish(ok());
   await first;
@@ -159,7 +159,7 @@ test("浏览器限制标签页存储时仍可登录并在服务端注销", async
   expect(auth.store.getState().phase).toBe("guest");
   await auth.login("password", { username: "reviewer", password: "sample" });
   await auth.logout("ams-example");
-  expect(fetcher.mock.calls.at(-1)?.[0]).toBe("/api/admin-auth/logout");
+  expect(fetcher.mock.calls.at(-1)?.[0]).toBe("/api/v1/admin-auth/logout");
   expect(auth.store.getState().phase).toBe("guest");
 });
 
@@ -185,7 +185,7 @@ test.each(["principal", "flat"])("v1受限客服Token接受%s身份，仅验证p
   const auth = createAuthStore(false); auth.store.setState({ phase: "guest" });
   const token = "mk-ops-" + "a".repeat(64); await auth.login("token", { token });
   expect(auth.store.getState()).toMatchObject({ phase: "active", session: { token }, profile: { access: "review_tickets", tenant_id: "tenant-a" } });
-  expect(fetcher).toHaveBeenCalledTimes(1); expect(fetcher.mock.calls[0][0]).toBe("/admin/v1/product/session");
+  expect(fetcher).toHaveBeenCalledTimes(1); expect(fetcher.mock.calls[0][0]).toBe("/api/v1/product/session");
   expect(Object.values(sessionStorage)).not.toContain(token);
   const restored = createAuthStore(false); fetcher.mockClear(); await restored.restore();
   expect(restored.store.getState().phase).toBe("guest"); expect(fetcher).not.toHaveBeenCalled();
@@ -211,5 +211,5 @@ test("v1受限Token不能接受扩大权限的profile，切换普通Token仍使�
   fetcher.mockReset().mockResolvedValueOnce(issued()).mockResolvedValueOnce(me()).mockResolvedValueOnce(ok());
   await auth.login("token", { token: "ordinary-admin-token" });
   expect(auth.store.getState().phase).toBe("active");
-  expect(fetcher.mock.calls.map(([url]) => url)).toEqual(["/api/admin-auth/login/token", "/api/admin-auth/me", "/admin/v1/product/overview"]);
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual(["/api/v1/admin-auth/login/token", "/api/v1/admin-auth/me", "/api/v1/product/overview"]);
 });

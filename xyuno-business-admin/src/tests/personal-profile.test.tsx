@@ -64,7 +64,7 @@ test("profile saves and clears its login number without fetching SMS configurati
   let profile = { ...initial, phone: null as string | null, phone_masked: "" };
   const writes: unknown[] = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
-    expect(url).toBe("/api/admin-auth/profile");
+    expect(url).toBe("/api/v1/admin-auth/profile");
     if (init.method === "POST") {
       const body = JSON.parse(String(init.body));
       writes.push(body);
@@ -113,7 +113,7 @@ test("saving sends only changed fields, locks an unknown result and reconciles w
   const saved = { ...initial, email: null, username: "updated", revision: 3 };
   vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
     if (url.endsWith("/config")) return Response.json({ methods: { sms: false } });
-    expect(url).toBe("/api/admin-auth/profile");
+    expect(url).toBe("/api/v1/admin-auth/profile");
     if (init.method === "POST") {
       writes.push(JSON.parse(String(init.body))); committed = true;
       throw new TypeError("connection lost after commit");

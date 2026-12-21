@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { userInfo } from 'node:os';
 import assert from 'node:assert/strict';
 import { endpointFixture } from '../../xyuno-backend/services/xinyuzhou-api/tests/helpers/endpoint-fixture.mjs';
+import { v1BackendPath, v1BusinessProxyKey } from '../src/live/infra/proxy-routes.ts';
 
 // Use template0 and unique names. Only the databases created by this invocation are removed.
 function localTestDatabase() {
@@ -25,7 +26,8 @@ test('browser → Business Admin → Client: committed writes survive invalid an
     hostname: '127.0.0.1', port: 0,
     fetch(req) {
       const { pathname, search } = new URL(req.url);
-      if (pathname.startsWith('/admin/v1/')) return fetch(new Request(f.adminBase + pathname + search, req));
+      // Same mapping as the dev proxy and Nginx: browser /api/v1/{product,...} -> backend /admin/v1/*.
+      if (new RegExp(v1BusinessProxyKey).test(pathname)) return fetch(new Request(f.adminBase + v1BackendPath(pathname) + search, req));
       const asset = /^\/assets\/[\w.-]+$/.test(pathname) ? pathname : '/index.html';
       return new Response(Bun.file(new URL('../dist' + asset, import.meta.url)));
     },
@@ -37,7 +39,7 @@ test('browser → Business Admin → Client: committed writes survive invalid an
   await page.goto(new URL('/cdk', ui.url).href);
   const login = page.getByRole('button', { name: '登录', exact: true });
   await page.locator('input').fill('invalid-fixture-token');
-  const denial = page.waitForResponse(r => r.url().includes('/admin/v1/product/overview'));
+  const denial = page.waitForResponse(r => r.url().includes('/api/v1/product/overview'));
   await login.click();
   assert.equal((await denial).status(), 401);
   await page.locator('input').fill(f.token('dealer'));
@@ -73,7 +75,7 @@ test('browser → Business Admin → Client: committed writes survive invalid an
     try {
       await page.getByRole('button', { name: '生成兑换码', exact: true }).click();
       const dialog = page.getByRole('dialog');
-      const responseTo = () => page.waitForResponse(r => new URL(r.url()).pathname === '/admin/v1/product/cdk' && r.request().method() === 'POST');
+      const responseTo = () => page.waitForResponse(r => new URL(r.url()).pathname === '/api/v1/product/cdk' && r.request().method() === 'POST');
       const first = responseTo();
       await dialog.getByRole('button', {name:'提交', exact:true}).click();
       const failed = await first;
@@ -99,7 +101,7 @@ test('browser → Business Admin → Client: committed writes survive invalid an
       assert.ok(hops.every(h => h.parent));
       assert.equal(hops[0].parent, failed.headers()['x-request-id']);
       assert.equal(hops[1].parent, success.headers()['x-request-id']);
-      const changed = await page.request.post(new URL('/admin/v1/product/cdk', ui.url).href, {
+      const changed = await page.request.post(new URL('/api/v1/product/cdk', ui.url).href, {
         headers: {Authorization: 'Bearer ' + f.token('dealer'), 'Idempotency-Key': key},
         data: {...failed.request().postDataJSON(), amount: 1},
       });

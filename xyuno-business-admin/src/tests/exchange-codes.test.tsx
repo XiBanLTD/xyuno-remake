@@ -44,7 +44,7 @@ test("批量生成以整数积分单位提交并交付带编号的本次明文",
   });
   await act(async () => button("提交").click());
   const [path, request] = fetched.mock.calls[0];
-  expect(path).toBe("/admin/v1/product/cdk");
+  expect(path).toBe("/api/v1/product/cdk");
   expect(request).toMatchObject({ method: "POST", headers: { "Idempotency-Key": expect.any(String) } });
   expect(JSON.parse(String(request?.body))).toEqual({ amount: 100000000, max_uses: 1, quantity: 2 });
   expect(saved).toHaveBeenCalledWith(result);
@@ -72,7 +72,7 @@ test("作废请求结果未知时保护关闭并重试原作废请求", async ()
   await act(async () => button("重试原请求").click());
   expect(fetched).toHaveBeenCalledTimes(2);
   const [path, request] = fetched.mock.calls[0];
-  expect(path).toBe("/admin/v1/product/cdk/cdk-1/revoke");
+  expect(path).toBe("/api/v1/product/cdk/cdk-1/revoke");
   expect(request).toMatchObject({ method: "POST", body: "{}", headers: { "Idempotency-Key": expect.any(String) } });
   expect(fetched.mock.calls[1][0]).toBe(path);
   expect(fetched.mock.calls[1][1]?.body).toBe(request?.body);
@@ -94,7 +94,7 @@ test("CSV 导出按已应用批次和日期读取所有分页且仅输出记录�
   expect(fetched).toHaveBeenCalledTimes(2);
   const urls = fetched.mock.calls.map(([path]) => new URL(String(path), "http://localhost"));
   for (const url of urls) {
-    expect(url.pathname).toBe("/admin/v1/product/cdk/export");
+    expect(url.pathname).toBe("/api/v1/product/cdk/export");
     expect(url.searchParams.get("batch_id")).toBe("batch-1");
     expect(url.searchParams.get("status")).toBe("active");
     expect(url.searchParams.get("created_to")).toBe("2026-12-17T16:00:00.000Z");

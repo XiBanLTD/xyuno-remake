@@ -191,7 +191,7 @@ test("未开放短信时展示表单并禁止发码和登录，切换后清除�
   await click("Token 登录");
   await click("密码登录");
   expect(host.querySelector<HTMLInputElement>('[name="secret"]')?.value).toBe("");
-  expect(fetcher.mock.calls.map(call => (call as unknown[])[0])).toEqual(["/api/admin-auth/config"]);
+  expect(fetcher.mock.calls.map(call => (call as unknown[])[0])).toEqual(["/api/v1/admin-auth/config"]);
 });
 test("刷新清理旧管理口令，密码原样兑换后校验运营权限", async () => {
   const key = "xinyuzhou:operations-admin-session:v1";
@@ -209,7 +209,7 @@ test("刷新清理旧管理口令，密码原样兑换后校验运营权限", as
   expect(localStorage.getItem(key)).toBeNull();
   expect(fetcher).not.toHaveBeenCalled();
   await submitLogin("alice", " space ");
-  expect(fetcher.mock.calls.map(([url]) => url)).toEqual(["/api/admin-auth/login/password", "/api/admin-auth/me", "/admin/v1/product/overview"]);
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual(["/api/v1/admin-auth/login/password", "/api/v1/admin-auth/me", "/api/v1/product/overview"]);
   expect(host.textContent).toBe("运营首页");
   expect(localStorage.getItem(key)).toBeNull();
 });
@@ -231,7 +231,7 @@ test("刷新恢复会话使用稳定状态页，完整校验前不显示登录�
   expect(host.querySelector<HTMLButtonElement>('.session-recovery-actions button')!.disabled).toBe(true);
   expect(host.textContent).toContain("正在恢复管理会话");
   await act(async () => restored({token:"ams-restored",expires:Date.now()+60_000}));
-  expect(fetcher.mock.calls.map(([url])=>url)).toEqual(["/api/admin-auth/me","/admin/v1/product/overview"]);
+  expect(fetcher.mock.calls.map(([url])=>url)).toEqual(["/api/v1/admin-auth/me","/api/v1/product/overview"]);
   expect(host.querySelector(".login-scene")).toBeNull();
   expect(host.textContent).not.toContain("正在登录");
   expect(host.textContent).not.toContain("受保护运营页");
@@ -760,9 +760,9 @@ test.each([502, 504])("unclassified write after %i requires a successful status 
   await click("已核对状态，关闭");
   expect(document.querySelector("[role=dialog]")).toBeNull();
   expect(fetch.mock.calls.map(([url, init]) => [url, init.method])).toEqual([
-    ["/admin/v1/product/catalog/custom", "POST"],
-    ["/admin/v1/product/catalog?q=item", "GET"],
-    ["/admin/v1/product/catalog?q=item", "GET"],
+    ["/api/v1/product/catalog/custom", "POST"],
+    ["/api/v1/product/catalog?q=item", "GET"],
+    ["/api/v1/product/catalog?q=item", "GET"],
   ]);
   expect(saved).not.toHaveBeenCalled();
 });
@@ -1062,7 +1062,7 @@ test("短信登录复用未确认的请求，换号清除验证码，登录后�
   await click("登录");
   expect(host.textContent).toBe("运营首页");
   expect(fetcher.mock.calls.slice(-3).map(([url]) => url)).toEqual([
-    "/api/admin-auth/login/sms", "/api/admin-auth/me", "/admin/v1/product/overview",
+    "/api/v1/admin-auth/login/sms", "/api/v1/admin-auth/me", "/api/v1/product/overview",
   ]);
 });
 
@@ -1502,20 +1502,20 @@ test("客户账号：姓名只读详情、抽屉保存保护、停用开关仅�
   await act(async()=>firstRow().querySelector<HTMLButtonElement>('[role="switch"]')!.click());
   await textValue(dialog().querySelector("textarea")!,"运营核查");
   await click("提交");
-  expect(writes.at(-1)).toMatchObject({url:"/admin/v1/product/accounts/current",body:{status:"suspended",expected_status:"active",reason:"运营核查"}});
+  expect(writes.at(-1)).toMatchObject({url:"/api/v1/product/accounts/current",body:{status:"suspended",expected_status:"active",reason:"运营核查"}});
   await tick();
   expect(firstRow().querySelector('[role="switch"]')?.getAttribute("aria-checked")).toBe("true");
   await act(async()=>firstRow().querySelector<HTMLButtonElement>('[role="switch"]')!.click());
   await click("提交");
   await click("确认执行");
-  expect(writes.at(-1)).toMatchObject({url:"/admin/v1/product/accounts/current",body:{status:"active",expected_status:"suspended"}});
+  expect(writes.at(-1)).toMatchObject({url:"/api/v1/product/accounts/current",body:{status:"active",expected_status:"suspended"}});
   await tick();
   await act(async()=>button("删除",firstRow()).click());
   await click("确认删除");
   expect(button("取消",dialog()).disabled).toBe(true);
   await click("重试原请求");
   await tick();
-  expect(writes.at(-1)).toMatchObject({url:"/admin/v1/product/accounts/current",body:{expected_status:"active"}});
+  expect(writes.at(-1)).toMatchObject({url:"/api/v1/product/accounts/current",body:{expected_status:"active"}});
   expect(writes.at(-1)?.key).toBe(writes.at(-2)?.key);
   expect(host.textContent).not.toContain("新显示名");
   expect(host.textContent).toContain("其他客户");
@@ -1810,7 +1810,7 @@ test("绑定手机号会话超过五分钟时在原流程重新认证并保留�
       if(confirms===1)return Response.json({error:{code:'reauth_required',message:'请重新认证后再操作。'}},{status:403});
       return Response.json({phone_verified:true});
     }
-    expect(url).toBe('/api/admin-auth/reauth');
+    expect(url).toBe('/api/v1/admin-auth/reauth');
     expect(JSON.parse(String(init.body))).toEqual({password:'current-password'});
     return Response.json({ok:true});
   });
@@ -1845,7 +1845,7 @@ test("绑定结果未知后继续同一请求遇到重新认证仍保持关闭�
       return Response.json({error:{code:'reauth_required',message:'请重新认证后再操作。'}},{status:403});
     }
     if(url.endsWith('/phone/confirm/proof'))return Response.json({bound:++status>1,expired:false});
-    expect(url).toBe('/api/admin-auth/reauth');return Response.json({ok:true});
+    expect(url).toBe('/api/v1/admin-auth/reauth');return Response.json({ok:true});
   }));
   const close=vi.fn(),saved=vi.fn();
   await act(async () => root.render(<BindPhone token="ams-test" user={{id:'dealer',revision:2}} close={close} saved={saved}/>));

@@ -40,7 +40,7 @@ test('改用户名带 revision 用 PATCH；需要重新验证时显示验证并�
   expect(onState).toHaveBeenLastCalledWith({ dirty: true, busy: false });
   reply = call => call.method === 'PATCH' ? Response.json({ error: { code: 'reauth_required', message: '请重新认证后再操作。' } }, { status: 403 }) : Response.json(user);
   await click('保存');
-  expect(calls.find(call => call.method === 'PATCH')).toMatchObject({ url: '/api/admin-users/ops', body: { username: 'ops2', revision: 3 } });
+  expect(calls.find(call => call.method === 'PATCH')).toMatchObject({ url: '/api/v1/admin-users/ops', body: { username: 'ops2', revision: 3 } });
   expect(host.querySelector('input[aria-label="当前身份凭据"]')).not.toBeNull();
   expect(input.value).toBe(' Ops2 ');
 });
@@ -55,7 +55,7 @@ test('签发凭据结果未知时只核实原请求，不重新签发', async ()
   expect(issued).toHaveLength(1);
   expect(button('签发密码设置凭据').closest('fieldset')!.disabled).toBe(true);
   await click('核实操作结果');
-  expect(calls.at(-1)!.url).toBe('/api/admin-users/ops/password-setup/' + issued[0].body!.request_id);
+  expect(calls.at(-1)!.url).toBe('/api/v1/admin-users/ops/password-setup/' + issued[0].body!.request_id);
   expect(host.textContent).toContain('明文无法再次显示');
   expect(calls.filter(call => call.url.endsWith('/password-setup'))).toHaveLength(1);
 });

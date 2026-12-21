@@ -47,7 +47,7 @@ test("uncertain creation checks the original ID, holds the form and never auto-s
       id = JSON.parse(String(init.body)).request_id.replaceAll("-", "");
       throw new TypeError("connection lost");
     }
-    if (url === "/api/admin-users/dealer_" + id) return Response.json({id:"dealer_" + id});
+    if (url === "/api/v1/admin-users/dealer_" + id) return Response.json({id:"dealer_" + id});
     return Response.json({items:[],can_create:true});
   });
   vi.stubGlobal("fetch", fetcher);

@@ -67,7 +67,7 @@ test("personal queues stay distinct and link to the matching order, messages and
   await act(async () => team.click());
   expect(host.querySelector('a[href="/work-orders?queue=team&source=creator"]')?.textContent).toContain("3");
   expect(host.querySelector('a[href="/tickets?status=open"]')?.textContent).toContain("5");
-  expect(fetcher).toHaveBeenCalledWith("/admin/v1/product/work-orders/workbench", expect.objectContaining({method: "GET"}));
+  expect(fetcher).toHaveBeenCalledWith("/api/v1/product/work-orders/workbench", expect.objectContaining({method: "GET"}));
   expect(host.querySelector('a[href="/work-orders?queue=mine&record=m"]')?.textContent).toContain("待审作品");
   const available = [...host.querySelectorAll("button")].find(button => button.textContent?.includes("我可领取"))!;
   expect(available.textContent).toContain("2");
@@ -133,7 +133,7 @@ test("header refresh reloads all three resources and stays busy until the last o
     : Response.json(url.endsWith("/workbench") ? result : {}));
   await act(async () => button.click());
   expect(fetcher.mock.calls.map(([url]) => url).sort()).toEqual([
-    "/admin/v1/product/overview", "/admin/v1/product/work-orders/summary", "/admin/v1/product/work-orders/workbench",
+    "/api/v1/product/overview", "/api/v1/product/work-orders/summary", "/api/v1/product/work-orders/workbench",
   ]);
   expect(button.disabled).toBe(true);
   await act(async () => resolve(Response.json({})));
@@ -151,12 +151,12 @@ test("trend presets: 7 days uses the workbench snapshot, 30 days and custom read
   expect(fetcher.mock.calls.some(([url]) => url.includes("/workbench/trend"))).toBe(false);
   const yesterday = addDays(shanghaiToday(), -1);
   await act(async () => preset("30天").click());
-  expect(fetcher).toHaveBeenCalledWith(`/admin/v1/product/work-orders/workbench/trend?from=${addDays(yesterday, -29)}&to=${yesterday}`,
+  expect(fetcher).toHaveBeenCalledWith(`/api/v1/product/work-orders/workbench/trend?from=${addDays(yesterday, -29)}&to=${yesterday}`,
     expect.objectContaining({ method: "GET" }));
   await act(async () => preset("自定义").click());
   expect(trend.querySelector(`[aria-label="开始日期：${addDays(yesterday, -6)}"]`)).not.toBeNull();
   expect(trend.querySelector(`[aria-label="结束日期：${yesterday}"]`)).not.toBeNull();
-  expect(fetcher).toHaveBeenCalledWith(`/admin/v1/product/work-orders/workbench/trend?from=${addDays(yesterday, -6)}&to=${yesterday}`,
+  expect(fetcher).toHaveBeenCalledWith(`/api/v1/product/work-orders/workbench/trend?from=${addDays(yesterday, -6)}&to=${yesterday}`,
     expect.objectContaining({ method: "GET" }));
 });
 

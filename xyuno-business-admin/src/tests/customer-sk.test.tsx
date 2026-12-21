@@ -26,7 +26,7 @@ beforeEach(()=>{stats={model:{input_tokens:null,output_tokens:null,total_tokens:
 function serve(read:()=>Row,write:(body:Row,id:string)=>Response|Promise<Response>) {
   vi.stubGlobal("fetch",async (url:string,o:RequestInit)=>{
     if (url.endsWith("/data-statistics")) return Response.json(stats);
-    expect(url).toBe("/admin/v1/product/accounts/account-a/sk");
+    expect(url).toBe("/api/v1/product/accounts/account-a/sk");
     if(o.method==="POST")return write(JSON.parse(String(o.body)),(o.headers as Record<string,string>)["Idempotency-Key"]);
     return Response.json(read());
   });

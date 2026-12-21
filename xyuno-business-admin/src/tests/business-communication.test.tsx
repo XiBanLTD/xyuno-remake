@@ -18,7 +18,7 @@ it("opens the business management page with the signed-in administrator's manage
     await act(async () => root.render(<BusinessCommunication />));
     expect(host.querySelector("h1")).toBeNull();
     expect(host.querySelector('table[aria-label="服务列表"]')).not.toBeNull();
-    for (const path of ["/api/service-connections/clients?", "/api/service-connections/capabilities"])
+    for (const path of ["/api/v1/service-connections/clients?", "/api/v1/service-connections/capabilities"])
       expect(fetch).toHaveBeenCalledWith(expect.stringContaining(path),
         expect.objectContaining({ headers: { Authorization: "Bearer ams-ui-test" } }));
     fetch.mockClear();

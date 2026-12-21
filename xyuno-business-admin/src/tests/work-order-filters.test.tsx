@@ -84,9 +84,9 @@ test('v1 retains all domains and review sources without v0 routing', async () =>
   await choose(typeSelect(), 'review');
   expect(values(sourceSelect())).toEqual(['', 'generation', 'publication']);
   await choose(sourceSelect(), 'generation');
-  expect(latest().pathname).toBe('/admin/v1/product/work-orders');
+  expect(latest().pathname).toBe('/api/v1/product/work-orders');
   expect(latest().searchParams.get('source')).toBe('generation');
-  expect(requests.every(url => url.startsWith('/admin/v1/'))).toBe(true);
+  expect(requests.every(url => url.startsWith('/api/v1/'))).toBe(true);
 });
 
 test('v1 非历史队列不向请求传递隐藏操作日期', async () => {
