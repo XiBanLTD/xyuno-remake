@@ -1,4 +1,5 @@
 import {legacyAsync} from '../api/failures.js';
+import {failureDiagnostic} from '../api/middleware/failure-diagnostic.js';
 import {AuditMetrics} from '../business/security-audit/metrics.js';
 import {PgAuditMetrics} from '../data/security-audit/metrics.js';
 import {auditMetricsAdmin,auditMetricsPath} from '../api/security-audit/metrics.js';
@@ -87,6 +88,14 @@ import type { AuditLinkReader } from '../business/ports/security-audit.js';
 import { LateAuditLinks } from '../business/security-audit/late-links.js';
 import { PgLateAuditLinks } from '../data/security-audit/late-links.js';
 import { auditAccountBindings } from './security-audit-late-links.js';
+
+// Background timers have no request; log the task with the same redacted error chain as HTTP 5xx.
+export function backgroundFailure(task: string) {
+    return (error: unknown) => console.error(JSON.stringify({
+        event: 'background_failure', service: 'business-admin-server', task,
+        timestamp: new Date().toISOString(), failure: failureDiagnostic(error),
+    }));
+}
 
 export function createBusinessAdmin(
     postgres: string | PoolConfig, management: string, peer: AdminPeer | undefined,
@@ -271,7 +280,7 @@ export function createBusinessAdmin(
     let syncing:Promise<unknown>|undefined;
     const syncTimer=sync?setInterval(()=>{
         if(syncing||closed) return;
-        syncing=ensureReady().then(async()=>{await discovery?.tick();return sync.tick();}).catch(error=>console.error('User data sync failed',error instanceof Error?error.name:'unknown error'))
+        syncing=ensureReady().then(async()=>{await discovery?.tick();return sync.tick();}).catch(backgroundFailure('user_data_sync'))
             .finally(()=>{syncing=undefined;});
     },5000):undefined;
     syncTimer?.unref();
@@ -279,21 +288,21 @@ export function createBusinessAdmin(
     let expiring:Promise<unknown>|undefined;
     const expiryTimer=cases?setInterval(()=>{
         if(expiring||closed) return;
-        expiring=ensureReady().then(async()=>{await ingestMetrics.expire();await workflows?.purgeNoticeReads();}).catch(error=>console.error('Metric expiry failed',error instanceof Error?error.name:'unknown error'))
+        expiring=ensureReady().then(async()=>{await ingestMetrics.expire();await workflows?.purgeNoticeReads();}).catch(backgroundFailure('metric_expiry'))
             .finally(()=>{expiring=undefined;});
     },3600000):undefined;
     expiryTimer?.unref();
     let auditSyncing:Promise<unknown>|undefined;
     const auditTimer=setInterval(()=>{
         if(auditDb||auditSyncing||closed)return;
-        auditSyncing=ensureReady().then(()=>securityAudit.sync()).catch(error=>console.error('Security audit sync failed',error instanceof Error?error.name:'unknown error')).finally(()=>{auditSyncing=undefined;});
+        auditSyncing=ensureReady().then(()=>securityAudit.sync()).catch(backgroundFailure('security_audit_sync')).finally(()=>{auditSyncing=undefined;});
     },1000);
     auditTimer.unref();
     let linkingAudit:Promise<void>|undefined;
     const lateAuditTimer=lateAuditLinks?setInterval(()=>{
         if(closed||linkingAudit)return;
         linkingAudit=ensureReady().then(()=>lateAuditLinks.tick())
-            .catch(error=>console.error('Late audit association failed',error instanceof Error?error.name:'unknown error'))
+            .catch(backgroundFailure('late_audit_association'))
             .finally(()=>{linkingAudit=undefined;});
     },10000):undefined;
     lateAuditTimer?.unref();
@@ -308,7 +317,7 @@ export function createBusinessAdmin(
     const alertsTimer=cases&&!auditDb?setInterval(()=>{
         if(closed||alertsScanning) return;
         alertsScanning=ensureReady().then(()=>moderationOpsStore.scanOutages(outageWindow,outageMinimum,outageSpan))
-            .catch(error=>console.error('Moderation alert scan failed',error instanceof Error?error.name:'unknown error'))
+            .catch(backgroundFailure('moderation_alert_scan'))
             .finally(()=>{alertsScanning=undefined;});
     },10000):undefined;
     alertsTimer?.unref();
@@ -316,7 +325,7 @@ export function createBusinessAdmin(
     const monitorTimer=(cases||aliyunGuard)?setInterval(()=>{
         if(closed||monitoring) return;
         monitoring=ensureReady().then(()=>monitor.flush())
-            .catch(error=>console.error('Moderation monitor publish failed',error instanceof Error?error.name:'unknown error'))
+            .catch(backgroundFailure('moderation_monitor_publish'))
             .finally(()=>{monitoring=undefined;});
     },5000):undefined;
     monitorTimer?.unref();
@@ -326,7 +335,7 @@ export function createBusinessAdmin(
         frozenRunning=ensureReady().then(()=>frozen.worker.drain(()=>!closed)).catch(error=>{
             const failures=error instanceof AggregateError ? error.errors : [error];
             for(const _ of failures) monitor.workerFailure();
-            console.error('Frozen moderation failed',error instanceof Error?error.name:'unknown error');
+            backgroundFailure('frozen_moderation')(error);
         })
             .finally(()=>{frozenRunning=undefined;});
     },1000):undefined;
@@ -351,6 +360,6 @@ export function createBusinessAdmin(
             return ingress(...args);
         },
         close: async () => { support.close(); closed = true; available = false; clearInterval(syncTimer); clearInterval(expiryTimer); clearInterval(auditTimer); clearInterval(lateAuditTimer); clearInterval(alertsTimer); await alertsScanning; clearInterval(frozenTimer); clearInterval(monitorTimer); await frozenRunning; await monitoring;
-            if(cases||aliyunGuard) await monitor.flush().catch(error=>console.error('Moderation monitor shutdown publish failed',error instanceof Error?error.name:'unknown error')); await auditSyncing; await linkingAudit; await syncing; await expiring; await auditDb?.close(); return db.close(); },
+            if(cases||aliyunGuard) await monitor.flush().catch(backgroundFailure('moderation_monitor_shutdown_publish')); await auditSyncing; await linkingAudit; await syncing; await expiring; await auditDb?.close(); return db.close(); },
     };
 }
