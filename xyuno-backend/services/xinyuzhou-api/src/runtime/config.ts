@@ -16,11 +16,17 @@ export function serviceConfig(env: NodeJS.ProcessEnv = process.env, businessAdmi
         throw new Error('XINYUZHOU_LEGACY_MODE must be none or unset');
     if (env.XINYUZHOU_LEGACY_DATABASE && env.XINYUZHOU_LEGACY_MODE === 'none')
         throw new Error('Choose a legacy database or legacy mode none, not both');
+    // Business admin pool size within the total connection budget; unset keeps the default of 4.
+    const poolText = businessAdmin ? env.BUSINESS_ADMIN_DB_POOL_MAX : undefined;
+    const poolMax = poolText ? Number(poolText) : undefined;
+    if (poolText && (!/^\d+$/.test(poolText) || poolMax! < 1 || poolMax! > 32))
+        throw new Error('BUSINESS_ADMIN_DB_POOL_MAX must be an integer from 1 to 32');
     const registrationAppId = env.BUSINESS_ADMIN_REGISTRATION_APP_ID || undefined;
     if (registrationAppId && !/^pa_[a-zA-Z0-9_-]+$/.test(registrationAppId))
         throw new Error('BUSINESS_ADMIN_REGISTRATION_APP_ID must be a registration application ID');
     return {
         postgres,
+        poolMax,
         emailAuth: businessAdmin ? null : emailAuthConfig(env),
         registrationAppId,
         browserSession: env.WEBAPP2_PUBLIC_ORIGIN ? { publicOrigin: env.WEBAPP2_PUBLIC_ORIGIN } : undefined,

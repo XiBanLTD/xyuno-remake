@@ -46,9 +46,13 @@ export class Database {
             throw new Error('Invalid business schema');
         this.schema = schema;
         this.initialized = new WeakSet();
+        // Four connections unless the composition root passes an explicit max from its connection budget.
+        const max = typeof config === 'string' || config.max === undefined ? 4 : config.max;
+        if (!Number.isInteger(max) || max < 1 || max > 32)
+            throw new Error('Invalid database pool size');
         this.connectionConfig = (typeof config === 'string'
-            ? { connectionString: config, max: 4, connectionTimeoutMillis: 5000 }
-            : { ...config, max: 4, connectionTimeoutMillis: 5000 });
+            ? { connectionString: config, max, connectionTimeoutMillis: 5000 }
+            : { ...config, max, connectionTimeoutMillis: 5000 });
         this.pool = new pg.Pool(this.connectionConfig);
         // Do not log connection exceptions: a driver error may contain DSN details.
         this.pool.on('error', () => { });

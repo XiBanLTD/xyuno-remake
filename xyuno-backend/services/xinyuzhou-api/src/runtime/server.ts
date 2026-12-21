@@ -55,7 +55,8 @@ export function createXinyuzhouServer(options: ServerOptions = {}) {
     try {
         if (role === 'business-admin') {
             const deliveryToken=config.credentialFile?readFileSync(config.credentialFile,'utf8').trim():options.adminToken??options.adminPeer?.token;
-            business = createBusinessAdmin(config.postgres, config.adminAuthOrigin || config.management, options.adminPeer ?? options.reviewPeer,
+            const postgres = config.poolMax ? { connectionString: config.postgres, max: config.poolMax } : config.postgres;
+            business = createBusinessAdmin(postgres, config.adminAuthOrigin || config.management, options.adminPeer ?? options.reviewPeer,
                 config.registrationAppId ?? config.emailAuth?.appId, options.caseArchiveToken,
                 deliveryToken?{credential:credentialFromToken(deliveryToken)}:undefined,options.frozenModeration);
         } else {
