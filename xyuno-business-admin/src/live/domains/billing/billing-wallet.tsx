@@ -10,7 +10,7 @@ import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { defaultTablePageSize, FilterField, DataTable, ListPage, type TableSort, type DataColumn } from "@xinyuzhou/admin-ui";
-import { object, rows, str, type Row } from "../../infra/api";
+import { apiPath, object, rows, str, type Row } from "../../infra/api";
 import { states, channels, ledgerKinds, channelName, credits, Facts, Status } from "./billing-display";
 import { useResourceRead } from "../../infra/resource";
 import { BillingTabs } from "./billing-tabs";
@@ -33,7 +33,7 @@ export function BillingWalletPage() {
   const located = v1 && !!query.ledger_entry_id;
   const params = new URLSearchParams({ account_id: query.account_id || "", limit: String(initialPageSize) });
   if (located) params.set("ledger_entry_id", query.ledger_entry_id);
-  const path = query.account_id ? "product/billing?" + params : "";
+  const path = query.account_id ? apiPath("product/billing", params) : "";
   const { data, loading, error, refresh } = useResourceRead(path, true);
   const orderRead = useResourceRead(linked && located ? "product/work-orders/" + encodeURIComponent(query.work_order_id) : "");
   const usageRead = useResourceRead(usageLinked && located ? "product/billing/request?usage_id=" + encodeURIComponent(query.from_usage_id) : "");
@@ -164,7 +164,7 @@ function WalletList({
   if (paging.cursor) params.set(execution ? "execution_cursor" : "cursor", paging.cursor);
   params.set("limit", String(paging.pageSize));
   const useInitial = located || !Object.values(filters).some(Boolean) && !sort && !paging.cursor && paging.pageSize === initialPageSize;
-  const { data, loading, error, refresh } = useResourceRead(useInitial ? "" : "product/billing?" + params, true);
+  const { data, loading, error, refresh } = useResourceRead(useInitial ? "" : apiPath("product/billing", params), true);
   const page = useInitial ? initial : data ? object(data[kind]) : undefined;
   const items = rows(page?.items);
   const time: DataColumn<Row> = { id: "time", header: "时间", cell: row => display(row.created_at, "created_at") };

@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { accountsRequest } from "../accounts/admin-accounts-api";
-import { adminRequest, rows, str, type Row } from "../../infra/api";
+import { adminRequest, apiPath, rows, str, type Row } from "../../infra/api";
 import { useAdminTarget } from "../../infra/target";
 import { useAdmin } from "../../auth/session";
 
@@ -29,7 +29,7 @@ function DirectoryPicker({ selected, set, single, actor, tenant, token }: Select
     const timer = setTimeout(async () => {
       try {
         const params = new URLSearchParams({ q: request.query, reviewer_tenant: tenant, status: "enabled", cursor: request.cursor, limit: "30" });
-        const page = target.version === "v0" ? await adminRequest(token, "product/reviewers?" + params, "GET", undefined, undefined, target) : await accountsRequest(token, "?" + params, undefined, controller.signal);
+        const page = target.version === "v0" ? await adminRequest(token, apiPath("product/reviewers", params), "GET", undefined, undefined, target) : await accountsRequest(token, apiPath("", params), undefined, controller.signal);
         if (controller.signal.aborted) return;
         const matches = rows(page.items).filter(person => !person.disabled &&
           (person.role === "superadmin" || !tenant || str(person.tenant_id || person.id) === tenant));

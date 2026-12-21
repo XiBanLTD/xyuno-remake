@@ -22,7 +22,7 @@ import { useTableColumns } from "@/lib/table-columns";
 import { useAdmin } from "./auth/session";
 import { AuditScopeInfo } from "./security-audit-info";
 import { downloadAuditCsv } from "./security-audit-export";
-import { object, rows, str, type Row } from "./infra/api";
+import { apiPath, object, rows, str, type Row } from "./infra/api";
 import { useAuditData, useAuditDemo } from "./security-audit-data";
 import { ListToolbar } from "./shared/lists/list-toolbar";
 import { ListPagination } from "./shared/lists/list-pagination";
@@ -124,7 +124,7 @@ function UserRiskProfile({riskProfile, reviews, latest, account, range, superadm
 
 function UserBehaviorDetail({ account, close, range }: { account: Row; close: () => void; range: { start: string; end: string } }) {
   const params = new URLSearchParams({ tenant_id: str(account.tenant_id), start_date: range.start, end_date: range.end });
-  const read = useSafetyRead("/users/" + encodeURIComponent(str(account.account_id)) + "?" + params);
+  const read = useSafetyRead(apiPath("/users/" + encodeURIComponent(str(account.account_id)), params));
   const user = object(read.data?.user);
   const {target, profile = {}} = useAdmin();
   const riskProfile = object(read.data?.risk_profile);
@@ -189,7 +189,7 @@ export function AuditUsersPage() {
   useEffect(() => { if (!routeQuery.account_id || !routeQuery.tenant_id) setSelected(undefined); setPage(1); setQuery(routeQuery.account_id || ""); setSearch(routeQuery.account_id || ""); setRisk("all"); }, [demo]);
   const params = new URLSearchParams({ page: String(page), page_size: String(size), risk, start_date: range.start, end_date: range.end });
   if (search) params.set("q", search);
-  const read = useSafetyRead("/users?" + params);
+  const read = useSafetyRead(apiPath("/users", params));
   const data = read.data, summary = object(data?.summary);
   const participants = Number(summary.participant_count);
   const hasLinked = Number(summary.linked_count) > 0;
@@ -242,7 +242,7 @@ export function AuditUsersPage() {
   async function exportUsers(){
    if(exporting)return;setExporting(true);
    const filters=new URLSearchParams({risk,start_date:range.start,end_date:range.end});if(search)filters.set('q',search);
-   try{const total=await downloadAuditCsv(token,'/users/export?'+filters,demo);toast.success(`已导出 ${total} 个账号。`);}catch(error){toast.error((error as Error).message);}finally{setExporting(false);}
+   try{const total=await downloadAuditCsv(token,apiPath('/users/export',filters),demo);toast.success(`已导出 ${total} 个账号。`);}catch(error){toast.error((error as Error).message);}finally{setExporting(false);}
   }
   return <>
     {routeQuery.return_account_id && routeQuery.return_account_tenant && <Link className="text-sm text-primary underline" to="/$module" params={{module:"accounts"}} search={accountReturnSearch(routeQuery)}>返回用户档案</Link>}

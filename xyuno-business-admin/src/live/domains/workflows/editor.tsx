@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ReviewerPicker } from "./reviewers";
-import { object, rows, str, type Row } from "../../infra/api";
+import { apiPath, object, rows, str, type Row } from "../../infra/api";
 import { FilterField, ListPage } from "@xinyuzhou/admin-ui";
 import { ListEmpty } from "../../shared/lists/list-layout";
 import { ListToolbar } from "../../shared/lists/list-toolbar";
@@ -126,7 +126,7 @@ export function WorkflowPage({ initialDomain = "", initialSource = "", creditTen
   });
   const paging = useListPaging(scope);
   const [editing, setEditing] = useState<Row | "new">(), [change, setChange] = useState<{ item: Row; operation: "publish" | "disable" }>();
-  const { page, error, refresh, loading } = useResource(workflowPath + "?" + new URLSearchParams({ cursor: paging.cursor, limit: String(paging.pageSize) }));
+  const { page, error, refresh, loading } = useResource(apiPath(workflowPath, { cursor: paging.cursor, limit: paging.pageSize }));
   const items = rows(page?.items), canManage = page?.can_manage === true;
   const [scopeKind, selected] = scope.split(":");
   const visible = items.filter(row => (!creditTenant || selected !== "credit_grant" || row.tenant_id === creditTenant) &&

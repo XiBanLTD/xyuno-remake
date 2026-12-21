@@ -1,4 +1,4 @@
-import { adminRequest, object, rows, str, type Row } from "../../infra/api";
+import { adminRequest, apiPath, object, rows, str, type Row } from "../../infra/api";
 import { legacyPage, legacyResourcePath } from "./legacy-product";
 
 /** These modules mount the same OperationsPage in both versions. Data stays on the old authority. */
@@ -38,7 +38,7 @@ export function legacyOperationActions(module: string, row: Row): { label: strin
 export async function linkLegacyReviews(token: string, records: Row[]): Promise<Row[]> {
   if (!records.length) return records;
   const query = new URLSearchParams({ ids: records.map(row => str(row.id)).join(",") });
-  const result = await adminRequest(token, "product/review-links?" + query);
+  const result = await adminRequest(token, apiPath("product/review-links", query));
   if (!Array.isArray(result.items)) throw Error("作品审核工单关联响应无效。");
   const links = new Map(rows(result.items).map(row => [str(row.id), row]));
   return records.map(row => ({ ...row, ...links.get(str(row.id)) }));

@@ -13,6 +13,7 @@ import { useAdmin } from "./auth/session";
 import {
   adminRequest,
   ApiError,
+  apiPath,
   object,
   rows,
   str,
@@ -412,7 +413,7 @@ function RiskQueue() {
   const params = new URLSearchParams({ page: String(page) });
   for (const key of ["account_id", "tenant_id", "audit_record_id"])
     if (query[key]?.trim()) params.set(key, query[key].trim());
-  const read = useAuditData("/risk-reviews?" + params);
+  const read = useAuditData(apiPath("/risk-reviews", params));
   const items = rows(read.data?.items).filter(item => (!query.audit_record_id || str(item.audit_record_id) === query.audit_record_id) && (!query.account_id || str(item.account_id) === query.account_id) && (!query.tenant_id || str(item.tenant_id) === query.tenant_id));
   return (
     <ListPanel label="风险复核工单">

@@ -8,7 +8,7 @@ import { DateRangePicker } from '@xinyuzhou/admin-ui/date-picker';
 import { GuardedDialog } from '@/components/shared/dialog';
 import { useTableColumns } from '@/lib/table-columns';
 import { useAdmin } from '../../auth/session';
-import { adminRequest, rows, str, type Row } from '../../infra/api';
+import { adminRequest, apiPath, rows, str, type Row } from '../../infra/api';
 import { useResourceRead } from '../../infra/resource';
 import { useAuditDemo } from '../../security-audit-data';
 import { ListToolbar } from '../../shared/lists/list-toolbar';
@@ -57,7 +57,7 @@ function Records({demo}:{demo:boolean}) {
   const [filters,setFilters]=useState(draft),[detail,setDetail]=useState('');
   const paging=useNumberedPaging(JSON.stringify([demo,filters]),defaultTablePageSize);
   const params=new URLSearchParams({...filters,page:String(paging.page),page_size:String(paging.pageSize)});
-  const read=useResourceRead(base+'/records?'+params);
+  const read=useResourceRead(apiPath(base+'/records',params));
   const items=rows(read.data?.items);
   const normalizedItems=(items).map(normalize);
   const total=typeof read.data?.total==='number'?read.data.total:undefined;

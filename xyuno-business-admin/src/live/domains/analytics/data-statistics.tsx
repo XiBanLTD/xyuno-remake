@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { FilterField, DataTable, ListPage, type DataColumn } from "@xinyuzhou/admin-ui";
-import { object, rows, str, type Row } from "../../infra/api";
+import { apiPath, object, rows, str, type Row } from "../../infra/api";
 import { channels } from "../billing/billing-display";
 import { useResourceRead } from "../../infra/resource";
 import { display } from "../../shared/display";
@@ -147,11 +147,11 @@ export function DataStatisticsPage() {
     if (query.sort) params.set("sort",query.sort);
     if (paging.cursor) params.set("cursor",paging.cursor);
   }
-  const {data, loading, error, refresh} = useResourceRead("product/data-statistics/" + (tab === "users" ? "users" : "overview") + "?" + params, true);
+  const {data, loading, error, refresh} = useResourceRead(apiPath("product/data-statistics/" + (tab === "users" ? "users" : "overview"), params), true);
   const contentParams = new URLSearchParams({include:"content"});
   if (query.tenant_id) contentParams.set("tenant_id", query.tenant_id);
   // Content remains readable independently when billing is unavailable.
-  const content = useResourceRead(tab === "overview" ? "product/data-statistics/overview?" + contentParams : "", true);
+  const content = useResourceRead(tab === "overview" ? apiPath("product/data-statistics/overview", contentParams) : "", true);
   const refreshAll = () => { refresh(); if (tab === "overview") content.refresh(); };
   return <section className="@container min-w-0" aria-label="用户数据统计">
     <Tabs value={tab} onValueChange={view => update({view,cursor:undefined})} className="grid min-w-0 gap-4">
@@ -178,7 +178,7 @@ export function AccountStatistics({row}: {row: Row}) {
   const [tab, setTab] = useState("summary");
   const filters = filterSearch(query);
   const params = tab === "content" ? new URLSearchParams({include:"content"}) : new URLSearchParams(filters);
-  const {data,loading,error,refresh} = useResourceRead("product/accounts/" + encodeURIComponent(str(row.id)) + "/data-statistics?" + params, true);
+  const {data,loading,error,refresh} = useResourceRead(apiPath("product/accounts/" + encodeURIComponent(str(row.id)) + "/data-statistics", params), true);
   const window = object(data?.window);
   return <Tabs value={tab} onValueChange={setTab}>
     <form aria-label="账号用量筛选" className="flex flex-wrap items-end gap-2" onSubmit={event=>{event.preventDefault();update({date_from:draft.date_from,date_to:draft.date_to,model:draft.model || undefined});}}>

@@ -17,7 +17,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
 import { GuardedDialog } from "@/components/shared/dialog";
-import { adminRequest, rows, str, type Row } from "../../infra/api";
+import { adminRequest, apiPath, rows, str, type Row } from "../../infra/api";
 import { BoardCharts, PeriodSelector } from "../workbench/operations-board";
 import { useAdmin } from "../../auth/session";
 import { useQuery } from "../../infra/query";
@@ -152,7 +152,7 @@ export function Analytics() {
       setError("");
       const started = readSnapshotGeneration();
       try {
-        const r = await adminRequest(token, "product/dashboard?" + key);
+        const r = await adminRequest(token, apiPath("product/dashboard", key));
         if (active && n === epoch.current) {
           if (view === "realtime" && r.sample_status) pollMs = 60_000;
           else if (r.refresh_interval_minutes) {

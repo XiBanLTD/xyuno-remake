@@ -8,7 +8,7 @@ import { UnitInput } from "@/components/ui/unit-input";
 import { Textarea } from "@/components/ui/textarea";
 import { FormFieldRow } from "./shared/form-field-row";
 import { useAdmin } from "./auth/session";
-import { adminRequest, ApiError, rows, str, type Row } from "./infra/api";
+import { adminRequest, ApiError, apiPath, rows, str, type Row } from "./infra/api";
 
 const path = "product/security-audit/guardrail-policies";
 const channels = {direct: "Client 直接生成", worker: "后台任务", conversation: "会话", publication: "作品发布", delivery: "对外交付"};
@@ -17,7 +17,7 @@ const directions = {input: "输入", output: "输出"};
 const modes = {off: "关闭", observe: "仅记录", enforce: "强制"};
 const emptyScope = {tenant_id: "", policy_ref: "", channel: "direct", scene: "private_chat", direction: "input"};
 type Scope = typeof emptyScope;
-const queryPath = (scope: Scope) => path + "?" + new URLSearchParams(scope);
+const queryPath = (scope: Scope) => apiPath(path, scope);
 const options = (values: Record<string, string>) => Object.entries(values).map(([key, label]) => <option key={key} value={key}>{label}</option>);
 const date = (value: string) => value ? new Date(value).toLocaleString("zh-CN", {timeZone: "Asia/Shanghai", hour12: false}) : "—";
 const within = (value: number, min: number, max: number) => Number.isInteger(value) && value >= min && value <= max;

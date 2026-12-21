@@ -9,7 +9,7 @@ import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
 import { SelectControl } from '@xinyuzhou/admin-ui'
 import { credits } from "../billing/billing-display";
 import { useAdmin } from "../../auth/session";
-import { adminRequest } from "../../infra/api";
+import { adminRequest, apiPath } from "../../infra/api";
 import { TableText } from "@/components/ui/table";
 import { ListPagination, useListPaging } from "../../shared/lists/list-pagination";
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
@@ -72,7 +72,7 @@ function OrderDetail({ id, close, changed, selectNext, scope, neighbors, navigat
     params.set("queue","mine"); params.set("limit","2");
     for (const key of ["cursor", "sort", "activity_date", "states", "conclusions"]) params.delete(key);
     try {
-      const result = await adminRequest(token, orderPath + "?" + params);
+      const result = await adminRequest(token, apiPath(orderPath, params));
       const next = rows(result.items).find(item => str(item.id) !== id);
       if (next) selectNext(str(next.id));
       else setNextNotice("当前筛选范围内没有其他分配给你的待办。");
@@ -227,11 +227,11 @@ function WorkOrderList({ query, patch, fixedSource, allowedSources }: { fixedSou
   if (source) params.set("source", source);
   if (queue) params.set("queue", queue);
   if (tenant) params.set("tenant_id", tenant);
-  const { page, error, refresh: refreshList, loading } = useResource(orderPath + "?" + params);
+  const { page, error, refresh: refreshList, loading } = useResource(apiPath(orderPath, params));
   // Queue totals use the list's filters without queue or paging; unknown totals read as "—", never as zero.
   const countParams = new URLSearchParams(params);
   for (const key of ["cursor", "limit", "sort", "queue"]) countParams.delete(key);
-  const counts = useResource(getActiveTarget().version === "v1" ? orderPath + "/counts?" + countParams : "");
+  const counts = useResource(getActiveTarget().version === "v1" ? apiPath(orderPath + "/counts", countParams) : "");
   const queueCount = (key: string) => {
     if (!counts.page || counts.error) return "—";
     const value = object(counts.page.counts)[key || "all"];

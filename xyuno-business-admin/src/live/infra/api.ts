@@ -18,6 +18,17 @@ export const object = (value: unknown): Row =>
 export const rows = (value: unknown): Row[] =>
   Array.isArray(value) ? value.map(object) : [];
 export const str = (value: unknown) => (value == null ? "" : String(value));
+export type QueryValue = string | number | boolean | null | undefined;
+export type Query = URLSearchParams | string | Readonly<Record<string, QueryValue>>;
+/** Request path relative to an API base. The query uses URLSearchParams encoding, skips
+ * null/undefined entries and keeps explicit empty strings; "?" is added only when non-empty. */
+export function apiPath(path: string, query?: Query): string {
+  const search = query === undefined ? ""
+    : typeof query === "string" ? query
+    : query instanceof URLSearchParams ? query.toString()
+    : new URLSearchParams(Object.entries(query).flatMap(([key, value]) => value == null ? [] : [[key, String(value)]])).toString();
+  return search ? path + "?" + search : path;
+}
 export class ApiError extends Error {
   constructor(
     message: string,

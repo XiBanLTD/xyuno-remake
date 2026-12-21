@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { TableText } from "@/components/ui/table";
 import { useTableColumns } from "@/lib/table-columns";
 import { useAdmin } from "../../auth/session";
-import { download, rows, str, type Row } from "../../infra/api";
+import { apiPath, download, rows, str, type Row } from "../../infra/api";
 import { useResourceRead } from "../../infra/resource";
 import { ActionDialog } from "../../shared/action-dialog";
 import type { FormSpec } from "../../shared/forms/model";
@@ -24,7 +24,7 @@ function useCodeList(base: string, filters = "") {
   const query = new URLSearchParams(filters);
   query.set("limit", String(paging.pageSize));
   if (paging.cursor) query.set("cursor", paging.cursor);
-  const read = useResourceRead(base ? base + "?" + query : "");
+  const read = useResourceRead(base ? apiPath(base, query) : "");
   const items = rows(read.data?.items);
   const next = str(read.data?.next_cursor);
   const pagination = read.data && <ListPagination page={paging.page} pageSize={paging.pageSize}

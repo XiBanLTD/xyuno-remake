@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import { Button } from '@/components/ui/button';
 import { DeferredLoading } from '@xinyuzhou/admin-ui';
-import { rows, str, type Row } from '../../infra/api';
+import { apiPath, rows, str, type Row } from '../../infra/api';
 import { useResourceRead } from '../../infra/resource';
 import { useQuery } from '../../infra/query';
 import { display } from '../../shared/display';
@@ -18,7 +18,7 @@ function CustomerHistoryPage({account}: {account: Row}) {
   const [query] = useQuery();
   const {profile} = useAdmin();
   const [cursor,setCursor] = useState('');
-  const {data,loading,error,refresh} = useResourceRead('product/accounts/' + encodeURIComponent(str(account.id)) + '/history?' + new URLSearchParams({limit:'20',...(cursor ? {cursor} : {})}), true);
+  const {data,loading,error,refresh} = useResourceRead(apiPath('product/accounts/' + encodeURIComponent(str(account.id)) + '/history', {limit:'20',cursor:cursor||undefined}), true);
   return <section aria-label="作品与审核举报历史" className="grid min-w-0 gap-3">
     <h3 className="text-sm font-semibold">作品与审核举报历史</h3>
     {loading && !data && <DeferredLoading><p role="status">正在读取历史…</p></DeferredLoading>}

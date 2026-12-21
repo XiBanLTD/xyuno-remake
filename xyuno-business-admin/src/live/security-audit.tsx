@@ -23,7 +23,7 @@ import { ListState } from "./shared/lists/list-layout";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Input } from "@/components/ui/input";
 import { useTableColumns } from "@/lib/table-columns";
-import { ApiError, adminRequest, object, rows, str, type Row } from "./infra/api";
+import { ApiError, adminRequest, apiPath, object, rows, str, type Row } from "./infra/api";
 import { useAuditData, useAuditDemo } from "./security-audit-data";
 import { useQuery } from "./infra/query";
 import { useAdmin } from "./auth/session";
@@ -104,7 +104,7 @@ function LinkedAuditDashboard() {
     const params = new URLSearchParams({ start_date: start, end_date: end, dimension, scenario, audit_source: source });
     dashboardFilterKeys.forEach(key => { if (query[key])
         params.set(key, query[key]); });
-    const summary = useAuditRead("/dashboard?" + params);
+    const summary = useAuditRead(apiPath("/dashboard", params));
     const details = new URLSearchParams(params);
     details.set("metric", metric);
     if (query.risk_category && metric === "risk" && scenario !== "card") details.set("risk_category", query.risk_category);
@@ -112,7 +112,7 @@ function LinkedAuditDashboard() {
     details.set("page_size", String(size));
     const expanded = query.metric === "total" || (scenario !== "card" && query.metric === "risk");
     const detailRef = useRef<HTMLDivElement>(null);
-    const read = useResourceRead(expanded ? base + "/dashboard/records?" + details : "", true);
+    const read = useResourceRead(expanded ? apiPath(base + "/dashboard/records", details) : "", true);
     useEffect(() => { if (expanded) {
         detailRef.current?.scrollIntoView?.({ block: "start", behavior: "smooth" });
         detailRef.current?.focus();
@@ -138,7 +138,7 @@ function LinkedAuditDashboard() {
         lock.current = true;
         setExporting(true);
         try {
-            const count = await downloadAuditCsv(token, "/dashboard/records/export?" + details, demo);
+            const count = await downloadAuditCsv(token, apiPath("/dashboard/records/export", details), demo);
             toast.success(`已导出 ${count} 条记录`);
         }
         catch (error) {
@@ -285,13 +285,13 @@ function AuditRecords({ kind }: { kind: "card" | "conversation" }) {
   if (search) params.set("q", search);
   if (linked) params.set("linked", linked);
   if (risk) params.set("risk_level", risk);
-  const read = useAuditRead("/records?" + params);
+  const read = useAuditRead(apiPath("/records", params));
   const items = rows(read.data?.items);
   async function exportRecords() {
     if (exportLock.current) return;
     exportLock.current = true; setExporting(true);
     const query = new URLSearchParams(params); query.delete("page"); query.delete("page_size");
-    try { const count = await downloadAuditCsv(token, "/records/export?" + query, demo); toast.success(`已导出 ${count} 条记录`); }
+    try { const count = await downloadAuditCsv(token, apiPath("/records/export", query), demo); toast.success(`已导出 ${count} 条记录`); }
     catch (error) { toast.error((error as Error).message); }
     finally { exportLock.current = false; setExporting(false); }
   }

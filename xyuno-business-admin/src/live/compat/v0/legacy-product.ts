@@ -1,4 +1,4 @@
-import { object, str, type Row, type Value } from "../../infra/api";
+import { apiPath, object, str, type Row, type Value } from "../../infra/api";
 
 export const legacyModules = [
   { id: "work-categories", title: "作品分类" }, { id: "recommended-tags", title: "推荐标签" },
@@ -62,7 +62,7 @@ export function legacyResourcePath(module: string, query: Record<string, string>
     if (query.push_page && /^\d+$/.test(query.push_page)) params.set("push_page", query.push_page);
   }
   const resource = module === "system-models" ? "prices" : module;
-  return `product/${resource}${detail ? "/" + detail : ""}${params.size ? "?" + params : ""}`;
+  return apiPath(`product/${resource}${detail ? "/" + detail : ""}`, params);
 }
 
 export type LegacyAccount = { id: string; name: string; status: string; onlineMinutes: string; xiaohongshuId: string; tenantId: string; createdAt: string; lastActiveAt: string };

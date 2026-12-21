@@ -22,7 +22,7 @@ import { useReportSort, sortReport } from "../../shared/lists/report-sort";
 import { ReportTable } from "../../shared/lists/report-table";
 import { ListEmpty, ListIcon, ListPageHeader } from "../../shared/lists/list-layout";
 import { ListToolbar } from "../../shared/lists/list-toolbar";
-import { object, rows, str, type Row } from "../../infra/api";
+import { apiPath, object, rows, str, type Row } from "../../infra/api";
 import { Panel } from "../../shared/panel";
 import { display } from "../../shared/display";
 import { useQuery } from "../../infra/query";
@@ -213,7 +213,7 @@ function SystemModels() {
   const effectiveQuery: Record<string, string> = {...period, ...query, date_from:query.date_from || period.date_from, date_to:query.date_to || period.date_to};
   const params = new URLSearchParams();
   for (const key of filterKeys) if (effectiveQuery[key]) params.set(key, effectiveQuery[key]);
-  const summary = useResourceRead("product/model-usage/summary?" + params, true);
+  const summary = useResourceRead(apiPath("product/model-usage/summary", params), true);
   useEffect(() => {
     if (!autoRefresh || summary.loading) return;
     const timer = window.setTimeout(() => { summary.refresh(); setRefreshVersion(value => value + 1); }, 60_000);
@@ -265,7 +265,7 @@ function BillingRequests() {
     if (paging.cursor) params.set("cursor", paging.cursor);
   }
   const { data, loading, error, refresh } = useResourceRead(
-    "product/" + (detail ? "billing/request" : "model-usage") + "?" + params,
+    apiPath("product/" + (detail ? "billing/request" : "model-usage"), params),
   );
   const prefs = useTableColumns("business", tokens ? "billing-request-tokens" : "billing-requests", sortableColumns(requestColumns(effectiveQuery, setQuery),requestSort));
   if (detail)

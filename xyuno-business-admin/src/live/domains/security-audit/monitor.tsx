@@ -3,7 +3,7 @@ import { FilterField, SelectControl } from "@xinyuzhou/admin-ui";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useAdmin } from "../../auth/session";
-import { object, rows, str, type Row } from "../../infra/api";
+import { apiPath, object, rows, str, type Row } from "../../infra/api";
 import { useQuery } from "../../infra/query";
 import { useResourceRead } from "../../infra/resource";
 import { RequestNotification } from "../../shared/lists/request-notification";
@@ -92,7 +92,7 @@ function MonitorPanel() {
   const [route, patchRoute] = useQuery();
   const period = ["7", "30"].includes(route.provider_days) ? route.provider_days : "1";
   const setPeriod = (value: string) => patchRoute({ provider_days: value === "1" ? undefined : value });
-  const read = useResourceRead(expanded ? "product/security-audit/monitor" + (period==="1" ? "" : "?provider_days="+period) : "",false);
+  const read = useResourceRead(expanded ? apiPath("product/security-audit/monitor", { provider_days: period === "1" ? undefined : period }) : "",false);
   return <SectionCard title="审核运行监控" actions={<>
     {expanded && <Button size="sm" variant="outline" disabled={read.loading} onClick={read.refresh}>刷新监控</Button>}
     <Button size="sm" variant="outline" aria-expanded={expanded} onClick={()=>setExpanded(value=>!value)}>

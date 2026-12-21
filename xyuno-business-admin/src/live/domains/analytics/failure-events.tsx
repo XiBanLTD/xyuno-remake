@@ -5,7 +5,7 @@ import { ListPagination } from "@xinyuzhou/admin-ui";
 import { GuardedDialog } from "@/components/shared/dialog";
 import { Button } from "@/components/ui/button";
 import { useAdmin } from "../../auth/session";
-import { rows, str, type Row } from "../../infra/api";
+import { apiPath, rows, str, type Row } from "../../infra/api";
 import { useResourceRead } from "../../infra/resource";
 import { ListReadState, ListState } from "../../shared/lists/list-layout";
 import { DetailFields, DetailField } from "../../shared/detail-fields";
@@ -96,7 +96,7 @@ function FailureEventsContent({
     error,
     loading: reading,
     refresh,
-  } = useResourceRead("product/dashboard?" + key);
+  } = useResourceRead(apiPath("product/dashboard", key));
   const total = data?.total == null ? undefined : Number(data.total);
   return (
     <GuardedDialog
@@ -206,7 +206,7 @@ function FailureEventsContent({
 
 export function FailureAccountStatus({account, onClose}: {account: Row; onClose: () => void}) {
   const id = str(account.account_id), tenant = str(account.tenant_id);
-  const read = useResourceRead(id && tenant ? "product/accounts/" + encodeURIComponent(id) + "?tenant_id=" + encodeURIComponent(tenant) : "");
+  const read = useResourceRead(id && tenant ? apiPath("product/accounts/" + encodeURIComponent(id), { tenant_id: tenant }) : "");
   const matches = read.data && str(read.data.id) === id && str(read.data.tenant_id) === tenant;
   const status = matches ? str(read.data?.product_status) : "";
   return <section aria-label="当前账号状态" className="grid gap-2 rounded-lg border p-3">

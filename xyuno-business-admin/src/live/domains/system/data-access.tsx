@@ -5,7 +5,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { adminRequest, ApiError, rows, str, type Row } from "../../infra/api";
+import { adminRequest, ApiError, apiPath, rows, str, type Row } from "../../infra/api";
 import { AdminClient } from "@xinyuzhou/admin-ui/communication/client";
 import { useResourceRead } from "../../infra/resource";
 import { controlPlaneBase } from "../../infra/target";
@@ -151,7 +151,7 @@ function SyncStatus() {
       const clients: ReportingClient[] = [];
       for (let page = 1; ; page++) {
         const result = await client.request<{items: ReportingClient[]; total: number}>(
-          `/service-connections/clients?page=${page}&page_size=100`, undefined, controller.signal);
+          apiPath("/service-connections/clients", { page, page_size: 100 }), undefined, controller.signal);
         if (!Array.isArray(result.items) || !Number.isSafeInteger(result.total) || result.total < 0 ||
           (!result.items.length && clients.length < result.total)) throw new Error("接入列表响应不完整，请重新读取。");
         clients.push(...result.items);

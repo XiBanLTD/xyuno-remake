@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { adminRequest, object, str, type Row } from "../../infra/api";
+import { adminRequest, apiPath, object, str, type Row } from "../../infra/api";
 
 const day = 86_400_000;
 const spans: Record<string, number> = { "24h": day, "3d": 3 * day, "7d": 7 * day, "15d": 15 * day, "30d": 30 * day, "90d": 90 * day };
@@ -28,7 +28,7 @@ export function comparisonWindow(data: Row, range: string, filters: Record<strin
     for (const key of ["tenant_id", "kind", "moderation_status", "tag", "author", "push_q"]) {
       if (filters[key]) params.set(key, filters[key]);
     }
-    request = "product/dashboard?" + params;
+    request = apiPath("product/dashboard", params);
   }
   return { start, end, request };
 }

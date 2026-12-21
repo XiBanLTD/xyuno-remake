@@ -5,7 +5,7 @@ import { Bar, CartesianGrid, ComposedChart, Legend, Line, Tooltip, XAxis, YAxis 
 import { RightDrawer } from "@/components/shared/right-drawer";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import { rows, str } from "../../infra/api";
+import { apiPath, rows, str } from "../../infra/api";
 import { chartAxis, chartGrid, chartTooltipStyle, seriesColor } from "../../shared/charts/chart-style";
 import { conclusionNames, ReadFeedback, sourceNames, useResource } from "../workflows/shared";
 import type { Member } from "./directory";
@@ -37,7 +37,7 @@ export function PersonDrawer({ id, from, to, source, member, summary, close }: {
   id: string; from: string; to: string; source: string; member?: Member; summary?: Person; close: () => void;
 }) {
   const back = useBackSearch("人员工作量");
-  const detail = useResource(`${workloadPath}/${encodeURIComponent(id)}?${rangeQuery(from, to, source)}`, true);
+  const detail = useResource(apiPath(`${workloadPath}/${encodeURIComponent(id)}`, rangeQuery(from, to, source)), true);
   const page = detail.page;
   const person = useMemo(() => page?.person ? parsePerson(page.person as never) : summary, [page, summary]);
   const name = member?.label ?? id;

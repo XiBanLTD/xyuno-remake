@@ -1,5 +1,6 @@
 import { RequestNotification } from "../../shared/lists/request-notification";
 import { useListRead } from '../../infra/list-read';
+import { apiPath } from '../../infra/api';
 import { useTableColumns } from "@/lib/table-columns";
 import { useEffect, useMemo, useState } from 'react';
 import { DataTable, DeferredLoading, ListPage, type DataColumn } from '@xinyuzhou/admin-ui';
@@ -44,7 +45,7 @@ export function PromptRecordsPage({ kind }: { kind:'export'|'send' }) {
   const [detailError,setError] = useState(''),[reload,setReload] = useState(0);
   const [detail,setDetail] = useState<FileRecord|null>(null),[opening,setOpening] = useState<string | null>(null);
   useEffect(() => { setDetail(null); setError(''); }, [enabled,client,kind,paging.page,paging.pageSize]);
-  const { data: result, loading, error: readError } = useListRead<{items:FileRecord[];total:number}>(token, `product/prompts/records?kind=${kind}&page=${paging.page}&page_size=${paging.pageSize}`, reload, enabled);
+  const { data: result, loading, error: readError } = useListRead<{items:FileRecord[];total:number}>(token, apiPath('product/prompts/records', { kind, page: paging.page, page_size: paging.pageSize }), reload, enabled);
   const error = readError || detailError;
   async function open(id:string) {
     setOpening(id);setError('');

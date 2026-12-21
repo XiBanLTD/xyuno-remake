@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { GuardedDialog } from "@/components/shared/dialog";
-import { ApiError, adminRequest, object, rows, str, type Row } from "../../infra/api";
+import { ApiError, adminRequest, apiPath, object, rows, str, type Row } from "../../infra/api";
 import { credits, ledgerKinds } from "../billing/billing-display";
 import { useResourceRead } from "../../infra/resource";
 import { grantMicrocredits } from "./credit-grant-amount";
@@ -131,7 +131,7 @@ function CreditWallet({row, storageKey}: {row: Row; storageKey: string}) {
   const [pageSize, setPageSize] = useState(10);
   const params = new URLSearchParams({account_id:str(row.id),limit:String(pageSize)});
   if (cursors.length) params.set("cursor",cursors[cursors.length-1]);
-  const { data, error, code, loading, refresh } = useResourceRead("product/billing?" + params, true);
+  const { data, error, code, loading, refresh } = useResourceRead(apiPath("product/billing", params), true);
   const wallet = object(data?.wallet), ledger = object(data?.ledger);
   const entries = rows(ledger.items);
   return <section aria-label="沙箱积分钱包" className="grid gap-3 rounded-lg border p-3 text-sm">

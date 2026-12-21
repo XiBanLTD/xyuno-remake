@@ -15,7 +15,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { GuardedDialog } from "@/components/shared/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ApiError, download, rows, str, type Row } from "../../infra/api";
+import { ApiError, apiPath, download, rows, str, type Row } from "../../infra/api";
 import { authRequest } from "../../auth/admin-auth";
 
 import { accountsRequest } from "./admin-accounts-api";
@@ -163,8 +163,8 @@ export function AdminAccountsPane({token, tabs}: {token: string; tabs?: ReactNod
   const params = new URLSearchParams({ q: query, page:String(pageNumber), limit: String(pageSize) });
   for (const [key,values] of Object.entries(facets)) if (values.length) params.set(key,values.join(','));
   if (sort) params.set("sort", (sort.columnId === "status" ? "disabled" : sort.columnId === "lastLogin" ? "last_login_at" : sort.columnId) + ":" + sort.direction);
-  const { data: page, loading, error: readError } = useListRead(token, 'admin-users?' + params, version, true,
-    signal => accountsRequest(token, "?" + params, undefined, signal).then(result => {
+  const { data: page, loading, error: readError } = useListRead(token, apiPath('admin-users', params), version, true,
+    signal => accountsRequest(token, apiPath("", params), undefined, signal).then(result => {
       if (!Array.isArray(result.items)) throw new Error("未能读取管理员列表，请刷新。");
       return result;
     }));

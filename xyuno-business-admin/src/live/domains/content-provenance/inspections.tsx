@@ -8,7 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { GuardedDialog } from '@/components/shared/dialog';
 import { useTableColumns } from '@/lib/table-columns';
 import { useAdmin } from '../../auth/session';
-import { adminRequest, ApiError, object, rows, str, type Row } from '../../infra/api';
+import { adminRequest, ApiError, apiPath, object, rows, str, type Row } from '../../infra/api';
 import { useResourceRead } from '../../infra/resource';
 import { ListToolbar } from '../../shared/lists/list-toolbar';
 import { ListPagination } from '../../shared/lists/list-pagination';
@@ -133,7 +133,7 @@ function VerificationHistory({ demo, version, lookup, onStart }: { demo: boolean
   const [draft, setDraft] = useState(initialFilters), [filters, setFilters] = useState(initialFilters), [detail, setDetail] = useState('');
   const paging = useNumberedPaging(JSON.stringify([demo, filters]), defaultTablePageSize);
   const query = new URLSearchParams({ ...filters, page: String(paging.page), page_size: String(paging.pageSize) });
-  const read = useResourceRead(base + '/verifications?' + query);
+  const read = useResourceRead(apiPath(base + '/verifications', query));
   const lastVersion = useRef(version);
   useEffect(() => { if (lastVersion.current !== version) { lastVersion.current = version; read.refresh(); } }, [version, read.refresh]);
   useEffect(() => setDetail(''), [demo]);
@@ -194,7 +194,7 @@ function InspectionDialog({ demo, onModeLockChange, onClose, onComplete, onLooku
     if (lock.current) return;
     lock.current = true; setBusy(true); setError('');
     try {
-      const response = await adminRequest(token, base + '/verifications?' + new URLSearchParams({ q: requestId.current, page: '1', page_size: '25' }));
+      const response = await adminRequest(token, apiPath(base + '/verifications', { q: requestId.current, page: '1', page_size: '25' }));
       const saved = rows(response.items).find(row => row.request_id === requestId.current);
       onLookup(requestId.current); onComplete();
       if (saved && ['matched', 'unmatched', 'missing_metadata', 'invalid_file'].includes(str(saved.status))) {

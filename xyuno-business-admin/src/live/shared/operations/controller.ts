@@ -10,7 +10,7 @@ import { legacyOperationActions,legacyOperationListPath,legacyOperationRow,linkL
 import { customerQueryPatch,getCustomerPaging,readCustomerExport,readEarlierCustomerDays } from "../../domains/accounts/controller";
 import { useContentOperations,workflowSources } from "../../domains/content/controller";
 import { useTicketOperations } from "../../domains/support/controller";
-import { adminRequest,download,object,rows,str,type Row } from "../../infra/api";
+import { adminRequest,apiPath,download,object,rows,str,type Row } from "../../infra/api";
 import { useQuery } from "../../infra/query";
 import { getTargetEpoch, useAdminTarget } from "../../infra/target";
 import { display } from "../display";
@@ -95,7 +95,7 @@ export function useOperationsController(module: string) {
     setSpec(undefined);
   }, [key, query.record]);
   const listPath = legacy ? legacyOperationListPath(module, { ...query, status }, paging.cursor, paging.pageSize) :
-    "product/" + (module === "cdk" ? "overview" : module) + "?" + key;
+    apiPath("product/" + (module === "cdk" ? "overview" : module), key);
   const { data, setData, items, setItems, busy, setBusy, error, setError, denied, epoch } = useOperationList({
     token, module, listPath, legacy, version, numbered, accountPage, accountId: query.account_id,
     onReload: () => { if (!(legacy && module === "accounts")) setSelected([]); },
@@ -238,13 +238,10 @@ export function useOperationsController(module: string) {
     try {
       const r = await adminRequest(
         token,
-        "product/billing?" +
-          new URLSearchParams({
-            account_id: str(object(data.account).id),
-            [kind === "ledger" ? "cursor" : "execution_cursor"]: str(
-              old.next_cursor,
-            ),
-          }),
+        apiPath("product/billing", {
+          account_id: str(object(data.account).id),
+          [kind === "ledger" ? "cursor" : "execution_cursor"]: str(old.next_cursor),
+        }),
       );
       if (n === epoch.current)
         setData({

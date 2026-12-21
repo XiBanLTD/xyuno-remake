@@ -11,7 +11,7 @@ import { metricDescriptions } from "../../shared/metrics/metric-descriptions";
 import { addDays, isDay, resolveRange, shanghaiToday } from "../workload/model";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
-import { object, rows, str, type Row } from "../../infra/api";
+import { apiPath, object, rows, str, type Row } from "../../infra/api";
 import { TodoOverview } from "./operations-board";
 import { HeaderAction } from "@/components/layout/header-action";
 import { conclusionNames, ReadFeedback, useResource } from "../workflows/shared";
@@ -40,7 +40,7 @@ function MyTrend({ snapshot }: { snapshot: Row[] }) {
   const preset: TrendPreset = query.wb_trend === "30d" || query.wb_trend === "custom" ? query.wb_trend : "7d";
   const custom = resolveRange(validDay(query.wb_from), validDay(query.wb_to), yesterday);
   const range = preset === "30d" ? { from: addDays(yesterday, -29), to: yesterday } : preset === "custom" ? custom : undefined;
-  const ranged = useResource(range ? `product/work-orders/workbench/trend?from=${range.from}&to=${range.to}` : "", true);
+  const ranged = useResource(range ? apiPath("product/work-orders/workbench/trend", { from: range.from, to: range.to }) : "", true);
   const items = range ? rows(ranged.page?.trend) : snapshot;
   return <ChartPanel title="我的工单趋势" actions={
       <div className="flex flex-wrap items-center gap-2">

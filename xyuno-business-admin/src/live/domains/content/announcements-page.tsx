@@ -9,7 +9,7 @@ import { ListState } from "../../shared/lists/list-layout";
 import { Input } from "@/components/ui/input";
 import { GuardedDialog } from "@/components/shared/dialog";
 import { useTableColumns } from "@/lib/table-columns";
-import { adminRequest, object, rows, str, type Row } from "../../infra/api";
+import { adminRequest, apiPath, object, rows, str, type Row } from "../../infra/api";
 import { ActionDialog } from "../../shared/action-dialog";
 import { Choice } from "../../shared/choice";
 import { display } from "../../shared/display";
@@ -52,10 +52,10 @@ export function AnnouncementsPage() {
   const [action, setAction] = useState<{ kind: AnnouncementAction; row?: Row }>();
   const reload = () => setRefresh(value => value + 1);
   const params = new URLSearchParams({ ...(query.tenant ? { tenant_id: query.tenant } : {}), q: query.q, status: query.status || "all", page: String(query.page), page_size: String(query.pageSize) });
-  const { data, loading, error } = useListRead(token, "product/announcements?" + params, refresh, target.version === "v1");
+  const { data, loading, error } = useListRead(token, apiPath("product/announcements", params), refresh, target.version === "v1");
   // Status totals share the tenant and search of the list; an unknown total reads as "—".
   const summaryParams = new URLSearchParams({ ...(query.tenant ? { tenant_id: query.tenant } : {}), q: query.q });
-  const summary = useListRead(token, "product/announcements/summary?" + summaryParams, refresh, target.version === "v1");
+  const summary = useListRead(token, apiPath("product/announcements/summary", summaryParams), refresh, target.version === "v1");
   const statusCount = (key: string) => {
     const value = summary.data && !summary.error ? object(summary.data.counts)[key || "all"] : undefined;
     return typeof value === "number" ? value.toLocaleString("zh-CN") : "—";

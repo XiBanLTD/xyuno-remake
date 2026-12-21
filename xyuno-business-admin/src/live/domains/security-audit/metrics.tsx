@@ -5,7 +5,7 @@ import { FilterField, ListPanel, SelectControl } from "@xinyuzhou/admin-ui";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useAdmin } from "../../auth/session";
-import { object, rows, str, type Row } from "../../infra/api";
+import { apiPath, object, rows, str, type Row } from "../../infra/api";
 import { useResourceRead } from "../../infra/resource";
 import { ListPagination } from "../../shared/lists/list-pagination";
 import { RequestNotification } from "../../shared/lists/request-notification";
@@ -61,7 +61,7 @@ export function AuditMetricsDashboard({filters, start, end, period, refreshKey}:
   useEffect(() => {setNow(new Date());}, [refreshKey, period]);
   const params = auditMetricsFilters(filters, period, start, end, now);
   const signature = params.toString();
-  const read = useResourceRead(base + "?" + signature, false);
+  const read = useResourceRead(apiPath(base, signature), false);
   const [selection, setSelection] = useState<{drill: Drill; signature: string}>();
   const [measure, setMeasure] = useState<"total" | "blocked" | "confirmed" | "overturned" | "exposed">("total");
   const [page, setPage] = useState(1);
@@ -73,7 +73,7 @@ export function AuditMetricsDashboard({filters, start, end, period, refreshKey}:
   const detailQuery = new URLSearchParams(scope);
   detailQuery.set("page", String(page));
   detailQuery.set("page_size", String(size));
-  const detail = useResourceRead(drill ? base + "/records?" + detailQuery : "", false);
+  const detail = useResourceRead(drill ? apiPath(base + "/records", detailQuery) : "", false);
   const {token, profile} = useAdmin();
   const [exporting, setExporting] = useState(false);
   const [exportStatus, setExportStatus] = useState<{ok: boolean; text: string}>();
@@ -88,7 +88,7 @@ export function AuditMetricsDashboard({filters, start, end, period, refreshKey}:
     setExporting(true);
     setExportStatus(undefined);
     try {
-      const count = await downloadAuditCsv(token, "/dashboard/metrics/records/export?" + scope, false);
+      const count = await downloadAuditCsv(token, apiPath("/dashboard/metrics/records/export", scope), false);
       setExportStatus({ok: true, text: `已导出 ${count} 条明细。`});
     } catch (error) {setExportStatus({ok: false, text: (error as Error).message});}
     finally {setExporting(false); exportLock.current = false;}

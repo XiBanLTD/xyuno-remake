@@ -9,7 +9,7 @@ import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { GuardedDialog } from "@/components/shared/dialog";
 import { Button } from "@/components/ui/button";
-import { decimal, rows, str, type Row } from "../../infra/api";
+import { apiPath, decimal, rows, str, type Row } from "../../infra/api";
 import { ActionDialog } from "../../shared/action-dialog";
 import { display } from "../../shared/display";
 import { formSpec, type FormSpec } from "../../shared/operations/forms";
@@ -36,7 +36,7 @@ function useRecordPage(resource: string, filters: Record<string, string>, url?: 
   params.set("limit", String(paging.pageSize));
   const cursor = paging.cursor;
   if (cursor) params.set("cursor", cursor);
-  const path = resource + (params.size ? "?" + params : "");
+  const path = apiPath(resource, params);
   const current = useResourceRead(path);
   const {refresh, loading} = current;
   const next = str(current.data?.next_cursor);

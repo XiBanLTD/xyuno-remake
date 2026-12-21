@@ -7,7 +7,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useAdmin } from "../../auth/session";
-import { adminRequest, ApiError, object, rows, str, type Row } from "../../infra/api";
+import { adminRequest, ApiError, apiPath, object, rows, str, type Row } from "../../infra/api";
 import { useResourceRead } from "../../infra/resource";
 import { FormFieldRow } from "../../shared/form-field-row";
 import { ListPagination, useUrlNumberedPaging } from "../../shared/lists/list-pagination";
@@ -45,8 +45,8 @@ function AuditOperations({start, end, tenant, refreshKey}: {
   const [spotcheckNotice, setSpotcheckNotice] = useState("");
   const actorId = str(profile.id ?? profile.account_id);
   const scope: Record<string, string> = tenant ? {tenant_id: tenant} : {};
-  const alerts = useResourceRead(alertPath + "?" + new URLSearchParams({...scope, page: String(page), page_size: String(size), ...(status === "all" ? {} : {status})}), false);
-  const quality = useResourceRead("product/security-audit/review-quality?" + new URLSearchParams({...scope, start_date: start, end_date: end}), false);
+  const alerts = useResourceRead(apiPath(alertPath, {...scope, page, page_size: size, status: status === "all" ? undefined : status}), false);
+  const quality = useResourceRead(apiPath("product/security-audit/review-quality", {...scope, start_date: start, end_date: end}), false);
   const shownTenant = useRef(tenant);
   useEffect(() => { if (shownTenant.current !== tenant) { shownTenant.current = tenant; paging.first(); } }, [tenant]);
   useEffect(() => {if (refreshKey) {alerts.refresh(); quality.refresh();}}, [refreshKey]);

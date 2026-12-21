@@ -1,4 +1,4 @@
-import { adminRequest, ApiError, rows, str, type Row } from "../../infra/api";
+import { adminRequest, ApiError, apiPath, rows, str, type Row } from "../../infra/api";
 import { legacyOperationListPath } from "../../compat/v0/shared-operations";
 import type { QueryPatch } from "../../infra/query";
 import type { useUrlListPaging } from "../../shared/lists/list-pagination";
@@ -26,13 +26,13 @@ export async function readCustomerExport(token: string, legacy: boolean, query: 
     : queryKey);
   params.delete("cursor");
   params.delete("page");
-  const result = await adminRequest(token, "product/accounts/export?" + params);
+  const result = await adminRequest(token, apiPath("product/accounts/export", params));
   if (typeof result.filename !== "string" || typeof result.csv !== "string")
     throw new ApiError("客户导出响应不完整，请重新导出。", 0, "invalid_response");
   return { filename: result.filename, csv: result.csv };
 }
 export async function readEarlierCustomerDays(token: string, detail: Row): Promise<Row> {
-  const result = await adminRequest(token, "product/accounts/" + encodeURIComponent(str(detail.id)) +
-    "?before=" + encodeURIComponent(str(detail.next_day)));
+  const result = await adminRequest(token, apiPath("product/accounts/" + encodeURIComponent(str(detail.id)),
+    { before: str(detail.next_day) }));
   return { ...result, days: [...rows(detail.days), ...rows(result.days)] };
 }

@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { DataTable, ListPage, SelectControl, type DataColumn } from '@xinyuzhou/admin-ui';
 import { useAdmin } from '../../auth/session';
-import type { Row } from '../../infra/api';
+import { apiPath, type Row } from '../../infra/api';
 import { ApiError, isPromptResultUnknown, createPromptClient, downloadPromptFile, type PromptClient } from './api';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -80,7 +80,7 @@ export function PromptsPage() {
   function openWorkspace(id:string,edit=false){setEditSelected(edit);setSelected(id);}
   const params = new URLSearchParams({ q: query, ownership, status, page: String(paging.page), page_size: String(paging.pageSize) });
   if (selectedTags.length) params.set('tags', JSON.stringify(selectedTags));
-  const { data: results, error, loading: busy } = useListRead<Results>(token, 'product/prompts?' + params, reload, enabled);
+  const { data: results, error, loading: busy } = useListRead<Results>(token, apiPath('product/prompts', params), reload, enabled);
   const activeWorkspace = enabled && selected && platform ? <PromptWorkspace key={selected} id={selected} client={platform} root={profile.role === 'superadmin'} startEditing={editSelected} close={() => { setSelected(null); setReload(v => v + 1); }} /> : null;
   const columns: DataColumn<Prompt>[] = [
     { id: 'name', header: '方案名称', cell: p => <button className="text-start font-medium text-primary underline-offset-4 hover:underline" onClick={() => openWorkspace(p.id)}>{p.name}</button> },
@@ -116,7 +116,7 @@ function CreatePrompt({ client, root, close, created, copyId, initialName = '' }
   const pendingMetadata=withPendingTag(value,tagDraft);
   const tagError=tagDraftError(value,tagDraft);
   const [candidates, setCandidates] = useState<Prompt[] | null>(null);
-  async function verify() { setBusy(true); setError(''); try { const result = await client.request<Results>('/prompts?' + new URLSearchParams({ q: value.name, ownership: 'own', status: 'all', page: '1', page_size: '50' })); setCandidates(result.items.filter(p => p.name === value.name)); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } }
+  async function verify() { setBusy(true); setError(''); try { const result = await client.request<Results>(apiPath('/prompts', { q: value.name, ownership: 'own', status: 'all', page: '1', page_size: '50' })); setCandidates(result.items.filter(p => p.name === value.name)); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } }
   async function save() {
     setBusy(true); setError('');
     try { const result = await client.request<Detail>(copyId ? pathFor(copyId) + '/copy' : '/prompts', copyId ? { name: value.name } : { ...pendingMetadata, content: emptyContent() }); created(result.id); }

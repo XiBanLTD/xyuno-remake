@@ -1,4 +1,4 @@
-import { adminRequest, decimal, decimalUnits, download, rows, str, type Row } from "../../infra/api";
+import { adminRequest, apiPath, decimal, decimalUnits, download, rows, str, type Row } from "../../infra/api";
 import type { AdminTarget } from "../../infra/target";
 import { createFormSpec, field, type FormSpec } from "../../shared/forms/model";
 
@@ -97,7 +97,7 @@ export async function exportCodes(token: string, target: AdminTarget, filters: F
   const lines = [exportColumns.map(([title]) => csvCell(title)).join(",")];
   const cursors = new Set<string>();
   for (;;) {
-    const result = await adminRequest(token, cdkPath + "/export?" + params, "GET", undefined, undefined, target, signal);
+    const result = await adminRequest(token, apiPath(cdkPath + "/export", params), "GET", undefined, undefined, target, signal);
     if (!Array.isArray(result.items)) throw new Error("无法读取兑换码导出记录。");
     for (const row of rows(result.items)) lines.push(exportColumns.map(([, read]) => csvCell(read(row))).join(","));
     const cursor = str(result.next_cursor);
