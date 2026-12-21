@@ -1,0 +1,103 @@
+# V4 client 节点接入 v1 调研（2026-12-21）
+
+范围：`/Users/markqin/xb-project/xyuno-v2`（芯宇宙 V4，只读，未修改未运行）接入 v1（`xyuno-remake`）需要做什么，以及接入链路上的性能差距。v1 路径相对 `xyuno-backend/services/xinyuzhou-api/`，V4 路径相对 `xyuno-v2/`。
+
+## 一、结论
+
+1. **v1 的全部设计都以"Client = xinyuzhou-api 的 client 角色"为前提**，文档里没有任何一处提到 V4（`docs/` 与 `xyuno-backend/docs/` 中检索 `xyuno-v2`、`芯宇宙 V4`、`V4 节点` 均无结果）。V4 接入不是"配置一下地址"，而是一次架构选择：
+   - **方案甲：V4 替代 xinyuzhou-api 的 Client 角色。** V4 补齐 v1 Client 侧的所有协议、迁移和后台任务。
+   - **方案乙：V4 节点作为 xinyuzhou-api Client 的上游。** 用户流量仍在 V4，V4 只把需要 v1 管的事情转给 xinyuzhou-api Client。
+   - 两者的代价差异见第四节。**这是接入前必须先定的决策。**
+2. **V4 和 v1 Client 同源。** v1 Client 的 81 张表中，80 张在 V4 中同名存在（只有 `browser_sessions` 不在）；V4 另有 52 张 v1 没有的表（支付宝、微信、创作者收益、聊天媒体、徽章、备份等）。两者是从同一套原版 webapp2 分别演进来的，业务模型大体一致，这降低了方案甲的难度。
+3. **V4 目前没有任何一条通往 v1 的链路。** V4 所有上游地址被强制限定为本机回环（`packages/server-runtime/http.mjs:61-73, 240-257`）。v1 Client 侧负责与 Business 通信的 16 个迁移、约 1,200 行运行代码，在 V4 中都不存在。
+4. **v1 的多节点前提与 V4 不一致。** v1 已确认"多个 Client server 共享同一个 Client 数据库、全库唯一 worker"（`docs/CLIENT_SHARED_DATABASE_DESIGN.md`，2026-11-25）；Business 只配置一个 Client 对端（`src/runtime/business-admin.ts` 的 `peer`）。V4 是"每个节点一个独立数据库"。如果采用方案甲，要么 V4 多节点共用一个库，要么 Business 改为支持多个 Client 来源（旧的多来源方案已被替代，需要重新启用）。
+5. **接入会改变 V4 的用户体验。** v1 的护栏是"生成前 2 次检测、生成完再检测输出、通过后才交付"（`src/runtime/inference-moderation.ts:198-226`），也就是不能边生成边显示。V4 现在是浏览器端检测输入、流式显示输出。按 v1 规则接入，首字延迟会变成"整段生成时间 + 3 次检测"。这需要产品决定。
+
+## 二、v1 期望 Client 做的事（按通信方向）
+
+### 2.1 Client → Business
+
+| 协议 | v1 Client 实现 | 触发 | V4 现状 |
+| --- | --- | --- | --- |
+| 实时护栏 `POST /internal/v1/inference-moderation`（及 `/blocked`、`/unavailable`） | `src/runtime/inference-moderation.ts`、`moderation-unavailable.ts`、迁移 `0016-moderation-unavailable-outbox` | 每轮对话 3 次，同步 | 无。V4 用浏览器直连阿里云 Green 检测输入（`apps/player-web/src/services/input-moderation.ts`），结果报给节点自己 |
+| 案卷事件 `POST /internal/v1/case-events` | 迁移 `0003-case-archive`（5 个业务表触发器 + outbox）、`0004-workflow-actions`、`0008-support-reviews`、`0012-case-outbox-lease`、`0013-generation-audio`、`0014-case-exposure-receipts`；`src/data/case-delivery/*`、`src/business/case-delivery/service.ts`、`src/runtime/case-delivery.ts` | 作品送审、创作者申请、举报、活动参与、提现、客服、生成送审的提交和状态变化；提交请求同步等待 Business 确认 | 无。V4 的审核、举报、提现在节点内完成（`apps/admin-server/src/modules/product/*`） |
+| 生成审核结果 `generation-reviews/case-results`、`result-notifications` | `src/infrastructure/case-delivery/generation-results.ts`、`generation-notifications.ts` | 生成内容交付前查询、后台拉取通知 | 无 |
+| 数据接入 `ingest/entities|metrics|checkpoints|settings` | 迁移 `0006-client-reporting-email`、`0008-client-reporting`；`src/data/ingest/client-reporting.ts`、`src/runtime/client-reporting.ts`（每 2 秒一次） | 后台批量 | 无 |
+| 词库快照 `taxonomy/snapshot` | `src/business/taxonomy` 相关 | 启动和定期 | 无 |
+| 模型分发 `/internal/v1/model-distribution/*`（对 Platform） | `src/infrastructure/http/model-sync.ts`、`MODEL_SYNC_*` | 每 5 秒轮询 | 无。V4 模型配置在节点内（`model_cards`、`AGENT_ROUTES_JSON`） |
+
+### 2.2 Business → Client
+
+| 协议 | v1 实现 | V4 现状 |
+| --- | --- | --- |
+| 运营命令转发 `/internal/v1/business-admin/*` | Business `forwardAdmin`（`src/api/review-http.ts:111-165`）：Bearer 服务令牌 + `X-Review-Actor` 受托管理员 + `Idempotency-Key`，5 秒超时；Client `adminListener`（同文件 167 行起）按受托身份执行 | V4 的 `admin-server` 有同名业务族（`/accounts`、`/publications`、`/reviews`、`/creators`、`/reports`、`/tickets`、`/earnings`、`/catalog`、`/cdk`、`/registration-invites`、`/dashboard` 等），但它直接面向浏览器，用管理平台 `/api/bootstrap` 鉴权（`packages/business-core/product/admin-auth.mjs`），没有服务对服务入口 |
+| 作品审核决定 `/internal/v1/publication-reviews/:id/decision` | Client 原事务执行 | V4 节点内自审（含 `auto-review.mjs` 一键文本检测） |
+| 用户数据同步 | Business `UserSync` 每 5 秒领 20 个账号、3 路并发，经转发分页读取每个用户的完整数据（`src/business/ingest/user-sync.ts:67-87`、`src/api/ingest/user-data-reader.ts`）；`AccountDiscovery` 分页发现账号 | 无服务入口 |
+| 案卷补读 `/internal/v1/case-display` | Client 按授权返回 | 无 |
+
+### 2.3 安全与连接
+
+- v1 跨机通信设计为"本机出站节点 → mTLS → Business 节点"（`docs/ADMIN_CLIENT_TRANSPORT_SECURITY_DESIGN.md`、`SERVICE_COMMUNICATION_*`），节点证书、来源头 `X-Xyuno-Peer-Source`、服务令牌三层身份；service-admin 已有"服务连接"管理页。
+- V4 无对应组件；且所有上游被强制回环，需要改为"回环到本机通信节点"或放开为受控 HTTPS。
+
+## 三、两份代码的差异要点
+
+| 方面 | v1 Client | V4 节点 |
+| --- | --- | --- |
+| 进程 | client（HTTP）+ 全库唯一 worker | player-web、player-server、admin-server、chat-server、C++ 网关，各单进程 |
+| 数据库 | 多个 client 共享一个库，每个 `Database` 4 连接 | 每节点独立库；主池 8、设备长任务池 16（`packages/server-runtime/db/database.mjs:26-46`） |
+| 对话 | 服务端持久消息，WS + 任务 | 聊天记录在浏览器，服务端按"设备请求"处理（`apps/chat-server/src/modules/device/*`） |
+| 审核 | 交 Business 工单，Client 执行决定 | 节点内自审 |
+| 护栏 | 服务端经 Business，三次检测，缓冲后交付 | 浏览器端输入检测，流式输出 |
+| 模型配置 | Platform 发布、节点拉取、租期 | 节点本地配置 |
+| 运营后台 | Business 前端 + Business 后端 | 节点自带 admin-web/admin-server |
+| 支付 | 沙箱 | 支付宝、微信 Native/JSAPI 已实现 |
+
+## 四、两种接入方案对比
+
+| | 方案甲：V4 替代 v1 Client | 方案乙：V4 作为 v1 Client 的上游 |
+| --- | --- | --- |
+| 做法 | 在 V4 中实现第二节全部 Client 侧协议：16 个迁移、案卷触发器与 outbox、护栏调用、生成审核、数据接入、模型分发、服务入口（受托管理员）、mTLS 出站 | V4 用户和数据仍在 V4；只有"要 v1 管的事"转给 xinyuzhou-api Client，或 V4 直接调用 Business 的少数接口（护栏、案卷） |
+| 优点 | 一套用户侧系统；v1 Business 设计可直接用 | V4 改动小 |
+| 缺点 | V4 改动大；V4 节内自审、自带运营后台要和 Business 工单分工；多节点要么共库、要么 Business 支持多来源 | 两套用户库，账号、作品、钱包归属不清；v1 Client 的审核执行、用户数据同步都读不到 V4 数据 |
+| 判断 | **推荐方向**，因为两边表结构同源，协议可以按 v1 Client 的实现逐个移植 | 只适合只接护栏一项的短期过渡 |
+
+无论哪种方案，以下问题都要先定：
+
+1. V4 多节点用共享库，还是 Business 支持多来源（每节点一个来源）。
+2. 审核由 Business 工单做，还是保留 V4 节点自审；V4 的 `auto-review`、支付、创作者收益是否纳入 v1 管理。
+3. 护栏交付方式：按 v1 缓冲后交付，还是允许流式（需要新设计"边生成边检测"）。
+4. V4 自带的运营后台（admin-web）保留还是下线。
+5. 模型配置是否改为 Platform 下发。
+
+## 五、接入链路上的性能差距
+
+按方案甲（V4 会移植 v1 Client 的实现）评估。**v1 侧可以在本阶段补齐的已并入 `capacity-remediation` spec**；V4 侧的只记录，接入时处理。
+
+| # | 链路 | 问题 | 量化 | 归属 |
+| --- | --- | --- | --- | --- |
+| P1 | 护栏检测 | 与管理端共用连接池，查审计会让对话失败 | 见 `docs/CAPACITY_RISK_ANALYSIS_20261221.md` | v1，spec 需求 4 |
+| P2 | 案卷事件后台补投 | Client 后台每 2 秒只领 8 条、逐条串行发送（`src/data/case-delivery/repository.ts:42-52`、`src/business/case-delivery/service.ts:24-29`），即最多 **4 条/秒** | Business 中断 5 分钟后，若期间每秒 2 条提交，积压 600 条需约 2.5 分钟追平；生成送审量大时更久 | v1 Client 代码（V4 移植时沿用），spec 需求 9：每批 32 条、按案卷分组 4 路并发、满批连续领取，预计约 150 条/秒 |
+| P3 | 案卷提交同步等待 | 每次送审在请求内等待 Business 确认（`src/runtime/case-delivery.ts:37-45`），Business 慢则用户提交慢 | C12 实测提交 200 QPS、P95 4–7 ms（本机） | 已验证，保持 |
+| P4 | 数据接入接收 | Business 对每条指标、每条用户摘要单独执行语句或事务（`src/business/ingest/ingest-metrics.ts:13-18`、`src/data/ingest/user-summaries.ts:63-`），500 条一批即 500 次往返，占用 Admin_Pool | 估计每批 0.5–1 秒 | v1，spec 需求 10：指标改为一条多行写入（键重复或失败时退回逐条）；账号摘要保留逐条事务和账号锁，只做基准测量 |
+| P5 | 用户数据同步 | Business 每 5 秒最多同步 20 个账号、3 路并发、每人分页读完整数据；只支持一个对端 | 约 4 人/秒，单节点 30,000 DAU 每日刷新够用；多节点不支持 | spec 需求 11：批量、并发、间隔可配置，加 45 秒截止；多对端属接入工作 |
+| P6 | 护栏首字延迟 | 缓冲后交付，首字 = 整段生成 + 3 次检测 | 每次检测约 150 ms（阿里云）+ 业务端 4–30 ms | 产品决策，见第四节问题 3 |
+| P7 | 护栏写入放大 | 每次检测写 4 张表约 3.6 KB，触发指标汇总、迟到关联；spec 新增的看板入队触发器再多一次插入 | 每轮约 11 KB | 已在 spec 需求 7 清理中处理；新触发器的写入成本在需求 1 验证 |
+| P8 | V4 单节点 | 每 chat 进程同时 15 路生成（同模型 8 路）、任务 WS 256 条、生成期间占用设备连接；历史压测 2 核机器 250 活跃用户出现 Nginx 文件描述符耗尽 | 见 `docs/CAPACITY_RISK_ANALYSIS_20261221.md` 风险四 | V4，接入时压测 |
+| P9 | SN 与经销商额度 | 每个 SN 同时 1 路；设计目标需 ≥ 280 个 SN | 现有记录 30 个 | 商务 |
+
+## 六、接入工作清单（建议另立 spec）
+
+按方案甲，建议的批次：
+
+1. **决策**：第四节五个问题。
+2. **连接**：V4 出站通信节点、mTLS 证书、服务连接登记、放开回环限制的受控配置。
+3. **护栏**：V4 chat-server 在设备对话路径上调用 Business 护栏，含不可用回执 outbox；按第四节问题 3 的结论处理流式。
+4. **案卷**：移植 `case_archive_*` 迁移、触发器、outbox、补投任务；把 V4 的送审、举报、提现、客服接到 Business 工单；决定执行入口（受托管理员）。
+5. **生成审核**：生成交付前查询结果、通知拉取。
+6. **数据接入与用户同步**：移植 client-reporting；V4 提供用户数据读取入口；Business 支持多来源（若不共库）。
+7. **模型分发**：V4 改为接收 Platform 下发。
+8. **运营后台分工**：V4 admin-server 的哪些接口保留、哪些改由 Business 转发。
+9. **验收**：双节点、Business 中断、凭据撤销、重复与乱序、跨租户。
+
+这一部分需要在 V4 仓库内修改代码，开始前需要你确认。
