@@ -11,6 +11,10 @@ import {migrateCaseSchema} from '../src/data/cases/migrations.js';
 import {PgModerationOperations} from '../src/data/security-audit/operations.js';
 import {PgAuditStore} from '../src/data/security-audit/repository.js';
 import {alertKinds} from '../src/business/ports/moderation-operations.js';
+import {FrozenModeration} from '../src/business/cases/frozen-moderation.js';
+import {PgFrozenModeration} from '../src/data/cases/frozen-moderation.js';
+// FROZEN_JOBS>0 adds a frozen-work scan backlog drained on the same pool, ticking like the runtime timer.
+const FROZEN_JOBS=Number(process.env.FROZEN_JOBS??0),DETECT_MS=Number(process.env.DETECT_MS??15);
 const ORDERS=Number(process.env.ORDERS??20000),AUDITS=Number(process.env.AUDITS??100000),ALERTS=Number(process.env.ALERTS??20000);
 const OPERATORS=(process.env.OPERATORS??'10,30,60').split(',').map(Number),POOLS=(process.env.POOL??'4').split(',').map(Number);
 const SECONDS=Number(process.env.SECONDS??20),THINK=Number(process.env.THINK_MS??1000);
@@ -43,6 +47,18 @@ try{
     FROM generate_series(1,$1) g`,[ALERTS]);
   await seed.query('ANALYZE');
   await seed.close();
+  // A tenant without workflows, so backlog cases add no work orders to the admin data above.
+  const seedFrozen=async(db:Database)=>{
+    await db.query(`DELETE FROM business_archive.frozen_moderation_jobs`);
+    if(!FROZEN_JOBS) return;
+    await db.query(`INSERT INTO business_archive.case_files(domain,case_id,attempt_id,tenant_id,account_id,submitted_at,evidence,outcome,status,source_version,recorded_at)
+      SELECT 'review','f'||g,'f'||g,'frozen','acct',now(),jsonb_build_object('source','publication','snapshot',
+        jsonb_build_object('name','作品'||g,'content',jsonb_build_object('introduction','简介'||g,'opening','开场'||g))),'{}','pending',1,now()
+      FROM generate_series(1,$1) g ON CONFLICT DO NOTHING`,[FROZEN_JOBS]);
+    await db.query(`INSERT INTO business_archive.frozen_moderation_jobs(id,case_id,attempt_id,tenant_id,source_version,policy)
+      SELECT 'j'||g,'f'||g,'f'||g,'frozen',1,'{"version":"1","mode":"enforce","timeout_ms":5000,"requests_per_minute":60000}'
+      FROM generate_series(1,$1) g`,[FROZEN_JOBS]);
+  };
   const today=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'}),week=new Date(Date.now()-6*86400e3).toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'});
   const period={start_at:new Date(Date.now()-7*86400e3).toISOString(),end_at:new Date(Date.now()+60e3).toISOString()};
   const subscription={kinds:[...alertKinds],levels:['R4'] as ('R3'|'R4')[],seen_at:null};
@@ -63,7 +79,18 @@ try{
       ['workload 7d',5,()=>store.workload('shop',{from:week,to:today},'')],
     ];
     const total=actions.reduce((n,[, w])=>n+w,0),lat=new Map<string,number[]>(actions.map(([n])=>[n,[]]));
-    let errors=0,done=0;const end=performance.now()+SECONDS*1000;
+    let errors=0,done=0;
+    await seedFrozen(db);
+    // Real worker and store; only the detector (fixed delay) and result delivery (one short transaction) are simulated.
+    const worker=new FrozenModeration(new PgFrozenModeration(db),async()=>({version:'1',mode:'enforce',timeout_ms:5000,requests_per_minute:60000}),
+      {check:async input=>{await new Promise(r=>setTimeout(r,DETECT_MS));return {suggestion:'pass',request_id:input.dataId,risk_level:'none',labels:[]};}},
+      async()=>({}),async()=>{await db.transaction(c=>c.query('SELECT 1'));});
+    let draining:Promise<void>|undefined,stopped=false;
+    const frozenTimer=FROZEN_JOBS?setInterval(()=>{
+      if(draining||stopped) return;
+      draining=worker.drain(()=>!stopped).catch(()=>{errors++;}).finally(()=>{draining=undefined;});
+    },1000):undefined;
+    const end=performance.now()+SECONDS*1000;
     await Promise.all(Array.from({length:operators},async(_,i)=>{
       const actor='r'+(i%50);
       await new Promise(r=>setTimeout(r,Math.random()*THINK));
@@ -75,8 +102,11 @@ try{
         await new Promise(r=>setTimeout(r,THINK*(0.5+Math.random())));
       }
     }));
+    stopped=true;clearInterval(frozenTimer);await draining;
+    const frozenDone=FROZEN_JOBS?(await db.query<{n:number}>(`SELECT count(*)::int n FROM business_archive.frozen_moderation_jobs WHERE state IN ('completed','cancelled')`)).rows[0]!.n:0;
     await db.close();
-    console.log(`\n## pool ${poolSize}, operators ${operators}, ${SECONDS}s, think ~${THINK}ms: ${(done/SECONDS).toFixed(1)} actions/s, errors ${errors}, pool wait p50 ${percentile(waits,.5).toFixed(1)} p95 ${percentile(waits,.95).toFixed(1)} max ${Math.max(0,...waits).toFixed(0)} ms`);
+    if(FROZEN_JOBS) console.log(`\nfrozen backlog ${FROZEN_JOBS}: ${frozenDone} finished in ${SECONDS}s (${(frozenDone/SECONDS).toFixed(1)}/s)`);
+    console.log(`## pool ${poolSize}, operators ${operators}, ${SECONDS}s, think ~${THINK}ms: ${(done/SECONDS).toFixed(1)} actions/s, errors ${errors}, pool wait p50 ${percentile(waits,.5).toFixed(1)} p95 ${percentile(waits,.95).toFixed(1)} max ${Math.max(0,...waits).toFixed(0)} ms`);
     for(const [name,v] of lat) console.log(`  ${name.padEnd(20)} n=${String(v.length).padStart(5)} p50 ${percentile(v,.5).toFixed(0).padStart(6)} p95 ${percentile(v,.95).toFixed(0).padStart(6)} max ${Math.max(0,...v).toFixed(0).padStart(6)} ms`);
   }
 }finally{await pgc.close();}
