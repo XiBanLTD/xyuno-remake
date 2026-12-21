@@ -1,0 +1,24 @@
+# Include once inside nginx http {}, before the server blocks that use these zones.
+# Example starting values only; no production deployment. Tune them from measured traffic.
+#
+# Keys are the client address as seen by the first trusted edge. Many users can share one
+# address (office NAT, mobile carrier NAT), so per-address limits here are coarse abuse
+# guards, not per-user quotas. Per-account limits stay in the application.
+
+limit_req_status 429;
+limit_conn_status 429;
+limit_req_log_level warn;
+limit_conn_log_level warn;
+
+# User-facing client API: generous per address because of carrier NAT.
+limit_req_zone $binary_remote_addr zone=xyuno_client_api:20m rate=30r/s;
+# Login, SMS and email-code endpoints: the application keeps its own per-account throttles.
+limit_req_zone $binary_remote_addr zone=xyuno_client_auth:10m rate=20r/m;
+# Concurrent connections per address, including long-lived WebSocket and streaming responses.
+limit_conn_zone $binary_remote_addr zone=xyuno_client_conn:20m;
+
+# Business admin API: one office address may carry every operator.
+limit_req_zone $binary_remote_addr zone=xyuno_admin_api:10m rate=50r/s;
+# Admin password, token and SMS login.
+limit_req_zone $binary_remote_addr zone=xyuno_admin_login:10m rate=20r/m;
+limit_conn_zone $binary_remote_addr zone=xyuno_admin_conn:10m;

@@ -1,0 +1,10 @@
+# Include inside each server {} that uses the rate-limit zones.
+# Rejections use the application's JSON error shape so both admin consoles and the client
+# show a readable message instead of failing to parse an HTML error page.
+error_page 429 = @xyuno_rate_limited;
+location @xyuno_rate_limited {
+    default_type application/json;
+    add_header Retry-After 1 always;
+    add_header Cache-Control no-store always;
+    return 429 '{"error":{"code":"rate_limited","message":"请求过于频繁，请稍后重试。"}}';
+}
