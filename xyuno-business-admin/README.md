@@ -83,6 +83,7 @@ npm run build
 - 管理会话 Cookie 由认证服务以 `Path=/api/admin-auth` 设置，代理改写为 `/api/v1/admin-auth`。切换前登录的会话不会随新前缀发送，需要重新登录一次。
 - 原 `/admin/v1/*` 与 `/api/*` 代理暂时保留用于回滚，下线时间另行决定。
 - `/integrations/v1/prompts` 是对外集成接口，不属于浏览器前缀。
+- 按模块整理的 v1 接口清单见 [Business Admin 接口清单](../docs/BUSINESS_ADMIN_API_ENDPOINTS.md)。
 
 真实接口验收先在 `xyuno-backend/services/xinyuzhou-api` 执行 `npm run build`，再在本目录运行：
 
