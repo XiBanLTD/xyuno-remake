@@ -25,10 +25,19 @@
 - `dur` 对每条决定记录做同样的 LATERAL `max()`。实测共执行 9,203 次，耗时 41.8 s。
 - `daily` 子查询对每名人员（50 次）重新计算 `hold_day`、`active_day` 和 `handled_day`。这几个 CTE 只被引用一次，PG 会把它们内联，结果窗口函数和排序要跑 50 遍。
 
-修改方向：
-- 把"某人在 t 之前最后一次接手某工单的时间"改成按 `order_id` 分组的窗口函数，或者 `max() FILTER ... GROUP BY order_id, recipient` 后再做等值连接。
-- 把 `hold_day`、`active_day`、`handled_day` 标为 `MATERIALIZED`，只算一次。
-- 返回结果必须和现在逐字段一致，并且与工作台口径保持一致。
+**已完成（2026-12-21）**：
+- 新增物化的 `handovers`（每个工单、每个接手人的接手时间）。`held` 改为按 `(order_id, recipient)` 先取 `max` 再 LEFT JOIN；`dur` 改为等值 JOIN 加 `GROUP BY` 取 `max`。
+- `hold_day`、`active_day`、`handled_day` 标为 `MATERIALIZED`。
+- 结果一致性：`tests/workload-equivalence.local.ts` 用 3,000 张工单造数，覆盖多次转派、无前任、他人决定、检查问题、非当前轮、证据不足和多租户。在 3 个租户范围 × 3 种来源 × 4 个日期窗口下，`workload` 和 `workloadDetail` 共输出 144 组结果，修改前后逐字节一致。
+- 耗时（2 万张工单）：
+
+  | 窗口 | 修改前 | 修改后 |
+  | --- | --- | --- |
+  | 7 天 | 63.9 s | 0.25 s |
+  | 30 天 | 94.6 s | 0.41 s |
+
+  `workloadDetail` 不受影响，仍为 18 ms。
+- 测试：`tests/split/workload.test.ts`、`tests/split/workflows.integration.mjs` 通过；生产配置类型检查通过。
 
 ### 2. 数据看板作品与角色卡排行（`src/data/repositories/product-dashboard.ts`）
 
@@ -101,7 +110,7 @@
 
 ## 建议顺序
 
-1. `workload`：去掉相关子查询，加 `MATERIALIZED`。影响最大，用户默认打开页面就会碰到。
+1. ~~`workload`：去掉相关子查询，加 `MATERIALIZED`。~~ 已完成。
 2. 看板 `workRows`、`cardRows`、`kpiDaily`：改成预聚合加等值连接，补收藏索引。
 3. `workbench` / `workbenchTrend` 的 `ownership` 加 `MATERIALIZED`；`counts` 里的 `currentRound` 改为每行只算一次。
 4. 新增 migration：`frozen_moderation_jobs(case_id, attempt_id)` 部分索引；`work_orders(tenant_id, created_at, id)`；`account_activity_days(day)`；`messages` 时间范围部分索引（需要先评估写入成本）。

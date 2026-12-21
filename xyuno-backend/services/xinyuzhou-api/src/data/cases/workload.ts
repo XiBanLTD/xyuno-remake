@@ -28,7 +28,7 @@ const base = (f: WorkloadFragments) => `
         FROM entries e, win WHERE e.actor IS NOT NULL AND e.at >= win.lo AND e.at < win.hi
     )`;
 export const workloadSql = (f: WorkloadFragments) => `WITH ${base(f)},
-    handled_day AS (
+    handled_day AS MATERIALIZED (
         SELECT actor, date, count(DISTINCT order_id) FILTER (WHERE kind IN ${handledKinds})::int AS handled,
             count(DISTINCT order_id) FILTER (WHERE kind = 'decide')::int AS decided
         FROM acts GROUP BY actor, date
@@ -48,13 +48,18 @@ export const workloadSql = (f: WorkloadFragments) => `WITH ${base(f)},
         SELECT order_id, at, lead(at) OVER (PARTITION BY order_id ORDER BY at, seq) AS next_at,
             (kind IN ${handoverKinds} AND recipient IS NOT NULL) AS taken, recipient
         FROM entries WHERE NOT insufficient AND kind IN ('received','configured','claim','assign','decide','superseded','completed')
-    ), hold_day AS (
+    ), hold_day AS MATERIALIZED (
+        -- Read once per person by the daily rows below; materialize so the window runs once.
         SELECT o.recipient AS person, d.date, count(*)::int AS n FROM own o
         JOIN days d ON o.at < d.day_hi AND (o.next_at IS NULL OR o.next_at >= d.day_hi) WHERE o.taken GROUP BY 1, 2
+    ), handovers AS MATERIALIZED (
+        -- Handover times per order and recipient; joined by equality instead of a per-row scan of entries.
+        SELECT order_id, recipient, at FROM entries WHERE kind IN ${handoverKinds} AND recipient IS NOT NULL
     ), held AS (
-        SELECT v.assignee AS person, v.id, (SELECT max(e.at) FROM entries e WHERE e.order_id = v.id
-            AND e.kind IN ${handoverKinds} AND e.recipient = v.assignee) AS since
-        FROM visible v WHERE v.state = 'assigned' AND v.current_round AND v.assignee IS NOT NULL
+        SELECT v.assignee AS person, v.id, h.since
+        FROM visible v LEFT JOIN (SELECT order_id, recipient, max(at) AS since FROM handovers GROUP BY 1, 2) h
+            ON h.order_id = v.id AND h.recipient = v.assignee
+        WHERE v.state = 'assigned' AND v.current_round AND v.assignee IS NOT NULL
     ), hold_now AS (
         SELECT person, count(*)::int AS n, min(since) AS oldest FROM held GROUP BY person
     ), exceptions AS (
@@ -62,9 +67,9 @@ export const workloadSql = (f: WorkloadFragments) => `WITH ${base(f)},
     ), decided_last AS (
         SELECT DISTINCT ON (order_id, actor) order_id, actor, at FROM acts WHERE kind = 'decide' ORDER BY order_id, actor, at DESC
     ), dur AS (
-        SELECT d.actor AS person, extract(epoch FROM d.at - s.at)::float AS secs FROM decided_last d
-        JOIN LATERAL (SELECT max(e.at) AS at FROM entries e WHERE e.order_id = d.order_id AND e.kind IN ${handoverKinds}
-            AND e.recipient = d.actor AND e.at <= d.at) s ON s.at IS NOT NULL
+        SELECT d.actor AS person, extract(epoch FROM d.at - max(h.at))::float AS secs FROM decided_last d
+        JOIN handovers h ON h.order_id = d.order_id AND h.recipient = d.actor AND h.at <= d.at
+        GROUP BY d.order_id, d.actor, d.at
     ), dur_person AS (
         SELECT person, round(percentile_cont(0.5) WITHIN GROUP (ORDER BY secs))::int AS med,
             round(percentile_cont(0.9) WITHIN GROUP (ORDER BY secs))::int AS p90 FROM dur GROUP BY person
@@ -77,7 +82,7 @@ export const workloadSql = (f: WorkloadFragments) => `WITH ${base(f)},
         SELECT actor, at, sum(starts) OVER (PARTITION BY actor ORDER BY at ROWS UNBOUNDED PRECEDING) AS g FROM gaps
     ), sessions AS (
         SELECT actor, g, min(at) AS s, max(at) + interval '${ACTIVE_TAIL_MINUTES} minutes' AS e FROM grouped GROUP BY actor, g
-    ), active_day AS (
+    ), active_day AS MATERIALIZED (
         SELECT s.actor, d.date, sum(extract(epoch FROM least(s.e, d.day_hi) - greatest(s.s, d.day_lo)))::int AS secs
         FROM sessions s JOIN days d ON s.s < d.day_hi AND s.e > d.day_lo GROUP BY 1, 2
     ), reviewers AS (
