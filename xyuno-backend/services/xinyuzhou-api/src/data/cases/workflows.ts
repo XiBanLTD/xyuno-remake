@@ -154,6 +154,10 @@ const workbenchCte=(from:string,to:string)=>`visible AS (
                 (h.e->>'at')::timestamptz AS at,h.e->>'actor' AS actor,h.e->>'assignee' AS recipient,
                 h.e->>'previous' AS previous,h.e->>'conclusion' AS conclusion
             FROM visible v CROSS JOIN LATERAL jsonb_array_elements(v.history) WITH ORDINALITY h(e,seq)
+            -- Only orders the actor appears in can yield activity or ownership rows; skip expanding the rest.
+            WHERE v.assignee=$3 OR v.history @> jsonb_build_array(jsonb_build_object('actor',$3::text))
+                OR v.history @> jsonb_build_array(jsonb_build_object('assignee',$3::text))
+                OR v.history @> jsonb_build_array(jsonb_build_object('previous',$3::text))
         ), activity AS (
             SELECT *,CASE
                 WHEN recipient=$3 AND kind IN ('received','configured') THEN 'assigned'
