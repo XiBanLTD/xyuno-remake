@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
+import { once } from 'node:events';
+import { WebSocket } from 'ws';
 import { routeLabel } from '../../src/api/middleware/access-log.js';
+import { supportSockets } from '../../src/api/product/support-socket.js';
 
 // One concrete request per Business admin dispatcher branch that previously fell
 // through to "unmatched". Keep this table in step with new admin routes.
@@ -75,4 +79,34 @@ test('access log treats one trailing slash as the same operation', () => {
 test('unknown paths stay unmatched instead of exposing identifiers', () => {
   assert.equal(routeLabel('/admin/v1/product/unknown/13800000000'), 'unmatched');
   assert.equal(routeLabel('/admin/v1/product/prompts/p1/unknown-action'), 'unmatched');
+});
+
+test('support event socket logs one redacted access record per connection', async t => {
+  const lines = [];
+  const original = console.log;
+  console.log = line => { lines.push(line); };
+  t.after(() => { console.log = original; });
+  const channel = supportSockets(async () => ({ items: [], cursor: 0, reset: false, scope: { tenant_id: 't1', access: 'all' }, actor_id: 'admin_1' }), 1);
+  const server = http.createServer();
+  server.on('upgrade', (req, socket, head) => channel.upgrade(req, socket, head));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { channel.close(); server.close(); });
+  const ws = new WebSocket('ws://127.0.0.1:' + server.address().port + '/admin/v1/product/tickets/events/ws');
+  await once(ws, 'open');
+  ws.send(JSON.stringify({ type: 'auth', token: 'secret-token-value' }));
+  const [ready] = await once(ws, 'message');
+  assert.equal(JSON.parse(ready.toString()).type, 'ready');
+  ws.close(1000);
+  await once(ws, 'close');
+  while (!lines.length) await new Promise(resolve => setTimeout(resolve, 5));
+  const record = JSON.parse(lines[0]);
+  assert.equal(record.event, 'api_access');
+  assert.equal(record.api_id, 'GET /admin/v1/product/tickets/events/ws');
+  assert.equal(record.status, 101);
+  assert.equal(record.outcome, 'completed');
+  assert.equal(record.close_code, 1000);
+  assert.equal(record.authorized, true);
+  assert.match(record.request_id, /^[0-9a-f-]{36}$/);
+  assert.doesNotMatch(lines[0], /secret-token-value|admin_1|t1/);
 });

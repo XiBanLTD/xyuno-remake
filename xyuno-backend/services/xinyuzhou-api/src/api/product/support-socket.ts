@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -8,12 +9,26 @@ export interface SupportEventPage {
     scope:{tenant_id:string|null;access:string};
     actor_id:string;
 }
+interface SupportConnectionLog { request_id:string; timestamp:string; started:number }
+// Same redacted shape as HTTP access logs: no token, actor, ticket or close reason text.
+function logSupportConnection(log:SupportConnectionLog,fields:{status:number;outcome:string;close_code?:number;authorized?:boolean}) {
+    console.log(JSON.stringify({
+        event:'api_access',service:'business-admin-server',timestamp:log.timestamp,request_id:log.request_id,
+        api_id:'GET /admin/v1/product/tickets/events/ws',method:'GET',...fields,
+        duration_ms:Math.round((performance.now()-log.started)*100)/100,
+    }));
+}
+function closeOutcome(code:number) {
+    if(code===1000||code===1001||code===1005)return 'completed';
+    if(code===1006)return 'aborted';
+    return code>=4000&&code<5000?'client_error':'server_error';
+}
 /** Admin credentials never enter the user social socket. Every durable read reauthorizes. */
 export function supportSockets(read:(token:string,after:number|null)=>Promise<SupportEventPage>,version:number) {
     const server=new WebSocketServer({noServer:true,maxPayload:2048,perMessageDeflate:false});
     const budgets=new Map<string,number>();
     let stopped=false;
-    server.on('connection',socket=>{
+    server.on('connection',(socket:WebSocket,_req:IncomingMessage,log:SupportConnectionLog)=>{
         let token:string|undefined,cursor:number|null=null,scope:string|undefined,actor:string|undefined,busy=false,closed=false;
         let timer:ReturnType<typeof setTimeout>|undefined;
         const send=(value:unknown)=>{
@@ -61,12 +76,13 @@ export function supportSockets(read:(token:string,after:number|null)=>Promise<Su
         socket.on('error',()=>{});
         let alive=true;socket.on('pong',()=>{alive=true;});
         const heartbeat=setInterval(()=>{if(!alive || socket.readyState===WebSocket.CLOSING){socket.terminate();return;}alive=false;socket.ping();},5000);heartbeat.unref();
-        socket.on('close',()=>{closed=true;clearInterval(heartbeat);clearTimeout(authTimer);clearTimeout(timer);if(scope!==undefined){const key=actor+':'+scope;const n=(budgets.get(key)??1)-1;if(n)budgets.set(key,n);else budgets.delete(key);}});
+        socket.on('close',code=>{logSupportConnection(log,{status:101,outcome:closeOutcome(code),close_code:code,authorized:scope!==undefined});closed=true;clearInterval(heartbeat);clearTimeout(authTimer);clearTimeout(timer);if(scope!==undefined){const key=actor+':'+scope;const n=(budgets.get(key)??1)-1;if(n)budgets.set(key,n);else budgets.delete(key);}});
     });
     return {
         upgrade(req:IncomingMessage,socket:Duplex,head:Buffer){
-            if(stopped || server.clients.size>=64){socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');return;}
-            server.handleUpgrade(req,socket,head,ws=>server.emit('connection',ws,req));
+            const log={request_id:randomUUID(),timestamp:new Date().toISOString(),started:performance.now()};
+            if(stopped || server.clients.size>=64){socket.end('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n');logSupportConnection(log,{status:503,outcome:'server_error'});return;}
+            server.handleUpgrade(req,socket,head,ws=>server.emit('connection',ws,req,log));
         },
         close(){stopped=true;for(const socket of server.clients)socket.close(1001,'Server restarting');server.close();},
     };
