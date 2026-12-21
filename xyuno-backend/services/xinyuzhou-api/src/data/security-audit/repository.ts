@@ -71,7 +71,7 @@ export class PgAuditStore implements AuditStore {
       AND ($3 OR tenant_id=$4)
       AND ($5::timestamptz IS NULL OR (request_time,id)<($5::timestamptz,$6::text))
       AND ($7 OR risk_level IS DISTINCT FROM 'R4')
-     ORDER BY request_time DESC,id DESC LIMIT 1000`,
+     ORDER BY security_audit_records.request_time DESC,id DESC LIMIT 1000`,
      [period.start_at,period.end_at,scope.superadmin,scope.tenant_id??null,cursorTime,cursorId,scope.include_risk_profile===true])).rows;
     for(const record of rows){
      if(!dashboardMatches(record,filter))continue;
@@ -158,7 +158,7 @@ export class PgAuditStore implements AuditStore {
    let cursorTime:string|null=null,cursorId='',invalid_scan_result_count=0;
    // Parse each stored result once within one tenant-scoped snapshot. A dimension is never inferred from another dimension's risk.
    for(;;){
-    const rows:DashboardProjectionRow[]=(await client.query<DashboardProjectionRow>(`SELECT ${columns} FROM business_archive.security_audit_records ${join} ${where} AND ($5::timestamptz IS NULL OR (request_time,id)>($5::timestamptz,$6::text)) ORDER BY request_time,id LIMIT 1000`,[...args,cursorTime,cursorId])).rows;
+    const rows:DashboardProjectionRow[]=(await client.query<DashboardProjectionRow>(`SELECT ${columns} FROM business_archive.security_audit_records ${join} ${where} AND ($5::timestamptz IS NULL OR (request_time,id)>($5::timestamptz,$6::text)) ORDER BY security_audit_records.request_time,id LIMIT 1000`,[...args,cursorTime,cursorId])).rows;
     for(const row of rows){
      if(!dashboardMatches(row,filter))continue;
      const isCardReview=row.service_code==='card_publication_review';
