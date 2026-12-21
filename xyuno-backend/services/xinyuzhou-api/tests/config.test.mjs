@@ -42,6 +42,19 @@ test('operations runtime requires its own database URL and only the public regis
   assert.equal(config.registrationAppId, 'pa_operations');
 });
 
+test('business-admin read timeout defaults to 8 seconds and accepts only integers from 1000 to 60000', () => {
+  const env = { BUSINESS_ADMIN_DATABASE_URL: 'postgres://localhost/admin' };
+  assert.equal(serviceConfig(env, true).readTimeoutMs, 8000);
+  assert.equal(serviceConfig({ ...env, BUSINESS_ADMIN_READ_TIMEOUT_MS: '' }, true).readTimeoutMs, 8000);
+  assert.equal(serviceConfig({ ...env, BUSINESS_ADMIN_READ_TIMEOUT_MS: '1000' }, true).readTimeoutMs, 1000);
+  assert.equal(serviceConfig({ ...env, BUSINESS_ADMIN_READ_TIMEOUT_MS: '60000' }, true).readTimeoutMs, 60000);
+  for (const value of ['999', '60001', '1500.5', '8s', '-8000', ' 8000'])
+    assert.throws(() => serviceConfig({ ...env, BUSINESS_ADMIN_READ_TIMEOUT_MS: value }, true),
+      /BUSINESS_ADMIN_READ_TIMEOUT_MS must be an integer from 1000 to 60000/);
+  // Only business-admin reads the setting.
+  assert.equal(serviceConfig({ WEBAPP2_DATABASE_URL: 'postgres://localhost/client', WEBAPP2_SERVICE_TOKEN_FILE: new URL(import.meta.url).pathname, BUSINESS_ADMIN_READ_TIMEOUT_MS: '5000' }).readTimeoutMs, undefined);
+});
+
 test('management sessions reach the same bootstrap and tenant ownership checks for business and technical APIs', async t => {
   const { AdminAuthorization } = await import('../src/business/auth/admin-authorization.js');
   const { HttpManagementAuthorization } = await import('../src/infrastructure/auth/management-authorization.js');

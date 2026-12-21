@@ -102,13 +102,19 @@ export class Database {
             client.release();
         }
     }
-    async transaction<T>(fn: (client: PoolClient) => Promise<T>, { readOnlySnapshot = false }: {
+    async transaction<T>(fn: (client: PoolClient) => Promise<T>, { readOnlySnapshot = false, statementTimeoutMs }: {
         readOnlySnapshot?: boolean;
+        /** Transaction-local statement_timeout in milliseconds; comes from validated configuration only. */
+        statementTimeoutMs?: number;
     } = {}): Promise<T> {
+        if (statementTimeoutMs !== undefined && (!Number.isInteger(statementTimeoutMs) || statementTimeoutMs < 1))
+            throw new Error('statementTimeoutMs must be a positive integer');
         const client = await this.connect();
         let discard = false;
         try {
             await client.query(readOnlySnapshot ? 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY' : 'BEGIN');
+            if (statementTimeoutMs !== undefined)
+                await client.query(`SET LOCAL statement_timeout = ${statementTimeoutMs}`);
             await client.query(`SET LOCAL search_path TO "${this.schema}", public`);
             const operation = archiveOperation.getStore()?.();
             if (operation && !readOnlySnapshot)

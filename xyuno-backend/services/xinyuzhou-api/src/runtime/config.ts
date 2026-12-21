@@ -21,12 +21,18 @@ export function serviceConfig(env: NodeJS.ProcessEnv = process.env, businessAdmi
     const poolMax = poolText ? Number(poolText) : undefined;
     if (poolText && (!/^\d+$/.test(poolText) || poolMax! < 1 || poolMax! > 32))
         throw new Error('BUSINESS_ADMIN_DB_POOL_MAX must be an integer from 1 to 32');
+    // Statement timeout for business-admin read-only queries; unset keeps 8 seconds.
+    const readTimeoutText = businessAdmin ? env.BUSINESS_ADMIN_READ_TIMEOUT_MS : undefined;
+    const readTimeoutMs = businessAdmin ? (readTimeoutText ? Number(readTimeoutText) : 8000) : undefined;
+    if (readTimeoutText && (!/^\d+$/.test(readTimeoutText) || readTimeoutMs! < 1000 || readTimeoutMs! > 60000))
+        throw new Error('BUSINESS_ADMIN_READ_TIMEOUT_MS must be an integer from 1000 to 60000');
     const registrationAppId = env.BUSINESS_ADMIN_REGISTRATION_APP_ID || undefined;
     if (registrationAppId && !/^pa_[a-zA-Z0-9_-]+$/.test(registrationAppId))
         throw new Error('BUSINESS_ADMIN_REGISTRATION_APP_ID must be a registration application ID');
     return {
         postgres,
         poolMax,
+        readTimeoutMs,
         emailAuth: businessAdmin ? null : emailAuthConfig(env),
         registrationAppId,
         browserSession: env.WEBAPP2_PUBLIC_ORIGIN ? { publicOrigin: env.WEBAPP2_PUBLIC_ORIGIN } : undefined,
