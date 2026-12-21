@@ -47,6 +47,15 @@ try{
      ORDER BY request_time DESC,id DESC LIMIT 1000`,[period.start_at,period.end_at,true,null,mid.request_time,mid.id,false]);
     console.log(plan.rows.map(r=>r['QUERY PLAN']).join('\n'));
   }
+  // Record list (count + OFFSET page) and dataset statistics over the same period.
+  for(const [name,run] of [
+    ['list page 1',()=>store.list({superadmin:true},{page:1,page_size:20} as never)],
+    ['list page 500',()=>store.list({superadmin:true},{page:500,page_size:20} as never)],
+    ['statistics 30d',()=>store.statistics(period,{superadmin:true})],
+  ] as const){
+    await run();const s=performance.now();const r=await run() as {total:number};
+    console.log(name.padEnd(18),(performance.now()-s).toFixed(0).padStart(6),'ms total',r.total);
+  }
   for(const scenario of ['all','card'] as const){
     await store.dashboard({superadmin:true},period,'all',scenario);
     const s=performance.now();const d=await store.dashboard({superadmin:true},period,'all',scenario) as {total:number};

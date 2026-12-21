@@ -15,7 +15,16 @@ const SECONDS=Number(process.env.SECONDS??10),DETECT_MS=Number(process.env.DETEC
 const percentile=(v:number[],p:number)=>{if(!v.length)return 0;const s=[...v].sort((a,b)=>a-b);return s[Math.min(s.length-1,Math.floor(p*s.length))]!;};
 const pgc=await localCaseDatabase(),seed=new Database(pgc.config,'public');
 try{
-  await migrateCaseSchema(seed);await seed.close();
+  await migrateCaseSchema(seed);
+  // AUDIT_ROWS seeds existing audit history so HEAVY_READERS can replay the audit detail list
+  // (dashboardRecords) on the same pool while turns are checked.
+  const AUDIT_ROWS=Number(process.env.AUDIT_ROWS??0);
+  if(AUDIT_ROWS) await seed.query(`INSERT INTO business_archive.security_audit_records(id,detection_request_id,service_code,request_time,risk_level,labels,suggestion,content,scan_result,raw,account_id,tenant_id)
+    SELECT 'h'||g,'d'||g,'chat_detection',now()-make_interval(secs=>(g*13)%2592000),'R1',NULL,'pass',repeat('内容',40),'{"Labels":[]}',
+      jsonb_build_object('source','realtime_guardrail','direction','input','status','detected','model_id','m1','extra',repeat('x',400)),'a'||(g%500),'t1'
+    FROM generate_series(1,$1) g`,[AUDIT_ROWS]);
+  await seed.query('ANALYZE');await seed.close();
+  const {PgAuditStore}=await import('../src/data/security-audit/repository.js');
   for(const poolSize of POOLS) for(const turns of TURNS){
     const db=new Database({...pgc.config,max:poolSize},'public');
     const waits:number[]=[];db.observeAcquisition=ms=>waits.push(ms);
@@ -38,6 +47,11 @@ try{
       return {before,total:performance.now()-started};
     };
     const pre:number[]=[],all:number[]=[];let errors=0,inflight=0,maxInflight=0;
+    // Operators repeatedly opening the audit detail list during the run.
+    const HEAVY=Number(process.env.HEAVY_READERS??0),audit=new PgAuditStore(db);let heavyRuns=0,stopHeavy=false;
+    const period={start_at:new Date(Date.now()-30*86400e3).toISOString(),end_at:new Date(Date.now()+60e3).toISOString()};
+    const heavy=Array.from({length:HEAVY},async()=>{while(!stopHeavy){await audit.dashboardRecords({superadmin:true},period,
+      {dimension:'all',scenario:'all',metric:'total',page:1,page_size:20});heavyRuns++;}});
     const total=turns*SECONDS,start=performance.now(),jobs:Promise<void>[]=[];
     for(let i=0;i<total;i++){
       const wait=start+i*1000/turns-performance.now();
@@ -46,10 +60,14 @@ try{
       jobs.push(turn(i).then(r=>{pre.push(r.before);all.push(r.total);},e=>{if(!errors)console.error('first error',e);errors++;}).finally(()=>{inflight--;}));
     }
     await Promise.all(jobs);
+    stopHeavy=true;await Promise.all(heavy);
+    if(HEAVY) console.log(`audit detail reads alongside: ${HEAVY} readers, ${heavyRuns} completed`);
     const elapsed=(performance.now()-start)/1000;
     if(process.env.ROWS){
       const {rows}=await db.query(`SELECT relname,n_tup_ins FROM pg_stat_user_tables WHERE schemaname='business_archive' AND n_tup_ins>0 ORDER BY 2 DESC`);
       console.log('rows inserted so far:',rows.map(r=>r.relname+'='+r.n_tup_ins).join(' '));
+      const {rows:sizes}=await db.query(`SELECT c.relname,pg_total_relation_size(c.oid) bytes,(SELECT count(*) FROM pg_index i WHERE i.indrelid=c.oid) indexes FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='business_archive' AND c.relname IN ('security_audit_records','moderation_metric_facts','moderation_requests','moderation_request_bindings')`);
+      console.log('total bytes:',sizes.map(r=>r.relname+'='+r.bytes+' ('+r.indexes+' idx)').join(' '));
     }
     await db.close();
     // Added latency excludes the simulated detector time (2 sequential calls before, 1 after).
