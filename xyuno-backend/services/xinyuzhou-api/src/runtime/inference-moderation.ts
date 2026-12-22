@@ -8,6 +8,42 @@ import type { ModerationObservedInput } from "../business/ports/moderation.js";
 
 export const moderatedModelVersions = new WeakMap<object, number>();
 
+/** Optional Moderation_Client settings; `undefined` keeps the single-peer, no-retry request path. */
+export interface ModerationConnectConfig {origins?: string[]; retry: boolean}
+
+const loopbackHosts = ["localhost", "127.0.0.1", "[::1]"];
+const moderationOriginAllowed = (url: URL) =>
+  url.protocol === "https:" || (url.protocol === "http:" && loopbackHosts.includes(url.hostname));
+
+/** INFERENCE_MODERATION_ORIGINS (comma separated https or loopback http origins) and INFERENCE_MODERATION_CONNECT_RETRY (`1` enables). */
+export function moderationConnectConfig(env: NodeJS.ProcessEnv): ModerationConnectConfig | undefined {
+  const retryText = env.INFERENCE_MODERATION_CONNECT_RETRY;
+  if (retryText !== undefined && !["", "0", "1"].includes(retryText))
+    throw new Error("INFERENCE_MODERATION_CONNECT_RETRY must be 0 or 1");
+  const originsText = env.INFERENCE_MODERATION_ORIGINS;
+  let origins: string[] | undefined;
+  if (originsText) {
+    origins = originsText.split(",").map((text) => {
+      const value = text.trim();
+      let url: URL;
+      try { url = new URL(value); } catch { throw new Error("INFERENCE_MODERATION_ORIGINS contains an invalid origin"); }
+      if (!moderationOriginAllowed(url))
+        throw new Error("INFERENCE_MODERATION_ORIGINS requires HTTPS or loopback HTTP origins");
+      return url.origin;
+    });
+    if (new Set(origins).size !== origins.length) throw new Error("INFERENCE_MODERATION_ORIGINS contains duplicate origins");
+  }
+  const retry = retryText === "1";
+  return origins || retry ? {origins, retry} : undefined;
+}
+
+// Only these mean the request certainly never reached the peer; ECONNRESET, UND_ERR_SOCKET and aborts may have been executed.
+const requestNotDelivered = ["ECONNREFUSED", "UND_ERR_CONNECT_TIMEOUT", "ENOTFOUND"];
+function connectFailure(error: unknown) {
+  const cause = (error as {cause?: {code?: unknown; cause?: {code?: unknown}}} | null)?.cause;
+  return [cause?.code, cause?.cause?.code].some((code) => typeof code === "string" && requestNotDelivered.includes(code));
+}
+
 type Request = {
   model?: string;
   messages?: Array<{ role: string; content: unknown }>;
@@ -20,6 +56,7 @@ export function moderatedInference(
   peer?: CasePeer,
   channel: "direct" | "worker" | "conversation" = "direct",
   recordUnavailable?: (event: ModerationObservedInput) => Promise<void>,
+  connect?: ModerationConnectConfig,
 ): RuntimeInference {
   const denied = () =>
     new BusinessError(
@@ -49,14 +86,10 @@ export function moderatedInference(
       !peer
     )
       throw rejectConfiguration();
-    const url = new URL("/internal/v1/inference-moderation", peer.origin);
+    const urls = (connect?.origins ?? [peer.origin]).map((origin) => new URL("/internal/v1/inference-moderation", origin));
     if (
       Buffer.byteLength(peer.token) < 32 ||
-      (url.protocol !== "https:" &&
-        !(
-          url.protocol === "http:" &&
-          ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
-        ))
+      !urls.every(moderationOriginAllowed)
     )
       throw rejectConfiguration();
     let policyVersion: string | null | undefined;
@@ -97,8 +130,9 @@ export function moderatedInference(
         role_card_version: options.roleCardVersion,
         direction,
       };
+      let attempts = 1;
       const unavailable = async () => {
-        const event = {event: "guardrail.peer_unconfirmed", operation_id, direction, channel: resolvedChannel, client_failure: clientFailure};
+        const event = {event: "guardrail.peer_unconfirmed", operation_id, direction, channel: resolvedChannel, client_failure: clientFailure, ...(attempts > 1 ? {attempts} : {})};
         if (!recordUnavailable) {
           console.warn(JSON.stringify(event));
           return;
@@ -120,24 +154,34 @@ export function moderatedInference(
         };
       } | null;
       try {
-        const response = await fetch(url, {
+        const body = JSON.stringify({
+          ...identity,
+          ...(policyVersion === undefined ? {} : {expected_policy_version: policyVersion}),
+          client_failure: clientFailure,
+          text: clientFailure ? "" : text,
+        });
+        const signal = AbortSignal.any([
+          ...(options.signal ? [options.signal] : []),
+          AbortSignal.timeout(peer!.timeoutMs ?? 15000),
+        ]);
+        const post = (target: URL) => fetch(target, {
           method: "POST",
           redirect: "error",
           headers: {
             Authorization: "Bearer " + peer!.token,
             "Content-Type": "application/json",
           },
-          signal: AbortSignal.any([
-            ...(options.signal ? [options.signal] : []),
-            AbortSignal.timeout(peer!.timeoutMs ?? 15000),
-          ]),
-          body: JSON.stringify({
-            ...identity,
-            ...(policyVersion === undefined ? {} : {expected_policy_version: policyVersion}),
-            client_failure: clientFailure,
-            text: clientFailure ? "" : text,
-          }),
+          signal,
+          body,
         });
+        let response: Response;
+        try {
+          response = await post(urls[0]);
+        } catch (error) {
+          if (!connect?.retry || signal.aborted || !connectFailure(error)) throw error;
+          attempts = 2;
+          response = await post(urls[1] ?? urls[0]);
+        }
         if (!response.ok) {
           await response.body?.cancel();
           throw denied();

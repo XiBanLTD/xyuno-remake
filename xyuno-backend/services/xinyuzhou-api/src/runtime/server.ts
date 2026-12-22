@@ -86,7 +86,7 @@ export function createXinyuzhouServer(options: ServerOptions = {}) {
                 deliveryToken?{credential:credentialFromToken(deliveryToken)}:undefined,options.frozenModeration,config.guardrailPoolMax,config.readTimeoutMs,config.userSync,config.retention,config.dashboardTotalCap);
         } else {
             clientRuntime = createBusinessApi({
-                role, modelTarget: options.modelSync?.target, caseArchivePeer:options.caseArchivePeer, inferenceModerationPeer:options.inferenceModerationPeer,
+                role, modelTarget: options.modelSync?.target, caseArchivePeer:options.caseArchivePeer, inferenceModerationPeer:options.inferenceModerationPeer, inferenceModerationConnect:config.inferenceModerationConnect,
                 caseDelivery: config.caseDeliveryBatch!==undefined&&config.caseDeliveryConcurrency!==undefined?{batch:config.caseDeliveryBatch,concurrency:config.caseDeliveryConcurrency}:undefined, postgres: config.postgres, upstream: config.upstream,
                 schema: options.schema || process.env.XINYUZHOU_SCHEMA || 'webapp2',
                 credentialFile: config.credentialFile, management: config.management, adminAuthOrigin: config.adminAuthOrigin, emailAuth: config.emailAuth, registrationAppId: config.registrationAppId,

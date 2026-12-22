@@ -5,7 +5,7 @@ import { legacyModerationReport, parseLegacyModerationTemplates, LEGACY_MODERATI
 import { PgLegacyModerationTemplates } from '../data/repositories/legacy-moderation.js';
 import { modelSignalReaderForDatabase } from './model-signals.js';
 import { pricedInference } from './inference-pricing.js';
-import { moderatedInference } from './inference-moderation.js';
+import { moderatedInference, type ModerationConnectConfig } from './inference-moderation.js';
 import { runtimeModelAdmission, admittedInference } from './model-admission.js';
 import type {ModelTarget} from '../business/model-sync.js';
 import {createContentProvenance,createCompletionRetention} from './content-provenance.js';
@@ -91,6 +91,7 @@ export interface BusinessApiOptions {
     caseArchivePeer?:CasePeer;
     caseDelivery?:{batch:number;concurrency:number};
     inferenceModerationPeer?:CasePeer;
+    inferenceModerationConnect?: ModerationConnectConfig;
     workerMode?: 'full' | 'ingest-only';
     clientIngestEnabled?: boolean;
     clientReportingNodeId?: string;
@@ -109,7 +110,7 @@ export interface BusinessApiOptions {
     emailAuth?: Parameters<typeof createEmail>[2] | null;
     browserSession?: Parameters<typeof createBrowserSessions>[3];
 }
-export function createBusinessApi({ postgres, schema = 'webapp2', upstream, credentialFile, inference, readLegacy, legacyAbsent = false, assetStorage, management, adminAuthOrigin = management, registrationAppId, emailAuth, browserSession, caseArchivePeer, caseDelivery, inferenceModerationPeer = caseArchivePeer, workerMode = 'full', clientIngestEnabled = true, clientReportingNodeId, role = 'legacy', modelTarget, }: BusinessApiOptions) {
+export function createBusinessApi({ postgres, schema = 'webapp2', upstream, credentialFile, inference, readLegacy, legacyAbsent = false, assetStorage, management, adminAuthOrigin = management, registrationAppId, emailAuth, browserSession, caseArchivePeer, caseDelivery, inferenceModerationPeer = caseArchivePeer, inferenceModerationConnect, workerMode = 'full', clientIngestEnabled = true, clientReportingNodeId, role = 'legacy', modelTarget, }: BusinessApiOptions) {
     if (role === 'worker' && workerMode === 'ingest-only' && clientIngestEnabled && !caseArchivePeer) throw new Error('ingest-only worker requires a Business peer');
     const maxRunning = Number(process.env.XINYUZHOU_JOB_CONCURRENCY || 16);
     if (!Number.isSafeInteger(maxRunning) || maxRunning < 1 || maxRunning > 100)
@@ -162,7 +163,7 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
         ? new ModerationUnavailableDelivery(db, inferenceModerationPeer)
         : undefined;
     const moderatedExecutor = admission ? moderatedInference(pricedInference(rawExecutor, db, modelTarget!, admission, registry), admission, inferenceModerationPeer, role === 'worker' ? 'worker' : 'direct',
-        moderationDelivery?.outbox.record.bind(moderationDelivery.outbox)) : rawExecutor;
+        moderationDelivery?.outbox.record.bind(moderationDelivery.outbox), inferenceModerationConnect) : rawExecutor;
     const executor = admission ? admittedInference(moderatedExecutor, admission, registry, async (account, configuration, signal) => (await gateway.json('/internal/v1/execution-policy', account, {configuration, signal})).configuration_id) : rawExecutor;
     conversations.inference = executor;
     const jobs = new JobsService({

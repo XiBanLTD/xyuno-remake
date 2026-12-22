@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { emailAuthConfig } from '../infrastructure/auth/email-config.js';
+import { moderationConnectConfig } from './inference-moderation.js';
 function integerSetting(env: NodeJS.ProcessEnv, name: string, fallback: number, min: number, max: number) {
     const text = env[name];
     if (!text) return fallback;
@@ -51,6 +52,8 @@ export function serviceConfig(env: NodeJS.ProcessEnv = process.env, businessAdmi
     // Case relay settings are read by the client runtime only; unset keeps 32 events per claim and 4 concurrent sends.
     const caseDeliveryBatch = businessAdmin ? undefined : integerSetting(env, 'CASE_DELIVERY_BATCH', 32, 1, 100);
     const caseDeliveryConcurrency = businessAdmin ? undefined : integerSetting(env, 'CASE_DELIVERY_CONCURRENCY', 4, 1, 16);
+    // Optional Moderation_Client peer addresses and connect-failure retry, read by the client runtime only; unset keeps the single peer and no retry.
+    const inferenceModerationConnect = businessAdmin ? undefined : moderationConnectConfig(env);
     // User data sync rate is read by business-admin only; unset keeps 20 accounts per round, 3 concurrent reads and a 5 second timer.
     const userSync = businessAdmin ? {
         batch: integerSetting(env, 'USER_SYNC_BATCH', 20, 1, 200),
@@ -79,6 +82,7 @@ export function serviceConfig(env: NodeJS.ProcessEnv = process.env, businessAdmi
         registrationAppId,
         caseDeliveryBatch,
         caseDeliveryConcurrency,
+        inferenceModerationConnect,
         browserSession: env.WEBAPP2_PUBLIC_ORIGIN ? { publicOrigin: env.WEBAPP2_PUBLIC_ORIGIN } : undefined,
         upstream: env.WEBAPP2_UPSTREAM || 'http://127.0.0.1:18081',
         adminAuthOrigin: env.ADMIN_AUTH_ORIGIN,
