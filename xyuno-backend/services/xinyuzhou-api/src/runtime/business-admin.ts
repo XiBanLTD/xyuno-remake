@@ -101,18 +101,23 @@ export function createBusinessAdmin(
     postgres: string | PoolConfig, management: string, peer: AdminPeer | undefined,
     registrationAppId: string | undefined, caseArchiveToken?:string, promptDelivery?:{credential:DeliveryCredential;transport?:PromptDeliveryTransport},
     frozenModeration?:Parameters<typeof frozenModerationRuntime>[3],
+    guardrailPoolMax = 4,
 ) {
     const node = moderationNode();
     const db = new Database(postgres,'public',node);
+    // Guardrail checks run on their own pool so operator queries on the admin pool cannot starve them.
+    const guardDb = new Database(typeof postgres==='string'?{connectionString:postgres,max:guardrailPoolMax}:{...postgres,max:guardrailPoolMax},'public',node+':guardrail');
     const monitor = new ModerationMonitor(db,node);
     const auditDb=localAuditDatabase(process.env.SECURITY_AUDIT_LOCAL_DATABASE_URL);
-    const guardrailStore=new PgGuardrailPolicies(db);
-    const guardrailPolicies=new GuardrailPolicies(guardrailStore);
+    const guardrailPolicies=new GuardrailPolicies(new PgGuardrailPolicies(db));
+    const guardrailStore=new PgGuardrailPolicies(guardDb);
+    // Frozen-work detection is an admin background task and keeps its provider quota on the admin pool.
     const aliyunGuard = aliyunActiveGuardFromEnv(process.env, {quota: new PgModerationQuota(db), observeProvider: monitor.provider});
-    const textDetector = aliyunGuard
-        ? aliyunTextDetector(aliyunGuard, aliyunApprovedContextScopes())
+    const realtimeGuard = aliyunActiveGuardFromEnv(process.env, {quota: new PgModerationQuota(guardDb), observeProvider: monitor.provider});
+    const textDetector = realtimeGuard
+        ? aliyunTextDetector(realtimeGuard, aliyunApprovedContextScopes())
         : new GatewayTextDetector(process.env.GUARDRAIL_GATEWAY_URL, process.env.GUARDRAIL_GATEWAY_TOKEN);
-    const moderation=new ModerationService(JSON.parse(process.env.GUARDRAIL_POLICIES_JSON??'[]') as ModerationPolicy[],textDetector,new PgModerationStore(db),guardrailStore);
+    const moderation=new ModerationService(JSON.parse(process.env.GUARDRAIL_POLICIES_JSON??'[]') as ModerationPolicy[],textDetector,new PgModerationStore(guardDb),guardrailStore);
     const contentVerifications=new ContentVerifications(new PgVerificationStore(auditDb??db),(actor,body)=>forwardAdmin(peer,{actor,method:'POST',path:'/admin/v1/product/content-provenance/inspect',url:new URL('http://local/admin/v1/product/content-provenance/inspect'),body,requestId:undefined}) as Promise<Record<string,unknown>>);
     const taxonomyRepository = new PgTaxonomyRepository(db);
     const taxonomy = new TaxonomyService(taxonomyRepository);
@@ -360,6 +365,6 @@ export function createBusinessAdmin(
             return ingress(...args);
         },
         close: async () => { support.close(); closed = true; available = false; clearInterval(syncTimer); clearInterval(expiryTimer); clearInterval(auditTimer); clearInterval(lateAuditTimer); clearInterval(alertsTimer); await alertsScanning; clearInterval(frozenTimer); clearInterval(monitorTimer); await frozenRunning; await monitoring;
-            if(cases||aliyunGuard) await monitor.flush().catch(backgroundFailure('moderation_monitor_shutdown_publish')); await auditSyncing; await linkingAudit; await syncing; await expiring; await auditDb?.close(); return db.close(); },
+            if(cases||aliyunGuard) await monitor.flush().catch(backgroundFailure('moderation_monitor_shutdown_publish')); await auditSyncing; await linkingAudit; await syncing; await expiring; await auditDb?.close(); await guardDb.close(); return db.close(); },
     };
 }
