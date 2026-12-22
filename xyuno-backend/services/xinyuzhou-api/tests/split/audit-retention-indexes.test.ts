@@ -34,3 +34,24 @@ test('migration 0038 creates the retention cleanup indexes', async () => {
     }
   });
 });
+
+// Migration 0041: audit_record_id is NOT NULL, so the index is a plain one (no partial predicate). The retention
+// batch selection looks reviews up by audit_record_id alone; the unique key starts with tenant_id.
+test('migration 0041 indexes risk_reviews by audit_record_id', async () => {
+  await withCaseDatabase(async db => {
+    const {rows} = await db.query<{tablename: string; indexdef: string; valid: boolean; unique: boolean}>(
+      `SELECT p.tablename, p.indexdef, i.indisvalid valid, i.indisunique "unique" FROM pg_indexes p
+       JOIN pg_index i ON i.indexrelid = ('business_archive.' || p.indexname)::regclass
+       WHERE p.schemaname='business_archive' AND p.indexname='risk_reviews_audit_record'`);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].tablename, 'risk_reviews');
+    assert.match(rows[0].indexdef, /\(audit_record_id\)$/);
+    assert.equal(rows[0].valid, true);
+    assert.equal(rows[0].unique, false);
+    const {rows: [column]} = await db.query<{is_nullable: string}>(
+      `SELECT is_nullable FROM information_schema.columns WHERE table_schema='business_archive' AND table_name='risk_reviews' AND column_name='audit_record_id'`);
+    assert.equal(column.is_nullable, 'NO');
+    const {rows: [version]} = await db.query<{version: number}>('SELECT max(version) version FROM business_archive.migrations');
+    assert.ok(version.version >= 41);
+  });
+});
