@@ -712,6 +712,38 @@ env -i PATH="$PATH" HOME="$HOME" TMPDIR="$TMPDIR" USER="$USER" LANG="$LANG" XYUN
 ```
 结果 JSON 写到 `.runtime/retention-bench/`。`ROWS=362000 SEED_BATCH=200000 CONTROL_SECONDS=5` 约 1 分钟，用来检查脚本。空闲磁盘低于 `MIN_FREE_GB`（默认 5）时脚本报错退出。
 
+### 4.10 0043 `raw` 对象约束在 1,000 万行上的耗时（任务 17.4）
+**结论**：
+- **1,000 万行上，预检查在页缓存已热时 3.6–5.7 s，造数后第一次 14.2 s；加约束 3.8 s；真实迁移（`migrateCaseSchema`，含咨询锁、预检查、加约束、版本行）8.5 s。** 设计 C17 估计每次扫描 30–100 s，实测低一个数量级。
+- **加约束期间写入被完全阻塞，阻塞时长等于扫描时长。** 另一连接循环单条插入：加约束时它的一次插入等了 3,836 ms，其余插入中位数 0.7 ms。预检查（只读）期间同一写入最长 13 ms，不阻塞。
+- **`NOT VALID` 加约束是瞬时的，随后 `VALIDATE CONSTRAINT` 扫描 3.7 s，期间写入最长 11 ms，不阻塞。** 这是待决策 P13 的第二种做法。现有迁移器整批在一个事务里，`ADD CONSTRAINT` 取得的 `ACCESS EXCLUSIVE` 持有到提交，在同一批里接 `VALIDATE` 不会缩短持锁时间，要受益必须让迁移器支持不在同一事务里执行。
+- **对 P13 的结论**：部署时 business-admin 本来就已停止，没有并发写入方，0043 在 1,000 万行上给停机窗口增加的是约 10 s（页缓存热）到约 20 s（预检查第一次 14.2 s 加约束 3.8 s）。实测支持"接受"，不需要拆成两步。
+**机器和环境**：同 4.9（Apple M6，12 核，24 GiB，PostgreSQL 18.3，Homebrew，本机回环，`shared_buffers` 128 MB，`max_wal_size` 1 GB，`synchronous_commit` 开启）。开始时 1 分钟负载平均 3.6，机器同时在跑其他任务。
+**方法**（`tests/bench-audit-raw-object.local.ts`）：
+- **造数**：沿用 `tests/bench-retention.local.ts` 的审计记录 `INSERT ... SELECT generate_series` 语句（181 天均匀分布，每条约 1 KB，`raw` 全部是对象，含 400 字节填充），1,000 万条，每批 500,000 条，188 s。差别：造数会话设置 `session_replication_role=replica`，触发器不运行，所以不写 `moderation_metric_facts`、看板队列和 revision；0043 只读 `security_audit_records`，这些表只会多占磁盘和时间。不含 `reconciled_to`。
+- **规模**：`security_audit_records` 10,000,000 行，表本体 9.54 GB，含索引 11.28 GB（4.9 为 10.2 GB / 12.1 GB，差别未查明）。造数后 `VACUUM (ANALYZE)` 44 s 并 `CHECKPOINT`，再删除约束和 0043 版本行，回到 0042 的状态。
+- **语句**：从 `0043-audit-raw-object.sql` 文件本身切出 `DO` 块和 `ALTER TABLE`，不另写一份。
+- **写入方**：另一个连接循环插入单条记录（`raw` 为 `{}`，触发器照常运行），每次间隔 2 ms，语句开始前先跑 1 s 作基线，记录每次插入耗时；表中"阻塞"取最长一次插入耗时。
+| 步骤 | 另一连接写入 | 耗时 | 写入方最长一次插入 |
+| --- | --- | ---: | ---: |
+| 预检查（`DO` 块），造数后第一次 | 无 | 14.2 s | — |
+| 预检查，第二次 | 无 | 5.7 s | — |
+| 加约束（`ADD CONSTRAINT`） | 无 | 3.8 s | — |
+| 预检查 | 有（1,870 次插入） | 3.6 s | 13 ms |
+| 加约束 | 有（499 次插入） | 3.8 s | **3,836 ms** |
+| `ADD CONSTRAINT ... NOT VALID` | 无 | < 0.1 s | — |
+| `VALIDATE CONSTRAINT` | 有（1,889 次插入） | 3.7 s | 11 ms |
+| 真实迁移 `migrateCaseSchema` | 无 | 8.5 s | — |
+**没有测的**：
+- 冷缓存（从磁盘读整张表）：表 9.5 GB 小于 24 GiB 内存，造数后又刚被扫描过，没有权限清页缓存（`purge` 需要 sudo）。第一次预检查的 14.2 s 含部分磁盘读取，是本次测到的上界；生产磁盘和内存不同。
+- 大 `raw`：本次 `raw` 约 0.6 KB 存在行内。超过约 2 KB 的 `raw` 会存到 TOAST，`jsonb_typeof(raw)` 要完整读出再判断，扫描会更慢。生产 `raw` 的大小分布未核对。
+- 生产硬件、并发的其他读负载。
+**复现**（在 `xyuno-backend/services/xinyuzhou-api` 下，约 4 分钟，占用约 12 GB 临时磁盘，结束时自动删除临时库）：
+```
+env -i PATH="$PATH" HOME="$HOME" TMPDIR="$TMPDIR" USER="$USER" LANG="$LANG" XYUNO_CASE_TEST_LOOPBACK=1 ROWS=10000000 \
+  node --import tsx tests/bench-audit-raw-object.local.ts
+```
+`ROWS=200000 SEED_BATCH=100000` 几秒，用来检查脚本。需要超级用户（`session_replication_role`）；空闲磁盘低于 `MIN_FREE_GB`（默认 8）时脚本报错退出。
 ## 五、审计相关表的保留和分区
 
 ### 5.1 依赖关系（决定了哪些数据能删）
@@ -834,7 +866,7 @@ spec 的 11 条需求全部实施，`tasks.md` 74 项完成 73 项，余下一�
 | # | 事项 | 现状 | 可选做法 |
 | --- | --- | --- | --- |
 | 1 | D1–D7 默认值 | 读取超时 8 s；护栏池 4；R4 以明细为准；去重表 7 天、审计记录 180 天；明细总数上限 10,000；独立角色和 client 重试默认关闭；补投 32 条 4 路，用户同步 20 个、3 路、5 s。全部是配置项或常量 | 逐项确认；180 天需合规确认（5.3） |
-| 2 | `raw` 为 JSON `null` 让投影器停住 | `projectAuditRecord` 抛错，同一批 1,000 条反复回滚，队列超过 10,000 后看板整体退回旧路径；写入端没有约束 | 写入端排除；或加 `CHECK (jsonb_typeof(raw) = 'object')`（新迁移，先核对存量） |
+| 2 | `raw` 为 JSON `null` 让投影器停住 | `projectAuditRecord` 抛错，同一批 1,000 条反复回滚，队列超过 10,000 后看板整体退回旧路径；写入端没有约束 | 写入端排除；或加 `CHECK (jsonb_typeof(raw) = 'object')`（新迁移，先核对存量）；已选后者：0043 先查存量，有违例报错终止、不改数据。1,000 万行上预检查加约束增加约 10–20 s 停机窗口，加约束期间写入被阻塞（design 待决策 P13），实测见 4.10 |
 | 3 | 清理单条语句可能略超 5,000 行 | `LIMIT 5000` 只限选中的记录，一并删除的引用者不计入，与需求 7.5 有偏差 | 接受偏差并改需求表述；或把引用者计入上限 |
 | 4 | `reconciled_to` 链深度 ≥ 2 | 链尾受保护时整批外键失败（`23503`），该批跳过，游标清空后再试；正常对账只有一层；容量测试未覆盖 | 接受并监控 `audit_retention_batch_failed`；或在选批时排除 |
 | 5 | 首次部署和版本升级的回填窗口 | `projector_version` 不等于当前版本时看板整体走旧路径（全量读入 JS），100 万条回填约 8–9 分钟（估算），期间大范围查询可能超时 | 低峰期回填，写进上线说明 |
