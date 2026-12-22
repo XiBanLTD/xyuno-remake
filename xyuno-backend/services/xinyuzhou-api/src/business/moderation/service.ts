@@ -54,12 +54,15 @@ export interface TextDetector {
   check(input: ModerationInput, signal?: AbortSignal): Promise<ModerationResult>;
   configured?(): boolean;
 }
+/** An unfinished detection record older than this is claimed again by the next retry. */
+export const staleModerationRequestSeconds = 30;
 export class ModerationService {
   constructor(
     private policies: ModerationPolicy[],
     private detector: TextDetector,
     private store: ModerationStore,
     private policiesStore?: GuardrailPoliciesStore,
+    private onReclaimed?: () => void,
   ) {
     if (
       !Array.isArray(policies) ||
@@ -158,7 +161,11 @@ export class ModerationService {
       )
       .digest("hex");
     const digest = createHash("sha256").update(input.text).digest("hex");
-    const prior = await this.store.claim?.(id, digest);
+    const prior = await this.store.claim?.(id, digest, staleModerationRequestSeconds);
+    if (prior?.reclaimed) {
+      console.warn(JSON.stringify({event: "guardrail.request_reclaimed", id: id.slice(0, 12), operation_id: input.operation_id}));
+      this.onReclaimed?.();
+    }
     if (prior && !prior.fresh)
       return {
         allowed: prior.completed !== false && Boolean(policy || off) && prior.digest === digest && prior.allowed &&

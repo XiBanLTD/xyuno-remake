@@ -118,7 +118,7 @@ export function createBusinessAdmin(
     const textDetector = realtimeGuard
         ? aliyunTextDetector(realtimeGuard, aliyunApprovedContextScopes())
         : new GatewayTextDetector(process.env.GUARDRAIL_GATEWAY_URL, process.env.GUARDRAIL_GATEWAY_TOKEN);
-    const moderation=new ModerationService(JSON.parse(process.env.GUARDRAIL_POLICIES_JSON??'[]') as ModerationPolicy[],textDetector,new PgModerationStore(guardDb),guardrailStore);
+    const moderation=new ModerationService(JSON.parse(process.env.GUARDRAIL_POLICIES_JSON??'[]') as ModerationPolicy[],textDetector,new PgModerationStore(guardDb),guardrailStore,monitor.retry);
     const contentVerifications=new ContentVerifications(new PgVerificationStore(auditDb??db),(actor,body)=>forwardAdmin(peer,{actor,method:'POST',path:'/admin/v1/product/content-provenance/inspect',url:new URL('http://local/admin/v1/product/content-provenance/inspect'),body,requestId:undefined}) as Promise<Record<string,unknown>>);
     const taxonomyRepository = new PgTaxonomyRepository(db);
     const taxonomy = new TaxonomyService(taxonomyRepository);

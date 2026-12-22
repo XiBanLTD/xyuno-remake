@@ -17,12 +17,16 @@ export class PgModerationStore implements ModerationStore {
     )).rows[0];
     return row.binding === binding;
   }
-  async claim(id: string, digest: string) {
-    const inserted = await this.db.query(
-      "INSERT INTO business_archive.moderation_requests(id,content_digest) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING id",
-      [id, digest],
+  /** A new row, or an unfinished row older than `staleAfterSeconds`, is claimed atomically as fresh; the stale row's `created_at` restarts. */
+  async claim(id: string, digest: string, staleAfterSeconds: number) {
+    const claimed = await this.db.query<{reclaimed: boolean}>(
+      `INSERT INTO business_archive.moderation_requests AS m(id,content_digest) VALUES($1,$2)
+       ON CONFLICT(id) DO UPDATE SET created_at=clock_timestamp()
+       WHERE m.completed_at IS NULL AND m.created_at < clock_timestamp() - make_interval(secs => $3::double precision)
+       RETURNING (xmax <> 0) AS reclaimed`,
+      [id, digest, staleAfterSeconds],
     );
-    if (inserted.rowCount) return { fresh: true, allowed: false, digest, completed: false };
+    if (claimed.rowCount) return { fresh: true, reclaimed: claimed.rows[0].reclaimed, allowed: false, digest, completed: false };
     const row = (
       await this.db.query<{
         content_digest: string;

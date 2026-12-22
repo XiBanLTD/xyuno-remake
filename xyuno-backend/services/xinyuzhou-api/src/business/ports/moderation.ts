@@ -7,8 +7,11 @@ export interface ModerationStore {
   claim?(
     id: string,
     digest: string,
+    staleAfterSeconds: number,
   ): Promise<{
     fresh: boolean;
+    /** True when an unfinished record older than the threshold was claimed again. */
+    reclaimed?: boolean;
     allowed: boolean;
     digest: string;
     completed?: boolean;
