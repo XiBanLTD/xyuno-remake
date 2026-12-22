@@ -124,9 +124,18 @@ test("connect settings parse and reject invalid values", async () => {
   assert.equal(moderationConnectConfig({ INFERENCE_MODERATION_CONNECT_RETRY: "0" }), undefined);
   assert.deepEqual(moderationConnectConfig({ INFERENCE_MODERATION_CONNECT_RETRY: "1" }), { origins: undefined, retry: true });
   assert.deepEqual(
-    moderationConnectConfig({ INFERENCE_MODERATION_ORIGINS: "https://a.example, http://127.0.0.1:9/" }),
-    { origins: ["https://a.example", "http://127.0.0.1:9"], retry: false },
+    moderationConnectConfig({ INFERENCE_MODERATION_ORIGINS: "https://a.example, http://127.0.0.1:9/", INFERENCE_MODERATION_CONNECT_RETRY: "1" }),
+    { origins: ["https://a.example", "http://127.0.0.1:9"], retry: true },
   );
+  assert.deepEqual(
+    moderationConnectConfig({ INFERENCE_MODERATION_ORIGINS: "https://a.example" }),
+    { origins: ["https://a.example"], retry: false },
+  );
+  for (const retry of [undefined, "", "0"])
+    assert.throws(
+      () => moderationConnectConfig({ INFERENCE_MODERATION_ORIGINS: "https://a.example,https://b.example", INFERENCE_MODERATION_CONNECT_RETRY: retry }),
+      /requires INFERENCE_MODERATION_CONNECT_RETRY=1/,
+    );
   for (const origins of ["http://remote.example", "ftp://a.example", "not a url", "https://a.example,", "https://a.example,https://a.example"])
     assert.throws(() => moderationConnectConfig({ INFERENCE_MODERATION_ORIGINS: origins }), /INFERENCE_MODERATION_ORIGINS/);
   assert.throws(() => moderationConnectConfig({ INFERENCE_MODERATION_CONNECT_RETRY: "true" }), /INFERENCE_MODERATION_CONNECT_RETRY/);

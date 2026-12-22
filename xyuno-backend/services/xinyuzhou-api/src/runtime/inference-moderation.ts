@@ -34,6 +34,8 @@ export function moderationConnectConfig(env: NodeJS.ProcessEnv): ModerationConne
     if (new Set(origins).size !== origins.length) throw new Error("INFERENCE_MODERATION_ORIGINS contains duplicate origins");
   }
   const retry = retryText === "1";
+  if (origins && origins.length > 1 && !retry)
+    throw new Error("INFERENCE_MODERATION_ORIGINS with more than one origin requires INFERENCE_MODERATION_CONNECT_RETRY=1; extra origins are used only for the connect-failure retry");
   return origins || retry ? {origins, retry} : undefined;
 }
 
