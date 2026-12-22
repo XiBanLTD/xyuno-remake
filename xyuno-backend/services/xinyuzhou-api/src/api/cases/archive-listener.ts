@@ -1,8 +1,8 @@
 import express from 'express';
 import { createServer } from 'node:http';
-import { timingSafeEqual } from 'node:crypto';
 import { caseDomains, type CaseArchiveEvent } from '../../shared/case-archive.js';
 import { accessLog } from '../middleware/access-log.js';
+import { internalTokenAuth } from '../middleware/internal-token-auth.js';
 import { BusinessError, requireValue } from '../errors.js';
 import { asHttpFailure } from '../failures.js';
 import { directAuthorization } from '../direct-authorization.js';
@@ -28,17 +28,18 @@ export function peerNode(value:string|undefined) {
     requireValue(value===undefined || /^[A-Za-z0-9_.:-]{1,160}$/.test(value),'invalid_peer_node','通信节点身份无效。');
     return value;
 }
+export const internalListenerErrors:express.ErrorRequestHandler=(error,_req,res,_next)=>{
+    const e=asHttpFailure(error);
+    if(e instanceof BusinessError) res.status(e.status).json({code:e.code,data:null,message:e.message});
+    else if(error.type==='entity.too.large' || error.type==='entity.parse.failed')
+        res.status(error.status).json({code:'invalid_request',data:null,message:'请求内容无效。'});
+    else res.status(500).json({code:'internal_error',data:null,message:'案卷事件尚未确认。'});
+};
 export function caseListener(token:string,receive:(event:CaseArchiveEvent,peerNode?:string)=>Promise<void>,attach?:(app:express.Express)=>void) {
     if(Buffer.byteLength(token)<32) throw Error('Case archive token must contain at least 32 bytes');
-    const expected=Buffer.from('Bearer '+token), app=express();
+    const app=express();
     app.disable('x-powered-by'); app.disable('etag'); app.use(accessLog('business-admin'));
-    app.use((req,res,next)=>{
-        const actual=Buffer.from(req.get('authorization')||'');
-        if(actual.length!==expected.length || !timingSafeEqual(actual,expected)) {
-            res.status(401).json({code:'unauthorized',data:null,message:'内部服务身份无效。'}); return;
-        }
-        next();
-    });
+    app.use(internalTokenAuth(token));
     // Echo the source already verified by the receiving communication node. Direct loopback stays local.
     app.use((req,res,next)=>{ res.set('X-Xyuno-Verified-Peer-Node',peerNode(req.get(peerNodeHeader))??'local'); next(); });
     app.post('/internal/v1/communication-check', (_req,res)=>res.set('Cache-Control','no-store').json({code:'ok',data:{service:'business-admin',protocol:'mtls-proxy-v1'},message:'成功'}));
@@ -50,13 +51,6 @@ export function caseListener(token:string,receive:(event:CaseArchiveEvent,peerNo
     });
     attach?.(app);
     app.use((_req,res)=>{ res.status(404).json({code:'not_found',data:null,message:'接口不存在。'}); });
-    const errors:express.ErrorRequestHandler=(error,_req,res,_next)=>{
-        const e=asHttpFailure(error);
-        if(e instanceof BusinessError) res.status(e.status).json({code:e.code,data:null,message:e.message});
-        else if(error.type==='entity.too.large' || error.type==='entity.parse.failed')
-            res.status(error.status).json({code:'invalid_request',data:null,message:'请求内容无效。'});
-        else res.status(500).json({code:'internal_error',data:null,message:'案卷事件尚未确认。'});
-    };
-    app.use(errors);
+    app.use(internalListenerErrors);
     return createServer(app);
 }
