@@ -42,6 +42,12 @@ export function serviceConfig(env: NodeJS.ProcessEnv = process.env, businessAdmi
     // Case relay settings are read by the client runtime only; unset keeps 32 events per claim and 4 concurrent sends.
     const caseDeliveryBatch = businessAdmin ? undefined : integerSetting(env, 'CASE_DELIVERY_BATCH', 32, 1, 100);
     const caseDeliveryConcurrency = businessAdmin ? undefined : integerSetting(env, 'CASE_DELIVERY_CONCURRENCY', 4, 1, 16);
+    // User data sync rate is read by business-admin only; unset keeps 20 accounts per round, 3 concurrent reads and a 5 second timer.
+    const userSync = businessAdmin ? {
+        batch: integerSetting(env, 'USER_SYNC_BATCH', 20, 1, 200),
+        concurrency: integerSetting(env, 'USER_SYNC_CONCURRENCY', 3, 1, 16),
+        intervalMs: integerSetting(env, 'USER_SYNC_INTERVAL_MS', 5000, 1000, 60000),
+    } : undefined;
     const registrationAppId = env.BUSINESS_ADMIN_REGISTRATION_APP_ID || undefined;
     if (registrationAppId && !/^pa_[a-zA-Z0-9_-]+$/.test(registrationAppId))
         throw new Error('BUSINESS_ADMIN_REGISTRATION_APP_ID must be a registration application ID');
@@ -50,6 +56,7 @@ export function serviceConfig(env: NodeJS.ProcessEnv = process.env, businessAdmi
         poolMax,
         readTimeoutMs,
         guardrailPoolMax,
+        userSync,
         emailAuth: businessAdmin ? null : emailAuthConfig(env),
         registrationAppId,
         caseDeliveryBatch,

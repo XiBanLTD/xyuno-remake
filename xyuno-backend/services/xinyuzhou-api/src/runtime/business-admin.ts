@@ -103,6 +103,7 @@ export function createBusinessAdmin(
     frozenModeration?:Parameters<typeof frozenModerationRuntime>[3],
     guardrailPoolMax = 4,
     readTimeoutMs?:number,
+    userSyncOptions:{batch:number;concurrency:number;intervalMs:number}={batch:20,concurrency:3,intervalMs:5000},
 ) {
     const node = moderationNode();
     const db = new Database(postgres,'public',node);
@@ -186,7 +187,7 @@ export function createBusinessAdmin(
     }
     // Copies each user's full data from the Client in the background; page reads never call the Client.
     const reader=peer?clientUserData(peer):undefined;
-    const sync=reader?new UserSync(summaryStore,reader):undefined;
+    const sync=reader?new UserSync(summaryStore,reader,{batch:userSyncOptions.batch,concurrency:userSyncOptions.concurrency}):undefined;
     const discovery=peer && reader?new AccountDiscovery(new URL(peer.origin).origin,summaryStore,reader):undefined;
     // Operator commands change data the Client owns. The account is read again right away so the next page load
     // shows the change; if that fails the background sync retries it.
@@ -288,7 +289,7 @@ export function createBusinessAdmin(
         if(syncing||closed) return;
         syncing=ensureReady().then(async()=>{await discovery?.tick();return sync.tick();}).catch(backgroundFailure('user_data_sync'))
             .finally(()=>{syncing=undefined;});
-    },5000):undefined;
+    },userSyncOptions.intervalMs):undefined;
     syncTimer?.unref();
     // Expired statistics are removed hourly (day values after 60 days, minute values after 7 days), and notice read marks after 180 days.
     let expiring:Promise<unknown>|undefined;

@@ -118,3 +118,17 @@ test('management sessions reach the same bootstrap and tenant ownership checks f
     await assert.rejects(models.authorize(bearer), {kind});
   }
 });
+test('business-admin user sync rate defaults to 20/3/5000 and accepts only integers in range', () => {
+  const env = { BUSINESS_ADMIN_DATABASE_URL: 'postgres://localhost/admin' };
+  assert.deepEqual(serviceConfig(env, true).userSync, { batch: 20, concurrency: 3, intervalMs: 5000 });
+  assert.deepEqual(serviceConfig({ ...env, USER_SYNC_BATCH: '', USER_SYNC_CONCURRENCY: '', USER_SYNC_INTERVAL_MS: '' }, true).userSync, { batch: 20, concurrency: 3, intervalMs: 5000 });
+  assert.deepEqual(serviceConfig({ ...env, USER_SYNC_BATCH: '1', USER_SYNC_CONCURRENCY: '1', USER_SYNC_INTERVAL_MS: '1000' }, true).userSync, { batch: 1, concurrency: 1, intervalMs: 1000 });
+  assert.deepEqual(serviceConfig({ ...env, USER_SYNC_BATCH: '200', USER_SYNC_CONCURRENCY: '16', USER_SYNC_INTERVAL_MS: '60000' }, true).userSync, { batch: 200, concurrency: 16, intervalMs: 60000 });
+  const limits = [['USER_SYNC_BATCH', 1, 200], ['USER_SYNC_CONCURRENCY', 1, 16], ['USER_SYNC_INTERVAL_MS', 1000, 60000]];
+  for (const [name, min, max] of limits)
+    for (const value of [String(min - 1), String(max + 1), '4.5', '4x', '-1', ' 4'])
+      assert.throws(() => serviceConfig({ ...env, [name]: value }, true), new RegExp(`${name} must be an integer from ${min} to ${max}`));
+  // Only business-admin reads the settings, so an invalid value does not stop other roles.
+  const client = { WEBAPP2_DATABASE_URL: 'postgres://localhost/client', WEBAPP2_SERVICE_TOKEN_FILE: new URL(import.meta.url).pathname };
+  assert.equal(serviceConfig({ ...client, USER_SYNC_BATCH: '50', USER_SYNC_CONCURRENCY: '0', USER_SYNC_INTERVAL_MS: '1' }).userSync, undefined);
+});
