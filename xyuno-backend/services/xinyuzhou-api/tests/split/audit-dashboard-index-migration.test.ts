@@ -26,9 +26,13 @@ test('migration 0039 creates tables, partial indexes and the singleton state row
     assert.match(byName.get('security_audit_dashboard_index_time')!, /\(request_time DESC, record_id DESC\)\s+WHERE \(?visible\)?/);
     assert.match(byName.get('security_audit_dashboard_index_tenant')!, /\(tenant_id, request_time DESC, record_id DESC\)\s+WHERE \(?visible\)?/);
 
-    const {rows: state} = await db.query<{singleton: boolean; projector_version: number; backfill_cursor: string | null}>(
+    const {rows: state} = await db.query<Record<string, unknown>>(
       'SELECT * FROM business_archive.security_audit_dashboard_state');
-    assert.deepEqual(state, [{singleton: true, projector_version: 0, backfill_cursor: null}]);
+    // Columns added by 0044 (time-descending backfill) start empty.
+    assert.deepEqual(state, [{
+      singleton: true, projector_version: 0, backfill_cursor: null,
+      backfill_target: 0, backfill_cursor_time: null, backfill_cursor_id: null, covered_from: null,
+    }]);
     await assert.rejects(db.query('INSERT INTO business_archive.security_audit_dashboard_state(singleton) VALUES(false)'));
     await assert.rejects(db.query('INSERT INTO business_archive.security_audit_dashboard_state DEFAULT VALUES'));
   });
