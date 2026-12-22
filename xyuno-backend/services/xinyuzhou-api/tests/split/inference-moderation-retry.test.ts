@@ -85,3 +85,49 @@ test("connection refused is not retried when the switch is off or no connect con
     assert.equal(live.bodies.length, 0);
   } finally { await live.close(); }
 });
+
+test("ECONNRESET, request timeout and malformed replies are not retried", async () => {
+  const live = await peerServer(allow);
+  const reset = await peerServer((_body, req) => { req.socket.destroy(); });
+  const slow = await peerServer(() => {});
+  const malformed = await peerServer((_body, _req, res) => { res.end(JSON.stringify({ code: "ok", data: { allowed: true } })); });
+  try {
+    for (const [peer, timeoutMs] of [[reset, undefined], [slow, 150], [malformed, undefined]] as const) {
+      const result = await run(peer.origin, { origins: [peer.origin, live.origin], retry: true }, timeoutMs);
+      assert.deepEqual(result, { outcome: "denied", calls: 0 });
+      assert.equal(peer.bodies.length, 1);
+    }
+    assert.equal(live.bodies.length, 0);
+  } finally { await live.close(); await reset.close(); await slow.close(); await malformed.close(); }
+});
+
+test("an unresolvable host (ENOTFOUND) retries on the next origin", async () => {
+  const live = await peerServer(allow);
+  try {
+    const result = await run("https://moderation.invalid", { origins: ["https://moderation.invalid", live.origin], retry: true });
+    assert.deepEqual(result, { outcome: "allowed", calls: 1 });
+    assert.equal(live.bodies.length, 2);
+  } finally { await live.close(); }
+});
+
+test("a failed retry is logged with attempts 2 and the turn is still denied", async (t) => {
+  const dead = await deadOrigin();
+  const warn = t.mock.method(console, "warn", () => {});
+  assert.deepEqual(await run(dead, { origins: [dead], retry: true }), { outcome: "denied", calls: 0 });
+  const events = warn.mock.calls.map((call) => JSON.parse(String(call.arguments[0])));
+  assert.deepEqual(events.map((event) => [event.event, event.attempts]), [["guardrail.peer_unconfirmed", 2]]);
+});
+
+test("connect settings parse and reject invalid values", async () => {
+  const { moderationConnectConfig } = await import("../../src/runtime/inference-moderation.js");
+  assert.equal(moderationConnectConfig({}), undefined);
+  assert.equal(moderationConnectConfig({ INFERENCE_MODERATION_CONNECT_RETRY: "0" }), undefined);
+  assert.deepEqual(moderationConnectConfig({ INFERENCE_MODERATION_CONNECT_RETRY: "1" }), { origins: undefined, retry: true });
+  assert.deepEqual(
+    moderationConnectConfig({ INFERENCE_MODERATION_ORIGINS: "https://a.example, http://127.0.0.1:9/" }),
+    { origins: ["https://a.example", "http://127.0.0.1:9"], retry: false },
+  );
+  for (const origins of ["http://remote.example", "ftp://a.example", "not a url", "https://a.example,", "https://a.example,https://a.example"])
+    assert.throws(() => moderationConnectConfig({ INFERENCE_MODERATION_ORIGINS: origins }), /INFERENCE_MODERATION_ORIGINS/);
+  assert.throws(() => moderationConnectConfig({ INFERENCE_MODERATION_CONNECT_RETRY: "true" }), /INFERENCE_MODERATION_CONNECT_RETRY/);
+});
