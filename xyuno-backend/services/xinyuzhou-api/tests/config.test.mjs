@@ -132,3 +132,16 @@ test('business-admin user sync rate defaults to 20/3/5000 and accepts only integ
   const client = { WEBAPP2_DATABASE_URL: 'postgres://localhost/client', WEBAPP2_SERVICE_TOKEN_FILE: new URL(import.meta.url).pathname };
   assert.equal(serviceConfig({ ...client, USER_SYNC_BATCH: '50', USER_SYNC_CONCURRENCY: '0', USER_SYNC_INTERVAL_MS: '1' }).userSync, undefined);
 });
+test('business-admin retention days default to 180/7 and accept only integers from 1 to 3650', () => {
+  const env = { BUSINESS_ADMIN_DATABASE_URL: 'postgres://localhost/admin' };
+  assert.deepEqual(serviceConfig(env, true).retention, { auditDays: 180, moderationRequestDays: 7 });
+  assert.deepEqual(serviceConfig({ ...env, AUDIT_RETENTION_DAYS: '', MODERATION_REQUEST_RETENTION_DAYS: '' }, true).retention, { auditDays: 180, moderationRequestDays: 7 });
+  assert.deepEqual(serviceConfig({ ...env, AUDIT_RETENTION_DAYS: '1', MODERATION_REQUEST_RETENTION_DAYS: '1' }, true).retention, { auditDays: 1, moderationRequestDays: 1 });
+  assert.deepEqual(serviceConfig({ ...env, AUDIT_RETENTION_DAYS: '3650', MODERATION_REQUEST_RETENTION_DAYS: '3650' }, true).retention, { auditDays: 3650, moderationRequestDays: 3650 });
+  for (const name of ['AUDIT_RETENTION_DAYS', 'MODERATION_REQUEST_RETENTION_DAYS'])
+    for (const value of ['0', '3651', '-1', '1.5', '30d', ' 30', 'abc'])
+      assert.throws(() => serviceConfig({ ...env, [name]: value }, true), new RegExp(`${name} must be an integer from 1 to 3650`));
+  // Only business-admin reads the settings, so an invalid value does not stop other roles.
+  const client = { WEBAPP2_DATABASE_URL: 'postgres://localhost/client', WEBAPP2_SERVICE_TOKEN_FILE: new URL(import.meta.url).pathname };
+  assert.equal(serviceConfig({ ...client, AUDIT_RETENTION_DAYS: '0', MODERATION_REQUEST_RETENTION_DAYS: 'x' }).retention, undefined);
+});

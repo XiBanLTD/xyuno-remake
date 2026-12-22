@@ -48,6 +48,11 @@ export function serviceConfig(env: NodeJS.ProcessEnv = process.env, businessAdmi
         concurrency: integerSetting(env, 'USER_SYNC_CONCURRENCY', 3, 1, 16),
         intervalMs: integerSetting(env, 'USER_SYNC_INTERVAL_MS', 5000, 1000, 60000),
     } : undefined;
+    // Retention periods in days are read by business-admin only; unset keeps 180 days for audit records and 7 days for moderation requests.
+    const retention = businessAdmin ? {
+        auditDays: integerSetting(env, 'AUDIT_RETENTION_DAYS', 180, 1, 3650),
+        moderationRequestDays: integerSetting(env, 'MODERATION_REQUEST_RETENTION_DAYS', 7, 1, 3650),
+    } : undefined;
     const registrationAppId = env.BUSINESS_ADMIN_REGISTRATION_APP_ID || undefined;
     if (registrationAppId && !/^pa_[a-zA-Z0-9_-]+$/.test(registrationAppId))
         throw new Error('BUSINESS_ADMIN_REGISTRATION_APP_ID must be a registration application ID');
@@ -57,6 +62,7 @@ export function serviceConfig(env: NodeJS.ProcessEnv = process.env, businessAdmi
         readTimeoutMs,
         guardrailPoolMax,
         userSync,
+        retention,
         emailAuth: businessAdmin ? null : emailAuthConfig(env),
         registrationAppId,
         caseDeliveryBatch,
