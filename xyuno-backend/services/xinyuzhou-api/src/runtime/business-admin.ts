@@ -110,6 +110,8 @@ export function createBusinessAdmin(
     userSyncOptions:{batch:number;concurrency:number;intervalMs:number}={batch:20,concurrency:3,intervalMs:5000},
     // intervalMs is for tests only; serviceConfig does not expose it.
     retentionOptions:{auditDays:number;moderationRequestDays:number;intervalMs?:number}={auditDays:180,moderationRequestDays:7},
+    // AUDIT_DASHBOARD_TOTAL_CAP: 0 keeps the uncapped detail response; serviceConfig supplies 10,000 unless configured otherwise.
+    dashboardTotalCap = 0,
 ) {
     const node = moderationNode();
     const db = new Database(postgres,'public',node);
@@ -157,7 +159,7 @@ export function createBusinessAdmin(
         if(!Array.isArray(result.items)||result.items.some(item=>!ids.includes(item.bailian_request_id)||!item.account_id||!item.tenant_id||!item.evidence)||new Set(result.items.map(item=>item.bailian_request_id)).size!==result.items.length)throw new BusinessError(502,'invalid_audit_links','审计关联响应无效，未推进同步水位。');
         return result.items;
     }:undefined;
-    const securityAudit=new SecurityAudit(new PgAuditStore(auditDb??db,db,readTimeoutMs),new AliyunScanReader(),auditLinks);
+    const securityAudit=new SecurityAudit(new PgAuditStore(auditDb??db,db,readTimeoutMs,dashboardTotalCap),new AliyunScanReader(),auditLinks);
     const auditBindings=auditAccountBindings(process.env.SECURITY_AUDIT_BAILIAN_ACCOUNT_BINDINGS_JSON??'{}');
     const lateAuditLinks=cases&&!auditDb&&auditLinks&&auditBindings.size
         ? new LateAuditLinks(new PgLateAuditLinks(db),auditLinks,auditBindings) : undefined;
