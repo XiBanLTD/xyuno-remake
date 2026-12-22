@@ -1,6 +1,6 @@
 import { requireValue } from '../rules.js';
-import { metricBatchLimit, metricRetentionDays, metricTypes, parseCheckpoint, parseMetricItem, type MetricType } from '../../shared/ingest-metrics.js';
-import type { IngestMetricsStore } from '../ports/ingest-metrics.js';
+import { metricBatchLimit, metricRetentionDays, metricTypes, parseCheckpoint, parseMetricItem, type MetricType, type MetricValueChange } from '../../shared/ingest-metrics.js';
+import type { IngestMetricsStore, MetricOutcome } from '../ports/ingest-metrics.js';
 type Result = { index: number; result: 'accepted' | 'duplicate' | 'stale' | 'rejected'; reason?: string; field?: string };
 type Actor = { id: string; role: string; tenant_id?: string | null };
 const LAGGING_MS = 5 * 60000, SILENT_MS = 3 * 60000;
@@ -9,16 +9,39 @@ export class IngestMetrics {
     /** `node` is the sender verified by the communication node; direct loopback connections report as `local`. */
     async receive(items: unknown, node: string, dryRun = false): Promise<Result[]> {
         batch(items);
+        // Stage 1: parse every item. Rejected items and dry-run items already have their result.
         const results: Result[] = [];
+        const pending: { position: number; index: number; values: MetricValueChange[] }[] = [];
         for (const [index, item] of (items as unknown[]).entries()) {
             const parsed = parseMetricItem(item, node);
             if (!parsed.ok) { results.push({ index, result: 'rejected', reason: parsed.reason, ...(parsed.field ? { field: parsed.field } : {}) }); continue; }
             if (dryRun) { results.push({ index, result: 'accepted' }); continue; }
-            const outcomes = [];
-            for (const value of parsed.values) outcomes.push(await this.store.apply(value));
-            results.push({ index, result: outcomes.includes('accepted') ? 'accepted' : outcomes.includes('duplicate') ? 'duplicate' : 'stale' });
+            pending.push({ position: results.length, index, values: parsed.values });
+            results.push({ index, result: 'stale' });
+        }
+        // Stage 2: write. Nothing to write means the store is not called.
+        const values = pending.flatMap(entry => entry.values);
+        if (!values.length) return results;
+        const outcomes = await this.write(values);
+        let next = 0;
+        for (const entry of pending) {
+            const own = outcomes.slice(next, next += entry.values.length);
+            results[entry.position] = { index: entry.index, result: own.includes('accepted') ? 'accepted' : own.includes('duplicate') ? 'duplicate' : 'stale' };
         }
         return results;
+    }
+    /** One merged write when every cell key is distinct and the statement succeeds; otherwise the per-value reference path. */
+    private async write(values: MetricValueChange[]): Promise<MetricOutcome[]> {
+        if (distinct(values)) {
+            try { return await this.store.applyMany(values); }
+            catch (error) {
+                console.warn(JSON.stringify({ event: 'ingest_metrics_batch_fallback', count: values.length,
+                    error: (error instanceof Error ? error.message : String(error)).slice(0, 200) }));
+            }
+        }
+        const outcomes: MetricOutcome[] = [];
+        for (const value of values) outcomes.push(await this.store.apply(value));
+        return outcomes;
     }
     async receiveCheckpoints(items: unknown, node: string): Promise<Result[]> {
         batch(items);
@@ -49,6 +72,11 @@ export class IngestMetrics {
         return this.store.series(type + '.' + key, metricVersion, tenant, spec.grain, from, to);
     }
     expire() { return this.store.expire(metricRetentionDays); }
+}
+/** `period_start` is a Date from the parser, so its epoch milliseconds are the canonical form of the instant. */
+function distinct(values: MetricValueChange[]) {
+    const keys = new Set(values.map(v => JSON.stringify([v.metric, v.metric_version, v.tenant_id, v.grain, v.period_start.getTime(), v.node_id])));
+    return keys.size === values.length;
 }
 function batch(items: unknown) {
     requireValue(Array.isArray(items) && items.length > 0 && items.length <= metricBatchLimit, 'invalid_request', `每批需要 1 至 ${metricBatchLimit} 条记录。`);
