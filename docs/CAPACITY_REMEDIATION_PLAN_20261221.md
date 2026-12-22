@@ -182,7 +182,7 @@ CREATE INDEX ON business_archive.security_audit_dashboard_index (tenant_id, requ
 
 ### 4.5 验证
 
-- **C**：重跑 `tests/bench-guardrail.local.ts`（4 人查明细），失败率为 0，生成前检测 p95 在 350 ms 以内。
+- **C**：重跑 `tests/bench-guardrail.local.ts`（4 人查明细），失败率为 0，生成前检测 p95 在 350 ms 以内。**状态**：4.6 和 4.7 的首次复测未达标；4.7 末尾"修复 U 查询后复测"在 12 个配置里 11 个达标（失败均为 0），1 个配置 p95 为 487 ms，详见该小节。
 - **D**：两个实例并发处理同一个 `operation_id`，只调用一次检测接口。停掉一个实例后，对话继续成功。业务端不重复写入。
 - **F**：模拟业务端连接被拒绝，client 重试成功。模拟业务端超时，client 不重试。
 
@@ -300,7 +300,7 @@ env -i PATH="$PATH" HOME="$HOME" TMPDIR="$TMPDIR" USER="$USER" LANG="$LANG" XYUN
 
 **已知差距和建议（未修改 `src`）**：
 
-1. 缺陷：`U` 的求法需要换成不读宽行、不做大哈希的方式。可选做法：以 `security_audit_dashboard_queue` 为未投影记录的来源（再加上版本落后的少量记录），或在 `security_audit_records(request_time, id, dashboard_revision)` 上建覆盖索引使反连接只读索引。这是设计 C4 的修改，需要决定后另开任务。
+1. （已修复，见"修复 U 查询后复测"）缺陷：`U` 的求法需要换成不读宽行、不做大哈希的方式。可选做法：以 `security_audit_dashboard_queue` 为未投影记录的来源（再加上版本落后的少量记录），或在 `security_audit_records(request_time, id, dashboard_revision)` 上建覆盖索引使反连接只读索引。这是设计 C4 的修改，需要决定后另开任务。
 2. 在此之前，4.5 对 C 的验收仍然只能靠方案 D（护栏和管理端读取分进程）达成。4.6 已测得读者在另一个进程时 p95 306 ms、失败 0。
 3. 修复 1 后重跑本节两个基准，目标不变。
 
@@ -312,6 +312,86 @@ env -i PATH="$PATH" HOME="$HOME" TMPDIR="$TMPDIR" USER="$USER" LANG="$LANG" XYUN
   RECORDS=200000 node --import tsx tests/bench-audit-records.local.ts   # 再用 RECORDS=1000000
 # 基准二：与 4.6 相同的命令（读者在同进程），脚本会先投影 AUDIT_ROWS 条历史
 ```
+
+#### 修复 U 查询后复测（commit `29405d4f`）
+
+**结论**：明细读取的 `U` 改为读待投影队列后，4 个读者与护栏同进程时，12 个配置里 11 个达标（失败 0、生成前检测 p95 ≤ 350 ms），1 个配置（第 3 轮 `POOL=8`）p95 为 487 ms、失败 0，未达标。4.5 对 C 的验收在这台机器上基本成立，但还不能称为稳定达标：失败 0 在全部 12 个配置里都成立，p95 的余量只有 20–45 ms（307–330 ms 对 350 ms），一次未达标的原因没有定位（见下）。汇总（`dashboard`）本身仍是 2.4–3.2 s（100 万条），不在护栏基准的读取路径里，没有优化。
+
+**改动**：
+
+- `U` 现在是 `security_audit_dashboard_queue JOIN security_audit_records` 加原有的可见性、周期、租户和 R4 条件，按 `(request_time, id)` 排序后取 `limit+1` 条，代价随队列长度增长，与审计表大小无关。
+- 投影表部分保留原来的 revision 和 projector_version 匹配，另外排除在队列中的记录（`NOT EXISTS ... queue`，走队列主键）。同一条记录既在队列里又有当前 index 行时只算一次，由 `U` 计入。
+- 读取在同一个只读快照里先读 `security_audit_dashboard_state`。`projector_version` 不等于当前版本（回填中、版本升级中，或代码回退到比 state 旧的版本）时整个请求走旧路径，日志 `{"event":"dashboard_index_fallback","reason":"projector_version","unprojected":N}`，`N` 是周期和权限范围内的队列条数，是下界。原来"未投影多于上限则退回"的规则不变，日志加了 `reason:"unprojected_limit"`。
+- 不变量：state 为当前版本时，每条没有当前投影的记录（index 行缺失、revision 不等于 `dashboard_revision`、或 projector_version 不等于当前版本）都在队列里。依据是 0039 触发器在 INSERT 和 revision 变化时入队，回填在把 state 置为当前版本之前把所有缺失和旧版本记录入队，投影器对记录加 `FOR SHARE`，其他事务的更新要等批次提交，更新的触发器随后把新 revision 入队。
+- 核对 `projectBatch` 时发现：它在同一事务里先 `FOR SHARE` 读记录再写 index，写入时的 revision JOIN 在生产并发下不会拦下任何项，但原来的出队语句无条件删除除"被锁住"之外的所有已领取项，一旦 JOIN 拦下某项（旧测试 `the revision join drops a row whose record changed between the read and the write` 用事务内注入模拟），该项会被一并删掉，不变量就被破坏。出队语句改为只删除"记录已不存在"或"index 行已是记录当前 revision 且版本不低于当前版本"的项，被拦下的项继续留在队列里。对应的旧测试改为断言保留，再由下一轮写入。
+- `tests/split/helpers/dashboard-projection.ts` 以及 records-sql、summary-sql、boundaries 三个测试里人为制造的过期 index 行（`stale_revision`、`stale_version`、删除 index 行）现在同时入队，并把 state 置为当前版本，与真实系统的不变量一致。不放宽实现：读取端不再按 index 行自行判断"过期"。新建的测试库 state 为 0，不显式置位的测试现在走旧路径（例如 `risk-moderation-http`、`read-timeout-*`），它们验证的是接口行为，结果与之前相同。
+- 基准脚本 `bench-audit-records.local.ts`、`bench-guardrail.local.ts` 在投影完成后把 state 置为当前版本；`bench-guardrail.local.ts` 在每个配置开始前先投影到队列为空，使每轮 `U = 0`（脚本不运行投影器，护栏写入会让队列增长）。
+
+**测试**：新增 `tests/split/dashboard-unprojected-queue.integration.test.ts`（7 个用例）：state 为 0 或高于当前版本时，明细、汇总和导出走旧路径，结果与旧实现一致，日志含 `reason:"projector_version"`，`unprojected_count` 等于范围内的队列条数；队列为空时结果一致、`unprojected_count` 为 0；投影后新插入的记录从队列合并，结果一致，投影后计数归零；既在队列又有当前 index 行的记录只计一次；队列不变量在插入、分批投影、更新、删除、被其他事务锁住的记录之后都成立；回填完成后队列不变量成立。回归：`security-audit*`、`dashboard-*`、`risk-moderation-http`、`read-timeout-*`、`audit-retention*`、`audit-dashboard-index-migration`、`security-audit-late-links.integration.test.mjs` 共 162 个用例，161 通过，1 个按环境变量 `XYUNO_TEST_LARGE` 跳过（100 万条的 `query_timeout` 用例，原有，未改动）；`dashboard-presence.integration.mjs` 通过；`tsc -p tsconfig.production.json --noEmit` 与 `tsc -p tsconfig.json --noEmit` 无错误。
+
+**EXPLAIN（50 万条全部已投影，队列为空，30 天周期，`EXPLAIN (ANALYZE, BUFFERS)`）**：
+
+| 查询 | 修复前 | 修复后 |
+| --- | --- | --- |
+| `U`（0 行） | `Parallel Seq Scan on security_audit_records` + `Parallel Hash Anti Join`，读 58,000 个块，临时文件读写各约 54,300 块（约 420 MB），289 ms（4.7 记录的另一次是 459 ms） | 队列空表 `Seq Scan` + 记录主键索引嵌套循环（`never executed`），0.008 ms |
+| `U`，队列 2,000 条、未 ANALYZE | 不适用 | 5.4 ms（队列顺序扫描，2,000 次主键查找） |
+| 投影表部分：计数上限 10,001 | 同左 | 27 ms：驱动表是 `security_audit_records` 顺序读，每行按 index 主键查找（10,001 次），无临时文件 |
+| 投影表部分：取页 id（`LIMIT 20`） | 同左 | 0.06 ms：走 `security_audit_dashboard_index_time` 部分索引，再按记录主键核对 revision |
+| 投影表部分：不限上限的计数（汇总用同样的 `indexFrom` 和条件） | 同左 | 83–202 ms：对 `security_audit_records` 做 `Parallel Seq Scan`（读约 58,000 块）并和 index 做 `Parallel Hash Join`，临时文件约 30 MB |
+| 投影表部分，队列 2,000 条、未 ANALYZE | 不适用 | 计数上限 6.6 ms（`Merge Anti Join`），取页 0.08 ms，不限上限的计数 83 ms；队列过滤没有退化成嵌套循环 |
+
+投影表部分的明细读取路径（计数上限、取页）走索引，没有全表扫描和临时文件。汇总路径里"不限上限的计数"仍要顺序读全部审计记录，目的只是核对 revision。这是汇总 2.4–3.2 s 的一部分原因，没有量化它的占比。可选方案（本次未做）：在 `security_audit_records` 上建 `(id) INCLUDE (dashboard_revision)` 的覆盖索引，让这个 JOIN 走仅索引扫描，不读宽行。这需要新迁移 0041，也会增加写入审计记录时的索引维护，应单独评估，所以没有放进本次修复。
+
+**基准一：`tests/bench-audit-records.local.ts`**（单读者，无其他负载，明细上限 10,000，数据同 4.7；测试时机器负载 1.6–5.4；全部 8 项新旧结果逐项一致，`unprojected_count` 为 0）。
+
+投影吞吐（不限速）：20 万条 6.7 s（29,806 条/秒），100 万条 43.8 s（22,814 条/秒，测试期间负载较高，比 4.7 的 30,745 条/秒慢）。
+
+耗时（ms，旧实现 → 修复前的新实现 → 修复后的新实现，旧实现为本次重测）：
+
+| 操作（30 天） | 20 万条 | 100 万条 |
+| --- | --- | --- |
+| 汇总，全部场景 | 1,372 → 649 → 585 | 9,759 → 3,879 → 3,182 |
+| 汇总，卡片场景 | 1,264 → 482 → 426 | 9,526 → 2,863 → 2,427 |
+| 明细第 1 页 | 1,186 → 48 → **8** | 11,093 → 692 → **12** |
+| 明细第 50 页 | 1,125 → 60 → **10** | 19,847 → 924 → **14** |
+| 明细，输入场景 | 1,156 → 52 → **19** | 12,978 → 719 → **35** |
+| 明细，卡片场景 | 1,172 → 49 → **17** | 11,877 → 692 → **27** |
+| 明细，只看风险 | 1,181 → 52 → **18** | 13,025 → 648 → **16** |
+| 明细，模型 m1 | 1,015 → 51 → **18** | 9,440 → 968 → **26** |
+
+明细在 100 万条上从 650–970 ms 降到 12–35 ms，达到 1.4 对明细的预期（< 100 ms）。汇总没有变化到预期水平：100 万条仍是 2.4–3.2 s，瓶颈在汇总聚合本身（对全部 index 行聚合并核对 revision），不是 `U`。
+
+**基准二：`tests/bench-guardrail.local.ts`**，参数与 4.6、4.7 相同：`TURNS=35`、`SECONDS=20`、`DETECT_MS=150`、`AUDIT_ROWS=500000`、`HEAVY_READERS=4`、`GUARD_POOL=4`、`READ_TIMEOUT=8000`，读者与护栏同进程，读者开始前 `unprojected_count` 为 0，每个配置前队列已清空。共 7 次进程运行，`POOL=4` 5 次、`POOL=8` 7 次（第 6、7 次只跑 `POOL=8`）。机器为 Apple M6，12 核，负载平均 5–7.6（另有其他应用在运行），每次基准进程 CPU 在表中：
+
+| 轮 | Admin_Pool | 失败轮次 | 生成前检测 p50 / p95 / p99 (ms) | 明细读取 p50 / p95 / max (ms) | `query_timeout` | Guardrail_Pool 等待 p95 (ms) | 基准进程 CPU | 结果 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | 4 | 0 / 700 | 305 / 314 / 350 | 114 / 582 / 686 | 0 | 0.0 | 0.11 核 | PASS |
+| 1 | 8 | 0 / 700 | 306 / 330 / 361 | 29 / 64 / 203 | 0 | 0.0 | 0.37 核 | PASS |
+| 2 | 4 | 0 / 700 | 305 / 312 / 330 | 127 / 582 / 691 | 0 | 0.0 | 0.11 核 | PASS |
+| 2 | 8 | 0 / 700 | 305 / 320 / 327 | 26 / 65 / 93 | 0 | 0.0 | 0.36 核 | PASS |
+| 3 | 4 | 0 / 700 | 305 / 313 / 327 | 155 / 608 / 741 | 0 | 0.0 | 0.11 核 | PASS |
+| 3 | 8 | 0 / 700 | 309 / **487** / 680 | 38 / 99 / 525 | 0 | 2.7 | 0.35 核 | **FAIL** |
+| 4 | 4 | 0 / 700 | 304 / 307 / 328 | 98 / 536 / 695 | 0 | 0.0 | 0.11 核 | PASS |
+| 4 | 8 | 0 / 700 | 306 / 323 / 366 | 26 / 64 / 160 | 0 | 0.0 | 0.34 核 | PASS |
+| 5 | 4 | 0 / 700 | 304 / 308 / 311 | 125 / 564 / 657 | 0 | 0.0 | 0.11 核 | PASS |
+| 5 | 8 | 0 / 700 | 305 / 318 / 326 | 25 / 63 / 84 | 0 | 0.0 | 0.35 核 | PASS |
+| 6 | 8（单独） | 0 / 700 | 305 / 313 / 345 | 116 / 634 / 671 | 0 | 0.0 | 0.11 核 | PASS |
+| 7 | 8（单独） | 0 / 700 | 305 / 308 / 314 | 136 / 596 / 654 | 0 | 0.0 | 0.11 核 | PASS |
+
+- 与 4.7 对比（同参数）：失败轮次 0–181 / 700 降到 0 / 700（12 个配置全部为 0），`query_timeout` 8 次降到 0，p95 2.7–12.6 s 降到 307–330 ms（一次 487 ms），Guardrail_Pool 等待 p95 从 212–3,969 ms 降到 0（一次 2.7 ms），明细读取 p95 在 `POOL=8` 时从 5.9–10.2 s 降到 63–99 ms。基准进程 CPU 0.11（`POOL=4`）和 0.35 核（`POOL=8`，读者完成的次数多），4.6 是 1.1 核。
+- 每个进程里第一个配置的读取更慢（p50 98–155 ms，完成 392–496 次），之后的配置 p50 约 25–38 ms，完成约 1,800–2,700 次，是缓存冷热的差别。第 6、7 次 `POOL=8` 单独跑时也是第一个配置，所以读取慢，护栏仍达标。
+- 唯一未达标的是第 3 轮 `POOL=8`：p95 487 ms，p99 680 ms，失败 0，Guardrail_Pool 等待 p95 2.7 ms，同时在途轮次最多 32（其他配置 17–21），明细读取最大 525 ms。同一配置其余 4 次 p95 为 308–330 ms。该次运行时没有采样 `pg_stat_activity`，原因没有定位。负载平均当时为 6–7.1，与其他轮次相近，不能用负载解释。怀疑是同机其他进程对磁盘或 CPU 的瞬时占用，没有证据，需要在更安静的机器或线上同等配置上再测。
+- 对比 `HEAVY_READERS=0` 的基线（4.7：p95 310 ms），修复后 4 个读者同进程的 p95（307–330 ms）与基线接近，增量在 0–20 ms。
+
+**对 4.5 验收的结论**：
+
+1. 失败 0：满足（12 个配置全部 0/700，`query_timeout` 0）。
+2. 生成前检测 p95 ≤ 350 ms：12 个配置里 11 个满足（307–330 ms），1 个为 487 ms，未满足。余量窄，350 ms 与 300 ms 的检测模拟时间只差 50 ms。
+3. 因此"4 个读者与护栏同进程"的方案 C 在本机上基本达标，不是稳定达标。是否仍需要方案 D（分进程），取决于对 p95 余量和偶发尖峰的要求。方案 D 的收益不变：4.6 测得读者在另一个进程时 p95 306 ms。
+
+**限制**：基准在一台机器上，PG、基准、检测模拟器和读者都在本机，机器同时在跑其他任务。基准不运行投影器，每个配置前一次性清空队列；线上投影器每秒处理最多 2,000 条，队列通常很短，但写入突发时（例如保留清理后的回补）队列变长，`U` 的代价随之增长，超过 10,000 条仍按原规则退回旧路径。首次部署和版本升级期间，回填未完成前所有看板读取走旧路径（全量读入 JS），代价与 4.6 相同，需要在窗口期内安排回填完成。
+
+**复现**：命令同上，基准二用 `POOL=4,8`，每轮一个进程。
 
 ## 五、审计相关表的保留和分区
 
