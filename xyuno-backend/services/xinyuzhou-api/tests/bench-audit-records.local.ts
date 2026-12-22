@@ -1,11 +1,18 @@
-// Local-only benchmark for the audit dashboard record list on synthetic records (loopback PG only).
+// Local-only benchmark for the audit dashboard summary and record list on synthetic records (loopback PG only).
+// Compares the legacy path (legacyDashboard/legacyDashboardRecords: records read into JS) with the index path
+// (dashboard/dashboardRecords on the projected dashboard index). Order: legacy timings, projection of all records
+// (PgDashboardIndexStore.projectBatch until the queue is empty, timed), index-path timings, equivalence check.
+// TOTAL_CAP is the detail total cap (default 10000, the production default); REPEATS is the number of timed index-path runs
+// (median reported, default 3); LEGACY=0 skips the legacy timings and the equivalence check.
 // Run: env XYUNO_CASE_TEST_LOOPBACK=1 RECORDS=200000 node --import tsx tests/bench-audit-records.local.ts
 import {localCaseDatabase} from './helpers/case-split-postgres.js';
 import {Database} from '../src/data/database.js';
 import {migrateCaseSchema} from '../src/data/cases/migrations.js';
 import {PgAuditStore} from '../src/data/security-audit/repository.js';
+import {PgDashboardIndexStore} from '../src/data/security-audit/dashboard-index-store.js';
+import assert from 'node:assert/strict';
 import type {AuditDashboardRecordFilter} from '../src/business/ports/security-audit.js';
-const N=Number(process.env.RECORDS??200000);
+const N=Number(process.env.RECORDS??200000),CAP=Number(process.env.TOTAL_CAP??10000),REPEATS=Number(process.env.REPEATS??3),LEGACY=process.env.LEGACY!=='0';
 const pg=await localCaseDatabase(),db=new Database(pg.config,'public');
 try{
   await migrateCaseSchema(db);
@@ -20,7 +27,7 @@ try{
       'a'||(g%500),'t'||(g%4)
     FROM generate_series(1,$1) g`,[N]);
   await db.query('ANALYZE');
-  const store=new PgAuditStore(db),now=Date.now();
+  const store=new PgAuditStore(db,db,undefined,CAP),now=Date.now();
   const period={start_at:new Date(now-30*86400e3).toISOString(),end_at:new Date(now+60e3).toISOString()};
   const base:AuditDashboardRecordFilter={dimension:'all',scenario:'all',metric:'total',page:1,page_size:20};
   const cases:[string,AuditDashboardRecordFilter][]=[
@@ -56,14 +63,38 @@ try{
     await run();const s=performance.now();const r=await run() as {total:number};
     console.log(name.padEnd(18),(performance.now()-s).toFixed(0).padStart(6),'ms total',r.total);
   }
-  for(const scenario of ['all','card'] as const){
-    await store.dashboard({superadmin:true},period,'all',scenario);
-    const s=performance.now();const d=await store.dashboard({superadmin:true},period,'all',scenario) as {total:number};
-    console.log(('dashboard '+scenario).padEnd(18),(performance.now()-s).toFixed(0).padStart(6),'ms total',d.total);
-  }
-  for(const [name,filter] of cases){
-    await store.dashboardRecords({superadmin:true},period,filter);
-    const s=performance.now();const r=await store.dashboardRecords({superadmin:true},period,filter);
-    console.log(name.padEnd(18),(performance.now()-s).toFixed(0).padStart(6),'ms total',r.total,'items',r.items.length);
+  // Same operations on the legacy and the index path.
+  const dashboardCases=['all','card'] as const;
+  const ops:{name:string;legacy:()=>Promise<unknown>;index:()=>Promise<unknown>}[]=[
+    ...dashboardCases.map(scenario=>({name:'dashboard '+scenario,legacy:()=>store.legacyDashboard({superadmin:true},period,'all',scenario),index:()=>store.dashboard({superadmin:true},period,'all',scenario)})),
+    ...cases.map(([name,filter])=>({name:'records '+name,legacy:()=>store.legacyDashboardRecords({superadmin:true},period,filter),index:()=>store.dashboardRecords({superadmin:true},period,filter)})),
+  ];
+  const timed=async(run:()=>Promise<unknown>,repeats:number)=>{await run();const t:number[]=[];for(let i=0;i<repeats;i++){const s=performance.now();await run();t.push(performance.now()-s);}return t.sort((a,b)=>a-b)[Math.floor(t.length/2)]!;};
+  const legacyMs=new Map<string,number>(),indexMs=new Map<string,number>();
+  if(LEGACY) for(const op of ops){legacyMs.set(op.name,await timed(op.legacy,1));console.log('legacy',op.name.padEnd(26),legacyMs.get(op.name)!.toFixed(0).padStart(7),'ms');}
+  // Projection of everything inserted above, in batches of 1000 as the projector task issues them.
+  const queued=Number((await db.query<{n:string}>('SELECT count(*) n FROM business_archive.security_audit_dashboard_queue')).rows[0].n);
+  const indexStore=new PgDashboardIndexStore(db),p0=performance.now();let projected=0,batches=0;
+  for(;;){const r=await indexStore.projectBatch(1000);if(!r.claimed)break;projected+=r.written;batches++;}
+  const projectMs=performance.now()-p0;
+  await db.query('ANALYZE');
+  console.log(`projection: queued ${queued}, written ${projected} in ${batches} batches, ${(projectMs/1000).toFixed(1)} s, ${(projected/(projectMs/1000)).toFixed(0)} rows/s (${(projectMs/batches).toFixed(0)} ms per 1000-row batch)`);
+  for(const op of ops){indexMs.set(op.name,await timed(op.index,REPEATS));console.log('index ',op.name.padEnd(26),indexMs.get(op.name)!.toFixed(0).padStart(7),'ms');}
+  if(LEGACY){
+    console.log('\nname'.padEnd(28),'legacy ms'.padStart(10),'index ms'.padStart(10),'speed-up');
+    for(const op of ops)console.log(op.name.padEnd(27),legacyMs.get(op.name)!.toFixed(0).padStart(10),indexMs.get(op.name)!.toFixed(0).padStart(10),(legacyMs.get(op.name)!/indexMs.get(op.name)!).toFixed(0).padStart(7)+'x');
+    // Equivalence: the index path equals the legacy path; the detail total only differs by the cap.
+    for(const op of ops){
+      const {unprojected_count,...actual}=await op.index() as Record<string,unknown>,expected=await op.legacy() as Record<string,unknown>;
+      if(op.name.startsWith('records')){
+        const {total_capped,has_next,...rest}=actual as Record<string,unknown>;
+        assert.deepStrictEqual({...rest,total:undefined},{...expected,total:undefined},op.name);
+        assert.equal(rest.total,Math.min(expected.total as number,CAP||Infinity),op.name+' total');
+        assert.equal(total_capped,CAP>0?(expected.total as number)>CAP:undefined,op.name+' total_capped');
+        void has_next;
+      }else assert.deepStrictEqual(actual,expected,op.name);
+      assert.equal(unprojected_count,0,op.name+' unprojected_count');
+    }
+    console.log('index path equals legacy path for all',ops.length,'operations');
   }
 }finally{await db.close();await pg.close();}

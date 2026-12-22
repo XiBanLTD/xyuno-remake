@@ -6,10 +6,14 @@
 // on the admin pool (POOL) with the read statement timeout (READ_TIMEOUT ms, default 8000). Only the detector
 // is simulated with a fixed delay (no DB connection is held while it waits).
 // A configuration fails (exit code 1) when a turn fails or the pre-generation p95 exceeds P95_LIMIT (default 350 ms).
+// AUDIT_ROWS history is projected into the dashboard index (PgDashboardIndexStore.projectBatch until the queue is empty) before
+// the load starts, so the readers use the index path; PROJECT=0 skips that and the readers fall back to the legacy path.
+// TOTAL_CAP is the detail total cap given to the readers (default 10000, the production default).
 // HEAVY_PROCESS=1 runs the readers in a child process (own admin pool, same HEAVY_READERS) instead of this process.
 // Run: env XYUNO_CASE_TEST_LOOPBACK=1 TURNS=35 POOL=4,8 GUARD_POOL=4 AUDIT_ROWS=500000 HEAVY_READERS=4 SECONDS=20 DETECT_MS=150 node --import tsx tests/bench-guardrail.local.ts
 import {fork} from 'node:child_process';
 import {monitorEventLoopDelay} from 'node:perf_hooks';
+import {PgDashboardIndexStore} from '../src/data/security-audit/dashboard-index-store.js';
 import {localCaseDatabase} from './helpers/case-split-postgres.js';
 import {Database} from '../src/data/database.js';
 import {migrateCaseSchema} from '../src/data/cases/migrations.js';
@@ -18,7 +22,7 @@ import {PgModerationStore} from '../src/data/security-audit/moderation.js';
 import {PgGuardrailPolicies} from '../src/data/security-audit/policies.js';
 const TURNS=(process.env.TURNS??'20,40,80').split(',').map(Number),POOLS=(process.env.POOL??'4,8').split(',').map(Number);
 const GUARD_POOLS=(process.env.GUARD_POOL??'4').split(',').map(Number),READ_TIMEOUT=Number(process.env.READ_TIMEOUT??8000),P95_LIMIT=Number(process.env.P95_LIMIT??350);
-const SECONDS=Number(process.env.SECONDS??10),DETECT_MS=Number(process.env.DETECT_MS??150);
+const TOTAL_CAP=Number(process.env.TOTAL_CAP??10000),SECONDS=Number(process.env.SECONDS??10),DETECT_MS=Number(process.env.DETECT_MS??150);
 const percentile=(v:number[],p:number)=>{if(!v.length)return 0;const s=[...v].sort((a,b)=>a-b);return s[Math.min(s.length-1,Math.floor(p*s.length))]!;};
 const pgc=await localCaseDatabase(),seed=new Database(pgc.config,'public');
 try{
@@ -30,6 +34,11 @@ try{
     SELECT 'h'||g,'d'||g,'chat_detection',now()-make_interval(secs=>(g*13)%2592000),'R1',NULL,'pass',repeat('内容',40),'{"Labels":[]}',
       jsonb_build_object('source','realtime_guardrail','direction','input','status','detected','model_id','m1','extra',repeat('x',400)),'a'||(g%500),'t1'
     FROM generate_series(1,$1) g`,[AUDIT_ROWS]);
+  if(AUDIT_ROWS&&process.env.PROJECT!=='0'){
+    const store=new PgDashboardIndexStore(seed),p0=performance.now();let written=0;
+    for(;;){const r=await store.projectBatch(1000);if(!r.claimed)break;written+=r.written;}
+    const s=(performance.now()-p0)/1000;console.log(`projected ${written} audit records in ${s.toFixed(1)} s (${(written/s).toFixed(0)} rows/s)`);
+  }
   await seed.query('ANALYZE');await seed.close();
   const {PgAuditStore}=await import('../src/data/security-audit/repository.js');
   for(const poolSize of POOLS) for(const guardPool of GUARD_POOLS) for(const turns of TURNS){
@@ -56,10 +65,12 @@ try{
     };
     const pre:number[]=[],all:number[]=[];let errors=0,inflight=0,maxInflight=0;
     // Operators repeatedly opening the audit detail list during the run.
-    const HEAVY=Number(process.env.HEAVY_READERS??0),audit=new PgAuditStore(db,db,READ_TIMEOUT);let heavyRuns=0,stopHeavy=false;
+    const HEAVY=Number(process.env.HEAVY_READERS??0),audit=new PgAuditStore(db,db,READ_TIMEOUT,TOTAL_CAP);let heavyRuns=0,stopHeavy=false;
     const heavyMs:number[]=[],heavyErrors=new Map<string,number>();
     const period={start_at:new Date(Date.now()-30*86400e3).toISOString(),end_at:new Date(Date.now()+60e3).toISOString()};
-    const child=process.env.HEAVY_PROCESS&&HEAVY?fork('tests/bench-guardrail-readers.local.ts',{execArgv:['--import','tsx'],env:{...process.env,PG_CONFIG:JSON.stringify(pgc.config),POOL_SIZE:String(poolSize),READ_TIMEOUT:String(READ_TIMEOUT)}}):undefined;
+    if(HEAVY){const probe=await audit.dashboardRecords({superadmin:true},period,{dimension:'all',scenario:'all',metric:'total',page:1,page_size:20});
+      console.log(`reader probe: total ${probe.total}${probe.total_capped?' (capped)':''}, unprojected ${probe.unprojected_count} (0 = index path)`);}
+    const child=process.env.HEAVY_PROCESS&&HEAVY?fork('tests/bench-guardrail-readers.local.ts',{execArgv:['--import','tsx'],env:{...process.env,PG_CONFIG:JSON.stringify(pgc.config),POOL_SIZE:String(poolSize),READ_TIMEOUT:String(READ_TIMEOUT),TOTAL_CAP:String(TOTAL_CAP)}}):undefined;
     const childDone=child&&new Promise<void>(resolve=>child.once('message',(m:{runs:number;ms:number[];errors:[string,number][]})=>{heavyRuns+=m.runs;heavyMs.push(...m.ms);for(const [k,v] of m.errors)heavyErrors.set(k,v);resolve();}));
     const heavy=Array.from({length:child?0:HEAVY},async()=>{while(!stopHeavy){const t0=performance.now();try{await audit.dashboardRecords({superadmin:true},period,
       {dimension:'all',scenario:'all',metric:'total',page:1,page_size:20});heavyRuns++;}catch(e){const code=(e as {code?:string}).code??'error';heavyErrors.set(code,(heavyErrors.get(code)??0)+1);}heavyMs.push(performance.now()-t0);}});
