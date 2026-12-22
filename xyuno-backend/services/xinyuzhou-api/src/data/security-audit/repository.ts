@@ -1,11 +1,10 @@
 import {DashboardEvidenceProjection,dashboardProjectionColumns,dashboardProjectionJoin,type DashboardProjectionRow} from './dashboard-projection.js';
 import {reconcileActiveAudit} from './reconciliation.js';
-import {dashboardCategories,dashboardRiskCategories,dashboardTechnicalState} from './dashboard-filter.js';
+import {DashboardAccumulator,matchesDashboardRecord} from './dashboard-accumulator.js';
 import {reviewEvidenceMatch} from './risk-reviews.js';
-import {dashboardMatches,dashboardRisk,dashboardSource,dashboardStage,dashboardWorkDetection} from './dashboard-filter.js';
+import {dashboardSource} from './dashboard-filter.js';
 import type {AuditDashboardFilter,AuditDashboardRecordFilter,AuditDashboardRecord} from '../../business/ports/security-audit.js';
 import {readAuditUsers,readAuditUser,readAuditUserExport} from './users.js';
-import {auditDimensions,auditRequestStage} from '../../shared/security-audit-results.js';
 import {randomUUID} from 'node:crypto';
 import type {Database} from '../database.js';
 import type {AuditState,AuditSettingsChange,AuditRecord,AuditScope,AuditStore,AuditFilter,AuditLease,AuditPeriod,AuditDimension,AuditScenario,AuditUserFilter,AuditRecordExport} from '../../business/ports/security-audit.js';
@@ -55,7 +54,8 @@ export class PgAuditStore implements AuditStore {
  private filter(scope:AuditScope,filter?:AuditFilter){const args:unknown[]=[];const conditions:string[]=[detectionVisibility,"COALESCE(raw->>'excluded_test_data','false') <> 'true'"];const add=(sql:string,value:unknown)=>{args.push(value);conditions.push(sql.replaceAll('?',String(args.length)));};if(!scope.superadmin)add('tenant_id=$?',scope.tenant_id);if(!scope.include_risk_profile)conditions.push("risk_level IS DISTINCT FROM 'R4'");if(filter){if(filter.kind==='conversation_content')conditions.push("service_code NOT IN ('card_security_check','card_publication_review') AND raw->>'source' IS DISTINCT FROM 'frozen_work_moderation'");if(filter.kind==='card')conditions.push("(service_code='card_publication_review' OR raw->>'source'='frozen_work_moderation')");if(filter.kind==='card_context')conditions.push('card_id IS NOT NULL');if(filter.kind==='conversation')conditions.push('conversation_id IS NOT NULL');if(filter.q)add(`(detection_request_id ILIKE '%'||$?||'%' OR bailian_request_id ILIKE '%'||$?||'%' OR account_id ILIKE '%'||$?||'%' OR card_id ILIKE '%'||$?||'%')`,filter.q);if(filter.risk_level)add('risk_level=$?',filter.risk_level);if(filter.linked==='true')conditions.push('account_id IS NOT NULL');if(filter.linked==='false')conditions.push('account_id IS NULL');}return {where:conditions.length?'WHERE '+conditions.join(' AND '):'',args};}
  async list(scope:AuditScope,filter:AuditFilter){const {where,args}=this.filter(scope,filter);return this.db.transaction(async client=>{const total=Number((await client.query(`SELECT count(*) FROM business_archive.security_audit_records ${where}`,args)).rows[0].count);const values=[...args,filter.page_size,(filter.page-1)*filter.page_size];const items=(await client.query<AuditRecord>(`SELECT ${recordColumns} FROM business_archive.security_audit_records ${where} ORDER BY request_time DESC,id LIMIT $${args.length+1} OFFSET $${args.length+2}`,values)).rows;return {items,total,page:filter.page,page_size:filter.page_size};},{readOnlySnapshot:true,statementTimeoutMs:this.readTimeoutMs});}
  async detail(scope:AuditScope,id:string){return (await this.db.query<AuditRecord>(`SELECT ${recordColumns} FROM business_archive.security_audit_records WHERE id=$1 AND ($2 OR tenant_id=$3) AND reconciled_to IS NULL AND COALESCE(raw->>'excluded_test_data','false') <> 'true' AND ($4 OR risk_level IS DISTINCT FROM 'R4')`,[id,scope.superadmin,scope.tenant_id??null,scope.include_risk_profile===true])).rows[0];}
- async dashboardRecords(scope:AuditScope,period:AuditPeriod,filter:AuditDashboardRecordFilter,limit?:number){
+ dashboardRecords(scope:AuditScope,period:AuditPeriod,filter:AuditDashboardRecordFilter,limit?:number){return this.legacyDashboardRecords(scope,period,filter,limit);}
+ async legacyDashboardRecords(scope:AuditScope,period:AuditPeriod,filter:AuditDashboardRecordFilter,limit?:number){
   const projection=new DashboardEvidenceProjection();
   const persisted=this.db===this.accessDb;
   const columns=persisted?dashboardProjectionColumns:`${recordColumns.replace(',content,',",CASE WHEN content IS NOT NULL AND content<>'' THEN '1' END AS content,")},NULL::text dashboard_revision,NULL::jsonb dashboard_projection`;
@@ -75,25 +75,7 @@ export class PgAuditStore implements AuditStore {
      ORDER BY security_audit_records.request_time DESC,id DESC LIMIT 1000`,
      [period.start_at,period.end_at,scope.superadmin,scope.tenant_id??null,cursorTime,cursorId,scope.include_risk_profile===true])).rows;
     for(const record of rows){
-     if(!dashboardMatches(record,filter))continue;
-     const manual=record.service_code==='card_publication_review';
-     const work=dashboardWorkDetection(record);
-     const card=manual||work;
-     const evidence=projection.read(record);
-     const dimensionRisk=filter.dimension==='all'?undefined:evidence.dimensions.get(filter.dimension);
-     const stage=dashboardStage(record)??auditRequestStage(record.service_code);
-     if(card){
-      if(filter.scenario!=='card'||filter.dimension!=='all'&&(manual||record.raw.modality!==filter.dimension))continue;
-     }else{
-      if(filter.scenario==='card'||filter.scenario!=='all'&&stage!==filter.scenario)continue;
-      if(filter.dimension!=='all'&&dimensionRisk===undefined)continue;
-     }
-     const risk=!manual&&((filter.dimension==='all'||work)?dashboardRisk(record):dimensionRisk===true);
-     if(filter.metric==='risk'&&!risk)continue;
-     if(filter.risk_category){
-      const labels=filter.dimension==='all'?evidence.labels:[...(evidence.dimension_labels.get(filter.dimension)??[])];
-      if(!dashboardCategories(labels).includes(filter.risk_category))continue;
-     }
+     if(!matchesDashboardRecord(record,filter,projection))continue;
      const index=total++;
      if(limit?items.length>=limit:index<(filter.page-1)*filter.page_size||items.length>=filter.page_size)continue;
      const metadata=(key:string)=>typeof record.raw[key]==='string'?record.raw[key] as string:
@@ -133,7 +115,8 @@ export class PgAuditStore implements AuditStore {
   if(persisted)await projection.persist(this.db);
   return result;
  }
- async dashboard(scope:AuditScope,period:AuditPeriod,dimension:AuditDimension='all',scenario:AuditScenario='all',filter:AuditDashboardFilter={}){
+ dashboard(scope:AuditScope,period:AuditPeriod,dimension:AuditDimension='all',scenario:AuditScenario='all',filter:AuditDashboardFilter={}){return this.legacyDashboard(scope,period,dimension,scenario,filter);}
+ async legacyDashboard(scope:AuditScope,period:AuditPeriod,dimension:AuditDimension='all',scenario:AuditScenario='all',filter:AuditDashboardFilter={}){
   const projection=new DashboardEvidenceProjection();
   const persisted=this.db===this.accessDb;
   const columns=persisted?dashboardProjectionColumns:`${recordColumns.replace(',content,',",CASE WHEN content IS NOT NULL AND content<>'' THEN '1' END AS content,")},NULL::text dashboard_revision,NULL::jsonb dashboard_projection`;
@@ -143,84 +126,16 @@ export class PgAuditStore implements AuditStore {
    const where=`WHERE ${detectionVisibility} AND COALESCE(raw->>'excluded_test_data','false') <> 'true' AND request_time >= $1::timestamptz AND request_time < $2::timestamptz AND ($3 OR tenant_id=$4) AND ($7 OR risk_level IS DISTINCT FROM 'R4')`;
    const range=(await client.query<{start_at:string;watermark:string|null}>('SELECT start_at::text,watermark::text FROM business_archive.security_audit_settings WHERE singleton')).rows[0];
    const coveredStart=Date.parse(range.start_at),coveredEnd=range.watermark?Date.parse(range.watermark):NaN;
-   const labels=new Map<string,number>();
-   const categoryCounts=new Map(dashboardRiskCategories.map(c=>[c.id,{...c,labels:undefined,count:0,by_risk:{} as Record<string,number>}]));
-   let technical_failed_count=0,technical_unknown_count=0,technical_confirmed_count=0;
-   const uniqueUsers=new Set<string>();
-   let categorized_risk_count=0,uncategorized_risk_count=0,multi_category_count=0;
-   const dimensionCounts=new Map(auditDimensions.map(item=>[item.id,{total:0,risk_count:0}]));
-   const daily=new Map<string,{date:string;total:number;risk_count:number}>();
-   const services=new Map<string,{name:string;count:number;risk_count:number}>();
-   const risks=new Map<string,number>();
-   const stageCounts=new Map(['input','output','unknown'].map(id=>[id,{total:0,risk_count:0}]));
-   let cardReviewCount=0,work_check_count=0,work_detection_count=0,work_risk_count=0;
-   let total=0,risk_count=0,linked_count=0,card_context_count=0,conversation_count=0,with_content_count=0;
-   let observed_start:string|null=null,observed_end:string|null=null;
-   let cursorTime:string|null=null,cursorId='',invalid_scan_result_count=0;
+   const accumulator=new DashboardAccumulator(dimension,scenario,filter);
+   let cursorTime:string|null=null,cursorId='';
    // Parse each stored result once within one tenant-scoped snapshot. A dimension is never inferred from another dimension's risk.
    for(;;){
     const rows:DashboardProjectionRow[]=(await client.query<DashboardProjectionRow>(`SELECT ${columns} FROM business_archive.security_audit_records ${join} ${where} AND ($5::timestamptz IS NULL OR (request_time,id)>($5::timestamptz,$6::text)) ORDER BY security_audit_records.request_time,id LIMIT 1000`,[...args,cursorTime,cursorId,scope.include_risk_profile===true])).rows;
-    for(const row of rows){
-     if(!dashboardMatches(row,filter))continue;
-     const isCardReview=row.service_code==='card_publication_review';
-     if(isCardReview){
-      cardReviewCount++;
-      if(scenario!=='card'||dimension!=='all')continue;
-      total++;linked_count+=row.account_id?1:0;with_content_count+=row.content?1:0;
-      observed_start??=row.request_time;observed_end=row.request_time;
-      const day=new Date(Date.parse(row.request_time)+8*3600000).toISOString().slice(0,10);
-      const bucket=daily.get(day)??{date:day,total:0,risk_count:0};bucket.total++;daily.set(day,bucket);
-      continue;
-     }
-     const work=dashboardWorkDetection(row);
-     if(work){
-      work_check_count++;
-      if(row.raw.status==='detected')work_detection_count++;
-      if(dashboardRisk(row))work_risk_count++;
-      if(scenario!=='card'||dimension!=='all'&&row.raw.modality!==dimension)continue;
-     }
-     const evidence=projection.read(row);
-     for(const [id,risk] of evidence.dimensions){if(risk===undefined)continue;const count=dimensionCounts.get(id)!;count.total++;if(risk)count.risk_count++;}
-     const dimensionRisk=dimension==='all'?undefined:evidence.dimensions.get(dimension);
-     if(!work&&dimension!=='all'&&dimensionRisk===undefined)continue;
-     const risk=dimension==='all'||work?dashboardRisk(row):dimensionRisk===true;
-     if(!work){
-      const stage=dashboardStage(row)??auditRequestStage(row.service_code),stageCount=stageCounts.get(stage)!;
-      stageCount.total++;if(risk)stageCount.risk_count++;
-      if(scenario==='card'||(scenario!=='all'&&stage!==scenario))continue;
-     }
-     total++;const technical=dashboardTechnicalState(row);if(technical==='failed')technical_failed_count++;else if(technical==='unknown')technical_unknown_count++;else technical_confirmed_count++;if(row.account_id&&row.tenant_id)uniqueUsers.add(JSON.stringify([row.tenant_id,row.account_id]));if(risk)risk_count++;if(row.account_id)linked_count++;if(row.card_id)card_context_count++;if(row.conversation_id)conversation_count++;if(row.content)with_content_count++;
-     observed_start??=row.request_time;observed_end=row.request_time;
-     if(evidence.invalid_scan_result)invalid_scan_result_count++;
-     const day=new Date(Date.parse(row.request_time)+8*3600000).toISOString().slice(0,10);
-     const bucket=daily.get(day)??{date:day,total:0,risk_count:0};bucket.total++;if(risk)bucket.risk_count++;daily.set(day,bucket);
-     const service=services.get(row.service_code)??{name:row.service_code,count:0,risk_count:0};service.count++;if(risk)service.risk_count++;services.set(row.service_code,service);
-     // Selected-dimension distribution intentionally reports risk/none, not the unrelated overall severity.
-     const severity=dimension==='all'?row.risk_level??'unknown':risk?'risk':'none';risks.set(severity,(risks.get(severity)??0)+1);
-     const selectedLabels=dimension==='all'?evidence.labels:[...(evidence.dimension_labels.get(dimension)??[])];
-     if(risk){
-      const categories=dashboardCategories(selectedLabels);
-      if(categories.length)categorized_risk_count++;else uncategorized_risk_count++;
-      if(categories.length>1)multi_category_count++;
-      for(const id of categories){const c=categoryCounts.get(id)!;c.count++;c.by_risk[severity]=(c.by_risk[severity]??0)+1;}
-     }
-     for(const label of selectedLabels)labels.set(label,(labels.get(label)??0)+1);
-    }
+    for(const row of rows)accumulator.add(row,projection);
     if(rows.length<1000)break;
     cursorTime=rows.at(-1)!.request_time;cursorId=rows.at(-1)!.id;
    }
-   const trend=Array.from({length:period.days},(_,i)=>{
-    const start=Date.parse(period.start_at)+i*86400000,end=start+86400000;
-    const date=new Date(start+8*3600000).toISOString().slice(0,10),day=daily.get(date);
-    const complete=scenario!=='card'&&coveredStart<=start&&coveredEnd>=end,observed=!!day||complete;
-    return {date,total:observed?day?.total??0:null,risk_count:observed?day?.risk_count??0:null,observed,complete};
-   });
-   const dimensions=auditDimensions.map(item=>{const count=dimensionCounts.get(item.id)!;return {...item,total:count.total||null,risk_count:count.total?count.risk_count:null};});
-   const top_labels=[...labels].map(([label,count])=>({label,count})).sort((a,b)=>b.count-a.count||a.label.localeCompare(b.label)).slice(0,5);
-   const by_service=[...services.values()].sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name));
-   const by_risk=[...risks].map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name));
-   const stages=[{id:'input',name:'输入检测'},{id:'output',name:'输出检测'},{id:'unknown',name:'其他检测阶段'}].map(item=>({...item,...stageCounts.get(item.id)!,available:true}));
-   return {work_check_count,work_detection_count,work_risk_count,technical_failed_count,technical_unknown_count,technical_confirmed_count,unique_user_count:uniqueUsers.size,risk_categories:[...categoryCounts.values()],categorized_risk_count,uncategorized_risk_count,multi_category_count,stages:[...stages,{id:'card',name:'卡片发布审核',total:cardReviewCount,risk_count:null,available:true}],total,risk_count,linked_count,unlinked_count:total-linked_count,by_service,by_risk,trend,top_labels,dimensions,observed_start,observed_end,with_content_count,missing_content_count:total-with_content_count,invalid_scan_result_count,association:{linked_count,unlinked_count:total-linked_count,card_context_count,conversation_count,card_content_count:scenario==='card'?total:0}};
+   return accumulator.output(period,{start:coveredStart,end:coveredEnd});
   },{readOnlySnapshot:true,statementTimeoutMs:this.readTimeoutMs});
   if(persisted)await projection.persist(this.db);
   return result;
