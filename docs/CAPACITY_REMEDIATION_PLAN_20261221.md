@@ -110,6 +110,13 @@ CREATE INDEX ON business_archive.security_audit_dashboard_index (tenant_id, requ
 - 第四步里页面明细总数是否设上限（"10,000+"）。
 - N3 中 R4 的可见性以哪边为准。
 
+### N3 口径变更记录：汇总与明细的 R4 可见性（决策 D3，以明细为准）
+
+- **变更前**：明细 `dashboardRecords` 对没有风险档案权限（`include_risk_profile` 为假）的请求者排除 R4；汇总 `PgAuditStore.dashboard()` 的 WHERE 没有这个条件，R4 仍计入 `total`、`risk_count`、`by_risk`、各分布和趋势。同一请求者看到的汇总数大于明细总数，R4 条数也能通过汇总被无权限者读出。
+- **变更后**：`dashboard()` 的 WHERE 增加 `($7 OR risk_level IS DISTINCT FROM 'R4')`，`$7` 为 `scope.include_risk_profile===true`，与明细相同。无风险档案权限的请求者，汇总不再计入 R4，`total` 与明细总数相等；有权限者（含超级管理员）口径不变。
+- **范围**：只改这一个条件。汇总所有指标都从该 WHERE 筛出的记录计算，所以一并排除 R4。其他口径没有改动。投影缓存 `security_audit_dashboard_projection` 按记录和 revision 存储，与请求者无关，汇总结果本身不缓存，不同权限的请求者不会读到彼此的结果。
+- **影响**：依赖旧口径的断言要同步更新，例如 `risk-moderation-http.integration.test.ts` 中无权限账号的看板 `by_risk` 包含 R4 的断言。新增 `security-audit-dashboard-r4-visibility.test.ts` 覆盖汇总与明细相等。
+
 ## 二、`reconciled_to` 补索引
 
 - **现状**：`security_audit_records.reconciled_to` 是指向本表的外键（0027），但没有索引。删除被引用的行时，PG 要为每一行扫描全表，确认有没有其他行指向它；对账时更新也同样要扫表。

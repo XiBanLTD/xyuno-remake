@@ -139,7 +139,7 @@ export class PgAuditStore implements AuditStore {
   const join=persisted?dashboardProjectionJoin:'';
   const result=await this.db.transaction(async client=>{
    const args=[period.start_at,period.end_at,scope.superadmin,scope.tenant_id??null];
-   const where=`WHERE ${detectionVisibility} AND COALESCE(raw->>'excluded_test_data','false') <> 'true' AND request_time >= $1::timestamptz AND request_time < $2::timestamptz AND ($3 OR tenant_id=$4)`;
+   const where=`WHERE ${detectionVisibility} AND COALESCE(raw->>'excluded_test_data','false') <> 'true' AND request_time >= $1::timestamptz AND request_time < $2::timestamptz AND ($3 OR tenant_id=$4) AND ($7 OR risk_level IS DISTINCT FROM 'R4')`;
    const range=(await client.query<{start_at:string;watermark:string|null}>('SELECT start_at::text,watermark::text FROM business_archive.security_audit_settings WHERE singleton')).rows[0];
    const coveredStart=Date.parse(range.start_at),coveredEnd=range.watermark?Date.parse(range.watermark):NaN;
    const labels=new Map<string,number>();
@@ -158,7 +158,7 @@ export class PgAuditStore implements AuditStore {
    let cursorTime:string|null=null,cursorId='',invalid_scan_result_count=0;
    // Parse each stored result once within one tenant-scoped snapshot. A dimension is never inferred from another dimension's risk.
    for(;;){
-    const rows:DashboardProjectionRow[]=(await client.query<DashboardProjectionRow>(`SELECT ${columns} FROM business_archive.security_audit_records ${join} ${where} AND ($5::timestamptz IS NULL OR (request_time,id)>($5::timestamptz,$6::text)) ORDER BY security_audit_records.request_time,id LIMIT 1000`,[...args,cursorTime,cursorId])).rows;
+    const rows:DashboardProjectionRow[]=(await client.query<DashboardProjectionRow>(`SELECT ${columns} FROM business_archive.security_audit_records ${join} ${where} AND ($5::timestamptz IS NULL OR (request_time,id)>($5::timestamptz,$6::text)) ORDER BY security_audit_records.request_time,id LIMIT 1000`,[...args,cursorTime,cursorId,scope.include_risk_profile===true])).rows;
     for(const row of rows){
      if(!dashboardMatches(row,filter))continue;
      const isCardReview=row.service_code==='card_publication_review';
