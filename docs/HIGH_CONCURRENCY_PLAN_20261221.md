@@ -56,11 +56,11 @@
 
 ## 三、连接现状
 
-每个 `Database` 对象固定开 4 个连接（`api/src/data/database.ts:49-51`），环境变量改不了。
+每个 `Database` 对象默认开 4 个连接（`api/src/data/database.ts:49-51`），调用方传入 `max` 时按传入值（1–32）。business-admin 的两个池可以用环境变量调整，其他角色仍是 4。
 
 | 进程角色 | 连接池 | 额外连接 | 同进程后台任务 |
 | --- | --- | --- | --- |
-| business-admin | 主库 4（仅本地演练时另有审计库 4） | 就绪检查 1 | 7 个定时任务，都用主库连接池：用户同步 5 s、审计同步 1 s、迟到审计关联 10 s、告警扫描 10 s、监控写入 5 s、冻结作品送审 1 s（4 路并行，每路最多 32 个任务）、每小时清理 |
+| business-admin | Admin_Pool：默认 4，建议 8（`BUSINESS_ADMIN_DB_POOL_MAX`）；Guardrail_Pool：默认 4（`BUSINESS_ADMIN_GUARDRAIL_POOL_MAX`，只服务护栏检测）；仅本地演练时另有审计库 4 | 就绪检查 2（两个池各一条临时连接，用完即关） | 7 个定时任务，都用 Admin_Pool：用户同步 5 s、审计同步 1 s、迟到审计关联 10 s、告警扫描 10 s、监控写入 5 s、冻结作品送审 1 s（4 路并行，每路最多 32 个任务）、每小时清理 |
 | client | 主库 4 + 邮件 4 | LISTEN ≤3，就绪检查 1 | 案卷投递、模型同步、送审投递 |
 | worker | 主库 4 + 邮件 4 | 独占租约 1，LISTEN ≤3 | 任务 16 路、看板快照 5 s、60 s 清扫、点赞 1.5 s、上报 2 s |
 | service-admin | 主服务 4、连接控制 4、只读视图 1、只读审计 1、管理认证（pg 默认 10） | — | — |
@@ -68,9 +68,9 @@
 **当前单套部署**（1 client、1 worker、1 business-admin、service-admin）约为：
 - client：12 个连接
 - worker：13 个连接
-- business-admin：5 个连接
+- business-admin：默认 10 个（Admin_Pool 4 + Guardrail_Pool 4 + 就绪检查 2），建议配置 14 个（Admin_Pool 8）
 - service-admin：约 20 个连接
-- **合计约 50 个**，另有迁移和运维预留。
+- **合计：默认约 55 个，按建议配置（Admin_Pool 8）约 59 个**，另有迁移和运维预留。Guardrail_Pool 比独立前多 4 个连接。
 
 PG 服务端的 `max_connections` 在文档里没有记录，需要运维确认生产值。PG 默认是 100。
 

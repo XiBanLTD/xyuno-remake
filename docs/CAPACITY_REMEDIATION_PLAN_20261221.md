@@ -186,6 +186,55 @@ CREATE INDEX ON business_archive.security_audit_dashboard_index (tenant_id, requ
 - **D**：两个实例并发处理同一个 `operation_id`，只调用一次检测接口。停掉一个实例后，对话继续成功。业务端不重复写入。
 - **F**：模拟业务端连接被拒绝，client 重试成功。模拟业务端超时，client 不重试。
 
+### 4.6 方案 C 的实测（任务 4.4）：未达标
+
+**结论**：护栏独立连接池已经隔离了连接，但同进程的 4 个读者仍然让护栏变慢。验收标准（失败 0、生成前检测 p95 ≤ 350 ms）在"读者和护栏在同一个 Node 进程"的条件下**不满足**。瓶颈是 Node 主线程，不是连接池。
+
+**环境**：Apple M6，12 核，内存 24 GB，macOS；Node v26.12.1；PostgreSQL 18.3（Homebrew，本机回环，临时库）。基准、PG、检测模拟器和读者全在这一台机器上。测试期间机器上另有其他开发任务在跑，负载约 4–7，数字只用来比较同一次运行里的差异。
+
+**参数**（`tests/bench-guardrail.local.ts`）：`TURNS=35`（每秒 35 轮，每轮 3 次检测，共 105 次/秒）、`SECONDS=20`（700 轮）、`DETECT_MS=150`（检测接口模拟，生成前两次检测本身占 300 ms）、`AUDIT_ROWS=500000`、`HEAVY_READERS=4`（反复调用 `dashboardRecords` 读 30 天明细）、`GUARD_POOL=4`、`READ_TIMEOUT=8000`。读者用 Admin_Pool（`POOL`），护栏用 Guardrail_Pool（`GUARD_POOL`），与 `createBusinessAdmin` 的组合一致。
+
+**(a)(b) 读者与护栏在同一个进程（对应线上的 business-admin）**
+
+| Admin_Pool | Guardrail_Pool | 失败的轮次 | 生成前检测 p50 / p95 / p99 | 明细读取耗时 p50 / p95 / max | `query_timeout` | Guardrail_Pool 等待 p95 | 基准进程 CPU |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 4 | 4 | 0 / 700 | 14,300 / 17,100 / 17,206 ms | 6,726 / 7,386 / 8,285 ms | 0 | 2,439 ms | 1.16 核 |
+| 8 | 4 | 0 / 700 | 4,847 / 6,808 / 7,098 ms | 6,359 / 7,711 / 7,711 ms | 0 | 1,919 ms | 1.13 核 |
+
+- 两组都不达标：p95 分别是 17.1 s 和 6.8 s，限值是 350 ms。
+- 同一配置重复运行时，失败数不稳定。Admin_Pool 4 的另外几次运行：p95 11.5 s 和 13.1 s 时失败 0，p95 约 13 s 和 9.9 s 时分别失败 23 和 80 轮（共 700 轮）。失败发生在护栏取连接等待超过 5 秒上限时。明细读取没有触发 `query_timeout`：最慢一次 8.3 s，已经贴近 8 s 的上限。
+- 对照：共用同一个池时 pool 4、4 个读者失败 263/700（38%），见风险分析。独立连接池后失败数降到 0–80/700，延迟没有回到可接受范围。
+
+**为什么独立连接池不够**
+
+| 场景 | 失败 | 生成前检测 p95 | 基准进程 CPU |
+| --- | --- | --- | --- |
+| 无读者（基线） | 0 | 308 ms | — |
+| 同进程 1 个读者 | 0 | 307 ms | — |
+| 同进程 4 个读者，Guardrail_Pool 16 | 0 | 1,183 ms（池等待 p95 44 ms） | — |
+| 同进程 4 个读者，Guardrail_Pool 4 | 0–80 | 6.8–17.1 s | **1.1 核，主线程满载** |
+| **4 个读者放在另一个进程**，Admin_Pool 4 | **0** | **306 ms**（p99 308 ms） | 0.04 核 |
+| **4 个读者放在另一个进程**，Admin_Pool 8 | **0** | **306 ms**（p99 309 ms） | 0.03 核 |
+
+- `dashboardRecords` 把 30 天的记录整体读进 JS 再计算（第零节 N1，第一项要改的部分）。4 个读者让 Node 主线程跑满 1 个核。护栏每次检测要在同一个线程上完成多次数据库往返，每次回包都排在读者的数据解析后面，连接被占得更久，池等待上升，最终超过 5 秒。
+- 事件循环延迟没有变大（p95 19 ms，max 26 ms）。主线程不是被某一次长任务堵住，而是被持续的小任务排满。
+- 读者移到另一个进程后（`HEAVY_PROCESS=1`），读者仍然完成 16 次明细读取，护栏 p95 306 ms，失败 0，Guardrail_Pool 无等待。PG 本身扛得住：Admin_Pool 4 和 8 结果相同。
+- 因此达标需要先把读者的 JS 计算量降下来（第一项：结构化投影和 SQL 聚合），或者把护栏放到没有管理端读取的进程（方案 D）。仅靠方案 C 不够，Admin_Pool 调到 8 也不能解决。
+
+**需要决策**：4.5 对 C 的验收在当前代码上不成立。可选：
+1. 第一项完成后重跑本基准（`HEAVY_PROCESS` 不设置），目标不变。
+2. 先做方案 D，让护栏所在进程不运行管理端读取。
+
+**复现**：
+
+```
+env -i PATH="$PATH" HOME="$HOME" TMPDIR="$TMPDIR" USER="$USER" LANG="$LANG" XYUNO_SPLIT_ENDPOINTS=1 XYUNO_TEST_CASE_ARCHIVE=1 XYUNO_CASE_TEST_LOOPBACK=1 XINYUZHOU_TEST_PG_BIN="$(pg_config --bindir)" \
+  TURNS=35 SECONDS=20 DETECT_MS=150 AUDIT_ROWS=500000 HEAVY_READERS=4 POOL=4,8 GUARD_POOL=4 READ_TIMEOUT=8000 \
+  node --import tsx tests/bench-guardrail.local.ts   # 加 HEAVY_PROCESS=1 把读者放到子进程
+```
+
+每个配置输出 `PASS` 或 `FAIL`（失败轮次非 0 或 p95 超过 `P95_LIMIT`，默认 350 ms），有失败时进程退出码为 1。
+
 ## 五、审计相关表的保留和分区
 
 ### 5.1 依赖关系（决定了哪些数据能删）
