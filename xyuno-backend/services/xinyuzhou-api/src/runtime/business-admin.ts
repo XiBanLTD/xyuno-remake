@@ -88,6 +88,8 @@ import type { AuditLinkReader } from '../business/ports/security-audit.js';
 import { LateAuditLinks } from '../business/security-audit/late-links.js';
 import { PgLateAuditLinks } from '../data/security-audit/late-links.js';
 import { auditAccountBindings } from './security-audit-late-links.js';
+import { DashboardProjector } from '../business/security-audit/dashboard-projector.js';
+import { PgDashboardIndexStore } from '../data/security-audit/dashboard-index-store.js';
 
 // Background timers have no request; log the task with the same redacted error chain as HTTP 5xx.
 export function backgroundFailure(task: string) {
@@ -305,6 +307,14 @@ export function createBusinessAdmin(
         auditSyncing=ensureReady().then(()=>securityAudit.sync()).catch(backgroundFailure('security_audit_sync')).finally(()=>{auditSyncing=undefined;});
     },1000);
     auditTimer.unref();
+    // The dashboard index lives next to the audit records, so it is projected on the database that holds them.
+    const projector=new DashboardProjector(new PgDashboardIndexStore(auditDb??db));
+    let projecting:Promise<unknown>|undefined;
+    const projectorTimer=setInterval(()=>{
+        if(projecting||closed)return;
+        projecting=ensureReady().then(()=>projector.tick()).catch(backgroundFailure('dashboard_projection')).finally(()=>{projecting=undefined;});
+    },1000);
+    projectorTimer.unref();
     let linkingAudit:Promise<void>|undefined;
     const lateAuditTimer=lateAuditLinks?setInterval(()=>{
         if(closed||linkingAudit)return;
@@ -366,7 +376,7 @@ export function createBusinessAdmin(
             if(promptIntegrationPath.test(args[1].pathname)){await ensurePromptsReady();return promptIntegration(callers,args[0],args[1],args[3]);}
             return ingress(...args);
         },
-        close: async () => { support.close(); closed = true; available = false; clearInterval(syncTimer); clearInterval(expiryTimer); clearInterval(auditTimer); clearInterval(lateAuditTimer); clearInterval(alertsTimer); await alertsScanning; clearInterval(frozenTimer); clearInterval(monitorTimer); await frozenRunning; await monitoring;
-            if(cases||aliyunGuard) await monitor.flush().catch(backgroundFailure('moderation_monitor_shutdown_publish')); await auditSyncing; await linkingAudit; await syncing; await expiring; await auditDb?.close(); await guardDb.close(); return db.close(); },
+        close: async () => { support.close(); closed = true; available = false; clearInterval(syncTimer); clearInterval(expiryTimer); clearInterval(auditTimer); clearInterval(projectorTimer); clearInterval(lateAuditTimer); clearInterval(alertsTimer); await alertsScanning; clearInterval(frozenTimer); clearInterval(monitorTimer); await frozenRunning; await monitoring;
+            if(cases||aliyunGuard) await monitor.flush().catch(backgroundFailure('moderation_monitor_shutdown_publish')); await auditSyncing; await projecting; await linkingAudit; await syncing; await expiring; await auditDb?.close(); await guardDb.close(); return db.close(); },
     };
 }
