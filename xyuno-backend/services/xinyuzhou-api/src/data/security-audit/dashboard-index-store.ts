@@ -73,9 +73,17 @@ export class PgDashboardIndexStore implements DashboardIndexStore {
       // A projection error propagates: the whole batch rolls back and every item stays queued.
       const rows = sources.map(projectAuditRecord);
       const written = rows.length ? (await client.query(upsertSql, [JSON.stringify(rows)])).rowCount ?? 0 : 0;
-      // Done: projected (or already current) and deleted records. Locked records stay queued.
-      await client.query('DELETE FROM business_archive.security_audit_dashboard_queue WHERE record_id=ANY($1::text[])',
-        [claimed.filter(id => !locked.has(id))]);
+      // Dequeue only what no longer has an index gap: the record is gone, or its index row is current for the record's present revision.
+      // Locked records stay queued. Queue membership of every record without a current index row is what the dashboard reads rely on
+      // (queryUnprojected), so an item the revision join of the write dropped must not be deleted with the rest.
+      await client.query(
+        `DELETE FROM business_archive.security_audit_dashboard_queue q
+         WHERE q.record_id=ANY($1::text[]) AND NOT EXISTS (
+           SELECT 1 FROM business_archive.security_audit_records r
+           WHERE r.id=q.record_id AND NOT EXISTS (
+             SELECT 1 FROM business_archive.security_audit_dashboard_index i
+             WHERE i.record_id=r.id AND i.revision=r.dashboard_revision AND i.projector_version>=$2))`,
+        [claimed.filter(id => !locked.has(id)), PROJECTOR_VERSION]);
       return {claimed: claimed.length, written};
     });
   }

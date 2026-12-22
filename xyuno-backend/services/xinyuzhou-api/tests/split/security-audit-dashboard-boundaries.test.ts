@@ -11,6 +11,7 @@ import {unprojectedMergeLimit} from '../../src/data/security-audit/dashboard-rec
 import {auditDashboardPeriod} from '../../src/business/security-audit/service.js';
 import {serviceConfig} from '../../src/runtime/config.js';
 import {auditRecordTables} from './generators/audit-records.js';
+import {enqueueRecords, markProjectorCurrent} from './helpers/dashboard-projection.js';
 import {truncate, withCaseDatabase} from './helpers/property.js';
 
 // Task 7.12: boundaries at the production defaults (export limit 5,000, total cap 10,000, unprojected merge limit 10,000).
@@ -33,11 +34,14 @@ async function seed(db: Database, n: number, state: State) {
     SELECT 'b'||g,'d'||g,'query_security_check_pro',now()-make_interval(secs=>g),CASE g%4 WHEN 0 THEN 'R2' WHEN 1 THEN 'R1' END,NULL,'pass',repeat('内容',20),'{"Labels":[]}',
       jsonb_build_object('source','realtime_guardrail','direction',CASE WHEN g%2=0 THEN 'input' ELSE 'output' END,'status','detected','model_id','m'||(g%3)),'a'||(g%200),'t'||(g%3)
     FROM generate_series(1,$1) g`, [n]);
+  await markProjectorCurrent(db);
   const store = new PgDashboardIndexStore(db);
   if (state !== 'all unprojected') {
     for (let guard = 0; guard < 100; guard++) if (!(await store.projectBatch(1000)).claimed) break;
     // Every 50th record loses its index row, so about 2% of the matches come from the merged unprojected set.
     if (state === 'mixed') await db.query(`DELETE FROM business_archive.security_audit_dashboard_index WHERE substr(record_id,2)::int % 50 = 0`);
+    if (state === 'mixed') await enqueueRecords(db, (await db.query<{id: string}>(`SELECT r.id FROM business_archive.security_audit_records r
+      LEFT JOIN business_archive.security_audit_dashboard_index i ON i.record_id=r.id WHERE i.record_id IS NULL`)).rows.map(row => row.id));
   }
   await db.query('ANALYZE business_archive.security_audit_records, business_archive.security_audit_dashboard_index');
   return performance.now() - started;
@@ -128,7 +132,7 @@ test('unprojected records: 10,000 are merged, 10,001 fall back to the legacy pat
         }
         const fallbacks = warn.mock.calls.map(call => JSON.parse(call.arguments[0] as string));
         if (n <= unprojectedMergeLimit) assert.deepStrictEqual(fallbacks, [], 'at the limit the records are merged without a fallback log');
-        else assert.deepStrictEqual(fallbacks, Array(3).fill({event: 'dashboard_index_fallback', unprojected: n}), 'one log per request above the limit');
+        else assert.deepStrictEqual(fallbacks, Array(3).fill({event: 'dashboard_index_fallback', reason: 'unprojected_limit', unprojected: n}), 'one log per request above the limit');
         t.diagnostic(`unprojected n=${n}: seed ${seconds.toFixed(0)} ms, 3 requests ${(performance.now() - started).toFixed(0)} ms incl. legacy reference, fallback logs ${fallbacks.length}`);
       } finally {
         warn.mock.restore();

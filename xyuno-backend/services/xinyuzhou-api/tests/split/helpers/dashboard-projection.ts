@@ -48,6 +48,16 @@ export async function projectAll(db: Database) {
   throw new Error('projection queue did not drain');
 }
 
+/** The state after a finished backfill: reads trust the queue invariant (every record without a current index row is queued). */
+export async function markProjectorCurrent(db: Database) {
+  await db.query('UPDATE business_archive.security_audit_dashboard_state SET projector_version=$1,backfill_cursor=NULL WHERE singleton', [PROJECTOR_VERSION]);
+}
+
+/** Puts records back into the pending queue, as the trigger and the backfill do for every record whose index row is missing or out of date. */
+export async function enqueueRecords(db: Database, ids: readonly string[]) {
+  if (ids.length) await db.query('INSERT INTO business_archive.security_audit_dashboard_queue(record_id) SELECT unnest($1::text[]) ON CONFLICT DO NOTHING', [ids]);
+}
+
 /** Stale rows get wrong values in other columns: if one were read as projected, the result would differ from the legacy path. */
 const poison = `visible=NOT visible,r4=NOT r4,risk=NOT risk,tenant_id='stale-tenant',source=CASE source WHEN 'cloud' THEN 'card' ELSE 'cloud' END,request_time=request_time+interval '3 days'`;
 
@@ -55,11 +65,15 @@ const poison = `visible=NOT visible,r4=NOT r4,risk=NOT risk,tenant_id='stale-ten
 export async function loadWithProjectionStates(db: Database, dataset: AuditDataset) {
   await truncate(db, dashboardTables);
   await insertAuditRecords(db, dataset.rows);
+  await markProjectorCurrent(db);
   await projectAll(db);
   const ids = (mark: ProjectionState) => Object.entries(dataset.projection_states).filter(([, value]) => value === mark).map(([id]) => id);
   await db.query('DELETE FROM business_archive.security_audit_dashboard_index WHERE record_id=ANY($1::text[])', [ids('unprojected')]);
   await db.query(`UPDATE business_archive.security_audit_dashboard_index SET revision=revision-1,${poison} WHERE record_id=ANY($1::text[])`, [ids('stale_revision')]);
   await db.query(`UPDATE business_archive.security_audit_dashboard_index SET projector_version=${PROJECTOR_VERSION - 1},${poison} WHERE record_id=ANY($1::text[])`, [ids('stale_version')]);
+  // In the running system a record without a current index row is always queued (trigger or backfill); the poisoned rows model that state.
+  await enqueueRecords(db, [...ids('unprojected'), ...ids('stale_revision'), ...ids('stale_version')]);
+  await markProjectorCurrent(db);
 }
 
 /** Independent of the implementation: LEFT JOIN instead of NOT EXISTS, no index-side filters. Counts records without a current index row in the period and scope. */

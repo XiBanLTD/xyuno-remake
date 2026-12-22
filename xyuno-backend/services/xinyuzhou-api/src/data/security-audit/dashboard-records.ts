@@ -25,28 +25,53 @@ export const indexFrom='FROM business_archive.security_audit_dashboard_index i J
 const legacyColumns=(persisted:boolean)=>persisted?dashboardProjectionColumns
  :`id,detection_request_id,service_code,bailian_request_id,data_id,provider_account_id,request_time::text,risk_level,labels,suggestion,CASE WHEN content IS NOT NULL AND content<>'' THEN '1' END AS content,scan_result,raw,account_id,tenant_id,card_id,conversation_id,link_evidence,NULL::text dashboard_revision,NULL::jsonb dashboard_projection`;
 
+export type FallbackReason='projector_version'|'unprojected_limit';
+
 /**
- * The unprojected set U: in-scope records without an index row of the current revision and projector version, at most limit rows.
+ * Whether the index is complete enough to serve reads: the backfill has finished for this projector version.
+ * Only then does the queue invariant hold: every record without a current index row (missing, older revision or older projector
+ * version) is in security_audit_dashboard_queue. The trigger queues inserts and revision changes, projectBatch deletes an item only
+ * after the index row is current (or the record is gone), and the backfill queues every older record before it sets the version.
+ * A state that is ahead of this code (rollback) is treated like one behind it, because the rows would then fail the version match.
+ */
+export async function dashboardIndexCurrent(client:PoolClient){
+ const state=(await client.query<{projector_version:number}>('SELECT projector_version FROM business_archive.security_audit_dashboard_state WHERE singleton')).rows[0];
+ return state.projector_version===PROJECTOR_VERSION;
+}
+
+const unprojectedScope=`${detectionVisibility} AND COALESCE(raw->>'excluded_test_data','false') <> 'true'
+    AND request_time >= $1::timestamptz AND request_time < $2::timestamptz
+    AND ($3 OR tenant_id=$4) AND ($5 OR risk_level IS DISTINCT FROM 'R4')`;
+const unprojectedFrom='FROM business_archive.security_audit_dashboard_queue q JOIN business_archive.security_audit_records ON security_audit_records.id=q.record_id';
+const scopeArgs=(scope:AuditScope,period:AuditPeriod)=>[period.start_at,period.end_at,scope.superadmin,scope.tenant_id??null,scope.include_risk_profile===true];
+
+/**
+ * The unprojected set U: in-scope records that are in the pending queue, at most limit rows. Valid only while dashboardIndexCurrent
+ * holds in the same snapshot; the cost follows the queue length, not the size of the audit table.
  * Used by the detail list and the summary so both judge "unprojected" the same way. direction is the (request_time,id) order of the rows.
  */
 export async function queryUnprojected(client:PoolClient,persisted:boolean,scope:AuditScope,period:AuditPeriod,limit:number,direction:'ASC'|'DESC'){
  return (await client.query<DashboardProjectionRow>(`
    SELECT ${legacyColumns(persisted)}
-   FROM business_archive.security_audit_records ${persisted?dashboardProjectionJoin:''}
-   WHERE ${detectionVisibility} AND COALESCE(raw->>'excluded_test_data','false') <> 'true'
-    AND request_time >= $1::timestamptz AND request_time < $2::timestamptz
-    AND ($3 OR tenant_id=$4) AND ($5 OR risk_level IS DISTINCT FROM 'R4')
-    AND NOT EXISTS (SELECT 1 FROM business_archive.security_audit_dashboard_index x
-     WHERE x.record_id=security_audit_records.id AND x.revision=security_audit_records.dashboard_revision AND x.projector_version=$6)
-   ORDER BY security_audit_records.request_time ${direction},id ${direction} LIMIT $7`,
-   [period.start_at,period.end_at,scope.superadmin,scope.tenant_id??null,scope.include_risk_profile===true,PROJECTOR_VERSION,limit])).rows;
+   ${unprojectedFrom} ${persisted?dashboardProjectionJoin:''}
+   WHERE ${unprojectedScope}
+   ORDER BY security_audit_records.request_time ${direction},id ${direction} LIMIT $6`,
+   [...scopeArgs(scope,period),limit])).rows;
+}
+
+/** In-scope queued records, counted up to limit. Reported as unprojected_count when the request goes to the legacy path before U is read. */
+export async function countUnprojected(client:PoolClient,scope:AuditScope,period:AuditPeriod,limit:number){
+ return Number((await client.query<{n:string}>(
+  `SELECT count(*) n FROM (SELECT 1 ${unprojectedFrom} WHERE ${unprojectedScope} LIMIT $6) u`,[...scopeArgs(scope,period),limit])).rows[0].n);
 }
 
 /** Index-side scope shared by summary and detail: visibility, period, tenant, R4, projector version and dashboardMatches. Placeholders $1-$6 are fixed; filter values are appended. */
 export function indexScope(scope:AuditScope,period:AuditPeriod,filter:AuditDashboardFilter){
  const args:unknown[]=[period.start_at,period.end_at,scope.superadmin,scope.tenant_id??null,scope.include_risk_profile===true,PROJECTOR_VERSION];
  const param=(value:unknown,type='text')=>{args.push(value);return `$${args.length}::${type}`;};
- const conditions=['i.visible','i.request_time>=$1::timestamptz','i.request_time<$2::timestamptz','($3 OR i.tenant_id=$4)','($5 OR NOT i.r4)','i.projector_version=$6'];
+ const conditions=['i.visible','i.request_time>=$1::timestamptz','i.request_time<$2::timestamptz','($3 OR i.tenant_id=$4)','($5 OR NOT i.r4)','i.projector_version=$6',
+  // Records in the queue are read from the base table (U); excluding them here counts a record that is both queued and indexed once.
+  'NOT EXISTS (SELECT 1 FROM business_archive.security_audit_dashboard_queue qd WHERE qd.record_id=i.record_id)'];
  // dashboardMatches treats an empty string as "no filter".
  if(filter.tenant_id)conditions.push(`i.tenant_id=${param(filter.tenant_id)}`);
  if(filter.audit_source&&filter.audit_source!=='all')conditions.push(`i.source=${param(filter.audit_source)}`);
@@ -79,12 +104,12 @@ function indexConditions(scope:AuditScope,period:AuditPeriod,filter:AuditDashboa
  return {where:conditions.join(' AND '),args};
 }
 
-type Outcome={fallback:number}|{result:AuditDashboardRecords};
+type Outcome={fallback:number;reason:FallbackReason}|{result:AuditDashboardRecords};
 type IndexDisplay={record_id:string;request_time:string;service_code:string;risk_level:string|null;tenant_id:string|null;account_id:string|null;source:string;model_id:string|null;model_version:string|null;policy_ref:string|null;policy_version:string|null};
 
 /**
  * Detail list over the dashboard index. Records the index does not cover (missing, older revision or older projector version)
- * are read from the base table, judged by matchesDashboardRecord and merged into the SQL result by (request_time DESC, id DESC).
+ * are the ones in the pending queue; they are read from the base table, judged by matchesDashboardRecord and merged into the SQL result by (request_time DESC, id DESC).
  * Everything runs in one read-only snapshot. The merge and the final ordering are done by the database so ids compare with the
  * same collation as the legacy ORDER BY.
  * Deep pages: the SQL side reads offset+size index entries (narrow rows, index-only order) because the unprojected records
@@ -99,8 +124,9 @@ export async function readDashboardRecords(
  const projection=new DashboardEvidenceProjection();
  const cap=limit===undefined?options.totalCap:0;
  const outcome=await db.transaction<Outcome>(async client=>{
+  if(!await dashboardIndexCurrent(client))return {fallback:await countUnprojected(client,scope,period,options.unprojectedLimit+1),reason:'projector_version'};
   const unprojected=await queryUnprojected(client,options.persistProjection,scope,period,options.unprojectedLimit+1,'DESC');
-  if(unprojected.length>options.unprojectedLimit)return {fallback:unprojected.length};
+  if(unprojected.length>options.unprojectedLimit)return {fallback:unprojected.length,reason:'unprojected_limit'};
   const merged=unprojected.filter(record=>matchesDashboardRecord(record,filter,projection));
   const mergedById=new Map(merged.map(record=>[record.id,record]));
 
@@ -161,7 +187,7 @@ export async function readDashboardRecords(
  },{readOnlySnapshot:true,statementTimeoutMs:options.readTimeoutMs});
 
  if('fallback' in outcome){
-  console.warn(JSON.stringify({event:'dashboard_index_fallback',unprojected:outcome.fallback}));
+  console.warn(JSON.stringify({event:'dashboard_index_fallback',reason:outcome.reason,unprojected:outcome.fallback}));
   const result=await legacy(scope,period,filter,limit);
   return {...result,unprojected_count:outcome.fallback,...(cap>0?cappedTotal(result,cap,filter):{})};
  }

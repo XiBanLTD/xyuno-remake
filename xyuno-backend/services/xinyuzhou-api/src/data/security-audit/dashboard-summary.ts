@@ -2,7 +2,7 @@ import type {PoolClient} from 'pg';
 import type {Database} from '../database.js';
 import type {AuditDashboard,AuditDashboardFilter,AuditDimension,AuditPeriod,AuditScenario,AuditScope} from '../../business/ports/security-audit.js';
 import {DashboardAccumulator,dashboardSeqStride,type DashboardAggregates} from './dashboard-accumulator.js';
-import {indexFrom,indexScope,queryUnprojected} from './dashboard-records.js';
+import {countUnprojected,dashboardIndexCurrent,indexFrom,indexScope,queryUnprojected,type FallbackReason} from './dashboard-records.js';
 import {DashboardEvidenceProjection} from './dashboard-projection.js';
 
 export interface DashboardSummaryOptions {
@@ -155,7 +155,7 @@ function labelFirstSql(scope:AuditScope,period:AuditPeriod,filter:AuditDashboard
  return {sql,args};
 }
 
-type Outcome={fallback:number}|{result:AuditDashboard&{unprojected_count:number}};
+type Outcome={fallback:number;reason:FallbackReason}|{result:AuditDashboard&{unprojected_count:number}};
 
 /**
  * Dashboard summary over the index. The records the index covers are aggregated by one statement and turned into a DashboardAccumulator;
@@ -179,8 +179,9 @@ export async function readDashboardSummary(
   const range=(await client.query<{start_at:string;watermark:string|null}>('SELECT start_at::text,watermark::text FROM business_archive.security_audit_settings WHERE singleton')).rows[0];
   const covered={start:Date.parse(range.start_at),end:range.watermark?Date.parse(range.watermark):NaN};
 
+  if(!await dashboardIndexCurrent(client))return {fallback:await countUnprojected(client,scope,period,options.unprojectedLimit+1),reason:'projector_version'};
   const unprojected=await queryUnprojected(client,options.persistProjection,scope,period,options.unprojectedLimit+1,'ASC');
-  if(unprojected.length>options.unprojectedLimit)return {fallback:unprojected.length};
+  if(unprojected.length>options.unprojectedLimit)return {fallback:unprojected.length,reason:'unprojected_limit'};
   const memory=new DashboardAccumulator(dimension,scenario,filter);
   unprojected.forEach((row,position)=>memory.addAt(row,projection,position*dashboardSeqStride));
 
@@ -227,7 +228,7 @@ export async function readDashboardSummary(
  },{readOnlySnapshot:true,statementTimeoutMs:options.readTimeoutMs});
 
  if('fallback' in outcome){
-  console.warn(JSON.stringify({event:'dashboard_index_fallback',unprojected:outcome.fallback}));
+  console.warn(JSON.stringify({event:'dashboard_index_fallback',reason:outcome.reason,unprojected:outcome.fallback}));
   return {...await legacy(scope,period,dimension,scenario,filter),unprojected_count:outcome.fallback};
  }
  if(options.persistProjection)await projection.persist(db);

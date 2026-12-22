@@ -13,6 +13,7 @@
 // Run: env XYUNO_CASE_TEST_LOOPBACK=1 TURNS=35 POOL=4,8 GUARD_POOL=4 AUDIT_ROWS=500000 HEAVY_READERS=4 SECONDS=20 DETECT_MS=150 node --import tsx tests/bench-guardrail.local.ts
 import {fork} from 'node:child_process';
 import {monitorEventLoopDelay} from 'node:perf_hooks';
+import {PROJECTOR_VERSION} from '../src/data/security-audit/dashboard-index.js';
 import {PgDashboardIndexStore} from '../src/data/security-audit/dashboard-index-store.js';
 import {localCaseDatabase} from './helpers/case-split-postgres.js';
 import {Database} from '../src/data/database.js';
@@ -38,10 +39,18 @@ try{
     const store=new PgDashboardIndexStore(seed),p0=performance.now();let written=0;
     for(;;){const r=await store.projectBatch(1000);if(!r.claimed)break;written+=r.written;}
     const s=(performance.now()-p0)/1000;console.log(`projected ${written} audit records in ${s.toFixed(1)} s (${(written/s).toFixed(0)} rows/s)`);
+    // The state a finished backfill leaves: the readers use the index path only once the state is current.
+    await seed.query('UPDATE business_archive.security_audit_dashboard_state SET projector_version=$1,backfill_cursor=NULL WHERE singleton',[PROJECTOR_VERSION]);
   }
   await seed.query('ANALYZE');await seed.close();
   const {PgAuditStore}=await import('../src/data/security-audit/repository.js');
   for(const poolSize of POOLS) for(const guardPool of GUARD_POOLS) for(const turns of TURNS){
+    // The guardrail writes audit records during every round and no projector runs here, so empty the queue first: each round starts with U = 0.
+    if(AUDIT_ROWS&&process.env.PROJECT!=='0'){
+      const drain=new Database({...pgc.config,max:1},'public'),store=new PgDashboardIndexStore(drain);
+      for(;;){const r=await store.projectBatch(1000);if(!r.claimed)break;}
+      await drain.query('ANALYZE business_archive.security_audit_records, business_archive.security_audit_dashboard_index');await drain.close();
+    }
     const db=new Database({...pgc.config,max:poolSize},'public');
     const guardDb=new Database({...pgc.config,max:guardPool},'public');
     const waits:number[]=[],adminWaits:number[]=[];guardDb.observeAcquisition=ms=>waits.push(ms);db.observeAcquisition=ms=>adminWaits.push(ms);

@@ -168,7 +168,7 @@ test('the revision join drops a row whose record changed between the read and th
     const original = db.transaction.bind(db) as Database['transaction'];
     // The share lock keeps other connections from changing a record mid-batch, so the interleaving is forced inside the batch's own
     // transaction: the record's revision is bumped after the read and before the index INSERT. The write statement is the real one.
-    // (Inside one transaction the queue entry is then dequeued as well; across connections the update's trigger re-queues it, see the previous test.)
+    // The dropped record has no index row of its current revision, so its queue item must stay (the dashboard reads depend on it).
     let injected = 0;
     t.mock.method(db, 'transaction', ((fn: (client: PoolClient) => Promise<unknown>, options?: unknown) =>
       (original as (fn: unknown, options?: unknown) => Promise<unknown>)((client: PoolClient) => fn(new Proxy(client, {
@@ -193,9 +193,10 @@ test('the revision join drops a row whose record changed between the read and th
     const ids = (await indexRows(db)).map(row => row.record_id);
     assert.deepEqual(ids, ['audit-1', 'audit-2']);
     assert.equal((await sources(db)).find(row => row.id === 'audit-0')!.dashboard_revision, '2');
-    // A later trigger for the changed record writes its current revision.
-    await db.query(`INSERT INTO business_archive.security_audit_dashboard_queue(record_id) VALUES('audit-0')`);
+    assert.deepEqual(await queueIds(db), ['audit-0']);
+    // The next tick writes its current revision.
     assert.deepEqual(await projectorFor(db).tick(), {batches: 1, claimed: 1, written: 1});
+    assert.deepEqual(await queueIds(db), []);
     assert.deepEqual(await indexRows(db), await expected(db));
   });
 });

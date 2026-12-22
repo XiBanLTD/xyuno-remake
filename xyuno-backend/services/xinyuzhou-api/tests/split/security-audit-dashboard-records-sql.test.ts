@@ -8,6 +8,7 @@ import {PROJECTOR_VERSION} from '../../src/data/security-audit/dashboard-index.j
 import type {AuditDashboardFilter, AuditDashboardRecordFilter, AuditPeriod, AuditScope} from '../../src/business/ports/security-audit.js';
 import {auditDimensions} from '../../src/shared/security-audit-results.js';
 import {auditDashboardQuery, auditDataset, auditRecordTables, auditRiskCategoryIds, defaultAuditPeriod, insertAuditRecords, type AuditDataset, type ProjectionState} from './generators/audit-records.js';
+import {enqueueRecords, markProjectorCurrent} from './helpers/dashboard-projection.js';
 import {truncate, withCaseDatabase} from './helpers/property.js';
 
 // Task 7.8: dashboardRecords over the index SQL plus merged unprojected records, against legacyDashboardRecords.
@@ -55,6 +56,7 @@ const poison = `visible=NOT visible,r4=NOT r4,risk=NOT risk,tenant_id='stale-ten
 async function prepare(db: Database, dataset: AuditDataset, state: State) {
   await truncate(db, [...auditRecordTables, 'risk_reviews']);
   await insertAuditRecords(db, dataset.rows);
+  await markProjectorCurrent(db);
   if (state === 'all unprojected') return;
   await projectAll(db);
   if (state === 'all projected') return;
@@ -62,6 +64,8 @@ async function prepare(db: Database, dataset: AuditDataset, state: State) {
   await db.query('DELETE FROM business_archive.security_audit_dashboard_index WHERE record_id=ANY($1::text[])', [ids('unprojected')]);
   await db.query(`UPDATE business_archive.security_audit_dashboard_index SET revision=revision-1,${poison} WHERE record_id=ANY($1::text[])`, [ids('stale_revision')]);
   await db.query(`UPDATE business_archive.security_audit_dashboard_index SET projector_version=${PROJECTOR_VERSION - 1},${poison} WHERE record_id=ANY($1::text[])`, [ids('stale_version')]);
+  // In the running system a record without a current index row is always queued (trigger or backfill); the poisoned rows model that state.
+  await enqueueRecords(db, [...ids('unprojected'), ...ids('stale_revision'), ...ids('stale_version')]);
 }
 /** Independent of the implementation: LEFT JOIN instead of NOT EXISTS, no index-side filters. */
 async function expectedUnprojected(db: Database, scope: AuditScope) {
@@ -237,7 +241,7 @@ test('more unprojected records than the limit send the whole request to the lega
       const fallback = new PgAuditStore(db, db, undefined, 0, total - 1);
       const result = await fallback.dashboardRecords(scope, period, filter);
       assert.equal(warn.mock.calls.length, 1);
-      assert.deepStrictEqual(JSON.parse(warn.mock.calls[0].arguments[0] as string), {event: 'dashboard_index_fallback', unprojected: total});
+      assert.deepStrictEqual(JSON.parse(warn.mock.calls[0].arguments[0] as string), {event: 'dashboard_index_fallback', reason: 'unprojected_limit', unprojected: total});
       // The count is a lower bound: the scan stops one record past the limit.
       assert.equal(result.unprojected_count, total);
       const {unprojected_count: _count, ...rest} = result;

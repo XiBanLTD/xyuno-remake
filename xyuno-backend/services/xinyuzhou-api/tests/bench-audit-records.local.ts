@@ -10,6 +10,7 @@ import {Database} from '../src/data/database.js';
 import {migrateCaseSchema} from '../src/data/cases/migrations.js';
 import {PgAuditStore} from '../src/data/security-audit/repository.js';
 import {PgDashboardIndexStore} from '../src/data/security-audit/dashboard-index-store.js';
+import {PROJECTOR_VERSION} from '../src/data/security-audit/dashboard-index.js';
 import assert from 'node:assert/strict';
 import type {AuditDashboardRecordFilter} from '../src/business/ports/security-audit.js';
 const N=Number(process.env.RECORDS??200000),CAP=Number(process.env.TOTAL_CAP??10000),REPEATS=Number(process.env.REPEATS??3),LEGACY=process.env.LEGACY!=='0';
@@ -77,6 +78,8 @@ try{
   const indexStore=new PgDashboardIndexStore(db),p0=performance.now();let projected=0,batches=0;
   for(;;){const r=await indexStore.projectBatch(1000);if(!r.claimed)break;projected+=r.written;batches++;}
   const projectMs=performance.now()-p0;
+  // The state a finished backfill leaves: the readers use the index path only once the state is current.
+  await db.query('UPDATE business_archive.security_audit_dashboard_state SET projector_version=$1,backfill_cursor=NULL WHERE singleton',[PROJECTOR_VERSION]);
   await db.query('ANALYZE');
   console.log(`projection: queued ${queued}, written ${projected} in ${batches} batches, ${(projectMs/1000).toFixed(1)} s, ${(projected/(projectMs/1000)).toFixed(0)} rows/s (${(projectMs/batches).toFixed(0)} ms per 1000-row batch)`);
   for(const op of ops){indexMs.set(op.name,await timed(op.index,REPEATS));console.log('index ',op.name.padEnd(26),indexMs.get(op.name)!.toFixed(0).padStart(7),'ms');}
