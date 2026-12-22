@@ -15,7 +15,8 @@ const A = 'business_archive.';
 const DEFAULT_BATCH = 5000;
 const DEFAULT_PAUSE_MS = 200;
 const DEFAULT_MAX_RUN_MS = 10 * 60 * 1000;
-const base = {auditDays: 30, moderationRequestDays: 3};
+const fixed = (auditDays: number, moderationRequestDays: number) => ({settings: async () => ({auditDays, moderationRequestDays})});
+const base = fixed(30, 3);
 const empty: AuditRetentionBatch = {selected: 0, records: 0, linked: 0};
 
 type Step = string;
@@ -172,17 +173,19 @@ test('the log has the four deleted counts and duration_ms measured with the inje
   assert.equal(s.logs.length, 1);
   assert.deepEqual(s.logs[0], {
     event: 'audit_retention',
+    audit_days: 30,
+    moderation_request_days: 3,
     deleted: {moderation_requests: 3, bindings: 5, audit_records: 7, linked_children: 11},
     duration_ms: 5 * 10 + 4 * 200,
   });
-  assert.deepEqual(Object.keys(s.logs[0]), ['event', 'deleted', 'duration_ms']);
+  assert.deepEqual(Object.keys(s.logs[0]), ['event', 'audit_days', 'moderation_request_days', 'deleted', 'duration_ms']);
   assert.deepEqual(Object.keys(s.logs[0].deleted as object), ['moderation_requests', 'bindings', 'audit_records', 'linked_children']);
 });
 
 test('a run with nothing to delete still logs zero counts and its duration', async () => {
   const s = scripted({callMs: 7});
   await new RetentionJob(s.store, s.options).run();
-  assert.deepEqual(s.logs, [{event: 'audit_retention', deleted: {moderation_requests: 0, bindings: 0, audit_records: 0, linked_children: 0}, duration_ms: 3 * 7 + 2 * 200}]);
+  assert.deepEqual(s.logs, [{event: 'audit_retention', audit_days: 30, moderation_request_days: 3, deleted: {moderation_requests: 0, bindings: 0, audit_records: 0, linked_children: 0}, duration_ms: 3 * 7 + 2 * 200}]);
 });
 
 test('without a log option the summary goes to console.log as one JSON line', async t => {
@@ -195,6 +198,8 @@ test('without a log option the summary goes to console.log as one JSON line', as
   assert.equal(typeof lines[0][0], 'string');
   assert.deepEqual(JSON.parse(lines[0][0] as string), {
     event: 'audit_retention',
+    audit_days: 30,
+    moderation_request_days: 3,
     deleted: {moderation_requests: 1, bindings: 0, audit_records: 0, linked_children: 0},
     duration_ms: 3 * 5 + 2 * 200,
   });
@@ -206,6 +211,8 @@ test('a store error in the middle of a run is rethrown after the summary of what
   await assert.rejects(new RetentionJob(s.store, s.options).run(), /boom bindings/);
   assert.deepEqual(s.logs, [{
     event: 'audit_retention',
+    audit_days: 30,
+    moderation_request_days: 3,
     deleted: {moderation_requests: 3, bindings: 0, audit_records: 0, linked_children: 0},
     duration_ms: 10 + 200 + 10,
   }]);
@@ -214,7 +221,7 @@ test('a store error in the middle of a run is rethrown after the summary of what
 test('a first-batch error is logged with zero counts and the time spent', async () => {
   const s = scripted({callMs: 4, throwOn: 'requests'});
   await assert.rejects(new RetentionJob(s.store, s.options).run(), /boom requests/);
-  assert.deepEqual(s.logs, [{event: 'audit_retention', deleted: {moderation_requests: 0, bindings: 0, audit_records: 0, linked_children: 0}, duration_ms: 4}]);
+  assert.deepEqual(s.logs, [{event: 'audit_retention', audit_days: 30, moderation_request_days: 3, deleted: {moderation_requests: 0, bindings: 0, audit_records: 0, linked_children: 0}, duration_ms: 4}]);
 });
 
 test('an audit batch failure keeps the counts of earlier batches in the summary, after the batch_failed event', async () => {
@@ -222,27 +229,27 @@ test('an audit batch failure keeps the counts of earlier batches in the summary,
   await new RetentionJob(s.store, {...s.options, batchSize: 2}).run();
   assert.deepEqual(s.logs, [
     {event: 'audit_retention_batch_failed', first_id: 'first', error: 'XX000'},
-    {event: 'audit_retention', deleted: {moderation_requests: 0, bindings: 0, audit_records: 2, linked_children: 1}, duration_ms: 4 * 10 + 3 * 200},
+    {event: 'audit_retention', audit_days: 30, moderation_request_days: 3, deleted: {moderation_requests: 0, bindings: 0, audit_records: 2, linked_children: 1}, duration_ms: 4 * 10 + 3 * 200},
   ]);
 });
 
 test('an error while locating the failed audit batch is rethrown and the summary is still logged', async () => {
   const s = scripted({callMs: 10, failAuditAfter: 0, throwOn: 'candidate'});
   await assert.rejects(new RetentionJob(s.store, s.options).run(), /boom candidate/);
-  assert.deepEqual(s.logs, [{event: 'audit_retention', deleted: {moderation_requests: 0, bindings: 0, audit_records: 0, linked_children: 0}, duration_ms: 3 * 10 + 2 * 200}]);
+  assert.deepEqual(s.logs, [{event: 'audit_retention', audit_days: 30, moderation_request_days: 3, deleted: {moderation_requests: 0, bindings: 0, audit_records: 0, linked_children: 0}, duration_ms: 3 * 10 + 2 * 200}]);
 });
 
 // ---- Validation inside the job (requirement 7.9 configuration is covered by tests/config.test.mjs) ----
 
-test('the job rejects days that are not positive integers and batch sizes outside 1 to 5000', () => {
+test('the job rejects days that are not positive integers and batch sizes outside 1 to 5000', async () => {
   const store = scripted({}).store;
   for (const days of [0, -1, 1.5, NaN, Infinity]) {
-    assert.throws(() => new RetentionJob(store, {...base, auditDays: days}), /days must be a positive integer/, `auditDays ${days}`);
-    assert.throws(() => new RetentionJob(store, {...base, moderationRequestDays: days}), /days must be a positive integer/, `moderationRequestDays ${days}`);
+    await assert.rejects(new RetentionJob(store, fixed(days, 3)).run(), /days must be a positive integer/, `auditDays ${days}`);
+    await assert.rejects(new RetentionJob(store, fixed(30, days)).run(), /days must be a positive integer/, `moderationRequestDays ${days}`);
   }
   for (const size of [0, -1, 1.5, NaN, 5001]) assert.throws(() => new RetentionJob(store, {...base, batchSize: size}), /batch size/, `batchSize ${size}`);
   for (const size of [1, 5000]) assert.doesNotThrow(() => new RetentionJob(store, {...base, batchSize: size}));
-  assert.doesNotThrow(() => new RetentionJob(store, {auditDays: 3650, moderationRequestDays: 3650}));
+  assert.doesNotThrow(() => new RetentionJob(store, fixed(3650, 3650)));
 });
 
 // ---- Requirement 7.8: operations other than retention keep adjusting the hourly rollup ----

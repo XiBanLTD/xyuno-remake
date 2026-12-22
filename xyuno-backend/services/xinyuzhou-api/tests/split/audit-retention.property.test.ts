@@ -46,7 +46,7 @@ test('retention deletes only expired, unreferenced audit records and cascades to
       };
       assert.deepEqual(await ids(db, 'security_audit_records', 'id'), dataset.records.map(record => record.row.id).sort());
       const logs: Record<string, unknown>[] = [];
-      const job = new RetentionJob(new PgRetentionStore(db), {auditDays: retentionAuditDays, moderationRequestDays: retentionRequestDays,
+      const job = new RetentionJob(new PgRetentionStore(db), {settings: async () => ({auditDays: retentionAuditDays, moderationRequestDays: retentionRequestDays}),
         batchSize, now: () => retentionNow, sleep: async () => {}, log: event => logs.push(event)});
       const deleted = await job.run();
       assert.deepEqual(logs.map(log => log.event), ['audit_retention'], 'no batch may fail on depth-1 reconciled_to chains');

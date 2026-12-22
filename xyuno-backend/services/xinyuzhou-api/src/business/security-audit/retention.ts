@@ -1,7 +1,11 @@
 import type { AuditRetentionCursor, RetentionStore } from '../ports/security-audit-retention.js';
-export interface RetentionOptions {
+export interface RetentionDays {
   auditDays: number;
   moderationRequestDays: number;
+}
+export interface RetentionOptions {
+  /** Read once at the start of every run; the run keeps the values it read. */
+  settings: () => Promise<RetentionDays>;
   /** Rows per batch, at most 5000. */
   batchSize?: number;
   /** Pause between batches, at least 200 ms in production. */
@@ -33,6 +37,7 @@ export class RetentionJob {
   private readonly sleep: (ms: number) => Promise<void>;
   private readonly log: (event: Record<string, unknown>) => void;
   private cursor: AuditRetentionCursor | null = null;
+  private lastAuditDays: number | undefined;
   constructor(private readonly store: RetentionStore, private readonly options: RetentionOptions) {
     this.batchSize = options.batchSize ?? 5000;
     this.pauseMs = options.pauseMs ?? 200;
@@ -42,10 +47,14 @@ export class RetentionJob {
     this.log = options.log ?? (event => console.log(JSON.stringify(event)));
     if (!Number.isInteger(this.batchSize) || this.batchSize < 1 || this.batchSize > 5000)
       throw new Error('Retention batch size must be an integer from 1 to 5000');
-    for (const days of [options.auditDays, options.moderationRequestDays])
-      if (!Number.isInteger(days) || days < 1) throw new Error('Retention days must be a positive integer');
   }
   async run(): Promise<RetentionDeleted> {
+    const {auditDays, moderationRequestDays} = await this.options.settings();
+    for (const days of [auditDays, moderationRequestDays])
+      if (!Number.isInteger(days) || days < 1) throw new Error('Retention days must be a positive integer');
+    // The cursor is a position under the previous cutoff; a different retention period needs a fresh scan.
+    if (this.lastAuditDays !== undefined && this.lastAuditDays !== auditDays) this.cursor = null;
+    this.lastAuditDays = auditDays;
     const started = this.now();
     const cutoff = (days: number) => new Date(started - days * day);
     const deleted: RetentionDeleted = { moderation_requests: 0, bindings: 0, audit_records: 0, linked_children: 0 };
@@ -61,7 +70,7 @@ export class RetentionJob {
       return true;
     };
     try {
-      const requestCutoff = cutoff(this.options.moderationRequestDays);
+      const requestCutoff = cutoff(moderationRequestDays);
       for (let more = true; more && await next();) {
         const count = await this.store.deleteModerationRequests(requestCutoff, this.batchSize);
         deleted.moderation_requests += count;
@@ -72,7 +81,7 @@ export class RetentionJob {
         deleted.bindings += count;
         more = count === this.batchSize;
       }
-      const auditCutoff = cutoff(this.options.auditDays);
+      const auditCutoff = cutoff(auditDays);
       while (await next()) {
         let batch;
         try {
@@ -89,7 +98,7 @@ export class RetentionJob {
         if (batch.selected < this.batchSize) { this.cursor = null; break; }
       }
     } finally {
-      this.log({ event: 'audit_retention', deleted, duration_ms: this.now() - started });
+      this.log({ event: 'audit_retention', audit_days: auditDays, moderation_request_days: moderationRequestDays, deleted, duration_ms: this.now() - started });
     }
     return deleted;
   }

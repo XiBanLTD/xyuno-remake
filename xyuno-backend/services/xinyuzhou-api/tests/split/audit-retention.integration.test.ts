@@ -13,7 +13,7 @@ const A = 'business_archive.';
 const job = (db: Database, extra: Partial<ConstructorParameters<typeof RetentionJob>[1]> = {}) => {
   const logs: Record<string, unknown>[] = [];
   const sleeps: number[] = [];
-  const instance = new RetentionJob(new PgRetentionStore(db), {auditDays: 30, moderationRequestDays: 3, now: () => NOW,
+  const instance = new RetentionJob(new PgRetentionStore(db), {settings: async () => ({auditDays: 30, moderationRequestDays: 3}), now: () => NOW,
     sleep: async ms => { sleeps.push(ms); }, log: event => logs.push(event), ...extra});
   return {instance, logs, sleeps};
 };
@@ -59,7 +59,7 @@ test('expired moderation requests, bindings and audit records are deleted; recen
     assert.deepEqual((await db.query<{request_id: string}>(`SELECT request_id FROM ${A}moderation_request_bindings`)).rows.map(r => r.request_id), ['b-new']);
     assert.deepEqual(await ids(db), ['a-new']);
     assert.equal(logs.length, 1);
-    assert.deepEqual(Object.keys(logs[0]).sort(), ['deleted', 'duration_ms', 'event']);
+    assert.deepEqual(Object.keys(logs[0]).sort(), ['audit_days', 'deleted', 'duration_ms', 'event', 'moderation_request_days']);
     assert.equal(logs[0].event, 'audit_retention');
     assert.deepEqual(logs[0].deleted, result);
     assert.equal(logs[0].duration_ms, 0);
@@ -160,7 +160,7 @@ test('batches of the configured size are separated by one pause each', async () 
       firstAuditCandidate: (c, a) => store.firstAuditCandidate(c, a),
     };
     const sleeps: number[] = [];
-    const counted = new RetentionJob(counting, {auditDays: 30, moderationRequestDays: 3, batchSize: 2, now: () => NOW,
+    const counted = new RetentionJob(counting, {settings: async () => ({auditDays: 30, moderationRequestDays: 3}), batchSize: 2, now: () => NOW,
       sleep: async ms => { sleeps.push(ms); }, log: () => {}});
     assert.equal((await counted.run()).audit_records, 5);
     assert.deepEqual(batches, [2, 2, 1]);
@@ -211,7 +211,7 @@ function stub(script: (after: AuditRetentionCursor | null, call: number) => Audi
   };
   return {store, calls};
 }
-const options = {auditDays: 30, moderationRequestDays: 3, batchSize: 2, now: () => NOW, sleep: async () => {}};
+const options = {settings: async () => ({auditDays: 30, moderationRequestDays: 3}), batchSize: 2, now: () => NOW, sleep: async () => {}};
 test('stub: failure ends the run, logs the first id, and the cursor skips it next run until a run completes', async () => {
   const first = {request_time: '2026-04-01 10:30:00+00', id: 'bad'};
   let failing = true;
@@ -240,10 +240,60 @@ test('stub: no new batch starts once the run time limit has passed', async () =>
   assert.equal(calls.length, 1);
   assert.equal(logs.at(-1)!.duration_ms, 1200);
 });
-test('configuration is validated', () => {
+test('configuration is validated', async () => {
   const store = stub(() => ({selected: 0, records: 0, linked: 0}), null).store;
   assert.throws(() => new RetentionJob(store, {...options, batchSize: 5001}), /batch size/);
   assert.throws(() => new RetentionJob(store, {...options, batchSize: 0}), /batch size/);
-  assert.throws(() => new RetentionJob(store, {...options, auditDays: 0}), /days/);
-  assert.throws(() => new RetentionJob(store, {...options, moderationRequestDays: 1.5}), /days/);
+  await assert.rejects(new RetentionJob(store, {...options, settings: async () => ({auditDays: 0, moderationRequestDays: 3})}).run(), /days/);
+  await assert.rejects(new RetentionJob(store, {...options, settings: async () => ({auditDays: 30, moderationRequestDays: 1.5})}).run(), /days/);
+});
+// Task 16.4: the job reads its settings at the start of every run.
+test('stub: settings are read once per run; the cutoffs use the values read and the log names them', async () => {
+  const cutoffs: Date[] = [];
+  const store: RetentionStore = {
+    deleteModerationRequests: async c => { cutoffs.push(c); return 0; },
+    deleteBindings: async c => { cutoffs.push(c); return 0; },
+    deleteAuditBatch: async c => { cutoffs.push(c); return {selected: 0, records: 0, linked: 0}; },
+    firstAuditCandidate: async () => null,
+  };
+  const values = [{auditDays: 30, moderationRequestDays: 3}, {auditDays: 10, moderationRequestDays: 1}];
+  let reads = 0;
+  const logs: Record<string, unknown>[] = [];
+  const instance = new RetentionJob(store, {...options, settings: async () => values[reads++], log: e => logs.push(e)});
+  await instance.run();
+  assert.equal(reads, 1);
+  assert.deepEqual(cutoffs.map(c => (NOW - c.getTime()) / 86400000), [3, 3, 30]);
+  await instance.run();
+  assert.equal(reads, 2);
+  assert.deepEqual(cutoffs.slice(3).map(c => (NOW - c.getTime()) / 86400000), [1, 1, 10]);
+  assert.deepEqual(logs.map(l => [l.audit_days, l.moderation_request_days]), [[30, 3], [10, 1]]);
+});
+test('stub: a failed settings read ends the run without deleting or logging a run', async () => {
+  const {store, calls} = stub(() => ({selected: 0, records: 0, linked: 0}), null);
+  const logs: Record<string, unknown>[] = [];
+  const instance = new RetentionJob(store, {...options, settings: async () => { throw new Error('settings unavailable'); }, log: e => logs.push(e)});
+  await assert.rejects(instance.run(), /settings unavailable/);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(logs, []);
+});
+test('stub: the failed-batch cursor is dropped when the audit retention days differ from the previous run', async () => {
+  const first = {request_time: '2026-04-01 10:30:00+00', id: 'bad'};
+  let failing = true, days = 30;
+  const {store, calls} = stub((_after, call) => failing && call === 1 ? 'fail' : {selected: 0, records: 0, linked: 0}, first);
+  const instance = new RetentionJob(store, {...options, settings: async () => ({auditDays: days, moderationRequestDays: 3}), log: () => {}});
+  await instance.run();
+  failing = false;
+  days = 60;
+  await instance.run();
+  assert.deepEqual(calls, [null, null], 'a different cutoff starts from the beginning');
+  // Only the audit days matter: a change of the moderation request days alone keeps the cursor.
+  let requestDays = 3;
+  calls.length = 0;
+  failing = true;
+  const third = new RetentionJob(store, {...options, settings: async () => ({auditDays: 30, moderationRequestDays: requestDays}), log: () => {}});
+  await third.run();
+  failing = false;
+  requestDays = 5;
+  await third.run();
+  assert.deepEqual(calls, [null, first]);
 });

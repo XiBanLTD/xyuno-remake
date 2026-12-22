@@ -107,7 +107,7 @@ export function createBusinessAdmin(
     guardrailPoolMax = 4,
     readTimeoutMs?:number,
     userSyncOptions:{batch:number;concurrency:number;intervalMs:number}={batch:20,concurrency:3,intervalMs:5000},
-    // intervalMs is for tests only; serviceConfig does not expose it.
+    // The days are only the defaults for the first initialization of the stored retention settings; intervalMs is for tests only and serviceConfig does not expose it.
     retentionOptions:{auditDays:number;moderationRequestDays:number;intervalMs?:number}={auditDays:180,moderationRequestDays:7},
     // AUDIT_DASHBOARD_TOTAL_CAP: 0 keeps the uncapped detail response; serviceConfig supplies 10,000 unless configured otherwise.
     dashboardTotalCap = 0,
@@ -329,7 +329,12 @@ export function createBusinessAdmin(
     },1000);
     projectorTimer.unref();
     // Cleanup deletes audit records, so it never runs on the read-only local rehearsal dataset (auditDb).
-    const retention=auditDb?undefined:new RetentionJob(new PgRetentionStore(db),retentionOptions);
+    const retention=auditDb?undefined:new RetentionJob(new PgRetentionStore(db),{settings:async()=>{
+        await ensureRetentionSettings();
+        const stored=await retentionSettings.read();
+        if(!stored)throw new Error('Retention settings are not initialized');
+        return {auditDays:stored.audit_days,moderationRequestDays:stored.moderation_request_days};
+    }});
     let retaining:Promise<unknown>|undefined;
     const retentionTimer=retention?setInterval(()=>{
         if(retaining||closed)return;

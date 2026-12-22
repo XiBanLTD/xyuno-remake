@@ -200,7 +200,7 @@ try{
     const w0=waits.length,load=withLoad?startLoad():undefined;
     if(load)await sleep(LEAD_SECONDS*1000);
     const real0=Date.now(),virtual0=anchor*1000;
-    const job=new RetentionJob(store,{auditDays,moderationRequestDays:requestDays,batchSize:BATCH,pauseMs:PAUSE,now:()=>virtual0+(Date.now()-real0),log:e=>events.push(e)});
+    const job=new RetentionJob(store,{settings:async()=>({auditDays,moderationRequestDays:requestDays}),batchSize:BATCH,pauseMs:PAUSE,now:()=>virtual0+(Date.now()-real0),log:e=>events.push(e)});
     const from=performance.now(),deleted=await job.run(),to=performance.now(),l1=await lsn();
     if(load)await sleep(LEAD_SECONDS*1000);
     const res=load&&await load.stop();

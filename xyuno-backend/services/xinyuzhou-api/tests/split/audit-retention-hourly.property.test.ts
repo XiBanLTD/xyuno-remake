@@ -20,7 +20,7 @@ test('retention leaves every row of moderation_metric_hourly unchanged', async (
       await seedRetention(db, dataset);
       const before = await hourly(db);
       const factsBefore = Number((await db.query<{n: string}>('SELECT count(*) n FROM business_archive.moderation_metric_facts')).rows[0].n);
-      const job = new RetentionJob(new PgRetentionStore(db), {auditDays: retentionAuditDays, moderationRequestDays: retentionRequestDays,
+      const job = new RetentionJob(new PgRetentionStore(db), {settings: async () => ({auditDays: retentionAuditDays, moderationRequestDays: retentionRequestDays}),
         batchSize, now: () => retentionNow, sleep: async () => {}, log: () => {}});
       const deleted = await job.run();
       const factsAfter = Number((await db.query<{n: string}>('SELECT count(*) n FROM business_archive.moderation_metric_facts')).rows[0].n);
