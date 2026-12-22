@@ -74,7 +74,7 @@ flowchart TD
 
 ### C1. 数据库迁移
 
-新增三个业务迁移，追加到 `src/data/cases/migrations.ts` 的列表末尾（当前最后一个是 `0037`）。
+新增四个业务迁移（0041 为实施中追加），追加到 `src/data/cases/migrations.ts` 的列表末尾（当前最后一个是 `0037`）。
 
 - **`0038-audit-retention-indexes.sql`**（需求 2）
 
@@ -96,6 +96,8 @@ flowchart TD
   ```
 
   只有清理事务会设置这个会话变量（`SET LOCAL`），其余删除和更新照旧扣减。
+
+- **`0041-risk-review-audit-record-index.sql`**（需求 7，实施中追加，commit `4cfa7b9d`）：`CREATE INDEX risk_reviews_audit_record ON business_archive.risk_reviews (audit_record_id)`。清理选批的 `NOT EXISTS` 按 `audit_record_id` 查 `risk_reviews`，原来只能走首列为 `tenant_id` 的唯一键，依赖 PG 18 的 skip scan，每条记录每个租户一次索引搜索；1,000 个租户、102 万条复核时选批 36.9 s，建索引后 36 ms（整改方案 4.9 节）。`audit_record_id` 为 `NOT NULL`，建完整索引。
 
 迁移校验和不可修改旧文件，所以 0029 保持原样，0040 用 `CREATE OR REPLACE FUNCTION`。service-admin-server 复制了 xinyuzhou-api，迁移落地后要在 `services/service-admin-server` 执行 `bun install`。
 
@@ -296,12 +298,14 @@ const moderation = new ModerationService(policies, textDetector, new PgModeratio
 
 ### C8. 可选的独立护栏角色（需求 5.1–5.4）
 
-- 抽出组合函数 `createGuardrailRuntime(guardDb, adminDbForPolicies, monitor)`，返回 `{moderation, guardrailStore, close}`；C7 和本节都调用它。
-- `src/runtime/server.ts` 新增 `role === 'moderation'`：
-  - 配置复用 business-admin（`BUSINESS_ADMIN_DATABASE_URL`、`GUARDRAIL_*`、阿里云配置、`CASE_ARCHIVE_TOKEN_FILE`）。
-  - 只创建 Guardrail_Pool，不创建任何定时器，不运行迁移，只做 `assertCaseSchema`。
-  - 监听 `MODERATION_INTERNAL_PORT`（默认 18091）和 `MODERATION_INTERNAL_HOST`（默认 127.0.0.1）。
-- 从 `api/cases/archive-listener.ts` 抽出令牌校验中间件为 `internalTokenAuth(token)`；新建 `moderationListener(token, attach)`，只挂 `registerModeration`，不挂案卷接收和词库。
+- 组合函数 `createGuardrailRuntime({postgres, poolMax, node, monitor?, onReclaimed?, env})`（`src/runtime/guardrail-runtime.ts:25-42`）自己创建 Guardrail_Pool，返回 `{moderation, guardDb, health, close}`；C7 和本节都调用它。实施与原设计的差别：策略的只读查询也走 Guardrail_Pool，不传 Admin_Pool；`monitor` 可省略。
+- `src/runtime/server.ts` 新增 `role === 'moderation'`（`server.ts:77-80`，组合见 `src/runtime/moderation-role.ts:15-44`）：
+  - 配置复用 business-admin（`BUSINESS_ADMIN_DATABASE_URL`、`BUSINESS_ADMIN_GUARDRAIL_POOL_MAX`、`GUARDRAIL_*`、阿里云配置、`CASE_ARCHIVE_TOKEN_FILE`）。
+  - 只创建 Guardrail_Pool，没有 Admin_Pool，因此也没有 `ModerationMonitor`（它靠定时器写 Admin_Pool）；重领检测记录时只输出 `guardrail.claim_reclaimed` 日志，不计数。不创建任何定时器，不运行迁移，健康检查里做 `assertCaseSchema`。
+  - 内部监听 `MODERATION_INTERNAL_PORT`（默认 18091）和 `MODERATION_INTERNAL_HOST`（默认 127.0.0.1）（`server.ts:206`）。
+  - 公共 HTTP 入口沿用角色前缀规则 `MODERATION_SERVER_PORT` / `_HOST`，默认端口 18092（`server.ts:179`），只提供健康检查，业务路径返回 404。18092 是实现时选定的值，设计未规定，见「待决策事项」。
+- 从 `api/cases/archive-listener.ts` 抽出令牌校验中间件为 `internalTokenAuth(token)`；新建 `moderationListener(token, service, ready, observe?)`（`src/api/security-audit/moderation-listener.ts:11-28`），只挂 `registerModeration` 的 4 个路由，不挂案卷接收和词库，其他路径 404。
+- 连接数：每个实例 Guardrail_Pool 默认 4，加健康检查的 1 条临时连接（`Database.ping` 每次新建、用完即关，`src/data/database.ts:156-175`）。
 - 多实例：护栏路由的状态都在数据库里（去重、绑定、咨询锁、配额票据、策略限流），所以同一 `operation_id` 只会有一次领取成功、只调用一次检测器（需求 5.4，依赖 C10 的原子领取）。**启用两个实例需要单独批准**（`xyuno-backend/AGENTS.md` 的多实例约束针对带后台任务和会话状态的角色，本角色两者都没有，但仍需记录决策）。
 
 ### C9. client 连接失败重试（需求 5.5–5.7）
@@ -315,6 +319,7 @@ const moderation = new ModerationService(policies, textDetector, new PgModeratio
   - `ECONNRESET`、`UND_ERR_SOCKET`、超时（`AbortError`）、非 2xx、返回格式不符都不重试（请求可能已在执行）。
 - 重试使用同一个请求体（同一 `operation_id`）。配置了多个地址时用下一个地址，否则用同一个地址。
 - 重试也失败时走原有的 `unavailable()` 和 `denied()`，记录一次 `guardrail.peer_unconfirmed`，日志带 `attempts: 2`。
+- 实现（`src/runtime/inference-moderation.ts:19-37`、`89`、`178-184`）：第一次总是发往 `origins[0]`，重试发往 `origins[1]`，没有第二个地址时仍用 `origins[0]`。只设置 `INFERENCE_MODERATION_ORIGINS`、不开重试时，所有请求都发往 `origins[0]`，其余地址不会被使用，也没有轮转或负载分担。这一行为是否符合部署预期见「待决策事项」。
 
 ### C10. 卡住的检测重新领取（需求 6）
 
@@ -339,7 +344,7 @@ RETURNING id, (xmax <> 0) AS reclaimed
 
 - 业务层 `src/business/security-audit/retention.ts`，端口 `RetentionStore`；数据层 `src/data/security-audit/retention-store.ts`。
 - 配置：`AUDIT_RETENTION_DAYS`（默认 180）、`MODERATION_REQUEST_RETENTION_DAYS`（默认 7），1–3,650 的整数，非法启动报错（需求 7.9，`src/runtime/config.ts:61-64`）。
-- Business_Admin 定时器，每小时一次，不重入，只在 Business_Admin 运行（需求 7.1）。设置了 `SECURITY_AUDIT_LOCAL_DATABASE_URL`（本机只读演练库）时不创建 `RetentionJob`，也不启动清理定时器，避免删除演练数据（`src/runtime/business-admin.ts:325-331`）。
+- Business_Admin 定时器，每小时一次，不重入，只在 Business_Admin 运行（需求 7.1）。设置了 `SECURITY_AUDIT_LOCAL_DATABASE_URL`（本机只读演练库）时不创建 `RetentionJob`，也不启动清理定时器，避免删除演练数据（`src/runtime/business-admin.ts:318-324`）。
 - 每次运行：
   1. **去重表**：循环 `DELETE FROM moderation_requests WHERE id IN (SELECT id ... WHERE created_at < cutoff ORDER BY created_at LIMIT 5000)`，直到某批不足 5,000；`moderation_request_bindings` 同理。批间 `await sleep(200)`。
   2. **审计记录**：每批一个事务：
@@ -357,11 +362,16 @@ RETURNING id, (xmax <> 0) AS reclaimed
        ORDER BY r.request_time, r.id LIMIT 5000
      )
      DELETE FROM business_archive.security_audit_records
-     WHERE id IN (SELECT id FROM batch)
-        OR reconciled_to IN (SELECT id FROM batch)
+     WHERE id IN (SELECT id FROM batch
+                  UNION ALL
+                  SELECT x.id FROM business_archive.security_audit_records x
+                  WHERE x.reconciled_to IN (SELECT id FROM batch))
      ```
 
-     实现见 `src/data/security-audit/retention-store.ts:3-14`、`32-50`。
+     实现见 `src/data/security-audit/retention-store.ts:3-14`、`34-53`。
+
+     - 删除条件的写法（commit `c6b24ddd`）：首版是 `WHERE id IN (SELECT id FROM batch) OR reconciled_to IN (SELECT id FROM batch)`，语义相同，但 `OR` 让计划器对整张 `security_audit_records` 顺序扫描，1,000 万行时每批 4.9–6.0 s。改为先列出批次 id 和引用者 id（引用者经 0038 的部分索引 `security_audit_records_reconciled_to` 查找），再按主键删除，每批 0.33–0.47 s，与表行数无关（整改方案 4.9 节）。
+     - 选批的 `NOT EXISTS`（风险复核）走 0041 的 `risk_reviews_audit_record`，见 C1。
 
      - 第三个条件保证所有引用者都已过期，且引用者自身没有未结复核或未关闭告警。后半部分比原设计更严格：原设计只要求引用者过期，引用者会作为 `reconciled_to` 的子行被一并删除，而它自己的未结复核或告警原本会让它单独保留；现在被引用者也一起保留。
      - 引用者和被引用者在同一条语句里删除，外键在语句结束时检查，通过。
@@ -531,6 +541,7 @@ INSERT INTO business_archive.security_audit_dashboard_state DEFAULT VALUES;
 | `AUDIT_RETENTION_DAYS` | business-admin | 1–3,650 | 180 |
 | `MODERATION_REQUEST_RETENTION_DAYS` | business-admin | 1–3,650 | 7 |
 | `MODERATION_INTERNAL_PORT` / `_HOST` | moderation | 端口 / 地址 | 18091 / 127.0.0.1 |
+| `MODERATION_SERVER_PORT` / `_HOST` | moderation（公共入口无业务路由） | 端口 / 地址 | 18092 / 沿用 `serviceConfig` 的 host |
 | `INFERENCE_MODERATION_ORIGINS` | client | 逗号分隔的地址 | 未设置 |
 | `INFERENCE_MODERATION_CONNECT_RETRY` | client | `1` 开启 | 关闭 |
 | `CASE_DELIVERY_BATCH` | 所有非 business-admin 进程校验，client 使用 | 1–100 | 32 |
@@ -607,7 +618,9 @@ INSERT INTO business_archive.security_audit_dashboard_state DEFAULT VALUES;
 | 基准 | `tests/bench-ingest.local.ts`：500 条指标、摘要、统计各一批的耗时和语句数 | 10.7 |
 | 示例 | 用户同步配置边界；定时器使用配置的间隔；注入时钟验证 45 秒截止 | 11.1–11.5 |
 
-**实测结果**（`docs/CAPACITY_REMEDIATION_PLAN_20261221.md` 4.6、4.7 节，`U` 改为读队列之后的复测）：100 万条、30 天，明细 12–35 ms（旧实现 9.4–19.8 s），汇总 2.4–3.2 s（旧实现 9.5–9.8 s）；护栏基准中 4 个重读者与护栏同进程，12 个配置失败轮次全部为 0，11 个配置生成前检测 p95 为 307–330 ms，1 个配置为 487 ms（原因未定位）。汇总聚合仍是后续优化点：不限上限的计数要顺序读全部审计记录以核对 revision，可选的覆盖索引 `security_audit_records (id) INCLUDE (dashboard_revision)` 需要新迁移并增加写入时的索引维护，待评估。
+**实测结果**（`docs/CAPACITY_REMEDIATION_PLAN_20261221.md` 4.6、4.7 节，`U` 改为读队列之后的复测）：100 万条、30 天，明细 12–35 ms（旧实现 9.4–19.8 s），汇总 2.4–3.2 s（旧实现 9.5–9.8 s）；护栏基准中 4 个重读者与护栏同进程，12 个配置失败轮次全部为 0，11 个配置生成前检测 p95 为 307–330 ms，1 个配置为 487 ms（原因未定位）。汇总聚合仍是后续优化点：不限上限的计数要顺序读全部审计记录以核对 revision，可选的覆盖索引 `security_audit_records (id) INCLUDE (dashboard_revision)` 需要新迁移（编号已不能用 0041，0041 已用于 `risk_reviews_audit_record`）并增加写入时的索引维护，待评估。
+
+其余实测（整改方案 4.8、4.9 节）：案卷补投 32/4 在 Business 单条 20 ms 时约 155 条/秒，600 条积压 3.8–4.4 s 追平；指标 500 条一批 1 条语句（同版本重复批次 2 条）；清理在 1,000 万行上改写 DELETE 后每批 0.33–0.47 s，清理期间护栏生成前检测 p95 ≤ 335 ms，失败 0。
 
 ## Correctness Properties
 
@@ -678,5 +691,11 @@ INSERT INTO business_archive.security_audit_dashboard_state DEFAULT VALUES;
 | P1 | `raw` 为 JSON `null` 的审计记录让投影停止推进 | `projectAuditRecord` 抛错，整批 1,000 条反复回滚；队列超过 10,000 后看板整体退回旧路径 | 写入端排除 `raw` 为 `null` 的记录；或在 `security_audit_records` 上加 `CHECK (jsonb_typeof(raw) = 'object')`（需新迁移，先核对存量数据） | C3 |
 | P2 | 清理单条语句可能略多于 5,000 行 | `LIMIT 5000` 只限选中记录，一并删除的引用者不计入，与需求 7.5 有偏差 | 接受偏差并修改需求 7.5 的表述；或把引用者计入批次上限 | C11 |
 | P3 | 回填期间看板走旧路径 | 首次部署和每次 `PROJECTOR_VERSION` 升级都要回填，100 万条约 8–9 分钟（估算），期间大范围查询可能超时 | 在低峰期安排回填窗口，上线说明里写明 | C4、C3 |
-| P4 | 汇总聚合耗时 | 100 万条 2.4–3.2 s，未达 1.4 节的预期 | 评估覆盖索引 `(id) INCLUDE (dashboard_revision)`（新迁移 0041，增加写入成本）或其他聚合优化 | C4、Testing Strategy |
-| P5 | 护栏同进程验收余量 | 12 个配置中 1 个 p95 为 487 ms，原因未定位，其余余量 20–45 ms | 在更安静的机器或线上同等配置复测；或采用 C8 独立护栏角色 | C7、C8 |
+| P4 | 汇总聚合耗时 | 100 万条 2.4–3.2 s，未达 1.4 节的预期 | 评估覆盖索引 `(id) INCLUDE (dashboard_revision)`（新迁移，编号顺延到 0042 或之后，增加写入成本）或其他聚合优化 | C4、Testing Strategy |
+| P5 | 护栏同进程验收余量 | 12 个配置中 11 个 p95 为 307–330 ms，余量 20–45 ms；1 个为 487 ms，原因未定位；失败全部为 0 | 在更安静的机器或线上同等配置复测；或采用 C8 独立护栏角色（代码已就绪，启用多实例需单独批准） | C7、C8 |
+| P6 | D1–D7 默认值 | 全部按「待确认的数值」实现为配置项或常量；D4 的 180 天需合规确认 | 逐项确认；改值只改默认值或部署配置 | Overview |
+| P7 | `reconciled_to` 链深度 ≥ 2 的清理批次 | 链尾受保护时整批外键失败（`23503`），按失败批次策略跳过，被跳过记录在游标清空后再试；正常对账只产生一层引用；容量测试未覆盖 | 接受现状并监控 `audit_retention_batch_failed`；或在选批条件里排除这类链 | C11 |
+| P8 | autovacuum 参数 | 默认 `scale_factor 0.2`，1,000 万行要攒约 200 万死元组（约 37 天清理量）才触发；未实测 | 对 `security_audit_records`、`security_audit_dashboard_index`、`moderation_metric_facts` 设较小的 `autovacuum_vacuum_scale_factor`（例如 0.01），由运维按生产配置确定 | C11 |
+| P9 | moderation 角色公共端口 | 默认 18092 由实现选定（`server.ts:179`），设计只规定了内部监听 18091 | 确认 18092 不与现有部署冲突，或改为其他默认值 | C8 |
+| P10 | `INFERENCE_MODERATION_ORIGINS` 设置但未开重试 | 所有请求发往 `origins[0]`，其余地址不使用 | 接受（多地址只服务于重试），在部署说明中写明；或要求两项同时设置 | C9 |
+| P11 | 本地演练库与清理 | 设置 `SECURITY_AUDIT_LOCAL_DATABASE_URL` 时不创建清理任务（`business-admin.ts:318`），该进程的主库也不清理 | 确认演练环境不需要清理主库 | C11 |
