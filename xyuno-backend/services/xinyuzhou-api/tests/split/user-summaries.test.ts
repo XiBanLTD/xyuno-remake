@@ -322,6 +322,30 @@ test('stale copies are queued again, deleted accounts drop their copy and parall
     await assert.rejects(service.detail(root,'c0'),{code:'not_found'});
 });
 
+// Accounts a round claimed but never read must look untouched: still requested, not failed, leased until sync_next_at.
+const leased=async(db:Database,ids:string[])=>(await db.query<{account_id:string;sync_state:boolean;failed:boolean;leased:boolean}>(
+    `SELECT account_id,sync_requested_at IS NOT NULL AND (synced_at IS NULL OR synced_at<sync_requested_at) AS sync_state,
+        sync_attempts<>0 OR sync_error IS NOT NULL AS failed,sync_next_at>clock_timestamp()+interval '30 seconds' AS leased
+     FROM business_archive.client_accounts WHERE account_id=ANY($1) ORDER BY account_id`,[ids])).rows;
+
+test('a round stops reading new accounts 45 seconds after the claim and leaves the unread ones leased, not failed',async t=>{
+    let clock=1_000_000;const reads:string[]=[];
+    const {service,sync,db}=await syncSetup(t,{read:async id=>{reads.push(id);clock+=20_000;return fullData(id);}},{batch:6,concurrency:1,now:()=>clock});
+    const ids=Array.from({length:6},(_,i)=>'d'+i);
+    await service.receive(ids.map(id=>summary(id)));
+    // Each read takes 20 s: reads start at 0, 20 and 40 s; at 60 s the deadline has passed.
+    assert.equal(await sync.tick(),3);
+    assert.equal(reads.length,3);
+    const unread=ids.filter(id=>!reads.includes(id));
+    assert.equal(unread.length,3);
+    assert.deepEqual(await leased(db,unread),unread.map(account_id=>({account_id,sync_state:true,failed:false,leased:true})));
+    // The lease still holds, so an immediate round reads nothing; once it expires the next round (new claim time) finishes them.
+    assert.equal(await sync.tick(),0);assert.equal(reads.length,3);
+    await makeDue(db);
+    assert.equal(await sync.tick(),3);
+    assert.deepEqual([...reads].sort(),ids);
+});
+
 test('local detail follows the tenant scope and an operator command can name an account the Client has not posted yet',async t=>{
     const {service,sync}=await syncSetup(t,{read:async id=>fullData(id,id==='other-user'?{tenant_id:'other'}:{})});
     await service.requestSync('cmd-user');await service.requestSync('other-user');

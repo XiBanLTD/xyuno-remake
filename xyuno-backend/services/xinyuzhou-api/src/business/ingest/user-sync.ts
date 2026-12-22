@@ -14,12 +14,16 @@ export function deriveSummary(data: UserData): UserSummaryDerived {
         account_revision: Number.isInteger(data.revision) && (data.revision as number) >= 0 ? data.revision as number : null,
         email: text(data.email, 320), phone: text(data.phone, 40) };
 }
-export interface SyncOptions { batch?: number; concurrency?: number; staleHours?: number }
+/** A round stops starting reads this long after its claim, so the 60 second lease cannot expire under an unread account. */
+const ROUND_DEADLINE_MS = 45_000;
+export interface SyncOptions { batch?: number; concurrency?: number; staleHours?: number; now?: () => number }
 /** Copies each user's full data from the Client in the background. Pages never call the Client for this data. */
 export class UserSync {
     private readonly batch: number; private readonly concurrency: number; private readonly staleHours: number;
+    private readonly now: () => number;
     constructor(private readonly store: UserSummaryStore, private readonly reader: UserDataReader, options: SyncOptions = {}) {
         this.batch = options.batch ?? 20; this.concurrency = options.concurrency ?? 3; this.staleHours = options.staleHours ?? 24;
+        this.now = options.now ?? Date.now;
     }
     /** Refresh recent days, then reuse the completed older copy once the pages overlap it. */
     private async readFullData(accountId: string): Promise<UserData> {
@@ -67,10 +71,14 @@ export class UserSync {
     async tick(): Promise<number> {
         await this.store.requeueStale(this.staleHours, 100);
         const due = await this.store.claimSync(this.batch);
+        const claimedAt = this.now();
         let stored = 0, stopped = false;
         const queue = [...due];
         const worker = async () => {
-            for (let job = queue.shift(); job && !stopped; job = queue.shift()) {
+            // Unread accounts keep their claim lease and are claimed again after it expires; they are not marked failed.
+            while (!stopped && this.now() - claimedAt <= ROUND_DEADLINE_MS) {
+                const job = queue.shift();
+                if (!job) return;
                 try {
                     const data = await this.readFullData(job.account_id);
                     await this.store.saveData(job.account_id, job.claimed_at, data, deriveSummary(data));
