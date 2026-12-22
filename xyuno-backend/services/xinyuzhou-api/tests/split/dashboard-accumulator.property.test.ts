@@ -119,7 +119,9 @@ test('matchesDashboardRecord keeps the ids that legacyDashboardRecords returns, 
         const legacy = await store.legacyDashboardRecords(query.scope, period, query.filter, rows.length + 1);
         assert.deepStrictEqual(ids, legacy.items.map(item => item.id));
         assert.equal(ids.length, legacy.total);
-        assert.deepStrictEqual(await store.dashboardRecords(query.scope, period, query.filter), await store.legacyDashboardRecords(query.scope, period, query.filter));
+        // The new path adds unprojected_count (checked by security-audit-dashboard-records-sql.test.ts); everything else is identical.
+        const {unprojected_count: _unprojected, ...current} = await store.dashboardRecords(query.scope, period, query.filter);
+        assert.deepStrictEqual(current, await store.legacyDashboardRecords(query.scope, period, query.filter));
         seen.queries++;
         if (ids.length > 0) seen.matched++; else seen.empty++;
       }

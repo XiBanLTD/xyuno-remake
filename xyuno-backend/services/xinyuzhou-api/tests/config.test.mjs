@@ -145,3 +145,15 @@ test('business-admin retention days default to 180/7 and accept only integers fr
   const client = { WEBAPP2_DATABASE_URL: 'postgres://localhost/client', WEBAPP2_SERVICE_TOKEN_FILE: new URL(import.meta.url).pathname };
   assert.equal(serviceConfig({ ...client, AUDIT_RETENTION_DAYS: '0', MODERATION_REQUEST_RETENTION_DAYS: 'x' }).retention, undefined);
 });
+test('business-admin audit dashboard total cap defaults to 10000, accepts 0 or 1000 to 1000000', () => {
+  const env = { BUSINESS_ADMIN_DATABASE_URL: 'postgres://localhost/admin' };
+  assert.equal(serviceConfig(env, true).dashboardTotalCap, 10000);
+  assert.equal(serviceConfig({ ...env, AUDIT_DASHBOARD_TOTAL_CAP: '' }, true).dashboardTotalCap, 10000);
+  for (const [text, value] of [['0', 0], ['1000', 1000], ['10000', 10000], ['1000000', 1000000]])
+    assert.equal(serviceConfig({ ...env, AUDIT_DASHBOARD_TOTAL_CAP: text }, true).dashboardTotalCap, value);
+  for (const value of ['1', '999', '1000001', '-1', '1000.5', '10k', ' 5000', 'abc'])
+    assert.throws(() => serviceConfig({ ...env, AUDIT_DASHBOARD_TOTAL_CAP: value }, true), /AUDIT_DASHBOARD_TOTAL_CAP must be 0 or an integer from 1000 to 1000000/);
+  // Only business-admin reads the setting, so an invalid value does not stop other roles.
+  const client = { WEBAPP2_DATABASE_URL: 'postgres://localhost/client', WEBAPP2_SERVICE_TOKEN_FILE: new URL(import.meta.url).pathname };
+  assert.equal(serviceConfig({ ...client, AUDIT_DASHBOARD_TOTAL_CAP: 'x' }).dashboardTotalCap, undefined);
+});

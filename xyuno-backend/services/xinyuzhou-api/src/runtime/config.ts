@@ -9,6 +9,15 @@ function integerSetting(env: NodeJS.ProcessEnv, name: string, fallback: number, 
         throw new Error(`${name} must be an integer from ${min} to ${max}`);
     return value;
 }
+// Detail-list total cap: 0 turns the cap off, otherwise 1,000 to 1,000,000; unset keeps 10,000.
+function totalCapSetting(env: NodeJS.ProcessEnv) {
+    const text = env.AUDIT_DASHBOARD_TOTAL_CAP;
+    if (!text) return 10000;
+    const value = Number(text);
+    if (!/^\d+$/.test(text) || (value !== 0 && (value < 1000 || value > 1000000)))
+        throw new Error('AUDIT_DASHBOARD_TOTAL_CAP must be 0 or an integer from 1000 to 1000000');
+    return value;
+}
 /** Production service configuration is explicit; gateway env files are never read implicitly. */
 export function serviceConfig(env: NodeJS.ProcessEnv = process.env, businessAdmin = false) {
     const postgres = businessAdmin ? env.BUSINESS_ADMIN_DATABASE_URL : env.WEBAPP2_DATABASE_URL;
@@ -53,6 +62,8 @@ export function serviceConfig(env: NodeJS.ProcessEnv = process.env, businessAdmi
         auditDays: integerSetting(env, 'AUDIT_RETENTION_DAYS', 180, 1, 3650),
         moderationRequestDays: integerSetting(env, 'MODERATION_REQUEST_RETENTION_DAYS', 7, 1, 3650),
     } : undefined;
+    // Audit dashboard detail total cap is read by business-admin only.
+    const dashboardTotalCap = businessAdmin ? totalCapSetting(env) : undefined;
     const registrationAppId = env.BUSINESS_ADMIN_REGISTRATION_APP_ID || undefined;
     if (registrationAppId && !/^pa_[a-zA-Z0-9_-]+$/.test(registrationAppId))
         throw new Error('BUSINESS_ADMIN_REGISTRATION_APP_ID must be a registration application ID');
@@ -63,6 +74,7 @@ export function serviceConfig(env: NodeJS.ProcessEnv = process.env, businessAdmi
         guardrailPoolMax,
         userSync,
         retention,
+        dashboardTotalCap,
         emailAuth: businessAdmin ? null : emailAuthConfig(env),
         registrationAppId,
         caseDeliveryBatch,

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type {PoolClient} from 'pg';
 import type { Database } from '../database.js';
 import type { RiskReview, RiskReviewInput, RiskReviewStore } from '../../business/ports/risk-reviews.js';
+import type { AuditDashboardRecord, AuditScope } from '../../business/ports/security-audit.js';
 // Fixed SQL for audit record a and review r; all request values remain query parameters.
 export const reviewEvidenceMatch = `a.id=r.audit_record_id
             AND a.tenant_id=r.tenant_id
@@ -9,6 +10,26 @@ export const reviewEvidenceMatch = `a.id=r.audit_record_id
             AND (a.raw->>'input_attribution' IS DISTINCT FROM 'current_user' OR a.account_id=r.account_id)
             AND (a.raw->>'direction' IS NULL OR a.raw->>'direction'=r.direction)
             AND (a.link_evidence->>'direction' IS NULL OR a.link_evidence->>'direction'=r.direction)`;
+
+/** Fills review_state and risk_review_id on dashboard detail rows. Callers pass only the current page or export rows. */
+export async function attachRiskReviews(client:PoolClient,scope:AuditScope,items:AuditDashboardRecord[]){
+    type Review={audit_record_id:string;id:string;state:string};
+    const reviews=(await client.query<Review>(`
+     SELECT r.audit_record_id,r.id,r.state
+     FROM business_archive.risk_reviews r
+     JOIN business_archive.security_audit_records a ON ${reviewEvidenceMatch}
+     WHERE a.id=ANY($1::text[]) AND ($2 OR a.tenant_id=$3)`,
+     [items.map(item=>item.id),scope.superadmin,scope.tenant_id??null])).rows;
+    // A second match makes the association ambiguous, regardless of its state.
+    const uniqueReviews=new Map<string,Review|null>();
+    for(const review of reviews){
+     uniqueReviews.set(review.audit_record_id,uniqueReviews.has(review.audit_record_id)?null:review);
+    }
+    for(const item of items){
+     const review=uniqueReviews.get(item.id);
+     if(review){item.review_state=review.state;item.risk_review_id=review.id;}
+    }
+}
 
 async function recordCaseRisk(client:PoolClient,review:RiskReview,kind:"confirmed_violation"|"violation_revoked") {
     if(review.direction!=="card") return;

@@ -1,20 +1,27 @@
 import {DashboardEvidenceProjection,dashboardProjectionColumns,dashboardProjectionJoin,type DashboardProjectionRow} from './dashboard-projection.js';
 import {reconcileActiveAudit} from './reconciliation.js';
 import {DashboardAccumulator,matchesDashboardRecord} from './dashboard-accumulator.js';
-import {reviewEvidenceMatch} from './risk-reviews.js';
+import {attachRiskReviews} from './risk-reviews.js';
+import {detectionVisibility,readDashboardRecords,unprojectedMergeLimit} from './dashboard-records.js';
 import {dashboardSource} from './dashboard-filter.js';
-import type {AuditDashboardFilter,AuditDashboardRecordFilter,AuditDashboardRecord} from '../../business/ports/security-audit.js';
+import type {AuditDashboardFilter,AuditDashboardRecordFilter,AuditDashboardRecord,AuditDashboardRecords} from '../../business/ports/security-audit.js';
 import {readAuditUsers,readAuditUser,readAuditUserExport} from './users.js';
 import {randomUUID} from 'node:crypto';
 import type {Database} from '../database.js';
 import type {AuditState,AuditSettingsChange,AuditRecord,AuditScope,AuditStore,AuditFilter,AuditLease,AuditPeriod,AuditDimension,AuditScenario,AuditUserFilter,AuditRecordExport} from '../../business/ports/security-audit.js';
-const detectionVisibility = "reconciled_to IS NULL AND coalesce(raw->>'source','') NOT IN ('case_moderation_routing','frozen_work_coverage')";
 const stateColumns=`revision,enabled,start_at::text,interval_minutes,schedule_mode,daily_time,watermark::text,window_start::text,window_end::text,window_target_end::text,next_page,status,last_error,last_success_at::text,next_run_at::text`;
 const nextDaily=(time:string)=>`((now() AT TIME ZONE 'Asia/Shanghai')::date + ${time}::text::time + CASE WHEN (now() AT TIME ZONE 'Asia/Shanghai')::time >= ${time}::text::time THEN interval '1 day' ELSE interval '0 day' END) AT TIME ZONE 'Asia/Shanghai'`;
 const recordColumns=`id,detection_request_id,service_code,bailian_request_id,data_id,provider_account_id,request_time::text,risk_level,labels,suggestion,content,scan_result,raw,account_id,tenant_id,card_id,conversation_id,link_evidence`;
 export class PgAuditStore implements AuditStore {
- /** readTimeoutMs is set only by the business-admin composition root; background sync and other roles leave it unset. */
- constructor(private readonly db:Database,private readonly accessDb:Database=db,private readonly readTimeoutMs?:number){}
+ /**
+  * readTimeoutMs is set only by the business-admin composition root; background sync and other roles leave it unset.
+  * totalCap is AUDIT_DASHBOARD_TOTAL_CAP: 0 (default here) keeps the legacy detail response, N>0 counts up to N and adds total_capped and has_next.
+  * unprojectedLimit is the unprojected-record bound above which the detail list uses the legacy path; tests inject a small value.
+  */
+ constructor(private readonly db:Database,private readonly accessDb:Database=db,private readonly readTimeoutMs?:number,private readonly totalCap=0,private readonly unprojectedLimit=unprojectedMergeLimit){
+  if(!Number.isInteger(totalCap)||totalCap<0)throw new Error('totalCap must be a non-negative integer');
+  if(!Number.isInteger(unprojectedLimit)||unprojectedLimit<0)throw new Error('unprojectedLimit must be a non-negative integer');
+ }
  async recordAccess(actor:string,tenant:string|null,kind:string,target:string|null,rowCount:number){
   await this.accessDb.query(`INSERT INTO business_archive.moderation_audit_access(actor_id,tenant_id,access_kind,target,row_count)
     VALUES($1,$2,$3,$4,$5)`,[actor,tenant,kind,target,rowCount]);
@@ -54,8 +61,11 @@ export class PgAuditStore implements AuditStore {
  private filter(scope:AuditScope,filter?:AuditFilter){const args:unknown[]=[];const conditions:string[]=[detectionVisibility,"COALESCE(raw->>'excluded_test_data','false') <> 'true'"];const add=(sql:string,value:unknown)=>{args.push(value);conditions.push(sql.replaceAll('?',String(args.length)));};if(!scope.superadmin)add('tenant_id=$?',scope.tenant_id);if(!scope.include_risk_profile)conditions.push("risk_level IS DISTINCT FROM 'R4'");if(filter){if(filter.kind==='conversation_content')conditions.push("service_code NOT IN ('card_security_check','card_publication_review') AND raw->>'source' IS DISTINCT FROM 'frozen_work_moderation'");if(filter.kind==='card')conditions.push("(service_code='card_publication_review' OR raw->>'source'='frozen_work_moderation')");if(filter.kind==='card_context')conditions.push('card_id IS NOT NULL');if(filter.kind==='conversation')conditions.push('conversation_id IS NOT NULL');if(filter.q)add(`(detection_request_id ILIKE '%'||$?||'%' OR bailian_request_id ILIKE '%'||$?||'%' OR account_id ILIKE '%'||$?||'%' OR card_id ILIKE '%'||$?||'%')`,filter.q);if(filter.risk_level)add('risk_level=$?',filter.risk_level);if(filter.linked==='true')conditions.push('account_id IS NOT NULL');if(filter.linked==='false')conditions.push('account_id IS NULL');}return {where:conditions.length?'WHERE '+conditions.join(' AND '):'',args};}
  async list(scope:AuditScope,filter:AuditFilter){const {where,args}=this.filter(scope,filter);return this.db.transaction(async client=>{const total=Number((await client.query(`SELECT count(*) FROM business_archive.security_audit_records ${where}`,args)).rows[0].count);const values=[...args,filter.page_size,(filter.page-1)*filter.page_size];const items=(await client.query<AuditRecord>(`SELECT ${recordColumns} FROM business_archive.security_audit_records ${where} ORDER BY request_time DESC,id LIMIT $${args.length+1} OFFSET $${args.length+2}`,values)).rows;return {items,total,page:filter.page,page_size:filter.page_size};},{readOnlySnapshot:true,statementTimeoutMs:this.readTimeoutMs});}
  async detail(scope:AuditScope,id:string){return (await this.db.query<AuditRecord>(`SELECT ${recordColumns} FROM business_archive.security_audit_records WHERE id=$1 AND ($2 OR tenant_id=$3) AND reconciled_to IS NULL AND COALESCE(raw->>'excluded_test_data','false') <> 'true' AND ($4 OR risk_level IS DISTINCT FROM 'R4')`,[id,scope.superadmin,scope.tenant_id??null,scope.include_risk_profile===true])).rows[0];}
- dashboardRecords(scope:AuditScope,period:AuditPeriod,filter:AuditDashboardRecordFilter,limit?:number){return this.legacyDashboardRecords(scope,period,filter,limit);}
- async legacyDashboardRecords(scope:AuditScope,period:AuditPeriod,filter:AuditDashboardRecordFilter,limit?:number){
+ dashboardRecords(scope:AuditScope,period:AuditPeriod,filter:AuditDashboardRecordFilter,limit?:number){
+  return readDashboardRecords(this.db,{totalCap:this.totalCap,unprojectedLimit:this.unprojectedLimit,readTimeoutMs:this.readTimeoutMs,persistProjection:this.db===this.accessDb},
+   (...args)=>this.legacyDashboardRecords(...args),scope,period,filter,limit);
+ }
+ async legacyDashboardRecords(scope:AuditScope,period:AuditPeriod,filter:AuditDashboardRecordFilter,limit?:number):Promise<AuditDashboardRecords>{
   const projection=new DashboardEvidenceProjection();
   const persisted=this.db===this.accessDb;
   const columns=persisted?dashboardProjectionColumns:`${recordColumns.replace(',content,',",CASE WHEN content IS NOT NULL AND content<>'' THEN '1' END AS content,")},NULL::text dashboard_revision,NULL::jsonb dashboard_projection`;
@@ -92,24 +102,7 @@ export class PgAuditStore implements AuditStore {
     cursorTime=rows.at(-1)!.request_time;
     cursorId=rows.at(-1)!.id;
    }
-   if(scope.include_risk_profile&&items.length){
-    type Review={audit_record_id:string;id:string;state:string};
-    const reviews=(await client.query<Review>(`
-     SELECT r.audit_record_id,r.id,r.state
-     FROM business_archive.risk_reviews r
-     JOIN business_archive.security_audit_records a ON ${reviewEvidenceMatch}
-     WHERE a.id=ANY($1::text[]) AND ($2 OR a.tenant_id=$3)`,
-     [items.map(item=>item.id),scope.superadmin,scope.tenant_id??null])).rows;
-    // A second match makes the association ambiguous, regardless of its state.
-    const uniqueReviews=new Map<string,Review|null>();
-    for(const review of reviews){
-     uniqueReviews.set(review.audit_record_id,uniqueReviews.has(review.audit_record_id)?null:review);
-    }
-    for(const item of items){
-     const review=uniqueReviews.get(item.id);
-     if(review){item.review_state=review.state;item.risk_review_id=review.id;}
-    }
-   }
+   if(scope.include_risk_profile&&items.length)await attachRiskReviews(client,scope,items);
    return {items,total,page:filter.page,page_size:filter.page_size};
   },{readOnlySnapshot:true,statementTimeoutMs:this.readTimeoutMs});
   if(persisted)await projection.persist(this.db);

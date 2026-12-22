@@ -1,0 +1,160 @@
+import type {Database} from '../database.js';
+import type {AuditDashboardRecord,AuditDashboardRecordFilter,AuditDashboardRecords,AuditPeriod,AuditScope} from '../../business/ports/security-audit.js';
+import {matchesDashboardRecord} from './dashboard-accumulator.js';
+import {dashboardSource} from './dashboard-filter.js';
+import {PROJECTOR_VERSION} from './dashboard-index.js';
+import {DashboardEvidenceProjection,dashboardProjectionColumns,dashboardProjectionJoin,type DashboardProjectionRow} from './dashboard-projection.js';
+import {attachRiskReviews} from './risk-reviews.js';
+
+export const detectionVisibility = "reconciled_to IS NULL AND coalesce(raw->>'source','') NOT IN ('case_moderation_routing','frozen_work_coverage')";
+/** Unprojected records merged in memory before the request falls back to the legacy path (design K4). */
+export const unprojectedMergeLimit = 10000;
+
+export interface DashboardRecordsOptions {
+ /** 0 keeps the legacy response shape; N>0 counts exactly up to N and reports total_capped and has_next. */
+ totalCap:number;
+ /** Largest unprojected set merged in memory; more records send the whole request to the legacy path. */
+ unprojectedLimit:number;
+ readTimeoutMs?:number;
+ /** Cache write-back of parsed evidence, as the legacy path does for the business-admin database. */
+ persistProjection:boolean;
+}
+
+const indexFrom='FROM business_archive.security_audit_dashboard_index i JOIN business_archive.security_audit_records r ON r.id=i.record_id AND r.dashboard_revision=i.revision';
+const legacyColumns=(persisted:boolean)=>persisted?dashboardProjectionColumns
+ :`id,detection_request_id,service_code,bailian_request_id,data_id,provider_account_id,request_time::text,risk_level,labels,suggestion,CASE WHEN content IS NOT NULL AND content<>'' THEN '1' END AS content,scan_result,raw,account_id,tenant_id,card_id,conversation_id,link_evidence,NULL::text dashboard_revision,NULL::jsonb dashboard_projection`;
+
+/** SQL equivalent of matchesDashboardRecord over index rows: scope, period, R4 and the filter. Placeholders $1-$6 are fixed; filter values are appended. */
+function indexConditions(scope:AuditScope,period:AuditPeriod,filter:AuditDashboardRecordFilter){
+ const args:unknown[]=[period.start_at,period.end_at,scope.superadmin,scope.tenant_id??null,scope.include_risk_profile===true,PROJECTOR_VERSION];
+ const param=(value:unknown,type='text')=>{args.push(value);return `$${args.length}::${type}`;};
+ const conditions=['i.visible','i.request_time>=$1::timestamptz','i.request_time<$2::timestamptz','($3 OR i.tenant_id=$4)','($5 OR NOT i.r4)','i.projector_version=$6'];
+ // dashboardMatches treats an empty string as "no filter".
+ if(filter.tenant_id)conditions.push(`i.tenant_id=${param(filter.tenant_id)}`);
+ if(filter.audit_source&&filter.audit_source!=='all')conditions.push(`i.source=${param(filter.audit_source)}`);
+ for(const key of ['model_id','model_version','policy_ref','policy_version'] as const)if(filter[key])conditions.push(`i.match_${key}=${param(filter[key])}`);
+ const {dimension,scenario}=filter;
+ const dimensionParam=dimension==='all'?null:param(dimension);
+ if(scenario==='card'){
+  conditions.push('(i.manual OR i.work)');
+  if(dimensionParam)conditions.push(`(NOT i.manual AND i.modality=${dimensionParam})`);
+ }else{
+  conditions.push('(NOT i.manual AND NOT i.work)');
+  if(scenario!=='all')conditions.push(`i.stage=${param(scenario)}`);
+  if(dimensionParam)conditions.push(`${dimensionParam}=ANY(i.dims_present)`);
+ }
+ if(filter.metric==='risk'){
+  conditions.push('NOT i.manual');
+  // Card rows (work detections) and the overall view use the overall risk; a selected dimension uses that dimension's own risk.
+  conditions.push(scenario==='card'||!dimensionParam?'i.risk':`${dimensionParam}=ANY(i.dims_risk)`);
+ }
+ if(filter.risk_category){
+  const category=param(filter.risk_category);
+  conditions.push(dimensionParam?`jsonb_exists(i.dim_categories->${dimensionParam},${category})`:`${category}=ANY(i.categories)`);
+ }
+ return {where:conditions.join(' AND '),args};
+}
+
+type Outcome={fallback:number}|{result:AuditDashboardRecords};
+type IndexDisplay={record_id:string;request_time:string;service_code:string;risk_level:string|null;tenant_id:string|null;account_id:string|null;source:string;model_id:string|null;model_version:string|null;policy_ref:string|null;policy_version:string|null};
+
+/**
+ * Detail list over the dashboard index. Records the index does not cover (missing, older revision or older projector version)
+ * are read from the base table, judged by matchesDashboardRecord and merged into the SQL result by (request_time DESC, id DESC).
+ * Everything runs in one read-only snapshot. The merge and the final ordering are done by the database so ids compare with the
+ * same collation as the legacy ORDER BY.
+ * Deep pages: the SQL side reads offset+size index entries (narrow rows, index-only order) because the unprojected records
+ * can interleave anywhere; a keyset cursor would change the page-number API.
+ * Export (limit set): counts at most limit+1; above the limit it returns no items and total limit+1, which is all the caller checks.
+ */
+export async function readDashboardRecords(
+ db:Database,options:DashboardRecordsOptions,
+ legacy:(scope:AuditScope,period:AuditPeriod,filter:AuditDashboardRecordFilter,limit?:number)=>Promise<AuditDashboardRecords>,
+ scope:AuditScope,period:AuditPeriod,filter:AuditDashboardRecordFilter,limit?:number,
+):Promise<AuditDashboardRecords>{
+ const projection=new DashboardEvidenceProjection();
+ const cap=limit===undefined?options.totalCap:0;
+ const outcome=await db.transaction<Outcome>(async client=>{
+  const unprojected=(await client.query<DashboardProjectionRow>(`
+   SELECT ${legacyColumns(options.persistProjection)}
+   FROM business_archive.security_audit_records ${options.persistProjection?dashboardProjectionJoin:''}
+   WHERE ${detectionVisibility} AND COALESCE(raw->>'excluded_test_data','false') <> 'true'
+    AND request_time >= $1::timestamptz AND request_time < $2::timestamptz
+    AND ($3 OR tenant_id=$4) AND ($5 OR risk_level IS DISTINCT FROM 'R4')
+    AND NOT EXISTS (SELECT 1 FROM business_archive.security_audit_dashboard_index x
+     WHERE x.record_id=security_audit_records.id AND x.revision=security_audit_records.dashboard_revision AND x.projector_version=$6)
+   ORDER BY security_audit_records.request_time DESC,id DESC LIMIT $7`,
+   [period.start_at,period.end_at,scope.superadmin,scope.tenant_id??null,scope.include_risk_profile===true,PROJECTOR_VERSION,options.unprojectedLimit+1])).rows;
+  if(unprojected.length>options.unprojectedLimit)return {fallback:unprojected.length};
+  const merged=unprojected.filter(record=>matchesDashboardRecord(record,filter,projection));
+  const mergedById=new Map(merged.map(record=>[record.id,record]));
+
+  const {where,args}=indexConditions(scope,period,filter);
+  const countLimit=limit!==undefined?limit+1:cap>0?cap+1:null;
+  const indexCount=Number((await client.query<{n:string}>(
+   `SELECT count(*) n FROM (SELECT 1 ${indexFrom} WHERE ${where}${countLimit===null?'':` LIMIT ${countLimit}`}) q`,args)).rows[0].n);
+  const matched=indexCount+merged.length;
+  const unprojectedCount=unprojected.length;
+  const base={page:filter.page,page_size:filter.page_size,unprojected_count:unprojectedCount};
+  if(limit!==undefined&&matched>limit)return {result:{items:[],total:limit+1,...base}};
+
+  const offset=limit===undefined?(filter.page-1)*filter.page_size:0;
+  const size=limit??filter.page_size;
+  const want=cap>0?size+1:size;
+  const exact=countLimit===null||indexCount<countLimit;
+  let ids:string[]=[];
+  if(!exact||offset<matched){
+   const keyArgs=[...args,merged.map(record=>record.id),offset+want,offset,want];
+   const n=args.length;
+   ids=(await client.query<{id:string}>(`
+    SELECT m.id FROM (
+     (SELECT i.record_id AS id,i.request_time ${indexFrom} WHERE ${where} ORDER BY i.request_time DESC,i.record_id DESC LIMIT $${n+2})
+     UNION ALL
+     SELECT a.id,a.request_time FROM business_archive.security_audit_records a WHERE a.id=ANY($${n+1}::text[])
+    ) m ORDER BY m.request_time DESC,m.id DESC OFFSET $${n+3} LIMIT $${n+4}`,keyArgs)).rows.map(row=>row.id);
+  }
+  const hasNext=ids.length>size;
+  ids=ids.slice(0,size);
+
+  const display=new Map((await client.query<IndexDisplay>(
+   `SELECT record_id,request_time::text,service_code,risk_level,tenant_id,account_id,source,model_id,model_version,policy_ref,policy_version
+    FROM business_archive.security_audit_dashboard_index WHERE record_id=ANY($1::text[])`,
+   [ids.filter(id=>!mergedById.has(id))])).rows.map(row=>[row.record_id,row]));
+  const metadata=(record:DashboardProjectionRow,key:string)=>typeof record.raw[key]==='string'?record.raw[key] as string:
+   typeof record.raw[key]==='number'?String(record.raw[key]):null;
+  const items=ids.map((id):AuditDashboardRecord=>{
+   const record=mergedById.get(id);
+   if(record)return {
+    id:record.id,request_time:record.request_time,service_code:record.service_code,
+    risk_level:record.risk_level,tenant_id:record.tenant_id,account_id:record.account_id,
+    audit_source:dashboardSource(record),model_id:metadata(record,'model_id'),
+    model_version:metadata(record,'model_version'),policy_ref:metadata(record,'policy_ref'),
+    policy_version:metadata(record,'policy_version'),review_state:null,risk_review_id:null,
+   };
+   const row=display.get(id);
+   if(!row)throw new Error(`Dashboard index row disappeared inside one snapshot: ${id}`);
+   return {
+    id:row.record_id,request_time:row.request_time,service_code:row.service_code,
+    risk_level:row.risk_level,tenant_id:row.tenant_id,account_id:row.account_id,
+    audit_source:row.source,model_id:row.model_id,
+    model_version:row.model_version,policy_ref:row.policy_ref,
+    policy_version:row.policy_version,review_state:null,risk_review_id:null,
+   };
+  });
+  if(scope.include_risk_profile&&items.length)await attachRiskReviews(client,scope,items);
+  return {result:{items,total:cap>0?Math.min(matched,cap):matched,...base,...(cap>0?{total_capped:matched>cap,has_next:hasNext}:{})}};
+ },{readOnlySnapshot:true,statementTimeoutMs:options.readTimeoutMs});
+
+ if('fallback' in outcome){
+  console.warn(JSON.stringify({event:'dashboard_index_fallback',unprojected:outcome.fallback}));
+  const result=await legacy(scope,period,filter,limit);
+  return {...result,unprojected_count:outcome.fallback,...(cap>0?cappedTotal(result,cap,filter):{})};
+ }
+ if(options.persistProjection)await projection.persist(db);
+ return outcome.result;
+}
+
+/** Applies the total cap to a complete legacy result, so the response shape does not depend on which path served it. */
+function cappedTotal(result:AuditDashboardRecords,cap:number,filter:AuditDashboardRecordFilter){
+ return {total:Math.min(result.total,cap),total_capped:result.total>cap,has_next:(filter.page-1)*filter.page_size+result.items.length<result.total};
+}

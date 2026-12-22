@@ -19,7 +19,7 @@ export interface AuditFilter {kind:string;q:string;risk_level:string;linked:stri
 export interface AuditLease {id:string;state:AuditState;start:string;end:string;page:number}
 export interface AuditStore {
  recordAccess?(actor:string,tenant:string|null,kind:string,target:string|null,rowCount:number):Promise<void>;
- dashboardRecords(scope:AuditScope,period:AuditPeriod,filter:AuditDashboardRecordFilter,limit?:number):Promise<{items:AuditDashboardRecord[];total:number;page:number;page_size:number}>;
+ dashboardRecords(scope:AuditScope,period:AuditPeriod,filter:AuditDashboardRecordFilter,limit?:number):Promise<AuditDashboardRecords>;
  read():Promise<AuditState>;
  statistics(period?:AuditPeriod,scope?:AuditScope):Promise<AuditDatasetStatistics>;
  change(input:AuditSettingsChange,actor:string):Promise<AuditState|undefined>;
@@ -92,4 +92,6 @@ export interface AuditDatasetStatistics {
 
 export interface AuditDashboardFilter {tenant_id?:string;audit_source?:'all'|'realtime'|'cloud'|'card';model_id?:string;model_version?:string;policy_ref?:string;policy_version?:string}
 export interface AuditDashboardRecordFilter extends AuditDashboardFilter {risk_category?:string;dimension:AuditDimension;scenario:AuditScenario;metric:'total'|'risk';page:number;page_size:number}
+/** unprojected_count is the number of in-scope records the dashboard index did not cover (a lower bound once the store fell back to the legacy path). total_capped and has_next appear only when the total cap is enabled. */
+export interface AuditDashboardRecords {items:AuditDashboardRecord[];total:number;page:number;page_size:number;unprojected_count?:number;total_capped?:boolean;has_next?:boolean}
 export type AuditDashboardRecord=Pick<AuditRecord,'id'|'request_time'|'service_code'|'risk_level'|'tenant_id'|'account_id'> & {audit_source:string|null;model_id:string|null;model_version:string|null;policy_ref:string|null;policy_version:string|null;review_state:string|null;risk_review_id:string|null};
