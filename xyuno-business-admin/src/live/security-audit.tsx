@@ -36,6 +36,7 @@ import { downloadAuditCsv } from "./security-audit-export";
 import { beijingDay, shiftDay } from "./security-audit-date";
 import { AuditUsersPage } from "./security-audit-users";
 import { AuditRecordDetailContent } from "./security-audit-record-detail";
+import { RetentionDialog, retentionOf } from "./security-audit-retention";
 
 const base = "product/security-audit";
 /** Optional paging fields of the dashboard records response; set when the backend caps the total. */
@@ -410,8 +411,9 @@ function SettingsDialog({ data, close, saved, demo }: { data: Row; close: () => 
 export function AuditSettingsPage() {
   const demo = useAuditDemo();
   const read = useAuditRead("/settings");
-  const { token, target } = useAdmin();
+  const { token, target, profile } = useAdmin();
   const [editing, setEditing] = useState(false);
+  const [editingRetention, setEditingRetention] = useState(false);
   const [action, setAction] = useState<"sync" | "connection-check">();
   const [busy, setBusy] = useState(false);
   const [unknown, setUnknown] = useState(false);
@@ -420,7 +422,7 @@ export function AuditSettingsPage() {
   const [connectionError, setConnectionError] = useState("");
   const [, updateLocal] = useState(0);
   const refreshLocal = () => updateLocal(value => value + 1);
-  useEffect(() => { setEditing(false); setAction(undefined); setMessage(""); setCheckedAt(""); }, [demo]);
+  useEffect(() => { setEditing(false); setEditingRetention(false); setAction(undefined); setMessage(""); setCheckedAt(""); }, [demo]);
   const lock = useRef(false);
   async function run() {
     if (!action || lock.current) return;
@@ -448,6 +450,7 @@ export function AuditSettingsPage() {
   const health = object(data?.health);
   const rehearsal = object(data?.data_source).kind === 'local_rehearsal';
   const dataset = object(data?.dataset);
+  const retention = retentionOf(data);
   const configured = data?.credential_configured === true;
   const scheduler = health.scheduler_enabled === true;
   const syncStatus = rehearsal ? "本地数据已归集" : !data ? "状态待读取" : !configured ? "等待配置凭据" : state.status === "running" ? "同步中" : state.status === "failed" ? "同步失败" : !data.enabled ? "自动同步已暂停" : state.last_success_at ? "等待下次调度" : "等待首次同步";
@@ -483,6 +486,11 @@ export function AuditSettingsPage() {
           <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-semibold">同步调度</h2></div><Button size="sm" variant="outline" disabled={!data || rehearsal || busy} onClick={() => setEditing(true)}>编辑同步设置</Button></div>
           <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-4"><div className="min-w-0 rounded-lg bg-muted/30 p-4"><p className="text-xs text-muted-foreground">自动同步</p><p className="mt-2 text-base font-semibold">{!data ? "—" : rehearsal ? "本地模式不调度" : data.enabled ? "已启用" : "已暂停"}</p></div><div className="rounded-lg bg-muted/30 p-4"><p className="text-xs text-muted-foreground">{data?.schedule_mode === "daily" ? "每天定时 · 北京时间" : "追平后检查间隔"}</p><p className="mt-2 text-base font-semibold">{data?.schedule_mode === "daily" ? display(data.daily_time) : <>{display(data?.interval_minutes)}<span className="ml-1 text-xs font-normal">分钟</span></>}</p></div><div className="rounded-lg bg-muted/30 p-4"><p className="text-xs text-muted-foreground">历史起点 · 北京时间</p><p className="mt-2 break-words text-sm font-semibold">{data ? beijingInput(str(data.start_at)) : "—"}</p></div><div className="min-w-0 rounded-lg bg-muted/30 p-4"><p className="text-xs text-muted-foreground">下次调度</p><p className="mt-2 break-words text-sm font-semibold">{data?.enabled && configured && scheduler && health.next_run_at ? time(health.next_run_at) : "—"}</p></div></div>
         </ListPanel>
+        <ListPanel label="数据保留">
+          <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="font-semibold">数据保留</h2></div>{profile?.role === "superadmin" && <Button size="sm" variant="outline" disabled={!retention || rehearsal || busy} onClick={() => setEditingRetention(true)}>编辑保留期</Button>}</div>
+          <div className="grid gap-3 sm:grid-cols-3"><div className="min-w-0 rounded-lg bg-muted/30 p-4"><p className="text-xs text-muted-foreground">审计记录保留</p><p className="mt-2 text-base font-semibold">{retention ? <>{retention.audit_days}<span className="ml-1 text-xs font-normal">天</span></> : "—"}</p></div><div className="min-w-0 rounded-lg bg-muted/30 p-4"><p className="text-xs text-muted-foreground">检测去重记录保留</p><p className="mt-2 text-base font-semibold">{retention ? <>{retention.moderation_request_days}<span className="ml-1 text-xs font-normal">天</span></> : "—"}</p></div><div className="min-w-0 rounded-lg bg-muted/30 p-4"><p className="text-xs text-muted-foreground">最近修改</p><p className="mt-2 break-words text-sm font-semibold">{retention ? <>{retention.updated_by === "system:initial" ? "系统初始化" : retention.updated_by || "—"}<span className="block text-xs font-normal text-muted-foreground">{retention.updated_at ? time(retention.updated_at.replace(" ", "T").replace(/([+-]\d{2})$/, "$1:00")) : "—"}</span></> : "—"}</p></div></div>
+          {rehearsal && <p className="text-xs text-muted-foreground">本地演练来源不运行清理</p>}
+        </ListPanel>
       </div>
       <div className="min-w-0 xl:[&>section]:flex xl:[&>section]:h-full xl:[&>section]:flex-col">
       <ListPanel label="运行健康"><div className="flex items-center justify-between gap-2"><h2 className="font-semibold">运行健康</h2></div>
@@ -501,6 +509,7 @@ export function AuditSettingsPage() {
     {message && !action && <p role="status" className="rounded-lg border bg-muted/20 px-4 py-3 text-sm">{message}</p>}
 
     {editing && data && <SettingsDialog demo={demo} data={data} close={() => setEditing(false)} saved={() => { setEditing(false); setMessage("同步设置已保存"); read.refresh(); refreshLocal(); }} />}
+    {editingRetention && data && retention && <RetentionDialog data={data} close={() => setEditingRetention(false)} saved={() => { setEditingRetention(false); setMessage("保留期设置已保存"); read.refresh(); refreshLocal(); }} />}
     {action && <GuardedDialog title={action === "sync" ? "同步历史检测结果" : "验证阿里云连接"} busy={busy || unknown} onClose={() => setAction(undefined)} footer={<Button disabled={busy} onClick={run}>{busy ? "处理中…" : unknown ? "核实同步状态" : "确认执行"}</Button>}><p className="text-sm leading-6">{unknown ? "请求结果待确认。请先核实服务端同步状态；系统不会自动重试。" : action === "sync" ? "从服务端保存的同步位置读取一批历史结果，不改变供应商规则，也不触发内容检测。" : "通过只读查询验证服务端凭据与访问权限，不发起内容检测。"}</p>{message && <p role="alert" className="text-sm text-destructive">{message}</p>}</GuardedDialog>}
   </>;
 }
