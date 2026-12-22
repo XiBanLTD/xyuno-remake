@@ -78,7 +78,7 @@ export function createXinyuzhouServer(options: ServerOptions = {}) {
             const postgres = businessAdminPostgres(config.postgres, config.poolMax);
             business = createBusinessAdmin(postgres, config.adminAuthOrigin || config.management, options.adminPeer ?? options.reviewPeer,
                 config.registrationAppId ?? config.emailAuth?.appId, options.caseArchiveToken,
-                deliveryToken?{credential:credentialFromToken(deliveryToken)}:undefined,options.frozenModeration,config.guardrailPoolMax,config.readTimeoutMs,config.userSync);
+                deliveryToken?{credential:credentialFromToken(deliveryToken)}:undefined,options.frozenModeration,config.guardrailPoolMax,config.readTimeoutMs,config.userSync,config.retention);
         } else {
             clientRuntime = createBusinessApi({
                 role, modelTarget: options.modelSync?.target, caseArchivePeer:options.caseArchivePeer, inferenceModerationPeer:options.inferenceModerationPeer,

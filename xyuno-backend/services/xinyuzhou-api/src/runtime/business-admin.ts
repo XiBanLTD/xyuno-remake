@@ -90,6 +90,8 @@ import { PgLateAuditLinks } from '../data/security-audit/late-links.js';
 import { auditAccountBindings } from './security-audit-late-links.js';
 import { DashboardProjector } from '../business/security-audit/dashboard-projector.js';
 import { PgDashboardIndexStore } from '../data/security-audit/dashboard-index-store.js';
+import { RetentionJob } from '../business/security-audit/retention.js';
+import { PgRetentionStore } from '../data/security-audit/retention-store.js';
 
 // Background timers have no request; log the task with the same redacted error chain as HTTP 5xx.
 export function backgroundFailure(task: string) {
@@ -106,6 +108,8 @@ export function createBusinessAdmin(
     guardrailPoolMax = 4,
     readTimeoutMs?:number,
     userSyncOptions:{batch:number;concurrency:number;intervalMs:number}={batch:20,concurrency:3,intervalMs:5000},
+    // intervalMs is for tests only; serviceConfig does not expose it.
+    retentionOptions:{auditDays:number;moderationRequestDays:number;intervalMs?:number}={auditDays:180,moderationRequestDays:7},
 ) {
     const node = moderationNode();
     const db = new Database(postgres,'public',node);
@@ -315,6 +319,14 @@ export function createBusinessAdmin(
         projecting=ensureReady().then(()=>projector.tick()).catch(backgroundFailure('dashboard_projection')).finally(()=>{projecting=undefined;});
     },1000);
     projectorTimer.unref();
+    // Cleanup deletes audit records, so it never runs on the read-only local rehearsal dataset (auditDb).
+    const retention=auditDb?undefined:new RetentionJob(new PgRetentionStore(db),retentionOptions);
+    let retaining:Promise<unknown>|undefined;
+    const retentionTimer=retention?setInterval(()=>{
+        if(retaining||closed)return;
+        retaining=ensureReady().then(()=>retention.run()).catch(backgroundFailure('audit_retention')).finally(()=>{retaining=undefined;});
+    },retentionOptions.intervalMs??3600000):undefined;
+    retentionTimer?.unref();
     let linkingAudit:Promise<void>|undefined;
     const lateAuditTimer=lateAuditLinks?setInterval(()=>{
         if(closed||linkingAudit)return;
@@ -376,7 +388,7 @@ export function createBusinessAdmin(
             if(promptIntegrationPath.test(args[1].pathname)){await ensurePromptsReady();return promptIntegration(callers,args[0],args[1],args[3]);}
             return ingress(...args);
         },
-        close: async () => { support.close(); closed = true; available = false; clearInterval(syncTimer); clearInterval(expiryTimer); clearInterval(auditTimer); clearInterval(projectorTimer); clearInterval(lateAuditTimer); clearInterval(alertsTimer); await alertsScanning; clearInterval(frozenTimer); clearInterval(monitorTimer); await frozenRunning; await monitoring;
-            if(cases||aliyunGuard) await monitor.flush().catch(backgroundFailure('moderation_monitor_shutdown_publish')); await auditSyncing; await projecting; await linkingAudit; await syncing; await expiring; await auditDb?.close(); await guardDb.close(); return db.close(); },
+        close: async () => { support.close(); closed = true; available = false; clearInterval(syncTimer); clearInterval(expiryTimer); clearInterval(auditTimer); clearInterval(projectorTimer); clearInterval(retentionTimer); clearInterval(lateAuditTimer); clearInterval(alertsTimer); await alertsScanning; clearInterval(frozenTimer); clearInterval(monitorTimer); await frozenRunning; await monitoring;
+            if(cases||aliyunGuard) await monitor.flush().catch(backgroundFailure('moderation_monitor_shutdown_publish')); await auditSyncing; await projecting; await retaining; await linkingAudit; await syncing; await expiring; await auditDb?.close(); await guardDb.close(); return db.close(); },
     };
 }
