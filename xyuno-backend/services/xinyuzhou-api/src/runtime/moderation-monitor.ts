@@ -11,6 +11,7 @@ const eventCapacity = 10000;
 type Bucket = {
   http: number[];
   pool: number[];
+  guardPool: number[];
   requestFailures: number;
   retries: number;
   workerFailures: number;
@@ -39,9 +40,11 @@ export class ModerationMonitor {
   private readonly events: ProviderSample[] = [];
   private lastExpiry = 0;
 
-  constructor(private readonly db: Database, private readonly node: string) {
+  /** The guardrail pool, when present, is recorded as its own node row named `<node>:guardrail`. */
+  constructor(private readonly db: Database, private readonly node: string, private readonly guardDb?: Database) {
     this.store = new PgModerationMonitor(db);
     db.observeAcquisition = elapsed => observe(this.bucket().pool,elapsed);
+    if (guardDb) guardDb.observeAcquisition = elapsed => observe(this.bucket().guardPool,elapsed);
   }
 
   private minute() { return Math.floor(Date.now()/60000); }
@@ -55,7 +58,7 @@ export class ModerationMonitor {
     let bucket = this.buckets.get(minute);
     if (!bucket) {
       this.prune(minute);
-      bucket = {http:bins(),pool:bins(),requestFailures:0,retries:0,workerFailures:0,dropped:0};
+      bucket = {http:bins(),pool:bins(),guardPool:bins(),requestFailures:0,retries:0,workerFailures:0,dropped:0};
       this.buckets.set(minute,bucket);
     }
     return bucket;
@@ -80,12 +83,13 @@ export class ModerationMonitor {
 
   async flush() {
     this.prune(this.minute());
-    const http = bins(), pool = bins();
+    const http = bins(), pool = bins(), guardPool = bins();
     let requestFailures=0,retries=0,workerFailures=0,dropped=0;
     for (const bucket of this.buckets.values()) {
       for (let i=0;i<http.length;i++) {
         http[i]+=bucket.http[i];
         pool[i]+=bucket.pool[i];
+        guardPool[i]+=bucket.guardPool[i];
       }
       requestFailures+=bucket.requestFailures;
       retries+=bucket.retries;
@@ -100,6 +104,11 @@ export class ModerationMonitor {
       retries,worker_failures:workerFailures,dropped_provider_events:dropped,
     },events);
     this.events.splice(0,events.length);
+    if (this.guardDb) await this.store.save(this.node+":guardrail",{
+      requests:0,request_failures:0,request_p95_ms:null,request_p99_ms:null,
+      pool_acquisitions:total(guardPool),pool_waiting:this.guardDb.pool.waitingCount,pool_wait_p95_ms:percentile(guardPool,.95),
+      retries:0,worker_failures:0,dropped_provider_events:0,
+    },[]);
     if (Date.now()-this.lastExpiry>=3600000) {
       await this.store.expire();
       this.lastExpiry=Date.now();

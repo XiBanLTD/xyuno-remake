@@ -107,7 +107,7 @@ export function createBusinessAdmin(
     const db = new Database(postgres,'public',node);
     // Guardrail checks run on their own pool so operator queries on the admin pool cannot starve them.
     const guardDb = new Database(typeof postgres==='string'?{connectionString:postgres,max:guardrailPoolMax}:{...postgres,max:guardrailPoolMax},'public',node+':guardrail');
-    const monitor = new ModerationMonitor(db,node);
+    const monitor = new ModerationMonitor(db,node,guardDb);
     const auditDb=localAuditDatabase(process.env.SECURITY_AUDIT_LOCAL_DATABASE_URL);
     const guardrailPolicies=new GuardrailPolicies(new PgGuardrailPolicies(db));
     const guardrailStore=new PgGuardrailPolicies(guardDb);
@@ -158,7 +158,7 @@ export function createBusinessAdmin(
         "SELECT to_regclass('business_archive.moderation_metric_facts') IS NOT NULL present"
     )).rows[0]?.present);
     const health=async()=>{
-        available=!closed && await db.ping();
+        available=!closed && await db.ping() && await guardDb.ping();
         if (available && process.env.BUSINESS_ADMIN_PREPROVISIONED_SCHEMA === '1') {
             try { await ensureTaxonomyReady(); } catch { available = false; }
         }
