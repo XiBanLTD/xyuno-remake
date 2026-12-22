@@ -564,6 +564,126 @@ env -i PATH="$PATH" HOME="$HOME" TMPDIR="$TMPDIR" USER="$USER" LANG="$LANG" XYUN
   node --import tsx tests/bench-case-relay.local.ts      # RUNS=3 LATENCY=0,20 NODES=1,3 POOL=4,8 CONFIGS=旧8/1,32/1,32/4,32/8，LEGACY_FULL=1 完整跑旧行为
 ```
 
+### 4.9 清理容量测试（任务 10.7）
+
+**结论**：
+- **按现有代码，每批 DELETE 要顺序扫描整张 `security_audit_records`。** 1,000 万条上，每批 5,000 条的耗时 p50 为 4.9–6.0 s（选批本身只要 0.1–0.4 s），清理 1 天的记录（约 5.4 万条）共 11 批，耗时 62–78 s，约 930 条/秒。原因是 `DELETE ... WHERE id IN (SELECT id FROM batch) OR reconciled_to IN (SELECT id FROM batch)` 里的 `OR` 让计划器只能把两个条件当过滤条件，扫描整表（9.87M 行，读 125 万个块）。耗时随表行数线性增长（见下文推算），保留期 180 天、按设计流量（每天 50 万–320 万条）时，单批会到分钟级。
+- **改成先列出要删的 id，再按主键删除后，每批降到 p50 0.33–0.37 s（最大 0.47 s），审计批次快 14–15 倍；1 天的清理整体 11–12 s，快约 5.5 倍，剩下的时间是批间 200 ms 暂停和去重、绑定批次。批次耗时与表大小无关。** WAL 量不变。这个写法只在临时库里用 `RetentionJob` 实测过，没有改 `src`。
+- **清理期间护栏检测没有失败。** 两次测量，生成前 p95 为 307.6–335.2 ms，不超过 350 ms 的验收线（无清理对照为 311–315 ms）。第一次测量里清理拉高了 p95 约 16–21 ms、p99 约 130–170 ms（对照 p99 347–363 ms，清理期间 490–514 ms），最大值 0.8 s；第二次测量没有观察到差异（p95 307.9 / 307.6 ms，p99 321 / 329 ms）。两次之间机器上的其他任务不同，清理与护栏不共用连接池（护栏池取连接等待 p95 ≤ 0.04 ms），影响来自共享机器的 CPU 和磁盘读取。
+- **`risk_reviews.audit_record_id` 没有单列索引，在 PG 18 上不慢，但依赖 skip scan 且随租户数线性变慢。** 选批的 `NOT EXISTS` 走 `risk_reviews_tenant_id_audit_record_id_account_id_direction_key`（首列是 `tenant_id`）。4 个租户时每次查找 0.007 ms，选批 0.1–0.4 s；100 万条复核、1,000 个租户时每条记录 940 次索引搜索，选批升到 23.7 s。建议见下文。
+
+**机器和环境**：Apple M6，12 核，24 GiB，macOS，node v26.12.1，PostgreSQL 18.3（Homebrew，本机回环，`shared_buffers` 160 MB，`max_wal_size` 1 GB，`fsync` 和 `synchronous_commit` 开启，autovacuum 开启）。机器同时在跑其他任务，开始时负载平均为 4.2–5.1（1 分钟）。基准、PG 和检测模拟器都在这一台机器上，24 GiB 内存放不下 1,000 万条的 10 GB 表，所以表扫描有一部分走操作系统缓存、一部分读盘。
+
+**方法**（`tests/bench-retention.local.ts`）：
+- **造数**：1,000 万条审计记录（`ROWS=10000000`），按 181 天均匀分布，每天 55,248 条，每条约 1 KB（含 `raw`），触发器同时写入 900 万条 `moderation_metric_facts`。每次约 17 分钟（9.2–10.0 千条/秒，500,000 条一批）。再造 8 天的 `moderation_requests` 和 `moderation_request_bindings`（各 441,984 行，每天 55,248 行）、约 3 万条风险复核（含 pending）、约 7,600 条告警（含未关闭）、约 4,200 条带 `reconciled_to` 的记录。前 6 天的记录里，每 100 条有 1 条挂着 pending 复核、1 条挂着未关闭告警、约 1 条被后来的记录以 `reconciled_to` 引用，另有成对的 `reconciled_to`（父子都过期）。这些记录不会被删。
+- **投影**：用真实的 `PgDashboardIndexStore.projectBatch(1000)` 把 1,000 万条全部投影到看板索引（11–12 分钟，1.4–1.5 万条/秒），所以级联删除要删索引行。投影表 `security_audit_dashboard_projection` 为空（它只由旧路径写入）。`VACUUM ANALYZE` 之后再开始测量。
+- **清理**：真实的 `RetentionJob` 加 `PgRetentionStore`，批次 5,000，暂停 200 ms，管理池 4 个连接。清理用的时钟是"造数基准时刻 + 已过时间"，所以截止时间固定在造数的天边界，`auditDays=180` 恰好过期最老的 1 天（55,248 条），`moderationRequestDays=7` 恰好过期最老的 1 天。每次测量连续做 5 次清理，每次再往后推 1 天：先在无负载下跑，再带护栏负载，最后用替代 DELETE 各跑一次带负载和无负载。每批耗时不含暂停。
+- **护栏负载**：同 `bench-guardrail.local.ts`，35 轮/秒（每轮生成前两次输入检测、生成后一次输出检测，共 105 次检测/秒），检测模拟 150 ms，护栏池 4 个连接，同进程运行。清理开始前 5 秒起加负载，指标只统计清理起止时间内开始的轮次（约 2,200–2,600 轮）。对照是无清理、同参数的 60 秒（清理前和清理后各一次，2,100 轮）。检测器本身的两次延迟占 300 ms，所以 p50 约 306 ms。
+- **WAL**：清理前后 `pg_current_wal_lsn()` 之差，整个服务器的 WAL 都算进去，所以只有"无负载"那次干净。带负载那次包含护栏负载自己写的约 0.64 MB/s（对照测得）。
+
+**规模和结果**（1,000 万条；一天 55,248 条）：
+
+| 项 | 测量 1 | 测量 2 |
+| --- | ---: | ---: |
+| 造数耗时 | 1,084 s | 996 s |
+| 投影耗时（1,000 万条，100%） | 708 s | 669 s |
+| 清理前库大小 | 22.6 GB | 22.6 GB |
+
+清理前各表大小（测量 2，含索引）：
+
+| 表 | 行数 | 总大小 | 其中表本体 |
+| --- | ---: | ---: | ---: |
+| `security_audit_records` | 10,000,000 | 12.1 GB | 10.2 GB |
+| `security_audit_dashboard_index` | 10,000,000 | 4.4 GB | 2.3 GB |
+| `moderation_metric_facts` | 8,996,685 | 3.8 GB | 1.6 GB |
+| `moderation_metric_hourly` | 86,601 | 1.1 GB | 0.27 GB |
+| `security_audit_dashboard_queue` | 0 | 0.9 GB | 空 |
+| `moderation_requests` / `moderation_request_bindings` | 各 441,984 | 74 MB / 75 MB | 41 MB / 41 MB |
+
+`moderation_metric_hourly` 和 `security_audit_dashboard_queue` 的索引占用来自造数时的大批量更新和投影出队，不是清理造成的。
+
+**清理 1 天**（审计批次是 11 批：10 批满 5,000 条，最后一批不足；删去的记录比 55,248 少约 1,100–1,700 条，是被挂住的记录）：
+
+| 次序 | 路径 | 负载 | 总耗时 | 审计批次 p50 / p95 / 最大 | 删除（审计 / 去重 / 绑定） | WAL |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| 测量 1-1 | 现有 | 无 | 78.4 s | 5.66 / 9.91 / 9.91 s | 53,798 / 55,247 / 55,247 | 128 MB |
+| 测量 1-2 | 现有 | 护栏 | 72.3 s | 5.86 / 6.35 / 6.35 s | 54,145 / 55,248 / 55,248 | 152 MB |
+| 测量 1-3 | 现有 | 护栏 | 73.7 s | 5.97 / 6.31 / 6.31 s | 53,590 / 55,248 / 55,248 | 164 MB |
+| 测量 2-1 | 现有 | 无 | 66.4 s | 5.05 / 6.82 / 6.82 s | 54,141 / 55,247 / 55,247 | 105 MB |
+| 测量 2-2 | 现有 | 护栏 | 62.4 s | 4.88 / 5.52 / 5.52 s | 54,145 / 55,248 / 55,248 | 168 MB |
+| 测量 2-3 | 现有 | 护栏 | 64.0 s | 5.02 / 5.56 / 5.56 s | 53,589 / 55,249 / 55,249 | 146 MB |
+| 测量 2-4 | 替代 | 护栏 | 11.4 s | 0.33 / 0.41 / 0.41 s | 53,802 / 55,247 / 55,247 | 124 MB |
+| 测量 2-5 | 替代 | 无 | 11.8 s | 0.37 / 0.47 / 0.47 s | 54,100 / 55,248 / 55,248 | 105 MB |
+
+- 总耗时包含审计批次、去重和绑定批次（每类 12 批，每批 36–63 ms，合计约 0.5 s，个别批次 0.13–0.62 s）和批间的 200 ms 暂停（34 次，约 6.8 s）。
+- 每删 1 条审计记录（含它的指标事实、看板索引行，以及去重、绑定行摊到的部分）WAL 约 1.9–2.4 KB。无负载的两次是 128 MB 和 105 MB；带负载的数字里含护栏自己的约 40 MB。替代 DELETE 的 WAL 与现有的相同。
+- 本次没有核对小时汇总表（由性质 8 的测试覆盖）。`linked_children` 为 0–1：造数里的子记录自己也已过期，所以是作为被选中的记录删除的。
+
+**清理前后和 VACUUM**（测量 2，5 次清理共约 27 万条）：
+
+| 表 | 清理前总大小 | 清理后总大小 | 清理后死元组 | VACUUM 耗时 |
+| --- | ---: | ---: | ---: | ---: |
+| `security_audit_records` | 12.11 GB | 12.18 GB | 269,778 | 1.6 s |
+| `security_audit_dashboard_index` | 4.45 GB | 4.45 GB | 269,778 | 1.3 s |
+| `moderation_metric_facts` | 3.83 GB | 3.86 GB | 239,396 | 1.9 s |
+| `moderation_requests` | 73.6 MB | 79.0 MB | 649 | < 0.1 s |
+
+- 删除不缩小表。清理后的库比清理前还大 0.1 GB：护栏负载写入的新记录占了位置，`VACUUM` 只把空间标成可重用。保留期稳定后，表大小会稳定在保留窗口对应的水平。
+- 默认 autovacuum 要死元组超过 `50 + 0.2 × 行数` 才触发，1,000 万行的表是 200 万条，约 37 天的清理量（每天 5.5 万条时）；行数更多时更久。这期间死元组留在原处，选批和删除都要跳过它们。此次没有测 autovacuum 触发后的表现。
+
+**清理期间的护栏检测**（生成前两次输入检测的耗时，含检测器本身的 300 ms；失败 0；护栏池取连接等待 p95 ≤ 0.04 ms）：
+
+| 测量 | 窗口 | 轮数 | p50 (ms) | p95 (ms) | p99 (ms) | 最大 (ms) |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1，对照（清理前） | 60 s，无清理 | 2,100 | 307.6 | 313.8 | 347.0 | 399 |
+| 1，清理 1 天（现有） | 72.3 s | 2,531 | 306.2 | 335.2 | 489.7 | 802 |
+| 1，清理 1 天（现有） | 73.7 s | 2,579 | 306.2 | 330.0 | 513.8 | 839 |
+| 1，对照（清理后） | 60 s，无清理 | 2,101 | 307.4 | 314.7 | 362.7 | 454 |
+| 2，对照（清理前） | 60 s，无清理 | 2,100 | 307.7 | 311.0 | 324.7 | 437 |
+| 2，清理 1 天（现有） | 62.4 s | 2,185 | 305.7 | 307.9 | 320.9 | 530 |
+| 2，清理 1 天（现有） | 64.0 s | 2,242 | 305.6 | 307.6 | 328.7 | 500 |
+| 2，清理 1 天（替代） | 11.4 s | 399 | 306.2 | 308.7 | 311.1 | 314 |
+| 2，对照（清理后） | 60 s，无清理 | 2,099 | 307.9 | 312.0 | 325.0 | 353 |
+
+- 全部不超过 350 ms 的验收线，没有失败。替代路径的窗口只有 11 秒，p99 样本少，只能说没有观察到影响。
+- 两次测量里清理期间的差异不一致，测量 1 的 p99 比对照高 130–170 ms，测量 2 没有。没有定位原因（本机同时有其他任务，没有控制）。线上要在更安静的机器或同等配置上复测。
+
+**EXPLAIN（`EXPLAIN (ANALYZE, BUFFERS)`，在回滚的事务里执行真实批次，第 6 天的数据）**：
+
+| 场景 | 选批 `batch` | 整条语句 |
+| --- | ---: | ---: |
+| 现有 DELETE，约 3 万条复核、4 个租户 | 0.10–0.36 s | 5.8–8.7 s |
+| 替代 DELETE，同上 | 0.10 s | 0.20 s |
+| 现有 DELETE，103 万条复核、1,000 个租户，无 `audit_record_id` 索引 | 23.7 s | 28.6 s |
+| 同上，加 `risk_reviews(audit_record_id)` 索引 | 0.045 s | 4.8 s |
+
+- **现有 DELETE 的计划**：`Delete on security_audit_records` 下是 `Seq Scan`，`Filter: (id = ANY(hashed SubPlan 10)) OR (reconciled_to = ANY(hashed SubPlan 11))`，`Rows Removed by Filter: 9,864,559`，读 1,255,601 个块。只返回 5,000 行。
+- **替代 DELETE 的计划**：`HashAggregate`（5,000 个 id 加 `reconciled_to` 引用者）加 `Nested Loop` 到 `security_audit_records_pkey`，5,000 次主键查找，`Merge Semi Join` 用 `security_audit_records_reconciled_to` 索引找引用者（51 行）。外键触发器耗时不变，五项合计约 77 ms。
+- **选批**：`Index Only Scan Backward using security_audit_records_time`，过期的 11,572 行里选满 5,000 行，再 `Incremental Sort`。已过期但被挂住的记录每批都会重读，量小。
+- **`risk_reviews` 的 `NOT EXISTS`**：PG 18 的 skip scan 让唯一索引 `(tenant_id, audit_record_id, account_id, direction)` 在没有 `tenant_id` 条件时也能用，每个租户一次索引搜索。4 个租户时 11,572 次查找共 80,461 次搜索（0.007 ms/次），1,000 个租户时 10,869,146 次搜索（2 ms/次，每条记录 940 次）。PG 17 及更早版本没有 skip scan，这条索引不能用，本次没有测。
+
+**推算（线性，未实测）**：现有 DELETE 每批约 0.5 µs × 表行数。表有 1 亿行时每批约 50 秒，5.76 亿行时约 5 分钟（按每天 320 万条、保留 180 天算，且超出内存后读盘更慢）。单次运行的 10 分钟上限只够 2–12 批（1–6 万条/小时），低于每小时的新增量（每天 50 万–320 万条，即每小时 2.1 万–13.3 万条），在上限附近清理会赶不上写入。替代 DELETE 每批 0.3–0.5 s（含 200 ms 暂停约 0.5–0.7 s），10 分钟能做约 1,000 批，不受表大小影响。
+
+**建议**（本次没有改 `src` 和迁移，下面的改动需要另行决定和实施）：
+1. **改 DELETE（必须）**：把 `deleteAuditBatch` 的删除条件改成 `WHERE id IN (SELECT id FROM batch UNION ALL SELECT x.id FROM business_archive.security_audit_records x WHERE x.reconciled_to IN (SELECT id FROM batch))`（语义与原来相同：批次本身加引用它的记录）。改后重跑 `tests/split/audit-retention*.test.ts`（性质 7、8 和集成测试），再用本脚本复测（`RUN_PLAN=alone,alt-alone`）。
+2. **`risk_reviews(audit_record_id)` 建单列索引（建议）**：现在依赖 PG 18 的 skip scan，租户数多时选批会慢到几十秒，PG 17 以下不能用。复核表很小，索引成本低。需要新迁移，另行安排。只在租户数少（如个位数到几十）、PG 18 的部署里可以暂时不建。
+3. **autovacuum（建议）**：给 `security_audit_records`、`security_audit_dashboard_index`、`moderation_metric_facts` 单独设较小的 `autovacuum_vacuum_scale_factor`（例如 0.01），否则死元组要攒到表的 20% 才清。未实测。
+4. **监控**：`audit_retention` 日志里的 `duration_ms` 接近 10 分钟，或 `deleted.audit_records` 持续低于每小时新增量时，说明清理赶不上写入。
+
+**没有测的**：
+- 一次 1 天的积压。稳态下每小时一次的运行只删约 2,300 条（1 批），耗时在单批的量级（0.3 s 到 5 s）。
+- 清理期间叠加审计明细读取、看板投影器和其他管理端负载。投影器没有在清理期间运行，队列在清理期间只增不减。
+- 分钟级以上的持续运行。单次窗口 11–78 秒。
+- 物理机、生产配置（`shared_buffers`、磁盘）。本机 24 GiB 内存的缓存命中情况和生产不同。
+- `reconciled_to` 链深度 ≥ 2 的失败批次。
+
+**复现**（在 `xyuno-backend/services/xinyuzhou-api` 下，约 50 分钟，占用约 25 GB 临时磁盘，结束时自动删除临时库）：
+```
+env -i PATH="$PATH" HOME="$HOME" TMPDIR="$TMPDIR" USER="$USER" LANG="$LANG" XYUNO_SPLIT_ENDPOINTS=1 XYUNO_TEST_CASE_ARCHIVE=1 XYUNO_CASE_TEST_LOOPBACK=1 XINYUZHOU_TEST_PG_BIN="$(pg_config --bindir)" \
+  node --import tsx tests/bench-retention.local.ts      # ROWS=10000000 RUN_PLAN=alone,load,load,alt-load,alt-alone TURNS=35 DETECT_MS=150 GUARD_POOL=4 POOL=4 CONTROL_SECONDS=60 PROJECT_MINUTES=… TENANTS=1000 INFLATED_REVIEWS=1000000
+```
+结果 JSON 写到 `.runtime/retention-bench/`。`ROWS=362000 SEED_BATCH=200000 CONTROL_SECONDS=5` 约 1 分钟，用来检查脚本。空闲磁盘低于 `MIN_FREE_GB`（默认 5）时脚本报错退出。
+
 ## 五、审计相关表的保留和分区
 
 ### 5.1 依赖关系（决定了哪些数据能删）
