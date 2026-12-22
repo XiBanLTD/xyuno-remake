@@ -18,8 +18,8 @@
 | --- | --- | --- | --- |
 | K1 | 投影列由 JS 计算，存进结构化表 `security_audit_dashboard_index`；SQL 只在这张表上筛选 | 证据解析逻辑（`auditResultEvidence`、`dashboardLabels`）只保留一份，不在 plpgsql 里重写 | 在 SQL 里重写解析（两份实现必然漂移）；改读 `moderation_metric_facts`（口径不同，见需求 1.8） |
 | K2 | 用触发器写"待投影队列"，后台投影器从队列取 | 找出新增和修改的记录不需要扫全表；revision 变化天然入队 | 按 `first_synced_at` 水位扫描（更新不改水位，漏掉 revision 变化） |
-| K3 | 查询时把未投影的记录用旧路径算出后合并 | 任何时刻结果都精确一致，投影器延迟只影响速度不影响正确性 | 只查投影表（最近几秒的记录会漏） |
-| K4 | 未投影条数超过 10,000 时整体退回旧路径 | 首次回填或投影器停摆时，合并逻辑的内存和耗时有上界 | 无上界合并 |
+| K3 | 查询时把未投影的记录用旧路径算出后合并；未投影集合取自待投影队列（`security_audit_dashboard_queue JOIN security_audit_records`），依赖队列不变量（见 C4） | 任何时刻结果都精确一致，投影器延迟只影响速度不影响正确性；求未投影集合的代价随队列长度增长，与审计表大小无关 | 只查投影表（最近几秒的记录会漏）；对审计记录做 `NOT EXISTS` 反连接（首版实现，每次请求全表扫描，50 万条时 289–459 ms、约 420 MB 临时文件，4 个读者并发时使护栏验收失败） |
+| K4 | 未投影条数超过 10,000，或投影状态的版本不等于 `PROJECTOR_VERSION` 时，整个请求退回旧路径 | 首次回填、版本升级或投影器停摆时，合并逻辑的内存和耗时有上界；版本不一致时队列不变量不成立 | 无上界合并 |
 | K5 | 护栏独立连接池放在同一进程里（需求 4），独立角色作为可选部署（需求 5） | 改动最小即可消除实测到的失败；独立角色涉及多实例规则，需要单独批准 | 直接拆进程 |
 | K6 | 清理时通过会话变量让小时汇总触发器跳过扣减 | 保留历史统计，不需要改 metrics 读取逻辑 | 先归档小时表再删除（多一张表、多一套读取逻辑） |
 | K7 | 卡住的检测用一条 `INSERT ... ON CONFLICT DO UPDATE ... WHERE` 原子重领 | 单条语句持行锁，并发下只有一个请求胜出 | 先查再改（有竞态） |
@@ -64,7 +64,7 @@ flowchart TD
   Q -->|投影器每秒最多 2,000 条| P[JS 计算投影列]
   P --> I[(security_audit_dashboard_index)]
   I --> S[看板 SQL 统计与分页]
-  R -->|未投影的记录| L[旧路径 JS 计算]
+  Q -->|队列中的记录 JOIN 审计记录| L[旧路径 JS 计算]
   S --> M[合并结果]
   L --> M
   M --> API[汇总 / 明细 / 导出]
@@ -146,11 +146,11 @@ export function projectAuditRecord(row: AuditRecord & { dashboard_revision: stri
 
 - 业务层 `src/business/security-audit/dashboard-projector.ts` 编排，依赖端口 `DashboardIndexStore`；数据层 `src/data/security-audit/dashboard-index-store.ts` 实现。符合三层约束。
 - Business_Admin 增加一个定时器：每秒触发一次，不重入，`ensureReady()` 之后执行，`closed` 时停止，失败时用现有的 `backgroundFailure('dashboard_projection')` 记录。仍然只有这一个进程运行它（单调度器）。
-- 每次触发：
-  1. **版本检查**（仅启动后第一次）：读 `security_audit_dashboard_state.projector_version`。小于 `PROJECTOR_VERSION` 时，按 `id` 游标每批 10,000 条把 `security_audit_records` 写入队列，全部入队后更新状态表。可以分多次触发完成，进度存在状态表的 `backfill_cursor`。
-  2. **领取**：`DELETE FROM queue WHERE record_id IN (SELECT record_id FROM queue ORDER BY enqueued_at, record_id LIMIT 1000 FOR UPDATE SKIP LOCKED) RETURNING record_id`，在一个事务里完成领取、计算和写入；本次触发最多处理两批（2,000 条）。
-  3. **读取**：按领取的 id 读 `security_audit_records` 的 `recordColumns` 和 `dashboard_revision`。已不存在的 id 直接丢弃。
-  4. **计算**：调用 `projectAuditRecord`。旧函数对非法的 `scan_result`、`labels` 已经有确定的处理（记为无效扫描结果、忽略非法标签），所以正常数据不会抛错。若仍抛错，按异常处理：整批回滚，错误上报，队列项保留到下次重试。不写入默认值。
+- 每次触发（`src/business/security-audit/dashboard-projector.ts:15-26`）：
+  1. **回填**（每次触发都调用，版本已是当前时立即返回）：读 `security_audit_dashboard_state.projector_version`。小于 `PROJECTOR_VERSION` 时，在一个事务里锁住状态行，按 `id` 游标读一页（每页 5,000 条，`PROJECTOR_BACKFILL_CHUNK`），把其中"index 行缺失、版本落后或 revision 不等于 `dashboard_revision`"的记录入队；扫描不足一页时把状态置为当前版本并清空 `backfill_cursor`，否则只推进游标（`dashboard-index-store.ts:27-57`）。**队列深度达到一页（5,000）时本次不入队**，等投影器把队列消化下去，避免回填在队列里堆积百万条（`dashboard-index-store.ts:35-38`）。
+  2. **领取**：`SELECT record_id FROM queue ORDER BY enqueued_at, record_id LIMIT 1000 FOR UPDATE SKIP LOCKED`，同一事务里完成领取、读取、计算、写入和出队；本次触发最多处理两批（2,000 条）。
+  3. **读取**：按领取的 id 读 `security_audit_records`，使用 `FOR SHARE SKIP LOCKED`（`dashboard-index-store.ts:65-73`）。被其他事务锁住（正在更新）的记录本批跳过，保留在队列里；本批读取之后的更新要等本事务提交，其触发器在本次出队之后再把新 revision 入队。不加锁时存在竞态：更新事务在读取之后、出队之前提交，触发器的 `ON CONFLICT DO NOTHING` 因队列项还在而不入队，随后出队删掉该项，旧 revision 就永久留在 index 里。
+  4. **计算**：调用 `projectAuditRecord`。旧函数对非法的 `scan_result`、`labels` 已经有确定的处理（记为无效扫描结果、忽略非法标签）。若仍抛错，按异常处理：整批回滚，错误上报，队列项保留到下次重试。不写入默认值。
   5. **写入**：
 
      ```sql
@@ -161,7 +161,9 @@ export function projectAuditRecord(row: AuditRecord & { dashboard_revision: stri
      WHERE (i.revision, i.projector_version) < (EXCLUDED.revision, EXCLUDED.projector_version)
      ```
 
-     `JOIN ... r.dashboard_revision = c.revision` 实现需求 1.5：计算期间记录被更新，则该行不写入；更新触发器已经把它重新入队。
+     `JOIN ... r.dashboard_revision = c.revision` 实现需求 1.5：计算期间记录被更新，则该行不写入。
+  6. **出队**（`dashboard-index-store.ts:76-86`）：只删除"记录已不存在"或"index 行已是记录当前 revision 且版本不低于当前版本"的项；第 3 步跳过的锁定记录、被第 5 步 revision JOIN 拦下的项都留在队列里，下一轮重新处理。这一步维持 C4 依赖的队列不变量。
+- 已知限制：`raw` 为 JSON `null` 时 `projectAuditRecord` 访问 `row.raw.source` 抛 `TypeError`（`dashboard-index.ts:31-32`、`49`）。按第 4 步，整批 1,000 条回滚且队列项保留，下一轮按同样顺序领到同一批，再次失败，投影从此不再推进；队列增长到 10,000 条以上后看板整体退回旧路径。写入端目前没有阻止 `raw` 为 `null` 的约束。处理方式待决策（见「待决策事项」）。
 - 吞吐：解析约 10–20 µs/条，每批 1,000 条一次批量写入。每秒 2,000 条的上限防止回填时占满 Admin_Pool；设计流量下审计写入约 100–300 条/秒。
 
 ### C4. 看板查询 `DashboardQuery`（需求 1.7–1.14、8）
@@ -178,21 +180,32 @@ AND ($f_tenant IS NULL OR i.tenant_id = $f_tenant)
 AND ($f_source = 'all' OR i.source = $f_source)
 AND ($f_model_id IS NULL OR i.match_model_id = $f_model_id) ...   -- 四个 match_* 列
 AND i.revision = r.dashboard_revision AND i.projector_version = $current
+AND NOT EXISTS (SELECT 1 FROM security_audit_dashboard_queue qd WHERE qd.record_id = i.record_id)
 ```
 
-其中 `r` 是 `JOIN security_audit_records r ON r.id = i.record_id`（只取 `id, dashboard_revision` 两列，走主键）。
+其中 `r` 是 `JOIN security_audit_records r ON r.id = i.record_id`（只取 `id, dashboard_revision` 两列，走主键）。最后一个条件排除在队列中的记录：同一条记录既在队列里又有当前 index 行时，只由 `U` 计入一次（`dashboard-records.ts:72-74`）。
 
-**未投影集合 U**：周期和权限条件下，在 `security_audit_records` 中没有匹配当前 revision 和当前版本索引行的记录：
+**投影状态检查**：每个请求在同一个只读快照里先读 `security_audit_dashboard_state.projector_version`（`dashboard-records.ts:37-40`）。不等于 `PROJECTOR_VERSION`（回填中、版本升级中，或代码回退到比 state 旧的版本）时，整个请求走旧路径，日志 `{"event":"dashboard_index_fallback","reason":"projector_version","unprojected":N}`，`N` 是周期和权限范围内的队列条数（下界，作为 `unprojected_count` 返回）。因此首次部署和每次 `PROJECTOR_VERSION` 升级的回填期间，看板全部走旧路径，速度回到整改前，大范围查询可能触发 8 秒超时，需要安排回填窗口。回填速度受投影器每秒 2,000 条限制，100 万条约 8–9 分钟（估算，未实测带限速的回填）。
+
+**队列不变量**：state 为当前版本时，每条没有当前投影的记录（index 行缺失、revision 不等于 `dashboard_revision`、或 `projector_version` 不等于当前版本）都在队列中。依据：
+
+- 0039 的触发器在 INSERT 和 `dashboard_revision` 变化时入队；revision 覆盖全部投影输入（见 Data Models）。
+- `projectBatch` 在同一事务里写 index 和出队，并且只删除"已写入当前 revision"或"记录已删除"的项（C3 第 6 步）。
+- `projectBatch` 读取记录用 `FOR SHARE SKIP LOCKED`（C3 第 3 步），读取之后的更新在出队之后才提交，其触发器能重新入队。
+- 回填在把 state 置为当前版本之前，把所有缺失、版本落后和 revision 不一致的记录入队（C3 第 1 步）；游标之后新插入或更新的记录由触发器入队。
+
+**未投影集合 U**：state 为当前版本时，取队列中在周期和权限范围内的记录（`dashboard-records.ts:42-60`）：
 
 ```sql
-SELECT r.<recordColumns> FROM business_archive.security_audit_records r
-LEFT JOIN business_archive.security_audit_dashboard_index i
-  ON i.record_id = r.id AND i.revision = r.dashboard_revision AND i.projector_version = $current
-WHERE <detectionVisibility 与周期、租户、R4 条件> AND i.record_id IS NULL
-LIMIT 10001
+SELECT <recordColumns> FROM business_archive.security_audit_dashboard_queue q
+JOIN business_archive.security_audit_records ON security_audit_records.id = q.record_id
+WHERE <detectionVisibility、excluded_test_data、周期、租户、R4 条件>
+ORDER BY request_time <DESC|ASC>, id <DESC|ASC> LIMIT 10001
 ```
 
-这条查询扫描周期内的 `security_audit_records` 时间索引，但只对缺投影的行回表读大字段。`|U| > 10,000` 时整体改用旧路径（K4），并在日志里记录一次。正常运行时 `|U|` 是最近几秒的写入量。
+代价随队列长度增长，与审计表大小无关：50 万条、队列为空时 0.008 ms，队列 2,000 条时 5.4 ms（`docs/CAPACITY_REMEDIATION_PLAN_20261221.md` 4.7 节）。明细按 DESC、汇总按 ASC 读取，两者对"未投影"的判断相同。`|U| > 10,000` 时整体改用旧路径（K4），日志 `reason` 为 `unprojected_limit`。正常运行时 `|U|` 是最近几秒的写入量。
+
+首版实现按"审计记录 `LEFT JOIN` index 后取 `i.record_id IS NULL`"求 `U`。该查询对 `security_audit_records` 做并行顺序扫描和哈希反连接，50 万条时 289–459 ms、临时文件约 420 MB，4 个读者并发时占满磁盘和 WAL，护栏提交排在后面，验收失败。commit `29405d4f` 改为读队列。
 
 **明细（`dashboardRecords`）**：
 
@@ -206,8 +219,8 @@ LIMIT 10001
 4. 分页：页偏移 `o = (page-1)*size`。从 SQL 按 `(request_time DESC, record_id DESC)` 取前 `o+size` 个键（索引只读），与 `U_filtered` 的键归并排序后取 `[o, o+size)`。深页时 SQL 扫描 `o+size` 个窄索引条目，代价可接受（窄表、无大字段）。`has_next = o + size < 真实总数`（上限开启时按"是否还存在第 `o+size+1` 条"判断，SQL 多取一条）。
 5. 取出页内记录的展示列：已投影的从索引表取，未投影的用旧路径的结果；组装方式与旧实现完全相同（`metadata()` 的字符串和数字处理）。
 6. risk review 关联：原样保留，只针对页内或导出的 id（需求 1.14）。
-7. 导出：`limit=5000` 时，计数用 `LIMIT 5001`；不超限才取全部 5,000 以内的记录（需求 1.9）。
-8. 返回结构新增 `unprojected_count`（需求 1.13）；上限开启时新增 `total_capped`、`has_next`。
+7. 导出：`limit=5000` 时，计数用 `LIMIT 5001`；超限时不再读取 5,000 行，直接返回空 `items` 和 `total = limit + 1`（`dashboard-records.ts:140`）。service 层只检查 `total`，超限的错误码和文案不变；不超限才取全部 5,000 以内的记录（需求 1.9）。
+8. 返回结构新增 `unprojected_count`（需求 1.13）；总数上限开启（`AUDIT_DASHBOARD_TOTAL_CAP` 为正）时新增 `total_capped`、`has_next`，上限为 0 时不返回这两个字段，响应结构与旧实现相同。导出不使用总数上限。退回旧路径时，对旧路径的完整结果同样套用上限，响应结构不随路径变化（`dashboard-records.ts:188-201`）。
 
 **汇总（`dashboard()`）**：旧实现是一个有阶段顺序的逐行循环。SQL 用阶段化的 CTE 复现同一顺序：
 
@@ -223,13 +236,15 @@ LIMIT 10001
 
 细节：
 
+- 实现中上表各阶段合并为 `f` 和 `base` 两个 CTE（`dashboard-summary.ts:40-74`）：`f` 对每个 index 行算出 `in_main`、`in_card`、`in_dim`、`in_stage` 和所选维度下的 `risk_eff`，后续的标量、维度、阶段、每日、服务、风险、分类、标签统计都是 `base` 上带 `FILTER` 或 `WHERE` 的聚合，一条语句返回一个 jsonb 文档。
 - 风险分布的 `severity`：`dimension='all'` 时是 `coalesce(risk_level,'unknown')`，否则是 `risk ? 'risk' : 'none'`。索引表另存 `risk_level`。
 - 分类统计只对 `risk` 行：有分类计 `categorized`，无分类计 `uncategorized`，多于一个计 `multi`；每个分类再按 severity 计 `by_risk`。
-- 标签：所有 `main` 行的 `selectedLabels`（整体或所选维度）逐个计数，前 5 个按"计数降序、标签升序"取。为了和未投影部分合并，SQL 返回全部标签计数，合并后再取前 5。
-- 去重用户：SQL 返回 `count(DISTINCT (tenant_id, account_id))`；合并时，对 `U` 中出现的用户对，用一条 `SELECT ... WHERE (tenant_id, account_id) IN (...)` 查询判断是否已在 SQL 集合中，只把新出现的加进去。
-- 观察起止：SQL 的 `min/max(request_time)` 与 `U` 的起止取并。
+- 标签：所有 `main` 行的 `selectedLabels`（整体或所选维度）逐个计数，前 5 个按"计数降序、标签 `localeCompare` 升序"取，`localeCompare` 为 0 时保留首次出现顺序（稳定排序）。为了和未投影部分合并，SQL 返回全部标签计数，合并后再取前 5；只有在前 5 内比较结果为相等的标签才额外查询首次出现的记录和该记录内的位置（`labelFirstSql`，`dashboard-summary.ts:147-156`）。
+- 首次出现顺序：旧实现按 `(request_time, id)` 顺序逐行累加，`by_risk` 的键序、服务和风险等级的并列顺序、观察起止都依赖"首次出现"。SQL 对每个键返回最早记录的 id（`firstOf`，按每键最小时间做哈希连接，不对记录集排序，`dashboard-summary.ts:76-85`）；所有这些 id 与 `U` 的 id 一起，由数据库按 `ORDER BY request_time, id` 统一排名（`dashboard-summary.ts:197-206`），使 id 的比较规则与旧实现的排序一致，不在 JS 里比较字符串。
+- 去重用户：SQL 对已投影主统计行的 distinct `(tenant_id, account_id)` 用户对计数，同时与传入的 `U` 用户对数组做一次哈希连接得到重叠数，只返回两个数字（`dashboard-summary.ts:123-126`）。合并结果 = `U` 的用户数 + SQL 用户数 − 重叠数。
+- 观察起止：SQL 的 `min/max(request_time)`（并列时取最小/最大 id）与 `U` 的起止按排名取并。
 - 每日：按北京时间日期分组；趋势的 `complete` 判断仍读 `security_audit_settings`，逻辑不变。
-- 合并：SQL 结果和 `U` 的旧路径结果都转换成同一个累加器结构 `DashboardAccumulator`，逐项相加后再按旧实现的排序规则输出。
+- 合并：SQL 结果经 `DashboardAccumulator.fromAggregates` 转成累加器，`U` 的记录逐条加入另一个累加器，再用 `mergeOrdered` 按排名合并，最后按旧实现的规则输出（`dashboard-summary.ts:206-227`）。全部语句在同一个只读快照里执行。
 
 **R4 一致（需求 8）**：`dashboard()` 的旧实现在 WHERE 中补上 `($7 OR risk_level IS DISTINCT FROM 'R4')`，新实现的公共条件也包含该条件。`legacyDashboard()` 同步修改，使参照模型与新口径一致。这是一次有意的口径变更，变更说明写入 `docs/CAPACITY_REMEDIATION_PLAN_20261221.md` 的 N3。
 
@@ -245,8 +260,8 @@ LIMIT 10001
 
 - `Database.transaction` 增加选项 `statementTimeoutMs?: number`。设置时在 `BEGIN` 之后执行 `SET LOCAL statement_timeout = <n>ms`（整数校验后拼接，非参数化语句不接受用户输入）。
 - 新增常量来源：`BUSINESS_ADMIN_READ_TIMEOUT_MS`，1,000–60,000 的整数，默认 8,000，非法值启动报错；通过组合根注入到下列存储（构造参数），而不是全局开关：
-  - `PgAuditStore` 的 `dashboard`、`dashboardRecords`、`statistics`、`list`、`exportRecords`、`users`、`user`、`exportUsers`。其中 `list` 当前用 `db.query`，改为一个只读事务。
-  - `PgWorkflowStore.workload`、`workloadDetail`。
+  - `PgAuditStore` 的 `dashboard`、`dashboardRecords`、`statistics`、`list`、`exportRecords`、`users`、`user`、`exportUsers`。其中 `list` 原来用 `db.query`，已改为一个只读事务（计数和取页在同一快照，`src/data/security-audit/repository.ts:63`）。
+  - `PgWorkflowStore.workload`、`workloadDetail`。`workloadDetail` 原来在三个连接上并发执行三条查询，已改为一个只读事务里顺序执行（`src/data/cases/workflows.ts:328-335`）：三条语句读同一个快照，各自受语句超时约束，只占一个 Admin_Pool 连接。
 - 不设置的地方：`PgModerationStore`、`PgGuardrailPolicies`、`PgModerationQuota`、案卷写入、所有后台任务（需求 3.2）。
 - `databaseError`（`src/data/database.ts`）：在现有映射前加
 
@@ -256,6 +271,7 @@ LIMIT 10001
 
   `57014` 也会在关闭时被 `pg_cancel_backend` 触发，同样以 503 返回，可以接受。
 - Admin_Pool 连接参数追加 `options: '-c idle_in_transaction_session_timeout=30000'`（需求 3.4）。在 `server.ts` 构造 business-admin 的 `postgres` 配置处合并，保留调用方已有的 `options`。
+- 实施中的发现（任务 3.4）：旧明细路径按 1,000 行一批用游标读取审计记录，每批是一条独立的语句。`statement_timeout` 只限制单条语句，所以旧路径在 100 万条上的总耗时不受 8 秒限制，超时测试在旧路径上无法触发。新路径的主体是少量聚合和取页语句，单条语句承担主要耗时，超时可以生效。退回旧路径（K4）时这一限制仍然存在。
 
 ### C7. 护栏独立连接池（需求 4）
 
@@ -317,29 +333,27 @@ RETURNING id, (xmax <> 0) AS reclaimed
 - 并发：`ON CONFLICT DO UPDATE ... WHERE` 对冲突行加锁，第二个请求在第一个提交后重新判断 `created_at` 已更新，条件不再成立，因此不返回行（需求 6.4）。
 - `content_digest` 不更新：`operation_id` 已包含文本哈希，同一 id 的文本不会变。
 - 审计记录：`save` 中审计插入是 `ON CONFLICT(id) DO NOTHING`，已有记录保留（需求 6.5）；`moderation_requests` 的完成状态照常更新。
-- `reclaimed=true` 时记录一条 `guardrail.request_reclaimed` 日志（含 id 前缀），并计入监控的 `retries`。
+- `reclaimed=true` 时以 warn 级别（`console.warn`）记录一条 `guardrail.request_reclaimed` 日志（含 id 前 12 位和 `operation_id`），并通过构造参数 `onReclaimed` 调用 `ModerationMonitor.retry`，计入监控的重试数（`src/business/moderation/service.ts:164-169`，`src/runtime/business-admin.ts:130`）。
 
 ### C11. 清理任务 `RetentionJob`（需求 7）
 
 - 业务层 `src/business/security-audit/retention.ts`，端口 `RetentionStore`；数据层 `src/data/security-audit/retention-store.ts`。
-- 配置：`AUDIT_RETENTION_DAYS`（默认 180）、`MODERATION_REQUEST_RETENTION_DAYS`（默认 7），正整数，非法启动报错（需求 7.9）。
-- Business_Admin 定时器，每小时一次，不重入，只在 Business_Admin 运行（需求 7.1）。
+- 配置：`AUDIT_RETENTION_DAYS`（默认 180）、`MODERATION_REQUEST_RETENTION_DAYS`（默认 7），1–3,650 的整数，非法启动报错（需求 7.9，`src/runtime/config.ts:61-64`）。
+- Business_Admin 定时器，每小时一次，不重入，只在 Business_Admin 运行（需求 7.1）。设置了 `SECURITY_AUDIT_LOCAL_DATABASE_URL`（本机只读演练库）时不创建 `RetentionJob`，也不启动清理定时器，避免删除演练数据（`src/runtime/business-admin.ts:325-331`）。
 - 每次运行：
   1. **去重表**：循环 `DELETE FROM moderation_requests WHERE id IN (SELECT id ... WHERE created_at < cutoff ORDER BY created_at LIMIT 5000)`，直到某批不足 5,000；`moderation_request_bindings` 同理。批间 `await sleep(200)`。
   2. **审计记录**：每批一个事务：
 
      ```sql
      SET LOCAL xyuno.retention = 'on';
+     -- open(x)：x 有 pending 的风险复核，或其风险复核有未关闭的告警
      WITH batch AS (
        SELECT r.id FROM business_archive.security_audit_records r
        WHERE r.request_time < $cutoff
-         AND NOT EXISTS (SELECT 1 FROM business_archive.risk_reviews v
-                         WHERE v.audit_record_id = r.id AND v.state = 'pending')
-         AND NOT EXISTS (SELECT 1 FROM business_archive.risk_reviews v
-                         JOIN business_archive.moderation_alerts a ON a.risk_review_id = v.id
-                         WHERE v.audit_record_id = r.id AND a.status <> 'closed')
+         AND ($after_time IS NULL OR (r.request_time, r.id) > ($after_time, $after_id))
+         AND NOT open(r)
          AND NOT EXISTS (SELECT 1 FROM business_archive.security_audit_records x
-                         WHERE x.reconciled_to = r.id AND x.request_time >= $cutoff)
+                         WHERE x.reconciled_to = r.id AND (x.request_time >= $cutoff OR open(x)))
        ORDER BY r.request_time, r.id LIMIT 5000
      )
      DELETE FROM business_archive.security_audit_records
@@ -347,7 +361,12 @@ RETURNING id, (xmax <> 0) AS reclaimed
         OR reconciled_to IN (SELECT id FROM batch)
      ```
 
-     - 第三个 `NOT EXISTS` 保证所有引用者都已过期；引用者和被引用者在同一条语句里删除，外键在语句结束时检查，通过。
+     实现见 `src/data/security-audit/retention-store.ts:3-14`、`32-50`。
+
+     - 第三个条件保证所有引用者都已过期，且引用者自身没有未结复核或未关闭告警。后半部分比原设计更严格：原设计只要求引用者过期，引用者会作为 `reconciled_to` 的子行被一并删除，而它自己的未结复核或告警原本会让它单独保留；现在被引用者也一起保留。
+     - 引用者和被引用者在同一条语句里删除，外键在语句结束时检查，通过。
+     - `LIMIT 5000` 只限制选中的记录，一并删除的引用者不计入，单条 DELETE 可能略多于 5,000 行。这与需求 7.5"每批最多删除 5,000 行"有偏差，处理方式待决策（见「待决策事项」）。
+     - 已知限制：`reconciled_to` 链深度 ≥ 2（C → B → A）且链尾 C 受保护（未过期或有未结复核）时，A 被选中、B 作为引用者一并删除，而 C 仍指向 B，整条语句因外键失败（`23503`）。这批按下文"失败批次"策略跳过。正常对账只产生一层引用。
      - 被引用者若不在本批，引用者本身也可能被选入本批（它自己已过期）：引用者不被其他行引用即可单独删除，不违反外键。
      - 指标事实由 `moderation_metric_project` 触发器删除；小时汇总因会话变量跳过扣减（需求 7.7）；投影、看板索引、迟到关联由 `ON DELETE CASCADE` 删除（需求 7.6）。`risk_reviews` 没有外键，不受影响。
   3. 每批之间暂停 200 ms（需求 7.5）。
@@ -383,7 +402,10 @@ async resume() {
 - 同一案卷的事件仍按 `version` 升序、前一条结束后再发（需求 9.4）。现状在前一条失败后也会继续发后一条，这一点不变。
 - `confirm(operation)`（送审请求内同步确认）不改（需求 9.12）。`ClientCaseDelivery` 的 2 秒定时器、`active` 防重入不改（需求 9.11）。
 - 20 秒发送截止：领取时租约 30 秒，最慢一条 5 秒超时，20 秒后开始的最后一条在 25 秒前结束，`acknowledge` 的租约校验仍能通过。跳过的事件不调用 `block`/`acknowledge`，租约过期后被重新领取。
-- 配置：`CASE_DELIVERY_BATCH`（1–100，默认 32）、`CASE_DELIVERY_CONCURRENCY`（1–16，默认 4），在 `src/runtime/config.ts` 解析（Client_Role 才读），非法值启动报错；经 `ClientCaseDelivery` 构造参数传给 `CaseDelivery`。
+- 配置：`CASE_DELIVERY_BATCH`（1–100，默认 32）、`CASE_DELIVERY_CONCURRENCY`（1–16，默认 4），在 `src/runtime/config.ts:52-53` 解析，非法值启动报错；经 `createBusinessApi` 和 `ClientCaseDelivery` 构造参数传给 `CaseDelivery`（`src/runtime/server.ts:85`）。
+  - 解析发生在所有非 business-admin 进程（client、worker、legacy 等角色）的 `serviceConfig` 里，不只是 Client_Role；这些进程即使不做补投，变量非法也会启动失败。
+  - 经 `serviceConfig` 启动的进程，变量未设置时得到 32/4。`CaseDelivery` 构造时未传配置（测试或直接构造）则默认 `{batch: 8, concurrency: 1}`，与旧实现的批次和逐条发送相同（`src/business/case-delivery/service.ts:30-36`）。
+- 顺序：组内按 `version` 升序排序后发送（`service.ts:12-25`）。旧实现按领取语句的 `ORDER BY retry_after, version` 逐条发送；同一案卷内若较新的事件 `retry_after` 更早，旧实现会先发它，新实现先发 `version` 小的。不同案卷之间的先后由并发决定。
 - 连接占用：每个 worker 发送成功后 `acknowledge` 开一个短事务，Client 端最多同时占用 `concurrency` 个连接；Business 端每个节点最多同时有 `concurrency` 个 `receive` 事务在 Admin_Pool 上。节点多时在基准中测 Admin_Pool 等待（任务 12.5）。
 - 预期吞吐：Business 单条 20 ms 时约 4 路 ÷ 22 ms ≈ 180 条/秒，受每次触发 10 秒上限约束，平均约 150 条/秒。Business 中断 5 分钟、积压 600 条时约 4 秒追平。
 
@@ -493,7 +515,7 @@ CREATE TABLE business_archive.security_audit_dashboard_state (
 INSERT INTO business_archive.security_audit_dashboard_state DEFAULT VALUES;
 ```
 
-初始版本为 0，首次启动投影器会把全部历史记录入队回填。
+初始版本为 0，首次启动投影器会把全部历史记录入队回填。回填完成、版本置为 `PROJECTOR_VERSION` 之前，看板请求全部走旧路径（C4）。
 
 ### 不变的表
 
@@ -506,13 +528,13 @@ INSERT INTO business_archive.security_audit_dashboard_state DEFAULT VALUES;
 | `BUSINESS_ADMIN_READ_TIMEOUT_MS` | business-admin | 1,000–60,000 | 8,000 |
 | `BUSINESS_ADMIN_GUARDRAIL_POOL_MAX` | business-admin、moderation | 1–32 | 4 |
 | `AUDIT_DASHBOARD_TOTAL_CAP` | business-admin | `0`（关闭）或 1,000–1,000,000 | 10,000 |
-| `AUDIT_RETENTION_DAYS` | business-admin | 正整数 | 180 |
-| `MODERATION_REQUEST_RETENTION_DAYS` | business-admin | 正整数 | 7 |
+| `AUDIT_RETENTION_DAYS` | business-admin | 1–3,650 | 180 |
+| `MODERATION_REQUEST_RETENTION_DAYS` | business-admin | 1–3,650 | 7 |
 | `MODERATION_INTERNAL_PORT` / `_HOST` | moderation | 端口 / 地址 | 18091 / 127.0.0.1 |
 | `INFERENCE_MODERATION_ORIGINS` | client | 逗号分隔的地址 | 未设置 |
 | `INFERENCE_MODERATION_CONNECT_RETRY` | client | `1` 开启 | 关闭 |
-| `CASE_DELIVERY_BATCH` | client | 1–100 | 32 |
-| `CASE_DELIVERY_CONCURRENCY` | client | 1–16 | 4 |
+| `CASE_DELIVERY_BATCH` | 所有非 business-admin 进程校验，client 使用 | 1–100 | 32 |
+| `CASE_DELIVERY_CONCURRENCY` | 所有非 business-admin 进程校验，client 使用 | 1–16 | 4 |
 | `USER_SYNC_BATCH` | business-admin | 1–200 | 20 |
 | `USER_SYNC_CONCURRENCY` | business-admin | 1–16 | 3 |
 | `USER_SYNC_INTERVAL_MS` | business-admin | 1,000–60,000 | 5,000 |
@@ -522,12 +544,14 @@ INSERT INTO business_archive.security_audit_dashboard_state DEFAULT VALUES;
 | 场景 | 处理 |
 | --- | --- |
 | 投影计算抛错 | 整批事务回滚，队列项保留，`backgroundFailure('dashboard_projection')` 记录；下次重试。不写默认值 |
-| 未投影条数超过 10,000 | 本次查询整体使用旧路径，日志记录 `dashboard_index_fallback` 和条数；结果正确但慢，可能触发 8 秒超时 |
+| 未投影条数超过 10,000 | 本次查询整体使用旧路径，日志 `dashboard_index_fallback`，`reason:"unprojected_limit"` 和条数；结果正确但慢，可能触发 8 秒超时 |
+| 投影状态版本不等于 `PROJECTOR_VERSION`（首次部署、版本升级回填中、代码回退） | 本次查询整体使用旧路径，日志 `dashboard_index_fallback`，`reason:"projector_version"` 和范围内的队列条数；回填完成前持续如此 |
+| `raw` 为 JSON `null` 的记录进入投影批次 | `projectAuditRecord` 抛错，整批回滚，同一批反复失败，投影停止推进（C3 已知限制，待决策） |
 | 管理端只读查询超时 | `57014` → `503 query_timeout`，前端显示提示并保留已加载数据 |
 | Guardrail_Pool 取连接超时 | 沿用 `database_unavailable` 503；client 按现有逻辑拒绝该轮 |
 | 检测记录卡住 | 30 秒后可原子重领；30 秒内重试仍返回 `pending` |
 | client 连接被拒绝 | 开启重试时换地址重试一次；否则或再次失败时按现有逻辑拒绝 |
-| 清理批次违反外键（引用链超过一层的异常数据） | 该批回滚，记录 `audit_retention_batch_failed` 和首个 id；本次运行结束，下次运行从下一批继续前先跳过该批的最早记录（以 `request_time, id` 游标推进），避免反复卡在同一批 |
+| 清理批次违反外键（`reconciled_to` 链深度 ≥ 2 且链尾受保护，`23503`） | 该批回滚，记录 `audit_retention_batch_failed`、首个 id 和错误码；本次运行结束，下次运行从该批最早记录之后继续（内存中的 `(request_time, id)` 游标），避免反复卡在同一批。游标在某次运行扫到末尾或进程重启时清空，被跳过的记录届时再试（`src/business/security-audit/retention.ts:21-26`、`77-85`） |
 | 配置非法 | 启动时抛错退出，与 `BUSINESS_ADMIN_DB_POOL_MAX` 的做法一致 |
 | 案卷补投单条失败 | 同组继续下一条，本批其余组照常；本次触发不再领取新批次，结束时抛 `AggregateError`，由 `ClientCaseDelivery` 记录日志 |
 | 案卷补投超过 20 秒发送截止 | 不再开始发送，事件保持已领取状态，30 秒租约过期后重新领取；不调用 `block`/`acknowledge` |
@@ -583,6 +607,8 @@ INSERT INTO business_archive.security_audit_dashboard_state DEFAULT VALUES;
 | 基准 | `tests/bench-ingest.local.ts`：500 条指标、摘要、统计各一批的耗时和语句数 | 10.7 |
 | 示例 | 用户同步配置边界；定时器使用配置的间隔；注入时钟验证 45 秒截止 | 11.1–11.5 |
 
+**实测结果**（`docs/CAPACITY_REMEDIATION_PLAN_20261221.md` 4.6、4.7 节，`U` 改为读队列之后的复测）：100 万条、30 天，明细 12–35 ms（旧实现 9.4–19.8 s），汇总 2.4–3.2 s（旧实现 9.5–9.8 s）；护栏基准中 4 个重读者与护栏同进程，12 个配置失败轮次全部为 0，11 个配置生成前检测 p95 为 307–330 ms，1 个配置为 487 ms（原因未定位）。汇总聚合仍是后续优化点：不限上限的计数要顺序读全部审计记录以核对 revision，可选的覆盖索引 `security_audit_records (id) INCLUDE (dashboard_revision)` 需要新迁移并增加写入时的索引维护，待评估。
+
 ## Correctness Properties
 
 ### Property 1: 投影与旧判断函数一致
@@ -623,7 +649,7 @@ INSERT INTO business_archive.security_audit_dashboard_state DEFAULT VALUES;
 
 ### Property 7: 清理只删过期且未被引用的记录，并级联子表
 
-对任意生成的数据集（审计记录的时间、风险复核及其状态、告警及其状态、`reconciled_to` 引用、去重记录的时间），清理运行完成后：剩余审计记录集合恰好等于"未过期的记录"并上"已过期但被未结风险复核、未关闭告警或未过期记录引用的记录"；剩余去重和绑定记录恰好是未过期的；指标事实、看板投影、看板索引、迟到关联中不存在指向已删除记录的行。
+对任意生成的数据集（审计记录的时间、风险复核及其状态、告警及其状态、`reconciled_to` 引用、去重记录的时间），清理运行完成后：剩余审计记录集合恰好等于"未过期的记录"并上"已过期但被未结风险复核、未关闭告警引用，或被未过期记录、自身有未结复核或未关闭告警的记录以 `reconciled_to` 引用的记录"（`reconciled_to` 链深度 ≥ 2 的数据除外，见 C11）；剩余去重和绑定记录恰好是未过期的；指标事实、看板投影、看板索引、迟到关联中不存在指向已删除记录的行。
 
 **Validates: Requirements 7.2, 7.3, 7.4, 7.6**
 
@@ -644,3 +670,13 @@ INSERT INTO business_archive.security_audit_dashboard_state DEFAULT VALUES;
 对任意生成的 `metric_values` 初始状态和任意一批指标输入（含校验失败的条目、与已有行同键的值、revision 更高/相等/更低、批内重复键），在两个相同初始状态的库上分别运行新的 `receive` 和逐条参照实现后，两者返回的结果数组完全相同，两个库的 `metric_values`（不含 `received_at`）完全相同。
 
 **Validates: Requirements 10.2, 10.3, 10.4**
+
+## 待决策事项
+
+| # | 事项 | 现状 | 可选做法 | 位置 |
+| --- | --- | --- | --- | --- |
+| P1 | `raw` 为 JSON `null` 的审计记录让投影停止推进 | `projectAuditRecord` 抛错，整批 1,000 条反复回滚；队列超过 10,000 后看板整体退回旧路径 | 写入端排除 `raw` 为 `null` 的记录；或在 `security_audit_records` 上加 `CHECK (jsonb_typeof(raw) = 'object')`（需新迁移，先核对存量数据） | C3 |
+| P2 | 清理单条语句可能略多于 5,000 行 | `LIMIT 5000` 只限选中记录，一并删除的引用者不计入，与需求 7.5 有偏差 | 接受偏差并修改需求 7.5 的表述；或把引用者计入批次上限 | C11 |
+| P3 | 回填期间看板走旧路径 | 首次部署和每次 `PROJECTOR_VERSION` 升级都要回填，100 万条约 8–9 分钟（估算），期间大范围查询可能超时 | 在低峰期安排回填窗口，上线说明里写明 | C4、C3 |
+| P4 | 汇总聚合耗时 | 100 万条 2.4–3.2 s，未达 1.4 节的预期 | 评估覆盖索引 `(id) INCLUDE (dashboard_revision)`（新迁移 0041，增加写入成本）或其他聚合优化 | C4、Testing Strategy |
+| P5 | 护栏同进程验收余量 | 12 个配置中 1 个 p95 为 487 ms，原因未定位，其余余量 20–45 ms | 在更安静的机器或线上同等配置复测；或采用 C8 独立护栏角色 | C7、C8 |
