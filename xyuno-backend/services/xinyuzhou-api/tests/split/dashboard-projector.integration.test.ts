@@ -201,22 +201,42 @@ test('the revision join drops a row whose record changed between the read and th
   });
 });
 
-test('a projection error rolls the whole batch back and keeps every queue item', {timeout: 60000}, async () => {
+test('a projection error rolls the whole batch back and keeps every queue item', {timeout: 60000}, async t => {
   await withCaseDatabase(async db => {
     await markCurrent(db);
     await insertAuditRecords(db, (await sampleRows(30)).slice(0, 3));
-    // A JSON null raw passes the NOT NULL column but projectAuditRecord reads raw.source and fails.
-    await db.query(`UPDATE business_archive.security_audit_records SET raw='null'::jsonb WHERE id='audit-1'`);
     const queued = await queueIds(db);
     assert.equal(queued.length, 3);
+    // raw_object (migration 0043) keeps a non-object raw out of the table, so the failure is injected between the read and the
+    // projection: while `failing` is set, the batch's own source read returns audit-1 with a JSON null raw, which makes the real
+    // projectAuditRecord throw a TypeError. The statements and the projection function are the production ones.
+    let failing = true;
+    const original = db.transaction.bind(db) as Database['transaction'];
+    t.mock.method(db, 'transaction', ((fn: (client: PoolClient) => Promise<unknown>, options?: unknown) =>
+      (original as (fn: unknown, options?: unknown) => Promise<unknown>)((client: PoolClient) => fn(new Proxy(client, {
+        get(target, property) {
+          if (property !== 'query') {
+            const value = Reflect.get(target, property);
+            return typeof value === 'function' ? value.bind(target) : value;
+          }
+          return async (text: unknown, ...rest: unknown[]) => {
+            const result = await (target.query as (...args: unknown[]) => Promise<{rows: {id?: string; raw?: unknown}[]}>)(text, ...rest);
+            if (failing && typeof text === 'string' && text.includes('FOR SHARE SKIP LOCKED'))
+              for (const row of result.rows) if (row.id === 'audit-1') row.raw = null;
+            return result;
+          };
+        },
+      })), options)) as never);
     const projector = projectorFor(db);
     await assert.rejects(() => projector.tick(), TypeError);
     assert.equal(await indexCount(db), 0, 'no row of the batch may be written');
     assert.deepEqual(await queueIds(db), queued, 'every queue item stays for the next trigger');
-    // The failure repeats until the data is fixed, and nothing is written with default values meanwhile.
+    // The failure repeats until the cause is gone, and nothing is written with default values meanwhile.
     await assert.rejects(() => projector.tick(), TypeError);
     assert.equal(await indexCount(db), 0);
-    await db.query(`UPDATE business_archive.security_audit_records SET raw='{}'::jsonb WHERE id='audit-1'`);
+    assert.deepEqual(await queueIds(db), queued);
+    failing = false;
+    t.mock.restoreAll();
     assert.deepEqual(await projector.tick(), {batches: 1, claimed: 3, written: 3});
     assert.deepEqual(await queueIds(db), []);
     assert.deepEqual(await indexRows(db), await expected(db));
