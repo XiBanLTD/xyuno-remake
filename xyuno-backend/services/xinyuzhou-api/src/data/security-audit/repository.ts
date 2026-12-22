@@ -3,6 +3,7 @@ import {reconcileActiveAudit} from './reconciliation.js';
 import {DashboardAccumulator,matchesDashboardRecord} from './dashboard-accumulator.js';
 import {attachRiskReviews} from './risk-reviews.js';
 import {detectionVisibility,readDashboardRecords,unprojectedMergeLimit} from './dashboard-records.js';
+import {readDashboardSummary} from './dashboard-summary.js';
 import {dashboardSource} from './dashboard-filter.js';
 import type {AuditDashboardFilter,AuditDashboardRecordFilter,AuditDashboardRecord,AuditDashboardRecords} from '../../business/ports/security-audit.js';
 import {readAuditUsers,readAuditUser,readAuditUserExport} from './users.js';
@@ -108,7 +109,10 @@ export class PgAuditStore implements AuditStore {
   if(persisted)await projection.persist(this.db);
   return result;
  }
- dashboard(scope:AuditScope,period:AuditPeriod,dimension:AuditDimension='all',scenario:AuditScenario='all',filter:AuditDashboardFilter={}){return this.legacyDashboard(scope,period,dimension,scenario,filter);}
+ dashboard(scope:AuditScope,period:AuditPeriod,dimension:AuditDimension='all',scenario:AuditScenario='all',filter:AuditDashboardFilter={}){
+  return readDashboardSummary(this.db,{unprojectedLimit:this.unprojectedLimit,readTimeoutMs:this.readTimeoutMs,persistProjection:this.db===this.accessDb},
+   (...args)=>this.legacyDashboard(...args),scope,period,dimension,scenario,filter);
+ }
  async legacyDashboard(scope:AuditScope,period:AuditPeriod,dimension:AuditDimension='all',scenario:AuditScenario='all',filter:AuditDashboardFilter={}){
   const projection=new DashboardEvidenceProjection();
   const persisted=this.db===this.accessDb;

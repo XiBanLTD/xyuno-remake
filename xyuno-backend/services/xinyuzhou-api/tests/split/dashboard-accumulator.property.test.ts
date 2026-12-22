@@ -74,7 +74,9 @@ test('DashboardAccumulator: any split merged equals the whole, and the whole equ
         // Same summary, same key and array order as the legacy loop.
         assert.deepStrictEqual(whole, legacy);
         assert.equal(JSON.stringify(whole), JSON.stringify(legacy));
-        assert.equal(JSON.stringify(await store.dashboard(queryScope, period, dimension, scenario, base)), JSON.stringify(legacy));
+        // The new path adds unprojected_count (checked by security-audit-dashboard-summary-sql.test.ts); everything else is identical.
+        const {unprojected_count: _unprojected, ...current} = await store.dashboard(queryScope, period, dimension, scenario, base);
+        assert.equal(JSON.stringify(current), JSON.stringify(legacy));
 
         // Contiguous split in (request_time, id) order: byte-identical, including the by_risk key order.
         const cut = cutSeed % (rows.length + 1);

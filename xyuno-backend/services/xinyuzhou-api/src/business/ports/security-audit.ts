@@ -52,6 +52,8 @@ export interface AuditDashboard {
  stages:{id:string;name:string;total:number|null;risk_count:number|null;available:boolean}[];
  observed_start:string|null;observed_end:string|null;with_content_count:number;missing_content_count:number;invalid_scan_result_count:number;
  association:{linked_count:number;unlinked_count:number;card_context_count:number;conversation_count:number;card_content_count:number};
+ /** In-scope records the dashboard index did not cover and that were merged in memory (a lower bound once the store fell back to the legacy path). */
+ unprojected_count?:number;
 }
 
 export interface AuditUserFilter {page:number;page_size:number;q:string;risk:'all'|'risk'|'realtime'}

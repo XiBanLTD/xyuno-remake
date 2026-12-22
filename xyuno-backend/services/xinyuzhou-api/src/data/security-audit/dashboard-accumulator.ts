@@ -38,6 +38,31 @@ type CategoryCount=Omit<(typeof dashboardRiskCategories)[number],"labels">&{labe
 const addCount=(target:Map<string,number>,key:string,count:number)=>target.set(key,(target.get(key)??0)+count);
 const beijingDay=(time:string)=>new Date(Date.parse(time)+8*3600000).toISOString().slice(0,10);
 
+const byCountThenName=(a:{label:string;count:number},b:{label:string;count:number})=>b.count-a.count||a.label.localeCompare(b.label);
+/** Sequence numbers are position*stride+offset: the offset orders new labels inside one record, the position orders records. */
+export const dashboardSeqStride=1_000_000;
+const bySeq=(a:{seq?:number},b:{seq?:number})=>{const x=a.seq??Infinity,y=b.seq??Infinity;return x<y?-1:x>y?1:0;};
+const categorySeqKey=(category:string,severity:string)=>`${category}\u0000${severity}`;
+
+/** Summary quantities that SQL computed over indexed records. Applying them equals calling add() for every one of those records. */
+export interface DashboardAggregates{
+ /** seq is needed only for labels whose order can be observed (localeCompare ties); others may omit it. */
+ labels:ReadonlyArray<{label:string;count:number;seq?:number}>;
+ categories:ReadonlyArray<{id:string;by_risk:ReadonlyArray<{severity:string;count:number;seq:number}>}>;
+ technical:{failed:number;unknown:number;confirmed:number};
+ /** Users counted by SQL that the in-memory side (the other accumulator) does not know yet. */
+ externalUsers:number;
+ categorized:number;uncategorized:number;multi:number;
+ dimensions:ReadonlyArray<{id:string;total:number;risk_count:number}>;
+ stages:ReadonlyArray<{id:string;total:number;risk_count:number}>;
+ daily:ReadonlyArray<{date:string;total:number;risk_count:number}>;
+ services:ReadonlyArray<{name:string;count:number;risk_count:number;seq:number}>;
+ risks:ReadonlyArray<{name:string;count:number;seq:number}>;
+ cardReview:number;workCheck:number;workDetection:number;workRisk:number;
+ total:number;risk_count:number;linked:number;cardContext:number;conversation:number;withContent:number;invalidScanResult:number;
+ observedStart:{time:string;seq:number}|null;observedEnd:{time:string;seq:number}|null;
+}
+
 /**
  * Accumulates the dashboard summary one record at a time. Two accumulators built with the same dimension, scenario and
  * filter can be merged; the output equals that of one accumulator that saw both record sets. Feed records in
@@ -58,6 +83,10 @@ export class DashboardAccumulator{
  private total=0;private risk_count=0;private linked_count=0;private card_context_count=0;private conversation_count=0;private with_content_count=0;
  private observed_start:string|null=null;private observed_end:string|null=null;
  private invalid_scan_result_count=0;
+ // Used only by addAt/fromAggregates/mergeOrdered: where each order-sensitive key first appeared. add() and merge() ignore them.
+ private externalUserCount=0;
+ private readonly seq={labels:new Map<string,number>(),services:new Map<string,number>(),risks:new Map<string,number>(),categoryRisk:new Map<string,number>()};
+ private observedSeq:{start?:number;end?:number}={};
  constructor(private readonly dimension:AuditDimension,private readonly scenario:AuditScenario,private readonly filter:AuditDashboardFilter={}){}
 
  add(row:DashboardProjectionRow,projection:DashboardEvidenceReader){
@@ -146,6 +175,113 @@ export class DashboardAccumulator{
   if(other.observed_end!==null)this.observeEnd(other.observed_end);
  }
 
+ /**
+  * add() that also remembers the sequence number of the first record behind every key whose insertion order shows in the output
+  * (by_risk of each category, and the tie order of labels, services and risk levels) and of the observed start and end.
+  * Records must come in (request_time, id) order; seq must increase with that order.
+  */
+ addAt(row:DashboardProjectionRow,projection:DashboardEvidenceReader,seq:number){
+  const before={labels:this.labels.size,services:this.services.size,risks:this.risks.size,total:this.total,
+   categories:[...this.categoryCounts.values()].map(c=>Object.keys(c.by_risk).length)};
+  this.add(row,projection);
+  if(this.total>before.total){this.observedSeq.start??=seq;this.observedSeq.end=seq;}
+  const remember=(map:Map<string,unknown>,known:Map<string,number>)=>{let offset=0;for(const key of map.keys())if(!known.has(key))known.set(key,seq+offset++);};
+  if(this.labels.size>before.labels)remember(this.labels,this.seq.labels);
+  if(this.services.size>before.services)remember(this.services,this.seq.services);
+  if(this.risks.size>before.risks)remember(this.risks,this.seq.risks);
+  [...this.categoryCounts.values()].forEach((category,index)=>{
+   if(Object.keys(category.by_risk).length===before.categories[index])return;
+   for(const severity of Object.keys(category.by_risk))if(!this.seq.categoryRisk.has(categorySeqKey(category.id,severity)))this.seq.categoryRisk.set(categorySeqKey(category.id,severity),seq);
+  });
+ }
+
+ /** Builds the state add() would have reached for the records SQL aggregated. Keys are inserted in first-occurrence order. */
+ static fromAggregates(dimension:AuditDimension,scenario:AuditScenario,filter:AuditDashboardFilter,a:DashboardAggregates){
+  const acc=new DashboardAccumulator(dimension,scenario,filter);
+  for(const {label,count,seq} of [...a.labels].sort(bySeq)){acc.labels.set(label,count);if(seq!==undefined)acc.seq.labels.set(label,seq);}
+  for(const item of a.categories){
+   const category=acc.categoryCounts.get(item.id);
+   if(!category)throw new Error('Unknown risk category in aggregates: '+item.id);
+   for(const {severity,count,seq} of [...item.by_risk].sort(bySeq)){category.by_risk[severity]=count;category.count+=count;acc.seq.categoryRisk.set(categorySeqKey(item.id,severity),seq);}
+  }
+  acc.technical_failed_count=a.technical.failed;acc.technical_unknown_count=a.technical.unknown;acc.technical_confirmed_count=a.technical.confirmed;
+  acc.externalUserCount=a.externalUsers;
+  acc.categorized_risk_count=a.categorized;acc.uncategorized_risk_count=a.uncategorized;acc.multi_category_count=a.multi;
+  for(const item of a.dimensions){const count=acc.dimensionCounts.get(item.id);if(!count)throw new Error('Unknown dimension in aggregates: '+item.id);count.total=item.total;count.risk_count=item.risk_count;}
+  for(const item of a.stages){const count=acc.stageCounts.get(item.id);if(!count)throw new Error('Unknown stage in aggregates: '+item.id);count.total=item.total;count.risk_count=item.risk_count;}
+  for(const item of a.daily)acc.daily.set(item.date,{...item});
+  for(const {seq,...item} of [...a.services].sort(bySeq)){acc.services.set(item.name,item);acc.seq.services.set(item.name,seq);}
+  for(const {name,count,seq} of [...a.risks].sort(bySeq)){acc.risks.set(name,count);acc.seq.risks.set(name,seq);}
+  acc.cardReviewCount=a.cardReview;acc.work_check_count=a.workCheck;acc.work_detection_count=a.workDetection;acc.work_risk_count=a.workRisk;
+  acc.total=a.total;acc.risk_count=a.risk_count;acc.linked_count=a.linked;acc.card_context_count=a.cardContext;acc.conversation_count=a.conversation;
+  acc.with_content_count=a.withContent;acc.invalid_scan_result_count=a.invalidScanResult;
+  if(a.observedStart){acc.observed_start=a.observedStart.time;acc.observedSeq.start=a.observedStart.seq;}
+  if(a.observedEnd){acc.observed_end=a.observedEnd.time;acc.observedSeq.end=a.observedEnd.seq;}
+  return acc;
+ }
+
+ /** The (tenant, account) pairs counted as unique users so far, for SQL to check which of them it already counted. */
+ userPairs(){return [...this.uniqueUsers].map(user=>JSON.parse(user) as [string,string]);}
+ labelCounts():ReadonlyMap<string,number>{return this.labels;}
+
+ /**
+  * Labels whose relative order decides the output because top_labels would sort them as equal (same count, localeCompare 0)
+  * within the first five places. Only these need first-occurrence sequence numbers.
+  */
+ static tiedTopLabels(...sources:ReadonlyMap<string,number>[]){
+  const total=new Map<string,number>();
+  for(const source of sources)for(const [label,count] of source)addCount(total,label,count);
+  const sorted=[...total].map(([label,count])=>({label,count})).sort(byCountThenName);
+  const tied:string[]=[];
+  for(let start=0;start<sorted.length&&start<5;){
+   let end=start+1;
+   while(end<sorted.length&&byCountThenName(sorted[start],sorted[end])===0)end++;
+   if(end-start>1)tied.push(...sorted.slice(start,end).map(item=>item.label));
+   start=end;
+  }
+  return tied;
+ }
+
+ /** Rewrites every sequence number, e.g. from a position inside one set to a rank across both sets. */
+ remapSequences(map:(seq:number)=>number){
+  for(const known of Object.values(this.seq))for(const [key,seq] of known)known.set(key,map(seq));
+  if(this.observedSeq.start!==undefined)this.observedSeq.start=map(this.observedSeq.start);
+  if(this.observedSeq.end!==undefined)this.observedSeq.end=map(this.observedSeq.end);
+ }
+
+ /**
+  * merge() for two accumulators with sequence numbers from the same ordering: afterwards every order-sensitive map holds its keys in
+  * the order of first occurrence (as one pass in (request_time, id) order would), and the observed start and end are the first
+  * and last record by that ordering. Neither side may hold users the other counted unless externalUsers was reduced accordingly.
+  */
+ mergeOrdered(other:DashboardAccumulator){
+  const mine={start:{time:this.observed_start,seq:this.observedSeq.start},end:{time:this.observed_end,seq:this.observedSeq.end}};
+  this.merge(other);
+  this.externalUserCount+=other.externalUserCount;
+  for(const kind of Object.keys(this.seq) as (keyof typeof this.seq)[])
+   for(const [key,seq] of other.seq[kind]){const current=this.seq[kind].get(key);if(current===undefined||seq<current)this.seq[kind].set(key,seq);}
+  const theirs={start:{time:other.observed_start,seq:other.observedSeq.start},end:{time:other.observed_end,seq:other.observedSeq.end}};
+  const choose=(a:{time:string|null;seq?:number},b:{time:string|null;seq?:number},later:boolean)=>{
+   if(a.time===null)return b;
+   if(b.time===null)return a;
+   if(a.seq===undefined||b.seq===undefined)throw new Error('mergeOrdered needs sequence numbers for the observed range on both sides');
+   return (later?b.seq>a.seq:b.seq<a.seq)?b:a;
+  };
+  const start=choose(mine.start,theirs.start,false),end=choose(mine.end,theirs.end,true);
+  this.observed_start=start.time;this.observedSeq.start=start.seq;
+  this.observed_end=end.time;this.observedSeq.end=end.seq;
+  const reorder=<T>(map:Map<string,T>,known:Map<string,number>)=>{
+   const entries=[...map].sort(([a],[b])=>bySeq({seq:known.get(a)},{seq:known.get(b)}));
+   map.clear();for(const [key,value] of entries)map.set(key,value);
+  };
+  reorder(this.labels,this.seq.labels);reorder(this.services,this.seq.services);reorder(this.risks,this.seq.risks);
+  for(const category of this.categoryCounts.values()){
+   const entries=Object.entries(category.by_risk).sort(([a],[b])=>bySeq({seq:this.seq.categoryRisk.get(categorySeqKey(category.id,a))},{seq:this.seq.categoryRisk.get(categorySeqKey(category.id,b))}));
+   for(const [severity] of entries)delete category.by_risk[severity];
+   for(const [severity,count] of entries)category.by_risk[severity]=count;
+  }
+ }
+
  /** covered is the sync coverage (security_audit_settings start_at and watermark as epoch ms; NaN when there is no watermark). */
  output(period:AuditPeriod,covered:{start:number;end:number}){
   const {scenario}=this,{total,risk_count,linked_count,card_context_count,conversation_count,with_content_count,invalid_scan_result_count}=this;
@@ -156,11 +292,11 @@ export class DashboardAccumulator{
    return {date,total:observed?day?.total??0:null,risk_count:observed?day?.risk_count??0:null,observed,complete};
   });
   const dimensions=auditDimensions.map(item=>{const count=this.dimensionCounts.get(item.id)!;return {...item,total:count.total||null,risk_count:count.total?count.risk_count:null};});
-  const top_labels=[...this.labels].map(([label,count])=>({label,count})).sort((a,b)=>b.count-a.count||a.label.localeCompare(b.label)).slice(0,5);
+  const top_labels=[...this.labels].map(([label,count])=>({label,count})).sort(byCountThenName).slice(0,5);
   const by_service=[...this.services.values()].map(item=>({...item})).sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name));
   const by_risk=[...this.risks].map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name));
   const stages=[{id:'input',name:'输入检测'},{id:'output',name:'输出检测'},{id:'unknown',name:'其他检测阶段'}].map(item=>({...item,...this.stageCounts.get(item.id)!,available:true}));
-  return {work_check_count:this.work_check_count,work_detection_count:this.work_detection_count,work_risk_count:this.work_risk_count,technical_failed_count:this.technical_failed_count,technical_unknown_count:this.technical_unknown_count,technical_confirmed_count:this.technical_confirmed_count,unique_user_count:this.uniqueUsers.size,risk_categories:[...this.categoryCounts.values()].map(c=>({...c,by_risk:{...c.by_risk}})),categorized_risk_count:this.categorized_risk_count,uncategorized_risk_count:this.uncategorized_risk_count,multi_category_count:this.multi_category_count,stages:[...stages,{id:'card',name:'卡片发布审核',total:this.cardReviewCount,risk_count:null,available:true}],total,risk_count,linked_count,unlinked_count:total-linked_count,by_service,by_risk,trend,top_labels,dimensions,observed_start:this.observed_start,observed_end:this.observed_end,with_content_count,missing_content_count:total-with_content_count,invalid_scan_result_count,association:{linked_count,unlinked_count:total-linked_count,card_context_count,conversation_count,card_content_count:scenario==='card'?total:0}};
+  return {work_check_count:this.work_check_count,work_detection_count:this.work_detection_count,work_risk_count:this.work_risk_count,technical_failed_count:this.technical_failed_count,technical_unknown_count:this.technical_unknown_count,technical_confirmed_count:this.technical_confirmed_count,unique_user_count:this.uniqueUsers.size+this.externalUserCount,risk_categories:[...this.categoryCounts.values()].map(c=>({...c,by_risk:{...c.by_risk}})),categorized_risk_count:this.categorized_risk_count,uncategorized_risk_count:this.uncategorized_risk_count,multi_category_count:this.multi_category_count,stages:[...stages,{id:'card',name:'卡片发布审核',total:this.cardReviewCount,risk_count:null,available:true}],total,risk_count,linked_count,unlinked_count:total-linked_count,by_service,by_risk,trend,top_labels,dimensions,observed_start:this.observed_start,observed_end:this.observed_end,with_content_count,missing_content_count:total-with_content_count,invalid_scan_result_count,association:{linked_count,unlinked_count:total-linked_count,card_context_count,conversation_count,card_content_count:scenario==='card'?total:0}};
  }
 
  private observe(time:string){this.observeStart(time);this.observeEnd(time);}

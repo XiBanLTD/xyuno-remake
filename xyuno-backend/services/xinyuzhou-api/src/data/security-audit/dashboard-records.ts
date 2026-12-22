@@ -1,5 +1,6 @@
+import type {PoolClient} from 'pg';
 import type {Database} from '../database.js';
-import type {AuditDashboardRecord,AuditDashboardRecordFilter,AuditDashboardRecords,AuditPeriod,AuditScope} from '../../business/ports/security-audit.js';
+import type {AuditDashboardFilter,AuditDashboardRecord,AuditDashboardRecordFilter,AuditDashboardRecords,AuditPeriod,AuditScope} from '../../business/ports/security-audit.js';
 import {matchesDashboardRecord} from './dashboard-accumulator.js';
 import {dashboardSource} from './dashboard-filter.js';
 import {PROJECTOR_VERSION} from './dashboard-index.js';
@@ -20,12 +21,29 @@ export interface DashboardRecordsOptions {
  persistProjection:boolean;
 }
 
-const indexFrom='FROM business_archive.security_audit_dashboard_index i JOIN business_archive.security_audit_records r ON r.id=i.record_id AND r.dashboard_revision=i.revision';
+export const indexFrom='FROM business_archive.security_audit_dashboard_index i JOIN business_archive.security_audit_records r ON r.id=i.record_id AND r.dashboard_revision=i.revision';
 const legacyColumns=(persisted:boolean)=>persisted?dashboardProjectionColumns
  :`id,detection_request_id,service_code,bailian_request_id,data_id,provider_account_id,request_time::text,risk_level,labels,suggestion,CASE WHEN content IS NOT NULL AND content<>'' THEN '1' END AS content,scan_result,raw,account_id,tenant_id,card_id,conversation_id,link_evidence,NULL::text dashboard_revision,NULL::jsonb dashboard_projection`;
 
-/** SQL equivalent of matchesDashboardRecord over index rows: scope, period, R4 and the filter. Placeholders $1-$6 are fixed; filter values are appended. */
-function indexConditions(scope:AuditScope,period:AuditPeriod,filter:AuditDashboardRecordFilter){
+/**
+ * The unprojected set U: in-scope records without an index row of the current revision and projector version, at most limit rows.
+ * Used by the detail list and the summary so both judge "unprojected" the same way. direction is the (request_time,id) order of the rows.
+ */
+export async function queryUnprojected(client:PoolClient,persisted:boolean,scope:AuditScope,period:AuditPeriod,limit:number,direction:'ASC'|'DESC'){
+ return (await client.query<DashboardProjectionRow>(`
+   SELECT ${legacyColumns(persisted)}
+   FROM business_archive.security_audit_records ${persisted?dashboardProjectionJoin:''}
+   WHERE ${detectionVisibility} AND COALESCE(raw->>'excluded_test_data','false') <> 'true'
+    AND request_time >= $1::timestamptz AND request_time < $2::timestamptz
+    AND ($3 OR tenant_id=$4) AND ($5 OR risk_level IS DISTINCT FROM 'R4')
+    AND NOT EXISTS (SELECT 1 FROM business_archive.security_audit_dashboard_index x
+     WHERE x.record_id=security_audit_records.id AND x.revision=security_audit_records.dashboard_revision AND x.projector_version=$6)
+   ORDER BY security_audit_records.request_time ${direction},id ${direction} LIMIT $7`,
+   [period.start_at,period.end_at,scope.superadmin,scope.tenant_id??null,scope.include_risk_profile===true,PROJECTOR_VERSION,limit])).rows;
+}
+
+/** Index-side scope shared by summary and detail: visibility, period, tenant, R4, projector version and dashboardMatches. Placeholders $1-$6 are fixed; filter values are appended. */
+export function indexScope(scope:AuditScope,period:AuditPeriod,filter:AuditDashboardFilter){
  const args:unknown[]=[period.start_at,period.end_at,scope.superadmin,scope.tenant_id??null,scope.include_risk_profile===true,PROJECTOR_VERSION];
  const param=(value:unknown,type='text')=>{args.push(value);return `$${args.length}::${type}`;};
  const conditions=['i.visible','i.request_time>=$1::timestamptz','i.request_time<$2::timestamptz','($3 OR i.tenant_id=$4)','($5 OR NOT i.r4)','i.projector_version=$6'];
@@ -33,6 +51,12 @@ function indexConditions(scope:AuditScope,period:AuditPeriod,filter:AuditDashboa
  if(filter.tenant_id)conditions.push(`i.tenant_id=${param(filter.tenant_id)}`);
  if(filter.audit_source&&filter.audit_source!=='all')conditions.push(`i.source=${param(filter.audit_source)}`);
  for(const key of ['model_id','model_version','policy_ref','policy_version'] as const)if(filter[key])conditions.push(`i.match_${key}=${param(filter[key])}`);
+ return {conditions,args,param};
+}
+
+/** SQL equivalent of matchesDashboardRecord over index rows: scope, period, R4 and the filter. */
+function indexConditions(scope:AuditScope,period:AuditPeriod,filter:AuditDashboardRecordFilter){
+ const {conditions,args,param}=indexScope(scope,period,filter);
  const {dimension,scenario}=filter;
  const dimensionParam=dimension==='all'?null:param(dimension);
  if(scenario==='card'){
@@ -75,16 +99,7 @@ export async function readDashboardRecords(
  const projection=new DashboardEvidenceProjection();
  const cap=limit===undefined?options.totalCap:0;
  const outcome=await db.transaction<Outcome>(async client=>{
-  const unprojected=(await client.query<DashboardProjectionRow>(`
-   SELECT ${legacyColumns(options.persistProjection)}
-   FROM business_archive.security_audit_records ${options.persistProjection?dashboardProjectionJoin:''}
-   WHERE ${detectionVisibility} AND COALESCE(raw->>'excluded_test_data','false') <> 'true'
-    AND request_time >= $1::timestamptz AND request_time < $2::timestamptz
-    AND ($3 OR tenant_id=$4) AND ($5 OR risk_level IS DISTINCT FROM 'R4')
-    AND NOT EXISTS (SELECT 1 FROM business_archive.security_audit_dashboard_index x
-     WHERE x.record_id=security_audit_records.id AND x.revision=security_audit_records.dashboard_revision AND x.projector_version=$6)
-   ORDER BY security_audit_records.request_time DESC,id DESC LIMIT $7`,
-   [period.start_at,period.end_at,scope.superadmin,scope.tenant_id??null,scope.include_risk_profile===true,PROJECTOR_VERSION,options.unprojectedLimit+1])).rows;
+  const unprojected=await queryUnprojected(client,options.persistProjection,scope,period,options.unprojectedLimit+1,'DESC');
   if(unprojected.length>options.unprojectedLimit)return {fallback:unprojected.length};
   const merged=unprojected.filter(record=>matchesDashboardRecord(record,filter,projection));
   const mergedById=new Map(merged.map(record=>[record.id,record]));
