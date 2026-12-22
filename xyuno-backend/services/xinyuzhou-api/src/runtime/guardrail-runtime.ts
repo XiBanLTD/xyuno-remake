@@ -13,8 +13,10 @@ export interface GuardrailRuntimeOptions {
     poolMax: number;
     /** Node name of the owning process; the guardrail pool is named `<node>:guardrail`. */
     node: string;
-    /** Created by the caller (it also records the Admin_Pool); the runtime wires the guardrail pool's acquisition waits into it. */
-    monitor: ModerationMonitor;
+    /** Created by the caller (it also records the Admin_Pool); the runtime wires the guardrail pool's acquisition waits into it. Omitted by roles that run no timers. */
+    monitor?: ModerationMonitor;
+    /** Called when a stuck detection record is claimed again; defaults to the monitor's retry counter. */
+    onReclaimed?: () => void;
     env?: NodeJS.ProcessEnv;
 }
 
@@ -22,16 +24,16 @@ export interface GuardrailRuntimeOptions {
  * Guardrail dependencies on their own Guardrail_Pool: realtime provider guard and quota, text detector,
  * read-only policy store and the moderation service. Shared by business-admin and the optional moderation role.
  */
-export function createGuardrailRuntime({ postgres, poolMax, node, monitor, env = process.env }: GuardrailRuntimeOptions) {
+export function createGuardrailRuntime({ postgres, poolMax, node, monitor, onReclaimed, env = process.env }: GuardrailRuntimeOptions) {
     const guardDb = new Database(typeof postgres === 'string' ? { connectionString: postgres, max: poolMax } : { ...postgres, max: poolMax }, 'public', node + ':guardrail');
-    monitor.watchGuardrail(guardDb);
+    monitor?.watchGuardrail(guardDb);
     const guardrailStore = new PgGuardrailPolicies(guardDb);
-    const realtimeGuard = aliyunActiveGuardFromEnv(env, { quota: new PgModerationQuota(guardDb), observeProvider: monitor.provider });
+    const realtimeGuard = aliyunActiveGuardFromEnv(env, { quota: new PgModerationQuota(guardDb), observeProvider: monitor?.provider });
     const textDetector = realtimeGuard
         ? aliyunTextDetector(realtimeGuard, aliyunApprovedContextScopes())
         : new GatewayTextDetector(env.GUARDRAIL_GATEWAY_URL, env.GUARDRAIL_GATEWAY_TOKEN);
     const moderation = new ModerationService(JSON.parse(env.GUARDRAIL_POLICIES_JSON ?? '[]') as ModerationPolicy[], textDetector,
-        new PgModerationStore(guardDb), guardrailStore, monitor.retry);
+        new PgModerationStore(guardDb), guardrailStore, onReclaimed ?? monitor?.retry);
     return {
         moderation,
         guardDb,

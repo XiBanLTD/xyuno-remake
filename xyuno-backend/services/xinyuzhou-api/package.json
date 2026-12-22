@@ -8,6 +8,7 @@
   },
   "scripts": {
     "start:worker": "bun run src/runtime/worker-main.ts",
+    "start:moderation": "bun run src/runtime/moderation-main.ts",
     "migrate": "bun run src/runtime/migration-main.ts",
     "start": "node dist/src/runtime/server.js",
     "check": "tsc -p tsconfig.production.json --noEmit",

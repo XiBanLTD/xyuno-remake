@@ -12,6 +12,7 @@ import type { PoolConfig } from 'pg';
 import { pathToFileURL } from 'node:url';
 import { createBusinessAdmin } from './business-admin.js';
 import { createBusinessApi } from './application.js';
+import { createModerationRole } from './moderation-role.js';
 import { BusinessError } from '../api/errors.js';
 import { assetStorageFromConfig } from './asset-storage.js';
 import { serviceConfig } from './config.js';
@@ -60,7 +61,7 @@ export function businessAdminPostgres(postgres: string | PoolConfig, poolMax?: n
 }
 export function createXinyuzhouServer(options: ServerOptions = {}) {
     const role = options.role ?? 'legacy';
-    const config = options.config || serviceConfig(process.env, role === 'business-admin');
+    const config = options.config || serviceConfig(process.env, role === 'business-admin' || role === 'moderation');
     if (role !== 'legacy' && config.legacyDatabase) {
         throw Error('Split servers require completed offline workspace import; XINYUZHOU_LEGACY_DATABASE is not allowed');
     }
@@ -71,9 +72,13 @@ export function createXinyuzhouServer(options: ServerOptions = {}) {
         throw Error('Case archive and admin delegation require separate credentials');
     const legacy = legacyWorkspaceSource(config);
     let clientRuntime: ReturnType<typeof createBusinessApi> | undefined;
-    let business: ReturnType<typeof createBusinessApi> | ReturnType<typeof createBusinessAdmin>;
+    let business: ReturnType<typeof createBusinessApi> | ReturnType<typeof createBusinessAdmin> | ReturnType<typeof createModerationRole>;
     try {
-        if (role === 'business-admin') {
+        if (role === 'moderation') {
+            // Guardrail routes only: the business-admin database settings, one Guardrail_Pool, no timers and no migrations.
+            if (!options.caseArchiveToken) throw Error('Moderation role requires the case archive token');
+            business = createModerationRole(businessAdminPostgres(config.postgres), config.guardrailPoolMax!, options.caseArchiveToken);
+        } else if (role === 'business-admin') {
             const deliveryToken=config.credentialFile?readFileSync(config.credentialFile,'utf8').trim():options.adminToken??options.adminPeer?.token;
             const postgres = businessAdminPostgres(config.postgres, config.poolMax);
             business = createBusinessAdmin(postgres, config.adminAuthOrigin || config.management, options.adminPeer ?? options.reviewPeer,
@@ -115,6 +120,7 @@ export function createXinyuzhouServer(options: ServerOptions = {}) {
         await dispatcher.ready;
         return dispatcher.dispatchAdmin(input);
     }, Boolean(options.caseArchivePeer), options.caseArchivePeer ? createCaseEnrichment(dispatcher) : undefined,intake,archiveToken,dispatcher.supportEventsForToken,(model,reference)=>dispatcher.billing.releasePrice(model,reference))
+      : role==='moderation' && 'listener' in business ? business.listener
       : options.caseArchiveToken && 'caseListener' in business ? business.caseListener(options.caseArchiveToken) : undefined;
     const stopModelSync=role==='client' && dispatcher
         ? options.modelSync?.start(dispatcher.db.pool,dispatcher.db.schema,dispatcher.ready) : undefined;
@@ -166,11 +172,11 @@ export function createXinyuzhouServer(options: ServerOptions = {}) {
 }
 export function main(role: HttpRole = 'legacy', assetStorage?: ServerOptions['assetStorage']) {
     const databaseUrl=role==='client'?process.env.CLIENT_DATABASE_URL:
-        role==='business-admin'?process.env.BUSINESS_ADMIN_DATABASE_URL:undefined;
-    const config = serviceConfig(databaseUrl?{...process.env, WEBAPP2_DATABASE_URL:databaseUrl}:process.env, role === 'business-admin');
+        role==='business-admin'||role==='moderation'?process.env.BUSINESS_ADMIN_DATABASE_URL:undefined;
+    const config = serviceConfig(databaseUrl?{...process.env, WEBAPP2_DATABASE_URL:databaseUrl}:process.env, role === 'business-admin' || role === 'moderation');
     if (role !== 'legacy') {
         const prefix = role.replace(/-/g, '_').toUpperCase();
-        config.port = Number(process.env[prefix + '_SERVER_PORT'] || (role === 'business-admin' ? 18087 : 18085));
+        config.port = Number(process.env[prefix + '_SERVER_PORT'] || (role === 'business-admin' ? 18087 : role === 'moderation' ? 18092 : 18085));
         config.host = process.env[prefix + '_SERVER_HOST'] || config.host;
     }
     if (!Number.isSafeInteger(config.port) || config.port < 1 || config.port > 65535) throw Error('Invalid server port');
@@ -195,9 +201,10 @@ export function main(role: HttpRole = 'legacy', assetStorage?: ServerOptions['as
     const modelSync=syncFile?modelPoller(syncConfig):undefined;
     if(modelSync && [token,caseToken].includes(syncConfig.token)) throw Error('Model sync requires separate credentials');
     const server = createXinyuzhouServer({ role, config, modelSync, assetStorage, generationSubmissionTokens:generationFile?async()=>JSON.parse(await readFile(generationFile,'utf8')):generationSubmissionTokens, adminToken:token, adminPeer:origin&&token?{origin,token}:undefined,
-        caseArchiveToken:role==='business-admin'?caseToken:undefined,
+        caseArchiveToken:role==='business-admin'||role==='moderation'?caseToken:undefined,
         caseArchivePeer:role==='client'&&caseOrigin&&caseToken?{origin:caseOrigin,token:caseToken}:undefined });
-    if(server.internal && role==='business-admin')server.internal.listen(Number(process.env.CASE_ARCHIVE_INTERNAL_PORT||18090),process.env.CASE_ARCHIVE_INTERNAL_HOST||'127.0.0.1');
+    if(server.internal && role==='moderation')server.internal.listen(Number(process.env.MODERATION_INTERNAL_PORT||18091),process.env.MODERATION_INTERNAL_HOST||'127.0.0.1');
+    else if(server.internal && role==='business-admin')server.internal.listen(Number(process.env.CASE_ARCHIVE_INTERNAL_PORT||18090),process.env.CASE_ARCHIVE_INTERNAL_HOST||'127.0.0.1');
     else if(server.internal)server.internal.listen(Number(process.env.ADMIN_INTERNAL_PORT||process.env.REVIEW_INTERNAL_PORT||18089),process.env.ADMIN_INTERNAL_HOST||process.env.REVIEW_INTERNAL_HOST||'127.0.0.1');
     server.listen(config.port, config.host, () => console.log(`${role === 'legacy' ? 'xinyuzhou-api' : role + '-server'} listening on ${config.host}:${config.port}`));
     for (const signal of ['SIGINT', 'SIGTERM'])
