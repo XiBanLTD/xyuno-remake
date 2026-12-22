@@ -90,6 +90,7 @@ import { DashboardProjector } from '../business/security-audit/dashboard-project
 import { PgDashboardIndexStore } from '../data/security-audit/dashboard-index-store.js';
 import { RetentionJob } from '../business/security-audit/retention.js';
 import { PgRetentionStore } from '../data/security-audit/retention-store.js';
+import { PgRetentionSettingsStore } from '../data/security-audit/retention-settings.js';
 
 // Background timers have no request; log the task with the same redacted error chain as HTTP 5xx.
 export function backgroundFailure(task: string) {
@@ -152,7 +153,20 @@ export function createBusinessAdmin(
         if(!Array.isArray(result.items)||result.items.some(item=>!ids.includes(item.bailian_request_id)||!item.account_id||!item.tenant_id||!item.evidence)||new Set(result.items.map(item=>item.bailian_request_id)).size!==result.items.length)throw new BusinessError(502,'invalid_audit_links','审计关联响应无效，未推进同步水位。');
         return result.items;
     }:undefined;
-    const securityAudit=new SecurityAudit(new PgAuditStore(auditDb??db,db,readTimeoutMs,dashboardTotalCap),new AliyunScanReader(),auditLinks);
+    // Retention settings always live in the primary business database, also while the audit source is the local rehearsal dataset.
+    const retentionSettings=new PgRetentionSettingsStore(db);
+    let retentionReady:Promise<void>|undefined;
+    // First use writes the environment defaults when nothing is stored yet; later the stored values win and a differing environment value is logged once.
+    const ensureRetentionSettings=()=>retentionReady??=(async()=>{
+        await retentionSettings.initialize(retentionOptions);
+        const stored=await retentionSettings.read();
+        if(!stored)throw new Error('Retention settings are not initialized');
+        for(const [variable,value] of [['AUDIT_RETENTION_DAYS',stored.audit_days],['MODERATION_REQUEST_RETENTION_DAYS',stored.moderation_request_days]] as const){
+            const env=process.env[variable];
+            if(env&&Number(env)!==value)console.log(JSON.stringify({event:'audit_retention_env_ignored',variable,env,stored:value}));
+        }
+    })().catch(error=>{retentionReady=undefined;throw error;});
+    const securityAudit=new SecurityAudit(new PgAuditStore(auditDb??db,db,readTimeoutMs,dashboardTotalCap),new AliyunScanReader(),auditLinks,{store:retentionSettings,ensure:ensureRetentionSettings});
     const auditBindings=auditAccountBindings(process.env.SECURITY_AUDIT_BAILIAN_ACCOUNT_BINDINGS_JSON??'{}');
     const lateAuditLinks=cases&&!auditDb&&auditLinks&&auditBindings.size
         ? new LateAuditLinks(new PgLateAuditLinks(db),auditLinks,auditBindings) : undefined;

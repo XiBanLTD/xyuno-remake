@@ -8,6 +8,7 @@ export function securityAuditAdmin(service:SecurityAudit,input:AdminRequest){ret
  const path=input.path.replace(/^\/admin\/v1\/product\/security-audit/,'').replace(/\/$/,'');
  if(path==='/settings'&&input.method==='GET')return service.settings(input.actor);
  if(path==='/settings'&&input.method==='PATCH')return service.change(input.actor,input.body);
+ if(path==='/settings/retention'&&input.method==='PATCH')return service.changeRetention(input.actor,input.body);
  if(path==='/connection-check'&&input.method==='POST')return service.connection(input.actor);
  if(path==='/sync'&&input.method==='POST')return service.sync(input.actor);
  if(path==='/dashboard'&&input.method==='GET'){

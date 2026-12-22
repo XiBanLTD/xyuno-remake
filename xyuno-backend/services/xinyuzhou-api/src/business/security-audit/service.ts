@@ -6,11 +6,13 @@ import {auditExportLimit,recordAuditCsv,userAuditCsv} from './csv.js';
 import {auditDimensions} from '../../shared/security-audit-results.js';
 import {createHash} from 'node:crypto';
 import {BusinessError,fields,requireValue} from '../rules.js';
+import type {RetentionSettingsStore} from '../ports/security-audit-retention-settings.js';
 import type {AuditRecord,AuditScope,AuditStore,ScanReader,AuditFilter,AuditLinkReader,AuditPeriod,AuditState,AuditDimension,AuditScenario,AuditUserFilter} from '../ports/security-audit.js';
 type Actor={id:string;role:string;permissions?:unknown;capabilities?:unknown;tenant_id?:string|null};
 export const auditCoverage={resource_type:'multiModal',services:'供应商返回的 AI 护栏历史结果',time_zone:'Asia/Shanghai（查询采用中国标准时间；供应商文档未明确边界包含性）',content:'供应商可能不返回原文',association:'仅按已验证的供应商请求 ID 关联；未匹配记录保留为未关联',enforcement:'检出风险及处置建议不代表本地实际拦截',lag_seconds:120,overlap_seconds:120,card_content_supported:false,card_context:'卡片关联仅表示检测请求来自该卡片的会话，不等于卡片内容已审核'};
 export class SecurityAudit {
- constructor(private readonly store:AuditStore,private readonly reader:ScanReader,private readonly links?:AuditLinkReader){}
+ /** `retention.ensure` initializes the retention settings on first use; the composition root makes it lazy and retryable. */
+ constructor(private readonly store:AuditStore,private readonly reader:ScanReader,private readonly links?:AuditLinkReader,private readonly retention?:{store:RetentionSettingsStore;ensure:()=>Promise<unknown>}){}
  private scope(actor:Actor):AuditScope {requireValue(['superadmin','admin','dealer','reviewer'].includes(actor.role),'permission_denied','没有安全审计读取权限。','forbidden');requireValue(actor.role==='superadmin'||actor.tenant_id,'tenant_required','当前身份没有租户范围。','forbidden');return {superadmin:actor.role==='superadmin',...(actor.role!=='superadmin'?{tenant_id:actor.tenant_id!}:{}),...(mayReviewSafetyRisk(actor)?{include_risk_profile:true}:{})};}
  private riskScope(actor:Actor,filter?:AuditUserFilter):AuditScope {
   const scope=this.scope(actor);
@@ -20,7 +22,21 @@ export class SecurityAudit {
   return scope;
  }
  private root(actor:Actor){requireValue(actor.role==='superadmin','permission_denied','只有超级管理员可以管理审核接入。','forbidden');}
- async settings(actor:Actor){this.root(actor);const [state,dataset]=await Promise.all([this.store.read(),this.store.statistics()]);return {...state,state,dataset,sync_trend:dataset.sync_trend,credential_configured:this.reader.configured(),region:'cn-shanghai',resource_type:'multiModal',health:auditSyncHealth(state,this.reader.configured()),coverage:auditCoverage};}
+ async settings(actor:Actor){this.root(actor);const [state,dataset,retention]=await Promise.all([this.store.read(),this.store.statistics(),this.retentionSettings()]);return {...state,state,dataset,...(retention?{retention}:{}),sync_trend:dataset.sync_trend,credential_configured:this.reader.configured(),region:'cn-shanghai',resource_type:'multiModal',health:auditSyncHealth(state,this.reader.configured()),coverage:auditCoverage};}
+ private async retentionSettings(){if(!this.retention)return undefined;await this.retention.ensure();return this.retention.store.read();}
+ async changeRetention(actor:Actor,body:unknown){
+  this.root(actor);
+  if(!this.retention)throw new Error('Retention settings are not configured');
+  fields(body,['revision','audit_days','moderation_request_days']);
+  const {revision,audit_days,moderation_request_days}=body;
+  requireValue(typeof revision==='number'&&Number.isSafeInteger(revision)&&revision>=0,'revision_required','缺少设置版本。');
+  const valid=(days:unknown):days is number=>typeof days==='number'&&Number.isInteger(days)&&days>=1&&days<=3650;
+  requireValue(valid(audit_days)&&valid(moderation_request_days),'invalid_retention_days','保留天数须为 1 至 3650 的整数。');
+  await this.retention.ensure();
+  const saved=await this.retention.store.change({revision,audit_days,moderation_request_days},actor.id);
+  requireValue(saved,'revision_conflict','保留期设置已变更，请刷新后重试。','conflict');
+  return this.settings(actor);
+ }
  async change(actor:Actor,body:unknown){this.root(actor);fields(body,['revision','enabled','start_at','interval_minutes','schedule_mode','daily_time']);requireValue(Number.isSafeInteger(body.revision)&&Number(body.revision)>=0,'revision_required','缺少设置版本。');requireValue(typeof body.enabled==='boolean','invalid_enabled','启用状态无效。');requireValue(typeof body.start_at==='string'&&Number.isFinite(Date.parse(body.start_at))&&Date.parse(body.start_at)<=Date.now(),'invalid_start','请选择有效的历史起始时间。');requireValue(Number.isInteger(body.interval_minutes)&&Number(body.interval_minutes)>=1&&Number(body.interval_minutes)<=1440,'invalid_interval','同步间隔须为 1 至 1440 分钟。');requireValue(body.schedule_mode===undefined||body.schedule_mode==='interval'||body.schedule_mode==='daily','invalid_schedule','同步模式无效。');requireValue(body.daily_time===undefined||typeof body.daily_time==='string'&&/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(body.daily_time),'invalid_daily_time','每日同步时间须为北京时间 HH:mm。');requireValue(body.schedule_mode!=='daily'||body.daily_time!==undefined,'invalid_daily_time','请选择每日同步时间。');requireValue(!body.enabled||this.reader.configured(),'credentials_required','服务端尚未配置阿里云只读凭据。','unavailable');const saved=await this.store.change({revision:body.revision as number,enabled:body.enabled,start_at:body.start_at,interval_minutes:body.interval_minutes as number,schedule_mode:body.schedule_mode as 'interval'|'daily'|undefined,daily_time:body.daily_time as string|undefined},actor.id);requireValue(saved,'revision_conflict','设置已变更或同步正在执行，请刷新后重试。','conflict');return this.settings(actor);}
  async connection(actor:Actor){this.root(actor);this.credentials();const end=new Date(Date.now()-120000).toISOString();const page=await this.reader.read({start:new Date(Date.parse(end)-1000).toISOString(),end,page:1,page_size:1});return {connected:true,checked_at:new Date().toISOString(),query_request_id:page.query_request_id};}
  private credentials(){requireValue(this.reader.configured(),'credentials_required','服务端尚未配置阿里云只读凭据。','unavailable');}
