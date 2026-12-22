@@ -346,6 +346,51 @@ test('a round stops reading new accounts 45 seconds after the claim and leaves t
     assert.deepEqual([...reads].sort(),ids);
 });
 
+test('every parallel worker stops at the deadline and the unread accounts stay leased',async t=>{
+    let clock=5_000_000,inFlight=0;const reads:string[]=[];
+    let release!:()=>void;const both=new Promise<void>(resolve=>{release=resolve;});
+    const {service,sync,db}=await syncSetup(t,{read:async id=>{
+        reads.push(id);
+        // The first two reads overlap; the clock jumps 50 s only after both have started.
+        if(++inFlight===2){clock+=50_000;release();}
+        await both;
+        return fullData(id);
+    }},{batch:6,concurrency:2,now:()=>clock});
+    const ids=Array.from({length:6},(_,i)=>'p'+i);
+    await service.receive(ids.map(id=>summary(id)));
+    assert.equal(await sync.tick(),2);
+    assert.equal(reads.length,2,'neither worker started a third read');
+    const unread=ids.filter(id=>!reads.includes(id));
+    assert.equal(unread.length,4);
+    assert.deepEqual(await leased(db,unread),unread.map(account_id=>({account_id,sync_state:true,failed:false,leased:true})));
+});
+
+test('the deadline is 45 seconds after the claim: exactly 45 s still reads, one millisecond more stops',async t=>{
+    let clock=9_000_000;const steps=[45_000,1];const reads:string[]=[];
+    const {service,sync}=await syncSetup(t,{read:async id=>{reads.push(id);clock+=steps.shift()??0;return fullData(id);}},{batch:6,concurrency:1,now:()=>clock});
+    await service.receive(Array.from({length:6},(_,i)=>summary('e'+i)));
+    assert.equal(await sync.tick(),2);
+    assert.equal(reads.length,2);
+});
+
+test('the deadline applies to tick only: refresh still reads when the clock is far ahead, and a failure still stops the round',async t=>{
+    let clock=1,mode:'ok'|'down'='ok';const reads:string[]=[];
+    const {service,sync,db}=await syncSetup(t,{read:async id=>{
+        reads.push(id);
+        if(mode==='down') throw new Error('socket closed');
+        return fullData(id);
+    }},{batch:6,concurrency:1,now:()=>clock});
+    await service.receive(['r0','r1','r2'].map(id=>summary(id)));
+    clock+=10*60_000;
+    assert.equal(await sync.refresh('r0'),true);
+    assert.equal((await service.detail(root,'r0')).sync_state,'synced');
+    // Within the deadline the first connection failure still ends the round and marks only that account failed.
+    mode='down';await makeDue(db);
+    assert.equal(await sync.tick(),0);
+    assert.equal(reads.length,2);
+    assert.equal((await service.list(root,{})).items.filter(i=>i.sync_state==='failed').length,1);
+});
+
 test('local detail follows the tenant scope and an operator command can name an account the Client has not posted yet',async t=>{
     const {service,sync}=await syncSetup(t,{read:async id=>fullData(id,id==='other-user'?{tenant_id:'other'}:{})});
     await service.requestSync('cmd-user');await service.requestSync('other-user');
