@@ -1,0 +1,113 @@
+# 后端架构审查 TODO
+
+整理日期：2026-12-21。范围为 `xyuno-backend/services/xinyuzhou-api` 与 `services/service-admin-server` 的架构审查、分页审计和 Business Admin 前端 API 写法统一。审查为静态读码，代价类判断未跑 EXPLAIN 或压测。
+
+约束沿用 `xyuno-backend/AGENTS.md`：不改业务流程、接口协议、事务、幂等与权限；疑似旧问题只记录，不混入重构。每项单独提交并推送到两端 `mark`。
+
+状态：✅ 已完成　⬜ 待做　❓ 待决策　📝 只记录　✖ 确定不做
+
+## 已完成
+
+| 项 | 提交 | 说明 |
+| --- | --- | --- |
+| ✅ 前端集中 API 基址 | `b5eb89e4` | 基址统一由 `xyuno-business-admin/src/live/infra/target.ts` 导出 |
+| ✅ 前端统一路径与查询串构造 | `06314b3c` | 新增 `apiPath()`，替换 37 个文件的手工拼接 |
+| ✅ v1 浏览器前缀 `/api/v1` | `f0c6234b`、`46ee5999`、`5790f25b`、`90a00c5e` | 开发代理、nginx 示例、前端切换与文档；后端路径、签名、幂等指纹不变；v0 不变；旧前缀保留回滚 |
+| ✅ v1 接口清单 | `770be7a5` | [Business Admin 接口清单](BUSINESS_ADMIN_API_ENDPOINTS.md)，按方法+路径去重 216 个 |
+
+前缀统一的遗留：
+- ⬜ nginx 示例未执行 `nginx -t`（本机无 nginx）。
+- ⬜ `live-api.integration.ts`、`communication.integration.mjs` 需真实数据库与 Playwright，未运行。
+- ❓ nginx 的 `/admin/v1/` 与 `/api/v1/` location 未设置 WebSocket Upgrade 头，经 nginx 时工单事件 WS 可能退回轮询；与改动前一致，是否补上待定。
+- ❓ 旧 `/admin/v1/*`、`/api/*` 浏览器入口的下线时间。
+- ⬜ 前端第 3 步：合并 `adminRequest`、`authRequest`、`accountsRequest`、`AdminClient` 四套请求客户端，现有差异（结果未知判定、401、超时、redirect）保留为显式配置。
+
+## P0：安全网
+
+- ⬜ **T1 补齐测试运行入口**（0.5–1 天）
+  - xinyuzhou-api 增加 `test:bun`、`test:deployment`、`test:full-data`，覆盖约 35 个没有任何脚本运行的测试文件。
+  - `tests/split` 下 8 个文件名不含 `.test.` 的文件补入口或改名。
+  - client-server、business-admin-server 的 `test` 改用 `./` 路径并去重；communication-node 补入口。
+  - 每个入口实际跑一次，记录通过、失败、跳过数；失效的孤儿测试单列，不在本项修。
+
+## P1：纯格式化（无行为变化）
+
+- ⬜ **T2 迁移登记改为多行**（1 小时）：`src/data/migrations/manifest.ts:13` 与 `src/data/cases/migrations.ts:5` 改为每组件一段、每版本一行；新增「文件名前缀 = version」断言。不动 `admin-control-schema.ts`（control v1 checksum 依赖其源码文本）。验证：改动前后 checksum 清单逐项相等，`test:migration`。
+- ⬜ **T3 组合根格式化**（0.5 小时）：`runtime/application.ts:111` 单行解构与 `createApiRouter` 依赖对象改为每行一个属性；`git diff -w` 只有空白变化。
+
+## P2：组合根拆分（需 T1）
+
+- ⬜ **T4 `upstreamJson` 移到 `infrastructure/http/gateway-capabilities.ts`**（0.5 天）：逐行照搬，不复用 `GatewayJson`（会多发服务 token 头）；保持空 credential 照发 Bearer、10 秒超时、`redirect:'error'`、非 2xx 先 `body.cancel()`。
+- ⬜ **T5 检测报告错误翻译移到 `api/moderation/report-errors.ts`**（0.5 天）：补报告无效、模板无效、仓储抛错三种用例，真实装配首次有覆盖。
+- ⬜ **T6 `conversations.inference` 改为构造注入**（0.25 天）：只改这一处；凭据校验、建池、`ProductService` 构造位置不动。
+- ⬜ **T7 support 事件推送移到 `api/product/support-events.ts`**（1 天）：先补特征测试（`await ready` 先于鉴权、HTTP 二次鉴权比对 id/tenant_id、WS 只鉴权一次、`actor_id` 覆盖写入）；不与 business-admin 的同类代码合并。
+
+## P3：按需做
+
+- ⬜ **T8 `mapRepository` 替换 4 处手写包装**（0.5–1 天）：显式端口键清单 `Record<keyof P, true>`，不遍历原型；保留各自转换函数；`rule-error.ts` 的类改名 `RuleError` 并保留 `BusinessError` 别名；先补转换函数状态表单测。
+- ⬜ **T9 统一内部信封写出函数**（1–1.5 天）：新增 Express 版 `sendEnvelope`/`sendEnvelopeFailure`，保留 `res.json` 语义，不复用 `json()`（会改变 4 项响应头）；不碰 prompt-integration、connection-control、WS、NDJSON 流、moderation 无 `message` 的信封；先建逐字节快照基线，Node 与 Bun 各跑一遍。
+- ⬜ **T10 删除 23 个零引用的 `backend/*.mjs` 转发文件**（0.5 小时）；`local-storage.mjs` 保留。
+- ⬜ **T11 32 个被测试引用的转发文件**：先改测试导入（注意改名别名）再删（0.5–1 天）。
+- ⬜ **T12 archive 路径正则移到 `api/cases/archive-paths.ts`**（0.25 天，可选）。
+
+## P4：路由收回 API 层（分模块单独排期）
+
+- ⬜ **T13 路由特征测试**（2–3 人日）：404、405、HEAD、OPTIONS、末尾斜杠、大小写、双斜杠、首个错误顺序；覆盖 router、dispatchAdmin、business-admin、adminListener 四个入口。
+- ⬜ **T14 `router.ts` 改为分段有序表**（2–3 人日，需 T13）：支持段间门槛、谓词匹配、未匹配继续；不做路径规整，`method`/`path` 继续传入业务层（幂等指纹与签名依赖）；不使用 Express Router（HEAD/OPTIONS/大小写/strict/解码行为不同）。
+- ⬜ **T15 按模块迁移，各一个 commit**：邀请码 → 公告 → control → voices → resources → v0-creators。
+- ⬜ **T16 operations-admin 单独排期**（4–6 人日）。
+- ⬜ **T17 `runtime/business-admin.ts` 单独排期**（3–5 人日）。
+- ⬜ **T18** `BUSINESS_ADMIN_REMAINING_PLAN_20261217.md:23`「路由只在 API 层匹配」改为目标状态并附差距清单。
+
+## 分页
+
+- ❓ **PG1 审计详情每页条数**：service-admin `GET /api/access/detail` 从旧版 50 改成了 10（`09edca39`），违反「不改分页」；建议后端恢复 50、前端拆页显示、`audit.test.ts` 恢复与 Python 严格一致。
+- ❓ **PG2 dashboard 推送列表**：remake 去掉了旧版 `LIMIT 500`、每页 20 条，改为全量读出后内存分页（`product-dashboard.ts:136-159`），需确认是否有意。
+- ⬜ **PG3 补索引**（每个先跑 EXPLAIN ANALYZE）：`product_ticket_messages(ticket_id)`；personas、publications、memories、saves、albums、collections、orders、tickets、reports 的按账号复合索引；`thread_members(account_id)`、`product_invites(inviter_id)`、`billing.entries(tenant_id,user_id,id)`；service-admin 审计来源表 `created_at`、`gw_requests(tenant_id,created_at)`。
+- ⬜ **PG4** 安全审计看板 records（`security-audit/repository.ts:57-111`）改为过滤与跳页下推 SQL、读够一页即停。
+- ⬜ **PG5** prompts 管理列表的租户过滤与分页下推 SQL（`data/prompts.ts:33`、`business/prompts/service.ts:91-94`）。
+- ⬜ **PG6** 去掉工单事件轮询每秒一次的 `MAX(seq)` 聚合。
+- ⬜ **PG7** service-admin clients、assets、admin 会话、voice_deletions 排序补 `id` 兜底列。
+- ⬜ **PG8** 消除 service-admin `/api/access`、`service-connections/clients` 的逐行补查。
+- ⬜ **PG9** 降低审计区间、content-provenance、security-audit users 每页重复聚合的代价。
+- ⬜ **PG10** `api/admin/control.ts:31` 对 NaN、非整数 limit 返回 400；超过 200 静默截断的旧语义保留。
+- ❓ **PG11** `/me/generated-results` 按 sha256 id 排序，增量拉取会漏数据；改为 `(decided_at,id)` 会改变游标与顺序（接口为 remake 新增）。
+- ❓ **PG12** CaseService.read 关键词搜索下推 SQL，会改变「匹配 enrich 后字段」的语义。
+- ❓ **PG13** 不分页的增长集合（工单消息、会话候选、memories、shares、profile facts、service-admin `/api/access`、certificates/diagnostics）加上限或分页，会改变响应结构。
+- ❓ **PG14** `/api/audit` 固定 100 条、音色绑定与 guardrail-policies LIMIT 100 静默截断，是否加 `has_more`。
+- ⬜ **PG15** 补分页边界测试：客户端列表 `limit=101` 与完整翻页不重不漏；`catalog/works`、`library/history` 的 `cursor>100000`；admin control 的 `limit=abc/1.5/201`；公告、prompts、dashboard 页码越界；service-connections、clients 的 page 边界。
+- ⬜ **PG16** 对 PG3–PG9 跑 EXPLAIN ANALYZE 基线（`tests/bench-*.local.ts`），决定先后顺序。
+
+## 待决策
+
+- ❓ **D1 连接池**：`Database` 写死 `max:4`，是否改为可配置（默认 4，有 2 个测试锁定），以及是否对齐 1212 的主池 8、email 池 4（需容量实测）。
+- ❓ **D2 共享规则搬迁**：等独立发布需要时，决定放进 `xinyuzhou-contracts`（`.mjs`，`direct-authorization` 不能放）还是新建 TS 包。
+- ❓ **D3 疑似旧问题**是否立项修复（见下节）。
+- ❓ **D4** 是否把 `tsx` 显式加入 devDependencies（目前只是 drizzle-kit 的传递依赖，但测试脚本直接使用）。
+
+## 疑似旧问题（只记录）
+
+- 📝 **Q1** 主池 `max:4` 来自 11-16 快照，1212 对照点 `fddef8b7` 为主池 8、email 池 4，差异无文档记录。
+- 📝 **Q2** `jobFailure` 状态表缺 402/413/504 与非标准状态码，failJob 记为 `generation_failed`，丢失真实 code/message。
+- 📝 **Q3** `review-http.ts:244`、`api/cases/enrichment.ts:24` 未调用 `asHttpFailure`，规则错误报成 500。
+- 📝 **Q4** `archive-listener.ts:58` 的 500 文案「案卷事件尚未确认。」覆盖其上挂载的全部路由，且失败不发 `Retry-After`。
+- 📝 **Q5** 数据库检测模板损坏时返回 400「检测报告无效。」。
+- 📝 **Q6** `taxonomySnapshotReader` 可能在建池后同步抛错，`createBusinessApi` 无清理，legacy 角色下 product 定时器可能已启动。
+- 📝 **Q7** service-admin 内嵌 technical 运行时的链路无任何测试。
+- 📝 **Q8** 内部信封失败响应缺 `no-store`、nosniff；service-admin `runtime/server.ts` 缺 nosniff 与 CSP。
+- 📝 **Q9** `releases/` 产物为旧版，与当前打包脚本不一致；compose 中无 connection-control。
+- 📝 **Q10** 工单详情返回全部消息，GET 请求还加 `FOR UPDATE` 行锁（旧行为）。
+- 📝 **Q11** `catalog/works` 用 OFFSET 翻页而排序列会变，翻页可能重复或遗漏；每页对全部匹配作品计算 heat（旧行为）。
+- 📝 **Q12** 管理端工单列表游标含 `is_read`，打开工单后换组，翻页可能重复或遗漏（旧行为）。
+- 📝 **Q13** 分页参数、默认条数、越界处理、错误码在接口间不统一，多数继承旧协议，不建议统一。
+- 📝 **Q14** service-admin 数据库检查页只在当前页搜索，却显示「查询共 N 条」，与 `ADMIN_UI_GUIDELINES.md:151,153` 冲突。
+
+## 确定不做
+
+- ✖ 错误模型完整版（数据层改抛语义错误）：6 个以上入口只认 HTTP 版错误，改动会让 503 变 500。
+- ✖ 组合根生命周期整体抽取：ready、close、sockets 存在初始化环。
+- ✖ 拆分 `data/schema/tables.ts`：生成文件（`generate-orm-schema.py`）。
+- ✖ 统一 data 目录风格：两种风格对应旧版移植与 remake 新增，来源清楚。
+- ✖ 统一运行时：`BUILD_DEPENDENCIES.md:32` 已决定使用 Bun，且 `bun:sqlite`/`bun:ffi` 与 connection-control 分别依赖 Bun 和 Node。
+- ✖ service-admin 失败响应统一补 `code`：`API_INVENTORY.md:21` 禁止，Python 对照测试会失败，前端不读取。
+- ✖ 改后端 URL 路径：v0 依赖新旧后端同路径，签名与已入库幂等指纹绑定路径；浏览器侧统一已由代理完成。
