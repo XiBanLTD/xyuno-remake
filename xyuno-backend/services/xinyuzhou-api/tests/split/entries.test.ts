@@ -52,8 +52,8 @@ test('three real Bun HTTP entries share persisted business data and isolate ever
     const options = { config: f.config, schema: f.db.schema, assetStorage: f.storage };
     assert.throws(() => createXinyuzhouServer({ ...options, role: 'client', config: { ...f.config, legacyMode: undefined, legacyDatabase: '/nonexistent/offline-import-only.sqlite' } }), /completed offline workspace import/);
     const token = randomUUID();
-    const a = createXinyuzhouServer({ ...options, role: 'client', adminToken:token, drainTimeoutMs: 30 });
-    const b = createXinyuzhouServer({ ...options, role: 'client' });
+    const a = createXinyuzhouServer({ ...options, role: 'client', caseArchivePeer: f.archivePeer, adminToken:token, drainTimeoutMs: 30 });
+    const b = createXinyuzhouServer({ ...options, role: 'client', caseArchivePeer: f.archivePeer });
     assert(a.internal);
     const admin = createXinyuzhouServer({ ...options, role: 'business-admin', adminPeer:{token,origin:await listen(a.internal)} });
     const management = createManagementServer({
