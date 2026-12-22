@@ -14,10 +14,8 @@ import {modelGuardrailAdminView} from '../api/moderation/model-view.js';
 import {RiskReviews} from '../business/security-audit/risk-reviews.js';
 import {PgRiskReviewStore} from '../data/security-audit/risk-reviews.js';
 import {riskReviewPath,riskReviewAdmin} from '../api/security-audit/risk-reviews.js';
-import {ModerationService,type ModerationPolicy} from '../business/moderation/service.js';
-import {GatewayTextDetector} from '../infrastructure/security-audit/text-detector.js';
-import {aliyunActiveGuardFromEnv,aliyunApprovedContextScopes,aliyunTextDetector} from '../infrastructure/security-audit/aliyun-active.js';
-import {PgModerationStore} from '../data/security-audit/moderation.js';
+import {aliyunActiveGuardFromEnv} from '../infrastructure/security-audit/aliyun-active.js';
+import {createGuardrailRuntime} from './guardrail-runtime.js';
 import {registerModeration} from '../api/security-audit/moderation.js';
 import {localAuditDatabase,withLocalAuditSource} from './security-audit-local.js';
 import {ContentVerifications} from '../business/content-provenance/verifications.js';
@@ -115,19 +113,14 @@ export function createBusinessAdmin(
 ) {
     const node = moderationNode();
     const db = new Database(postgres,'public',node);
+    const monitor = new ModerationMonitor(db,node);
     // Guardrail checks run on their own pool so operator queries on the admin pool cannot starve them.
-    const guardDb = new Database(typeof postgres==='string'?{connectionString:postgres,max:guardrailPoolMax}:{...postgres,max:guardrailPoolMax},'public',node+':guardrail');
-    const monitor = new ModerationMonitor(db,node,guardDb);
+    const guardrail = createGuardrailRuntime({postgres,poolMax:guardrailPoolMax,node,monitor});
+    const {moderation} = guardrail;
     const auditDb=localAuditDatabase(process.env.SECURITY_AUDIT_LOCAL_DATABASE_URL);
     const guardrailPolicies=new GuardrailPolicies(new PgGuardrailPolicies(db));
-    const guardrailStore=new PgGuardrailPolicies(guardDb);
     // Frozen-work detection is an admin background task and keeps its provider quota on the admin pool.
     const aliyunGuard = aliyunActiveGuardFromEnv(process.env, {quota: new PgModerationQuota(db), observeProvider: monitor.provider});
-    const realtimeGuard = aliyunActiveGuardFromEnv(process.env, {quota: new PgModerationQuota(guardDb), observeProvider: monitor.provider});
-    const textDetector = realtimeGuard
-        ? aliyunTextDetector(realtimeGuard, aliyunApprovedContextScopes())
-        : new GatewayTextDetector(process.env.GUARDRAIL_GATEWAY_URL, process.env.GUARDRAIL_GATEWAY_TOKEN);
-    const moderation=new ModerationService(JSON.parse(process.env.GUARDRAIL_POLICIES_JSON??'[]') as ModerationPolicy[],textDetector,new PgModerationStore(guardDb),guardrailStore,monitor.retry);
     const contentVerifications=new ContentVerifications(new PgVerificationStore(auditDb??db),(actor,body)=>forwardAdmin(peer,{actor,method:'POST',path:'/admin/v1/product/content-provenance/inspect',url:new URL('http://local/admin/v1/product/content-provenance/inspect'),body,requestId:undefined}) as Promise<Record<string,unknown>>);
     const taxonomyRepository = new PgTaxonomyRepository(db);
     const taxonomy = new TaxonomyService(taxonomyRepository);
@@ -168,7 +161,7 @@ export function createBusinessAdmin(
         "SELECT to_regclass('business_archive.moderation_metric_facts') IS NOT NULL present"
     )).rows[0]?.present);
     const health=async()=>{
-        available=!closed && await db.ping() && await guardDb.ping();
+        available=!closed && await db.ping() && await guardrail.health();
         if (available && process.env.BUSINESS_ADMIN_PREPROVISIONED_SCHEMA === '1') {
             try { await ensureTaxonomyReady(); } catch { available = false; }
         }
@@ -391,6 +384,6 @@ export function createBusinessAdmin(
             return ingress(...args);
         },
         close: async () => { support.close(); closed = true; available = false; clearInterval(syncTimer); clearInterval(expiryTimer); clearInterval(auditTimer); clearInterval(projectorTimer); clearInterval(retentionTimer); clearInterval(lateAuditTimer); clearInterval(alertsTimer); await alertsScanning; clearInterval(frozenTimer); clearInterval(monitorTimer); await frozenRunning; await monitoring;
-            if(cases||aliyunGuard) await monitor.flush().catch(backgroundFailure('moderation_monitor_shutdown_publish')); await auditSyncing; await projecting; await retaining; await linkingAudit; await syncing; await expiring; await auditDb?.close(); await guardDb.close(); return db.close(); },
+            if(cases||aliyunGuard) await monitor.flush().catch(backgroundFailure('moderation_monitor_shutdown_publish')); await auditSyncing; await projecting; await retaining; await linkingAudit; await syncing; await expiring; await auditDb?.close(); await guardrail.close(); return db.close(); },
     };
 }

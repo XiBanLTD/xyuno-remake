@@ -40,11 +40,18 @@ export class ModerationMonitor {
   private readonly events: ProviderSample[] = [];
   private lastExpiry = 0;
 
-  /** The guardrail pool, when present, is recorded as its own node row named `<node>:guardrail`. */
-  constructor(private readonly db: Database, private readonly node: string, private readonly guardDb?: Database) {
+  private guardDb?: Database;
+
+  constructor(private readonly db: Database, private readonly node: string, guardDb?: Database) {
     this.store = new PgModerationMonitor(db);
     db.observeAcquisition = elapsed => observe(this.bucket().pool,elapsed);
-    if (guardDb) guardDb.observeAcquisition = elapsed => observe(this.bucket().guardPool,elapsed);
+    if (guardDb) this.watchGuardrail(guardDb);
+  }
+
+  /** The guardrail pool is recorded as its own node row named `<node>:guardrail`. */
+  watchGuardrail(guardDb: Database) {
+    this.guardDb = guardDb;
+    guardDb.observeAcquisition = elapsed => observe(this.bucket().guardPool,elapsed);
   }
 
   private minute() { return Math.floor(Date.now()/60000); }
