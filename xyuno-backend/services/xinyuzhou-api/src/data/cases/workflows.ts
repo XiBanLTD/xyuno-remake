@@ -193,7 +193,8 @@ const workbenchCte=(from:string,to:string)=>`visible AS (
             FROM days LEFT JOIN daily_handled USING(date)
         )`;
 export class PgWorkflowStore implements WorkflowStore {
-    constructor(private readonly db:Database){}
+    /** readTimeoutMs is set only by the business-admin composition root; other roles leave it unset. */
+    constructor(private readonly db:Database,private readonly readTimeoutMs?:number){}
     transaction<T>(fn:(tx:WorkflowTransaction)=>Promise<T>){return this.db.transaction(c=>fn(new Transaction(c)));}
     async supportCandidateTenants(tenants:string[],actor:string) {
         const result=await this.db.query<{tenant_id:string}>(`SELECT tenant_id FROM ${ns}workflows
@@ -319,13 +320,18 @@ export class PgWorkflowStore implements WorkflowStore {
         return row!;
     }
     async workload(tenant:string|null,window:WorkloadWindow,source:string){
-        const {rows:[row]}=await this.db.query<WorkloadSnapshot>(workloadSql(workloadFragments),[tenant,null,window.from,window.to,source]);
-        return row;
+        return this.db.transaction(async client=>{
+            const {rows:[row]}=await client.query<WorkloadSnapshot>(workloadSql(workloadFragments),[tenant,null,window.from,window.to,source]);
+            return row;
+        },{readOnlySnapshot:true,statementTimeoutMs:this.readTimeoutMs});
     }
     async workloadDetail(tenant:string|null,window:WorkloadWindow,source:string,admin:string){
         const sql=workloadDetailSql(workloadFragments),args=[tenant,null,window.from,window.to,source,admin];
-        const [bySource,holding,recent]=await Promise.all([sql.bySource,sql.holding,sql.recent].map(q=>this.db.query(q,args)));
-        return {by_source:bySource.rows,holding:holding.rows,recent:recent.rows} as WorkloadDetailExtras;
+        // One snapshot on one connection; the three statements run in sequence, each under the statement timeout.
+        return this.db.transaction(async client=>{
+            const bySource=await client.query(sql.bySource,args),holding=await client.query(sql.holding,args),recent=await client.query(sql.recent,args);
+            return {by_source:bySource.rows,holding:holding.rows,recent:recent.rows} as WorkloadDetailExtras;
+        },{readOnlySnapshot:true,statementTimeoutMs:this.readTimeoutMs});
     }
     async workbench(tenant:string|null,viewer:string|null,actor:string){
         // One snapshot for the full counts, bounded previews and actor-specific audit events.

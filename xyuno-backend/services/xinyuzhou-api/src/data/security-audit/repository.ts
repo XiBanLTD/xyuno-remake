@@ -14,7 +14,8 @@ const stateColumns=`revision,enabled,start_at::text,interval_minutes,schedule_mo
 const nextDaily=(time:string)=>`((now() AT TIME ZONE 'Asia/Shanghai')::date + ${time}::text::time + CASE WHEN (now() AT TIME ZONE 'Asia/Shanghai')::time >= ${time}::text::time THEN interval '1 day' ELSE interval '0 day' END) AT TIME ZONE 'Asia/Shanghai'`;
 const recordColumns=`id,detection_request_id,service_code,bailian_request_id,data_id,provider_account_id,request_time::text,risk_level,labels,suggestion,content,scan_result,raw,account_id,tenant_id,card_id,conversation_id,link_evidence`;
 export class PgAuditStore implements AuditStore {
- constructor(private readonly db:Database,private readonly accessDb:Database=db){}
+ /** readTimeoutMs is set only by the business-admin composition root; background sync and other roles leave it unset. */
+ constructor(private readonly db:Database,private readonly accessDb:Database=db,private readonly readTimeoutMs?:number){}
  async recordAccess(actor:string,tenant:string|null,kind:string,target:string|null,rowCount:number){
   await this.accessDb.query(`INSERT INTO business_archive.moderation_audit_access(actor_id,tenant_id,access_kind,target,row_count)
     VALUES($1,$2,$3,$4,$5)`,[actor,tenant,kind,target,rowCount]);
@@ -32,7 +33,7 @@ export class PgAuditStore implements AuditStore {
    const daily=(await client.query<{date:string;historical_count:number;synthetic_count:number;other_count:number}>(`SELECT (request_time AT TIME ZONE 'Asia/Shanghai')::date::text AS date,count(*) FILTER(WHERE (${source})='historical')::int AS historical_count,count(*) FILTER(WHERE (${source})='synthetic')::int AS synthetic_count,count(*) FILTER(WHERE (${source})='other')::int AS other_count FROM business_archive.security_audit_records WHERE ${visible} ${period?'':"AND request_time >= ((now() AT TIME ZONE 'Asia/Shanghai')::date-29) AT TIME ZONE 'Asia/Shanghai'"} GROUP BY 1 ORDER BY 1`,args)).rows;
    const sync_trend=(await client.query<{bucket_start:string;synced_count:number}>(`SELECT date_trunc('hour',first_synced_at)::text AS bucket_start,count(*)::int AS synced_count FROM business_archive.security_audit_records WHERE ${visible} AND first_synced_at >= now()-interval '24 hours' GROUP BY 1 ORDER BY 1`,args)).rows;
    return {total:Number(summary.total),historical_count:Number(summary.historical_count),synthetic_count:Number(summary.synthetic_count),other_count:Number(summary.other_count),observed_start:summary.observed_start as string|null,observed_end:summary.observed_end as string|null,daily,sync_trend};
-  });
+  },{statementTimeoutMs:this.readTimeoutMs});
  }
  async change(input:AuditSettingsChange,actor:string){return (await this.db.query<AuditState>(`UPDATE business_archive.security_audit_settings SET revision=revision+1,enabled=$2,start_at=$3,interval_minutes=$4,updated_by=$5,schedule_mode=$6,daily_time=$7,next_run_at=CASE WHEN $6='daily' THEN ${nextDaily('$7')} ELSE now() END,
  watermark=CASE WHEN start_at<>$3::timestamptz THEN NULL ELSE watermark END,window_start=CASE WHEN start_at<>$3::timestamptz THEN NULL ELSE window_start END,window_end=CASE WHEN start_at<>$3::timestamptz THEN NULL ELSE window_end END,window_target_end=CASE WHEN start_at<>$3::timestamptz THEN NULL ELSE window_target_end END,next_page=CASE WHEN start_at<>$3::timestamptz THEN 1 ELSE next_page END,status='idle',last_error=NULL
@@ -52,7 +53,7 @@ export class PgAuditStore implements AuditStore {
  });}
  async fail(lease:AuditLease,code:string){await this.db.query(`UPDATE business_archive.security_audit_settings SET status='failed',last_error=$2,lease_id=NULL,lease_until=NULL,next_run_at=now()+interval '1 minute' WHERE singleton AND lease_id=$1`,[lease.id,code]);}
  private filter(scope:AuditScope,filter?:AuditFilter){const args:unknown[]=[];const conditions:string[]=[detectionVisibility,"COALESCE(raw->>'excluded_test_data','false') <> 'true'"];const add=(sql:string,value:unknown)=>{args.push(value);conditions.push(sql.replaceAll('?',String(args.length)));};if(!scope.superadmin)add('tenant_id=$?',scope.tenant_id);if(!scope.include_risk_profile)conditions.push("risk_level IS DISTINCT FROM 'R4'");if(filter){if(filter.kind==='conversation_content')conditions.push("service_code NOT IN ('card_security_check','card_publication_review') AND raw->>'source' IS DISTINCT FROM 'frozen_work_moderation'");if(filter.kind==='card')conditions.push("(service_code='card_publication_review' OR raw->>'source'='frozen_work_moderation')");if(filter.kind==='card_context')conditions.push('card_id IS NOT NULL');if(filter.kind==='conversation')conditions.push('conversation_id IS NOT NULL');if(filter.q)add(`(detection_request_id ILIKE '%'||$?||'%' OR bailian_request_id ILIKE '%'||$?||'%' OR account_id ILIKE '%'||$?||'%' OR card_id ILIKE '%'||$?||'%')`,filter.q);if(filter.risk_level)add('risk_level=$?',filter.risk_level);if(filter.linked==='true')conditions.push('account_id IS NOT NULL');if(filter.linked==='false')conditions.push('account_id IS NULL');}return {where:conditions.length?'WHERE '+conditions.join(' AND '):'',args};}
- async list(scope:AuditScope,filter:AuditFilter){const {where,args}=this.filter(scope,filter);const total=Number((await this.db.query(`SELECT count(*) FROM business_archive.security_audit_records ${where}`,args)).rows[0].count);const values=[...args,filter.page_size,(filter.page-1)*filter.page_size];const items=(await this.db.query<AuditRecord>(`SELECT ${recordColumns} FROM business_archive.security_audit_records ${where} ORDER BY request_time DESC,id LIMIT $${args.length+1} OFFSET $${args.length+2}`,values)).rows;return {items,total,page:filter.page,page_size:filter.page_size};}
+ async list(scope:AuditScope,filter:AuditFilter){const {where,args}=this.filter(scope,filter);return this.db.transaction(async client=>{const total=Number((await client.query(`SELECT count(*) FROM business_archive.security_audit_records ${where}`,args)).rows[0].count);const values=[...args,filter.page_size,(filter.page-1)*filter.page_size];const items=(await client.query<AuditRecord>(`SELECT ${recordColumns} FROM business_archive.security_audit_records ${where} ORDER BY request_time DESC,id LIMIT $${args.length+1} OFFSET $${args.length+2}`,values)).rows;return {items,total,page:filter.page,page_size:filter.page_size};},{readOnlySnapshot:true,statementTimeoutMs:this.readTimeoutMs});}
  async detail(scope:AuditScope,id:string){return (await this.db.query<AuditRecord>(`SELECT ${recordColumns} FROM business_archive.security_audit_records WHERE id=$1 AND ($2 OR tenant_id=$3) AND reconciled_to IS NULL AND COALESCE(raw->>'excluded_test_data','false') <> 'true' AND ($4 OR risk_level IS DISTINCT FROM 'R4')`,[id,scope.superadmin,scope.tenant_id??null,scope.include_risk_profile===true])).rows[0];}
  async dashboardRecords(scope:AuditScope,period:AuditPeriod,filter:AuditDashboardRecordFilter,limit?:number){
   const projection=new DashboardEvidenceProjection();
@@ -128,7 +129,7 @@ export class PgAuditStore implements AuditStore {
     }
    }
    return {items,total,page:filter.page,page_size:filter.page_size};
-  },{readOnlySnapshot:true});
+  },{readOnlySnapshot:true,statementTimeoutMs:this.readTimeoutMs});
   if(persisted)await projection.persist(this.db);
   return result;
  }
@@ -220,7 +221,7 @@ export class PgAuditStore implements AuditStore {
    const by_risk=[...risks].map(([name,count])=>({name,count})).sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name));
    const stages=[{id:'input',name:'输入检测'},{id:'output',name:'输出检测'},{id:'unknown',name:'其他检测阶段'}].map(item=>({...item,...stageCounts.get(item.id)!,available:true}));
    return {work_check_count,work_detection_count,work_risk_count,technical_failed_count,technical_unknown_count,technical_confirmed_count,unique_user_count:uniqueUsers.size,risk_categories:[...categoryCounts.values()],categorized_risk_count,uncategorized_risk_count,multi_category_count,stages:[...stages,{id:'card',name:'卡片发布审核',total:cardReviewCount,risk_count:null,available:true}],total,risk_count,linked_count,unlinked_count:total-linked_count,by_service,by_risk,trend,top_labels,dimensions,observed_start,observed_end,with_content_count,missing_content_count:total-with_content_count,invalid_scan_result_count,association:{linked_count,unlinked_count:total-linked_count,card_context_count,conversation_count,card_content_count:scenario==='card'?total:0}};
-  },{readOnlySnapshot:true});
+  },{readOnlySnapshot:true,statementTimeoutMs:this.readTimeoutMs});
   if(persisted)await projection.persist(this.db);
   return result;
  }
@@ -230,8 +231,8 @@ export class PgAuditStore implements AuditStore {
   if(total>limit)return {items:[],total};
   const items=(await client.query<AuditRecordExport>(`SELECT id,request_time::text,service_code,risk_level,labels,suggestion,account_id,tenant_id,card_id,conversation_id FROM business_archive.security_audit_records ${where} ORDER BY request_time DESC,id`,args)).rows;
   return {items,total};
- },{readOnlySnapshot:true});}
- exportUsers(scope:AuditScope,period:AuditPeriod,filter:AuditUserFilter,limit:number){return readAuditUserExport(this.db,scope,period,filter,limit);}
- users(scope:AuditScope,period:AuditPeriod,filter:AuditUserFilter){return readAuditUsers(this.db,scope,period,filter);}
- user(scope:AuditScope,period:AuditPeriod,accountId:string,tenantId:string){return readAuditUser(this.db,scope,period,accountId,tenantId);}
+ },{readOnlySnapshot:true,statementTimeoutMs:this.readTimeoutMs});}
+ exportUsers(scope:AuditScope,period:AuditPeriod,filter:AuditUserFilter,limit:number){return readAuditUserExport(this.db,scope,period,filter,limit,this.readTimeoutMs);}
+ users(scope:AuditScope,period:AuditPeriod,filter:AuditUserFilter){return readAuditUsers(this.db,scope,period,filter,this.readTimeoutMs);}
+ user(scope:AuditScope,period:AuditPeriod,accountId:string,tenantId:string){return readAuditUser(this.db,scope,period,accountId,tenantId,this.readTimeoutMs);}
 }

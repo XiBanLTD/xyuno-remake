@@ -63,7 +63,7 @@ async function summaryActivity(client:PoolClient,where:string,args:unknown[],per
  const metric=(key:'record_count'|'linked_count'|'unlinked_count'|'participant_count')=>compareActivity(currentComplete?current?.[key]??0:null,previousComplete?previous?.[key]??0:null);
  return {summary_trend,summary_comparison:{period:{current_start:new Date(currentStart).toISOString(),current_end:new Date(end).toISOString(),previous_start:new Date(previousStart).toISOString(),previous_end:new Date(currentStart).toISOString(),time_zone:'Asia/Shanghai'},record_count:metric('record_count'),linked_count:metric('linked_count'),unlinked_count:metric('unlinked_count'),participant_count:metric('participant_count')}};
 }
-export function readAuditUsers(db:Database,scope:AuditScope,period:AuditPeriod,filter:AuditUserFilter):Promise<AuditUsers>{
+export function readAuditUsers(db:Database,scope:AuditScope,period:AuditPeriod,filter:AuditUserFilter,statementTimeoutMs?:number):Promise<AuditUsers>{
  return db.transaction(async client=>{
   const {where,args}=scopeQuery(scope,period);
   const summary=(await client.query<{record_count:number;linked_count:number;unlinked_count:number;participant_count:number;linked_risk_count:number;cloud_record_count:number;publication_review_count:number;publication_rejected_count:number;linked_cloud_record_count:number}>(`SELECT ${sourceStats},count(*) FILTER(WHERE ${linked} AND ${cloud})::integer linked_cloud_record_count,count(*)::integer record_count,count(*) FILTER(WHERE ${linked})::integer linked_count,count(*) FILTER(WHERE NOT(${linked}))::integer unlinked_count,count(DISTINCT (r.tenant_id,r.account_id)) FILTER(WHERE ${linked})::integer participant_count,count(*) FILTER(WHERE ${linked} AND ${risk})::integer linked_risk_count FROM business_archive.security_audit_records r ${where}`,args)).rows[0];
@@ -80,9 +80,9 @@ export function readAuditUsers(db:Database,scope:AuditScope,period:AuditPeriod,f
   const overall=await activity(client,where,args,period,true);
   const cloud_stages=overall.stages.filter(stage=>stage.id!=='card');
   return {overall_trend:overall.trend,cloud_stages,publication_status,unlinked_recent,...await summaryActivity(client,where,args,period),items,total,page:filter.page,page_size:filter.page_size,summary:{...summary,risk_rate:summary.linked_cloud_record_count?summary.linked_risk_count/summary.linked_cloud_record_count:null},...await activity(client,`${where} AND ${linked}`,args,period)};
- },{readOnlySnapshot:true});
+ },{readOnlySnapshot:true,statementTimeoutMs});
 }
-export function readAuditUser(db:Database,scope:AuditScope,period:AuditPeriod,accountId:string,tenantId:string):Promise<AuditUserDetail|undefined>{
+export function readAuditUser(db:Database,scope:AuditScope,period:AuditPeriod,accountId:string,tenantId:string,statementTimeoutMs?:number):Promise<AuditUserDetail|undefined>{
  return db.transaction(async client=>{
   const query=scopeQuery(scope,period),where=`${query.where} AND ${linked} AND r.account_id=$5 AND r.tenant_id=$6`,args=[...query.args,accountId,tenantId];
   const row=(await client.query<StatsRow>(`SELECT ${stats} FROM business_archive.security_audit_records r ${where} GROUP BY r.account_id,r.tenant_id`,args)).rows[0];
@@ -93,10 +93,10 @@ export function readAuditUser(db:Database,scope:AuditScope,period:AuditPeriod,ac
   const recent_records=(await client.query<AuditRecentRecord>(`SELECT r.id,r.request_time::text,r.service_code,r.risk_level,r.conversation_id,NULL::text AS input_summary FROM business_archive.security_audit_records r ${where}
   AND ($7 OR r.risk_level IS DISTINCT FROM 'R4') ORDER BY r.request_time DESC,r.id LIMIT 8`,[...args,scope.include_risk_profile===true])).rows;
   return {user,top_labels,by_risk,recent_records,...(scope.include_risk_profile?{risk_profile:await readUserRiskProfile(client,where,args)}:{}),...await activity(client,where,args,period)};
- },{readOnlySnapshot:true});
+ },{readOnlySnapshot:true,statementTimeoutMs});
 }
 
-export function readAuditUserExport(db:Database,scope:AuditScope,period:AuditPeriod,filter:AuditUserFilter,limit:number):Promise<{items:AuditUserExport[];total:number}>{
+export function readAuditUserExport(db:Database,scope:AuditScope,period:AuditPeriod,filter:AuditUserFilter,limit:number,statementTimeoutMs?:number):Promise<{items:AuditUserExport[];total:number}>{
  return db.transaction(async client=>{
   const {where,args}=scopeQuery(scope,period);
   const grouped=`SELECT ${stats}${scope.include_risk_profile?',count(DISTINCT '+realtimeRiskUnit+') FILTER(WHERE '+realtimeRiskEligibility+')::integer realtime_hit_count':''} FROM business_archive.security_audit_records r ${where} AND ${linked} AND ($5='' OR strpos(lower(r.account_id),lower($5))>0) GROUP BY r.account_id,r.tenant_id HAVING ($6='all' OR ($6='risk' AND count(*) FILTER(WHERE ${risk})>0) OR ($6='realtime' AND count(*) FILTER(WHERE ${realtimeRiskEligibility})>0))`;
@@ -105,5 +105,5 @@ export function readAuditUserExport(db:Database,scope:AuditScope,period:AuditPer
   if(total>limit)return {items:[],total};
   const rows=(await client.query<StatsRow>(`${grouped} ORDER BY record_count DESC,risk_count DESC,r.tenant_id,r.account_id`,values)).rows;
   return {items:rows.map(row=>({...row,risk_rate:row.cloud_record_count?row.risk_count/row.cloud_record_count:null})),total};
- },{readOnlySnapshot:true});
+ },{readOnlySnapshot:true,statementTimeoutMs});
 }

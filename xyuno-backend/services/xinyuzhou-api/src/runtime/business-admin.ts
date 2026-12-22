@@ -102,6 +102,7 @@ export function createBusinessAdmin(
     registrationAppId: string | undefined, caseArchiveToken?:string, promptDelivery?:{credential:DeliveryCredential;transport?:PromptDeliveryTransport},
     frozenModeration?:Parameters<typeof frozenModerationRuntime>[3],
     guardrailPoolMax = 4,
+    readTimeoutMs?:number,
 ) {
     const node = moderationNode();
     const db = new Database(postgres,'public',node);
@@ -134,7 +135,7 @@ export function createBusinessAdmin(
     const enrich=caseEnrichmentPeer(peer);
     const frozen=caseArchiveToken?frozenModerationRuntime(db,enrich,event=>cases!.receive(event),frozenModeration,aliyunGuard,monitor.retry):undefined;
     const cases:CaseService|undefined=caseArchiveToken?new CaseService(new PgCaseStore(db),enrich,frozen?.policy):undefined;
-    const workflows=cases?new WorkflowService(new PgWorkflowStore(db),caseEnrichmentPeer(peer)):undefined;
+    const workflows=cases?new WorkflowService(new PgWorkflowStore(db,readTimeoutMs),caseEnrichmentPeer(peer)):undefined;
     const summaryStore=new PgUserSummaryStore(db);
     const userSummaries=new UserSummaries(summaryStore);
     const accountHistory=new AccountHistory(userSummaries,new PgAccountHistory(db));
@@ -149,7 +150,7 @@ export function createBusinessAdmin(
         if(!Array.isArray(result.items)||result.items.some(item=>!ids.includes(item.bailian_request_id)||!item.account_id||!item.tenant_id||!item.evidence)||new Set(result.items.map(item=>item.bailian_request_id)).size!==result.items.length)throw new BusinessError(502,'invalid_audit_links','审计关联响应无效，未推进同步水位。');
         return result.items;
     }:undefined;
-    const securityAudit=new SecurityAudit(new PgAuditStore(auditDb??db,db),new AliyunScanReader(),auditLinks);
+    const securityAudit=new SecurityAudit(new PgAuditStore(auditDb??db,db,readTimeoutMs),new AliyunScanReader(),auditLinks);
     const auditBindings=auditAccountBindings(process.env.SECURITY_AUDIT_BAILIAN_ACCOUNT_BINDINGS_JSON??'{}');
     const lateAuditLinks=cases&&!auditDb&&auditLinks&&auditBindings.size
         ? new LateAuditLinks(new PgLateAuditLinks(db),auditLinks,auditBindings) : undefined;
