@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { adminListener, type AdminPeer } from '../api/review-http.js';
 import http from 'node:http';
+import type { PoolConfig } from 'pg';
 import { pathToFileURL } from 'node:url';
 import { createBusinessAdmin } from './business-admin.js';
 import { createBusinessApi } from './application.js';
@@ -38,6 +39,25 @@ export interface ServerOptions {
     frozenModeration?: Parameters<typeof createBusinessAdmin>[6];
     assetStorage?: BusinessOptions['assetStorage'];
 }
+const IDLE_IN_TRANSACTION_OPTION = '-c idle_in_transaction_session_timeout=30000';
+/**
+ * Business-admin connection settings: pool size plus a 30 second idle-in-transaction timeout,
+ * appended to any startup `options` the caller already supplied.
+ * pg lets query parameters in a connection string override object fields, so a URL's own
+ * `options` parameter has to be merged inside the URL.
+ */
+export function businessAdminPostgres(postgres: string | PoolConfig, poolMax?: number): string | PoolConfig {
+    const join = (existing?: string | null) => existing ? `${existing} ${IDLE_IN_TRANSACTION_OPTION}` : IDLE_IN_TRANSACTION_OPTION;
+    if (typeof postgres !== 'string')
+        return { ...postgres, ...(poolMax ? { max: poolMax } : {}), options: join(postgres.options) };
+    const url = /^postgres(?:ql)?:\/\/([^?#]*)(?:\?([^#]*))?(#.*)?$/.exec(postgres);
+    if (!url)
+        throw new Error('Business-admin database URL must be a postgres:// URL');
+    const query = new URLSearchParams(url[2]);
+    query.set('options', join(query.get('options')));
+    const connectionString = `${postgres.slice(0, postgres.indexOf('://') + 3)}${url[1]}?${query}${url[3] ?? ''}`;
+    return poolMax ? { connectionString, max: poolMax } : connectionString;
+}
 export function createXinyuzhouServer(options: ServerOptions = {}) {
     const role = options.role ?? 'legacy';
     const config = options.config || serviceConfig(process.env, role === 'business-admin');
@@ -55,10 +75,10 @@ export function createXinyuzhouServer(options: ServerOptions = {}) {
     try {
         if (role === 'business-admin') {
             const deliveryToken=config.credentialFile?readFileSync(config.credentialFile,'utf8').trim():options.adminToken??options.adminPeer?.token;
-            const postgres = config.poolMax ? { connectionString: config.postgres, max: config.poolMax } : config.postgres;
+            const postgres = businessAdminPostgres(config.postgres, config.poolMax);
             business = createBusinessAdmin(postgres, config.adminAuthOrigin || config.management, options.adminPeer ?? options.reviewPeer,
                 config.registrationAppId ?? config.emailAuth?.appId, options.caseArchiveToken,
-                deliveryToken?{credential:credentialFromToken(deliveryToken)}:undefined,options.frozenModeration);
+                deliveryToken?{credential:credentialFromToken(deliveryToken)}:undefined,options.frozenModeration,config.guardrailPoolMax);
         } else {
             clientRuntime = createBusinessApi({
                 role, modelTarget: options.modelSync?.target, caseArchivePeer:options.caseArchivePeer, inferenceModerationPeer:options.inferenceModerationPeer, postgres: config.postgres, upstream: config.upstream,

@@ -20,6 +20,9 @@ export function databaseError(error: unknown, phase: string): unknown {
     if (error instanceof BusinessError)
         return error;
     const code = 'code' in problem && typeof problem.code === 'string' ? problem.code : '';
+    // statement_timeout (or a cancelled query) is a request problem, not database unavailability.
+    if (code === '57014')
+        return new BusinessError(503, 'query_timeout', '查询范围过大，请缩小时间范围或增加筛选条件后重试。');
     const connection = /^(08[A-Z0-9]{3}|57P0[123])$/.test(code) ||
         ['ECONNRESET', 'ECONNREFUSED', 'EPIPE', 'ETIMEDOUT'].includes(code) ||
         ['Connection terminated unexpectedly', 'Connection terminated',
