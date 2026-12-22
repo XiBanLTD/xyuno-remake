@@ -89,6 +89,7 @@ import { ClientReportingRuntime } from './client-reporting.js';
 export interface BusinessApiOptions {
     modelTarget?: ModelTarget;
     caseArchivePeer?:CasePeer;
+    caseDelivery?:{batch:number;concurrency:number};
     inferenceModerationPeer?:CasePeer;
     workerMode?: 'full' | 'ingest-only';
     clientIngestEnabled?: boolean;
@@ -108,7 +109,7 @@ export interface BusinessApiOptions {
     emailAuth?: Parameters<typeof createEmail>[2] | null;
     browserSession?: Parameters<typeof createBrowserSessions>[3];
 }
-export function createBusinessApi({ postgres, schema = 'webapp2', upstream, credentialFile, inference, readLegacy, legacyAbsent = false, assetStorage, management, adminAuthOrigin = management, registrationAppId, emailAuth, browserSession, caseArchivePeer, inferenceModerationPeer = caseArchivePeer, workerMode = 'full', clientIngestEnabled = true, clientReportingNodeId, role = 'legacy', modelTarget, }: BusinessApiOptions) {
+export function createBusinessApi({ postgres, schema = 'webapp2', upstream, credentialFile, inference, readLegacy, legacyAbsent = false, assetStorage, management, adminAuthOrigin = management, registrationAppId, emailAuth, browserSession, caseArchivePeer, caseDelivery, inferenceModerationPeer = caseArchivePeer, workerMode = 'full', clientIngestEnabled = true, clientReportingNodeId, role = 'legacy', modelTarget, }: BusinessApiOptions) {
     if (role === 'worker' && workerMode === 'ingest-only' && clientIngestEnabled && !caseArchivePeer) throw new Error('ingest-only worker requires a Business peer');
     const maxRunning = Number(process.env.XINYUZHOU_JOB_CONCURRENCY || 16);
     if (!Number.isSafeInteger(maxRunning) || maxRunning < 1 || maxRunning > 100)
@@ -176,7 +177,7 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
         control: { require: (account, capability, configuration) => control.require(account as JobAccount, capability, configuration) },
         maxRunning,
     });
-    const archive = role === 'client' ? new ClientCaseDelivery(db,caseArchivePeer) : undefined;
+    const archive = role === 'client' ? new ClientCaseDelivery(db,caseArchivePeer,caseDelivery) : undefined;
     const reporting = role === 'worker' && clientIngestEnabled && caseArchivePeer ? new ClientReportingRuntime(db, caseArchivePeer, clientReportingNodeId) : undefined;
 
     let readiness = 'starting';

@@ -1,7 +1,7 @@
 import {CaseArchiveConflict} from '../shared/case-archive.js';
 import {BusinessError} from '../shared/errors.js';
 import {createHash} from 'node:crypto';
-import {CaseDelivery} from '../business/case-delivery/service.js';
+import {CaseDelivery,type CaseDeliveryOptions} from '../business/case-delivery/service.js';
 import {archiveOperation} from '../data/case-delivery/context.js';
 import {PgCaseDelivery} from '../data/case-delivery/repository.js';
 import type {Database} from '../data/database.js';
@@ -17,9 +17,9 @@ export class ClientCaseDelivery {
     private timer?: NodeJS.Timeout;
     private active?: Promise<void>;
     private readonly exposureWrites=new Set<Promise<void>>();
-    constructor(db:Database,peer?:CasePeer) {
+    constructor(db:Database,peer?:CasePeer,options?:CaseDeliveryOptions) {
         this.repository=new PgCaseDelivery(db);
-        if (peer) this.delivery=new CaseDelivery(this.repository,caseHttp(peer));
+        if (peer) this.delivery=new CaseDelivery(this.repository,caseHttp(peer),options);
     }
     async start() {
         if (await this.repository.enabled() !== Boolean(this.delivery))
