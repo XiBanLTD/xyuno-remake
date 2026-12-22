@@ -1,6 +1,14 @@
 import { existsSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { emailAuthConfig } from '../infrastructure/auth/email-config.js';
+function integerSetting(env: NodeJS.ProcessEnv, name: string, fallback: number, min: number, max: number) {
+    const text = env[name];
+    if (!text) return fallback;
+    const value = Number(text);
+    if (!/^\d+$/.test(text) || value < min || value > max)
+        throw new Error(`${name} must be an integer from ${min} to ${max}`);
+    return value;
+}
 /** Production service configuration is explicit; gateway env files are never read implicitly. */
 export function serviceConfig(env: NodeJS.ProcessEnv = process.env, businessAdmin = false) {
     const postgres = businessAdmin ? env.BUSINESS_ADMIN_DATABASE_URL : env.WEBAPP2_DATABASE_URL;
@@ -31,6 +39,9 @@ export function serviceConfig(env: NodeJS.ProcessEnv = process.env, businessAdmi
     const guardrailPoolMax = businessAdmin ? (guardrailPoolText ? Number(guardrailPoolText) : 4) : undefined;
     if (guardrailPoolText && (!/^\d+$/.test(guardrailPoolText) || guardrailPoolMax! < 1 || guardrailPoolMax! > 32))
         throw new Error('BUSINESS_ADMIN_GUARDRAIL_POOL_MAX must be an integer from 1 to 32');
+    // Case relay settings are read by the client runtime only; unset keeps 32 events per claim and 4 concurrent sends.
+    const caseDeliveryBatch = businessAdmin ? undefined : integerSetting(env, 'CASE_DELIVERY_BATCH', 32, 1, 100);
+    const caseDeliveryConcurrency = businessAdmin ? undefined : integerSetting(env, 'CASE_DELIVERY_CONCURRENCY', 4, 1, 16);
     const registrationAppId = env.BUSINESS_ADMIN_REGISTRATION_APP_ID || undefined;
     if (registrationAppId && !/^pa_[a-zA-Z0-9_-]+$/.test(registrationAppId))
         throw new Error('BUSINESS_ADMIN_REGISTRATION_APP_ID must be a registration application ID');
@@ -41,6 +52,8 @@ export function serviceConfig(env: NodeJS.ProcessEnv = process.env, businessAdmi
         guardrailPoolMax,
         emailAuth: businessAdmin ? null : emailAuthConfig(env),
         registrationAppId,
+        caseDeliveryBatch,
+        caseDeliveryConcurrency,
         browserSession: env.WEBAPP2_PUBLIC_ORIGIN ? { publicOrigin: env.WEBAPP2_PUBLIC_ORIGIN } : undefined,
         upstream: env.WEBAPP2_UPSTREAM || 'http://127.0.0.1:18081',
         adminAuthOrigin: env.ADMIN_AUTH_ORIGIN,

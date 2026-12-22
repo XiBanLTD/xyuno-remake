@@ -38,16 +38,16 @@ export class PgCaseDelivery implements CaseDeliveryRepository {
             WHERE o.operation=$1 AND o.acknowledged_at IS NULL ORDER BY o.version`,[operation]);
         return rows;
     }
-    async claim() {
+    async claim(limit = 8) {
         const {rows} = await this.db.query<ClaimedRow>(`WITH pending AS (
             SELECT version FROM case_archive_outbox WHERE acknowledged_at IS NULL AND retry_after<=statement_timestamp()
-            ORDER BY retry_after,version LIMIT 8 FOR UPDATE SKIP LOCKED
+            ORDER BY retry_after,version LIMIT $1 FOR UPDATE SKIP LOCKED
         ), claimed AS (
             UPDATE case_archive_outbox o SET retry_after=clock_timestamp()+interval '30 seconds',
                 lease_generation=o.lease_generation+1
             FROM pending WHERE o.version=pending.version RETURNING o.*
         ) SELECT ${eventColumns}, o.lease_generation::text FROM claimed o JOIN case_archive_submissions s
-          USING(domain,case_id,attempt_id) ORDER BY o.version`);
+          USING(domain,case_id,attempt_id) ORDER BY o.version`,[limit]);
         return rows.map(({lease_generation, ...event}) => ({event, generation: lease_generation}));
     }
     async claimForConfirmation(version: string) {

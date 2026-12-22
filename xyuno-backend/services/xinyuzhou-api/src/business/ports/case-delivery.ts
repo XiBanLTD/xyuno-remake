@@ -7,7 +7,7 @@ export interface ClaimedCaseEvent {
 
 export interface CaseDeliveryRepository {
     pending(operation: string): Promise<CaseArchiveEvent[]>;
-    claim(): Promise<ClaimedCaseEvent[]>;
+    claim(limit?: number): Promise<ClaimedCaseEvent[]>;
     claimForConfirmation(version: string): Promise<ClaimedCaseEvent | undefined>;
     block(version: string, generation: string): Promise<boolean>;
     acknowledge(version: string, generation: string): Promise<boolean>;

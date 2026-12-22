@@ -68,6 +68,25 @@ test('business-admin guardrail pool defaults to 4 and accepts only integers from
   assert.equal(serviceConfig({ WEBAPP2_DATABASE_URL: 'postgres://localhost/client', WEBAPP2_SERVICE_TOKEN_FILE: new URL(import.meta.url).pathname, BUSINESS_ADMIN_GUARDRAIL_POOL_MAX: '8' }).guardrailPoolMax, undefined);
 });
 
+test('case delivery batch defaults to 32 and concurrency to 4, each accepting only integers in range', () => {
+  const env = { WEBAPP2_DATABASE_URL: 'postgres://localhost/client', WEBAPP2_SERVICE_TOKEN_FILE: new URL(import.meta.url).pathname };
+  const defaults = serviceConfig(env);
+  assert.equal(defaults.caseDeliveryBatch, 32);
+  assert.equal(defaults.caseDeliveryConcurrency, 4);
+  const empty = serviceConfig({ ...env, CASE_DELIVERY_BATCH: '', CASE_DELIVERY_CONCURRENCY: '' });
+  assert.equal(empty.caseDeliveryBatch, 32);
+  assert.equal(empty.caseDeliveryConcurrency, 4);
+  for (const value of ['1', '100']) assert.equal(serviceConfig({ ...env, CASE_DELIVERY_BATCH: value }).caseDeliveryBatch, Number(value));
+  for (const value of ['1', '16']) assert.equal(serviceConfig({ ...env, CASE_DELIVERY_CONCURRENCY: value }).caseDeliveryConcurrency, Number(value));
+  for (const value of ['0', '101', '4.5', '4x', '-1', ' 4'])
+    assert.throws(() => serviceConfig({ ...env, CASE_DELIVERY_BATCH: value }), /CASE_DELIVERY_BATCH must be an integer from 1 to 100/);
+  for (const value of ['0', '17', '4.5', '4x', '-1', ' 4'])
+    assert.throws(() => serviceConfig({ ...env, CASE_DELIVERY_CONCURRENCY: value }), /CASE_DELIVERY_CONCURRENCY must be an integer from 1 to 16/);
+  // business-admin does not run the relay and ignores both settings.
+  const admin = serviceConfig({ BUSINESS_ADMIN_DATABASE_URL: 'postgres://localhost/admin', CASE_DELIVERY_BATCH: '0', CASE_DELIVERY_CONCURRENCY: '99' }, true);
+  assert.equal(admin.caseDeliveryBatch, undefined);
+  assert.equal(admin.caseDeliveryConcurrency, undefined);
+});
 test('management sessions reach the same bootstrap and tenant ownership checks for business and technical APIs', async t => {
   const { AdminAuthorization } = await import('../src/business/auth/admin-authorization.js');
   const { HttpManagementAuthorization } = await import('../src/infrastructure/auth/management-authorization.js');

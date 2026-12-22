@@ -68,3 +68,28 @@ test('an expired review outbox lease is reclaimed and only its current generatio
     assert.deepEqual(await nextWorker.claim(), []);
     assert.deepEqual(await nextWorker.pending('request-1'), []);
 });
+test('claim takes at most the requested number of events in version order and defaults to 8', async t => {
+    const cluster = await localCaseDatabase();
+    const db = new Database(cluster.config);
+    t.after(async () => {
+        await db.close();
+        await cluster.close();
+    });
+    await db.migrate();
+    await db.transaction(client => applyMigrations(client, db.schema, componentMigrations('product', db.schema)));
+    for (let index = 1; index <= 10; index++) {
+        await db.query(`INSERT INTO case_archive_submissions VALUES ('review',$1,$2,'tenant-1','account-1',now(),'{}')`, [`review-${index}`, `attempt-${index}`]);
+        await db.query(`INSERT INTO case_archive_outbox(domain,case_id,attempt_id,operation,status,outcome) VALUES ('review',$1,$2,$3,'pending','{}')`,
+            [`review-${index}`, `attempt-${index}`, `request-${index}`]);
+    }
+    const delivery = new PgCaseDelivery(db);
+    const small = await delivery.claim(3);
+    assert.equal(small.length, 3);
+    const versions = small.map(({event}) => BigInt(event.version));
+    assert.deepEqual(versions, [...versions].sort((a, b) => a < b ? -1 : a > b ? 1 : 0));
+    const rest = await delivery.claim();
+    assert.equal(rest.length, 7);
+    assert.equal((await delivery.claim()).length, 0);
+    await db.query(`UPDATE case_archive_outbox SET retry_after=clock_timestamp()-interval '1 second'`);
+    assert.equal((await delivery.claim()).length, 8);
+});
