@@ -8,6 +8,8 @@ export interface MetricPoint { period_start: string; value: number | null; nodes
 export interface IngestMetricsStore {
     /** Keeps the higher revision per cell; an equal revision is a duplicate, a lower one is stale. */
     apply(value: MetricValueChange): Promise<MetricOutcome>;
+    /** Same decision as `apply` for every value, in one round trip; outcomes follow input order. Keys in `values` must be distinct. */
+    applyMany(values: MetricValueChange[]): Promise<MetricOutcome[]>;
     saveCheckpoint(value: CheckpointChange, node: string): Promise<void>;
     checkpoints(): Promise<CheckpointRow[]>;
     /** One point per period; node rows are added, a cell with any unknown node share stays unknown. */

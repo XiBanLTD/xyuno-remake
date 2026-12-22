@@ -18,6 +18,44 @@ export class PgIngestMetricsStore implements IngestMetricsStore {
             WHERE metric=$1 AND metric_version=$2 AND tenant_id=$3 AND grain=$4 AND period_start=$5 AND node_id=$6`, key);
         return current && current.revision === v.revision.toString() ? 'duplicate' : 'stale';
     }
+    /** Caller guarantees the keys in `values` are pairwise distinct; a repeated key would make the one-statement upsert fail. */
+    async applyMany(values: MetricValueChange[]): Promise<MetricOutcome[]> {
+        if (!values.length) return [];
+        const column = <T>(pick: (v: MetricValueChange) => T) => values.map(pick);
+        // Same encodings as apply: numeric and bigint travel as text so no precision is lost.
+        const params = [column(v => v.metric), column(v => v.metric_version), column(v => v.tenant_id), column(v => v.grain),
+            column(v => v.period_start), column(v => v.node_id), column(v => v.value === null ? null : String(v.value)),
+            column(v => v.status), column(v => v.fact_watermark), column(v => v.revision.toString())];
+        // Locks are taken in key order so concurrent batches from one node cannot deadlock. The upserted keys are
+        // joined back to the input in SQL, which returns the input position without comparing timestamp text.
+        const { rows: written } = await this.db.query<{ ord: number }>(`WITH input AS (
+                SELECT * FROM unnest($1::text[],$2::int[],$3::text[],$4::text[],$5::timestamptz[],$6::text[],
+                        $7::numeric[],$8::text[],$9::timestamptz[],$10::bigint[]) WITH ORDINALITY
+                    AS t(metric,metric_version,tenant_id,grain,period_start,node_id,value,status,fact_watermark,revision,ord)
+                ORDER BY metric,metric_version,tenant_id,grain,period_start,node_id
+            ), upserted AS (
+                INSERT INTO ${ns}metric_values AS m
+                    (metric,metric_version,tenant_id,grain,period_start,node_id,value,status,fact_watermark,revision)
+                SELECT metric,metric_version,tenant_id,grain,period_start,node_id,value,status,fact_watermark,revision FROM input
+                ON CONFLICT (metric,metric_version,tenant_id,grain,period_start,node_id) DO UPDATE SET
+                    value=EXCLUDED.value,status=EXCLUDED.status,fact_watermark=EXCLUDED.fact_watermark,revision=EXCLUDED.revision,received_at=clock_timestamp()
+                WHERE m.revision < EXCLUDED.revision
+                RETURNING metric,metric_version,tenant_id,grain,period_start,node_id
+            )
+            SELECT i.ord::int AS ord FROM input i JOIN upserted u
+                USING (metric,metric_version,tenant_id,grain,period_start,node_id)`, params);
+        const outcomes: MetricOutcome[] = new Array(values.length).fill('stale');
+        for (const { ord } of written) outcomes[ord - 1] = 'accepted';
+        const missed = values.flatMap((_, i) => outcomes[i] === 'accepted' ? [] : [i]);
+        if (!missed.length) return outcomes;
+        const { rows: current } = await this.db.query<{ idx: number; revision: string | null }>(`SELECT t.idx, m.revision::text AS revision
+            FROM unnest($1::text[],$2::int[],$3::text[],$4::text[],$5::timestamptz[],$6::text[],$7::int[])
+                AS t(metric,metric_version,tenant_id,grain,period_start,node_id,idx)
+            LEFT JOIN ${ns}metric_values m USING (metric,metric_version,tenant_id,grain,period_start,node_id)`,
+            [...params.slice(0, 6).map(all => missed.map(i => all[i])), missed]);
+        for (const { idx, revision } of current) if (revision === values[idx].revision.toString()) outcomes[idx] = 'duplicate';
+        return outcomes;
+    }
     async saveCheckpoint(v: CheckpointChange, node: string) {
         // Delivery only moves forward; an older report never rewinds the watermark.
         await this.db.query(`INSERT INTO ${ns}ingest_checkpoints
