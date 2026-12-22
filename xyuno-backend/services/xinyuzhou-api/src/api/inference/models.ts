@@ -9,7 +9,9 @@ export class ModelRegistryController {
         authorize(value: string | undefined): Promise<unknown>;
     }, readonly procurement?: Procurement) { }
     admin(request: Pick<IncomingMessage, 'headers'>) { return inferenceAsync(async () => { requireValue(/^Bearer [^\s]{8,1024}$/.test(request.headers.authorization || ''), 'invalid_api_key', '请输入管理令牌。', 'unauthorized'); return this.service.authorize(await this.authorization.authorize(request.headers.authorization)); }); }
-    async manage(request: Pick<IncomingMessage, 'headers' | 'method'>, path: string, body: unknown) { await this.admin(request); const url = new URL(path,'http://localhost'), parts = url.pathname.split('/').filter(Boolean);
+    async manage(request: Pick<IncomingMessage, 'headers' | 'method'>, path: string, body: unknown) { await this.admin(request);
+        // Concatenate so a leading `//` stays in pathname instead of becoming a host (legacy models.mjs split the raw path).
+        const url = new URL('http://localhost' + path), parts = url.pathname.split('/').filter(Boolean);
         if (parts[0] === 'models' && parts[1]) {
             // Public model IDs permit colons, which the admin client URL-encodes.
             parts[1] = parts[1].replace(/%3A/ig, ':');
