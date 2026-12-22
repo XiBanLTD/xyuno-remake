@@ -568,7 +568,7 @@ env -i PATH="$PATH" HOME="$HOME" TMPDIR="$TMPDIR" USER="$USER" LANG="$LANG" XYUN
 
 **结论**：
 - **按现有代码，每批 DELETE 要顺序扫描整张 `security_audit_records`。** 1,000 万条上，每批 5,000 条的耗时 p50 为 4.9–6.0 s（选批本身只要 0.1–0.4 s），清理 1 天的记录（约 5.4 万条）共 11 批，耗时 62–78 s，约 930 条/秒。原因是 `DELETE ... WHERE id IN (SELECT id FROM batch) OR reconciled_to IN (SELECT id FROM batch)` 里的 `OR` 让计划器只能把两个条件当过滤条件，扫描整表（9.87M 行，读 125 万个块）。耗时随表行数线性增长（见下文推算），保留期 180 天、按设计流量（每天 50 万–320 万条）时，单批会到分钟级。
-- **改成先列出要删的 id，再按主键删除后，每批降到 p50 0.33–0.37 s（最大 0.47 s），审计批次快 14–15 倍；1 天的清理整体 11–12 s，快约 5.5 倍，剩下的时间是批间 200 ms 暂停和去重、绑定批次。批次耗时与表大小无关。** WAL 量不变。这个写法只在临时库里用 `RetentionJob` 实测过，没有改 `src`。
+- **改成先列出要删的 id，再按主键删除后，每批降到 p50 0.33–0.37 s（最大 0.47 s），审计批次快 14–15 倍；1 天的清理整体 11–12 s，快约 5.5 倍，剩下的时间是批间 200 ms 暂停和去重、绑定批次。批次耗时与表大小无关。** WAL 量不变。这个写法先在临时库里用 `RetentionJob` 实测，随后已落地到 `src`（见下文“修复后复测”）。
 - **清理期间护栏检测没有失败。** 两次测量，生成前 p95 为 307.6–335.2 ms，不超过 350 ms 的验收线（无清理对照为 311–315 ms）。第一次测量里清理拉高了 p95 约 16–21 ms、p99 约 130–170 ms（对照 p99 347–363 ms，清理期间 490–514 ms），最大值 0.8 s；第二次测量没有观察到差异（p95 307.9 / 307.6 ms，p99 321 / 329 ms）。两次之间机器上的其他任务不同，清理与护栏不共用连接池（护栏池取连接等待 p95 ≤ 0.04 ms），影响来自共享机器的 CPU 和磁盘读取。
 - **`risk_reviews.audit_record_id` 没有单列索引，在 PG 18 上不慢，但依赖 skip scan 且随租户数线性变慢。** 选批的 `NOT EXISTS` 走 `risk_reviews_tenant_id_audit_record_id_account_id_direction_key`（首列是 `tenant_id`）。4 个租户时每次查找 0.007 ms，选批 0.1–0.4 s；100 万条复核、1,000 个租户时每条记录 940 次索引搜索，选批升到 23.7 s。建议见下文。
 
@@ -664,11 +664,38 @@ env -i PATH="$PATH" HOME="$HOME" TMPDIR="$TMPDIR" USER="$USER" LANG="$LANG" XYUN
 
 **推算（线性，未实测）**：现有 DELETE 每批约 0.5 µs × 表行数。表有 1 亿行时每批约 50 秒，5.76 亿行时约 5 分钟（按每天 320 万条、保留 180 天算，且超出内存后读盘更慢）。单次运行的 10 分钟上限只够 2–12 批（1–6 万条/小时），低于每小时的新增量（每天 50 万–320 万条，即每小时 2.1 万–13.3 万条），在上限附近清理会赶不上写入。替代 DELETE 每批 0.3–0.5 s（含 200 ms 暂停约 0.5–0.7 s），10 分钟能做约 1,000 批，不受表大小影响。
 
-**建议**（本次没有改 `src` 和迁移，下面的改动需要另行决定和实施）：
-1. **改 DELETE（必须）**：把 `deleteAuditBatch` 的删除条件改成 `WHERE id IN (SELECT id FROM batch UNION ALL SELECT x.id FROM business_archive.security_audit_records x WHERE x.reconciled_to IN (SELECT id FROM batch))`（语义与原来相同：批次本身加引用它的记录）。改后重跑 `tests/split/audit-retention*.test.ts`（性质 7、8 和集成测试），再用本脚本复测（`RUN_PLAN=alone,alt-alone`）。
-2. **`risk_reviews(audit_record_id)` 建单列索引（建议）**：现在依赖 PG 18 的 skip scan，租户数多时选批会慢到几十秒，PG 17 以下不能用。复核表很小，索引成本低。需要新迁移，另行安排。只在租户数少（如个位数到几十）、PG 18 的部署里可以暂时不建。
-3. **autovacuum（建议）**：给 `security_audit_records`、`security_audit_dashboard_index`、`moderation_metric_facts` 单独设较小的 `autovacuum_vacuum_scale_factor`（例如 0.01），否则死元组要攒到表的 20% 才清。未实测。
+**建议**（第 1、2 项已落地，见下文“修复后复测”；第 3、4 项没有做）：
+1. **改 DELETE（必须，已落地）**：把 `deleteAuditBatch` 的删除条件改成 `WHERE id IN (SELECT id FROM batch UNION ALL SELECT x.id FROM business_archive.security_audit_records x WHERE x.reconciled_to IN (SELECT id FROM batch))`（语义与原来相同：批次本身加引用它的记录）。改后重跑 `tests/split/audit-retention*.test.ts`（性质 7、8 和集成测试），再用本脚本复测（`RUN_PLAN=alone,alt-alone`）。
+2. **`risk_reviews(audit_record_id)` 建单列索引（建议，已落地为迁移 0041）**：现在依赖 PG 18 的 skip scan，租户数多时选批会慢到几十秒，PG 17 以下不能用。复核表很小，索引成本低。需要新迁移，另行安排。只在租户数少（如个位数到几十）、PG 18 的部署里可以暂时不建。
+3. **autovacuum（建议，未做）**：给 `security_audit_records`、`security_audit_dashboard_index`、`moderation_metric_facts` 单独设较小的 `autovacuum_vacuum_scale_factor`（例如 0.01），否则死元组要攒到表的 20% 才清。未实测。
 4. **监控**：`audit_retention` 日志里的 `duration_ms` 接近 10 分钟，或 `deleted.audit_records` 持续低于每小时新增量时，说明清理赶不上写入。
+
+**修复后复测**（第 1、2 项已落地：`PgRetentionStore.deleteAuditBatch` 的 DELETE 改为 `WHERE id IN (SELECT id FROM batch UNION ALL SELECT x.id FROM ... x WHERE x.reconciled_to IN (SELECT id FROM batch))`，迁移 `0041-risk-review-audit-record-index.sql` 建 `risk_reviews_audit_record`）：
+- **索引选择**：`risk_reviews.audit_record_id` 是 `NOT NULL`，所以建完整索引，不加 `WHERE audit_record_id IS NOT NULL`（部分索引没有可省的行）。索引名 `risk_reviews_audit_record` 在迁移和 `src` 里没有重名。`reconciled_to` 走 0038 的部分索引 `security_audit_records_reconciled_to`（下面 EXPLAIN 里的 `Merge Semi Join` 下面是该索引的 Index Scan；谓词 `reconciled_to IN (...)` 隐含 `IS NOT NULL`，部分索引可用）。事务内仍只有 `SET LOCAL xyuno.retention = 'on'` 和这一条语句，`RETURNING id` 与 `selected` / `records` / `linked` 的含义没有变。
+- **环境**：同上一台机器和 PG 18.3，`ROWS=2000000`（一天 11,049 条，每批 5,000 条，每次清理 3 批），`TENANTS=1000`，`INFLATED_REVIEWS=1000000`，`CONTROL_SECONDS=5`，不加护栏负载。修复前用未改的代码跑 `RUN_PLAN=alone,alt-alone`，修复后跑 `RUN_PLAN=alone,alone,alone`（各次清理的截止时间依次后推 1 天）。只有 3 批，所以只报每次清理的 p50 和最大，不报 p95。第一批读冷缓存，通常最慢。
+- 脚本 `tests/bench-retention.local.ts` 的 `alternative()` 现在遇到已经是新写法的语句时原样返回，所以修复后 `alt-` 与不带 `alt-` 的计划相同。修复后的“无 `audit_record_id` 索引”两行标签沿用旧名，实际 0041 的索引已经存在；“+ index”一行是脚本另建的 `risk_reviews_audit_record_bench`。
+
+| 清理 1 天（2,000,000 行库） | 总耗时 | 审计批次 p50 / 最大 | 删除（审计 / 去重 / 绑定） |
+| --- | ---: | ---: | ---: |
+| 修复前，现有 DELETE | 4.3 s | 641 / 1,581 ms | 10,757 / 11,048 / 11,048 |
+| 修复前，替代 DELETE（与修复后的写法相同） | 2.8 s | 432 / 520 ms | 10,830 / 11,049 / 11,049 |
+| 修复后，第 1 次 | 3.2 s | 439 / 986 ms | 10,826 / 11,048 / 11,048 |
+| 修复后，第 2 次 | 2.7 s | 415 / 485 ms | 10,830 / 11,049 / 11,049 |
+| 修复后，第 3 次 | 2.3 s | 237 / 327 ms | 10,717 / 11,049 / 11,049 |
+
+- 这个规模下顺序扫描只要约 0.3 s（1,000 万行时 5–10 s），批次耗时的差距因此没有 1,000 万行时那么大。判断依据是计划形状：批次耗时里剩下的部分是选批、级联删除指标事实和看板索引行的触发器，与表大小无关。线性关系的验证见 1,000 万行的数据（旧 5.1–9.9 s、新 0.33–0.47 s）和下面的 `Rows Removed by Filter`。
+- 计划形状：修复前 `Delete` 下是 `Seq Scan on security_audit_records`，`Rows Removed by Filter: 1,975,519`，读约 24.7 万个块；修复后没有这个节点，`Delete` 下面是 `HashAggregate`（5,001 个 id）加 5,001 次主键 `Index Scan using security_audit_records_pkey`，`reconciled_to` 引用者由 `Index Scan using security_audit_records_reconciled_to` 找到（52 行）。
+- **EXPLAIN 整条语句（毫秒）**：
+
+| 场景 | 修复前 | 修复后 |
+| --- | ---: | ---: |
+| 约 2.1 万条复核、4 个租户 | 407 / 373（两次） | 198（第一次，冷）/ 113 / 109 |
+| 其中 `Delete` 节点 | 325 / 305 | 92（冷）/ 35 / 32 |
+| 102 万条复核、1,000 个租户 | 37,754（选批约 36.9 s） | 126（0041 的索引）/ 110（另建的同名列索引） |
+
+- 1,000 个租户、102 万条复核时，选批（`CTE batch`）从 36.9 s 降到 36 ms（0041 的索引）/ 20 ms（另建的同列索引）：`Index Scan using risk_reviews_audit_record`，每条记录 1 次索引搜索，不再每个租户 1 次。整条语句 37.7 s 降到 0.13 s，其中 `Delete` 节点本身在 DELETE 改写前也占 0.8 s（顺序扫描）。
+- 回归：`tests/split/audit-retention*.test.ts`（性质、小时汇总性质、示例、集成、定时器）、`metric-rollup-retention`、`audit-retention-indexes`（含新增的 0041 断言）共 39 条通过；`case-archive.test.mjs`、`risk-moderation-http`、`security-audit-risk-profile` 通过；`tsc -p tsconfig.production.json --noEmit` 无错误。
+- 未重跑 1,000 万行，也没有叠加护栏负载；线上推算（1 亿行每批约 50 s）不再适用，新写法每批耗时与表行数无关，仍需在生产配置上复测。
 
 **没有测的**：
 - 一次 1 天的积压。稳态下每小时一次的运行只删约 2,300 条（1 批），耗时在单批的量级（0.3 s 到 5 s）。

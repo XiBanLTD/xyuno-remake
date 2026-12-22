@@ -28,6 +28,8 @@ export class PgRetentionStore implements RetentionStore {
   /**
    * Only DELETE runs under xyuno.retention = 'on': the hourly rollup trigger is skipped for the whole transaction,
    * so an UPDATE of an audit record here would re-project its metric facts without the matching rollup adjustment.
+   * The delete lists the ids first (batch plus its referencers, found through the partial index on reconciled_to)
+   * because `id IN (...) OR reconciled_to IN (...)` forces a sequential scan of the whole table on every batch.
    */
   async deleteAuditBatch(cutoff: Date, limit: number, after: AuditRetentionCursor | null): Promise<AuditRetentionBatch> {
     return this.db.transaction(async client => {
@@ -38,7 +40,8 @@ export class PgRetentionStore implements RetentionStore {
           ORDER BY r.request_time, r.id LIMIT $4
         ), deleted AS (
           DELETE FROM business_archive.security_audit_records
-          WHERE id IN (SELECT id FROM batch) OR reconciled_to IN (SELECT id FROM batch)
+          WHERE id IN (SELECT id FROM batch UNION ALL SELECT x.id FROM business_archive.security_audit_records x
+            WHERE x.reconciled_to IN (SELECT id FROM batch))
           RETURNING id
         )
         SELECT (SELECT count(*) FROM batch)::int AS selected,

@@ -42,7 +42,7 @@ const HELD_DAYS=DAY_RUNS+1;                 // days (from the oldest) that carry
 const REQUESTS_PER_DAY=num('REQUESTS_PER_DAY',K);
 const OLD_DELETE=/WHERE id IN \(SELECT id FROM batch\) OR reconciled_to IN \(SELECT id FROM batch\)/;
 const NEW_DELETE='WHERE id IN (SELECT id FROM batch UNION ALL SELECT x.id FROM business_archive.security_audit_records x WHERE x.reconciled_to IN (SELECT id FROM batch))';
-const alternative=(sql:string)=>{if(!sql.includes('WITH batch AS'))return sql;const out=sql.replace(OLD_DELETE,NEW_DELETE);assert.notEqual(out,sql,'delete clause not found in the shipped statement');return out;};
+const alternative=(sql:string)=>{if(!sql.includes('WITH batch AS')||sql.replace(/\s+/g,' ').includes(NEW_DELETE))return sql;const out=sql.replace(OLD_DELETE,NEW_DELETE);assert.notEqual(out,sql,'delete clause not found in the shipped statement');return out;};
 const day=86400e3,sleep=(ms:number)=>new Promise<void>(r=>setTimeout(r,ms));
 const percentile=(v:number[],p:number)=>{if(!v.length)return NaN;const s=[...v].sort((a,b)=>a-b);return s[Math.min(s.length-1,Math.floor(p*s.length))]!;};
 const f0=(x:number)=>Number.isFinite(x)?x.toFixed(0):'n/a',f1=(x:number)=>Number.isFinite(x)?x.toFixed(1):'n/a';
