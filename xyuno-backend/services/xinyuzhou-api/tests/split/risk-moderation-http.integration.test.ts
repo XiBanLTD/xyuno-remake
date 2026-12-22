@@ -219,8 +219,14 @@ test("inference HTTP moderation to R4 audit and authorized manual risk review", 
     assert.equal((await fetch(recordUrl+"/content",{headers:{authorization:authorization("specialist")}})).status,404);
     const account = await (await ordinaryAudit("/users/a")).json() as {recent_records: {id: string}[]};
     assert.ok(!account.recent_records.some(row => row.id === order.audit_record_id));
-    const dashboard = await (await ordinaryAudit("/dashboard?audit_source=realtime")).json() as {by_risk: {name: string; count: number}[]};
-    assert.ok(dashboard.by_risk.some(item => item.name === "R4" && item.count === 1));
+    // 无风险档案权限的汇总与明细同口径：R4 既不进 by_risk，也不计入 total。
+    const dashboard = await (await ordinaryAudit("/dashboard?audit_source=realtime")).json() as {total: number; by_risk: {name: string; count: number}[]};
+    assert.ok(!dashboard.by_risk.some(item => item.name === "R4"));
+    const ordinaryDetail = await (await ordinaryAudit("/dashboard/records?audit_source=realtime")).json() as {total: number};
+    assert.equal(dashboard.total, ordinaryDetail.total);
+    const specialistDashboard = await (await fetch(auditBase + "/dashboard?audit_source=realtime", {headers: {authorization: authorization("specialist")}})).json() as {total: number; by_risk: {name: string; count: number}[]};
+    assert.ok(specialistDashboard.by_risk.some(item => item.name === "R4" && item.count === 1));
+    assert.equal(specialistDashboard.total, dashboard.total + 1);
     const linked = await (await call("?audit_record_id=" + encodeURIComponent(order.audit_record_id), "specialist")).json() as any;
     assert.deepEqual(linked.items.map((row: any) => row.id), [order.id]);
     const evidenceBefore = detail.evidence;
