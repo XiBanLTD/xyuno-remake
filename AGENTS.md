@@ -7,6 +7,7 @@
 - 更换前端不得更改旧业务流程、权限、租户隔离、幂等/revision、分页、异步任务和结果未知时的处理。管理凭据与用户SK分开；不沿用模板fake登录或默认Clerk替换旧认证。
 - service-admin同时面对旧Python控制面与Node技术API，分别适配；Python 管理后端已获追加授权重写，在 xyuno-backend/services/service-admin-server 逐接口实施，未完成前不得替代旧服务或误称全量完成；C++ 与独立 Python 资源适配器保持不动。
 - 保留根Git仓库，不建立嵌套Git，不自动部署，不复制生产凭据。依赖和版本按各应用锁文件管理，前端初始化不自动升级后端依赖。
+- 包管理与脚本一律用 bun，不用 npm/npx：安装用 `bun install`、`bun add`，运行脚本用 `bun run <script>`，执行包内命令用 `bunx`。只有 `package-lock.json` 的应用首次改用 bun 安装会生成 `bun.lock`，按锁文件迁移单独提交，核对解析出的版本不变后再删除旧锁文件。
 - 历史records里的绝对路径保留执行时事实；新命令使用xyuno-backend路径。
 
 ## Git 提交、推送与合并规则
