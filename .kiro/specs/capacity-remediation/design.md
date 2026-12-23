@@ -491,25 +491,27 @@ RETURNING metric, metric_version, tenant_id, grain, period_start, node_id
   - `initialize(defaults)`：一条语句 `UPDATE ... SET audit_days=$1, moderation_request_days=$2, updated_by='system:initial', updated_at=clock_timestamp() WHERE singleton AND audit_days IS NULL RETURNING ...`，返回行时同事务写入 revision 0 的修改记录（`actor_id='system:initial'`，修改前为空）。已初始化时不写。并发的两次初始化只有一次返回行。
   - `read()`：返回两项天数、revision、`updated_by`、`updated_at`。
   - `change(input, actor)`：一个事务内 `SELECT ... FOR UPDATE` 读当前行；revision 不符返回 `undefined`；否则 `UPDATE ... SET revision=revision+1, ...`，并插入修改记录（新 revision、前后两项天数、操作者）。
-- **业务层**：`SecurityAudit` 构造参数增加端口 `RetentionSettingsStore`。
-  - `settings(actor)`（`src/business/security-audit/service.ts:23`）的返回值增加 `retention: {audit_days, moderation_request_days, revision, updated_by, updated_at}`，读取前调用 `ensureRetentionSettings()`。
-  - 新方法 `changeRetention(actor, body)`：`this.root(actor)`（`service.ts:22`，非超级管理员 403）；`fields(body, ['revision','audit_days','moderation_request_days'])`；两项必须是 1–3,650 的整数，否则 `invalid_retention_days`（400）；`store.change` 返回 `undefined` 时 `revision_conflict`（409，"保留期设置已变更，请刷新后重试。"）；成功后返回 `this.settings(actor)`。
-- **API**：`src/api/security-audit/admin.ts:9-10` 旁增加 `PATCH /settings/retention`。本地演练模式下现有规则已拦截非 GET（`business-admin.ts:245`，409 `local_audit_read_only`），不另加判断。
-- **首次初始化**（需求 12.2–12.4）：组合根用 `serviceConfig` 解析出的 `retention`（`config.ts:64-67`，取值校验不变）作为默认值，构造一个惰性的 `ensureRetentionSettings`，写法同 `ensureTaxonomyReady`（`business-admin.ts:128`）：首次调用执行 `initialize(defaults)` 再 `read()`，失败时清空缓存的 promise 以便重试。它在 Retention_Job 运行前、`GET/PATCH` 设置前调用。初始化之后若 `process.env.AUDIT_RETENTION_DAYS` 或 `MODERATION_REQUEST_RETENTION_DAYS` 已设置且与持久化值不同，输出一次 `{"event":"audit_retention_env_ignored","variable":..,"env":..,"stored":..}`。
-- **清理任务**（需求 12.17–12.19）：`RetentionJob` 的 `auditDays`、`moderationRequestDays` 构造参数改为 `settings: () => Promise<{auditDays, moderationRequestDays}>`。`run()`（`src/business/security-audit/retention.ts:48`）开头读取一次并校验为正整数（`retention.ts:45` 的校验移到这里，非法时抛错，由 `backgroundFailure('audit_retention')` 记录）；运行中不再读取。读到的 `auditDays` 与上次运行不同时把 `this.cursor` 置空（游标是旧截止时间下失败批次的位置）。定时器（`business-admin.ts:318-324`）不变，保存设置不触发运行。本地演练模式下仍不创建清理任务。
-- 运行日志 `audit_retention` 增加 `audit_days`、`moderation_request_days` 两个字段，便于核对生效的值。
+- **业务层**：`SecurityAudit` 的第 4 个构造参数是可选的 `retention?: {store: RetentionSettingsStore; ensure: () => Promise<unknown>}`，第 5 个是可选的 `activity`（C20）（`src/business/security-audit/service.ts:16`）。不传 `retention` 的构造方（测试、其他组合）行为不变：`settings()` 不返回 `retention`，`changeRetention()` 抛普通 `Error`。
+  - `settings(actor)`（`service.ts:26-27`）与同步状态、统计并行读取，返回值增加 `retention: {audit_days, moderation_request_days, revision, updated_by, updated_at}`，读取前调用 `ensure()`。
+  - `changeRetention(actor, body)`（`service.ts:28-40`）的校验顺序：`this.root(actor)`（非超级管理员 403 `permission_denied`）→ `fields(body, ['revision','audit_days','moderation_request_days'])`（字段白名单）→ `revision` 不是非负安全整数时 400 `revision_required`（"缺少设置版本。"，与同步设置的 `change()` 相同）→ 两项不是 1–3,650 的整数时 400 `invalid_retention_days` → `ensure()` → `store.change` 返回 `undefined` 时 409 `revision_conflict`（"保留期设置已变更，请刷新后重试。"）。成功后返回 `this.settings(actor)`。前三步失败时不访问数据库。
+- **API**：`src/api/security-audit/admin.ts:11` 增加 `PATCH /settings/retention`。本地演练模式下现有规则已拦截非 GET（`business-admin.ts:265`，409 `local_audit_read_only`），不另加判断。
+- **首次初始化**（需求 12.2–12.4）：组合根用 `serviceConfig` 解析出的 `retention` 作为默认值，构造惰性的 `ensureRetentionSettings`（`business-admin.ts:161-175`）：首次调用执行 `initialize(defaults)` 再 `read()`，读不到行时抛错；失败时清空缓存的 promise 以便重试。它在 Retention_Job 运行前、`GET/PATCH` 设置前调用。初始化之后若 `process.env.AUDIT_RETENTION_DAYS` 或 `MODERATION_REQUEST_RETENTION_DAYS` 已设置且与持久化值不同，输出一次 `{"event":"audit_retention_env_ignored","variable":..,"env":..,"stored":..}`。
+- **本地演练模式**：`PgRetentionSettingsStore` 始终用主库 `db`（`business-admin.ts:162`）。设置了 `SECURITY_AUDIT_LOCAL_DATABASE_URL` 时清理任务不创建，但 `GET /settings` 仍调用 `ensure()`，所以第一次打开接入设置页面就会在主库写入初始化行和 revision 0 的修改记录。保留期设置只存在主库（`business-admin.ts:161` 的注释），切回真实来源后读到的是同一份设置。
+- **清理任务**（需求 12.17–12.19）：`RetentionJob` 的构造参数改为 `settings: () => Promise<{auditDays, moderationRequestDays}>`（`business-admin.ts:344-350`）。`run()`（`src/business/security-audit/retention.ts:51-57`）开头读取一次并校验为正整数，运行中不再读取。读到的 `auditDays` 与上次运行不同时把 `this.cursor` 置空（游标是旧截止时间下失败批次的位置）。定时器不变，保存设置不触发运行。本地演练模式下仍不创建清理任务。
+- 运行日志 `audit_retention`（`retention.ts:100-102`，在 `finally` 中输出）增加 `audit_days`、`moderation_request_days` 两个字段。设置读取在 `try` 之前：读取或校验失败时本次运行不写 `audit_retention`，只有 `backgroundFailure('audit_retention')` 的失败日志，因为没有可报告的天数，也没有开始删除。
 
 ### C16. 接入设置页面的保留期面板（需求 12.5、12.11–12.16）
 
 样板：同页面的「同步调度」面板和 `SettingsDialog`（`xyuno-business-admin/src/live/security-audit.tsx:364-409`、`482-485`），双列表单与关闭保护参照 `docs/ADMIN_UI_GUIDELINES.md:128-130`、`202`。
 
 - **面板**：在「同步调度」`ListPanel` 之后新增 `ListPanel label="数据保留"`：两个只读块"审计记录保留"、"检测去重记录保留"（`N 天`），以及"最近修改"（修改人、北京时间）。右上角按钮「编辑保留期」，`disabled` 条件与「编辑同步设置」相同（未读到数据、本地演练、处理中）。本地演练时两个值仍显示，块下说明"本地演练来源不运行清理"。
-- **`RetentionDialog`**：`GuardedDialog title="编辑保留期"`，内容用 `.admin-form` + `.admin-form-field` 双列，两个字段：
+- **文件**：`RetentionDialog` 和读取函数 `retentionOf()` 放在新文件 `xyuno-business-admin/src/live/security-audit-retention.tsx`，`live/security-audit.tsx` 只引入并在 `489-512` 行接入面板和 Dialog，没有继续加长原文件。测试在 `src/tests/security-audit-retention.test.tsx`。
+- **`RetentionDialog`**：`GuardedDialog title="编辑保留期"`，内容用 `.admin-form-field` 双列，输入用现有 `UnitInput`（单位"天"）。打开时冻结初始值和 revision（`security-audit-retention.tsx:34-35`），后台刷新不改变 `dirty` 的基准和提交的 revision。两个字段：
   - "审计记录保留天数"：`Input type="number" min=1 max=3650 step=1`，说明"超过该天数的审计记录在每小时清理时删除。被未结复核或未关闭告警引用的记录保留。"
   - "检测去重记录保留天数"：同样的输入，说明"超过该天数的检测去重与请求绑定记录在每小时清理时删除。"
   - `dirty` 为两项输入与初始值不同（改回初始值不算修改）；`busy` 覆盖提交中和结果未确认，沿用 `SettingsDialog` 的 `lock`、`unknown`、`conflict` 状态。
-- **两步提交**（K12）：点击「保存」时先在前端校验 1–3,650 的整数（文案同后端）。任一项小于初始值时，Dialog 内容切换到确认步骤：标题下列出被改小的项，例如"审计记录将只保留最近 30 天。30 天前的审计记录将在下一次每小时清理时删除，删除后不可恢复。"，按钮「返回修改」「确认保存」。「返回修改」回到编辑步骤并保留输入；「确认保存」才发请求。两项都不小于初始值时直接提交。确认步骤中关闭 Dialog 走同一个关闭检查（仍有修改，提示放弃）。
-- **结果处理**：成功后 `saved()` 关闭并刷新页面数据，不再提示。409 显示"保留期设置已变更。请关闭后刷新页面，核对最新设置再编辑。"，保存按钮禁用。结果未知（`ApiError.uncertain`）时显示"保存结果待确认。请核实当前设置，勿重复提交。"，按钮变为「核实设置结果」：重新 `GET /settings`，`retention` 两项与提交值相同则视为成功，否则提示不同并不自动重试（与 `SettingsDialog` 的 `submit()` 相同的做法）。
+- **两步提交**（K12）：确认是同一个 `GuardedDialog` 里的一步（`step: 'edit' | 'confirm'`，`security-audit-retention.tsx:37`、`69-75`），不弹第二层确认。点击「保存」时先在前端校验 1–3,650 的整数（文案同后端）。任一项小于初始值时，Dialog 内容切换到确认步骤，列出被改小的项，例如"审计记录将只保留最近 30 天。30 天前的审计记录将在下一次每小时清理时删除，删除后不可恢复。"，按钮「返回修改」「确认保存」。「返回修改」回到编辑步骤并保留输入；「确认保存」才发请求。两项都不小于初始值时直接提交。确认步骤中关闭 Dialog 走同一个关闭检查（仍有修改，提示放弃）。
+- **结果处理**（`security-audit-retention.tsx:47-68`）：成功后 `saved()` 关闭 Dialog 并刷新页面数据，页面显示一行"保留期设置已保存"（`security-audit.tsx:512`），不弹放弃提示。409 显示"保留期设置已变更。请关闭后刷新页面，核对最新设置再编辑。"，保存按钮禁用。结果未知（`ApiError.uncertain`）时显示"保存结果待确认。请核实当前设置，勿重复提交。"，输入禁用，关闭受限，按钮变为「核实设置结果」：只读取 `GET /settings`，不再发送 PATCH；`retention` 两项与提交值相同则视为成功，否则提示"当前设置与提交内容不同……不会自动重试"。与 `SettingsDialog` 的做法相同。
 - 中文文案、键盘操作（Tab 顺序、Enter 提交当前步骤、Esc 走关闭检查）、禁用和加载状态按 `docs/ADMIN_UI_GUIDELINES.md` 的验收清单检查。不新增图标。
 
 ### C17. `raw` 对象约束（需求 13）
@@ -520,7 +522,7 @@ RETURNING metric, metric_version, tenant_id, grain, period_start, node_id
   - 冻结作品占位 `enqueueFrozenModeration`（`src/data/cases/frozen-moderation.ts:11-24`）：对象字面量 `evidence`。
   - 冻结作品检测（`frozen-moderation.ts:80-105`）：对象字面量 `metadata`。
   - 受限复核路由 `saveRestrictedCase`（`src/data/cases/moderation.ts:24-41`）：对象字面量 `metadata`。
-  - 唯一会把 `raw` 改成非对象的是测试 `tests/split/dashboard-projector.integration.test.ts:209`（直接 `UPDATE ... SET raw='null'::jsonb` 来制造投影失败）。约束生效后这条语句会失败，测试改为注入一个抛错的投影函数来覆盖"整批回滚、队列项保留"。
+  - 唯一会把 `raw` 改成非对象的是测试 `tests/split/dashboard-projector.integration.test.ts`（原来直接 `UPDATE ... SET raw='null'::jsonb` 来制造投影失败）。约束生效后这条语句会失败。实施时改为注入坏输入，不注入抛错函数（commit `62a66efe`）：包装 `db.transaction`，在批次的 `FOR SHARE SKIP LOCKED` 读取结果里把 `audit-1` 的 `raw` 换成 `null`，由真实的 `projectAuditRecord` 抛 `TypeError`。这样执行的 SQL 和投影函数都是生产代码，覆盖"整批回滚、队列项保留、反复失败、原因消除后恢复"。
 - **迁移** `0043-audit-raw-object.sql`：
 
   ```sql
@@ -540,18 +542,26 @@ RETURNING metric, metric_version, tenant_id, grain, period_start, node_id
   ```
 
   `RAISE` 让整批迁移回滚（`migrations.ts:18-30`），不修改数据，也不登记版本（需求 13.2、13.3）。
-- **代价**：预检查和加约束各顺序扫描一次审计表，加约束期间持有 `ACCESS EXCLUSIVE`。部署脚本在迁移前已停掉 business-admin（`scripts/deploy/business-admin-server/deploy-business-admin-server.sh:190-201`），所以这段时间算入停机窗口。1,000 万行、表本体 10.2 GB（整改方案 4.9 节）时估计每次扫描 30–100 秒，未实测，任务 17.4 实测。
+- **代价**：预检查和加约束各顺序扫描一次审计表，加约束期间持有 `ACCESS EXCLUSIVE`。部署脚本在迁移前已停掉 business-admin（`scripts/deploy/business-admin-server/deploy-business-admin-server.sh:190-201`），所以这段时间算入停机窗口。
+- **实测**（整改方案 4.10 节，`tests/bench-audit-raw-object.local.ts`，1,000 万行、表本体 9.54 GB、`raw` 约 0.6 KB 存在行内）：
+  - 预检查 3.6–5.7 s（页缓存已热），造数后第一次 14.2 s；加约束 3.8 s；完整的 `migrateCaseSchema` 8.5 s。原估计每次扫描 30–100 s，实测低一个数量级。
+  - 加约束期间写入全部阻塞：另一连接的一次单条插入等了 3,836 ms，阻塞时长等于扫描时长。预检查只读，期间写入最长 13 ms。
+  - `ADD CONSTRAINT ... NOT VALID` 瞬时完成，`VALIDATE CONSTRAINT` 3.7 s，期间写入最长 11 ms。现有迁移器整批一个事务，`ACCESS EXCLUSIVE` 持有到提交，在同一批里接 `VALIDATE` 不缩短持锁时间。
+  - 结论：部署时 business-admin 已停止，没有并发写入方，0043 给停机窗口增加约 10–20 s。接受，不拆成两步（P13）。未测冷缓存和超过约 2 KB、存到 TOAST 的大 `raw`。
 - 部署脚本把迁移输出丢弃（`deploy-business-admin-server.sh:199`），失败时只显示"Business schema 迁移失败或结果未知"。部署说明（C24）因此要求迁移前先用只读查询检查存量，失败后手动运行 `bun run migrate` 查看提示。
 
 ### C18. 从新到旧回填与覆盖水位（需求 15）
 
 - **状态**（`0044-audit-dashboard-time-backfill.sql`）：`security_audit_dashboard_state` 增加 `backfill_target`、`backfill_cursor_time`、`backfill_cursor_id`、`covered_from`；把旧的按 id 游标 `backfill_cursor` 置空并不再使用（首次部署时还没有回填进度，重新开始只会多入队已过期的项，结果不变）。
-- **`PgDashboardIndexStore.backfill(limit)`**（替换 `src/data/security-audit/dashboard-index-store.ts:27-57`）：
+- **`PgDashboardIndexStore.backfillPage(limit)`**（`src/data/security-audit/dashboard-index-store.ts:38-95`）；`backfill(limit)`（`33-36`）调用它并去掉 `scanned`，在线投影器的端口不变：
   1. 已完成版本 `projector_version >= PROJECTOR_VERSION` 时立即返回（不变）。
   2. 锁住状态行。`backfill_target < PROJECTOR_VERSION` 时，置 `backfill_target = PROJECTOR_VERSION`，清空游标和 `covered_from`（需求 15.3）。`backfill_target > PROJECTOR_VERSION`（代码回退）时不做任何事，返回未完成。
   3. 队列深度达到 `limit` 时本次不入队（不变，需求 15.8）。
-  4. 读一页：`WHERE ($t IS NULL OR request_time < $t OR (request_time = $t AND id > $id)) ORDER BY request_time DESC, id ASC LIMIT $limit`。顺序与现有索引 `security_audit_records_time (request_time DESC, id)`（`0017-security-audit.sql:17`）一致，是索引顺序扫描。入队条件不变（index 行缺失、版本落后或 revision 不符）。
-  5. 同一事务更新游标为本页最后一条 `(request_time, id)`，`covered_from = 该 request_time`（需求 15.2）。本页不足 `limit` 条时置 `projector_version = PROJECTOR_VERSION`，清空游标和 `covered_from`（需求 15.7）。
+  4. 读一页：按 `(request_time DESC, id ASC)` 取游标之后的 `limit` 条，顺序与现有索引 `security_audit_records_time (request_time DESC, id)`（`0017-security-audit.sql:17`）一致。入队条件不变（index 行缺失、版本落后或 revision 不符）。游标条件的写法见下文。
+  5. 同一事务更新游标为本页最后一条 `(request_time, id)`，`covered_from = 该 request_time`（需求 15.2）。本页不足 `limit` 条时置 `projector_version = PROJECTOR_VERSION`，清空游标和 `covered_from`（需求 15.7）。返回 `{enqueued, complete, scanned}`，`scanned` 是本页读到的审计记录数，供离线回填的进度使用（C19）。
+- **游标条件的写法**：
+  - 首版写成一个 `OR`：`WHERE $t IS NULL OR request_time < $t OR (request_time = $t AND id > $id)`。这个条件不是索引范围，计划从索引起点读到游标处再过滤，每页的代价随游标深度增长。离线回填基准的扫描页探测（整改方案 4.12 节）：1,000 万条上一页 5,000 条在深度 50% 处 20.9 s、90% 处 68.3 s（100 万条上 152 ms 和 229 ms），整段扫描按线性外推约 20 小时。
+  - 已改为两个分支的 `UNION ALL`（`dashboard-index-store.ts:63-75`）：分支一 `request_time = $t AND id > $id ORDER BY id LIMIT $limit`（游标时刻剩下的并列记录），分支二 `$t IS NULL OR request_time < $t ORDER BY request_time DESC, id LIMIT $limit`（更早的记录），外层再按 `(request_time DESC, id)` 取前 `limit` 条。每个分支都是 `security_audit_records_time` 上从游标开始的一段范围扫描。分页顺序、页大小和 `covered_from` 的语义不变。探测中同一页写成纯范围时各深度 7.5–14.9 ms；改后在 1,000 万条上含扫描的完整回填还没有重跑。
 - **覆盖的含义**：游标为 `(t, x)` 时，`request_time > t` 的记录都已扫描；`request_time = t` 的记录只扫描了 `id <= x` 的部分。所以新路径的条件是周期起点**严格晚于** `covered_from`。看板周期起点总是北京时间 0 点（`auditDashboardPeriod`，`service.ts:128-138`）。
 - **分段不变量**：state 的回填目标为当前版本 V、`covered_from = t` 时，每条 `request_time > t` 且没有版本 V、当前 revision 投影行的记录都在队列中。依据：
   - 这类记录在扫描到它的那一页事务里被入队（入队条件与"没有当前投影"相同）。
@@ -559,8 +569,10 @@ RETURNING metric, metric_version, tenant_id, grain, period_start, node_id
   - 已入队的项只在 index 行已是记录当前 revision 且版本 ≥ V 时才出队（C3 第 6 步）；投影器读取时加 `FOR SHARE SKIP LOCKED`，读取后的更新在出队之后提交，触发器重新入队。
   - 页与页之间入队和游标推进在同一事务里提交，`covered_from` 不会先于入队可见。
   - 与 C4 的队列不变量相比，只把"全部记录"换成"`request_time > t` 的记录"。C4 的查询只需要周期内记录满足不变量，所以周期起点 > t 时，C4 的全部推理不变，结果与 Legacy_Path 逐字段一致（需求 15.6）。
-- **查询端**：`dashboardIndexCurrent(client)`（`src/data/security-audit/dashboard-records.ts:30-40`）改为 `dashboardIndexServes(client, period)`，在同一个只读快照里读 state：已完成版本等于 `PROJECTOR_VERSION` 时为真；否则当 `backfill_target = PROJECTOR_VERSION`、`covered_from` 非空且 `period.start_at > covered_from` 时为真；其余为假，走旧路径并记 `reason:"projector_version"`（不变，需求 15.5）。明细（`dashboard-records.ts:127`）和汇总（`dashboard-summary.ts:182`）都改调它。
-- 已完成版本高于代码版本（代码回退）时仍然整体走旧路径（不变）。
+- **查询端**：`dashboardIndexCurrent(client)` 改为 `dashboardIndexServes(client, period)`（`src/data/security-audit/dashboard-records.ts:57-63`），在请求的只读快照里用一条语句读 state 的 `projector_version`、`backfill_target` 和 `coalesce(period.start_at > covered_from, false)`。返回真当且仅当满足下面两条之一：
+  - `projector_version = PROJECTOR_VERSION`（回填已完成）；
+  - `projector_version < PROJECTOR_VERSION`、`backfill_target = PROJECTOR_VERSION`，且 `period.start_at > covered_from`（`covered_from` 为空时比较结果为空，按假处理）。
+  其余情况为假：没有开始本版本的回填、还没有水位、周期起点不晚于水位，或 state 版本高于代码（回退后已完成版本或回填目标大于 `PROJECTOR_VERSION`）。为假时整个请求走旧路径并记 `reason:"projector_version"`（不变，需求 15.5）。明细（`dashboard-records.ts:150`）和汇总（`dashboard-summary.ts:222`）都调用它；Rollup_Builder 选候选时用同一组条件判断 state（`dashboard-rollup-store.ts:105-109`）。
 
 ### C19. 离线回填命令（需求 14）
 
@@ -568,26 +580,40 @@ RETURNING metric, metric_version, tenant_id, grain, period_start, node_id
   - `backfill`：回填、投影和预聚合，直到完成。
   - `status`：只读输出 state（已完成版本、回填目标、游标、`covered_from`）、队列长度、未构建和脏的 Rollup_Hour 数。
 - 连接：`BUSINESS_ADMIN_DATABASE_URL`，自建 `Database`，连接池 2。开始前 `assertCaseSchema(db)`（迁移版本和校验和必须与代码一致，需求 14.5）；state 的已完成版本或回填目标高于 `PROJECTOR_VERSION` 时报错退出（需求 14.6）。两种情况都不写入。
-- 主循环（K15，复用 C3、C18、C21 的同一组函数，需求 14.2）：
+- 分层：业务层 `src/business/security-audit/dashboard-offline-backfill.ts` 的 `DashboardOfflineBackfill` 编排，依赖端口 `DashboardIndexPages`（`backfillPage`、`projectBatch`）、`DashboardMaintenanceStore`（`status`、`queueEmpty`）和 `DashboardRollup.buildNext`；入口 `src/runtime/audit-dashboard-maintenance.ts` 只做组合、信号和退出码。
+- 主循环（K15，复用 C3、C18、C21 的同一组函数，需求 14.2；`dashboard-offline-backfill.ts:58-99`）：
 
   ```ts
   for (;;) {
-    const page = await store.backfill(PROJECTOR_BACKFILL_CHUNK);      // 队列 ≥ 5,000 时本次不入队
-    let drained = false;
-    while (!drained) { const b = await store.projectBatch(PROJECTOR_BATCH_SIZE); drained = b.claimed < PROJECTOR_BATCH_SIZE; }
-    if (page.complete && await store.queueEmpty()) break;
-    if (stopping) throw new Interrupted();
+    const page = await index.backfillPage(chunk);              // 队列 ≥ 5,000 时本次不入队；多返回 scanned
+    totals.scanned += page.scanned; totals.enqueued += page.enqueued; checkStop();
+    let wrote = 0;
+    for (;;) {
+      const batch = await index.projectBatch(batchSize);
+      wrote += batch.written; totals.projected += batch.written; checkStop(); await progress();
+      if (batch.claimed < batchSize || batch.written === 0) break;
+    }
+    const queueEmpty = page.complete && await maintenance.queueEmpty(); checkStop();
+    if (queueEmpty) break;
+    if (page.scanned === 0 && wrote === 0) { await delay(100); checkStop(); }   // 队列项被其他事务持有时的唯一等待
   }
-  while (await rollup.buildNext({deadlineMs: Infinity})) if (stopping) throw new Interrupted();   // 需求 14.9
+  while (await rollup.buildNext()) { rollupHours++; checkStop(); }             // 需求 14.9
   ```
 
-  - 不限速：没有 sleep，没有每次触发 2,000 条的上限。
+  - 不限速：除上面一处 100 ms 等待外没有 sleep，没有每次触发 2,000 条的上限。
+  - 停止检查 `checkStop()` 在每次存储调用返回并计入结果之后进行：正在执行的调用已经提交，不再开始新的调用。
+  - 预聚合阶段：`DashboardRollup.buildNext()` 只在结果为 `built` 时返回真（`dashboard-rollup.ts:30-32`）。结果为 `skipped`（候选小时在选中之后有了待投影记录）或 `none` 时循环结束。投影阶段已排空队列，`skipped` 只会由并行的在线写入造成，剩下的小时由在线 Rollup_Builder 处理。
   - 断点续跑（需求 14.4）：游标和 `covered_from` 每页随入队一起提交；已投影的记录不会再入队（入队条件要求没有当前投影）；预聚合以 Rollup_Hour 为单位提交。重跑从已提交的游标继续。
-  - 与在线投影器并行（需求 14.7）：`backfill` 锁 state 行，两边串行推进游标；`projectBatch` 用 `FOR UPDATE SKIP LOCKED` 领取，不会处理同一个队列项；Rollup_Builder 用每小时的咨询锁（C21），同一小时只有一方重算。
-  - 进度：每累计投影 50,000 条输出一行 `{"event":"audit_dashboard_backfill_progress","scanned":..,"enqueued":..,"projected":..,"covered_from":..,"rate_per_s":..}`，结束时 `{"event":"audit_dashboard_backfill_done","projected":..,"rollup_hours":..,"duration_ms":..}`（需求 14.8）。
-  - SIGINT/SIGTERM：置 `stopping`，当前事务结束后退出，退出码 130，输出当前游标和 `covered_from`（需求 14.10）。
+  - 与在线投影器并行（需求 14.7）：`backfillPage` 锁 state 行，两边串行推进游标；`projectBatch` 用 `FOR UPDATE SKIP LOCKED` 领取，不会处理同一个队列项；Rollup_Builder 用每小时的咨询锁（C21），同一小时只有一方重算。
+  - 日志：每累计投影 50,000 条输出 `audit_dashboard_backfill_progress`（`scanned`、`enqueued`、`projected`、`covered_from`、`rate_per_s`）；结束时 `audit_dashboard_backfill_done`（`scanned`、`enqueued`、`projected`、`rollup_hours`、`duration_ms`）（需求 14.8）；`status` 子命令输出一行 `audit_dashboard_status`。
+  - 退出码（`audit-dashboard-maintenance.ts:22-66`）：0 为完成或 `status` 成功；130 为收到 SIGINT 或 SIGTERM 后在事务边界停止，同时输出 `audit_dashboard_backfill_interrupted`（信号、累计数、版本、游标和 `covered_from`）（需求 14.10）；1 为其他错误（迁移版本不符、state 版本高于代码、数据库或投影失败），输出 `audit_dashboard_maintenance_failed` 到 stderr。参数不对或缺 `BUSINESS_ADMIN_DATABASE_URL` 时直接抛错退出。
+- 发布包：business-admin-server 的 `package.json` 登记 `audit-dashboard` 脚本；发布包脚本 `xyuno-backend/scripts/package-server.ts` 在打包的 manifest 里写入 `bun run vendor/xinyuzhou-api/src/runtime/audit-dashboard-maintenance.ts`，并在发布包 `README.txt` 中加一行"Audit dashboard offline backfill (after the migration): bun run audit-dashboard backfill | status"（commit `15681039`）。
 - 运行时机：命令在迁移之后运行。部署脚本把迁移和启动连在一起（`deploy-business-admin-server.sh:190-230`），所以部署说明给两种做法：手动执行迁移后、启动前运行（停机窗口内，看板上线即可用）；或启动新版本后立即运行（不延长停机，回填期间按覆盖水位分段，C18）。两种做法结果相同。
-- 预计耗时：第一阶段实测不限速投影 2.3–3.1 万条/秒（整改方案 4.7 节），1,000 万条约 6–8 分钟；预聚合重算每个小时的耗时未实测。都是估算，任务 19.4 实测。
+- 实测（整改方案 4.12 节，`tests/bench-audit-backfill.local.ts`）：
+  - 投影：100 万条含扫描 12.8k 条/秒（78.3 s），不含扫描 27.5k 条/秒（36.4 s）；1,000 万条不含扫描 18.5k 条/秒（541.7 s）。
+  - 预聚合构建 720 个小时：100 万条 47–71 s，1,000 万条 450–513 s。全程 100 万条约 84 s（不含扫描）、150 s（含扫描），1,000 万条 992 s（不含扫描）。
+  - 中断续跑：投影阶段额外耗时在 1% 以内，收到信号到退出 11–112 ms，续跑没有重做已提交的批次。与在线投影器并行时，投影表、预聚合、用户出现表、队列和 state 的指纹与单独运行相同。
+  - 1,000 万条含扫描没有跑完，原因是 C18 首版游标条件的深页退化；改为 `UNION ALL` 后待重跑。
 
 ### C20. 看板空闲时提速（需求 16）
 
@@ -603,27 +629,36 @@ RETURNING metric, metric_version, tenant_id, grain, period_start, node_id
   ```
 
   `SecurityAudit` 构造参数增加可选的 `activity`，`dashboard()` 和 `dashboardRecords()`（含导出，`service.ts:51-78`）把对 `store` 的调用包在 `activity.track()` 里。业务层只依赖这个类，不依赖 Express 或 pg。
-- **投影器**：`DashboardProjector.tick(budget)`（`src/business/security-audit/dashboard-projector.ts:13-26`）的参数为 `{maxRecords, keepGoing: () => boolean}`：
+- **投影器**：`DashboardProjector.tick(budget)`（`src/business/security-audit/dashboard-projector.ts:34-51`）的参数为 `{maxRecords, keepGoing: () => boolean}`，不传时为 `{2000, () => true}`：
 
   ```ts
+  let queueShort = true, backfillComplete = false;
   while (run.claimed < budget.maxRecords && (run.batches === 0 || budget.keepGoing())) {
-    if (queueShort) await this.store.backfill(PROJECTOR_BACKFILL_CHUNK);   // 队列 ≥ 5,000 时仍不入队（需求 16.7）
-    const batch = await this.store.projectBatch(PROJECTOR_BATCH_SIZE);
-    ...; if (batch.claimed < PROJECTOR_BATCH_SIZE) queueShort = true; else queueShort = false;
-    if (batch.claimed === 0 && page.complete) break;
+    if (queueShort) backfillComplete = (await this.store.backfill(PROJECTOR_BACKFILL_CHUNK)).complete;  // 队列 ≥ 5,000 时仍不入队（需求 16.7）
+    const limit = Math.min(PROJECTOR_BATCH_SIZE, budget.maxRecords - run.claimed);                      // 末批按剩余量截断
+    const batch = await this.store.projectBatch(limit);
+    run.batches++; run.claimed += batch.claimed; run.written += batch.written;
+    queueShort = batch.claimed < limit;
+    if (batch.claimed === 0 || (queueShort && backfillComplete)) break;
   }
   ```
 
-  每批仍是 1,000 条；回填页仍是 5,000 条且受队列深度上限约束，所以空闲时队列长度不超过约 5,000 加实时写入，`U` 的合并上限 10,000 不受影响。
-- **组合根**（`business-admin.ts:310-316`）：每次触发计算 `const idle = activity.idle(idleSeconds)`；`maxRecords = idle ? idleMax : 2000`；`keepGoing = () => !idle || activity.idle(idleSeconds)`。空闲触发中来了看板请求，下一个批次开始前 `keepGoing()` 为假，本次触发结束（需求 16.4），最多多跑一批（约 35 ms，整改方案 4.7 节每 1,000 条 33–35 ms）。触发间隔仍为 1 秒、不重入。
-- **配置**：`config.ts` 为 business-admin 解析 `AUDIT_DASHBOARD_PROJECTOR_IDLE_SECONDS`（5–3,600，默认 60）和 `AUDIT_DASHBOARD_PROJECTOR_IDLE_MAX`（2,000–50,000，默认 10,000），用现有 `integerSetting`（`config.ts:5-12`），非法值启动报错（需求 16.5、16.6）。`AUDIT_DASHBOARD_PROJECTOR_IDLE_MAX=2000` 等于关闭提速。
-- **对护栏的影响**：投影计算在主线程上，每 1,000 条约 10–20 ms（C3 的估算），批次之间让出事件循环。空闲时每秒最多 10,000 条，主线程约 0.1–0.2 核（估算）。第一阶段护栏基准的余量只有 20–45 ms（整改方案 4.7 节），任务 20.4 用护栏基准在空闲提速下复测。
+  - 每批最多 1,000 条；末批的 `limit` 是预算的剩余量，所以一次触发领取的条数恰好不超过 `maxRecords`（例如 `IDLE_MAX=2500` 时为 1,000、1,000、500）。
+  - 提前结束：某批一条也没领到（队列空，或剩下的项都被其他事务锁住），本次触发结束；或某批没领满且回填已完成（队列已排空、没有要扫描的页），本次触发结束。回填只在上一批没领满时再调用，所以回填页不会堆在未排空的队列后面。
+  - 队列上限：回填只在队列深度小于 5,000 时入队，一页最多 5,000 条。触发的第一次回填发生在队列可能有 4,999 条时，所以触发内队列最坏为 9,999 条加同期实时写入；之后的回填都在一批没领满（队列已排空）之后，此时不超过 5,000 加实时写入。回填造成的部分最多 9,999 条，低于 `U` 的合并上限 10,000；`U` 只计周期和权限范围内的队列项，加上实时写入后超过 10,000 时该请求退回旧路径（`unprojected_limit`，第一阶段已有的保护）。
+- **组合根**（`business-admin.ts:330-342`）：`projectorBudget(activity, idleSeconds, idleMax)`（`dashboard-projector.ts:24-30`）在每次触发开始时计算 `idle = activity.idle(idleSeconds)`；`maxRecords = idle ? idleMax : 2000`；`keepGoing = () => !idle || activity.idle(idleSeconds)`。空闲触发中来了看板请求，下一个批次开始前 `keepGoing()` 为假，本次触发结束（需求 16.4），最多多跑一批（约 35 ms，整改方案 4.7 节每 1,000 条 33–35 ms）。触发间隔仍为 1 秒、不重入。`tick()` 之后运行 Rollup_Builder，预算由 `rollupBudgetMs` 在 `tick()` 结束后用同一个空闲条件重新判断：空闲 10 s，否则 1 s（`dashboard-rollup.ts:3-10`）。预算只限制是否开始下一个小时，已开始的小时做完为止。
+- **配置**：`config.ts:72-73` 为 business-admin 解析 `AUDIT_DASHBOARD_PROJECTOR_IDLE_SECONDS`（5–3,600，默认 60）和 `AUDIT_DASHBOARD_PROJECTOR_IDLE_MAX`（2,000–50,000，默认 10,000），用现有 `integerSetting`，非法值启动报错（需求 16.5、16.6）。`AUDIT_DASHBOARD_PROJECTOR_IDLE_MAX=2000` 等于关闭提速。
+- **实测**（整改方案 4.13 节，`tests/bench-guardrail.local.ts` 的 `IDLE_BACKFILL=1`，投影器持续回填 100 万条更早的记录、强制用空闲上限 10,000，比生产的忙碌状态更重）：
+  - 护栏达标：6 次运行失败轮次全部 0 / 700，生成前检测 p95 307–321 ms（限值 350 ms），不带投影器的对照 309 ms；Guardrail_Pool 等待 p95 全部 0.0 ms；4 个读者的明细读取失败 0。`IDLE_MAX=10000` 不需要降低。
+  - 实际回填只有 1.1–1.9k 条/秒，不是每秒 10,000 条。每次触发 10,000 条用 0.9–1.5 s，之后 Rollup_Builder 用满 10 s 预算附近（每次 p50 4.4–8.2 s，最长 9.3 s），因为回填把越来越旧的小时标记为需要重算；一轮约 5–10 s，20 s 里只触发 3–4 次。需求 16.2 的"每次触发最多 10,000 条"成立，按"每秒"计不成立。按这个速度 100 万条积压约 9–15 分钟（外推）；大量积压用离线回填命令（C19）。
+  - 未覆盖投影器持续回填几十分钟的情况，每次运行只有 20–27 s。
 
 ### C21. 汇总小时预聚合（需求 17）
 
 #### 粒度
 
 - **小时**：`date_trunc('hour', request_time, 'UTC')`。看板周期由 `auditDashboardPeriod` 生成，起止都是北京时间 0 点（`service.ts:128-138`），北京时间与 UTC 相差整 8 小时，所以周期正好由整个 Rollup_Hour 组成，两端没有不足一小时的部分。不完整的只有"还在写入的小时"：当前小时在结束 2 分钟内不构建，作为 Live_Hour 在投影表上现算。
+- **两处"结束 2 分钟"的时钟**：Rollup_Builder 用进程时钟，`DashboardRollup` 把 `new Date()` 传给 `buildNext(now)`，候选小时要求 `hour <= now − 1 小时 − 2 分钟`（`dashboard-rollup-store.ts:110`）。查询端判断可用小时用数据库 `now()`（`dashboard-rollup-summary.ts:28`）。两个时钟有偏差时，只影响某个小时早一点或晚一点被当作可用；可用还要求已构建、无变更日志、无队列项，结果不受影响。
 - **筛选单元 Rollup_Cell**：`(tenant_id, r4, source, match_model_id, match_model_version, match_policy_ref, match_policy_version)`。这正是 `indexScope`（`dashboard-records.ts:69-79`）里除时间、`visible`、版本和队列以外的全部条件：权限的租户和 R4、筛选的租户、来源和四个 `match_*`。只聚合 `visible` 的投影行。另存一层"不分租户"的行（`level='all'`，`tenant_id` 置空），供超级管理员不带租户筛选的请求读取，避免按租户数累加行数。
 - **记录分段**：`input`、`output`、`unknown`（非人工、非作品检测记录按 `stage`）、`work`（作品检测）、`manual`（人工卡片审核）。
 - **维度选择**：`all` 加 `auditDimensions` 的 5 个（`src/shared/security-audit-results.ts:2-8`）。每行的 `stats` 是 `{维度选择: 部分统计}`，不为每个维度单独建行。
@@ -656,15 +691,19 @@ Rollup_Builder 复用 `baseCte` 的逐行分类（`dashboard-summary.ts:40-74`�
 
 #### 维护：变更日志与重算
 
-- **变更日志** `security_audit_dashboard_rollup_dirty`：只追加，`(id bigserial, hour)`。0045 在 `security_audit_dashboard_index` 上建三个语句级触发器（INSERT、UPDATE、DELETE 各一个，PostgreSQL 不允许一个带转换表的触发器对应多个事件），用转换表把涉及的小时去重后追加。触发器不检查 `xyuno.retention`：清理删除记录会级联删除投影行（`0039-audit-dashboard-index.sql:4`），旧路径从此看不到这些记录，预聚合必须跟着变（需求 17.6）。这与 `moderation_metric_hourly` 相反，后者在清理时有意不扣减（0040）。外键级联删除是否触发语句级触发器由任务 21.6 的测试确认；若不触发，改为行级触发器，结果相同。
+- **变更日志** `security_audit_dashboard_rollup_dirty`：只追加，`(id bigserial, hour)`。0045 在 `security_audit_dashboard_index` 上建三个语句级触发器（INSERT、UPDATE、DELETE 各一个，PostgreSQL 不允许一个带转换表的触发器对应多个事件），用转换表把涉及的小时去重后追加。触发器不检查 `xyuno.retention`：清理删除记录会级联删除投影行（`0039-audit-dashboard-index.sql:4`），旧路径从此看不到这些记录，预聚合必须跟着变（需求 17.6）。这与 `moderation_metric_hourly` 相反，后者在清理时有意不扣减（0040）。
+- **已验证的触发器行为**（`tests/split/dashboard-rollup-triggers.integration.test.ts`，commit `53c75fbd`）：
+  - 外键 `ON DELETE CASCADE` 删除投影行时会触发 DELETE 的语句级触发器，转换表包含被级联删除的行，相关小时写入变更日志（含 `xyuno.retention='on'` 下的清理）。不需要改成行级触发器，也不需要追加 0047。
+  - 投影器的 upsert（`INSERT ... ON CONFLICT DO UPDATE`）在同一条语句里同时触发 INSERT 和 UPDATE 两个语句级触发器，同一小时可能记两行。Rollup_Builder 按小时读取并删除第 2 步读到的全部 id，多一行只是多一个 id，不多重算，结果不变。
+  - 从未投影的记录被级联删除时不追加日志；回滚的写入不留下日志。
 - 投影行只由投影器写入、由级联删除删除，所以变更日志的写入全部发生在后台任务和清理事务里，护栏写入路径（只写审计记录和待投影队列）不受影响。日志只追加、不更新，没有行锁竞争。
 - `request_time` 不会被更新：五条写入路径都是 `INSERT`，供应商同步的 `ON CONFLICT DO UPDATE` 不改 `request_time`（`repository.ts:56`）。触发器对 UPDATE 仍同时记录新旧两个小时。
 - **已构建标记** `security_audit_dashboard_rollup_hours(hour, rollup_version, projector_version, built_at)`。`ROLLUP_VERSION` 是新常量，统计结构变化时递增。
 - **0045 迁移的初始数据**：把投影表现有行涉及的全部小时写入变更日志（一次扫描窄表），使已有投影的小时进入待重算。
 - **Rollup_Builder**（`src/business/security-audit/dashboard-rollup.ts` 编排，`src/data/security-audit/dashboard-rollup-store.ts` 实现）每次 `buildNext()` 处理一个小时，一个事务（READ COMMITTED）：
-  1. 选候选：变更日志中的小时，加上已构建标记版本不是当前 `(ROLLUP_VERSION, PROJECTOR_VERSION)` 的小时；只取已结束 2 分钟以上的小时；state 未完成时只取整小时晚于 `covered_from` 的小时；按小时从新到旧，取第一个能拿到 `pg_try_advisory_xact_lock(hashtextextended('dashboard_rollup:'||hour,0))` 的。
+  1. 选候选（`dashboard-rollup-store.ts:101-127`）：变更日志中的小时，加上已构建标记版本不是当前 `(ROLLUP_VERSION, PROJECTOR_VERSION)` 的小时；只取已结束 2 分钟以上的小时；state 未完成时只取晚于 `covered_from` 的小时；排除当前有待投影队列项的小时；按小时从新到旧取若干个，依次尝试 `pg_try_advisory_xact_lock(hashtextextended('dashboard_rollup:'||小时的 epoch 秒,0))`，取第一个拿到锁的。没有候选或全部被占用时结果为 `none`。
   2. 读出该小时的变更日志 id 集合 `D`。
-  3. 该小时有待投影队列中的记录时跳过（保留日志，等投影完成后再算）。
+  3. 该小时在选中之后有了待投影队列中的记录时，结果为 `skipped`，不写入，保留日志（`dashboard-rollup-store.ts:133-138`）。`DashboardRollup.run()` 和离线回填遇到 `skipped` 都结束本次运行，下次触发再选。
   4. 删除该小时的预聚合行和用户行，按上文从投影表（`indexFrom` 加版本条件，排除队列中的记录，与 `indexScope` 相同）聚合写入，写入或更新已构建标记。
   5. `DELETE FROM ..._rollup_dirty WHERE id = ANY(D)`，只删第 2 步读到的（需求 17.8）。
 - **组合根**：投影器定时器的回调在 `projector.tick()` 之后调用 `rollup.run(deadline)`：有候选就至少重算一个小时，已用时间超过 1 秒（空闲提速时 10 秒）后不再开始新的小时（需求 17.9）。失败用 `backgroundFailure('dashboard_rollup')`（需求 17.10）。本地演练模式下与投影器一样在 `auditDb` 上运行。
@@ -684,26 +723,33 @@ Rollup_Builder 复用 `baseCte` 的逐行分类（`dashboard-summary.ts:40-74`�
 
 #### 查询
 
-`readDashboardSummary`（`dashboard-summary.ts:172-236`）在同一快照内：
+`readDashboardSummary`（`dashboard-summary.ts:212-262`）在同一快照内：
 
 1. 读 state、判断路径（C18），读 `U`（不变）。
-2. 求 Live_Hour：对周期内的每个小时（最多 90 × 24 = 2,160 个），未构建或版本不符、在变更日志中、或有待投影队列项（`queue JOIN records`，不加权限条件，代价随队列长度增长），以及结束不足 2 分钟的小时。
-3. 预聚合部分：对其余小时，按权限和筛选选单元（超级管理员且无租户筛选时读 `level='all'` 行，否则读 `level='tenant'` 且 `tenant_id` 匹配的行），按视图映射相加，输出与现有 `SqlSummary` 相同结构的结果（含每个键的最早记录 id）。
-4. Live_Hour 部分：现有 `summarySql`，`f` CTE 增加 `i.request_time` 落在 Live_Hour 集合内的条件（`JOIN unnest($live) h ON i.request_time >= h AND i.request_time < h + interval '1 hour'`，走 `security_audit_dashboard_index_time`）。
-5. 去重用户：一条语句对三部分求并集计数：预聚合小时的用户行（`views & 掩码 <> 0`）、Live_Hour 的投影行用户（现有 `pairs` CTE 的条件）、`U` 的用户数组。`externalUsers = 并集数 − U 的用户数`。
-6. 标签并列：`tiedTopLabels` 的输入加上预聚合部分的标签计数；并列标签的首次出现从预聚合部分（每行存的最早记录和 `ord`）和 Live_Hour 部分（现有 `labelFirstSql`）分别取。
+2. 划分小时（`planDashboardHours`，`dashboard-rollup-summary.ts:20-41`）：一个小时可用，当且仅当它**整个落在周期内**（`h >= start_at` 且 `h + 1 小时 <= end_at`）、按数据库 `now()` 已结束 2 分钟以上、已构建标记为当前 `(ROLLUP_VERSION, PROJECTOR_VERSION)`、没有变更日志行、没有待投影队列项（`queue JOIN records`，不加权限条件，代价随队列长度增长）。其余与周期重叠的小时都是 Live_Hour，包括从未构建（没有记录）的小时。结果按"是否可用"把相邻小时合并为连续区间 `[lo, hi)`（`row_number` 分组），可用和 Live 各一组区间，参数按区间数而不是小时数增长。没有任何可用小时时，后续语句像第一阶段一样读整个周期的投影表（`dashboard-summary.ts:231`）。
+3. 预聚合部分（`readRollupSummary`）：对可用区间，按权限和筛选选单元（超级管理员且无租户筛选时读 `level='all'` 行，否则读 `level='tenant'` 且 `tenant_id` 匹配的行），按视图映射相加，输出与现有 `SqlSummary` 相同结构的结果（含每个键的最早记录 id）。标签返回全部标签的计数和首次出现（最早记录 id 与 `ord`），不只返回并列的标签。
+4. Live_Hour 部分：现有 `summarySql`，投影表只在 Live_Hour 区间内读取（`indexFromRanges`，`dashboard-records.ts`）。写法见下文"Live_Hour 读取的写法"。
+5. 去重用户：一条语句对三部分求并集计数：预聚合区间的用户行（`views & 掩码 <> 0`，`rollupUsersSql`）、Live_Hour 的投影行用户（现有 `pairs` CTE 的条件）、`U` 的用户数组。`externalUsers = 并集数 − U 的用户数`。
+6. 标签并列：`tiedTopLabels` 的输入是三部分的标签计数；需要按首次出现排序的并列标签，Live_Hour 部分用现有 `labelFirstSql` 查首次出现，预聚合部分直接用第 3 步返回的首次出现。
 7. 排名：预聚合部分、Live_Hour 部分和 `U` 的全部首次出现 id 一起交给现有排名语句。
 8. 合并：预聚合结果和 Live_Hour 结果分别 `fromAggregates`，与 `U` 的累加器依次 `mergeOrdered`，按旧规则 `output`。
 
 明细（`dashboardRecords`）不使用预聚合，保持 C4。
 
+#### Live_Hour 读取的写法
+
+- **原写法**（commit `dde23a24` 起）：`FROM unnest($lo, $hi) AS lv(lo, hi) JOIN security_audit_dashboard_index i ON i.request_time >= lv.lo AND i.request_time < lv.hi JOIN security_audit_records r ...`。区间边界是另一个关系的列，计划器按固定比例估计命中行数，不把 `security_audit_dashboard_index_time` 当作参数化范围扫描。
+- **问题**（整改方案 4.11 节）：100 万条时计划并行顺序扫描整张投影表；1,000 万条时还对 `security_audit_records`（9.5 GB）做并行顺序扫描再哈希连接，读 1,534,904 块，这一条语句 `EXPLAIN ANALYZE` 下 7.4 s，单独计时 9.1 s，只为 2 个 Live_Hour 里约 7,500 行有效数据。30 天全部场景汇总因此从 100 万条的 698 ms 增到 1,000 万条的 7,385 ms，D9 不满足；预聚合部分在两个规模下都是 62–153 ms。`enable_seqscan=off` 下改为按主键读整张索引，同样不快。
+- **新写法**（另一项修复正在进行，尚未提交）：`indexFromRanges(ranges, param)` 为每个区间生成一个 `UNION ALL` 分支 `SELECT * FROM security_audit_dashboard_index WHERE request_time >= $lo_k AND request_time < $hi_k`，每个分支有自己的一对参数，计划器按参数值估计，走 `security_audit_dashboard_index_time` 的范围扫描，再按主键查 `security_audit_records`。`indexScope` 的条件（含 `i.visible`）下推到每个分支，与部分索引匹配。没有 Live_Hour 时生成一个 `WHERE false` 的分支。第 2 步把相邻小时合并为区间，正常运行时只有 1–2 个区间。
+- **大区间数时的阈值处理**：以实现为准，待修复提交后补全。区间多的情形包括回填进行中、变更日志里有大量分散的小时。
+
 #### 代价上界
 
-- 预聚合部分读取的行数 = 可用小时数 × 每小时的单元数 × 每个视图的分段数（≤ 3）。30 天为 720 个小时。超级管理员不带租户筛选时，单元数是来源 × 模型 × 策略组合数（预计几十）；带租户时是该租户的组合数。与审计记录条数无关。
-- Live_Hour 部分与第一阶段相同，代价随 Live_Hour 内的记录数增长。正常运行时 Live_Hour 只有当前小时和刚结束的小时，按设计流量每小时 2.1 万–13.3 万条（整改方案 4.9 节的推算）。
-- 去重用户：读取的用户行数 ≤ 可用小时内计入主统计的记录数，实际为"用户 × 活跃小时 × 单元"。按每个活跃用户每小时约 20 轮、每轮 3 次检测估算，约为记录数的 1/60。这一项随用户活跃度增长，不是常数，任务 21.10 实测。
-- 存储：每小时行数 ≈ (活跃单元数 + 不分租户的单元数) × 分段数（≤ 5）；每行 `stats` 含 6 个维度选择的部分统计，标签、服务、分类的键数是固定词表（几十个），估计每行 1–4 KB。用户行每个"用户 × 活跃小时 × 单元"一行。都是估算，任务 21.10 实测并写入整改方案文档。
-- Rollup_Builder 重算一个小时要聚合该小时的全部投影行，按 6 个维度选择展开。高峰小时 13.3 万条时估计 1–5 秒（估算），每个小时正常只在结束后重算一次，之后只有迟到写入或清理才会再次变脏。
+- 预聚合部分读取的行数 = 可用小时数 × 每小时的单元数 × 每个视图的分段数（≤ 3）。30 天为 720 个小时。与审计记录条数无关。实测（4.11 节，4 个租户）：`rollup` 每小时 40 行，100 万和 1,000 万条都是 28,800 行；预聚合读取 62–153 ms。
+- Live_Hour 部分代价随 Live_Hour 内的记录数增长，前提是采用上文的新写法；原写法随投影表和审计表的总量增长。正常运行时 Live_Hour 只有当前小时和刚结束的小时，按设计流量每小时 2.1 万–13.3 万条（整改方案 4.9 节的推算）。新写法的汇总耗时待修复提交后按 4.11 节的命令重测，目标仍是 D9。
+- 去重用户：读取的用户行数是"用户 × 活跃小时 × 单元"。实测（4.11 节，500 个账号）`rollup_users` 100 万条 899,520 行、1,000 万条 1,619,742 行，随每小时的不同用户数增长，不随记录数线性增长；包含在上面 62–153 ms 的预聚合读取里，没有成为瓶颈（P14）。账号更多时的增长未测。
+- 存储（4.11 节）：`rollup` 每行 `stats` 平均 639–644 字节、最大约 1 KB，低于原估计的 1–4 KB。预聚合与用户出现表合计 100 万条 98.6 MB、1,000 万条 163.1 MB，是投影表的 3.8%（P15）。
+- Rollup_Builder 重算一个小时要聚合该小时的全部投影行，按 6 个维度选择展开。实测典型小时 1,388 / 13,889 条 54.5 / 426.7 ms；高峰小时约 38 万条 17 s，与总量无关；构建全部 720 个小时 100 万条 50.4 s、1,000 万条 512.3 s。原估计高峰小时 13.3 万条 1–5 s 偏低，按 38 万条 17 s 线性折算约 6 s（估算）。每个小时正常只在结束后重算一次，之后只有迟到写入或清理才会再次变脏。
 
 ### C22. autovacuum 参数（需求 18）
 
@@ -738,7 +784,7 @@ if (origins && origins.length > 1 && !retry)
 
 ### C24. 部署说明（需求 20）
 
-新文件 `xyuno-backend/docs/CAPACITY_REMEDIATION_DEPLOYMENT.md`，与 `xyuno-backend/docs/CASE_ARCHIVE_CUTOVER.md` 同目录、同样的写法，从 `docs/CAPACITY_REMEDIATION_PLAN_20261221.md` 第八节链接。章节：
+最终文件是 `docs/CAPACITY_REMEDIATION_DEPLOYMENT_20261222.md`（commit `19a772e2`），从 `docs/CAPACITY_REMEDIATION_PLAN_20261221.md` 第八节末尾链接。原计划放在 `xyuno-backend/docs/CAPACITY_REMEDIATION_DEPLOYMENT.md`，与 `CASE_ARCHIVE_CUTOVER.md` 同目录；但根目录 `.gitignore:67` 的 `**/docs/` 规则使 `xyuno-backend/docs/` 只保留在本地、不进版本库（`CASE_ARCHIVE_CUTOVER.md` 也是本地文件），所以移到已版本化的根目录 `docs/`，文件名按该目录的惯例带日期。commit `3cc34d50` 只提交了整改方案里指向本地文件的链接，说明正文本身没有进版本库，`19a772e2` 补上正文并改了链接。写法仍参照 `CASE_ARCHIVE_CUTOVER.md`。章节：
 
 1. **配置项**：本 spec 新增的全部配置（Data Models「新增配置项汇总」表），含角色、取值范围和默认值。
 2. **上线步骤**：(a) 迁移前只读检查 `SELECT count(*) FROM business_archive.security_audit_records WHERE jsonb_typeof(raw) <> 'object'`，非 0 时先停下处理；(b) 迁移（部署脚本会丢弃迁移输出，失败时手动 `bun run migrate` 查看 0043 的提示）；(c) `bun run audit-dashboard backfill`，C19 的两种运行时机；(d) 用 `status` 子命令和进度日志查看；中断后重跑同一命令续跑；(e) 完成确认：`status` 显示已完成版本等于当前版本、队列为空、没有未构建的小时。
@@ -751,6 +797,8 @@ if (origins && origins.length > 1 && !retry)
    - `background_failure` 的 `dashboard_rollup`：预聚合重算失败，汇总仍正确但变慢。
 7. **回滚**：代码回退到第二阶段之前的版本时，business-admin 的迁移版本检查会拒绝启动（`assertCaseSchema`，0042–0046 已登记）。数据库迁移不回退；按 `CASE_ARCHIVE_CUTOVER.md`「故障处理与回退门槛」的原则，先在当前版本修复。
 
+实际文件另有「连接预算」「autovacuum」「核对记录（2026-12-23）」三节，以文件为准。
+
 ### C25. `entries.test.ts` 的根因与修复（需求 21）
 
 复现（2026-12-22，本机，PG 18.3，在 `xyuno-backend/services/xinyuzhou-api` 下 `node --import tsx --test tests/split/entries.test.ts`）：
@@ -762,7 +810,12 @@ if (origins && origins.length > 1 && !retry)
 - **带 `XYUNO_TEST_CASE_ARCHIVE=1`**（加 `XYUNO_CASE_TEST_LOOPBACK=1`）：失败为 `Client case archive peer does not match the migrated database setting`（`src/runtime/case-delivery.ts:24-26`）。
   - 根因：此模式下夹具以启用案卷归档的方式迁移数据库，并只给它自己创建的 Client 传案卷对端（`tests/helpers/endpoint-fixture.mjs:21-23`、`121`）。`entries.test.ts:55-56` 自己创建的两个 Client 没有传 `caseArchivePeer`，`ClientCaseDelivery.start` 按设计拒绝"库已启用归档、进程没有对端"的组合。这是测试环境配置问题，启动检查本身正确。
   - 修复：两个 Client 传入夹具返回的 `f.archivePeer`（`endpoint-fixture.mjs:181`），不带存档变量时它是 `undefined`，与现状相同。
-- 验证：在临时副本中分别应用两处修改后，两种模式都通过（不带存档变量：把第 87 行换成单斜杠路径后通过，双斜杠路径仍 404；带存档变量：传入 `f.archivePeer` 并把第 87 行换成单斜杠路径后通过）。临时副本已删除，仓库未修改。正式修复后两种模式都应在不改第 87 行的情况下通过。
+- 设计阶段的验证：在临时副本中分别应用两处修改后，两种模式都通过。临时副本已删除。
+- **实施结果**：两个根因都按上面的设计修复，测试第 87 行没有改。
+  - 路径解析：`src/api/inference/models.ts:14` 改为 `new URL('http://localhost' + path)`，再对 `pathname` 做 `split('/').filter(Boolean)`（commit `d4d3b3cc`）；Property 20 属性测试 `f4618a93`。
+  - 测试夹具：`entries.test.ts` 的两个 Client 传入 `f.archivePeer`（commit `3d7a204a`），`ClientCaseDelivery.start` 的启动检查未改。
+  - 结果（整改方案 8.3 第 12 项）：不带存档变量通过；带 `XYUNO_SPLIT_ENDPOINTS=1 XYUNO_TEST_CASE_ARCHIVE=1 XYUNO_CASE_TEST_LOOPBACK=1` 通过；`case-archive`、`model-*` 通过；service-admin-server `bun run test` 为 103 通过 18 失败，与修复前相同（缺 Python 解释器、ffmpeg、docker 等环境）。
+  - 其他接口里相同的 `new URL(path, base)` 写法只记录、不修改（`xyuno-backend/AGENTS.md`：疑似旧问题单独记录），清单归入整改方案 8.3 第 12 项。截至本次修改，该项只写了本接口的修复，还没有列出清单。
 
 ## Data Models
 
@@ -989,16 +1042,18 @@ SELECT DISTINCT date_trunc('hour', request_time, 'UTC') FROM business_archive.se
 | 指标合并写入键重复或语句失败 | 整批改走逐条写入，结果和错误与现状一致；语句失败时记录 `ingest_metrics_batch_fallback` 日志 |
 | 用户同步超过 45 秒截止 | 停止取新账号，未读取账号等租约过期后重新领取 |
 | 修改保留期的不是超级管理员 | `SecurityAudit.root()` 返回 403 `permission_denied`，不改数据 |
+| 修改保留期时 `revision` 缺失或不是非负整数 | 400 `revision_required`，"缺少设置版本。"；在天数校验之前（C15） |
 | 保留天数不是 1–3,650 的整数 | 400 `invalid_retention_days`，"保留天数须为 1 至 3650 的整数。"；前端提交前同样校验 |
 | 保留期 revision 冲突 | 409 `revision_conflict`，"保留期设置已变更，请刷新后重试。"；前端禁用保存并提示刷新 |
 | 保留期保存结果未知 | 前端提示待确认，用户核实时重新读取并比较，不自动重试 |
 | 本地演练来源下修改保留期 | 沿用 409 `local_audit_read_only` |
-| 保留期初始化或读取失败 | 惰性 promise 清空以便下次重试；清理任务本次运行失败，由 `backgroundFailure('audit_retention')` 记录，不用默认值继续删除 |
+| 保留期初始化或读取失败 | 惰性 promise 清空以便下次重试；清理任务本次运行失败，由 `backgroundFailure('audit_retention')` 记录，不写 `audit_retention` 运行日志，不用默认值继续删除 |
 | 环境变量与持久化的保留期不同 | 以持久化值为准，输出一次 `audit_retention_env_ignored` |
 | 0043 迁移发现 `raw` 不是对象的存量记录 | `RAISE EXCEPTION`（`check_violation`），提示条数和最多 5 个 id；整批迁移回滚，不改数据、不登记版本 |
 | 写入不是对象的 `raw` | 数据库拒绝（`23514`），按现有 `databaseError` 映射返回 |
-| 离线回填时迁移版本不符，或 state 版本高于代码 | 报错退出，不写入 |
-| 离线回填被中断 | 当前事务结束后退出（退出码 130），输出游标；重跑续跑 |
+| 离线回填时迁移版本不符，或 state 版本高于代码 | 输出 `audit_dashboard_maintenance_failed`，退出码 1，不写入 |
+| 离线回填被中断 | 当前存储调用结束后退出（退出码 130），输出 `audit_dashboard_backfill_interrupted`，含游标和水位；重跑续跑 |
+| 离线回填中数据库或投影失败 | 已提交的页和批次保留，输出 `audit_dashboard_maintenance_failed`，退出码 1；重跑续跑 |
 | 回填期间请求周期起点不晚于覆盖水位 | 整个请求走旧路径，`dashboard_index_fallback` 的 `reason:"projector_version"` |
 | 预聚合重算失败 | `backgroundFailure('dashboard_rollup')`，该小时的日志保留，查询把它当作 Live_Hour，结果正确但变慢 |
 | 预聚合语句执行超过只读查询超时 | 与第一阶段相同，`57014` → `503 query_timeout` |
@@ -1076,7 +1131,7 @@ SELECT DISTINCT date_trunc('hour', request_time, 'UTC') FROM business_archive.se
 | 集成 | 本地演练模式下 PATCH 返回 409；保存后不触发清理，下一次运行用新值 | 12.10、12.18 |
 | 示例（vitest） | 保留期 Dialog：改小时出现确认步骤和文案，「返回修改」保留输入；改大直接提交；未修改直接关闭；有修改关闭时提示；改回初始值不提示；提交中和结果未确认时不可关闭；结果未知时核实；409 文案；双列布局类名；键盘 Tab/Enter/Esc；重新打开后按最新数据初始化 | 12.11–12.16 |
 | 迁移 | 0043：有违例时报错、提示条数和 id、迁移版本未登记、数据未变；无违例时约束存在；违例写入被拒 | 13.1–13.4、13.6 |
-| 回归 | 五条写入路径的现有测试在约束生效后通过；`dashboard-projector.integration.test.ts` 改为注入抛错的投影函数 | 13.5 |
+| 回归 | 五条写入路径的现有测试在约束生效后通过；`dashboard-projector.integration.test.ts` 改为在批次读取结果里注入 `raw` 为 `null` 的坏输入（C17） | 13.5 |
 | 属性 | Property 13 | 13.2–13.4 |
 | 集成 | 时间降序回填：游标与水位逐页推进；版本递增时重置；队列 ≥ 5,000 时不入队；最后一页置位 | 15.1–15.3、15.7、15.8 |
 | 属性 | Property 16 | 15.4–15.6 |
@@ -1094,6 +1149,8 @@ SELECT DISTINCT date_trunc('hour', request_time, 'UTC') FROM business_archive.se
 | 文档检查 | 部署说明覆盖需求 20 列出的各项；配置表与 `config.ts` 一致 | 20 |
 | 属性 | Property 20 | 21.1、21.2、21.5 |
 | 回归 | `entries.test.ts` 在两种模式下通过；`case-archive`、`model-*` 与 service-admin 现有测试通过 | 21.3–21.5 |
+
+**第二阶段实测**（整改方案 4.10–4.13 节）：0043 在 1,000 万行上增加停机约 10–20 s（C17）；预聚合基准 30 天全部场景汇总 100 万条 698 ms、1,000 万条 7,385 ms，17.11 未达标，原因是 Live_Hour 查询读整张表（C21，修复进行中）；离线回填投影 12.8–27.5k 条/秒，续跑和并行结果一致，1,000 万条含扫描受游标写法所限没有跑完（C18、C19）；空闲提速下护栏基准达标（C20）。
 
 ## Correctness Properties
 
@@ -1201,7 +1258,7 @@ SELECT DISTINCT date_trunc('hour', request_time, 'UTC') FROM business_archive.se
 
 ### Property 18: 空闲提速的处理上限
 
-对任意生成的看板请求时间线（开始、结束时刻，可重叠）和投影器触发时刻，每次触发处理的记录数：触发开始时有进行中的请求或最近一次请求结束不超过 `AUDIT_DASHBOARD_PROJECTOR_IDLE_SECONDS` 时不超过 2,000；否则不超过 `AUDIT_DASHBOARD_PROJECTOR_IDLE_MAX`；空闲触发中出现请求后，最多再完成当前一批（1,000 条）即停止。任意时刻由回填入队造成的队列长度不超过 5,000 加上同期实时写入的条数。
+对任意生成的看板请求时间线（开始、结束时刻，可重叠）和投影器触发时刻，每次触发处理的记录数：触发开始时有进行中的请求或最近一次请求结束不超过 `AUDIT_DASHBOARD_PROJECTOR_IDLE_SECONDS` 时不超过 2,000；否则不超过 `AUDIT_DASHBOARD_PROJECTOR_IDLE_MAX`；空闲触发中出现请求后，最多再完成当前一批（1,000 条）即停止。回填只在入队前队列深度小于 5,000 时入队，每次最多 5,000 条；触发内除第一次以外的回填之后，队列长度不超过 5,000 加上本次触发内的实时写入（第一次回填之后最坏为 9,999 加实时写入，见 C20）。
 
 **Validates: Requirements 16.2, 16.3, 16.4, 16.7**
 
@@ -1227,7 +1284,7 @@ SELECT DISTINCT date_trunc('hour', request_time, 'UTC') FROM business_archive.se
 | P2 | 清理单条语句可能略多于 5,000 行 | `LIMIT 5000` 只限选中记录，一并删除的引用者不计入，与需求 7.5 有偏差 | 接受偏差并修改需求 7.5 的表述；或把引用者计入批次上限 | C11 | 已决定：改需求原文。需求 7.5 改为"每批选出最多 5,000 条审计记录（一并删除的对账引用者不计入）"，代码不变 |
 | P3 | 回填期间看板走旧路径 | 首次部署和每次 `PROJECTOR_VERSION` 升级都要回填，100 万条约 8–9 分钟（估算），期间大范围查询可能超时 | 在低峰期安排回填窗口，上线说明里写明 | C4、C3 | 已决定：三项都做。离线回填命令（需求 14，C19）、从新到旧回填加覆盖水位（需求 15，C18）、看板空闲时提速（需求 16，C20） |
 | P4 | 汇总聚合耗时 | 100 万条 2.4–3.2 s，未达 1.4 节的预期 | 评估覆盖索引 `(id) INCLUDE (dashboard_revision)`（新迁移，编号顺延到 0042 或之后，增加写入成本）或其他聚合优化 | C4、Testing Strategy | 已决定：小时预聚合（需求 17，C21）。不做覆盖索引 |
-| P5 | 护栏同进程验收余量 | 12 个配置中 11 个 p95 为 307–330 ms，余量 20–45 ms；1 个为 487 ms，原因未定位；失败全部为 0 | 在更安静的机器或线上同等配置复测；或采用 C8 独立护栏角色（代码已就绪，启用多实例需单独批准） | C7、C8 | 已决定：独立护栏角色暂不启用；启用与回滚方式写入部署说明（需求 20，C24）。487 ms 的原因仍未定位，任务 20.4 在空闲提速下复测护栏基准 |
+| P5 | 护栏同进程验收余量 | 12 个配置中 11 个 p95 为 307–330 ms，余量 20–45 ms；1 个为 487 ms，原因未定位；失败全部为 0 | 在更安静的机器或线上同等配置复测；或采用 C8 独立护栏角色（代码已就绪，启用多实例需单独批准） | C7、C8 | 已决定：独立护栏角色暂不启用；启用与回滚方式写入部署说明（需求 20，C24）。487 ms 的原因仍未定位。空闲提速下复测已完成（整改方案 4.13 节）：6 次运行失败 0，p95 307–321 ms（C20） |
 | P6 | D1–D7 默认值 | 全部按「待确认的数值」实现为配置项或常量；D4 的 180 天需合规确认 | 逐项确认；改值只改默认值或部署配置 | Overview | 部分决定：D4 的两个保留天数改为接入设置页面可配置（需求 12，C15），默认值不变，180 天仍需合规确认；D6 的独立角色确认不启用；其余数值未变更 |
 | P7 | `reconciled_to` 链深度 ≥ 2 的清理批次 | 链尾受保护时整批外键失败（`23503`），按失败批次策略跳过，被跳过记录在游标清空后再试；正常对账只产生一层引用；容量测试未覆盖 | 接受现状并监控 `audit_retention_batch_failed`；或在选批条件里排除这类链 | C11 | 已决定：接受并监控。部署说明写明日志字段和处理方式（C24） |
 | P8 | autovacuum 参数 | 默认 `scale_factor 0.2`，1,000 万行要攒约 200 万死元组（约 37 天清理量）才触发；未实测 | 对 `security_audit_records`、`security_audit_dashboard_index`、`moderation_metric_facts` 设较小的 `autovacuum_vacuum_scale_factor`（例如 0.01），由运维按生产配置确定 | C11 | 已决定：0.01。0046 对按代码核对的 11 张表设置（需求 18，C22） |
@@ -1236,11 +1293,11 @@ SELECT DISTINCT date_trunc('hour', request_time, 'UTC') FROM business_archive.se
 | P11 | 本地演练库与清理 | 设置 `SECURITY_AUDIT_LOCAL_DATABASE_URL` 时不创建清理任务（`business-admin.ts:318`），该进程的主库也不清理 | 确认演练环境不需要清理主库 | C11 | 已决定：维持现状 |
 | P12 | `tests/split/entries.test.ts` 既有失败 | spec 开始前已失败；带存档变量时报 `Client case archive peer does not match the migrated database setting`，不带时第 87 行 404 | 另行排查 | — | 已排查：不带存档变量是管理模型接口把 `//providers/` 解析成主机名（TS 移植回归，修代码恢复旧行为）；带存档变量是测试没给 Client 传案卷对端（修测试）。见需求 21、C25 |
 
-第二阶段新出现、待确认的事项：
+第二阶段新出现的事项，按实测（2026-12-23，整改方案 4.10–4.13 节）给出结论：
 
-| # | 事项 | 现状 | 可选做法 | 位置 |
-| --- | --- | --- | --- | --- |
-| P13 | 0043 延长部署停机 | 预检查和加约束各扫描一次审计表，加约束时持有 `ACCESS EXCLUSIVE`；1,000 万行估计每次 30–100 秒，未实测 | 接受（部署时 business-admin 本来就已停止）；或拆成"加 `NOT VALID` 约束"和"单独执行 `VALIDATE CONSTRAINT`"两步，后者需要迁移器支持不在同一事务里执行（现有迁移器整批一个事务） | C17 |
-| P14 | 汇总去重用户的代价随用户活跃度增长 | 用户出现表按"用户 × 活跃小时 × 单元"存储，估计约为记录数的 1/60，未实测 | 实测后若达不到需求 17.11，再评估按天合并已结束的小时 | C21 |
-| P15 | 预聚合的存储量 | 估计每行 1–4 KB，行数随活跃租户和模型组合数增长，未实测 | 实测后若过大，只为最近 N 天维护预聚合，更早的小时按 Live_Hour 现算 | C21 |
-| P16 | 离线回填的运行时机 | 部署脚本把迁移和启动连在一起，"启动前运行"需要手动执行迁移 | 部署说明给出两种做法（C19）；或给部署脚本加一个"迁移后暂停"的选项（改部署脚本，另行决定） | C19、C24 |
+| # | 事项 | 现状 | 可选做法 | 位置 | 结论 |
+| --- | --- | --- | --- | --- | --- |
+| P13 | 0043 延长部署停机 | 预检查和加约束各扫描一次审计表，加约束时持有 `ACCESS EXCLUSIVE`。1,000 万行实测：预检查 3.6–14.2 s，加约束 3.8 s，加约束期间写入全部阻塞（4.10 节） | 接受（部署时 business-admin 本来就已停止）；或拆成"加 `NOT VALID` 约束"和"单独执行 `VALIDATE CONSTRAINT`"两步，后者需要迁移器支持不在同一事务里执行（现有迁移器整批一个事务） | C17 | 接受，增加停机约 10–20 s。停机期间没有写入方，不拆成两步，不改迁移器 |
+| P14 | 汇总去重用户的代价随用户活跃度增长 | 用户出现表按"用户 × 活跃小时 × 单元"存储。实测 `rollup_users` 100 万条 899,520 行、1,000 万条 1,619,742 行，随每小时不同用户数增长；预聚合读取（含用户行）62–153 ms（4.11 节） | 实测后若达不到需求 17.11，再评估按天合并已结束的小时 | C21 | 不按天合并。去重用户不是 17.11 未达标的原因，瓶颈在 Live_Hour 查询（C21 新写法）。账号数远大于 500 时的增长未测，届时再评估 |
+| P15 | 预聚合的存储量 | 实测预聚合与用户出现表合计 100 万条 98.6 MB、1,000 万条 163.1 MB，是投影表的 3.8%；`stats` 每行平均约 640 字节（4.11 节） | 实测后若过大，只为最近 N 天维护预聚合，更早的小时按 Live_Hour 现算 | C21 | 接受，不限制天数。队列表空表时索引仍占 881.5 MB（1,000 万条入队出队后），另行观察 autovacuum 的效果（C22） |
+| P16 | 离线回填的运行时机 | 部署脚本把迁移和启动连在一起，"启动前运行"需要手动执行迁移。实测 1,000 万条不含扫描全程 992 s（投影 541.7 s、预聚合 450.3 s），100 万条含扫描约 150 s；1,000 万条含扫描在游标修复前跑不完（4.12 节） | 部署说明给出两种做法（C19）；或给部署脚本加一个"迁移后暂停"的选项（改部署脚本，另行决定） | C19、C24 | 维持部署说明的两种做法，不改部署脚本。1,000 万条规模的停机窗口内运行约需 17 分钟加扫描，扫描耗时待 C18 游标修复后重测；不想延长停机时启动后运行，回填期间按覆盖水位分段 |
