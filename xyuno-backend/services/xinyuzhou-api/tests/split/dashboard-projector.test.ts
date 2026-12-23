@@ -56,18 +56,19 @@ test('version 0 database is backfilled on the first tick and the state becomes c
     assert.deepEqual(await projector.tick(), {batches: 1, claimed: 0, written: 0});
   });
 });
-test('backfill pages by record id and re-queues rows with an older projector version', async () => {
+test('backfill pages by request time and re-queues rows with an older projector version', async () => {
   await withCaseDatabase(async db => {
     await insertAuditRecords(db, await sample());
     const store = new PgDashboardIndexStore(db);
     await store.projectBatch(1000);
-    // Ids audit-0, audit-1 and audit-10..19 sort before audit-2: those 12 rows carry an older projection.
-    await db.query('UPDATE business_archive.security_audit_dashboard_index SET projector_version=0 WHERE record_id<$1', ['audit-2']);
+    // The 12 newest rows (the backfill scans newest first) carry an older projection: the first page of 10 queues 10, the second 2.
+    await db.query(`UPDATE business_archive.security_audit_dashboard_index SET projector_version=0 WHERE record_id IN (
+      SELECT id FROM business_archive.security_audit_records ORDER BY request_time DESC,id LIMIT 12)`);
     await setVersion(db, 0);
     const first = await store.backfill(10);
     assert.equal(first.complete, false);
     assert.equal(first.enqueued, 10);
-    assert.notEqual((await state(db)).backfill_cursor, null);
+    assert.notEqual((await db.query('SELECT backfill_cursor_time FROM business_archive.security_audit_dashboard_state')).rows[0].backfill_cursor_time, null);
     // The queue already holds `limit` items: the next step waits for it to drain.
     assert.deepEqual(await store.backfill(10), {enqueued: 0, complete: false});
     let steps = 0;

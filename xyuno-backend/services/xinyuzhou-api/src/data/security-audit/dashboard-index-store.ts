@@ -24,35 +24,58 @@ const upsertSql = `INSERT INTO business_archive.security_audit_dashboard_index A
   RETURNING i.record_id`;
 export class PgDashboardIndexStore implements DashboardIndexStore {
   constructor(private readonly db: Database) {}
+  /**
+   * Scans the audit records newest to oldest, one page of `limit` records per call, and publishes the scanned range as covered_from.
+   * Cursor and covered_from move in the transaction that queues the page, so covered_from is never visible before its records are queued.
+   * A cursor (t, x) means every record with request_time > t is scanned, and those at t only up to id x.
+   */
   async backfill(limit: number): Promise<DashboardBackfillResult> {
     const current = (await this.db.query<{projector_version: number}>(
       'SELECT projector_version FROM business_archive.security_audit_dashboard_state WHERE singleton')).rows[0];
     if (current.projector_version >= PROJECTOR_VERSION) return {enqueued: 0, complete: true};
     return this.db.transaction(async client => {
-      const state = (await client.query<{projector_version: number; backfill_cursor: string | null}>(
-        'SELECT projector_version,backfill_cursor FROM business_archive.security_audit_dashboard_state WHERE singleton FOR UPDATE')).rows[0];
+      const state = (await client.query<{projector_version: number; backfill_target: number; cursor_time: string | null; cursor_id: string | null}>(
+        `SELECT projector_version,backfill_target,backfill_cursor_time::text cursor_time,backfill_cursor_id cursor_id
+         FROM business_archive.security_audit_dashboard_state WHERE singleton FOR UPDATE`)).rows[0];
       if (state.projector_version >= PROJECTOR_VERSION) return {enqueued: 0, complete: true};
+      // The code is older than the backfill that is in progress (rollback): leave the state alone.
+      if (state.backfill_target > PROJECTOR_VERSION) return {enqueued: 0, complete: false};
+      if (state.backfill_target < PROJECTOR_VERSION) {
+        await client.query(
+          `UPDATE business_archive.security_audit_dashboard_state
+           SET backfill_target=$1,backfill_cursor_time=NULL,backfill_cursor_id=NULL,covered_from=NULL WHERE singleton`, [PROJECTOR_VERSION]);
+        state.cursor_time = null;
+        state.cursor_id = null;
+      }
       // The queue is drained at most 2,000 per second; do not let a backfill pile up millions of items behind it.
       const depth = Number((await client.query<{count: string}>(
         'SELECT count(*) FROM (SELECT 1 FROM business_archive.security_audit_dashboard_queue LIMIT $1) q', [limit])).rows[0].count);
       if (depth >= limit) return {enqueued: 0, complete: false};
-      // Pages by primary key so every step reads at most `limit` records. Records inserted or changed behind the cursor
-      // are queued by the trigger, with the current revision, so they need no backfill.
-      const page = (await client.query<{scanned: number; last: string | null; enqueued: number}>(
+      // Pages by (request_time DESC, id), the order of security_audit_records_time, so every step reads at most `limit` records.
+      // Records inserted or changed behind the cursor are queued by the trigger, with the current revision, so they need no backfill.
+      // The cursor time travels as text: a Date would cut the microseconds and move the page boundary.
+      const page = (await client.query<{scanned: number; last_time: string | null; last_id: string | null; enqueued: number}>(
         `WITH page AS (
-           SELECT id,dashboard_revision FROM business_archive.security_audit_records
-           WHERE ($1::text IS NULL OR id>$1) ORDER BY id LIMIT $2
+           SELECT id,request_time,dashboard_revision FROM business_archive.security_audit_records
+           WHERE $1::timestamptz IS NULL OR request_time<$1::timestamptz OR (request_time=$1::timestamptz AND id>$2::text)
+           ORDER BY request_time DESC,id LIMIT $3
          ), queued AS (
            INSERT INTO business_archive.security_audit_dashboard_queue(record_id)
            SELECT p.id FROM page p LEFT JOIN business_archive.security_audit_dashboard_index i ON i.record_id=p.id
-           WHERE i.record_id IS NULL OR i.projector_version<$3 OR i.revision<>p.dashboard_revision
+           WHERE i.record_id IS NULL OR i.projector_version<$4 OR i.revision<>p.dashboard_revision
            ORDER BY p.id ON CONFLICT DO NOTHING RETURNING 1
-         ) SELECT (SELECT count(*) FROM page)::int scanned,(SELECT max(id) FROM page) last,(SELECT count(*) FROM queued)::int enqueued`,
-        [state.backfill_cursor, limit, PROJECTOR_VERSION])).rows[0];
+         ), tail AS (SELECT request_time::text t,id FROM page ORDER BY request_time,id DESC LIMIT 1)
+         SELECT (SELECT count(*) FROM page)::int scanned,(SELECT t FROM tail) last_time,(SELECT id FROM tail) last_id,
+                (SELECT count(*) FROM queued)::int enqueued`,
+        [state.cursor_time, state.cursor_id, limit, PROJECTOR_VERSION])).rows[0];
       const complete = page.scanned < limit;
       await client.query(
-        'UPDATE business_archive.security_audit_dashboard_state SET projector_version=$1,backfill_cursor=$2 WHERE singleton',
-        complete ? [PROJECTOR_VERSION, null] : [state.projector_version, page.last]);
+        complete
+          ? `UPDATE business_archive.security_audit_dashboard_state
+             SET projector_version=$1,backfill_cursor_time=NULL,backfill_cursor_id=NULL,covered_from=NULL WHERE singleton`
+          : `UPDATE business_archive.security_audit_dashboard_state
+             SET backfill_cursor_time=$1::timestamptz,backfill_cursor_id=$2,covered_from=$1::timestamptz WHERE singleton`,
+        complete ? [PROJECTOR_VERSION] : [page.last_time, page.last_id]);
       return {enqueued: page.enqueued, complete};
     });
   }

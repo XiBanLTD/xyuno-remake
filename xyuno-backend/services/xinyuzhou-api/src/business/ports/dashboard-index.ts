@@ -16,9 +16,11 @@ export interface DashboardBatchResult {
  */
 export interface DashboardIndexStore {
   /**
-   * Version check. When the stored projector version is older than the current one, enqueues up to `limit` more
-   * audit records that have no current index row and advances the stored cursor; the stored version becomes current
-   * after the last page. Does nothing when the version is current, and pauses while the queue already holds `limit` items.
+   * Version check. When the stored projector version is older than the current one, scans one page of up to `limit` audit
+   * records from the newest to the oldest, enqueues those that have no current index row and advances the stored cursor and
+   * covered_from in the same transaction; the stored version becomes current after the last page. Restarts from the newest
+   * record when the stored backfill target is older than the current version. Does nothing when the version is current
+   * or the stored target is newer than this code, and pauses while the queue already holds `limit` items.
    */
   backfill(limit: number): Promise<DashboardBackfillResult>;
   /**
