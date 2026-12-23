@@ -6,13 +6,14 @@ import {auditExportLimit,recordAuditCsv,userAuditCsv} from './csv.js';
 import {auditDimensions} from '../../shared/security-audit-results.js';
 import {createHash} from 'node:crypto';
 import {BusinessError,fields,requireValue} from '../rules.js';
+import type {DashboardActivity} from './dashboard-activity.js';
 import type {RetentionSettingsStore} from '../ports/security-audit-retention-settings.js';
 import type {AuditRecord,AuditScope,AuditStore,ScanReader,AuditFilter,AuditLinkReader,AuditPeriod,AuditState,AuditDimension,AuditScenario,AuditUserFilter} from '../ports/security-audit.js';
 type Actor={id:string;role:string;permissions?:unknown;capabilities?:unknown;tenant_id?:string|null};
 export const auditCoverage={resource_type:'multiModal',services:'供应商返回的 AI 护栏历史结果',time_zone:'Asia/Shanghai（查询采用中国标准时间；供应商文档未明确边界包含性）',content:'供应商可能不返回原文',association:'仅按已验证的供应商请求 ID 关联；未匹配记录保留为未关联',enforcement:'检出风险及处置建议不代表本地实际拦截',lag_seconds:120,overlap_seconds:120,card_content_supported:false,card_context:'卡片关联仅表示检测请求来自该卡片的会话，不等于卡片内容已审核'};
 export class SecurityAudit {
  /** `retention.ensure` initializes the retention settings on first use; the composition root makes it lazy and retryable. */
- constructor(private readonly store:AuditStore,private readonly reader:ScanReader,private readonly links?:AuditLinkReader,private readonly retention?:{store:RetentionSettingsStore;ensure:()=>Promise<unknown>}){}
+ constructor(private readonly store:AuditStore,private readonly reader:ScanReader,private readonly links?:AuditLinkReader,private readonly retention?:{store:RetentionSettingsStore;ensure:()=>Promise<unknown>},private readonly activity?:DashboardActivity){}
  private scope(actor:Actor):AuditScope {requireValue(['superadmin','admin','dealer','reviewer'].includes(actor.role),'permission_denied','没有安全审计读取权限。','forbidden');requireValue(actor.role==='superadmin'||actor.tenant_id,'tenant_required','当前身份没有租户范围。','forbidden');return {superadmin:actor.role==='superadmin',...(actor.role!=='superadmin'?{tenant_id:actor.tenant_id!}:{}),...(mayReviewSafetyRisk(actor)?{include_risk_profile:true}:{})};}
  private riskScope(actor:Actor,filter?:AuditUserFilter):AuditScope {
   const scope=this.scope(actor);
@@ -68,11 +69,13 @@ export class SecurityAudit {
  const scope=this.dashboardScope(actor,filter),period=auditDashboardPeriod(new Date(),startDate,endDate);
  requireValue(dimension==='all'||auditDimensions.some(item=>item.id===dimension),'invalid_dimension','检测维度无效。');
  requireValue(['all','input','output','card'].includes(scenario),'invalid_scenario','审核场景无效。');
- const projection=await this.store.dashboard(scope,period,dimension as AuditDimension,scenario as AuditScenario,filter);
+ const {projection,state,dataset}=await this.track(async()=>{
+  const projection=await this.store.dashboard(scope,period,dimension as AuditDimension,scenario as AuditScenario,filter);
+  const state=actor.role==='superadmin'?await this.store.read():undefined;
+  return {projection,state,dataset:await this.store.statistics(period,scope)};
+ });
  const {observed_start,observed_end,with_content_count,missing_content_count,invalid_scan_result_count,...metrics}=projection;
- const state=actor.role==='superadmin'?await this.store.read():undefined;
  const configured=this.reader.configured();
- const dataset=await this.store.statistics(period,scope);
 
  return {...metrics,dataset,period,selected_dimension:dimension,selected_scenario:scenario,scenario_available:true,navigation_scope:{stages:'period_tenant_dimension',dimensions:'period_tenant'},risk_rate:projection.total?projection.risk_count/projection.total:null,association_rate:projection.total?projection.linked_count/projection.total:null,
  sources:[{id:'local_card_publication_review',name:'发布审核',total:projection.stages.find(item=>item.id==='card')?.total??0,risk_count:null},{id:'security_detection',name:'安全检测',total:scenario==='card'?null:projection.total,risk_count:scenario==='card'?null:projection.risk_count}],
@@ -80,13 +83,14 @@ export class SecurityAudit {
  ...(state?{state,health:auditSyncHealth(state,configured)}:{}),
  coverage:{...auditCoverage,observed_start,observed_end,with_content_count,missing_content_count,invalid_scan_result_count}};
 }
+ private track<T>(run:()=>Promise<T>){return this.activity?this.activity.track(run):run();}
  private dashboardScope(actor:Actor,filter:AuditDashboardFilter){const scope=this.riskScope(actor);if(filter.tenant_id){requireValue(scope.superadmin||scope.tenant_id===filter.tenant_id,'permission_denied','没有该租户的读取权限。','forbidden');scope.tenant_id=filter.tenant_id;scope.superadmin=false;}return scope;}
  async dashboardRecords(actor:Actor,filter:AuditDashboardRecordFilter,startDate?:string,endDate?:string,exporting=false){
  if(exporting)this.requireExport(actor);
  requireValue(filter.risk_category===undefined||(dashboardRiskCategories.some(c=>c.id===filter.risk_category)&&filter.metric==='risk'),'invalid_risk_category','风险分类无效。');
  requireValue(filter.dimension==='all'||auditDimensions.some(d=>d.id===filter.dimension),'invalid_dimension','检测维度无效。');
  requireValue(['all','input','output','card'].includes(filter.scenario),'invalid_scenario','审核场景无效。');
- const scope=this.dashboardScope(actor,filter), result=await this.store.dashboardRecords(scope,auditDashboardPeriod(new Date(),startDate,endDate),filter,exporting?auditExportLimit:undefined);
+ const scope=this.dashboardScope(actor,filter), result=await this.track(()=>this.store.dashboardRecords(scope,auditDashboardPeriod(new Date(),startDate,endDate),filter,exporting?auditExportLimit:undefined));
  if(!exporting)return result;
  requireValue(result.total<=auditExportLimit,'export_limit_exceeded','导出最多支持 5000 条，请缩小筛选范围。','unprocessable');
  await this.recordExport(actor,scope.tenant_id??null,'dashboard',result.items.length);

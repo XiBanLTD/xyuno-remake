@@ -87,6 +87,7 @@ import { LateAuditLinks } from '../business/security-audit/late-links.js';
 import { PgLateAuditLinks } from '../data/security-audit/late-links.js';
 import { auditAccountBindings } from './security-audit-late-links.js';
 import { DashboardProjector } from '../business/security-audit/dashboard-projector.js';
+import { DashboardActivity } from '../business/security-audit/dashboard-activity.js';
 import { PgDashboardIndexStore } from '../data/security-audit/dashboard-index-store.js';
 import { RetentionJob } from '../business/security-audit/retention.js';
 import { PgRetentionStore } from '../data/security-audit/retention-store.js';
@@ -166,7 +167,8 @@ export function createBusinessAdmin(
             if(env&&Number(env)!==value)console.log(JSON.stringify({event:'audit_retention_env_ignored',variable,env,stored:value}));
         }
     })().catch(error=>{retentionReady=undefined;throw error;});
-    const securityAudit=new SecurityAudit(new PgAuditStore(auditDb??db,db,readTimeoutMs,dashboardTotalCap),new AliyunScanReader(),auditLinks,{store:retentionSettings,ensure:ensureRetentionSettings});
+    const dashboardActivity=new DashboardActivity();
+    const securityAudit=new SecurityAudit(new PgAuditStore(auditDb??db,db,readTimeoutMs,dashboardTotalCap),new AliyunScanReader(),auditLinks,{store:retentionSettings,ensure:ensureRetentionSettings},dashboardActivity);
     const auditBindings=auditAccountBindings(process.env.SECURITY_AUDIT_BAILIAN_ACCOUNT_BINDINGS_JSON??'{}');
     const lateAuditLinks=cases&&!auditDb&&auditLinks&&auditBindings.size
         ? new LateAuditLinks(new PgLateAuditLinks(db),auditLinks,auditBindings) : undefined;
