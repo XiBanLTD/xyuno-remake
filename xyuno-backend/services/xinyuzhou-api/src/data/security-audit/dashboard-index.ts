@@ -3,6 +3,8 @@ import {auditRequestStage,auditResultEvidence} from '../../shared/security-audit
 import {dashboardCategories,dashboardLabels,dashboardRisk,dashboardSource,dashboardStage,dashboardTechnicalState,dashboardWorkDetection} from './dashboard-filter.js';
 /** Bump when any column below changes meaning; the projector recomputes rows stored with an older version. */
 export const PROJECTOR_VERSION=1;
+/** Bump when the structure or meaning of the hourly pre-aggregation (migration 0045) changes; the Rollup_Builder rebuilds hours stored with an older version. */
+export const ROLLUP_VERSION=1;
 /** Row of business_archive.security_audit_dashboard_index (migration 0039); column names match the DDL. */
 export interface DashboardIndexRow{
  record_id:string;revision:string;projector_version:number;

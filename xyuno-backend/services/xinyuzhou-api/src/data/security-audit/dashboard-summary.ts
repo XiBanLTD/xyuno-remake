@@ -39,6 +39,19 @@ interface SqlSummary {
  */
 function baseCte(scope:AuditScope,period:AuditPeriod,filter:AuditDashboardFilter,dimension:AuditDimension,scenario:AuditScenario){
  const {conditions,args,param}=indexScope(scope,period,filter);
+ return classifiedCte({from:indexFrom,conditions,args,param},dimension,scenario);
+}
+
+/** Index columns the hourly pre-aggregation groups by, in addition to the columns the classification keeps. */
+export const rollupCellColumns=['r4','source','match_model_id','match_model_version','match_policy_ref','match_policy_version'] as const;
+
+/**
+ * The classification itself, over any source of index rows (the index joined to the audit records, or the rows of one hour copied by the
+ * Rollup_Builder). Both the summary statements and the Rollup_Builder use this one text, so the pre-aggregation cannot classify differently.
+ * `extra` lists index columns the caller needs besides the ones the summary statements use.
+ */
+export function classifiedCte(source:{from:string;conditions:string[];args:unknown[];param:(value:unknown,type?:string)=>string},dimension:AuditDimension,scenario:AuditScenario,extra:readonly string[]=[]){
+ const {from,conditions,args,param}=source;
  const d=dimension==='all'?null:param(dimension);
  const work='(i.work AND NOT i.manual)',nonwork='(NOT i.work AND NOT i.manual)';
  const present=d?`${d}=ANY(i.dims_present)`:'true';
@@ -53,16 +66,18 @@ function baseCte(scope:AuditScope,period:AuditPeriod,filter:AuditDashboardFilter
  const sql=`f AS (
    SELECT i.record_id,i.request_time,i.tenant_id,i.account_id,i.manual,${work} AS is_work,i.status_detected,i.stage,i.service_code,i.risk_level,i.risk,i.technical,
     i.linked,i.card_context,i.conversation,i.with_content,i.invalid_scan_result,i.dims_present,i.dims_risk,i.labels,i.categories,i.dim_labels,i.dim_categories,
+    ${extra.map(column=>`i.${column},`).join('')}
     coalesce(${riskEff},false) AS risk_eff,
     coalesce(${inMain},false) AS in_main,
     coalesce(${scenario==='card'&&!d?'i.manual':'false'},false) AS in_card,
     coalesce((${work} AND ${workPasses}) OR ${nonwork},false) AS in_dim,
     coalesce(${nonwork} AND ${present},false) AS in_stage
-   ${indexFrom} WHERE ${conditions.join(' AND ')}
+   ${from} WHERE ${conditions.join(' AND ')}
   ),
   base AS MATERIALIZED (
    SELECT f.record_id,f.request_time,f.tenant_id,f.account_id,f.manual,f.is_work,f.status_detected,f.stage,f.service_code,f.risk,f.risk_eff,f.technical,
     f.linked,f.card_context,f.conversation,f.with_content,f.invalid_scan_result,f.in_main,f.in_card,f.in_dim,f.in_stage,
+    ${extra.map(column=>`f.${column},`).join('')}
     ${severity} AS sev,
     to_char(f.request_time AT TIME ZONE 'Asia/Shanghai','YYYY-MM-DD') AS day,
     CASE WHEN f.in_dim THEN f.dims_present END AS dims_present,CASE WHEN f.in_dim THEN f.dims_risk END AS dims_risk,
