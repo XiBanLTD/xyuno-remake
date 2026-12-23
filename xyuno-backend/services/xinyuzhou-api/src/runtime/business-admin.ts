@@ -89,6 +89,8 @@ import { auditAccountBindings } from './security-audit-late-links.js';
 import { DashboardProjector, projectorBudget } from '../business/security-audit/dashboard-projector.js';
 import { DashboardActivity } from '../business/security-audit/dashboard-activity.js';
 import { PgDashboardIndexStore } from '../data/security-audit/dashboard-index-store.js';
+import { DashboardRollup, rollupBudgetMs } from '../business/security-audit/dashboard-rollup.js';
+import { PgDashboardRollupStore } from '../data/security-audit/dashboard-rollup-store.js';
 import { RetentionJob } from '../business/security-audit/retention.js';
 import { PgRetentionStore } from '../data/security-audit/retention-store.js';
 import { PgRetentionSettingsStore } from '../data/security-audit/retention-settings.js';
@@ -326,10 +328,16 @@ export function createBusinessAdmin(
     auditTimer.unref();
     // The dashboard index lives next to the audit records, so it is projected on the database that holds them.
     const projector=new DashboardProjector(new PgDashboardIndexStore(auditDb??db));
+    // The hourly pre-aggregation of the summary is rebuilt right after each projector trigger, on the same database and in the same guarded run.
+    const rollup=new DashboardRollup(new PgDashboardRollupStore(auditDb??db));
     let projecting:Promise<unknown>|undefined;
     const projectorTimer=setInterval(()=>{
         if(projecting||closed)return;
-        projecting=ensureReady().then(()=>projector.tick(projectorBudget(dashboardActivity,projectorIdle.seconds,projectorIdle.max))).catch(backgroundFailure('dashboard_projection')).finally(()=>{projecting=undefined;});
+        projecting=ensureReady().then(async()=>{
+            await projector.tick(projectorBudget(dashboardActivity,projectorIdle.seconds,projectorIdle.max)).catch(backgroundFailure('dashboard_projection'));
+            // A failed rebuild leaves its hour in the change log: the summary reads that hour from the projection table instead.
+            await rollup.run(rollupBudgetMs(dashboardActivity,projectorIdle.seconds)).catch(backgroundFailure('dashboard_rollup'));
+        }).catch(backgroundFailure('dashboard_projection')).finally(()=>{projecting=undefined;});
     },1000);
     projectorTimer.unref();
     // Cleanup deletes audit records, so it never runs on the read-only local rehearsal dataset (auditDb).
