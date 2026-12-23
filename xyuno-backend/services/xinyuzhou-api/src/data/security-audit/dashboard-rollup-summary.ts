@@ -56,6 +56,8 @@ function cellConditions(scope:AuditScope,filter:AuditDashboardFilter,alias:strin
 /**
  * (tenant, account) pairs the available hours count as users of this dimension selection and scenario, as a SELECT for a UNION with the
  * pairs of the live hours. Pushes its parameters onto the caller's args.
+ * The rows are grouped here, before the UNION: a UNION over the raw rows sorts all of them (an external merge sort once they exceed
+ * work_mem), while the number of distinct users is small next to the rows; a hash aggregate keeps one entry per user.
  */
 export function rollupUsersSql(scope:AuditScope,filter:AuditDashboardFilter,dimension:AuditDimension,scenario:AuditScenario,available:HourRanges,args:unknown[]){
  const conditions=cellConditions(scope,filter,'u',args);
@@ -63,7 +65,8 @@ export function rollupUsersSql(scope:AuditScope,filter:AuditDashboardFilter,dime
  const n=args.length;
  return `SELECT u.tenant_id,u.account_id FROM unnest($${n-2}::timestamptz[],$${n-1}::timestamptz[]) AS a(lo,hi)
    JOIN business_archive.security_audit_dashboard_rollup_users u ON u.hour>=a.lo AND u.hour<a.hi
-   WHERE (u.views & $${n}::integer)<>0 AND ${conditions.join(' AND ')}`;
+   WHERE (u.views & $${n}::integer)<>0 AND ${conditions.join(' AND ')}
+   GROUP BY u.tenant_id,u.account_id`;
 }
 /** What the pre-aggregation contributes to the summary; the shapes follow the summary statement over the index, plus ids of first occurrences. */
 export interface RollupSummary{
