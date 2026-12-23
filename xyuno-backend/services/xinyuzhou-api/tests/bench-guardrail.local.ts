@@ -10,11 +10,22 @@
 // the load starts, so the readers use the index path; PROJECT=0 skips that and the readers fall back to the legacy path.
 // TOTAL_CAP is the detail total cap given to the readers (default 10000, the production default).
 // HEAVY_PROCESS=1 runs the readers in a child process (own admin pool, same HEAVY_READERS) instead of this process.
+// IDLE_BACKFILL=1 runs the projector the way an idle dashboard lets it run (requirement 16): every second, unless the previous trigger is
+// still running, DashboardProjector.tick with the idle budget AUDIT_DASHBOARD_PROJECTOR_IDLE_MAX records (default 10000, no early stop) and then
+// DashboardRollup.run with the 10 s idle budget, on the admin pool of the configuration, in this process (the production composition).
+// It keeps the projector busy with a real backfill: besides the AUDIT_ROWS recent records (projected, rollup built, scanned by the backfill) the seed
+// holds BACKFILL_ROWS older records (default 1,000,000, spread over BACKFILL_DAYS days, default 30, starting 31 days back; written with
+// session_replication_role=replica so nothing is queued), which the backfill scans newest to oldest, projects and builds while the load runs.
+// The state is the one of a backfill that has passed the 30-day mark, so the readers keep the index path (reader probe: unprojected 0).
+// Nothing drains the queue between configurations in this mode; each configuration reports what the projector did.
 // Run: env XYUNO_CASE_TEST_LOOPBACK=1 TURNS=35 POOL=4,8 GUARD_POOL=4 AUDIT_ROWS=500000 HEAVY_READERS=4 SECONDS=20 DETECT_MS=150 node --import tsx tests/bench-guardrail.local.ts
 import {fork} from 'node:child_process';
 import {monitorEventLoopDelay} from 'node:perf_hooks';
 import {PROJECTOR_VERSION} from '../src/data/security-audit/dashboard-index.js';
 import {PgDashboardIndexStore} from '../src/data/security-audit/dashboard-index-store.js';
+import {PgDashboardRollupStore} from '../src/data/security-audit/dashboard-rollup-store.js';
+import {DashboardProjector} from '../src/business/security-audit/dashboard-projector.js';
+import {DashboardRollup,ROLLUP_IDLE_BUDGET_MS} from '../src/business/security-audit/dashboard-rollup.js';
 import {localCaseDatabase} from './helpers/case-split-postgres.js';
 import {Database} from '../src/data/database.js';
 import {migrateCaseSchema} from '../src/data/cases/migrations.js';
@@ -24,7 +35,27 @@ import {PgGuardrailPolicies} from '../src/data/security-audit/policies.js';
 const TURNS=(process.env.TURNS??'20,40,80').split(',').map(Number),POOLS=(process.env.POOL??'4,8').split(',').map(Number);
 const GUARD_POOLS=(process.env.GUARD_POOL??'4').split(',').map(Number),READ_TIMEOUT=Number(process.env.READ_TIMEOUT??8000),P95_LIMIT=Number(process.env.P95_LIMIT??350);
 const TOTAL_CAP=Number(process.env.TOTAL_CAP??10000),SECONDS=Number(process.env.SECONDS??10),DETECT_MS=Number(process.env.DETECT_MS??150);
+const IDLE_BACKFILL=process.env.IDLE_BACKFILL==='1',IDLE_MAX=Number(process.env.AUDIT_DASHBOARD_PROJECTOR_IDLE_MAX??10000);
+const BACKFILL_ROWS=Number(process.env.BACKFILL_ROWS??1000000),BACKFILL_DAYS=Number(process.env.BACKFILL_DAYS??30);
 const percentile=(v:number[],p:number)=>{if(!v.length)return 0;const s=[...v].sort((a,b)=>a-b);return s[Math.min(s.length-1,Math.floor(p*s.length))]!;};
+// The projector of an idle dashboard (requirement 16.2): one trigger per second, never re-entered, the Rollup_Builder right after it.
+function startIdleProjector(db:Database){
+  const projector=new DashboardProjector(new PgDashboardIndexStore(db)),rollup=new DashboardRollup(new PgDashboardRollupStore(db));
+  const stats={ticks:0,claimed:0,written:0,batches:0,rollupHours:0,errors:0,tickMs:[] as number[],rollupMs:[] as number[]};
+  let running:Promise<void>|undefined,stopped=false;
+  const timer=setInterval(()=>{
+    if(running||stopped)return;
+    running=(async()=>{
+      let s=performance.now();
+      try{
+        const run=await projector.tick({maxRecords:IDLE_MAX,keepGoing:()=>true});
+        stats.ticks++;stats.claimed+=run.claimed;stats.written+=run.written;stats.batches+=run.batches;stats.tickMs.push(performance.now()-s);
+        s=performance.now();stats.rollupHours+=(await rollup.run(ROLLUP_IDLE_BUDGET_MS)).built;stats.rollupMs.push(performance.now()-s);
+      }catch(e){if(!stats.errors++)console.error('idle projector error',e);}
+    })().finally(()=>{running=undefined;});
+  },1000);
+  return {stats,async stop(){stopped=true;clearInterval(timer);await running;}};
+}
 const pgc=await localCaseDatabase(),seed=new Database(pgc.config,'public');
 try{
   await migrateCaseSchema(seed);
@@ -39,14 +70,35 @@ try{
     const store=new PgDashboardIndexStore(seed),p0=performance.now();let written=0;
     for(;;){const r=await store.projectBatch(1000);if(!r.claimed)break;written+=r.written;}
     const s=(performance.now()-p0)/1000;console.log(`projected ${written} audit records in ${s.toFixed(1)} s (${(written/s).toFixed(0)} rows/s)`);
-    // The state a finished backfill leaves: the readers use the index path only once the state is current.
-    await seed.query('UPDATE business_archive.security_audit_dashboard_state SET projector_version=$1,backfill_cursor=NULL WHERE singleton',[PROJECTOR_VERSION]);
+    if(IDLE_BACKFILL){
+      if(!BACKFILL_ROWS)throw new Error('IDLE_BACKFILL needs BACKFILL_ROWS');
+      // History the backfill still has to scan: older than the 30-day readers' period, nothing queued.
+      const s0=performance.now();
+      for(let from=1;from<=BACKFILL_ROWS;from+=500000)await seed.transaction(async client=>{
+        await client.query('SET LOCAL session_replication_role=replica');
+        await client.query(`INSERT INTO business_archive.security_audit_records(id,detection_request_id,service_code,request_time,risk_level,labels,suggestion,content,scan_result,raw,account_id,tenant_id)
+          SELECT 'o'||g,'od'||g,'chat_detection',now()-interval '31 days'-make_interval(secs=>(g*7919)%($3::bigint*86400)),'R1',NULL,'pass',repeat('内容',40),'{"Labels":[]}',
+            jsonb_build_object('source','realtime_guardrail','direction','input','status','detected','model_id','m1','extra',repeat('x',400)),'a'||(g%500),'t1'
+          FROM generate_series($1::bigint,$2::bigint) g`,[from,Math.min(from+499999,BACKFILL_ROWS),BACKFILL_DAYS]);
+      });
+      // The backfill has scanned the recent records (all projected, so nothing is queued) and stands at the 30-day mark.
+      const index=new PgDashboardIndexStore(seed);let scanned=0,enqueued=0;
+      while(scanned<AUDIT_ROWS){const page=await index.backfillPage(5000);if(!page.scanned)throw new Error('backfill page scanned nothing');scanned+=page.scanned;enqueued+=page.enqueued;}
+      const seedSeconds=(performance.now()-s0)/1000;
+      const rollup=new DashboardRollup(new PgDashboardRollupStore(seed)),r0=performance.now(),built=(await rollup.run(Infinity)).built;
+      const state=(await seed.query('SELECT projector_version,backfill_target,covered_from::text FROM business_archive.security_audit_dashboard_state')).rows[0];
+      console.log(`backfill seed: ${BACKFILL_ROWS} older records inserted and the recent ones scanned in ${seedSeconds.toFixed(1)} s; scanned ${scanned}, enqueued ${enqueued}; `+
+        `rollup hours built ${built} in ${((performance.now()-r0)/1000).toFixed(1)} s; state completed ${state.projector_version}, target ${state.backfill_target}, covered_from ${state.covered_from}`);
+    }else{
+      // The state a finished backfill leaves: the readers use the index path only once the state is current.
+      await seed.query('UPDATE business_archive.security_audit_dashboard_state SET projector_version=$1,backfill_cursor=NULL WHERE singleton',[PROJECTOR_VERSION]);
+    }
   }
   await seed.query('ANALYZE');await seed.close();
   const {PgAuditStore}=await import('../src/data/security-audit/repository.js');
   for(const poolSize of POOLS) for(const guardPool of GUARD_POOLS) for(const turns of TURNS){
     // The guardrail writes audit records during every round and no projector runs here, so empty the queue first: each round starts with U = 0.
-    if(AUDIT_ROWS&&process.env.PROJECT!=='0'){
+    if(AUDIT_ROWS&&process.env.PROJECT!=='0'&&!IDLE_BACKFILL){
       const drain=new Database({...pgc.config,max:1},'public'),store=new PgDashboardIndexStore(drain);
       for(;;){const r=await store.projectBatch(1000);if(!r.claimed)break;}
       await drain.query('ANALYZE business_archive.security_audit_records, business_archive.security_audit_dashboard_index');await drain.close();
@@ -86,6 +138,9 @@ try{
     // Event-loop stalls show whether in-process work (not the pools) delays the checks.
     const loop=monitorEventLoopDelay({resolution:10});loop.enable();
     const cpu0=process.cpuUsage();
+    const idle=IDLE_BACKFILL?startIdleProjector(db):undefined;
+    const indexRows=async()=>Number((await db.query<{n:string}>('SELECT count(*) n FROM business_archive.security_audit_dashboard_index')).rows[0].n);
+    const indexBefore=idle?await indexRows():0;
     const total=turns*SECONDS,start=performance.now(),jobs:Promise<void>[]=[];
     for(let i=0;i<total;i++){
       const wait=start+i*1000/turns-performance.now();
@@ -95,8 +150,17 @@ try{
     }
     await Promise.all(jobs);
     stopHeavy=true;child?.send('stop');await childDone;await Promise.all(heavy);
+    await idle?.stop();
     if(HEAVY) console.log(`audit detail reads alongside: ${HEAVY} readers, ${heavyRuns} completed, read p50 ${percentile(heavyMs,.5).toFixed(0)} p95 ${percentile(heavyMs,.95).toFixed(0)} max ${Math.max(...heavyMs,0).toFixed(0)} ms, `+
       `failed ${[...heavyErrors.values()].reduce((a,b)=>a+b,0)} (${[...heavyErrors].map(([k,v])=>k+'='+v).join(' ')||'none'}), query_timeout ${heavyErrors.get('query_timeout')??0}`);
+    if(idle){
+      const st=(await db.query('SELECT projector_version,covered_from::text FROM business_archive.security_audit_dashboard_state')).rows[0],queued=Number((await db.query<{n:string}>('SELECT count(*) n FROM business_archive.security_audit_dashboard_queue')).rows[0].n);
+      const seconds=(performance.now()-start)/1000,projectedRows=(await indexRows())-indexBefore;
+      console.log(`idle projector (${IDLE_MAX} records per trigger): ${idle.stats.ticks} triggers, ${idle.stats.batches} batches, claimed ${idle.stats.claimed}, written ${idle.stats.written}, index rows added ${projectedRows} (${(projectedRows/seconds).toFixed(0)}/s); `+
+        `trigger p50 ${percentile(idle.stats.tickMs,.5).toFixed(0)} p95 ${percentile(idle.stats.tickMs,.95).toFixed(0)} max ${Math.max(...idle.stats.tickMs,0).toFixed(0)} ms; `+
+        `rollup run p50 ${percentile(idle.stats.rollupMs,.5).toFixed(0)} p95 ${percentile(idle.stats.rollupMs,.95).toFixed(0)} max ${Math.max(...idle.stats.rollupMs,0).toFixed(0)} ms, ${idle.stats.rollupHours} hours built; `+
+        `errors ${idle.stats.errors}; queue ${queued}, backfill completed version ${st.projector_version}, covered_from ${st.covered_from}`);
+    }
     loop.disable();const cpu=process.cpuUsage(cpu0);
     const elapsed=(performance.now()-start)/1000;
     if(process.env.ROWS){
