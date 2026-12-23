@@ -1,5 +1,6 @@
 import type {Database} from '../database.js';
 import type {DashboardBackfillResult, DashboardBatchResult, DashboardIndexStore} from '../../business/ports/dashboard-index.js';
+import type {DashboardBackfillPage, DashboardIndexPages} from '../../business/ports/dashboard-maintenance.js';
 import {PROJECTOR_VERSION, projectAuditRecord, type DashboardIndexRow, type DashboardIndexSource} from './dashboard-index.js';
 const sourceColumns = `id,detection_request_id,service_code,bailian_request_id,data_id,provider_account_id,request_time::text,risk_level,labels,suggestion,content,scan_result,raw,account_id,tenant_id,card_id,conversation_id,link_evidence,dashboard_revision::text,reconciled_to`;
 const indexColumns = [
@@ -22,7 +23,7 @@ const upsertSql = `INSERT INTO business_archive.security_audit_dashboard_index A
   ON CONFLICT(record_id) DO UPDATE SET ${updateSet}
   WHERE (i.revision,i.projector_version)<(EXCLUDED.revision,EXCLUDED.projector_version)
   RETURNING i.record_id`;
-export class PgDashboardIndexStore implements DashboardIndexStore {
+export class PgDashboardIndexStore implements DashboardIndexStore, DashboardIndexPages {
   constructor(private readonly db: Database) {}
   /**
    * Scans the audit records newest to oldest, one page of `limit` records per call, and publishes the scanned range as covered_from.
@@ -30,16 +31,21 @@ export class PgDashboardIndexStore implements DashboardIndexStore {
    * A cursor (t, x) means every record with request_time > t is scanned, and those at t only up to id x.
    */
   async backfill(limit: number): Promise<DashboardBackfillResult> {
+    const {enqueued, complete} = await this.backfillPage(limit);
+    return {enqueued, complete};
+  }
+  /** The same step as backfill(), which also reports how many audit records the page scanned (the offline backfill's progress). */
+  async backfillPage(limit: number): Promise<DashboardBackfillPage> {
     const current = (await this.db.query<{projector_version: number}>(
       'SELECT projector_version FROM business_archive.security_audit_dashboard_state WHERE singleton')).rows[0];
-    if (current.projector_version >= PROJECTOR_VERSION) return {enqueued: 0, complete: true};
+    if (current.projector_version >= PROJECTOR_VERSION) return {enqueued: 0, complete: true, scanned: 0};
     return this.db.transaction(async client => {
       const state = (await client.query<{projector_version: number; backfill_target: number; cursor_time: string | null; cursor_id: string | null}>(
         `SELECT projector_version,backfill_target,backfill_cursor_time::text cursor_time,backfill_cursor_id cursor_id
          FROM business_archive.security_audit_dashboard_state WHERE singleton FOR UPDATE`)).rows[0];
-      if (state.projector_version >= PROJECTOR_VERSION) return {enqueued: 0, complete: true};
+      if (state.projector_version >= PROJECTOR_VERSION) return {enqueued: 0, complete: true, scanned: 0};
       // The code is older than the backfill that is in progress (rollback): leave the state alone.
-      if (state.backfill_target > PROJECTOR_VERSION) return {enqueued: 0, complete: false};
+      if (state.backfill_target > PROJECTOR_VERSION) return {enqueued: 0, complete: false, scanned: 0};
       if (state.backfill_target < PROJECTOR_VERSION) {
         await client.query(
           `UPDATE business_archive.security_audit_dashboard_state
@@ -50,7 +56,7 @@ export class PgDashboardIndexStore implements DashboardIndexStore {
       // The queue is drained at most 2,000 per second; do not let a backfill pile up millions of items behind it.
       const depth = Number((await client.query<{count: string}>(
         'SELECT count(*) FROM (SELECT 1 FROM business_archive.security_audit_dashboard_queue LIMIT $1) q', [limit])).rows[0].count);
-      if (depth >= limit) return {enqueued: 0, complete: false};
+      if (depth >= limit) return {enqueued: 0, complete: false, scanned: 0};
       // Pages by (request_time DESC, id), the order of security_audit_records_time, so every step reads at most `limit` records.
       // Records inserted or changed behind the cursor are queued by the trigger, with the current revision, so they need no backfill.
       // The cursor time travels as text: a Date would cut the microseconds and move the page boundary.
@@ -76,7 +82,7 @@ export class PgDashboardIndexStore implements DashboardIndexStore {
           : `UPDATE business_archive.security_audit_dashboard_state
              SET backfill_cursor_time=$1::timestamptz,backfill_cursor_id=$2,covered_from=$1::timestamptz WHERE singleton`,
         complete ? [PROJECTOR_VERSION] : [page.last_time, page.last_id]);
-      return {enqueued: page.enqueued, complete};
+      return {enqueued: page.enqueued, complete, scanned: page.scanned};
     });
   }
   async projectBatch(limit: number): Promise<DashboardBatchResult> {
