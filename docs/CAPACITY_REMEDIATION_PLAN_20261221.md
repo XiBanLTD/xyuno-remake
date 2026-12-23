@@ -744,6 +744,87 @@ env -i PATH="$PATH" HOME="$HOME" TMPDIR="$TMPDIR" USER="$USER" LANG="$LANG" XYUN
   node --import tsx tests/bench-audit-raw-object.local.ts
 ```
 `ROWS=200000 SEED_BATCH=100000` 几秒，用来检查脚本。需要超级用户（`session_replication_role`）；空闲磁盘低于 `MIN_FREE_GB`（默认 8）时脚本报错退出。
+### 4.11 汇总预聚合基准（任务 21.10）：需求 17.11 未达标
+**结论**：
+- **30 天全部场景汇总的中位耗时从 100 万条的 698 ms 增到 1,000 万条的 7,385 ms，增长 10.6 倍，D9（增长不超过 50% 且不超过 1 s）不满足。** 卡片场景 222 ms → 7,935 ms（35.8 倍）。小时全部已构建（`planDashboardHours` 只剩 2 个 Live_Hour）。
+- **原因在 Live_Hour 那一条查询，不在预聚合部分。** 预聚合部分（读 `security_audit_dashboard_rollup`、`_rollup_users`）两个规模下都是 62–153 ms，行数、大小和读取块数基本不随总量增长。Live_Hour 部分只有 2 小时（1,000 万条上约 7,500 行有效数据），却读了整张 `security_audit_dashboard_index`，在 1,000 万条上还顺序扫描了整张 `security_audit_records`（9.5 GB），这一条查询 100 万条时 614 ms，1,000 万条时 9,134 ms，占一次汇总的 90%（100 万条）和 98%（1,000 万条）。
+- 小时重算耗时只与该小时的记录数有关，与总量无关：高峰小时（约 38 万条）100 万和 1,000 万条的表上都是 17 s。预聚合与用户出现表的大小：1,000 万条上合计 163 MB，是投影表的 3.8%。
+- 本节没有改 `src`。下面"瓶颈分析"给出可能的改法，没有验证。
+
+**机器和环境**：Apple M6，12 核，24 GiB，macOS，node v26.12.1，PostgreSQL 18.3（Homebrew，本机回环，`shared_buffers` 128 MB，`work_mem` 4 MB，`max_wal_size` 1 GB，`max_parallel_workers_per_gather` 2，`synchronous_commit` 开启）。机器同时在跑其他任务，开始时 1 分钟负载平均 100 万条 7.3，1,000 万条 5.5。
+
+**方法**（`tests/bench-audit-records.local.ts`，`ROLLUP=1`）：
+- **造数**：审计记录每条约 1 KB，30 天均匀分布，500 个账号，4 个租户；记录**按时间顺序写入**（第 g 条的时间为 `T0 - (N-g)/N × 30 天`），这是线上表增长的方式。造数会话 `session_replication_role=replica`，触发器不运行，队列为空。旧的造数方式（`g*13 mod 30 天`，时间邻居在堆里相隔很远）仍保留给非 `ROLLUP` 场景，100 万条上同一查询只要 163 ms（全部）和 147 ms（卡片），计划不同，原因没有查；本节全部数字用按时间顺序的数据。
+- **投影和构建**：由真实的离线回填命令（`audit-dashboard-maintenance.ts backfill`，子进程）完成，100 万条走完整扫描；1,000 万条 `PREQUEUE=1`：先把全部记录入队并把回填状态置为完成，命令只投影和构建（原因见 4.12 的扫描页探测：1,000 万条上扫描要几十小时）。1,000 万条的命令中途用 SIGINT 停在 500 万条后续跑（`INTERRUPT_AT=5000000`），与回填基准一致。
+- **汇总计时**：`PgAuditStore.dashboard`，30 天周期，超级管理员，`dimension=all`，第一次（冷）加 9 次取中位数；`planDashboardHours` 单独计时 9 次；`unprojected_count` 断言为 0。
+- **新旧一致**：100 万条上两个场景都与 `legacyDashboard` 逐字段相同（旧路径 8.5 s 和 8.2 s）。1,000 万条不跑旧路径（`LEGACY=0`）。
+- **逐语句耗时**：把请求内每条 `SELECT/WITH` 单独计时，超过 30 ms 的再做 `EXPLAIN (ANALYZE, BUFFERS)`（`PROFILE`）。
+- **小时重算**：典型小时是第 15 天前的一个小时，各重算 5 次；高峰小时往第 10 天前的一个小时写 380,000 条（每秒 105 条持续 1 小时的设计流量），经触发器入队、`projectBatch(1000)` 投影后重算，首次加 3 次。
+
+**汇总耗时（30 天，ms）**：
+| 项目 | 100 万条 | 1,000 万条 | 倍数 |
+| --- | ---: | ---: | ---: |
+| 全部场景，第一次 | 731.8 | 7,246.0 | 9.9 |
+| 全部场景，中位数（最小–最大，9 次） | **698.2**（673.6–881.5） | **7,384.7**（7,247.4–20,952.4） | **10.6** |
+| 卡片场景，第一次 | 220.8 | 8,235.4 | 37.3 |
+| 卡片场景，中位数（最小–最大，9 次） | **221.5**（219.1–226.8） | **7,935.0**（7,022.7–23,170.6） | **35.8** |
+| `planDashboardHours`，中位数 | 1.1 | 0.9 | 0.8 |
+| 其中 Live_Hour 查询（全部场景，单独计时） | 614 | 9,134 | 14.9 |
+| 其中预聚合读取（全部场景） | 61.6 | 152.7 | 2.5 |
+| 其中 Live_Hour 查询（卡片场景） | 170.7 | 9,800 | 57.4 |
+| 其中预聚合读取（卡片场景） | 62.5 | 64.9 | 1.0 |
+- 1,000 万条两个场景 9 次里的最大值（21.0 s 和 23.2 s）远高于中位数，其余各次的分布没有保存；发生时没有采样，原因没有查。
+- 逐语句的另外 5 条（设置、状态、看板配置、`hrs`、明细回读）合计 3–13 ms，不随规模变化。
+- 1,000 万条的"第一次"与中位数接近（7.2 s 对 7.4 s）。Live_Hour 查询读盘 1,534,904 块（11.7 GiB：投影表 284,904 块，审计记录表 1,250,000 块），100 万条读盘 23,775 块。
+
+**小时重算耗时和构建总耗时**：
+| 项目 | 100 万条 | 1,000 万条 |
+| --- | ---: | ---: |
+| 构建全部 720 个小时（离线回填命令的预聚合阶段） | 50.4 s（70 ms/小时） | 512.3 s（712 ms/小时） |
+| 典型小时（1,388 条 / 13,889 条）重算，中位数 | 54.5 ms | 426.7 ms |
+| 高峰小时（381,389 条 / 393,889 条）重算，中位数（3 次） | 16,816.5 ms（16,784.5–16,864） | 16,995.2 ms（16,900.6–17,667.8） |
+| 高峰小时首次重算 | 16,982 ms | 17,796 ms |
+| 高峰小时造数 / 投影 380,000 条 | 9.2 s / 16.2 s | 11.1 s / 18.7 s |
+- 构建耗时随每小时记录数线性增长（10 倍）。高峰小时重算 17 s 在两个规模下相同。
+
+**预聚合表的行数和大小**（`pg_class.reltuples` 取行数，大小为 `pg_table_size` / `pg_indexes_size`，MB）：
+| 表 | 100 万条 行数 | 表 | 索引 | 1,000 万条 行数 | 表 | 索引 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `security_audit_records` | 1,000,000 | 976.9 | 151.0 | 10,000,000 | 9,768.4 | 1,782.9 |
+| `security_audit_dashboard_index`（投影表） | 1,000,000 | 216.9 | 156.4 | 10,000,574 | 2,226.5 | 2,013.6 |
+| `security_audit_dashboard_rollup` | 28,800 | 20.2 | 0.8 | 28,800 | 20.6 | 0.8 |
+| `security_audit_dashboard_rollup_users` | 899,520 | 60.6 | 17.0 | 1,619,742 | 107.8 | 34.0 |
+| `security_audit_dashboard_rollup_hours` | 720 | 0.1 | 0.0 | 720 | 0.1 | 0.0 |
+| `security_audit_dashboard_queue`（已空） | 0 | 0.0 | 63.1 | 0 | 0.0 | 881.5 |
+- `rollup` 每小时 40 行（全部场景、卡片场景和各维度的分段），两个规模行数相同；每行 `stats` 平均 639–644 字节，最大 1,042–1,046 字节。
+- `rollup_users` 行数随每小时的不同用户数增长（这批数据 500 个账号，每小时 1,249 → 2,250 行用户键），不随记录数线性增长。
+- 队列表已空，索引仍占 63.1 MB 和 881.5 MB（1,000 万条入队后全部出队留下的索引页，没有查具体原因）。是否需要对队列表单独设 autovacuum 参数属于需求 18 的范围，本节没有处理。
+
+**瓶颈分析（Live_Hour 查询）**：
+- 语句：`WITH f AS (SELECT ... FROM unnest($lo,$hi) AS lv(lo,hi) JOIN security_audit_dashboard_index i ON i.request_time>=lv.lo AND i.request_time<lv.hi JOIN security_audit_records r ... )`（`indexFromRanges`，`src/data/security-audit/dashboard-records.ts:26`），Live_Hour 范围 2 段。
+- 100 万条的计划：`Parallel Seq Scan on security_audit_dashboard_index`（3 个进程各读 305,538 行，`Rows Removed by Join Filter` 610,669，对每行做 2 次函数扫描比较），符合条件的 1,219 行再按主键去 `security_audit_records` 查 1,219 次。读盘 23,775 块。
+- 1,000 万条的计划：同样先顺序扫描投影表（每进程 3,053,835 行，`Join Filter` 去掉 6,105,146 行），但估计命中行数大，改成 `Parallel Hash Join`，**对 `security_audit_records` 做 `Parallel Seq Scan`（1,250,000 块，每进程 3,333,333 行）**，哈希分 64 批，临时文件读写约 5.5 万块，最终只留下 7,569 行。读 1,534,904 块，耗时 6.7 s（`EXPLAIN ANALYZE` 下 7.4 s）。
+- `enable_seqscan=off`（`PROFILE_SETTINGS`，100 万条，只对被计时的那次请求生效）：计划改成 `Parallel Index Scan using security_audit_dashboard_index_pkey` 整张索引按主键顺序读，Live_Hour 查询 737 ms，没有变快。`security_audit_dashboard_index_time`（`request_time DESC, record_id DESC` WHERE visible）没有被用作参数化范围扫描。
+- 因此耗时随投影表（和在 1,000 万条上随审计表）总量线性增长。预聚合只把大部分小时移出了这条查询，没有改变这条查询读哪些行。
+- **可行的改法（没有验证）**：Live_Hour 的范围最多 2–3 段，把范围写成 `i.request_time>=$lo AND i.request_time<$hi` 的字面范围（`UNION ALL` 每段一个分支，或 `LATERAL`），让 `security_audit_dashboard_index_time` 做范围扫描；记录表只按这些行的主键查。这要改 `src` 里的汇总查询，属于设计 C21 的修改，需要决定后另开任务；改后重跑本节基准，目标仍是 D9。
+
+**对需求 17.11 的判断**：不满足。100 万条时的 698 ms 本身已用掉 1 s 目标的 70%。10 倍记录量下汇总慢 10.6 倍，说明"30 天汇总的耗时与审计记录总量基本无关"在当前查询上没有实现，要靠上面的改法再验证。
+
+**没有测的**：
+- 线上的小时分布（每小时记录数不均匀、有高峰）。造数是每天均匀的。
+- Live_Hour 在 2 段以上的情形（例如回填中、多个小时刚被更新）。本次始终是 2 个小时、2 段。
+- 100 万和 1,000 万之外的规模；`ACCOUNTS`（每小时用户数）更大时 `rollup_users` 的增长。
+- 冷缓存：1,000 万条的表 9.5 GB 小于内存，造数和构建后已被读过。生产磁盘和内存不同。
+
+**复现**（`xyuno-backend/services/xinyuzhou-api` 下，命令前缀同 4.9，`XYUNO_SPLIT_ENDPOINTS=1 XYUNO_TEST_CASE_ARCHIVE=1 XYUNO_CASE_TEST_LOOPBACK=1 XINYUZHOU_TEST_PG_BIN="$(pg_config --bindir)"`）：
+```
+# 100 万条：约 5 分钟，约 2 GB 临时磁盘
+ROLLUP=1 RECORDS=1000000 node --import tsx tests/bench-audit-records.local.ts
+# 1,000 万条：约 35 分钟，临时库约 16 GB，运行期间空闲磁盘一度比库大小多降约 10 GB（需要 30 GB 以上空闲），结束时自动删除临时库
+ROLLUP=1 RECORDS=10000000 PREQUEUE=1 INTERRUPT_AT=5000000 LEGACY=0 node --import tsx tests/bench-audit-records.local.ts
+# 看别的计划：PROFILE_SETTINGS="enable_seqscan=off" 只作用于逐语句计时的请求
+```
+`ROLLUP_REPEATS`（默认 9）、`PEAK_ROWS`（默认 380,000，0 跳过）、`PROFILE=0`、`SCAN_PROBE=0` 可缩短运行；结果同时写入 `.runtime/rollup-bench/rollup-<条数>.json`。需要超级用户（`session_replication_role`）。
 ## 五、审计相关表的保留和分区
 
 ### 5.1 依赖关系（决定了哪些数据能删）
