@@ -77,7 +77,7 @@ export async function loadWithProjectionStates(db: Database, dataset: AuditDatas
 }
 
 /** Independent of the implementation: LEFT JOIN instead of NOT EXISTS, no index-side filters. Counts records without a current index row in the period and scope. */
-export async function expectedUnprojected(db: Database, scope: AuditScope) {
+export async function expectedUnprojected(db: Database, scope: AuditScope, period: AuditPeriod = dashboardPeriod) {
   return Number((await db.query<{n: string}>(`
     SELECT count(*) n FROM business_archive.security_audit_records r
     LEFT JOIN business_archive.security_audit_dashboard_index i ON i.record_id=r.id AND i.revision=r.dashboard_revision AND i.projector_version=$6
@@ -85,5 +85,5 @@ export async function expectedUnprojected(db: Database, scope: AuditScope) {
      AND COALESCE(r.raw->>'excluded_test_data','false')<>'true'
      AND r.request_time>=$1::timestamptz AND r.request_time<$2::timestamptz AND ($3 OR r.tenant_id=$4) AND ($5 OR r.risk_level IS DISTINCT FROM 'R4')
      AND i.record_id IS NULL`,
-    [dashboardPeriod.start_at, dashboardPeriod.end_at, scope.superadmin, scope.tenant_id ?? null, scope.include_risk_profile === true, PROJECTOR_VERSION])).rows[0].n);
+    [period.start_at, period.end_at, scope.superadmin, scope.tenant_id ?? null, scope.include_risk_profile === true, PROJECTOR_VERSION])).rows[0].n);
 }
