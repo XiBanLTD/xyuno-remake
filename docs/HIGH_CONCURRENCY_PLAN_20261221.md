@@ -1,6 +1,6 @@
 # 高并发推进计划（2026-12-21）
 
-接续 `docs/BACKEND_CONCURRENCY_REVIEW_20261218.md` 和 `docs/ORM_SQL_REVIEW_20261221.md`。路径相对 `xyuno-backend/`，`api/` 指 `services/xinyuzhou-api/`。本次只做了测量和文档，没有改运行代码、连接池或部署配置。之后 spec `capacity-remediation` 改了连接池和角色，2026-12-22 的状态已更新到第一节第 9、10 项和第三节。
+接续 `docs/BACKEND_CONCURRENCY_REVIEW_20261218.md` 和 `docs/ORM_SQL_REVIEW_20261221.md`。路径相对 `xyuno-backend/`，`api/` 指 `services/xinyuzhou-api/`。本次只做了测量和文档，没有改运行代码、连接池或部署配置。之后 spec `capacity-remediation` 改了连接池和角色，2026-12-22 的状态已更新到第一节第 9、10 项和第三节；2026-12-23 第二阶段的相关变化（护栏多地址重试、看板投影后的小时预聚合）也已更新到这两处。
 
 ## 一、推进顺序
 
@@ -16,7 +16,7 @@
 | 6 | 后台任务对管理端请求的挤占（冻结送审、审计同步等） | 否 | ✅ 已测冻结作品送审，见第五节；审计同步依赖供应商接口，未测 |
 | 7 | 用户侧（client）基线压测：对话 HTTP、WS、心跳、事件写入 | 部分需要（压测环境） | 待第 5 项的目标 |
 | 8 | 入口保护：Nginx `limit_req` / `limit_conn` 示例，生产机 `somaxconn` | **是**（需要运维） | ✅ 示例和本地验收已完成（`46108b30`，见 `deploy/nginx/README.md`）；接入现网和内核参数需要运维 |
-| 9 | 多实例：D01–D10 | **是** | 依赖第 4、5 项。只提供护栏接口、没有后台任务的 `moderation` 角色已实现并有多实例集成测试（`978814b0`、`02b26b98`），部署中未启用，启用需单独批准；其他角色的多实例未开始 |
+| 9 | 多实例：D01–D10 | **是** | 依赖第 4、5 项。只提供护栏接口、没有后台任务的 `moderation` 角色已实现并有多实例集成测试（`978814b0`、`02b26b98`），部署中未启用，启用需单独批准；client 配置两个及以上护栏地址时必须开连接失败重试（`63887caa`），Bun 下重试已修复（`27e0ef45`）；其他角色的多实例未开始 |
 | 10 | 护栏检测独立连接池（Guardrail_Pool） | 已按默认 4 实现 | ✅ 已实现（`b4e07ad3`、`65b56f09`），连接数见第三节；实测见 `docs/CAPACITY_REMEDIATION_PLAN_20261221.md` 4.6、4.7 |
 
 ## 二、business admin 混合负载基线
@@ -61,7 +61,7 @@
 
 | 进程角色 | 连接池 | 额外连接 | 同进程后台任务 |
 | --- | --- | --- | --- |
-| business-admin | Admin_Pool：默认 4，建议 8（`BUSINESS_ADMIN_DB_POOL_MAX`）；Guardrail_Pool：默认 4（`BUSINESS_ADMIN_GUARDRAIL_POOL_MAX`，只服务护栏检测）；仅本地演练时另有审计库 4 | 就绪检查 2（两个池各一条临时连接，用完即关） | 9 个定时任务，都用 Admin_Pool（`api/src/runtime/business-admin.ts:289-363`）：用户同步（默认 5 s，`USER_SYNC_INTERVAL_MS`）、统计过期每小时、审计同步 1 s、看板投影 1 s、审计清理每小时、迟到审计关联 10 s、告警扫描 10 s、监控写入 5 s、冻结作品送审 1 s（4 路并行，每路最多 32 个任务） |
+| business-admin | Admin_Pool：默认 4，建议 8（`BUSINESS_ADMIN_DB_POOL_MAX`）；Guardrail_Pool：默认 4（`BUSINESS_ADMIN_GUARDRAIL_POOL_MAX`，只服务护栏检测）；仅本地演练时另有审计库 4 | 就绪检查 2（两个池各一条临时连接，用完即关） | 9 个定时任务，都用 Admin_Pool（`api/src/runtime/business-admin.ts:289-363`）：用户同步（默认 5 s，`USER_SYNC_INTERVAL_MS`）、统计过期每小时、审计同步 1 s、看板投影 1 s（每次触发后接着重建汇总小时预聚合，看板空闲 60 s 后每次最多 10,000 条，`business-admin.ts:330-339`）、审计清理每小时、迟到审计关联 10 s、告警扫描 10 s、监控写入 5 s、冻结作品送审 1 s（4 路并行，每路最多 32 个任务） |
 | moderation（可选，默认不部署） | Guardrail_Pool：默认 4（同 `BUSINESS_ADMIN_GUARDRAIL_POOL_MAX`）；没有 Admin_Pool | 就绪检查 1（临时连接，用完即关） | 无 |
 | client | 主库 4 + 邮件 4 | LISTEN ≤3，就绪检查 1 | 案卷投递、模型同步、送审投递 |
 | worker | 主库 4 + 邮件 4 | 独占租约 1，LISTEN ≤3 | 任务 16 路、看板快照 5 s、60 s 清扫、点赞 1.5 s、上报 2 s |

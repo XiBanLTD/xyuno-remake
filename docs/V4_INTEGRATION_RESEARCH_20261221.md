@@ -72,7 +72,7 @@
 
 ## 五、接入链路上的性能差距
 
-按方案甲（V4 会移植 v1 Client 的实现）评估。**v1 侧可以在本阶段补齐的已并入 `capacity-remediation` spec**；V4 侧的只记录，接入时处理。2026-12-22 状态：P1、P2、P4、P5、P7 的 v1 侧已完成；P3 已验证保持；P6、P8、P9 不在 v1 侧，保持原状。
+按方案甲（V4 会移植 v1 Client 的实现）评估。**v1 侧可以在本阶段补齐的已并入 `capacity-remediation` spec**；V4 侧的只记录，接入时处理。2026-12-22 状态：P1、P2、P4、P5、P7 的 v1 侧已完成；P3 已验证保持；P6、P8、P9 不在 v1 侧，保持原状。2026-12-23 第二阶段补充：P1 的 client 护栏地址配置改为两个及以上 `INFERENCE_MODERATION_ORIGINS` 必须开 `INFERENCE_MODERATION_CONNECT_RETRY=1`，否则启动报错（`63887caa`）；Bun 运行时下连接失败重试不生效已修复（`27e0ef45`），V4 移植 client 时沿用这两处。其余各项状态不变。
 
 | # | 链路 | 问题 | 量化 | 归属 |
 | --- | --- | --- | --- | --- |
@@ -94,7 +94,7 @@
 
 ## 六、接入工作清单（建议另立 spec）
 
-状态：未开始。`capacity-remediation` 只处理了第五节 v1 侧的性能差距，本节仍作为后续接入 spec 的输入。
+状态：未开始（2026-12-23 `capacity-remediation` 第二阶段完成时仍未开始）。`capacity-remediation` 只处理了第五节 v1 侧的性能差距，本节仍作为后续接入 spec 的输入。
 
 按方案甲，建议的批次：
 

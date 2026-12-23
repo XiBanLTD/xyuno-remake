@@ -1189,7 +1189,7 @@ IDLE_BACKFILL=1 AUDIT_DASHBOARD_PROJECTOR_IDLE_MAX=10000 TURNS=35 SECONDS=20 DET
 | 3 | 第四项 C：护栏单独连接池 | 确认连接预算 | 0.5–1 天 | ✅ 默认 4 个连接 |
 | 4 | 第一项第一到第三步：结构化投影和 SQL 查询 | 确认 N3 | 3–5 天，含一致性校验 | ✅ 0039，N3 按明细为准 |
 | 5 | 第五项：清理任务和触发器调整 | 确认保留期 | 2–3 天 | ✅ 0040、0041，保留期默认 180 / 7 天，待合规确认 |
-| 6 | 第一项第四步：汇总预聚合，明细总数设上限 | 确认"10,000+" | 2–3 天，含前端 | 部分：明细总数上限和前端"10,000+"已做；汇总预聚合未做，100 万条仍 2.4–3.2 s |
+| 6 | 第一项第四步：汇总预聚合，明细总数设上限 | 确认"10,000+" | 2–3 天，含前端 | ✅ 明细总数上限和前端"10,000+"在第一阶段完成；汇总小时预聚合和按北京日的用户表在第二阶段完成（0045、0047），1,000 万条 30 天汇总 111 ms（2026-12-23，见 8.1） |
 | 7 | 第四项 D 和 F，以及 N4 | 架构决策 | 3–5 天 | ✅ 代码完成，D、F 默认关闭 |
 | 8 | 第六项：SN 和节点规划，V4 压测 | 商务信息，V4 授权 | 视情况 | 未开始，不在本 spec |
 
@@ -1197,7 +1197,9 @@ IDLE_BACKFILL=1 AUDIT_DASHBOARD_PROJECTOR_IDLE_MAX=10000 TURNS=35 SECONDS=20 DET
 
 ### 8.1 已完成
 
-spec 的 11 条需求全部实施，`tasks.md` 74 项完成 73 项，余下一项是本检查点。
+spec 的 21 条需求全部实施。`tasks.md` 共 142 项，完成 141 项，余下的是第二阶段最终检查点（任务 26，本节）。第一阶段（任务 1–15，74 项）在 2026-12-22 完成；第二阶段（任务 16–26，68 项）在 2026-12-23 完成，范围是第一阶段 8.3 里已经决定的事项。
+
+#### 第一阶段（需求 1–11）
 
 | 事项 | 需求 | 主要 commit | 实测 |
 | --- | --- | --- | --- |
@@ -1218,30 +1220,72 @@ spec 的 11 条需求全部实施，`tasks.md` 74 项完成 73 项，余下一�
 
 护栏同进程验收（4.5 对 C）：4 个重读者与护栏同进程，12 个配置失败全部为 0，11 个生成前检测 p95 为 307–330 ms，1 个为 487 ms（4.7 末尾）。
 
+#### 第二阶段（需求 12–21）
+
+路径相对 `xyuno-backend/services/xinyuzhou-api/`，迁移在 `backend/migrations/business/`。
+
+| 事项 | 需求 | 主要 commit | 实测 |
+| --- | --- | --- | --- |
+| 保留期在接入设置页面修改：0042 设置表、`PATCH` 接口和首次初始化、清理任务每次运行读取设置；business-admin 接入设置页新增数据保留面板和保留期 Dialog（`xyuno-business-admin/src/live/security-audit-retention.tsx`） | 12 | `3639705a`、`acee7ddf`、`52e76768`、`df5fc38d`、`9775c22e`；测试 `81cadda0`、`3f930623`、`a44b174c`、`0be3382d` | Property 11、12 和集成测试通过；默认值仍为 180 / 7 天 |
+| 0043 `raw` 必须是 JSON 对象：先查存量，有违例报错终止，不改数据 | 13 | `06829098`；测试 `2ba1714a`、`62a66efe`、`42793e8f` | 1,000 万行：加约束 3.8 s，预检查 3.6–14.2 s，真实迁移 8.5 s；加约束期间写入阻塞 3,836 ms（4.10） |
+| 离线回填命令 `src/runtime/audit-dashboard-maintenance.ts`，登记到 business-admin-server 并纳入发布包 | 14 | `791b1c32`、`15681039`；测试 `74246658`、`972f0614`、`33c1241a` | 1,000 万条含真实扫描全程 1,329 s（投影 802.3 s、预聚合 526.7 s，4.12 修复后复测）；1,000 万条不含扫描中断续跑投影阶段 +0.8%，与在线投影器并行指纹相同（4.12） |
+| 0044 从新到旧回填与覆盖水位，看板按水位分段走新路径；回填游标改为两个可走索引范围的分支 | 15 | `c3c1319d`、`6198a2ea`、`8697a666`、`366aae23`；测试 `79506dc0`、`98c070ea` | 游标修复后：30 万条、游标深度 80% 处读一页 11.0 → 0.43 ms，读取块 13,000 → 271（`.kiro/specs/capacity-remediation/design.md:565`）；修复前 1,000 万条深页 20.9–68.3 s/页（4.12） |
+| 看板空闲时提速：`DashboardActivity` 记录看板请求，投影器按空闲预算运行，默认空闲 60 s 后每次触发最多 10,000 条 | 16 | `caab7bed`、`3f15c764`；测试 `d4f5585e`、`66384cbf` | 投影器持续回填时护栏 6 次运行失败 0 / 700，生成前检测 p95 307–321 ms（限值 350 ms）；`IDLE_MAX=10000` 不需要降低（4.13） |
+| 汇总小时预聚合：0045 预聚合表、`Rollup_Builder`、投影器触发后运行（`src/runtime/business-admin.ts:330-339`）；Live_Hour 改为逐区间索引范围扫描；0047 按北京日的用户表，整天的去重用户读日表 | 17 | `06cbc127`、`bc444105`、`507ecbc0`、`dde23a24`、`d02aeec9`、`4d0e0011`、`d50e06d4`、`cae8c279`、`001a2960`；测试 `53c75fbd`、`ba19669b`、`9e1dac08`、`199dd128`、`ef58cdfa`、`4367325a`、`9354dd68` | 30 天汇总：1,000 万条全部场景 111 ms、卡片场景 109.7 ms；比 100 万条（75 / 70.5 ms）增长 +48% 和 +56%；1,000 万条上与旧路径逐字相同（4.11 末尾） |
+| 0046 清理相关的 11 张表 `autovacuum_vacuum_scale_factor = 0.01` | 18 | `282d1fbf`；测试 `68f68004` | 迁移测试通过；生产效果未测 |
+| 两个及以上 `INFERENCE_MODERATION_ORIGINS` 必须开 `INFERENCE_MODERATION_CONNECT_RETRY=1`，否则启动报错（`src/runtime/inference-moderation.ts:38`） | 19 | `63887caa`；测试 `bd6be23b` | — |
+| 部署说明 [CAPACITY_REMEDIATION_DEPLOYMENT_20261222.md](CAPACITY_REMEDIATION_DEPLOYMENT_20261222.md) | 20 | `3cc34d50`、`19a772e2` | — |
+| `entries.test.ts` 修复：管理模型接口恢复对 `//providers/` 的路径解析，测试给 Client 传案卷对端 | 21 | `d4d3b3cc`、`3d7a204a`；测试 `f4618a93`；记录 `e2ed7041` | 带与不带存档变量都通过（8.3 第 12 项） |
+
+**最终检查点发现并修复的问题**：Bun 运行时下 client 连接失败重试不生效。Node 的 `fetch` 把系统错误码放在 `error.cause.code`，Bun 放在 `error.code`，`connectFailure` 只看 `cause`，所以 Bun 下 `ECONNREFUSED` 不触发重试。`27e0ef45` 改为同时检查错误自身的 `code`（`src/runtime/inference-moderation.ts:42-49`）。另有 `43ad884d` 把 xinyuzhou-api 的 `fast-check` 依赖补进 business-admin-server 锁文件。
+
+**最终检查点回归**（2026-12-23，HEAD `7cbb72a1`）：
+
+| 范围 | 结果 | 说明 |
+| --- | --- | --- |
+| xinyuzhou-api `npm test` | 104 通过 / 0 失败 | |
+| xinyuzhou-api `test:all` | 330 / 6 | 6 项都是基线已有的失败 |
+| xinyuzhou-api `test:endpoints` | 12 / 2 | 2 项都是基线已有的失败 |
+| `tests/split/entries.test.ts` | 通过 | |
+| service-admin-server | 103 / 18 | 失败项与基线逐条相同 |
+| business-admin vitest | 1041 / 1041 | |
+| service-admin vitest | 97 / 97 | |
+| 两个管理端构建 | 通过 | |
+
 ### 8.2 未做
 
-- 汇总预聚合（第一项第四步的小时汇总表）。
+- 1,000 万条含真实扫描的离线回填中断续跑，以及与在线投影器并行的指纹核对。现有数据是 1,000 万条不含扫描和 100 万条含扫描（4.12）。
+- 空闲提速下持续数十分钟回填期间护栏的表现。4.13 每次只运行 20–27 s，水位只推进约 2 天。
+- 冷缓存下 0043 的耗时。4.10 的表小于内存，第一次预检查 14.2 s 是本机测到的上界。
 - 分区、`raw` 精简（第五项 3、4）。
-- autovacuum 参数调整（4.9 建议第 3 项）。
-- 第六项 SN、节点规划和 V4 压测。
+- V4 接入工作清单（`docs/V4_INTEGRATION_RESEARCH_20261221.md` 第六节），未开始。
+- 第六项 SN、节点规划和 V4 压测，未开始。
 
 ### 8.3 待决策
 
-与 `.kiro/specs/capacity-remediation/design.md`「待决策事项」一致，并补充实施中发现的事项。
+与 `.kiro/specs/capacity-remediation/design.md`「待决策事项」一致，并补充实施中发现的事项。第 1–12 项是第一阶段的待决策事项，已全部决定，第二阶段落地；第 13–16 项是第二阶段新增并已决定的事项；第 17–20 项是最终检查点新增、需要用户确认的事项。
 
-| # | 事项 | 现状 | 可选做法 |
+| # | 事项 | 状态 | 结论 |
 | --- | --- | --- | --- |
-| 1 | D1–D7 默认值 | 读取超时 8 s；护栏池 4；R4 以明细为准；去重表 7 天、审计记录 180 天；明细总数上限 10,000；独立角色和 client 重试默认关闭；补投 32 条 4 路，用户同步 20 个、3 路、5 s。全部是配置项或常量 | 逐项确认；180 天需合规确认（5.3） |
-| 2 | `raw` 为 JSON `null` 让投影器停住 | `projectAuditRecord` 抛错，同一批 1,000 条反复回滚，队列超过 10,000 后看板整体退回旧路径；写入端没有约束 | 写入端排除；或加 `CHECK (jsonb_typeof(raw) = 'object')`（新迁移，先核对存量）；已选后者：0043 先查存量，有违例报错终止、不改数据。1,000 万行上预检查加约束增加约 10–20 s 停机窗口，加约束期间写入被阻塞（design 待决策 P13），实测见 4.10 |
-| 3 | 清理单条语句可能略超 5,000 行 | `LIMIT 5000` 只限选中的记录，一并删除的引用者不计入，与需求 7.5 有偏差 | 接受偏差并改需求表述；或把引用者计入上限 |
-| 4 | `reconciled_to` 链深度 ≥ 2 | 链尾受保护时整批外键失败（`23503`），该批跳过，游标清空后再试；正常对账只有一层；容量测试未覆盖 | 接受并监控 `audit_retention_batch_failed`；或在选批时排除 |
-| 5 | 首次部署和版本升级的回填窗口 | `projector_version` 不等于当前版本时看板整体走旧路径（全量读入 JS），100 万条回填约 8–9 分钟（估算），期间大范围查询可能超时 | 低峰期回填，写进上线说明 |
-| 6 | 汇总 100 万条仍 2.4–3.2 s | 不限上限的计数要顺序读全部审计记录核对 revision | 评估覆盖索引 `(id) INCLUDE (dashboard_revision)`（新迁移，编号顺延，增加写入成本）或小时预聚合 |
-| 7 | 护栏 p95 余量 20–45 ms，是否仍需方案 D | 同进程 1/12 配置为 487 ms，原因未定位；`moderation` 角色已就绪（4.6 测得分进程 p95 306 ms） | 在更安静的机器或线上同等配置复测；或部署 `moderation` 角色（启用多实例需单独批准） |
-| 8 | autovacuum 参数 | 默认 `scale_factor 0.2`，1,000 万行约 37 天的清理量才触发；未实测 | 三张大表设 `autovacuum_vacuum_scale_factor` 约 0.01，由运维按生产配置定 |
-| 9 | `moderation` 角色公共端口 18092 | 实现时选定（`src/runtime/server.ts:179`，`MODERATION_SERVER_PORT` 可覆盖），只提供健康检查；内部监听 18091（`server.ts:206`） | 确认不与现有部署冲突 |
-| 10 | `INFERENCE_MODERATION_ORIGINS` 设置但未开重试 | 所有请求发往 `origins[0]`，其余地址不使用（`src/runtime/inference-moderation.ts:89`、`178-184`） | 接受并写进部署说明；或要求与 `INFERENCE_MODERATION_CONNECT_RETRY=1` 同时设置 |
-| 11 | 本地演练库下不清理 | 设置 `SECURITY_AUDIT_LOCAL_DATABASE_URL` 时不创建清理任务（`src/runtime/business-admin.ts:318-324`），该进程的主库也不清理 | 确认演练环境不需要 |
-| 12 | `tests/split/entries.test.ts` 失败 | 已修复（2026-12-22）。两个独立原因：① TS 移植的路径解析回归，`ModelRegistryController.manage` 用 `new URL(path, 'http://localhost')`，`//providers/` 被当成主机名，返回 404，已改为 `new URL('http://localhost' + path)`，恢复旧 `models.mjs:122` 按原始路径切分的行为（`d4d3b3cc`）；② 带 `XYUNO_TEST_CASE_ARCHIVE=1` 时测试创建的两个 Client 没传案卷对端，已传 `f.archivePeer`（`3d7a204a`）；`ClientCaseDelivery.start` 未改。新增 Property 20 属性测试（`f4618a93`）。结果：不带存档变量通过；带 `XYUNO_SPLIT_ENDPOINTS=1 XYUNO_TEST_CASE_ARCHIVE=1 XYUNO_CASE_TEST_LOOPBACK=1` 通过；`case-archive`、`model-*` 通过（`model-version-upgrade` 用 `bun test` 通过）；`tsc -p tsconfig.production.json --noEmit` 通过；service-admin-server `bun run test` 为 103 通过 18 失败，与修复前相同（缺 Python 解释器、ffmpeg、docker，另有路由目录用例）。同类写法（任务 24.1 执行者记录，只记录、未修改；行号已按 `grep "new URL("` 核对）：以下位置用 `new URL(path, base)` 解析请求路径，路径以 `//` 开头时第一段会被当成主机名。xinyuzhou-api：`src/api/middleware/http-request.ts:65`、`:80`，`src/runtime/server.ts:151`，`src/api/taxonomy.ts:46`，`src/api/review-http.ts:192`，`src/infrastructure/assets/local-storage.ts:22`；service-admin-server：`src/runtime/server.ts:141`，`src/api/admin-auth.ts:13`。其中 `http-request.ts:65` 解析出的 `pathname` 直接用于 `/healthz`、`/readyz` 和 `ownsHttpPath` 归属判断（`:67-77`），`server.ts:151` 解析出的路径用于 WebSocket 升级的 `ownsWebSocketPath` 判断；单独的 `//` 路径在这之前是否另有处理未核实 | 无 |
+| 1 | D1–D7 默认值 | 已落地 | D4 的两个保留天数改为在接入设置页面修改（需求 12），默认 180 / 7 天不变，180 天仍需合规确认（5.3）；D6 独立角色确认不启用；其余数值不变，都是配置项或常量 |
+| 2 | `raw` 为 JSON `null` 让投影器停住 | 已落地 | 0043 加 `CHECK (jsonb_typeof(raw) = 'object')`，先查存量，有违例报错终止、不改数据（需求 13，`06829098`）；1,000 万行加约束 3.8 s（4.10） |
+| 3 | 清理单条语句可能略超 5,000 行 | 已接受 | 改需求 7.5 原文：每批选出最多 5,000 条审计记录，一并删除的对账引用者不计入；代码不变 |
+| 4 | `reconciled_to` 链深度 ≥ 2 | 已接受 | 接受并监控 `audit_retention_batch_failed`，日志字段和处理方式写入部署说明 |
+| 5 | 首次部署和版本升级的回填窗口 | 已落地 | 离线回填命令（需求 14）、从新到旧回填加覆盖水位（需求 15）、看板空闲提速（需求 16）都已实现；1,000 万条含扫描离线回填 1,329 s |
+| 6 | 汇总 100 万条仍 2.4–3.2 s | 已落地 | 小时预聚合（需求 17）加按北京日的用户表（0047），不做覆盖索引；1,000 万条 30 天汇总全部场景 111 ms |
+| 7 | 护栏 p95 余量，是否仍需方案 D | 已接受 | 独立护栏角色暂不启用，启用与回滚方式写入部署说明；空闲提速下复测 p95 307–321 ms，失败 0（4.13）；487 ms 的原因仍未定位 |
+| 8 | autovacuum 参数 | 已落地 | 0046 对按代码核对的 11 张表设 `autovacuum_vacuum_scale_factor = 0.01`（需求 18，`282d1fbf`） |
+| 9 | `moderation` 角色公共端口 18092 | 已接受 | 保留 18091 / 18092，写入部署说明 |
+| 10 | `INFERENCE_MODERATION_ORIGINS` 设置但未开重试 | 已落地 | 两个及以上地址未开重试时启动报错（需求 19，`63887caa`，`src/runtime/inference-moderation.ts:38`）；Bun 下重试不生效已由 `27e0ef45` 修复 |
+| 11 | 本地演练库下不清理 | 已接受 | 维持现状：设置 `SECURITY_AUDIT_LOCAL_DATABASE_URL` 时不创建清理任务（`src/runtime/business-admin.ts:318-324`） |
+| 12 | `tests/split/entries.test.ts` 失败 | 已落地 | 已修复（2026-12-22）。两个独立原因：① TS 移植的路径解析回归，`ModelRegistryController.manage` 用 `new URL(path, 'http://localhost')`，`//providers/` 被当成主机名，返回 404，已改为 `new URL('http://localhost' + path)`，恢复旧 `models.mjs:122` 按原始路径切分的行为（`d4d3b3cc`）；② 带 `XYUNO_TEST_CASE_ARCHIVE=1` 时测试创建的两个 Client 没传案卷对端，已传 `f.archivePeer`（`3d7a204a`）；`ClientCaseDelivery.start` 未改。新增 Property 20 属性测试（`f4618a93`）。结果：不带存档变量通过；带 `XYUNO_SPLIT_ENDPOINTS=1 XYUNO_TEST_CASE_ARCHIVE=1 XYUNO_CASE_TEST_LOOPBACK=1` 通过；`case-archive`、`model-*` 通过（`model-version-upgrade` 用 `bun test` 通过）；`tsc -p tsconfig.production.json --noEmit` 通过；service-admin-server `bun run test` 为 103 通过 18 失败，与修复前相同（缺 Python 解释器、ffmpeg、docker，另有路由目录用例）。同类写法（任务 24.1 执行者记录，只记录、未修改；行号已按 `grep "new URL("` 核对）：以下位置用 `new URL(path, base)` 解析请求路径，路径以 `//` 开头时第一段会被当成主机名。xinyuzhou-api：`src/api/middleware/http-request.ts:65`、`:80`，`src/runtime/server.ts:151`，`src/api/taxonomy.ts:46`，`src/api/review-http.ts:192`，`src/infrastructure/assets/local-storage.ts:22`；service-admin-server：`src/runtime/server.ts:141`，`src/api/admin-auth.ts:13`。其中 `http-request.ts:65` 解析出的 `pathname` 直接用于 `/healthz`、`/readyz` 和 `ownsHttpPath` 归属判断（`:67-77`），`server.ts:151` 解析出的路径用于 WebSocket 升级的 `ownsWebSocketPath` 判断；单独的 `//` 路径在这之前是否另有处理未核实 |
+| 13 | 0043 延长部署停机（design P13） | 已接受 | 部署时 business-admin 已停止，没有写入方；1,000 万行增加停机约 10–20 s，不拆成 `NOT VALID` 加 `VALIDATE` 两步，不改迁移器 |
+| 14 | 汇总去重用户的代价随用户活跃度增长（design P14） | 已落地 | design 表中的结论是"不按天合并"；之后 1,000 万条复测增长来自 `users` 子查询（4.11 修复后复测），改为采用按北京日的用户表（0047，`d50e06d4`、`cae8c279`、`001a2960`），`users` 子查询 145.8 → 约 10 ms。design 表的 P14 结论没有随之更新 |
+| 15 | 预聚合的存储量（design P15） | 已接受 | 不限制天数；预聚合加用户出现表在 1,000 万条上合计 163.4 MB，是投影表的 3.9%；0047 日表约 11 MB |
+| 16 | 离线回填的运行时机（design P16） | 已接受 | 维持部署说明的两种做法（停机内运行或启动后运行），不改部署脚本；1,000 万条停机内运行约 22 分钟（含扫描 1,329 s） |
+| 17 | 卡片场景汇总增长 +56% | **待用户确认** | 1,000 万条比 100 万条增长 +56%，略超 50%；绝对值约 110 ms（70.5 → 109.7 ms）。需求 17.11 只约束全部场景（+48%，达标）。请确认是否接受卡片场景的增长，或把卡片场景也写进 17.11 的约束 |
+| 18 | Bun 下整目录运行 split 测试的超时 | **待用户确认** | 在 Bun 下整目录运行 `tests/split` 时，第二阶段的集成测试（造数、回填、预聚合）在默认超时内跑不完，需要加长超时。是否为这些用例单独设超时，或调整整目录运行的默认超时 |
+| 19 | business-admin-server 的 `test` 脚本 | **待用户确认** | 该脚本里有一批文件在基线就失败。要把它作为正式门槛，需要先处理这些文件；本 spec 没有处理 |
+| 20 | 残留的 `xyuno_case_*` 临时库 | **待用户清理** | 本机还有一些不属于本 spec 的 `xyuno_case_*` 临时库，本 spec 没有删除，可由用户自行清理 |
 
 部署说明（配置项、上线回填步骤、保留期、独立护栏角色、监控与回滚）：[CAPACITY_REMEDIATION_DEPLOYMENT_20261222.md](CAPACITY_REMEDIATION_DEPLOYMENT_20261222.md)。
