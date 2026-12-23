@@ -86,7 +86,7 @@ import type { AuditLinkReader } from '../business/ports/security-audit.js';
 import { LateAuditLinks } from '../business/security-audit/late-links.js';
 import { PgLateAuditLinks } from '../data/security-audit/late-links.js';
 import { auditAccountBindings } from './security-audit-late-links.js';
-import { DashboardProjector } from '../business/security-audit/dashboard-projector.js';
+import { DashboardProjector, projectorBudget } from '../business/security-audit/dashboard-projector.js';
 import { DashboardActivity } from '../business/security-audit/dashboard-activity.js';
 import { PgDashboardIndexStore } from '../data/security-audit/dashboard-index-store.js';
 import { RetentionJob } from '../business/security-audit/retention.js';
@@ -112,6 +112,8 @@ export function createBusinessAdmin(
     retentionOptions:{auditDays:number;moderationRequestDays:number;intervalMs?:number}={auditDays:180,moderationRequestDays:7},
     // AUDIT_DASHBOARD_TOTAL_CAP: 0 keeps the uncapped detail response; serviceConfig supplies 10,000 unless configured otherwise.
     dashboardTotalCap = 0,
+    // AUDIT_DASHBOARD_PROJECTOR_IDLE_SECONDS / _MAX: serviceConfig supplies 60 s and 10,000 unless configured otherwise; max 2,000 turns the speed-up off.
+    projectorIdle:{seconds:number;max:number}={seconds:60,max:10000},
 ) {
     const node = moderationNode();
     const db = new Database(postgres,'public',node);
@@ -327,7 +329,7 @@ export function createBusinessAdmin(
     let projecting:Promise<unknown>|undefined;
     const projectorTimer=setInterval(()=>{
         if(projecting||closed)return;
-        projecting=ensureReady().then(()=>projector.tick()).catch(backgroundFailure('dashboard_projection')).finally(()=>{projecting=undefined;});
+        projecting=ensureReady().then(()=>projector.tick(projectorBudget(dashboardActivity,projectorIdle.seconds,projectorIdle.max))).catch(backgroundFailure('dashboard_projection')).finally(()=>{projecting=undefined;});
     },1000);
     projectorTimer.unref();
     // Cleanup deletes audit records, so it never runs on the read-only local rehearsal dataset (auditDb).

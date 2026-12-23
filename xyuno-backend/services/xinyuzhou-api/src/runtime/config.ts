@@ -67,6 +67,11 @@ export function serviceConfig(env: NodeJS.ProcessEnv = process.env, businessAdmi
     } : undefined;
     // Audit dashboard detail total cap is read by business-admin only.
     const dashboardTotalCap = businessAdmin ? totalCapSetting(env) : undefined;
+    // Projector speed-up while nobody is on the dashboard, read by business-admin only: idle after 5 to 3,600 seconds, then up to 2,000 to 50,000 records per trigger.
+    const projectorIdle = businessAdmin ? {
+        seconds: integerSetting(env, 'AUDIT_DASHBOARD_PROJECTOR_IDLE_SECONDS', 60, 5, 3600),
+        max: integerSetting(env, 'AUDIT_DASHBOARD_PROJECTOR_IDLE_MAX', 10000, 2000, 50000),
+    } : undefined;
     const registrationAppId = env.BUSINESS_ADMIN_REGISTRATION_APP_ID || undefined;
     if (registrationAppId && !/^pa_[a-zA-Z0-9_-]+$/.test(registrationAppId))
         throw new Error('BUSINESS_ADMIN_REGISTRATION_APP_ID must be a registration application ID');
@@ -78,6 +83,7 @@ export function serviceConfig(env: NodeJS.ProcessEnv = process.env, businessAdmi
         userSync,
         retention,
         dashboardTotalCap,
+        projectorIdle,
         emailAuth: businessAdmin ? null : emailAuthConfig(env),
         registrationAppId,
         caseDeliveryBatch,
