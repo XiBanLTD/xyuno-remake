@@ -28,15 +28,23 @@ const legacyColumns=(persisted:boolean)=>persisted?dashboardProjectionColumns
 export type FallbackReason='projector_version'|'unprojected_limit';
 
 /**
- * Whether the index is complete enough to serve reads: the backfill has finished for this projector version.
- * Only then does the queue invariant hold: every record without a current index row (missing, older revision or older projector
+ * Whether the index serves a request for this period. Judged in the same read-only snapshot as the reads that follow.
+ * Every path relies on the queue invariant: a record without a current index row (missing, older revision or older projector
  * version) is in security_audit_dashboard_queue. The trigger queues inserts and revision changes, projectBatch deletes an item only
- * after the index row is current (or the record is gone), and the backfill queues every older record before it sets the version.
- * A state that is ahead of this code (rollback) is treated like one behind it, because the rows would then fail the version match.
+ * after the index row is current (or the record is gone), and the backfill queues the records it scans.
+ * - Completed version equals this code's: the invariant holds for every record.
+ * - Backfill running for this code's version: the backfill scans newest to oldest and publishes covered_from in the transaction that
+ *   queues the page, so the invariant holds for records with request_time > covered_from. Only a period that starts strictly after
+ *   covered_from reads nothing else (at covered_from itself the last page may be partly scanned).
+ * - Anything else (no backfill started for this version, no covered_from yet, or a state ahead of this code after a rollback,
+ *   whose rows fail the version match): false, and the request takes the legacy path.
  */
-export async function dashboardIndexCurrent(client:PoolClient){
- const state=(await client.query<{projector_version:number}>('SELECT projector_version FROM business_archive.security_audit_dashboard_state WHERE singleton')).rows[0];
- return state.projector_version===PROJECTOR_VERSION;
+export async function dashboardIndexServes(client:PoolClient,period:AuditPeriod){
+ const state=(await client.query<{projector_version:number;backfill_target:number;covered:boolean}>(
+  `SELECT projector_version,backfill_target,coalesce($1::timestamptz>covered_from,false) covered
+   FROM business_archive.security_audit_dashboard_state WHERE singleton`,[period.start_at])).rows[0];
+ if(state.projector_version===PROJECTOR_VERSION)return true;
+ return state.projector_version<PROJECTOR_VERSION&&state.backfill_target===PROJECTOR_VERSION&&state.covered;
 }
 
 const unprojectedScope=`${detectionVisibility} AND COALESCE(raw->>'excluded_test_data','false') <> 'true'
@@ -46,7 +54,7 @@ const unprojectedFrom='FROM business_archive.security_audit_dashboard_queue q JO
 const scopeArgs=(scope:AuditScope,period:AuditPeriod)=>[period.start_at,period.end_at,scope.superadmin,scope.tenant_id??null,scope.include_risk_profile===true];
 
 /**
- * The unprojected set U: in-scope records that are in the pending queue, at most limit rows. Valid only while dashboardIndexCurrent
+ * The unprojected set U: in-scope records that are in the pending queue, at most limit rows. Valid only while dashboardIndexServes
  * holds in the same snapshot; the cost follows the queue length, not the size of the audit table.
  * Used by the detail list and the summary so both judge "unprojected" the same way. direction is the (request_time,id) order of the rows.
  */
@@ -124,7 +132,7 @@ export async function readDashboardRecords(
  const projection=new DashboardEvidenceProjection();
  const cap=limit===undefined?options.totalCap:0;
  const outcome=await db.transaction<Outcome>(async client=>{
-  if(!await dashboardIndexCurrent(client))return {fallback:await countUnprojected(client,scope,period,options.unprojectedLimit+1),reason:'projector_version'};
+  if(!await dashboardIndexServes(client,period))return {fallback:await countUnprojected(client,scope,period,options.unprojectedLimit+1),reason:'projector_version'};
   const unprojected=await queryUnprojected(client,options.persistProjection,scope,period,options.unprojectedLimit+1,'DESC');
   if(unprojected.length>options.unprojectedLimit)return {fallback:unprojected.length,reason:'unprojected_limit'};
   const merged=unprojected.filter(record=>matchesDashboardRecord(record,filter,projection));

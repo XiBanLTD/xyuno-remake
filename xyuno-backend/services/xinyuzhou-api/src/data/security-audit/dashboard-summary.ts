@@ -2,7 +2,7 @@ import type {PoolClient} from 'pg';
 import type {Database} from '../database.js';
 import type {AuditDashboard,AuditDashboardFilter,AuditDimension,AuditPeriod,AuditScenario,AuditScope} from '../../business/ports/security-audit.js';
 import {DashboardAccumulator,dashboardSeqStride,type DashboardAggregates} from './dashboard-accumulator.js';
-import {countUnprojected,dashboardIndexCurrent,indexFrom,indexScope,queryUnprojected,type FallbackReason} from './dashboard-records.js';
+import {countUnprojected,dashboardIndexServes,indexFrom,indexScope,queryUnprojected,type FallbackReason} from './dashboard-records.js';
 import {DashboardEvidenceProjection} from './dashboard-projection.js';
 
 export interface DashboardSummaryOptions {
@@ -179,7 +179,7 @@ export async function readDashboardSummary(
   const range=(await client.query<{start_at:string;watermark:string|null}>('SELECT start_at::text,watermark::text FROM business_archive.security_audit_settings WHERE singleton')).rows[0];
   const covered={start:Date.parse(range.start_at),end:range.watermark?Date.parse(range.watermark):NaN};
 
-  if(!await dashboardIndexCurrent(client))return {fallback:await countUnprojected(client,scope,period,options.unprojectedLimit+1),reason:'projector_version'};
+  if(!await dashboardIndexServes(client,period))return {fallback:await countUnprojected(client,scope,period,options.unprojectedLimit+1),reason:'projector_version'};
   const unprojected=await queryUnprojected(client,options.persistProjection,scope,period,options.unprojectedLimit+1,'ASC');
   if(unprojected.length>options.unprojectedLimit)return {fallback:unprojected.length,reason:'unprojected_limit'};
   const memory=new DashboardAccumulator(dimension,scenario,filter);
