@@ -60,11 +60,19 @@ export class PgDashboardIndexStore implements DashboardIndexStore, DashboardInde
       // Pages by (request_time DESC, id), the order of security_audit_records_time, so every step reads at most `limit` records.
       // Records inserted or changed behind the cursor are queued by the trigger, with the current revision, so they need no backfill.
       // The cursor time travels as text: a Date would cut the microseconds and move the page boundary.
+      // The condition "after the cursor (t, x)" is request_time<t OR (request_time=t AND id>x). Written as one OR it is not an index range
+      // (the scan starts at the newest entry and filters up to the cursor, so a page costs the depth of the cursor); as two branches, each
+      // is a range of security_audit_records_time that starts at the cursor. The ties at t (id>x) come first in the page order, the older
+      // records follow; each branch is cut at `limit`, so the page is the first `limit` rows of the two. A NULL cursor takes every record.
       const page = (await client.query<{scanned: number; last_time: string | null; last_id: string | null; enqueued: number}>(
         `WITH page AS (
-           SELECT id,request_time,dashboard_revision FROM business_archive.security_audit_records
-           WHERE $1::timestamptz IS NULL OR request_time<$1::timestamptz OR (request_time=$1::timestamptz AND id>$2::text)
-           ORDER BY request_time DESC,id LIMIT $3
+           SELECT id,request_time,dashboard_revision FROM (
+             (SELECT id,request_time,dashboard_revision FROM business_archive.security_audit_records
+              WHERE request_time=$1::timestamptz AND id>$2::text ORDER BY id LIMIT $3)
+             UNION ALL
+             (SELECT id,request_time,dashboard_revision FROM business_archive.security_audit_records
+              WHERE $1::timestamptz IS NULL OR request_time<$1::timestamptz ORDER BY request_time DESC,id LIMIT $3)
+           ) p ORDER BY request_time DESC,id LIMIT $3
          ), queued AS (
            INSERT INTO business_archive.security_audit_dashboard_queue(record_id)
            SELECT p.id FROM page p LEFT JOIN business_archive.security_audit_dashboard_index i ON i.record_id=p.id

@@ -32,12 +32,12 @@ const setState = (db: Database, values: Partial<State>) => {
  * page boundaries, and a cursor that loses microseconds would skip or repeat records. No record has an index row, the queue is empty
  * and the state is the one of a database that has never been backfilled.
  */
-async function prepare(db: Database) {
+async function prepare(db: Database, group = 3) {
   const rows = (await fc.sample(auditDataset({minLength: 30, maxLength: 30}), {numRuns: 1, seed: 20261226}))[0].rows;
   await insertAuditRecords(db, rows);
   await db.query(`WITH n AS (SELECT id,row_number() OVER (ORDER BY id) k FROM business_archive.security_audit_records)
-    UPDATE business_archive.security_audit_records r SET request_time=timestamptz '2026-01-10 00:00:00.123+00'+((n.k-1)/3)*interval '1 microsecond'
-    FROM n WHERE n.id=r.id`);
+    UPDATE business_archive.security_audit_records r SET request_time=timestamptz '2026-01-10 00:00:00.123+00'+((n.k-1)/$1)*interval '1 microsecond'
+    FROM n WHERE n.id=r.id`, [group]);
   await clearQueue(db);
   return scanOrder(db);
 }
@@ -74,6 +74,84 @@ test('the cursor and covered_from advance one page at a time over records that t
     // Nothing depends on the watermark any more.
     assert.deepEqual(await store.backfill(LIMIT), {enqueued: 0, complete: true});
     assert.equal(await serves(db, '2000-01-01T00:00:00.000Z'), true);
+  });
+});
+test('from every cursor position the page is the next `limit` records in (request_time DESC, id) order, with page boundaries inside a group of equal request_time', async () => {
+  await withCaseDatabase(async db => {
+    // Groups of 7 records share one request_time, so a group is longer than the smallest page and the boundary falls after every offset of it
+    // (limit 3 and 8 cut the groups at all offsets over the run, limit 7 lands exactly on the group ends).
+    const order = await prepare(db, 7);
+    const sizes = new Map<string, number>();
+    for (const row of order) sizes.set(row.request_time, (sizes.get(row.request_time) ?? 0) + 1);
+    assert.deepEqual([...sizes.values()], [2, 7, 7, 7, 7]);
+    const store = new PgDashboardIndexStore(db);
+    for (const limit of [3, 7, 8]) {
+      // position -1: no cursor yet; position p: the cursor is the record order[p], the last record of the previous page.
+      for (let position = -1; position < order.length; position++) {
+        await clearQueue(db);
+        const cursor = position < 0 ? {cursor_time: null, cursor_id: null, covered_from: null}
+          : {cursor_time: order[position].request_time, cursor_id: order[position].id, covered_from: order[position].request_time};
+        await setState(db, {projector_version: 0, backfill_target: PROJECTOR_VERSION, ...cursor});
+        const expected = order.slice(position + 1, position + 1 + limit);
+        const label = `limit ${limit}, cursor position ${position}`;
+        const page = await store.backfillPage(limit);
+        assert.deepEqual(await queueIds(db), expected.map(row => row.id).sort(), label);
+        assert.deepEqual(page, {enqueued: expected.length, complete: expected.length < limit, scanned: expected.length}, label);
+        const state = await readState(db);
+        if (expected.length < limit) assert.equal(state.projector_version, PROJECTOR_VERSION, label);
+        else {
+          const last = expected[expected.length - 1];
+          assert.deepEqual([state.cursor_time, state.cursor_id, state.covered_from], [last.request_time, last.id, last.request_time], label);
+        }
+      }
+    }
+  });
+});
+test('a page deep in a large table is read as index ranges that start at the cursor, not by filtering from the newest record', async () => {
+  await withCaseDatabase(async db => {
+    await db.transaction(async client => {
+      await client.query('SET LOCAL session_replication_role=replica');
+      await client.query(`INSERT INTO business_archive.security_audit_records(id,detection_request_id,service_code,request_time,risk_level,labels,suggestion,content,scan_result,raw,account_id,tenant_id)
+        SELECT 'r'||g,'d'||g,'chat_detection',timestamptz '2026-01-01'+g*interval '36 seconds','R1',NULL,'pass','x','{}','{}'::jsonb,'a','t' FROM generate_series(0,99999) g`);
+    });
+    await db.query('ANALYZE business_archive.security_audit_records');
+    const middle = (await db.query<{id: string; request_time: string}>(
+      'SELECT id,request_time::text FROM business_archive.security_audit_records ORDER BY request_time DESC,id OFFSET 50000 LIMIT 1')).rows[0];
+    await setState(db, {backfill_target: PROJECTOR_VERSION, cursor_time: middle.request_time, cursor_id: middle.id, covered_from: middle.request_time});
+    // Run the page statement once more under EXPLAIN, with the same text and parameters.
+    const plans: any[] = [];
+    const transaction = db.transaction.bind(db) as (fn: (client: any) => Promise<unknown>, options?: object) => Promise<unknown>;
+    (db as any).transaction = (fn: (client: any) => Promise<unknown>, options?: object) => transaction(client => fn(new Proxy(client, {
+      get(target, property) {
+        if (property === 'query') {
+          return async (text: unknown, params?: unknown[]) => {
+            if (typeof text === 'string' && text.trimStart().startsWith('WITH page AS')) plans.push((await target.query('EXPLAIN (FORMAT JSON) ' + text, params)).rows[0]['QUERY PLAN'][0].Plan);
+            return target.query(text, params);
+          };
+        }
+        const value = Reflect.get(target, property, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    })), options);
+    try {
+      assert.deepEqual(await new PgDashboardIndexStore(db).backfill(5000), {enqueued: 5000, complete: false});
+    } finally {
+      (db as any).transaction = transaction;
+    }
+    assert.equal(plans.length, 1);
+    const nodes: any[] = [];
+    const walk = (node: any) => { nodes.push(node); for (const child of node.Plans ?? []) walk(child); };
+    walk(plans[0]);
+    const onRecords = nodes.filter(node => node['Relation Name'] === 'security_audit_records');
+    // Both branches of the page are index scans of security_audit_records_time. A condition that is only a Filter of such a scan (not an
+    // Index Cond) means the scan starts at the newest record and discards everything down to the cursor.
+    assert.ok(onRecords.length >= 2);
+    for (const node of onRecords) {
+      assert.equal(node['Node Type'], 'Index Scan');
+      assert.equal(node['Index Name'], 'security_audit_records_time');
+      assert.equal(node.Filter, undefined);
+      assert.match(node['Index Cond'], /request_time/);
+    }
   });
 });
 test('records that already have a current index row are scanned but not queued', async () => {
