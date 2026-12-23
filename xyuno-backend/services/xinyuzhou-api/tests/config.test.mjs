@@ -145,6 +145,22 @@ test('business-admin retention days default to 180/7 and accept only integers fr
   const client = { WEBAPP2_DATABASE_URL: 'postgres://localhost/client', WEBAPP2_SERVICE_TOKEN_FILE: new URL(import.meta.url).pathname };
   assert.equal(serviceConfig({ ...client, AUDIT_RETENTION_DAYS: '0', MODERATION_REQUEST_RETENTION_DAYS: 'x' }).retention, undefined);
 });
+test('business-admin projector idle speed-up reads 5 to 3600 seconds (default 60) and 2000 to 50000 records (default 10000)', () => {
+  const env = { BUSINESS_ADMIN_DATABASE_URL: 'postgres://localhost/admin' };
+  assert.deepEqual(serviceConfig(env, true).projectorIdle, { seconds: 60, max: 10000 });
+  assert.deepEqual(serviceConfig({ ...env, AUDIT_DASHBOARD_PROJECTOR_IDLE_SECONDS: '', AUDIT_DASHBOARD_PROJECTOR_IDLE_MAX: '' }, true).projectorIdle, { seconds: 60, max: 10000 });
+  for (const [text, value] of [['5', 5], ['3600', 3600]])
+    assert.equal(serviceConfig({ ...env, AUDIT_DASHBOARD_PROJECTOR_IDLE_SECONDS: text }, true).projectorIdle.seconds, value);
+  for (const [text, value] of [['2000', 2000], ['50000', 50000]])
+    assert.equal(serviceConfig({ ...env, AUDIT_DASHBOARD_PROJECTOR_IDLE_MAX: text }, true).projectorIdle.max, value);
+  for (const value of ['4', '3601', '0', '-5', '5.5', '1m', ' 60', 'abc'])
+    assert.throws(() => serviceConfig({ ...env, AUDIT_DASHBOARD_PROJECTOR_IDLE_SECONDS: value }, true), /AUDIT_DASHBOARD_PROJECTOR_IDLE_SECONDS must be an integer from 5 to 3600/);
+  for (const value of ['1999', '50001', '0', '-2000', '2000.5', '10k', ' 10000', 'abc'])
+    assert.throws(() => serviceConfig({ ...env, AUDIT_DASHBOARD_PROJECTOR_IDLE_MAX: value }, true), /AUDIT_DASHBOARD_PROJECTOR_IDLE_MAX must be an integer from 2000 to 50000/);
+  // Only business-admin reads the settings, so an invalid value does not stop other roles.
+  const client = { WEBAPP2_DATABASE_URL: 'postgres://localhost/client', WEBAPP2_SERVICE_TOKEN_FILE: new URL(import.meta.url).pathname };
+  assert.equal(serviceConfig({ ...client, AUDIT_DASHBOARD_PROJECTOR_IDLE_SECONDS: '1', AUDIT_DASHBOARD_PROJECTOR_IDLE_MAX: 'x' }).projectorIdle, undefined);
+});
 test('business-admin audit dashboard total cap defaults to 10000, accepts 0 or 1000 to 1000000', () => {
   const env = { BUSINESS_ADMIN_DATABASE_URL: 'postgres://localhost/admin' };
   assert.equal(serviceConfig(env, true).dashboardTotalCap, 10000);
