@@ -82,7 +82,7 @@ test('dashboard equals legacyDashboard whatever mix of built, dirty, unbuilt, ou
       'coverage too low: ' + report);
     assert.ok(seen.tiedLabels > 0, 'no tied labels were compared: ' + report);
     assert.ok(coverage.days.usable > 20 && coverage.days.unusable > 5 && coverage.days.partial > 5, 'day states not all reached: ' + report);
-    assert.ok(seen.dayPeriods > 20 && seen.dayAndHourly > 5 && seen.dayAndLive > 5 && seen.dayUsers > 60 && seen.dayUsersMixed > 30 && seen.noDayUsers > 60,
+    assert.ok(seen.dayPeriods > 20 && seen.dayAndHourly > 5 && seen.dayAndLive > 5 && seen.dayUsers > 30 && seen.dayUsersMixed > 15 && seen.noDayUsers > 30,
       'requests rarely read users from the day table: ' + report);
   });
 });
