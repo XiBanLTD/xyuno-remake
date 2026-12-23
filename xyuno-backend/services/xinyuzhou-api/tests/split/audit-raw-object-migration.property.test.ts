@@ -28,12 +28,15 @@ const constraintCount = async (db: Db) => Number((await db.query<{n: string}>(
 const insert = (db: Db, rowId: string, raw: unknown) => db.query(
   `INSERT INTO business_archive.security_audit_records(id,detection_request_id,service_code,request_time,raw)
    VALUES($1,$1,'query_security_check_pro',now(),$2::jsonb)`, [rowId, JSON.stringify(raw)]);
-/** Returns the schema to the state after 0042: no constraint, no 0043 and 0044 rows in the migration table (0044 columns dropped), caller data in place. */
+/** Returns the schema to the state after 0042: no constraint, no rows from 0043 on in the migration table (0044 columns and 0045 objects dropped), caller data in place. */
 async function seedBefore0043(db: Db, raws: unknown[]) {
   await truncate(db, retentionTables);
   await db.query(`ALTER TABLE business_archive.security_audit_records DROP CONSTRAINT IF EXISTS ${CONSTRAINT}`);
   await db.query(`ALTER TABLE business_archive.security_audit_dashboard_state DROP COLUMN IF EXISTS backfill_target,
     DROP COLUMN IF EXISTS backfill_cursor_time, DROP COLUMN IF EXISTS backfill_cursor_id, DROP COLUMN IF EXISTS covered_from`);
+  await db.query(`DROP TABLE IF EXISTS business_archive.security_audit_dashboard_rollup, business_archive.security_audit_dashboard_rollup_users,
+    business_archive.security_audit_dashboard_rollup_dirty, business_archive.security_audit_dashboard_rollup_hours`);
+  await db.query('DROP FUNCTION IF EXISTS business_archive.mark_dashboard_rollup_dirty() CASCADE');
   await db.query('DELETE FROM business_archive.migrations WHERE version>=43');
   for (const [index, raw] of raws.entries()) await insert(db, id(index), raw);
 }
@@ -65,7 +68,7 @@ test('migration 0043 fails without changing anything when a raw is not an object
       }
       await migrateCaseSchema(db);
       assert.equal(await constraintCount(db), 1);
-      assert.deepEqual((await versions(db)).slice(-2), [43, 44]);
+      assert.deepEqual((await versions(db)).slice(42, 45), [43, 44, 45]);
       const expected = violations.length
         ? before.map(row => (violations.includes(row.id) ? {id: row.id, raw: '{}'} : row)) : before;
       assert.deepEqual(await snapshot(db), expected);
