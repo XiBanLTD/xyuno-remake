@@ -9,16 +9,27 @@ import {rollupMainSegments,rollupViewMask,type RollupSegment} from './dashboard-
  */
 /** Disjoint, ascending hour ranges [lo, hi) as UTC ISO text, ready to be passed back as timestamptz[] parameters. */
 export interface HourRanges{lo:string[];hi:string[]}
-export interface HourPlan{available:HourRanges;live:HourRanges}
+/** Disjoint, ascending ranges [lo, hi) of Beijing days as YYYY-MM-DD text, ready to be passed back as date[] parameters. */
+export interface DayRanges{lo:string[];hi:string[]}
+/**
+ * available: hours read from the pre-aggregation; live: hours computed on the index. The users of the available hours come from two
+ * places that together cover each of them once: days, the Beijing days whose 24 hours are all available (security_audit_dashboard_user_days),
+ * and hourly, the other available hours (security_audit_dashboard_rollup_users).
+ */
+export interface HourPlan{available:HourRanges;live:HourRanges;hourly:HourRanges;days:DayRanges}
 const isoText=(expression:string)=>`to_char((${expression}) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"')`;
+const dayText=(expression:string)=>`to_char((${expression}) AT TIME ZONE 'Asia/Shanghai','YYYY-MM-DD')`;
 /**
  * Splits the hours that overlap the period into available and live ones, judged in the caller's snapshot. An hour is available when
  * it lies entirely inside the period, ended at least two minutes ago, is built with the current rollup and projector versions, has no
  * change-log row and holds no record of the pending queue (the queue check is not scoped to the request: its cost follows the queue length).
  * Every other hour is live, including hours without any record (never built).
+ * A Beijing day whose 24 hours are all available has its users in the day table (design C21): the Rollup_Builder rewrites the day rows in the
+ * transaction of every hour build of a day with 24 built markers, so the last build before this snapshot left rows equal to the union of the
+ * user rows of the 24 hours, which are the rows of this snapshot. The hours of such a day are therefore not listed in `hourly`.
  */
 export async function planDashboardHours(client:PoolClient,period:AuditPeriod):Promise<HourPlan>{
- const rows=(await client.query<{ok:boolean;lo:string;hi:string}>(
+ const rows=(await client.query<{kind:string;cat:string;lo:string;hi:string;lo_day:string;hi_day:string}>(
   `WITH hrs AS (
     SELECT h FROM generate_series(date_trunc('hour',$1::timestamptz,'UTC'),date_trunc('hour',$2::timestamptz-interval '1 microsecond','UTC'),interval '1 hour') AS g(h)),
    q AS MATERIALIZED (
@@ -30,11 +41,21 @@ export async function planDashboardHours(client:PoolClient,period:AuditPeriod):P
       AND NOT EXISTS (SELECT 1 FROM business_archive.security_audit_dashboard_rollup_dirty d WHERE d.hour=hrs.h)
       AND NOT EXISTS (SELECT 1 FROM q WHERE q.hour=hrs.h)) AS ok
     FROM hrs),
-   g AS (SELECT h,ok,h-(row_number() OVER (PARTITION BY ok ORDER BY h))*interval '1 hour' AS grp FROM s)
-   SELECT ok,${isoText('min(h)')} AS lo,${isoText("max(h)+interval '1 hour'")} AS hi FROM g GROUP BY ok,grp ORDER BY min(h)`,
+   -- A Beijing day is 24 consecutive hours; it counts as whole when the period holds all of them and all are available.
+   w AS (SELECT h,ok,ok AND bool_and(ok) OVER dw AND count(*) OVER dw=24 AS whole FROM s WINDOW dw AS (PARTITION BY (h AT TIME ZONE 'Asia/Shanghai')::date)),
+   k AS (SELECT h,ok,CASE WHEN NOT ok THEN 'live' WHEN whole THEN 'day' ELSE 'hour' END AS cat FROM w),
+   g AS (
+    SELECT 'ok' AS kind,CASE WHEN ok THEN 'available' ELSE 'live' END AS cat,h,h-(row_number() OVER (PARTITION BY ok ORDER BY h))*interval '1 hour' AS grp FROM k
+    UNION ALL
+    SELECT 'cat',cat,h,h-(row_number() OVER (PARTITION BY cat ORDER BY h))*interval '1 hour' FROM k WHERE cat<>'live')
+   SELECT kind,cat,${isoText('min(h)')} AS lo,${isoText("max(h)+interval '1 hour'")} AS hi,
+    ${dayText('min(h)')} AS lo_day,${dayText("max(h)+interval '1 hour'")} AS hi_day
+   FROM g GROUP BY kind,cat,grp ORDER BY min(h)`,
   [period.start_at,period.end_at,ROLLUP_VERSION,PROJECTOR_VERSION])).rows;
- const ranges=(ok:boolean):HourRanges=>({lo:rows.filter(row=>row.ok===ok).map(row=>row.lo),hi:rows.filter(row=>row.ok===ok).map(row=>row.hi)});
- return {available:ranges(true),live:ranges(false)};
+ const of=(kind:string,cat:string)=>rows.filter(row=>row.kind===kind&&row.cat===cat);
+ const hours=(list:typeof rows):HourRanges=>({lo:list.map(row=>row.lo),hi:list.map(row=>row.hi)});
+ const days=(list:typeof rows):DayRanges=>({lo:list.map(row=>row.lo_day),hi:list.map(row=>row.hi_day)});
+ return {available:hours(of('ok','available')),live:hours(of('ok','live')),hourly:hours(of('cat','hour')),days:days(of('cat','day'))};
 }
 /** 'all' rows exist once per cell without a tenant split: they serve a superadmin who does not filter by tenant. */
 const rollupLevel=(scope:AuditScope,filter:AuditDashboardFilter)=>scope.superadmin&&!filter.tenant_id?'all':'tenant';
@@ -55,18 +76,32 @@ function cellConditions(scope:AuditScope,filter:AuditDashboardFilter,alias:strin
 }
 /**
  * (tenant, account) pairs the available hours count as users of this dimension selection and scenario, as a SELECT for a UNION with the
- * pairs of the live hours. Pushes its parameters onto the caller's args.
+ * pairs of the live hours. Pushes its parameters onto the caller's args. The available hours are read from the day table for whole days
+ * and from the hour user table for the rest (HourPlan), so each of them is counted once; a user in both parts is one pair.
  * The rows are grouped here, before the UNION: a UNION over the raw rows sorts all of them (an external merge sort once they exceed
  * work_mem), while the number of distinct users is small next to the rows; a hash aggregate keeps one entry per user.
  */
-export function rollupUsersSql(scope:AuditScope,filter:AuditDashboardFilter,dimension:AuditDimension,scenario:AuditScenario,available:HourRanges,args:unknown[]){
- const conditions=cellConditions(scope,filter,'u',args);
- args.push(available.lo,available.hi,rollupViewMask(dimension,scenario));
- const n=args.length;
- return `SELECT u.tenant_id,u.account_id FROM unnest($${n-2}::timestamptz[],$${n-1}::timestamptz[]) AS a(lo,hi)
+export function rollupUsersSql(scope:AuditScope,filter:AuditDashboardFilter,dimension:AuditDimension,scenario:AuditScenario,hourly:HourRanges,days:DayRanges,args:unknown[]){
+ const mask=rollupViewMask(dimension,scenario);
+ const parts:string[]=[];
+ if(hourly.lo.length){
+  const conditions=cellConditions(scope,filter,'u',args);
+  args.push(hourly.lo,hourly.hi,mask);
+  const n=args.length;
+  parts.push(`SELECT u.tenant_id,u.account_id FROM unnest($${n-2}::timestamptz[],$${n-1}::timestamptz[]) AS a(lo,hi)
    JOIN business_archive.security_audit_dashboard_rollup_users u ON u.hour>=a.lo AND u.hour<a.hi
-   WHERE (u.views & $${n}::integer)<>0 AND ${conditions.join(' AND ')}
-   GROUP BY u.tenant_id,u.account_id`;
+   WHERE (u.views & $${n}::integer)<>0 AND ${conditions.join(' AND ')}`);
+ }
+ if(days.lo.length){
+  const conditions=cellConditions(scope,filter,'u',args);
+  args.push(days.lo,days.hi,mask);
+  const n=args.length;
+  parts.push(`SELECT u.tenant_id,u.account_id FROM unnest($${n-2}::date[],$${n-1}::date[]) AS a(lo,hi)
+   JOIN business_archive.security_audit_dashboard_user_days u ON u.day>=a.lo AND u.day<a.hi
+   WHERE (u.views & $${n}::integer)<>0 AND ${conditions.join(' AND ')}`);
+ }
+ if(!parts.length)throw new Error('rollupUsersSql needs available hours');
+ return `SELECT tenant_id,account_id FROM (${parts.join(' UNION ALL ')}) x GROUP BY tenant_id,account_id`;
 }
 /** What the pre-aggregation contributes to the summary; the shapes follow the summary statement over the index, plus ids of first occurrences. */
 export interface RollupSummary{

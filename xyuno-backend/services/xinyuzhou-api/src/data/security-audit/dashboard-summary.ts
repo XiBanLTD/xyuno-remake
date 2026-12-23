@@ -106,7 +106,7 @@ function summarySql(scope:AuditScope,period:AuditPeriod,filter:AuditDashboardFil
  args.push(users.tenants,users.accounts);
  const pairs=`$${args.length-1}::text[],$${args.length}::text[]`;
  // Unique users are counted over the live hours and the available hours together, so a user active in both counts once.
- const rollupPairs=hours?`UNION ${rollupUsersSql(scope,filter,dimension,scenario,hours.available,args)}`:'';
+ const rollupPairs=hours?`UNION ${rollupUsersSql(scope,filter,dimension,scenario,hours.hourly,hours.days,args)}`:'';
  const sql=`WITH ${base},
   scal AS (SELECT
     count(*) FILTER (WHERE manual) AS card_review,
