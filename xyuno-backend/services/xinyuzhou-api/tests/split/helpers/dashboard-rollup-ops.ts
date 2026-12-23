@@ -13,9 +13,11 @@ import {truncate} from './property.js';
  * Shared by the generated pre-aggregation properties (capacity-remediation Properties 14 and 15): a scenario is a dataset whose records are
  * clustered on a few hours around period and Beijing-day boundaries, a period, and an operation sequence (insert, update, retention cleanup,
  * projection batch, Rollup_Builder run, version expiry) that leaves the hours built, dirty, unbuilt, outdated or holding queued records.
+ * One Beijing day of the period may be filled with a record in each of its 24 hours (`fillDay`): only then can all of its hours be built
+ * and its users be read from the day table, and the operations then leave that day whole, with an outdated hour, a dirty hour and so on.
  */
 export const longAfter = new Date('2027-06-01T00:00:00Z');
-export const rollupTables = ['security_audit_dashboard_rollup_hours', 'security_audit_dashboard_rollup_dirty'] as const;
+export const rollupTables = ['security_audit_dashboard_rollup_hours', 'security_audit_dashboard_rollup_dirty', 'security_audit_dashboard_user_days'] as const;
 const hourMs = 3600000, dayMs = 86400000;
 /** 2026-01-01 00:00 China standard time: the first period start of the generated scenarios (a Beijing day boundary, UTC 16:00). */
 const firstDay = Date.parse('2026-01-01T00:00:00+08:00');
@@ -55,7 +57,11 @@ export interface Scenario {
   dataset: AuditDataset;
   slots: {hour: number; offset: number}[];
   tieSalt: number;
+  /** Index of the Beijing day (modulo the period length) that gets one record per hour; negative: no such day. */
+  fillDay: number;
   setup: 'none' | 'projected' | 'built';
+  /** After the operations: project the queue and build every hour that needs it, so whole days are left usable (the other scenarios end in mixed states). */
+  settle: boolean;
   ops: Op[];
   checkAt: number;
 }
@@ -64,7 +70,9 @@ export const scenario: fc.Arbitrary<Scenario> = fc.record({
   dataset: auditDataset({minLength: 30, maxLength: 60}).map(densify),
   slots: fc.array(fc.record({hour: fc.nat(9), offset: fc.nat(offsetChoices.length - 1)}), {minLength: 60, maxLength: 60}),
   tieSalt: fc.nat(3),
+  fillDay: fc.constantFrom(-1, 0, 0, 1, 1, 2),
   setup: fc.constantFrom('none', 'projected', 'built', 'built' as const),
+  settle: fc.constantFrom(false, true),
   ops: fc.array(op, {minLength: 2, maxLength: 12}),
   checkAt: fc.nat(100),
 }) as fc.Arbitrary<Scenario>;
@@ -72,7 +80,7 @@ export const scenario: fc.Arbitrary<Scenario> = fc.record({
 export function scenarioRows(s: Scenario): AuditRecordRow[] {
   const start = firstDay + s.startDay * dayMs;
   const choices = hourChoices(s.days);
-  return s.dataset.rows.map((row, index) => {
+  return [...fillRows(s, start), ...s.dataset.rows.map((row, index) => {
     const slot = s.slots[index];
     const tie = (index + s.tieSalt) % 4 === 0;
     return {
@@ -84,15 +92,28 @@ export function scenarioRows(s: Scenario): AuditRecordRow[] {
         raw: {source: 'realtime_guardrail', direction: 'input', status: 'detected', modality: 'text'},
       } : {}),
     };
-  });
+  })];
+}
+/** One visible request-stage record in the middle of each of the 24 hours of the fill day, linked to one of a few users, so that the users of the hours overlap. */
+function fillRows(s: Scenario, start: number): AuditRecordRow[] {
+  if (s.fillDay < 0) return [];
+  const day = start + (s.fillDay % s.days) * dayMs;
+  return Array.from({length: 24}, (_, hour) => ({
+    id: 'fill-' + String(hour).padStart(2, '0'), detection_request_id: 'fill-det-' + hour, service_code: auditInputServices[0], bailian_request_id: null, data_id: null,
+    provider_account_id: null, request_time: new Date(day + hour * hourMs + 1800000).toISOString(), risk_level: hour % 3 ? 'R1' : null, labels: null, suggestion: null,
+    content: 'x', scan_result: null, raw: {source: 'realtime_guardrail', direction: hour % 2 ? 'input' : 'output', status: 'detected', modality: 'text'},
+    account_id: 'fill-acct-' + (hour % 5), tenant_id: hour % 4 < 2 ? 'tenant-a' : 'tenant-b', card_id: null, conversation_id: null, link_evidence: null, reconciled_to: null,
+  }));
 }
 /** What an operation sequence did and which hour states it reached; summed over runs to prove that a property does not run on empty states. */
 export interface Coverage {
   runs: number; inserted: number; updated: number; deleted: number; projected: number; built: number; expired: number;
   hours: {builtClean: number; builtDirty: number; unbuilt: number; outdated: number; queued: number};
+  /** Beijing days with at least one built marker: all 24 hours usable (the day table can serve the day), 24 markers but some hour not usable, fewer markers. */
+  days: {usable: number; unusable: number; partial: number};
 }
 export const newCoverage = (): Coverage => ({runs: 0, inserted: 0, updated: 0, deleted: 0, projected: 0, built: 0, expired: 0,
-  hours: {builtClean: 0, builtDirty: 0, unbuilt: 0, outdated: 0, queued: 0}});
+  hours: {builtClean: 0, builtDirty: 0, unbuilt: 0, outdated: 0, queued: 0}, days: {usable: 0, unusable: 0, partial: 0}});
 const hourText = (column: string) => `to_char(${column} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"')`;
 export async function buildHours(db: Database, count: number) {
   const store = new PgDashboardRollupStore(db);
@@ -172,6 +193,11 @@ export async function runScenario(db: Database, s: Scenario, coverage: Coverage,
     }
     await after(position);
   }
+  if (s.settle) {
+    await projectAll(db);
+    coverage.built += await buildHours(db, Infinity);
+    await after(s.ops.length);
+  }
   coverage.runs++;
 }
 /** Counts the hours holding records or markers by state, for the coverage of a property. */
@@ -190,6 +216,19 @@ export async function sampleHourStates(db: Database, coverage: Coverage) {
          ELSE 'builtClean' END AS state
        FROM h LEFT JOIN business_archive.security_audit_dashboard_rollup_hours b ON b.hour=h.hour) t GROUP BY state`, [ROLLUP_VERSION, PROJECTOR_VERSION])).rows;
   for (const {state, n} of counts) coverage.hours[state as keyof Coverage['hours']] += Number(n);
+  const usable = new Set(await usableHours(db));
+  const markers = new Map<number, string[]>();
+  for (const hour of (await db.query<{h: string}>(`SELECT ${hourText('hour')} AS h FROM business_archive.security_audit_dashboard_rollup_hours`)).rows.map(row => row.h))
+    markers.set(beijingDay(hour), [...markers.get(beijingDay(hour)) ?? [], hour]);
+  for (const hours of markers.values()) coverage.days[hours.length === 24 ? hours.every(hour => usable.has(hour)) ? 'usable' : 'unusable' : 'partial']++;
+}
+/** Start (UTC ms) of the Beijing day an hour (ISO text) belongs to: Beijing midnight is 16:00 UTC the day before. */
+const beijingDay = (hour: string) => Math.floor((Date.parse(hour) + 8 * hourMs) / dayMs) * dayMs - 8 * hourMs;
+/** Beijing days (as the first hour, ISO text) all of whose 24 hours satisfy the usability condition of the invariant. */
+export async function usableDays(db: Database): Promise<string[]> {
+  const days = new Map<number, number>();
+  for (const hour of await usableHours(db)) days.set(beijingDay(hour), (days.get(beijingDay(hour)) ?? 0) + 1);
+  return [...days].filter(([, count]) => count === 24).map(([day]) => new Date(day).toISOString().replace('.000Z', 'Z'));
 }
 /** Records of the pending queue inside the period and scope: what the summary reports as unprojected. Independent of the summary code. */
 export async function queuedInScope(db: Database, scope: AuditScope, period: AuditPeriod) {
@@ -238,4 +277,24 @@ export async function storedAndRecomputed(db: Database, hour: string) {
     throw new Discard();
   }).catch(error => { if (!(error instanceof Discard)) throw error; });
   return result;
+}
+/** The rows of the day table for a Beijing day (given as its first hour, ISO text), as sorted JSON texts. */
+export async function storedDayRows(client: PoolClient, dayStart: string) {
+  return (await client.query<{t: string}>(
+    `SELECT row_to_json(x)::text AS t FROM (SELECT day::text,tenant_id,account_id,${cell},views FROM business_archive.security_audit_dashboard_user_days
+      WHERE day=($1::timestamptz AT TIME ZONE 'Asia/Shanghai')::date) x`, [dayStart])).rows.map(row => row.t).sort();
+}
+/**
+ * The day rows of a day whose 24 hours are usable, and what they have to be: the union of the user rows of the 24 hours, one row per user and
+ * cell with the views bits OR-ed. The hours of such a day are checked against their own recomputation (storedAndRecomputed), so the union of their
+ * stored rows is the union of the recomputed rows.
+ */
+export async function storedAndUnionOfHours(db: Database, dayStart: string) {
+  return db.transaction(async client => ({
+    stored: await storedDayRows(client, dayStart),
+    union: (await client.query<{t: string}>(
+      `SELECT row_to_json(x)::text AS t FROM (SELECT ($1::timestamptz AT TIME ZONE 'Asia/Shanghai')::date::text AS day,tenant_id,account_id,${cell},bit_or(views)::integer AS views
+        FROM business_archive.security_audit_dashboard_rollup_users WHERE hour>=$1::timestamptz AND hour<$1::timestamptz+interval '24 hours'
+        GROUP BY tenant_id,account_id,${cell}) x`, [dayStart])).rows.map(row => row.t).sort(),
+  }), {readOnlySnapshot: true});
 }

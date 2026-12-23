@@ -13,7 +13,7 @@ import {truncate, withCaseDatabase} from './helpers/property.js';
 // Task 21.4: dashboard() reads built Rollup_Hours from the pre-aggregation and the other hours from the index. Whatever mix of built,
 // unbuilt, dirty, queued and outdated hours a request meets, the result equals legacyDashboard() field by field and as serialized text.
 const longAfter = new Date('2027-06-01T00:00:00Z');
-const rollupTables = ['security_audit_dashboard_rollup_hours', 'security_audit_dashboard_rollup_dirty'] as const;
+const rollupTables = ['security_audit_dashboard_rollup_hours', 'security_audit_dashboard_rollup_dirty', 'security_audit_dashboard_user_days'] as const;
 const scopes: AuditScope[] = [
   {superadmin: true, include_risk_profile: true}, {superadmin: true, include_risk_profile: false},
   {superadmin: false, tenant_id: 'tenant-a', include_risk_profile: true}, {superadmin: false, tenant_id: 'tenant-b', include_risk_profile: false},

@@ -14,6 +14,8 @@ import {propertyRuns, withCaseDatabase} from './helpers/property.js';
 // After a random operation sequence has left the hours of the period built, dirty, unbuilt, outdated or holding queued records,
 // dashboard() equals legacyDashboard() for random permissions, filters, dimensions and scenarios: deepStrictEqual and the same
 // serialized text (object key order, tie order, unique users, observed range, daily trend). unprojected_count is checked on its own.
+// The scenarios fill one Beijing day with a record per hour, so the unique users of the request come from the day table, the hour user table, the
+// live hours and the queue in every combination (counted in `seen`: days only, days with hours, days with live hours, no day at all).
 const baseKeys = ['tenant_id', 'audit_source', 'model_id', 'model_version', 'policy_ref', 'policy_version'] as const;
 const fixedQueries = [
   {scope: {superadmin: true, include_risk_profile: true} as AuditScope, filter: {} as AuditDashboardFilter, dimension: 'all' as const, scenario: 'all' as const},
@@ -21,7 +23,8 @@ const fixedQueries = [
   {scope: {superadmin: false, tenant_id: 'tenant-a', include_risk_profile: true} as AuditScope, filter: {} as AuditDashboardFilter, dimension: 'all' as const, scenario: 'card' as const},
 ];
 const seen = {queries: 0, nonEmpty: 0, users: 0, labels: 0, categories: 0, tiedLabels: 0, tiedServices: 0, unprojected: 0, mixedPeriods: 0, availablePeriods: 0,
-  multiDay: 0, observed: 0};
+  multiDay: 0, observed: 0, dayPeriods: 0, dayAndHourly: 0, dayAndLive: 0, dayUsers: 0, dayUsersMixed: 0, noDayUsers: 0};
+let viaDay = false, viaMixed = false;
 const ties = <T extends {label?: string; name?: string; count: number}>(items: T[]) => items.some((item, index) => index > 0 && item.count === items[index - 1].count
   && (item.label ?? item.name ?? '').localeCompare(items[index - 1].label ?? items[index - 1].name ?? '') === 0
   && (item.label ?? item.name) !== (items[index - 1].label ?? items[index - 1].name));
@@ -40,6 +43,9 @@ async function compare(db: Database, period: AuditPeriod, queries: {scope: Audit
     seen.queries++;
     if (expected.total > 0) seen.nonEmpty++;
     if (expected.unique_user_count > 0) seen.users++;
+    if (expected.unique_user_count > 0 && viaDay) seen.dayUsers++;
+    if (expected.unique_user_count > 0 && viaMixed) seen.dayUsersMixed++;
+    if (expected.unique_user_count > 0 && !viaDay) seen.noDayUsers++;
     if (expected.top_labels.length > 0) seen.labels++;
     if (expected.categorized_risk_count > 0) seen.categories++;
     if (ties(expected.top_labels)) seen.tiedLabels++;
@@ -59,6 +65,11 @@ test('dashboard equals legacyDashboard whatever mix of built, dirty, unbuilt, ou
       const plan = await db.transaction(client => planDashboardHours(client, period), {readOnlySnapshot: true});
       if (plan.available.lo.length) seen.availablePeriods++;
       if (plan.available.lo.length && plan.live.lo.length) seen.mixedPeriods++;
+      if (plan.days.lo.length) seen.dayPeriods++;
+      if (plan.days.lo.length && plan.hourly.lo.length) seen.dayAndHourly++;
+      if (plan.days.lo.length && plan.live.lo.length) seen.dayAndLive++;
+      viaDay = plan.days.lo.length > 0;
+      viaMixed = viaDay && (plan.hourly.lo.length > 0 || plan.live.lo.length > 0);
       const queries = [...fixedQueries, ...generated.map(({scope, filter}) => ({scope, filter, dimension: filter.dimension, scenario: filter.scenario}))];
       await compare(db, period, queries, `ops ${JSON.stringify(s.ops)} setup ${s.setup} days ${s.days}: `);
     }), propertyRuns);
@@ -70,5 +81,8 @@ test('dashboard equals legacyDashboard whatever mix of built, dirty, unbuilt, ou
     assert.ok(seen.nonEmpty > 100 && seen.users > 60 && seen.labels > 60 && seen.categories > 30 && seen.unprojected > 20 && seen.multiDay > 20 && seen.observed > 100,
       'coverage too low: ' + report);
     assert.ok(seen.tiedLabels > 0, 'no tied labels were compared: ' + report);
+    assert.ok(coverage.days.usable > 20 && coverage.days.unusable > 5 && coverage.days.partial > 5, 'day states not all reached: ' + report);
+    assert.ok(seen.dayPeriods > 20 && seen.dayAndHourly > 5 && seen.dayAndLive > 5 && seen.dayUsers > 60 && seen.dayUsersMixed > 30 && seen.noDayUsers > 60,
+      'requests rarely read users from the day table: ' + report);
   });
 });

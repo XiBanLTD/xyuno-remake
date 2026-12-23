@@ -17,7 +17,7 @@ import {propertyRuns, withCaseDatabase} from './helpers/property.js';
  * nothing queued, nothing backfilled, no hour of the pre-aggregation built.
  */
 async function loadBeforeBackfill(db: Database, dataset: AuditDataset) {
-  await db.query('TRUNCATE business_archive.security_audit_dashboard_rollup_hours,business_archive.security_audit_dashboard_rollup_dirty RESTART IDENTITY CASCADE');
+  await db.query('TRUNCATE business_archive.security_audit_dashboard_rollup_hours,business_archive.security_audit_dashboard_rollup_dirty,business_archive.security_audit_dashboard_user_days RESTART IDENTITY CASCADE');
   await loadWithProjectionStates(db, dataset);
   await db.query('DELETE FROM business_archive.security_audit_dashboard_queue');
   await db.query(`UPDATE business_archive.security_audit_dashboard_state
@@ -34,6 +34,7 @@ async function snapshot(db: Database) {
     hours: await rows('SELECT hour,rollup_version,projector_version FROM business_archive.security_audit_dashboard_rollup_hours ORDER BY hour'),
     rollup: await rows(`SELECT * FROM business_archive.security_audit_dashboard_rollup ORDER BY hour,level,tenant_id NULLS FIRST,${cellKey},segment`),
     users: await rows(`SELECT * FROM business_archive.security_audit_dashboard_rollup_users ORDER BY hour,tenant_id,account_id,${cellKey}`),
+    days: await rows(`SELECT * FROM business_archive.security_audit_dashboard_user_days ORDER BY day,tenant_id,account_id,${cellKey}`),
     dirty: (await rows('SELECT DISTINCT hour FROM business_archive.security_audit_dashboard_rollup_dirty ORDER BY hour')),
   };
 }

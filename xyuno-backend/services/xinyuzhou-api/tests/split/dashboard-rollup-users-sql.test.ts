@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {rollupUsersSql, type HourRanges} from '../../src/data/security-audit/dashboard-rollup-summary.js';
+import {rollupUsersSql, type DayRanges, type HourRanges} from '../../src/data/security-audit/dashboard-rollup-summary.js';
 import {rollupViewMask} from '../../src/data/security-audit/dashboard-rollup-format.js';
 import {withCaseDatabase} from './helpers/property.js';
 // capacity-remediation 17.11: the users of the available hours leave the database as a short list of distinct (tenant, account) pairs,
@@ -9,6 +9,7 @@ const hourMs = 3600000, start = Date.UTC(2026, 0, 1);
 const iso = (n: number) => new Date(start + n * hourMs).toISOString();
 const HOURS = 720, ACCOUNTS = 400;
 const range = (lo: number, hi: number): HourRanges => ({lo: [iso(lo)], hi: [iso(hi)]});
+const noDays: DayRanges = {lo: [], hi: []};
 async function seed(db: import('../../src/data/database.js').Database) {
   await db.transaction(async client => {
     await client.query(`INSERT INTO business_archive.security_audit_dashboard_rollup_hours(hour,rollup_version,projector_version)
@@ -32,7 +33,7 @@ test('rollupUsersSql returns each user once, with the same users as a plain DIST
       ['all', 'all', {superadmin: true, include_risk_profile: true}, {audit_source: 'cloud', model_id: 'm1'}, 100, 400],
     ] as const) {
       const args: unknown[] = [];
-      const text = rollupUsersSql(scope, filter, dimension, scenario, range(lo, hi), args);
+      const text = rollupUsersSql(scope, filter, dimension, scenario, range(lo, hi), noDays, args);
       const actual = await usersOf(db, text, args);
       const mask = rollupViewMask(dimension, scenario);
       const expected = (await db.query<{u: string}>(
@@ -51,7 +52,7 @@ test('the planner groups the user rows with a hash aggregate and sorts none of t
   await withCaseDatabase(async db => {
     await seed(db);
     const args: unknown[] = [];
-    const text = rollupUsersSql({superadmin: true, include_risk_profile: true}, {}, 'all', 'all', range(0, HOURS), args);
+    const text = rollupUsersSql({superadmin: true, include_risk_profile: true}, {}, 'all', 'all', range(0, HOURS), noDays, args);
     // work_mem as small as the default: the plan must not depend on a larger sort memory.
     const plan = await db.transaction(async client => {
       await client.query("SET LOCAL work_mem='4MB'");

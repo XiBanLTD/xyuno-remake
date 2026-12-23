@@ -10,7 +10,7 @@ import {densify, enqueueRecords, markProjectorCurrent, projectAll} from './helpe
 import {truncate, withCaseDatabase} from './helpers/property.js';
 // Rollup_Builder (design C21): which hour is rebuilt, what it writes, what it leaves for later.
 const tables = ['security_audit_records', 'moderation_metric_facts', 'moderation_metric_hourly', 'security_audit_dashboard_index', 'security_audit_dashboard_queue',
-  'security_audit_dashboard_projection', 'security_audit_dashboard_rollup_hours', 'security_audit_dashboard_rollup_dirty'] as const;
+  'security_audit_dashboard_projection', 'security_audit_dashboard_rollup_hours', 'security_audit_dashboard_rollup_dirty', 'security_audit_dashboard_user_days'] as const;
 /** A fixed dataset: the same rows on every run. */
 export const fixedDataset = async (): Promise<AuditDataset> => densify((await fc.sample(auditDataset({minLength: 150, maxLength: 150}), {numRuns: 1, seed: 20261223}))[0]);
 export async function loadProjected(db: Database, dataset: AuditDataset) {
