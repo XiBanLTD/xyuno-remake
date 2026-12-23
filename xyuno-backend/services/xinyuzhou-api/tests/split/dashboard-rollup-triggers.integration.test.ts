@@ -25,8 +25,8 @@ async function prepared(db: Database, rows: AuditRecordRow[]) {
   await insertAuditRecords(db, rows);
   await markProjectorCurrent(db);
 }
-const t = (hour: number, minute = 0, ms = 0) => new Date(Date.UTC(2026, 0, 5, hour, minute, 0, ms)).toISOString();
-const rows = [record('a', t(1, 10)), record('b', t(1, 50)), record('c', t(2, 0)), record('d', t(2, 59, 999)), record('e', t(5, 30)), record('f', t(23, 59, 59, 999))];
+const t = (hour: number, minute = 0, second = 0, ms = 0) => new Date(Date.UTC(2026, 0, 5, hour, minute, second, ms)).toISOString();
+const rows = [record('a', t(1, 10)), record('b', t(1, 50)), record('c', t(2, 0)), record('d', t(2, 59, 59, 999)), record('e', t(5, 30)), record('f', t(23, 59, 59, 999))];
 const retentionDelete = (db: Database, ids: string[]) => db.transaction(async client => {
   await client.query(`SELECT set_config('xyuno.retention','on',true)`);
   await client.query('DELETE FROM business_archive.security_audit_records WHERE id=ANY($1::text[])', [ids]);
