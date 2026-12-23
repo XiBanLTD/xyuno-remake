@@ -42,8 +42,10 @@ export function moderationConnectConfig(env: NodeJS.ProcessEnv): ModerationConne
 // Only these mean the request certainly never reached the peer; ECONNRESET, UND_ERR_SOCKET and aborts may have been executed.
 const requestNotDelivered = ["ECONNREFUSED", "UND_ERR_CONNECT_TIMEOUT", "ENOTFOUND"];
 function connectFailure(error: unknown) {
-  const cause = (error as {cause?: {code?: unknown; cause?: {code?: unknown}}} | null)?.cause;
-  return [cause?.code, cause?.cause?.code].some((code) => typeof code === "string" && requestNotDelivered.includes(code));
+  const failure = error as {code?: unknown; cause?: {code?: unknown; cause?: {code?: unknown}}} | null;
+  const cause = failure?.cause;
+  // Node's fetch nests the system code in `cause`; Bun's fetch sets it on the error itself.
+  return [failure?.code, cause?.code, cause?.cause?.code].some((code) => typeof code === "string" && requestNotDelivered.includes(code));
 }
 
 type Request = {
