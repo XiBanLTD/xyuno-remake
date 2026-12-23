@@ -10,6 +10,11 @@
 
 数字分两类：带文件行号的是代码或已有记录中的事实；标"估算"的是推算，依据写在旁边。
 
+修订记录：
+
+- 2026-12-22：初版，采集端为 Grafana Alloy。
+- 2026-12-23：组件定为 Prometheus + Alertmanager + Loki + Tempo + Grafana + Telegraf。采集端由 Alloy 改为 Telegraf；指标改为 Prometheus 直接拉取；应用 trace 直接发往 Tempo；取消 tail sampling。原因与影响见 2.2、2.6。夜莺（Nightingale）评估结论见 2.2。
+
 ---
 
 ## 1. 目标、非目标与范围
@@ -55,22 +60,31 @@
 
 | 组件 | 作用 | 选择 |
 | --- | --- | --- |
-| 采集端 | 抓 `/metrics`、读容器 json-file 或 journald、接收本机 OTLP、做二次脱敏 | Grafana Alloy，每台主机一个 |
-| 指标存储 | 时序库 + 规则 + 告警 | Prometheus（开启 remote-write receiver）+ Alertmanager |
+| 采集端 | 主机、容器、PG、nginx 指标；读 Docker 日志或 journald 写入 Loki；日志二次脱敏；抓 cpp_bridge `/health`；探测健康检查 | Telegraf，每台主机一个 |
+| 指标存储 | 时序库 + 规则 + 告警 | Prometheus（直接拉取应用 `/metrics` 和 Telegraf 暴露的指标）+ Alertmanager |
 | 日志存储 | 按少量 label 索引，正文压缩存储 | Loki，单二进制，文件系统存储 |
-| Trace 存储 | 按 trace_id 查询，支持 metrics 生成 | Tempo，单二进制，本地存储 |
+| Trace 存储 | 按 trace_id 查询 | Tempo，单二进制，本地存储；应用直接用 OTLP/HTTP 推送 |
 | 展示 | 看板、Explore、log↔trace↔metric 跳转 | Grafana |
 | 应用 SDK | 指标与 trace | `prom-client`（拉取）；`@opentelemetry/api` + `sdk-trace-base` + OTLP/HTTP exporter（手动插桩，见 6.1） |
 
-Alloy 同时覆盖了 promtail（日志）、Prometheus agent（抓取）和 OTel Collector（OTLP、tail sampling、attributes 处理）的职责。每台主机只多一个进程。
+数据流按类型分三条，互不依赖：
+
+- **指标**：Prometheus 拉取。应用 `/metrics` 由 Prometheus 直接抓；主机、容器、PG、nginx、cpp_bridge 等由本机 Telegraf 采集后，经 `outputs.prometheus_client` 暴露一个端点，再由 Prometheus 抓。
+- **日志**：应用写 stdout → Docker json-file 或 journald → 本机 Telegraf 读取、解析、脱敏 → `outputs.loki` 推到 Loki。
+- **trace**：应用 SDK 批量发 OTLP/HTTP 到监控主机上的 Tempo，不经 Telegraf。
+
+Telegraf 替代了原方案中 Alloy、node_exporter、postgres_exporter、sql_exporter、json_exporter、nginx-prometheus-exporter、blackbox_exporter、cAdvisor 的职责。每台主机只多一个进程。
 
 ### 2.2 备选与取舍
 
 | 备选 | 优点 | 不选的原因 |
 | --- | --- | --- |
 | Jaeger 代替 Tempo | 搜索界面成熟，按 tag 查询方便 | 需要 Elasticsearch/Cassandra 或 Badger 存储，单机运维比 Tempo 重；与 Loki/Prometheus 的 exemplar、derived field 联动要额外配置。Tempo 只要对象存储或本地目录，且支持 TraceQL 和 metrics-generator |
-| 仅 promtail + Loki，不做 trace | 最轻，P0 足够看单进程日志 | 护栏链路跨 4 个进程（client、两个 communication-node、business-admin），只靠 request_id 拼接需要每跳都记录对方 ID，现状只有 `X-Parent-Request-Id` 一处（`api/src/api/review-http.ts:133`）。promtail 已进入维护期，Alloy 是其后继 |
-| OTel Collector contrib 代替 Alloy | 社区组件多 | 功能与 Alloy 重叠；Alloy 内置 journald/Docker 日志读取与 Loki 写入，配置一处。若团队更熟 Collector，可直接替换，应用侧协议不变（OTLP + `/metrics`） |
+| 不做 trace，只在日志里带 trace_id | 最轻，不需要 OTel SDK | 可以按 trace_id 在 Loki 里查出一轮对话经过的所有进程，但没有瀑布图，也看不到进程内各段（取连接、advisory 锁、供应商调用）的耗时。本方案 P0 就是这一档，P1 再加 Tempo，两档的 trace_id 通用 |
+| Grafana Alloy 代替 Telegraf（初版选择） | 一个进程覆盖指标、日志、OTLP；原生读 journald；脱敏 pipeline 写法直观；支持 tail sampling | 用户指定 Telegraf。Telegraf 的代价见 2.6：journald 需经 `journalctl` 中转；写入 Loki 的行是 logfmt 而非原 JSON；收到的 span 会转成行协议，不能原样转给 Tempo，所以 trace 改为应用直发 |
+| OTel Collector contrib | 社区组件多，tail sampling 成熟 | 本方案取消了 tail sampling（6.3），不再需要。将来若要按错误/慢保留 trace，可在监控主机上单独加一个 Collector，应用侧只改 OTLP 地址 |
+| 夜莺（Nightingale） | 告警规则管理、业务组分权、事件流水线、国内通知渠道（飞书/钉钉/企业微信）、中文界面 | 它是告警引擎加看板，不存数据，不存 trace，后端仍需 Prometheus 与 Loki；还额外依赖 MySQL 与 Redis。本轮不外发告警（7.4），它的主要优势用不上。以后需要外发和告警分派时，可用它替换 Alertmanager，指标与日志后端不变 |
+| Prometheus 经 remote write 接收（初版） | 业务主机无需开放入站端口 | 经 Telegraf 中转会丢失 `up`、staleness 标记和 exemplar，"实例 down"告警和 metrics→trace 跳转都要另想办法。改为 Prometheus 直接拉取，代价是业务主机对监控主机开放内网抓取端口（9.1） |
 | 托管服务（Grafana Cloud、阿里云 SLS/ARMS） | 免运维 | 日志含 admin_id、tenant_id，出境或第三方存储需要合规决定；列为待决项 11.7 |
 
 ### 2.3 部署拓扑
@@ -80,20 +94,20 @@ flowchart LR
   subgraph HostClient["Client 主机（Docker compose）"]
     CA[client-a] -- stdout --> DJ[(json-file)]
     CB[client-b] -- stdout --> DJ
-    CN1[communication-node]
-    CA -- "/metrics :9464 内网" --> AL1
-    CA -- "OTLP 127.0.0.1/内网 :4318" --> AL1
-    DJ --> AL1[Alloy]
+    CN1[communication-node] -- stdout --> DJ
+    DJ -- "Docker API 读日志" --> TG1[Telegraf]
   end
-  subgraph HostBiz["Business 主机"]
-    BA[business-admin] --> AL2[Alloy]
-    SA[service-admin] --> AL2
-    CN2[communication-node] --> AL2
+  subgraph HostBiz["Business 主机（Docker compose）"]
+    BA[business-admin] -- stdout --> DJ2[(json-file)]
+    SA[service-admin] -- stdout --> DJ2
+    CN2[communication-node] -- stdout --> DJ2
+    DJ2 --> TG2[Telegraf]
+    PGB[(Client/Business PG)] -. "只读角色" .-> TG2
   end
   subgraph HostV4["V4 ECS（systemd + journald）"]
-    PM[pm2 四角色] -- journald --> AL3[Alloy]
-    GW[lingxin-gateway] -- journald --> AL3
-    BR[cpp_bridge /health] --> JE[json_exporter] --> AL3
+    PM[pm2 四角色] -- journald --> TG3[Telegraf]
+    GW[lingxin-gateway] -- journald --> TG3
+    BR[cpp_bridge /health] -- "inputs.http" --> TG3
   end
   subgraph Mon["监控主机（内网）"]
     P[Prometheus + Alertmanager]
@@ -101,13 +115,16 @@ flowchart LR
     T[Tempo]
     G[Grafana]
   end
-  AL1 & AL2 & AL3 -- "remote_write / loki push / OTLP，仅内网" --> Mon
+  P -- "拉取 应用 /metrics :9464+、Telegraf :9273（内网，Bearer/Basic）" --> HostClient & HostBiz & HostV4
+  TG1 & TG2 & TG3 -- "loki push（内网）" --> L
+  CA & CB & BA & PM -- "OTLP/HTTP :4318（内网，P1 起）" --> T
 ```
 
 要点：
 
-- 应用只与本机 Alloy 通信。应用侧导出失败只影响本机 Alloy 的队列，不涉及跨主机网络。
-- 主机之间只有 Alloy → 监控主机的出站连接，走内网或 WireGuard/SSH 隧道。监控主机不向业务主机发起连接，业务主机无需为监控开放入站端口。
+- 指标是监控主机向业务主机拉取；日志和 trace 是业务主机向监控主机推送。全部走内网或 WireGuard，不经公网。
+- 业务主机只对监控主机的源地址开放两类入站端口：应用 `/metrics`（9464 起，每个进程一个）和 Telegraf 的 `prometheus_client`（9273）。由安全组或主机防火墙按源 IP 限制，端点本身再要求凭据（5.3、9.1）。
+- trace 推送跨主机。导出在后台批量进行，Tempo 不可用或网络中断时直接丢弃（6.2），不影响请求。
 - 监控主机不与业务 PG 同机，避免 Prometheus 压缩和 Loki 写入抢磁盘 IO。
 
 #### Docker compose 部署（remake）
@@ -117,9 +134,11 @@ flowchart LR
 建议：
 
 1. 每个服务加 `logging: {driver: json-file, options: {max-size: "50m", max-file: "5", tag: "{{.Name}}"}}`。单容器最多 250 MB，防止 Docker 默认不轮转写满磁盘。
-2. 增加 `alloy` 服务，挂载 `/var/lib/docker/containers:ro` 和 Docker socket（只读，仅用于发现容器名与 compose 标签）。Docker socket 只读挂载仍有提权面，可改用文件路径 + 静态 label 映射，见 9.3。
-3. 应用 `/metrics` 绑定容器内网接口，不 `ports:` 发布到宿主机；Alloy 在同一 compose 网络中按服务名抓取。
-4. OTLP 端口 4318 只在 compose 内部网络监听，不发布。
+2. 增加 `telegraf` 服务。`inputs.docker_log` 与 `inputs.docker` 经 Docker Engine API 读日志和容器指标，需要访问 Docker socket。socket 只读挂载仍等于完整 API 权限，建议前置一个只放行 `GET /containers/*` 与 `/containers/*/logs` 的 socket 代理（如 docker-socket-proxy），Telegraf 只连代理，见 9.3。
+3. Telegraf 挂载一个可写卷保存 `statefile`（2.6），用于重启后从上次位置继续读日志。
+4. 应用 `/metrics` 只发布到宿主机内网地址：`ports: ["${XYUNO_HOST_INTERNAL_IP}:9464:9464"]`。client-a/b 用不同宿主端口（9464、9465）。不发布到 `0.0.0.0`。
+5. Telegraf `prometheus_client` 的 9273 同样只发布到内网地址。
+6. 应用的 OTLP 导出地址指向监控主机 Tempo 的内网地址（P1 起），compose 内不需要监听 4318。
 
 #### systemd + journald 部署（V4）
 
@@ -128,8 +147,9 @@ flowchart LR
 建议（需 V4 仓库授权）：
 
 1. `/etc/systemd/journald.conf.d/xyuno.conf`：`SystemMaxUse=4G`、`SystemMaxFileSize=256M`、`MaxRetentionSec=14day`。Loki 是长期副本，本机 journald 只做缓冲。
-2. Alloy 以 systemd 服务运行，用 `loki.source.journal` 按 `_SYSTEMD_UNIT` 读取 `xyuno-v4.service`、`xyuno-v4-lingxin.service`。pm2-runtime 默认给每行加进程名前缀，Alloy 用正则拆出 `role`。
-3. 各角色 `/metrics` 监听 `127.0.0.1:9464-9467`，OTLP 接收 `127.0.0.1:4318`。
+2. Telegraf 以 systemd 服务运行（用户 `telegraf`，加入 `systemd-journal` 组以读取 journal）。Telegraf 没有原生 journald 输入，用 `inputs.execd` 常驻运行 `journalctl -f -o json -u xyuno-v4.service -u xyuno-v4-lingxin.service --cursor-file=...`，配置见 2.6。pm2-runtime 默认给每行加进程名前缀，Telegraf 用 `processors.regex` 拆出 `role`。
+3. 各角色 `/metrics` 监听本机内网网卡地址的 9464-9467（不监听 `0.0.0.0`），安全组只放行监控主机。
+4. 应用 OTLP 导出地址指向监控主机 Tempo（P1 起）。
 
 ### 2.4 存储与保留期
 
@@ -152,7 +172,113 @@ Loki 按 stream 设置保留：`retention_stream` 以 `event_class` label 区分
 - **指标序列**：HTTP 直方图 `api_id` 实际命中的路由按 150 条、`status_class` 3 个、bucket 14 个，单进程约 6,300 条；全部进程合计约 3-5 万条活跃序列。Prometheus 内存约 3 KB/序列，约 150 MB；落盘约 1.5 B/样本，5 万序列 15 s 抓取约 0.4 GB/天，30 天约 13 GB。
 - **Trace**：每轮约 12-15 个 span，P1 头部采样 10%，约 1,500 万 span/天 × 10% × 300 B ≈ 0.5 GB/天，7 天约 3.5 GB。
 - **监控主机**：4 vCPU、8 GB 内存、100 GB SSD 足够上述三者加 Grafana，留 2 倍余量。
-- **Alloy**：每台主机约 0.1-0.3 核、100-200 MB 内存。
+- **Telegraf**：每台主机约 0.1-0.3 核、50-150 MB 内存，外加内存中的输出缓冲（`metric_buffer_limit`，见 2.6）。
+
+### 2.6 Telegraf 配置要点
+
+Telegraf 用 TOML 配置。下面是每类主机共用的骨架，部署时放在 `deploy/observability/telegraf/`，按主机拆成 `common.conf` 加 `client.conf`/`business.conf`/`v4.conf`。凭据一律从文件读取（`@{secretstore:...}` 或环境变量指向 `*_FILE`），不写进配置。
+
+#### agent 与状态
+
+```toml
+[agent]
+  interval = "15s"
+  flush_interval = "5s"
+  metric_batch_size = 1000
+  metric_buffer_limit = 50000          # 约 50 MB 上限；Loki 不可用时超出部分丢弃最旧数据
+  statefile = "/var/lib/telegraf/state.json"
+  omit_hostname = false
+```
+
+- `statefile` 让 `docker_log` 重启后从上次处理的时间戳继续读（[docker_log 文档](https://docs.influxdata.com/telegraf/v1/input-plugins/docker_log/)）。
+- 已知问题：state 文件读写失败时 Telegraf 会停止采集（[influxdata/telegraf#14681](https://github.com/influxdata/telegraf/issues/14681)）。state 目录必须是可写的持久卷，且"Telegraf 无数据"本身要有告警（7.3 监控自身）。
+
+#### 日志：读取
+
+```toml
+# Docker 主机
+[[inputs.docker_log]]
+  endpoint = "tcp://docker-socket-proxy:2375"
+  container_name_include = ["xyuno-*"]
+  docker_label_include = ["com.docker.compose.service"]
+  from_beginning = false
+  source_tag = false                    # 不输出容器 ID，避免高基数
+  name_override = "app_log"
+
+# V4 主机
+[[inputs.execd]]
+  command = ["journalctl", "-f", "-o", "json",
+             "--output-fields=MESSAGE,PRIORITY,_SYSTEMD_UNIT,_PID",
+             "-u", "xyuno-v4.service", "-u", "xyuno-v4-lingxin.service",
+             "--cursor-file=/var/lib/telegraf/journal.cursor"]
+  signal = "none"
+  restart_delay = "10s"
+  data_format = "json_v2"
+  name_override = "app_log"
+  # json_v2 把 MESSAGE 取为 message 字段，_SYSTEMD_UNIT 取为 unit tag
+```
+
+`journalctl --cursor-file` 在进程正常退出时写回位置。Telegraf 被强杀时可能从旧位置重读，产生重复行。Loki 对同一 stream 内时间戳和内容都相同的行会去重，重复的影响有限。上线前要在 V4 主机实测重启前后的行数。
+
+#### 日志：解析、脱敏、分类
+
+处理顺序用 `order` 固定：
+
+1. `processors.regex`（order=1）：在 `message` 字段上做 4.5 列出的替换规则。
+2. `processors.starlark`（order=2）：`message` 超过 16 KB 的整行丢弃，同时输出一条 `xyuno_log_dropped` 计数指标。
+   - 脱敏命中不在 Telegraf 内计数。第 1 步的替换值统一含 `[REDACTED`，应用自身不写这个标记（应用侧做法是不写敏感字段，而不是打码），所以在 Loki 中用 `count_over_time({env="prod"} |= "[REDACTED" [5m])` 统计命中，由 Loki ruler 告警（7.3）。
+3. `processors.parser`（order=3）：`parse_fields = ["message"]`、`data_format = "json"`、`drop_original = false`、`merge = "override"`。JSON 行展开为字段；非 JSON 行保留原 `message`。
+4. `processors.starlark`（order=4）：
+   - 计算 `event_class`（`access`/`event`/`audit_related`/`plain`，规则见 4.4）和缺省 `level`（规则见 4.2）。
+   - 把 `service`、`role`、`level`、`event_class` 从字段转为 tag，作为 Loki label。
+5. 计数类指标用 `namepass = ["xyuno_log_*"]` 只发往 `prometheus_client`；`app_log` 只发往 Loki。
+
+#### 日志：写入 Loki
+
+```toml
+[[outputs.loki]]
+  namepass = ["app_log", "pg_activity"]
+  domain = "http://<监控主机内网>:3100"
+  gzip_request = true
+  taginclude = ["env", "host", "service", "role", "container_name", "unit", "level", "event_class"]
+  # 只有这些 tag 成为 Loki label，与 4.4 白名单一致
+```
+
+`outputs.loki` 把指标名和 tag 作为 label，把所有字段写成 `key="value"` 形式的 logfmt 行（[loki 输出文档](https://github.com/influxdata/telegraf/blob/master/plugins/outputs/loki/README.md)）。因此：
+
+- Loki 中存的是 logfmt，不是应用写出的原始 JSON。LogQL 用 `| logfmt` 解析，不用 `| json`。
+- 嵌套 JSON（如 `failure.name`）被 json 解析器展平成 `failure_name` 等字段。
+- 原始 JSON 行不额外保留，避免日志量翻倍。需要原文时看本机 json-file 或 journald（保留期内）。
+- 指标名会成为 `__name` label，取值只有 `app_log`、`pg_activity` 两个，不构成高基数。
+
+#### 指标：主机、容器、PG、nginx、健康检查
+
+| 原方案组件 | Telegraf 插件 | 说明 |
+| --- | --- | --- |
+| node_exporter | `cpu`、`mem`、`disk`、`diskio`、`net`、`netstat`、`system`、`processes`、`kernel` | 指标名为 `cpu_usage_idle`、`disk_used_percent` 等，告警按此命名 |
+| cAdvisor | `docker` | 与 `docker_log` 共用 socket 代理 |
+| postgres_exporter | `postgresql`（`pg_stat_database`、`pg_stat_bgwriter`） | 只读角色，单连接 |
+| sql_exporter、`pg_stat_activity` 采样 | `postgresql_extensible` | 自定义查询见 5.5"积压"和"基础设施"；每条查询单独设 `interval` |
+| nginx-prometheus-exporter | `nginx`（读 `stub_status`） | |
+| json_exporter（cpp_bridge） | `http` + `data_format = "json_v2"` | 抓 `/health`，输出 `xyuno_bridge_*` |
+| blackbox_exporter | `http_response` | 探测 `/healthz`、gateway `/health/live|ready`；`/readyz` 间隔 ≥ 60 s |
+
+```toml
+[[outputs.prometheus_client]]
+  listen = "${HOST_INTERNAL_IP}:9273"
+  metric_version = 2
+  basic_username = "prometheus"
+  basic_password = "@{secretstore:prom_scrape_password}"
+  ip_range = ["<监控主机内网 IP>/32"]
+  namedrop = ["app_log", "pg_activity"]
+  expiration_interval = "60s"
+```
+
+`expiration_interval` 让停止上报的序列在 60 s 后消失，避免已删除容器的指标一直挂在端点上。
+
+#### 自监控
+
+开启 `inputs.internal`。关注 `internal_write_metrics_dropped`（输出缓冲满丢弃）、`internal_write_errors`（写 Loki 失败）、`internal_gather_errors`（采集失败），用于 7.3"监控自身"告警。
 
 ---
 
@@ -193,7 +319,7 @@ Loki 按 stream 设置保留：`retention_stream` 以 `event_class` label 区分
 | `X-Auth-Request-Id`（V4） | `v2/packages/server-runtime/auth/diagnostics.mjs:8-11` | 认证请求 16 hex，接受入站同格式值 | 保留，日志中与 trace_id 并列。它接受入站值，只做对号用，不作为信任依据 |
 | gateway `X-Request-ID` | `v2/apps/gateway/src/server.cpp:413,443` | gateway 逻辑请求 ID（`logical_id_` 或 uuid） | gateway 日志里已有 `request=`（`service.cpp:869`）。P1 加 `trace_id=` |
 | gateway WS 事件 `request_id`、`parent_request_id`、`billing_purpose` | gateway WS 协议 | 每次推理的逻辑 ID 和上级 ID | V4 chat-server 在 span 上记 `xyuno.gateway_request_id` |
-| cpp_bridge `request_id=` | `v2/libs/cpp_bridge/src/main.cpp:1086-1093` | 取自响应头 `X-Request-ID` | 不改 C++，Alloy 解析为日志字段 |
+| cpp_bridge `request_id=` | `v2/libs/cpp_bridge/src/main.cpp:1086-1093` | 取自响应头 `X-Request-ID` | 不改 C++，Telegraf `processors.regex` 解析为日志字段 |
 | `X-Xyuno-Peer-Node` | `comm/transport.mjs:54`；接收端删除并按 mTLS 对端重写 | 发送方节点 ID | span attribute `xyuno.peer_node`；日志字段 `peer_node` |
 | `reply.timing` 的 `ref` | `v2/apps/chat-server/src/modules/agent/reply-timing.mjs` | request_id 的 SHA-256 截断 | 保留现状；P1 后由 span 代替分阶段计时，开关仍默认关 |
 
@@ -229,7 +355,7 @@ Loki 按 stream 设置保留：`retention_stream` 以 `event_class` label 区分
 
 - **P1**：gateway 在 `/internal/v1/inference`、`/internal/v1/external/*`、WS `/gateway/v1/ws` 升级请求上读取 `traceparent`，只做两件事：日志行追加 `trace_id=<32hex>`（`service.cpp:869-873` 现有 key=value 格式不变，只多一个字段），向 cpp_bridge 的内部调用原样附带该头。gateway 不生成 span。
 - **P2**：评估 opentelemetry-cpp（OTLP/HTTP exporter，BatchSpanProcessor）。gateway 是 advisory lock 761489301 的单实例进程（`main.cpp:35`），任何改动都要验证不影响启动时把 running 的 `gw_requests` 标为 `request_state_unknown` 并结算的流程（`service.cpp:111`）。
-- cpp_bridge 不改代码。指标通过 json_exporter 抓 `/health`（`main.cpp:695-741`），日志由 Alloy 解析 `METHOD path -> status request_id=`。
+- cpp_bridge 不改代码。指标由 Telegraf `inputs.http` 抓 `/health`（`main.cpp:695-741`），日志由 Telegraf 解析 `METHOD path -> status request_id=`。
 
 ### 3.9 不向外部发送 trace 头
 
@@ -241,7 +367,7 @@ Loki 按 stream 设置保留：`retention_stream` 以 `event_class` label 区分
 
 ### 4.1 统一字段
 
-所有新日志为单行 JSON，写 stdout（错误写 stderr 也可，Alloy 两路都收）。
+所有新日志为单行 JSON，写 stdout（错误写 stderr 也可，Docker 与 journald 两路都会被 Telegraf 读到）。
 
 | 字段 | 必填 | 说明 |
 | --- | --- | --- |
@@ -267,7 +393,7 @@ Loki 按 stream 设置保留：`retention_stream` 以 `event_class` label 区分
 - `info`：access、任务完成、状态变化。
 - `debug`：默认不输出。
 
-现有日志没有 level 字段。Alloy 按规则补：`api_access` 按 `outcome` 映射（`server_error`→error，`client_error`/`aborted`→info，其余 info）；`background_failure`→error；`*_fallback`→warn；其余 info。应用侧补齐后，以应用值为准。
+现有日志没有 level 字段。Telegraf（2.6 第 4 步）按规则补：`api_access` 按 `outcome` 映射（`server_error`→error，`client_error`/`aborted`→info，其余 info）；`background_failure`→error；`*_fallback`→warn；其余 info。应用侧补齐后，以应用值为准。
 
 ### 4.3 api_access 的兼容扩展
 
@@ -283,7 +409,7 @@ Loki 按 stream 设置保留：`retention_stream` 以 `event_class` label 区分
 
 ### 4.4 Loki label
 
-允许的 stream label（白名单，其余一律进 JSON 正文）：
+允许的 stream label（白名单，由 `outputs.loki` 的 `taginclude` 强制，其余一律进 logfmt 正文）：
 
 | label | 取值数量 |
 | --- | --- |
@@ -291,11 +417,19 @@ Loki 按 stream 设置保留：`retention_stream` 以 `event_class` label 区分
 | `host` | 主机数 |
 | `service` | 约 12 |
 | `role` | 约 10 |
-| `container` 或 `unit` | 每主机 < 15 |
+| `container_name`（Docker）或 `unit`（journald） | 每主机 < 15 |
 | `level` | 4 |
 | `event_class` | `access`/`event`/`audit_related`/`plain`，用于保留期 |
+| `__name` | `app_log`、`pg_activity`（Telegraf 自动添加） |
 
-禁止作为 label：`trace_id`、`request_id`、`tenant_id`、`admin_id`、`account_id`、`api_id`、`status`、`path`、`model`、`event`。这些用 LogQL `| json | api_id="..."` 过滤。Loki 的高基数 label 会让 stream 数爆炸，查询和写入都会变慢。
+`event_class` 的判定（2.6 第 4 步，按顺序取第一个命中）：
+
+1. 行不是 JSON → `plain`。
+2. `event` 以 `audit_retention` 开头，或 `comm.forward` 且 `outcome=forbidden`，或 `api_access` 且 `status` 为 401/403 → `audit_related`。
+3. `event` 为 `api_access` 或 `comm.forward`，或来自 nginx access log → `access`。
+4. 其余 → `event`。
+
+禁止作为 label：`trace_id`、`request_id`、`tenant_id`、`admin_id`、`account_id`、`api_id`、`status`、`path`、`model`、`event`。这些用 LogQL `| logfmt | api_id="..."` 过滤（Telegraf 写入的是 logfmt，见 2.6）。Loki 的高基数 label 会让 stream 数爆炸，查询和写入都会变慢。
 
 ### 4.5 敏感字段
 
@@ -308,15 +442,19 @@ Loki 按 stream 设置保留：`retention_stream` 以 `event_class` label 区分
 - V4 `input_moderation.client_report`（`v2/apps/player-server/src/modules/auth/moderation-report.mjs:47`）记录 `account_id` 和整个 `segments`。`segments` 不含用户原文，但含 `labels[].description`（供应商返回的描述，截到 160 字符，`:26`）、命中位置 `positions` 和供应商 `requestId`。建议改为只记 `segments` 数量、`riskLevel` 汇总和 label 名称，`account_id` 改为不记或记哈希。
 - communication-node `error.message`，见 3.5。
 
-采集端兜底（Alloy `loki.process`，应用侧规范之外的第二道）：
+采集端兜底（Telegraf `processors.regex` 与 `processors.starlark`，应用侧规范之外的第二道，配置位置见 2.6）：
 
-1. `stage.replace`：`(?i)(authorization|cookie|x-api-key)["']?\s*[:=]\s*["']?[^"',}\s]+` → `$1=[REDACTED]`。
-2. `stage.replace`：`(?i)bearer\s+[A-Za-z0-9._~+/=-]{8,}` → `Bearer [REDACTED]`。
-3. `stage.replace`：URL 查询串中 `Signature|X-Amz-[A-Za-z-]+|OSSAccessKeyId|security-token|Expires|token|sk` 的值 → `[REDACTED]`。
-4. `stage.replace`：中国大陆手机号 `(?<!\d)1[3-9]\d{9}(?!\d)` → `1**********`。
-5. `stage.replace`：`-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----` → `[REDACTED_KEY]`。
-6. `stage.drop`：单行超过 16 KB 的直接丢弃并计数（`loki_process_dropped_lines_total`），超长行多半是误打印的正文。
-7. 兜底命中次数做成指标，大于 0 时告警（见 7.3），说明应用侧有漏网，需要回到代码修。
+`processors.regex` 使用 Go 的 RE2 语法，不支持后行断言（`(?<!...)`），下列规则已按 RE2 写法给出，替换值引用分组用 `${1}`。所有替换值都以 `[REDACTED` 开头，便于在 Loki 中统计命中。
+
+1. `(?i)(authorization|cookie|x-api-key)["']?\s*[:=]\s*["']?[^"',}\s]+` → `${1}=[REDACTED]`。
+2. `(?i)bearer\s+[A-Za-z0-9._~+/=-]{8,}` → `Bearer [REDACTED]`。
+3. `(?i)([?&](signature|x-amz-[a-z-]+|ossaccesskeyid|security-token|expires|token|sk)=)[^&\s"]*` → `${1}[REDACTED]`。
+4. 中国大陆手机号 `(^|[^0-9])1[3-9][0-9]{9}([^0-9]|$)` → `${1}[REDACTED_PHONE]${2}`。
+5. `-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----` → `[REDACTED_KEY]`。
+6. 单行超过 16 KB 的直接丢弃并计数（`xyuno_log_dropped`，`processors.starlark`），超长行多半是误打印的正文。
+7. 命中次数用 Loki ruler 统计 `[REDACTED` 出现次数，大于 0 时告警（见 7.3），说明应用侧有漏网，需要回到代码修。
+
+规则 1-5 要用一组已知样本（含真实格式的 Bearer、签名 URL、手机号、PEM 头尾，以及不应命中的普通数字串和 trace_id）做回归：用一份只含 `inputs.file`、同一组 processors 和 `outputs.file` 的测试配置运行 `telegraf --once`，比对输出。样本放在 `deploy/observability/telegraf/testdata/`，不含任何真实凭据。
 
 ### 4.6 纯文本日志迁移优先级
 
@@ -325,14 +463,14 @@ Loki 按 stream 设置保留：`retention_stream` 以 `event_class` label 区分
 | 1 | communication-node `console.warn/error`（`comm/transport.mjs:78,187`，`comm/controller.mjs:134,162,170`） | 护栏链路必经；含 error.message |
 | 2 | business-admin `background_failure` 等 JSON event | 已是 JSON，只补 `level`、`ts`、`trace_id` |
 | 3 | `guardrail.*`、`generation.*` | 已是 JSON，补字段 |
-| 4 | 启动/关闭纯文本（`server.ts:211-213` 的 `listening on`、`Server shutdown failed`） | 频率低，Alloy 归入 `event_class=plain` 即可 |
-| 5 | V4 裸字符串码、gateway key=value | 需 V4 授权；Alloy 先用 `stage.regex`/`stage.logfmt` 解析 |
+| 4 | 启动/关闭纯文本（`server.ts:211-213` 的 `listening on`、`Server shutdown failed`） | 频率低，Telegraf 归入 `event_class=plain` 即可 |
+| 5 | V4 裸字符串码、gateway key=value | 需 V4 授权；Telegraf 先用 `processors.regex` 或 `processors.parser`（`data_format = "logfmt"`）解析 |
 
 ### 4.7 写日志不阻塞业务
 
 - 不引入新日志库。新增一个约 30 行的 `logEvent(event, fields)`，内部 `JSON.stringify` + `console.log`，与现有写法相同，序列化失败时丢弃该行并计数，不抛到业务。
 - Node 在 Linux 上写管道是同步的。现有行为已如此，本设计不改变写出方式，只控制新增日志的条数（每请求最多 1 条 access + 少量事件，不在循环里打日志）。
-- Loki 或 Alloy 不可用时，日志仍写入 json-file/journald，Alloy 恢复后按位置补读。应用不感知。
+- Loki 不可用时，Telegraf 在内存缓冲中保留最多 `metric_buffer_limit` 条，超出丢弃最旧的；Telegraf 自身停止时，日志仍写入 json-file/journald，重启后按 `statefile` 或 journal cursor 从上次位置补读（2.6）。应用不感知。
 
 ---
 
@@ -341,7 +479,7 @@ Loki 按 stream 设置保留：`retention_stream` 以 `event_class` label 区分
 ### 5.1 命名
 
 - 前缀 `xyuno_`。单位后缀 `_seconds`、`_bytes`、`_total`。直方图统一用秒。
-- 外部 exporter 指标保持原名（`pg_*`、`node_*`、`nginx_*`）。
+- Telegraf 内置插件的指标保持 Telegraf 原名（`<插件>_<字段>`，如 `cpu_usage_idle`、`postgresql_xact_commit`、`nginx_active`、`http_response_result_code`）。`postgresql_extensible` 自定义查询与 `http`（cpp_bridge）用 `name_override` 命名为 `xyuno_*`。
 
 ### 5.2 label
 
@@ -353,11 +491,12 @@ Loki 按 stream 设置保留：`retention_stream` 以 `event_class` label 区分
 
 ### 5.3 暴露方式
 
-- 每个进程一个独立 `/metrics` listener，由 `XYUNO_METRICS_LISTEN`（例如 `0.0.0.0:9464` 容器内网，或 `127.0.0.1:9465` 原生部署）开启。不设置则不监听，行为与现在一致。
+- 每个进程一个独立 `/metrics` listener，由 `XYUNO_METRICS_LISTEN` 开启：容器内为 `0.0.0.0:9464`，宿主端口只发布到内网地址（2.3）；原生部署为 `<内网网卡地址>:9465`。不设置则不监听，行为与现在一致。
+- Prometheus 直接抓取，`scrape_configs` 用 `authorization.credentials_file` 提供 token。输出 OpenMetrics 格式以携带 exemplar（6.6）。
 - 不挂在业务 Express app 上，不经过公网 nginx，不出现在 `access-log-paths.ts` 中。
 - 要求 `Authorization: Bearer <token>`，token 从 `XYUNO_METRICS_TOKEN_FILE` 读取，长度 ≥ 32 字节，与业务 token、管理凭据、用户 SK 均不同。
 - `/metrics` 只读内存中的计数器和 `pg.Pool` 的 `totalCount`/`idleCount`/`waitingCount` 属性，不查库、不调用 `business.health()`。
-- 存活探测用 `/healthz`（不查库）。`/readyz` 每次新建 PG 连接（`http-request.ts:72-75` 调 `business.health()`），Prometheus blackbox 探测间隔不低于 60 s，只在少数实例上配置。
+- 存活探测用 `/healthz`（不查库）。`/readyz` 每次新建 PG 连接（`http-request.ts:72-75` 调 `business.health()`），Telegraf `http_response` 对 `/readyz` 的探测间隔不低于 60 s，只在少数实例上配置。实例存活以 Prometheus 抓取 `/metrics` 产生的 `up` 为准，`/healthz` 探测作为补充。
 - 抓取间隔 15 s，超时 5 s。
 
 ### 5.4 直方图 bucket
@@ -442,9 +581,9 @@ pool 取值：`client`、`admin`（Admin_Pool，默认 4，`database.ts:52`；�
 
 V4 目前不输出 token usage（调研事实），`xyuno_provider_tokens_total` 在 V4 上需从 gateway `finish` 的 `external_usage`（`service.cpp:327`）或 provider 响应中取，属于 P1 需授权项。
 
-#### 积压（sql_exporter，不占应用连接池）
+#### 积压（Telegraf `postgresql_extensible`，不占应用连接池）
 
-用 sql_exporter（或 postgres_exporter 自定义查询）以只读角色 `xyuno_monitor` 每 30 s 查询一次，`statement_timeout=2s`，单连接。不在应用进程内查库，避免占用 Admin_Pool/Guardrail_Pool。
+用 Telegraf `postgresql_extensible` 以只读角色 `xyuno_monitor` 每 30 s 查询一次，连接串带 `options='-c statement_timeout=2000'`，`max_open = 1`。不在应用进程内查库，避免占用 Admin_Pool/Guardrail_Pool。
 
 | 指标 | 查询对象 | 说明 |
 | --- | --- | --- |
@@ -487,18 +626,18 @@ HTTP RED（同 remake 命名）、`xyuno_http_server_connections`（对照 `maxC
 | `xyuno_payment_recovery_failures_total{channel,kind}` | `wechat_recovery_*`、`alipay_recovery_exhausted` |
 | `xyuno_backup_upload_bytes`、`xyuno_backup_upload_duration_seconds` | `POST /api/v1/local-chat/backup`（上限 171 MiB，`v2/deploy/native/production-config.md:31`） |
 | `xyuno_job_*` | jobs 轮询、media-jobs 3 s、收益结算、模型信号刷新 |
-| cpp_bridge 槽位 | json_exporter 抓 `/health`：`accepting_requests`、`active_generation_leases`、`slot_count`、`active_slots`、`busy_slots`、`queued_requests`、`time_valid`、`bundle_active`、`activation_expires_at` → `xyuno_bridge_*` gauge |
-| gateway | P1 只抓 `/health/live`、`/health/ready`（`server.cpp:545-553`）做 blackbox；P2 原生指标 |
+| cpp_bridge 槽位 | Telegraf `inputs.http` + `json_v2` 抓 `/health`（不需授权，只读）：`accepting_requests`、`active_generation_leases`、`slot_count`、`active_slots`、`busy_slots`、`queued_requests`、`time_valid`、`bundle_active`、`activation_expires_at` → `xyuno_bridge_*` gauge |
+| gateway | P1 只抓 `/health/live`、`/health/ready`（`server.cpp:545-553`），用 Telegraf `http_response`；P2 原生指标 |
 
 #### 基础设施
 
-| exporter | 关注点 |
+| Telegraf 插件 | 关注点 |
 | --- | --- |
-| postgres_exporter（每个 PG 实例一个，只读角色） | `pg_stat_activity` 按 `state`、`wait_event_type`、`application_name` 计数（`database.ts` 已用 `set_config('application_name', ...)` 区分 Admin_Pool 与 Guardrail_Pool，`:80`）；`pg_locks` 中 advisory 锁等待数；`pg_stat_database` 的 `xact_commit`、`deadlocks`、`temp_bytes`；`pg_stat_statements` 只取 queryid 级耗时 top N，不导出 query 文本 |
-| `pg_stat_activity` 采样 | 额外每 5 s 一次写入 Loki 的快照（只含 `pid`、`application_name`、`state`、`wait_event_type`、`wait_event`、`backend_type`、`xact_age`、`query_age`，不含 `query` 列），回应 487 ms 离群当时无采样的问题 |
-| node_exporter | CPU、内存、磁盘 IO、磁盘占用、文件描述符、TCP 重传 |
-| nginx | 开启 `stub_status`（仅 127.0.0.1）+ nginx-prometheus-exporter；同时把 access log 改为 JSON `log_format`，含 `$request_id`、`$upstream_response_time`、`$status`，不含 `$http_authorization`、`$http_cookie`、`$args` |
-| cAdvisor（可选） | 容器级 CPU/内存，Docker 部署时 |
+| `postgresql` + `postgresql_extensible`（每个 PG 实例一组，只读角色） | `pg_stat_activity` 按 `state`、`wait_event_type`、`application_name` 计数（`database.ts` 已用 `set_config('application_name', ...)` 区分 Admin_Pool 与 Guardrail_Pool，`:80`）；`pg_locks` 中 advisory 锁等待数；`pg_stat_database` 的 `xact_commit`、`deadlocks`、`temp_bytes`；`pg_stat_statements` 只取 queryid 级耗时 top N，不导出 query 文本 |
+| `pg_stat_activity` 采样（`postgresql_extensible`，`interval = "5s"`，`name_override = "pg_activity"`，只发往 Loki） | 额外每 5 s 一次写入 Loki 的快照（只含 `pid`、`application_name`、`state`、`wait_event_type`、`wait_event`、`backend_type`、`xact_age`、`query_age`，不含 `query` 列），回应 487 ms 离群当时无采样的问题 |
+| `cpu`/`mem`/`disk`/`diskio`/`net`/`netstat`/`processes`/`kernel` | CPU、内存、磁盘 IO、磁盘占用、文件描述符、TCP 重传 |
+| `nginx` | 开启 `stub_status` 由 Telegraf 读取（原生部署只监听 127.0.0.1；compose 部署放在单独的内部 `server` 块，只 `allow` compose 内部网段，不经公网 listener）；同时把 access log 改为 JSON `log_format`，含 `$request_id`、`$upstream_response_time`、`$status`，不含 `$http_authorization`、`$http_cookie`、`$args` |
+| `docker`（可选） | 容器级 CPU/内存，Docker 部署时；经 socket 代理 |
 
 ---
 
@@ -520,12 +659,18 @@ V4 运行在 Node ≥ 22，可以用自动插桩，但必须：
 - `@opentelemetry/instrumentation-http` / `undici`：不配置 `headersToSpanAttributes`；`ignoreIncomingRequestHook` 排除健康检查和 `/metrics`；出站 URL 只保留 scheme+host+路由模板，删除 `url.full`、`url.query`、`http.url`、`http.target`。
 - 不启用 `instrumentation-fs`、`dns`、`net`。
 
-两边都加一个进程内 `AttributeAllowlistSpanProcessor`：在 `onEnd` 时删除不在白名单中的 attribute。Alloy 侧再用 `otelcol.processor.attributes` 删除 `db.statement`、`db.query.text`、`url.full`、`url.query`、`http.url`、`http.target`、`http.request.header.*`、`http.response.header.*`、`enduser.*`，作为第三道。
+两边都加一个进程内 `AttributeAllowlistSpanProcessor`：在 `onEnd` 时删除不在白名单中的 attribute。
+
+trace 不经 Telegraf，Tempo 本身也不做 attribute 过滤，所以没有采集端的第三道。防线只有两道：手动插桩不产生敏感 attribute，加上进程内白名单 processor。因此：
+
+- 白名单 processor 是强制项，SDK 初始化时未注册它就不启用导出（初始化失败按"不初始化 SDK"处理，业务照常）。
+- V4 若启用自动插桩，上面的 hook 配置和白名单 processor 都必须有单元测试：构造带 `db.statement`、`url.full`、请求头的 span，断言导出前已删除。
+- P1 验收 5（Tempo 中搜索敏感 attribute 为空）是上线门槛。
 
 ### 6.2 不影响业务
 
 - `BatchSpanProcessor`：`maxQueueSize=2048`、`maxExportBatchSize=512`、`scheduledDelayMillis=5000`、`exportTimeoutMillis=5000`。队列满时丢弃，计入 `xyuno_telemetry_dropped_total{kind="span"}`。
-- 导出只发往本机 Alloy。Alloy 不可用时导出失败即丢弃，不重试、不落盘。
+- 导出经内网直接发往监控主机 Tempo 的 OTLP/HTTP 端口（`/v1/traces`）。Tempo 不可用或网络中断时，该批导出在 5 s 超时后丢弃，不重试、不落盘。导出在 BatchSpanProcessor 的后台定时器中进行，不在请求路径上。
 - span API 调用全部在 try 之外不抛错（OTel API 本身在无 provider 时为 no-op）。插桩代码不 `await` 导出，不在业务事务内做任何 IO。
 - 关闭时 `forceFlush` 最多等 2 s，不延长现有 `stop_grace_period: 45s` 内的业务排空。
 - `OTEL_SDK_DISABLED=true` 或不设置 `OTEL_EXPORTER_OTLP_ENDPOINT` 时不初始化 SDK，行为与现在一致。
@@ -536,9 +681,11 @@ V4 运行在 Node ≥ 22，可以用自动插桩，但必须：
 | --- | --- |
 | P0 | 只传播，不导出。生成 trace_id/span_id 写入日志和出站头（`ParentBased(AlwaysOff)` 也会产生有效 context） |
 | P1 | 根 span 头部采样 10%（`ParentBased(TraceIdRatioBased(0.1))`），下游跟随父 span 的 sampled 位。未采样的请求日志里仍有 trace_id，可按 trace_id 查日志 |
-| P2 | SDK 全量导出到本机 Alloy，再转发到监控主机上的单一 tail sampling 实例（一个 trace 的所有 span 必须到同一个 sampler）。保留规则：任一 span `status=ERROR`；根 span 时长 > 2 s；护栏生成前检测 > 350 ms；`xyuno.outcome` 为 `failed`/`timeout`/`result_unknown`；`xyuno.guardrail.outcome=failed`；其余 5% 概率保留。`decision_wait=30s`，覆盖护栏 15 s 超时 |
+| P2 | 维持头部采样，按 P1 实测的 Tempo 用量和 6.7 开销调整比例。不做 tail sampling |
 
-P2 全量导出会增加应用 CPU 和本机网络，进入 P2 前用 6.7 的开销预算复测，超出则保持 P1 头部采样，只把错误 trace 的保留交给日志。
+不做 tail sampling 的原因：它需要一个能缓存整条 trace 的 OTel Collector（Telegraf 和 Tempo 都不提供），而且要求全量导出，应用 CPU 和网络开销会上升。代价是错误、慢、结果未知的请求只有约 10% 有完整 trace。这些请求一定有日志，可以按 trace_id 在 Loki 里还原各进程的耗时。
+
+以后如果确实需要"错误 trace 100% 保留"，在监控主机上加一个 OTel Collector（`tail_sampling` processor，规则：任一 span `status=ERROR`；根 span > 2 s；护栏生成前检测 > 350 ms；`xyuno.outcome` 为 `failed`/`timeout`/`result_unknown`；其余 5%；`decision_wait=30s`），应用只需把 OTLP 地址改为该 Collector，并把采样改为全量。上线前按 6.7 复测开销。
 
 ### 6.4 span 命名与 attribute
 
@@ -603,7 +750,7 @@ PATCH /business-admin/...                              [business-admin-server 18
          └─ attribute xyuno.parent_request_id = 上游 request_id
 ```
 
-`sendAdmin` 的 `fetch` 失败时现有代码抛 `review_result_unknown`/`admin_result_unknown`（`review-http.ts:139-140`）。span 记 `xyuno.outcome=result_unknown`，P2 tail sampling 必定保留。
+`sendAdmin` 的 `fetch` 失败时现有代码抛 `review_result_unknown`/`admin_result_unknown`（`review-http.ts:139-140`）。span 记 `xyuno.outcome=result_unknown`；access log 中同样记录，未被采样时按 trace_id 查日志。
 
 #### V4 一轮对话（需授权）
 
@@ -635,9 +782,9 @@ job security_audit_sync                                [business-admin]
 
 ### 6.6 三类数据的关联
 
-- **metrics → trace**：`prom-client` 支持 exemplar（需 OpenMetrics 格式输出）。在 HTTP 与护栏直方图 `observe` 时带上当前 `trace_id`（仅 sampled 时）。Prometheus 开 `--enable-feature=exemplar-storage`，Grafana 面板点击 exemplar 跳 Tempo。Bun 下 exemplar 是否可用需随 prom-client 一并验证。
-- **log → trace**：Loki 数据源配置 derived field，正则 `"trace_id":"([0-9a-f]{32})"`，链接到 Tempo。
-- **trace → log**：Tempo 数据源配置 `tracesToLogsV2`，按 `service` label + `trace_id` 查询 Loki。
+- **metrics → trace**：`prom-client` 支持 exemplar（需 OpenMetrics 格式输出）。在 HTTP 与护栏直方图 `observe` 时带上当前 `trace_id`（仅 sampled 时）。Prometheus 开 `--enable-feature=exemplar-storage`，Grafana 面板点击 exemplar 跳 Tempo。exemplar 依赖 Prometheus 直接抓取应用的 OpenMetrics 输出，经 Telegraf 中转的指标没有 exemplar（这是 2.2 改为直接拉取的原因之一）。Bun 下 exemplar 是否可用需随 prom-client 一并验证。
+- **log → trace**：Loki 数据源配置 derived field。Telegraf 写入的是 logfmt（2.6），正则为 `trace_id="?([0-9a-f]{32})`，链接到 Tempo。
+- **trace → log**：Tempo 数据源配置 `tracesToLogsV2`，自定义查询 `{service="${__span.tags["service.name"]}"} |= "${__trace.traceId}"`。用行过滤而不是 `| logfmt` 解析，查询更快。
 - **trace → metrics**：Tempo metrics-generator 生成 span RED，P2 再开，避免与应用自身指标重复。
 
 ### 6.7 开销预算
@@ -709,11 +856,13 @@ job security_audit_sync                                [business-admin]
 | 支付恢复失败 | `increase(xyuno_payment_recovery_failures_total[1h]) > 0` | warn |
 | communication-node 未准入 | `xyuno_comm_admitted == 0` 持续 1m | page |
 | 控制面轮询中断 | `time() - xyuno_comm_control_last_success_timestamp_seconds > 60` | warn（按 README，已准入节点继续服务） |
-| 实例 down | `up == 0` 持续 1m；blackbox `/healthz` 失败 | page |
+| 实例 down | `up == 0` 持续 1m；`http_response_result_code{url=~".*/healthz"} != 0` 持续 1m | page |
 | gateway/bridge | `/health/ready` 失败；`xyuno_bridge_accepting_requests == 0`；`xyuno_bridge_queued_requests > 0` 持续 5m | page / warn |
-| 磁盘 | 可用 < 15% warn，< 8% page；Docker 日志目录与 journald 单独看 | |
-| 日志量异常 | 某 `service` 日志速率 > 7 天同期 5 倍；脱敏兜底命中 > 0 | warn |
-| 监控自身 | Alloy 发送失败、Prometheus 规则评估失败、`xyuno_telemetry_dropped_total` 增长 | ticket |
+| 磁盘 | `disk_used_percent > 85` warn，`> 92` page；Docker 日志目录与 journald 所在分区单独看 | |
+| 日志量异常 | 某 `service` 日志速率 > 7 天同期 5 倍（Loki ruler）；`count_over_time({env="prod"} \|= "[REDACTED" [5m]) > 0`（Loki ruler）；`increase(xyuno_log_dropped[15m]) > 0` | warn |
+| 监控自身 | Telegraf：`increase(internal_write_metrics_dropped[10m]) > 0`、`increase(internal_write_errors[10m]) > 0`、Telegraf 端点 `up == 0`；某主机 5 分钟无新日志（Loki ruler `absent_over_time`）；Prometheus 规则评估失败；`xyuno_telemetry_dropped_total` 增长 | ticket（Telegraf `up == 0` 为 warn） |
+
+Loki ruler 的告警同样发往 Alertmanager，路由规则与 Prometheus 告警一致（7.4）。
 
 ### 7.4 告警路由
 
@@ -752,21 +901,32 @@ job security_audit_sync                                [business-admin]
 
 ### 9.1 网络
 
-- `/metrics`、OTLP（4317/4318）、Alloy UI（12345）、Loki/Tempo/Prometheus API 只监听回环或内网接口。Docker 部署不发布到宿主机端口；原生部署绑定 `127.0.0.1`。
-- 监控主机入站只允许各业务主机 Alloy 的推送来源，Grafana 通过 VPN 或 SSH 隧道访问，不暴露公网。
+| 端口 | 所在 | 监听 | 允许来源 | 凭据 |
+| --- | --- | --- | --- | --- |
+| 应用 `/metrics` 9464 起 | 业务主机 | 内网地址（Docker 只发布到内网地址） | 监控主机 Prometheus | Bearer token（5.3） |
+| Telegraf `prometheus_client` 9273 | 业务主机 | 内网地址 | 监控主机 Prometheus | Basic auth + `ip_range` |
+| Loki 3100 | 监控主机 | 内网地址 | 各业务主机 Telegraf | 网络限制；可选前置 nginx Basic auth |
+| Tempo OTLP/HTTP 4318 | 监控主机 | 内网地址 | 各业务主机上的应用进程 | 网络限制（Tempo 接收端不做鉴权） |
+| Prometheus 9090、Alertmanager 9093、Tempo 3200 | 监控主机 | 127.0.0.1 或内网 | 仅 Grafana | |
+| Grafana 3000 | 监控主机 | 内网 | 经 VPN 或 SSH 隧道的运维人员 | Grafana 账号（9.2） |
+
+- 以上端口都不暴露公网，不经公网 nginx/Caddy。
+- 安全组或主机防火墙按上表的"允许来源"设置，业务主机之间不互相开放这些端口。
+- Loki 与 Tempo 接收端没有应用级鉴权，只靠网络限制。若监控主机所在网段还有其他系统，需前置一个带 Basic auth 的反向代理，Telegraf `outputs.loki` 的 `username`/`password` 与 OTLP exporter 的 `OTEL_EXPORTER_OTLP_HEADERS` 分别提供凭据。
 - 公网 nginx/Caddy 增加对 `/metrics` 的拒绝规则（V4 `production-config.md:30` 现有"其余未登记入口拒绝"已覆盖；remake nginx `location / { return 404; }` 已覆盖），上线时验证。
 
 ### 9.2 凭据
 
 - Grafana 使用独立本地账号或独立 OIDC 应用，不复用 business-admin、service-admin 的管理凭据，不使用用户 SK。
-- `/metrics` 抓取 token、Alloy 到监控主机的推送凭据、postgres_exporter/sql_exporter 只读角色口令，各自独立，以文件形式挂载（`*_FILE`），权限 0400，不进镜像、不进 compose 明文、不进日志（`docs/DOCKER_V0_V1_ISOLATION_DESIGN.md` 的 secrets 规定）。
+- `/metrics` 抓取 token、Telegraf `prometheus_client` 的 Basic auth 口令、Telegraf 到 Loki 的推送凭据（如启用）、Telegraf PG 只读角色口令，各自独立，以文件形式挂载（`*_FILE`），权限 0400，不进镜像、不进 compose 明文、不进日志（`docs/DOCKER_V0_V1_ISOLATION_DESIGN.md` 的 secrets 规定）。
 - 不复制生产凭据到测试或本地监控栈。本地验证用独立生成的 token 和隔离库。
 - PG 监控角色只读：`pg_monitor` 预置角色 + 指定表的 `SELECT` 或计数视图，不授正文列。
 
 ### 9.3 访问与数据
 
 - Grafana 角色：Viewer（默认）、Editor（少数开发）、Admin（1-2 人）。Loki 中含 `admin_id`、`tenant_id`，Explore 权限只给 Editor 以上。
-- Alloy 读 Docker 日志优先用文件路径；如需 Docker socket 做服务发现，只读挂载并接受其风险，或改用 compose 生成的静态映射。
+- Telegraf 的 `docker_log`/`docker` 需要 Docker Engine API。Docker socket 即使只读挂载，也能调用完整 API（包括创建特权容器），等于宿主 root。做法：Telegraf 不直接挂 socket，改连一个 socket 代理容器，代理只放行 `GET /containers/json`、`GET /containers/{id}/json`、`GET /containers/{id}/logs`、`GET /containers/{id}/stats`，拒绝所有 `POST`/`DELETE`。代理容器挂 socket，但不加入业务网络、不发布端口。
+- Telegraf 的 V4 主机用户只加入 `systemd-journal` 组，不加入 `docker` 或 `sudo`。
 - Loki、Tempo 关闭多租户（`auth_enabled: false`），由网络和 Grafana 控制访问；若与其他项目共用，再开启租户头。
 
 ---
@@ -789,22 +949,26 @@ remake 中 xinyuzhou-api、communication-node、service-admin-server、部署配
 | 结果未知 / revision 冲突计数 | `api/src/api/middleware/http-request.ts` `sendFailure` |
 | communication-node：`comm.forward` JSON 日志、错误日志改为 code、手写 `/metrics` | `comm/transport.mjs`、`comm/controller.mjs`、`comm/main.mjs` |
 | service-admin-server：access log、HTTP 指标 | `sa/src/runtime/server.ts` |
-| 部署：json-file 轮转、Alloy 服务、nginx JSON log_format 与清除 trace 头、stub_status | `xyuno-backend/deploy/containers/compose.yaml`、`nginx.conf`、`deploy/versions/compose.v1.yaml`、`deploy/versions/web/*.conf` |
-| 监控栈：Prometheus、Alertmanager（null receiver）、Loki、Grafana、postgres_exporter、sql_exporter、node_exporter | 新建 `deploy/observability/`（compose 与配置），不并入业务 compose |
+| 部署：json-file 轮转、Telegraf 与 socket 代理服务、`/metrics` 内网端口发布、nginx JSON log_format 与清除 trace 头、stub_status | `xyuno-backend/deploy/containers/compose.yaml`、`nginx.conf`、`deploy/versions/compose.v1.yaml`、`deploy/versions/web/*.conf` |
+| Telegraf 配置：`common.conf` 与按主机的 `client.conf`/`business.conf`（2.6）；脱敏规则样本与回归配置 | 新建 `xyuno-backend/deploy/observability/telegraf/` |
+| 监控栈：Prometheus（抓取配置、规则）、Alertmanager（null receiver）、Loki（含 ruler 与 `retention_stream`）、Grafana（数据源与看板预置） | 新建 `xyuno-backend/deploy/observability/`（compose 与配置），不并入业务 compose |
 
 验收：
 
 1. 未设置任何监控变量时，`bun test` 与现有集成测试全部通过，access log 输出与改动前逐字段比较只多出新增字段。
 2. `curl -s -H "Authorization: Bearer $(cat token)" http://<内网>:9464/metrics | grep xyuno_db_pool_connections` 能看到 `pool="admin"`、`pool="guardrail"`；无 token 返回 401；从公网 nginx 访问 `/metrics` 返回 404。
-3. 发起一次带护栏的对话，在 Loki 中 `{service=~".+"} | json | trace_id="<id>"` 能同时查到 client access、两个 `comm.forward`、business-admin 护栏内部 listener 的 3 条 access。
+3. 发起一次带护栏的对话，在 Loki 中 `{env="staging"} |= "<trace_id>"` 能同时查到 client access、两个 `comm.forward`、business-admin 护栏内部 listener 的 3 条 access。
 4. 停掉 business-admin 的 `security_audit_sync` 依赖（隔离环境），`xyuno_job_last_success_timestamp_seconds{job="security_audit_sync"}` 停止更新，告警在阈值后触发并显示在 Grafana。
-5. 停掉 Loki 与 Alloy，业务请求成功率和 p95 不变，恢复后日志补齐。
-6. 在 Loki 中搜索 `Bearer `、`Authorization`、`Signature=`、11 位手机号模式，结果为 0；脱敏兜底命中计数为 0。
-7. 6.7 开销预算达标（`bench-guardrail.local.ts` 对比）。
+5. 分两次验证，业务请求成功率和 p95 都不变：
+   - 停 Loki 5 分钟后恢复：Telegraf 缓冲内的日志补齐，`internal_write_metrics_dropped` 为 0（5 分钟日志量小于 `metric_buffer_limit` 时）。
+   - 停 Telegraf 5 分钟后恢复：按 `statefile` 从停止时的位置补读，期间日志在 Loki 中补齐。重复比较停机前后 json-file 行数与 Loki 行数。
+6. 在 Loki 中搜索 `Bearer `、`Authorization`、`Signature=`、11 位手机号模式，结果为 0；`[REDACTED` 命中计数为 0。脱敏规则回归（4.5）通过。
+7. Prometheus 中各应用和 Telegraf 目标 `up == 1`；停掉一个 client 容器，"实例 down"告警在 1 分钟后出现在 Grafana。
+8. 6.7 开销预算达标（`bench-guardrail.local.ts` 对比）。
 
 回滚：撤销环境变量（`XYUNO_METRICS_LISTEN`、`OTEL_*`）即恢复原行为；代码层面每项一个 commit，可单独 revert。监控栈独立 compose，停掉不影响业务。
 
-### P1：Tempo、采样、V4 接入、exporter
+### P1：Tempo、采样、V4 接入、PG 采样
 
 | 改动 | 文件/模块 |
 | --- | --- |
@@ -812,9 +976,9 @@ remake 中 xinyuzhou-api、communication-node、service-admin-server、部署配
 | 业务调用点 span（6.5 v1 链路与管理调用） | 同 P0 的调用点 |
 | communication-node 生成 span、改写 traceparent、无依赖 OTLP 发送器 | `comm/transport.mjs` |
 | Tempo 部署，Grafana 数据源关联（derived field、tracesToLogs、exemplar） | `deploy/observability/` |
-| `pg_stat_activity` 5 s 快照 | sql_exporter 或 Alloy 定时查询 |
+| `pg_stat_activity` 5 s 快照 | Telegraf `postgresql_extensible`（5.5 基础设施），只发往 Loki |
 | 前置验证：Bun 下 prom-client 默认指标、exemplar、OTel SDK、AsyncLocalStorage 传播 | 本地脚本，结果记录到 `docs/records/` |
-| V4（需授权）：`createAppServer` 指标与 access log、chat-server WS/生成/worker 指标、IPC 信封 `tp`、gateway 日志加 `trace_id=`、json_exporter 抓 cpp_bridge、journald 配置、`input_moderation.client_report` 字段收敛 | `v2/packages/server-runtime/http.mjs`、`v2/apps/chat-server/src/modules/*`、`v2/apps/gateway/src/server.cpp`/`service.cpp`、`v2/apps/player-server/src/modules/auth/moderation-report.mjs`、`v2/deploy/native/*` |
+| V4（需授权）：`createAppServer` 指标与 access log、chat-server WS/生成/worker 指标、IPC 信封 `tp`、gateway 日志加 `trace_id=`、V4 主机 Telegraf（journald、cpp_bridge `/health`、gateway 健康探测、主机与 PG17 指标）、journald 配置、`input_moderation.client_report` 字段收敛 | `v2/packages/server-runtime/http.mjs`、`v2/apps/chat-server/src/modules/*`、`v2/apps/gateway/src/server.cpp`/`service.cpp`、`v2/apps/player-server/src/modules/auth/moderation-report.mjs`、`v2/deploy/native/*` |
 
 验收：
 
@@ -826,19 +990,19 @@ remake 中 xinyuzhou-api、communication-node、service-admin-server、部署配
 
 回滚：`OTEL_SDK_DISABLED=true`；communication-node 用环境变量关闭 span 生成，恢复为原样透传头部。
 
-### P2：C++ 原生 trace、tail sampling、完善
+### P2：C++ 原生 trace、完善
 
 | 改动 | 说明 |
 | --- | --- |
-| tail sampling 实例 | 监控主机上单实例，规则见 6.3 |
+| 采样比例调整 | 按 P1 实测调整头部采样（6.3）；tail sampling 不在本方案内，需要时另行评估 |
 | gateway opentelemetry-cpp | 需 V4 授权；验证 advisory lock 单实例和启动结算流程不变 |
 | Tempo metrics-generator、服务拓扑图 | |
 | outbox `trace_parent` 列（可选） | schema 变更，需单独批准 |
 | 看板与告警按 P0/P1 运行数据调整阈值 | |
 
-验收：错误/慢/结果未知 trace 100% 保留（注入故障核对），其余约 5%；gateway 改动后，在隔离环境中 kill 进程重启，`gw_requests` 的 `request_state_unknown` 结算结果与改动前一致。
+验收：采样比例调整后 6.7 开销预算仍达标；gateway 改动后，在隔离环境中 kill 进程重启，`gw_requests` 的 `request_state_unknown` 结算结果与改动前一致。
 
-回滚：tail sampler 停用后 Alloy 直接转发头部采样结果；gateway 编译开关关闭 OTel。
+回滚：采样比例改回 P1 值；gateway 编译开关关闭 OTel。
 
 ---
 
@@ -853,6 +1017,11 @@ remake 中 xinyuzhou-api、communication-node、service-admin-server、部署配
 7. **自建还是托管**：自建需一台监控主机与运维；托管（Grafana Cloud、阿里云 SLS/ARMS）涉及日志中 admin_id/tenant_id 存放在第三方，需合规判断。
 8. **communication-node 是否允许新增依赖**：P1 默认手写无依赖 OTLP 发送器（约 100 行）；若允许引入 `@opentelemetry/*`，代码更少但打破现有零依赖。
 9. **线上护栏可用性 SLO 数值**：基准为失败 0，线上燃烧率需要非零预算，建议 99.9%，需确认。
-10. **sql_exporter 只读角色**：需要 DBA/用户批准在 Client 库、Business 库、V4 PG17 上创建只读监控角色。
-11. **xyuno-v2 授权**：所有 `v2/` 改动、journald 配置、Caddy 规则核对需该仓库授权。授权前 V4 侧只能做无侵入部分：Alloy 读 journald、json_exporter 抓 cpp_bridge `/health`、blackbox 抓 gateway `/health/live|ready`、node_exporter、postgres_exporter。
+10. **Telegraf PG 只读角色**：需要 DBA/用户批准在 Client 库、Business 库、V4 PG17 上创建只读监控角色。
+11. **xyuno-v2 授权**：所有 `v2/` 改动、journald 配置、Caddy 规则核对需该仓库授权。授权前 V4 侧只能做不改 v2 代码的部分，即在 V4 主机部署 Telegraf：读 journald、`inputs.http` 抓 cpp_bridge `/health`、`http_response` 探测 gateway `/health/live|ready`、主机指标、PG17 指标。这一步虽不改代码，仍是对 V4 主机的部署变更，需要主机运维授权。
 12. **未确认的端口**：cpp_bridge 端口、Python webui 19090 绑定地址，接入前需在目标机上用 `ss -ltnp` 核实。
+13. **Telegraf state 文件**：state 读写失败会让 Telegraf 停止采集（2.6）。缓解：state 放持久卷，"Telegraf 无数据"告警（7.3）。
+14. **Loki 中是 logfmt 而非原 JSON**：`outputs.loki` 的行为（2.6）。查询写法与初版不同（`| logfmt`、derived field 正则），看板和 ruler 规则按 logfmt 编写。若以后需要保留原 JSON，可改用 Alloy 读日志，Telegraf 只负责指标。
+15. **journald cursor**：`journalctl --cursor-file` 在 Telegraf 被强杀时可能回退，导致重复行（2.6）。上线前在 V4 主机实测；重复不可接受时，V4 主机改用 Alloy 读 journald。
+16. **业务主机开放内网抓取端口**：改为 Prometheus 拉取后，业务主机需对监控主机开放 9464 起和 9273 端口（9.1）。若安全要求"业务主机零入站"，改回推送模式：Telegraf 抓应用 `/metrics` 后 remote write，代价是失去 `up`、staleness 与 exemplar（2.2）。
+17. **trace 跨主机直发**：应用到 Tempo 的 OTLP 跨主机。网络抖动时只丢 span，不影响请求（6.2）；Tempo 接收端无鉴权，靠网络限制（9.1）。
