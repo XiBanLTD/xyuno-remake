@@ -65,7 +65,10 @@ try {
         manifest.scripts['migrate:service-connections']='bun run src/runtime/connection-migration.ts';
         manifest.scripts['admin-auth']='bun run src/runtime/admin-auth-main.ts';
     }
-    if (name === 'business-admin-server') manifest.scripts.migrate='bun run vendor/xinyuzhou-api/src/runtime/business-case-migration.ts';
+    if (name === 'business-admin-server') Object.assign(manifest.scripts, {
+        migrate: 'bun run vendor/xinyuzhou-api/src/runtime/business-case-migration.ts',
+        'audit-dashboard': 'bun run vendor/xinyuzhou-api/src/runtime/audit-dashboard-maintenance.ts',
+    });
     if (name === 'client-server') Object.assign(manifest.scripts, {
         migrate: 'bun run vendor/xinyuzhou-api/src/runtime/migration-main.ts',
         'case-archive': 'bun run vendor/xinyuzhou-api/src/runtime/case-archive-maintenance.ts',
@@ -95,7 +98,7 @@ try {
     const registryAfter = JSON.stringify(Object.entries(lock.packages).filter(([, value]: any) => !value[0].includes('@file:')));
     if (registryBefore !== registryAfter) throw Error('Registry dependency drift');
     save(join(target, 'bun.lock'), lock);
-    writeFileSync(join(target, 'README.txt'), `Portable ${name} release. Requires Bun 1.4.4.\nIn this directory: bun install --production --frozen-lockfile --ignore-scripts\nThen configure external database/credentials and run: bun run start\n${name === 'client-server' ? 'Migration: bun run migrate\nSingleton background worker (separate process): bun run start:worker\nArchive cutover (freeze source writes first): bun run case-archive stage\nInspect delivery: bun run case-archive status\n' : name === 'business-admin-server' ? 'Case schema migration: bun run migrate\n' : ''}Install on the target OS/CPU/libc; sharp native dependencies are platform-specific.\nNo credentials, database, node_modules or production configuration are included.\n`);
+    writeFileSync(join(target, 'README.txt'), `Portable ${name} release. Requires Bun 1.4.4.\nIn this directory: bun install --production --frozen-lockfile --ignore-scripts\nThen configure external database/credentials and run: bun run start\n${name === 'client-server' ? 'Migration: bun run migrate\nSingleton background worker (separate process): bun run start:worker\nArchive cutover (freeze source writes first): bun run case-archive stage\nInspect delivery: bun run case-archive status\n' : name === 'business-admin-server' ? 'Case schema migration: bun run migrate\nAudit dashboard offline backfill (after the migration): bun run audit-dashboard backfill | status\n' : ''}Install on the target OS/CPU/libc; sharp native dependencies are platform-specific.\nNo credentials, database, node_modules or production configuration are included.\n`);
     save(join(target, 'release-manifest.json'), {
         service: name, version: manifest.version, bun: Bun.version, format: 'portable-source-v1',
         sourceLockSha256: digest(originalLock), registryDependenciesSha256: digest(registryBefore),

@@ -7,6 +7,7 @@
   "scripts": {
     "start": "bun run src/main.ts",
     "migrate": "bun run ../xinyuzhou-api/src/runtime/business-case-migration.ts",
+    "audit-dashboard": "bun run ../xinyuzhou-api/src/runtime/audit-dashboard-maintenance.ts",
     "check": "tsc -p tsconfig.json --noEmit",
     "test": "bun test ../xinyuzhou-api/tests/split",
     "package": "bun run ../../scripts/package-server.ts business-admin-server",
