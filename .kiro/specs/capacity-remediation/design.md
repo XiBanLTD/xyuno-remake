@@ -561,7 +561,8 @@ RETURNING metric, metric_version, tenant_id, grain, period_start, node_id
   5. 同一事务更新游标为本页最后一条 `(request_time, id)`，`covered_from = 该 request_time`（需求 15.2）。本页不足 `limit` 条时置 `projector_version = PROJECTOR_VERSION`，清空游标和 `covered_from`（需求 15.7）。返回 `{enqueued, complete, scanned}`，`scanned` 是本页读到的审计记录数，供离线回填的进度使用（C19）。
 - **游标条件的写法**：
   - 首版写成一个 `OR`：`WHERE $t IS NULL OR request_time < $t OR (request_time = $t AND id > $id)`。这个条件不是索引范围，计划从索引起点读到游标处再过滤，每页的代价随游标深度增长。离线回填基准的扫描页探测（整改方案 4.12 节）：1,000 万条上一页 5,000 条在深度 50% 处 20.9 s、90% 处 68.3 s（100 万条上 152 ms 和 229 ms），整段扫描按线性外推约 20 小时。
-  - 已改为两个分支的 `UNION ALL`（`dashboard-index-store.ts:63-75`）：分支一 `request_time = $t AND id > $id ORDER BY id LIMIT $limit`（游标时刻剩下的并列记录），分支二 `$t IS NULL OR request_time < $t ORDER BY request_time DESC, id LIMIT $limit`（更早的记录），外层再按 `(request_time DESC, id)` 取前 `limit` 条。每个分支都是 `security_audit_records_time` 上从游标开始的一段范围扫描。分页顺序、页大小和 `covered_from` 的语义不变。探测中同一页写成纯范围时各深度 7.5–14.9 ms；改后在 1,000 万条上含扫描的完整回填还没有重跑。
+  - 已改为两个分支的 `UNION ALL`（commit `366aae23`，`dashboard-index-store.ts:68-75`）：分支一 `request_time = $t AND id > $id ORDER BY id LIMIT $limit`（游标时刻剩下的并列记录），分支二 `$t IS NULL OR request_time < $t ORDER BY request_time DESC, id LIMIT $limit`（更早的记录），外层再按 `(request_time DESC, id)` 取前 `limit` 条。每个分支都是 `security_audit_records_time` 上从游标开始的一段范围扫描。分页顺序、页大小和 `covered_from` 的语义不变。
+  - 实测：30 万条、游标深度 80% 处读一页，Buffers 13,000 → 271，耗时 11.0 ms → 0.43 ms；两个分支的计划都是 `security_audit_records_time` 的 Index Scan。`tests/split/dashboard-backfill-watermark.integration.test.ts:110` 检查深页的计划，回退到单个 `OR` 的写法时失败；`:79` 检查任意游标位置（含并列时刻内的页边界）取到的都是下一页 `limit` 条。1,000 万条上含扫描的完整回填还没有重跑。
 - **覆盖的含义**：游标为 `(t, x)` 时，`request_time > t` 的记录都已扫描；`request_time = t` 的记录只扫描了 `id <= x` 的部分。所以新路径的条件是周期起点**严格晚于** `covered_from`。看板周期起点总是北京时间 0 点（`auditDashboardPeriod`，`service.ts:128-138`）。
 - **分段不变量**：state 的回填目标为当前版本 V、`covered_from = t` 时，每条 `request_time > t` 且没有版本 V、当前 revision 投影行的记录都在队列中。依据：
   - 这类记录在扫描到它的那一页事务里被入队（入队条件与"没有当前投影"相同）。
@@ -740,14 +741,16 @@ Rollup_Builder 复用 `baseCte` 的逐行分类（`dashboard-summary.ts:40-74`�
 
 - **原写法**（commit `dde23a24` 起）：`FROM unnest($lo, $hi) AS lv(lo, hi) JOIN security_audit_dashboard_index i ON i.request_time >= lv.lo AND i.request_time < lv.hi JOIN security_audit_records r ...`。区间边界是另一个关系的列，计划器按固定比例估计命中行数，不把 `security_audit_dashboard_index_time` 当作参数化范围扫描。
 - **问题**（整改方案 4.11 节）：100 万条时计划并行顺序扫描整张投影表；1,000 万条时还对 `security_audit_records`（9.5 GB）做并行顺序扫描再哈希连接，读 1,534,904 块，这一条语句 `EXPLAIN ANALYZE` 下 7.4 s，单独计时 9.1 s，只为 2 个 Live_Hour 里约 7,500 行有效数据。30 天全部场景汇总因此从 100 万条的 698 ms 增到 1,000 万条的 7,385 ms，D9 不满足；预聚合部分在两个规模下都是 62–153 ms。`enable_seqscan=off` 下改为按主键读整张索引，同样不快。
-- **新写法**（另一项修复正在进行，尚未提交）：`indexFromRanges(ranges, param)` 为每个区间生成一个 `UNION ALL` 分支 `SELECT * FROM security_audit_dashboard_index WHERE request_time >= $lo_k AND request_time < $hi_k`，每个分支有自己的一对参数，计划器按参数值估计，走 `security_audit_dashboard_index_time` 的范围扫描，再按主键查 `security_audit_records`。`indexScope` 的条件（含 `i.visible`）下推到每个分支，与部分索引匹配。没有 Live_Hour 时生成一个 `WHERE false` 的分支。第 2 步把相邻小时合并为区间，正常运行时只有 1–2 个区间。
-- **大区间数时的阈值处理**：以实现为准，待修复提交后补全。区间多的情形包括回填进行中、变更日志里有大量分散的小时。
+- **新写法**（commit `d02aeec9`，`dashboard-records.ts:38-46`）：`indexFromRanges(ranges, param)` 为每个区间生成一个 `UNION ALL` 分支 `SELECT * FROM security_audit_dashboard_index WHERE request_time >= $lo_k AND request_time < $hi_k`，每个分支有自己的一对参数，计划器按参数值估计，走 `security_audit_dashboard_index_time` 的范围扫描，再按主键查 `security_audit_records`。`indexScope` 的条件（含 `i.visible`）下推到每个分支，与部分索引匹配。没有 Live_Hour 时生成一个 `WHERE false` 的分支。第 2 步把相邻小时合并为区间，正常运行时只有 1–2 个区间。
+- **大区间数时的阈值处理**：区间数不超过 `MAX_LIVE_RANGE_BRANCHES = 512`（`dashboard-records.ts:38`）时每个区间一个 `UNION ALL` 分支；超过时退回两个 `timestamptz[]` 参数的 `unnest` 写法（`:40-41`），以限制语句长度和参数数（每分支 2 个参数，上限 65,535）。两种写法读到的行相同（`tests/split/dashboard-live-ranges-sql.test.ts:43`）。30 天 720 个小时，最坏是隔小时交替，360 个区间，仍走 `UNION ALL`：实测 293 ms，其中规划 10 ms。区间多的情形包括回填进行中、变更日志里有大量分散的小时。
+- **实测**：100 万条上 Live_Hour 读取 600 ms → 15 ms，读盘块 27,721 → 423。
+- **剩余瓶颈**：汇总去重用户（查询第 5 步）的 `users` 子查询读 `rollup_users` 并排序落盘，100 万条约 560 ms。这一项正在另行修复，结论以修复提交为准。
 
 #### 代价上界
 
 - 预聚合部分读取的行数 = 可用小时数 × 每小时的单元数 × 每个视图的分段数（≤ 3）。30 天为 720 个小时。与审计记录条数无关。实测（4.11 节，4 个租户）：`rollup` 每小时 40 行，100 万和 1,000 万条都是 28,800 行；预聚合读取 62–153 ms。
-- Live_Hour 部分代价随 Live_Hour 内的记录数增长，前提是采用上文的新写法；原写法随投影表和审计表的总量增长。正常运行时 Live_Hour 只有当前小时和刚结束的小时，按设计流量每小时 2.1 万–13.3 万条（整改方案 4.9 节的推算）。新写法的汇总耗时待修复提交后按 4.11 节的命令重测，目标仍是 D9。
-- 去重用户：读取的用户行数是"用户 × 活跃小时 × 单元"。实测（4.11 节，500 个账号）`rollup_users` 100 万条 899,520 行、1,000 万条 1,619,742 行，随每小时的不同用户数增长，不随记录数线性增长；包含在上面 62–153 ms 的预聚合读取里，没有成为瓶颈（P14）。账号更多时的增长未测。
+- Live_Hour 部分代价随 Live_Hour 内的记录数增长（新写法，commit `d02aeec9`）；原写法随投影表和审计表的总量增长。正常运行时 Live_Hour 只有当前小时和刚结束的小时，按设计流量每小时 2.1 万–13.3 万条（整改方案 4.9 节的推算）。100 万条上 Live_Hour 读取已降到 15 ms，汇总整体是否满足 D9 取决于去重用户的修复。
+- 去重用户：读取的用户行数是"用户 × 活跃小时 × 单元"。实测（4.11 节，500 个账号）`rollup_users` 100 万条 899,520 行、1,000 万条 1,619,742 行，随每小时的不同用户数增长，不随记录数线性增长。Live_Hour 修复后，汇总去重用户的 `users` 子查询读 `rollup_users` 并排序落盘，100 万条约 560 ms，是汇总的剩余瓶颈，正在另行修复，结论以修复提交为准。账号更多时的增长未测。
 - 存储（4.11 节）：`rollup` 每行 `stats` 平均 639–644 字节、最大约 1 KB，低于原估计的 1–4 KB。预聚合与用户出现表合计 100 万条 98.6 MB、1,000 万条 163.1 MB，是投影表的 3.8%（P15）。
 - Rollup_Builder 重算一个小时要聚合该小时的全部投影行，按 6 个维度选择展开。实测典型小时 1,388 / 13,889 条 54.5 / 426.7 ms；高峰小时约 38 万条 17 s，与总量无关；构建全部 720 个小时 100 万条 50.4 s、1,000 万条 512.3 s。原估计高峰小时 13.3 万条 1–5 s 偏低，按 38 万条 17 s 线性折算约 6 s（估算）。每个小时正常只在结束后重算一次，之后只有迟到写入或清理才会再次变脏。
 
