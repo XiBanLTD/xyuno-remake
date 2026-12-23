@@ -35,7 +35,7 @@ async function seedBefore0043(db: Db, raws: unknown[]) {
   await db.query(`ALTER TABLE business_archive.security_audit_dashboard_state DROP COLUMN IF EXISTS backfill_target,
     DROP COLUMN IF EXISTS backfill_cursor_time, DROP COLUMN IF EXISTS backfill_cursor_id, DROP COLUMN IF EXISTS covered_from`);
   await db.query(`DROP TABLE IF EXISTS business_archive.security_audit_dashboard_rollup, business_archive.security_audit_dashboard_rollup_users,
-    business_archive.security_audit_dashboard_rollup_dirty, business_archive.security_audit_dashboard_rollup_hours`);
+    business_archive.security_audit_dashboard_rollup_dirty, business_archive.security_audit_dashboard_rollup_hours, business_archive.security_audit_dashboard_user_days`);
   await db.query('DROP FUNCTION IF EXISTS business_archive.mark_dashboard_rollup_dirty() CASCADE');
   await db.query('DELETE FROM business_archive.migrations WHERE version>=43');
   for (const [index, raw] of raws.entries()) await insert(db, id(index), raw);

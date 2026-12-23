@@ -34,10 +34,11 @@ test('migration 0045 creates the pre-aggregation tables and the three statement-
 test('the initial dirty hours are the distinct hours of the index rows that existed before the migration', async () => {
   await withCaseDatabase(async db => {
     // Back to the state after 0044, with index rows in two hours (three rows in the first one).
-    await db.query(`DROP TABLE business_archive.security_audit_dashboard_rollup, business_archive.security_audit_dashboard_rollup_users,
+    await db.query(`DROP TABLE business_archive.security_audit_dashboard_user_days, business_archive.security_audit_dashboard_rollup, business_archive.security_audit_dashboard_rollup_users,
       business_archive.security_audit_dashboard_rollup_dirty, business_archive.security_audit_dashboard_rollup_hours`);
     await db.query('DROP FUNCTION business_archive.mark_dashboard_rollup_dirty() CASCADE');
-    await db.query('DELETE FROM business_archive.migrations WHERE version=45');
+    // Migrations after 0045 only touch objects of this migration or their storage parameters; they run again with it.
+    await db.query('DELETE FROM business_archive.migrations WHERE version>=45');
     for (const [id, time] of [['a', '2026-03-01T10:05Z'], ['b', '2026-03-01T10:59:59Z'], ['c', '2026-03-01T10:30Z'], ['d', '2026-03-01T12:00Z']]) await insertRecord(db, id, time);
     await insertIndex(db, ['a', '2026-03-01T10:05Z'], ['b', '2026-03-01T10:59:59Z'], ['c', '2026-03-01T10:30Z'], ['d', '2026-03-01T12:00Z']);
     await migrateCaseSchema(db);
