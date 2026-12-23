@@ -41,7 +41,7 @@ interface SqlSummary {
 function baseCte(scope:AuditScope,period:AuditPeriod,filter:AuditDashboardFilter,dimension:AuditDimension,scenario:AuditScenario,live?:HourRanges){
  const {conditions,args,param}=indexScope(scope,period,filter);
  // With a pre-aggregation in use the index is read only inside the live hours; the available hours come from the rollup.
- const from=live?indexFromRanges(param(live.lo,'timestamptz[]'),param(live.hi,'timestamptz[]')):indexFrom;
+ const from=live?indexFromRanges(live,param):indexFrom;
  return classifiedCte({from,conditions,args,param},dimension,scenario);
 }
 

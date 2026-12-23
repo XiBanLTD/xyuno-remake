@@ -4,6 +4,7 @@ import type {AuditDashboardFilter,AuditDashboardRecord,AuditDashboardRecordFilte
 import {matchesDashboardRecord} from './dashboard-accumulator.js';
 import {dashboardSource} from './dashboard-filter.js';
 import {PROJECTOR_VERSION} from './dashboard-index.js';
+import type {HourRanges} from './dashboard-rollup-summary.js';
 import {DashboardEvidenceProjection,dashboardProjectionColumns,dashboardProjectionJoin,type DashboardProjectionRow} from './dashboard-projection.js';
 import {attachRiskReviews} from './risk-reviews.js';
 
@@ -22,8 +23,27 @@ export interface DashboardRecordsOptions {
 }
 
 export const indexFrom='FROM business_archive.security_audit_dashboard_index i JOIN business_archive.security_audit_records r ON r.id=i.record_id AND r.dashboard_revision=i.revision';
-/** indexFrom restricted to the given hour ranges (Live_Hours of the summary): one index range scan per range. The ranges must not overlap. */
-export const indexFromRanges=(from:string,to:string)=>`FROM unnest(${from},${to}) AS lv(lo,hi) JOIN business_archive.security_audit_dashboard_index i ON i.request_time>=lv.lo AND i.request_time<lv.hi JOIN business_archive.security_audit_records r ON r.id=i.record_id AND r.dashboard_revision=i.revision`;
+/**
+ * indexFrom restricted to the given hour ranges (Live_Hours of the summary), one index range scan per range. The ranges must not overlap.
+ * Each range is a branch of a UNION ALL with its own pair of parameters: the planner estimates a range from the parameter values it is
+ * planned with, and only then does it take security_audit_dashboard_index_time as a range scan and look the records up by primary key.
+ * With the ranges as the rows of unnest(...) joined or laterally joined to the index (the previous form), the bounds are columns of another
+ * relation, the estimate is a fixed fraction of the table, and the plan reads the whole index and joins it to a scan of the audit table.
+ * The conditions of indexScope that follow (i.visible among them) are pushed into every branch, so they match the partial index.
+ * A 30-day period has 720 hours, so at most 360 ranges (every other hour). Up to MAX_LIVE_RANGE_BRANCHES ranges the statement stays a
+ * UNION ALL (measured at 360 ranges on 1 million records: 10 ms planning, 726 parameters, faster than the array form). Only a period far
+ * longer than 30 days can exceed it; then the statement size and its parameter count (2 per branch, 65,535 at most) are bounded by passing
+ * the ranges as two arrays instead, which reads the same rows.
+ */
+export const MAX_LIVE_RANGE_BRANCHES=512;
+export const indexFromRanges=(ranges:HourRanges,param:(value:unknown,type?:string)=>string)=>{
+ if(ranges.lo.length>MAX_LIVE_RANGE_BRANCHES)
+  return `FROM unnest(${param(ranges.lo,'timestamptz[]')},${param(ranges.hi,'timestamptz[]')}) AS lv(lo,hi) JOIN business_archive.security_audit_dashboard_index i ON i.request_time>=lv.lo AND i.request_time<lv.hi JOIN business_archive.security_audit_records r ON r.id=i.record_id AND r.dashboard_revision=i.revision`;
+ const branches=ranges.lo.map((lo,position)=>`SELECT * FROM business_archive.security_audit_dashboard_index WHERE request_time>=${param(lo,'timestamptz')} AND request_time<${param(ranges.hi[position],'timestamptz')}`);
+ // No Live_Hour: no branch, no rows.
+ if(!branches.length)branches.push('SELECT * FROM business_archive.security_audit_dashboard_index WHERE false');
+ return `FROM (${branches.join(' UNION ALL ')}) i JOIN business_archive.security_audit_records r ON r.id=i.record_id AND r.dashboard_revision=i.revision`;
+};
 const legacyColumns=(persisted:boolean)=>persisted?dashboardProjectionColumns
  :`id,detection_request_id,service_code,bailian_request_id,data_id,provider_account_id,request_time::text,risk_level,labels,suggestion,CASE WHEN content IS NOT NULL AND content<>'' THEN '1' END AS content,scan_result,raw,account_id,tenant_id,card_id,conversation_id,link_evidence,NULL::text dashboard_revision,NULL::jsonb dashboard_projection`;
 
