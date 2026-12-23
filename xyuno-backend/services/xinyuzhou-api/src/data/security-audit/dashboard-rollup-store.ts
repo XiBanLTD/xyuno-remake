@@ -169,7 +169,32 @@ export class PgDashboardRollupStore implements DashboardRollupStore {
   await client.query(
    `INSERT INTO business_archive.security_audit_dashboard_rollup_users(hour,tenant_id,account_id,${cell},views)
     SELECT $1::timestamptz,tenant_id,account_id,${cell},bit_or(bit) FROM pg_temp.dashboard_rollup_user_parts GROUP BY tenant_id,account_id,${cell}`,[hour]);
+  await this.rewriteDay(client,hour);
   if(dirty.length)await client.query('DELETE FROM business_archive.security_audit_dashboard_rollup_dirty WHERE id=ANY($1::bigint[])',[dirty]);
   return {outcome:'built',hour};
+ }
+
+ /**
+  * Rewrites the user rows of the Beijing day of `hour` in security_audit_dashboard_user_days from the user rows of its 24 hours, in the
+  * transaction that has just rewritten one of them (design C21, unique users). Hours of one day are built under different hour locks, so
+  * the day has a lock of its own, taken before anything of the day is read: the statements below (READ COMMITTED, one snapshot each) then see
+  * every hour another builder of the day has committed, and the last builder to commit leaves the rows of all of them. A day is written
+  * once its 24 hours have a built marker; the summary reads the table only for days whose 24 hours are available, which needs those markers,
+  * and the transaction that stores the last of them is one that rewrites the day.
+  */
+ private async rewriteDay(client:PoolClient,hour:string){
+  await client.query(`SELECT pg_advisory_xact_lock(hashtextextended('dashboard_rollup_day:'||(($1::timestamptz AT TIME ZONE 'Asia/Shanghai')::date)::text,0))`,[hour]);
+  const day=(await client.query<{start:string;built:string}>(
+   `WITH d AS (SELECT date_trunc('day',$1::timestamptz AT TIME ZONE 'Asia/Shanghai') AT TIME ZONE 'Asia/Shanghai' AS start)
+    SELECT ${hourOf('d.start')} AS start,(SELECT count(*) FROM business_archive.security_audit_dashboard_rollup_hours h
+     WHERE h.hour>=d.start AND h.hour<d.start+interval '24 hours')::text AS built FROM d`,[hour])).rows[0];
+  if(Number(day.built)!==24)return;
+  await client.query(
+   `DELETE FROM business_archive.security_audit_dashboard_user_days WHERE day=($1::timestamptz AT TIME ZONE 'Asia/Shanghai')::date`,[day.start]);
+  await client.query(
+   `INSERT INTO business_archive.security_audit_dashboard_user_days(day,tenant_id,account_id,${cell},views)
+    SELECT ($1::timestamptz AT TIME ZONE 'Asia/Shanghai')::date,tenant_id,account_id,${cell},bit_or(views)
+    FROM business_archive.security_audit_dashboard_rollup_users WHERE hour>=$1::timestamptz AND hour<$1::timestamptz+interval '24 hours'
+    GROUP BY tenant_id,account_id,${cell}`,[day.start]);
  }
 }
