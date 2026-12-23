@@ -2,7 +2,8 @@ import type {PoolClient} from 'pg';
 import type {Database} from '../database.js';
 import type {AuditDashboard,AuditDashboardFilter,AuditDimension,AuditPeriod,AuditScenario,AuditScope} from '../../business/ports/security-audit.js';
 import {DashboardAccumulator,dashboardSeqStride,type DashboardAggregates} from './dashboard-accumulator.js';
-import {countUnprojected,dashboardIndexServes,indexFrom,indexScope,queryUnprojected,type FallbackReason} from './dashboard-records.js';
+import {countUnprojected,dashboardIndexServes,indexFrom,indexFromRanges,indexScope,queryUnprojected,type FallbackReason} from './dashboard-records.js';
+import {planDashboardHours,readRollupSummary,rollupUsersSql,type HourPlan,type HourRanges,type RollupSummary} from './dashboard-rollup-summary.js';
 import {DashboardEvidenceProjection} from './dashboard-projection.js';
 
 export interface DashboardSummaryOptions {
@@ -37,9 +38,11 @@ interface SqlSummary {
  *  - in_main: records that reach the main statistics (total, technical state, users, risk, labels, ...).
  * risk_eff is the risk of the record under the selected dimension, as add() computes it.
  */
-function baseCte(scope:AuditScope,period:AuditPeriod,filter:AuditDashboardFilter,dimension:AuditDimension,scenario:AuditScenario){
+function baseCte(scope:AuditScope,period:AuditPeriod,filter:AuditDashboardFilter,dimension:AuditDimension,scenario:AuditScenario,live?:HourRanges){
  const {conditions,args,param}=indexScope(scope,period,filter);
- return classifiedCte({from:indexFrom,conditions,args,param},dimension,scenario);
+ // With a pre-aggregation in use the index is read only inside the live hours; the available hours come from the rollup.
+ const from=live?indexFromRanges(param(live.lo,'timestamptz[]'),param(live.hi,'timestamptz[]')):indexFrom;
+ return classifiedCte({from,conditions,args,param},dimension,scenario);
 }
 
 /** Index columns the hourly pre-aggregation groups by, in addition to the columns the classification keeps. */
@@ -98,10 +101,12 @@ const firstOf=(name:string,rows:string,keys:string[])=>{
    GROUP BY ${keys.map(key=>'r.'+key).join(',')})`;
 };
 
-function summarySql(scope:AuditScope,period:AuditPeriod,filter:AuditDashboardFilter,dimension:AuditDimension,scenario:AuditScenario,users:{tenants:string[];accounts:string[]}){
- const {sql:base,args}=baseCte(scope,period,filter,dimension,scenario);
+function summarySql(scope:AuditScope,period:AuditPeriod,filter:AuditDashboardFilter,dimension:AuditDimension,scenario:AuditScenario,users:{tenants:string[];accounts:string[]},hours?:HourPlan){
+ const {sql:base,args}=baseCte(scope,period,filter,dimension,scenario,hours?.live);
  args.push(users.tenants,users.accounts);
  const pairs=`$${args.length-1}::text[],$${args.length}::text[]`;
+ // Unique users are counted over the live hours and the available hours together, so a user active in both counts once.
+ const rollupPairs=hours?`UNION ${rollupUsersSql(scope,filter,dimension,scenario,hours.available,args)}`:'';
  const sql=`WITH ${base},
   scal AS (SELECT
     count(*) FILTER (WHERE manual) AS card_review,
@@ -136,7 +141,7 @@ function summarySql(scope:AuditScope,period:AuditPeriod,filter:AuditDashboardFil
   cats AS (SELECT cat AS id,sev AS severity,count(*) AS count FROM r_cat GROUP BY cat,sev),
   labels AS (SELECT l.label,count(*) AS count FROM base b,unnest(b.sel_labels) AS l(label) WHERE b.in_main GROUP BY l.label),
   -- Unique users: only the distinct count and how many of the in-memory users are already among them leave the database.
-  pairs AS (SELECT DISTINCT tenant_id,account_id FROM base WHERE in_main AND linked AND tenant_id IS NOT NULL AND tenant_id<>''),
+  pairs AS (SELECT DISTINCT tenant_id,account_id FROM base WHERE in_main AND linked AND tenant_id IS NOT NULL AND tenant_id<>'' ${rollupPairs}),
   users AS (SELECT count(*) AS n,count(u.t) AS overlap FROM pairs p
     LEFT JOIN (SELECT DISTINCT x.t,x.a FROM unnest(${pairs}) AS x(t,a)) u ON u.t=p.tenant_id AND u.a=p.account_id),
   r_obs AS (SELECT request_time,record_id FROM base WHERE in_main OR in_card),
@@ -159,8 +164,8 @@ function summarySql(scope:AuditScope,period:AuditPeriod,filter:AuditDashboardFil
 }
 
 /** First-occurrence ids of the given labels among the main records, with each label's position inside that record's label list. */
-function labelFirstSql(scope:AuditScope,period:AuditPeriod,filter:AuditDashboardFilter,dimension:AuditDimension,scenario:AuditScenario,labels:string[]){
- const {sql:base,args}=baseCte(scope,period,filter,dimension,scenario);
+function labelFirstSql(scope:AuditScope,period:AuditPeriod,filter:AuditDashboardFilter,dimension:AuditDimension,scenario:AuditScenario,labels:string[],live?:HourRanges){
+ const {sql:base,args}=baseCte(scope,period,filter,dimension,scenario,live);
  args.push(labels);
  const sql=`WITH ${base},
   r AS (SELECT l.label,l.ord,b.request_time,b.record_id FROM base b,unnest(b.sel_labels) WITH ORDINALITY AS l(label,ord) WHERE b.in_main AND l.label=ANY($${args.length}::text[])),
@@ -170,6 +175,26 @@ function labelFirstSql(scope:AuditScope,period:AuditPeriod,filter:AuditDashboard
  return {sql,args};
 }
 
+/** The accumulator input for one part of the summary (live hours or available hours); first occurrences become ranks through seqOf. */
+function aggregatesOf(s:Omit<RollupSummary,'labels'>,labels:DashboardAggregates['labels'],externalUsers:number,seqOf:(id:string)=>number):DashboardAggregates{
+ const c=s.scalars;
+ const categoryIds=new Map<string,{severity:string;count:number;seq:number}[]>();
+ for(const item of s.categories)categoryIds.set(item.id,[...(categoryIds.get(item.id)??[]),{severity:item.severity,count:item.count,seq:seqOf(item.first)}]);
+ return {
+  labels,
+  categories:[...categoryIds].map(([id,by_risk])=>({id,by_risk})),
+  technical:{failed:c.failed,unknown:c.unknown,confirmed:c.confirmed},
+  externalUsers,
+  categorized:c.categorized,uncategorized:c.uncategorized,multi:c.multi,
+  dimensions:s.dimensions,stages:s.stages,daily:s.daily,
+  services:s.services.map(item=>({name:item.name,count:item.count,risk_count:item.risk_count,seq:seqOf(item.first)})),
+  risks:s.risks.map(item=>({name:item.name,count:item.count,seq:seqOf(item.first)})),
+  cardReview:c.card_review,workCheck:c.work_check,workDetection:c.work_detection,workRisk:c.work_risk,
+  total:c.total,risk_count:c.risk_count,linked:c.linked,cardContext:c.card_context,conversation:c.conversation,withContent:c.with_content,invalidScanResult:c.invalid_scan_result,
+  observedStart:s.observed.start&&{time:s.observed.start.time,seq:seqOf(s.observed.start.id)},
+  observedEnd:s.observed.end&&{time:s.observed.end.time,seq:seqOf(s.observed.end.id)},
+ };
+}
 type Outcome={fallback:number;reason:FallbackReason}|{result:AuditDashboard&{unprojected_count:number}};
 
 /**
@@ -201,43 +226,37 @@ export async function readDashboardSummary(
   unprojected.forEach((row,position)=>memory.addAt(row,projection,position*dashboardSeqStride));
 
   const pairs=memory.userPairs();
-  const {sql,args}=summarySql(scope,period,filter,dimension,scenario,{tenants:pairs.map(pair=>pair[0]),accounts:pairs.map(pair=>pair[1])});
+  // Hours the pre-aggregation can serve (design C21). Without any, the statements below read the whole period from the index.
+  const plan=await planDashboardHours(client,period);
+  const hours=plan.available.lo.length?plan:undefined;
+  const {sql,args}=summarySql(scope,period,filter,dimension,scenario,{tenants:pairs.map(pair=>pair[0]),accounts:pairs.map(pair=>pair[1])},hours);
   const sqlSummary=(await client.query<{summary:SqlSummary}>(sql,args)).rows[0].summary;
-
-  // Labels need first-occurrence numbers only where top_labels would break a tie by insertion order.
+  const rollup=hours?await readRollupSummary(client,scope,filter,dimension,scenario,hours.available):undefined;
+  // Labels need first-occurrence numbers only where top_labels would break a tie by insertion order. Counts of all three parts decide which.
   const sqlLabels=new Map(sqlSummary.labels.map(item=>[item.label,item.count]));
-  const tied=DashboardAccumulator.tiedTopLabels(sqlLabels,memory.labelCounts()).filter(label=>sqlLabels.has(label));
+  const tied=DashboardAccumulator.tiedTopLabels(new Map((rollup?.labels??[]).map(item=>[item.label,item.count])),sqlLabels,memory.labelCounts()).filter(label=>sqlLabels.has(label));
   let labelFirst:{label:string;id:string;ord:number}[]=[];
-  if(tied.length){const query=labelFirstSql(scope,period,filter,dimension,scenario,tied);labelFirst=(await client.query<{label:string;id:string;ord:number}>(query.sql,query.args)).rows;}
-
+  if(tied.length){const query=labelFirstSql(scope,period,filter,dimension,scenario,tied,hours?.live);labelFirst=(await client.query<{label:string;id:string;ord:number}>(query.sql,query.args)).rows;}
   // Rank of every record that carries a sequence number, in the legacy read order (request_time, id) as the database compares them.
   const ids=new Set<string>(unprojected.map(row=>row.id));
-  for(const item of [...sqlSummary.services,...sqlSummary.risks,...sqlSummary.categories])ids.add(item.first);
+  for(const part of [sqlSummary,...rollup?[rollup]:[]])for(const item of [...part.services,...part.risks,...part.categories])ids.add(item.first);
   for(const item of labelFirst)ids.add(item.id);
-  if(sqlSummary.observed.start)ids.add(sqlSummary.observed.start.id);
-  if(sqlSummary.observed.end)ids.add(sqlSummary.observed.end.id);
+  for(const item of rollup?.labels??[])ids.add(item.first);
+  for(const part of [sqlSummary,...rollup?[rollup]:[]]){
+   if(part.observed.start)ids.add(part.observed.start.id);
+   if(part.observed.end)ids.add(part.observed.end.id);
+  }
   const rank=new Map((await client.query<{id:string}>('SELECT id FROM business_archive.security_audit_records WHERE id=ANY($1::text[]) ORDER BY request_time,id',[[...ids]])).rows.map((row,index)=>[row.id,index]));
   const seqOf=(id:string)=>{const value=rank.get(id);if(value===undefined)throw new Error('Dashboard record disappeared inside one snapshot: '+id);return value*dashboardSeqStride;};
   memory.remapSequences(seq=>seqOf(unprojected[Math.floor(seq/dashboardSeqStride)].id)+seq%dashboardSeqStride);
-
-  const s=sqlSummary.scalars,ordOf=new Map(labelFirst.map(item=>[item.label,seqOf(item.id)+item.ord]));
-  const categoryIds=new Map<string,{severity:string;count:number;seq:number}[]>();
-  for(const item of sqlSummary.categories)categoryIds.set(item.id,[...(categoryIds.get(item.id)??[]),{severity:item.severity,count:item.count,seq:seqOf(item.first)}]);
-  const aggregates:DashboardAggregates={
-   labels:sqlSummary.labels.map(item=>({label:item.label,count:item.count,seq:ordOf.get(item.label)})),
-   categories:[...categoryIds].map(([id,by_risk])=>({id,by_risk})),
-   technical:{failed:s.failed,unknown:s.unknown,confirmed:s.confirmed},
-   externalUsers:sqlSummary.users.n-sqlSummary.users.overlap,
-   categorized:s.categorized,uncategorized:s.uncategorized,multi:s.multi,
-   dimensions:sqlSummary.dimensions,stages:sqlSummary.stages,daily:sqlSummary.daily,
-   services:sqlSummary.services.map(item=>({name:item.name,count:item.count,risk_count:item.risk_count,seq:seqOf(item.first)})),
-   risks:sqlSummary.risks.map(item=>({name:item.name,count:item.count,seq:seqOf(item.first)})),
-   cardReview:s.card_review,workCheck:s.work_check,workDetection:s.work_detection,workRisk:s.work_risk,
-   total:s.total,risk_count:s.risk_count,linked:s.linked,cardContext:s.card_context,conversation:s.conversation,withContent:s.with_content,invalidScanResult:s.invalid_scan_result,
-   observedStart:sqlSummary.observed.start&&{time:sqlSummary.observed.start.time,seq:seqOf(sqlSummary.observed.start.id)},
-   observedEnd:sqlSummary.observed.end&&{time:sqlSummary.observed.end.time,seq:seqOf(sqlSummary.observed.end.id)},
-  };
-  const indexed=DashboardAccumulator.fromAggregates(dimension,scenario,filter,aggregates);
+  const ordOf=new Map(labelFirst.map(item=>[item.label,seqOf(item.id)+item.ord]));
+  const live=DashboardAccumulator.fromAggregates(dimension,scenario,filter,aggregatesOf(sqlSummary,sqlSummary.labels.map(item=>({label:item.label,count:item.count,seq:ordOf.get(item.label)})),sqlSummary.users.n-sqlSummary.users.overlap,seqOf));
+  let indexed=live;
+  if(rollup){
+   // The users of the available hours are counted by the statement over the live hours (one union), so this part adds none.
+   indexed=DashboardAccumulator.fromAggregates(dimension,scenario,filter,aggregatesOf(rollup,rollup.labels.map(item=>({label:item.label,count:item.count,seq:seqOf(item.first)+item.ord})),0,seqOf));
+   indexed.mergeOrdered(live);
+  }
   indexed.mergeOrdered(memory);
   return {result:{...indexed.output(period,covered),unprojected_count:unprojected.length}};
  },{readOnlySnapshot:true,statementTimeoutMs:options.readTimeoutMs});

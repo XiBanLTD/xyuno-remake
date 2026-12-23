@@ -22,6 +22,8 @@ export interface DashboardRecordsOptions {
 }
 
 export const indexFrom='FROM business_archive.security_audit_dashboard_index i JOIN business_archive.security_audit_records r ON r.id=i.record_id AND r.dashboard_revision=i.revision';
+/** indexFrom restricted to the given hour ranges (Live_Hours of the summary): one index range scan per range. The ranges must not overlap. */
+export const indexFromRanges=(from:string,to:string)=>`FROM unnest(${from},${to}) AS lv(lo,hi) JOIN business_archive.security_audit_dashboard_index i ON i.request_time>=lv.lo AND i.request_time<lv.hi JOIN business_archive.security_audit_records r ON r.id=i.record_id AND r.dashboard_revision=i.revision`;
 const legacyColumns=(persisted:boolean)=>persisted?dashboardProjectionColumns
  :`id,detection_request_id,service_code,bailian_request_id,data_id,provider_account_id,request_time::text,risk_level,labels,suggestion,CASE WHEN content IS NOT NULL AND content<>'' THEN '1' END AS content,scan_result,raw,account_id,tenant_id,card_id,conversation_id,link_evidence,NULL::text dashboard_revision,NULL::jsonb dashboard_projection`;
 
