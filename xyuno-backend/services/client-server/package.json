@@ -7,7 +7,7 @@
   "scripts": {
     "start": "bun run src/main.ts",
     "check": "tsc -p tsconfig.json --noEmit",
-    "test": "bun test ../xinyuzhou-api/tests/split",
+    "test": "bun test ./../xinyuzhou-api/tests/split",
     "package": "bun run ../../scripts/package-server.ts client-server",
     "case-archive": "bun run ../xinyuzhou-api/src/runtime/case-archive-maintenance.ts",
     "migrate": "bun run ../xinyuzhou-api/src/runtime/migration-main.ts"
