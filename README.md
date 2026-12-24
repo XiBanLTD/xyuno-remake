@@ -89,9 +89,9 @@ bash scripts/deploy/business-admin-server/deploy-business-admin-server.sh --help
 
 ```sh
 cd xyuno-backend/services/xinyuzhou-api
-npm run check
-npm run build
-XINYUZHOU_TEST_PG_BIN=/opt/homebrew/opt/postgresql/bin npm run test:concurrency
+bun run check
+bun run build
+XINYUZHOU_TEST_PG_BIN=/opt/homebrew/opt/postgresql/bin bun run test:concurrency
 ```
 
 Git仓库仍位于本根目录，不建立嵌套Git仓库。本次目录整理不修改后端业务逻辑；历史测试记录中的旧绝对路径作为执行时证据保留，新命令使用上述路径。

@@ -4,7 +4,7 @@
 
 ## 首次配置
 
-需要 Node/npm（当前前端 Vite 8 要求兼容的 Node，建议使用现有 Node 22.12+ 或更高版本）、Bun（项目锁定 1.4.4）、Python 3，以及各自独立的业务与运营管理开发数据库。
+需要 Bun（项目锁定 1.4.4）及 Node（前端 Vite 8 与部分测试脚本在 Node 下运行，建议使用现有 Node 22.12+ 或更高版本；不使用 npm）、Python 3，以及各自独立的业务与运营管理开发数据库。
 
 ```sh
 cd /Users/markqin/xb-project/xyuno-remake
@@ -67,7 +67,7 @@ Ctrl-C 或 SIGTERM 只停止该次启动的进程组。一个子服务退出会�
 
 ## 脚本验收
 
-先在 `xyuno-backend/services/xinyuzhou-api` 执行 `npm run build`，回到工作区根目录：
+先在 `xyuno-backend/services/xinyuzhou-api` 执行 `bun run build`，回到工作区根目录：
 
 ```sh
 XINYUZHOU_TEST_PG_BIN=/opt/homebrew/opt/postgresql/bin node --test scripts/tests/start-business.integration.mjs

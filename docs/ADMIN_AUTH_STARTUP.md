@@ -27,8 +27,8 @@ SERVICE_ADMIN_READONLY_SLICE=1 bun run start
 
 ```sh
 cd /Users/markqin/xb-project/xyuno-remake/xyuno-service-admin
-npm ci
-SERVICE_PLATFORM_ORIGIN=http://127.0.0.1:18086 npm run dev
+bun install --frozen-lockfile
+SERVICE_PLATFORM_ORIGIN=http://127.0.0.1:18086 bun run dev
 ```
 
 默认前端端口为 5175。`SERVICE_PLATFORM_ORIGIN` 指向上述 Node 管理服务；技术资源的 `SERVICE_CONTROL_ORIGIN` 默认同为 18086，策略接口的 `SERVICE_POLICY_ORIGIN` 默认 18087。按实际启动拓扑配置，不要将新会话发往未适配的旧 Python 服务。
@@ -85,4 +85,4 @@ SERVICE_PLATFORM_ORIGIN=http://127.0.0.1:18086 npm run dev
 
 流程参考 XBTT 的 `xb_tt/core/views/user_management.py` 与 `xb_tt/sms/services/sender.py`，以及商城后台 `xb_shop_tt/src/views/login/useSmsCountdown.js`。新服务使用自己的管理员、短信配置及管理会话，独立计算验证码，并由 PostgreSQL 原子处理消费与签发。
 
-本轮只完善业务管理端现有管理员验证码链路与后端剩余冷却计算，不包含短信运营中心。后端类型检查通过、定向测试 5 项通过且 0 失败；业务管理端定向测试 64 项通过且 0 失败，`npm run build` 通过。未真实发送短信、未部署，真实渠道投递须在对应环境另行验收。
+本轮只完善业务管理端现有管理员验证码链路与后端剩余冷却计算，不包含短信运营中心。后端类型检查通过、定向测试 5 项通过且 0 失败；业务管理端定向测试 64 项通过且 0 失败，`bun run build` 通过。未真实发送短信、未部署，真实渠道投递须在对应环境另行验收。

@@ -10,7 +10,7 @@
 
 ## 服务接入
 
-按下文「一键启动」配置本地服务，使用实际管理身份登录。开发与构建命令为 `npm run dev` 和 `npm run build`；不再提供演示账号或演示数据模式。请求失败应显示错误，不能回落假数据。
+按下文「一键启动」配置本地服务，使用实际管理身份登录。开发与构建命令为 `bun run dev` 和 `bun run build`；不再提供演示账号或演示数据模式。请求失败应显示错误，不能回落假数据。
 
 2026-11-17：18 个业务入口已从本地原型切换到真实 `business-admin-server`。使用原运营管理令牌，所有业务读取、写入、租户授权及状态流转由服务端处理。旧 `xyuno` 保持只读；本次没有部署。
 
@@ -62,12 +62,12 @@ cd /Users/markqin/xb-project/xyuno-remake
 
 ```sh
 cd /Users/markqin/xb-project/xyuno-remake/xyuno-business-admin
-npm ci
-npm test
-npm run build
+bun install --frozen-lockfile
+bun run test
+bun run build
 ```
 
-单独启动前端：`BUSINESS_ADMIN_API_TARGET=http://127.0.0.1:18087 npm run dev`。业务接口转发到 `BUSINESS_ADMIN_API_TARGET`；登录、身份查询与退出接口转发到 `BUSINESS_ADMIN_AUTH_TARGET`（默认 `http://127.0.0.1:18086`）。发布部署时需提供等价同源反代，Vite 开发代理不会进入构建产物。
+单独启动前端：`BUSINESS_ADMIN_API_TARGET=http://127.0.0.1:18087 bun run dev`。业务接口转发到 `BUSINESS_ADMIN_API_TARGET`；登录、身份查询与退出接口转发到 `BUSINESS_ADMIN_AUTH_TARGET`（默认 `http://127.0.0.1:18086`）。发布部署时需提供等价同源反代，Vite 开发代理不会进入构建产物。
 
 ### 浏览器 API 前缀
 
@@ -85,7 +85,7 @@ npm run build
 - `/integrations/v1/prompts` 是对外集成接口，不属于浏览器前缀。
 - 按模块整理的 v1 接口清单见 [Business Admin 接口清单](../docs/BUSINESS_ADMIN_API_ENDPOINTS.md)。
 
-真实接口验收先在 `xyuno-backend/services/xinyuzhou-api` 执行 `npm run build`，再在本目录运行：
+真实接口验收先在 `xyuno-backend/services/xinyuzhou-api` 执行 `bun run build`，再在本目录运行：
 
 ```sh
 XINYUZHOU_TEST_PG_BIN=/opt/homebrew/opt/postgresql/bin bun test --timeout 30000 ./scripts/live-api.integration.ts
@@ -115,7 +115,7 @@ XINYUZHOU_TEST_PG_BIN=/opt/homebrew/opt/postgresql/bin bun test --timeout 30000 
 
 ## 参考与来源
 
-参考 [satnaing/shadcn-admin](https://github.com/satnaing/shadcn-admin)，核验提交 `e16c87f213a5ba5e45964e9b67c792105ec74d26`。直接复制其 Sidebar、Header、Main、主题、布局设置、DataTable 和底层 UI 依赖，共 46 个源码文件（清单见 `licenses/template-files.json`）；保留原版主题变量、字号和间距，并将文案与数据适配为业务模块。Users 的表格结构用于业务列表，Apps 的卡片结构用于商品与活动，Dashboard 的统计卡片与柱状图结构用于工作台。没有复制 Clerk 或 fake 登录。依赖版本固定在 `package.json`，独立 `package-lock.json` 锁定实际安装树，未改后端依赖。
+参考 [satnaing/shadcn-admin](https://github.com/satnaing/shadcn-admin)，核验提交 `e16c87f213a5ba5e45964e9b67c792105ec74d26`。直接复制其 Sidebar、Header、Main、主题、布局设置、DataTable 和底层 UI 依赖，共 46 个源码文件（清单见 `licenses/template-files.json`）；保留原版主题变量、字号和间距，并将文案与数据适配为业务模块。Users 的表格结构用于业务列表，Apps 的卡片结构用于商品与活动，Dashboard 的统计卡片与柱状图结构用于工作台。没有复制 Clerk 或 fake 登录。依赖版本固定在 `package.json`，独立 `bun.lock` 锁定实际安装树，未改后端依赖。
 
 Sat Naing MIT 版权声明保留于 `licenses/shadcn-admin-MIT.txt`。
 业务导航图标通过 IconMCP 按语义搜索后获取，保存为 `src/assets/icons/*.svg`，见 `licenses/icon-sources.md`。模板组件保留原有 lucide / Radix 图标，未批量替换。产品运行不依赖 MCP。
