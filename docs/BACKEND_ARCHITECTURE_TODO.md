@@ -24,7 +24,7 @@
 
 ## P0：安全网
 
-- ⬜ **T1 补齐测试运行入口**（0.5–1 天）
+- ✅ **T1 补齐测试运行入口**（0.5–1 天）：`b83cb14d` 新增 `test:tsx`、`test:split-integration`、`test:split-capacity`、`test:full-data`、`test:deployment`、`test:bun`、`test:communication`；`ab88a07d` 为 bun 整目录运行的长用例设超时。孤儿测试 `packages.test.ts`、`full-data/admin-webapp`、`communication-node/full-stack` 未修；client-server 与 business-admin-server 的 `test` 仍各跑同一 165 个文件，拆分规则待定
   - xinyuzhou-api 增加 `test:bun`、`test:deployment`、`test:full-data`，覆盖约 35 个没有任何脚本运行的测试文件。
   - `tests/split` 下 8 个文件名不含 `.test.` 的文件补入口或改名。
   - client-server、business-admin-server 的 `test` 改用 `./` 路径并去重；communication-node 补入口。
