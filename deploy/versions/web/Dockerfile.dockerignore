@@ -7,10 +7,12 @@
 !xyuno-backend/packages/
 !xyuno-backend/packages/xinyuzhou-contracts/
 !xyuno-backend/packages/xinyuzhou-contracts/package*.json
+!xyuno-backend/packages/xinyuzhou-contracts/bun.lock
 !xyuno-backend/packages/xinyuzhou-contracts/index.mjs
 !xyuno-backend/packages/xinyuzhou-contracts/runtime/**
 !xyuno-business-admin/
 !xyuno-business-admin/package*.json
+!xyuno-business-admin/bun.lock
 !xyuno-business-admin/src/**
 !xyuno-business-admin/public/**
 !xyuno-business-admin/index.html
@@ -18,6 +20,7 @@
 !xyuno-business-admin/vite.config.ts
 !xyuno-service-admin/
 !xyuno-service-admin/package*.json
+!xyuno-service-admin/bun.lock
 !xyuno-service-admin/src/**
 !xyuno-service-admin/public/**
 !xyuno-service-admin/index.html
