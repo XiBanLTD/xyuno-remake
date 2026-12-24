@@ -1,6 +1,6 @@
 # 后端架构审查 TODO
 
-整理日期：2026-12-21。范围为 `xyuno-backend/services/xinyuzhou-api` 与 `services/service-admin-server` 的架构审查、分页审计和 Business Admin 前端 API 写法统一。审查为静态读码，代价类判断未跑 EXPLAIN 或压测。
+整理日期：2026-12-21（12-24 按 capacity-remediation 更新）。范围为 `xyuno-backend/services/xinyuzhou-api` 与 `services/service-admin-server` 的架构审查、分页审计和 Business Admin 前端 API 写法统一。审查为静态读码，代价类判断未跑 EXPLAIN 或压测。
 
 约束沿用 `xyuno-backend/AGENTS.md`：不改业务流程、接口协议、事务、幂等与权限；疑似旧问题只记录，不混入重构。每项单独提交并推送到两端 `mark`。
 
@@ -33,7 +33,7 @@
 ## P1：纯格式化（无行为变化）
 
 - ⬜ **T2 迁移登记改为多行**（1 小时）：`src/data/migrations/manifest.ts:13` 与 `src/data/cases/migrations.ts:5` 改为每组件一段、每版本一行；新增「文件名前缀 = version」断言。不动 `admin-control-schema.ts`（control v1 checksum 依赖其源码文本）。验证：改动前后 checksum 清单逐项相等，`test:migration`。
-- ⬜ **T3 组合根格式化**（0.5 小时）：`runtime/application.ts:111` 单行解构与 `createApiRouter` 依赖对象改为每行一个属性；`git diff -w` 只有空白变化。
+- ⬜ **T3 组合根格式化**（0.5 小时）：`runtime/application.ts:113` 单行解构与 `:341` 的 `createApiRouter` 依赖对象改为每行一个属性；`git diff -w` 只有空白变化。
 
 ## P2：组合根拆分（需 T1）
 
@@ -64,12 +64,14 @@
 - ❓ **PG1 审计详情每页条数**：service-admin `GET /api/access/detail` 从旧版 50 改成了 10（`09edca39`），违反「不改分页」；建议后端恢复 50、前端拆页显示、`audit.test.ts` 恢复与 Python 严格一致。
 - ❓ **PG2 dashboard 推送列表**：remake 去掉了旧版 `LIMIT 500`、每页 20 条，改为全量读出后内存分页（`product-dashboard.ts:136-159`），需确认是否有意。
 - ⬜ **PG3 补索引**（每个先跑 EXPLAIN ANALYZE）：`product_ticket_messages(ticket_id)`；personas、publications、memories、saves、albums、collections、orders、tickets、reports 的按账号复合索引；`thread_members(account_id)`、`product_invites(inviter_id)`、`billing.entries(tenant_id,user_id,id)`；service-admin 审计来源表 `created_at`、`gw_requests(tenant_id,created_at)`。
-- ⬜ **PG4** 安全审计看板 records（`security-audit/repository.ts:57-111`）改为过滤与跳页下推 SQL、读够一页即停。
+- ✅ **PG4** 安全审计看板 records 改为过滤与跳页下推 SQL、读够一页即停（`4bffb5c0`、`29405d4f`、`d02aeec9`）。明细读投影表 `security_audit_dashboard_index`，未投影集合基于投影队列，入口 `data/security-audit/dashboard-records.ts:149` 的 `readDashboardRecords`。100 万条明细 12–35 ms（`CAPACITY_REMEDIATION_PLAN_20261221.md` 4.7 末尾）。原逐行扫描保留为回退路径 `repository.ts:69` 的 `legacyDashboardRecords`，投影版本不符或未投影超过 10,000 条时使用。
 - ⬜ **PG5** prompts 管理列表的租户过滤与分页下推 SQL（`data/prompts.ts:33`、`business/prompts/service.ts:91-94`）。
 - ⬜ **PG6** 去掉工单事件轮询每秒一次的 `MAX(seq)` 聚合。
 - ⬜ **PG7** service-admin clients、assets、admin 会话、voice_deletions 排序补 `id` 兜底列。
 - ⬜ **PG8** 消除 service-admin `/api/access`、`service-connections/clients` 的逐行补查。
 - ⬜ **PG9** 降低审计区间、content-provenance、security-audit users 每页重复聚合的代价。
+  - 容量整改只覆盖 security-audit users 的读取超时：`readAuditUsers`、`readAuditUser`、`readAuditUserExport` 在只读快照里带 `statementTimeoutMs`（`34786a8b`，`data/security-audit/users.ts:66`）。
+  - 仍待做：`readAuditUsers` 每页仍对周期内全部记录跑汇总、分组计数、取页、两次 `activity` 和 `summaryActivity`（`users.ts:66-84`）。审计区间、content-provenance 在 `fc23d7ab..HEAD` 中未改动。看板汇总已改为小时预聚合（0045、0047），不属于本条。
 - ⬜ **PG10** `api/admin/control.ts:31` 对 NaN、非整数 limit 返回 400；超过 200 静默截断的旧语义保留。
 - ❓ **PG11** `/me/generated-results` 按 sha256 id 排序，增量拉取会漏数据；改为 `(decided_at,id)` 会改变游标与顺序（接口为 remake 新增）。
 - ❓ **PG12** CaseService.read 关键词搜索下推 SQL，会改变「匹配 enrich 后字段」的语义。
@@ -77,20 +79,25 @@
 - ❓ **PG14** `/api/audit` 固定 100 条、音色绑定与 guardrail-policies LIMIT 100 静默截断，是否加 `has_more`。
 - ⬜ **PG15** 补分页边界测试：客户端列表 `limit=101` 与完整翻页不重不漏；`catalog/works`、`library/history` 的 `cursor>100000`；admin control 的 `limit=abc/1.5/201`；公告、prompts、dashboard 页码越界；service-connections、clients 的 page 边界。
 - ⬜ **PG16** 对 PG3–PG9 跑 EXPLAIN ANALYZE 基线（`tests/bench-*.local.ts`），决定先后顺序。
+  - 已有：PG4 对应的看板明细与汇总。`tests/bench-audit-records.local.ts` 对超过阈值的语句输出 `EXPLAIN (ANALYZE, BUFFERS)`，结果记在 `CAPACITY_REMEDIATION_PLAN_20261221.md` 4.7、4.11。容量整改另加了护栏、清理、数据接入、案卷补投、离线回填基准（`bench-guardrail*`、`bench-retention`、`bench-ingest`、`bench-case-relay`、`bench-audit-backfill`），不在 PG3–PG9 范围内。
+  - 仍待做：PG3 索引、PG5 prompts、PG6 `MAX(seq)`、PG7、PG8 和 PG9 users 没有基准或 EXPLAIN。
 
 ## 待决策
 
-- ❓ **D1 连接池**：`Database` 写死 `max:4`，是否改为可配置（默认 4，有 2 个测试锁定），以及是否对齐 1212 的主池 8、email 池 4（需容量实测）。
+- ❓ **D1 连接池**：business-admin 已完成，其余服务待定。
+  - 已完成：business-admin 的 Admin_Pool 由 `BUSINESS_ADMIN_DB_POOL_MAX` 配置（`596a6cf7`，在 `fc23d7ab` 之前；`runtime/config.ts:38-41`，1–32，未设置为 4）。容量整改另加独立的 Guardrail_Pool，由 `BUSINESS_ADMIN_GUARDRAIL_POOL_MAX` 配置（`eb2a37c8`、`b4e07ad3`；`config.ts:48-51`，默认 4）。
+  - 待定：`Database` 未传 `max` 时仍为 4（`data/database.ts:53`）。client 角色的主池与 email 池（`runtime/application.ts:120`、`:153`）不读环境变量，固定为 4；service-admin-server 写死 `max: 4`（`runtime/server.ts:80`、`runtime/connection-control-main.ts:10`）。这些是否可配置、是否对齐 1212 的主池 8、email 池 4，需容量实测后决定。
 - ❓ **D2 共享规则搬迁**：等独立发布需要时，决定放进 `xinyuzhou-contracts`（`.mjs`，`direct-authorization` 不能放）还是新建 TS 包。
 - ❓ **D3 疑似旧问题**是否立项修复（见下节）。
 - ❓ **D4** 是否把 `tsx` 显式加入 devDependencies（目前只是 drizzle-kit 的传递依赖，但测试脚本直接使用）。
+  - 背景：根目录 `AGENTS.md:10` 已规定包管理与脚本统一用 bun（`2c2cf51b`）。当前 `tsx` 只在 `scripts/check-v1-15-offline.mjs:52` 的 Node 分支以 `--import tsx` 使用，Bun 分支不需要它。
 
 ## 疑似旧问题（只记录）
 
 - 📝 **Q1** 主池 `max:4` 来自 11-16 快照，1212 对照点 `fddef8b7` 为主池 8、email 池 4，差异无文档记录。
 - 📝 **Q2** `jobFailure` 状态表缺 402/413/504 与非标准状态码，failJob 记为 `generation_failed`，丢失真实 code/message。
 - 📝 **Q3** `review-http.ts:244`、`api/cases/enrichment.ts:24` 未调用 `asHttpFailure`，规则错误报成 500。
-- 📝 **Q4** `archive-listener.ts:58` 的 500 文案「案卷事件尚未确认。」覆盖其上挂载的全部路由，且失败不发 `Retry-After`。
+- 📝 **Q4** `api/cases/archive-listener.ts:36` 的 500 文案「案卷事件尚未确认。」覆盖其上挂载的全部路由，且失败不发 `Retry-After`。
 - 📝 **Q5** 数据库检测模板损坏时返回 400「检测报告无效。」。
 - 📝 **Q6** `taxonomySnapshotReader` 可能在建池后同步抛错，`createBusinessApi` 无清理，legacy 角色下 product 定时器可能已启动。
 - 📝 **Q7** service-admin 内嵌 technical 运行时的链路无任何测试。
