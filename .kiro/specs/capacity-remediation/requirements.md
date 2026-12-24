@@ -37,7 +37,7 @@
 - D1：管理端只读查询超时取 8 秒（需求 3）。
 - D2：护栏独立连接池默认 4 个连接（需求 4）。
 - D3：R4 可见性以明细为准，汇总同样隐藏 R4（需求 8）。
-- D4：检测去重表保留 7 天、审计记录保留 180 天，仍需合规确认。第二阶段起这两个值在接入设置页面由超级管理员修改，`AUDIT_RETENTION_DAYS`、`MODERATION_REQUEST_RETENTION_DAYS` 只作首次初始化的默认值（需求 7、12）。
+- D4：检测去重表保留 7 天、审计记录保留 180 天；180 天保留期已由用户确认采用（2026-12-24）。第二阶段起这两个值在接入设置页面由超级管理员修改，`AUDIT_RETENTION_DAYS`、`MODERATION_REQUEST_RETENTION_DAYS` 只作首次初始化的默认值（需求 7、12）。
 - D5：页面明细总数最多精确统计到 10,000 条（需求 1.10）。
 - D6：独立护栏角色和 client 连接失败重试为可选部署项，默认关闭；第二阶段确认独立护栏角色当前不启用，启用与回滚方式写入部署说明（需求 5、20）。
 - D7：案卷事件补投每批 32 条、4 路并发（需求 9）；用户数据同步保持现有默认值，只改为可配置（需求 11）。
@@ -364,7 +364,7 @@
 8. WHEN Rollup_Builder 重算一个 Rollup_Hour，THE Rollup_Builder SHALL 只删除它在重算前读到的 Rollup_Dirty_Log 行。
 9. THE Rollup_Builder SHALL 在 Business_Admin 中每次 Projector 触发之后运行，从最新的小时开始重算；有可重算的小时时每次至少重算 1 个，本次已用时间超过 1 秒（Idle_Boost 生效时 10 秒）后不再开始新的小时。
 10. IF Rollup_Builder 失败，THEN THE Business_Admin SHALL 用 `backgroundFailure('dashboard_rollup')` 记录，受影响的小时保持为 Live_Hour。
-11. WHEN 审计记录从 100 万条增至 1,000 万条（同样按 30 天均匀分布），THE Audit_Dashboard SHALL 使 30 天全部场景汇总的中位耗时增长不超过 50%，且不超过 1 秒（本地基准，Rollup_Hour 已全部构建）。
+11. WHEN 审计记录从 100 万条增至 1,000 万条（同样按 30 天均匀分布），THE Audit_Dashboard SHALL 使 30 天全部场景汇总的中位耗时增长不超过 50%，且不超过 1 秒（本地基准，Rollup_Hour 已全部构建）；本条只约束全部场景，卡片等单一场景的汇总不受此约束。
 12. THE Audit_Dashboard SHALL 在汇总响应中保留现有字段和 `unprojected_count`，不新增响应字段。
 
 ### Requirement 18: 清理相关表的 autovacuum 参数
