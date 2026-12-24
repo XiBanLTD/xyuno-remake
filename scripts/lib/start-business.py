@@ -32,8 +32,7 @@ def main():
     archive_key = os.environ.get('CASE_ARCHIVE_TOKEN_FILE')
     if args.stage_cases and (not args.migrate or not archive_key):
         raise RuntimeError('--stage-cases 需要 --migrate 与 CASE_ARCHIVE_TOKEN_FILE')
-    for command in ('bun', 'npm'):
-        if not shutil.which(command): raise RuntimeError('缺少命令：' + command)
+    if not shutil.which('bun'): raise RuntimeError('缺少命令：bun')
     if not os.environ.get('WEBAPP2_DATABASE_URL'): raise RuntimeError('必须配置 WEBAPP2_DATABASE_URL')
     if not os.environ.get('BUSINESS_ADMIN_DATABASE_URL'): raise RuntimeError('必须配置独立的 BUSINESS_ADMIN_DATABASE_URL')
     credential = pathlib.Path(os.environ.get('WEBAPP2_SERVICE_TOKEN_FILE', ''))
@@ -73,7 +72,7 @@ def main():
     try:
         contracts=BACKEND/'packages/xinyuzhou-contracts'
         for directory in (contracts,API,UI):
-            if args.install or not (directory/'node_modules').exists(): run(['npm','ci'],directory)
+            if args.install or not (directory/'node_modules').exists(): run(['bun','install','--frozen-lockfile'],directory)
         for name in ('client-server','business-admin-server'):
             run(['bun','install','--frozen-lockfile','--ignore-scripts','--force'],BACKEND/'services'/name)
         if args.migrate:
@@ -95,7 +94,7 @@ def main():
             env['ADMIN_AUTH_ORIGIN'] = origin
             env['BUSINESS_ADMIN_AUTH_TARGET'] = origin
         env['BUSINESS_ADMIN_API_TARGET']=f'http://{hosts[1] if hosts[1] != "0.0.0.0" else "127.0.0.1"}:{ports[1]}'
-        commands=[('worker',API,['bun','run','start:worker']),('client',BACKEND/'services/client-server',['bun','run','start']),('business-admin',BACKEND/'services/business-admin-server',['bun','run','start']),('frontend',UI,['npm','run','dev','--','--port',str(ports[2]),'--strictPort'])]
+        commands=[('worker',API,['bun','run','start:worker']),('client',BACKEND/'services/client-server',['bun','run','start']),('business-admin',BACKEND/'services/business-admin-server',['bun','run','start']),('frontend',UI,['bun','run','dev','--port',str(ports[2]),'--strictPort'])]
         for name,directory,command in commands:
             log=open(runtime/(name+'.log'),'w');os.chmod(log.name,0o600);logs.append(log)
             child_env = child_environment(env, name, bool(archive_key))
