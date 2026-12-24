@@ -12,7 +12,7 @@
 
 - [x] 1. 测试基础设施
   - [x] 1.1 在 xinyuzhou-api 新增 fast-check 测试依赖
-    - 以 devDependency 加入 `fast-check`，更新 `package-lock.json`，不升级其他依赖
+    - 以 devDependency 加入 `fast-check`，更新 `package-lock.json`，不升级其他依赖（执行时的事实；2026-12-24 起该应用锁文件已迁到 `bun.lock`，见 `b4511165`）
     - 新增 `tests/split/helpers/property.ts`，导出默认 `numRuns: 100` 的运行参数和临时库复用、按表 `TRUNCATE` 的辅助函数
     - _Requirements: 1.8, 6.1, 7.2, 8.4_
   - [x] 1.2 编写审计记录与看板筛选生成器
