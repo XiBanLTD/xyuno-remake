@@ -351,7 +351,8 @@ test("Token 登录遇到 403 保留退出入口，退出结果未知时支持重
   await vi.waitFor(() => expect(notification).toHaveBeenCalledWith("退出结果尚未确认，请重试退出。", { id: "business-session-recovery" }));
   expect(host.textContent).not.toContain("重新验证运营权限");
   await click("退出并切换账号");
-  expect(host.querySelector<HTMLInputElement>('[name="secret"]')?.value).toBe("");
+  // 退出前的指纹由 crypto.subtle.digest 在线程池计算，act 不会等待，负载下须轮询回到登录页。
+  await vi.waitFor(() => expect(host.querySelector<HTMLInputElement>('[name="secret"]')?.value).toBe(""), { timeout: 5000 });
   expect(logouts).toBe(2);
   notification.mockRestore();
 });

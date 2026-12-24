@@ -335,10 +335,12 @@ test.each(["business", "service"] as const)("%s 隐藏末列后编辑弹层保�
   expect(checked(box("状态"))).toBe(true);
   await act(async () => {
     box("状态").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    await new Promise(resolve => setTimeout(resolve, 10));
   });
-  expect(document.querySelector('[data-radix-popper-content-wrapper]')).toBeNull();
-  expect(document.activeElement).toBe(button("编辑列"));
+  // Radix FocusScope 在 setTimeout(0) 中把焦点还给触发按钮，act 不会等待，负载下须轮询。
+  await vi.waitFor(() => {
+    expect(document.querySelector('[data-radix-popper-content-wrapper]')).toBeNull();
+    expect(document.activeElement).toBe(button("编辑列"));
+  }, { timeout: 5000 });
   await click(button("编辑列"));
   expect(checked(box("状态"))).toBe(true);
   await click(button("编辑列"));
