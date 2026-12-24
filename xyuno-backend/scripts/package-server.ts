@@ -81,21 +81,29 @@ try {
     save(join(vendorApi, 'package.json'), apiManifest);
 
     // Bun text locks are JSON with trailing commas. Change only local package
-    // addresses; keep every registry tuple (including integrity) byte-equivalent.
+    // addresses (`file:` and `link:`); keep every registry tuple (including
+    // integrity) byte-equivalent. A `link:` entry has no dependency metadata, so
+    // the release (which installs the vendored copy as `file:`) takes it from the
+    // top-level contracts entry.
     const originalLock = readFileSync(join(source, 'bun.lock'), 'utf8');
     const lock = JSON.parse(originalLock.replace(/,\s*([}\]])/g, '$1'));
-    const registryBefore = JSON.stringify(Object.entries(lock.packages).filter(([, value]: any) => !value[0].includes('@file:')));
+    const isLocal = (value: any[]) => /@(file|link):/.test(value[0]);
+    const registryOf = () => JSON.stringify(Object.entries(lock.packages).filter(([, value]: any) => !isLocal(value)));
+    const registryBefore = registryOf();
+    const contractsMeta = lock.packages['@xinyuzhou/contracts']?.[1];
+    if (!contractsMeta?.dependencies) throw Error('Missing top-level @xinyuzhou/contracts lock entry');
     lock.workspaces[''].dependencies = manifest.dependencies;
     for (const [key, value] of Object.entries(lock.packages) as [string, any[]][]) {
-        if (!value[0].includes('@file:')) continue;
+        if (!isLocal(value)) continue;
         if (key === 'xinyuzhou-api') {
             value[0] = 'xinyuzhou-api@file:vendor/xinyuzhou-api';
             value[1].dependencies['@xinyuzhou/contracts'] = 'file:../xinyuzhou-contracts';
         } else if (key.endsWith('@xinyuzhou/contracts')) {
             value[0] = '@xinyuzhou/contracts@file:vendor/xinyuzhou-contracts';
+            value[1] = structuredClone(contractsMeta);
         } else throw Error('Unexpected local dependency: ' + key);
     }
-    const registryAfter = JSON.stringify(Object.entries(lock.packages).filter(([, value]: any) => !value[0].includes('@file:')));
+    const registryAfter = registryOf();
     if (registryBefore !== registryAfter) throw Error('Registry dependency drift');
     save(join(target, 'bun.lock'), lock);
     writeFileSync(join(target, 'README.txt'), `Portable ${name} release. Requires Bun 1.4.4.\nIn this directory: bun install --production --frozen-lockfile --ignore-scripts\nThen configure external database/credentials and run: bun run start\n${name === 'client-server' ? 'Migration: bun run migrate\nSingleton background worker (separate process): bun run start:worker\nArchive cutover (freeze source writes first): bun run case-archive stage\nInspect delivery: bun run case-archive status\n' : name === 'business-admin-server' ? 'Case schema migration: bun run migrate\nAudit dashboard offline backfill (after the migration): bun run audit-dashboard backfill | status\n' : ''}Install on the target OS/CPU/libc; sharp native dependencies are platform-specific.\nNo credentials, database, node_modules or production configuration are included.\n`);

@@ -472,7 +472,7 @@
 
     "ws": ["ws@8.22.1", "", { "peerDependencies": { "bufferutil": "^4.0.1", "utf-8-validate": ">=5.0.2" }, "optionalPeers": ["bufferutil", "utf-8-validate"] }, "sha512-oyL6OPYme/CmiFvNuGzeoxCJ4nOrZE2O1FwM9MWM1AsGri6nLXB2pg+lNA8aLeXMSav0J6eIVS1j6vUPzUtK9g=="],
 
-    "xinyuzhou-api": ["xinyuzhou-api@file:../xinyuzhou-api", { "dependencies": { "@xinyuzhou/contracts": "file:../../packages/xinyuzhou-contracts", "ali-oss": "^6.23.0", "drizzle-orm": "0.45.4", "express": "5.3.0", "pg": "^8.23.1", "sharp": "^0.35.5", "ws": "^8.22.0" }, "devDependencies": { "@types/express": "5.0.6", "@types/node": "22.20.5", "@types/pg": "8.23.1", "@types/ws": "8.18.2", "drizzle-kit": "0.31.11", "fast-check": "5.0.1", "typescript": "5.9.3" } }],
+    "xinyuzhou-api": ["xinyuzhou-api@file:../xinyuzhou-api", { "dependencies": { "@xinyuzhou/contracts": "link:../../packages/xinyuzhou-contracts", "ali-oss": "^6.23.0", "drizzle-orm": "0.45.4", "express": "5.3.0", "pg": "^8.23.1", "sharp": "^0.35.5", "ws": "^8.22.0" }, "devDependencies": { "@types/express": "5.0.6", "@types/node": "22.20.5", "@types/pg": "8.23.1", "@types/ws": "8.18.2", "drizzle-kit": "0.31.11", "fast-check": "5.0.1", "typescript": "5.9.3" } }],
 
     "xml2js": ["xml2js@0.6.2", "", { "dependencies": { "sax": ">=0.6.0", "xmlbuilder": "~11.0.0" } }, "sha512-T4rieHaC1EXcES0Kxxj4JWgaUQHDk+qwHcYOCFHfiwKz7tOVPLq7Hjq9dM1WCMhylqMEfP7hMcOIChvotiZegA=="],
 
@@ -494,7 +494,7 @@
 
     "urllib/statuses": ["statuses@1.5.0", "", {}, "sha512-OpZ3zP+jT1PI7I8nemJX4AKmAX070ZkYPVWV/AaKTJl+tXCTGyVdC1a4SL8RUQYEwk/f34ZX8UTykN68FwrqAA=="],
 
-    "xinyuzhou-api/@xinyuzhou/contracts": ["@xinyuzhou/contracts@file:../../packages/xinyuzhou-contracts", { "dependencies": { "css-tree": "^3.2.1", "parse5": "^8.0.1" } }],
+    "xinyuzhou-api/@xinyuzhou/contracts": ["@xinyuzhou/contracts@link:../../packages/xinyuzhou-contracts", {}],
 
     "@esbuild-kit/core-utils/esbuild/@esbuild/android-arm": ["@esbuild/android-arm@0.18.20", "", { "os": "android", "cpu": "arm" }, "sha512-fyi7TDI/ijKKNZTUJAQqiG5T7YjJXgnzkURqmGj13C6dCqckZBLdl4h7bkhHt/t0WP+zO9/zwroDvANaOqO5Sw=="],
 
