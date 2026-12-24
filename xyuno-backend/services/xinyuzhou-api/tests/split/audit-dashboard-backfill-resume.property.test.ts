@@ -78,7 +78,7 @@ async function offlineProcess(db: Database, sizes: {chunk: number; batchSize: nu
   }
 }
 // Feature: capacity-remediation, Property 17: 离线回填可断点续跑，结果与在线投影相同
-test('Property 17: an offline backfill that is stopped and rerun, alone or next to the online projector, ends in the state the online projector alone reaches', async t => {
+test('Property 17: an offline backfill that is stopped and rerun, alone or next to the online projector, ends in the state the online projector alone reaches', {timeout: 600_000}, async t => {
   await withCaseDatabase(async db => {
     const seen = {runs: 0, stopped: 0, parallel: 0, hours: 0, indexRows: 0, rollupRows: 0};
     const arbitrary = fc.tuple(

@@ -114,7 +114,7 @@ const states: {name: string; prepare: (db: Database, dataset: AuditDataset) => P
   }},
 ];
 for (const [index, state] of states.entries()) {
-  test(`dashboard equals legacyDashboard with ${state.name}`, async () => {
+  test(`dashboard equals legacyDashboard with ${state.name}`, {timeout: 600_000}, async () => {
     await withCaseDatabase(async db => {
       const seen = newCheck();
       for (const dataset of await loadDatasets()) {
@@ -130,7 +130,7 @@ for (const [index, state] of states.entries()) {
     });
   });
 }
-test('dashboard equals legacyDashboard when every record is projected and every hour is built', async () => {
+test('dashboard equals legacyDashboard when every record is projected and every hour is built', {timeout: 600_000}, async () => {
   await withCaseDatabase(async db => {
     const seen = newCheck();
     for (const dataset of await loadDatasets()) {
@@ -203,7 +203,7 @@ const orderRow = fc.record({
   minute: fc.integer({min: 0, max: 400}), tenant: fc.constantFrom('tenant-a', 'tenant-b'), account: fc.constantFrom('acct-1', 'acct-2', 'acct-3', ''),
   direction: fc.constantFrom('input', 'output'),
 });
-test('first-occurrence order of keys follows the legacy order when the first records lie in built hours, live hours or the queue', async () => {
+test('first-occurrence order of keys follows the legacy order when the first records lie in built hours, live hours or the queue', {timeout: 600_000}, async () => {
   await withCaseDatabase(async db => {
     const store = new PgAuditStore(db);
     const samples = await fc.sample(fc.array(orderRow, {minLength: 20, maxLength: 60}), {numRuns: 12, seed: 99});

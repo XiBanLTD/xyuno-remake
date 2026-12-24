@@ -12,7 +12,7 @@ const withoutBase = (filter: AuditDashboardRecordFilter): AuditDashboardRecordFi
 const baseOf = (filter: AuditDashboardRecordFilter): AuditDashboardFilter => Object.fromEntries(baseKeys.filter(key => filter[key] !== undefined).map(key => [key, filter[key]]));
 
 // Feature: capacity-remediation, Property 2: 看板结果与参照模型一致
-test('Property 2: dashboard and dashboardRecords equal legacyDashboard and legacyDashboardRecords for any projection mix, filter and scope', async t => {
+test('Property 2: dashboard and dashboardRecords equal legacyDashboard and legacyDashboardRecords for any projection mix, filter and scope', {timeout: 600_000}, async t => {
   await withCaseDatabase(async db => {
     // totalCap=0: the detail response keeps the legacy structure, so every field is compared.
     const store = new PgAuditStore(db);

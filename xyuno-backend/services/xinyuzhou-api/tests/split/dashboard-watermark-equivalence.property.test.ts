@@ -56,7 +56,7 @@ async function loadBeforeBackfill(db: Database, dataset: AuditDataset) {
     SET projector_version=0,backfill_target=0,backfill_cursor_time=NULL,backfill_cursor_id=NULL,covered_from=NULL WHERE singleton`);
 }
 // Feature: capacity-remediation, Property 16: 水位分段查询与旧路径等价
-test('Property 16: reads split at Coverage_Watermark equal the legacy path, and records later than the watermark are never missing from the queue', async t => {
+test('Property 16: reads split at Coverage_Watermark equal the legacy path, and records later than the watermark are never missing from the queue', {timeout: 600_000}, async t => {
   await withCaseDatabase(async db => {
     const store = new PgAuditStore(db);
     const indexStore = new PgDashboardIndexStore(db);

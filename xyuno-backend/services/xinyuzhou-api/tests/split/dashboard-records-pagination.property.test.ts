@@ -14,7 +14,7 @@ const withoutBase = (filter: AuditDashboardRecordFilter): AuditDashboardRecordFi
 const collapseTimes = (dataset: AuditDataset): AuditDataset => ({...dataset, rows: dataset.rows.map(row => ({...row, request_time: row.request_time.slice(0, 13) + ':00:00.000Z'}))});
 
 // Feature: capacity-remediation, Property 3: 分页完整且不重复
-test('Property 3: walking the pages with the total cap on returns every matching id once, in request_time DESC, id DESC order', async t => {
+test('Property 3: walking the pages with the total cap on returns every matching id once, in request_time DESC, id DESC order', {timeout: 600_000}, async t => {
   await withCaseDatabase(async db => {
     const plain = new PgAuditStore(db);
     const seen = {

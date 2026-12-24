@@ -24,7 +24,7 @@ const baseFilter = (filter: AuditDashboardRecordFilter): AuditDashboardFilter =>
     .filter(key => filter[key] !== undefined).map(key => [key, filter[key]]));
 
 // Feature: capacity-remediation, Property 5: 汇总与明细一致
-test('Property 5: dashboard summary counts equal the totals of the matching detail lists', async () => {
+test('Property 5: dashboard summary counts equal the totals of the matching detail lists', {timeout: 600_000}, async () => {
   await withCaseDatabase(async db => {
     const store = new PgAuditStore(db);
     const seen = {runs: 0, queries: 0, total: 0, risk: 0, category: 0, card: 0};

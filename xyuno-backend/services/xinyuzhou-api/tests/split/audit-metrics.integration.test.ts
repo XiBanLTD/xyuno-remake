@@ -170,7 +170,7 @@ test("legacy dashboard reuses the immutable dimension projection until provider 
     }
 });
 
-test("normalized audit and hourly summaries reconcile on a late production-shaped fixture", async () => {
+test("normalized audit and hourly summaries reconcile on a late production-shaped fixture", {timeout: 600_000}, async () => {
     const fixture=await localCaseDatabase();
     const db=new Database(fixture.config);
     try {

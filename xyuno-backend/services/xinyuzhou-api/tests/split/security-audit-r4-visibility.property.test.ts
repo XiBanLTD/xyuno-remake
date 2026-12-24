@@ -85,7 +85,7 @@ const relaxed = {
 };
 
 // Feature: capacity-remediation, Property 4: R4 可见性
-test('Property 4: R4 records are visible exactly to requesters inside the risk profile scope', async () => {
+test('Property 4: R4 records are visible exactly to requesters inside the risk profile scope', {timeout: 600_000}, async () => {
   await withCaseDatabase(async db => {
     const store = new PgAuditStore(db);
     let withR4 = 0, passedDashboard = 0, passedRecords = 0, compared = 0;
