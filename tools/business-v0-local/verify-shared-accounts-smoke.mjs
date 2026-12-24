@@ -1,7 +1,9 @@
 // Read-only check of the final rebuilt web artifacts; reuses successful synthetic account, no DB writes.
-import {chromium} from '/Users/markqin/.npm/_npx/9833c18b2d85bc59/node_modules/playwright/index.mjs';
 import {readFileSync,writeFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+// playwright 来自 xyuno-client/legacy 的 devDependency（先在该目录 bun install）；PLAYWRIGHT_MODULE 可指向其他安装。
+const {chromium}=createRequire(new URL('../../xyuno-client/legacy/package.json',import.meta.url))(process.env.PLAYWRIGHT_MODULE||'playwright');
 const dir='.runtime/docker-versions/shared-accounts',fixture=JSON.parse(readFileSync(dir+'/browser-results.json')),results=[];
 const browser=await chromium.launch({headless:true,executablePath:'/Users/markqin/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell'});
 try{for(const version of ['v0','v1']){

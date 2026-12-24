@@ -1,9 +1,10 @@
 // Local synthetic accounts only. Real Chromium and old HTTP/DB; faults withhold real committed responses.
-import {chromium} from '/Users/markqin/.npm/_npx/9833c18b2d85bc59/node_modules/playwright/index.mjs';
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {randomBytes} from 'node:crypto';
 import assert from 'node:assert/strict';
+// playwright 来自 xyuno-client/legacy 的 devDependency（先在该目录 bun install）；PLAYWRIGHT_MODULE 可指向其他安装。
+const {chromium}=createRequire(new URL('../../xyuno-client/legacy/package.json',import.meta.url))(process.env.PLAYWRIGHT_MODULE||'playwright');
 const require=createRequire(new URL('../../xyuno-backend/services/xinyuzhou-api/package.json',import.meta.url));
 const {Client}=require('pg'),id='shared_account_'+randomBytes(6).toString('hex'),dir='.runtime/docker-versions/shared-accounts',results=[];
 mkdirSync(dir,{recursive:true});const dsn=new URL(JSON.parse(readFileSync('.runtime/dev-admin/environment.json')).WEBAPP2_DATABASE_URL);

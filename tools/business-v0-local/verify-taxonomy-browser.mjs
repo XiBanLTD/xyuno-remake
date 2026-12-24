@@ -1,7 +1,9 @@
 // Local synthetic taxonomy terms only. Real browser + real HTTP; response loss is injected after a real write.
-import {chromium} from '/Users/markqin/.npm/_npx/9833c18b2d85bc59/node_modules/playwright/index.mjs';
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
 import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+// playwright 来自 xyuno-client/legacy 的 devDependency（先在该目录 bun install）；PLAYWRIGHT_MODULE 可指向其他安装。
+const {chromium}=createRequire(new URL('../../xyuno-client/legacy/package.json',import.meta.url))(process.env.PLAYWRIGHT_MODULE||'playwright');
 const origin='http://127.0.0.1:5175',dir='.runtime/taxonomy-browser',results=[];
 mkdirSync(dir,{recursive:true});
 const browser=await chromium.launch({headless:true,executablePath:'/Users/markqin/Library/Caches/ms-playwright/chromium_headless_shell-1248/chrome-headless-shell-mac-arm64/chrome-headless-shell'});

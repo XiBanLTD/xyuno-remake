@@ -71,8 +71,8 @@ const server = createXinyuzhouServer({
 await server.business.ready;
 await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
 const vite = spawn(
-  "npm",
-  ["run", "dev", "--", "--port", "5183", "--strictPort"],
+  "bun",
+  ["run", "dev", "--port", "5183", "--strictPort"],
   {
     cwd: new URL("..", import.meta.url),
     env: {
