@@ -118,10 +118,11 @@
 1. WHEN 一次定时任务执行成功，THE Job_Scheduler SHALL 更新 `xyuno_job_last_success_timestamp_seconds{job}` 并将 `xyuno_job_runs_total{job,result="success"}` 加一。
 2. WHEN 一次定时任务执行失败，THE Job_Scheduler SHALL 将 `xyuno_job_runs_total{job,result="failure"}` 加一。
 3. WHEN 一次定时任务执行结束，THE Job_Scheduler SHALL 向 `xyuno_job_run_duration_seconds{job}` 记录耗时，并更新 `xyuno_job_last_run_timestamp_seconds{job}`。
-4. WHEN 一次 tick 因上一轮仍在执行、已关闭或未就绪而跳过，THE Job_Scheduler SHALL 将 `xyuno_job_skipped_total{job,reason}` 加一，reason 取 `inflight`、`closed` 或 `not_ready`。
-5. THE Job_Scheduler SHALL 在启动时为 9 个任务写入 `xyuno_job_interval_seconds{job}`，值为配置的周期秒数。
+4. WHEN 一次 tick 因上一轮仍在执行或调度器已关闭而跳过，THE Job_Scheduler SHALL 将 `xyuno_job_skipped_total{job,reason}` 加一，reason 取 `inflight` 或 `closed`。
+5. THE Job_Scheduler SHALL 在启动时为本部署中启用的每个任务写入 `xyuno_job_interval_seconds{job}`，值为配置的周期秒数。
 6. THE Job_Scheduler SHALL 保持每个任务原有的 Promise 链顺序、`ensureReady()` 调用、in-flight 复位与 `backgroundFailure(name)` 行为不变。
 7. WHILE 一次 tick 被跳过，THE Job_Scheduler SHALL 不为该 tick 写日志。
+8. WHERE 某任务在本部署中未启用（例如配置了独立审计库时的 `security_audit_sync`），THE Job_Scheduler SHALL 不为该任务输出任何 `xyuno_job_*` 序列。
 
 ### Requirement 5: 护栏指标
 
@@ -339,8 +340,8 @@
 
 1. WHILE 未设置任何监控环境变量，THE Api_Process SHALL 让现有测试全部通过，且 Access_Log 与改动前相比只多出需求 9 新增的字段。
 2. THE Api_Process SHALL 保持所有业务流程、校验与调用顺序、事务边界、幂等、revision、分页、异步任务和结果未知处理不变。
-3. WHILE Metrics_Endpoint 开启，THE Api_Process SHALL 使护栏生成前检测 p95 相对未开启时增加少于 5 ms。
-4. WHILE Metrics_Endpoint 开启，THE Api_Process SHALL 使进程 CPU 增加少于 3%、RSS 增加少于 30 MB。
+3. WHILE Metrics_Endpoint 开启，THE Api_Process SHALL 使护栏生成前检测 p95 相对改动前的版本增加少于 5 ms。
+4. WHILE Metrics_Endpoint 开启，THE Api_Process SHALL 使进程 CPU 相对改动前的版本增加少于 3%、RSS 增加少于 30 MB。
 5. THE Api_Process SHALL 每个请求最多新增 1 条 Access_Log 和 2 条事件日志，不在循环中写日志。
 6. THE Api_Process SHALL 在 Bun 1.4.4 下验证 `prom-client` 默认指标与 `AsyncLocalStorage` 跨 `await`、Express 5 中间件、`pg` 回调的传递，并把结果记录到 `docs/records/`。
 7. IF `AsyncLocalStorage` 在 Bun 1.4.4 下不能可靠传递，THEN THE Api_Process SHALL 改为把 Correlation_ID 作为参数显式传给 Internal_Call_Site，不修改业务层接口。

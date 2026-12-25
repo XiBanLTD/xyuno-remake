@@ -537,7 +537,7 @@ pool 取值：`client`、`admin`（Admin_Pool，默认 4，`database.ts:52`；�
 | `xyuno_job_runs_total` | counter | job, result（`success`/`failure`） |
 | `xyuno_job_last_success_timestamp_seconds` | gauge | job |
 | `xyuno_job_last_run_timestamp_seconds` | gauge | job |
-| `xyuno_job_skipped_total` | counter | job, reason（`inflight`/`closed`/`not_ready`） |
+| `xyuno_job_skipped_total` | counter | job, reason（`inflight`/`closed`）；本部署未启用的任务不输出序列 |
 | `xyuno_job_interval_seconds` | gauge | job（启动时写配置值，告警用） |
 
 采集方式：在每个 `setInterval` 回调已有的 `if(x||closed) return;` 处加一次计数；在 `.then()` 链尾和 `.catch(backgroundFailure(...))` 前后各加一次时间记录。`backgroundFailure(name)` 本身不改，Promise 链的顺序、`ensureReady()` 调用和 in-flight 复位不变。
