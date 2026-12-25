@@ -917,6 +917,8 @@ test("客服单默认打开会话，显式关联审核保留同请求核实与�
   expect(dialog.textContent).toContain("请核对该订单");
   expect(dialog.textContent).toContain("回复用户");
   expect(dialog.querySelector("textarea")).not.toBeNull();
+  // 回复待决记录由 crypto.subtle.digest 异步恢复，期间对话框处于忙碌态，取消无效；act 不会等待，负载下须轮询到输入框解锁。
+  await vi.waitFor(() => expect(dialog.querySelector("textarea")!.disabled).toBe(false), { timeout: 5000 });
   await click("查看附件");
   expect(dialog.querySelector('img[alt="工单附件"]')?.getAttribute("src")).toBe("/fixture/asset-1.png");
   await click("取消"); await tick();

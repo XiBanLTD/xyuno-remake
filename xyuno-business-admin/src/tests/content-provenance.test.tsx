@@ -15,6 +15,8 @@ let host:HTMLDivElement,root:Root;
 beforeEach(()=>{Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});host=document.createElement('div');document.body.append(host);root=createRoot(host);state.demo=false;state.readLoading=false;state.readMissing=false;state.readError='';vi.mocked(toast.error).mockClear();state.request.mockReset();state.refresh.mockReset();state.reads=[];state.history=[];state.records=[];state.detail=null;});
 afterEach(async()=>{await act(async()=>root.unmount());host.remove();});
 const click=(text:string)=>{const button=Array.from(document.body.querySelectorAll('button')).find(b=>b.textContent===text)!;button.click();};
+// 提交时按钮显示「正在核验并保存…」，文件读取与请求结算后消失；act 不会等待 FileReader，负载下须轮询。
+const settle=()=>vi.waitFor(()=>expect(document.body.textContent).not.toContain('正在核验并保存…'),{timeout:5000});
 test('真实核验发送实际文件字节并保留缺标识结果',async()=>{
   state.request.mockResolvedValue({status:'missing_metadata',metadata:null,matches:[],artifact_hash:'hash',verification:'文件自述标识不等于可信来源。'});
   await act(async()=>root.render(<ContentProvenancePage inspect/>));
@@ -25,7 +27,7 @@ test('真实核验发送实际文件字节并保留缺标识结果',async()=>{
   expect(submit.form).toBe(input.form);
   Object.defineProperty(input,'files',{value:[new File(['hello'],'probe.json',{type:'application/json'})]});
   await act(async()=>input.dispatchEvent(new Event('change',{bubbles:true})));
-  await act(async()=>{click('开始核验');await new Promise(resolve=>setTimeout(resolve,100));});
+  await act(async()=>click('开始核验'));await settle();
   expect(state.request).toHaveBeenCalledWith('test-token','product/content-provenance/inspect','POST',expect.objectContaining({file_name:'probe.json',mime_type:'application/json',content_base64:'aGVsbG8=',request_id:expect.any(String)}),expect.any(String));
   expect(document.body.textContent).toContain('缺少溯源标识');expect(document.body.textContent).not.toContain('验证成功');
   const dialog=document.querySelector('[role=dialog]')!;
@@ -57,7 +59,7 @@ test('核验失败保留所选文件并显示真实错误',async()=>{
   const input=document.body.querySelector('input[type=file]') as HTMLInputElement;
   Object.defineProperty(input,'files',{value:[new File(['{}'],'probe.json',{type:'application/json'})]});
   await act(async()=>input.dispatchEvent(new Event('change',{bubbles:true})));
-  await act(async()=>{click('开始核验');await new Promise(resolve=>setTimeout(resolve,100));});
+  await act(async()=>click('开始核验'));await settle();
   await vi.waitFor(()=>expect(document.body.textContent).toContain('没有生成溯源读取权限。')); expect(document.body.textContent).toContain('probe.json');
   expect(document.body.querySelector('[aria-label="核验结果"]')).toBeNull();
 });
@@ -68,7 +70,7 @@ test('完成后关闭并重新发起核验使用干净表单和新请求身份',
   const input=document.body.querySelector('input[type=file]') as HTMLInputElement;
   Object.defineProperty(input,'files',{value:[new File(['{}'],'repeat.json',{type:'application/json'})]});
   await act(async()=>input.dispatchEvent(new Event('change',{bubbles:true})));
-  await act(async()=>{click('开始核验');await new Promise(resolve=>setTimeout(resolve,100));});
+  await act(async()=>click('开始核验'));await settle();
   await act(async()=>click('完成'));
   await act(async()=>click('发起文件核验'));
   expect(document.body.querySelector('[aria-label=核验结果]')).toBeNull();
@@ -76,7 +78,7 @@ test('完成后关闭并重新发起核验使用干净表单和新请求身份',
   const nextInput=document.body.querySelector('input[type=file]') as HTMLInputElement;
   Object.defineProperty(nextInput,'files',{value:[new File(['{}'],'repeat.json',{type:'application/json'})]});
   await act(async()=>nextInput.dispatchEvent(new Event('change',{bubbles:true})));
-  await act(async()=>{click('开始核验');await new Promise(resolve=>setTimeout(resolve,100));});
+  await act(async()=>click('开始核验'));await settle();
   expect(state.request.mock.calls).toHaveLength(2);
   expect(state.request.mock.calls[0][3].request_id).not.toBe(state.request.mock.calls[1][3].request_id);
   await act(async()=>click('完成'));
@@ -90,12 +92,12 @@ test('系统结果未知时重试沿用同请求身份并保护文件',async()=>
   const input=document.body.querySelector('input[type=file]') as HTMLInputElement;
   Object.defineProperty(input,'files',{value:[new File(['{}'],'unknown.json',{type:'application/json'})]});
   await act(async()=>input.dispatchEvent(new Event('change',{bubbles:true})));
-  await act(async()=>{click('开始核验');await new Promise(resolve=>setTimeout(resolve,100));});
+  await act(async()=>click('开始核验'));await settle();
   expect(document.body.textContent).toContain('结果尚未确认');expect(input.disabled).toBe(true);expect(document.body.querySelector('[aria-label="核验结果"]')).toBeNull();
   const retry=[...document.body.querySelectorAll('button')].find(button=>button.textContent==='重试本次核验')!;
   expect(retry.closest('[data-slot="dialog-footer"]')).not.toBeNull();expect(retry.disabled).toBe(false);
   expect([...document.body.querySelectorAll('button')].find(button=>button.textContent==='取消')?.disabled).toBe(true);
-  await act(async()=>{click('重试本次核验');await new Promise(resolve=>setTimeout(resolve,100));});
+  await act(async()=>click('重试本次核验'));await settle();
   expect(state.request.mock.calls[0][3].request_id).toBe(state.request.mock.calls[1][3].request_id);
   expect(state.request.mock.calls[0][4]).toBe(state.request.mock.calls[1][4]);
   expect(document.body.querySelector('[aria-label=核验结果]')).not.toBeNull();expect(document.body.textContent).not.toContain('结果尚未确认');
@@ -189,7 +191,7 @@ test('清除选中文件后不再提示修改，终态完成可直接关闭且�
   input=document.body.querySelector('input[type=file]') as HTMLInputElement;
   Object.defineProperty(input,'files',{value:[new File(['{}'],'selected.json',{type:'application/json'})]});
   await act(async()=>input.dispatchEvent(new Event('change',{bubbles:true})));
-  await act(async()=>{click('开始核验');await new Promise(resolve=>setTimeout(resolve,100));});
+  await act(async()=>click('开始核验'));await settle();
   expect(document.body.textContent).toContain('已保存格式结论');
   await act(async()=>click('完成'));
   expect(document.body.querySelector('[role=dialog]')).toBeNull();expect(document.body.querySelector('[role=alertdialog]')).toBeNull();
@@ -204,7 +206,7 @@ test('提交中及结果未知阻止取消和Esc，确认终态后可关闭',asy
   const input=document.body.querySelector('input[type=file]') as HTMLInputElement;
   Object.defineProperty(input,'files',{value:[new File(['{}'],'pending.json',{type:'application/json'})]});
   await act(async()=>input.dispatchEvent(new Event('change',{bubbles:true})));
-  await act(async()=>{click('开始核验');await new Promise(resolve=>setTimeout(resolve,100));});
+  await act(async()=>click('开始核验'));await vi.waitFor(()=>expect(state.request).toHaveBeenCalledTimes(1),{timeout:5000});
   expect([...document.body.querySelectorAll('button')].find(button=>button.textContent==='取消')!.disabled).toBe(true);
   const pending=[...document.body.querySelectorAll('button')].find(button=>button.textContent==='正在核验并保存…')!;
   expect(pending.disabled).toBe(true);expect(pending.closest('[data-slot="dialog-footer"]')).not.toBeNull();
@@ -213,10 +215,10 @@ test('提交中及结果未知阻止取消和Esc，确认终态后可关闭',asy
   await act(async()=>rejectRequest(new ApiError('服务暂不可用',503,'service_unavailable',{},true)));
   await act(async()=>document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})));
   expect(document.body.querySelector('[role=dialog]')).not.toBeNull();expect(document.body.textContent).toContain('结果尚未确认');
-  await act(async()=>{click('重试本次核验');await new Promise(resolve=>setTimeout(resolve,100));});
+  await act(async()=>click('重试本次核验'));await settle();
   expect(document.body.textContent).toContain('结果尚未确认');expect(input.disabled).toBe(true);
   expect(state.request.mock.calls[0][4]).toBe(state.request.mock.calls[1][4]);
-  await act(async()=>{click('重试本次核验');await new Promise(resolve=>setTimeout(resolve,100));});
+  await act(async()=>click('重试本次核验'));await settle();
   expect(state.request.mock.calls[0][4]).toBe(state.request.mock.calls[2][4]);
   await act(async()=>click('完成'));
   expect(document.body.querySelector('[role=dialog]')).toBeNull();
@@ -227,7 +229,7 @@ test('TXT历史内容匹配明确显示未含生成标识',async()=>{
  await act(async()=>root.render(<ContentProvenancePage inspect/>));await act(async()=>click('发起文件核验'));
  const input=document.body.querySelector('input[type=file]') as HTMLInputElement;expect(input.accept).toContain('.txt');
  Object.defineProperty(input,'files',{value:[new File(['原文'],'历史.txt',{type:'text/plain'})]});
- await act(async()=>input.dispatchEvent(new Event('change',{bubbles:true})));await act(async()=>{click('开始核验');await new Promise(resolve=>setTimeout(resolve,100));});
+ await act(async()=>input.dispatchEvent(new Event('change',{bubbles:true})));await act(async()=>click('开始核验'));await settle();
  expect(state.request).toHaveBeenCalledWith('test-token','product/content-provenance/inspect','POST',expect.objectContaining({mime_type:'text/plain',file_name:'历史.txt'}),expect.any(String));
  expect(document.body.textContent).toContain('历史内容匹配，未含生成标识');expect(document.body.textContent).toContain('未验证数字签名');expect(document.body.textContent).not.toContain('验证成功');
 });
@@ -432,7 +434,7 @@ for(const closeVia of ['关闭','Escape','遮罩']) {
   const input=document.querySelector('input[type=file]') as HTMLInputElement;
   Object.defineProperty(input,'files',{value:[new File(['{}'],'completed.json',{type:'application/json'})]});
   await act(async()=>input.dispatchEvent(new Event('change',{bubbles:true})));
-  await act(async()=>{click('开始核验');await new Promise(resolve=>setTimeout(resolve,100));});
+  await act(async()=>click('开始核验'));await settle();
   expect(document.querySelector('[aria-label=核验结果]')).not.toBeNull();
   if(closeVia==='Escape')await act(async()=>document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true})));
   else if(closeVia==='遮罩'){
@@ -529,7 +531,7 @@ test('可选ProduceID随JPG文件提交',async()=>{
  await act(async()=>{setter.call(idInput,'requested-id');idInput.dispatchEvent(new Event('input',{bubbles:true}));});
  Object.defineProperty(input,'files',{value:[new File(['jpeg-bytes'],'probe.JPG')]});
  await act(async()=>input.dispatchEvent(new Event('change',{bubbles:true})));
- await act(async()=>{click('开始核验');await new Promise(resolve=>setTimeout(resolve,100));});
+ await act(async()=>click('开始核验'));await settle();
  expect(state.request).toHaveBeenCalledWith('test-token','product/content-provenance/inspect','POST',expect.objectContaining({mime_type:'image/jpeg',produce_id:'requested-id'}),expect.any(String));
 });
 

@@ -25,6 +25,8 @@ it('filters at the caret, cycles candidates, accepts Tab and completes existing 
  expect(host.querySelectorAll('[role="option"]')).toHaveLength(2);
  await key(input, 'ArrowUp'); expect(host.querySelector('[aria-selected="true"]')!.textContent).toContain('nickname');
  await key(input, 'Tab'); expect(input.value).toBe('前 {{nickname}} 后'); expect(host.querySelector('[role="listbox"]')).toBeNull();
+ // accept() 在 requestAnimationFrame 中恢复光标并关闭补全；回调按注册顺序执行，等到新注册的帧即保证它已跑完，否则负载下会落在下一步输入之后把菜单关掉。
+ await act(async () => { await new Promise(resolve => requestAnimationFrame(() => resolve(undefined))); });
  await act(async () => inputValue(input, '{{na}} 后', 4));
  await key(input, 'Enter'); expect(input.value).toBe('{{name}} 后');
 });

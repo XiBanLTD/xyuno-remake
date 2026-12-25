@@ -37,6 +37,8 @@ test("v0 mounts the full support dialog, preserves read/reply transport and bloc
   await click("查看对话");const dialog=document.querySelector('[role="dialog"]')!;
   expect(dialog).toBeTruthy();expect(dialog.textContent).toContain("问题");expect(dialog.textContent).not.toContain("关联审核工单");
   const area=dialog.querySelector("textarea")!;
+  // 回复待决记录由 crypto.subtle.digest 异步恢复，期间输入框锁定且关闭被拦截；act 不会等待，负载下须轮询到解锁。
+  await vi.waitFor(()=>expect(area.disabled).toBe(false),{timeout:5000});
   await act(async()=>{Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,"value")!.set!.call(area,"待发送");area.dispatchEvent(new Event("input",{bubbles:true}));});
   await act(async()=>{dialog.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}));});await tick();
   expect(document.body.textContent).toContain("有未保存的修改");

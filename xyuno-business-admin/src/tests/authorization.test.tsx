@@ -97,7 +97,8 @@ test("saving applies the choice: save, test, wait until tested, activate, wait u
   await act(async () => box("授权 上报用户摘要与统计").click());
   expect(button("Client → Admin").textContent).toContain("已修改");
   await act(async () => button("保存并生效").click());
-  await act(async () => { await new Promise(resolve => setTimeout(resolve, 120)); });
+  // 保存、检测、激活之间按 pollMs 轮询状态，耗时随负载变化，固定等待会过早断言。
+  await vi.waitFor(() => expect(document.body.textContent).toContain("授权已在节点上生效"), { timeout: 5000 });
   const writes = calls.filter(call => call.body !== undefined).map(call => call.path.replace(/^.*service-connections/, ""));
   expect(writes).toEqual(["/authorization/client-to-business", "/clients/c1/tests", "/clients/c1/activations"]);
   expect(calls.find(call => call.path.includes("/authorization/"))!.body).toEqual({ apis: ["c2b.case.events"], revision: 3 });
