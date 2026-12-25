@@ -10,6 +10,7 @@ import { runtimeModelAdmission, admittedInference } from './model-admission.js';
 import type {ModelTarget} from '../business/model-sync.js';
 import {createContentProvenance,createCompletionRetention} from './content-provenance.js';
 import { taxonomyReader, taxonomySnapshotReader } from '../infrastructure/taxonomy/http.js';
+import { upstreamJson } from '../infrastructure/http/gateway-capabilities.js';
 import { AnnouncementsService } from '../business/announcements/service.js';
 import { PgAnnouncementRepository } from '../data/announcements/repository.js';
 import { announcementPath, announcementsAdmin } from '../api/announcements.js';
@@ -287,26 +288,6 @@ export function createBusinessApi({
     });
     const sockets = businessSockets({ db, identity: { authenticate: identity.authenticate, browserSessions: sessions }, jobs, ready, product, managed: Boolean(admission) });
     const socialSockets = productSockets({ identity: { authenticate: identity.authenticate, browserSessions: sessions }, product, ready, background: role === 'legacy' });
-    async function upstreamJson(account: {
-        credential?: string;
-    }, path: string) {
-        let response;
-        try {
-            response = await fetch(upstream + path, {
-                headers: { Authorization: `Bearer ${account.credential}` },
-                signal: AbortSignal.timeout(10000),
-                redirect: 'error',
-            });
-        }
-        catch {
-            throw new BusinessError(503, 'gateway_unavailable', '暂时无法连接服务，请稍后重试。');
-        }
-        if (!response.ok) {
-            await response.body?.cancel();
-            throw new BusinessError(503, 'gateway_unavailable', '暂时无法连接服务，请稍后重试。');
-        }
-        return response.json();
-    }
     const modelSignals = modelSignalReaderForDatabase(db);
     const application = createApplicationController(db, billing.schema, {
         require: (account, capability, configuration) => control.require(account, capability, configuration),
@@ -315,7 +296,7 @@ export function createBusinessApi({
         models: (account, configuration) => registry.available(account, configuration),
         modelSignals: async account => { const details = await modelSignals.read(account.tenant_id); return details && new Map([...details].map(([id, value]) => [id, value.signal])); },
         admittedModels: admission ? (account, configuration) => registry.service.admittedAvailable(account, configuration) : undefined,
-        upstreamCapabilities: account => upstreamJson(account, '/gateway/v1/capabilities'),
+        upstreamCapabilities: account => upstreamJson(upstream, account, '/gateway/v1/capabilities'),
         productCapabilities: () => product.capabilities(),
         accountCapabilities: (account, configuration) => control.forAccount(account, configuration),
         generate: async (account, body, options) => {
