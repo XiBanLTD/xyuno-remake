@@ -28,7 +28,9 @@ export class ControlController {
             throw new BusinessError('method_not_allowed', 'method_not_allowed', '任务和台账只读。');
         // Legacy read endpoints require url; do not invent a default query object.
         const search = url!.searchParams;
-        const limit = Math.min(Math.max(Number(search.get('limit') || 50), 1), 200);
+        const requested = Number(search.get('limit') || 50);
+        requireValue(Number.isInteger(requested), 'invalid_pagination', '每页条数必须是整数。');
+        const limit = Math.min(Math.max(requested, 1), 200);
         const offset = search.has('offset') ? Number(search.get('offset')) : undefined;
         requireValue(offset === undefined || (Number.isSafeInteger(offset) && offset >= 0), 'invalid_offset', '分页位置必须是非负整数。');
         const sort = search.get('sort');

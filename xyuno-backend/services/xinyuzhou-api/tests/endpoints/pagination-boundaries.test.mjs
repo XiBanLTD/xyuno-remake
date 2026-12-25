@@ -82,7 +82,7 @@ test('分页边界：客户端列表、目录与历史游标、管理端控制�
   await rejected('/api/v1/catalog/works?cursor='+'1'.repeat(161),'invalid_pagination');
  });
 
- await t.test('admin control：limit 的非整数、取整与 200 上限，offset 的边界',async()=>{
+ await t.test('admin control：limit 的非整数返回 400、取整与 200 上限，offset 的边界',async()=>{
   await f.db.query("INSERT INTO generation_jobs(id,account_id,request_id,kind,fingerprint,input,status) SELECT 'job-'||n,$1,'request-'||n,'polish','fixture','{}','pending' FROM generate_series(1,205) n",[alice]);
   await f.db.query("INSERT INTO business_action_ledger(id,action_id,action,capability_id,tenant_id,status,result,metadata) SELECT 'ledger-'||n,'ledger-'||n,'alpha','test.cap','tenant-a','completed','{}','{}' FROM generate_series(1,205) n");
   const control=(kind,query,expect={})=>f.call('GET','/admin/v1/'+kind+(query?'?'+query:''),undefined,{actor:'root',...expect});
@@ -98,12 +98,12 @@ test('分页边界：客户端列表、目录与历史游标、管理端控制�
    assert.equal(await size('limit=0'),1,kind+' 小于 1 取 1');
    assert.equal(await size('limit=-5'),1);
    assert.equal(await size('limit=%20'),1,kind+' 纯空白解析为 0，取 1');
-   assert.equal(await size('limit=Infinity'),200);
    const capped=await control(kind,'limit=201');assert.notEqual(capped.next_cursor,null,kind+' 还有剩余时给出游标');
-   // 现状：limit=abc 不报错，返回空页且没有游标，调用方无法区分「没有数据」与「参数错误」。
-   const nan=await control(kind,'limit=abc');assert.deepEqual([nan.items.length,nan.next_cursor],[0,null],kind);
-   // 现状：limit=1.5 进入 SQL LIMIT 后失败，返回 500。
-   const fractional=await control(kind,'limit=1.5',{status:500,code:'internal_error'});assert.equal(fractional.error.message,'操作未完成，请稍后重试。',kind);
+   // limit 不是整数（NaN、小数、Infinity）时返回 400；超过 200 仍按 200 截断。
+   for(const bad of ['abc','1.5','Infinity','-Infinity','0.5'])
+    assert.equal((await control(kind,'limit='+bad,{status:400,code:'invalid_pagination'})).error.message,'每页条数必须是整数。',kind+' limit='+bad);
+   // limit 与 offset 同时无效时先报 limit。
+   await control(kind,'limit=abc&offset=abc',{status:400,code:'invalid_pagination'});
    // offset：非负整数；只要带了 offset 参数就按偏移分页，空串解析为 0；越界返回空页且不带 total。
    for(const bad of ['abc','1.5','-1'])await control(kind,'offset='+bad,{status:400,code:'invalid_offset'});
    assert.equal((await control(kind,'offset=')).offset,0,kind+' offset= 解析为 0');
@@ -114,7 +114,7 @@ test('分页边界：客户端列表、目录与历史游标、管理端控制�
    assert.equal((await control(kind,'limit=2&offset=100000000')).items.length,0);
   }
   // 租户管理员读到同样的结果，不因身份不同而改变参数规则。
-  const dealer=await f.call('GET','/admin/v1/tasks?limit=abc',undefined,{actor:'dealer'});assert.equal(dealer.items.length,0);
+  await f.call('GET','/admin/v1/tasks?limit=abc',undefined,{actor:'dealer',status:400,code:'invalid_pagination'});
   assert.equal((await f.call('GET','/admin/v1/tasks?limit=201',undefined,{actor:'dealer'})).items.length,200);
  });
 
