@@ -37,10 +37,10 @@
 
 ## P2：组合根拆分（需 T1）
 
-- ⬜ **T4 `upstreamJson` 移到 `infrastructure/http/gateway-capabilities.ts`**（0.5 天）：逐行照搬，不复用 `GatewayJson`（会多发服务 token 头）；保持空 credential 照发 Bearer、10 秒超时、`redirect:'error'`、非 2xx 先 `body.cancel()`。
-- ⬜ **T5 检测报告错误翻译移到 `api/moderation/report-errors.ts`**（0.5 天）：补报告无效、模板无效、仓储抛错三种用例，真实装配首次有覆盖。
-- ⬜ **T6 `conversations.inference` 改为构造注入**（0.25 天）：只改这一处；凭据校验、建池、`ProductService` 构造位置不动。
-- ⬜ **T7 support 事件推送移到 `api/product/support-events.ts`**（1 天）：先补特征测试（`await ready` 先于鉴权、HTTP 二次鉴权比对 id/tenant_id、WS 只鉴权一次、`actor_id` 覆盖写入）；不与 business-admin 的同类代码合并。
+- ✅ **T4 `upstreamJson` 移到 `infrastructure/http/gateway-capabilities.ts`**（`b141d745`、`d2114a76`，特征测试覆盖请求头、重定向、body 取消、10 秒超时与空凭据）（0.5 天）：逐行照搬，不复用 `GatewayJson`（会多发服务 token 头）；保持空 credential 照发 Bearer、10 秒超时、`redirect:'error'`、非 2xx 先 `body.cancel()`。
+- ✅ **T5 检测报告错误翻译移到 `api/moderation/report-errors.ts`**（`f7de7f38`）（0.5 天）：补报告无效、模板无效、仓储抛错三种用例，真实装配首次有覆盖。
+- ✅ **T6 `conversations.inference` 改为构造注入**（`a44f7488`）（0.25 天）：只改这一处；凭据校验、建池、`ProductService` 构造位置不动。
+- ✅ **T7 support 事件推送移到 `api/product/support-events.ts`**（`c142a3b5`，10 个特征测试，12 种变异均被检出）（1 天）：先补特征测试（`await ready` 先于鉴权、HTTP 二次鉴权比对 id/tenant_id、WS 只鉴权一次、`actor_id` 覆盖写入）；不与 business-admin 的同类代码合并。
 
 ## P3：按需做
 
