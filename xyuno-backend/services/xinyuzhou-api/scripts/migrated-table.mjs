@@ -32,6 +32,8 @@ const listingIndexes = {
   product_thread_members: [addedIndex('product_thread_members_account', 'product_thread_members', 'account_id')],
   product_invites: [addedIndex('product_invites_inviter', 'product_invites', 'inviter_id')],
   product_ticket_messages: [addedIndex('product_ticket_messages_ticket', 'product_ticket_messages', 'ticket_id')],
+  // product v17 (PG6): support event polling.
+  product_events: [addedIndex('product_events_support_seq', 'product_events', 'seq', " WHERE (kind = ANY (ARRAY['support_ticket_changed'::text, 'support_reply'::text]))")],
 };
 const cdkIndexes = {
   product_cdk: [

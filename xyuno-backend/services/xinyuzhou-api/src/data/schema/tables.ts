@@ -897,6 +897,7 @@ export const productEvents = pgTable("product_events", {
   foreignKey({ name: "product_events_account_id_fkey", columns: [t.account_id], foreignColumns: [accounts.id] }),
   primaryKey({ name: "product_events_pkey", columns: [t.seq] }),
   index("product_events_owner").using("btree", sql.raw("account_id, seq")),
+  index("product_events_support_seq").using("btree", sql.raw("seq")).where(sql.raw("(kind = ANY (ARRAY['support_ticket_changed'::text, 'support_reply'::text]))")),
 ]);
 
 export const productHistory = pgTable("product_history", {

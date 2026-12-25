@@ -71,12 +71,15 @@ export class PgAdminOperationsRepository implements M.AdminOperationsRepository 
     }
     async supportEvents(tenant:string|null,after:number|null) {
         const scope=sql`e.kind IN ('support_ticket_changed','support_reply') AND (${tenant}::text IS NULL OR a.tenant_id=${tenant})`;
-        const cursor=Number((await this.run<{cursor:string}>(sql`SELECT COALESCE(MAX(e.seq),0)::text cursor FROM product_events e JOIN accounts a ON a.id=e.account_id WHERE ${scope}`)).rows[0].cursor);
-        if(after===null) return {items:[],cursor,reset:false};
+        // The newest visible seq is read only when it is returned (the first read and a reset), not on every poll.
+        const newest=async()=>Number((await this.run<{cursor:string}>(sql`SELECT COALESCE(MAX(e.seq),0)::text cursor FROM product_events e JOIN accounts a ON a.id=e.account_id WHERE ${scope}`)).rows[0].cursor);
+        if(after===null) return {items:[],cursor:await newest(),reset:false};
         const rows=(await this.run<{seq:string;ticket_id:string}>(sql`SELECT e.seq::text seq,e.resource_id ticket_id FROM product_events e JOIN accounts a ON a.id=e.account_id WHERE ${scope} AND e.seq>${after} ORDER BY e.seq LIMIT 1001`)).rows;
-        const reset=after>cursor || rows.length>1000;
-        const items=reset?[]:rows.slice(0,100).map(row=>({...row,seq:Number(row.seq)}));
-        return {items,cursor:reset?cursor:items.at(-1)?.seq??after,reset};
+        // With no visible event after the cursor, the cursor is ahead of the newest visible seq (a reset) unless it is that seq; 0 is valid before any event.
+        const ahead=rows.length===0 && after>0 && (await this.run(sql`SELECT 1 FROM product_events e JOIN accounts a ON a.id=e.account_id WHERE ${scope} AND e.seq=${after}`)).rows.length===0;
+        if(ahead || rows.length>1000) return {items:[],cursor:await newest(),reset:true};
+        const items=rows.slice(0,100).map(row=>({...row,seq:Number(row.seq)}));
+        return {items,cursor:items.at(-1)?.seq??after,reset:false};
     }
     async lockGeneration(id:string,tenant:string|null) {
         return (await this.client.query<{id:string;account_id:string;status:string;product_status:string;has_output:boolean}>(
