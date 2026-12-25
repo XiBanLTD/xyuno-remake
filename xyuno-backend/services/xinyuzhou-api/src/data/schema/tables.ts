@@ -292,6 +292,7 @@ export const conversationMemories = pgTable("conversation_memories", {
 }, t => [
   foreignKey({ name: "conversation_memories_conversation_id_fkey", columns: [t.conversation_id], foreignColumns: [conversations.id] }).onDelete("cascade"),
   primaryKey({ name: "conversation_memories_pkey", columns: [t.id] }),
+  index("conversation_memories_conversation").using("btree", sql.raw("conversation_id, id")),
   uniqueIndex("memories_client_ref").using("btree", sql.raw("conversation_id, client_ref")).where(sql.raw("(client_ref IS NOT NULL)")),
 ]);
 
@@ -314,6 +315,7 @@ export const conversationSaves = pgTable("conversation_saves", {
 }, t => [
   foreignKey({ name: "conversation_saves_conversation_id_fkey", columns: [t.conversation_id], foreignColumns: [conversations.id] }).onDelete("cascade"),
   primaryKey({ name: "conversation_saves_pkey", columns: [t.id] }),
+  index("conversation_saves_conversation").using("btree", sql.raw("conversation_id, created_at DESC, id DESC")),
 ]);
 
 export const conversationShares = pgTable("conversation_shares", {
@@ -682,6 +684,7 @@ export const personas = pgTable("personas", {
   foreignKey({ name: "personas_avatar_asset_id_fkey", columns: [t.avatar_asset_id], foreignColumns: [assets.id] }),
   primaryKey({ name: "personas_pkey", columns: [t.id] }),
   uniqueIndex("personas_client_ref").using("btree", sql.raw("account_id, client_ref")).where(sql.raw("(client_ref IS NOT NULL)")),
+  index("personas_owner").using("btree", sql.raw("account_id, id")),
 ]);
 
 export const productActivities = pgTable("product_activities", {
@@ -721,6 +724,7 @@ export const productAlbums = pgTable("product_albums", {
 }, t => [
   foreignKey({ name: "product_albums_account_id_fkey", columns: [t.account_id], foreignColumns: [accounts.id] }),
   primaryKey({ name: "product_albums_pkey", columns: [t.id] }),
+  index("product_albums_owner").using("btree", sql.raw("account_id, id")),
 ]);
 
 export const productCatalog = pgTable("product_catalog", {
@@ -800,6 +804,8 @@ export const productCollections = pgTable("product_collections", {
   primaryKey({ name: "product_collections_pkey", columns: [t.id] }),
   uniqueIndex("product_collection_publication").using("btree", sql.raw("account_id, publication_id")).where(sql.raw("(publication_id IS NOT NULL)")),
   uniqueIndex("product_collection_work").using("btree", sql.raw("account_id, work_id")).where(sql.raw("(work_id IS NOT NULL)")),
+  index("product_collections_album").using("btree", sql.raw("account_id, album_id")),
+  index("product_collections_owner").using("btree", sql.raw("account_id, id")),
 ]);
 
 export const productComments = pgTable("product_comments", {
@@ -929,6 +935,7 @@ export const productInvites = pgTable("product_invites", {
   unique("product_invites_code_key").on(t.code),
   foreignKey({ name: "product_invites_inviter_id_fkey", columns: [t.inviter_id], foreignColumns: [accounts.id] }),
   primaryKey({ name: "product_invites_pkey", columns: [t.account_id] }),
+  index("product_invites_inviter").using("btree", sql.raw("inviter_id")),
 ]);
 
 export const productLikeNotifications = pgTable("product_like_notifications", {
@@ -997,6 +1004,7 @@ export const productOrders = pgTable("product_orders", {
   check("product_orders_payment_mode_check", sql.raw("((payment_mode = 'sandbox'::text))")),
   primaryKey({ name: "product_orders_pkey", columns: [t.id] }),
   check("product_orders_status_check", sql.raw("((status = ANY (ARRAY['pending'::text, 'paid'::text, 'refunded'::text, 'cancelled'::text])))")),
+  index("product_orders_owner").using("btree", sql.raw("account_id, id")),
 ]);
 
 export const productParticipations = pgTable("product_participations", {
@@ -1082,6 +1090,7 @@ export const productReports = pgTable("product_reports", {
   primaryKey({ name: "product_reports_pkey", columns: [t.id] }),
   check("product_reports_status_check", sql.raw("((status = ANY (ARRAY['open'::text, 'resolved'::text])))")),
   foreignKey({ name: "product_reports_target_account_id_fkey", columns: [t.target_account_id], foreignColumns: [accounts.id] }),
+  index("product_reports_owner").using("btree", sql.raw("account_id, id")),
 ]);
 
 export const productReviews = pgTable("product_reviews", {
@@ -1130,6 +1139,7 @@ export const productThreadMembers = pgTable("product_thread_members", {
   foreignKey({ name: "product_thread_members_account_id_fkey", columns: [t.account_id], foreignColumns: [accounts.id] }),
   primaryKey({ name: "product_thread_members_pkey", columns: [t.thread_id, t.account_id] }),
   foreignKey({ name: "product_thread_members_thread_id_fkey", columns: [t.thread_id], foreignColumns: [productThreads.id] }).onDelete("cascade"),
+  index("product_thread_members_account").using("btree", sql.raw("account_id")),
 ]);
 
 export const productThreadMessages = pgTable("product_thread_messages", {
@@ -1173,6 +1183,7 @@ export const productTicketMessages = pgTable("product_ticket_messages", {
   check("product_ticket_messages_author_role_check", sql.raw("((author_role = ANY (ARRAY['user'::text, 'operator'::text])))")),
   primaryKey({ name: "product_ticket_messages_pkey", columns: [t.id] }),
   foreignKey({ name: "product_ticket_messages_ticket_id_fkey", columns: [t.ticket_id], foreignColumns: [productTickets.id] }).onDelete("cascade"),
+  index("product_ticket_messages_ticket").using("btree", sql.raw("ticket_id")),
 ]);
 
 export const productTickets = pgTable("product_tickets", {
@@ -1189,6 +1200,7 @@ export const productTickets = pgTable("product_tickets", {
   primaryKey({ name: "product_tickets_pkey", columns: [t.id] }),
   check("product_tickets_status_check", sql.raw("((status = ANY (ARRAY['open'::text, 'answered'::text, 'closed'::text])))")),
   index("product_tickets_admin_read").using("btree", sql.raw("operator_read_at, created_at, id")),
+  index("product_tickets_owner").using("btree", sql.raw("account_id, id")),
 ]);
 
 export const productUsageEvents = pgTable("product_usage_events", {
@@ -1347,6 +1359,7 @@ export const sharedWorks = pgTable("shared_works", {
   check("shared_works_read_count_check", sql.raw("((read_count >= 0))")),
   check("shared_works_visibility_check", sql.raw("((visibility = ANY (ARRAY['private'::text, 'unlisted'::text, 'public'::text])))")),
   index("shared_works_listing").using("btree", sql.raw("visibility, id")),
+  index("shared_works_owner").using("btree", sql.raw("account_id, id")),
 ]);
 
 // Sequences belong to the original SQL baseline; values remain pg strings.

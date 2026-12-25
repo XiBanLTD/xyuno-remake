@@ -41,6 +41,7 @@ const increments:Partial<Record<Component,readonly {version:number;file:string}[
   {version:13,file:'migrations/0013-generation-audio.sql'},
   {version:14,file:'migrations/0014-case-exposure-receipts.sql'},
   {version:15,file:'migrations/0015-cdk-administration.sql'},
+  {version:16,file:'migrations/0016-account-listing-indexes.sql'},
  ],
  core:[
   {version:2,file:'migrations/0002-account-contact-phones.sql'},

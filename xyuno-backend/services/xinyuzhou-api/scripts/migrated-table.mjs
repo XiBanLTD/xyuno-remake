@@ -13,16 +13,34 @@ const addedColumns = {
   product_reports: [column('target_revision', 'integer'), column('target_review_id', 'text'), column('conclusion', 'text'), column('disposition', 'text')],
 };
 const check = (name, definition) => ({name, kind: 'c', definition, deferrable: false, deferred: false});
-const cdkIndex = (name, table, keys, where = '') => ({name, definition:
+const addedIndex = (name, table, keys, where = '') => ({name, definition:
   `CREATE INDEX ${name} ON inventory.${table} USING btree (${keys})${where}`, primary:false, unique:false});
+// product v16: per-account and per-conversation list indexes (PG3), including the core-owned tables.
+const listingIndexes = {
+  personas: [addedIndex('personas_owner', 'personas', 'account_id, id')],
+  shared_works: [addedIndex('shared_works_owner', 'shared_works', 'account_id, id')],
+  conversation_memories: [addedIndex('conversation_memories_conversation', 'conversation_memories', 'conversation_id, id')],
+  conversation_saves: [addedIndex('conversation_saves_conversation', 'conversation_saves', 'conversation_id, created_at DESC, id DESC')],
+  product_albums: [addedIndex('product_albums_owner', 'product_albums', 'account_id, id')],
+  product_collections: [
+    addedIndex('product_collections_album', 'product_collections', 'account_id, album_id'),
+    addedIndex('product_collections_owner', 'product_collections', 'account_id, id'),
+  ],
+  product_orders: [addedIndex('product_orders_owner', 'product_orders', 'account_id, id')],
+  product_tickets: [addedIndex('product_tickets_owner', 'product_tickets', 'account_id, id')],
+  product_reports: [addedIndex('product_reports_owner', 'product_reports', 'account_id, id')],
+  product_thread_members: [addedIndex('product_thread_members_account', 'product_thread_members', 'account_id')],
+  product_invites: [addedIndex('product_invites_inviter', 'product_invites', 'inviter_id')],
+  product_ticket_messages: [addedIndex('product_ticket_messages_ticket', 'product_ticket_messages', 'ticket_id')],
+};
 const cdkIndexes = {
   product_cdk: [
-    cdkIndex('product_cdk_batch_idx', 'product_cdk', 'batch_id', ' WHERE (batch_id IS NOT NULL)'),
-    cdkIndex('product_cdk_created_idx', 'product_cdk', 'created_at DESC, id DESC'),
-    cdkIndex('product_cdk_tenant_created_idx', 'product_cdk', 'tenant_id, created_at DESC, id DESC'),
+    addedIndex('product_cdk_batch_idx', 'product_cdk', 'batch_id', ' WHERE (batch_id IS NOT NULL)'),
+    addedIndex('product_cdk_created_idx', 'product_cdk', 'created_at DESC, id DESC'),
+    addedIndex('product_cdk_tenant_created_idx', 'product_cdk', 'tenant_id, created_at DESC, id DESC'),
   ],
   product_cdk_claims: [
-    cdkIndex('product_cdk_claims_created_idx', 'product_cdk_claims', 'code_id, created_at DESC, account_id DESC'),
+    addedIndex('product_cdk_claims_created_idx', 'product_cdk_claims', 'code_id, created_at DESC, account_id DESC'),
   ],
 };
 const addedChecks = {
@@ -48,7 +66,7 @@ export function migratedTable(table) {
   if (table.schema !== 'inventory') return table;
   const columns = table.columns.map(c => nullable[table.name]?.includes(c.name) ? {...c, not_null:false} : c);
   const triggers = [...table.triggers];
-  const indexes = [...table.indexes, ...(cdkIndexes[table.name] ?? [])];
+  const indexes = [...table.indexes, ...(cdkIndexes[table.name] ?? []), ...(listingIndexes[table.name] ?? [])];
   if (table.name === 'product_reviews') indexes.push({name:'product_approved_publication_review', definition:
     "CREATE INDEX product_approved_publication_review ON inventory.product_reviews USING btree (publication_id, decided_at) WHERE (status = 'approved'::text)", primary:false, unique:false});
   if (table.name === 'product_likes') indexes.push({name:'product_likes_target_cover', definition:
