@@ -15,8 +15,8 @@
 //   tickets 30,000 with 120,000 messages; reports 20,000; threads 100,300 with 200,600 members and 600,000 messages; invites 60,000 (a0 has 2,000);
 //   billing entries 1,500,000 (u0 has 50,000 of them, every 30th entry; ustale has 5,000, all in the first 10% of the table); product_events 2,000,000; prompts 1,000; audit records AUDIT (default 1,500,000);
 //   content provenance records PROV (default 300,000) plus ready image assets PROV/2.
-// Env: ONLY=pg3,pg5,pg6,pg9 (default all), REPEATS (default 5), BENCH_KEEP=1 keeps the database and writes its name to
-//   .runtime/pagination-bench/kept-db.txt; BENCH_REUSE=1 reuses that database (skips migrate and seed). The database must be dropped by hand when kept.
+// Env: ONLY=pg3,pg5,pg6,pg9 (default all; pg9prov = only the content-provenance part of PG9 with just the accounts it needs, 450,000 rows at the default PROV), REPEATS (default 5), BENCH_KEEP=1 keeps the database and writes its name to
+//   .runtime/pagination-bench/kept-db.txt (BENCH_KEPT_FILE=name.txt picks another file in that directory, so parallel work does not overwrite it); BENCH_REUSE=1 reuses that database (skips migrate and seed). The database must be dropped by hand when kept.
 // Run: env XYUNO_CASE_TEST_LOOPBACK=1 bun run tests/bench-pagination.local.ts
 // Results: .runtime/pagination-bench/client-<N>.json (plan summaries of every measurement) and one log line per measurement on stdout. A normal run (no BENCH_KEEP) drops its database.
 import {mkdirSync,writeFileSync,readFileSync,existsSync} from 'node:fs';
@@ -213,9 +213,12 @@ async function seed(db:Database,label:string,statements:string[]){
   log('seeded',label,((performance.now()-started)/1000).toFixed(1)+'s');
 }
 const range=(total:number,run:(from:number,to:number)=>string)=>Array.from({length:Math.ceil(total/BATCH)},(_,i)=>run(i*BATCH,Math.min(total,(i+1)*BATCH)-1));
-async function seedProduct(db:Database){
+async function seedAccounts(db:Database){
   await seed(db,'accounts',range(ACC,(a,b)=>`INSERT INTO inventory.accounts(id,tenant_id,upstream_user_id,display,created_at,product_status)
     SELECT 'a'||g,'t'||(g%4),'u'||g,jsonb_build_object('name','用户'||g),now()-make_interval(secs=>g*30),'active' FROM generate_series(${a}::bigint,${b}::bigint) g`));
+}
+async function seedProduct(db:Database){
+  await seedAccounts(db);
   await seed(db,'personas',range(N(150_200),(a,b)=>`INSERT INTO inventory.personas(id,account_id,name,description) SELECT 'p'||lpad((CASE WHEN g<200 THEN 2*(g*751) ELSE 2*g+1 END)::text,8,'0'),'a'||(CASE WHEN g<200 THEN 0 ELSE g%${ACC} END),'角色'||g,repeat('描述',30) FROM generate_series(${a}::bigint,${b}::bigint) g`));
   await seed(db,'shared_works',range(N(60_300),(a,b)=>`INSERT INTO inventory.shared_works(id,account_id,kind,name,content,visibility,moderation_status,age_rating,read_count,heat_seed,created_at,updated_at)
     SELECT 'w'||lpad((CASE WHEN g<300 THEN 2*(g*200) ELSE 2*g+1 END)::text,8,'0'),'a'||(CASE WHEN g<300 THEN 0 ELSE g%${ACC} END),'character','作品'||g,jsonb_build_object('cover','c'||g,'tags',jsonb_build_array('x','y')),
@@ -284,7 +287,7 @@ async function seedPrompts(db:Database,repository:PgPromptRepository){
 
 // ---------- main ----------
 mkdirSync(outDir,{recursive:true});
-const keptFile=new URL('kept-db.txt',outDir);
+const keptFile=new URL(process.env.BENCH_KEPT_FILE??'kept-db.txt',outDir);
 const reuse=process.env.BENCH_REUSE==='1'&&existsSync(keptFile);
 const temp=reuse?undefined:await localCaseDatabase();
 const config=reuse?(()=>{const name=readFileSync(keptFile,'utf8').trim();assert.match(name,/^xyuno_case_[a-f0-9]{32}$/);return {host:'127.0.0.1',port:5432,database:name};})():temp!.config;
@@ -299,7 +302,11 @@ try{
     for(const component of ['billing','product','email','sessions','control'] as const)await db.transaction(async client=>{await migrateComponent(client,component,component==='billing'?'billing':undefined);});
     await migrateCaseSchema(cases);
     if(ONLY.has('pg3')||ONLY.has('pg6'))await seedProduct(db);
-    if(ONLY.has('pg9')){await seedProvenance(db);await seedAudit(cases);}
+    if(ONLY.has('pg9')||ONLY.has('pg9prov')){
+      if(!ONLY.has('pg3')&&!ONLY.has('pg6'))await seedAccounts(db);   // the image rows join their owner account
+      await seedProvenance(db);
+    }
+    if(ONLY.has('pg9'))await seedAudit(cases);
     if(ONLY.has('pg5'))await seedPrompts(cases,new PgPromptRepository(cases));
   }
   await measurement.connect();
@@ -389,9 +396,10 @@ try{
     delete (cases as unknown as {transaction?:unknown}).transaction;
   }
 
-  if(ONLY.has('pg9')){
+  if(ONLY.has('pg9')||ONLY.has('pg9prov')){
     const out:Record<string,unknown>={};
     const spyDb=(d:Database)=>{const sink:Captured[]=[];spy(d,sink);return sink;};
+    if(ONLY.has('pg9')){
     await measurement.query('SET search_path TO public');
     const sink=spyDb(cases);
     const periodOf=(days:number):AuditPeriod=>({days,time_zone:'Asia/Shanghai',start_at:new Date(Date.now()-days*86400e3).toISOString(),end_at:new Date(Date.now()+60e3).toISOString(),grain:'day',counting_unit:'scan_record'});
@@ -404,14 +412,36 @@ try{
       log('PG9 users',days,'天，整请求',(users.at(-1) as {wall_ms_median:number}).wall_ms_median,'ms，语句',statements.length,'条');
     }
     out.users=users;
+    }
     await measurement.query('SET search_path TO inventory, public');
     const store=new PgProvenanceStore(db),sink2=spyDb(db),provenance:unknown[]=[];
-    for(const [name,query] of [['无筛选，第 1 页',{page:'1',page_size:'25'}],['按日期筛选 7 天，第 1 页',{page:'1',page_size:'25',start_date:new Date(Date.now()-7*86400e3).toISOString().slice(0,10)}],['无筛选，第 400 页',{page:'400',page_size:'25'}]] as const){
-      const wall:number[]=[];let total=0;
-      for(let i=0;i<3;i++){sink2.length=0;const s=performance.now();const r=await store.list({superadmin:true},{...query});wall.push(performance.now()-s);total=r.total;}
+    const day=(ago:number)=>new Date(Date.now()-ago*86400e3).toISOString().slice(0,10);
+    // Per page: wall time of the whole request (median of REPEATS runs after one warm-up) and, from EXPLAIN (ANALYZE, BUFFERS) of every statement it ran,
+    // the blocks touched (shared hit + read) and their sum. Every filter family of the list has a case; the data has no generation jobs, filing settings or
+    // example rows, so input_summary/filing_status/produce_id cases measure the cost of evaluating the join and filter over every row.
+    const scenarios:[string,{superadmin:boolean;tenant_id?:string},Record<string,string>][]=[
+      ['无筛选，第 1 页',{superadmin:true},{page:'1',page_size:'25'}],
+      ['按日期筛选 7 天，第 1 页',{superadmin:true},{page:'1',page_size:'25',start_date:day(7)}],
+      ['无筛选，第 400 页',{superadmin:true},{page:'400',page_size:'25'}],
+      ['租户 t1，第 1 页',{superadmin:false,tenant_id:'t1'},{page:'1',page_size:'25'}],
+      ['q 子串（账号），第 1 页',{superadmin:true},{page:'1',page_size:'25',q:'a1234'}],
+      ['content_type=image，第 1 页',{superadmin:true},{page:'1',page_size:'25',content_type:'image'}],
+      ['content_name 子串，第 1 页',{superadmin:true},{page:'1',page_size:'25',content_name:'生成内容'}],
+      ['task_id 子串，第 1 页',{superadmin:true},{page:'1',page_size:'25',task_id:'job1234'}],
+      ['input_summary 子串，第 1 页',{superadmin:true},{page:'1',page_size:'25',input_summary:'输入'}],
+      ['attachment_status=linked，第 1 页',{superadmin:true},{page:'1',page_size:'25',attachment_status:'linked'}],
+      ['produce_id 子串，第 1 页',{superadmin:true},{page:'1',page_size:'25',produce_id:'prod1234'}],
+      ['filing_status=not_recorded，第 1 页',{superadmin:true},{page:'1',page_size:'25',filing_status:'not_recorded'}],
+      ['user_query 子串，第 1 页',{superadmin:true},{page:'1',page_size:'25',user_query:'用户1234'}],
+    ];
+    for(const [name,scope,query] of scenarios){
+      const wall:number[]=[];let total=0,count=0;
+      await store.list(scope,{...query});                                     // warm-up
+      for(let i=0;i<REPEATS;i++){sink2.length=0;const s=performance.now();const r=await store.list(scope,{...query});wall.push(performance.now()-s);total=r.total;count=r.items.length;}
       const statements=await explainCaptured(measurement,sink2,2);
-      provenance.push({case:name,wall_ms_median:+[...wall].sort((a,b)=>a-b)[1]!.toFixed(0),total,statements:statements.map(s=>({text:s.text,summary:s.summary}))});
-      log('PG9 provenance',name,'整请求',(provenance.at(-1) as {wall_ms_median:number}).wall_ms_median,'ms，总数',total);
+      const blocks=statements.reduce((n,s)=>n+s.summary.hit+s.summary.read,0);
+      provenance.push({case:name,wall_ms_median:+[...wall].sort((a,b)=>a-b)[Math.floor(wall.length/2)]!.toFixed(0),wall_ms_runs:wall.map(v=>+v.toFixed(0)),total,returned:count,statement_count:statements.length,blocks_total:blocks,read_blocks_total:statements.reduce((n,s)=>n+s.summary.read,0),temp_blocks_total:statements.reduce((n,s)=>n+s.summary.temp,0),statements:statements.map(s=>({text:s.text,summary:s.summary}))});
+      log('PG9 provenance',name,'整请求',(provenance.at(-1) as {wall_ms_median:number}).wall_ms_median,'ms，总数',total,'，返回',count,'，语句',statements.length,'条，块',blocks.toLocaleString('en'));
     }
     out.provenance=provenance;report.pg9=out;
   }
