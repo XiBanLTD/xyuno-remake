@@ -1,6 +1,6 @@
 import type {Database} from '../database.js';
 import type {DashboardMaintenanceStatus, DashboardMaintenanceStore} from '../../business/ports/dashboard-maintenance.js';
-import {PROJECTOR_VERSION, ROLLUP_VERSION} from './dashboard-index.js';
+import {PROJECTOR_VERSION, ROLLUP_VERSION, USER_ROLLUP_VERSION} from './dashboard-index.js';
 /** UTC ISO text with microseconds, so a cursor read here is exactly the value the backfill stored. */
 const utcText = (column: string) => `to_char(${column} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 /** Read-only view of the projector state, queue and hourly pre-aggregation for the offline backfill command. */
@@ -15,10 +15,10 @@ export class PgDashboardMaintenanceStore implements DashboardMaintenanceStore {
         `SELECT (SELECT count(*) FROM business_archive.security_audit_dashboard_queue) queue,
                 (SELECT count(DISTINCT hour) FROM business_archive.security_audit_dashboard_rollup_dirty) dirty,
                 (SELECT count(*) FROM business_archive.security_audit_dashboard_rollup_hours h
-                  WHERE (h.rollup_version<>$1 OR h.projector_version<>$2)
+                  WHERE (h.rollup_version<>$1 OR h.projector_version<>$2 OR h.users_rollup_version<>$3)
                    AND NOT EXISTS (SELECT 1 FROM business_archive.security_audit_dashboard_rollup_dirty d WHERE d.hour=h.hour)) stale,
                 (SELECT count(*) FROM business_archive.security_audit_dashboard_rollup_hours) built`,
-        [ROLLUP_VERSION, PROJECTOR_VERSION])).rows[0];
+        [ROLLUP_VERSION, PROJECTOR_VERSION, USER_ROLLUP_VERSION])).rows[0];
       return {
         code_projector_version: PROJECTOR_VERSION, code_rollup_version: ROLLUP_VERSION, ...state,
         queue_length: Number(counts.queue), rollup_hours_dirty: Number(counts.dirty),

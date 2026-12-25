@@ -4,7 +4,7 @@ import * as fc from 'fast-check';
 import type {Database} from '../../src/data/database.js';
 import {insertAuditRecords} from './generators/audit-records.js';
 import {dashboardTables, markProjectorCurrent, projectAll} from './helpers/dashboard-projection.js';
-import {buildHours, newCoverage, rollupTables, runScenario, sampleHourStates, scenario, scenarioRows, storedAndRecomputed, storedAndUnionOfHours, storedDayRows, usableDays, usableHours, type Coverage} from './helpers/dashboard-rollup-ops.js';
+import {buildHours, newCoverage, rollupTables, runScenario, sampleHourStates, scenario, scenarioRows, storedAndRecomputed, storedAndUnionOfHours, storedAndUnionOfUserHours, storedDayRows, usableDays, usableHours, type Coverage} from './helpers/dashboard-rollup-ops.js';
 import {propertyRuns, truncate, withCaseDatabase} from './helpers/property.js';
 // Feature: capacity-remediation, Property 15: 预聚合不变量
 // Validates: Requirements 17.1, 17.2, 17.5, 17.6, 17.8
@@ -12,7 +12,7 @@ import {propertyRuns, truncate, withCaseDatabase} from './helpers/property.js';
 // is built with the current versions, has no change-log row and holds no queued record has exactly the rollup rows and user rows
 // that deleting its pre-aggregation and recomputing it right away produces. A Beijing day whose 24 hours are all like that has exactly the
 // day rows (security_audit_dashboard_user_days) that recomputing its 24 hours produces: the table the unique users of whole days are read from.
-const seen = {checks: 0, checkedHours: 0, nonEmptyHours: 0, withUsers: 0, tenantRows: 0, checkedDays: 0, daysWithUsers: 0};
+const seen = {checks: 0, checkedHours: 0, nonEmptyHours: 0, withUsers: 0, tenantRows: 0, checkedDays: 0, daysWithUsers: 0, userAuditDays: 0, userAuditDaysWithLabels: 0};
 async function checkInvariant(db: Database, where: string) {
   for (const hour of await usableHours(db)) {
     const {stored, recomputed} = await storedAndRecomputed(db, hour);
@@ -27,6 +27,11 @@ async function checkInvariant(db: Database, where: string) {
     assert.deepStrictEqual(stored, union, `${where}: day ${day}`);
     seen.checkedDays++;
     if (stored.length) seen.daysWithUsers++;
+    // The user audit's day tables, rewritten by the same transactions, against the union of the hour rows.
+    const user = await storedAndUnionOfUserHours(db, day);
+    assert.deepStrictEqual(user.stored, user.union, `${where}: user audit day ${day}`);
+    if (user.stored.users.length) seen.userAuditDays++;
+    if (user.stored.labels.length) seen.userAuditDaysWithLabels++;
   }
   seen.checks++;
 }
@@ -52,6 +57,7 @@ function assertCoverage(coverage: Coverage) {
   assert.ok(seen.checkedHours > 100 && seen.nonEmptyHours > 50 && seen.withUsers > 20 && seen.tenantRows > 20, 'invariant checked on too few hours: ' + report);
   assert.ok(coverage.days.usable > 20 && coverage.days.unusable > 5 && coverage.days.partial > 5, 'day states not all reached: ' + report);
   assert.ok(seen.checkedDays > 20 && seen.daysWithUsers > 10, 'invariant checked on too few days: ' + report);
+  assert.ok(seen.userAuditDays > 10 && seen.userAuditDaysWithLabels > 2, 'user audit days checked on too little data: ' + report);
 }
 test('the invariant check notices a pre-aggregation that went stale without a change-log row', async () => {
   await withCaseDatabase(async db => {

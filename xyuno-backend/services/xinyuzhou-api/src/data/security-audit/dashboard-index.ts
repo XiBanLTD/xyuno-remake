@@ -5,6 +5,8 @@ import {dashboardCategories,dashboardLabels,dashboardRisk,dashboardSource,dashbo
 export const PROJECTOR_VERSION=1;
 /** Bump when the structure or meaning of the hourly pre-aggregation (migration 0045) changes; the Rollup_Builder rebuilds hours stored with an older version. */
 export const ROLLUP_VERSION=1;
+/** Bump when the user audit pre-aggregation (migration 0049, user-rollup-build.ts) changes structure or meaning; only the user part of the built hours is rebuilt. */
+export const USER_ROLLUP_VERSION=1;
 /** Row of business_archive.security_audit_dashboard_index (migration 0039); column names match the DDL. */
 export interface DashboardIndexRow{
  record_id:string;revision:string;projector_version:number;

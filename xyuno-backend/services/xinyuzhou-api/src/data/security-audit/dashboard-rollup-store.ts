@@ -2,9 +2,10 @@ import type {PoolClient} from 'pg';
 import type {Database} from '../database.js';
 import type {DashboardRollupResult,DashboardRollupStore} from '../../business/ports/dashboard-rollup.js';
 import type {AuditDimension} from '../../business/ports/security-audit.js';
-import {PROJECTOR_VERSION,ROLLUP_VERSION} from './dashboard-index.js';
+import {PROJECTOR_VERSION,ROLLUP_VERSION,USER_ROLLUP_VERSION} from './dashboard-index.js';
 import {classifiedCte,rollupCellColumns} from './dashboard-summary.js';
 import {rollupSelections,rollupTimeText,rollupViewBit} from './dashboard-rollup-format.js';
+import {buildUserHour,markUserHour,rewriteUserDay} from './user-rollup-build.js';
 
 /** Hours examined per call: the newest candidates in line, each tried for its advisory lock. */
 const CANDIDATES=16;
@@ -113,10 +114,10 @@ export class PgDashboardRollupStore implements DashboardRollupStore {
        SELECT hour FROM business_archive.security_audit_dashboard_rollup_dirty WHERE hour<=$3::timestamptz AND ($4::timestamptz IS NULL OR hour>$4::timestamptz)
        UNION
        SELECT hour FROM business_archive.security_audit_dashboard_rollup_hours
-       WHERE (rollup_version<>$1 OR projector_version<>$2) AND hour<=$3::timestamptz AND ($4::timestamptz IS NULL OR hour>$4::timestamptz)),
+       WHERE (rollup_version<>$1 OR projector_version<>$2 OR users_rollup_version<>$5) AND hour<=$3::timestamptz AND ($4::timestamptz IS NULL OR hour>$4::timestamptz)),
      q AS MATERIALIZED (${queuedHours})
      SELECT ${hourOf('c.hour')} AS hour FROM c WHERE NOT EXISTS (SELECT 1 FROM q WHERE q.hour=c.hour) ORDER BY c.hour DESC LIMIT ${CANDIDATES}`,
-    [ROLLUP_VERSION,PROJECTOR_VERSION,settled,lowerBound])).rows.map(row=>row.hour);
+    [ROLLUP_VERSION,PROJECTOR_VERSION,settled,lowerBound,USER_ROLLUP_VERSION])).rows.map(row=>row.hour);
    for(const hour of candidates){
     const locked=(await client.query<{locked:boolean}>(
      `SELECT pg_try_advisory_xact_lock(hashtextextended('dashboard_rollup:'||extract(epoch FROM $1::timestamptz)::bigint,0)) AS locked`,[hour])).rows[0].locked;
@@ -137,9 +138,14 @@ export class PgDashboardRollupStore implements DashboardRollupStore {
      WHERE r.request_time>=$1::timestamptz AND r.request_time<$1::timestamptz+interval '1 hour') AS queued`,[hour])).rows[0].queued;
   if(queued)return {outcome:'skipped',hour};
 
+  // Only the user version is out of date (a new version of the user part, an hour built before 0049): the dashboard part and the change log stay.
+  // An hour whose markers are all current is rebuilt as a whole, as before.
+  const marker=(await client.query<{rollup_version:number;projector_version:number;users_rollup_version:number}>(
+   'SELECT rollup_version,projector_version,users_rollup_version FROM business_archive.security_audit_dashboard_rollup_hours WHERE hour=$1::timestamptz',[hour])).rows[0];
+  const usersOnly=!dirty.length&&marker?.rollup_version===ROLLUP_VERSION&&marker.projector_version===PROJECTOR_VERSION&&marker.users_rollup_version!==USER_ROLLUP_VERSION;
   await client.query('CREATE TEMP TABLE dashboard_rollup_rows (LIKE business_archive.security_audit_dashboard_index) ON COMMIT DROP');
-  await client.query(`CREATE TEMP TABLE dashboard_rollup_parts (lv text NOT NULL,tenant_id text,${cellColumnDefinitions},seg text NOT NULL,d text NOT NULL,doc jsonb NOT NULL) ON COMMIT DROP`);
-  await client.query(`CREATE TEMP TABLE dashboard_rollup_user_parts (${cellColumnDefinitions},tenant_id text NOT NULL,account_id text NOT NULL,bit integer NOT NULL) ON COMMIT DROP`);
+  if(!usersOnly)await client.query(`CREATE TEMP TABLE dashboard_rollup_parts (lv text NOT NULL,tenant_id text,${cellColumnDefinitions},seg text NOT NULL,d text NOT NULL,doc jsonb NOT NULL) ON COMMIT DROP`);
+  if(!usersOnly)await client.query(`CREATE TEMP TABLE dashboard_rollup_user_parts (${cellColumnDefinitions},tenant_id text NOT NULL,account_id text NOT NULL,bit integer NOT NULL) ON COMMIT DROP`);
   // The rows of the hour as the summary reads them (indexFrom, indexScope): visible, current revision and projector version, not queued.
   await client.query(
    `INSERT INTO pg_temp.dashboard_rollup_rows
@@ -148,10 +154,16 @@ export class PgDashboardRollupStore implements DashboardRollupStore {
     WHERE i.visible AND i.projector_version=$2 AND i.request_time>=$1::timestamptz AND i.request_time<$1::timestamptz+interval '1 hour'
      AND NOT EXISTS (SELECT 1 FROM business_archive.security_audit_dashboard_queue qd WHERE qd.record_id=i.record_id)`,[hour,PROJECTOR_VERSION]);
 
+  if(usersOnly){
+   await buildUserHour(client,hour);
+   await markUserHour(client,hour);
+   await this.rewriteDay(client,hour,false);
+   return {outcome:'built',hour};
+  }
   await client.query(
-   `INSERT INTO business_archive.security_audit_dashboard_rollup_hours(hour,rollup_version,projector_version) VALUES($1::timestamptz,$2,$3)
-    ON CONFLICT(hour) DO UPDATE SET rollup_version=EXCLUDED.rollup_version,projector_version=EXCLUDED.projector_version,built_at=clock_timestamp()`,
-   [hour,ROLLUP_VERSION,PROJECTOR_VERSION]);
+   `INSERT INTO business_archive.security_audit_dashboard_rollup_hours(hour,rollup_version,projector_version,users_rollup_version) VALUES($1::timestamptz,$2,$3,$4)
+    ON CONFLICT(hour) DO UPDATE SET rollup_version=EXCLUDED.rollup_version,projector_version=EXCLUDED.projector_version,users_rollup_version=EXCLUDED.users_rollup_version,built_at=clock_timestamp()`,
+   [hour,ROLLUP_VERSION,PROJECTOR_VERSION,USER_ROLLUP_VERSION]);
   await client.query('DELETE FROM business_archive.security_audit_dashboard_rollup WHERE hour=$1::timestamptz',[hour]);
   await client.query('DELETE FROM business_archive.security_audit_dashboard_rollup_users WHERE hour=$1::timestamptz',[hour]);
 
@@ -169,7 +181,9 @@ export class PgDashboardRollupStore implements DashboardRollupStore {
   await client.query(
    `INSERT INTO business_archive.security_audit_dashboard_rollup_users(hour,tenant_id,account_id,${cell},views)
     SELECT $1::timestamptz,tenant_id,account_id,${cell},bit_or(bit) FROM pg_temp.dashboard_rollup_user_parts GROUP BY tenant_id,account_id,${cell}`,[hour]);
-  await this.rewriteDay(client,hour);
+  // The user part of the hour (PG9 design, 3.3) reads the same rows, in the same transaction as the dashboard part.
+  await buildUserHour(client,hour);
+  await this.rewriteDay(client,hour,true);
   if(dirty.length)await client.query('DELETE FROM business_archive.security_audit_dashboard_rollup_dirty WHERE id=ANY($1::bigint[])',[dirty]);
   return {outcome:'built',hour};
  }
@@ -180,10 +194,16 @@ export class PgDashboardRollupStore implements DashboardRollupStore {
   * the day has a lock of its own, taken before anything of the day is read: the statements below (READ COMMITTED, one snapshot each) then see
   * every hour another builder of the day has committed, and the last builder to commit leaves the rows of all of them. A day is written
   * once its 24 hours have a built marker; the summary reads the table only for days whose 24 hours are available, which needs those markers,
-  * and the transaction that stores the last of them is one that rewrites the day.
+  * and the transaction that stores the last of them is one that rewrites the day. The user audit's day tables are rewritten under the same lock
+  * (rewriteUserDay); `dashboard` is false for a rebuild of the user part alone, which leaves the dashboard's day table as it is.
   */
- private async rewriteDay(client:PoolClient,hour:string){
+ private async rewriteDay(client:PoolClient,hour:string,dashboard:boolean){
   await client.query(`SELECT pg_advisory_xact_lock(hashtextextended('dashboard_rollup_day:'||(($1::timestamptz AT TIME ZONE 'Asia/Shanghai')::date)::text,0))`,[hour]);
+  if(dashboard)await this.rewriteDashboardDay(client,hour);
+  await rewriteUserDay(client,hour);
+ }
+
+ private async rewriteDashboardDay(client:PoolClient,hour:string){
   const day=(await client.query<{start:string;built:string}>(
    `WITH d AS (SELECT date_trunc('day',$1::timestamptz AT TIME ZONE 'Asia/Shanghai') AT TIME ZONE 'Asia/Shanghai' AS start)
     SELECT ${hourOf('d.start')} AS start,(SELECT count(*) FROM business_archive.security_audit_dashboard_rollup_hours h

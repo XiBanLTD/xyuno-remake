@@ -3,7 +3,7 @@ import type {PoolClient} from 'pg';
 import type {Database} from '../../../src/data/database.js';
 import {PgDashboardIndexStore} from '../../../src/data/security-audit/dashboard-index-store.js';
 import {PgDashboardRollupStore} from '../../../src/data/security-audit/dashboard-rollup-store.js';
-import {PROJECTOR_VERSION, ROLLUP_VERSION} from '../../../src/data/security-audit/dashboard-index.js';
+import {PROJECTOR_VERSION, ROLLUP_VERSION, USER_ROLLUP_VERSION} from '../../../src/data/security-audit/dashboard-index.js';
 import type {AuditPeriod, AuditScope} from '../../../src/business/ports/security-audit.js';
 import {auditInputServices} from '../../../src/shared/security-audit-results.js';
 import {auditDataset, insertAuditRecords, type AuditDataset, type AuditRecordRow} from '../generators/audit-records.js';
@@ -17,7 +17,7 @@ import {truncate} from './property.js';
  * and its users be read from the day table, and the operations then leave that day whole, with an outdated hour, a dirty hour and so on.
  */
 export const longAfter = new Date('2027-06-01T00:00:00Z');
-export const rollupTables = ['security_audit_dashboard_rollup_hours', 'security_audit_dashboard_rollup_dirty', 'security_audit_dashboard_user_days'] as const;
+export const rollupTables = ['security_audit_dashboard_rollup_hours', 'security_audit_dashboard_rollup_dirty', 'security_audit_dashboard_user_days', 'security_audit_user_days', 'security_audit_user_label_days'] as const;
 const hourMs = 3600000, dayMs = 86400000;
 /** 2026-01-01 00:00 China standard time: the first period start of the generated scenarios (a Beijing day boundary, UTC 16:00). */
 const firstDay = Date.parse('2026-01-01T00:00:00+08:00');
@@ -241,6 +241,7 @@ export async function queuedInScope(db: Database, scope: AuditScope, period: Aud
 }
 // ---- Property 15: the stored hour against its recomputation ----
 const cell = 'r4,source,match_model_id,match_model_version,match_policy_ref,match_policy_version';
+const userCounts = 'record_count,risk_count,cloud_count,publication_count,rejected_count,input_count,output_count,unknown_count,realtime_count';
 /** Hours that satisfy the usability condition of the invariant: current versions, no change-log row, no queued record inside the hour. */
 export async function usableHours(db: Database): Promise<string[]> {
   return (await db.query<{h: string}>(
@@ -257,8 +258,14 @@ async function storedHour(client: PoolClient, hour: string) {
   return {
     rollup: await texts(`SELECT row_to_json(x)::text AS t FROM (SELECT level,tenant_id,${cell},segment,stats FROM business_archive.security_audit_dashboard_rollup WHERE hour=$1::timestamptz) x`),
     users: await texts(`SELECT row_to_json(x)::text AS t FROM (SELECT tenant_id,account_id,${cell},views FROM business_archive.security_audit_dashboard_rollup_users WHERE hour=$1::timestamptz) x`),
+    // The user audit's part of the hour (PG9 U4), rebuilt by the same transaction.
+    userOverview: await texts(`SELECT row_to_json(x)::text AS t FROM (SELECT level,tenant_id,r4,linked,service_code,pub_status,n,risk_n FROM business_archive.security_audit_user_overview WHERE hour=$1::timestamptz) x`),
+    userHours: await texts(`SELECT row_to_json(x)::text AS t FROM (SELECT tenant_id,account_id,r4,${userCounts},last_time FROM business_archive.security_audit_user_hours WHERE hour=$1::timestamptz) x`),
+    userLabels: await texts(`SELECT row_to_json(x)::text AS t FROM (SELECT tenant_id,account_id,r4,label,n,first_time,first_id,first_ord FROM business_archive.security_audit_user_label_hours WHERE hour=$1::timestamptz) x`),
+    userUnits: await texts(`SELECT row_to_json(x)::text AS t FROM (SELECT tenant_id,account_id,r4,unit FROM business_archive.security_audit_user_unit_hours WHERE hour=$1::timestamptz) x`),
     marker: (await client.query<{n: string}>(
-      'SELECT count(*) n FROM business_archive.security_audit_dashboard_rollup_hours WHERE hour=$1::timestamptz AND rollup_version=$2 AND projector_version=$3', [hour, ROLLUP_VERSION, PROJECTOR_VERSION])).rows[0].n,
+      'SELECT count(*) n FROM business_archive.security_audit_dashboard_rollup_hours WHERE hour=$1::timestamptz AND rollup_version=$2 AND projector_version=$3 AND users_rollup_version=$4',
+      [hour, ROLLUP_VERSION, PROJECTOR_VERSION, USER_ROLLUP_VERSION])).rows[0].n,
   };
 }
 class Discard extends Error {}
@@ -296,5 +303,26 @@ export async function storedAndUnionOfHours(db: Database, dayStart: string) {
       `SELECT row_to_json(x)::text AS t FROM (SELECT ($1::timestamptz AT TIME ZONE 'Asia/Shanghai')::date::text AS day,tenant_id,account_id,${cell},bit_or(views)::integer AS views
         FROM business_archive.security_audit_dashboard_rollup_users WHERE hour>=$1::timestamptz AND hour<$1::timestamptz+interval '24 hours'
         GROUP BY tenant_id,account_id,${cell}) x`, [dayStart])).rows.map(row => row.t).sort(),
+  }), {readOnlySnapshot: true});
+}
+/**
+ * The rows of the user audit's day tables for a day whose 24 hours are usable, and what they have to be: the counts of the 24 hour rows added, the latest time
+ * the maximum, the first occurrence of a label the smallest by (first_time, first_id, first_ord).
+ */
+export async function storedAndUnionOfUserHours(db: Database, dayStart: string) {
+  const day = `($1::timestamptz AT TIME ZONE 'Asia/Shanghai')::date`, window = `hour>=$1::timestamptz AND hour<$1::timestamptz+interval '24 hours'`;
+  const texts = async (client: PoolClient, sql: string) => (await client.query<{t: string}>(sql, [dayStart])).rows.map(row => row.t).sort();
+  return db.transaction(async client => ({
+    stored: {
+      users: await texts(client, `SELECT row_to_json(x)::text AS t FROM (SELECT day::text,tenant_id,account_id,r4,${userCounts},last_time FROM business_archive.security_audit_user_days WHERE day=${day}) x`),
+      labels: await texts(client, `SELECT row_to_json(x)::text AS t FROM (SELECT day::text,tenant_id,account_id,r4,label,n,first_time,first_id,first_ord FROM business_archive.security_audit_user_label_days WHERE day=${day}) x`),
+    },
+    union: {
+      users: await texts(client, `SELECT row_to_json(x)::text AS t FROM (SELECT ${day}::text AS day,tenant_id,account_id,r4,${userCounts.split(',').map(column => `sum(${column})::integer AS ${column}`).join(',')},max(last_time) AS last_time
+        FROM business_archive.security_audit_user_hours WHERE ${window} GROUP BY tenant_id,account_id,r4) x`),
+      labels: await texts(client, `SELECT row_to_json(x)::text AS t FROM (SELECT DISTINCT ON (tenant_id,account_id,r4,label) ${day}::text AS day,tenant_id,account_id,r4,label,
+          sum(n) OVER (PARTITION BY tenant_id,account_id,r4,label)::integer AS n,first_time,first_id,first_ord
+        FROM business_archive.security_audit_user_label_hours WHERE ${window} ORDER BY tenant_id,account_id,r4,label,first_time,first_id,first_ord) x`),
+    },
   }), {readOnlySnapshot: true});
 }
