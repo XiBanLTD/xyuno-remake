@@ -63,12 +63,12 @@
 
 - ❓ **PG1 审计详情每页条数**：service-admin `GET /api/access/detail` 从旧版 50 改成了 10（`09edca39`），违反「不改分页」；建议后端恢复 50、前端拆页显示、`audit.test.ts` 恢复与 Python 严格一致。
 - ❓ **PG2 dashboard 推送列表**：remake 去掉了旧版 `LIMIT 500`、每页 20 条，改为全量读出后内存分页（`product-dashboard.ts:136-159`），需确认是否有意。
-- ⬜ **PG3 补索引**（每个先跑 EXPLAIN ANALYZE）：`product_ticket_messages(ticket_id)`；personas、publications、memories、saves、albums、collections、orders、tickets、reports 的按账号复合索引；`thread_members(account_id)`、`product_invites(inviter_id)`、`billing.entries(tenant_id,user_id,id)`；service-admin 审计来源表 `created_at`、`gw_requests(tenant_id,created_at)`。
+- ✅（业务库部分）**PG3 补索引**：`49b0a226` 迁移 product v16 加 13 个索引，重度账号相册列表 1,198 → 0.13 ms、会话记忆 54.8 → 0.01 ms，之后无顺序扫描；`billing.entries(tenant_id,user_id,id)` 暂缓；service-admin 审计来源表与 `gw_requests`（属 C++ 网关）未做。原条目：（每个先跑 EXPLAIN ANALYZE）：`product_ticket_messages(ticket_id)`；personas、publications、memories、saves、albums、collections、orders、tickets、reports 的按账号复合索引；`thread_members(account_id)`、`product_invites(inviter_id)`、`billing.entries(tenant_id,user_id,id)`；service-admin 审计来源表 `created_at`、`gw_requests(tenant_id,created_at)`。
 - ✅ **PG4** 安全审计看板 records 改为过滤与跳页下推 SQL、读够一页即停（`4bffb5c0`、`29405d4f`、`d02aeec9`）。明细读投影表 `security_audit_dashboard_index`，未投影集合基于投影队列，入口 `data/security-audit/dashboard-records.ts:149` 的 `readDashboardRecords`。100 万条明细 12–35 ms（`CAPACITY_REMEDIATION_PLAN_20261221.md` 4.7 末尾）。原逐行扫描保留为回退路径 `repository.ts:69` 的 `legacyDashboardRecords`，投影版本不符或未投影超过 10,000 条时使用。
 - ⬜ **PG5** prompts 管理列表的租户过滤与分页下推 SQL（`data/prompts.ts:33`、`business/prompts/service.ts:91-94`）。
-- ⬜ **PG6** 去掉工单事件轮询每秒一次的 `MAX(seq)` 聚合。
+- ✅ **PG6**（`d086da2c` 特征测试、`6a6997f3` 实现与 product v17 部分索引；空闲轮询 42.5 → 0.75 ms，稀少租户 82.8 → 3.7 ms） 去掉工单事件轮询每秒一次的 `MAX(seq)` 聚合。
 - ⬜ **PG7** service-admin clients、assets、admin 会话、voice_deletions 排序补 `id` 兜底列。
-- ⬜ **PG8** 消除 service-admin `/api/access`、`service-connections/clients` 的逐行补查。
+- ✅ **PG8**（`11b44f92` 特征测试、`5178851f` 实现；`/api/access` 2,932 → 11 条语句、654 → 11 ms，200 个客户端列表 3,696 → 18 ms；`syncRegistry` 每次请求调用一次） 消除 service-admin `/api/access`、`service-connections/clients` 的逐行补查。
 - ⬜ **PG9** 降低审计区间、content-provenance、security-audit users 每页重复聚合的代价。
   - 容量整改只覆盖 security-audit users 的读取超时：`readAuditUsers`、`readAuditUser`、`readAuditUserExport` 在只读快照里带 `statementTimeoutMs`（`34786a8b`，`data/security-audit/users.ts:66`）。
   - 仍待做：`readAuditUsers` 每页仍对周期内全部记录跑汇总、分组计数、取页、两次 `activity` 和 `summaryActivity`（`users.ts:66-84`）。审计区间、content-provenance 在 `fc23d7ab..HEAD` 中未改动。看板汇总已改为小时预聚合（0045、0047），不属于本条。
