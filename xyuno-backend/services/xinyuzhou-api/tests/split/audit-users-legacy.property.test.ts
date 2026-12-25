@@ -21,7 +21,7 @@ async function load(db: Database, s: UserAuditScenario) {
   await db.query('UPDATE business_archive.security_audit_settings SET start_at=$1::timestamptz,watermark=$2::timestamptz WHERE singleton', [coverage.start_at, coverage.watermark]);
 }
 const everything = {page: 1, page_size: 1000, q: '', risk: 'all' as const};
-test('the direct read agrees with itself: pages are slices of the full list, totals add up and the export is the full list', {timeout: 3_000_000}, async () => {
+test('the direct read agrees with itself: pages are slices of the full list, totals add up and the export is the full list', {timeout: 3_000_000}, async t => {
   await withCaseDatabase(async db => {
     const seen = {users: 0, withLabels: 0, withUnlinked: 0, realtimeHits: 0, paged: 0};
     await fc.assert(fc.asyncProperty(userAuditScenario, async s => {
@@ -58,6 +58,7 @@ test('the direct read agrees with itself: pages are slices of the full list, tot
       if (all.items.some(item => (item.realtime_hit_count ?? 0) > 0)) seen.realtimeHits++;
       if (page.items.length) seen.paged++;
     }), propertyRuns);
+    t.diagnostic('coverage ' + JSON.stringify(seen));
     assert.ok(seen.users > 100 && seen.withLabels > 10 && seen.withUnlinked > 10 && seen.realtimeHits > 5 && seen.paged > 20, 'properties ran on too little data: ' + JSON.stringify(seen));
   });
 });

@@ -44,7 +44,7 @@ const kind: fc.Arbitrary<Kind> = fc.oneof(
 const rowSpec = fc.record({
   kind, owner, slot: fc.record({zone: fc.nat(9), pos: fc.nat(1000), hour: fc.nat(hourChoices.length - 1), offset: fc.nat(offsetChoices.length - 1)}),
   level: fc.nat(1000), labels: fc.nat(userAuditLabelTexts.length - 1), scan: auditScanResult, status: publicationStatus,
-  direction: fc.constantFrom('input', 'output'), mismatch: fc.boolean(), unit: fc.nat(3), unitKind: fc.nat(2), reconcile: fc.option(fc.nat(), {freq: 12, nil: null}),
+  direction: fc.constantFrom('input', 'output'), mismatch: fc.boolean(), unit: fc.nat(3), unitKind: fc.nat(2), reconcile: fc.oneof({weight: 11, arbitrary: fc.constant<number | null>(null)}, {weight: 1, arbitrary: fc.nat()}),
   noise: fc.constantFrom<Record<string, unknown>>({source: 'case_moderation_routing'}, {source: 'frozen_work_coverage'}, {source: 'provider_history', excluded_test_data: true}, {source: 'provider_history', excluded_test_data: 'true'}, {source: 'provider_history', excluded_test_data: false}),
   attribution: fc.constantFrom(true, true, true, false), related: fc.constantFrom<string | undefined>(undefined, undefined, 'someone-else'), synthetic: fc.boolean(),
 });
