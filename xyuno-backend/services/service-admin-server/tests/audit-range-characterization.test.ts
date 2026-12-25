@@ -8,7 +8,7 @@ import { LegacyPgAuditRangeRepository } from './helpers/audit-range-legacy.js';
 import type { AuditCursor, AuditRange, AuditRangeItem, AuditRangeRepository } from '../src/ports/audit.js';
 import type { Principal } from '../src/ports/bootstrap.js';
 import {
-  ddl, expectedAggregate, expectedItems, expectedOrder, load, makeRow, makeRows, normalAggregate, prng, randomFilters, zoneOffsets,
+  ddl, denote, expectedAggregate, expectedItems, expectedOrder, load, makeRow, makeRows, normalAggregate, prng, randomFilters, sourceTables, zoneOffsets,
   type Item, type Row, type Zone,
 } from './helpers/audit-range-fixture.js';
 
@@ -159,6 +159,63 @@ test('audit range edges on a UTC midnight and a whole minute: 24:00:00 and :60 t
       assert.deepEqual(normalAggregate(await current.aggregate(actor, range)), normalAggregate(await legacy.aggregate(actor, range)), 'aggregate vs pre-change SQL: ' + label);
       assert.deepEqual((await traverse(current, actor, range, 7)).flat().map(({ result: _result, ...row }) => row), expectedOrder(items, undefined), 'pages vs oracle: ' + label);
       assert.deepEqual(await traverse(current, actor, range, 7), await traverse(legacy, actor, range, 7), 'pages vs pre-change SQL: ' + label);
+    }
+  }
+});
+
+test('audit range list cut per source: ties on created_at, both directions, cursors of every shape, filters and limits equal the pre-change SQL', { timeout: 60000 }, async (t) => {
+  const { pools, ready } = database(t);
+  await ready;
+  const pool = pools.UTC, rand = prng(5);
+  const from = Date.parse('2026-11-18T00:00:00Z'), to = from + 86400000;
+  // Few distinct instants over many rows, so that every page boundary falls inside a run of equal created_at and the sort key decides; plus texts of other formats.
+  const instants = [from, from + 1000, from + 30000, from + 3600000, to - 1000, from + 60000];
+  const rows: Row[] = [];
+  for (let i = 1; i <= 160; i++) {
+    const roll = rand.next(), instant = rand.pick(instants);
+    const text = roll < 0.75 ? new Date(instant).toISOString().slice(0, 19) + 'Z' : denote(instant + (roll < 0.85 ? 500 : 0), 'UTC', rand).text;
+    rows.push(makeRow(i, rand.pick(sourceTables), rand.pick(['a', 'b', 'root']), { created_at: text, instant: null, kind: 'canon' }, rand));
+  }
+  await load(pool, rows);
+  const sent: string[] = [];
+  const spy = new pg.Pool({ ...(pool as unknown as { options: pg.PoolConfig }).options, max: 1 });
+  t.after(() => spy.end());
+  const original = spy.query.bind(spy) as (...args: unknown[]) => Promise<unknown>;
+  (spy as unknown as { query: unknown }).query = (config: { text: string }, ...rest: unknown[]) => { sent.push(config.text); return original(config, ...rest); };
+  const current = new PgAndSqliteAuditRangeRepository(spy), legacy = new LegacyPgAuditRangeRepository(pool);
+  const cut = (text: string) => (text.match(/ORDER BY created_at COLLATE "C" (ASC|DESC)/g) ?? []).length;
+  const range = (extra: Partial<AuditRange> = {}): AuditRange => ({ from: iso(from), to: iso(to), ...extra });
+  for (const actor of [undefined, 'a']) {
+    for (const order of [undefined, { field: 'created_at' as const, direction: 'asc' as const }, { field: 'created_at' as const, direction: 'desc' as const }, { field: 'action' as const, direction: 'asc' as const }]) {
+      for (const filter of [{}, { q: 'sync' }, { status: 'completed' }] as Partial<AuditRange>[]) {
+        for (const limit of [3, 11, 500]) {
+          const r = range({ ...(order && { order }), ...filter }), label = `${actor} ${JSON.stringify(order)} ${JSON.stringify(filter)} limit ${limit}`;
+          sent.length = 0;
+          const pages = await traverse(current, actor, r, limit);
+          assert.deepEqual(pages, await traverse(legacy, actor, r, limit), 'pages vs pre-change SQL: ' + label);
+          if (Object.keys(filter).length === 0) assert.ok(pages.flat().length >= (actor ? 20 : 60), 'the traversal reads the rows: ' + label);
+          const wanted = (order === undefined || order.field === 'created_at') && Object.keys(filter).length === 0;
+          assert.equal(sent.every(text => cut(text) === (wanted ? 5 : 0)), true, `branches ${wanted ? 'are' : 'are not'} cut: ${label}`);
+        }
+      }
+    }
+  }
+  // Cursors written by hand: the milliseconds of the issuing row (.000 and not), any sort key, both directions, and shapes that are not an output created_at.
+  const stamps = ['2026-11-18T00:00:30.000Z', '2026-11-18T00:00:30.500Z', '2026-11-18T00:00:29.999Z', '2026-11-18T00:00:31.000Z', '2026-11-17T23:59:59.000Z', '2026-11-19T00:00:00.000Z',
+    '2026-11-18T08:00:30+08:00', '2026-11-18', '2026-11-18T00:00:30Z', '2026-11-18 00:00:30.000'];
+  const keys = ['', 'access:00000000000000000050', 'sync:job-80', 'voice:r-1', 'voice-delete:x-50', 'voice-preview:x-120', 'zzz'];
+  for (const direction of ['asc', 'desc'] as const) {
+    for (const stamp of stamps) {
+      for (const sortKey of keys) {
+        const cursor: AuditCursor = { created_at: stamp, sort_key: sortKey };
+        for (const r of [range({ order: { field: 'created_at', direction } }), range()]) {
+          if (!r.order && direction === 'asc') continue;
+          const label = `${direction} ${stamp} ${sortKey} ${JSON.stringify(r.order)}`;
+          assert.deepEqual(await current.page(undefined, r, cursor, 6), await legacy.page(undefined, r, cursor, 6), 'cursor page vs pre-change SQL: ' + label);
+          const withValue = { ...cursor, value: stamp };
+          assert.deepEqual(await current.page('b', r, withValue, 6), await legacy.page('b', r, withValue, 6), 'cursor page with value vs pre-change SQL: ' + label);
+        }
+      }
     }
   }
 });

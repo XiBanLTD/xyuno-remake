@@ -20,6 +20,15 @@ function canonicalCeiling(instant: string) {
   return new Date(Math.ceil(Date.parse(instant) / 1000) * 1000).toISOString().slice(0, 19) + 'Z';
 }
 
+// What the list statement needs of the first page rows of each source: the order and the exact cursor, so a source branch can stop after `limit` rows.
+interface PageWindow {
+  limit: number;
+  direction: 'ASC' | 'DESC';
+  // second: the cursor's created_at as canonical text (2026-11-18T10:00:30Z); whole: its milliseconds are .000.
+  cursor?: { second: string; whole: boolean; sortKey: string };
+}
+const cursorInstant = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
 // Each source keeps the same actor visibility as the existing audit feed.
 const sources = [
   {
@@ -85,6 +94,7 @@ export class PgAndSqliteAuditRangeRepository implements AuditRangeRepository {
     actorId: string | undefined,
     range: AuditRange,
     details: boolean,
+    window?: PageWindow,
   ): SQL {
     // created_at is TEXT written by the Python control plane and the PG default as 'YYYY-MM-DDTHH:MM:SSZ', but any text may be there.
     // Each source is read in two branches that together select exactly the rows whose created_at, read as a timestamptz, lies in [from,to):
@@ -105,15 +115,35 @@ export class PgAndSqliteAuditRangeRepository implements AuditRangeRepository {
                 to_char(${instant} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at
                 ${details ? sql`, ${source.result} AS result` : sql``}
             FROM platform.${sql.identifier(source.table)}`;
+    // A list page needs only the first `limit` rows of the merged order, and a row of that page is among the first `limit` rows of its own source in the
+    // same order. So with a window each canonical branch is cut to its first `limit` rows, as the list already does per store (PostgreSQL and SQLite each
+    // return `limit` rows and the service merges them). Within a canonical branch the output created_at is left(created_at,19) || '.000Z', which sorts like
+    // created_at as bytes, and the sort key is a per-source expression, so the branch order is the order of the outer statement. The other-format branch is
+    // not cut. The cursor condition has to hold inside the cut, or rows that the outer condition rejects would take its places; it is the outer
+    // condition (output created_at, sort_key) <|> (cursor.created_at, cursor.sort_key) with the output rewritten in the text, which is exact for a cursor that
+    // has the shape of an output created_at, and `window` is only given for those.
+    const text = sql`created_at COLLATE "C"`;
+    const cut = (source: (typeof sources)[number], branch: SQL) => {
+      if (!window) return branch;
+      const key = sql`(${source.key}) COLLATE "C"`, direction = sql.raw(window.direction);
+      const { cursor } = window;
+      const after = !cursor ? sql`` : window.direction === 'DESC'
+        ? cursor.whole
+          ? sql`AND ${text} <= ${cursor.second} AND (${text} < ${cursor.second} OR ${key} < ${cursor.sortKey})`
+          : sql`AND ${text} <= ${cursor.second}`
+        : cursor.whole
+          ? sql`AND ${text} >= ${cursor.second} AND (${text} > ${cursor.second} OR ${key} > ${cursor.sortKey})`
+          : sql`AND ${text} > ${cursor.second}`;
+      return sql`(${branch} ${after} ORDER BY ${text} ${direction}, ${key} ${direction} LIMIT ${window.limit})`;
+    };
     const union = sql.join(
       sources.filter(source => this.platformSources.includes(source.table as PlatformAuditSource)).flatMap(
         (source) => [
-          sql`${columns(source)}
+          cut(source, sql`${columns(source)}
             WHERE ${owner(source)}
                 AND created_at ~ ${canonical}
                 AND created_at COLLATE "C" >= ${canonicalCeiling(range.from)}
-                AND created_at COLLATE "C" < ${canonicalCeiling(range.to)}
-        `,
+                AND created_at COLLATE "C" < ${canonicalCeiling(range.to)}`),
           sql`${columns(source)}
             WHERE ${owner(source)}
                 AND created_at <> '' AND created_at !~ ${canonical}
@@ -225,9 +255,15 @@ export class PgAndSqliteAuditRangeRepository implements AuditRangeRepository {
         limit,
       )
       .map((row) => ({ ...row, result: JSON.parse(String(row.result)) })) : [];
+    // Only the unfiltered list in created_at order, with a cursor of the shape the service issues, is cut per source (see postgres()).
+    const compared = cursor?.value ?? cursor?.created_at;
+    const window: PageWindow | undefined = !range.statuses && range.status === undefined && range.target === undefined && !range.q && field === 'created_at' &&
+      (!cursor || cursorInstant.test(compared!))
+      ? { limit, direction, ...(cursor && { cursor: { second: compared!.slice(0, 19) + 'Z', whole: compared!.endsWith('.000Z'), sortKey: cursor.sort_key } }) }
+      : undefined;
     const db = drizzle({ client: this.pool });
     const remote = (
-      await db.execute(sql`${this.postgres(actorId, range, true)} SELECT * FROM filtered
+      await db.execute(sql`${this.postgres(actorId, range, true, window)} SELECT * FROM filtered
             ${cursor ? sql`WHERE (${pgKey},sort_key COLLATE "C") ${sql.raw(comparison)} (${cursor.value ?? cursor.created_at},${cursor.sort_key})` : sql``}
             ORDER BY ${pgKey} ${sql.raw(direction)},sort_key COLLATE "C" ${sql.raw(direction)} LIMIT ${limit}`)
     ).rows;

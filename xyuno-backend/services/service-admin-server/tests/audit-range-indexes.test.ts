@@ -97,6 +97,8 @@ test('the repository sends the predicate text of migration 010, and its statemen
         assert.deepEqual(nodes.filter(node => node['Node Type'] === 'Seq Scan' && node['Relation Name'] === 'access_audit').length, 0, 'access_audit is read through an index: ' + label);
         assert.ok(nodes.some(node => node['Index Name']?.startsWith(actor ? 'access_audit_owner_created_canonical' : 'access_audit_created_canonical')), 'canonical index: ' + label);
         assert.ok(nodes.some(node => node['Index Name'] === 'access_audit_created_other_idx'), 'other-format index: ' + label);
+        // The list statement stops each source after its first rows (and the aggregate has no Limit at all).
+        assert.equal(nodes.filter(node => node['Node Type'] === 'Limit').length, text.includes('LIMIT') ? 6 : 0, 'one Limit per source and one on top: ' + label);
       }
     }
   }
