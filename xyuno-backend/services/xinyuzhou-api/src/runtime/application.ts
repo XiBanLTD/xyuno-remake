@@ -65,7 +65,6 @@ import { createEmail } from './email.js';
 import { createBrowserSessions } from './browser-sessions.js';
 import { WorksFacade as WorksService } from './works.js';
 import { ConversationsFacade as ConversationsService } from './conversations.js';
-import { BusinessError } from '../api/errors.js';
 import { serviceCredential } from '../infrastructure/inference/credentials.js';
 import { LingxinInference } from './inference-gateway.js';
 import { ModelRegistry } from './inference-models.js';
@@ -78,7 +77,8 @@ import { BillingService } from './billing.js';
 import { ProductService } from './product.js';
 import { SupportOperatorAuthorization } from '../business/auth/support-operator.js';
 import { PgSupportOperatorStore } from '../data/repositories/support-operator.js';
-import { supportSockets,type SupportEventPage } from '../api/product/support-socket.js';
+import { supportSockets } from '../api/product/support-socket.js';
+import { supportEventReaders } from '../api/product/support-events.js';
 import { productSockets } from '../api/product/socket.js';
 import { conversationProduct } from './conversations-product.js';
 import { VoicesService } from './voices.js';
@@ -325,24 +325,9 @@ export function createBusinessApi({
         : executeAdmin(input);
     const adminAuthorization=createAdminAuthorization(adminAuthOrigin || 'http://127.0.0.1:19090',token=>generationHttpResult(()=>new SupportOperatorAuthorization(new PgSupportOperatorStore(db)).authenticate(token)));
     const restrictedSupport=new SupportOperatorAuthorization(new PgSupportOperatorStore(db));
-    const supportEventsForToken=async(token:string,after:number|null)=>{
-        await ready;
-        const actor=await generationHttpResult(()=>restrictedSupport.authenticate(token));
-        const url=new URL('/admin/v1/product/tickets/events','http://localhost');
-        if(after!==null)url.searchParams.set('after_seq',String(after));
-        const page=await dispatchAdmin({actor,method:'GET',path:url.pathname,url,body:{},requestId:undefined});
-        const fresh=await generationHttpResult(()=>restrictedSupport.authenticate(token));
-        if(fresh.id!==actor.id || fresh.tenant_id!==actor.tenant_id)throw new BusinessError(403,'permission_denied','权限已变更。');
-        return {...page as Omit<SupportEventPage,'actor_id'>,actor_id:actor.id};
-    };
-    const support=supportSockets(async(token,after)=>{
-        await ready;
-        const actor=await adminAuthorization.administrator({headers:{authorization:'Bearer '+token}});
-        const url=new URL('/admin/v1/product/tickets/events','http://localhost');
-        if(after!==null)url.searchParams.set('after_seq',String(after));
-        const page=await dispatchAdmin({actor,method:'GET',path:url.pathname,url,body:{},requestId:undefined});
-        return {...page as Omit<SupportEventPage,'actor_id'>,actor_id:actor.id};
-    },1);
+    const supportEvents=supportEventReaders({ready,restrictedSupport,adminAuthorization,dispatchAdmin});
+    const supportEventsForToken=supportEvents.forToken;
+    const support=supportSockets(supportEvents.forSocket,1);
     const publicRoute = createApiRouter({
         adminAuthorization,
         ready,
