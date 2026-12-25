@@ -11,6 +11,7 @@ import type {ModelTarget} from '../business/model-sync.js';
 import {createContentProvenance,createCompletionRetention} from './content-provenance.js';
 import { taxonomyReader, taxonomySnapshotReader } from '../infrastructure/taxonomy/http.js';
 import { upstreamJson } from '../infrastructure/http/gateway-capabilities.js';
+import { moderationReportErrors } from '../api/moderation/report-errors.js';
 import { AnnouncementsService } from '../business/announcements/service.js';
 import { PgAnnouncementRepository } from '../data/announcements/repository.js';
 import { announcementPath, announcementsAdmin } from '../api/announcements.js';
@@ -363,17 +364,10 @@ export function createBusinessApi({
         moderation: {
             enabled: legacyModerationToken.enabled,
             token: account => generationHttpResult(() => legacyModerationToken.token(account)),
-            report: async body => {
-                try { return await legacyModerationReport(body, async () => {
-                    const row = await legacyModerationTemplates.read(LEGACY_MODERATION_TEMPLATE_KEY);
-                    return parseLegacyModerationTemplates(row?.template, row?.revision ?? 0);
-                }); }
-                catch (error) {
-                    if (error instanceof Error && ['invalid_moderation_report', 'invalid_rules'].includes(error.message))
-                        throw new BusinessError(400, error.message, '检测报告无效。');
-                    throw error;
-                }
-            },
+            report: body => moderationReportErrors(() => legacyModerationReport(body, async () => {
+                const row = await legacyModerationTemplates.read(LEGACY_MODERATION_TEMPLATE_KEY);
+                return parseLegacyModerationTemplates(row?.template, row?.revision ?? 0);
+            })),
         },
         announcements: (account, id, query) => generationHttpResult(() => announcements.forClient(account.tenant_id!, id, new Map(query))),
         generationInbox:(account,query)=>generationHttpResult(()=>generation.inbox(account,query)),
