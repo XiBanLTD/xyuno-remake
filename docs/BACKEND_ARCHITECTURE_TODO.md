@@ -78,9 +78,16 @@
 - ❓ **PG13** 不分页的增长集合（工单消息、会话候选、memories、shares、profile facts、service-admin `/api/access`、certificates/diagnostics）加上限或分页，会改变响应结构。
 - ❓ **PG14** `/api/audit` 固定 100 条、音色绑定与 guardrail-policies LIMIT 100 静默截断，是否加 `has_more`。
 - ✅ **PG15**（`8a179b0f`）补分页边界测试。疑似旧问题只记录：同类参数错误码不统一；看板 `push_page` 对非法值静默纠正；`catalog/works`、`library/history` 游标接受 `1e3`、`0x10`；control 的 limit≤0 改为 1；control offset 越界不返回 `total`；service-admin 的 page 无上限：客户端列表 `limit=101` 与完整翻页不重不漏；`catalog/works`、`library/history` 的 `cursor>100000`；admin control 的 `limit=abc/1.5/201`；公告、prompts、dashboard 页码越界；service-connections、clients 的 page 边界。
-- ⬜ **PG16** 对 PG3–PG9 跑 EXPLAIN ANALYZE 基线（`tests/bench-*.local.ts`），决定先后顺序。
+- ✅ **PG16** 对 PG3–PG9 跑 EXPLAIN ANALYZE 基线（`tests/bench-*.local.ts`），决定先后顺序。2026-12-25 完成：脚本为 `xinyuzhou-api/tests/bench-pagination.local.ts` 与 `service-admin-server/tests/bench-pagination.local.ts`，方法、规模依据和全部数据见 `PAGINATION_EXPLAIN_BASELINE_20261225.md`。
   - 已有：PG4 对应的看板明细与汇总。`tests/bench-audit-records.local.ts` 对超过阈值的语句输出 `EXPLAIN (ANALYZE, BUFFERS)`，结果记在 `CAPACITY_REMEDIATION_PLAN_20261221.md` 4.7、4.11。容量整改另加了护栏、清理、数据接入、案卷补投、离线回填基准（`bench-guardrail*`、`bench-retention`、`bench-ingest`、`bench-case-relay`、`bench-audit-backfill`），不在 PG3–PG9 范围内。
-  - 仍待做：PG3 索引、PG5 prompts、PG6 `MAX(seq)`、PG7、PG8 和 PG9 users 没有基准或 EXPLAIN。
+  - 基线结果（本机回环临时库，单连接，数据全部在缓存，耗时为 `EXPLAIN (ANALYZE, BUFFERS)` 中位数；账号 10 万的“中等规模”及依据见详细文档）：
+    - PG3：业务库 14 个候选索引，13 个把整表顺序扫描换成索引定位。规模 `conversation_memories` 100 万、`product_collections` 60 万、`billing.entries` 150 万等；现状 1.6–55 ms，其中记忆查询 50 ms（每个生成任务一次，`business/jobs/service.ts:372`），重度账号相册列表 1,304 ms（每个相册对 `product_collections` 整表扫描一次，现有部分唯一索引用不上 `account_id=… AND album_id=…`）；加索引后均在 0.3 ms 内（记忆 0.01 ms，重度相册 0.18 ms）。`billing.entries(tenant_id,user_id,id)` 普通用户已走唯一索引（0.05 ms），仅“历史多近期无流水”的用户 101 ms → 0.1 ms，57.6 MB，暂缓。service-admin 审计来源表 `created_at` 索引：超级管理员 `/api/audit` 五条语句合计约 266 ms → 1 ms 内，`gw_requests(tenant_id,created_at)` 租户范围 25 ms → 0.02 ms（`gw_requests` 属 C++ 网关，索引放哪里待定）。
+    - PG5：1,000 / 5,000 个方案；整个请求 39–44 ms / 193–252 ms，瓶颈是每次读出全部文档（约 63 MB / 315 MB，一条 `SELECT document … ORDER BY id`）再在 Node 里过滤分页；下推租户过滤与分页并加 `owner_id` 表达式索引、平台方案部分索引，估算该页 12 ms → 1.8 ms（1,000 个）、77 ms → 8.8 ms（5,000 个），只返回一页字段。
+    - PG6：200 万条事件（支持类约 7,500 条）；每个连接每秒一次的 `MAX(seq)` 约 95 ms，整表顺序扫描，64 个连接同时在线约 6 个核；支持事件稀少的租户取页语句 169 ms。部分索引 `product_events(seq) WHERE kind IN (…)`（0.18 MB）后 `MAX` 5–23 ms、稀少租户取页 4.4 ms；去掉每次 `MAX` 后常态只剩取页。
+    - PG7：补 `id` 兜底前后 0.03–1.1 ms，无可测差异，不是性能项。
+    - PG8：`/api/access` 超级管理员（150 个应用、2,375 台设备）2,932 条语句、618 ms，批量 6 条语句 SQL 合计 1.1 ms；客户端列表 50 / 100 / 200 个：250 / 919 / 4,059 ms、1,104 / 2,204 / 4,404 条语句，一页 20 个也全部补查，且每次链路读取先 `syncRegistry()` 读出全部资产，耗时平方增长；无 `status` 筛选时只补查当页，推算 200 个约 0.4 s。
+    - PG9：用户审计 150 万条、30 天区间 18.8 s（7 天 6.1 s），15 条语句中 11 条各整表顺序扫描一遍，按行数线性外推 1,500 万条约 190 s，需要预聚合设计（目标参照 PG4 的 12–35 ms）；内容留存 45 万行 580 ms/页，计数和取页各投影全部行；service-admin 审计区间超级管理员 366 天 53.4 万条 838 ms、代理商 31 ms，PG3 的 `created_at` 索引对 `NULLIF(created_at::text,'')::timestamptz` 范围谓词无效。后两项收益未估。
+    - 建议顺序：① PG3 业务库索引（一次迁移，先 `conversation_memories(conversation_id,id)` 与 `product_collections` 的两个索引）；② PG6 部分索引并去掉每秒 `MAX`；③ PG9 用户审计预聚合设计（与前两项并行启动，工作量最大）；④ PG8；⑤ PG5；⑥ PG9 内容留存与审计区间；⑦ PG3 service-admin 索引（先定归属）；⑧ PG7 改到相关接口时顺手补。
 
 ## 待决策
 
