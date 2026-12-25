@@ -121,14 +121,19 @@ export class PgProvenanceStore implements ProvenanceStore{
  if(q.attachment_id)add('strpos(lower(r.attachment_id),lower(?))>0',q.attachment_id);
  if(q.filing_status)add('r.filing_status=?',q.filing_status);
  if(q.start_date)add('r.created_at>=?::date',q.start_date);if(q.end_date)add("r.created_at<?::date+interval '1 day'",q.end_date);
- const where=conditions.join(' AND '),projection=this.projection(args);const total=Number((await client.query(`${projection} SELECT count(*) FROM records r WHERE ${where}`,args)).rows[0].count);
- // Apply every filter before paging, but hydrate hashes, original content and
- // supplementary evidence only for this page. Both reads share the same snapshot.
+ const where=conditions.join(' AND '),projection=this.projection(args);
+ // Apply every filter once, then count that set and take the page from it. Hashes, original content and
+ // supplementary evidence are hydrated only for the page rows. One statement, so count and page share a snapshot
+ // and the filtered projection is evaluated once. The single `t` row keeps `total` available when the page is empty.
  const hydrated=this.projection(args,'selected_page','page_').replace(/^WITH /,'');
- const items=(await client.query<ProvenanceRecord>(`${projection}, selected_page AS MATERIALIZED (
+ const rows=(await client.query<ProvenanceRecord&{pg_total:string;pg_has_row:boolean}>(`${projection}, filtered AS MATERIALIZED (
   SELECT r.id,r.job_id,r.step_name,r.created_at FROM records r WHERE ${where}
-  ORDER BY r.created_at DESC,r.id LIMIT $${args.length+1} OFFSET $${args.length+2}
- ), ${hydrated} SELECT r.* FROM page_records r ORDER BY r.created_at DESC,r.id`,[...args,page_size,(page-1)*page_size])).rows;
+ ), selected_page AS MATERIALIZED (
+  SELECT id,job_id,step_name,created_at FROM filtered ORDER BY created_at DESC,id LIMIT $${args.length+1} OFFSET $${args.length+2}
+ ), ${hydrated} SELECT t.total AS pg_total,(r.id IS NOT NULL) AS pg_has_row,r.*
+ FROM (SELECT count(*) total FROM filtered) t LEFT JOIN page_records r ON true ORDER BY r.created_at DESC,r.id`,[...args,page_size,(page-1)*page_size])).rows;
+ const total=Number(rows[0].pg_total);
+ const items=rows.filter(row=>row.pg_has_row).map(({pg_total,pg_has_row,...item})=>item as ProvenanceRecord);
  return {items,total,page,page_size};
  },{readOnlySnapshot:true});}
  async filingSettings(scope:ProvenanceScope){
