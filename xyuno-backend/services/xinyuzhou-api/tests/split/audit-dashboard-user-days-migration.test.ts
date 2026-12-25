@@ -12,7 +12,8 @@ const user = (hour: number, tenant: string, account: string, model: string, view
   `('${new Date(hour).toISOString()}','${tenant}','${account}',${cell(model)},${views})`;
 async function rewind(db: Database) {
   await db.query('DROP TABLE business_archive.security_audit_dashboard_user_days');
-  await db.query('DELETE FROM business_archive.migrations WHERE version=47');
+  // Migrations after 0047 touch other objects; they are applied again with it.
+  await db.query('DELETE FROM business_archive.migrations WHERE version>=47');
 }
 test('migration 0047 creates the day table with its indexes and the migration is registered', async () => {
   await withCaseDatabase(async db => {
