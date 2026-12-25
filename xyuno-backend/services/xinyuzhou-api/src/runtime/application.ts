@@ -110,7 +110,30 @@ export interface BusinessApiOptions {
     emailAuth?: Parameters<typeof createEmail>[2] | null;
     browserSession?: Parameters<typeof createBrowserSessions>[3];
 }
-export function createBusinessApi({ postgres, schema = 'webapp2', upstream, credentialFile, inference, readLegacy, legacyAbsent = false, assetStorage, management, adminAuthOrigin = management, registrationAppId, emailAuth, browserSession, caseArchivePeer, caseDelivery, inferenceModerationPeer = caseArchivePeer, inferenceModerationConnect, workerMode = 'full', clientIngestEnabled = true, clientReportingNodeId, role = 'legacy', modelTarget, }: BusinessApiOptions) {
+export function createBusinessApi({
+    postgres,
+    schema = 'webapp2',
+    upstream,
+    credentialFile,
+    inference,
+    readLegacy,
+    legacyAbsent = false,
+    assetStorage,
+    management,
+    adminAuthOrigin = management,
+    registrationAppId,
+    emailAuth,
+    browserSession,
+    caseArchivePeer,
+    caseDelivery,
+    inferenceModerationPeer = caseArchivePeer,
+    inferenceModerationConnect,
+    workerMode = 'full',
+    clientIngestEnabled = true,
+    clientReportingNodeId,
+    role = 'legacy',
+    modelTarget,
+}: BusinessApiOptions) {
     if (role === 'worker' && workerMode === 'ingest-only' && clientIngestEnabled && !caseArchivePeer) throw new Error('ingest-only worker requires a Business peer');
     const maxRunning = Number(process.env.XINYUZHOU_JOB_CONCURRENCY || 16);
     if (!Number.isSafeInteger(maxRunning) || maxRunning < 1 || maxRunning > 100)
@@ -338,10 +361,22 @@ export function createBusinessApi({ postgres, schema = 'webapp2', upstream, cred
         const page=await dispatchAdmin({actor,method:'GET',path:url.pathname,url,body:{},requestId:undefined});
         return {...page as Omit<SupportEventPage,'actor_id'>,actor_id:actor.id};
     },1);
-    const publicRoute = createApiRouter({ adminAuthorization, ready, management, upstream, application, resources, sessions, email, identity,
+    const publicRoute = createApiRouter({
+        adminAuthorization,
+        ready,
+        management,
+        upstream,
+        application,
+        resources,
+        sessions,
+        email,
+        identity,
         product: { ...adminProduct, handle: input => product.handle(input as Parameters<typeof product.handle>[0]), enforcesRequestAccess: product.enforcesRequestAccess.bind(product), enforce: product.enforce.bind(product), routes: product.routes },
         control: { ...adminControl, require: (account, capability, configuration) => control.require(account, capability, configuration as string) },
-        registry, voices: { stream: voices.stream.bind(voices), handle: input => voices.handle(input as Parameters<typeof voices.handle>[0]) }, works, assets,
+        registry,
+        voices: { stream: voices.stream.bind(voices), handle: input => voices.handle(input as Parameters<typeof voices.handle>[0]) },
+        works,
+        assets,
         jobs: { assist: (account, kind, body, key) => jobs.assist(account as RuntimeAccount, kind, body, key), cancel: (account, id, key) => jobs.cancel(account as RuntimeAccount, id, key), get: (account, id) => jobs.get(account as RuntimeAccount, id) },
         taxonomy: query => generationHttpResult(() => taxonomyReader(caseArchivePeer)(query)),
         moderation: {
