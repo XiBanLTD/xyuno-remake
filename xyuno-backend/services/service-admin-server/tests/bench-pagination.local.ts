@@ -15,7 +15,8 @@
 // Scale (SCALE multiplies; basis in the document): 50 dealers, 150 applications, 2,500 devices (large: 200 / 600 / 10,000, LARGE=1); access_audit 300,000 over 366 days;
 //   sync_jobs 60,000; voice_registrations 20,000; voice_deletions 5,000; voice_previews 150,000; gw_requests 1,000,000 over 50 tenants and 2,500 users;
 //   admin_sessions 50,000 over 250 accounts; service connection clients 50 / 100 / 200 with 2 links, 2 certificates and 3 diagnostics each.
-// Env: XINYUZHOU_TEST_PG_BIN=/opt/homebrew/bin XINYUZHOU_TEST_PG_LOOPBACK=1 (as tests/helpers/postgres.ts), ONLY=pg3,pg7,pg8,pg9, REPEATS (default 5).
+// Env: XINYUZHOU_TEST_PG_BIN=/opt/homebrew/bin XINYUZHOU_TEST_PG_LOOPBACK=1 (as tests/helpers/postgres.ts), ONLY=pg3,pg7,pg8,pg9, REPEATS (default 5), PG9_PHASES (default legacy-noidx,current-noidx,legacy-idx,current-idx), PG9_SESSION_OPTIONS (libpq options of the service pool, e.g. '-c jit=off';
+// the EXPLAIN connection always runs with jit=off, so only the wall time of whole requests shows JIT).
 // Run: env XINYUZHOU_TEST_PG_BIN=/opt/homebrew/bin XINYUZHOU_TEST_PG_LOOPBACK=1 bun run tests/bench-pagination.local.ts
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { cpus, loadavg, totalmem } from 'node:os';
@@ -28,6 +29,7 @@ import { ConnectionOnboarding } from '../src/business/connection-onboarding.js';
 import { ServiceConnections } from '../src/business/service-connections.js';
 import { validateCatalog } from '../src/business/connection-profiles.js';
 import { PgAndSqliteAuditRangeRepository } from '../src/data/audit-range-repository.js';
+import { LegacyPgAuditRangeRepository } from './helpers/audit-range-legacy.js';
 import { PgApplicationSkRepository } from '../src/data/application-sk-repository.js';
 import { AuditRangeService } from '../src/business/audit-range.js';
 import { readApplicationAccess } from '../src/business/application-access-read.js';
@@ -168,7 +170,8 @@ async function seedAuditSources(pool: pg.Pool, dealers: number) {
     `INSERT INTO platform.voice_deletions(id,creator_id,registration_id,voice_code,state,created_at) SELECT 'vd'||g,'dealer'||(1+g%${dealers}),'vr'||g,'vc'||g,'completed',${stamp(`(g::float8/5000)*${YEAR}`)} FROM generate_series(1,5000) g`,
     `INSERT INTO platform.voice_previews(id,creator_id,voice_code,device_id,state,text,created_at) SELECT 'vp'||g,'dealer'||(1+g%${dealers}),'vc'||(g%20000+1),'dev'||(g%2500+1),'completed','试听文本',${stamp(`(g::float8/150000)*${YEAR}`)} FROM generate_series(1,150000) g`,
   ]);
-  await seed(pool, 'gw_requests', [
+  // Only the PG3 gw_requests statements read the gateway tables.
+  if (ONLY.has('pg3')) await seed(pool, 'gw_requests', [
     `INSERT INTO public.gw_users(tenant_id,user_id) SELECT 'dealer'||(1+u%${dealers}),'user'||u FROM generate_series(0,2499) u`,
     `INSERT INTO public.gw_requests(tenant_id,user_id,id,fingerprint,response_id,status,key_id,user_text,assistant_text,created_at)
        SELECT 'dealer'||(1+(g%2500)%${dealers}),'user'||(g%2500),'req'||g,'fp','resp','completed','k1',repeat('问',20),repeat('答',40),now()-make_interval(secs=>((1000000-g)*2592000.0/1000000)::float8) FROM generate_series(1,1000000) g`,
@@ -358,26 +361,50 @@ try {
   // ----- PG9: audit range (every page request runs aggregate and page) -----
   if (ONLY.has('pg9')) {
     const out: unknown[] = [];
-    const sink: Captured[] = []; const instrumented = new pg.Pool({ ...temp.config, max: 1 }); capture(instrumented, sink);
-    const service = new AuditRangeService(new PgAndSqliteAuditRangeRepository(instrumented));
     const iso = (offset: number) => new Date(Date.now() + 8 * 3600e3 + offset * 86400e3).toISOString().slice(0, 10);
-    const scenarios: [string, { id: string; role: 'superadmin' | 'dealer'; name: string }, string][] = [
-      ['超级管理员，最近 30 天，第 1 页（50 条）', { id: 'root', role: 'superadmin', name: 'root' }, `from=${iso(-29)}&to=${iso(0)}&limit=50`],
-      ['超级管理员，最近 366 天，第 1 页（50 条）', { id: 'root', role: 'superadmin', name: 'root' }, `from=${iso(-365)}&to=${iso(0)}&limit=50`],
-      ['代理商 dealer7，最近 30 天，第 1 页', { id: 'dealer7', role: 'dealer', name: 'd' }, `from=${iso(-29)}&to=${iso(0)}&limit=50`],
-      ['代理商 dealer7，最近 366 天，第 1 页', { id: 'dealer7', role: 'dealer', name: 'd' }, `from=${iso(-365)}&to=${iso(0)}&limit=50`],
-      ['超级管理员，最近 30 天，汇总模式（含对比期）', { id: 'root', role: 'superadmin', name: 'root' }, `from=${iso(-29)}&to=${iso(0)}&mode=summary`],
+    const root = { id: 'root', role: 'superadmin', name: 'root' }, dealer7 = { id: 'dealer7', role: 'dealer', name: 'd' };
+    // [label, actor, query, second page]: with the last flag the scenario first reads page 1 and then measures the page that its next_cursor opens.
+    const scenarios: [string, typeof root | typeof dealer7, string, boolean][] = [
+      ['超级管理员，最近 30 天，第 1 页（50 条）', root, `from=${iso(-29)}&to=${iso(0)}&limit=50`, false],
+      ['超级管理员，最近 366 天，第 1 页（50 条）', root, `from=${iso(-365)}&to=${iso(0)}&limit=50`, false],
+      ['超级管理员，最近 366 天，第 2 页（游标）', root, `from=${iso(-365)}&to=${iso(0)}&limit=50`, true],
+      ['超级管理员，最近 366 天，汇总模式（含对比期）', root, `from=${iso(-365)}&to=${iso(0)}&mode=summary`, false],
+      ['代理商 dealer7，最近 30 天，第 1 页', dealer7, `from=${iso(-29)}&to=${iso(0)}&limit=50`, false],
+      ['代理商 dealer7，最近 366 天，第 1 页', dealer7, `from=${iso(-365)}&to=${iso(0)}&limit=50`, false],
+      ['代理商 dealer7，最近 366 天，按 action 排序，第 1 页', dealer7, `from=${iso(-365)}&to=${iso(0)}&limit=50&sort=action:asc`, false],
+      ['短区间：超级管理员，当天，第 1 页', root, `from=${iso(0)}&to=${iso(0)}&limit=50`, false],
+      ['短区间：超级管理员，当天，汇总模式', root, `from=${iso(0)}&to=${iso(0)}&mode=summary`, false],
+      ['短区间：代理商 dealer7，当天，第 1 页', dealer7, `from=${iso(0)}&to=${iso(0)}&limit=50`, false],
+      ['短区间：超级管理员，最近 3 天，第 1 页', root, `from=${iso(-2)}&to=${iso(0)}&limit=50`, false],
     ];
-    for (const [label, actor, query] of scenarios) {
-      const wall: number[] = []; let returned = 0, total = 0;
-      for (let i = 0; i < 4; i++) { sink.length = 0; const s = performance.now(); const r = await service.read(actor as never, new Map(new URLSearchParams(query))) as { total: number; items?: unknown[] }; wall.push(performance.now() - s); total = r.total; returned = r.items?.length ?? 0; }
-      wall.shift();
-      const statements = [];
-      for (const s of sink.filter(s => /^\s*(select|with)/i.test(s.text))) statements.push({ text: s.text.replace(/\s+/g, ' ').slice(0, 130), summary: await measure(measurement, s.text, s.values, 3), values: s.values.map(String).map(v => v.slice(0, 40)) });
-      out.push({ label, query, total_rows_in_range: total, returned, wall_ms_median: +[...wall].sort((a, b) => a - b)[1]!.toFixed(0), statements });
-      log('PG9 audit range', label, '范围内', total, '条，整请求', (out.at(-1) as { wall_ms_median: number }).wall_ms_median, 'ms，语句', statements.map(s => s.summary.ms.toFixed(0) + 'ms').join('+'));
+    const migration010 = readFileSync(new URL('../migrations/010-platform-audit-time-indexes.sql', import.meta.url), 'utf8');
+    // PG9_PHASES: legacy = the statement before the predicate was split (tests/helpers/audit-range-legacy.ts), current = the repository under test;
+    // noidx = the tables as the Python control plane created them, idx = after migration 010. The noidx phases must come first.
+    const phases = (process.env.PG9_PHASES ?? 'legacy-noidx,current-noidx,legacy-idx,current-idx').split(',');
+    let indexed = false;
+    for (const phase of phases) {
+      if (phase.endsWith('-idx') && !indexed) {
+        await pool.query(migration010); await pool.query('ANALYZE'); indexed = true;
+        log('migration 010 applied:', (await measurement.query(`SELECT count(*)::int n, pg_size_pretty(sum(pg_relation_size(indexrelid))) size FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid WHERE c.relname LIKE '%\\_created\\_%idx'`)).rows[0]);
+      }
+      const sink: Captured[] = []; const instrumented = new pg.Pool({ ...temp.config, max: 1, ...(process.env.PG9_SESSION_OPTIONS && { options: process.env.PG9_SESSION_OPTIONS }) }); capture(instrumented, sink);
+      const service = new AuditRangeService(phase.startsWith('legacy') ? new LegacyPgAuditRangeRepository(instrumented) : new PgAndSqliteAuditRangeRepository(instrumented));
+      for (const [label, actor, baseQuery, second] of scenarios) {
+        let query = baseQuery;
+        if (second) {
+          const first = await service.read(actor as never, new Map(new URLSearchParams(baseQuery))) as unknown as { next_cursor: string | null };
+          query = baseQuery + '&cursor=' + first.next_cursor;
+        }
+        const wall: number[] = []; let returned = 0, total = 0;
+        for (let i = 0; i < 4; i++) { sink.length = 0; const s = performance.now(); const r = await service.read(actor as never, new Map(new URLSearchParams(query))) as { total: number; items?: unknown[] }; wall.push(performance.now() - s); total = r.total; returned = r.items?.length ?? 0; }
+        wall.shift();
+        const statements = [];
+        for (const s of sink.filter(s => /^\s*(select|with)/i.test(s.text))) statements.push({ text: s.text.replace(/\s+/g, ' ').slice(0, 130), summary: await measure(measurement, s.text, s.values, 3), values: s.values.map(String).map(v => v.slice(0, 40)) });
+        out.push({ phase, label, query, total_rows_in_range: total, returned, wall_ms_median: +[...wall].sort((a, b) => a - b)[1]!.toFixed(0), statements });
+        log('PG9', phase, label, '范围内', total, '条，整请求', (out.at(-1) as { wall_ms_median: number }).wall_ms_median, 'ms，语句', statements.map(s => s.summary.ms.toFixed(0) + 'ms').join('+'));
+      }
+      await instrumented.end();
     }
-    await instrumented.end();
     // The plain index PG3 lists on created_at cannot serve the range predicate: the code filters on NULLIF(created_at::text,'')::timestamptz.
     const rangeSql = `SELECT count(*) FROM platform.access_audit WHERE NULLIF(created_at::text,'')::timestamptz >= $1::timestamptz AND NULLIF(created_at::text,'')::timestamptz < $2::timestamptz`;
     const params = [new Date(Date.now() - 30 * 86400e3).toISOString(), new Date(Date.now() + 60e3).toISOString()];
