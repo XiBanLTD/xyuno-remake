@@ -385,6 +385,11 @@ export class ServiceConnections {
     }
     notFound();
   }
+  /** Same view as `read(actor, [id])`, without the registry sync; the caller has synced for the batch of reads it performs. */
+  async connectionDetail(id: string) {
+    const c = (await this.db.transaction((tx) => tx.get(id))) ?? notFound();
+    return detail(c, (p) => this.profileReadiness(p));
+  }
   async write(actor: string, path: string[], input: unknown, header: unknown) {
     await this.syncRegistry();
     if (path.length === 1 && ['diagnostics', 'certificates'].includes(path[0])) {

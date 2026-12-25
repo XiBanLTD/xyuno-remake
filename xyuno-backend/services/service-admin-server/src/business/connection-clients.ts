@@ -149,14 +149,27 @@ export class ConnectionClients {
       return q.get('kind')==='generate'?this.generatedResponse(actor,r.response):r.response;
     }
     if (path.length) return this.refresh(await this.get(path[0]!),actor);
-    const query = (q.get('q') ?? '').toLowerCase();
-    const rows = (await this.db.transaction((tx) => tx.assets('client'))).filter(a => a.environment === this.environment);
-    const items = [];
-    for (const a of rows) items.push(await this.refresh(a as ConnectionAsset & { state: ClientState },actor));
-    const filtered = items.filter((a) => (!query || `${a.address} ${a.description}`.toLowerCase().includes(query)) && (!q.get('status') || a.status === q.get('status')));
+    const query = (q.get('q') ?? '').toLowerCase(), status = q.get('status');
+    const rows = (await this.db.transaction((tx) => tx.assets('client'))).filter(a => a.environment === this.environment) as (ConnectionAsset & { state: ClientState })[];
+    // Link projection reads shared connections. Sync the registry once for the whole listing (it used to sync before every link read)
+    // and read each connection once. Only the rows of the requested page get the full projection; status is derived from the links,
+    // so a status filter projects the links of every candidate first.
+    if (rows.some(a => a.state.links.length)) await this.connections.syncRegistry();
+    const details = new Map<string, Promise<Record<string,unknown>>>();
+    const readLink = (id: string) => { let d = details.get(id); if (!d) details.set(id, d = this.connections.connectionDetail(id) as Promise<Record<string,unknown>>); return d; };
+    let filtered = rows.filter((a) => !query || `${a.state.address} ${a.state.description}`.toLowerCase().includes(query));
+    if (status) {
+      for (const a of filtered) await this.projectLinks(a, readLink);
+      filtered = filtered.filter((a) => a.state.status === status);
+    }
     const page = integer(Number(q.get('page') ?? 1)), page_size = integer(Number(q.get('page_size') ?? 20));
     if (page_size > 100) invalid('每页最多100条。');
-    return { items: filtered.slice((page-1)*page_size,page*page_size), total: filtered.length, page, page_size };
+    const items = [];
+    for (const a of filtered.slice((page-1)*page_size,page*page_size)) {
+      if (!status) await this.projectLinks(a, readLink);
+      items.push(await this.describe(a, actor));
+    }
+    return { items, total: filtered.length, page, page_size };
   }
   private async generatedResponse(actor:string,response:unknown){
     if(!response || typeof response!=='object' || !('id' in response) || !('certificate_delivery' in response))return response;
@@ -274,10 +287,15 @@ export class ConnectionClients {
       verification:'current-control-identity' as const,data_plane_verified:false,certificates_ready};
   }
   private async refresh(a: ConnectionAsset & {state: ClientState},actor=a.actor): Promise<Record<string,unknown> & {id:string;node_id:string}> {
+    await this.projectLinks(a);
+    return this.describe(a,actor);
+  }
+  /** Recomputes link states and the derived Client status in memory from the linked connections; never saved. */
+  private async projectLinks(a: ConnectionAsset & {state: ClientState},readLink:(id:string)=>Promise<Record<string,unknown>>=(id)=>this.connections.read(a.actor,[id],new URLSearchParams(),undefined) as Promise<Record<string,unknown>>) {
     if (a.state.links.length) {
       const links = [];
       for (const link of a.state.links) {
-        const c = await this.connections.read(a.actor, [String(link.connection_id)], new URLSearchParams(), undefined) as Record<string,unknown>;
+        const c = await readLink(String(link.connection_id));
         const operations = c.operations as Record<string,unknown>[];
         const operation = operations.find((o) => o.operation_id === link.operation_id);
         links.push({ ...link, status: operation?.status ?? c.status, desired_revision: c.desired_revision,
@@ -289,6 +307,8 @@ export class ConnectionClients {
         statuses.some((s) => ['unknown','partial'].includes(s)) ? 'unknown' : statuses.some((s) => s === 'failed') ? 'failed' :
         statuses.some((s) => ['preparing','activating','verifying'].includes(s)) ? 'activating' : 'testing';
     }
+  }
+  private async describe(a: ConnectionAsset & {state: ClientState},actor: string): Promise<Record<string,unknown> & {id:string;node_id:string}> {
     return {...this.view(a),installation:await this.installation(a),certificate_delivery:await this.deliveryProjection(a,actor),certificate_generation:await this.generationPolicy(a,actor)};
   }
   async download(id: string, file = 'bundle') {

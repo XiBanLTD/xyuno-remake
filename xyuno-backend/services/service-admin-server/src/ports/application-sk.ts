@@ -25,7 +25,9 @@ export interface ApplicationSkStore {
  audit(actor:string,action:string,target:string):Promise<void>;
  routes(app:string,voice:boolean):Promise<Record<string,unknown>[]>;
  listApps(dealer?:string):Promise<AppRow[]>;listDevices(dealer?:string):Promise<DeviceRow[]>;listAccounts(dealer?:string):Promise<Record<string,unknown>[]>;
- listKeys(id:string,device:boolean):Promise<Record<string,unknown>[]>;
+ /** Batch forms of routes/deviceCount/plan/key listing for the access view: one statement per kind, grouped by owner id; each group keeps the rows and row order of the single-id form, missing ids have no entry. */
+ routesByApp(apps:string[],voice:boolean):Promise<Map<string,Record<string,unknown>[]>>;deviceCounts(apps:string[]):Promise<Map<string,number>>;
+ plans(ids:string[]):Promise<Map<string,PlanRow>>;keysByOwner(ids:string[],device:boolean):Promise<Map<string,Record<string,unknown>[]>>;
  resolveKey(value:unknown,byDigest:boolean):Promise<{id:string;device_id:string;digest:string;expires_at:number;revoked:number}|undefined>;
  hasSecret(keyId:string):Promise<boolean>;storeSecret(keyId:string,ciphertext:Uint8Array):Promise<void>;
  release(appId:string):Promise<{config:string;version:number}|undefined>;

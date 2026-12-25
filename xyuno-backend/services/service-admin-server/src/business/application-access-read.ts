@@ -8,20 +8,22 @@ export async function readApplicationAccess(repository: ApplicationSkRepository,
     if (!['superadmin', 'dealer'].includes(actor.role)) throw new ManagementFailure('forbidden', '设备不能调用管理接口。');
     return repository.read(async db => {
         const dealer = actor.role === 'superadmin' ? undefined : actor.id;
-        const applications = [], devices = [], accounts = [];
-        for (const app of await db.listApps(dealer)) {
-            const config = JSON.parse(app.config), routes = (await db.routes(app.id, false)).map(({ app_id, ...route }) => route);
-            applications.push({ ...app, config, device_count: await db.deviceCount(app.id), routes,
-                configurations: applicationConfigurations(app.id, config, routes, await db.routes(app.id, true)) });
-        }
-        for (const device of await db.listDevices(dealer)) {
+        // Per-row lookups are fetched once per kind for the whole listing instead of once per row.
+        const apps = await db.listApps(dealer), appIds = apps.map(app => app.id);
+        const appRoutes = await db.routesByApp(appIds, false), voiceRoutes = await db.routesByApp(appIds, true), deviceCounts = await db.deviceCounts(appIds);
+        const applications = apps.map(app => {
+            const config = JSON.parse(app.config), routes = (appRoutes.get(app.id) ?? []).map(({ app_id, ...route }) => route);
+            return { ...app, config, device_count: deviceCounts.get(app.id) ?? 0, routes,
+                configurations: applicationConfigurations(app.id, config, routes, voiceRoutes.get(app.id) ?? []) };
+        });
+        const deviceRows = await db.listDevices(dealer), deviceKeys = await db.keysByOwner(deviceRows.map(device => device.id), true);
+        const devices = deviceRows.map(device => {
             const { deleted, ...row } = device;
-            devices.push({ ...row, concurrency: 1, overrides: JSON.parse(device.overrides), keys: await db.listKeys(device.id, true) });
-        }
-        for (const account of await db.listAccounts(dealer)) {
-            const plan = await db.plan(account.id);
-            accounts.push({ ...account, plan: plan ?? null, keys: await db.listKeys(account.id as string, false) });
-        }
+            return { ...row, concurrency: 1, overrides: JSON.parse(device.overrides), keys: deviceKeys.get(device.id) ?? [] };
+        });
+        const accountRows = await db.listAccounts(dealer), accountIds = accountRows.map(account => account.id as string);
+        const plans = await db.plans(accountIds), accountKeys = await db.keysByOwner(accountIds, false);
+        const accounts = accountRows.map(account => ({ ...account, plan: plans.get(account.id as string) ?? null, keys: accountKeys.get(account.id as string) ?? [] }));
         return { accounts, applications, devices };
     });
 }
