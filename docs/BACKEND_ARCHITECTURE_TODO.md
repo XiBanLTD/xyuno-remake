@@ -32,8 +32,8 @@
 
 ## P1：纯格式化（无行为变化）
 
-- ⬜ **T2 迁移登记改为多行**（1 小时）：`src/data/migrations/manifest.ts:13` 与 `src/data/cases/migrations.ts:5` 改为每组件一段、每版本一行；新增「文件名前缀 = version」断言。不动 `admin-control-schema.ts`（control v1 checksum 依赖其源码文本）。验证：改动前后 checksum 清单逐项相等，`test:migration`。
-- ⬜ **T3 组合根格式化**（0.5 小时）：`runtime/application.ts:113` 单行解构与 `:341` 的 `createApiRouter` 依赖对象改为每行一个属性；`git diff -w` 只有空白变化。
+- ✅ **T2 迁移登记改为多行**（`995689d8`，checksum 清单改动前后逐项相同）（1 小时）：`src/data/migrations/manifest.ts:13` 与 `src/data/cases/migrations.ts:5` 改为每组件一段、每版本一行；新增「文件名前缀 = version」断言。不动 `admin-control-schema.ts`（control v1 checksum 依赖其源码文本）。验证：改动前后 checksum 清单逐项相等，`test:migration`。
+- ✅ **T3 组合根格式化**（`f55787f4`，去掉空白后逐字符相同）（0.5 小时）：`runtime/application.ts:113` 单行解构与 `:341` 的 `createApiRouter` 依赖对象改为每行一个属性；`git diff -w` 只有空白变化。
 
 ## P2：组合根拆分（需 T1）
 
@@ -46,8 +46,8 @@
 
 - ⬜ **T8 `mapRepository` 替换 4 处手写包装**（0.5–1 天）：显式端口键清单 `Record<keyof P, true>`，不遍历原型；保留各自转换函数；`rule-error.ts` 的类改名 `RuleError` 并保留 `BusinessError` 别名；先补转换函数状态表单测。
 - ⬜ **T9 统一内部信封写出函数**（1–1.5 天）：新增 Express 版 `sendEnvelope`/`sendEnvelopeFailure`，保留 `res.json` 语义，不复用 `json()`（会改变 4 项响应头）；不碰 prompt-integration、connection-control、WS、NDJSON 流、moderation 无 `message` 的信封；先建逐字节快照基线，Node 与 Bun 各跑一遍。
-- ⬜ **T10 删除 23 个零引用的 `backend/*.mjs` 转发文件**（0.5 小时）；`local-storage.mjs` 保留。
-- ⬜ **T11 32 个被测试引用的转发文件**：先改测试导入（注意改名别名）再删（0.5–1 天）。
+- ✅ **T10 删除零引用的 `backend/*.mjs` 转发文件**（`aa106086`，实为 18 个：原 23 个中 8 个被 `context-algorithms.test.mjs` 动态引用，另有 3 个只有旧基线的字面命中）（0.5 小时）；`local-storage.mjs` 保留。
+- ✅ **T11 被测试引用的转发文件**（`ce31f364`，删除 42 个，32 个测试改为直接导入实现模块，改名别名保留测试中的名字）：先改测试导入（注意改名别名）再删（0.5–1 天）。
 - ⬜ **T12 archive 路径正则移到 `api/cases/archive-paths.ts`**（0.25 天，可选）。
 
 ## P4：路由收回 API 层（分模块单独排期）
@@ -72,12 +72,12 @@
 - ⬜ **PG9** 降低审计区间、content-provenance、security-audit users 每页重复聚合的代价。
   - 容量整改只覆盖 security-audit users 的读取超时：`readAuditUsers`、`readAuditUser`、`readAuditUserExport` 在只读快照里带 `statementTimeoutMs`（`34786a8b`，`data/security-audit/users.ts:66`）。
   - 仍待做：`readAuditUsers` 每页仍对周期内全部记录跑汇总、分组计数、取页、两次 `activity` 和 `summaryActivity`（`users.ts:66-84`）。审计区间、content-provenance 在 `fc23d7ab..HEAD` 中未改动。看板汇总已改为小时预聚合（0045、0047），不属于本条。
-- ⬜ **PG10** `api/admin/control.ts:31` 对 NaN、非整数 limit 返回 400；超过 200 静默截断的旧语义保留。
+- ✅ **PG10**（`3c4e7ed7`，返回 400 `invalid_pagination`；`Infinity` 也返回 400） `api/admin/control.ts:31` 对 NaN、非整数 limit 返回 400；超过 200 静默截断的旧语义保留。
 - ❓ **PG11** `/me/generated-results` 按 sha256 id 排序，增量拉取会漏数据；改为 `(decided_at,id)` 会改变游标与顺序（接口为 remake 新增）。
 - ❓ **PG12** CaseService.read 关键词搜索下推 SQL，会改变「匹配 enrich 后字段」的语义。
 - ❓ **PG13** 不分页的增长集合（工单消息、会话候选、memories、shares、profile facts、service-admin `/api/access`、certificates/diagnostics）加上限或分页，会改变响应结构。
 - ❓ **PG14** `/api/audit` 固定 100 条、音色绑定与 guardrail-policies LIMIT 100 静默截断，是否加 `has_more`。
-- ⬜ **PG15** 补分页边界测试：客户端列表 `limit=101` 与完整翻页不重不漏；`catalog/works`、`library/history` 的 `cursor>100000`；admin control 的 `limit=abc/1.5/201`；公告、prompts、dashboard 页码越界；service-connections、clients 的 page 边界。
+- ✅ **PG15**（`8a179b0f`）补分页边界测试。疑似旧问题只记录：同类参数错误码不统一；看板 `push_page` 对非法值静默纠正；`catalog/works`、`library/history` 游标接受 `1e3`、`0x10`；control 的 limit≤0 改为 1；control offset 越界不返回 `total`；service-admin 的 page 无上限：客户端列表 `limit=101` 与完整翻页不重不漏；`catalog/works`、`library/history` 的 `cursor>100000`；admin control 的 `limit=abc/1.5/201`；公告、prompts、dashboard 页码越界；service-connections、clients 的 page 边界。
 - ⬜ **PG16** 对 PG3–PG9 跑 EXPLAIN ANALYZE 基线（`tests/bench-*.local.ts`），决定先后顺序。
   - 已有：PG4 对应的看板明细与汇总。`tests/bench-audit-records.local.ts` 对超过阈值的语句输出 `EXPLAIN (ANALYZE, BUFFERS)`，结果记在 `CAPACITY_REMEDIATION_PLAN_20261221.md` 4.7、4.11。容量整改另加了护栏、清理、数据接入、案卷补投、离线回填基准（`bench-guardrail*`、`bench-retention`、`bench-ingest`、`bench-case-relay`、`bench-audit-backfill`），不在 PG3–PG9 范围内。
   - 仍待做：PG3 索引、PG5 prompts、PG6 `MAX(seq)`、PG7、PG8 和 PG9 users 没有基准或 EXPLAIN。
