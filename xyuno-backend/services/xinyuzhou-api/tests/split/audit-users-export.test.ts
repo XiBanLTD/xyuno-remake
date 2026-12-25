@@ -53,6 +53,7 @@ test('the export equals the direct export and gives the same CSV for every scope
     const {statements} = await capture(db, () => readAuditUserExport(db, fixtureScopes.rootProfile, fixturePeriod(0, 30), filter(), 5000));
     for (const table of ['user_days', 'user_hours', 'user_unit_hours']) assert.ok(statements.some(text => text.includes('business_archive.security_audit_' + table)), table);
     // The total and the rows come out of one grouping (the direct export groups the audit table twice).
-    assert.equal(statements.filter(text => text.includes('ud AS MATERIALIZED')).length, 1);
+    assert.equal(statements.filter(text => text.includes('ud AS NOT MATERIALIZED')).length, 1);
+    assert.equal(statements.filter(text => text === "SET LOCAL work_mem='64MB'").length, 1);
   });
 });

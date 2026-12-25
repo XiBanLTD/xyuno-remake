@@ -13,12 +13,19 @@ import {
  * The user list and its export over the pre-aggregation of the user audit (PG9 design, 3.4 and 3.8; tables of migration 0049, built by
  * user-rollup-build.ts). The range R of the read is the period plus the 14 days before the end date that the comparison windows reach. Its hours are
  * split by planDashboardHours: the hours with a current pre-aggregation (the dashboard's conditions plus the user version) are read from the tables, the
- * others (Live) from the audit table with the fragments of users-sql.ts that the builder also uses. Both parts end up as the same per-(day, user) rows
- * (`ud`), from which the list, the total and the page come out of one grouping, and as the same per-day cells (`cells`) of the summary, the trends and the
+ * others (Live) from the audit table with the fragments of users-sql.ts that the builder also uses. Both parts end up as the same weighted per-(day, user)
+ * rows (`ud`), from which the list, the total and the page come out of one hash grouping per user, and as the same per-day cells (`cells`) of the summary, the trends and the
  * stages. The JS post-processing is the one of the direct read (users-sql.ts). Statement by statement, each answer is the one of the direct read
  * over the same snapshot; users.ts keeps the direct read as the reference and for AUDIT_USERS_FORCE_LEGACY.
  */
 const HOUR=3600000,DAY=86400000,BEIJING=8*HOUR,WINDOW_DAYS=15;
+/**
+ * work_mem of the transaction of the list and the export (SET LOCAL, so only these reads). The statement has no sort over the rows of the range: the users are
+ * grouped by hash, which needs the hash table of the users of the period in memory (about 0.25 KB per user, 22 MB for 90,000 users); the planner takes the
+ * hash only when it expects it to fit in hash_mem_multiplier (2) times work_mem, and with the default 4 MB it sorts the rows and spills 100 MB to disk instead.
+ * A query uses what its nodes need, not the limit: a list of 90,000 users takes about 50 MB.
+ */
+const READ_WORK_MEM='64MB';
 const beijingMidnight=(text:string)=>{const time=Date.parse(text);return Number.isFinite(time)&&(time+BEIJING)%DAY===0;};
 /** Whether the read can use the pre-aggregation: a period of whole Beijing days (the hours are then whole UTC hours). */
 export function preAggregatedPeriod(period:AuditPeriod){
@@ -75,7 +82,8 @@ interface Main{
  summary_daily:SummaryDay[];windows:SummaryWindow[];publication_status:{status:string;count:number}[];total:number;page:Record<string,unknown>[];
 }
 /**
- * The statement of the list: `ud` (one row per Beijing day and user of the range, from the day tables, the hour tables and the Live records),
+ * The statement of the list: `ud` (the rows per Beijing day and user of the range, from the day tables, the hour tables and the Live records; not materialized,
+ * each of its three readers scans the tables itself, which is cheaper than writing the rows out to a temporary file at the size of a sparse 100,000 users),
  * `pu` (the users of the period), `grouped` (the users that pass the search and the risk mode), and, for the page, `cells` (counts per day, linked,
  * service and publication status, from the overview table and the Live records), all answered as one JSON row. mode 'export' needs no cells and
  * returns every user (no page) when there are at most `limit` of them.
@@ -92,21 +100,31 @@ function mainStatement(scope:AuditScope,period:AuditPeriod,plan:HourPlan,filter:
    coalesce((${publication}),false) AS is_publication,coalesce((${publication} AND r.raw->>'status'='rejected'),false) AS is_rejected,
    coalesce((${input}),false) AS is_input,coalesce((${output}),false) AS is_output,coalesce((${realtimeRiskEligibility}),false) AS is_realtime
   ${liveFrom(plan.live,param,recordColumns)} WHERE ${liveWhere(scope,param)})`);
+ // The rows of `ud` carry a weight `d` (1 or 0) that counts each (Beijing day, user) once: the day table has one row per r4 flag, so a user with an R4 row and
+ // a non-R4 row on a day has two rows there, and only the non-R4 one weighs 1. No sort or grouping is needed to get one row per day and user for the counts of
+ // active days and of users per day. The hour rows and the Live records of a day are summed to one row per (day, user): a day that is not a whole day of the
+ // table has no row in the day table (planDashboardHours), so the two kinds of rows never share a day.
  const users:string[]=[];
- if(plan.days.lo.length)users.push(`SELECT u.day,u.tenant_id,u.account_id,${userColumns('u')} FROM unnest(${param(plan.days.lo,'date[]')},${param(plan.days.hi,'date[]')}) AS a(lo,hi)
+ const r4Rows=r4Visible(scope);
+ if(plan.days.lo.length)users.push(`SELECT u.day,u.tenant_id,u.account_id,${userColumns('u')},
+   ${r4Rows?`CASE WHEN u.r4 THEN (NOT EXISTS(SELECT FROM business_archive.security_audit_user_days o WHERE o.day=u.day AND o.tenant_id=u.tenant_id AND o.account_id=u.account_id AND NOT o.r4))::integer ELSE 1 END`:'1'} AS d
+   FROM unnest(${param(plan.days.lo,'date[]')},${param(plan.days.hi,'date[]')}) AS a(lo,hi)
    JOIN business_archive.security_audit_user_days u ON u.day>=a.lo AND u.day<a.hi${where(tableScope(scope,'u',param))}`);
- if(plan.hourly.lo.length)users.push(`SELECT ${beijingDate('u.hour')} AS day,u.tenant_id,u.account_id,${userColumns('u')} FROM unnest(${param(plan.hourly.lo,'timestamptz[]')},${param(plan.hourly.hi,'timestamptz[]')}) AS a(lo,hi)
+ const partial:string[]=[];
+ if(plan.hourly.lo.length)partial.push(`SELECT ${beijingDate('u.hour')} AS day,u.tenant_id,u.account_id,${userColumns('u')} FROM unnest(${param(plan.hourly.lo,'timestamptz[]')},${param(plan.hourly.hi,'timestamptz[]')}) AS a(lo,hi)
    JOIN business_archive.security_audit_user_hours u ON u.hour>=a.lo AND u.hour<a.hi${where(tableScope(scope,'u',param))}`);
- if(live)users.push(`SELECT day,tenant_id,account_id,count(*)::integer record_count,count(*) FILTER(WHERE is_risk)::integer risk_count,count(*) FILTER(WHERE is_cloud)::integer cloud_count,
+ if(live)partial.push(`SELECT day,tenant_id,account_id,count(*)::integer record_count,count(*) FILTER(WHERE is_risk)::integer risk_count,count(*) FILTER(WHERE is_cloud)::integer cloud_count,
    count(*) FILTER(WHERE is_publication)::integer publication_count,count(*) FILTER(WHERE is_rejected)::integer rejected_count,count(*) FILTER(WHERE is_input)::integer input_count,
    count(*) FILTER(WHERE is_output)::integer output_count,count(*) FILTER(WHERE is_cloud AND NOT is_input AND NOT is_output)::integer unknown_count,
    count(*) FILTER(WHERE is_realtime)::integer realtime_count,max(request_time) AS last_time FROM live WHERE linked GROUP BY day,tenant_id,account_id`);
  const sum=(column:string)=>`sum(${column})::integer ${column}`;
- ctes.push(`ud AS MATERIALIZED (SELECT day,tenant_id,account_id,${['record_count','risk_count','cloud_count','publication_count','rejected_count','input_count','output_count','unknown_count','realtime_count'].map(sum).join(',')},max(last_time) AS last_time
-   FROM (${users.join(' UNION ALL ')}) x GROUP BY day,tenant_id,account_id)`);
- // The users of the period, one row each: day rows add up, the active days are the day rows.
+ const counts=['record_count','risk_count','cloud_count','publication_count','rejected_count','input_count','output_count','unknown_count','realtime_count'];
+ if(partial.length)users.push(`SELECT day,tenant_id,account_id,${counts.map(sum).join(',')},max(last_time) AS last_time,1 AS d
+   FROM (${partial.join(' UNION ALL ')}) x GROUP BY day,tenant_id,account_id`);
+ ctes.push(`ud AS NOT MATERIALIZED (${users.join(' UNION ALL ')})`);
+ // The users of the period, one row each: day rows add up, the active days are the weights.
  ctes.push(`pu AS MATERIALIZED (SELECT account_id,tenant_id,sum(cloud_count)::integer cloud_record_count,sum(publication_count)::integer publication_review_count,sum(rejected_count)::integer publication_rejected_count,
-   sum(record_count)::integer record_count,sum(risk_count)::integer risk_count,count(*)::integer active_days,max(last_time)::text last_detected_at,
+   sum(record_count)::integer record_count,sum(risk_count)::integer risk_count,sum(d)::integer active_days,max(last_time)::text last_detected_at,
    sum(input_count)::integer input_count,sum(output_count)::integer output_count,sum(unknown_count)::integer unknown_count,sum(realtime_count)::integer realtime_n
    FROM ud WHERE day>=${periodStart} AND day<${periodEnd} GROUP BY tenant_id,account_id)`);
  const q=param(filter.q),mode_=param(filter.risk);
@@ -128,7 +146,7 @@ function mainStatement(scope:AuditScope,period:AuditPeriod,plan:HourPlan,filter:
    JOIN business_archive.security_audit_user_overview o ON o.hour>=a.lo AND o.hour<a.hi${where([`o.level='${scope.superadmin?'all':'tenant'}'`,...tableScope(scope,'o',param)])}`);
  if(live)cells.push(`SELECT day,linked,service_code,pub_status,count(*)::integer n,count(*) FILTER(WHERE is_risk)::integer risk_n FROM live GROUP BY day,linked,service_code,pub_status`);
  ctes.push(`cells AS MATERIALIZED (SELECT day,linked,service_code,pub_status,sum(n)::integer n,sum(risk_n)::integer risk_n FROM (${cells.join(' UNION ALL ')}) x GROUP BY day,linked,service_code,pub_status)`);
- ctes.push('dayusers AS MATERIALIZED (SELECT day,count(*)::integer n FROM ud GROUP BY day)');
+ ctes.push('dayusers AS MATERIALIZED (SELECT day,sum(d)::integer n FROM ud GROUP BY day)');
  const inPeriod=`day>=${periodStart} AND day<${periodEnd}`;
  const {previousStart,currentStart,end:windowEnd}=comparisonWindows(period);
  const previousDay=beijingDate(param(iso(previousStart),'timestamptz')),currentDay=beijingDate(param(iso(currentStart),'timestamptz')),windowEndDay=beijingDate(param(iso(windowEnd),'timestamptz'));
@@ -151,7 +169,7 @@ function mainStatement(scope:AuditScope,period:AuditPeriod,plan:HourPlan,filter:
      FROM (SELECT day,sum(n) record_count,${count('linked')} linked_count,${count('NOT linked')} unlinked_count FROM cells WHERE ${inPeriod} GROUP BY day) c LEFT JOIN dayusers u ON u.day=c.day),
    'windows',(SELECT coalesce(jsonb_agg(jsonb_build_object('period_key',w.k,'record_count',w.record_count,'linked_count',w.linked_count,'unlinked_count',w.unlinked_count,'participant_count',coalesce(p.n,0))),'[]'::jsonb)
      FROM (SELECT ${windowKey} AS k,sum(n) record_count,${count('linked')} linked_count,${count('NOT linked')} unlinked_count FROM cells WHERE day>=${previousDay} AND day<${windowEndDay} GROUP BY 1) w
-     LEFT JOIN (SELECT ${windowKey} AS k,count(DISTINCT (tenant_id,account_id)) n FROM ud WHERE day>=${previousDay} AND day<${windowEndDay} GROUP BY 1) p ON p.k=w.k),
+     LEFT JOIN (SELECT k,count(*) n FROM (SELECT ${windowKey} AS k,tenant_id,account_id FROM ud WHERE day>=${previousDay} AND day<${windowEndDay} GROUP BY 1,2,3) z GROUP BY k) p ON p.k=w.k),
    'publication_status',(SELECT coalesce(jsonb_agg(jsonb_build_object('status',status,'count',count) ORDER BY status),'[]'::jsonb)
      FROM (SELECT COALESCE(pub_status,'unknown') AS status,sum(n)::integer AS count FROM cells WHERE service_code='card_publication_review' AND ${inPeriod} GROUP BY 1) x),
    'total',(SELECT count(*) FROM grouped),
@@ -249,6 +267,7 @@ const riskRate=(row:StatsRow)=>row.cloud_record_count?row.risk_count/row.cloud_r
 
 export function readAuditUsersPreAggregated(db:Database,scope:AuditScope,period:AuditPeriod,filter:AuditUserFilter,statementTimeoutMs?:number):Promise<AuditUsers>{
  return db.transaction(async client=>{
+  await client.query(`SET LOCAL work_mem='${READ_WORK_MEM}'`);
   const plan=await planUserHours(client,period);
   const range=await settingsOf(client);
   const {sql,args}=mainStatement(scope,period,plan,filter,{page:true});
@@ -279,6 +298,7 @@ export function readAuditUsersPreAggregated(db:Database,scope:AuditScope,period:
 
 export function readAuditUserExportPreAggregated(db:Database,scope:AuditScope,period:AuditPeriod,filter:AuditUserFilter,limit:number,statementTimeoutMs?:number):Promise<{items:AuditUserExport[];total:number}>{
  return db.transaction(async client=>{
+  await client.query(`SET LOCAL work_mem='${READ_WORK_MEM}'`);
   const plan=await planUserHours(client,period);
   const {sql,args}=mainStatement(scope,period,plan,filter,{limit});
   const data=(await client.query<{result:{total:number;page:Record<string,unknown>[]}}>(sql,args)).rows[0].result;

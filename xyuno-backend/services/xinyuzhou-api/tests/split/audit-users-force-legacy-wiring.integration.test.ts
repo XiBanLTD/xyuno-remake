@@ -79,8 +79,8 @@ test("AUDIT_USERS_FORCE_LEGACY reaches the business-admin audit store: 1 reads t
         statements = [];
         return { read, body: path.includes("export") ? await response.text() : (await response.json() as any).data };
     };
-    // The pre-aggregated read names its materialized user rows; the direct read groups the audit table twice (total and page).
-    const preAggregated = (read: string[]) => read.some(text => text.includes("ud AS MATERIALIZED"));
+    // The pre-aggregated read names its user rows (`ud`); the direct read groups the audit table twice (total and page).
+    const preAggregated = (read: string[]) => read.some(text => text.includes("ud AS NOT MATERIALIZED"));
     const direct = (read: string[]) => read.some(text => text.includes("GROUP BY r.account_id,r.tenant_id")) && !preAggregated(read);
     const outputs: { users: unknown; exported: string }[] = [];
     for (const setting of [undefined, "0", "1"]) {
