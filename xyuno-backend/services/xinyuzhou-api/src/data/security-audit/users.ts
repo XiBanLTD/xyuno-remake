@@ -3,26 +3,26 @@ import type {PoolClient} from 'pg';
 import type {Database} from '../database.js';
 import type {AuditScope,AuditPeriod,AuditUserFilter,AuditUserStats,AuditUsers,AuditUserDetail,AuditRecord,AuditUserActivity,AuditMetricComparison,AuditSummaryComparison,AuditSummaryPoint,AuditUserExport,AuditRecentRecord} from '../../business/ports/security-audit.js';
 import {auditResultEvidence,auditRequestStage,auditInputServices,auditOutputServices} from '../../shared/security-audit-results.js';
-const publication="r.service_code = 'card_publication_review'";
-const cloud=`NOT(${publication})`;
-const risk=`${cloud} AND r.risk_level IN ('high','medium','low')`;
-const sourceStats=`count(*) FILTER(WHERE ${cloud})::integer cloud_record_count,
+export const publication="r.service_code = 'card_publication_review'";
+export const cloud=`NOT(${publication})`;
+export const risk=`${cloud} AND r.risk_level IN ('high','medium','low')`;
+export const sourceStats=`count(*) FILTER(WHERE ${cloud})::integer cloud_record_count,
  count(*) FILTER(WHERE ${publication})::integer publication_review_count,
  count(*) FILTER(WHERE ${publication} AND r.raw->>'status'='rejected')::integer publication_rejected_count`;
-const linked='r.account_id IS NOT NULL AND r.tenant_id IS NOT NULL';
-const input=`r.service_code IN (${auditInputServices.map(code=>`'${code}'`).join(',')})`;
-const output=`r.service_code IN (${auditOutputServices.map(code=>`'${code}'`).join(',')})`;
-function scopeQuery(scope:AuditScope,period:AuditPeriod){
+export const linked='r.account_id IS NOT NULL AND r.tenant_id IS NOT NULL';
+export const input=`r.service_code IN (${auditInputServices.map(code=>`'${code}'`).join(',')})`;
+export const output=`r.service_code IN (${auditOutputServices.map(code=>`'${code}'`).join(',')})`;
+export function scopeQuery(scope:AuditScope,period:AuditPeriod){
  return {args:[period.start_at,period.end_at,scope.superadmin,scope.tenant_id??null] as unknown[],where:`WHERE r.reconciled_to IS NULL AND coalesce(r.raw->>'source','') NOT IN ('case_moderation_routing','frozen_work_coverage') AND r.raw->>'excluded_test_data' IS DISTINCT FROM 'true' AND r.request_time >= $1::timestamptz AND r.request_time < $2::timestamptz AND ($3 OR (r.tenant_id=$4 AND ${linked}))${scope.superadmin||scope.include_risk_profile?"":" AND r.risk_level IS DISTINCT FROM 'R4'"}`};
 }
-const stats=`r.account_id,r.tenant_id,${sourceStats},count(*)::integer record_count,count(*) FILTER(WHERE ${risk})::integer risk_count,
+export const stats=`r.account_id,r.tenant_id,${sourceStats},count(*)::integer record_count,count(*) FILTER(WHERE ${risk})::integer risk_count,
  count(DISTINCT (r.request_time AT TIME ZONE 'Asia/Shanghai')::date)::integer active_days,max(r.request_time)::text last_detected_at,
  count(*) FILTER(WHERE ${input})::integer input_count,count(*) FILTER(WHERE ${output})::integer output_count,
  count(*) FILTER(WHERE ${cloud} AND NOT(${input}) AND NOT(${output}))::integer unknown_count`;
-type StatsRow=Omit<AuditUserStats,'risk_rate'|'top_labels'>;
-const identity=(tenant:string,account:string)=>JSON.stringify([tenant,account]);
-const top=(labels:Map<string,number>)=>[...labels].map(([label,count])=>({label,count})).sort((a,b)=>b.count-a.count||a.label.localeCompare(b.label)).slice(0,5);
-async function labelsFor(client:PoolClient,where:string,args:unknown[]){
+export type StatsRow=Omit<AuditUserStats,'risk_rate'|'top_labels'>;
+export const identity=(tenant:string,account:string)=>JSON.stringify([tenant,account]);
+export const top=(labels:Map<string,number>)=>[...labels].map(([label,count])=>({label,count})).sort((a,b)=>b.count-a.count||a.label.localeCompare(b.label)).slice(0,5);
+export async function labelsFor(client:PoolClient,where:string,args:unknown[]){
  const grouped=new Map<string,Map<string,number>>();let cursor:string|null=null,id='';
  for(;;){
   const records:Pick<AuditRecord,'id'|'request_time'|'labels'|'scan_result'|'raw'|'risk_level'|'tenant_id'|'account_id'>[]=(await client.query(`SELECT r.id,r.request_time::text,r.labels,r.scan_result,r.raw,r.risk_level,r.tenant_id,r.account_id FROM business_archive.security_audit_records r ${where} AND (${risk}) AND ($${args.length+1}::timestamptz IS NULL OR (r.request_time,r.id)>($${args.length+1}::timestamptz,$${args.length+2}::text)) ORDER BY r.request_time,r.id LIMIT 1000`,[...args,cursor,id])).rows;
@@ -63,7 +63,7 @@ async function summaryActivity(client:PoolClient,where:string,args:unknown[],per
  const metric=(key:'record_count'|'linked_count'|'unlinked_count'|'participant_count')=>compareActivity(currentComplete?current?.[key]??0:null,previousComplete?previous?.[key]??0:null);
  return {summary_trend,summary_comparison:{period:{current_start:new Date(currentStart).toISOString(),current_end:new Date(end).toISOString(),previous_start:new Date(previousStart).toISOString(),previous_end:new Date(currentStart).toISOString(),time_zone:'Asia/Shanghai'},record_count:metric('record_count'),linked_count:metric('linked_count'),unlinked_count:metric('unlinked_count'),participant_count:metric('participant_count')}};
 }
-export function readAuditUsers(db:Database,scope:AuditScope,period:AuditPeriod,filter:AuditUserFilter,statementTimeoutMs?:number):Promise<AuditUsers>{
+export function legacyReadAuditUsers(db:Database,scope:AuditScope,period:AuditPeriod,filter:AuditUserFilter,statementTimeoutMs?:number):Promise<AuditUsers>{
  return db.transaction(async client=>{
   const {where,args}=scopeQuery(scope,period);
   const summary=(await client.query<{record_count:number;linked_count:number;unlinked_count:number;participant_count:number;linked_risk_count:number;cloud_record_count:number;publication_review_count:number;publication_rejected_count:number;linked_cloud_record_count:number}>(`SELECT ${sourceStats},count(*) FILTER(WHERE ${linked} AND ${cloud})::integer linked_cloud_record_count,count(*)::integer record_count,count(*) FILTER(WHERE ${linked})::integer linked_count,count(*) FILTER(WHERE NOT(${linked}))::integer unlinked_count,count(DISTINCT (r.tenant_id,r.account_id)) FILTER(WHERE ${linked})::integer participant_count,count(*) FILTER(WHERE ${linked} AND ${risk})::integer linked_risk_count FROM business_archive.security_audit_records r ${where}`,args)).rows[0];
@@ -96,7 +96,7 @@ export function readAuditUser(db:Database,scope:AuditScope,period:AuditPeriod,ac
  },{readOnlySnapshot:true,statementTimeoutMs});
 }
 
-export function readAuditUserExport(db:Database,scope:AuditScope,period:AuditPeriod,filter:AuditUserFilter,limit:number,statementTimeoutMs?:number):Promise<{items:AuditUserExport[];total:number}>{
+export function legacyReadAuditUserExport(db:Database,scope:AuditScope,period:AuditPeriod,filter:AuditUserFilter,limit:number,statementTimeoutMs?:number):Promise<{items:AuditUserExport[];total:number}>{
  return db.transaction(async client=>{
   const {where,args}=scopeQuery(scope,period);
   const grouped=`SELECT ${stats}${scope.include_risk_profile?',count(DISTINCT '+realtimeRiskUnit+') FILTER(WHERE '+realtimeRiskEligibility+')::integer realtime_hit_count':''} FROM business_archive.security_audit_records r ${where} AND ${linked} AND ($5='' OR strpos(lower(r.account_id),lower($5))>0) GROUP BY r.account_id,r.tenant_id HAVING ($6='all' OR ($6='risk' AND count(*) FILTER(WHERE ${risk})>0) OR ($6='realtime' AND count(*) FILTER(WHERE ${realtimeRiskEligibility})>0))`;
@@ -107,3 +107,6 @@ export function readAuditUserExport(db:Database,scope:AuditScope,period:AuditPer
   return {items:rows.map(row=>({...row,risk_rate:row.cloud_record_count?row.risk_count/row.cloud_record_count:null})),total};
  },{readOnlySnapshot:true,statementTimeoutMs});
 }
+// The read paths; U5 and U6 of the PG9 audit aggregation design replace these two with the pre-aggregated reads, the legacy functions stay as reference.
+export const readAuditUsers=legacyReadAuditUsers;
+export const readAuditUserExport=legacyReadAuditUserExport;
