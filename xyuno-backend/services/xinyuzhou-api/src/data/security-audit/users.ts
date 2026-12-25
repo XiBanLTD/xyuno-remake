@@ -3,25 +3,10 @@ import type {PoolClient} from 'pg';
 import type {Database} from '../database.js';
 import type {AuditScope,AuditPeriod,AuditUserFilter,AuditUserStats,AuditUsers,AuditUserDetail,AuditRecord,AuditUserActivity,AuditMetricComparison,AuditSummaryComparison,AuditSummaryPoint,AuditUserExport,AuditRecentRecord} from '../../business/ports/security-audit.js';
 import {auditResultEvidence,auditRequestStage,auditInputServices,auditOutputServices} from '../../shared/security-audit-results.js';
-export const publication="r.service_code = 'card_publication_review'";
-export const cloud=`NOT(${publication})`;
-export const risk=`${cloud} AND r.risk_level IN ('high','medium','low')`;
-export const sourceStats=`count(*) FILTER(WHERE ${cloud})::integer cloud_record_count,
- count(*) FILTER(WHERE ${publication})::integer publication_review_count,
- count(*) FILTER(WHERE ${publication} AND r.raw->>'status'='rejected')::integer publication_rejected_count`;
-export const linked='r.account_id IS NOT NULL AND r.tenant_id IS NOT NULL';
-export const input=`r.service_code IN (${auditInputServices.map(code=>`'${code}'`).join(',')})`;
-export const output=`r.service_code IN (${auditOutputServices.map(code=>`'${code}'`).join(',')})`;
-export function scopeQuery(scope:AuditScope,period:AuditPeriod){
- return {args:[period.start_at,period.end_at,scope.superadmin,scope.tenant_id??null] as unknown[],where:`WHERE r.reconciled_to IS NULL AND coalesce(r.raw->>'source','') NOT IN ('case_moderation_routing','frozen_work_coverage') AND r.raw->>'excluded_test_data' IS DISTINCT FROM 'true' AND r.request_time >= $1::timestamptz AND r.request_time < $2::timestamptz AND ($3 OR (r.tenant_id=$4 AND ${linked}))${scope.superadmin||scope.include_risk_profile?"":" AND r.risk_level IS DISTINCT FROM 'R4'"}`};
-}
-export const stats=`r.account_id,r.tenant_id,${sourceStats},count(*)::integer record_count,count(*) FILTER(WHERE ${risk})::integer risk_count,
- count(DISTINCT (r.request_time AT TIME ZONE 'Asia/Shanghai')::date)::integer active_days,max(r.request_time)::text last_detected_at,
- count(*) FILTER(WHERE ${input})::integer input_count,count(*) FILTER(WHERE ${output})::integer output_count,
- count(*) FILTER(WHERE ${cloud} AND NOT(${input}) AND NOT(${output}))::integer unknown_count`;
-export type StatsRow=Omit<AuditUserStats,'risk_rate'|'top_labels'>;
-export const identity=(tenant:string,account:string)=>JSON.stringify([tenant,account]);
-export const top=(labels:Map<string,number>)=>[...labels].map(([label,count])=>({label,count})).sort((a,b)=>b.count-a.count||a.label.localeCompare(b.label)).slice(0,5);
+import {publication,cloud,risk,sourceStats,linked,input,output,visibility,scopeQuery,stats,identity,top,buildActivity,buildSummaryActivity,comparisonWindows,type StatsRow,type ActivityDay,type ActivityService,type SummaryDay,type SummaryWindow,type AuditSettingsRange} from './users-sql.js';
+import {readAuditUsersPreAggregated,preAggregatedPeriod} from './users-rollup.js';
+// The fragments and the pure post-processing live in users-sql.ts, which the pre-aggregated read (users-rollup.ts) shares; the importers of this file keep their names.
+export {publication,cloud,risk,sourceStats,linked,input,output,visibility,scopeQuery,stats,identity,top,type StatsRow};
 export async function labelsFor(client:PoolClient,where:string,args:unknown[]){
  const grouped=new Map<string,Map<string,number>>();let cursor:string|null=null,id='';
  for(;;){
@@ -32,36 +17,18 @@ export async function labelsFor(client:PoolClient,where:string,args:unknown[]){
  return grouped;
 }
 async function activity(client:PoolClient,where:string,args:unknown[],period:AuditPeriod,allImported=false):Promise<AuditUserActivity>{
- const daily=(await client.query<{date:string;total:number;risk_count:number;cloud_count:number;active_users:number}>(`SELECT to_char(r.request_time AT TIME ZONE 'Asia/Shanghai','YYYY-MM-DD') date,count(*)::integer total,count(*) FILTER(WHERE ${cloud})::integer cloud_count,count(*) FILTER(WHERE ${risk})::integer risk_count,count(DISTINCT (r.tenant_id,r.account_id)) FILTER(WHERE ${linked})::integer active_users FROM business_archive.security_audit_records r ${where} GROUP BY 1`,args)).rows;
- const hasCloud=daily.some(row=>row.cloud_count>0);
- const days=new Map(daily.map(row=>[row.date,row]));
+ const daily=(await client.query<ActivityDay>(`SELECT to_char(r.request_time AT TIME ZONE 'Asia/Shanghai','YYYY-MM-DD') date,count(*)::integer total,count(*) FILTER(WHERE ${cloud})::integer cloud_count,count(*) FILTER(WHERE ${risk})::integer risk_count,count(DISTINCT (r.tenant_id,r.account_id)) FILTER(WHERE ${linked})::integer active_users FROM business_archive.security_audit_records r ${where} GROUP BY 1`,args)).rows;
  const range=(await client.query<{start_at:string;watermark:string|null}>('SELECT start_at::text,watermark::text FROM business_archive.security_audit_settings WHERE singleton')).rows[0];
- const start=Date.parse(range.start_at),end=range.watermark?Date.parse(range.watermark):NaN;
- const trend=Array.from({length:period.days},(_,index)=>{const stamp=Date.parse(period.start_at)+index*86400000,date=new Date(stamp+8*3600000).toISOString().slice(0,10),day=days.get(date),complete=start<=stamp&&end>=stamp+86400000,observed=!!day||complete;return {date,total:day?.total??0,risk_count:allImported&&hasCloud?day?.risk_count??0:day?.cloud_count?day.risk_count:null,active_users:day?.active_users??0,observed:true,complete};});
- const services=(await client.query<{service_code:string;total:number;risk_count:number}>(`SELECT r.service_code,count(*)::integer total,count(*) FILTER(WHERE ${risk})::integer risk_count FROM business_archive.security_audit_records r ${where} GROUP BY r.service_code`,args)).rows;
- const stages=[{id:'input',name:'输入检测',total:0,risk_count:0},{id:'output',name:'输出检测',total:0,risk_count:0},{id:'unknown',name:'其他检测阶段',total:0,risk_count:0},{id:'card',name:'卡片发布审核',total:0,risk_count:0}];
- for(const service of services){const stage=stages.find(item=>item.id===(service.service_code==='card_publication_review'?'card':auditRequestStage(service.service_code)))!;stage.total+=service.total;stage.risk_count+=service.risk_count;}
- return {trend,stages};
-}
-function compareActivity(current:number|null,previous:number|null):AuditMetricComparison {
- if(current===null||previous===null)return {current,previous,delta:null,ratio:null,state:'unavailable'};
- const delta=current-previous;
- return {current,previous,delta,ratio:previous?delta/previous:null,state:delta===0?'same':previous===0?'new':delta>0?'up':'down'};
+ const services=(await client.query<ActivityService>(`SELECT r.service_code,count(*)::integer total,count(*) FILTER(WHERE ${risk})::integer risk_count FROM business_archive.security_audit_records r ${where} GROUP BY r.service_code`,args)).rows;
+ return buildActivity(daily,services,range,period,allImported);
 }
 async function summaryActivity(client:PoolClient,where:string,args:unknown[],period:AuditPeriod):Promise<{summary_trend:AuditSummaryPoint[];summary_comparison:AuditSummaryComparison}>{
  const columns=`count(*)::integer record_count,count(*) FILTER(WHERE ${linked})::integer linked_count,count(*) FILTER(WHERE NOT(${linked}))::integer unlinked_count,count(DISTINCT (r.tenant_id,r.account_id)) FILTER(WHERE ${linked})::integer participant_count`;
- const daily=(await client.query<{date:string;record_count:number;linked_count:number;unlinked_count:number;participant_count:number}>(`SELECT to_char(r.request_time AT TIME ZONE 'Asia/Shanghai','YYYY-MM-DD') date,${columns} FROM business_archive.security_audit_records r ${where} GROUP BY 1`,args)).rows;
- const days=new Map(daily.map(row=>[row.date,row]));
+ const daily=(await client.query<SummaryDay>(`SELECT to_char(r.request_time AT TIME ZONE 'Asia/Shanghai','YYYY-MM-DD') date,${columns} FROM business_archive.security_audit_records r ${where} GROUP BY 1`,args)).rows;
  const range=(await client.query<{start_at:string;watermark:string|null}>('SELECT start_at::text,watermark::text FROM business_archive.security_audit_settings WHERE singleton')).rows[0];
- const coveredStart=Date.parse(range.start_at),coveredEnd=range.watermark?Date.parse(range.watermark):NaN;
- const summary_trend=Array.from({length:period.days},(_,index)=>{const stamp=Date.parse(period.start_at)+index*86400000,date=new Date(stamp+8*3600000).toISOString().slice(0,10),day=days.get(date),complete=coveredStart<=stamp&&coveredEnd>=stamp+86400000,observed=!!day||complete;return {date,record_count:observed?day?.record_count??0:null,linked_count:observed?day?.linked_count??0:null,unlinked_count:observed?day?.unlinked_count??0:null,participant_count:observed?day?.participant_count??0:null,observed,complete};});
- // Compare seven complete Beijing calendar days before the selected end date.
- const end=Date.parse(period.end_at)-86400000,currentStart=end-7*86400000,previousStart=end-14*86400000;
- const windows=(await client.query<{period_key:string;record_count:number;linked_count:number;unlinked_count:number;participant_count:number}>(`SELECT CASE WHEN r.request_time>=$5::timestamptz THEN 'current' ELSE 'previous' END AS period_key,${columns} FROM business_archive.security_audit_records r ${where} AND r.request_time>=$6::timestamptz AND r.request_time<$7::timestamptz GROUP BY 1`,[new Date(previousStart).toISOString(),new Date(end).toISOString(),...args.slice(2),new Date(currentStart).toISOString(),new Date(previousStart).toISOString(),new Date(end).toISOString()])).rows;
- const current=windows.find(row=>row.period_key==='current'),previous=windows.find(row=>row.period_key==='previous');
- const currentComplete=coveredStart<=currentStart&&coveredEnd>=end,previousComplete=coveredStart<=previousStart&&coveredEnd>=currentStart;
- const metric=(key:'record_count'|'linked_count'|'unlinked_count'|'participant_count')=>compareActivity(currentComplete?current?.[key]??0:null,previousComplete?previous?.[key]??0:null);
- return {summary_trend,summary_comparison:{period:{current_start:new Date(currentStart).toISOString(),current_end:new Date(end).toISOString(),previous_start:new Date(previousStart).toISOString(),previous_end:new Date(currentStart).toISOString(),time_zone:'Asia/Shanghai'},record_count:metric('record_count'),linked_count:metric('linked_count'),unlinked_count:metric('unlinked_count'),participant_count:metric('participant_count')}};
+ const {end,currentStart,previousStart}=comparisonWindows(period);
+ const windows=(await client.query<SummaryWindow>(`SELECT CASE WHEN r.request_time>=$5::timestamptz THEN 'current' ELSE 'previous' END AS period_key,${columns} FROM business_archive.security_audit_records r ${where} AND r.request_time>=$6::timestamptz AND r.request_time<$7::timestamptz GROUP BY 1`,[new Date(previousStart).toISOString(),new Date(end).toISOString(),...args.slice(2),new Date(currentStart).toISOString(),new Date(previousStart).toISOString(),new Date(end).toISOString()])).rows;
+ return buildSummaryActivity(daily,windows,range,period);
 }
 export function legacyReadAuditUsers(db:Database,scope:AuditScope,period:AuditPeriod,filter:AuditUserFilter,statementTimeoutMs?:number):Promise<AuditUsers>{
  return db.transaction(async client=>{
@@ -107,6 +74,12 @@ export function legacyReadAuditUserExport(db:Database,scope:AuditScope,period:Au
   return {items:rows.map(row=>({...row,risk_rate:row.cloud_record_count?row.risk_count/row.cloud_record_count:null})),total};
  },{readOnlySnapshot:true,statementTimeoutMs});
 }
-// The read paths; U5 and U6 of the PG9 audit aggregation design replace these two with the pre-aggregated reads, the legacy functions stay as reference.
-export const readAuditUsers=legacyReadAuditUsers;
+/**
+ * The read path of the user list (PG9 design, 3.4): over the pre-aggregation of the user audit (users-rollup.ts), the direct read of the audit table (the legacy
+ * function above) as the reference and the fallback. `forceLegacy` is AUDIT_USERS_FORCE_LEGACY; a period that is not whole Beijing days (only tests and
+ * benchmarks pass one) is read directly as well. The export (U6) reads the audit table directly until its pre-aggregated read replaces this alias.
+ */
+export function readAuditUsers(db:Database,scope:AuditScope,period:AuditPeriod,filter:AuditUserFilter,statementTimeoutMs?:number,forceLegacy=false):Promise<AuditUsers>{
+ return forceLegacy||!preAggregatedPeriod(period)?legacyReadAuditUsers(db,scope,period,filter,statementTimeoutMs):readAuditUsersPreAggregated(db,scope,period,filter,statementTimeoutMs);
+}
 export const readAuditUserExport=legacyReadAuditUserExport;

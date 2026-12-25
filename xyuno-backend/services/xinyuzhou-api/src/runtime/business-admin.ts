@@ -116,6 +116,8 @@ export function createBusinessAdmin(
     dashboardTotalCap = 0,
     // AUDIT_DASHBOARD_PROJECTOR_IDLE_SECONDS / _MAX: serviceConfig supplies 60 s and 10,000 unless configured otherwise; max 2,000 turns the speed-up off.
     projectorIdle:{seconds:number;max:number}={seconds:60,max:10000},
+    // AUDIT_USERS_FORCE_LEGACY: true reads the user audit list and export from the audit table directly; false (the default) reads the pre-aggregation.
+    auditUsersForceLegacy = false,
 ) {
     const node = moderationNode();
     const db = new Database(postgres,'public',node);
@@ -172,7 +174,7 @@ export function createBusinessAdmin(
         }
     })().catch(error=>{retentionReady=undefined;throw error;});
     const dashboardActivity=new DashboardActivity();
-    const securityAudit=new SecurityAudit(new PgAuditStore(auditDb??db,db,readTimeoutMs,dashboardTotalCap),new AliyunScanReader(),auditLinks,{store:retentionSettings,ensure:ensureRetentionSettings},dashboardActivity);
+    const securityAudit=new SecurityAudit(new PgAuditStore(auditDb??db,db,readTimeoutMs,dashboardTotalCap,undefined,auditUsersForceLegacy),new AliyunScanReader(),auditLinks,{store:retentionSettings,ensure:ensureRetentionSettings},dashboardActivity);
     const auditBindings=auditAccountBindings(process.env.SECURITY_AUDIT_BAILIAN_ACCOUNT_BINDINGS_JSON??'{}');
     const lateAuditLinks=cases&&!auditDb&&auditLinks&&auditBindings.size
         ? new LateAuditLinks(new PgLateAuditLinks(db),auditLinks,auditBindings) : undefined;

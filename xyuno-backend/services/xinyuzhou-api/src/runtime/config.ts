@@ -19,6 +19,14 @@ function totalCapSetting(env: NodeJS.ProcessEnv) {
         throw new Error('AUDIT_DASHBOARD_TOTAL_CAP must be 0 or an integer from 1000 to 1000000');
     return value;
 }
+// User audit list and export: 1 reads the audit table directly (the direct read of PG9 U5), 0 or unset reads the pre-aggregation.
+function forceLegacySetting(env: NodeJS.ProcessEnv) {
+    const text = env.AUDIT_USERS_FORCE_LEGACY;
+    if (!text) return false;
+    if (text !== '0' && text !== '1')
+        throw new Error('AUDIT_USERS_FORCE_LEGACY must be 0 or 1');
+    return text === '1';
+}
 /** Production service configuration is explicit; gateway env files are never read implicitly. */
 export function serviceConfig(env: NodeJS.ProcessEnv = process.env, businessAdmin = false) {
     const postgres = businessAdmin ? env.BUSINESS_ADMIN_DATABASE_URL : env.WEBAPP2_DATABASE_URL;
@@ -72,6 +80,8 @@ export function serviceConfig(env: NodeJS.ProcessEnv = process.env, businessAdmi
         seconds: integerSetting(env, 'AUDIT_DASHBOARD_PROJECTOR_IDLE_SECONDS', 60, 5, 3600),
         max: integerSetting(env, 'AUDIT_DASHBOARD_PROJECTOR_IDLE_MAX', 10000, 2000, 50000),
     } : undefined;
+    // Forces the direct read of the user audit list and export instead of the pre-aggregation, read by business-admin only; takes effect on restart.
+    const auditUsersForceLegacy = businessAdmin ? forceLegacySetting(env) : undefined;
     const registrationAppId = env.BUSINESS_ADMIN_REGISTRATION_APP_ID || undefined;
     if (registrationAppId && !/^pa_[a-zA-Z0-9_-]+$/.test(registrationAppId))
         throw new Error('BUSINESS_ADMIN_REGISTRATION_APP_ID must be a registration application ID');
@@ -84,6 +94,7 @@ export function serviceConfig(env: NodeJS.ProcessEnv = process.env, businessAdmi
         retention,
         dashboardTotalCap,
         projectorIdle,
+        auditUsersForceLegacy,
         emailAuth: businessAdmin ? null : emailAuthConfig(env),
         registrationAppId,
         caseDeliveryBatch,

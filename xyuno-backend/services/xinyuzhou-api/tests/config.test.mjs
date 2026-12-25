@@ -173,3 +173,15 @@ test('business-admin audit dashboard total cap defaults to 10000, accepts 0 or 1
   const client = { WEBAPP2_DATABASE_URL: 'postgres://localhost/client', WEBAPP2_SERVICE_TOKEN_FILE: new URL(import.meta.url).pathname };
   assert.equal(serviceConfig({ ...client, AUDIT_DASHBOARD_TOTAL_CAP: 'x' }).dashboardTotalCap, undefined);
 });
+test('business-admin user audit force-legacy switch is 0 or 1, unset reads the pre-aggregation, anything else stops startup', () => {
+  const env = { BUSINESS_ADMIN_DATABASE_URL: 'postgres://localhost/admin' };
+  assert.equal(serviceConfig(env, true).auditUsersForceLegacy, false);
+  assert.equal(serviceConfig({ ...env, AUDIT_USERS_FORCE_LEGACY: '' }, true).auditUsersForceLegacy, false);
+  assert.equal(serviceConfig({ ...env, AUDIT_USERS_FORCE_LEGACY: '0' }, true).auditUsersForceLegacy, false);
+  assert.equal(serviceConfig({ ...env, AUDIT_USERS_FORCE_LEGACY: '1' }, true).auditUsersForceLegacy, true);
+  for (const value of ['2', '-1', 'true', 'false', 'yes', ' 1', '1 ', '01', 'on', '1.0'])
+    assert.throws(() => serviceConfig({ ...env, AUDIT_USERS_FORCE_LEGACY: value }, true), /AUDIT_USERS_FORCE_LEGACY must be 0 or 1/);
+  // Only business-admin reads the setting, so an invalid value does not stop other roles.
+  const client = { WEBAPP2_DATABASE_URL: 'postgres://localhost/client', WEBAPP2_SERVICE_TOKEN_FILE: new URL(import.meta.url).pathname };
+  assert.equal(serviceConfig({ ...client, AUDIT_USERS_FORCE_LEGACY: 'x' }).auditUsersForceLegacy, undefined);
+});

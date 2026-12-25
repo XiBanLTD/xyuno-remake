@@ -19,7 +19,7 @@ export class PgAuditStore implements AuditStore {
   * totalCap is AUDIT_DASHBOARD_TOTAL_CAP: 0 (default here) keeps the legacy detail response, N>0 counts up to N and adds total_capped and has_next.
   * unprojectedLimit is the unprojected-record bound above which the detail list uses the legacy path; tests inject a small value.
   */
- constructor(private readonly db:Database,private readonly accessDb:Database=db,private readonly readTimeoutMs?:number,private readonly totalCap=0,private readonly unprojectedLimit=unprojectedMergeLimit){
+ constructor(private readonly db:Database,private readonly accessDb:Database=db,private readonly readTimeoutMs?:number,private readonly totalCap=0,private readonly unprojectedLimit=unprojectedMergeLimit,private readonly forceLegacyUsers=false){
   if(!Number.isInteger(totalCap)||totalCap<0)throw new Error('totalCap must be a non-negative integer');
   if(!Number.isInteger(unprojectedLimit)||unprojectedLimit<0)throw new Error('unprojectedLimit must be a non-negative integer');
  }
@@ -145,6 +145,6 @@ export class PgAuditStore implements AuditStore {
   return {items,total};
  },{readOnlySnapshot:true,statementTimeoutMs:this.readTimeoutMs});}
  exportUsers(scope:AuditScope,period:AuditPeriod,filter:AuditUserFilter,limit:number){return readAuditUserExport(this.db,scope,period,filter,limit,this.readTimeoutMs);}
- users(scope:AuditScope,period:AuditPeriod,filter:AuditUserFilter){return readAuditUsers(this.db,scope,period,filter,this.readTimeoutMs);}
+ users(scope:AuditScope,period:AuditPeriod,filter:AuditUserFilter){return readAuditUsers(this.db,scope,period,filter,this.readTimeoutMs,this.forceLegacyUsers);}
  user(scope:AuditScope,period:AuditPeriod,accountId:string,tenantId:string){return readAuditUser(this.db,scope,period,accountId,tenantId,this.readTimeoutMs);}
 }

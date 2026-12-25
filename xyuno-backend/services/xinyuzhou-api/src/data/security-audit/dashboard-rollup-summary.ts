@@ -1,6 +1,6 @@
 import type {PoolClient} from 'pg';
 import type {AuditDashboardFilter,AuditDimension,AuditPeriod,AuditScenario,AuditScope} from '../../business/ports/security-audit.js';
-import {PROJECTOR_VERSION,ROLLUP_VERSION} from './dashboard-index.js';
+import {PROJECTOR_VERSION,ROLLUP_VERSION,USER_ROLLUP_VERSION} from './dashboard-index.js';
 import {rollupMainSegments,rollupViewMask,type RollupSegment} from './dashboard-rollup-format.js';
 /**
  * Read side of the hourly pre-aggregation (design C21, "Query"). Layout of the stored documents: dashboard-rollup-format.ts.
@@ -24,11 +24,13 @@ const dayText=(expression:string)=>`to_char((${expression}) AT TIME ZONE 'Asia/S
  * it lies entirely inside the period, ended at least two minutes ago, is built with the current rollup and projector versions, has no
  * change-log row and holds no record of the pending queue (the queue check is not scoped to the request: its cost follows the queue length).
  * Every other hour is live, including hours without any record (never built).
+ * `users` plans for the user audit (PG9 design 3.4): an hour is also available only when its user part has the current user version, and the whole days
+ * are those the user day tables (security_audit_user_days) hold, which the Rollup_Builder rewrites under the same conditions.
  * A Beijing day whose 24 hours are all available has its users in the day table (design C21): the Rollup_Builder rewrites the day rows in the
  * transaction of every hour build of a day with 24 built markers, so the last build before this snapshot left rows equal to the union of the
  * user rows of the 24 hours, which are the rows of this snapshot. The hours of such a day are therefore not listed in `hourly`.
  */
-export async function planDashboardHours(client:PoolClient,period:AuditPeriod):Promise<HourPlan>{
+export async function planDashboardHours(client:PoolClient,period:AuditPeriod,users=false):Promise<HourPlan>{
  const rows=(await client.query<{kind:string;cat:string;lo:string;hi:string;lo_day:string;hi_day:string}>(
   `WITH hrs AS (
     SELECT h FROM generate_series(date_trunc('hour',$1::timestamptz,'UTC'),date_trunc('hour',$2::timestamptz-interval '1 microsecond','UTC'),interval '1 hour') AS g(h)),
@@ -37,7 +39,7 @@ export async function planDashboardHours(client:PoolClient,period:AuditPeriod):P
     FROM business_archive.security_audit_dashboard_queue qd JOIN business_archive.security_audit_records r ON r.id=qd.record_id),
    s AS (
     SELECT h,(h>=$1::timestamptz AND h+interval '1 hour'<=$2::timestamptz AND h+interval '1 hour 2 minutes'<=now()
-      AND EXISTS (SELECT 1 FROM business_archive.security_audit_dashboard_rollup_hours b WHERE b.hour=hrs.h AND b.rollup_version=$3 AND b.projector_version=$4)
+      AND EXISTS (SELECT 1 FROM business_archive.security_audit_dashboard_rollup_hours b WHERE b.hour=hrs.h AND b.rollup_version=$3 AND b.projector_version=$4${users?' AND b.users_rollup_version=$5':''})
       AND NOT EXISTS (SELECT 1 FROM business_archive.security_audit_dashboard_rollup_dirty d WHERE d.hour=hrs.h)
       AND NOT EXISTS (SELECT 1 FROM q WHERE q.hour=hrs.h)) AS ok
     FROM hrs),
@@ -51,7 +53,7 @@ export async function planDashboardHours(client:PoolClient,period:AuditPeriod):P
    SELECT kind,cat,${isoText('min(h)')} AS lo,${isoText("max(h)+interval '1 hour'")} AS hi,
     ${dayText('min(h)')} AS lo_day,${dayText("max(h)+interval '1 hour'")} AS hi_day
    FROM g GROUP BY kind,cat,grp ORDER BY min(h)`,
-  [period.start_at,period.end_at,ROLLUP_VERSION,PROJECTOR_VERSION])).rows;
+  [period.start_at,period.end_at,ROLLUP_VERSION,PROJECTOR_VERSION,...(users?[USER_ROLLUP_VERSION]:[])])).rows;
  const of=(kind:string,cat:string)=>rows.filter(row=>row.kind===kind&&row.cat===cat);
  const hours=(list:typeof rows):HourRanges=>({lo:list.map(row=>row.lo),hi:list.map(row=>row.hi)});
  const days=(list:typeof rows):DayRanges=>({lo:list.map(row=>row.lo_day),hi:list.map(row=>row.hi_day)});

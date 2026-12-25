@@ -1,7 +1,7 @@
 import type {PoolClient} from 'pg';
 import {auditResultEvidence} from '../../shared/security-audit-results.js';
 import {PROJECTOR_VERSION,USER_ROLLUP_VERSION} from './dashboard-index.js';
-import {cloud,input,linked,output,publication,risk} from './users.js';
+import {cloud,input,linked,output,publication,risk} from './users-sql.js';
 import {realtimeRiskEligibility,realtimeRiskUnit} from './user-risk-profile.js';
 /**
  * The user part of an hour of the Rollup_Builder (PG9 design, 3.3): the pre-aggregation of the user audit (migration 0049), computed from the
