@@ -11,6 +11,15 @@ import type {
   AuditRangeItem,
 } from "../ports/audit.js";
 
+// The canonical shape of platform.*.created_at: real wall-clock UTC seconds, 'T' and 'Z'. It must stay byte-identical to the predicate
+// of the partial indexes in migrations/010-platform-audit-time-indexes.sql, which PostgreSQL only uses when the query repeats it.
+export const CANONICAL_CREATED_AT = '^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z$';
+
+// The canonical text of the first whole second at or after an ISO instant: 2026-11-18T10:00:30.500Z -> 2026-11-18T10:00:31Z.
+function canonicalCeiling(instant: string) {
+  return new Date(Math.ceil(Date.parse(instant) / 1000) * 1000).toISOString().slice(0, 19) + 'Z';
+}
+
 // Each source keeps the same actor visibility as the existing audit feed.
 const sources = [
   {
@@ -77,19 +86,41 @@ export class PgAndSqliteAuditRangeRepository implements AuditRangeRepository {
     range: AuditRange,
     details: boolean,
   ): SQL {
-    const union = sql.join(
-      sources.filter(source => this.platformSources.includes(source.table as PlatformAuditSource)).map(
-        (source) => sql`
+    // created_at is TEXT written by the Python control plane and the PG default as 'YYYY-MM-DDTHH:MM:SSZ', but any text may be there.
+    // Each source is read in two branches that together select exactly the rows whose created_at, read as a timestamptz, lies in [from,to):
+    //  - canonical texts: fixed-width UTC seconds sort like the instants they denote, so the range is a byte comparison that the partial
+    //    indexes of migration 010 serve. The bounds are rounded up to whole seconds: for a whole-second value v and any instant t,
+    //    v >= t <=> v >= ceil(t) and v < t <=> v < ceil(t), so a bound with milliseconds (as_of) is compared correctly;
+    //  - every other non-empty text keeps the original timestamptz predicate. The CASE keeps canonical texts away from the cast, so a text that
+    //    only looks like a date but is not one (2026-02-30T00:00:00Z) is an error only when it falls inside the range and is read; the
+    //    original predicate failed the whole request for such a row wherever it was.
+    const owner = (source: (typeof sources)[number]) =>
+      actorId === undefined ? sql`TRUE` : sql`${sql.identifier(source.owner)}=${actorId}`;
+    const canonical = sql.raw(`'${CANONICAL_CREATED_AT}'`);
+    const instant = sql`NULLIF(created_at::text,'')::timestamptz`;
+    const columns = (source: (typeof sources)[number]) => sql`
             SELECT ${source.id} AS id, ${source.key} AS sort_key,
                 ${sql.identifier(source.owner)} AS actor_id, ${source.action} AS action,
                 COALESCE(${source.target},'') AS target, COALESCE(${source.status},'unknown') AS status,
-                to_char(NULLIF(created_at::text,'')::timestamptz AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at
+                to_char(${instant} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS created_at
                 ${details ? sql`, ${source.result} AS result` : sql``}
-            FROM platform.${sql.identifier(source.table)}
-            WHERE ${actorId === undefined ? sql`TRUE` : sql`${sql.identifier(source.owner)}=${actorId}`}
-                AND NULLIF(created_at::text,'')::timestamptz >= ${range.from}::timestamptz
-                AND NULLIF(created_at::text,'')::timestamptz < ${range.to}::timestamptz
+            FROM platform.${sql.identifier(source.table)}`;
+    const union = sql.join(
+      sources.filter(source => this.platformSources.includes(source.table as PlatformAuditSource)).flatMap(
+        (source) => [
+          sql`${columns(source)}
+            WHERE ${owner(source)}
+                AND created_at ~ ${canonical}
+                AND created_at COLLATE "C" >= ${canonicalCeiling(range.from)}
+                AND created_at COLLATE "C" < ${canonicalCeiling(range.to)}
         `,
+          sql`${columns(source)}
+            WHERE ${owner(source)}
+                AND created_at <> '' AND created_at !~ ${canonical}
+                AND (CASE WHEN created_at <> '' AND created_at !~ ${canonical}
+                    THEN ${instant} >= ${range.from}::timestamptz AND ${instant} < ${range.to}::timestamptz END)
+        `,
+        ],
       ),
       sql` UNION ALL `,
     );

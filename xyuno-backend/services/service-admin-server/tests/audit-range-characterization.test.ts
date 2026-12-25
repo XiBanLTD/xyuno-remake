@@ -32,6 +32,13 @@ function database(t: TestContext) {
   return { temp, pools, ready: pools.UTC.query(ddl) };
 }
 const iso = (ms: number) => new Date(ms).toISOString();
+// `statuses` and `previous_statuses` list the statuses in the order the aggregate rows arrive, and GROUPING SETS gives no order (the pre-change SQL already
+// returns hash order, which changes with the plan, the data and the number of branches). Only the order of these two arrays is left out of the comparison.
+const statusOrderFree = <T extends object>(summary: T) => {
+  const sorted = (items: unknown) => Array.isArray(items) ? [...items].sort((a, b) => String(a.status).localeCompare(String(b.status))) : items;
+  const copy = summary as Record<string, unknown>;
+  return { ...copy, statuses: sorted(copy.statuses), previous_statuses: sorted(copy.previous_statuses) };
+};
 
 async function traverse(repository: AuditRangeRepository, actor: string | undefined, range: AuditRange, limit: number) {
   const pages: AuditRangeItem[][] = [];
@@ -102,7 +109,7 @@ test('audit range boundary instants: from inclusive, to exclusive, milliseconds 
       const oracle = expectedItems(rows, owner, { from: iso(from), to: iso(to) });
       assert.deepEqual(oracle.map(item => indexOf.get(item.id)!).sort((a, b) => a - b), mine.flatMap(index => Array(5).fill(index)), `${actor.id} oracle at as_of ${asOf}`);
       const summary = await current.read(actor, query({ mode: 'summary' })) as { total: number };
-      assert.deepEqual(summary, await legacy.read(actor, query({ mode: 'summary' })));
+      assert.deepEqual(statusOrderFree(summary), statusOrderFree(await legacy.read(actor, query({ mode: 'summary' }))));
       assert.equal(summary.total, mine.length * 5, `${actor.id} total at as_of ${asOf}`);
       const ids: string[] = [];
       let cursor: string | undefined;
@@ -114,6 +121,44 @@ test('audit range boundary instants: from inclusive, to exclusive, milliseconds 
       } while (cursor);
       assert.deepEqual(ids.map(id => indexOf.get(id)!).sort((a, b) => a - b), mine.flatMap(index => Array(5).fill(index)), `${actor.id} list at as_of ${asOf}`);
       assert.deepEqual(ids, expectedOrder(oracle, undefined).map(item => item.id));
+    }
+  }
+});
+
+test('audit range edges on a UTC midnight and a whole minute: 24:00:00 and :60 texts denote the later instant and are kept out of the byte comparison', async (t) => {
+  const { pools, ready } = database(t);
+  await ready;
+  const pool = pools.UTC, rand = prng(11);
+  const at = (text: string) => Date.parse(text);
+  // [text, instant it denotes]. Each lookalike sorts before the canonical text of the instant it denotes (and, for hour 24, a day before it).
+  const texts: [string, number][] = [
+    ['2026-11-17T23:59:59Z', at('2026-11-17T23:59:59Z')], ['2026-11-17T24:00:00Z', at('2026-11-18T00:00:00Z')], ['2026-11-18T00:00:00Z', at('2026-11-18T00:00:00Z')],
+    ['2026-11-18T23:59:59Z', at('2026-11-18T23:59:59Z')], ['2026-11-18T24:00:00Z', at('2026-11-19T00:00:00Z')], ['2026-11-19T00:00:00Z', at('2026-11-19T00:00:00Z')],
+    ['2026-11-19T00:00:01Z', at('2026-11-19T00:00:01Z')], ['2026-11-19T24:00:00Z', at('2026-11-20T00:00:00Z')],
+    ['2026-11-18T10:58:59Z', at('2026-11-18T10:58:59Z')], ['2026-11-18T10:58:60Z', at('2026-11-18T10:59:00Z')], ['2026-11-18T10:59:00Z', at('2026-11-18T10:59:00Z')],
+    ['2026-11-18T10:59:59Z', at('2026-11-18T10:59:59Z')], ['2026-11-18T10:59:60Z', at('2026-11-18T11:00:00Z')], ['2026-11-18T11:00:00Z', at('2026-11-18T11:00:00Z')],
+    ['2026-11-18T11:00:60Z', at('2026-11-18T11:01:00Z')], ['2026-11-18T11:01:00Z', at('2026-11-18T11:01:00Z')],
+  ];
+  const rows: Row[] = [];
+  texts.forEach(([text, instant], index) => {
+    for (const [offset, table] of (['access_audit', 'sync_jobs', 'voice_registrations', 'voice_deletions', 'voice_previews'] as const).entries())
+      rows.push(makeRow(1 + index * 10 + offset, table, index % 2 ? 'a' : 'b', { created_at: text, instant, kind: 'ms-z' }, rand));
+  });
+  await load(pool, rows);
+  const current = new PgAndSqliteAuditRangeRepository(pool), legacy = new LegacyPgAuditRangeRepository(pool);
+  const ranges: [string, string][] = [
+    ['2026-11-18T00:00:00.000Z', '2026-11-19T00:00:00.000Z'], ['2026-11-18T00:00:00.000Z', '2026-11-18T00:00:00.001Z'], ['2026-11-18T00:00:00.001Z', '2026-11-19T00:00:00.000Z'],
+    ['2026-11-18T10:59:00.000Z', '2026-11-18T11:01:00.000Z'], ['2026-11-18T10:59:00.000Z', '2026-11-18T11:00:00.000Z'], ['2026-11-18T11:00:00.000Z', '2026-11-18T11:01:00.000Z'],
+    ['2026-11-18T10:59:00.000Z', '2026-11-18T11:00:00.500Z'], ['2026-11-18T10:58:59.500Z', '2026-11-18T10:59:00.000Z'],
+  ];
+  for (const [from, to] of ranges) {
+    for (const actor of [undefined, 'a', 'b']) {
+      const range: AuditRange = { from, to }, items = expectedItems(rows, actor, range), label = `${from} ${to} ${actor}`;
+      assert.ok(items.length > 0 || from.endsWith('59.500Z'), 'range selects something: ' + label);
+      assert.deepEqual(normalAggregate(await current.aggregate(actor, range)), expectedAggregate(items), 'aggregate vs oracle: ' + label);
+      assert.deepEqual(normalAggregate(await current.aggregate(actor, range)), normalAggregate(await legacy.aggregate(actor, range)), 'aggregate vs pre-change SQL: ' + label);
+      assert.deepEqual((await traverse(current, actor, range, 7)).flat().map(({ result: _result, ...row }) => row), expectedOrder(items, undefined), 'pages vs oracle: ' + label);
+      assert.deepEqual(await traverse(current, actor, range, 7), await traverse(legacy, actor, range, 7), 'pages vs pre-change SQL: ' + label);
     }
   }
 });
@@ -185,7 +230,7 @@ test('audit range service property: Beijing day ranges, as_of with milliseconds,
       const summaryQuery = (compare: string) => new Map(Object.entries({ ...base, mode: 'summary', compare }));
       for (const compare of ['true', 'false']) {
         const summary = await current.read(actor, summaryQuery(compare)) as { total: number; previous_total: number | null; series: { date: string; count: number }[] };
-        assert.deepEqual(summary, await legacy.read(actor, summaryQuery(compare)), 'summary vs pre-change: ' + label);
+        assert.deepEqual(statusOrderFree(summary), statusOrderFree(await legacy.read(actor, summaryQuery(compare))), 'summary vs pre-change: ' + label);
         const inRange = expectedItems(rows, owner, { from: iso(start), to: iso(to) });
         assert.equal(summary.total, inRange.length, 'summary total vs oracle: ' + label);
         for (const day of summary.series) assert.equal(day.count, inRange.filter(item => beijing(Date.parse(item.created_at)) === day.date).length, 'series ' + day.date + ' ' + label);
@@ -221,27 +266,57 @@ test('audit range service refuses devices and invalid input before reading the s
   assert.equal(reads, 0);
 });
 
-test('audit range with text that looks canonical but is not a date: the whole read fails, whatever the range', async (t) => {
+// The one deliberate difference between the pre-change SQL and the split predicate. A text of the canonical shape (digits, 'T', 'Z') is compared as bytes,
+// so one that is not a real date is never converted unless it falls inside the range, where reading it fails as before. Any other text is converted
+// by the pre-change predicate wherever it is, so it still fails the whole read. See docs/PG9_AUDIT_AGGREGATION_DESIGN_20261226.md 5.2.
+const conversionError = (error: unknown) =>
+  // drizzle wraps the driver error; the cause carries the PostgreSQL message.
+  /date\/time field value out of range|invalid input syntax for type timestamp/.test(String((error as { cause?: { message?: string } }).cause?.message ?? (error as Error).message));
+
+test('audit range with text that is not a date: canonical-shaped text fails only inside the range, any other text fails the whole read as before', async (t) => {
   const { pools, ready } = database(t);
   await ready;
   const pool = pools.UTC, rand = prng(3);
   const from = Date.parse('2026-11-17T16:00:00Z'), to = from + 86400000;
   const rows = makeRows(rand, 'UTC', from, to, 20);
-  const bad: Row[] = [];
-  for (const [index, text] of ['2026-13-45T00:00:00Z', '2026-02-30T00:00:00Z', '2026-11-18T25:00:00Z', '0000-01-01T00:00:00Z'].entries())
-    bad.push(makeRow(500 + index, 'access_audit', 'a', { created_at: text, instant: null, kind: 'canon' }, rand));
-  const ranges: AuditRange[] = [{ from: '2026-11-17T00:00:00.000Z', to: '2026-11-18T00:00:00.000Z' }, { from: '2026-10-01T00:00:00.000Z', to: '2026-10-02T00:00:00.000Z' }];
-  // drizzle wraps the driver error; the cause carries the PostgreSQL message.
-  const outOfRange = (error: unknown) => /date\/time field value out of range/.test(String((error as { cause?: { message?: string } }).cause?.message ?? (error as Error).message));
-  for (const [index, row] of bad.entries()) {
-    await load(pool, [...rows, row]);
-    const repository = new PgAndSqliteAuditRangeRepository(pool), legacy = new LegacyPgAuditRangeRepository(pool);
-    // None of these texts is near the ranges, and still the pre-change SQL cannot read the table.
-    for (const range of ranges) {
+  const near: AuditRange = { from: '2026-11-17T00:00:00.000Z', to: '2026-11-18T00:00:00.000Z' }, far: AuditRange = { from: '2026-10-01T00:00:00.000Z', to: '2026-10-02T00:00:00.000Z' };
+  const repository = new PgAndSqliteAuditRangeRepository(pool), legacy = new LegacyPgAuditRangeRepository(pool);
+  const withRow = async (text: string, index: number) => {
+    await load(pool, [...rows, makeRow(500 + index, 'access_audit', 'a', { created_at: text, instant: null, kind: 'canon' }, rand)]);
+  };
+  // Looks canonical, is not a date. [text, a range whose byte interval contains it]
+  const lookalikes: [string, AuditRange][] = [
+    ['2026-13-45T00:00:00Z', { from: '2026-12-01T00:00:00.000Z', to: '2027-01-01T00:00:00.000Z' }],
+    ['2026-02-30T00:00:00Z', { from: '2026-02-01T00:00:00.000Z', to: '2026-03-01T00:00:00.000Z' }],
+  ];
+  for (const [index, [text, containing]] of lookalikes.entries()) {
+    await load(pool, rows);
+    const expected = { near: normalAggregate(await repository.aggregate(undefined, near)), far: normalAggregate(await repository.aggregate(undefined, far)) };
+    const expectedPage = { near: await repository.page(undefined, near, undefined, 100), far: await repository.page(undefined, far, undefined, 100) };
+    await withRow(text, index);
+    for (const [name, range] of [['near', near], ['far', far]] as const) {
+      // The pre-change SQL converts every row, so it cannot read the table; the split predicate reads exactly what it read before the row existed.
+      await assert.rejects(legacy.aggregate(undefined, range), conversionError, `pre-change SQL ${text} ${name}`);
+      assert.deepEqual(normalAggregate(await repository.aggregate(undefined, range)), expected[name], `aggregate ${text} ${name}`);
+      assert.deepEqual(await repository.page(undefined, range, undefined, 100), expectedPage[name], `page ${text} ${name}`);
+    }
+    // Inside the range it is read, and reading it fails, for the super administrator and for its owner, in the aggregate and in the list.
+    for (const actor of [undefined, 'a']) {
+      await assert.rejects(repository.aggregate(actor, containing), conversionError, `aggregate inside ${text} ${actor}`);
+      await assert.rejects(repository.page(actor, containing, undefined, 10), conversionError, `page inside ${text} ${actor}`);
+    }
+    // Another owner's read does not reach the row.
+    await repository.aggregate('b', containing);
+    await repository.page('b', containing, undefined, 10);
+  }
+  // Not canonical-shaped: converted wherever it is, so the read fails whatever the range, exactly like the pre-change SQL.
+  for (const [index, text] of ['2026-11-18T25:00:00Z', 'not a date', '2026-11-18T10:00:00.5Z x'].entries()) {
+    await withRow(text, 10 + index);
+    for (const range of [near, far]) {
       for (const actor of [undefined, 'a']) {
-        await assert.rejects(legacy.aggregate(actor, range), outOfRange, `pre-change SQL ${index} ${range.from} ${actor}`);
-        await assert.rejects(repository.aggregate(actor, range), outOfRange, `aggregate ${index} ${range.from} ${actor}`);
-        await assert.rejects(repository.page(actor, range, undefined, 10), outOfRange, `page ${index} ${range.from} ${actor}`);
+        await assert.rejects(legacy.aggregate(actor, range), conversionError, `pre-change SQL ${text} ${range.from} ${actor}`);
+        await assert.rejects(repository.aggregate(actor, range), conversionError, `aggregate ${text} ${range.from} ${actor}`);
+        await assert.rejects(repository.page(actor, range, undefined, 10), conversionError, `page ${text} ${range.from} ${actor}`);
       }
     }
   }
