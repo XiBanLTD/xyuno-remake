@@ -72,6 +72,7 @@
 - ⬜ **PG9** 降低审计区间、content-provenance、security-audit users 每页重复聚合的代价。
   - 容量整改只覆盖 security-audit users 的读取超时：`readAuditUsers`、`readAuditUser`、`readAuditUserExport` 在只读快照里带 `statementTimeoutMs`（`34786a8b`，`data/security-audit/users.ts:66`）。
   - 仍待做：`readAuditUsers` 每页仍对周期内全部记录跑汇总、分组计数、取页、两次 `activity` 和 `summaryActivity`（`users.ts:66-84`）。审计区间、content-provenance 在 `fc23d7ab..HEAD` 中未改动。看板汇总已改为小时预聚合（0045、0047），不属于本条。
+  - 设计：[PG9 审计聚合设计](PG9_AUDIT_AGGREGATION_DESIGN_20261226.md)（2026-12-26，用户审计小时预聚合、内容留存窄投影、审计区间可索引谓词；任务清单与待决策事项见第 7、8 节）。
 - ✅ **PG10**（`3c4e7ed7`，返回 400 `invalid_pagination`；`Infinity` 也返回 400） `api/admin/control.ts:31` 对 NaN、非整数 limit 返回 400；超过 200 静默截断的旧语义保留。
 - ❓ **PG11** `/me/generated-results` 按 sha256 id 排序，增量拉取会漏数据；改为 `(decided_at,id)` 会改变游标与顺序（接口为 remake 新增）。
 - ❓ **PG12** CaseService.read 关键词搜索下推 SQL，会改变「匹配 enrich 后字段」的语义。
