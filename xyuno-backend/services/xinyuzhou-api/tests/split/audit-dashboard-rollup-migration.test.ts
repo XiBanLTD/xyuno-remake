@@ -3,6 +3,7 @@ import test from 'node:test';
 import type {Database} from '../../src/data/database.js';
 import {migrateCaseSchema} from '../../src/data/cases/migrations.js';
 import {withCaseDatabase} from './helpers/property.js';
+import {dropUserRollup} from './helpers/user-rollup-schema.js';
 // Migration 0045: tables, change-log triggers and the initial dirty hours of the dashboard hourly pre-aggregation.
 const dirty = async (db: Database) => (await db.query<{hour: string}>(
   `SELECT to_char(hour AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI') AS hour FROM business_archive.security_audit_dashboard_rollup_dirty ORDER BY id`)).rows.map(row => row.hour);
@@ -34,6 +35,7 @@ test('migration 0045 creates the pre-aggregation tables and the three statement-
 test('the initial dirty hours are the distinct hours of the index rows that existed before the migration', async () => {
   await withCaseDatabase(async db => {
     // Back to the state after 0044, with index rows in two hours (three rows in the first one).
+    await dropUserRollup(db);
     await db.query(`DROP TABLE business_archive.security_audit_dashboard_user_days, business_archive.security_audit_dashboard_rollup, business_archive.security_audit_dashboard_rollup_users,
       business_archive.security_audit_dashboard_rollup_dirty, business_archive.security_audit_dashboard_rollup_hours`);
     await db.query('DROP FUNCTION business_archive.mark_dashboard_rollup_dirty() CASCADE');

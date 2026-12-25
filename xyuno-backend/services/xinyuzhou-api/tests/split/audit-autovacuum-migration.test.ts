@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {withCaseDatabase} from './helpers/property.js';
-// Migration 0046: table-level autovacuum_vacuum_scale_factor for the tables retention deletes from (requirement 18).
+// Migration 0046: table-level autovacuum_vacuum_scale_factor for the tables retention deletes from (requirement 18); migration 0049 gives its tables the same parameter.
 const TABLES = [
   'late_audit_links', 'moderation_metric_facts', 'moderation_request_bindings', 'moderation_requests',
   'security_audit_dashboard_index', 'security_audit_dashboard_projection', 'security_audit_dashboard_queue',
   'security_audit_dashboard_rollup', 'security_audit_dashboard_rollup_dirty', 'security_audit_dashboard_rollup_users',
   'security_audit_records',
+  // Migration 0049: the user audit pre-aggregation, rewritten by the hour and the day (the check is the 0046 one, applied to the later tables).
+  'security_audit_user_days', 'security_audit_user_hours', 'security_audit_user_label_days', 'security_audit_user_label_hours',
+  'security_audit_user_overview', 'security_audit_user_unit_hours',
 ];
 test('migration 0046 sets autovacuum_vacuum_scale_factor on exactly the listed tables and no other storage parameter', async () => {
   await withCaseDatabase(async db => {

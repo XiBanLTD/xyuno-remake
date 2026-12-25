@@ -4,6 +4,7 @@ import * as fc from 'fast-check';
 import {migrateCaseSchema} from '../../src/data/cases/migrations.js';
 import {retentionTables} from './generators/retention.js';
 import {propertyRuns, truncate, withCaseDatabase} from './helpers/property.js';
+import {dropUserRollup} from './helpers/user-rollup-schema.js';
 type Db = Parameters<Parameters<typeof withCaseDatabase>[0]>[0];
 const CONSTRAINT = 'security_audit_records_raw_object';
 const object = fc.dictionary(fc.string({maxLength: 6}), fc.oneof(fc.string({maxLength: 6}), fc.integer(), fc.boolean(), fc.constant(null)), {maxKeys: 4});
@@ -34,6 +35,7 @@ async function seedBefore0043(db: Db, raws: unknown[]) {
   await db.query(`ALTER TABLE business_archive.security_audit_records DROP CONSTRAINT IF EXISTS ${CONSTRAINT}`);
   await db.query(`ALTER TABLE business_archive.security_audit_dashboard_state DROP COLUMN IF EXISTS backfill_target,
     DROP COLUMN IF EXISTS backfill_cursor_time, DROP COLUMN IF EXISTS backfill_cursor_id, DROP COLUMN IF EXISTS covered_from`);
+  await dropUserRollup(db);
   await db.query(`DROP TABLE IF EXISTS business_archive.security_audit_dashboard_rollup, business_archive.security_audit_dashboard_rollup_users,
     business_archive.security_audit_dashboard_rollup_dirty, business_archive.security_audit_dashboard_rollup_hours, business_archive.security_audit_dashboard_user_days`);
   await db.query('DROP FUNCTION IF EXISTS business_archive.mark_dashboard_rollup_dirty() CASCADE');

@@ -3,6 +3,7 @@ import test from 'node:test';
 import type {Database} from '../../src/data/database.js';
 import {migrateCaseSchema} from '../../src/data/cases/migrations.js';
 import {withCaseDatabase} from './helpers/property.js';
+import {dropUserRollup} from './helpers/user-rollup-schema.js';
 // Migration 0047: the per-day user table of the hourly pre-aggregation and its initial rows (design C21, "去重用户").
 const hourMs = 3600000;
 // Beijing days 2026-03-01 and 2026-03-02 start at 2026-02-28T16:00Z and 2026-03-01T16:00Z.
@@ -11,6 +12,7 @@ const cell = (model: string) => `false,'cloud','${model}','v1','p','1'`;
 const user = (hour: number, tenant: string, account: string, model: string, views: number) =>
   `('${new Date(hour).toISOString()}','${tenant}','${account}',${cell(model)},${views})`;
 async function rewind(db: Database) {
+  await dropUserRollup(db);
   await db.query('DROP TABLE business_archive.security_audit_dashboard_user_days');
   // Migrations after 0047 touch other objects; they are applied again with it.
   await db.query('DELETE FROM business_archive.migrations WHERE version>=47');
