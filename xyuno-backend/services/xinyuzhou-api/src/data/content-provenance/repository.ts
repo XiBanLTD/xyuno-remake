@@ -3,12 +3,15 @@ import type {ProvenanceStore,ProvenanceRecord,ProvenanceScope,FilingSetting} fro
 import {BusinessError} from '../../shared/rule-error.js';
 export type LocalImageExample={id:string;tenant_id:string;account_id:string;job_id:string;step_name:string;conversation_id:string;request_id:string;created_at:string;producer_name:string;algorithm_name:string;model:string;input_summary:string;asset_display_url?:string;preview_display_url?:string;metadata:ProvenanceRecord['metadata']};
 export type LocalBusinessFields={kind:'business_fields';id:string;tenant_id:string;account_id:string;input_summary?:string;asset_display_url?:string;preview_display_url?:string};
+/** Columns beyond the sort key and tenant scope that a request's filters read; the filtered set is computed from a projection that carries only these. */
+type Needs={name:boolean;attachment:boolean;produce:boolean;input:boolean;filing:boolean};
 export class PgProvenanceStore implements ProvenanceStore{
  constructor(private readonly db:Database,private readonly historySource?:string,private readonly localImageExamples:(LocalImageExample|LocalBusinessFields)[]=[]){}
  private exampleJoin(alias:string,id:string,account:string,tenant:string){return this.localImageExamples.length?`LEFT JOIN jsonb_to_recordset($LOCAL_IMAGE_EXAMPLES::jsonb) AS ${alias}(kind text,id text,tenant_id text,account_id text,job_id text,step_name text,conversation_id text,request_id text,created_at timestamptz,producer_name text,algorithm_name text,model text,input_summary text,asset_display_url text,preview_display_url text,metadata jsonb)
  ON ${alias}.id=${id} AND ${alias}.account_id=${account} AND ${alias}.tenant_id=${tenant}`:'';}
 
- private records(selectedPage?:string){
+ // `summary` false leaves out the per-image `LATERAL`; the columns it feeds (`content`, `conversation_id`, `source`) are then placeholders, which only a projection that does not read them may use.
+ private records(selectedPage?:string,summary=true){
   const retained=`SELECT r.*,NULL::text source,NULL::text explicit_label_status,NULL::text implicit_label_status,
    NULL::jsonb supplemental_metadata,NULL::timestamptz supplemented_at,NULL::text supplemented_by,
    NULL::text supplemental_source,NULL::text supplemental_basis,NULL::text supplemental_producer_name,
@@ -16,16 +19,16 @@ export class PgProvenanceStore implements ProvenanceStore{
    FROM content_provenance_records r${selectedPage?` WHERE EXISTS(SELECT 1 FROM ${selectedPage} selected WHERE selected.id=r.id)`:""}`;
   const ex=(key:string,fallback:string)=>this.localImageExamples.length?`COALESCE(example.${key},${fallback})`:fallback;
   const state=(yes:string,no:string)=>this.localImageExamples.length?`CASE WHEN example.id IS NOT NULL THEN '${yes}' ELSE '${no}' END`:`'${no}'::text`;
-  const images=`SELECT im.id,owner.tenant_id,im.account_id,${ex('job_id','NULL::text')} job_id,${ex('step_name','NULL::text')} step_name,${ex('conversation_id','related.conversation_id')} conversation_id,${ex('request_id',"''::text")} request_id,
-   ${ex('created_at','im.updated_at')} created_at,'image'::text content_type,COALESCE(related.summary,'') content,''::text content_hash,
+  const images=`SELECT im.id,owner.tenant_id,im.account_id,${ex('job_id','NULL::text')} job_id,${ex('step_name','NULL::text')} step_name,${ex('conversation_id',summary?'related.conversation_id':'NULL::text')} conversation_id,${ex('request_id',"''::text")} request_id,
+   ${ex('created_at','im.updated_at')} created_at,'image'::text content_type,${summary?"COALESCE(related.summary,'')":"''::text"} content,''::text content_hash,
    ${ex('metadata','NULL::jsonb')} metadata,${ex('producer_name',"''::text")} producer_name,${ex('algorithm_name',"''::text")} algorithm_name,${ex('model',"''::text")} model,${state('local_image_example','existing_image_asset')} configuration_status,
-   ${this.localImageExamples.length?"CASE WHEN example.id IS NOT NULL THEN '图片生成任务 · 关联素材' ELSE '已有图片素材 · '||COALESCE(related.source,'上传图片') END":"'已有图片素材 · '||COALESCE(related.source,'上传图片')"} source,${state('unknown','not_applicable')} explicit_label_status,${state('missing','not_applicable')} implicit_label_status,
+   ${!summary?'NULL::text':this.localImageExamples.length?"CASE WHEN example.id IS NOT NULL THEN '图片生成任务 · 关联素材' ELSE '已有图片素材 · '||COALESCE(related.source,'上传图片') END":"'已有图片素材 · '||COALESCE(related.source,'上传图片')"} source,${state('unknown','not_applicable')} explicit_label_status,${state('missing','not_applicable')} implicit_label_status,
    NULL::jsonb supplemental_metadata,NULL::timestamptz supplemented_at,NULL::text supplemented_by,
    NULL::text supplemental_source,NULL::text supplemental_basis,NULL::text supplemental_producer_name,
    NULL::text supplemental_algorithm_name,NULL::text supplemental_model,NULL::text supplemental_status
    FROM assets im JOIN accounts owner ON owner.id=im.account_id
    ${this.exampleJoin('example','im.id','im.account_id','owner.tenant_id')}${this.localImageExamples.length?" AND example.kind IS DISTINCT FROM 'business_fields'":''}
-   LEFT JOIN LATERAL (
+   ${summary?`LEFT JOIN LATERAL (
     SELECT summary,source,conversation_id FROM (
      SELECT concat_ws(E'\\n',NULLIF(w.name,''),NULLIF(w.content->>'description',''),NULLIF(w.content->>'summary','')) summary,
       '关联作品'::text source,NULL::text conversation_id,1 priority,w.id resource
@@ -36,7 +39,7 @@ export class PgProvenanceStore implements ProvenanceStore{
      UNION ALL SELECT p.name,'关联角色',NULL::text,3,p.id FROM asset_references ar JOIN personas p ON p.id=ar.resource_id AND p.account_id=im.account_id
       WHERE ar.asset_id=im.id AND ar.account_id=im.account_id AND ar.kind='persona'
     ) candidates WHERE NULLIF(btrim(summary),'') IS NOT NULL ORDER BY priority,resource LIMIT 1
-   ) related ON true WHERE im.status='ready'${selectedPage?` AND EXISTS(SELECT 1 FROM ${selectedPage} selected WHERE selected.id=im.id)`:''}`;
+   ) related ON true`:''} WHERE im.status='ready'${selectedPage?` AND EXISTS(SELECT 1 FROM ${selectedPage} selected WHERE selected.id=im.id)`:''}`;
   if(!this.historySource)return retained+' UNION ALL '+images;
   // Only the final user-facing answer of a completed historical job is exposed.
   // This is a read projection: it never creates a provenance declaration or writes the archive.
@@ -60,32 +63,45 @@ export class PgProvenanceStore implements ProvenanceStore{
       ${selectedPage?`AND EXISTS(SELECT 1 FROM ${selectedPage} selected WHERE selected.job_id=j.id AND selected.step_name=s.name)`:''}
       AND NOT EXISTS(SELECT FROM content_provenance_records existing WHERE existing.job_id=j.id AND existing.step_name=s.name) UNION ALL ${images}`;
  }
- private projection(args:unknown[],selectedPage?:string,prefix=''){
-  let records=this.records(selectedPage);
+ /** Full projection by default. With `needs` it keeps the same row set (every join below matches at most one row, and the local-example join, which can repeat an id, is always kept)
+  * but computes only the sort key, the scope columns and the columns the request's filters read. */
+ private projection(args:unknown[],selectedPage?:string,prefix='',needs?:Needs){
+  let records=this.records(selectedPage,!needs||needs.name);
   if(this.historySource){args.push(this.historySource);records=records.replace('$HISTORY_SOURCE','$'+args.length);}
   // Names are display summaries, not original titles. Only the same owner's task
   // may supply the user's input; model prompts and unrelated account data stay out.
   const localInput=this.localImageExamples.length?'local_example.input_summary,':'';
-  const query=`WITH ${prefix}retained_records AS (${records}), ${prefix}records AS (
-   SELECT r.*,${this.localImageExamples.length?'local_example.asset_display_url,local_example.preview_display_url,':''}NULLIF(left(btrim(split_part(regexp_replace(regexp_replace(replace(r.content,E'\\r',''),'<!--.*?-->|</?[[:alpha:]_][^<>]*>','','g'),'^[[:space:]]+','',''),E'\\n',1)),60),'') content_name,
+  const contentName=`NULLIF(left(btrim(split_part(regexp_replace(regexp_replace(replace(r.content,E'\\r',''),'<!--.*?-->|</?[[:alpha:]_][^<>]*>','','g'),'^[[:space:]]+','',''),E'\\n',1)),60),'') content_name`;
+  const attachmentId="CASE WHEN r.content_type='image' THEN r.id ELSE o.attachment_id::text END attachment_id";
+  const produceId="CASE WHEN r.content_type='image' THEN registration.produce_id::text ELSE o.produce_id END produce_id";
+  const inputSummary=`NULLIF(left(regexp_replace(COALESCE(${localInput}NULLIF(j.result#>>'{user_message,text}',''),NULLIF(j.input->>'text',''),j.input->>'instruction'),'[[:space:]]+',' ','g'),160),'') input_summary`;
+  const filingStatus="COALESCE(filing.status,'not_recorded')::text filing_status";
+  const columns=needs?['r.id','r.tenant_id','r.account_id','r.job_id','r.step_name','r.created_at','r.content_type','r.configuration_status',
+    ...(needs.name?[contentName]:[]),...(needs.attachment?[attachmentId]:[]),...(needs.produce?[produceId]:[]),...(needs.input?[inputSummary]:[]),...(needs.filing?[filingStatus]:[])].join(',')
+   :`r.*,${this.localImageExamples.length?'local_example.asset_display_url,local_example.preview_display_url,':''}${contentName},
     CASE WHEN r.content_type='image' THEN 'related_image_text' ELSE 'content_first_line' END content_name_source,
-    CASE WHEN r.content_type='image' THEN r.id ELSE o.attachment_id::text END attachment_id,
-    CASE WHEN r.content_type='image' THEN registration.produce_id::text ELSE o.produce_id END produce_id,
+    ${attachmentId},
+    ${produceId},
     CASE WHEN r.content_type='image' THEN registration.registered_at ELSE o.registered_at END registered_at,
     CASE WHEN r.content_type='image' THEN 'asset_registration'::text ELSE NULL::text END produce_id_kind,CASE WHEN r.content_type='image' THEN r.id||'.webp' ELSE o.file_name END file_name,
     CASE WHEN r.content_type='image' THEN 'image/webp' ELSE o.mime_type END attachment_mime_type,
     COALESCE(im.bytes,o.byte_size) attachment_bytes,im.object_key image_object_key,im.width image_width,im.height image_height,
-    NULLIF(left(regexp_replace(COALESCE(${localInput}NULLIF(j.result#>>'{user_message,text}',''),NULLIF(j.input->>'text',''),j.input->>'instruction'),'[[:space:]]+',' ','g'),160),'') input_summary,
+    ${inputSummary},
     CASE ${this.localImageExamples.length?"WHEN r.configuration_status='local_image_example' THEN jsonb_build_object('synthetic',true,'source','local_image_provenance_examples')":''} WHEN j.input#>'{local_seed,synthetic}'='true'::jsonb AND j.input#>>'{local_seed,source}'='local_development_examples'
       THEN j.input->'local_seed' ELSE NULL END source_provenance,
-    COALESCE(filing.status,'not_recorded')::text filing_status,filing.updated_at filing_updated_at
-   FROM ${prefix}retained_records r LEFT JOIN content_provenance_filing_settings filing ON filing.tenant_id=r.tenant_id AND filing.model=r.model AND NULLIF(btrim(r.model),'') IS NOT NULL
-   LEFT JOIN content_output_assets o ON o.record_id=r.id AND o.tenant_id=r.tenant_id AND o.account_id=r.account_id AND o.content_hash=r.content_hash
-   ${this.exampleJoin('local_example','r.id','r.account_id','r.tenant_id')}
-   LEFT JOIN assets im ON r.content_type='image' AND im.id=r.id AND im.account_id=r.account_id AND im.status='ready'
-   LEFT JOIN content_asset_registrations registration ON r.content_type='image' AND registration.asset_id=r.id AND registration.account_id=r.account_id AND registration.tenant_id=r.tenant_id
-   LEFT JOIN generation_jobs j ON j.id=r.job_id AND j.account_id=r.account_id
-    AND EXISTS(SELECT 1 FROM accounts a WHERE a.id=j.account_id AND a.tenant_id=r.tenant_id)
+    ${filingStatus},filing.updated_at filing_updated_at`;
+  const joins=[
+   (!needs||needs.filing)&&"LEFT JOIN content_provenance_filing_settings filing ON filing.tenant_id=r.tenant_id AND filing.model=r.model AND NULLIF(btrim(r.model),'') IS NOT NULL",
+   (!needs||needs.attachment||needs.produce)&&'LEFT JOIN content_output_assets o ON o.record_id=r.id AND o.tenant_id=r.tenant_id AND o.account_id=r.account_id AND o.content_hash=r.content_hash',
+   this.exampleJoin('local_example','r.id','r.account_id','r.tenant_id'),
+   !needs&&"LEFT JOIN assets im ON r.content_type='image' AND im.id=r.id AND im.account_id=r.account_id AND im.status='ready'",
+   (!needs||needs.produce)&&"LEFT JOIN content_asset_registrations registration ON r.content_type='image' AND registration.asset_id=r.id AND registration.account_id=r.account_id AND registration.tenant_id=r.tenant_id",
+   (!needs||needs.input)&&`LEFT JOIN generation_jobs j ON j.id=r.job_id AND j.account_id=r.account_id
+    AND EXISTS(SELECT 1 FROM accounts a WHERE a.id=j.account_id AND a.tenant_id=r.tenant_id)`,
+  ].filter(Boolean).join('\n   ');
+  const query=`WITH ${prefix}retained_records AS (${records}), ${prefix}records AS (
+   SELECT ${columns}
+   FROM ${prefix}retained_records r ${joins}
   )`;
   if(this.localImageExamples.length){args.push(JSON.stringify(this.localImageExamples));return query.replaceAll('$LOCAL_IMAGE_EXAMPLES','$'+args.length);}
   return query;
@@ -101,6 +117,7 @@ export class PgProvenanceStore implements ProvenanceStore{
 
  async list(scope:ProvenanceScope,q:Record<string,string>){return this.db.transaction(async client=>{
  const page=Number(q.page||1),page_size=Number(q.page_size||25);const args:unknown[]=[scope.superadmin,scope.tenant_id??null];const conditions=['($1 OR r.tenant_id=$2)'];
+ const needs:Needs={name:false,attachment:false,produce:false,input:false,filing:false};   // columns the filters below read from the projection
  const add=(sql:string,value:unknown)=>{args.push(value);conditions.push(sql.replaceAll('?',`$${args.length}`));};
  if(q.q)add("(r.id ILIKE '%'||?||'%' OR r.account_id ILIKE '%'||?||'%')",q.q);
  if(q.user_query){
@@ -111,20 +128,20 @@ export class PgProvenanceStore implements ProvenanceStore{
  if(q.user_id)add('r.account_id=?',q.user_id);
  if(q.content_id)add('strpos(lower(r.id),lower(?))>0',q.content_id);
  // Historical row IDs are not ProduceIDs, including records with later supplements.
- if(q.produce_id)add("strpos(lower(COALESCE(r.produce_id,CASE WHEN r.configuration_status NOT IN ('historical_unmarked','existing_image_asset') THEN r.id END)),lower(?))>0",q.produce_id);
+ if(q.produce_id){needs.produce=true;add("strpos(lower(COALESCE(r.produce_id,CASE WHEN r.configuration_status NOT IN ('historical_unmarked','existing_image_asset') THEN r.id END)),lower(?))>0",q.produce_id);}
  if(q.content_type)add('r.content_type=?',q.content_type);
- if(q.content_name)add('strpos(lower(r.content_name),lower(?))>0',q.content_name);
+ if(q.content_name){needs.name=true;add('strpos(lower(r.content_name),lower(?))>0',q.content_name);}
  if(q.task_id)add('strpos(lower(r.job_id),lower(?))>0',q.task_id);
- if(q.input_summary)add('strpos(lower(r.input_summary),lower(?))>0',q.input_summary);
- if(q.attachment_status==='unlinked')conditions.push('r.attachment_id IS NULL');
- if(q.attachment_status==='linked')conditions.push('r.attachment_id IS NOT NULL');
- if(q.attachment_id)add('strpos(lower(r.attachment_id),lower(?))>0',q.attachment_id);
- if(q.filing_status)add('r.filing_status=?',q.filing_status);
+ if(q.input_summary){needs.input=true;add('strpos(lower(r.input_summary),lower(?))>0',q.input_summary);}
+ if(q.attachment_status==='unlinked'){needs.attachment=true;conditions.push('r.attachment_id IS NULL');}
+ if(q.attachment_status==='linked'){needs.attachment=true;conditions.push('r.attachment_id IS NOT NULL');}
+ if(q.attachment_id){needs.attachment=true;add('strpos(lower(r.attachment_id),lower(?))>0',q.attachment_id);}
+ if(q.filing_status){needs.filing=true;add('r.filing_status=?',q.filing_status);}
  if(q.start_date)add('r.created_at>=?::date',q.start_date);if(q.end_date)add("r.created_at<?::date+interval '1 day'",q.end_date);
- const where=conditions.join(' AND '),projection=this.projection(args);
- // Apply every filter once, then count that set and take the page from it. Hashes, original content and
- // supplementary evidence are hydrated only for the page rows. One statement, so count and page share a snapshot
- // and the filtered projection is evaluated once. The single `t` row keeps `total` available when the page is empty.
+ const where=conditions.join(' AND '),projection=this.projection(args,undefined,'',needs);
+ // Apply every filter once, on a projection that carries only the columns the filters read, then count that set and take the page from it.
+ // Hashes, original content and supplementary evidence are hydrated (full projection) only for the page rows. One statement, so count and page
+ // share a snapshot and the filtered projection is evaluated once. The single `t` row keeps `total` available when the page is empty.
  const hydrated=this.projection(args,'selected_page','page_').replace(/^WITH /,'');
  const rows=(await client.query<ProvenanceRecord&{pg_total:string;pg_has_row:boolean}>(`${projection}, filtered AS MATERIALIZED (
   SELECT r.id,r.job_id,r.step_name,r.created_at FROM records r WHERE ${where}
