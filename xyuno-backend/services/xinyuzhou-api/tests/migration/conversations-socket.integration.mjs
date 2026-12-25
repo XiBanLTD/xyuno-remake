@@ -5,8 +5,8 @@ import { once,EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import WebSocket from 'ws';
 import { Database } from '../../src/data/database.js';
-import { businessSockets } from '../../backend/conversations/socket.mjs';
-import { BusinessError } from '../../backend/errors.mjs';
+import { businessSockets } from '../../src/runtime/conversations-live.js';
+import { BusinessError } from '../../src/api/errors.js';
 import { temporaryPostgres } from '../helpers/postgres.mjs';
 
 async function peer(url){

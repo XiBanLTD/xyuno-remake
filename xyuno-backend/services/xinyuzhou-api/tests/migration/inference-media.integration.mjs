@@ -12,8 +12,8 @@ import {createXinyuzhouServer} from '../../src/runtime/server.js';
 const createAppServer=options=>createXinyuzhouServer({config:{postgres:options.postgres,upstream:options.upstream,management:options.management||options.upstream,credentialFile:options.credentialFile,legacyMode:'none',browserSession:options.browserSession},schema:options.businessSchema,inference:options.inference,assetStorage:null});
 import {localPilotDatabase} from '../helpers/local-pilot-database.mjs';
 import {temporaryPostgres} from '../helpers/postgres.mjs';
-import { Database } from '../../backend/db/database.mjs';
-import { JobsService } from '../../backend/jobs/service.mjs';
+import { Database } from '../../src/runtime/legacy-database.js';
+import { JobsFacade as JobsService } from '../../src/runtime/jobs.js';
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(fn) {

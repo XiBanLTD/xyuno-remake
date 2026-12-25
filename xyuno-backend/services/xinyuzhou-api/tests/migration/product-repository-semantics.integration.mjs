@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { temporaryPostgres } from '../helpers/postgres.mjs';
-import { Database } from '../../backend/db/database.mjs';
-import { ProductService } from '../../backend/product/service.mjs';
+import { Database } from '../../src/runtime/legacy-database.js';
+import { ProductService } from '../../src/runtime/product.js';
 import { PgSocialRepository } from '../../src/data/repositories/product-social.js';
 import { PgCommerceRepository } from '../../src/data/repositories/product-commerce.js';
 

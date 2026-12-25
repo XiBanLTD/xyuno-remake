@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Database } from '../../src/data/database.js';
-import { ControlService, recordAction, updateAction, updateActionById, taskView } from '../../backend/admin/control.mjs';
+import { ControlService, recordAction, updateAction, updateActionById, taskView } from '../../src/runtime/admin-control.js';
 import { temporaryPostgres } from '../helpers/postgres.mjs';
 
 test('layered control keeps scoped capabilities, action ledger and admin replay atomic',async t=>{

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LingxinInference } from '../../backend/inference/service.mjs';
-import { BusinessError } from '../../backend/errors.mjs';
+import { LingxinInference } from '../../src/runtime/inference-gateway.js';
+import { BusinessError } from '../../src/api/errors.js';
 import http from 'node:http';
 import { WebSocketServer } from 'ws';
 

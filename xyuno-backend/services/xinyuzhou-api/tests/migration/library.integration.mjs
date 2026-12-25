@@ -4,8 +4,8 @@ import {readFileSync} from 'node:fs';
 import {Database} from '../../src/data/database.js';
 import {PgProductCoreUnitOfWork,PgProductCoreRepository} from '../../src/data/repositories/product-core.js';
 import {ProductCore} from '../../src/business/product/core.js';
-import {libraryMethods} from '../../backend/product/library.mjs';
-import {withFeatured} from '../../backend/product/featured.mjs';
+import {libraryMethods} from '../../src/runtime/product-library.js';
+import {withFeatured} from '../../src/runtime/product-featured.js';
 import {temporaryPostgres} from '../helpers/postgres.mjs';
 import {legacyAsync} from '../../src/api/failures.js';
 

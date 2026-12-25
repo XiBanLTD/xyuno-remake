@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { domainFixture as fixture } from '../helpers/domain-fixture.mjs';
-const backend = '../../backend/';
-const { WorksService } = await import(backend + 'works/service.mjs');
-const { AssetsService } = await import(backend + 'assets/service.mjs');
-const { ProductService } = await import(backend + 'product/service.mjs');
+const runtime = '../../src/runtime/';
+const { WorksFacade: WorksService } = await import(runtime + 'works.js');
+const { AssetsService } = await import(runtime + 'assets.js');
+const { ProductService } = await import(runtime + 'product.js');
 
 test('publishing pen names survive rename, review, refresh, withdrawal and republication', async t => {
   const f = await fixture(t), { db } = f;

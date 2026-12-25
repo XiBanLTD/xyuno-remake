@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Database} from '../../src/data/database.js';
-import {contextHistory,inspectHistory,HISTORY_BATCH} from '../../backend/context/history.mjs';
-import {assemble} from '../../backend/context/planner.mjs';
+import {contextHistory,inspectHistory,HISTORY_BATCH} from '../../src/runtime/context-history.js';
+import {assemble} from '../../src/api/context/legacy.js';
 import {temporaryPostgres} from '../helpers/postgres.mjs';
 
 test('context history batches retain complete active rows and exact accounting across summary boundaries',async t=>{

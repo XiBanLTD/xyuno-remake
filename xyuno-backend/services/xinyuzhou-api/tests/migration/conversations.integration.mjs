@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Database } from '../../src/data/database.js';
-import { WorksService } from '../../backend/works/service.mjs';
-import { ConversationsService, idleConversation } from '../../backend/conversations/service.mjs';
+import { WorksFacade as WorksService } from '../../src/runtime/works.js';
+import { ConversationsFacade as ConversationsService, idleConversation } from '../../src/runtime/conversations.js';
 import { temporaryPostgres } from '../helpers/postgres.mjs';
 
 test('conversation migration preserves creation, state, memories, saves, candidate and rollback semantics',async t=>{
@@ -92,7 +92,7 @@ test('conversation migration preserves creation, state, memories, saves, candida
 });
 
 test('conversation read/share APIs keep idempotency, ownership, ordering, revocation and safety checks',async t=>{
- const {conversationProduct}=await import('../../backend/conversations/product.mjs');
+ const {conversationProduct}=await import('../../src/runtime/conversations-product.js');
  const pg=temporaryPostgres(),db=new Database(pg.config,'conversation_share_migration');
  t.after(async()=>{await db.close();pg.close();});await db.migrate();
  const account={id:'author'},reader={id:'reader'};

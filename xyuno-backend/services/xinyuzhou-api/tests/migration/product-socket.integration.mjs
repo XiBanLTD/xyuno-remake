@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import {once,EventEmitter} from 'node:events';
 import {WebSocket} from 'ws';
-import {productSockets} from '../../backend/product/socket.mjs';
-import {BusinessError} from '../../backend/errors.mjs';
+import {productSockets} from '../../src/api/product/socket.js';
+import {BusinessError} from '../../src/api/errors.js';
 async function peer(url){const socket=new WebSocket(url,'xinban.social.v1'),frames=[],events=new EventEmitter();socket.on('message',raw=>{frames.push(JSON.parse(raw.toString()));events.emit('frame');});socket.on('error',()=>{});await once(socket,'open');return{socket,send:value=>socket.send(JSON.stringify(value)),async frame(type){for(;;){const i=frames.findIndex(row=>row.type===type);if(i>=0)return frames.splice(i,1)[0];await Promise.race([once(events,'frame'),new Promise((_,reject)=>{const timer=setTimeout(()=>reject(new Error('missing '+type)),2000);timer.unref();})]);}}};}
 test('social socket migration preserves eager permission checks, batch cursors and revocation',async t=>{
  const lifecycle=new EventEmitter(),clients=[],watches=new Map();let next=0,authenticateCount=0,enforceCount=0,reads=0,readFailure=false,denied=false,revoked;

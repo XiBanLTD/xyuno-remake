@@ -10,12 +10,12 @@ import {createXinyuzhouServer} from '../../src/runtime/server.js';
 const createAppServer=options=>createXinyuzhouServer({config:{postgres:options.postgres,upstream:options.upstream,management:options.management||options.upstream,credentialFile:options.credentialFile,legacyMode:'none',browserSession:options.browserSession},schema:options.businessSchema,inference:options.inference,assetStorage:null});
 import {localPilotDatabase} from '../helpers/local-pilot-database.mjs';
 import {temporaryPostgres} from '../helpers/postgres.mjs';
-import { Database } from '../../backend/db/database.mjs';
-import { serviceCredential } from '../../backend/inference/credentials.mjs';
-import { ModelRegistry } from '../../backend/inference/models.mjs';
-import { LingxinInference } from '../../backend/inference/service.mjs';
-import { HttpProviderInference } from '../../backend/inference/http-provider.mjs';
-import { IdentityService } from '../../backend/auth/identity.mjs';
+import { Database } from '../../src/runtime/legacy-database.js';
+import { serviceCredential } from '../../src/infrastructure/inference/credentials.js';
+import { ModelRegistry } from '../../src/runtime/inference-models.js';
+import { LingxinInference } from '../../src/runtime/inference-gateway.js';
+import { HttpProviderInference } from '../../src/runtime/inference-provider.js';
+import { IdentityService } from '../../src/runtime/legacy-auth.js';
 
 const listen = (server) =>
   new Promise((resolve) =>

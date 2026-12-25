@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync,readFileSync,statSync,chmodSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {serviceCredential} from '../../backend/inference/credentials.mjs';
+import {serviceCredential} from '../../src/infrastructure/inference/credentials.js';
 test('credential generation, reopen, authenticated encryption and private permissions stay compatible',t=>{
  const dir=mkdtempSync(join(tmpdir(),'xyuno-credential-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
  const file=join(dir,'private','token');const first=serviceCredential(file),bytes=readFileSync(file);

@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
-import {AssetsService} from '../../backend/assets/service.mjs';
-import {normalizeImage} from '../../backend/assets/storage.mjs';
+import {AssetsService} from '../../src/runtime/assets.js';
+import {normalizeImage} from '../../src/runtime/asset-storage.js';
 import {Database} from '../../src/data/database.js';
 import {PgProductCoreUnitOfWork} from '../../src/data/repositories/product-core.js';
-import {BusinessError} from '../../backend/errors.mjs';
+import {BusinessError} from '../../src/api/errors.js';
 import {temporaryPostgres} from '../helpers/postgres.mjs';
 import {ImageNormalizer} from '../../src/business/assets/normalization.js';
 import {UpstreamLegacyImages} from '../../src/infrastructure/assets/legacy.js';
@@ -91,7 +91,7 @@ test('legacy image network adapter keeps allowlisted HTTPS, bounded read and leg
 });
 
 test('OSS configuration and adapter preserve private object keys, upload headers and bounded streams',async t=>{
- const {assetStorageFromConfig}=await import('../../backend/assets/storage.mjs');
+ const {assetStorageFromConfig}=await import('../../src/runtime/asset-storage.js');
  const {default:OSS}=await import('ali-oss');const {Readable}=await import('node:stream');
  const names=['WEBAPP2_OSS_ENV_FILE','WEBAPP2_OSS_KEYS_FILE','OSS_ACCESS_KEY_ID','OSS_ACCESS_KEY_SECRET','OSS_SECURITY_TOKEN','OSS_BUCKET','OSS_ENDPOINT'],prior=Object.fromEntries(names.map(name=>[name,process.env[name]]));
  const methods=['put','getStream','delete'],original=Object.fromEntries(methods.map(name=>[name,OSS.prototype[name]]));

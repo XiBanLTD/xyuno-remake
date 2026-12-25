@@ -5,9 +5,9 @@ const temporary = temporaryPostgres();
 after(() => temporary.close());
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {Database} from '../../backend/db/database.mjs';
-import {JobsService} from '../../backend/jobs/service.mjs';
-import {BusinessError} from '../../backend/errors.mjs';
+import {Database} from '../../src/runtime/legacy-database.js';
+import {JobsFacade as JobsService} from '../../src/runtime/jobs.js';
+import {BusinessError} from '../../src/api/errors.js';
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 
 test('migrated: expired background lease is recovered before a queued foreground turn', { timeout: 10000 }, async t => {

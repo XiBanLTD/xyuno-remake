@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { Database } from '../db/database.mjs';
-import { BillingService } from './service.mjs';
+import { Database } from '../../src/runtime/legacy-database.js';
+import { BillingService } from '../../src/runtime/billing.js';
 import { localPilotDatabase } from '../../tests/helpers/local-pilot-database.mjs';
 import { temporaryPostgres } from '../../tests/helpers/postgres.mjs';
 

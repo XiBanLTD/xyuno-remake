@@ -1,5 +1,5 @@
 import { Database } from '../../src/data/database.js';
-import { ProductService } from '../../backend/product/service.mjs';
+import { ProductService } from '../../src/runtime/product.js';
 import { temporaryPostgres } from './postgres.mjs';
 export async function domainFixture(t, schema = 'domain_migration') {
   const pg = temporaryPostgres();

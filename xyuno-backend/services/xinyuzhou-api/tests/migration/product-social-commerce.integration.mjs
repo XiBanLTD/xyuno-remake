@@ -3,13 +3,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { Database } from '../../backend/db/database.mjs';
+import { Database } from '../../src/runtime/legacy-database.js';
 import { temporaryPostgres } from '../helpers/postgres.mjs';
-import { BillingService } from '../../backend/billing/service.mjs';
-import { BrowserSessions } from '../../backend/auth/browser-sessions.mjs';
-import { ProductService } from '../../backend/product/service.mjs';
-import { WorksService } from '../../backend/works/service.mjs';
-import { AssetsService } from '../../backend/assets/service.mjs';
+import { BillingService } from '../../src/runtime/billing.js';
+import { BrowserSessions } from '../../src/runtime/legacy-auth.js';
+import { ProductService } from '../../src/runtime/product.js';
+import { WorksFacade as WorksService } from '../../src/runtime/works.js';
+import { AssetsService } from '../../src/runtime/assets.js';
 
 test('product resources: scoped social, immutable reviews, durable cursors and atomic sandbox accounting', async (t) => {
   const suffix = randomUUID().replaceAll('-', '').slice(0, 20),

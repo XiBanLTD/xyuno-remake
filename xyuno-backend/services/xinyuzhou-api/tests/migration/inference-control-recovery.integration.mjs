@@ -7,10 +7,10 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import {join,dirname} from 'node:path';
-import { Database } from '../../backend/db/database.mjs';
-import { IdentityService } from '../../backend/auth/identity.mjs';
-import { LingxinInference } from '../../backend/inference/service.mjs';
-import { JobsService } from '../../backend/jobs/service.mjs';
+import { Database } from '../../src/runtime/legacy-database.js';
+import { IdentityService } from '../../src/runtime/legacy-auth.js';
+import { LingxinInference } from '../../src/runtime/inference-gateway.js';
+import { JobsFacade as JobsService } from '../../src/runtime/jobs.js';
 const createAppServer=options=>createXinyuzhouServer({config:{postgres:options.postgres,upstream:options.upstream,management:options.management||options.upstream,credentialFile:options.credentialFile||join(dirname(options.database),'service.token'),legacyMode:'none'},schema:options.businessSchema,assetStorage:null});
 import {createXinyuzhouServer} from '../../src/runtime/server.js';
 

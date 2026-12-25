@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Database} from '../../src/data/database.js';
 import {LegacyProductCore} from '../../src/runtime/product-core.js';
-import {ProductEvents} from '../../backend/product/events.mjs';
-import {dashboardRead,dashboardWrite,recordUsage,featureForPath,DASHBOARD_FEATURES} from '../../backend/product/dashboard.mjs';
+import {ProductEvents} from '../../src/data/repositories/product-events.js';
+import {dashboardRead,dashboardWrite,recordUsage,featureForPath,DASHBOARD_FEATURES} from '../../src/runtime/product-dashboard.js';
 import {temporaryPostgres} from '../helpers/postgres.mjs';
 import {localPilotDatabase} from '../helpers/local-pilot-database.mjs';
 

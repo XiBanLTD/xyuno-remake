@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { WebSocket } from 'ws';
 import {createXinyuzhouServer} from '../../src/runtime/server.js';
 const createAppServer=options=>createXinyuzhouServer({config:{postgres:options.postgres,upstream:options.upstream,management:options.management,credentialFile:options.credentialFile,legacyMode:'none'},schema:options.businessSchema,inference:options.inference,assetStorage:null});
-import { Database } from '../../backend/db/database.mjs';
+import { Database } from '../../src/runtime/legacy-database.js';
 import {temporaryPostgres} from '../helpers/postgres.mjs';
 
 const listen = (server) =>

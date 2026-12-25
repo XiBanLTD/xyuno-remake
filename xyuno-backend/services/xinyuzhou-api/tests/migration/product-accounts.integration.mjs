@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { migrateComponent } from '../../src/data/migrations/runner.js';
 import { Database } from '../../src/data/database.js';
 import { PgProductAccountsRepository } from '../../src/data/repositories/product-accounts.js';
-import { betaAccountsRead,betaAccountsWrite,recordActivity } from '../../backend/product/accounts.mjs';
+import { betaAccountsRead,betaAccountsWrite,recordActivity } from '../../src/runtime/product-accounts.js';
 import { temporaryPostgres } from '../helpers/postgres.mjs';
 async function fixture(t){
  const pg=process.env.XYUNO_PILOT_LOCAL_PG==='1'?await localPilotDatabase():temporaryPostgres(),db=new Database(pg.config,'product_accounts');t.after(async()=>{await db.close();await pg.close();});await db.migrate();

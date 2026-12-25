@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Database } from '../../src/data/database.js';
 import { LegacyProductCore } from '../../src/runtime/product-core.js';
 import { creatorSupportMethods } from '../../src/runtime/product-operations.js';
-import { mutation } from '../../backend/transactions.mjs';
+import { mutation } from '../../src/runtime/transactions.js';
 import { temporaryPostgres } from '../helpers/postgres.mjs';
 
 test('creator, support and deactivation retain snapshots, references, locks and atomic cleanup',async t=>{

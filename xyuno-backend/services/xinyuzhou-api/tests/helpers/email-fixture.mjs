@@ -5,10 +5,10 @@ import { randomUUID, randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { Database } from '../../backend/db/database.mjs';
-import { EmailAuth } from '../../backend/auth/email.mjs';
-import { ProductService } from '../../backend/product/service.mjs';
-import { serviceCredential } from '../../backend/inference/credentials.mjs';
+import { Database } from '../../src/runtime/legacy-database.js';
+import { EmailAuth } from '../../src/runtime/legacy-auth.js';
+import { ProductService } from '../../src/runtime/product.js';
+import { serviceCredential } from '../../src/infrastructure/inference/credentials.js';
 
 export async function fixture(t) {
   const pg = process.env.XYUNO_PILOT_LOCAL_PG === '1' ? await localPilotDatabase() : temporaryPostgres();

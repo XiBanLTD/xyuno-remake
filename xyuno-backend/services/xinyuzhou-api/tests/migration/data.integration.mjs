@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Database, databaseError } from '../../src/data/database.js';
-import { mutation, fingerprint } from '../../backend/transactions.mjs';
+import { mutation, fingerprint } from '../../src/runtime/transactions.js';
 import { personaService, personaResult } from '../../src/runtime/persona-bridge.js';
 import { accountService, accountResult } from '../../src/runtime/account-bridge.js';
 import { temporaryPostgres } from '../helpers/postgres.mjs';

@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { VoicesService } from './service.mjs';
+import { VoicesService } from '../../src/runtime/voices.js';
 
 test('business voice API keeps authorization, source history and idempotency under SK identity', async (t) => {
   const gateway = http.createServer((req, res) => {

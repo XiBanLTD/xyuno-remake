@@ -1,9 +1,9 @@
-import { betaAccountsWrite } from '../../backend/product/accounts.mjs';
+import { betaAccountsWrite } from '../../src/runtime/product-accounts.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import http from 'node:http';
-import { EmailAuth } from '../../backend/auth/email.mjs';
+import { EmailAuth } from '../../src/runtime/legacy-auth.js';
 
 import { createXinyuzhouServer } from '../../src/runtime/server.js';
 

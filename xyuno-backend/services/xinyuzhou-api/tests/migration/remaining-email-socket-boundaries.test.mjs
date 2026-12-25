@@ -4,9 +4,10 @@ import {mkdtempSync,writeFileSync,chmodSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHmac} from 'node:crypto';
-import {privateText,emailAuthConfig,clientAddress} from '../../backend/auth/email-config.mjs';
-import {aliyunMailer,platformProvisioner} from '../../backend/auth/email-provider.mjs';
-import {socketAuthentication,authenticationCloseCode} from '../../backend/auth/socket-auth.mjs';
+import {privateText,emailAuthConfig} from '../../src/infrastructure/auth/email-config.js';
+import {clientAddress} from '../../src/api/auth/client-address.js';
+import {aliyunMailer,platformProvisioner} from '../../src/runtime/legacy-auth.js';
+import {socketAuthentication,authenticationCloseCode} from '../../src/api/auth/socket-auth.js';
 const privateFile=(dir,name,value)=>{const path=join(dir,name);writeFileSync(path,value,{mode:0o600});return path;};
 const configFixture=t=>{const dir=mkdtempSync(join(tmpdir(),'email-provider-test-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));const access='LTAIfixture0123456789',secret='fixtureSecret01234567890123456789',token='testManagementToken01234567890123456789';const config={publicOrigin:'https://app.example.test',management:'http://127.0.0.1:9090',appId:'pa_fixture',legalVersion:'2026-11',sender:'service@example.test',accessKeyFile:privateFile(dir,'access',`AccessKey ID ${access}\nAccessKey Secret ${secret}\n`),managementTokenFile:privateFile(dir,'token',token+'\nignored-line')};return{dir,config,access,secret,token};};
 

@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { domainFixture } from '../helpers/domain-fixture.mjs';
-import { WorksService } from '../../backend/works/service.mjs';
-import { AssetsService } from '../../backend/assets/service.mjs';
-import { mutation } from '../../backend/transactions.mjs';
+import { WorksFacade as WorksService } from '../../src/runtime/works.js';
+import { AssetsService } from '../../src/runtime/assets.js';
+import { mutation } from '../../src/runtime/transactions.js';
 test('works preserve casts, snapshots, validation order, publication copy, withdrawal and ownership', async t => {
   const {db}=await domainFixture(t,'works_migration');
   const assets=new AssetsService(db,{sign:async()=>''},'http://unused.invalid');
