@@ -1,6 +1,6 @@
 import type {PoolClient} from 'pg';
 import type {Database} from '../database.js';
-import type {AuditPeriod,AuditRecord,AuditScope,AuditUserFilter,AuditUsers} from '../../business/ports/security-audit.js';
+import type {AuditPeriod,AuditRecord,AuditScope,AuditUserExport,AuditUserFilter,AuditUsers} from '../../business/ports/security-audit.js';
 import {auditResultEvidence} from '../../shared/security-audit-results.js';
 import {dashboardIndexServes,MAX_LIVE_RANGE_BRANCHES} from './dashboard-records.js';
 import {planDashboardHours,type HourPlan,type HourRanges} from './dashboard-rollup-summary.js';
@@ -77,9 +77,10 @@ interface Main{
 /**
  * The statement of the list: `ud` (one row per Beijing day and user of the range, from the day tables, the hour tables and the Live records),
  * `pu` (the users of the period), `grouped` (the users that pass the search and the risk mode), and, for the page, `cells` (counts per day, linked,
- * service and publication status, from the overview table and the Live records), all answered as one JSON row.
+ * service and publication status, from the overview table and the Live records), all answered as one JSON row. mode 'export' needs no cells and
+ * returns every user (no page) when there are at most `limit` of them.
  */
-function mainStatement(scope:AuditScope,period:AuditPeriod,plan:HourPlan,filter:AuditUserFilter){
+function mainStatement(scope:AuditScope,period:AuditPeriod,plan:HourPlan,filter:AuditUserFilter,mode:{page:true}|{limit:number}){
  const {args,param}=builder();
  const start=param(period.start_at,'timestamptz'),end=param(period.end_at,'timestamptz');
  const periodStart=beijingDate(start),periodEnd=beijingDate(end);
@@ -112,6 +113,14 @@ function mainStatement(scope:AuditScope,period:AuditPeriod,plan:HourPlan,filter:
  ctes.push(`grouped AS MATERIALIZED (SELECT * FROM pu WHERE (${q}='' OR strpos(lower(account_id),lower(${q}))>0)
    AND (${mode_}='all' OR (${mode_}='risk' AND risk_count>0) OR (${mode_}='realtime' AND realtime_n>0)))`);
  const columns=statKeys.join(',');
+ if(!('page' in mode)){
+  const limit=param(mode.limit,'bigint');
+  const sql=`WITH ${ctes.join(',\n')}
+   SELECT jsonb_build_object('total',(SELECT count(*) FROM grouped),
+    'page',(SELECT coalesce(jsonb_agg(to_jsonb(p) ORDER BY p.record_count DESC,p.risk_count DESC,p.tenant_id,p.account_id),'[]'::jsonb)
+      FROM (SELECT ${columns} FROM grouped WHERE (SELECT count(*) FROM grouped)<=${limit} ORDER BY ${orderBy}) p)) AS result`;
+  return {sql,args};
+ }
  // Cells of the summary, trends, stages and publication statuses.
  const cells:string[]=[];
  if(plan.available.lo.length)cells.push(`SELECT ${beijingDate('o.hour')} AS day,o.linked,o.service_code,o.pub_status,o.n,o.risk_n
@@ -242,7 +251,7 @@ export function readAuditUsersPreAggregated(db:Database,scope:AuditScope,period:
  return db.transaction(async client=>{
   const plan=await planUserHours(client,period);
   const range=await settingsOf(client);
-  const {sql,args}=mainStatement(scope,period,plan,filter);
+  const {sql,args}=mainStatement(scope,period,plan,filter,{page:true});
   const data=(await client.query<{result:Main}>(sql,args)).rows[0].result;
   const page=data.page.map(rowOf);
   const wanted=wantedOf(page);
@@ -265,5 +274,17 @@ export function readAuditUsersPreAggregated(db:Database,scope:AuditScope,period:
    summary:{...summary,risk_rate:summary.linked_cloud_record_count?summary.linked_risk_count/summary.linked_cloud_record_count:null},
    ...buildActivity(data.daily_linked,data.services_linked,range,period,false),
   };
+ },{readOnlySnapshot:true,statementTimeoutMs});
+}
+
+export function readAuditUserExportPreAggregated(db:Database,scope:AuditScope,period:AuditPeriod,filter:AuditUserFilter,limit:number,statementTimeoutMs?:number):Promise<{items:AuditUserExport[];total:number}>{
+ return db.transaction(async client=>{
+  const plan=await planUserHours(client,period);
+  const {sql,args}=mainStatement(scope,period,plan,filter,{limit});
+  const data=(await client.query<{result:{total:number;page:Record<string,unknown>[]}}>(sql,args)).rows[0].result;
+  if(data.total>limit)return {items:[],total:data.total};
+  const rows=data.page.map(rowOf);
+  const hits=rows.length&&scope.include_risk_profile?await realtimeHits(client,scope,period,plan,wantedOf(rows)):new Map<string,number>();
+  return {items:rows.map(row=>({...row,...(scope.include_risk_profile?{realtime_hit_count:hits.get(identity(row.tenant_id,row.account_id))??0}:{}),risk_rate:riskRate(row)})),total:data.total};
  },{readOnlySnapshot:true,statementTimeoutMs});
 }

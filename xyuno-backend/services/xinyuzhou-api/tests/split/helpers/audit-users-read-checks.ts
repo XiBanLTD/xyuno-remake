@@ -3,21 +3,22 @@ import type {PoolClient} from 'pg';
 import type {Database} from '../../../src/data/database.js';
 import type {AuditPeriod, AuditScope, AuditUserFilter} from '../../../src/business/ports/security-audit.js';
 import {PROJECTOR_VERSION} from '../../../src/data/security-audit/dashboard-index.js';
-import {legacyReadAuditUsers, readAuditUsers} from '../../../src/data/security-audit/users.js';
+import {legacyReadAuditUserExport, legacyReadAuditUsers, readAuditUserExport, readAuditUsers} from '../../../src/data/security-audit/users.js';
 import {planUserHours, rangeStart} from '../../../src/data/security-audit/users-rollup.js';
 /**
- * Shared by the tests of the user audit reads over the pre-aggregation (PG9 design, U5 and U6): the comparison of the new list with the direct read of the
+ * Shared by the tests of the user audit reads over the pre-aggregation (PG9 design, U5 and U6): the comparison of the new reads with the direct read of the
  * audit table field by field and as JSON text (key order and number types), the state of the dashboard projection a read is made in, and a capture of the
  * statements a read sends.
  */
 export const everything: AuditUserFilter = {page: 1, page_size: 1000, q: '', risk: 'all'};
 export interface Kinds {
   /** reads (lists) made with this many available hours in the plan, whole days, other available hours, Live hours */
-  reads: number; withDays: number; withHours: number; withLive: number; allLive: number; mixed: number; users: number; pages: number;
+  reads: number; withDays: number; withHours: number; withLive: number; allLive: number; mixed: number; users: number; pages: number; exports: number; overLimit: number;
 }
-export const emptyKinds = (): Kinds => ({reads: 0, withDays: 0, withHours: 0, withLive: 0, allLive: 0, mixed: 0, users: 0, pages: 0});
+export const emptyKinds = (): Kinds => ({reads: 0, withDays: 0, withHours: 0, withLive: 0, allLive: 0, mixed: 0, users: 0, pages: 0, exports: 0, overLimit: 0});
 /**
- * The new list equals the direct one for the scope, the period and the filter. Returns what the read used, so a property can tell that it ran on pre-aggregated data.
+ * The new list and export equal the direct ones for the scope, the period and the filter, and a full list and a limit one below its size. Returns what the
+ * read used, so a property can tell that it ran on pre-aggregated data.
  */
 export async function assertReadsEqualDirect(db: Database, scope: AuditScope, period: AuditPeriod, filter: AuditUserFilter, where: string, into: Kinds = emptyKinds()) {
   const name = `${where} ${JSON.stringify({scope, period: [period.start_at, period.days], filter})}`;
@@ -34,6 +35,15 @@ export async function assertReadsEqualDirect(db: Database, scope: AuditScope, pe
   if (plan.available.lo.length && plan.live.lo.length) into.mixed++;
   into.users += direct.items.length;
   if (direct.items.length) into.pages++;
+  const exportFilter = {...filter, page: 1, page_size: 25};
+  for (const limit of [5000, Math.max(0, direct.total - 1)]) {
+    const directExport = await legacyReadAuditUserExport(db, scope, period, exportFilter, limit);
+    const freshExport = await readAuditUserExport(db, scope, period, exportFilter, limit);
+    assert.deepStrictEqual(freshExport, directExport, `export (limit ${limit}) of ${name}`);
+    assert.equal(JSON.stringify(freshExport), JSON.stringify(directExport), `export text (limit ${limit}) of ${name}`);
+    into.exports++;
+    if (directExport.total > limit) into.overLimit++;
+  }
   return into;
 }
 /** The dashboard projection states a read can be made in: current, a backfill whose covered range starts before / after the range of the read, and an old projector. */

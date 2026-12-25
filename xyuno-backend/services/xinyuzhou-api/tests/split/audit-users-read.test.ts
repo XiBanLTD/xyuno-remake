@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type {Database} from '../../src/data/database.js';
-import {legacyReadAuditUsers, readAuditUsers} from '../../src/data/security-audit/users.js';
+import {legacyReadAuditUsers, readAuditUsers, readAuditUserExport, legacyReadAuditUserExport} from '../../src/data/security-audit/users.js';
 import {PROJECTOR_VERSION, ROLLUP_VERSION, USER_ROLLUP_VERSION} from '../../src/data/security-audit/dashboard-index.js';
 import {auditInputServices, auditOutputServices} from '../../src/shared/security-audit-results.js';
 import type {AuditRecordRow} from './generators/audit-records.js';
@@ -11,7 +11,7 @@ import {buildHours, rollupTables} from './helpers/dashboard-rollup-ops.js';
 import {dayMs, filter, fixturePeriod, fixtureRows, fixtureScopes, fixtureStart, hourMs, loadUserAuditFixture} from './helpers/audit-users-fixture.js';
 import {userRollupTables} from './helpers/user-rollup-schema.js';
 import {truncate, withCaseDatabase} from './helpers/property.js';
-// The user list over the pre-aggregation (PG9 design, U5) on fixed datasets: field by field and as JSON text equal to the direct
+// The user list and its export over the pre-aggregation (PG9 design, U5 and U6) on fixed datasets: field by field and as JSON text equal to the direct
 // read, with whole days, other available hours and Live hours, and with the statements that show which of them a read used.
 const tables = [...dashboardTables, ...rollupTables, ...userRollupTables];
 const at = (day: number, hour: number, minute = 30) => new Date(fixtureStart + day * dayMs + hour * hourMs + minute * 60000).toISOString();
@@ -130,14 +130,19 @@ test('AUDIT_USERS_FORCE_LEGACY and periods that are not whole Beijing days read 
     await load(db, [3]);
     const tableNames = ['user_days', 'user_hours', 'user_overview', 'user_label_days', 'user_unit_hours'];
     const scope = fixtureScopes.rootProfile;
-    // Forced: the response is the direct read's, and no pre-aggregated table is read.
+    // Forced: the response is the direct read's, and no pre-aggregated table is read, for the list and the export.
     const direct = await legacyReadAuditUsers(db, scope, month, filter());
     const forced = await capture(db, () => readAuditUsers(db, scope, month, filter(), undefined, true));
     assert.equal(JSON.stringify(forced.result), JSON.stringify(direct));
     for (const table of tableNames) assert.ok(!usesTable(forced.statements, table), table);
     assert.equal(forced.statements.length, (await capture(db, () => legacyReadAuditUsers(db, scope, month, filter()))).statements.length);
+    const directExport = await legacyReadAuditUserExport(db, scope, month, filter(), 5000);
+    const forcedExport = await capture(db, () => readAuditUserExport(db, scope, month, filter(), 5000, undefined, true));
+    assert.equal(JSON.stringify(forcedExport.result), JSON.stringify(directExport));
+    for (const table of tableNames) assert.ok(!usesTable(forcedExport.statements, table), table);
     // Not forced, the same call reads the tables.
     assert.ok(usesTable((await capture(db, () => readAuditUsers(db, scope, month, filter()))).statements, 'user_hours'));
+    assert.ok(usesTable((await capture(db, () => readAuditUserExport(db, scope, month, filter(), 5000))).statements, 'user_hours'));
     // A period that does not start at Beijing midnight, one whose length is not its days and one that ends inside an hour.
     const odd = [
       {...month, start_at: new Date(Date.parse(month.start_at) + 1000).toISOString()},
@@ -149,6 +154,9 @@ test('AUDIT_USERS_FORCE_LEGACY and periods that are not whole Beijing days read 
       const read = await capture(db, () => readAuditUsers(db, scope, period, filter()));
       assert.equal(JSON.stringify(read.result), JSON.stringify(await legacyReadAuditUsers(db, scope, period, filter())));
       for (const table of tableNames) assert.ok(!usesTable(read.statements, table), table);
+      const exported = await capture(db, () => readAuditUserExport(db, scope, period, filter(), 5000));
+      assert.equal(JSON.stringify(exported.result), JSON.stringify(await legacyReadAuditUserExport(db, scope, period, filter(), 5000)));
+      for (const table of tableNames) assert.ok(!usesTable(exported.statements, table), table);
     }
     assert.ok(PROJECTOR_VERSION > 0 && ROLLUP_VERSION > 0 && USER_ROLLUP_VERSION > 0 && everything.page === 1);
   });

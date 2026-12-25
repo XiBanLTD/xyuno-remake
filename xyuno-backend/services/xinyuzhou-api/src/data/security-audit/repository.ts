@@ -144,7 +144,7 @@ export class PgAuditStore implements AuditStore {
   const items=(await client.query<AuditRecordExport>(`SELECT id,request_time::text,service_code,risk_level,labels,suggestion,account_id,tenant_id,card_id,conversation_id FROM business_archive.security_audit_records ${where} ORDER BY request_time DESC,id`,args)).rows;
   return {items,total};
  },{readOnlySnapshot:true,statementTimeoutMs:this.readTimeoutMs});}
- exportUsers(scope:AuditScope,period:AuditPeriod,filter:AuditUserFilter,limit:number){return readAuditUserExport(this.db,scope,period,filter,limit,this.readTimeoutMs);}
+ exportUsers(scope:AuditScope,period:AuditPeriod,filter:AuditUserFilter,limit:number){return readAuditUserExport(this.db,scope,period,filter,limit,this.readTimeoutMs,this.forceLegacyUsers);}
  users(scope:AuditScope,period:AuditPeriod,filter:AuditUserFilter){return readAuditUsers(this.db,scope,period,filter,this.readTimeoutMs,this.forceLegacyUsers);}
  user(scope:AuditScope,period:AuditPeriod,accountId:string,tenantId:string){return readAuditUser(this.db,scope,period,accountId,tenantId,this.readTimeoutMs);}
 }

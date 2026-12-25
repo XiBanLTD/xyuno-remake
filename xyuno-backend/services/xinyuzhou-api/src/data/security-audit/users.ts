@@ -4,7 +4,7 @@ import type {Database} from '../database.js';
 import type {AuditScope,AuditPeriod,AuditUserFilter,AuditUserStats,AuditUsers,AuditUserDetail,AuditRecord,AuditUserActivity,AuditMetricComparison,AuditSummaryComparison,AuditSummaryPoint,AuditUserExport,AuditRecentRecord} from '../../business/ports/security-audit.js';
 import {auditResultEvidence,auditRequestStage,auditInputServices,auditOutputServices} from '../../shared/security-audit-results.js';
 import {publication,cloud,risk,sourceStats,linked,input,output,visibility,scopeQuery,stats,identity,top,buildActivity,buildSummaryActivity,comparisonWindows,type StatsRow,type ActivityDay,type ActivityService,type SummaryDay,type SummaryWindow,type AuditSettingsRange} from './users-sql.js';
-import {readAuditUsersPreAggregated,preAggregatedPeriod} from './users-rollup.js';
+import {readAuditUsersPreAggregated,readAuditUserExportPreAggregated,preAggregatedPeriod} from './users-rollup.js';
 // The fragments and the pure post-processing live in users-sql.ts, which the pre-aggregated read (users-rollup.ts) shares; the importers of this file keep their names.
 export {publication,cloud,risk,sourceStats,linked,input,output,visibility,scopeQuery,stats,identity,top,type StatsRow};
 export async function labelsFor(client:PoolClient,where:string,args:unknown[]){
@@ -75,11 +75,13 @@ export function legacyReadAuditUserExport(db:Database,scope:AuditScope,period:Au
  },{readOnlySnapshot:true,statementTimeoutMs});
 }
 /**
- * The read path of the user list (PG9 design, 3.4): over the pre-aggregation of the user audit (users-rollup.ts), the direct read of the audit table (the legacy
- * function above) as the reference and the fallback. `forceLegacy` is AUDIT_USERS_FORCE_LEGACY; a period that is not whole Beijing days (only tests and
- * benchmarks pass one) is read directly as well. The export (U6) reads the audit table directly until its pre-aggregated read replaces this alias.
+ * The read paths of the user list and its export (PG9 design, 3.4 and 3.8): over the pre-aggregation of the user audit (users-rollup.ts), the direct
+ * read of the audit table (the legacy functions above) as the reference and the fallback. `forceLegacy` is AUDIT_USERS_FORCE_LEGACY; a period that is
+ * not whole Beijing days (only tests and benchmarks pass one) is read directly as well.
  */
 export function readAuditUsers(db:Database,scope:AuditScope,period:AuditPeriod,filter:AuditUserFilter,statementTimeoutMs?:number,forceLegacy=false):Promise<AuditUsers>{
  return forceLegacy||!preAggregatedPeriod(period)?legacyReadAuditUsers(db,scope,period,filter,statementTimeoutMs):readAuditUsersPreAggregated(db,scope,period,filter,statementTimeoutMs);
 }
-export const readAuditUserExport=legacyReadAuditUserExport;
+export function readAuditUserExport(db:Database,scope:AuditScope,period:AuditPeriod,filter:AuditUserFilter,limit:number,statementTimeoutMs?:number,forceLegacy=false):Promise<{items:AuditUserExport[];total:number}>{
+ return forceLegacy||!preAggregatedPeriod(period)?legacyReadAuditUserExport(db,scope,period,filter,limit,statementTimeoutMs):readAuditUserExportPreAggregated(db,scope,period,filter,limit,statementTimeoutMs);
+}

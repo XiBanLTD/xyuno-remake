@@ -22,9 +22,9 @@ async function listen(server: Server) {
         }),
     };
 }
-// PG9 U5 wiring: serviceConfig(...).auditUsersForceLegacy reaches PgAuditStore through server.ts and createBusinessAdmin, and decides which read
-// the user list takes: the direct read of the audit table (1) or the pre-aggregation (0 or unset).
-test("AUDIT_USERS_FORCE_LEGACY reaches the business-admin audit store: 1 reads the audit table directly for the list, 0 and unset read the pre-aggregation", { timeout: 60000 }, async t => {
+// PG9 U5/U6 wiring: serviceConfig(...).auditUsersForceLegacy reaches PgAuditStore through server.ts and createBusinessAdmin, and decides which read
+// the user list and its export take: the direct read of the audit table (1) or the pre-aggregation (0 or unset).
+test("AUDIT_USERS_FORCE_LEGACY reaches the business-admin audit store: 1 reads the audit table directly for the list and the export, 0 and unset read the pre-aggregation", { timeout: 60000 }, async t => {
     const postgres = temporaryPostgres();
     const db = new Database(postgres.config, "public");
     const cleanups: (() => Promise<void>)[] = [];
@@ -77,27 +77,34 @@ test("AUDIT_USERS_FORCE_LEGACY reaches the business-admin audit store: 1 reads t
         assert.equal(response.status, 200, path);
         const read = [...statements];
         statements = [];
-        return { read, body: (await response.json() as any).data };
+        return { read, body: path.includes("export") ? await response.text() : (await response.json() as any).data };
     };
     // The pre-aggregated read names its materialized user rows; the direct read groups the audit table twice (total and page).
     const preAggregated = (read: string[]) => read.some(text => text.includes("ud AS MATERIALIZED"));
     const direct = (read: string[]) => read.some(text => text.includes("GROUP BY r.account_id,r.tenant_id")) && !preAggregated(read);
-    const outputs: { users: unknown }[] = [];
+    const outputs: { users: unknown; exported: string }[] = [];
     for (const setting of [undefined, "0", "1"]) {
         const { config, admin } = await start(setting);
         assert.equal(config.auditUsersForceLegacy, setting === "1");
         const users = await get(admin, "users?page=1&page_size=5");
+        const exported = await get(admin, "users/export");
         const detail = await get(admin, "users/a1?tenant_id=t1");
         assert.equal(users.body.total, 7, String(setting));
         if (setting === "1") {
             assert.ok(direct(users.read), "list reads the audit table directly with the switch at 1");
+            assert.ok(direct(exported.read), "export reads the audit table directly with the switch at 1");
         } else {
             assert.ok(preAggregated(users.read), "list reads the pre-aggregation with the switch at " + String(setting));
+            assert.ok(preAggregated(exported.read), "export reads the pre-aggregation with the switch at " + String(setting));
         }
         // The detail read has no pre-aggregated form and is the same either way.
         assert.ok(!preAggregated(detail.read));
-        outputs.push({ users: users.body });
+        outputs.push({ users: users.body, exported: exported.body });
     }
-    // Either read answers the same list.
-    for (const output of outputs.slice(1)) assert.deepStrictEqual(output.users, outputs[0].users);
+    // Either read answers the same list and the same CSV.
+    for (const output of outputs.slice(1)) {
+        assert.deepStrictEqual(output.users, outputs[0].users);
+        assert.equal(output.exported, outputs[0].exported);
+    }
+    assert.ok(outputs[0].exported.length > 0);
 });
