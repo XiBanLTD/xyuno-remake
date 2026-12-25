@@ -80,6 +80,8 @@ async function seed(service: PromptsService, repository: PgPromptRepository) {
     await publish(root, ids.cross, 17, 30);
     await repository.transaction(async store => {
         const version = { name: 'Legacy 方案', purpose: '旧快照', tags: ['旧'], visibility: 'public' as const, content: structuredClone(content), version: 1, published_at: at(18, 5), note: '', checksum: '0'.repeat(64), renderer_version: '1', revision: 2 };
+        // A document without the owner_id key (not JSON null) belongs to nobody: it is neither readable nor editable for any role.
+        await store.put({ id: uuid(60), owner_id: undefined as unknown as null, archived: false, revision: 1, updated_at: at(18, 30), name: 'Ownerless 方案', purpose: '无归属', tags: ['无归属'], visibility: 'public', content: structuredClone(content), versions: [{ ...version, name: 'Ownerless 方案', purpose: '无归属', tags: ['无归属'], published_at: at(18, 31) }] });
         await store.put({ id: ids.legacy, owner_id: null, archived: false, revision: 2, updated_at: at(18), name: 'Legacy 方案', purpose: '旧快照', tags: ['旧'], visibility: 'public', content: structuredClone(content), versions: [version] });
     });
     await create(root, 14, 19, 0, { name: 'Empty', purpose: '', tags: [] });
@@ -161,6 +163,7 @@ test('prompts list keeps the visible set, filters, order, paging and fields', as
     const list = async (actor: Actor, params: Record<string, string> = {}) => await service.read(actor, [], new Map(Object.entries({ page_size: '100', ...params }))) as { items: Array<{ id: string; editable: boolean; name: string; updated_at: string }>; total: number };
     const rootAll = await list(root, { status: 'all' }), aAll = await list(dealerA, { status: 'all' });
     assert(rootAll.items.every(item => !tenantIds.includes(item.id)), 'a platform operator never lists tenant schemes');
+    for (const actor of [root, dealerA]) assert((await list(actor, { q: '无归属', status: 'all' })).total === 0, 'a scheme without owner_id is invisible');
     assert(!aAll.items.some(item => [ids.hidden, ids.b1, ids.b2, ids.ab, ids.upper, ids.percent, ids.underscore].includes(item.id)));
     assert(aAll.items.some(item => item.id === ids.switched && item.name === 'Switch 方案'), 'a tenant sees the last public version of a platform scheme');
     assert.equal(aAll.items.find(item => item.id === ids.a1)!.editable, true);

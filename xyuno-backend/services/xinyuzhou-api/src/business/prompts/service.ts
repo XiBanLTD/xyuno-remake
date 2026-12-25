@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { renderPrompt, validatePrompt, validatePromptStructure, rendererVersion, type PromptContent } from '@xinyuzhou/contracts/prompt-config';
 type Principal = { id:string; role:string; tenant_id?:string|null; permissions?:unknown; capabilities?:unknown; name?:string };
-import type { PromptRecord, PromptRepository, PromptSnapshot, PromptStore, PromptVersion, PromptFileRecord, PromptRequestContext } from '../ports/prompts.js';
+import type { PromptRecord, PromptListRecord, PromptRepository, PromptSnapshot, PromptStore, PromptVersion, PromptFileRecord, PromptRequestContext } from '../ports/prompts.js';
 import { BusinessError, requireValue } from '../rules.js';
 class ManagementFailure extends BusinessError {
     constructor(kind:'invalid'|'forbidden'|'not_found'|'conflict'|'unprocessable',message:string,code?:string) { super(kind==='not_found'?'missing':kind,code??kind,message); }
@@ -46,13 +46,13 @@ function metadata(body:Record<string,unknown>,actor:Principal,previousColors:Rec
     return {name,purpose:text(body.purpose,2000,'用途'),tags,tag_colors,visibility};
 }
 function snapshot(row:PromptSnapshot):PromptSnapshot {return {name:row.name,purpose:row.purpose,tags:row.tags,...(row.tag_colors===undefined?{}:{tag_colors:row.tag_colors}),visibility:row.visibility,content:row.content};}
-function editable(actor:Principal,row:PromptRecord) {return actor.role==='superadmin'?row.owner_id===null:row.owner_id===tenant(actor);}
+function editable(actor:Principal,row:Pick<PromptRecord,'owner_id'>) {return actor.role==='superadmin'?row.owner_id===null:row.owner_id===tenant(actor);}
 function readable(actor:Principal,row:PromptRecord) {return editable(actor,row)||(row.owner_id===null&&row.versions.some(version=>version.visibility==='public'));}
-function published(row:PromptRecord) {return row.versions.filter(version=>version.visibility==='public').at(-1);}
-function projected(actor:Principal,row:PromptRecord,includeContent=true) {
+function published<V extends {visibility:string}>(row:{versions:V[]}) {return row.versions.filter(version=>version.visibility==='public').at(-1);}
+function projected(actor:Principal,row:PromptRecord|PromptListRecord,includeContent=true) {
     const canEdit=editable(actor,row),version=canEdit?undefined:published(row);
     const source=version??row;
-    return {id:row.id,owner_id:row.owner_id,archived:row.archived,revision:canEdit?row.revision:source===row?0:(source as PromptVersion).revision,updated_at:canEdit?row.updated_at:version!.published_at,latest_version:canEdit?(row.versions.at(-1)?.version??null):(version?.version??null),editable:canEdit&&!row.archived,name:source.name,purpose:source.purpose,tags:source.tags,...(source.tag_colors===undefined?{}:{tag_colors:source.tag_colors}),visibility:source.visibility,...(includeContent?{content:source.content,issues:validatePrompt(source.content)}:{})};
+    return {id:row.id,owner_id:row.owner_id,archived:row.archived,revision:canEdit?row.revision:source===row?0:(source as PromptVersion).revision,updated_at:canEdit?row.updated_at:version!.published_at,latest_version:canEdit?(row.versions.at(-1)?.version??null):(version?.version??null),editable:canEdit&&!row.archived,name:source.name,purpose:source.purpose,tags:source.tags,...(source.tag_colors===undefined?{}:{tag_colors:source.tag_colors}),visibility:source.visibility,...(includeContent?{content:(source as Partial<PromptSnapshot>).content!,issues:validatePrompt((source as Partial<PromptSnapshot>).content!)}:{})};
 }
 async function load(store:PromptStore,actor:Principal,id:string,write=false,allowArchived=false) {
     const row=await store.get(id);
@@ -88,10 +88,8 @@ export class PromptsService {
                 try { selectedTags=JSON.parse(query.get('tags')??'[]'); } catch { return invalid('标签筛选必须是 JSON 数组。'); }
                 if(!Array.isArray(selectedTags)||selectedTags.length>20||selectedTags.some(tag=>typeof tag!=='string'||!tag.trim()||tag.length>100))return invalid('标签筛选最多包含 20 个非空标签，每个不超过 100 字符。');
                 const tags=selectedTags as string[];
-                const candidates=(await store.all()).filter(row=>readable(actor,row)).filter(row=>ownership==='all'||(ownership==='public'?row.owner_id===null:editable(actor,row))).filter(row=>status==='all'||row.archived===(status==='archived')).map(row=>projected(actor,row,false)).filter(row=>[row.name,row.purpose,...row.tags].join('\n').toLocaleLowerCase().includes(q));
-                const tag_options=[...new Set(candidates.flatMap(row=>row.tags))].sort((a,b)=>a.localeCompare(b));
-                const items=candidates.filter(row=>!tags.length||tags.some(tag=>row.tags.includes(tag))).sort((a,b)=>b.updated_at.localeCompare(a.updated_at)||a.id.localeCompare(b.id));
-                return {items:items.slice((page-1)*page_size,page*page_size),total:items.length,page,page_size,tag_options};
+                const {items,total,tag_options}=await store.list({tenant:tenant(actor),ownership,status,tags,page,pageSize:page_size,...(q?{matches:({name,purpose,tags:rowTags})=>[name,purpose,...rowTags].join('\n').toLocaleLowerCase().includes(q)}:{})});
+                return {items:items.map(row=>projected(actor,row,false)),total,page,page_size,tag_options:[...tag_options].sort((a,b)=>a.localeCompare(b))};
             }
             const row=await load(store,actor,route[0]!);
             if(route.length===1)return projected(actor,row);
