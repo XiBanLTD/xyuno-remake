@@ -27,8 +27,7 @@ const algorithms: ConversationAlgorithms = {
     chapterSelection: (snapshot, state) => ruleResult(() => chapterSelection(snapshot, state as object)),
 };
 export class ConversationsFacade {
-    inference?: ConversationInference;
-    constructor(readonly db: Database, readonly works: LegacyConversationWorks) { }
+    constructor(readonly db: Database, readonly works: LegacyConversationWorks, readonly inference?: ConversationInference) { }
     scope(connection: Connection = this.db): ConversationScope {
         const workScope = this.works.scope(connection), workService = new WorksService(workScope);
         return { conversations: new PgConversationsRepository(connection), works: {

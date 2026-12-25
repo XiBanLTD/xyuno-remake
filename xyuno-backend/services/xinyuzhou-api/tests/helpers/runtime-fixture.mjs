@@ -44,6 +44,6 @@ export async function runtimeFixture(t,{upstreamHandler,tokens=['alice'],inferen
  await server.business.ready;
  const token=user=>'sk-fixture-'+user;
  const request=(path,{user='alice',method='GET',body,headers={}}={})=>fetch(base+path,{method,signal:AbortSignal.timeout(20000),
-  headers:{Authorization:'Bearer '+token(user),Origin:base,...(body!==undefined?{'Content-Type':'application/json'}:{}),...headers},body:body===undefined?undefined:JSON.stringify(body)});
+  headers:{Authorization:'Bearer '+token(user),Origin:base,'Idempotency-Key':randomUUID(),...(body!==undefined?{'Content-Type':'application/json'}:{}),...headers},body:body===undefined?undefined:JSON.stringify(body)});
  return {base,upstream,upstreamCalls,server,db:server.business.db,token,request,identities};
 }

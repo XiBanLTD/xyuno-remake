@@ -156,7 +156,7 @@ export function createBusinessApi({
         caseArchivePeer?generationArchiveReader(caseArchivePeer):undefined);
     const references = assets.references.bind(assets);
     const assetPorts = { references, privateAccess: assets.privateAccess.bind(assets), grant: assets.grant.bind(assets), remove: assets.remove.bind(assets) };
-    const works = new WorksService(db, assets, caseArchivePeer ? taxonomySnapshotReader(caseArchivePeer) : undefined), conversations = new ConversationsService(db, { scope: works.scope.bind(works), publicGet: works.publicGet.bind(works), assets: assetPorts });
+    const works = new WorksService(db, assets, caseArchivePeer ? taxonomySnapshotReader(caseArchivePeer) : undefined);
     const billing = new BillingService(db, { schema: schema === 'webapp2' ? 'billing' : `${schema.slice(0, 54)}_billing` });
     const product = new ProductService(db, { modelTarget: role === 'client' ? modelTarget : undefined, taxonomySnapshot: caseArchivePeer ? taxonomySnapshotReader(caseArchivePeer) : undefined, billing, works, background: role === 'legacy' });
     const control = new ControlService(db, { onlineMigration: role === 'legacy' });
@@ -190,7 +190,7 @@ export function createBusinessApi({
     const moderatedExecutor = admission ? moderatedInference(pricedInference(rawExecutor, db, modelTarget!, admission, registry), admission, inferenceModerationPeer, role === 'worker' ? 'worker' : 'direct',
         moderationDelivery?.outbox.record.bind(moderationDelivery.outbox), inferenceModerationConnect) : rawExecutor;
     const executor = admission ? admittedInference(moderatedExecutor, admission, registry, async (account, configuration, signal) => (await gateway.json('/internal/v1/execution-policy', account, {configuration, signal})).configuration_id) : rawExecutor;
-    conversations.inference = executor;
+    const conversations = new ConversationsService(db, { scope: works.scope.bind(works), publicGet: works.publicGet.bind(works), assets: assetPorts }, executor);
     const jobs = new JobsService({
         modelTarget,
         executionEnabled: role === 'legacy',
