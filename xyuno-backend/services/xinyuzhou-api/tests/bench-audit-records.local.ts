@@ -10,7 +10,7 @@
 // default 9), the planDashboardHours statement alone, and the rebuild of a typical hour and of a peak hour of PEAK_ROWS records (default
 // 380,000 = 105 records/s for one hour, the design traffic); it reports the rows and sizes of the pre-aggregation tables. With LEGACY=1
 // (the default only up to 2,000,000 records) the summaries are also compared with legacyDashboard. INTERRUPT_AT=n stops the command with SIGINT
-// after n projected records and starts it again before anything is measured (the extra cost of a resume). PREQUEUE=1 queues every record and marks the backfill complete first, so the command only projects and builds (a scan of 10,000,000 records does not
+// after n projected records and starts it again before anything is measured (the extra cost of a resume). ROLLUP_SEGMENTS=2,10,100 also times the summaries with that many ranges of available hours (a dirty hour between every two), see the scenario. PREQUEUE=1 queues every record and marks the backfill complete first, so the command only projects and builds (a scan of 10,000,000 records does not
 // finish in a useful time, see the page probe, which times one scan page at several depths). PROFILE_SETTINGS (SET LOCAL list separated by ;) changes the planner for the profiled requests. ACCOUNTS is the number of distinct accounts
 // of the seed (default 500); the user-appearance table of the pre-aggregation grows with the users per hour, not with the records. Results go to .runtime/rollup-bench/.
 // Run: env XYUNO_CASE_TEST_LOOPBACK=1 RECORDS=200000 node --import tsx tests/bench-audit-records.local.ts
@@ -127,30 +127,33 @@ async function rollupScenario(db:Database,pgc:{config:{host:string;port:number;d
   timings.planDashboardHours=spread(planRuns);log('planDashboardHours',JSON.stringify(timings.planDashboardHours));
   // Where the time of one summary goes: every SELECT/WITH of the request is timed on its own client, and the ones above PROFILE_MS get an EXPLAIN (ANALYZE, BUFFERS)
   // in the same transaction. PROFILE=0 skips it.
-  if(process.env.PROFILE!=='0'){
-    const PROFILE_MS=Number(process.env.PROFILE_MS??30),profile:Record<string,unknown[]>={};
-    const transaction=db.transaction.bind(db) as (fn:(client:PoolClient)=>Promise<unknown>,options?:object)=>Promise<unknown>;
-    let current:unknown[]|undefined;
-    // PROFILE_SETTINGS="enable_seqscan=off;enable_hashjoin=off" applies planner settings (SET LOCAL) to the profiled requests, to see what the plan costs with another plan.
-    const settings=(process.env.PROFILE_SETTINGS??'').split(';').map(item=>item.trim()).filter(Boolean);
+  const PROFILE_MS=Number(process.env.PROFILE_MS??30);
+  // PROFILE_SETTINGS="enable_seqscan=off;enable_hashjoin=off" applies planner settings (SET LOCAL) to the profiled requests, to see what the plan costs with another plan.
+  const settings=(process.env.PROFILE_SETTINGS??'').split(';').map(item=>item.trim()).filter(Boolean);
+  const profiled=async(run:()=>Promise<unknown>)=>{
+    const entries:unknown[]=[],transaction=db.transaction.bind(db) as (fn:(client:PoolClient)=>Promise<unknown>,options?:object)=>Promise<unknown>;
     (db as {transaction:unknown}).transaction=(fn:(client:PoolClient)=>Promise<unknown>,options?:object)=>transaction(async client=>{
       for(const setting of settings)await client.query('SET LOCAL '+setting);
       // A view of the client (not a replacement of its query: the serialising wrapper of the pool calls whatever is set there and would wait for itself).
       const query=client.query.bind(client) as (text:string,params?:unknown[])=>Promise<unknown>;
       const timed=async(text:unknown,params?:unknown[])=>{
-        if(!current||typeof text!=='string'||!/^\s*(WITH|SELECT)/i.test(text))return query(text as string,params);
+        if(typeof text!=='string'||!/^\s*(WITH|SELECT)/i.test(text))return query(text as string,params);
         const started=performance.now(),result=await query(text,params),ms=performance.now()-started;
         const entry:Record<string,unknown>={ms:+ms.toFixed(1),sql:text.replace(/\s+/g,' ').slice(0,160)};
         if(ms>=PROFILE_MS)entry.plan=((await query('EXPLAIN (ANALYZE, BUFFERS, COSTS OFF) '+text,params)) as {rows:Record<string,string>[]}).rows.map(row=>row['QUERY PLAN']);
-        current.push(entry);return result;
+        entries.push(entry);return result;
       };
       return fn(new Proxy(client,{get:(target,property)=>property==='query'?timed:(value=>typeof value==='function'?value.bind(target):value)(Reflect.get(target,property,target))}));
     },options);
+    try{await run();}finally{(db as {transaction:unknown}).transaction=transaction;}
+    return entries;
+  };
+  if(process.env.PROFILE!=='0'){
+    const profile:Record<string,unknown[]>={};
     for(const scenario of ['all','card'] as const){
-      current=profile[scenario]=[];await store.dashboard({superadmin:true},period,'all',scenario);current=undefined;
+      profile[scenario]=await profiled(()=>store.dashboard({superadmin:true},period,'all',scenario));
       log('profile',scenario,JSON.stringify(profile[scenario].map(entry=>(entry as {ms:number}).ms)));
     }
-    (db as {transaction:unknown}).transaction=transaction;
     report.profile=profile;
   }
   report.timings=timings;
@@ -162,6 +165,42 @@ async function rollupScenario(db:Database,pgc:{config:{host:string;port:number;d
       log('equals legacyDashboard',scenario,'(legacy',(performance.now()-s).toFixed(0),'ms)');
     }
     report.equalsLegacy=true;
+  }
+  // ROLLUP_SEGMENTS=2,10,100: the same summaries with that many ranges of available hours (a dirty, so live, hour between every two of them), on the same data, after
+  // the single range above. Per count: the plan's ranges, the median of both scenarios, the statements above PROFILE_MS with their plan, and the nodes of those plans that
+  // read a whole pre-aggregation table (Seq Scan) or materialize it. With LEGACY the summaries are compared with legacyDashboard. The dirty rows are removed afterwards.
+  const segmentCounts=(process.env.ROLLUP_SEGMENTS??'').split(',').map(Number).filter(count=>count>1);
+  if(segmentCounts.length){
+    const firstHour=Math.ceil(Date.parse(period.start_at)/3600e3)+1,candidates=Math.floor((Date.parse(period.end_at)-Date.parse(period.start_at))/3600e3)-4;
+    const segments:Record<string,unknown>[]=[];
+    for(const count of [1,...segmentCounts]){
+      assert.ok(count-1<candidates,'ROLLUP_SEGMENTS above the hours of the period');
+      const dirty=Array.from({length:count-1},(_,i)=>new Date((firstHour+Math.floor((i+1)*candidates/count))*3600e3).toISOString());
+      if(dirty.length)await db.query('INSERT INTO business_archive.security_audit_dashboard_rollup_dirty(hour) SELECT unnest($1::timestamptz[])',[dirty]);
+      try{
+        const segmentPlan=await db.transaction(client=>planDashboardHours(client,period),{readOnlySnapshot:true});
+        const entry:Record<string,unknown>={requested:count,dirty_hours:dirty.length,ranges:{available:segmentPlan.available.lo.length,hourly:segmentPlan.hourly.lo.length,days:segmentPlan.days.lo.length,live:segmentPlan.live.lo.length}};
+        for(const scenario of ['all','card'] as const){
+          const runs:number[]=[];
+          for(let i=0;i<ROLLUP_REPEATS;i++){const s=performance.now();await store.dashboard({superadmin:true},period,'all',scenario);runs.push(performance.now()-s);}
+          entry['dashboard '+scenario]=spread(runs);
+          const statements=await profiled(()=>store.dashboard({superadmin:true},period,'all',scenario)) as {ms:number;sql:string;plan?:string[]}[];
+          const nodes=statements.flatMap(statement=>(statement.plan??[]).filter(line=>/Materialize|Seq Scan on security_audit_dashboard_(rollup|user)/.test(line)).map(line=>line.trim().replace(/\s+\(actual.*$/,'')));
+          entry['slow statements '+scenario]=statements.filter(statement=>statement.plan).map(statement=>({ms:statement.ms,sql:statement.sql,plan:statement.plan}));
+          entry['whole-table nodes '+scenario]=[...new Set(nodes)];
+          if(LEGACY){
+            const {unprojected_count,...actual}=await store.dashboard({superadmin:true},period,'all',scenario);
+            assert.deepStrictEqual(actual,await store.legacyDashboard({superadmin:true},period,'all',scenario),`dashboard ${scenario} with ${count} ranges`);void unprojected_count;
+            entry.equalsLegacy=true;
+          }
+        }
+        segments.push(entry);
+        log('segments',count,JSON.stringify({ranges:entry.ranges,all:entry['dashboard all'],card:entry['dashboard card'],wholeTableAll:entry['whole-table nodes all'],wholeTableCard:entry['whole-table nodes card']}));
+      }finally{
+        if(dirty.length)await db.query('DELETE FROM business_archive.security_audit_dashboard_rollup_dirty WHERE hour=ANY($1::timestamptz[])',[dirty]);
+      }
+    }
+    report.segments=segments;
   }
   // Table sizes with the built pre-aggregation (before the peak hour is added).
   report.sizes=await tableSizes(db);
