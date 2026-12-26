@@ -52,7 +52,7 @@
 
 ## P4：路由收回 API 层（分模块单独排期）
 
-- ✅ **T13 路由特征测试**（`2ec17c9d`、`405f7311`、`c7302b06`、`926940e7`、`18e3fe95`，55 例，约 70 个变异检出；疑似旧问题 11 条见各 commit 说明，含 `/integrations/v1/prompts` 无分段边界、voices `%ZZ` 返回 500、`createV0Creators` 无引用）（2–3 人日）：404、405、HEAD、OPTIONS、末尾斜杠、大小写、双斜杠、首个错误顺序；覆盖 router、dispatchAdmin、business-admin、adminListener 四个入口。
+- ✅ **T13 路由特征测试**（`2ec17c9d`、`405f7311`、`c7302b06`、`926940e7`、`18e3fe95`，55 例，约 70 个变异检出；疑似旧问题 11 条见 `BUSINESS_ADMIN_REMAINING_PLAN_20261217.md` 现状差距一节，含 `/integrations/v1/prompts` 无分段边界、voices `%ZZ` 返回 500、`createV0Creators` 无引用）（2–3 人日）：404、405、HEAD、OPTIONS、末尾斜杠、大小写、双斜杠、首个错误顺序；覆盖 router、dispatchAdmin、business-admin、adminListener 四个入口。
 - ⬜ **T14 `router.ts` 改为分段有序表**（2–3 人日，需 T13）：支持段间门槛、谓词匹配、未匹配继续；不做路径规整，`method`/`path` 继续传入业务层（幂等指纹与签名依赖）；不使用 Express Router（HEAD/OPTIONS/大小写/strict/解码行为不同）。
 - ⬜ **T15 按模块迁移，各一个 commit**：邀请码 → 公告 → control → voices → resources → v0-creators。
 - ⬜ **T16 operations-admin 单独排期**（4–6 人日）。
