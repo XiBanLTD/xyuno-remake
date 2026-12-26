@@ -12,6 +12,7 @@ import {createContentProvenance,createCompletionRetention} from './content-prove
 import { taxonomyReader, taxonomySnapshotReader } from '../infrastructure/taxonomy/http.js';
 import { upstreamJson } from '../infrastructure/http/gateway-capabilities.js';
 import { moderationReportErrors } from '../api/moderation/report-errors.js';
+import { archivedUserWritePath } from '../api/cases/archive-paths.js';
 import { AnnouncementsService } from '../business/announcements/service.js';
 import { PgAnnouncementRepository } from '../data/announcements/repository.js';
 import { announcementPath, announcementsAdmin } from '../api/announcements.js';
@@ -362,7 +363,7 @@ export function createBusinessApi({
     }, dispatchAdmin);
     const route = (...args:Parameters<typeof publicRoute>) => {
         const [req,url] = args;
-        const affected = /^(?:\/api\/v1\/(?:publications|works|creator|reports|support\/tickets|growth\/activities|commerce\/withdrawals|account\/deactivation))(?:\/|$)/.test(url.pathname);
+        const affected = archivedUserWritePath.test(url.pathname);
         return archive && affected && req.method!=='GET'
             ? archive.request(()=>archiveRequestId('user',req.__dashboardAccount?.id,req.headers['idempotency-key']),()=>publicRoute(...args))
             : publicRoute(...args);

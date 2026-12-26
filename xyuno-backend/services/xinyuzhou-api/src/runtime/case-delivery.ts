@@ -6,6 +6,7 @@ import {archiveOperation} from '../data/case-delivery/context.js';
 import {PgCaseDelivery} from '../data/case-delivery/repository.js';
 import type {Database} from '../data/database.js';
 import {caseHttp,type CasePeer} from '../infrastructure/case-delivery/http.js';
+import {publicationViewPath,generatedResultsPath} from '../api/cases/archive-paths.js';
 
 export function archiveRequestId(scope:string, actor: string|undefined, key:unknown) {
     if (!actor || typeof key!=='string') return;
@@ -50,10 +51,10 @@ export class ClientCaseDelivery {
     observeExposure(path:string,body:unknown) {
         if(!this.delivery||!body||typeof body!=='object') return;
         const data=body as {publication?:{id?:unknown;revision?:unknown};items?:{id?:unknown}[]};
-        const publication=/^\/api\/v1\/catalog\/works\/[^/]+\/view\/?$/.test(path) &&
+        const publication=publicationViewPath.test(path) &&
             typeof data.publication?.id==='string' && typeof data.publication.revision==='number'
             ? {id:data.publication.id,revision:data.publication.revision}:null;
-        const ids=/^\/api\/v1\/me\/generated-results\/?$/.test(path) && Array.isArray(data.items)
+        const ids=generatedResultsPath.test(path) && Array.isArray(data.items)
             ? data.items.flatMap(item=>typeof item?.id==='string'?[item.id]:[]) : [];
         if(!publication&&!ids.length) return;
         const write=this.repository.observeExposure(publication,ids)
