@@ -1,6 +1,7 @@
 import express from 'express';
 import { BusinessError, requireValue } from '../errors.js';
 import { legacyAsync } from '../failures.js';
+import { sendEnvelope } from '../internal-envelope.js';
 import { peerNode, peerNodeHeader } from '../cases/archive-listener.js';
 import type { AdminRequest } from '../router.js';
 import type { IngestMetrics } from '../../business/ingest/ingest-metrics.js';
@@ -24,12 +25,12 @@ export function registerIngestMetrics(app: express.Express, service: IngestMetri
         const body = items(req), sender = node(req);
         await ready();
         const results = await legacyAsync(() => service.receive(body, sender, req.query.dry_run === '1'));
-        res.json({ code: 'ok', data: { results }, message: '成功' });
+        sendEnvelope(res, { results });
     });
     app.post('/internal/v1/ingest/checkpoints', express.json({ limit: '256kb' }), async (req, res) => {
         const body = items(req), sender = node(req);
         await ready();
         const results = await legacyAsync(() => service.receiveCheckpoints(body, sender));
-        res.json({ code: 'ok', data: { results }, message: '成功' });
+        sendEnvelope(res, { results });
     });
 }

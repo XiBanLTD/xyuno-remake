@@ -6,6 +6,7 @@ import { internalTokenAuth } from '../middleware/internal-token-auth.js';
 import { BusinessError, requireValue } from '../errors.js';
 import { asHttpFailure } from '../failures.js';
 import { directAuthorization } from '../direct-authorization.js';
+import { sendEnvelope, sendEnvelopeFailure } from '../internal-envelope.js';
 
 function validate(input:unknown): asserts input is CaseArchiveEvent {
     const v=input as Record<string,unknown>|null;
@@ -30,10 +31,10 @@ export function peerNode(value:string|undefined) {
 }
 export const internalListenerErrors:express.ErrorRequestHandler=(error,_req,res,_next)=>{
     const e=asHttpFailure(error);
-    if(e instanceof BusinessError) res.status(e.status).json({code:e.code,data:null,message:e.message});
+    if(e instanceof BusinessError) sendEnvelopeFailure(res,e.status,e.code,e.message);
     else if(error.type==='entity.too.large' || error.type==='entity.parse.failed')
-        res.status(error.status).json({code:'invalid_request',data:null,message:'请求内容无效。'});
-    else res.status(500).json({code:'internal_error',data:null,message:'案卷事件尚未确认。'});
+        sendEnvelopeFailure(res,error.status,'invalid_request','请求内容无效。');
+    else sendEnvelopeFailure(res,500,'internal_error','案卷事件尚未确认。');
 };
 export function caseListener(token:string,receive:(event:CaseArchiveEvent,peerNode?:string)=>Promise<void>,attach?:(app:express.Express)=>void) {
     if(Buffer.byteLength(token)<32) throw Error('Case archive token must contain at least 32 bytes');
@@ -42,15 +43,15 @@ export function caseListener(token:string,receive:(event:CaseArchiveEvent,peerNo
     app.use(internalTokenAuth(token));
     // Echo the source already verified by the receiving communication node. Direct loopback stays local.
     app.use((req,res,next)=>{ res.set('X-Xyuno-Verified-Peer-Node',peerNode(req.get(peerNodeHeader))??'local'); next(); });
-    app.post('/internal/v1/communication-check', (_req,res)=>res.set('Cache-Control','no-store').json({code:'ok',data:{service:'business-admin',protocol:'mtls-proxy-v1'},message:'成功'}));
+    app.post('/internal/v1/communication-check', (_req,res)=>sendEnvelope(res.set('Cache-Control','no-store'),{service:'business-admin',protocol:'mtls-proxy-v1'}));
     // Local test switch only; a no-op unless XYUNO_DIRECT_API_AUTHORIZATION is set (see direct-authorization.ts).
     app.use(directAuthorization('client-to-business'));
     app.post('/internal/v1/case-events',express.json({limit:'32mb'}),async(req,res)=>{
         const node=peerNode(req.get(peerNodeHeader));
-        validate(req.body); await receive(req.body,node); res.json({code:'ok',data:{event_id:req.body.event_id},message:'成功'});
+        validate(req.body); await receive(req.body,node); sendEnvelope(res,{event_id:req.body.event_id});
     });
     attach?.(app);
-    app.use((_req,res)=>{ res.status(404).json({code:'not_found',data:null,message:'接口不存在。'}); });
+    app.use((_req,res)=>{ sendEnvelopeFailure(res,404,'not_found','接口不存在。'); });
     app.use(internalListenerErrors);
     return createServer(app);
 }

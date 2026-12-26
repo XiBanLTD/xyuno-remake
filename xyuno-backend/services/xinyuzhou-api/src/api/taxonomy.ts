@@ -3,6 +3,7 @@ import type { TaxonomyService } from '../business/taxonomy/service.js';
 import type { AdminRequest } from './router.js';
 import { BusinessError, requireValue } from './errors.js';
 import { legacyAsync } from './failures.js';
+import { sendEnvelope } from './internal-envelope.js';
 
 export const taxonomyPath = /^\/admin\/v1\/product\/taxonomy(?:\/([^/]+))?\/?$/;
 export function taxonomyQuery(query: URLSearchParams, client = false) {
@@ -39,12 +40,12 @@ export function registerTaxonomy(app: express.Express, service: TaxonomyService,
     app.get('/internal/v1/taxonomy/snapshot', async (_req, res) => {
         await ready();
         const result = await legacyAsync(() => service.list({ include_disabled: true }));
-        res.set('Cache-Control', 'no-store').json({ code: 'ok', data: result, message: '成功' });
+        sendEnvelope(res.set('Cache-Control', 'no-store'), result);
     });
     app.get('/internal/v1/taxonomy', async (req, res) => {
         await ready();
         const query = taxonomyQuery(new URL(req.originalUrl, 'http://localhost').searchParams, true);
         const result = await legacyAsync(() => service.forClient(query));
-        res.set('Cache-Control', 'no-store').json({ code: 'ok', data: { ...result, items: result.items.map(({ aliases: _aliases, ...item }) => item) }, message: '成功' });
+        sendEnvelope(res.set('Cache-Control', 'no-store'), { ...result, items: result.items.map(({ aliases: _aliases, ...item }) => item) });
     });
 }

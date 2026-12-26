@@ -2,6 +2,7 @@ import {redactAccountRiskSource} from '../../business/product/accounts.js';
 import express from 'express';
 import { BusinessError, requireValue } from '../errors.js';
 import { legacyAsync } from '../failures.js';
+import { sendEnvelope } from '../internal-envelope.js';
 import type { AdminRequest } from '../router.js';
 import type { AccountQuery, UserSummaries } from '../../business/ingest/user-summaries.js';
 import type { AccountDetail, AccountRow } from '../../business/ports/user-summaries.js';
@@ -18,7 +19,7 @@ export function registerUserSummaryIngest(app: express.Express, service: UserSum
         const dryRun = req.query.dry_run === '1';
         await ready();
         const results = await legacyAsync(() => service.receive(req.body.items, dryRun));
-        res.json({ code: 'ok', data: { results }, message: '成功' });
+        sendEnvelope(res, { results });
     });
 }
 function query(input: AdminRequest): AccountQuery {

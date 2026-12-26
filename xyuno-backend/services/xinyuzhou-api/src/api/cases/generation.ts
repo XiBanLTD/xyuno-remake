@@ -2,6 +2,7 @@ import express, {type Express} from 'express';
 import {hash} from 'node:crypto';
 import {asHttpFailure} from '../failures.js';
 import {BusinessError,fields,text} from '../errors.js';
+import {sendEnvelope,sendEnvelopeFailure} from '../internal-envelope.js';
 import {generationNotificationRequest} from '../../business/cases/generation-notifications.js';
 import {generationNotificationsPath,type GenerationNotificationExchange} from '../../shared/generation-notifications.js';
 
@@ -31,7 +32,7 @@ export function generationIngress(tokens:GenerationCredentials|(()=>GenerationCr
         const auth=req.get('authorization');
         let principal:{tenant:string;node:string}|undefined;
         try { principal=auth?.startsWith('Bearer ')?(await credentials()).get(digest(auth.slice(7))):undefined; } catch { /* Fail closed on invalid or unreadable credentials. */ }
-        if(!principal) { res.status(401).json({code:'unauthorized',data:null,message:'生成内容提交凭据无效。'});return; }
+        if(!principal) { sendEnvelopeFailure(res,401,'unauthorized','生成内容提交凭据无效。');return; }
         res.locals.generationPrincipal=principal;
         next();
     },express.json({limit:'15mb',strict:false}),async(req,res)=>{
@@ -55,11 +56,11 @@ export function generationIngress(tokens:GenerationCredentials|(()=>GenerationCr
                     throw new BusinessError(400,'invalid_audio','只支持音频类型 audio/wav。');
                 data=await stage(tenant,text(req.body.account_id,'account_id',160,true),req.get('Idempotency-Key'),req.body.data,req.body.media_type==='audio/wav');
             }
-            res.json({code:'ok',data,message:'成功'});
+            sendEnvelope(res,data);
         } catch(error) {
             const failure=asHttpFailure(error);
             const e=failure instanceof BusinessError?failure:new BusinessError(500,'internal_error','生成内容提交失败。');
-            res.status(e.status).json({code:e.code,data:null,message:e.message});
+            sendEnvelopeFailure(res,e.status,e.code,e.message);
         }
     });
 }

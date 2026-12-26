@@ -1,6 +1,7 @@
 import express from 'express';
 import type { WorkflowService } from '../../business/cases/workflows.js';
 import { legacyAsync } from '../failures.js';
+import { sendEnvelope } from '../internal-envelope.js';
 import { fields, requireValue } from '../errors.js';
 import { generationCaseResultsPath } from '../../shared/generation-case-results.js';
 /** Client reads a case's review outcome through the communication node (client-to-business), read-only. */
@@ -10,7 +11,7 @@ export function registerCaseResults(app: express.Express, service: WorkflowServi
         await ready();
         fields(req.body,['tenant_id','ids']);
         const data=await legacyAsync(()=>service.generationCaseResults(req.body.tenant_id,req.body.ids));
-        res.set('Cache-Control','no-store').json({code:'ok',data,message:'成功'});
+        sendEnvelope(res.set('Cache-Control','no-store'),data);
     });
     app.get(caseResultsPath, async (req, res) => {
         await ready();
@@ -18,6 +19,6 @@ export function registerCaseResults(app: express.Express, service: WorkflowServi
         requireValue(attempt===undefined||typeof attempt==='string','invalid_field','审核轮次无效。');
         requireValue(tenant===undefined||typeof tenant==='string','invalid_field','租户无效。');
         const data = await legacyAsync(() => service.caseResult(req.params.domain, req.params.caseId, attempt, tenant));
-        res.set('Cache-Control', 'no-store').json({ code: 'ok', data, message: '成功' });
+        sendEnvelope(res.set('Cache-Control', 'no-store'), data);
     });
 }

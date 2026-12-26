@@ -2,6 +2,7 @@ import type { Express } from 'express';
 import { caseDomains, type CaseDomain } from '../../shared/case-archive.js';
 import { delegatedActor, type AdminPeer } from '../review-http.js';
 import { BusinessError, requireValue } from '../errors.js';
+import { sendEnvelope, sendEnvelopeFailure } from '../internal-envelope.js';
 import type { EnrichCases, LiveCaseFields } from '../../business/ports/case-archive.js';
 import type { CaseEnrichment } from '../../business/cases/enrichment.js';
 const path='/internal/v1/case-display';
@@ -19,10 +20,10 @@ export function registerCaseEnrichment(app:Express,ready:Promise<void>,service:C
             else requireValue(body.media_owner===undefined,'invalid_request','素材授权委托无效。');
             await ready;
             const items=await service.load(body.domain,body.ids,actor.role==='superadmin'?null:actor.tenant_id!,body.previews,body.media_owner);
-            res.json({code:'ok',data:items,message:'成功'});
+            sendEnvelope(res,items);
         } catch(error) {
             const fail=error instanceof BusinessError?error:new BusinessError(500,'internal_error','案卷关联数据读取失败。');
-            res.status(fail.status).json({code:fail.code,data:null,message:fail.message});
+            sendEnvelopeFailure(res,fail.status,fail.code,fail.message);
         }
     });
 }

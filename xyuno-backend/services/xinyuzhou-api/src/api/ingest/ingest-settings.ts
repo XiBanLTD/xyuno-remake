@@ -1,6 +1,7 @@
 import type express from 'express';
 import { BusinessError } from '../errors.js';
 import { legacyAsync } from '../failures.js';
+import { sendEnvelope } from '../internal-envelope.js';
 import type { AdminRequest } from '../router.js';
 import type { IngestSettingsService } from '../../business/ingest/ingest-settings.js';
 /** Operator page "系统配置 → 数据接入". */
@@ -16,6 +17,6 @@ export function dataAccessSettingsAdmin(service: IngestSettingsService, input: A
 export function registerIngestSettings(app: express.Express, service: IngestSettingsService, ready: () => Promise<void>) {
     app.get('/internal/v1/ingest/settings', async (_req, res) => {
         await ready();
-        res.set('Cache-Control', 'no-store').json({ code: 'ok', data: await legacyAsync(() => service.forClient()), message: '成功' });
+        sendEnvelope(res.set('Cache-Control', 'no-store'), await legacyAsync(() => service.forClient()));
     });
 }

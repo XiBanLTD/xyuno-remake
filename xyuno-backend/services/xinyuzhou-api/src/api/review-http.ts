@@ -1,6 +1,7 @@
 import { restrictedSupportPath } from './auth/support-path.js';
 import express from 'express';
 import { directAuthorization } from './direct-authorization.js';
+import { sendEnvelope, sendEnvelopeFailure } from './internal-envelope.js';
 import { accountCreditGrantPermission, type CreditOrder } from '../business/product/account-credit-grant.js';
 import { createServer } from 'node:http';
 import { createHmac, timingSafeEqual } from 'node:crypto';
@@ -176,13 +177,13 @@ export function adminListener(token: string, handle: (input: AdminRequest) => Pr
     app.use((req, res, next) => {
         const actual = Buffer.from(req.headers.authorization ?? '');
         if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) {
-            res.status(401).json({code:'unauthorized',data:null,message:'内部服务身份无效。'}); return;
+            sendEnvelopeFailure(res,401,'unauthorized','内部服务身份无效。'); return;
         }
         const parent = req.get('X-Parent-Request-Id');
         if (parent && /^[0-9a-f-]{36}$/i.test(parent)) res.locals.parentRequestId = parent;
         next();
     });
-    app.post('/internal/v1/communication-check', (_req,res)=>res.set('Cache-Control','no-store').json({code:'ok',data:{service:'client',protocol:'mtls-proxy-v1'},message:'成功'}));
+    app.post('/internal/v1/communication-check', (_req,res)=>sendEnvelope(res.set('Cache-Control','no-store'),{service:'client',protocol:'mtls-proxy-v1'}));
     // Local test switch only; a no-op unless XYUNO_DIRECT_API_AUTHORIZATION is set (see direct-authorization.ts).
     app.use(directAuthorization('business-to-client'));
     app.use(express.json({limit:'15mb',strict:false}));
@@ -193,12 +194,12 @@ export function adminListener(token: string, handle: (input: AdminRequest) => Pr
             if(req.method==='GET' && url.pathname.startsWith('/internal/v1/model-prices/') && releasePrice){
                 const model=decodeURIComponent(url.pathname.slice('/internal/v1/model-prices/'.length));
                 const data=await releasePrice(model,url.searchParams.get('pricing_ref'));
-                res.set('Cache-Control','no-store').json({code:'ok',data,message:'成功'});return;
+                sendEnvelope(res.set('Cache-Control','no-store'),data);return;
             }
             if(req.method==='GET' && url.pathname==='/internal/v1/support-events' && restrictedSupportRead){
                 const after=url.searchParams.has('after_seq')?Number(url.searchParams.get('after_seq')):null;
                 const data=await restrictedSupportRead(req.get('X-Support-Operator-Token')??'',after);
-                res.json({code:'ok',data,message:'成功'});return;
+                sendEnvelope(res,data);return;
             }
             let path:string;
             if(url.pathname===creditPrefix+'execute' || url.pathname===creditPrefix+'receipt') {
@@ -239,18 +240,18 @@ export function adminListener(token: string, handle: (input: AdminRequest) => Pr
                 requestId: req.get('Idempotency-Key'),
             });
             if (data === undefined) throw new BusinessError(404,'not_found','运营接口不存在。');
-            res.json({code:'ok',data,message:'成功'});
+            sendEnvelope(res,data);
         } catch (error) {
             const failure = error instanceof BusinessError ? error : new BusinessError(500,'internal_error','操作未完成，请稍后重试。');
             if (failure.status >= 500) res.locals.failureDiagnostic = failureDiagnostic(error);
             const details = failure.extra ?? failure.details;
             if (Number.isSafeInteger(details.retry_after)) res.setHeader('Retry-After',String(details.retry_after));
             if (Number.isSafeInteger(details.revision)) res.setHeader('X-Current-Revision',String(details.revision));
-            res.status(failure.status).json({code:failure.code,data:null,message:failure.message});
+            sendEnvelopeFailure(res,failure.status,failure.code,failure.message);
         }
     });
     const parseError: express.ErrorRequestHandler = (error, _req, res, _next) => {
-        res.status(error.status === 413 ? 413 : 400).json({code:'invalid_request',data:null,message:'请求内容无效。'});
+        sendEnvelopeFailure(res,error.status === 413 ? 413 : 400,'invalid_request','请求内容无效。');
     };
     app.use(parseError);
     return createServer(app);

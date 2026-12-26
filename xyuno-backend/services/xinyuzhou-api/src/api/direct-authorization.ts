@@ -1,5 +1,6 @@
 import type express from 'express';
 import { readFileSync, statSync } from 'node:fs';
+import { sendEnvelopeFailure } from './internal-envelope.js';
 import { serviceApiRules, validateServiceApiIds, type ServiceApiDirection, type ServiceApiMethod, type ServiceApiRule } from '../shared/service-apis.js';
 /**
  * Test switch for local development, where the two servers talk directly and no communication node sits between them.
@@ -54,6 +55,6 @@ export function directAuthorization(direction: ServiceApiDirection): express.Req
         const rules = loaded === 'invalid' ? [] : loaded.directions[direction];
         if (authorizedByRules(rules, req.method, path)) { next(); return; }
         console.warn('api not authorized', direction, req.method, path.split('/').slice(0, 5).join('/'));
-        res.status(403).json({ code: 'api_not_authorized', data: null, message: '该 API 未在服务间通信中授权。' });
+        sendEnvelopeFailure(res, 403, 'api_not_authorized', '该 API 未在服务间通信中授权。');
     };
 }
