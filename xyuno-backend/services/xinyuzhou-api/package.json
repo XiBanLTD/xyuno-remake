@@ -23,6 +23,7 @@
     "test:tsx": "node --import tsx --test tests/*.test.ts tests/*.integration.test.mjs tests/helpers/*.test.mjs tests/migration/*.ts",
     "test:split-integration": "node --import tsx --test tests/split/*.integration.mjs",
     "test:split-capacity": "env -u XYUNO_TEST_CASE_ARCHIVE XYUNO_CAPACITY_NATIVE_ACCEPT=1 node --import tsx --test tests/split/moderation-capacity.local.mjs",
+    "test:envelope": "node --import tsx --test tests/split/internal-envelope-snapshot.test.ts && bun test ./tests/split/internal-envelope-snapshot.test.ts",
     "test:full-data": "node --import tsx --test tests/full-data/*.test.mjs",
     "test:deployment": "bun run test:deployment:node && bun run test:deployment:bun",
     "test:deployment:node": "node --import tsx --test tests/deployment/case-nginx.test.ts tests/deployment/case-release-failover.test.ts tests/deployment/nginx.test.ts tests/deployment/releases.test.ts",
