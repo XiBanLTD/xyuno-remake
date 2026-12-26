@@ -13,9 +13,9 @@ import {
  * The user list and its export over the pre-aggregation of the user audit (PG9 design, 3.4 and 3.8; tables of migration 0049, built by
  * user-rollup-build.ts). The range R of the read is the period plus the 14 days before the end date that the comparison windows reach. Its hours are
  * split by planDashboardHours: the hours with a current pre-aggregation (the dashboard's conditions plus the user version) are read from the tables, the
- * others (Live) from the audit table with the fragments of users-sql.ts that the builder also uses. Both parts end up as the same weighted per-(day, user)
- * rows (`ud`), from which the list, the total and the page come out of one hash grouping per user, and as the same per-day cells (`cells`) of the summary, the trends and the
- * stages. The JS post-processing is the one of the direct read (users-sql.ts). Statement by statement, each answer is the one of the direct read
+ * others (Live) from the audit table with the fragments of users-sql.ts that the builder also uses. Both parts are read once, into one hash grouping per user
+ * (`users`: the sums, and the days the user is active on as a bitmap), from which the list, the total and the page, the users of each day and the users of the
+ * comparison windows come out, and into the same per-day cells (`cells`) of the summary, the trends and the stages. The JS post-processing is the one of the direct read (users-sql.ts). Statement by statement, each answer is the one of the direct read
  * over the same snapshot; users.ts keeps the direct read as the reference and for AUDIT_USERS_FORCE_LEGACY.
  */
 const HOUR=3600000,DAY=86400000,BEIJING=8*HOUR,WINDOW_DAYS=15;
@@ -92,17 +92,19 @@ interface Main{
  summary:Record<string,number>;participant_count:number;daily:ActivityDay[];daily_linked:ActivityDay[];services:ActivityService[];services_linked:ActivityService[];
  summary_daily:SummaryDay[];windows:SummaryWindow[];publication_status:{status:string;count:number}[];total:number;page:Record<string,unknown>[];
 }
+/** Bits of the days [from, to) of a range, counted from its first day, that fall in word `k` of 62 days (a bigint holds 62 positive bits). */
+const wordMask=(k:number,from:number,to:number)=>{
+ const lo=Math.max(from,62*k)-62*k,hi=Math.min(to,62*k+62)-62*k;
+ return hi>lo?(1n<<BigInt(hi))-(1n<<BigInt(lo)):0n;
+};
 /**
- * The statement of the list: `ud` (the rows per Beijing day and user of the range, from the day tables, the hour tables and the Live records; not materialized,
- * each of its three readers scans the tables itself, which is cheaper than writing the rows out to a temporary file at the size of a sparse 100,000 users),
- * `pu` (the users of the period), `grouped` (the users that pass the search and the risk mode), and, for the page, `cells` (counts per day, linked,
- * service and publication status, from the overview table and the Live records), all answered as one JSON row. mode 'export' needs no cells and
- * returns every user (no page) when there are at most `limit` of them.
+ * The statement of the list: `users` (one row per user of the range: the sums over the rows of the day tables, the hour tables and the Live records, and the days
+ * on which the user has a row as a bitmap of the range, one bit per Beijing day, in words of 62 bits), `pu` (the users of the period), `grouped` (the users that
+ * pass the search and the risk mode), and, for the page, `cells` (counts per day, linked, service and publication status, from the overview table and the Live
+ * records), all answered as one JSON row. mode 'export' needs no cells and returns every user (no page) when there are at most `limit` of them.
  */
 function mainStatement(scope:AuditScope,period:AuditPeriod,plan:HourPlan,filter:AuditUserFilter,mode:{page:true}|{limit:number}){
  const {args,param}=builder();
- const start=param(period.start_at,'timestamptz'),end=param(period.end_at,'timestamptz');
- const periodStart=beijingDate(start),periodEnd=beijingDate(end);
  const live=plan.live.lo.length>0;
  const ctes:string[]=[];
  if(live)ctes.push(`live AS MATERIALIZED (
@@ -111,31 +113,37 @@ function mainStatement(scope:AuditScope,period:AuditPeriod,plan:HourPlan,filter:
    coalesce((${publication}),false) AS is_publication,coalesce((${publication} AND r.raw->>'status'='rejected'),false) AS is_rejected,
    coalesce((${input}),false) AS is_input,coalesce((${output}),false) AS is_output,coalesce((${realtimeRiskEligibility}),false) AS is_realtime
   ${liveFrom(plan.live,param,recordColumns)} WHERE ${liveWhere(scope,param)})`);
- // The rows of `ud` carry a weight `d` (1 or 0) that counts each (Beijing day, user) once: the day table has one row per r4 flag, so a user with an R4 row and
- // a non-R4 row on a day has two rows there, and only the non-R4 one weighs 1. No sort or grouping is needed to get one row per day and user for the counts of
- // active days and of users per day. The hour rows and the Live records of a day are summed to one row per (day, user): a day that is not a whole day of the
- // table has no row in the day table (planDashboardHours), so the two kinds of rows never share a day.
- const users:string[]=[];
- const r4Rows=r4Visible(scope);
- if(plan.days.lo.length)users.push(`SELECT u.day,u.tenant_id,u.account_id,${userColumns('u')},
-   ${r4Rows?`CASE WHEN u.r4 THEN (NOT EXISTS(SELECT FROM business_archive.security_audit_user_days o WHERE o.day=u.day AND o.tenant_id=u.tenant_id AND o.account_id=u.account_id AND NOT o.r4))::integer ELSE 1 END`:'1'} AS d
+ // The range R of the read (the period plus the days the comparison windows reach back) in days, and the offset of a time in it. R starts and ends on Beijing midnights.
+ const firstDay=Date.parse(rangeStart(period)),days=Math.round((Date.parse(period.end_at)-firstDay)/DAY),words=Math.ceil(days/62);
+ const offsetOf=(time:number)=>Math.round((time-firstDay)/DAY);
+ const rangeDay=beijingDate(param(rangeStart(period),'timestamptz'));
+ const clipped=offsetOf(Date.parse(period.start_at))>0;
+ // One row per (day, user) and source, all of them summed in `users`; the Beijing days a user is active on are not counted by a weight or a distinct but kept as a bitmap
+ // (bit_or is idempotent, so the R4 and the non-R4 row of a day, and the rows of the hours of a day, set the same bit), from which the active days, the users of a day
+ // and the users of the comparison windows are counted afterwards. A day that is not a whole day of the day table has no row in it (planDashboardHours), so
+ // the sums of the day rows and of the hour rows never count a record twice.
+ const rows:string[]=[];
+ if(plan.days.lo.length)rows.push(`SELECT u.day-${rangeDay} AS off,u.tenant_id,u.account_id,${userColumns('u')}
    ${rangeFrom('business_archive.security_audit_user_days','day',plan.days,'date',param,'u')}${where(tableScope(scope,'u',param))}`);
- const partial:string[]=[];
- if(plan.hourly.lo.length)partial.push(`SELECT ${beijingDate('u.hour')} AS day,u.tenant_id,u.account_id,${userColumns('u')} ${rangeFrom('business_archive.security_audit_user_hours','hour',plan.hourly,'timestamptz',param,'u')}${where(tableScope(scope,'u',param))}`);
- if(live)partial.push(`SELECT day,tenant_id,account_id,count(*)::integer record_count,count(*) FILTER(WHERE is_risk)::integer risk_count,count(*) FILTER(WHERE is_cloud)::integer cloud_count,
-   count(*) FILTER(WHERE is_publication)::integer publication_count,count(*) FILTER(WHERE is_rejected)::integer rejected_count,count(*) FILTER(WHERE is_input)::integer input_count,
-   count(*) FILTER(WHERE is_output)::integer output_count,count(*) FILTER(WHERE is_cloud AND NOT is_input AND NOT is_output)::integer unknown_count,
-   count(*) FILTER(WHERE is_realtime)::integer realtime_count,max(request_time) AS last_time FROM live WHERE linked GROUP BY day,tenant_id,account_id`);
- const sum=(column:string)=>`sum(${column})::integer ${column}`;
- const counts=['record_count','risk_count','cloud_count','publication_count','rejected_count','input_count','output_count','unknown_count','realtime_count'];
- if(partial.length)users.push(`SELECT day,tenant_id,account_id,${counts.map(sum).join(',')},max(last_time) AS last_time,1 AS d
-   FROM (${partial.join(' UNION ALL ')}) x GROUP BY day,tenant_id,account_id`);
- ctes.push(`ud AS NOT MATERIALIZED (${users.join(' UNION ALL ')})`);
- // The users of the period, one row each: day rows add up, the active days are the weights.
- ctes.push(`pu AS MATERIALIZED (SELECT account_id,tenant_id,sum(cloud_count)::integer cloud_record_count,sum(publication_count)::integer publication_review_count,sum(rejected_count)::integer publication_rejected_count,
-   sum(record_count)::integer record_count,sum(risk_count)::integer risk_count,sum(d)::integer active_days,max(last_time)::text last_detected_at,
-   sum(input_count)::integer input_count,sum(output_count)::integer output_count,sum(unknown_count)::integer unknown_count,sum(realtime_count)::integer realtime_n
-   FROM ud WHERE day>=${periodStart} AND day<${periodEnd} GROUP BY tenant_id,account_id)`);
+ if(plan.hourly.lo.length)rows.push(`SELECT ${beijingDate('u.hour')}-${rangeDay} AS off,u.tenant_id,u.account_id,${userColumns('u')} ${rangeFrom('business_archive.security_audit_user_hours','hour',plan.hourly,'timestamptz',param,'u')}${where(tableScope(scope,'u',param))}`);
+ if(live)rows.push(`SELECT day-${rangeDay} AS off,tenant_id,account_id,1 AS record_count,is_risk::integer AS risk_count,is_cloud::integer AS cloud_count,is_publication::integer AS publication_count,
+   is_rejected::integer AS rejected_count,is_input::integer AS input_count,is_output::integer AS output_count,(is_cloud AND NOT is_input AND NOT is_output)::integer AS unknown_count,
+   is_realtime::integer AS realtime_count,request_time AS last_time FROM live WHERE linked`);
+ // Sums over the period only: with a range longer than the period (a period under 15 days) the rows before it count for the bitmap only.
+ const total=(column:string)=>`sum(${column})${clipped?` FILTER(WHERE off>=${offsetOf(Date.parse(period.start_at))})`:''}`;
+ const wordColumns=Array.from({length:words},(_,k)=>`bit_or(CASE WHEN off>=${62*k} AND off<${62*k+62} THEN 1::bigint<<(off-${62*k}) ELSE 0 END) AS w${k}`).join(',');
+ ctes.push(`users AS MATERIALIZED (SELECT account_id,tenant_id,${total('cloud_count')}::integer cloud_record_count,${total('publication_count')}::integer publication_review_count,
+   ${total('rejected_count')}::integer publication_rejected_count,${total('record_count')}::integer record_count,${total('risk_count')}::integer risk_count,
+   (max(last_time)${clipped?` FILTER(WHERE off>=${offsetOf(Date.parse(period.start_at))})`:''})::text last_detected_at,${total('input_count')}::integer input_count,${total('output_count')}::integer output_count,
+   ${total('unknown_count')}::integer unknown_count,${total('realtime_count')}::integer realtime_n,${wordColumns}
+   FROM (${rows.join(' UNION ALL ')}) ud GROUP BY tenant_id,account_id)`);
+ // The bits of a span of days: a condition on the bitmap words of `users`.
+ const bits=(from:number,to:number)=>Array.from({length:words},(_,k)=>wordMask(k,from,to)).map((mask,k)=>mask?`(w${k}&${mask})<>0`:'').filter(Boolean).join(' OR ')||'false';
+ const popcount=(from:number,to:number)=>Array.from({length:words},(_,k)=>`bit_count((w${k}&${wordMask(k,from,to)})::bit(64))`).join('+');
+ // The users of the period, one row each.
+ ctes.push(`pu AS MATERIALIZED (SELECT account_id,tenant_id,cloud_record_count,publication_review_count,publication_rejected_count,record_count,risk_count,
+   (${popcount(offsetOf(Date.parse(period.start_at)),days)})::integer active_days,last_detected_at,input_count,output_count,unknown_count,realtime_n
+   FROM users${clipped?` WHERE ${bits(offsetOf(Date.parse(period.start_at)),days)}`:''})`);
  const q=param(filter.q),mode_=param(filter.risk);
  ctes.push(`grouped AS MATERIALIZED (SELECT * FROM pu WHERE (${q}='' OR strpos(lower(account_id),lower(${q}))>0)
    AND (${mode_}='all' OR (${mode_}='risk' AND risk_count>0) OR (${mode_}='realtime' AND realtime_n>0)))`);
@@ -149,12 +157,15 @@ function mainStatement(scope:AuditScope,period:AuditPeriod,plan:HourPlan,filter:
   return {sql,args};
  }
  // Cells of the summary, trends, stages and publication statuses.
+ const periodStart=beijingDate(param(period.start_at,'timestamptz')),periodEnd=beijingDate(param(period.end_at,'timestamptz'));
  const cells:string[]=[];
  if(plan.available.lo.length)cells.push(`SELECT ${beijingDate('o.hour')} AS day,o.linked,o.service_code,o.pub_status,o.n,o.risk_n
    ${rangeFrom('business_archive.security_audit_user_overview','hour',plan.available,'timestamptz',param,'o')}${where([`o.level='${scope.superadmin?'all':'tenant'}'`,...tableScope(scope,'o',param)])}`);
  if(live)cells.push(`SELECT day,linked,service_code,pub_status,count(*)::integer n,count(*) FILTER(WHERE is_risk)::integer risk_n FROM live GROUP BY day,linked,service_code,pub_status`);
  ctes.push(`cells AS MATERIALIZED (SELECT day,linked,service_code,pub_status,sum(n)::integer n,sum(risk_n)::integer risk_n FROM (${cells.join(' UNION ALL ')}) x GROUP BY day,linked,service_code,pub_status)`);
- ctes.push('dayusers AS MATERIALIZED (SELECT day,sum(d)::integer n FROM ud GROUP BY day)');
+ // Users per Beijing day of R: for each day the number of bitmaps with its bit set, all days in one pass over `users`; the sums come back as one array and are unnested by day.
+ ctes.push(`dayusers AS MATERIALIZED (SELECT ${rangeDay}+(t.idx-1)::integer AS day,t.n FROM (SELECT ARRAY[${Array.from({length:days},(_,day)=>`sum(((w${Math.floor(day/62)}>>${day%62})&1)::integer)`).join(',')}] AS counts FROM users) s,
+   unnest(s.counts) WITH ORDINALITY AS t(n,idx))`);
  const inPeriod=`day>=${periodStart} AND day<${periodEnd}`;
  const {previousStart,currentStart,end:windowEnd}=comparisonWindows(period);
  const previousDay=beijingDate(param(iso(previousStart),'timestamptz')),currentDay=beijingDate(param(iso(currentStart),'timestamptz')),windowEndDay=beijingDate(param(iso(windowEnd),'timestamptz'));
@@ -177,7 +188,8 @@ function mainStatement(scope:AuditScope,period:AuditPeriod,plan:HourPlan,filter:
      FROM (SELECT day,sum(n) record_count,${count('linked')} linked_count,${count('NOT linked')} unlinked_count FROM cells WHERE ${inPeriod} GROUP BY day) c LEFT JOIN dayusers u ON u.day=c.day),
    'windows',(SELECT coalesce(jsonb_agg(jsonb_build_object('period_key',w.k,'record_count',w.record_count,'linked_count',w.linked_count,'unlinked_count',w.unlinked_count,'participant_count',coalesce(p.n,0))),'[]'::jsonb)
      FROM (SELECT ${windowKey} AS k,sum(n) record_count,${count('linked')} linked_count,${count('NOT linked')} unlinked_count FROM cells WHERE day>=${previousDay} AND day<${windowEndDay} GROUP BY 1) w
-     LEFT JOIN (SELECT k,count(*) n FROM (SELECT ${windowKey} AS k,tenant_id,account_id FROM ud WHERE day>=${previousDay} AND day<${windowEndDay} GROUP BY 1,2,3) z GROUP BY k) p ON p.k=w.k),
+     LEFT JOIN (SELECT 'current' AS k,count(*) FILTER(WHERE ${bits(offsetOf(currentStart),offsetOf(windowEnd))})::integer n FROM users
+       UNION ALL SELECT 'previous',count(*) FILTER(WHERE ${bits(offsetOf(previousStart),offsetOf(currentStart))})::integer FROM users) p ON p.k=w.k),
    'publication_status',(SELECT coalesce(jsonb_agg(jsonb_build_object('status',status,'count',count) ORDER BY status),'[]'::jsonb)
      FROM (SELECT COALESCE(pub_status,'unknown') AS status,sum(n)::integer AS count FROM cells WHERE service_code='card_publication_review' AND ${inPeriod} GROUP BY 1) x),
    'total',(SELECT count(*) FROM grouped),

@@ -61,6 +61,25 @@ test('built hours and whole days are read from the tables and equal the direct r
   });
 });
 
+test('a range of more than 62 days (the active days of a user are kept in bitmap words of 62 days) equals the direct read, whole days and other hours, with Live hours in the middle', {timeout: 600000}, async () => {
+  await withCaseDatabase(async db => {
+    // Days on both sides of each word boundary of a range that starts 125 days before the fixture month (offsets 0, 61, 62, 123, 124 in it), before the fixture month.
+    await load(db, [-125, -124, -64, -63, -62, -61, -2, -1]);
+    const kinds = emptyKinds();
+    const periods = [fixturePeriod(-125, 130), fixturePeriod(-125, 90), fixturePeriod(-100, 75), fixturePeriod(-64, 3), fixturePeriod(-63, 63), fixturePeriod(-62, 1), fixturePeriod(0, 30)];
+    const check = async (where: string) => {
+      for (const scope of [fixtureScopes.root, fixtureScopes.rootProfile, fixtureScopes.tenantA, fixtureScopes.tenantBProfile])
+        for (const period of periods) for (const f of [filter(), filter(1, 3), filter(1, 25, '', 'risk'), filter(1, 25, '', 'realtime'), filter(2, 2, 'whole')])
+          await assertReadsEqualDirect(db, scope, period, f, `${where} scope ${scope.tenant_id ?? 'root'}`, kinds);
+    };
+    await check('built');
+    // A built hour that changes after the build is Live and splits a whole day in the middle of the range.
+    await db.query(`UPDATE business_archive.security_audit_records SET risk_level='high',labels='fraud' WHERE id=$1`, ['whole--62-05']);
+    await projectAll(db);
+    await check('dirty');
+    assert.ok(kinds.withDays > 20 && kinds.withHours > 20 && kinds.withLive > 20 && kinds.mixed > 20 && kinds.users > 500, JSON.stringify(kinds));
+  });
+});
 test('hours that are dirty, queued, out of date or not built are read from the audit table, and a stale projection reads everything from it', {timeout: 600000}, async () => {
   await withCaseDatabase(async db => {
     await load(db, [3, 4]);
