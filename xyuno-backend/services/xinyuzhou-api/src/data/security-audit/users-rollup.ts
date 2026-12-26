@@ -2,7 +2,7 @@ import type {PoolClient} from 'pg';
 import type {Database} from '../database.js';
 import type {AuditPeriod,AuditRecord,AuditScope,AuditUserExport,AuditUserFilter,AuditUsers} from '../../business/ports/security-audit.js';
 import {auditResultEvidence} from '../../shared/security-audit-results.js';
-import {dashboardIndexServes,MAX_LIVE_RANGE_BRANCHES} from './dashboard-records.js';
+import {dashboardIndexServes,MAX_LIVE_RANGE_BRANCHES,rangeFrom} from './dashboard-records.js';
 import {planDashboardHours,type HourPlan,type HourRanges} from './dashboard-rollup-summary.js';
 import {realtimeRiskEligibility,realtimeRiskUnit} from './user-risk-profile.js';
 import {
@@ -61,17 +61,6 @@ function liveFrom(ranges:HourRanges,param:Param,columns:string){
  if(ranges.lo.length>MAX_LIVE_RANGE_BRANCHES)
   return `FROM unnest(${param(ranges.lo,'timestamptz[]')},${param(ranges.hi,'timestamptz[]')}) AS lv(lo,hi) JOIN ${records} r ON r.request_time>=lv.lo AND r.request_time<lv.hi`;
  return `FROM (${ranges.lo.map((lo,index)=>`SELECT ${columns} FROM ${records} WHERE request_time>=${param(lo,'timestamptz')} AND request_time<${param(ranges.hi[index],'timestamptz')}`).join(' UNION ALL ')}) r`;
-}
-/**
- * `FROM ... alias` over the rows of a pre-aggregation table whose `column` lies in the given disjoint ranges, one range scan per range: a branch of a UNION ALL with its
- * own pair of parameters, like liveFrom. The conditions that follow in the caller's WHERE are pushed into every branch. Joining the table to `unnest(lo, hi)` on
- * `column >= lo AND column < hi` instead reads well with one range and, with two or more, lets the planner materialize the whole table (96 MB at 1.35 million rows,
- * measured with a dirty hour in the middle of the period) and scan it once per range; above MAX_LIVE_RANGE_BRANCHES ranges the arrays are the way to keep the statement small.
- */
-function rangeFrom(table:string,column:string,ranges:{lo:string[];hi:string[]},type:string,param:Param,alias:string){
- if(ranges.lo.length>MAX_LIVE_RANGE_BRANCHES)
-  return `FROM unnest(${param(ranges.lo,type+'[]')},${param(ranges.hi,type+'[]')}) AS a(lo,hi) JOIN ${table} ${alias} ON ${alias}.${column}>=a.lo AND ${alias}.${column}<a.hi`;
- return `FROM (${ranges.lo.map((lo,index)=>`SELECT * FROM ${table} WHERE ${column}>=${param(lo,type)} AND ${column}<${param(ranges.hi[index],type)}`).join(' UNION ALL ')}) ${alias}`;
 }
 const recordColumns='id,request_time,service_code,tenant_id,account_id,risk_level,raw,link_evidence,conversation_id,reconciled_to,labels,scan_result';
 const r4Visible=(scope:AuditScope)=>scope.superadmin===true||scope.include_risk_profile===true;

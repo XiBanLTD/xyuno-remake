@@ -1,6 +1,7 @@
 import type {PoolClient} from 'pg';
 import type {AuditDashboardFilter,AuditDimension,AuditPeriod,AuditScenario,AuditScope} from '../../business/ports/security-audit.js';
 import {PROJECTOR_VERSION,ROLLUP_VERSION,USER_ROLLUP_VERSION} from './dashboard-index.js';
+import {rangeFrom} from './dashboard-records.js';
 import {rollupMainSegments,rollupViewMask,type RollupSegment} from './dashboard-rollup-format.js';
 /**
  * Read side of the hourly pre-aggregation (design C21, "Query"). Layout of the stored documents: dashboard-rollup-format.ts.
@@ -61,12 +62,14 @@ export async function planDashboardHours(client:PoolClient,period:AuditPeriod,us
 }
 /** 'all' rows exist once per cell without a tenant split: they serve a superadmin who does not filter by tenant. */
 const rollupLevel=(scope:AuditScope,filter:AuditDashboardFilter)=>scope.superadmin&&!filter.tenant_id?'all':'tenant';
+/** A parameter function that appends each value to `args` and returns its placeholder. */
+const paramOf=(args:unknown[])=>(value:unknown,type='text')=>{args.push(value);return `$${args.length}::${type}`;};
 /**
  * Conditions of indexScope that apply to the columns of a rollup or user row: tenant (not at level 'all'), R4 visibility, tenant, source
  * and the four match values of the filter. Pushes its own parameters onto args and returns the condition texts.
  */
 function cellConditions(scope:AuditScope,filter:AuditDashboardFilter,alias:string,args:unknown[]){
- const param=(value:unknown,type='text')=>{args.push(value);return `$${args.length}::${type}`;};
+ const param=paramOf(args);
  const conditions=[`(${param(scope.include_risk_profile===true,'boolean')} OR NOT ${alias}.r4)`];
  if(rollupLevel(scope,filter)==='tenant'){
   conditions.push(`(${param(scope.superadmin,'boolean')} OR ${alias}.tenant_id=${param(scope.tenant_id??null)})`);
@@ -85,22 +88,17 @@ function cellConditions(scope:AuditScope,filter:AuditDashboardFilter,alias:strin
  */
 export function rollupUsersSql(scope:AuditScope,filter:AuditDashboardFilter,dimension:AuditDimension,scenario:AuditScenario,hourly:HourRanges,days:DayRanges,args:unknown[]){
  const mask=rollupViewMask(dimension,scenario);
+ const param=paramOf(args);
  const parts:string[]=[];
  if(hourly.lo.length){
   const conditions=cellConditions(scope,filter,'u',args);
-  args.push(hourly.lo,hourly.hi,mask);
-  const n=args.length;
-  parts.push(`SELECT u.tenant_id,u.account_id FROM unnest($${n-2}::timestamptz[],$${n-1}::timestamptz[]) AS a(lo,hi)
-   JOIN business_archive.security_audit_dashboard_rollup_users u ON u.hour>=a.lo AND u.hour<a.hi
-   WHERE (u.views & $${n}::integer)<>0 AND ${conditions.join(' AND ')}`);
+  parts.push(`SELECT u.tenant_id,u.account_id ${rangeFrom('business_archive.security_audit_dashboard_rollup_users','hour',hourly,'timestamptz',param,'u')}
+   WHERE (u.views & ${param(mask,'integer')})<>0 AND ${conditions.join(' AND ')}`);
  }
  if(days.lo.length){
   const conditions=cellConditions(scope,filter,'u',args);
-  args.push(days.lo,days.hi,mask);
-  const n=args.length;
-  parts.push(`SELECT u.tenant_id,u.account_id FROM unnest($${n-2}::date[],$${n-1}::date[]) AS a(lo,hi)
-   JOIN business_archive.security_audit_dashboard_user_days u ON u.day>=a.lo AND u.day<a.hi
-   WHERE (u.views & $${n}::integer)<>0 AND ${conditions.join(' AND ')}`);
+  parts.push(`SELECT u.tenant_id,u.account_id ${rangeFrom('business_archive.security_audit_dashboard_user_days','day',days,'date',param,'u')}
+   WHERE (u.views & ${param(mask,'integer')})<>0 AND ${conditions.join(' AND ')}`);
  }
  if(!parts.length)throw new Error('rollupUsersSql needs available hours');
  return `SELECT tenant_id,account_id FROM (${parts.join(' UNION ALL ')}) x GROUP BY tenant_id,account_id`;
@@ -141,13 +139,11 @@ export async function readRollupSummary(client:PoolClient,scope:AuditScope,filte
  const args:unknown[]=[rollupLevel(scope,filter)];
  const conditions=cellConditions(scope,filter,'r',args);
  const list=pieces(dimension,scenario).flatMap(piece=>piece.segments.map(segment=>({role:piece.role,selection:piece.selection,segment})));
- args.push(available.lo,available.hi,list.map(item=>item.role),list.map(item=>item.selection),list.map(item=>item.segment));
- const n=args.length;
+ const param=paramOf(args);
  const sql=`WITH pp AS (
    SELECT x.role,r.hour,r.segment,r.stats->x.sel AS p
-   FROM unnest($${n-4}::timestamptz[],$${n-3}::timestamptz[]) AS a(lo,hi)
-   JOIN business_archive.security_audit_dashboard_rollup r ON r.hour>=a.lo AND r.hour<a.hi
-   JOIN unnest($${n-2}::text[],$${n-1}::text[],$${n}::text[]) AS x(role,sel,seg) ON x.seg=r.segment AND jsonb_exists(r.stats,x.sel)
+   ${rangeFrom('business_archive.security_audit_dashboard_rollup','hour',available,'timestamptz',param,'r')}
+   JOIN unnest(${param(list.map(item=>item.role),'text[]')},${param(list.map(item=>item.selection),'text[]')},${param(list.map(item=>item.segment),'text[]')}) AS x(role,sel,seg) ON x.seg=r.segment AND jsonb_exists(r.stats,x.sel)
    WHERE r.level=$1::text AND ${conditions.join(' AND ')}),
   scal AS (SELECT
     ${sumOf('card','n','manual')} AS card_review,

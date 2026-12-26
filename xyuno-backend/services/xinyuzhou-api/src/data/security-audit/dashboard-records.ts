@@ -44,6 +44,17 @@ export const indexFromRanges=(ranges:HourRanges,param:(value:unknown,type?:strin
  if(!branches.length)branches.push('SELECT * FROM business_archive.security_audit_dashboard_index WHERE false');
  return `FROM (${branches.join(' UNION ALL ')}) i JOIN business_archive.security_audit_records r ON r.id=i.record_id AND r.dashboard_revision=i.revision`;
 };
+/**
+ * `FROM ... alias` over the rows of a pre-aggregation table whose `column` lies in the given disjoint ranges, one range scan per range: a branch of a UNION ALL with its
+ * own pair of parameters, like indexFromRanges. The conditions that follow in the caller's WHERE are pushed into every branch. Joining the table to `unnest(lo, hi)` on
+ * `column >= lo AND column < hi` instead reads well with one range and, with two or more, lets the planner materialize the whole table (96 MB at 1.35 million rows,
+ * measured with a dirty hour in the middle of the period) and scan it once per range; above MAX_LIVE_RANGE_BRANCHES ranges the arrays are the way to keep the statement small.
+ */
+export function rangeFrom(table:string,column:string,ranges:{lo:string[];hi:string[]},type:string,param:(value:unknown,type?:string)=>string,alias:string){
+ if(ranges.lo.length>MAX_LIVE_RANGE_BRANCHES)
+  return `FROM unnest(${param(ranges.lo,type+'[]')},${param(ranges.hi,type+'[]')}) AS a(lo,hi) JOIN ${table} ${alias} ON ${alias}.${column}>=a.lo AND ${alias}.${column}<a.hi`;
+ return `FROM (${ranges.lo.map((lo,index)=>`SELECT * FROM ${table} WHERE ${column}>=${param(lo,type)} AND ${column}<${param(ranges.hi[index],type)}`).join(' UNION ALL ')}) ${alias}`;
+}
 const legacyColumns=(persisted:boolean)=>persisted?dashboardProjectionColumns
  :`id,detection_request_id,service_code,bailian_request_id,data_id,provider_account_id,request_time::text,risk_level,labels,suggestion,CASE WHEN content IS NOT NULL AND content<>'' THEN '1' END AS content,scan_result,raw,account_id,tenant_id,card_id,conversation_id,link_evidence,NULL::text dashboard_revision,NULL::jsonb dashboard_projection`;
 

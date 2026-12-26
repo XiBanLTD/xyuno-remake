@@ -23,7 +23,7 @@ const fixedQueries = [
   {scope: {superadmin: false, tenant_id: 'tenant-a', include_risk_profile: true} as AuditScope, filter: {} as AuditDashboardFilter, dimension: 'all' as const, scenario: 'card' as const},
 ];
 const seen = {queries: 0, nonEmpty: 0, users: 0, labels: 0, categories: 0, tiedLabels: 0, tiedServices: 0, unprojected: 0, mixedPeriods: 0, availablePeriods: 0,
-  multiDay: 0, observed: 0, dayPeriods: 0, dayAndHourly: 0, dayAndLive: 0, dayUsers: 0, dayUsersMixed: 0, noDayUsers: 0};
+  multiDay: 0, observed: 0, multiAvailable: 0, multiHourly: 0, multiDays: 0, dayPeriods: 0, dayAndHourly: 0, dayAndLive: 0, dayUsers: 0, dayUsersMixed: 0, noDayUsers: 0};
 let viaDay = false, viaMixed = false;
 const ties = <T extends {label?: string; name?: string; count: number}>(items: T[]) => items.some((item, index) => index > 0 && item.count === items[index - 1].count
   && (item.label ?? item.name ?? '').localeCompare(items[index - 1].label ?? items[index - 1].name ?? '') === 0
@@ -64,6 +64,9 @@ test('dashboard equals legacyDashboard whatever mix of built, dirty, unbuilt, ou
       const period = scenarioPeriod(s.startDay, s.days);
       const plan = await db.transaction(client => planDashboardHours(client, period), {readOnlySnapshot: true});
       if (plan.available.lo.length) seen.availablePeriods++;
+      if (plan.available.lo.length > 1) seen.multiAvailable++;
+      if (plan.hourly.lo.length > 1) seen.multiHourly++;
+      if (plan.days.lo.length > 1) seen.multiDays++;
       if (plan.available.lo.length && plan.live.lo.length) seen.mixedPeriods++;
       if (plan.days.lo.length) seen.dayPeriods++;
       if (plan.days.lo.length && plan.hourly.lo.length) seen.dayAndHourly++;
@@ -84,5 +87,8 @@ test('dashboard equals legacyDashboard whatever mix of built, dirty, unbuilt, ou
     assert.ok(coverage.days.usable > 20 && coverage.days.unusable > 5 && coverage.days.partial > 5, 'day states not all reached: ' + report);
     assert.ok(seen.dayPeriods > 20 && seen.dayAndHourly > 5 && seen.dayAndLive > 5 && seen.dayUsers > 30 && seen.dayUsersMixed > 15 && seen.noDayUsers > 30,
       'requests rarely read users from the day table: ' + report);
+    // The pre-aggregation tables are read one range scan per range (rangeFrom): requests with several available and hourly ranges are met. The scenarios fill
+    // one Beijing day, so several day ranges (multiDays) are not reached here; the fixed example in dashboard-rollup-builder.examples.test.ts covers them.
+    assert.ok(seen.multiAvailable > 0 && seen.multiHourly > 0, 'no request had several available or hourly ranges: ' + report);
   });
 });

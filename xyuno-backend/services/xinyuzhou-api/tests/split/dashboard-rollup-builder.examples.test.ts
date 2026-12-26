@@ -105,16 +105,43 @@ test('an hour with a queued record is skipped, keeps its change log and is built
   });
 });
 const scope: AuditScope = {superadmin: true, include_risk_profile: true};
-async function assertSummaryEqualsLegacy(db: Database, period: AuditPeriod, where: string) {
+async function assertSummaryEqualsLegacy(db: Database, period: AuditPeriod, where: string, who: AuditScope = scope) {
   const audit = new PgAuditStore(db);
   for (const [dimension, kind] of [['all', 'all'], ['all', 'input'], ['contentModeration', 'all'], ['all', 'card']] as const) {
-    const expected = await audit.legacyDashboard(scope, period, dimension, kind);
-    const {unprojected_count, ...actual} = await audit.dashboard(scope, period, dimension, kind);
+    const expected = await audit.legacyDashboard(who, period, dimension, kind);
+    const {unprojected_count, ...actual} = await audit.dashboard(who, period, dimension, kind);
     assert.equal(JSON.stringify(actual), JSON.stringify(expected), `${where} ${dimension} ${kind}`);
     assert.deepStrictEqual(actual, expected, `${where} ${dimension} ${kind}`);
     assert.equal(typeof unprojected_count, 'number');
   }
 }
+// A period of five Beijing days whose hours leave two or more ranges in each of the plan's available, hourly and day lists: an hour without a record (never
+// built, so live) in the second day, and in the fourth day two dirty hours with a single built hour between them. Each hour holds one record at a different
+// offset (the first millisecond, the middle, the last millisecond of the hour), so records sit on both sides of every half-open bound.
+test('a period with several ranges of available hours, hourly hours and whole days equals legacyDashboard field by field', async () => {
+  await withCaseDatabase(async db => {
+    const period = scenarioPeriod(0, 5), start = Date.parse(period.start_at);
+    const at = (hour: number) => new Date(start + hour * 3600000).toISOString().replace('.000Z', 'Z');
+    const offsets = [0, 1800000, 3599999];
+    const emptyHour = 30, dirty = [80, 82];
+    const rows = Array.from({length: 120}, (_, hour) => hour).filter(hour => hour !== emptyHour).map(hour => record('p' + hour,
+      new Date(start + hour * 3600000 + offsets[hour % 3]).toISOString(), {
+        account_id: 'acct-' + (hour % 7), tenant_id: hour % 5 === 0 ? 'tenant-b' : 'tenant-a', risk_level: ['R1', 'R2', 'R3', 'R4'][hour % 4], labels: ['ads', 'porn', 'ads,abuse'][hour % 3],
+      }));
+    await load(db, rows);
+    const store = new PgDashboardRollupStore(db);
+    while ((await store.buildNext(long)).outcome === 'built');
+    await db.query('INSERT INTO business_archive.security_audit_dashboard_rollup_dirty(hour) SELECT unnest($1::timestamptz[])', [dirty.map(at)]);
+    const plan = await db.transaction(client => planDashboardHours(client, period), {readOnlySnapshot: true});
+    assert.ok(plan.available.lo.length >= 2 && plan.hourly.lo.length >= 2 && plan.days.lo.length >= 2, 'every list has two or more ranges: ' + JSON.stringify(plan));
+    const range = (list: [number, number][]) => ({lo: list.map(([lo]) => at(lo)), hi: list.map(([, hi]) => at(hi))});
+    assert.deepStrictEqual(plan.available, range([[0, 30], [31, 80], [81, 82], [83, 120]]));
+    assert.deepStrictEqual(plan.hourly, range([[24, 30], [31, 48], [72, 80], [81, 82], [83, 96]]), 'one of the hourly ranges is a single hour');
+    assert.deepStrictEqual(plan.days, {lo: ['2026-01-01', '2026-01-03', '2026-01-05'], hi: ['2026-01-02', '2026-01-04', '2026-01-06']});
+    await assertSummaryEqualsLegacy(db, period, 'several ranges');
+    await assertSummaryEqualsLegacy(db, period, 'several ranges, tenant role', {superadmin: false, tenant_id: 'tenant-a', include_risk_profile: false});
+  });
+});
 const hourDigest = async (db: Database, hour: string) => (await db.query<{digest: string; built_at: string}>(
   `SELECT (SELECT md5(coalesce(string_agg(row_to_json(x)::text,'|' ORDER BY row_to_json(x)::text),'')) FROM
             (SELECT * FROM business_archive.security_audit_dashboard_rollup WHERE hour=$1::timestamptz) x) AS digest,
