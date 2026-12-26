@@ -46,7 +46,7 @@ export class PgVoicesRepository implements VoicesRepository {
    updateUpload:(id,v)=>update('voice_uploads','job_id',id,v,['cleanup_state','cleanup_after','attempts']),
    cleanupDue:(now,id)=>rows(sql`SELECT u.* FROM platform.voice_uploads u JOIN platform.voice_registrations v ON v.id=u.job_id WHERE u.cleanup_state<>'deleted' AND u.cleanup_after<=${now} AND v.state<>'running' ${id===undefined?sql``:sql`AND u.job_id=${id}`} LIMIT 20`),
    deletion:id=>first(sql`SELECT * FROM platform.voice_deletions WHERE id=${id}`),
-   deletions:actor=>rows(sql`SELECT * FROM platform.voice_deletions WHERE ${scope(actor)} ORDER BY created_at DESC LIMIT 50`),
+   deletions:actor=>rows(sql`SELECT * FROM platform.voice_deletions WHERE ${scope(actor)} ORDER BY created_at DESC,id DESC LIMIT 50`),
    insertDeletion:async r=>{await orm.execute(sql`INSERT INTO platform.voice_deletions(id,creator_id,registration_id,voice_code,state) VALUES(${r.id},${r.creator_id},${r.registration_id},${r.voice_code},'running')`);},
    updateDeletion:(id,v)=>update('voice_deletions','id',id,v,['state','request_id','message']),
    references:async code=>({

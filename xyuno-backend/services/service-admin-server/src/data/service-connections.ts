@@ -22,7 +22,7 @@ export class PgConnections implements ConnectionRepository {
       await db.query("SELECT pg_advisory_xact_lock(hashtext('platform.service_connections'))");
       const value = await fn({
         async assets(kind) {
-          return (await db.query('SELECT id,kind,environment,node_id,actor,created_at,state FROM platform.service_connection_assets WHERE ($1::text IS NULL OR kind=$1) ORDER BY created_at DESC', [kind ?? null])).rows.map((a) => ({ ...a, created_at: a.created_at.toISOString() }));
+          return (await db.query('SELECT id,kind,environment,node_id,actor,created_at,state FROM platform.service_connection_assets WHERE ($1::text IS NULL OR kind=$1) ORDER BY created_at DESC,id DESC', [kind ?? null])).rows.map((a) => ({ ...a, created_at: a.created_at.toISOString() }));
         },
         async asset(id) {
           const a = (await db.query('SELECT id,kind,environment,node_id,actor,created_at,state FROM platform.service_connection_assets WHERE id::text=$1', [id])).rows[0];
