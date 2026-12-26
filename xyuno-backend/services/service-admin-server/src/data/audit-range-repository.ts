@@ -15,6 +15,17 @@ import type {
 // of the partial indexes in migrations/010-platform-audit-time-indexes.sql, which PostgreSQL only uses when the query repeats it.
 export const CANONICAL_CREATED_AT = '^[0-9]{4}-[0-9]{2}-[0-9]{2}T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z$';
 
+// aggregate() reads a range longer than this with the original predicate (NULLIF(created_at::text,'')::timestamptz on every row) instead of the canonical/other
+// split. The split pays off by letting the partial indexes skip the rows outside the range, but it also tests every row it keeps against the canonical regex
+// (about 0.9 µs a row against about 0.4 µs for the cast). A range this long covers most of the audit history, so the indexes skip little and the regex is
+// paid on nearly every row: with 534,000 rows in 366 days the super administrator's summary took about 1.0 s on the split predicate and 0.4-0.6 s on the
+// original one (docs/PAGINATION_EXPLAIN_BASELINE_20261225.md, PG9). Up to this length the split predicate stays: it is 2.5 to 100 times faster. The span is
+// to - from as sent (as_of may cut a range short), and a range of exactly this length still uses the split predicate. page() is not affected: its canonical
+// branches are cut to the first rows of each source, so it never reads the whole range.
+// Consequence for text that is not a date: the original predicate converts every row, so a canonical-shaped text that is no date (2026-02-30T00:00:00Z)
+// fails the aggregate of a range longer than this wherever the row is, exactly as it did before the split; up to this length it fails only inside the range.
+export const ORIGINAL_PREDICATE_MIN_SPAN_MS = 31 * 86400000;
+
 // The canonical text of the first whole second at or after an ISO instant: 2026-11-18T10:00:30.500Z -> 2026-11-18T10:00:31Z.
 function canonicalCeiling(instant: string) {
   return new Date(Math.ceil(Date.parse(instant) / 1000) * 1000).toISOString().slice(0, 19) + 'Z';
@@ -95,6 +106,7 @@ export class PgAndSqliteAuditRangeRepository implements AuditRangeRepository {
     range: AuditRange,
     details: boolean,
     window?: PageWindow,
+    original = false,
   ): SQL {
     // created_at is TEXT written by the Python control plane and the PG default as 'YYYY-MM-DDTHH:MM:SSZ', but any text may be there.
     // Each source is read in two branches that together select exactly the rows whose created_at, read as a timestamptz, lies in [from,to):
@@ -136,9 +148,13 @@ export class PgAndSqliteAuditRangeRepository implements AuditRangeRepository {
           : sql`AND ${text} > ${cursor.second}`;
       return sql`(${branch} ${after} ORDER BY ${text} ${direction}, ${key} ${direction} LIMIT ${window.limit})`;
     };
+    // `original`: the predicate as it was before the split, one branch per source (see ORIGINAL_PREDICATE_MIN_SPAN_MS).
     const union = sql.join(
       sources.filter(source => this.platformSources.includes(source.table as PlatformAuditSource)).flatMap(
-        (source) => [
+        (source) => original ? [sql`${columns(source)}
+            WHERE ${owner(source)}
+                AND ${instant} >= ${range.from}::timestamptz
+                AND ${instant} < ${range.to}::timestamptz`] : [
           cut(source, sql`${columns(source)}
             WHERE ${owner(source)}
                 AND created_at ~ ${canonical}
@@ -211,19 +227,28 @@ export class PgAndSqliteAuditRangeRepository implements AuditRangeRepository {
             UNION ALL SELECT 'target',NULL,NULL,target,count(*) FROM filtered GROUP BY target`,
       )
       .all(...query.bindings) : [];
+    const remote = await this.postgresAggregate(
+      actorId,
+      range,
+      Date.parse(range.to) - Date.parse(range.from) > ORIGINAL_PREDICATE_MIN_SPAN_MS,
+    );
+    return [...local, ...remote].map((row) => ({
+      ...row,
+      count: Number(row.count),
+    })) as AuditAggregate[];
+  }
+
+  // The PostgreSQL half of aggregate() with the predicate chosen by the caller; tests run both on the same data.
+  private async postgresAggregate(actorId: string | undefined, range: AuditRange, original: boolean) {
     const db = drizzle({ client: this.pool });
-    const remote = (
-      await db.execute(sql`${this.postgres(actorId, range, false)}
+    return (
+      await db.execute(sql`${this.postgres(actorId, range, false, undefined, original)}
             SELECT CASE WHEN grouping(target)=1 THEN 'day' ELSE 'target' END AS kind,
                 (created_at::timestamptz AT TIME ZONE 'Asia/Shanghai')::date::text AS day,
                 status,target,count(*) AS count FROM filtered
             GROUP BY GROUPING SETS (((created_at::timestamptz AT TIME ZONE 'Asia/Shanghai')::date::text,status),(target))
         `)
     ).rows;
-    return [...local, ...remote].map((row) => ({
-      ...row,
-      count: Number(row.count),
-    })) as AuditAggregate[];
   }
 
   async page(
