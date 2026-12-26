@@ -44,15 +44,15 @@
 
 ## P3：按需做
 
-- ⬜ **T8 `mapRepository` 替换 4 处手写包装**（0.5–1 天）：显式端口键清单 `Record<keyof P, true>`，不遍历原型；保留各自转换函数；`rule-error.ts` 的类改名 `RuleError` 并保留 `BusinessError` 别名；先补转换函数状态表单测。
-- ⬜ **T9 统一内部信封写出函数**（1–1.5 天）：新增 Express 版 `sendEnvelope`/`sendEnvelopeFailure`，保留 `res.json` 语义，不复用 `json()`（会改变 4 项响应头）；不碰 prompt-integration、connection-control、WS、NDJSON 流、moderation 无 `message` 的信封；先建逐字节快照基线，Node 与 Bun 各跑一遍。
+- ✅ **T8 `mapRepository` 替换 4 处手写包装**（`5a8f62d1` 转换函数状态表、`1014808c` 实现；4 个文件 6 个仓储全部替换，无跳过；`RuleError` 保留 `BusinessError` 别名）（0.5–1 天）：显式端口键清单 `Record<keyof P, true>`，不遍历原型；保留各自转换函数；`rule-error.ts` 的类改名 `RuleError` 并保留 `BusinessError` 别名；先补转换函数状态表单测。
+- ✅ **T9 统一内部信封写出函数**（`a3f32f29` 逐字节快照 98 例、`80e2ef7f` 实现，13 个文件约 35 处，Node 与 Bun 快照一致）（1–1.5 天）：新增 Express 版 `sendEnvelope`/`sendEnvelopeFailure`，保留 `res.json` 语义，不复用 `json()`（会改变 4 项响应头）；不碰 prompt-integration、connection-control、WS、NDJSON 流、moderation 无 `message` 的信封；先建逐字节快照基线，Node 与 Bun 各跑一遍。
 - ✅ **T10 删除零引用的 `backend/*.mjs` 转发文件**（`aa106086`，实为 18 个：原 23 个中 8 个被 `context-algorithms.test.mjs` 动态引用，另有 3 个只有旧基线的字面命中）（0.5 小时）；`local-storage.mjs` 保留。
 - ✅ **T11 被测试引用的转发文件**（`ce31f364`，删除 42 个，32 个测试改为直接导入实现模块，改名别名保留测试中的名字）：先改测试导入（注意改名别名）再删（0.5–1 天）。
-- ⬜ **T12 archive 路径正则移到 `api/cases/archive-paths.ts`**（0.25 天，可选）。
+- ✅ **T12 archive 路径正则移到 `api/cases/archive-paths.ts`**（`9d165cd1`，3 个客户端路径正则；`runtime/business-admin.ts:289` 的审批网关正则归 T17）（0.25 天，可选）。
 
 ## P4：路由收回 API 层（分模块单独排期）
 
-- ⬜ **T13 路由特征测试**（2–3 人日）：404、405、HEAD、OPTIONS、末尾斜杠、大小写、双斜杠、首个错误顺序；覆盖 router、dispatchAdmin、business-admin、adminListener 四个入口。
+- ✅ **T13 路由特征测试**（`2ec17c9d`、`405f7311`、`c7302b06`、`926940e7`、`18e3fe95`，55 例，约 70 个变异检出；疑似旧问题 11 条见各 commit 说明，含 `/integrations/v1/prompts` 无分段边界、voices `%ZZ` 返回 500、`createV0Creators` 无引用）（2–3 人日）：404、405、HEAD、OPTIONS、末尾斜杠、大小写、双斜杠、首个错误顺序；覆盖 router、dispatchAdmin、business-admin、adminListener 四个入口。
 - ⬜ **T14 `router.ts` 改为分段有序表**（2–3 人日，需 T13）：支持段间门槛、谓词匹配、未匹配继续；不做路径规整，`method`/`path` 继续传入业务层（幂等指纹与签名依赖）；不使用 Express Router（HEAD/OPTIONS/大小写/strict/解码行为不同）。
 - ⬜ **T15 按模块迁移，各一个 commit**：邀请码 → 公告 → control → voices → resources → v0-creators。
 - ⬜ **T16 operations-admin 单独排期**（4–6 人日）。
@@ -67,7 +67,7 @@
 - ✅ **PG4** 安全审计看板 records 改为过滤与跳页下推 SQL、读够一页即停（`4bffb5c0`、`29405d4f`、`d02aeec9`）。明细读投影表 `security_audit_dashboard_index`，未投影集合基于投影队列，入口 `data/security-audit/dashboard-records.ts:149` 的 `readDashboardRecords`。100 万条明细 12–35 ms（`CAPACITY_REMEDIATION_PLAN_20261221.md` 4.7 末尾）。原逐行扫描保留为回退路径 `repository.ts:69` 的 `legacyDashboardRecords`，投影版本不符或未投影超过 10,000 条时使用。
 - ✅ **PG5**（`bf56d73e` 特征测试、`48343cc4` 实现；5,000 个方案整请求 204 → 10 ms，读出 308 MB → 22 kB；文本搜索因 JS 与库内大小写折叠不同，只在候选上用 JS 判断） prompts 管理列表的租户过滤与分页下推 SQL（`data/prompts.ts:33`、`business/prompts/service.ts:91-94`）。
 - ✅ **PG6**（`d086da2c` 特征测试、`6a6997f3` 实现与 product v17 部分索引；空闲轮询 42.5 → 0.75 ms，稀少租户 82.8 → 3.7 ms） 去掉工单事件轮询每秒一次的 `MAX(seq)` 聚合。
-- ⬜ **PG7** service-admin clients、assets、admin 会话、voice_deletions 排序补 `id` 兜底列。
+- ✅ **PG7**（`1f76ba7f`，clients/assets、admin 会话、voice_deletions 补 `id DESC`；`voice_registrations` 无兜底，未在范围内） service-admin clients、assets、admin 会话、voice_deletions 排序补 `id` 兜底列。
 - ✅ **PG8**（`11b44f92` 特征测试、`5178851f` 实现；`/api/access` 2,932 → 11 条语句、654 → 11 ms，200 个客户端列表 3,696 → 18 ms；`syncRegistry` 每次请求调用一次） 消除 service-admin `/api/access`、`service-connections/clients` 的逐行补查。
 - ⬜ **PG9** 降低审计区间、content-provenance、security-audit users 每页重复聚合的代价。
   - 容量整改只覆盖 security-audit users 的读取超时：`readAuditUsers`、`readAuditUser`、`readAuditUserExport` 在只读快照里带 `statementTimeoutMs`（`34786a8b`，`data/security-audit/users.ts:66`）。
