@@ -57,7 +57,7 @@
 - ⬜ **T15 按模块迁移，各一个 commit**：邀请码 → 公告 → control → voices → resources → v0-creators。
 - ⬜ **T16 operations-admin 单独排期**（4–6 人日）。
 - ⬜ **T17 `runtime/business-admin.ts` 单独排期**（3–5 人日）。
-- ⬜ **T18** `BUSINESS_ADMIN_REMAINING_PLAN_20261217.md:23`「路由只在 API 层匹配」改为目标状态并附差距清单。
+- ✅ **T18** `BUSINESS_ADMIN_REMAINING_PLAN_20261217.md:23`「路由只在 API 层匹配」改为目标状态并附差距清单（`2592a800`；差距 8 处见同文 `:25–40`「现状差距（路由匹配）」，T13 疑似旧问题 11 条见 `:42–58`，继承 5 条、remake 新引入 6 条，只记录未修）。
 
 ## 分页
 
