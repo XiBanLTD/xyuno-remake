@@ -62,6 +62,17 @@ function liveFrom(ranges:HourRanges,param:Param,columns:string){
   return `FROM unnest(${param(ranges.lo,'timestamptz[]')},${param(ranges.hi,'timestamptz[]')}) AS lv(lo,hi) JOIN ${records} r ON r.request_time>=lv.lo AND r.request_time<lv.hi`;
  return `FROM (${ranges.lo.map((lo,index)=>`SELECT ${columns} FROM ${records} WHERE request_time>=${param(lo,'timestamptz')} AND request_time<${param(ranges.hi[index],'timestamptz')}`).join(' UNION ALL ')}) r`;
 }
+/**
+ * `FROM ... alias` over the rows of a pre-aggregation table whose `column` lies in the given disjoint ranges, one range scan per range: a branch of a UNION ALL with its
+ * own pair of parameters, like liveFrom. The conditions that follow in the caller's WHERE are pushed into every branch. Joining the table to `unnest(lo, hi)` on
+ * `column >= lo AND column < hi` instead reads well with one range and, with two or more, lets the planner materialize the whole table (96 MB at 1.35 million rows,
+ * measured with a dirty hour in the middle of the period) and scan it once per range; above MAX_LIVE_RANGE_BRANCHES ranges the arrays are the way to keep the statement small.
+ */
+function rangeFrom(table:string,column:string,ranges:{lo:string[];hi:string[]},type:string,param:Param,alias:string){
+ if(ranges.lo.length>MAX_LIVE_RANGE_BRANCHES)
+  return `FROM unnest(${param(ranges.lo,type+'[]')},${param(ranges.hi,type+'[]')}) AS a(lo,hi) JOIN ${table} ${alias} ON ${alias}.${column}>=a.lo AND ${alias}.${column}<a.hi`;
+ return `FROM (${ranges.lo.map((lo,index)=>`SELECT * FROM ${table} WHERE ${column}>=${param(lo,type)} AND ${column}<${param(ranges.hi[index],type)}`).join(' UNION ALL ')}) ${alias}`;
+}
 const recordColumns='id,request_time,service_code,tenant_id,account_id,risk_level,raw,link_evidence,conversation_id,reconciled_to,labels,scan_result';
 const r4Visible=(scope:AuditScope)=>scope.superadmin===true||scope.include_risk_profile===true;
 /** The conditions of the direct read except the period: visibility, the tenant of a tenant role (linked records only) and the R4 rule. */
@@ -108,11 +119,9 @@ function mainStatement(scope:AuditScope,period:AuditPeriod,plan:HourPlan,filter:
  const r4Rows=r4Visible(scope);
  if(plan.days.lo.length)users.push(`SELECT u.day,u.tenant_id,u.account_id,${userColumns('u')},
    ${r4Rows?`CASE WHEN u.r4 THEN (NOT EXISTS(SELECT FROM business_archive.security_audit_user_days o WHERE o.day=u.day AND o.tenant_id=u.tenant_id AND o.account_id=u.account_id AND NOT o.r4))::integer ELSE 1 END`:'1'} AS d
-   FROM unnest(${param(plan.days.lo,'date[]')},${param(plan.days.hi,'date[]')}) AS a(lo,hi)
-   JOIN business_archive.security_audit_user_days u ON u.day>=a.lo AND u.day<a.hi${where(tableScope(scope,'u',param))}`);
+   ${rangeFrom('business_archive.security_audit_user_days','day',plan.days,'date',param,'u')}${where(tableScope(scope,'u',param))}`);
  const partial:string[]=[];
- if(plan.hourly.lo.length)partial.push(`SELECT ${beijingDate('u.hour')} AS day,u.tenant_id,u.account_id,${userColumns('u')} FROM unnest(${param(plan.hourly.lo,'timestamptz[]')},${param(plan.hourly.hi,'timestamptz[]')}) AS a(lo,hi)
-   JOIN business_archive.security_audit_user_hours u ON u.hour>=a.lo AND u.hour<a.hi${where(tableScope(scope,'u',param))}`);
+ if(plan.hourly.lo.length)partial.push(`SELECT ${beijingDate('u.hour')} AS day,u.tenant_id,u.account_id,${userColumns('u')} ${rangeFrom('business_archive.security_audit_user_hours','hour',plan.hourly,'timestamptz',param,'u')}${where(tableScope(scope,'u',param))}`);
  if(live)partial.push(`SELECT day,tenant_id,account_id,count(*)::integer record_count,count(*) FILTER(WHERE is_risk)::integer risk_count,count(*) FILTER(WHERE is_cloud)::integer cloud_count,
    count(*) FILTER(WHERE is_publication)::integer publication_count,count(*) FILTER(WHERE is_rejected)::integer rejected_count,count(*) FILTER(WHERE is_input)::integer input_count,
    count(*) FILTER(WHERE is_output)::integer output_count,count(*) FILTER(WHERE is_cloud AND NOT is_input AND NOT is_output)::integer unknown_count,
@@ -142,8 +151,7 @@ function mainStatement(scope:AuditScope,period:AuditPeriod,plan:HourPlan,filter:
  // Cells of the summary, trends, stages and publication statuses.
  const cells:string[]=[];
  if(plan.available.lo.length)cells.push(`SELECT ${beijingDate('o.hour')} AS day,o.linked,o.service_code,o.pub_status,o.n,o.risk_n
-   FROM unnest(${param(plan.available.lo,'timestamptz[]')},${param(plan.available.hi,'timestamptz[]')}) AS a(lo,hi)
-   JOIN business_archive.security_audit_user_overview o ON o.hour>=a.lo AND o.hour<a.hi${where([`o.level='${scope.superadmin?'all':'tenant'}'`,...tableScope(scope,'o',param)])}`);
+   ${rangeFrom('business_archive.security_audit_user_overview','hour',plan.available,'timestamptz',param,'o')}${where([`o.level='${scope.superadmin?'all':'tenant'}'`,...tableScope(scope,'o',param)])}`);
  if(live)cells.push(`SELECT day,linked,service_code,pub_status,count(*)::integer n,count(*) FILTER(WHERE is_risk)::integer risk_n FROM live GROUP BY day,linked,service_code,pub_status`);
  ctes.push(`cells AS MATERIALIZED (SELECT day,linked,service_code,pub_status,sum(n)::integer n,sum(risk_n)::integer risk_n FROM (${cells.join(' UNION ALL ')}) x GROUP BY day,linked,service_code,pub_status)`);
  ctes.push('dayusers AS MATERIALIZED (SELECT day,sum(d)::integer n FROM ud GROUP BY day)');
@@ -186,8 +194,7 @@ async function realtimeHits(client:PoolClient,scope:AuditScope,period:AuditPerio
  const available=clip(plan.available,period.start_at,period.end_at),live=clip(plan.live,period.start_at,period.end_at);
  const {args,param:p}=builder();
  const json=p(wanted,'jsonb');
- if(available.lo.length)parts.push(`SELECT u.tenant_id,u.account_id,u.unit FROM unnest(${p(available.lo,'timestamptz[]')},${p(available.hi,'timestamptz[]')}) AS a(lo,hi)
-   JOIN business_archive.security_audit_user_unit_hours u ON u.hour>=a.lo AND u.hour<a.hi WHERE ${wantedUsers('u',json)}`);
+ if(available.lo.length)parts.push(`SELECT u.tenant_id,u.account_id,u.unit ${rangeFrom('business_archive.security_audit_user_unit_hours','hour',available,'timestamptz',p,'u')} WHERE ${wantedUsers('u',json)}`);
  if(live.lo.length)parts.push(`SELECT r.tenant_id,r.account_id,${realtimeRiskUnit} AS unit ${liveFrom(live,p,recordColumns)}
    WHERE ${liveWhere(scope,p)} AND ${linked} AND (${realtimeRiskEligibility}) AND ${wantedUsers('r',json)}`);
  if(!parts.length)return new Map<string,number>();
@@ -219,11 +226,9 @@ async function labelsOf(client:PoolClient,scope:AuditScope,period:AuditPeriod,pl
   const hourly=clip(plan.hourly,period.start_at,period.end_at);
   if(plan.days.lo.length){
    const startDay=beijingDate(param(period.start_at,'timestamptz')),endDay=beijingDate(param(period.end_at,'timestamptz'));
-   parts.push(`SELECT u.tenant_id,u.account_id,u.label,u.n,u.first_time,u.first_id,u.first_ord FROM unnest(${param(plan.days.lo,'date[]')},${param(plan.days.hi,'date[]')}) AS a(lo,hi)
-    JOIN business_archive.security_audit_user_label_days u ON u.day>=a.lo AND u.day<a.hi${where([`u.day>=${startDay}`,`u.day<${endDay}`,wantedUsers('u',json),...(r4Visible(scope)?[]:['NOT u.r4'])])}`);
+   parts.push(`SELECT u.tenant_id,u.account_id,u.label,u.n,u.first_time,u.first_id,u.first_ord ${rangeFrom('business_archive.security_audit_user_label_days','day',plan.days,'date',param,'u')}${where([`u.day>=${startDay}`,`u.day<${endDay}`,wantedUsers('u',json),...(r4Visible(scope)?[]:['NOT u.r4'])])}`);
   }
-  if(hourly.lo.length)parts.push(`SELECT u.tenant_id,u.account_id,u.label,u.n,u.first_time,u.first_id,u.first_ord FROM unnest(${param(hourly.lo,'timestamptz[]')},${param(hourly.hi,'timestamptz[]')}) AS a(lo,hi)
-    JOIN business_archive.security_audit_user_label_hours u ON u.hour>=a.lo AND u.hour<a.hi${where([wantedUsers('u',json),...(r4Visible(scope)?[]:['NOT u.r4'])])}`);
+  if(hourly.lo.length)parts.push(`SELECT u.tenant_id,u.account_id,u.label,u.n,u.first_time,u.first_id,u.first_ord ${rangeFrom('business_archive.security_audit_user_label_hours','hour',hourly,'timestamptz',param,'u')}${where([wantedUsers('u',json),...(r4Visible(scope)?[]:['NOT u.r4'])])}`);
   if(parts.length){
    const rows=(await client.query<{tenant_id:string;account_id:string;label:string;n:number;key:string}>(
     `SELECT tenant_id,account_id,label,sum(n)::integer n,${timeKey(first('first_time'))} AS key FROM (${parts.join(' UNION ALL ')}) x GROUP BY tenant_id,account_id,label
