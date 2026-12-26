@@ -20,7 +20,42 @@
 
 本文覆盖前端单独无法完成的 9 项。每项给出现状（含源码位置）、接口与数据设计、前端改动、权限与异常处理、验证方式和需要确认的问题。路径中 `API` 指 `xyuno-backend/services/xinyuzhou-api`，`ADMIN` 指 `xyuno-backend/services/service-admin-server`，`FE` 指 `xyuno-business-admin/src/live`。
 
-后端实施遵守 `xyuno-backend/AGENTS.md`：路由只在 API 层匹配 `input.path`，业务层只依赖 Repository/UoW 端口，数据层不编排；旧接口的校验顺序、事务、幂等与权限不变，新能力以新增接口提供。接口约定沿用 `{code,data,message}`、请求编号与 Idempotency-Key，超时按结果未知处理。
+后端实施遵守 `xyuno-backend/AGENTS.md`：目标状态：路由只在 API 层匹配 `input.path`，业务层只依赖 Repository/UoW 端口，数据层不编排；旧接口的校验顺序、事务、幂等与权限不变，新能力以新增接口提供。接口约定沿用 `{code,data,message}`、请求编号与 Idempotency-Key，超时按结果未知处理。
+
+### 现状差距（路由匹配）
+
+2026-12-18 核对。路径前缀 `API/src`。当前路由匹配分散在 API 层的 if 链、各控制器、组合根（`runtime/`）和业务层；收回计划见 `docs/BACKEND_ARCHITECTURE_TODO.md` P4（T14–T17）。
+
+| 序 | 位置 | 匹配方式 | 所在层 | TODO |
+| --- | --- | --- | --- | --- |
+| 1 | `api/router.ts:202–383` `routeInner`；`:131–167` `createAdminIngress`；`:169–198` `createAdminDispatcher`；`:385–405` 用量记录 | 串行 if：`===`、`startsWith`、正则、`split('/').filter(Boolean)`；`:193` 按 `startsWith('/admin/v1/product')` 选 product 或 control；末尾依次交给 product、voices、conversationExtra、resources，各自返回 `undefined` 表示“不归我” | API 层，但不是有序表，405 与未匹配由各分支自行决定 | T14 |
+| 2 | `api/voices/controller.ts:13–58`、`api/resources/controller.ts:5–81`、`api/admin/control.ts:14–31`、`api/auth/invitations.ts:16–26`、`api/announcements.ts:5` | 控制器内部再匹配一次：去 `/api/v1` 或 `/admin/v1` 前缀和一个末尾斜杠后用 `===`、正则或分段数组 | API 层，路由表在控制器里，router 看不到 | T15（邀请码 → 公告 → control → voices → resources） |
+| 3 | `runtime/application.ts:320–326` `executeAdmin`、`dispatchAdmin` | 组合根用 `announcementPath.test(input.path)` 截走公告，再按 `input.method !== 'GET'` 套案卷请求 | 组合根 | T15（公告） |
+| 4 | `runtime/v0-creators.ts:37–99` `handle`；`api/cases/workflows.ts:23` `isWorkflowPath` | 去一个末尾斜杠后 `===`、`includes`、`startsWith` 和正则 | 组合根；`src` 内无调用方 | T15（v0-creators） |
+| 5 | `business/product/operations-admin.ts:53–608` `adminHandle`；`business/product/data-statistics.ts:28`；入口表 `api/product/operations-admin.ts:11–31` `adminRequest` | API 层先按读写正则筛一次；业务层再 `split('/').filter(Boolean)` 按 `parts[0]` 分派（读 `:212–385`，写 `:404–608`），另有 `:55` `/^\/prices/`、`:194` 工单回执正则；统计从 `path` 取账号 | 业务层 | T16 |
+| 6 | `runtime/business-admin.ts:232–291` `route`；`:217–231` `requestAfterCommand`；`:414–418` `route()` | 约 25 个前缀正则串行判断，决定本地处理或转发；命令后按路径正则决定刷新哪个账号；`promptIntegrationPath` 在 ingress 之前截走提示词集成 | 组合根 | T17 |
+| 7 | `runtime/business-admin.ts:404–412` 经 `attach` 注册；`api/cases/archive-listener.ts:39–56` | Express 固定两条 `app.post`，其余路由由组合根回调挂到同一个 app；`:54–55` 的 404 和错误处理覆盖全部挂载路由 | API 层的 listener，路由组装在组合根 | T17 |
+| 8 | `api/route-policy.ts:5–19` `ownsHttpPath`；`api/review-http.ts:168–256` `adminListener` | 归属按 `startsWith` 判断；adminListener 用 Express 默认路由（大小写不敏感、非严格）加手写 `externalPath` | API 层，但与 router 规则不同 | 无单列 TODO |
+
+T13 已用特征测试锁住当前行为（`2ec17c9d`、`405f7311`、`c7302b06`、`926940e7`、`18e3fe95`，`API/tests/split/route-characterization-*.test.ts`）：第 1、2 行由 router 与 modules 测试覆盖，第 4 行由 v0-creators 测试覆盖，第 6 行由 business-admin 测试覆盖，第 8 行由 adminListener 与 business-admin 测试覆盖，`createAdminDispatcher` 由 dispatch-admin 测试单独覆盖。以下未被 T13 直接覆盖：第 3 行 `executeAdmin` 的组合顺序（router 测试注入桩）、第 5 行业务层 `parts[0]` 分派（只锁了 `adminRequest` 入口表）、第 7 行 `caseListener` 挂载的路由。
+
+### T13 发现的疑似旧问题（只记录，未修）
+
+T13 各 commit 只有标题行，下表依据测试注释与代码整理，来源用 1212 对照点 `fddef8b7` 的 `services/xinyuzhou-api/backend` 核对。
+
+| 序 | 问题 | 位置 | 来源 |
+| --- | --- | --- | --- |
+| 1 | `POST /v1/models`、`GET /v1/chat/completions` 不被拒绝：通用分支按 `'/api/v1'.length` 截掉 7 个字符，以 `els`、`t/completions` 进入 resources | `api/router.ts:298–302,383`；测试 `router.test.ts:308` | 继承（`api.mjs:258,293,365`） |
+| 2 | voices 路径含 `%ZZ` 时 `decodeURIComponent` 抛 URIError，无人映射，返回 500 | `api/voices/controller.ts:36,46,52,58`；`modules.test.ts:87` | 继承（`voices/service.mjs:163–181`） |
+| 3 | `createAdminDispatcher` 的 product 前缀无分段边界，`/admin/v1/productivity` 进 product | `api/router.ts:193`；`dispatch-admin.test.ts:38` | 继承（`api.mjs:195`） |
+| 4 | control 写操作先查 Idempotency-Key 再判方法，HEAD/PUT 无 key 返回 400 而非 405 | `api/admin/control.ts:23–24`；`modules.test.ts:184` | 继承（`admin/control.mjs:199,203`） |
+| 5 | 运营路径表对 GET/POST/PATCH 以外的方法返回 `undefined`，最终 404 而非 405 | `api/product/operations-admin.ts:30–31`；`modules.test.ts:319` | 继承（`product/operations.mjs:591–596`） |
+| 6 | business-admin 归属判断的 `/admin/v1/product` 无分段边界，`/admin/v1/productivity` 被转发到 `/internal/v1/business-admin/productivity` | `api/route-policy.ts:18`；`business-admin.test.ts:105` | remake 新引入（1212 无 business-admin 角色） |
+| 7 | `/integrations/v1/prompts` 归属无分段边界，而 `promptIntegrationPath` 有边界；`/integrations/v1/promptsx` 落入运营入口，要求运营凭据，并被转发为 `/internal/v1/business-adminions/v1/promptsx` | `api/route-policy.ts:7`、`api/prompt-integration.ts:5`、`api/review-http.ts:117`；`business-admin.test.ts:380` | remake 新引入 |
+| 8 | adminListener 的 `/internal/v1/model-prices/%ZZ` 返回通用 500，应为客户端错误 | `api/review-http.ts:195`；`admin-listener.test.ts:350` | remake 新引入 |
+| 9 | adminListener 内 Express 路由大小写不敏感、容忍末尾斜杠，而同一 listener 的手写前缀（model-prices 等）区分大小写 | `api/review-http.ts:186,194`；`admin-listener.test.ts:90,342` | remake 新引入 |
+| 10 | `createV0Creators` 在 `src` 内无引用，只有特征测试调用 | `runtime/v0-creators.ts:20` | remake 新引入 |
+| 11 | v0 工单前缀 `(?:\/|$)` 后不限制，`/work-orders//` 先同步旧部署（外部调用）再由工单服务返回 404 | `api/cases/workflows.ts:23`、`runtime/v0-creators.ts:84`；`v0-creators.test.ts:85` | remake 新引入 |
 
 ## 0. 总览与建议顺序
 
