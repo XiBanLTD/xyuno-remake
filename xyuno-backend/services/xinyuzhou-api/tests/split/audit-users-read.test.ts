@@ -57,7 +57,7 @@ test('built hours and whole days are read from the tables and equal the direct r
     for (const table of ['user_days', 'user_hours', 'user_overview', 'user_label_days', 'user_unit_hours']) assert.ok(usesTable(statements, table), table + ' not read: ' + statements.length);
     assert.ok(statements.length <= 9, 'statements: ' + statements.length);
     // The users are grouped by hash, which needs more than the default work_mem for a large list: the read raises it for its own transaction only.
-    assert.equal(statements.filter(text => text === "SET LOCAL work_mem='64MB'").length, 1);
+    assert.equal(statements.filter(text => text === "SET LOCAL work_mem='32MB'").length, 1);
   });
 });
 

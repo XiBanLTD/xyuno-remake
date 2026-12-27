@@ -23,9 +23,9 @@ const HOUR=3600000,DAY=86400000,BEIJING=8*HOUR,WINDOW_DAYS=15;
  * work_mem of the transaction of the list and the export (SET LOCAL, so only these reads). The statement has no sort over the rows of the range: the users are
  * grouped by hash, which needs the hash table of the users of the period in memory (about 0.25 KB per user, 22 MB for 90,000 users); the planner takes the
  * hash only when it expects it to fit in hash_mem_multiplier (2) times work_mem, and with the default 4 MB it sorts the rows and spills 100 MB to disk instead.
- * A query uses what its nodes need, not the limit: a list of 90,000 users takes about 50 MB.
+ * A query uses what its nodes need, not the limit: a list of 90,000 users takes about 50 MB (its largest hash table, 24.6 MB, stays under 32 MB x 2).
  */
-const READ_WORK_MEM='64MB';
+const READ_WORK_MEM='32MB';
 const beijingMidnight=(text:string)=>{const time=Date.parse(text);return Number.isFinite(time)&&(time+BEIJING)%DAY===0;};
 /** Whether the read can use the pre-aggregation: a period of whole Beijing days (the hours are then whole UTC hours). */
 export function preAggregatedPeriod(period:AuditPeriod){

@@ -96,7 +96,7 @@ const isMain=(text:string)=>/(^|[\s,])(ud|users) AS /.test(text);
 const explainMain=(db:Database,raw:Captured[])=>{
   const main=raw.find(s=>isMain(s.text));
   if(!main)return Promise.resolve(null);
-  return db.transaction(async client=>{await client.query(`SET LOCAL work_mem='64MB'`);return (await client.query('EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING ON) '+main.text,main.values)).rows.map((row:Record<string,string>)=>row['QUERY PLAN']);},{readOnlySnapshot:true});
+  return db.transaction(async client=>{await client.query(`SET LOCAL work_mem='32MB'`);return (await client.query('EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING ON) '+main.text,main.values)).rows.map((row:Record<string,string>)=>row['QUERY PLAN']);},{readOnlySnapshot:true});
 };
 /** `serial`: jit=off and no parallel workers on the database (as the baseline); `prod`: the server defaults (jit=on, 2 workers per gather), which the production database runs with. */
 const setPlanner=async(admin:pg.Client,database:string,name=PROD_PLANNER?'prod':'serial')=>{
@@ -278,7 +278,7 @@ async function main(){
       if(main){
         // The plan the read gets (its own SET LOCAL work_mem, see READ_WORK_MEM of users-rollup.ts) and the plan of the server's default work_mem.
         const explain=(workMem:string)=>db!.transaction(async client=>{await client.query(`SET LOCAL work_mem='${workMem}'`);return (await client.query('EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, TIMING ON) '+main.text,main.values)).rows.map((row:Record<string,string>)=>row['QUERY PLAN']);},{readOnlySnapshot:true});
-        const plan=await explain('64MB');
+        const plan=await explain('32MB');
         result.main_statement_plan=plan;result.main_statement_plan_4mb=await explain('4MB');
         // The same statement with more work_mem for the transaction (SET LOCAL): how much of its time is spilling to disk (the default of the server is 4MB).
         const byWorkMem:Record<string,unknown>={};
@@ -292,7 +292,7 @@ async function main(){
         }
         result.main_statement_by_work_mem=byWorkMem;log('main statement by work_mem',JSON.stringify(byWorkMem));
         const spill=(lines:string[])=>lines.filter(line=>/Disk|Batches: [2-9]|external/.test(line)).map(line=>line.trim()).slice(0,6).join(' || ')||'none';
-        log('plan lines',plan.length,'| spill at 64MB (the read):',spill(plan),'| spill at 4MB (server default):',spill(result.main_statement_plan_4mb as string[]));
+        log('plan lines',plan.length,'| spill at 32MB (the read):',spill(plan),'| spill at 4MB (server default):',spill(result.main_statement_plan_4mb as string[]));
       }
       }
       useReader(readers[0]!);
