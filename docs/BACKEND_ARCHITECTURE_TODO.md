@@ -20,7 +20,7 @@
 - ⬜ `live-api.integration.ts`、`communication.integration.mjs` 需真实数据库与 Playwright，未运行。
 - ❓ nginx 的 `/admin/v1/` 与 `/api/v1/` location 未设置 WebSocket Upgrade 头，经 nginx 时工单事件 WS 可能退回轮询；与改动前一致，是否补上待定。
 - ❓ 旧 `/admin/v1/*`、`/api/*` 浏览器入口的下线时间。
-- ⬜ 前端第 3 步：合并 `adminRequest`、`authRequest`、`accountsRequest`、`AdminClient` 四套请求客户端，现有差异（结果未知判定、401、超时、redirect）保留为显式配置。
+- ✅ 前端第 3 步：合并 `adminRequest`、`authRequest`、`accountsRequest`、`AdminClient` 四套请求客户端，现有差异（结果未知判定、401、超时、redirect）保留为显式配置（特征测试 `8bed5b8b`、`ad3dc79e`、`2a078a28`、`3421bb3d`，101 例；共享核心与 AdminClient `b151ae7b`，accountsRequest `94219600`，字段改名 `6003fabd`，authRequest `375d06d5`，adminRequest `2d9a6e53`）。差异表、未合并部分与 10 条疑似旧问题见 [前端请求客户端合并](FRONTEND_REQUEST_CLIENTS.md)；四者仍各自结算响应体，两个 `ApiError` 类保持分离。
 
 ## P0：安全网
 
