@@ -79,6 +79,7 @@ test('the special cases are judged before the general patterns, and their refusa
  assert.equal(admitted('DELETE', prefix + '/accounts/batch-suspend/'), undefined);
  assert.equal(admitted('DELETE', prefix + '/accounts/Create')?.path, '/accounts/Create');
  assert.equal(admitted('PATCH', prefix + '/accounts/create')?.path, '/accounts/create');
+ for (const method of ['PUT', 'HEAD', 'OPTIONS']) assert.equal(admitted(method, prefix + '/accounts/a1'), undefined, method);
  assert.equal(admitted('POST', prefix + '/accounts/export')?.path, '/accounts/export');
  // The general gate: a GET must match a read pattern, anything else a POST or PATCH write pattern.
  assert.equal(admitted('GET', prefix + '/publications/p1/takedown')?.path, '/publications/p1/takedown', 'two extra segments are also a read pattern');
