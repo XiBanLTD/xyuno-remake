@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./admin": "./src/admin.ts",
+    "./request": "./src/request-core.ts",
     "./table": "./src/table.tsx",
     "./communication": "./src/communication/page.tsx",
     "./communication/client": "./src/communication/client.ts",

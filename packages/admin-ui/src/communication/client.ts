@@ -1,4 +1,5 @@
-import { ReadSnapshots, invalidateReadSnapshots, readSnapshotGeneration } from "../read-snapshots"
+import { ReadSnapshots, readSnapshotGeneration } from "../read-snapshots"
+import { readJson, sendRequest } from "../request-core"
 import { uncertainRequestMessage } from "@xinyuzhou/admin-ui/admin"
 
 export type RecordValue = Record<string, unknown>
@@ -22,22 +23,25 @@ export class AdminClient {
  async request<T=RecordValue>(path:string,body?:unknown,signal?:AbortSignal,options:{method?:'POST'|'PATCH'|'DELETE';invalidateOnUnauthorized?:boolean;idempotency?:string;format?:'audio'|'blob'|'html'}={}):Promise<T>{
   const method = options.method ?? (body === undefined ? "GET" : "POST")
   const write = method !== "GET"
-  if(write)invalidateReadSnapshots()
-  let response:Response
-  try{response=await fetch(this.base+path,{method,headers:{...(this.token?{Authorization:`Bearer ${this.token}`}:{}),...(options.idempotency?{'Idempotency-Key':options.idempotency}:{}),...(body===undefined?{}:{'Content-Type':body instanceof Blob?'application/octet-stream':'application/json'})},body:body===undefined?undefined:body instanceof Blob?body:JSON.stringify(body),cache:'no-store',signal})}
-  catch(e){if(write)invalidateReadSnapshots();if(signal?.aborted&&!write)throw e;throw new ApiError(!write?'无法连接管理服务，请检查服务状态。':'未收到管理服务响应。',0,write)}
-  if(write)invalidateReadSnapshots()
-  if(response.status===401 && options.invalidateOnUnauthorized!==false)this.unauthorized()
-  if(response.ok&&(options.format==='audio'||options.format==='blob'))return await response.blob() as T
-  if(response.ok&&options.format==='html')return await response.text() as T
-  let data:RecordValue
-  try{data=await response.json()}catch{throw new ApiError('管理服务返回了无法识别的响应。',response.status,write)}
-  if(!response.ok){const error=data.error as RecordValue|undefined;throw new ApiError(String(error?.message||data.message||`请求失败（${response.status}）`),response.status,write&&response.status>=500&&!(response.status===503&&error?.message==='此管理接口尚未迁移，请继续使用原管理服务。'))}
-  if(this.base==='/control-api'&&Object.hasOwn(data,'code')&&Object.hasOwn(data,'data')){
-   if(data.code!=='ok'&&data.code!==0)throw new ApiError(String(data.message||'管理请求被拒绝。'),response.status)
-   return data.data as T
-  }
-  return data as T
+  // 差异显式声明：无内置超时（signal 原样传入）、不设 credentials/redirect、仅 /control-api 解包信封、
+  // 结果未知＝写请求且 5xx（已确认的「尚未迁移」503 除外）、401 通过回调通知而非事件。
+  return sendRequest<undefined,undefined,T>({
+   write,
+   prepare:()=>({ctx:undefined,request:()=>({url:this.base+path,init:{method,headers:{...(this.token?{Authorization:`Bearer ${this.token}`}:{}),...(options.idempotency?{'Idempotency-Key':options.idempotency}:{}),...(body===undefined?{}:{'Content-Type':body instanceof Blob?'application/octet-stream':'application/json'})},body:body===undefined?undefined:body instanceof Blob?body:JSON.stringify(body),cache:'no-store',signal}})}),
+   transportError:(_,e)=>{if(signal?.aborted&&!write)return e;return new ApiError(!write?'无法连接管理服务，请检查服务状态。':'未收到管理服务响应。',0,write)},
+   unauthorized:()=>{if(options.invalidateOnUnauthorized!==false)this.unauthorized()},
+   settle:async (_,response)=>{
+    if(response.ok&&(options.format==='audio'||options.format==='blob'))return await response.blob() as T
+    if(response.ok&&options.format==='html')return await response.text() as T
+    const data=await readJson(response,()=>new ApiError('管理服务返回了无法识别的响应。',response.status,write)) as RecordValue
+    if(!response.ok){const error=data.error as RecordValue|undefined;throw new ApiError(String(error?.message||data.message||`请求失败（${response.status}）`),response.status,write&&response.status>=500&&!(response.status===503&&error?.message==='此管理接口尚未迁移，请继续使用原管理服务。'))}
+    if(this.base==='/control-api'&&Object.hasOwn(data,'code')&&Object.hasOwn(data,'data')){
+     if(data.code!=='ok'&&data.code!==0)throw new ApiError(String(data.message||'管理请求被拒绝。'),response.status)
+     return data.data as T
+    }
+    return data as T
+   },
+  })
  }
 }
 export const display=(v:unknown):string=>v===undefined||v===null||v===''?'—':typeof v==='object'?JSON.stringify(v):String(v)
