@@ -98,8 +98,9 @@
   - 待定：`Database` 未传 `max` 时仍为 4（`data/database.ts:53`）。client 角色的主池与 email 池（`runtime/application.ts:120`、`:153`）不读环境变量，固定为 4；service-admin-server 写死 `max: 4`（`runtime/server.ts:80`、`runtime/connection-control-main.ts:10`）。这些是否可配置、是否对齐 1212 的主池 8、email 池 4，需容量实测后决定。
 - ❓ **D2 共享规则搬迁**：等独立发布需要时，决定放进 `xinyuzhou-contracts`（`.mjs`，`direct-authorization` 不能放）还是新建 TS 包。
 - ❓ **D3 疑似旧问题**是否立项修复（见下节）。
-- ❓ **D4** 是否把 `tsx` 显式加入 devDependencies（目前只是 drizzle-kit 的传递依赖，但测试脚本直接使用）。
-  - 背景：根目录 `AGENTS.md:10` 已规定包管理与脚本统一用 bun（`2c2cf51b`）。当前 `tsx` 只在 `scripts/check-v1-15-offline.mjs:52` 的 Node 分支以 `--import tsx` 使用，Bun 分支不需要它。
+- ✅ **D4** `tsx` 已显式加入 xinyuzhou-api 的 devDependencies（`4.23.15`）。
+  - 背景：根目录 `AGENTS.md:10` 已规定包管理与脚本统一用 bun（`2c2cf51b`）。`tsx` 原先只是 drizzle-kit 的传递依赖，而 `xinyuzhou-api/package.json` 的 `test:tsx`、`test:split-integration` 等脚本直接用 `node --import tsx`。
+  - 做法：`bun add -d tsx@4.23.15 --exact`（与 `bun.lock` 原先解析的版本相同）。`bun.lock` 只多了 workspace 声明里的一行 `"tsx": "4.23.15"`，`tsx`、`esbuild@0.28.2` 等解析版本不变；`service-admin-server`、`business-admin-server`、`client-server` 的 `bun install --frozen-lockfile` 通过，它们的锁文件没有变化。`service-admin-server/tests/model-delivery*.test.mjs` 只在注释里提到 `node --import tsx`，该包 `scripts` 不使用，未加。
 
 ## 疑似旧问题（只记录）
 
