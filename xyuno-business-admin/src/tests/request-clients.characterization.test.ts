@@ -142,6 +142,12 @@ describe("adminRequest", () => {
     expect(calls[1].init.headers).not.toHaveProperty("Idempotency-Key");
   });
 
+  test("只有 undefined 才不发送 body，null 也会序列化", async () => {
+    stubFetch(json({}));
+    await adminRequest("tok", "product/null-body", "POST", null as never, "key-null");
+    expect(calls[0].init.body).toBe("null");
+  });
+
   test("v0 目标凭据为 omit", async () => {
     selectAdminTarget(v0);
     stubFetch(json({}));
