@@ -26,7 +26,7 @@ export class AdminClient {
   // 差异显式声明：无内置超时（signal 原样传入）、不设 credentials/redirect、仅 /control-api 解包信封、
   // 结果未知＝写请求且 5xx（已确认的「尚未迁移」503 除外）、401 通过回调通知而非事件。
   return sendRequest<undefined,undefined,T>({
-   write,
+   invalidatesReads:write,
    prepare:()=>({ctx:undefined,request:()=>({url:this.base+path,init:{method,headers:{...(this.token?{Authorization:`Bearer ${this.token}`}:{}),...(options.idempotency?{'Idempotency-Key':options.idempotency}:{}),...(body===undefined?{}:{'Content-Type':body instanceof Blob?'application/octet-stream':'application/json'})},body:body===undefined?undefined:body instanceof Blob?body:JSON.stringify(body),cache:'no-store',signal}})}),
    transportError:(_,e)=>{if(signal?.aborted&&!write)return e;return new ApiError(!write?'无法连接管理服务，请检查服务状态。':'未收到管理服务响应。',0,write)},
    unauthorized:()=>{if(options.invalidateOnUnauthorized!==false)this.unauthorized()},

@@ -15,7 +15,7 @@ const uncertain = uncertainStatus(500, [408]);
 export function accountsRequest(token: string, path: string, body?: Row, signal?: AbortSignal, method: "POST" | "PATCH" = "POST"): Promise<Row> {
   const write = Boolean(body);
   return sendRequest({
-    write,
+    invalidatesReads: write,
     prepare: () => {
       const target = getActiveTarget();
       const epoch = getTargetEpoch();

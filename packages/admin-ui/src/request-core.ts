@@ -17,8 +17,8 @@ export type PreparedRequest<Ctx> = {
 };
 
 export type RequestPlan<Ctx, Pre, Result> = {
-  /** 写请求：发起前与传输结束后各使读取快照失效一次（前置检查失败时只有发起前那次）。 */
-  write: boolean;
+  /** 写请求使读取快照失效：发起前与传输结束后各一次（前置检查失败时只有发起前那次）。 */
+  invalidatesReads: boolean;
   /** 前置检查与请求组装；抛出则不发请求。 */
   prepare: () => PreparedRequest<Ctx>;
   /** 与 fetch 同一 try 读取响应体：这里的失败与网络失败走同一个 transportError。 */
@@ -34,7 +34,7 @@ export type RequestPlan<Ctx, Pre, Result> = {
 };
 
 export async function sendRequest<Ctx, Pre, Result>(plan: RequestPlan<Ctx, Pre, Result>): Promise<Result> {
-  if (plan.write) invalidateReadSnapshots();
+  if (plan.invalidatesReads) invalidateReadSnapshots();
   const { ctx, request, release } = plan.prepare();
   let response: Response;
   let pre: Pre | undefined;
@@ -46,7 +46,7 @@ export async function sendRequest<Ctx, Pre, Result>(plan: RequestPlan<Ctx, Pre, 
     throw plan.transportError(ctx, error);
   } finally {
     release?.();
-    if (plan.write) invalidateReadSnapshots();
+    if (plan.invalidatesReads) invalidateReadSnapshots();
   }
   plan.current?.(ctx);
   if (response.status === 401) plan.unauthorized?.(ctx, response);
