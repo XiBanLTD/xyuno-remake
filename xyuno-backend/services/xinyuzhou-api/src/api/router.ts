@@ -16,6 +16,7 @@ import { BusinessError, fields, requireValue } from './errors.js';
 import type { AdminAuthorizationController } from './auth/admin-authorization.js';
 import { recordAccessActor } from './middleware/access-log.js';
 import { featureForPath, usageSource } from './product/usage.js';
+import { when, declining, orUnmatched, runSegments, unmatched, type Segment } from './route-table.js';
 interface ApiRequest extends IncomingMessage {
     __dashboardAccount?: ApplicationAccount;
 }
@@ -166,221 +167,284 @@ export function createAdminIngress(
     };
 }
 
+const skAccountPath = /^\/admin\/v1\/product\/accounts\/([^/]+)\/sk\/?$/;
+
 export function createAdminDispatcher(
     product: Pick<ApiDependencies['product'], 'adminHandle'>,
     control: Pick<ApiDependencies['control'], 'adminHandle'>,
     email: EmailController | null,
 ) {
-    return async (input: AdminRequest) => {
-        const skAccount = /^\/admin\/v1\/product\/accounts\/([^/]+)\/sk\/?$/.exec(input.path);
-        if (skAccount) {
-            requireValue(email, 'account_service_unavailable', '账号服务暂时不可用。', 503);
-            let accountId:string;
-            try { accountId = decodeURIComponent(skAccount[1]); } catch { throw new BusinessError(400,'invalid_account','客户账号编号无效。'); }
-            requireValue(accountId.length<=200 && !/[\0/]/.test(accountId),'invalid_account','客户账号编号无效。',400);
-            return email.accountSk(input,accountId);
-        }
-        if (input.path === customerCreatePath) {
-            requireValue(input.method === 'POST', 'method_not_allowed', '创建账号需要 POST。', 405);
-            requireValue(email, 'account_service_unavailable', '账号服务暂时不可用。', 503);
-            return email.createCustomer(input);
-        }
-        if (invitePath.test(input.path)) {
-            requireValue(email && email.config.appId, 'registration_invites_disabled', '当前尚未开放内测邀请码。', 422);
-            requireValue(input.actor.registration_app_id === email.config.appId, 'permission_denied', '运营账号未获得当前注册应用授权。', 403);
-            return email.adminHandle(input);
-        }
-        const handler = input.path.startsWith('/admin/v1/product') || input.path.startsWith('/internal/v1/credit-grant-orders/') ? product : control;
-        const result = await handler.adminHandle(input);
-        if (result !== undefined) return result;
-        throw new BusinessError(404, 'not_found', '运营接口不存在。');
-    };
+    const segments: Segment<AdminRequest>[] = [{
+        name: 'admin',
+        routes: [
+            when(input => skAccountPath.test(input.path), input => {
+                requireValue(email, 'account_service_unavailable', '账号服务暂时不可用。', 503);
+                let accountId:string;
+                try { accountId = decodeURIComponent(skAccountPath.exec(input.path)![1]); } catch { throw new BusinessError(400,'invalid_account','客户账号编号无效。'); }
+                requireValue(accountId.length<=200 && !/[\0/]/.test(accountId),'invalid_account','客户账号编号无效。',400);
+                return email.accountSk(input,accountId);
+            }),
+            when(input => input.path === customerCreatePath, input => {
+                requireValue(input.method === 'POST', 'method_not_allowed', '创建账号需要 POST。', 405);
+                requireValue(email, 'account_service_unavailable', '账号服务暂时不可用。', 503);
+                return email.createCustomer(input);
+            }),
+            when(input => invitePath.test(input.path), input => {
+                requireValue(email && email.config.appId, 'registration_invites_disabled', '当前尚未开放内测邀请码。', 422);
+                requireValue(input.actor.registration_app_id === email.config.appId, 'permission_denied', '运营账号未获得当前注册应用授权。', 403);
+                return email.adminHandle(input);
+            }),
+            when(() => true, async input => {
+                const handler = input.path.startsWith('/admin/v1/product') || input.path.startsWith('/internal/v1/credit-grant-orders/') ? product : control;
+                const result = await handler.adminHandle(input);
+                if (result !== undefined) return result;
+                throw new BusinessError(404, 'not_found', '运营接口不存在。');
+            }),
+        ],
+    }];
+    // The last route always handles the request, so the table never falls through.
+    return (input: AdminRequest) => runSegments(segments, input);
 }
+/** What the Client router knows before the account is resolved. */
+interface RequestContext {
+    req: ApiRequest;
+    url: URL;
+    body: Record<string, unknown>;
+    res: ServerResponse;
+    method: string;
+}
+/** The request after authentication; `path` is the pathname with the 7-character `/api/v1` prefix removed. */
+interface AccountContext extends RequestContext {
+    account: ApplicationAccount;
+    local: boolean;
+    inputModeration: boolean;
+    path: string;
+    parts: string[];
+    presentationPreview: boolean;
+}
+const isAuthPath = ({ url }: RequestContext) => url.pathname.startsWith('/api/v1/auth/');
+const voiceStreamPath = /^\/voices\/jobs\/([^/]+)\/stream$/;
+const clientAnnouncementPath = /^\/api\/v1\/announcements(?:\/([^/]+))?$/;
+const conversationCommands = ['turns', 'summaries', 'close', 'candidates', 'inner-os'];
+const conversationCommandKinds: Record<string, string> = {
+    turns: 'turn', summaries: 'summary', close: 'close', candidates: 'candidate', 'inner-os': 'inner_os',
+};
+const assistKinds = ['polish', 'character-draft', 'reply-hints', 'status-preview'];
 export function createApiRouter(dependencies: ApiDependencies, dispatchAdmin = createAdminDispatcher(dependencies.product, dependencies.control, dependencies.email)) {
     const { adminAuthorization, ready, management, upstream, application, resources, sessions, email, identity, product, control, registry, voices, works, assets, jobs, exportAccount, conversationExtraRoute, recordRequestUsage } = dependencies;
     const adminRoute = createAdminIngress(adminAuthorization, email?.config.appId, dispatchAdmin);
+    // Before the account is resolved. Order matters: the first matching route handles the request.
+    const publicSegments: Segment<RequestContext>[] = [
+        {
+            name: 'public',
+            routes: [
+                when(() => true, ({ method, url }) => orUnmatched(publicLegal(method, url.pathname, email?.config.legalVersion || undefined))),
+            ],
+        },
+        {
+            name: 'service',
+            gate: async () => {
+                try {
+                    await ready;
+                }
+                catch {
+                    throw new BusinessError(503, 'database_unavailable', '服务暂时无法处理请求，请稍后重试。');
+                }
+            },
+            routes: [
+                when(({ url }) => url.pathname === '/api/v1/auth/rotate-sk', async ({ req, res, body, method }) => {
+                    requireValue(method === 'POST', 'method_not_allowed', '此认证操作需要 POST。', 405);
+                    requireValue(email, 'email_auth_unavailable', '邮箱认证服务暂不可用。', 503);
+                    const session = await sessions.read(req, { write: true });
+                    requireValue(!session.support_only && session.credential !== null, 'resource_not_granted', '当前会话不能刷新 SK。', 403);
+                    fields(body, []);
+                    const operation = req.headers['idempotency-key'];
+                    requireValue(typeof operation === 'string' && /^[A-Za-z0-9_.:-]{8,160}$/.test(operation), 'idempotency_key_required', '缺少刷新操作标识。');
+                    const result = await email.rotateSk(session.account_id, session.digest, operation);
+                    sessions.revoke(session.digest);
+                    sessions.cookie(res, '', 0);
+                    return result;
+                }),
+                when(isAuthPath, declining(({ req, url, body, res }: RequestContext) => sessions.handle(req, url, body, res))),
+                when(isAuthPath, async ({ req, url, body, res, method }) => {
+                    if (email) {
+                        const result = await email.handle(req, url, body);
+                        if (result && 'issued_sk' in result)
+                            return sessions.issue(req, res, result.issued_sk, result.account_id, 'support_only' in result && result.support_only === true);
+                        return result;
+                    }
+                    if (method === 'GET' && url.pathname === '/api/v1/auth/capabilities')
+                        return { email: false, registration: false, password_reset: false };
+                    throw new BusinessError(503, 'email_auth_unavailable', '暂时无法登录，请稍后重试。');
+                }),
+                when(({ url }) => ownsHttpPath('business-admin', url.pathname), ({ req, url, body, res }) => adminRoute(req, url, body, res)),
+                when(({ url }) => url.pathname.startsWith('/admin/v1/'), ({ url, body, req }) =>
+                    registry.manage(req, url.pathname.slice('/admin/v1'.length) + url.search, body)),
+                when(({ url, method }) => url.pathname === '/api/v1/presence' && method === 'POST', ({ body }) => application.presence(body)),
+            ],
+        },
+    ];
+    // After authentication. A gate runs only for requests no earlier segment handled.
+    const accountSegments: Segment<AccountContext>[] = [
+        {
+            name: 'platform',
+            routes: [
+                when(({ url }) => url.pathname.startsWith('/api/v1/platform/'), async ({ url, method, body, account, local, inputModeration }) => {
+                    const path = url.pathname.slice('/api/v1/platform/'.length);
+                    const allowed = (method === 'GET' && ['capabilities', 'configurations', 'webapp/consent'].includes(path)) ||
+                        (method === 'POST' && path === 'webapp/consent');
+                    requireValue(allowed && !url.search, 'not_found', '接口不存在。', 404);
+                    await product.enforce(account);
+                    if (local) {
+                        if (path === 'webapp/consent')
+                            return application.localConsent(account, method, body, email?.config.legalVersion || defaultWebappLegalVersion);
+                        if (path === 'configurations') return { data: [], default: '' };
+                        return path === 'capabilities' ? { ...localPlatformCapabilities, input_moderation: inputModeration } : localPlatformCapabilities;
+                    }
+                    const response = await fetch(upstream + '/gateway/v1/' + path, {
+                        method, redirect: 'error', signal: AbortSignal.timeout(10000),
+                        headers: { Authorization: 'Bearer ' + account.credential, 'Content-Type': 'application/json' },
+                        ...(method === 'POST' ? { body: JSON.stringify(body) } : {}),
+                    });
+                    if (!response.ok) {
+                        await response.body?.cancel();
+                        throw new BusinessError(response.status < 500 ? response.status : 503, 'platform_unavailable', '暂时无法读取账号配置，请稍后重试。');
+                    }
+                    const result = await response.json();
+                    return path === 'capabilities' ? { ...result, input_moderation: inputModeration } : result;
+                }),
+            ],
+        },
+        {
+            name: 'account access',
+            gate: async ({ url, method, account, local }) => {
+                if (local) {
+                    const permitted = method === 'GET' ? localClientReads.has(url.pathname) || localTicketRead.test(url.pathname) || /^\/api\/v1\/announcements(?:\/[^/]+)?$/.test(url.pathname)
+                        : method === 'POST' && (localClientWrites.has(url.pathname) || localTicketWrite.test(url.pathname));
+                    requireValue(permitted, 'resource_not_granted', '当前账号未获授权使用此功能。', 403);
+                }
+                // A successful deactivation must still be replayable with its original key.
+                // ProductService enforces account status inside the mutation for new writes.
+                if (!product.enforcesRequestAccess(method, url.pathname))
+                    await product.enforce(account, { kind: url.pathname.startsWith('/api/v1/support/') ? 'support' : 'read' });
+            },
+            routes: [
+                when(({ url, method }) => (url.pathname === '/api/v1/moderation/token' && method === 'GET') ||
+                    (url.pathname === '/api/v1/moderation/report' && method === 'POST'), ({ method, account, body }) => {
+                    const moderation = dependencies.moderation;
+                    requireValue(moderation?.enabled && account.grants.includes('chat:text'), method === 'GET' ? 'moderation_unavailable' : 'permission_denied', '当前账号未启用输入检测。', 403);
+                    return method === 'GET' ? moderation.token(account) : moderation.report(body);
+                }),
+                when(({ url }) => url.pathname === '/api/v1/taxonomy', ({ url, method }) => {
+                    requireValue(method === 'GET', 'method_not_allowed', '不支持此请求方法。', 405);
+                    taxonomyQuery(url.searchParams, true);
+                    requireValue(dependencies.taxonomy, 'taxonomy_unavailable', '词库服务暂不可用。', 503);
+                    return dependencies.taxonomy(url.searchParams);
+                }),
+                when(({ url }) => clientAnnouncementPath.test(url.pathname), ({ url, method, account }) => {
+                    requireValue(method === 'GET', 'method_not_allowed', '不支持此请求方法。', 405);
+                    return dependencies.announcements(account, clientAnnouncementPath.exec(url.pathname)![1], url.searchParams);
+                }),
+                when(({ url, method }) => url.pathname === '/v1/models' && method === 'GET', ({ req, account }) =>
+                    application.standardModels(account, (req.headers['x-xinban-configuration'] as string) || '')),
+                when(({ url, method }) => url.pathname === '/v1/chat/completions' && method === 'POST', ({ req, account, body }) =>
+                    application.synchronousChat(account, body, { conversation: req.headers['x-conversation-id'] as string | undefined, requestId: req.headers['idempotency-key'] as string | undefined, configuration: req.headers['x-xinban-configuration'] as string | undefined })),
+            ],
+        },
+        {
+            name: 'client api',
+            gate: ({ method }) => {
+                if (!['GET', 'POST', 'PATCH', 'DELETE'].includes(method))
+                    throw new BusinessError(405, 'method_not_allowed', '不支持此请求方法。');
+            },
+            routes: [
+                when(({ path, method }) => path === '/me/export' && method === 'GET', ({ account }) => exportAccount(account.id)),
+                when(({ path, method }) => path === '/me' && method === 'GET', ({ account, url }) =>
+                    resources.me(account, url.searchParams.get('view') === 'directory')),
+                when(({ path, method }) => path === '/models' && method === 'GET', ({ account, url }) =>
+                    application.models(account, url.searchParams.get('configuration_id') || '')),
+                when(({ path, method }) => path === '/capabilities' && method === 'GET', async ({ account, url, local, inputModeration }) => {
+                    const capabilities = local
+                        ? { ...localPlatformCapabilities, business: { accounts: true, server_generation: false } }
+                        : await application.capabilities(account, url.searchParams.get('configuration_id') || '');
+                    return { ...capabilities, input_moderation: inputModeration };
+                }),
+            ],
+        },
+        {
+            name: 'granted',
+            gate: ({ method, presentationPreview, local, account }) => {
+                const required = method === 'GET' || presentationPreview ? 'history:read' : 'history:write';
+                requireValue(local || account.grants.includes(required), 'permission_denied', '当前令牌没有此操作权限。', 403);
+            },
+            routes: [
+                when(({ method, path }) => method === 'GET' && path === '/me/generated-results', ({ account, url }) =>
+                    dependencies.generationInbox(account.id, productQuery(url.searchParams))),
+                when(() => true, declining(({ account, method, path, url, body, req }: AccountContext) =>
+                    product.handle({ account, method, path, url, body, requestId: req.headers['idempotency-key'] }))),
+                when(({ method, path }) => method === 'GET' && voiceStreamPath.test(path), async ({ account, path, res }) => {
+                    await application.voicePresence(account, true);
+                    try {
+                        await voices.stream(account, voiceStreamPath.exec(path)![1], res);
+                    }
+                    finally {
+                        await application.voicePresence(account, false);
+                    }
+                }),
+                when(() => true, declining(({ account, method, path, body, req }: AccountContext) =>
+                    voices.handle({ account, method, path, body, requestId: req.headers['idempotency-key'] }))),
+                when(() => true, declining(({ account, method, path, body, req }: AccountContext) =>
+                    conversationExtraRoute({ account, method, path, body, requestId: req.headers['idempotency-key'] }))),
+                // Rendering is a read operation despite the POST body: no mutation,
+                // idempotency record, task, conversation or model invocation is created.
+                when(({ presentationPreview }) => presentationPreview, ({ account, body, parts }) =>
+                    works.preview(account, body, parts.length === 3 ? parts[1] : undefined)),
+                when(({ path, method }) => path === '/assets' && method === 'POST', ({ account, body, req }) =>
+                    assets.upload(account, req.headers['idempotency-key'], body)),
+                when(({ parts, method }) => parts[0] === 'assets' && parts.length === 2 && method === 'GET', ({ account, parts }) =>
+                    assets.resolve(account, parts[1])),
+                when(({ parts, method }) => parts[0] === 'assets' && parts.length === 3 && parts[2] === 'content' && method === 'GET', ({ account, parts, url }) => {
+                    requireValue([...url.searchParams].length === 0, 'invalid_field', '图片读取只接受素材标识。', 400);
+                    return assets.content(account, parts[1]);
+                }),
+                when(({ method, parts }) => method === 'POST' && parts[0] === 'conversations' && parts.length === 3 && conversationCommands.includes(parts[2]),
+                    ({ account, parts, body, req }) =>
+                        application.enqueue(account, parts[1], conversationCommandKinds[parts[2]], body, req.headers['idempotency-key'])),
+                when(({ method, parts }) => method === 'POST' && parts[0] === 'assist' && parts.length === 2 && assistKinds.includes(parts[1]),
+                    async ({ account, parts, body, req }) => {
+                        await control.require(account, `assist.${parts[1]}`, body.configuration_id || '');
+                        return jobs.assist(account, parts[1], body, req.headers['idempotency-key']);
+                    }),
+                when(({ method, parts }) => method === 'POST' && parts[0] === 'tasks' && parts.length === 3 && parts[2] === 'cancel',
+                    ({ account, parts, body, req }) => {
+                        fields(body, []);
+                        return jobs.cancel(account, parts[1], req.headers['idempotency-key']);
+                    }),
+                when(({ method, parts }) => method === 'GET' && parts[0] === 'tasks' && parts.length === 2, ({ account, parts }) =>
+                    jobs.get(account, parts[1])),
+                when(({ method, parts }) => method === 'GET' && parts[0] === 'requests' && parts.length === 2, ({ account, parts }) =>
+                    application.requestTask(account, parts[1])),
+                when(() => true, ({ account, method, path, url, body, req }) =>
+                    resources.route(account, method, path, url.searchParams, body, req.headers['idempotency-key'])),
+            ],
+        },
+    ];
     async function routeInner(req: ApiRequest, url: URL, body: Record<string, unknown>, res: ServerResponse): Promise<unknown> {
-        const legal = publicLegal(req.method!, url.pathname, email?.config.legalVersion || undefined);
-        if (legal !== undefined) return legal;
-        try {
-            await ready;
-        }
-        catch {
-            throw new BusinessError(503, 'database_unavailable', '服务暂时无法处理请求，请稍后重试。');
-        }
-        if (url.pathname.startsWith('/api/v1/auth/')) {
-            if (url.pathname === '/api/v1/auth/rotate-sk') {
-                requireValue(req.method === 'POST', 'method_not_allowed', '此认证操作需要 POST。', 405);
-                requireValue(email, 'email_auth_unavailable', '邮箱认证服务暂不可用。', 503);
-                const session = await sessions.read(req, { write: true });
-                requireValue(!session.support_only && session.credential !== null, 'resource_not_granted', '当前会话不能刷新 SK。', 403);
-                fields(body, []);
-                const operation = req.headers['idempotency-key'];
-                requireValue(typeof operation === 'string' && /^[A-Za-z0-9_.:-]{8,160}$/.test(operation), 'idempotency_key_required', '缺少刷新操作标识。');
-                const result = await email.rotateSk(session.account_id, session.digest, operation);
-                sessions.revoke(session.digest);
-                sessions.cookie(res, '', 0);
-                return result;
-            }
-            const session = await sessions.handle(req, url, body, res);
-            if (session !== undefined)
-                return session;
-            if (email) {
-                const result = await email.handle(req, url, body);
-                if (result && 'issued_sk' in result)
-                    return sessions.issue(req, res, result.issued_sk, result.account_id, 'support_only' in result && result.support_only === true);
-                return result;
-            }
-            if (req.method! === 'GET' && url.pathname === '/api/v1/auth/capabilities')
-                return { email: false, registration: false, password_reset: false };
-            throw new BusinessError(503, 'email_auth_unavailable', '暂时无法登录，请稍后重试。');
-        }
-        if (ownsHttpPath('business-admin', url.pathname))
-            return adminRoute(req, url, body, res);
-        if (url.pathname.startsWith('/admin/v1/'))
-            return registry.manage(req, url.pathname.slice('/admin/v1'.length) + url.search, body);
-        if (url.pathname === '/api/v1/presence' && req.method! === 'POST')
-            return application.presence(body);
+        const method = req.method!;
+        const handled = await runSegments(publicSegments, { req, url, body, res, method });
+        if (handled !== unmatched)
+            return handled;
         const account = await identity.authenticate(req);
         req.__dashboardAccount = account;
-        const local = account.identityKind === 'local';
-        const inputModeration = Boolean(dependencies.moderation?.enabled && account.grants.includes('chat:text'));
-        if (url.pathname.startsWith('/api/v1/platform/')) {
-            const path = url.pathname.slice('/api/v1/platform/'.length);
-            const allowed = (req.method! === 'GET' && ['capabilities', 'configurations', 'webapp/consent'].includes(path)) ||
-                (req.method! === 'POST' && path === 'webapp/consent');
-            requireValue(allowed && !url.search, 'not_found', '接口不存在。', 404);
-            await product.enforce(account);
-            if (local) {
-                if (path === 'webapp/consent')
-                    return application.localConsent(account, req.method!, body, email?.config.legalVersion || defaultWebappLegalVersion);
-                if (path === 'configurations') return { data: [], default: '' };
-                return path === 'capabilities' ? { ...localPlatformCapabilities, input_moderation: inputModeration } : localPlatformCapabilities;
-            }
-            const response = await fetch(upstream + '/gateway/v1/' + path, {
-                method: req.method!, redirect: 'error', signal: AbortSignal.timeout(10000),
-                headers: { Authorization: 'Bearer ' + account.credential, 'Content-Type': 'application/json' },
-                ...(req.method! === 'POST' ? { body: JSON.stringify(body) } : {}),
-            });
-            if (!response.ok) {
-                await response.body?.cancel();
-                throw new BusinessError(response.status < 500 ? response.status : 503, 'platform_unavailable', '暂时无法读取账号配置，请稍后重试。');
-            }
-            const result = await response.json();
-            return path === 'capabilities' ? { ...result, input_moderation: inputModeration } : result;
-        }
-        if (local) {
-            const permitted = req.method === 'GET' ? localClientReads.has(url.pathname) || localTicketRead.test(url.pathname) || /^\/api\/v1\/announcements(?:\/[^/]+)?$/.test(url.pathname)
-                : req.method === 'POST' && (localClientWrites.has(url.pathname) || localTicketWrite.test(url.pathname));
-            requireValue(permitted, 'resource_not_granted', '当前账号未获授权使用此功能。', 403);
-        }
-        // A successful deactivation must still be replayable with its original key.
-        // ProductService enforces account status inside the mutation for new writes.
-        if (!product.enforcesRequestAccess(req.method!, url.pathname))
-            await product.enforce(account, { kind: url.pathname.startsWith('/api/v1/support/') ? 'support' : 'read' });
-        if ((url.pathname === '/api/v1/moderation/token' && req.method === 'GET') ||
-            (url.pathname === '/api/v1/moderation/report' && req.method === 'POST')) {
-            const moderation = dependencies.moderation;
-            requireValue(moderation?.enabled && account.grants.includes('chat:text'), req.method === 'GET' ? 'moderation_unavailable' : 'permission_denied', '当前账号未启用输入检测。', 403);
-            return req.method === 'GET' ? moderation.token(account) : moderation.report(body);
-        }
-        if (url.pathname === '/api/v1/taxonomy') {
-            requireValue(req.method === 'GET', 'method_not_allowed', '不支持此请求方法。', 405);
-            taxonomyQuery(url.searchParams, true);
-            requireValue(dependencies.taxonomy, 'taxonomy_unavailable', '词库服务暂不可用。', 503);
-            return dependencies.taxonomy(url.searchParams);
-        }
-        const announcement = /^\/api\/v1\/announcements(?:\/([^/]+))?$/.exec(url.pathname);
-        if (announcement) {
-            requireValue(req.method === 'GET', 'method_not_allowed', '不支持此请求方法。', 405);
-            return dependencies.announcements(account, announcement[1], url.searchParams);
-        }
-        if (url.pathname === '/v1/models' && req.method! === 'GET')
-            return application.standardModels(account, (req.headers['x-xinban-configuration'] as string) || '');
-        if (url.pathname === '/v1/chat/completions' && req.method! === 'POST')
-            return application.synchronousChat(account, body, { conversation: req.headers['x-conversation-id'] as string | undefined, requestId: req.headers['idempotency-key'] as string | undefined, configuration: req.headers['x-xinban-configuration'] as string | undefined });
-        const method = req.method!, path = url.pathname.slice('/api/v1'.length);
+        const path = url.pathname.slice('/api/v1'.length);
         const parts = path.split('/').filter(Boolean);
-        if (!['GET', 'POST', 'PATCH', 'DELETE'].includes(method))
-            throw new BusinessError(405, 'method_not_allowed', '不支持此请求方法。');
-        if (path === '/me/export' && method === 'GET')
-            return exportAccount(account.id);
-        if (path === '/me' && method === 'GET')
-            return resources.me(account, url.searchParams.get('view') === 'directory');
-        if (path === '/models' && method === 'GET')
-            return application.models(account, url.searchParams.get('configuration_id') || '');
-        if (path === '/capabilities' && method === 'GET') {
-            const capabilities = local
-                ? { ...localPlatformCapabilities, business: { accounts: true, server_generation: false } }
-                : await application.capabilities(account, url.searchParams.get('configuration_id') || '');
-            return { ...capabilities, input_moderation: inputModeration };
-        }
-        const presentationPreview = method === 'POST' && parts[0] === 'works' &&
-            ((parts.length === 2 && parts[1] === 'preview') ||
-                (parts.length === 3 && parts[2] === 'preview'));
-        const required = method === 'GET' || presentationPreview ? 'history:read' : 'history:write';
-        requireValue(local || account.grants.includes(required), 'permission_denied', '当前令牌没有此操作权限。', 403);
-        if(method==='GET' && path==='/me/generated-results')
-            return dependencies.generationInbox(account.id,productQuery(url.searchParams));
-        const productResult = await product.handle({ account, method, path, url, body, requestId: req.headers['idempotency-key'] });
-        if (productResult !== undefined)
-            return productResult;
-        const voiceStream = /^\/voices\/jobs\/([^/]+)\/stream$/.exec(path);
-        if (method === 'GET' && voiceStream) {
-            await application.voicePresence(account, true);
-            try {
-                await voices.stream(account, voiceStream[1], res);
-            }
-            finally {
-                await application.voicePresence(account, false);
-            }
-            return;
-        }
-        const voiceResult = await voices.handle({ account, method, path, body, requestId: req.headers['idempotency-key'] });
-        if (voiceResult !== undefined)
-            return voiceResult;
-        const conversationExtra = await conversationExtraRoute({ account, method, path, body, requestId: req.headers['idempotency-key'] });
-        if (conversationExtra !== undefined)
-            return conversationExtra;
-        // Rendering is a read operation despite the POST body: no mutation,
-        // idempotency record, task, conversation or model invocation is created.
-        if (presentationPreview)
-            return works.preview(account, body, parts.length === 3 ? parts[1] : undefined);
-        if (path === '/assets' && method === 'POST')
-            return assets.upload(account, req.headers['idempotency-key'], body);
-        if (parts[0] === 'assets' && parts.length === 2 && method === 'GET')
-            return assets.resolve(account, parts[1]);
-        if (parts[0] === 'assets' && parts.length === 3 && parts[2] === 'content' && method === 'GET') {
-            requireValue([...url.searchParams].length === 0, 'invalid_field', '图片读取只接受素材标识。', 400);
-            return assets.content(account, parts[1]);
-        }
-        if (method === 'POST' &&
-            parts[0] === 'conversations' &&
-            parts.length === 3 &&
-            ['turns', 'summaries', 'close', 'candidates', 'inner-os'].includes(parts[2])) {
-            return application.enqueue(account, parts[1], ({
-                turns: 'turn', summaries: 'summary', close: 'close', candidates: 'candidate', 'inner-os': 'inner_os',
-            } as Record<string, string>)[parts[2]], body, req.headers['idempotency-key']);
-        }
-        if (method === 'POST' &&
-            parts[0] === 'assist' &&
-            parts.length === 2 &&
-            ['polish', 'character-draft', 'reply-hints', 'status-preview'].includes(parts[1])) {
-            await control.require(account, `assist.${parts[1]}`, body.configuration_id || '');
-            return jobs.assist(account, parts[1], body, req.headers['idempotency-key']);
-        }
-        if (method === 'POST' &&
-            parts[0] === 'tasks' &&
-            parts.length === 3 &&
-            parts[2] === 'cancel') {
-            fields(body, []);
-            return jobs.cancel(account, parts[1], req.headers['idempotency-key']);
-        }
-        if (method === 'GET' && parts[0] === 'tasks' && parts.length === 2)
-            return jobs.get(account, parts[1]);
-        if (method === 'GET' && parts[0] === 'requests' && parts.length === 2)
-            return application.requestTask(account, parts[1]);
-        return resources.route(account, method, path, url.searchParams, body, req.headers['idempotency-key']);
+        return runSegments(accountSegments, {
+            req, url, body, res, method, account, path, parts,
+            local: account.identityKind === 'local',
+            inputModeration: Boolean(dependencies.moderation?.enabled && account.grants.includes('chat:text')),
+            presentationPreview: method === 'POST' && parts[0] === 'works' &&
+                ((parts.length === 2 && parts[1] === 'preview') || (parts.length === 3 && parts[2] === 'preview')),
+        });
     }
     async function route(req: ApiRequest, url: URL, body: unknown, res: ServerResponse): Promise<unknown> {
         const path = url.pathname.replace(/^\/api\/v1(?=\/)/, '').replace(/\/$/, '') || '/';
