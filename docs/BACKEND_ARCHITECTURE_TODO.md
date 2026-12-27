@@ -64,7 +64,7 @@
 - ❓ **PG1 审计详情每页条数**：service-admin `GET /api/access/detail` 从旧版 50 改成了 10（`09edca39`），违反「不改分页」；建议后端恢复 50、前端拆页显示、`audit.test.ts` 恢复与 Python 严格一致。
 - ❓ **PG2 dashboard 推送列表**：remake 去掉了旧版 `LIMIT 500`、每页 20 条，改为全量读出后内存分页（`product-dashboard.ts:136-159`），需确认是否有意。
 - ✅（业务库部分）**PG3 补索引**：`49b0a226` 迁移 product v16 加 13 个索引，重度账号相册列表 1,198 → 0.13 ms、会话记忆 54.8 → 0.01 ms，之后无顺序扫描；`billing.entries(tenant_id,user_id,id)` 暂缓；service-admin 审计来源表与 `gw_requests`（属 C++ 网关）未做。原条目：（每个先跑 EXPLAIN ANALYZE）：`product_ticket_messages(ticket_id)`；personas、publications、memories、saves、albums、collections、orders、tickets、reports 的按账号复合索引；`thread_members(account_id)`、`product_invites(inviter_id)`、`billing.entries(tenant_id,user_id,id)`；service-admin 审计来源表 `created_at`、`gw_requests(tenant_id,created_at)`。
-  - ✅ 外键补索引：`product_collections.album_id` 外键（`ON DELETE SET NULL`）原先没有以 `album_id` 为前导列的索引（v16 的 `product_collections_album` 以 `account_id` 开头，两个唯一索引是 `publication_id`/`work_id` 的部分索引），删除相册时对 `product_collections` 的外键查找要整表扫描。迁移 product v18（`0018-collection-album-fk-index.sql`）新增 `product_collections_album_id (album_id)`，不用 `CONCURRENTLY`（runner 在组件事务内执行，同 v16）；测试 `tests/migration/collection-album-index.integration.mjs`。@@SHA3@@
+  - ✅ 外键补索引：`product_collections.album_id` 外键（`ON DELETE SET NULL`）原先没有以 `album_id` 为前导列的索引（v16 的 `product_collections_album` 以 `account_id` 开头，两个唯一索引是 `publication_id`/`work_id` 的部分索引），删除相册时对 `product_collections` 的外键查找要整表扫描。迁移 product v18（`0018-collection-album-fk-index.sql`）新增 `product_collections_album_id (album_id)`，不用 `CONCURRENTLY`（runner 在组件事务内执行，同 v16）；测试 `tests/migration/collection-album-index.integration.mjs`（`da89af48`）。@@SHA3@@
 - ✅ **PG4** 安全审计看板 records 改为过滤与跳页下推 SQL、读够一页即停（`4bffb5c0`、`29405d4f`、`d02aeec9`）。明细读投影表 `security_audit_dashboard_index`，未投影集合基于投影队列，入口 `data/security-audit/dashboard-records.ts:149` 的 `readDashboardRecords`。100 万条明细 12–35 ms（`CAPACITY_REMEDIATION_PLAN_20261221.md` 4.7 末尾）。原逐行扫描保留为回退路径 `repository.ts:69` 的 `legacyDashboardRecords`，投影版本不符或未投影超过 10,000 条时使用。
 - ✅ **PG5**（`bf56d73e` 特征测试、`48343cc4` 实现；5,000 个方案整请求 204 → 10 ms，读出 308 MB → 22 kB；文本搜索因 JS 与库内大小写折叠不同，只在候选上用 JS 判断） prompts 管理列表的租户过滤与分页下推 SQL（`data/prompts.ts:33`、`business/prompts/service.ts:91-94`）。
 - ✅ **PG6**（`d086da2c` 特征测试、`6a6997f3` 实现与 product v17 部分索引；空闲轮询 42.5 → 0.75 ms，稀少租户 82.8 → 3.7 ms） 去掉工单事件轮询每秒一次的 `MAX(seq)` 聚合。
@@ -74,7 +74,7 @@
   - 容量整改只覆盖 security-audit users 的读取超时：`readAuditUsers`、`readAuditUser`、`readAuditUserExport` 在只读快照里带 `statementTimeoutMs`（`34786a8b`，`data/security-audit/users.ts:66`）。
   - 已完成：`readAuditUsers` 每页对周期内全部记录聚合的问题由用户审计小时预聚合（U1–U7）与方案 A 解决；审计区间（A1–A5）、content-provenance 内容留存（P1–P4）已改。看板汇总已改为小时预聚合（0045、0047），不属于本条。
   - 设计：[PG9 审计聚合设计](PG9_AUDIT_AGGREGATION_DESIGN_20261226.md)（2026-12-26，用户审计小时预聚合、内容留存窄投影、审计区间可索引谓词；任务清单与待决策事项见第 7、8 节，U7 实测见第 9 节，查询调整与 Live 补测见第 10 节）。
-  - 状态（2026-12-26）：U1–U7 完成；方案 A 查询调整（`8bb8c2db`）、多段区间整表物化的 Live 修复（`f0993308`）完成；Live 补测与默认 jit/并行度已测（设计文档第 10 节）。用户列表 30 天、10 万账号约 300 万对估算 `serial` 0.68 s、`prod` 0.3–0.4 s，达到 D1 的 1–2 s；按 2.1 万条/小时，两个 Live 小时再加约 0.03–0.05 s。内容留存 P1–P4 完成（`280cb208`、`79fa8362`、`c07760b2`、`3f7b31bf`）；审计区间 A1–A5 完成（`5b43261b`、`33a7fe33`、`7577c181`、`b20a6e17`、`8268839f`），超过 31 天的汇总改回原谓词（`6d64aea4`）。U9 因已达标不做；U8（可选，D5）未做。迁移 010 的生产列类型需上线前核实（D6）。`work_mem` 已由 64MB 降到 32MB（用户 2026-12-27 批准，设计文档 10.6 的 D，本提交）。
+  - 状态（2026-12-26）：U1–U7 完成；方案 A 查询调整（`8bb8c2db`）、多段区间整表物化的 Live 修复（`f0993308`）完成；Live 补测与默认 jit/并行度已测（设计文档第 10 节）。用户列表 30 天、10 万账号约 300 万对估算 `serial` 0.68 s、`prod` 0.3–0.4 s，达到 D1 的 1–2 s；按 2.1 万条/小时，两个 Live 小时再加约 0.03–0.05 s。内容留存 P1–P4 完成（`280cb208`、`79fa8362`、`c07760b2`、`3f7b31bf`）；审计区间 A1–A5 完成（`5b43261b`、`33a7fe33`、`7577c181`、`b20a6e17`、`8268839f`），超过 31 天的汇总改回原谓词（`6d64aea4`）。U9 因已达标不做；U8（可选，D5）未做。迁移 010 的生产列类型需上线前核实（D6）。`work_mem` 已由 64MB 降到 32MB（用户 2026-12-27 批准，设计文档 10.6 的 D，`875cfde5`）。
 - ✅ **PG10**（`3c4e7ed7`，返回 400 `invalid_pagination`；`Infinity` 也返回 400） `api/admin/control.ts:31` 对 NaN、非整数 limit 返回 400；超过 200 静默截断的旧语义保留。
 - ❓ **PG11** `/me/generated-results` 按 sha256 id 排序，增量拉取会漏数据；改为 `(decided_at,id)` 会改变游标与顺序（接口为 remake 新增）。
 - ❓ **PG12** CaseService.read 关键词搜索下推 SQL，会改变「匹配 enrich 后字段」的语义。
@@ -99,7 +99,7 @@
   - 待定：`Database` 未传 `max` 时仍为 4（`data/database.ts:53`）。client 角色的主池与 email 池（`runtime/application.ts:120`、`:153`）不读环境变量，固定为 4；service-admin-server 写死 `max: 4`（`runtime/server.ts:80`、`runtime/connection-control-main.ts:10`）。这些是否可配置、是否对齐 1212 的主池 8、email 池 4，需容量实测后决定。
 - ❓ **D2 共享规则搬迁**：等独立发布需要时，决定放进 `xinyuzhou-contracts`（`.mjs`，`direct-authorization` 不能放）还是新建 TS 包。
 - ❓ **D3 疑似旧问题**是否立项修复（见下节）。
-- ✅ **D4** `tsx` 已显式加入 xinyuzhou-api 的 devDependencies（`4.23.15`）。
+- ✅ **D4** `tsx` 已显式加入 xinyuzhou-api 的 devDependencies（`4.23.15`，`88afea38`）。
   - 背景：根目录 `AGENTS.md:10` 已规定包管理与脚本统一用 bun（`2c2cf51b`）。`tsx` 原先只是 drizzle-kit 的传递依赖，而 `xinyuzhou-api/package.json` 的 `test:tsx`、`test:split-integration` 等脚本直接用 `node --import tsx`。
   - 做法：`bun add -d tsx@4.23.15 --exact`（与 `bun.lock` 原先解析的版本相同）。`bun.lock` 只多了 workspace 声明里的一行 `"tsx": "4.23.15"`，`tsx`、`esbuild@0.28.2` 等解析版本不变；`service-admin-server`、`business-admin-server`、`client-server` 的 `bun install --frozen-lockfile` 通过，它们的锁文件没有变化。`service-admin-server/tests/model-delivery*.test.mjs` 只在注释里提到 `node --import tsx`，该包 `scripts` 不使用，未加。
 
