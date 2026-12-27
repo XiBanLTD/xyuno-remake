@@ -9,7 +9,6 @@ import {RiskReviews} from '../business/security-audit/risk-reviews.js';
 import {PgRiskReviewStore} from '../data/security-audit/risk-reviews.js';
 import {aliyunActiveGuardFromEnv} from '../infrastructure/security-audit/aliyun-active.js';
 import {createGuardrailRuntime} from './guardrail-runtime.js';
-import {registerModeration} from '../api/security-audit/moderation.js';
 import {localAuditDatabase,withLocalAuditSource} from './security-audit-local.js';
 import {ContentVerifications} from '../business/content-provenance/verifications.js';
 import {PgVerificationStore} from '../data/content-provenance/verifications.js';
@@ -20,7 +19,6 @@ import {ModerationOperations} from '../business/security-audit/operations.js';
 import {PgModerationOperations} from '../data/security-audit/operations.js';
 import { TaxonomyService } from '../business/taxonomy/service.js';
 import { PgTaxonomyRepository } from '../data/taxonomy/repository.js';
-import { registerTaxonomy } from '../api/taxonomy.js';
 import { PgModelCallerRepository } from '../data/model-callers.js';
 import { ModelCallerService } from '../business/prompts/callers.js';
 import { supportSockets,type SupportEventPage } from '../api/product/support-socket.js';
@@ -32,13 +30,9 @@ import { PgWorkflowStore } from '../data/cases/workflows.js';
 import { PromptsService } from '../business/prompts/service.js';
 import { PgPromptRepository } from '../data/prompts.js';
 import { WorkflowService } from '../business/cases/workflows.js';
-import { registerCaseResults } from '../api/cases/case-results.js';
-import { registerGenerationNotifications } from '../api/cases/generation-notifications.js';
 import { pgGenerationNotifications } from '../data/cases/generation-notifications.js';
-import { registerIngestSettings } from '../api/ingest/ingest-settings.js';
 import { IngestSettingsService } from '../business/ingest/ingest-settings.js';
 import { PgIngestSettingsStore } from '../data/ingest/ingest-settings.js';
-import { registerIngestMetrics } from '../api/ingest/ingest-metrics.js';
 import { IngestMetrics } from '../business/ingest/ingest-metrics.js';
 import { PgIngestMetricsStore } from '../data/ingest/ingest-metrics.js';
 import { reviewerDirectory } from '../infrastructure/auth/workflow-reviewers.js';
@@ -46,7 +40,6 @@ import { PgCaseStore } from '../data/cases/repository.js';
 import { CaseService } from '../business/cases/service.js';
 import { caseEnrichmentPeer } from '../api/cases/enrichment.js';
 import { caseListener } from '../api/cases/archive-listener.js';
-import { registerUserSummaryIngest } from '../api/ingest/user-summaries.js';
 import { UserSummaries } from '../business/ingest/user-summaries.js';
 import { PgUserSummaryStore } from '../data/ingest/user-summaries.js';
 import { AccountDiscovery } from '../business/ingest/account-discovery.js';
@@ -55,7 +48,7 @@ import { clientUserData } from '../api/ingest/user-data-reader.js';
 import { assertCaseSchema } from '../data/cases/migrations.js';
 import type { PoolConfig } from 'pg';
 import { createAdminIngress } from '../api/router.js';
-import { createBusinessAdminRoute, createBusinessAdminEntry, accountsChangedBy } from '../api/business-admin-routes.js';
+import { createBusinessAdminRoute, createBusinessAdminEntry, accountsChangedBy, registerBusinessListenerRoutes } from '../api/business-admin-routes.js';
 import { BusinessError } from '../api/errors.js';
 import { readRestrictedSupportEvents,forwardAdmin, type AdminPeer } from '../api/review-http.js';
 import { Database } from '../data/database.js';
@@ -330,12 +323,8 @@ export function createBusinessAdmin(
         caseListener(token:string) {
             if(!cases || token!==caseArchiveToken) throw Error('Business case archive is not configured');
             return caseListener(token,async event=>{await ensureReady();await cases.receive(event);},
-                app=>{registerModeration(app,moderation,ensureReady,monitor.request);registerTaxonomy(app,taxonomy,async()=>{await ensureReady();await ensureTaxonomyReady();});registerUserSummaryIngest(app,userSummaries,ensureReady);registerIngestSettings(app,ingestSettings,ensureReady);
-                    registerIngestMetrics(app,ingestMetrics,ensureReady);
-                    if(workflows) {
-                        registerCaseResults(app,workflows,ensureReady);
-                        registerGenerationNotifications(app,pgGenerationNotifications(db),ensureReady);
-                    }});
+                app=>registerBusinessListenerRoutes(app,{moderation,observeModeration:monitor.request,taxonomy,userSummaries,ingestSettings,ingestMetrics,workflows,
+                    generationNotifications:()=>pgGenerationNotifications(db),ready:ensureReady,taxonomyReady:async()=>{await ensureTaxonomyReady();}}));
         },
         route:entry,
         close: async () => { support.close(); closed = true; available = false; clearInterval(syncTimer); clearInterval(expiryTimer); clearInterval(auditTimer); clearInterval(projectorTimer); clearInterval(retentionTimer); clearInterval(lateAuditTimer); clearInterval(alertsTimer); await alertsScanning; clearInterval(frozenTimer); clearInterval(monitorTimer); await frozenRunning; await monitoring;

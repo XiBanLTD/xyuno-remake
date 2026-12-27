@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type express from 'express';
 import type { AdminRequest } from './router.js';
 import { BusinessError } from './errors.js';
 import { legacyAsync } from './failures.js';
@@ -25,6 +26,14 @@ import { creditApplicationPath, creditApplication } from './cases/credit-grants.
 import { supportReviewPath, supportReviewAdmin } from './cases/support.js';
 import { isWorkflowPath, workflowAdmin } from './cases/workflows.js';
 import { caseAdmin } from './cases/admin.js';
+import { registerModeration } from './security-audit/moderation.js';
+import { registerTaxonomy } from './taxonomy.js';
+import { registerUserSummaryIngest } from './ingest/user-summaries.js';
+import { registerIngestSettings } from './ingest/ingest-settings.js';
+import { registerIngestMetrics } from './ingest/ingest-metrics.js';
+import { registerCaseResults } from './cases/case-results.js';
+import { registerGenerationNotifications } from './cases/generation-notifications.js';
+import type { GenerationNotificationExchange } from '../shared/generation-notifications.js';
 import type { RiskReviews } from '../business/security-audit/risk-reviews.js';
 import type { SecurityAudit } from '../business/security-audit/service.js';
 import type { AuditMetrics } from '../business/security-audit/metrics.js';
@@ -195,4 +204,30 @@ export function createBusinessAdminEntry(deps: {
         await deps.ready();
         return runSegments(segments, args);
     };
+}
+
+/** What the internal case archive listener mounts next to its own routes. */
+export interface BusinessListenerRoutes {
+    moderation: ModerationService;
+    observeModeration: Parameters<typeof registerModeration>[3];
+    taxonomy: TaxonomyService;
+    userSummaries: UserSummaries;
+    ingestSettings: IngestSettingsService;
+    ingestMetrics: IngestMetrics;
+    workflows: WorkflowService | undefined;
+    generationNotifications(): GenerationNotificationExchange;
+    ready(): Promise<void>;
+    taxonomyReady(): Promise<void>;
+}
+/** Express keeps the order of the calls: the moderation observer first, then the routes in the order of this list. */
+export function registerBusinessListenerRoutes(app: express.Express, deps: BusinessListenerRoutes) {
+    registerModeration(app, deps.moderation, deps.ready, deps.observeModeration);
+    registerTaxonomy(app, deps.taxonomy, async () => { await deps.ready(); await deps.taxonomyReady(); });
+    registerUserSummaryIngest(app, deps.userSummaries, deps.ready);
+    registerIngestSettings(app, deps.ingestSettings, deps.ready);
+    registerIngestMetrics(app, deps.ingestMetrics, deps.ready);
+    if (deps.workflows) {
+        registerCaseResults(app, deps.workflows, deps.ready);
+        registerGenerationNotifications(app, deps.generationNotifications(), deps.ready);
+    }
 }
