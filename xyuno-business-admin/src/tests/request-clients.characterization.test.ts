@@ -84,7 +84,17 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+/** JSON.stringify 在 try 内执行：序列化失败与网络失败同样处理，且不发请求。 */
+const circular = () => { const body: Record<string, unknown> = {}; body.self = body; return body as never; };
+
 describe("adminRequest", () => {
+  test("请求体序列化失败：无 operationKey 时指纹计算先抛出原始 TypeError，有 operationKey 时按网络错误处理；都不发请求", async () => {
+    const fetcher = stubFetch(json({}));
+    expect(await failure<unknown>(adminRequest("t", "product/circular", "POST", circular()))).toBeInstanceOf(TypeError);
+    expect(await failure(adminRequest("t", "product/circular", "POST", circular(), "key-1"))).toMatchObject({ code: "network_error", status: 0, uncertain: true });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   test("GET 请求形态：URL、头、凭据、redirect、缓存与 30 秒超时", async () => {
     const timeout = vi.spyOn(AbortSignal, "timeout");
     stubFetch(json({ ok: true }));
@@ -329,6 +339,12 @@ describe("adminRequest", () => {
 });
 
 describe("authRequest", () => {
+  test("请求体序列化失败按网络错误处理（写请求结果未知），不发请求", async () => {
+    const fetcher = stubFetch(json({}));
+    expect(await failure(authRequest("reauth", "POST", "t", circular()))).toMatchObject({ message: uncertainRequestMessage("未收到认证服务响应。", true), status: 0, uncertain: true });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   test("GET 无 token 无 body：只有 credentials，无 Authorization、Content-Type 与 redirect", async () => {
     const timeout = vi.spyOn(AbortSignal, "timeout");
     stubFetch(json({ methods: { sms: true } }));
@@ -484,6 +500,12 @@ describe("authRequest", () => {
 });
 
 describe("accountsRequest", () => {
+  test("请求体序列化失败按读取失败处理（写请求结果未知），不发请求", async () => {
+    const fetcher = stubFetch(json({}));
+    expect(await failure(accountsRequest("t", "", circular()))).toMatchObject({ message: uncertainRequestMessage("未能读取管理员服务响应。", true), status: 0, uncertain: true });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   test("GET：Authorization 不去空白，无 Content-Type、credentials、redirect", async () => {
     const timeout = vi.spyOn(AbortSignal, "timeout");
     stubFetch(json({ items: [] }));
@@ -605,6 +627,12 @@ describe("accountsRequest", () => {
 
 describe("AdminClient", () => {
   const client = (base = "/platform-api", token = "tok", unauthorized = () => {}) => new AdminClient(base, token, unauthorized);
+
+  test("请求体序列化失败按网络错误处理（写请求结果未知），不发请求", async () => {
+    const fetcher = stubFetch(json({}));
+    expect(await failure<ClientApiError>(client().request("/a", circular()))).toMatchObject({ status: 0, uncertain: true, message: uncertainRequestMessage("未收到管理服务响应。", true) });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
 
   test("GET：URL、Bearer（不去空白）、no-store、signal 原样传入，无 credentials/redirect/超时", async () => {
     const timeout = vi.spyOn(AbortSignal, "timeout");
