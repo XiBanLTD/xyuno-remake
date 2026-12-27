@@ -53,8 +53,8 @@
 ## P4：路由收回 API 层（分模块单独排期）
 
 - ✅ **T13 路由特征测试**（`2ec17c9d`、`405f7311`、`c7302b06`、`926940e7`、`18e3fe95`，55 例，约 70 个变异检出；疑似旧问题 11 条见 `BUSINESS_ADMIN_REMAINING_PLAN_20261217.md` 现状差距一节，含 `/integrations/v1/prompts` 无分段边界、voices `%ZZ` 返回 500、`createV0Creators` 无引用）（2–3 人日）：404、405、HEAD、OPTIONS、末尾斜杠、大小写、双斜杠、首个错误顺序；覆盖 router、dispatchAdmin、business-admin、adminListener 四个入口。
-- ⬜ **T14 `router.ts` 改为分段有序表**（2–3 人日，需 T13）：支持段间门槛、谓词匹配、未匹配继续；不做路径规整，`method`/`path` 继续传入业务层（幂等指纹与签名依赖）；不使用 Express Router（HEAD/OPTIONS/大小写/strict/解码行为不同）。
-- ⬜ **T15 按模块迁移，各一个 commit**：邀请码 → 公告 → control → voices → resources → v0-creators。
+- ✅ **T14 `router.ts` 改为分段有序表**（`29599d6c`；新增 `api/route-table.ts` 的 `runSegments`/`when`/`declining`，T13 路由特征测试 55 例未改动全过，另有 `route-table.test.ts`）（2–3 人日，需 T13）：支持段间门槛、谓词匹配、未匹配继续；不做路径规整，`method`/`path` 继续传入业务层（幂等指纹与签名依赖）；不使用 Express Router（HEAD/OPTIONS/大小写/strict/解码行为不同）。`routeInner` 拆成未认证与已认证两张表，`createAdminDispatcher` 同改为表；`createAdminIngress` 的来源与权限检查是依次执行的前置检查而非分派，用量记录包装 `route()` 也不是路由，两者保持原样。
+- ✅ **T15 按模块迁移，各一个 commit**（邀请码 `cce285f7`、公告 `b5025f8c`、control `5f299b51`、voices `852521a3`、resources `f7b5a1f1`、v0-creators `92db7880`，六个模块全部完成）：邀请码 → 公告 → control → voices → resources → v0-creators。公告把 `runtime/application.ts` 的 `announcementPath` 截走逻辑收回 `api/announcements.ts` 的 `createAnnouncementDispatcher`；resources 的操作名选择改为 `readTable`/`writeTable`，用同步的 `select`；v0-creators 的匹配表移到 `api/cases/v0-creator-routes.ts`，`createV0Creators` 仍无引用，不删不启用，只迁移了路由声明。
 - ⬜ **T16 operations-admin 单独排期**（4–6 人日）。
 - ⬜ **T17 `runtime/business-admin.ts` 单独排期**（3–5 人日）。
 - ✅ **T18** `BUSINESS_ADMIN_REMAINING_PLAN_20261217.md:23`「路由只在 API 层匹配」改为目标状态并附差距清单（`2592a800`；差距 8 处见同文 `:25–40`「现状差距（路由匹配）」，T13 疑似旧问题 11 条见 `:42–58`，继承 5 条、remake 新引入 6 条，只记录未修）。
