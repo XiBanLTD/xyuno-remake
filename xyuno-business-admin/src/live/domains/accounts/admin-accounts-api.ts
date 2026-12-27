@@ -1,37 +1,54 @@
-import { invalidateReadSnapshots } from "@xinyuzhou/admin-ui";
+import { requestDeadline, sendRequest, uncertainStatus, withCallerSignal } from "@xinyuzhou/admin-ui/request";
 import { adminUsersBase, getActiveTarget, getTargetEpoch, beginTargetRead } from "../../infra/target";
-import { ApiError, object, str, type Row } from "../../infra/api";
+import { ApiError, announceUnauthorized, assertSameEpoch, object, str, type Row } from "../../infra/api";
 
-export async function accountsRequest(token: string, path: string, body?: Row, signal?: AbortSignal, method: "POST" | "PATCH" = "POST") {
-  if (body) invalidateReadSnapshots();
-  const target = getActiveTarget();
-  const epoch = getTargetEpoch();
-  if (target.version !== "v1") throw new ApiError("旧环境不提供新版管理账号目录。", 403, "target_directory_unsupported");
-  const read = !body ? beginTargetRead() : undefined;
-  const deadline = read?.signal ?? AbortSignal.timeout(30000);
-  let response: Response;
-  let result: Row;
-  try {
-    response = await fetch(adminUsersBase + path, {
-      method: body ? method : "GET",
-      headers: { Authorization: "Bearer " + token, ...(body ? { "Content-Type": "application/json" } : {}) },
-      body: body && JSON.stringify(body),
-      cache: "no-store",
-      signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
-    });
-    result = object(await response.json());
-  } catch {
-    throw new ApiError("未能读取管理员服务响应。", 0, "", {}, Boolean(body));
-  }
-  finally { read?.done(); if (body) invalidateReadSnapshots(); }
-  if (epoch !== getTargetEpoch()) throw new ApiError("当前管理会话已结束。", 0, "stale_target");
-  if (response.status === 401 && import.meta.env.VITE_ADMIN_AUTH_MODE !== "legacy") {
-    window.dispatchEvent(new CustomEvent("business-admin-unauthorized", { detail: { token, targetId: target.id, epoch } }));
-  }
-  if (!response.ok) throw new ApiError(
-    str(object(result.error).message) || "管理员服务请求失败。",
-    response.status, str(object(result.error).code), {}, Boolean(body && (response.status >= 500 || response.status === 408)), response.headers.get("Retry-After") ?? "",
-  );
-  return result;
+const uncertain = uncertainStatus(500, [408]);
+
+/**
+ * 管理员账号目录请求。差异显式声明：
+ * - 写请求＝有 body（GET 与否由 body 决定，method 只在有 body 时生效）；
+ * - Authorization 原样使用 token；无 credentials、redirect 选项；
+ * - 响应体在传输阶段读取，任何读取失败（含非 JSON 的 5xx）都按状态 0 的失败处理；
+ * - 结果未知＝写请求且 5xx 或 408；不解包信封；
+ * - 401 派发认证事件，legacy 认证模式除外。
+ */
+export function accountsRequest(token: string, path: string, body?: Row, signal?: AbortSignal, method: "POST" | "PATCH" = "POST"): Promise<Row> {
+  const write = Boolean(body);
+  return sendRequest({
+    write,
+    prepare: () => {
+      const target = getActiveTarget();
+      const epoch = getTargetEpoch();
+      if (target.version !== "v1") throw new ApiError("旧环境不提供新版管理账号目录。", 403, "target_directory_unsupported");
+      const read = !body ? beginTargetRead() : undefined;
+      const deadline = requestDeadline(read);
+      return {
+        ctx: { target, epoch },
+        release: () => read?.done(),
+        request: () => ({
+          url: adminUsersBase + path,
+          init: {
+            method: body ? method : "GET",
+            headers: { Authorization: "Bearer " + token, ...(body ? { "Content-Type": "application/json" } : {}) },
+            body: body && JSON.stringify(body),
+            cache: "no-store",
+            signal: withCallerSignal(signal, deadline),
+          },
+        }),
+      };
+    },
+    readInTransport: async response => object(await response.json()),
+    transportError: () => new ApiError("未能读取管理员服务响应。", 0, "", {}, write),
+    current: ({ epoch }) => assertSameEpoch(epoch),
+    unauthorized: ({ target, epoch }) => {
+      if (import.meta.env.VITE_ADMIN_AUTH_MODE !== "legacy") announceUnauthorized({ token, targetId: target.id, epoch });
+    },
+    settle: (_, response, result) => {
+      if (!response.ok) throw new ApiError(
+        str(object(result.error).message) || "管理员服务请求失败。",
+        response.status, str(object(result.error).code), {}, write && uncertain(response.status), response.headers.get("Retry-After") ?? "",
+      );
+      return result;
+    },
+  });
 }
-

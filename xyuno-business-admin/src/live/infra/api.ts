@@ -41,6 +41,14 @@ export class ApiError extends Error {
     super(uncertainRequestMessage(message, uncertain && status !== 409 && status !== 429));
   }
 }
+/** 请求期间目标被切换或会话结束时抛出；此时的响应不得再用于当前界面。 */
+export function assertSameEpoch(epoch: number) {
+  if (epoch !== getTargetEpoch()) throw new ApiError("当前管理会话已结束。", 0, "stale_target");
+}
+/** 通知认证层某个凭据被服务端判为无效；认证层按目标与 epoch 决定是否处理。 */
+export function announceUnauthorized(detail: { token: string; targetId: string; epoch: number }) {
+  window.dispatchEvent(new CustomEvent("business-admin-unauthorized", { detail }));
+}
 const pending = new Map<string, string>();
 export async function adminRequest(
   token: string,
