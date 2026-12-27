@@ -87,6 +87,20 @@ afterEach(() => {
 /** JSON.stringify 在 try 内执行：序列化失败与网络失败同样处理，且不发请求。 */
 const circular = () => { const body: Record<string, unknown> = {}; body.self = body; return body as never; };
 
+describe("目标读取登记", () => {
+  test.each([
+    ["adminRequest", () => adminRequest("t", "product/release")],
+    ["authRequest", () => authRequest("config", "GET")],
+    ["accountsRequest", () => accountsRequest("t", "/release")],
+  ])("%s 的 GET 结束后（成功或失败）登记已释放，之后切换目标不会中止其信号", async (_, run) => {
+    stubFetch(json({}), new TypeError("net"));
+    await run();
+    await run().catch(() => undefined);
+    selectAdminTarget(v0);
+    expect(calls.map(call => (call.init.signal as AbortSignal).aborted)).toEqual([false, false]);
+  });
+});
+
 describe("adminRequest", () => {
   test("请求体序列化失败：无 operationKey 时指纹计算先抛出原始 TypeError，有 operationKey 时按网络错误处理；都不发请求", async () => {
     const fetcher = stubFetch(json({}));
