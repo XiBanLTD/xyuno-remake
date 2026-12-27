@@ -15,7 +15,7 @@ import { moderationReportErrors } from '../api/moderation/report-errors.js';
 import { archivedUserWritePath } from '../api/cases/archive-paths.js';
 import { AnnouncementsService } from '../business/announcements/service.js';
 import { PgAnnouncementRepository } from '../data/announcements/repository.js';
-import { announcementPath, announcementsAdmin } from '../api/announcements.js';
+import { createAnnouncementDispatcher } from '../api/announcements.js';
 import {legacyAsync as generationHttpResult} from '../api/failures.js';
 import {GenerationReviews} from '../business/product/generation-reviews.js';
 import {PgGenerationStore} from '../data/repositories/generation-reviews.js';
@@ -317,10 +317,7 @@ export function createBusinessApi({
     const adminProduct = { adminHandle: (input: AdminRequest) => product.adminHandle(input as Parameters<typeof product.adminHandle>[0]) };
     const adminControl = { adminHandle: (input: AdminRequest) => control.adminHandle(input as Parameters<typeof control.adminHandle>[0]) };
     const existingAdmin = createAdminDispatcher(adminProduct, adminControl, email);
-    const executeAdmin = async (input: AdminRequest) => {
-        if (announcementPath.test(input.path)) return announcementsAdmin(announcements, input);
-        return existingAdmin(input);
-    };
+    const executeAdmin = createAnnouncementDispatcher(announcements, existingAdmin);
     const dispatchAdmin = (input:AdminRequest) => archive && input.method !== 'GET'
         ? archive.request(()=>typeof input.requestId==='string' ? caseCommandOperation(input.actor,input.requestId,input.method,input.path,input.body) : undefined,()=>executeAdmin(input))
         : executeAdmin(input);
