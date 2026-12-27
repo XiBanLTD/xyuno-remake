@@ -37,3 +37,11 @@ export async function runSegments<C>(segments: readonly Segment<C>[], context: C
     }
     return unmatched;
 }
+/** Picks the first matching route of a gate-free table synchronously; for pure lookups such as naming an operation. */
+export function select<C>(routes: readonly Route<C>[], context: C): unknown {
+    for (const candidate of routes) {
+        if (candidate.match(context))
+            return candidate.handle(context);
+    }
+    return unmatched;
+}

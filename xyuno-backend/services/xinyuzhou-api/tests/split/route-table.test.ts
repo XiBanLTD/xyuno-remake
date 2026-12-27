@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { when, declining, orUnmatched, runSegments, unmatched, type Segment } from '../../src/api/route-table.js';
+import { when, declining, orUnmatched, runSegments, select, unmatched, type Segment } from '../../src/api/route-table.js';
 
 interface Context { path: string; log: string[] }
 const ctx = (path: string): Context => ({ path, log: [] });
@@ -54,4 +54,11 @@ test('a gate runs once on reaching its segment and never for a request handled e
 
 test('a table nobody handles reports unmatched', async () => {
     assert.equal(await runSegments([{ name: 'a', routes: [when(() => false, () => 'no')] }], ctx('/')), unmatched);
+});
+
+test('select returns the handler result of the first match synchronously, or unmatched', () => {
+    const routes = [when((c: Context) => c.path === '/a', () => 'a'), when((c: Context) => c.path.startsWith('/'), () => 'any')];
+    assert.equal(select(routes, ctx('/a')), 'a');
+    assert.equal(select(routes, ctx('/b')), 'any');
+    assert.equal(select(routes, ctx('b')), unmatched);
 });
