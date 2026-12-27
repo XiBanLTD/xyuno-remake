@@ -805,6 +805,7 @@ export const productCollections = pgTable("product_collections", {
   uniqueIndex("product_collection_publication").using("btree", sql.raw("account_id, publication_id")).where(sql.raw("(publication_id IS NOT NULL)")),
   uniqueIndex("product_collection_work").using("btree", sql.raw("account_id, work_id")).where(sql.raw("(work_id IS NOT NULL)")),
   index("product_collections_album").using("btree", sql.raw("account_id, album_id")),
+  index("product_collections_album_id").using("btree", sql.raw("album_id")),
   index("product_collections_owner").using("btree", sql.raw("account_id, id")),
 ]);
 

@@ -43,6 +43,7 @@ const increments:Partial<Record<Component,readonly {version:number;file:string}[
   {version:15,file:'migrations/0015-cdk-administration.sql'},
   {version:16,file:'migrations/0016-account-listing-indexes.sql'},
   {version:17,file:'migrations/0017-support-events-index.sql'},
+  {version:18,file:'migrations/0018-collection-album-fk-index.sql'},
  ],
  core:[
   {version:2,file:'migrations/0002-account-contact-phones.sql'},

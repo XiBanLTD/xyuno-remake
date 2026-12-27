@@ -24,6 +24,8 @@ const listingIndexes = {
   product_albums: [addedIndex('product_albums_owner', 'product_albums', 'account_id, id')],
   product_collections: [
     addedIndex('product_collections_album', 'product_collections', 'account_id, album_id'),
+    // product v18: the album_id foreign key (ON DELETE SET NULL) lookup.
+    addedIndex('product_collections_album_id', 'product_collections', 'album_id'),
     addedIndex('product_collections_owner', 'product_collections', 'account_id, id'),
   ],
   product_orders: [addedIndex('product_orders_owner', 'product_orders', 'account_id, id')],
