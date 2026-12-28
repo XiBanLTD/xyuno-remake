@@ -102,7 +102,7 @@ const resources: Record<string, AdminResource> = { product_reviews: 'reviews', p
 export const adminOperationMethods = {
     async adminHandle(this: LegacyAdminHost, input: LegacyAdminRequest) { if(contentProvenancePath.test(input.path)) return legacyAsync(()=>contentProvenanceAdmin(createContentProvenance(this.db,this.works?.assets?.storage),input)); const request = adminRequest(input); return request ? legacyAsync(async () => {
             const result = await service(this).adminHandle(request);
-            if (request.method === 'GET' && request.path === '/prices' && this.modelTarget && result) {
+            if (request.route.action.kind === 'read' && request.route.action.operation.name === 'prices' && request.route.action.operation.root && this.modelTarget && result) {
                 return priceModelSignals(result, await modelSignalReaderForDatabase(this.db).read(this.modelTarget.tenant_id));
             }
             return result;

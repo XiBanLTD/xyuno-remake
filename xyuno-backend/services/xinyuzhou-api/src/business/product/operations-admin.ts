@@ -240,11 +240,11 @@ export class ProductAdminOperations {
             }
             return {...result,items,size_summary,next_cursor:filters.next(result.next_cursor)};
         }
-        if (path === '/model-usage' || path === '/billing/request') {
+        if (operation.name === 'model-usage') {
             requireValue(!query.model_version,'unsupported_filter','历史执行未记录模型版本，不能按模型版本筛选。');
             const requestedTenant = text(query.tenant_id || '', 'tenant_id', 120);
             requireValue(!tenant || !requestedTenant || requestedTenant === tenant, 'permission_denied', '只能查看本租户用量。', 'forbidden');
-            const detail = path === '/billing/request';
+            const detail = operation.detail;
             const entry = detail ? text(query.usage_id, 'usage_id', 19, true) : '';
             const order = !detail ? readListSort('model-usage',query.sort,cursor,usageFields) : undefined;
             for (const value of [entry, order ? '' : cursor].filter(Boolean))
@@ -263,7 +263,7 @@ export class ProductAdminOperations {
             });
             return detail ? required(result.rows[0]) : order ? orderedPage(result.rows,limit,order) : page(result.rows, limit);
         }
-        if (parts[0] === 'billing') {
+        if (operation.name === 'billing') {
             const account = await required((await c.repository.billingAccount([text(query.account_id, 'account_id', 120, true), tenant])).rows[0]);
             const billing = await c.requireBilling();
             const executionCursor = query.execution_cursor || '';
@@ -297,7 +297,7 @@ export class ProductAdminOperations {
                 executions: order ? orderedPage(rows,limit,order) : page(rows, limit),
             };
         }
-        if (path === '/invite-policy/records') {
+        if (operation.name === 'invite-policy-records') {
             const filter = text(query.tenant_id || '', 'tenant_id', 120);
             requireValue(!tenant || !filter || filter === tenant, 'permission_denied', '只能查看本租户邀请规则。', 'forbidden');
             const enabled=selected(query.enabled || 'all',['true','false'],'enabled');
@@ -307,12 +307,12 @@ export class ProductAdminOperations {
             const next=rows.length>limit && last ? order ? sortCursor(order,last.sort_value!,last.tenant_id) : last.tenant_id : null;
             return { items:items.map(({sort_value,...row})=>row), total, next_cursor:next, managed_tenant:tenant, has_own_rule:hasOwnRule };
         }
-        if (parts[0] === 'invite-policy') {
+        if (operation.name === 'invite-policy') {
             const targetTenant = tenant || text(query.tenant_id || '*', 'tenant_id', 120, true);
             requireValue(!tenant || !query.tenant_id || query.tenant_id === tenant, 'permission_denied', '只能查看本租户邀请规则。', 'forbidden');
             return c.related.invitePolicy(targetTenant);
         }
-        if (parts[0] === 'prices') {
+        if (operation.name === 'prices') {
             requireValue(actor.role === 'superadmin', 'permission_denied', '仅超级管理员可以查看模型价格设置。', 'forbidden');
             const prices = await (await c.requireBilling()).prices({});
             const {rows: routes} = await c.repository.billingRoutes(tenant);
@@ -419,7 +419,7 @@ export class ProductAdminOperations {
             requireValue(reason, 'reason_required', '请填写下架原因。');
             return this.takedownPublication(c, actor, operation.publication, reason, body.revision);
         }
-        if (parts[0] === 'invite-policy') {
+        if (operation.name === 'invite-policy') {
             fields(body, [
                 'tenant_id',
                 'bind_reward',
@@ -431,14 +431,14 @@ export class ProductAdminOperations {
             const bindReward = nonnegative(body.bind_reward ?? 0, 'bind_reward');
             const conversationReward = nonnegative(body.conversation_reward ?? 0, 'conversation_reward');
             const enabled = bool(body.enabled ?? false, 'enabled');
-            const create = path === '/invite-policy/records';
+            const create = operation.create;
             if (create) requireValue(tenant || (typeof body.tenant_id === 'string' && body.tenant_id.trim()),
                 'invalid_field', '请指定新规则的租户 ID 或全局范围。');
             const { rows } = await c.repository.saveInvitePolicy([targetTenant, bindReward, conversationReward, enabled, actor.id], create);
             requireValue(rows[0], 'invite_policy_exists', '此范围已有邀请规则，请编辑已有记录。', 'conflict');
             return rows[0];
         }
-        if (parts[0] === 'prices') {
+        if (operation.name === 'prices') {
             requireValue(actor.role === 'superadmin', 'permission_denied', '仅超级管理员可以配置模型价格。', 'forbidden');
             const { model, ...price } = body as Record<string, unknown>;
             return (await c.requireBilling()).setPrice(model, price, actor, {});

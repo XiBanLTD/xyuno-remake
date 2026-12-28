@@ -146,6 +146,11 @@ test(
         sequence: "1",
         models: [{ id: "public", version: 2, display_name: "公开", pricing_ref: "price:public:2", guardrail_policy_ref: route.guardrail_policy_ref }],
       });
+      // Only the price list itself carries the model signals; a deeper price path is the same read without them.
+      assert.equal(Object.hasOwn(await read(), "model_signals"), true);
+      const deeper = await product.adminHandle({ ...request, path: "/admin/v1/product/prices/anything" });
+      assert.equal(Object.hasOwn(deeper, "model_signals"), false);
+      assert.equal(Object.hasOwn(deeper, "distribution"), true);
       const old = await legacy.adminHandle(request);
       assert.equal(Object.hasOwn(old, "distribution"), false);
       assert.deepEqual(old.items, [{ model: "legacy" }]);
