@@ -219,7 +219,11 @@ test('review decisions cover publications and generation reviews, and a takedown
  await assert.rejects(f.call('/publications/pub/takedown', {method: 'PATCH', body: {revision: 0, reason: 'x'}}), {code: 'method_not_allowed', status: 405}); // Q13/D3 用户 2026-12-28 授权：入口表 405
  await assert.rejects(post('/publications/missing/takedown', {revision: 'x', reason: 'x'}), {code: 'invalid_amount'});
  await assert.rejects(post('/publications/missing/takedown', {revision: 0}), {code: 'invalid_field'});
- await assert.rejects(post('/publications/missing/takedown', {revision: 0, reason: '  '}), {code: 'invalid_field'});
+ // Q13/D3 用户 2026-12-28 授权（T16-3）：空白原因先判空，返回 reason_required；其后才做长度校验（invalid_field）。
+ await assert.rejects(post('/publications/missing/takedown', {revision: 0, reason: '  '}), {code: 'reason_required', status: 400, message: '请填写下架原因。'});
+ await assert.rejects(post('/publications/missing/takedown', {revision: 0, reason: ''}), {code: 'reason_required', status: 400});
+ await assert.rejects(post('/publications/missing/takedown', {revision: 0, reason: 'x'.repeat(2001)}), {code: 'invalid_field', status: 400});
+ await assert.rejects(post('/publications/missing/takedown', {revision: 0, reason: 5}), {code: 'invalid_field', status: 400});
  await assert.rejects(post('/publications/missing/takedown', {revision: 0, reason: 'x', extra: 1}), {code: 'unknown_field'});
  await assert.rejects(post('/publications/missing/takedown', {revision: 0, reason: 'x'}), {code: 'not_found'});
  await assert.rejects(post('/publications/fpub/takedown', {revision: 0, reason: 'x'}), {code: 'not_found'});

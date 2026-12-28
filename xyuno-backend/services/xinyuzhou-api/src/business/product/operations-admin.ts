@@ -417,8 +417,9 @@ export class ProductAdminOperations {
             if (method !== 'POST') methodNotAllowed(['POST'], '下架操作需要 POST。', 'invalid_method');
             fields(body, ['revision', 'reason']);
             nonnegative(body.revision, 'revision');
+            // Q13/D3 (T16-3): a blank reason is answered first with reason_required; the length and type check follows.
+            if (typeof body.reason === 'string') requireValue(body.reason.trim(), 'reason_required', '请填写下架原因。');
             const reason = text(body.reason, 'reason', 2000, true).trim();
-            requireValue(reason, 'reason_required', '请填写下架原因。');
             return this.takedownPublication(c, actor, operation.publication, reason, body.revision);
         }
         if (operation.name === 'invite-policy') {
