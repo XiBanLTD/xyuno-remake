@@ -200,7 +200,7 @@ runuser -u <服务用户> -- env -i PATH=/usr/bin:/bin NODE_ENV=production <bun>
 
 ## 连接预算
 
-各角色连接数见 [高并发推进计划第三节](HIGH_CONCURRENCY_PLAN_20261221.md)：单套部署默认约 55 个，business-admin 管理池按建议配置 8 时约 59 个；每个 moderation 实例约 5 个。本次上线额外的临时连接：`migrate` 1 个（一个事务）；离线回填命令 2 个，"启动后运行"时与 business-admin 同时存在。生产 `max_connections` 由运维确认。
+各角色连接数见 [高并发推进计划第三节](HIGH_CONCURRENCY_PLAN_20261221.md)：单套部署默认约 63 个，business-admin 管理池按建议配置 8 时约 67 个；每个 moderation 实例约 5 个。client、worker 主库连接池由 4 改为 8（对齐 1212 对照点，邮件池仍为 4，不可配置），client 约 16、worker 约 17 个连接，升级后总连接数比此前增加 8。**上线前必须确认生产 PG 的 `max_connections`**（默认 100），并为迁移、运维和监控连接预留余量；多套 client/worker 或启用 moderation 时按实际实例数重新累加。本次上线额外的临时连接：`migrate` 1 个（一个事务）；离线回填命令 2 个，"启动后运行"时与 business-admin 同时存在。生产 `max_connections` 由运维确认。
 
 ## autovacuum
 

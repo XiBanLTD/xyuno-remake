@@ -113,6 +113,10 @@ export interface BusinessApiOptions {
     emailAuth?: Parameters<typeof createEmail>[2] | null;
     browserSession?: Parameters<typeof createBrowserSessions>[3];
 }
+// Connection budget aligned with the 1212 reference (fddef8b7): eight connections for the main pool, four for the email pool.
+const mainPoolMax = 8, emailPoolMax = 4;
+const withPoolMax = (postgres: string | PoolConfig, max: number): PoolConfig =>
+    typeof postgres === 'string' ? { connectionString: postgres, max } : { ...postgres, max };
 export function createBusinessApi({
     postgres,
     schema = 'webapp2',
@@ -143,7 +147,7 @@ export function createBusinessApi({
         throw new Error('Job execution concurrency must be between 1 and 100');
     // Validate local credentials before constructing any pool or periodic owner.
     const credential = serviceCredential(credentialFile);
-    const db = new Database(postgres, schema), identitySource = createIdentity(db, upstream);
+    const db = new Database(withPoolMax(postgres, mainPoolMax), schema), identitySource = createIdentity(db, upstream);
     const provenance=createContentProvenance(db),completionRetention=createCompletionRetention(db,postgres);
     // Authentication enriches the same durable account row for HTTP, jobs and WS.
     // Existing header-only internal requests deliberately keep their shape.
@@ -176,7 +180,7 @@ export function createBusinessApi({
     // This bounded pool uses the same durable schema and shared rate counters.
     const legacyModerationToken = new LegacyModerationTokenService(new AliyunLegacyModerationIssuer());
     const legacyModerationTemplates = new PgLegacyModerationTemplates(db);
-    const email = createEmail(new Database(postgres, schema), credential, emailAuth ?? {
+    const email = createEmail(new Database(withPoolMax(postgres, emailPoolMax), schema), credential, emailAuth ?? {
         appId: registrationAppId || '', legalVersion: '', loginOnly: true, publicOrigin: browserSession?.publicOrigin ?? '',
         management, managementTokenFile:process.env.WEBAPP2_MANAGEMENT_TOKEN_FILE,
     });

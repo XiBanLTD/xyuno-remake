@@ -59,12 +59,12 @@ test('HTTP concurrency preserves dashboard reads, revision arbitration, idempote
   for(const actor of actors){assert.equal(BigInt((await user('GET','/commerce/wallet',undefined,{actor})).balance),10000n);const entries=(await user('GET','/commerce/ledger',undefined,{actor})).items;assert.equal(entries.filter(row=>row.operation_id==='adjust:order:'+orders[actors.indexOf(actor)].id).length,1);}
  });
 
- await t.test('18 concurrent dashboard reads retain every view and tenant access across a four-connection pool',async()=>{
+ await t.test('18 concurrent dashboard reads retain every view and tenant access across the fixed main pool',async()=>{
   await f.server.business.product.sampleDashboardPresence();
   const views=['overview','realtime','features','users','works','push'];
   const checks={overview:r=>assert.equal(typeof r.kpis.new_users,'number'),realtime:r=>assert.equal(typeof r.online.running_tasks,'number'),features:r=>assert.ok(Array.isArray(r.features)),users:r=>assert.ok(Array.isArray(r.dau)),works:r=>assert.ok(Array.isArray(r.works)),push:r=>assert.equal(typeof r.push_total,'number')};
   await Promise.all(Array.from({length:18},(_,index)=>{const view=views[index%views.length];return admin('GET','/dashboard?view='+view,undefined,{verify:r=>{assert.equal(r.range,'24h');checks[view](r);}});}));
-  assert.equal(f.db.pool.options.max,4,'no pool expansion used to hide overlapping work');
+  assert.equal(f.db.pool.options.max,8,'main pool stays at the 1212 size of 8; no expansion used to hide overlapping work');
   await burst(index=>user('GET','/commerce/wallet',undefined,{actor:index%2?'alice':'bob',verify:r=>assert.equal(BigInt(r.balance),10000n)}));
  });
  if(f.databaseFixture?.existingBusinessRows)await storedRecordConcurrency(t,f);

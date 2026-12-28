@@ -57,25 +57,25 @@
 
 ## 三、连接现状
 
-每个 `Database` 对象默认开 4 个连接（`api/src/data/database.ts:49-51`），调用方传入 `max` 时按传入值（1–32）。business-admin 的两个池可以用环境变量调整，其他角色仍是 4。
+每个 `Database` 对象默认开 4 个连接（`api/src/data/database.ts:49-51`），调用方传入 `max` 时按传入值（1–32）。business-admin 的两个池可以用环境变量调整。client、worker 的主库连接池固定为 8（2026-12-28 对齐 1212 对照点 `fddef8b7`：`webapp2/backend/db/database.mjs` 的 `Database` 构造参数 `max = 8`，邮件池在 `webapp2/backend/api.mjs:83` 显式传 4；remake 在 `api/src/runtime/application.ts` 的 `mainPoolMax`/`emailPoolMax`），邮件池固定为 4，两者都不读环境变量。此前主库是 4（来自 11-16 快照，无文档记录）。
 
 | 进程角色 | 连接池 | 额外连接 | 同进程后台任务 |
 | --- | --- | --- | --- |
 | business-admin | Admin_Pool：默认 4，建议 8（`BUSINESS_ADMIN_DB_POOL_MAX`）；Guardrail_Pool：默认 4（`BUSINESS_ADMIN_GUARDRAIL_POOL_MAX`，只服务护栏检测）；仅本地演练时另有审计库 4 | 就绪检查 2（两个池各一条临时连接，用完即关） | 9 个定时任务，都用 Admin_Pool（`api/src/runtime/business-admin.ts:289-363`）：用户同步（默认 5 s，`USER_SYNC_INTERVAL_MS`）、统计过期每小时、审计同步 1 s、看板投影 1 s（每次触发后接着重建汇总小时预聚合，看板空闲 60 s 后每次最多 10,000 条，`business-admin.ts:330-339`）、审计清理每小时、迟到审计关联 10 s、告警扫描 10 s、监控写入 5 s、冻结作品送审 1 s（4 路并行，每路最多 32 个任务） |
 | moderation（可选，默认不部署） | Guardrail_Pool：默认 4（同 `BUSINESS_ADMIN_GUARDRAIL_POOL_MAX`）；没有 Admin_Pool | 就绪检查 1（临时连接，用完即关） | 无 |
-| client | 主库 4 + 邮件 4 | LISTEN ≤3，就绪检查 1 | 案卷投递、模型同步、送审投递 |
-| worker | 主库 4 + 邮件 4 | 独占租约 1，LISTEN ≤3 | 任务 16 路、看板快照 5 s、60 s 清扫、点赞 1.5 s、上报 2 s |
+| client | 主库 8 + 邮件 4 | LISTEN ≤3，就绪检查 1 | 案卷投递、模型同步、送审投递 |
+| worker | 主库 8 + 邮件 4 | 独占租约 1，LISTEN ≤3 | 任务 16 路、看板快照 5 s、60 s 清扫、点赞 1.5 s、上报 2 s |
 | service-admin | 主服务 4、连接控制 4、只读视图 1、只读审计 1、管理认证（pg 默认 10） | — | — |
 
 **当前单套部署**（1 client、1 worker、1 business-admin、service-admin）约为：
-- client：12 个连接
-- worker：13 个连接
+- client：16 个连接（原 12）
+- worker：17 个连接（原 13）
 - business-admin：默认 10 个（Admin_Pool 4 + Guardrail_Pool 4 + 就绪检查 2），建议配置 14 个（Admin_Pool 8）
 - service-admin：约 20 个连接
-- **合计：默认约 55 个，按建议配置（Admin_Pool 8）约 59 个**，另有迁移和运维预留。Guardrail_Pool 比独立前多 4 个连接。
-- **可选的 moderation 角色**（`api/src/runtime/moderation-role.ts:15-44`）：每个实例 Guardrail_Pool 4 个加就绪检查 1 个，约 5 个。部署 1 个实例时合计约 60 / 64 个，2 个实例时约 65 / 69 个（默认 / 建议配置）。business-admin 自己的 Guardrail_Pool 仍在，护栏流量切到 moderation 后它空闲但连接数不变。部署中未启用，启用两个实例需要单独批准（见第一节第 9 项）。
+- **合计：默认约 63 个（原 55），按建议配置（Admin_Pool 8）约 67 个（原 59）**，另有迁移和运维预留。上线前须由运维确认生产 `max_connections`（PG 默认 100），并为迁移、运维和监控连接预留余量；启用 moderation 实例、多套 client/worker 时按上表重新累加。Guardrail_Pool 比独立前多 4 个连接。
+- **可选的 moderation 角色**（`api/src/runtime/moderation-role.ts:15-44`）：每个实例 Guardrail_Pool 4 个加就绪检查 1 个，约 5 个。部署 1 个实例时合计约 68 / 72 个，2 个实例时约 73 / 77 个（默认 / 建议配置）。business-admin 自己的 Guardrail_Pool 仍在，护栏流量切到 moderation 后它空闲但连接数不变。部署中未启用，启用两个实例需要单独批准（见第一节第 9 项）。
 
-PG 服务端的 `max_connections` 在文档里没有记录，需要运维确认生产值。PG 默认是 100。
+PG 服务端的 `max_connections` 在文档里没有记录，需要运维确认生产值。PG 默认是 100；合计约 63–67 个连接占去大半，迁移（1 个事务连接）、离线回填（2 个）和运维连接都要从余量里出，生产值为默认 100 时尤其需要确认。
 
 另外，business-admin 的冻结作品送审最多会同时占用 4 个连接（4 路，每路持有一个任务）。在 4 个连接的池里，送审积压时管理端请求会和它抢连接。这一点会在第 6 项单独实测。
 
@@ -93,7 +93,7 @@ PG 服务端的 `max_connections` 在文档里没有记录，需要运维确认�
   - 第二节的数据：30 人同时操作时，排队等待从 p95 334 ms 降到 0.1 ms。
   - 总连接数只增加 4 个，从约 50 个到约 54 个。
 - **规则说明**：这不是"调大池掩盖问题"，因为排队原因已经测清楚，查询本身也已经先做了优化。
-- **保持不变**：client 和 worker 的连接池，任务租约 45 s 和心跳 10 s。
+- **保持不变**：任务租约 45 s 和心跳 10 s。client 和 worker 的主库连接池当时保持 4，2026-12-28 起改为 8（见第三节）。
 
 ### D-2：容量目标
 
