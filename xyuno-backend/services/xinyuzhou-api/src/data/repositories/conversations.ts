@@ -288,11 +288,22 @@ export class PgConversationsRepository implements Models.ConversationsRepository
     ]) {
         return this.query(async orm => orm.insert(tables.conversationSummaries).values({ conversation_id: values[0], text: values[1], covered_through_seq: values[2], source_revision: values[3], memory_notice_id: sql`${sql.param(values[4])}`, compression_notice_id: values[5], memory_notice_reason: values[6] }).execute());
     }
-    candidates(values: [
-        id: string
+    candidatePage(values: [
+        conversationId: string,
+        cursor: string | null,
+        limit: number
     ]) {
-        return this.query(async orm => rowsResult(await orm.select(getTableColumns(alias(tables.messageCandidates,"candidate"))).from(alias(tables.messageCandidates,"candidate")).innerJoin(alias(tables.messages,"source"), sql`${alias(tables.messages,"source").id}=${alias(tables.messageCandidates,"candidate").anchor_message_id}`).where(sql`${alias(tables.messageCandidates,"candidate").conversation_id}=${sql.param(values[0])} AND ${alias(tables.messages,"source").active}`).orderBy(sql`${alias(tables.messageCandidates,"candidate").created_at}`, sql`${alias(tables.messageCandidates,"candidate").id}`)));
+        // Newest first, one extra row for the caller; hidden (inactive-anchor) candidates never count. The boundary row is read by id only.
+        const candidate = alias(tables.messageCandidates, "candidate"), source = alias(tables.messages, "source");
+        const older = values[1] === null ? sql`TRUE`
+            : sql`(${candidate.created_at},${candidate.id}) < (SELECT b.created_at,b.id FROM message_candidates b WHERE b.id=${sql.param(values[1])} AND b.conversation_id=${sql.param(values[0])})`;
+        return this.query(async orm => rowsResult(await orm.select(getTableColumns(candidate)).from(candidate).innerJoin(source, sql`${source.id}=${candidate.anchor_message_id}`)
+            .where(sql`${candidate.conversation_id}=${sql.param(values[0])} AND ${source.active} AND ${older}`).orderBy(desc(candidate.created_at), desc(candidate.id)).limit(values[2])));
     }
+    candidateExists(values: [
+        conversationId: string,
+        id: string
+    ]) { return this.query(async orm => (await orm.select({ id: tables.messageCandidates.id }).from(tables.messageCandidates).where(sql`${tables.messageCandidates.id}=${sql.param(values[1])} AND ${tables.messageCandidates.conversation_id}=${sql.param(values[0])}`)).length > 0); }
     candidate(values: [
         id: string,
         conversationId: string

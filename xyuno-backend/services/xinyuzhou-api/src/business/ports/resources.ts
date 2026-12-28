@@ -1,4 +1,5 @@
 import type { Work, Publication } from './works.js';
+import type { BoundedPaging } from '../pagination.js';
 import type { Conversation, ConversationMessageQuery } from './conversations.js';
 export interface ResourceAccount extends Record<string, unknown> {
     id: string;
@@ -67,7 +68,7 @@ export interface ResourceScope {
     conversationMessages(account: ResourceAccount, id: string, query: ConversationMessageQuery): Promise<unknown>;
     conversationMemories(account: ResourceAccount, id: string, memoryId: string | null, method: string, body: unknown): Promise<unknown>;
     conversationState(account: ResourceAccount, id: string, method: string, body: unknown): Promise<unknown>;
-    conversationCandidates(account: ResourceAccount, id: string): Promise<unknown>;
+    conversationCandidates(account: ResourceAccount, id: string, paging: BoundedPaging): Promise<unknown>;
     conversationSaves(account: ResourceAccount, id: string): Promise<unknown>;
     removeAsset(account: ResourceAccount, id: string, body: unknown): Promise<unknown>;
     migrationReport(account: ResourceAccount, source: string): Promise<{

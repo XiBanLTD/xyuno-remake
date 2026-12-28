@@ -3,6 +3,7 @@ import type { PoolClient } from 'pg';
 import type { Database } from '../data/database.js';
 import { PgConversationsRepository } from '../data/repositories/conversations.js';
 import { ConversationsService, idleConversation as idle, touch as touchConversation } from '../business/conversations/service.js';
+import type { BoundedPaging } from '../business/pagination.js';
 import { WorksService } from '../business/works/service.js';
 import type { WorkScope } from '../business/ports/works.js';
 import type { ConversationAssets, ConversationSourcePublication } from '../business/ports/conversations.js';
@@ -62,7 +63,7 @@ export class ConversationsFacade {
     save(connection: Connection, account: ConversationAccount, id: string, body: unknown) { const scope = this.scope(connection); return legacyAsync(() => this.service(scope).save(scope, account, id, body)); }
     deleteSave(connection: Connection, account: ConversationAccount, id: string, saveId: string, body: unknown) { const scope = this.scope(connection); return legacyAsync(() => this.service(scope).deleteSave(scope, account, id, saveId, body)); }
     restore(connection: Connection, account: ConversationAccount, id: string, saveId: string, body: unknown) { const scope = this.scope(connection); return legacyAsync(() => this.service(scope).restore(scope, account, id, saveId, body)); }
-    candidates(connection: Connection, account: ConversationAccount, id: string) { const scope = this.scope(connection); return legacyAsync(() => this.service(scope).candidates(scope, account, id)); }
+    candidates(connection: Connection, account: ConversationAccount, id: string, paging: BoundedPaging) { const scope = this.scope(connection); return legacyAsync(() => this.service(scope).candidates(scope, account, id, paging)); }
     selectCandidate(connection: Connection, account: ConversationAccount, id: string, candidateId: string, body: unknown) { const scope = this.scope(connection); return legacyAsync(() => this.service(scope).selectCandidate(scope, account, id, candidateId, body)); }
     rollback(connection: Connection, account: ConversationAccount, id: string, body: unknown) { const scope = this.scope(connection); return legacyAsync(() => this.service(scope).rollback(scope, account, id, body)); }
 }

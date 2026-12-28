@@ -11,7 +11,8 @@ async function owned(c: Pick<ConversationScope, 'conversations'>, account: Conve
     return row;
 }
 import { BusinessError, fields, text, requireValue, revision, } from '../rules.js';
-import { page } from '../pagination.js';
+import { page, tailPage, type BoundedPaging } from '../pagination.js';
+import { candidateBounds } from './page-bounds.js';
 import { fingerprint } from '../idempotency/mutation.js';
 import { validateContextPolicy } from '../context/policy.js';
 import { validateCardBudget } from '../works/service.js';
@@ -112,7 +113,7 @@ export class ConversationsService {
         const candidates = latestCandidates
             ? { items: last?.role === 'assistant' && anchor?.role === 'user'
                     ? (await c.conversations.screenCandidates([convId, anchor.id])).rows : [] }
-            : await this.#candidateList(c, convId);
+            : await this.#candidateList(c, convId, { limit: candidateBounds.limit, cursor: null });
         return { conversation, summary, candidates, messages };
     }
     async list(account: ConversationAccount, { limit, cursor }: {
@@ -573,14 +574,15 @@ export class ConversationsService {
                 null, null, s.summary.memory_notice_reason || null]);
         return updated;
     }
-    async candidates(c: ConversationScope, account: ConversationAccount, convId: string) {
+    async candidates(c: ConversationScope, account: ConversationAccount, convId: string, paging: BoundedPaging) {
         await owned(c, account, 'conversations', convId);
-        return this.#candidateList(c, convId);
+        return this.#candidateList(c, convId, paging);
     }
-    async #candidateList(c: ConversationScope, convId: string) {
-        return {
-            items: (await c.conversations.candidates([convId])).rows,
-        };
+    /** The newest candidates, oldest first within the page; `cursor` is the id of the oldest candidate already held. */
+    async #candidateList(c: ConversationScope, convId: string, paging: BoundedPaging) {
+        if (paging.cursor !== null)
+            requireValue(await c.conversations.candidateExists([convId, paging.cursor]), 'invalid_pagination', 'Invalid cursor');
+        return tailPage((await c.conversations.candidatePage([convId, paging.cursor, paging.limit + 1])).rows, paging.limit);
     }
     async selectCandidate(c: ConversationScope, account: ConversationAccount, convId: string, candidateId: string, body: unknown) {
         fields(body, ['revision']);

@@ -516,11 +516,17 @@ export interface ConversationsRepository {
     ]): Promise<{
         rows: EmptyRow[];
     }>;
-    candidates(values: [
-        id: string
+    candidatePage(values: [
+        conversationId: string,
+        cursor: string | null,
+        limit: number
     ]): Promise<{
         rows: ConversationCandidate[];
     }>;
+    candidateExists(values: [
+        conversationId: string,
+        id: string
+    ]): Promise<boolean>;
     candidate(values: [
         id: string,
         conversationId: string

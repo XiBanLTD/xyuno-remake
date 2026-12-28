@@ -1,6 +1,7 @@
 import { directoryPreferences, selectedDrafts } from '../accounts/workspace-directory.js';
 import { fields, requireValue, BusinessError } from '../rules.js';
-import { page } from '../pagination.js';
+import { page, boundedPaging } from '../pagination.js';
+import { candidateBounds } from '../conversations/page-bounds.js';
 import type { ResourceUnit, ResourceAccount, ResourceQuery, ResourceCommand } from '../ports/resources.js';
 function pagination(query: ResourceQuery) { const limit = Number(query.limit || 30); requireValue(Number.isSafeInteger(limit) && limit >= 1 && limit <= 100, 'invalid_pagination', 'limit must be 1–100'); const cursor = query.cursor || ''; requireValue(cursor.length <= 160, 'invalid_pagination', 'Invalid cursor'); return { limit, cursor }; }
 const owned = <T>(row: T | undefined): T => { requireValue(row, 'not_found', '内容不存在或无权访问。', 'missing'); return row; };
@@ -51,7 +52,7 @@ export class ResourceService {
                 case 'conversation-messages': return scope.conversationMessages(account, id, query.messages);
                 case 'conversation-memories': return scope.conversationMemories(account, id, null, 'GET', {});
                 case 'conversation-state': return scope.conversationState(account, id, 'GET', {});
-                case 'conversation-candidates': return scope.conversationCandidates(account, id);
+                case 'conversation-candidates': return scope.conversationCandidates(account, id, boundedPaging(query.limit, query.cursor, candidateBounds));
                 case 'conversation-summaries':
                     owned(await scope.findConversation(account, id));
                     return (await scope.summary(id)) || { text: '', covered_through_seq: 0, revision: 0 };
