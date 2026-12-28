@@ -37,8 +37,10 @@ try {
     copyTree(join(source, 'src'), join(target, 'src'), f => /\.tsx?$/.test(f));
     const api = join(root, 'services/xinyuzhou-api');
     const contracts = join(root, 'packages/xinyuzhou-contracts');
+    const rules = join(root, 'packages/xinyuzhou-service-rules');
     const vendorApi = join(target, 'vendor/xinyuzhou-api');
     const vendorContracts = join(target, 'vendor/xinyuzhou-contracts');
+    const vendorRules = join(target, 'vendor/xinyuzhou-service-rules');
     copyTree(join(api, 'src'), join(vendorApi, 'src'), f => /\.tsx?$/.test(f));
     for (const path of ['backend/db/schema.sql', 'backend/auth/email-schema.sql', 'backend/billing/002_billing.sql', 'backend/product/schema.sql', 'backend/assets/local-storage.mjs', 'backend/assets/local-storage.d.mts']) {
         const destination = join(vendorApi, path);
@@ -49,12 +51,19 @@ try {
     copyTree(join(contracts, 'runtime'), join(vendorContracts, 'runtime'), f => /\.(mjs|mts)$/.test(f));
     cpSync(join(contracts, 'index.mjs'), join(vendorContracts, 'index.mjs'));
     cpSync(join(contracts, 'package.json'), join(vendorContracts, 'package.json'));
-    for (const [from, to] of [[source, target], [api, vendorApi], [contracts, vendorContracts]]) {
+    // service-rules is TypeScript only: the entries in `exports` point at src/*.ts, which Bun loads directly.
+    copyTree(join(rules, 'src'), join(vendorRules, 'src'), f => /\.ts$/.test(f));
+    const rulesManifest = json(join(rules, 'package.json'));
+    delete rulesManifest.scripts;
+    delete rulesManifest.devDependencies;
+    save(join(vendorRules, 'package.json'), rulesManifest);
+    for (const [from, to] of [[source, target], [api, vendorApi], [contracts, vendorContracts], [rules, vendorRules]]) {
         for (const f of readdirSync(from)) if (/^(LICENSE|NOTICE|COPYING)(\..*)?$/i.test(f) && lstatSync(join(from, f)).isFile()) cpSync(join(from, f), join(to, f));
     }
     const manifest = json(join(source, 'package.json'));
     manifest.dependencies['xinyuzhou-api'] = 'file:vendor/xinyuzhou-api';
     manifest.dependencies['@xinyuzhou/contracts'] = 'file:vendor/xinyuzhou-contracts';
+    manifest.dependencies['@xinyuzhou/service-rules'] = 'file:vendor/xinyuzhou-service-rules';
     manifest.scripts = { start: manifest.scripts.start };
     if (name === 'service-admin-server') {
         copyTree(join(source,'migrations'),join(target,'migrations'), filename => filename.endsWith('.sql'));
@@ -77,6 +86,7 @@ try {
     save(join(target, 'package.json'), manifest);
     const apiManifest = json(join(api, 'package.json'));
     apiManifest.dependencies['@xinyuzhou/contracts'] = 'file:../xinyuzhou-contracts';
+    apiManifest.dependencies['@xinyuzhou/service-rules'] = 'file:../xinyuzhou-service-rules';
     delete apiManifest.scripts;
     save(join(vendorApi, 'package.json'), apiManifest);
 
@@ -84,7 +94,7 @@ try {
     // addresses (`file:` and `link:`); keep every registry tuple (including
     // integrity) byte-equivalent. A `link:` entry has no dependency metadata, so
     // the release (which installs the vendored copy as `file:`) takes it from the
-    // top-level contracts entry.
+    // top-level contracts entry. service-rules has no dependencies, so its entry is `{}`.
     const originalLock = readFileSync(join(source, 'bun.lock'), 'utf8');
     const lock = JSON.parse(originalLock.replace(/,\s*([}\]])/g, '$1'));
     const isLocal = (value: any[]) => /@(file|link):/.test(value[0]);
@@ -98,6 +108,10 @@ try {
         if (key === 'xinyuzhou-api') {
             value[0] = 'xinyuzhou-api@file:vendor/xinyuzhou-api';
             value[1].dependencies['@xinyuzhou/contracts'] = 'file:../xinyuzhou-contracts';
+            value[1].dependencies['@xinyuzhou/service-rules'] = 'file:../xinyuzhou-service-rules';
+        } else if (key.endsWith('@xinyuzhou/service-rules')) {
+            value[0] = '@xinyuzhou/service-rules@file:vendor/xinyuzhou-service-rules';
+            value[1] = {};
         } else if (key.endsWith('@xinyuzhou/contracts')) {
             value[0] = '@xinyuzhou/contracts@file:vendor/xinyuzhou-contracts';
             value[1] = structuredClone(contractsMeta);

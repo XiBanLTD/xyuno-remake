@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, open, readFile, rename, unlink } from 'node:fs/promises';
 import { dirname, isAbsolute } from 'node:path';
-import { validateServiceApiIds } from 'xinyuzhou-api/shared/service-apis';
+import { validateServiceApiIds } from '@xinyuzhou/service-rules/service-apis';
 import type { ConnectionRepository, DirectAuthorizationSync } from '../ports/service-connections.js';
 
 /** A local-only projection, never the source of authorization choices. */

@@ -121,7 +121,7 @@
 
 | 层 | 位置 |
 |---|---|
-| API 目录（编号、模块、功能说明、方法、路径） | `xinyuzhou-api/src/shared/service-apis.ts`（2026-11-30 核对为 Admin → Client 73 项，Client → Admin 6 项，完整清单见第 4 节） |
+| API 目录（编号、模块、功能说明、方法、路径） | `xyuno-backend/packages/xinyuzhou-service-rules/src/service-apis.ts`（2026-12-28 由 `xinyuzhou-api/src/shared/` 迁入 `@xinyuzhou/service-rules`；2026-11-30 核对为 Admin → Client 73 项，Client → Admin 6 项，完整清单见第 4 节） |
 | 保存与读取 | Service Admin：迁移 `009-service-connection-authorizations.sql`，`GET /api/service-connections/authorization`、`POST /api/service-connections/authorization/{direction}`，仅超级管理员，`revision` 防并发覆盖 |
 | 下发 | 测试 Client 配置时，把目录中每个 API 及是否允许写入连接配置的 `api_authorization`；配置校验要求规则与目录完全一致 |
 | 拦截 | `communication-node`：调用端节点与接收端节点各检查一次，未授权返回 403 `api_not_authorized`；联机探针始终放行；授权格式非法时配置不会被加载 |
@@ -170,7 +170,7 @@ Business Admin 打开「系统配置 → 服务间通信 → 授权」时，会�
 
 ## 4. 当前可配置 API 清单
 
-核对日期为 2026-11-30。本节按实际授权目录列出 Admin → Client 的 73 个授权项，展开方法后为 95 个方法与路径组合。一个授权项可以同时包含多个方法，保存时以稳定编号为粒度。公告管理的七个操作各占一个授权项。源目录与节点转发入口分别见 [service-apis.ts](../xyuno-backend/services/xinyuzhou-api/src/shared/service-apis.ts)和 [transport.mjs](../xyuno-backend/services/communication-node/transport.mjs)。
+核对日期为 2026-11-30。本节按实际授权目录列出 Admin → Client 的 73 个授权项，展开方法后为 95 个方法与路径组合。一个授权项可以同时包含多个方法，保存时以稳定编号为粒度。公告管理的七个操作各占一个授权项。源目录与节点转发入口分别见 [service-apis.ts](../xyuno-backend/packages/xinyuzhou-service-rules/src/service-apis.ts)和 [transport.mjs](../xyuno-backend/services/communication-node/transport.mjs)。
 
 平台超级管理员可在 Business Admin 的「系统配置 → 服务间通信 → Client 行的授权 → Admin → Client」查看这些项。路径中的 `:id`、`:grant_id` 等为路径参数。`/internal/v1/business-admin/product` 前缀对应 Business 收到的 `/admin/v1/product` 管理请求，委托到 Client 时使用下表内部路径。实际执行还要通过原有管理员、租户、revision 和幂等校验。目录中的个别能力由 Business 本地处理时，调用不会经过 Client 通信授权。
 

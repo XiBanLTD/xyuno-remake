@@ -10,7 +10,7 @@
   - 浏览器同源访问节点的 `player-web`（端口 18084），再转到节点内的 `player-server`、`chat-server`、`admin-server` 和 C++ 网关。
   - 心跳、WS、发现页、对话、钱包都在节点内完成，见 V4 的 `docs/architecture/runtime.md` 和 `packages/server-runtime/http.mjs:61-73, 240-257`。所有上游地址都强制要求是回环地址。
   - 每个节点有自己的 PostgreSQL：连接池默认 8 个，长任务池 16 个（`packages/server-runtime/db/database.mjs:26-44`）。PM2 为每个角色起一个进程（`deploy/pm2/ecosystem.config.cjs`）。
-- **v1 业务侧只接收节点发上来的内部协议**（`src/shared/service-apis.ts` 中 `client-to-business` 一组）：
+- **v1 业务侧只接收节点发上来的内部协议**（`xyuno-backend/packages/xinyuzhou-service-rules/src/service-apis.ts` 中 `client-to-business` 一组）：
   - **每轮对话的实时护栏检测**：`POST /internal/v1/inference-moderation`。
   - 案卷事件（作品送审、生成送审）。
   - 生成审核结果的查询和通知。

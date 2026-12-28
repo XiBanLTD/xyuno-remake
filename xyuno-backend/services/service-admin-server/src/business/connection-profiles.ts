@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
-import { serviceApiById, type ServiceApiRule } from 'xinyuzhou-api/shared/service-apis';
+import { serviceApiById, type ServiceApiRule } from '@xinyuzhou/service-rules/service-apis';
 import type { Binding, Catalog, Profile } from '../ports/service-connections.js';
 
 export class ConnectionError extends Error {

@@ -10,7 +10,7 @@ import {Transport,jsonRequest} from './transport.mjs'
 import {digest} from './config.mjs'
 import {createPKI,serve,freePort} from './test-fixtures.mjs'
 import {taxonomyReader, taxonomySnapshotReader} from '../xinyuzhou-api/src/infrastructure/taxonomy/http.ts'
-import {serviceApiRules} from '../xinyuzhou-api/src/shared/service-apis.ts'
+import {serviceApiRules} from '../../packages/xinyuzhou-service-rules/src/service-apis.ts'
 
 const scenarios = [
   {

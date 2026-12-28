@@ -1,4 +1,4 @@
-import { serviceApiDirections, serviceApis, serviceApisOf, validateServiceApiIds, directionNames, type ServiceApiDirection } from 'xinyuzhou-api/shared/service-apis';
+import { serviceApiDirections, serviceApis, serviceApisOf, validateServiceApiIds, directionNames, type ServiceApiDirection } from '@xinyuzhou/service-rules/service-apis';
 import type { Connection, ConnectionRepository, DirectAuthorizationSync, SavedAuthorization } from '../ports/service-connections.js';
 import { ConnectionError, invalid, object } from './connection-profiles.js';
 export type AuthorizationState = 'default' | 'applied' | 'pending';

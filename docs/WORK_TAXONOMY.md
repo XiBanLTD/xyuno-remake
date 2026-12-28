@@ -23,7 +23,7 @@
 | `c2b.taxonomy.read` | `GET /internal/v1/taxonomy` | 当前可选项 |
 | `c2b.taxonomy.snapshot` | `GET /internal/v1/taxonomy/snapshot` | 服务端解析稳定 ID、旧名称和停用引用 |
 
-完整接入需要两项授权。内部快照包含历史别名和停用词条，仅供服务端解析。用户选项响应过滤停用项及当前页面隐藏项，并移除 `aliases`。通信未配置、未授权或不可达时，选项接口返回 `taxonomy_unavailable`。通信配置要求 HTTPS，回环地址允许 HTTP。凭据留在服务端。路由与授权定义见 [词库 API](../xyuno-backend/services/xinyuzhou-api/src/api/taxonomy.ts) 和 [通信 API 目录](../xyuno-backend/services/xinyuzhou-api/src/shared/service-apis.ts)。
+完整接入需要两项授权。内部快照包含历史别名和停用词条，仅供服务端解析。用户选项响应过滤停用项及当前页面隐藏项，并移除 `aliases`。通信未配置、未授权或不可达时，选项接口返回 `taxonomy_unavailable`。通信配置要求 HTTPS，回环地址允许 HTTP。凭据留在服务端。路由与授权定义见 [词库 API](../xyuno-backend/services/xinyuzhou-api/src/api/taxonomy.ts) 和 [通信 API 目录](../xyuno-backend/packages/xinyuzhou-service-rules/src/service-apis.ts)。
 
 ## 用户端读取选项
 

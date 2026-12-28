@@ -17,6 +17,8 @@ COPY services/xinyuzhou-api/backend/migrations services/xinyuzhou-api/backend/mi
 COPY services/service-admin-server/migrations services/service-admin-server/migrations
 COPY packages/xinyuzhou-contracts/package.json packages/xinyuzhou-contracts/index.mjs packages/xinyuzhou-contracts/
 COPY packages/xinyuzhou-contracts/runtime packages/xinyuzhou-contracts/runtime
+COPY packages/xinyuzhou-service-rules/package.json packages/xinyuzhou-service-rules/
+COPY packages/xinyuzhou-service-rules/src packages/xinyuzhou-service-rules/src
 RUN bun run scripts/package-server.ts "$SERVICE" /output \
     && mkdir /release && tar -xzf "/output/$SERVICE.tgz" -C /release --strip-components=1
 
@@ -24,7 +26,7 @@ FROM oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb472
 WORKDIR /app
 COPY --from=package /release/ ./
 RUN bun install --production --frozen-lockfile --ignore-scripts --network-concurrency 8 \
-    && bun -e 'import sharp from "sharp"; import { strict as assert } from "node:assert"; const bytes=await sharp({create:{width:2,height:2,channels:3,background:"red"}}).png().toBuffer(); assert.equal((await sharp(bytes).metadata()).width,2); await import("@xinyuzhou/contracts"); console.log("Linux native sharp and contracts verified", process.platform, process.arch);'
+    && bun -e 'import sharp from "sharp"; import { strict as assert } from "node:assert"; const bytes=await sharp({create:{width:2,height:2,channels:3,background:"red"}}).png().toBuffer(); assert.equal((await sharp(bytes).metadata()).width,2); await import("@xinyuzhou/contracts"); await import("@xinyuzhou/service-rules/service-apis"); await import("@xinyuzhou/service-rules/rules"); console.log("Linux native sharp, contracts and service-rules verified", process.platform, process.arch);'
 
 FROM oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d AS runtime
 WORKDIR /app

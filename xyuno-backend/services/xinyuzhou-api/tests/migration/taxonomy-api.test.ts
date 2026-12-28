@@ -7,8 +7,8 @@ import { TaxonomyService } from '../../src/business/taxonomy/service.js';
 import { taxonomyAdmin, taxonomyQuery, registerTaxonomy } from '../../src/api/taxonomy.js';
 import { caseListener } from '../../src/api/cases/archive-listener.js';
 import { taxonomyReader, taxonomySnapshotReader } from '../../src/infrastructure/taxonomy/http.js';
-import { authorizedByRules, compileRules } from '../../src/api/direct-authorization.js';
-import { serviceApiRules } from '../../src/shared/service-apis.js';
+import { authorizedByRules, compileRules } from '@xinyuzhou/service-rules/rules';
+import { serviceApiRules } from '@xinyuzhou/service-rules/service-apis';
 test('options query rejects ambiguous, unknown and missing visibility filters', () => {
     for (const query of ['', 'surface=create', 'surface=discover&scope=all', 'surface=create&scope=character&include_disabled=true', 'surface=create&scope=character&kind=tag&kind=category']) assert.throws(() => taxonomyQuery(new URLSearchParams(query), true));
     assert.deepEqual(taxonomyQuery(new URLSearchParams('surface=create&scope=character&kind=category'), true), {surface:'create',scope:'character',kind:'category'});

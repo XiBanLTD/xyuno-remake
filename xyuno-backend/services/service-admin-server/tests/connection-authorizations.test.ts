@@ -7,7 +7,7 @@ import { PgConnections } from '../src/data/service-connections.js';
 import { ServiceConnections } from '../src/business/service-connections.js';
 import { configuredConnections } from '../src/runtime/connection-control.js';
 import { validateCatalog, validateProfile } from '../src/business/connection-profiles.js';
-import { serviceApiRules, serviceApisOf } from 'xinyuzhou-api/shared/service-apis';
+import { serviceApiRules, serviceApisOf } from '@xinyuzhou/service-rules/service-apis';
 import type { Connection } from '../src/ports/service-connections.js';
 
 async function setup(t: test.TestContext) {

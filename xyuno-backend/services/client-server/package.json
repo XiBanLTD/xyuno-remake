@@ -14,7 +14,8 @@
   },
   "dependencies": {
     "xinyuzhou-api": "file:../xinyuzhou-api",
-    "@xinyuzhou/contracts": "file:../../packages/xinyuzhou-contracts"
+    "@xinyuzhou/contracts": "file:../../packages/xinyuzhou-contracts",
+    "@xinyuzhou/service-rules": "link:../../packages/xinyuzhou-service-rules"
   },
   "devDependencies": {
     "typescript": "5.9.3",

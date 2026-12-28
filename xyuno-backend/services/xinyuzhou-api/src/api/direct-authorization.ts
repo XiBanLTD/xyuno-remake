@@ -1,7 +1,8 @@
 import type express from 'express';
 import { readFileSync, statSync } from 'node:fs';
 import { sendEnvelopeFailure } from './internal-envelope.js';
-import { serviceApiRules, validateServiceApiIds, type ServiceApiDirection, type ServiceApiMethod, type ServiceApiRule } from '../shared/service-apis.js';
+import { serviceApiRules, validateServiceApiIds, type ServiceApiDirection } from '@xinyuzhou/service-rules/service-apis';
+import { authorizedByRules, compileRules, type CompiledRule } from '@xinyuzhou/service-rules/rules';
 /**
  * Test switch for local development, where the two servers talk directly and no communication node sits between them.
  * `XYUNO_DIRECT_API_AUTHORIZATION` names a JSON file such as
@@ -12,20 +13,7 @@ import { serviceApiRules, validateServiceApiIds, type ServiceApiDirection, type 
  */
 export const directAuthorizationVariable = 'XYUNO_DIRECT_API_AUTHORIZATION';
 const probe = '/internal/v1/communication-check';
-type Compiled = { allowed: boolean; methods: ReadonlySet<string>; pattern: RegExp; literals: number; order: number };
-export function compileRules(rules: ServiceApiRule[]): Compiled[] {
-    return rules.map((rule, order) => {
-        const segments = rule.path.slice(1).split('/').map(segment => segment.startsWith(':') ? '[^/]+' : segment.replace(/[.~]/g, '\\$&'));
-        return { allowed: rule.allowed, order, methods: new Set<string>(rule.methods), literals: segments.filter(segment => segment !== '[^/]+').length,
-            pattern: new RegExp('^/' + segments.join('/') + '/?$') };
-    }).sort((a, b) => b.literals - a.literals || a.order - b.order);
-}
-export function authorizedByRules(rules: Compiled[] | undefined, method: ServiceApiMethod | string, path: string) {
-    if (!rules) return true;
-    const wanted = method === 'HEAD' ? 'GET' : method;
-    return rules.find(rule => rule.methods.has(wanted) && rule.pattern.test(path))?.allowed === true;
-}
-type Loaded = { version: string; directions: Partial<Record<ServiceApiDirection, Compiled[]>> } | 'invalid';
+type Loaded = { version: string; directions: Partial<Record<ServiceApiDirection, CompiledRule[]>> } | 'invalid';
 let cache: { file: string; loaded: Loaded } | undefined;
 function load(file: string): Loaded {
     try {
@@ -34,7 +22,7 @@ function load(file: string): Loaded {
         const version = [stat.dev, stat.ino, stat.mtimeMs, stat.ctimeMs, stat.size].join(':');
         if (cache?.file === file && cache.loaded !== 'invalid' && cache.loaded.version === version) return cache.loaded;
         const parsed = JSON.parse(readFileSync(file, 'utf8')) as Record<string, { allowed?: unknown }>;
-        const directions: Partial<Record<ServiceApiDirection, Compiled[]>> = {};
+        const directions: Partial<Record<ServiceApiDirection, CompiledRule[]>> = {};
         for (const [direction, value] of Object.entries(parsed)) {
             if (!value || typeof value !== 'object' || !validateServiceApiIds(direction, value.allowed)) return 'invalid';
             directions[direction as ServiceApiDirection] = compileRules(serviceApiRules(direction as ServiceApiDirection, value.allowed));

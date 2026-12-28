@@ -1,5 +1,5 @@
 import type { CertificateDeliveryStore, PreparedCertificateDelivery } from '../ports/certificate-delivery.js';
-import { serviceApiRules } from 'xinyuzhou-api/shared/service-apis';
+import { serviceApiRules } from '@xinyuzhou/service-rules/service-apis';
 import { randomUUID } from 'node:crypto';
 import {isIP} from 'node:net';
 import type { ConnectionAsset, PublicCertificate } from '../ports/connection-onboarding.js';

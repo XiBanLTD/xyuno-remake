@@ -15,7 +15,7 @@ export interface Binding {
   trust_ref: string;
   credential_ref: string;
 }
-import type { ServiceApiRule } from 'xinyuzhou-api/shared/service-apis';
+import type { ServiceApiRule } from '@xinyuzhou/service-rules/service-apis';
 export interface Profile {
   environment: string;
   direction: Direction;
