@@ -104,7 +104,7 @@ sequenceDiagram
 ### 5.4 写入可靠性
 
 - 记录点只把事件放进进程内的有界队列，由后台批量写入，不在对话路径上等存储。
-- 队列满或存储不可用时，先落本机磁盘缓冲，恢复后补写；缓冲也满时丢弃并计数告警。是否允许丢失（即留痕是否是强一致要求）需要确认，见第 7 节。
+- 队列满或存储不可用时，先落本机磁盘缓冲，恢复后补写；缓冲也满时丢弃并计数告警。是否允许丢失（即留痕是否是强一致要求）需要确认，见第 8 节。
 - 每条事件带 `trail_id` 和阶段号，重复写入幂等。
 
 ### 5.5 访问与安全
@@ -127,7 +127,63 @@ sequenceDiagram
 
 每一阶段可以单独回滚：关掉对应开关即恢复上一阶段的行为。
 
-## 7. 待决事项
+## 7. 与监控和日志的关系
+
+监控方案见 [MONITORING_PROMETHEUS_LOKI_DESIGN_20261222.md](MONITORING_PROMETHEUS_LOKI_DESIGN_20261222.md)。三者分工如下：
+
+| | 留痕（本方案） | 日志（Loki） | 指标（Prometheus） |
+| --- | --- | --- | --- |
+| 回答的问题 | 这一轮用户说了什么、模型回了什么、审核怎么判的 | 这一轮经过了哪些进程、每段多久、在哪里出错 | 现在整体快不快、错多少、积压多少 |
+| 是否含正文 | 含（按开关） | 不含 | 不含 |
+| 保留期 | 按合规定 | 14–90 天（按 `event_class`） | 30 天 |
+| 谁能看 | 授权的审核员与专岗，查看留痕 | 开发与运维 | 开发与运维 |
+
+### 7.1 原则：日志不承载留痕正文
+
+- Loki 不是审计存储（监控方案 1.2），日志规范禁止写入 prompt、对话正文和审核原文（监控方案 4.5）。留痕的正文只进留痕存储，不进日志，也不作为日志的补充。
+- 反过来，留痕也不替代日志：进程耗时、错误码、重试这类排障信息仍写日志。
+
+### 7.2 用 ID 把三者串起来
+
+- 每个记录点在写留痕的同时，写一行不含正文的日志事件，带 `trail_id`、阶段号和结果，例如 `event=chat.trail.stage`、`stage=input_moderation`、`outcome=replaced`、`duration_ms`。
+- 同一行日志同时带监控方案里的 `correlation_id`（第 3 节）。`correlation_id` 标识一次跨进程的 HTTP 调用，`trail_id` 标识一轮对话，一轮对话可能对应多次调用（例如断线后按原键取回）。
+- 排障顺序：在 Grafana 看到异常 → 在 Loki 里找到对应请求的 `trail_id` → 有权限的人到留痕查看页按 `trail_id` 打开正文。Grafana 只给出 `trail_id`，不直接链接或嵌入正文。
+
+### 7.3 要加的指标
+
+审核相关的指标沿用监控方案中护栏指标的命名和 bucket，V4 服务端审核与 remake 护栏用同一套看板。
+
+| 指标 | 说明 |
+| --- | --- |
+| `xyuno_guardrail_check_duration_seconds{direction,outcome}`、`xyuno_guardrail_check_failures_total{direction,reason}` | V4 服务端输入、输出审核，与 remake 同名同 label |
+| `xyuno_guardrail_output_buffer_seconds` | 输出审核缓冲带来的首字延迟增量（5.1） |
+| `xyuno_trail_events_total{stage,result}` | 各记录点写入次数，result 取 `queued`、`written`、`buffered`、`dropped` |
+| `xyuno_trail_queue_depth`、`xyuno_trail_disk_buffer_bytes` | 进程内队列深度、本机磁盘缓冲大小（5.4） |
+| `xyuno_trail_write_duration_seconds` | 批量写入留痕存储的耗时 |
+| `xyuno_trail_oldest_unwritten_age_seconds` | 最老未写入事件的等待时间 |
+| `xyuno_trail_body_bytes_total{part}` | 正文写入量，part 取 `input`、`messages`、`output`、`returned`，用于核对存储资源 |
+| `xyuno_trail_review_pending`、`xyuno_trail_review_oldest_age_seconds` | 待人工审核数量与最老等待时间（由 Telegraf 只读查询，同监控方案"积压"） |
+| `xyuno_trail_body_views_total{role}` | 正文查看次数，用于发现异常查看 |
+
+### 7.4 要加的告警
+
+| 告警 | 条件要点 | 级别 |
+| --- | --- | --- |
+| 留痕丢失 | `increase(xyuno_trail_events_total{result="dropped"}[5m]) > 0` | page（若第 8 节决定留痕不可丢） |
+| 留痕写入积压 | 最老未写入事件超过 5 分钟，或磁盘缓冲持续增长 | warn |
+| 输入或输出审核失败 | 复用监控方案 7.3 的护栏超时与失败告警 | page |
+| 输出缓冲延迟超预算 | 缓冲延迟 p95 超过 5.1 确定的预算 | warn |
+| 人工审核积压 | 待审数量或最老等待时间超过运营约定 | warn，同时进站内告警 |
+| 正文查看异常 | 单个账号查看次数显著高于基线 | warn |
+| 存储容量 | 留痕存储用量达到申请额度的 70% / 85% | warn / page |
+
+人工审核积压、严重内容命中这类面向运营的告警，仍按现有规则走站内告警；Prometheus 告警只面向技术人员，不写业务库（监控方案 7.4）。
+
+### 7.5 落到现有监控 spec 的改动
+
+`observability-metrics-logs` spec 的范围不含 xyuno-v2 代码，上述 V4 侧指标与日志事件需要在 v2 授权后另立任务。remake 侧要做的只有：在监控方案 5.5 的指标清单与 7.3 的告警清单中登记上述条目，并在 Grafana 护栏看板加 V4 服务端审核的面板、新增"留痕管道"看板。
+
+## 8. 待决事项
 
 1. 法务能否留存私聊正文，保留多久。
 2. 存储资源（待向上申请）。
