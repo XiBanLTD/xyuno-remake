@@ -167,6 +167,7 @@ export function createAdminIngress(
     };
 }
 
+const productAdminPath = /^\/admin\/v1\/product(?:\/|$)/;
 const skAccountPath = /^\/admin\/v1\/product\/accounts\/([^/]+)\/sk\/?$/;
 
 export function createAdminDispatcher(
@@ -195,7 +196,7 @@ export function createAdminDispatcher(
                 return email.adminHandle(input);
             }),
             when(() => true, async input => {
-                const handler = input.path.startsWith('/admin/v1/product') || input.path.startsWith('/internal/v1/credit-grant-orders/') ? product : control;
+                const handler = productAdminPath.test(input.path) || input.path.startsWith('/internal/v1/credit-grant-orders/') ? product : control;
                 const result = await handler.adminHandle(input);
                 if (result !== undefined) return result;
                 throw new BusinessError(404, 'not_found', '运营接口不存在。');

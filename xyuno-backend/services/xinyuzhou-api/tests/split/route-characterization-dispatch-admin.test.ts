@@ -35,8 +35,8 @@ test('target selection is by raw prefix: the product service for /admin/v1/produ
  const routed: [string, 'product' | 'control'][] = [
   ['/admin/v1/product/overview', 'product'],
   ['/admin/v1/product', 'product'],
-  // The prefix test has no segment boundary.
-  ['/admin/v1/productivity', 'product'],
+  // D3 用户 2026-12-28 授权修复：前缀要求分段边界，`productivity` 交给 control。
+  ['/admin/v1/productivity', 'control'],
   ['/admin/v1/product/overview/', 'product'],
   ['/admin/v1/product//overview', 'product'],
   ['/internal/v1/credit-grant-orders/execute', 'product'],
