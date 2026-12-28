@@ -179,12 +179,12 @@
       "Cache-Control: no-store",
       "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
-      "Content-Length: 77",
+      "Content-Length: 86",
       "Date: <date>",
       "Connection: close"
     ],
-    "body": "{\"code\":\"internal_error\",\"data\":null,\"message\":\"案卷事件尚未确认。\"}",
-    "sha256": "463f3a6b628a3d959531a6e1c4dd6fb386a15cd8f4faff3e2a6b80815eec7430"
+    "body": "{\"code\":\"internal_error\",\"data\":null,\"message\":\"操作未完成，请稍后重试。\"}",
+    "sha256": "6c7b97e801d9635677cb2aa008f180723172be59235fb5e3a79a4e1511e1b14f"
   },
   "case/taxonomy-snapshot-rule-error": {
     "head": [
@@ -238,12 +238,12 @@
       "Cache-Control: no-store",
       "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
-      "Content-Length: 77",
+      "Content-Length: 86",
       "Date: <date>",
       "Connection: close"
     ],
-    "body": "{\"code\":\"internal_error\",\"data\":null,\"message\":\"案卷事件尚未确认。\"}",
-    "sha256": "463f3a6b628a3d959531a6e1c4dd6fb386a15cd8f4faff3e2a6b80815eec7430"
+    "body": "{\"code\":\"internal_error\",\"data\":null,\"message\":\"操作未完成，请稍后重试。\"}",
+    "sha256": "6c7b97e801d9635677cb2aa008f180723172be59235fb5e3a79a4e1511e1b14f"
   },
   "case/ingest-settings": {
     "head": [
@@ -267,12 +267,12 @@
       "Cache-Control: no-store",
       "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
-      "Content-Length: 77",
+      "Content-Length: 86",
       "Date: <date>",
       "Connection: close"
     ],
-    "body": "{\"code\":\"internal_error\",\"data\":null,\"message\":\"案卷事件尚未确认。\"}",
-    "sha256": "463f3a6b628a3d959531a6e1c4dd6fb386a15cd8f4faff3e2a6b80815eec7430"
+    "body": "{\"code\":\"internal_error\",\"data\":null,\"message\":\"操作未完成，请稍后重试。\"}",
+    "sha256": "6c7b97e801d9635677cb2aa008f180723172be59235fb5e3a79a4e1511e1b14f"
   },
   "case/ingest-metrics": {
     "head": [
@@ -366,12 +366,12 @@
       "Cache-Control: no-store",
       "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
-      "Content-Length: 77",
+      "Content-Length: 86",
       "Date: <date>",
       "Connection: close"
     ],
-    "body": "{\"code\":\"internal_error\",\"data\":null,\"message\":\"案卷事件尚未确认。\"}",
-    "sha256": "463f3a6b628a3d959531a6e1c4dd6fb386a15cd8f4faff3e2a6b80815eec7430"
+    "body": "{\"code\":\"internal_error\",\"data\":null,\"message\":\"操作未完成，请稍后重试。\"}",
+    "sha256": "6c7b97e801d9635677cb2aa008f180723172be59235fb5e3a79a4e1511e1b14f"
   },
   "case/ingest-checkpoints-too-large": {
     "head": [
@@ -424,12 +424,12 @@
       "Cache-Control: no-store",
       "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
-      "Content-Length: 77",
+      "Content-Length: 86",
       "Date: <date>",
       "Connection: close"
     ],
-    "body": "{\"code\":\"internal_error\",\"data\":null,\"message\":\"案卷事件尚未确认。\"}",
-    "sha256": "463f3a6b628a3d959531a6e1c4dd6fb386a15cd8f4faff3e2a6b80815eec7430"
+    "body": "{\"code\":\"internal_error\",\"data\":null,\"message\":\"操作未完成，请稍后重试。\"}",
+    "sha256": "6c7b97e801d9635677cb2aa008f180723172be59235fb5e3a79a4e1511e1b14f"
   },
   "case/results-generation": {
     "head": [
@@ -512,12 +512,12 @@
       "Cache-Control: no-store",
       "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
-      "Content-Length: 77",
+      "Content-Length: 86",
       "Date: <date>",
       "Connection: close"
     ],
-    "body": "{\"code\":\"internal_error\",\"data\":null,\"message\":\"案卷事件尚未确认。\"}",
-    "sha256": "463f3a6b628a3d959531a6e1c4dd6fb386a15cd8f4faff3e2a6b80815eec7430"
+    "body": "{\"code\":\"internal_error\",\"data\":null,\"message\":\"操作未完成，请稍后重试。\"}",
+    "sha256": "6c7b97e801d9635677cb2aa008f180723172be59235fb5e3a79a4e1511e1b14f"
   },
   "case/notifications": {
     "head": [
@@ -1299,12 +1299,12 @@
       "Cache-Control: no-store",
       "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
-      "Content-Length: 77",
+      "Content-Length: 86",
       "Date: <date>",
       "Connection: close"
     ],
-    "body": "{\"code\":\"internal_error\",\"data\":null,\"message\":\"案卷事件尚未确认。\"}",
-    "sha256": "463f3a6b628a3d959531a6e1c4dd6fb386a15cd8f4faff3e2a6b80815eec7430"
+    "body": "{\"code\":\"internal_error\",\"data\":null,\"message\":\"操作未完成，请稍后重试。\"}",
+    "sha256": "6c7b97e801d9635677cb2aa008f180723172be59235fb5e3a79a4e1511e1b14f"
   },
   "moderation/blocked": {
     "head": [

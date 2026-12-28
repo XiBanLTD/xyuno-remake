@@ -29,12 +29,22 @@ export function peerNode(value:string|undefined) {
     requireValue(value===undefined || /^[A-Za-z0-9_.:-]{1,160}$/.test(value),'invalid_peer_node','通信节点身份无效。');
     return value;
 }
-export const internalListenerErrors:express.ErrorRequestHandler=(error,_req,res,_next)=>{
+const caseEventPath=/^\/internal\/v1\/case-events\/?$/i;
+/** Express's own routing is case-insensitive and ignores one trailing slash; the unconfirmed-event wording follows the same rule. */
+export const internalListenerErrors:express.ErrorRequestHandler=(error,req,res,_next)=>{
     const e=asHttpFailure(error);
-    if(e instanceof BusinessError) sendEnvelopeFailure(res,e.status,e.code,e.message);
+    if(e instanceof BusinessError) {
+        // Q4: retry hints follow the project convention (details.retry_after, positive whole seconds); a 503 without one asks for 5 seconds.
+        const retryAfter=e.details.retry_after;
+        if(typeof retryAfter==='number' && Number.isSafeInteger(retryAfter) && retryAfter>0) res.setHeader('Retry-After',String(retryAfter));
+        else if(e.status===503) res.setHeader('Retry-After','5');
+        sendEnvelopeFailure(res,e.status,e.code,e.message);
+    }
     else if(error.type==='entity.too.large' || error.type==='entity.parse.failed')
         sendEnvelopeFailure(res,error.status,'invalid_request','请求内容无效。');
-    else sendEnvelopeFailure(res,500,'internal_error','案卷事件尚未确认。');
+    // Q4: only the case-event route reports an unconfirmed event; routes attached to the same listener use the generic wording.
+    else if(caseEventPath.test(req.path)) sendEnvelopeFailure(res,500,'internal_error','案卷事件尚未确认。');
+    else sendEnvelopeFailure(res,500,'internal_error','操作未完成，请稍后重试。');
 };
 export function caseListener(token:string,receive:(event:CaseArchiveEvent,peerNode?:string)=>Promise<void>,attach?:(app:express.Express)=>void) {
     if(Buffer.byteLength(token)<32) throw Error('Case archive token must contain at least 32 bytes');
