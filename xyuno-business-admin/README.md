@@ -85,14 +85,7 @@ bun run build
 - `/integrations/v1/prompts` 是对外集成接口，不属于浏览器前缀。
 - 按模块整理的 v1 接口清单见 [Business Admin 接口清单](../docs/BUSINESS_ADMIN_API_ENDPOINTS.md)。
 
-真实接口验收先在 `xyuno-backend/services/xinyuzhou-api` 执行 `bun run build`，再在本目录运行：
-
-```sh
-XINYUZHOU_TEST_PG_BIN=/opt/homebrew/opt/postgresql/bin bun test --timeout 30000 ./scripts/live-api.integration.ts
-```
-
-测试自建并清理临时 PostgreSQL；该路径可替换为本机 `initdb`/`pg_ctl` 所在目录。真实数据库及拆分管理服务，管理上游、邮件、OSS 使用受控测试依赖，不访问生产。
-
+真实接口验收 `scripts/live-api.integration.ts`：`bun run test:live-api`（先构建 `xinyuzhou-api` 的 `dist`，再用 bun 运行；`--preserve-symlinks` 让 bun 按链接路径从本目录解析 `packages/admin-ui` 里的 `react` 等依赖，与 `tsconfig.json` 的 `preserveSymlinks` 一致，无需给该包单独安装依赖）。审核类决定按当前流程走工单：用例发布创作者、作品发布、举报三条流程，先断言旧决定路由返回 409 `workflow_decision_required`，再以 root 在审核工单上提交结论。数据库由 `localCaseDatabase` 创建并清理（`xyuno_case_<uuid>`，需要 `.runtime/dev-admin` 的本地 PostgreSQL，或设置 `XYUNO_CASE_TEST_LOOPBACK=1` 连接 127.0.0.1:5432；`XYUNO_PILOT_LOCAL_PG=1` 改用 `xyuno_pilot_` 库）。真实数据库及拆分管理服务，管理上游、邮件、OSS 使用受控测试依赖，不访问生产。
 ## 代码入口
 
 当前运行入口以 `src/app/router.tsx` 和 `src/app/navigation.ts` 为准；目录保留不代表仍在当前页面链路使用。新增或修改页面先阅读 [管理端页面装修规范](../docs/ADMIN_UI_GUIDELINES.md)，从当前路由选择同类样板。

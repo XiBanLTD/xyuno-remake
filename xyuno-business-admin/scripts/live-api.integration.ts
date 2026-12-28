@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { endpointFixture } from "../../xyuno-backend/services/xinyuzhou-api/dist/tests/helpers/endpoint-fixture.mjs";
+import { localCaseDatabase } from "../../xyuno-backend/services/xinyuzhou-api/dist/tests/helpers/case-split-postgres.js";
 import { localPilotDatabase } from "../../xyuno-backend/services/xinyuzhou-api/dist/tests/helpers/local-pilot-database.mjs";
 import {
   adminRequest,
@@ -31,7 +32,10 @@ test("18 modules: real business-admin HTTP with frontend form bodies and legacy 
   });
   const f = await endpointFixture(t, "admin_ui", {
     config: { emailAuth },
-    createTestDatabase: process.env.XYUNO_PILOT_LOCAL_PG === "1" ? localPilotDatabase : undefined,
+    // Review decisions are only accepted through work orders, which need the case archive and its own Business database.
+    caseArchive: true,
+    clientReporting: true,
+    createTestDatabase: process.env.XYUNO_PILOT_LOCAL_PG === "1" ? localPilotDatabase : localCaseDatabase,
     separateAdminDatabase: true,
   });
   const base = f.adminBase;
@@ -82,12 +86,46 @@ test("18 modules: real business-admin HTTP with frontend form bodies and legacy 
     (e: unknown) => e instanceof ApiError && e.status === 401,
   );
   await read("overview");
+  // Creator, publication and report decisions are made on work orders by an assigned reviewer (the root operator).
+  for (const [source, domain, action] of [
+    ["creator", "creator", "approve"],
+    ["publication", "review", "publish"],
+    ["report", "report", "none"],
+  ] as const) {
+    const flow = await adminRequest(root, "product/workflows", "POST", {
+      tenant_id: "tenant-a",
+      source,
+      domain,
+      config: { name: source, actions: [action], reviewers: ["operator-root"], reasons: [], checks: [] },
+    });
+    await adminRequest(root, `product/workflows/${flow.id}/publish`, "POST", { revision: flow.revision });
+  }
+  // The decision form still posts to the legacy decision route, which must refuse it and point at the work order.
+  const decide = async (
+    kind: "creators" | "reviews" | "reports",
+    spec: FormSpec,
+    row: Row,
+    changes: Record<string, string>,
+    decision: Row,
+  ) => {
+    await assert.rejects(
+      write(spec, changes),
+      (e: unknown) => e instanceof ApiError && e.status === 409 && e.code === "workflow_decision_required",
+    );
+    const detail = await adminRequest(root, `product/${kind}/${str(row.id)}`);
+    const order = await adminRequest(root, "product/work-orders/" + str(detail.work_order_id));
+    const done = await adminRequest(root, `product/work-orders/${str(order.id)}/decide`, "POST", {
+      revision: order.revision,
+      ...decision,
+    });
+    assert.equal(done.state, "completed", str(done.error));
+  };
   const application = await user("POST", "/creator/applications", {
     statement: "创作者资料",
   });
-  await write(formSpec("creators", "通过审核", application), {
-    reason: "符合要求",
-  });
+  await decide("creators", formSpec("creators", "通过审核", application), application,
+    { reason: "符合要求" }, { conclusion: "approved", reason: "符合要求" });
+  assert.equal((await adminRequest(root, "product/creators/" + application.id)).status, "approved");
   const credits = await write(formSpec("catalog", "新建"), {
     name: "积分包",
     credits: "100",
@@ -175,17 +213,18 @@ test("18 modules: real business-admin HTTP with frontend form bodies and legacy 
     enabled: "true",
   });
   assert.equal(Number((await read("invite-policy")).bind_reward), 1000000);
+  // Model prices are managed by the superadmin only.
   const price = await write(formSpec("prices", "新建"), {
       model: "ui-model",
       mode: "per_success",
       unit: "0.000001",
       maximum: "1",
       enabled: "true",
-    }),
+    }, root),
     priceEdit = formSpec("prices", "编辑", price);
-  await write(priceEdit, { unit: "0.000002" });
+  await write(priceEdit, { unit: "0.000002" }, root);
   await assert.rejects(
-    write(priceEdit, { unit: "0.000003" }),
+    write(priceEdit, { unit: "0.000003" }, root),
     (e: unknown) => e instanceof ApiError && e.code === "revision_conflict",
   );
   lose = true;
@@ -206,11 +245,11 @@ test("18 modules: real business-admin HTTP with frontend form bodies and legacy 
       work_id: work.id,
       visibility: "public",
     });
-  const review = await read("reviews/" + submitted.review_id);
+  // Case-backed details of workflow sources are visible to the assigned reviewer only.
+  const review = await adminRequest(root, "product/reviews/" + submitted.review_id);
   assert.equal(object(review.snapshot).name, "待审核角色");
-  await write(formSpec("reviews", "通过审核", review), {
-    age_rating: "general",
-  });
+  await decide("reviews", formSpec("reviews", "通过审核", review), review,
+    { age_rating: "general" }, { conclusion: "approved", age_rating: "general" });
   const publication = await read("publications/" + submitted.id);
   await read("publications/" + submitted.id + "/stats");
   for (const view of [
@@ -240,24 +279,39 @@ test("18 modules: real business-admin HTTP with frontend form bodies and legacy 
     target_id: bob.account_id,
     reason: "举报原因",
   });
-  await write(formSpec("reports", "处理举报", report), {
-    resolution: "核验完成",
-    action: "none",
-  });
+  await decide("reports", formSpec("reports", "处理举报", report), report,
+    { resolution: "核验完成", action: "none" }, { conclusion: "upheld", action: "none", reason: "核验完成" });
   const ticket = await user("POST", "/support/tickets", {
     subject: "工单",
     text: "需要协助",
   });
   await read("tickets/" + ticket.id);
-  await write(formSpec("tickets", "回复工单", ticket), { text: "已处理" });
+  // The conversation panel replies on the messages route (ticket-conversation-api replyPath).
+  await adminRequest(token, `product/tickets/${ticket.id}/messages`, "POST", { text: "已处理" });
   assert.equal((await read("tickets/" + ticket.id)).status, "answered");
+  // Business reads accounts from its local copy, which the Client reports asynchronously; wait (bounded) until all three are acknowledged.
+  const reported = async () =>
+    Number(
+      (
+        await f.db.query(
+          `SELECT count(DISTINCT account_id)::int n FROM client_reporting_outbox
+           WHERE stream='account.summary' AND account_id=ANY($1::text[]) AND state='acked'`,
+          [[alice.account_id, bob.account_id, carol.account_id]],
+        )
+      ).rows[0].n,
+    );
+  for (const deadline = Date.now() + 8000; (await reported()) !== 3 && Date.now() < deadline; )
+    await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(await reported(), 3, "Client reports all accounts before the tenant-scoped Business reads");
   await read("billing?account_id=" + alice.account_id);
   await read("accounts?q=" + encodeURIComponent(alice.account_id));
   await read("accounts/" + alice.account_id);
   assert.match(str((await read("accounts/export")).csv), /账号ID/);
-  await write(formSpec("accounts", "补录小红书号", { id: bob.account_id }), {
+  // v1 edits the customer profile (with its revision) instead of the old one-time backfill form.
+  await write(formSpec("accounts", "编辑客户账号", await read("accounts/" + bob.account_id)), {
     xiaohongshu: "123456789",
   });
+  assert.equal((await read("accounts/" + bob.account_id)).xiaohongshu_id, "123456789");
   assert.equal(
     (
       await write(formSpec("accounts", "批量停用", {}, [bob.account_id]), {
@@ -309,10 +363,10 @@ test("18 modules: real business-admin HTTP with frontend form bodies and legacy 
     "participations",
     "earnings",
     "withdrawals",
-    "prices",
     "accounts",
   ])
     await read(resource);
+  await adminRequest(root, "product/prices");
   await adminRequest(root, "product/registration-invites");
   console.log(
     "18 modules accepted against actual split admin HTTP; database disposable, upstream/mail/OSS controlled.",
