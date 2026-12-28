@@ -2,6 +2,7 @@ import { directoryPreferences, selectedDrafts } from '../accounts/workspace-dire
 import { fields, requireValue, BusinessError } from '../rules.js';
 import { page, boundedPaging } from '../pagination.js';
 import { candidateBounds, memoryBounds } from '../conversations/page-bounds.js';
+import { factBounds } from '../accounts/page-bounds.js';
 import type { ResourceUnit, ResourceAccount, ResourceQuery, ResourceCommand } from '../ports/resources.js';
 function pagination(query: ResourceQuery) { const limit = Number(query.limit || 30); requireValue(Number.isSafeInteger(limit) && limit >= 1 && limit <= 100, 'invalid_pagination', 'limit must be 1–100'); const cursor = query.cursor || ''; requireValue(cursor.length <= 160, 'invalid_pagination', 'Invalid cursor'); return { limit, cursor }; }
 const owned = <T>(row: T | undefined): T => { requireValue(row, 'not_found', '内容不存在或无权访问。', 'missing'); return row; };
@@ -42,7 +43,7 @@ export class ResourceService {
                     return scope.personasList(account.id, limit, cursor);
                 }
                 case 'persona': return scope.persona(account.id, id);
-                case 'profile': return scope.profile(account);
+                case 'profile': return scope.profile(account, boundedPaging(query.facts.limit, query.facts.cursor, factBounds));
                 case 'conversation-list': return scope.conversationList(account, pagination(query));
                 case 'conversation-view':
                     requireValue(['all', 'latest'].includes(query.candidates), 'invalid_field', '无效候选读取方式。');

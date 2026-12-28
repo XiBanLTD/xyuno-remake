@@ -1,4 +1,4 @@
-import { and, asc, eq, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, ne, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { PoolClient } from 'pg';
 import type { AccountsRepository } from '../../business/ports/accounts.js';
@@ -16,8 +16,8 @@ export class PgAccountsRepository implements AccountsRepository {
     if (!row) throw new TypeError('Authenticated account is missing');
     return row;
   }
-  listFacts(accountId: string) {
-    return this.orm.select(factFields).from(facts).where(and(eq(facts.account_id, accountId), ne(facts.status, 'deleted'))).orderBy(asc(facts.id));
+  listFactPage(accountId: string, after: string | null, limit: number) {
+    return this.orm.select(factFields).from(facts).where(and(eq(facts.account_id, accountId), ne(facts.status, 'deleted'), after === null ? undefined : gt(facts.id, after))).orderBy(asc(facts.id)).limit(limit);
   }
   async lockFact(accountId: string, id: string) {
     return (await this.orm.select(factFields).from(facts).where(and(eq(facts.id, id), eq(facts.account_id, accountId))).for('update'))[0];

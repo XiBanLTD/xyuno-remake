@@ -22,6 +22,8 @@ export interface ResourceQuery {
     kind: string | null;
     q: string;
     candidates: string;
+    /** Raw `facts_limit` / `facts_cursor` of `/profile`. */
+    facts: { limit: string | null; cursor: string | null };
     messages: ConversationMessageQuery;
 }
 export interface ResourceCommand {
@@ -57,7 +59,7 @@ export interface ResourceScope {
     personasList(accountId: string, limit: number, cursor: string): Promise<unknown>;
     persona(accountId: string, id: string): Promise<unknown>;
     accountDetails(accountId: string): Promise<Record<string, unknown> & { preferences: Record<string, unknown>; revision: number }>;
-    profile(account: ResourceAccount): Promise<unknown>;
+    profile(account: ResourceAccount, paging: BoundedPaging): Promise<unknown>;
     conversationList(account: ResourceAccount, paging: {
         limit: number;
         cursor: string;

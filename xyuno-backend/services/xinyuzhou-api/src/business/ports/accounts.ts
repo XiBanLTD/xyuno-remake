@@ -11,7 +11,8 @@ export interface ProfileFact {
 }
 export interface AccountsRepository {
   lockAccount(id: string): Promise<AccountProfile>;
-  listFacts(accountId: string): Promise<ProfileFact[]>;
+  /** Facts that are not deleted, by id; only ids after `after` when given. */
+  listFactPage(accountId: string, after: string | null, limit: number): Promise<ProfileFact[]>;
   lockFact(accountId: string, id: string): Promise<ProfileFact | undefined>;
   setContactPhone(id: string, phone: string | null): Promise<void>;
   updatePreferences(id: string, preferences: Record<string, unknown>, display: Record<string, unknown>): Promise<Pick<AccountProfile, 'id' | 'display' | 'preferences' | 'revision'> | undefined>;
