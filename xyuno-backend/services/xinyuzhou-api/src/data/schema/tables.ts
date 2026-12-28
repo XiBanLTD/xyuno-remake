@@ -144,6 +144,7 @@ export const accountProfiles = pgTable("account_profiles", {
 }, t => [
   foreignKey({ name: "account_profiles_account_id_fkey", columns: [t.account_id], foreignColumns: [accounts.id] }),
   primaryKey({ name: "account_profiles_pkey", columns: [t.id] }),
+  index("account_profiles_owner").using("btree", sql.raw("account_id, id")),
   check("account_profiles_status_check", sql.raw("((status = ANY (ARRAY['inferred'::text, 'confirmed'::text, 'disabled'::text, 'deleted'::text])))")),
 ]);
 
@@ -330,6 +331,7 @@ export const conversationShares = pgTable("conversation_shares", {
   foreignKey({ name: "conversation_shares_account_id_fkey", columns: [t.account_id], foreignColumns: [accounts.id] }),
   foreignKey({ name: "conversation_shares_conversation_id_fkey", columns: [t.conversation_id], foreignColumns: [conversations.id] }).onDelete("cascade"),
   primaryKey({ name: "conversation_shares_pkey", columns: [t.id] }),
+  index("conversation_shares_page").using("btree", sql.raw("account_id, conversation_id, created_at DESC, id DESC")),
 ]);
 
 export const conversationStates = pgTable("conversation_states", {
@@ -573,6 +575,7 @@ export const messageCandidates = pgTable("message_candidates", {
   foreignKey({ name: "message_candidates_conversation_id_fkey", columns: [t.conversation_id], foreignColumns: [conversations.id] }).onDelete("cascade"),
   primaryKey({ name: "message_candidates_pkey", columns: [t.id] }),
   index("message_candidates_anchor").using("btree", sql.raw("conversation_id, anchor_message_id, created_at, id")),
+  index("message_candidates_page").using("btree", sql.raw("conversation_id, created_at, id")),
 ]);
 
 export const messages = pgTable("messages", {
@@ -1186,6 +1189,7 @@ export const productTicketMessages = pgTable("product_ticket_messages", {
   primaryKey({ name: "product_ticket_messages_pkey", columns: [t.id] }),
   foreignKey({ name: "product_ticket_messages_ticket_id_fkey", columns: [t.ticket_id], foreignColumns: [productTickets.id] }).onDelete("cascade"),
   index("product_ticket_messages_ticket").using("btree", sql.raw("ticket_id")),
+  index("product_ticket_messages_page").using("btree", sql.raw("ticket_id, created_at, id")),
 ]);
 
 export const productTickets = pgTable("product_tickets", {

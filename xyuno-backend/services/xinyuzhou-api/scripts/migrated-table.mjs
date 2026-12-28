@@ -33,8 +33,15 @@ const listingIndexes = {
   product_reports: [addedIndex('product_reports_owner', 'product_reports', 'account_id, id')],
   product_thread_members: [addedIndex('product_thread_members_account', 'product_thread_members', 'account_id')],
   product_invites: [addedIndex('product_invites_inviter', 'product_invites', 'inviter_id')],
-  product_ticket_messages: [addedIndex('product_ticket_messages_ticket', 'product_ticket_messages', 'ticket_id')],
+  product_ticket_messages: [
+    addedIndex('product_ticket_messages_ticket', 'product_ticket_messages', 'ticket_id'),
+    addedIndex('product_ticket_messages_page', 'product_ticket_messages', 'ticket_id, created_at, id'),
+  ],
   // product v17 (PG6): support event polling.
+  // product v19 (PG13): cursor pagination of growing collections.
+  message_candidates: [addedIndex('message_candidates_page', 'message_candidates', 'conversation_id, created_at, id')],
+  conversation_shares: [addedIndex('conversation_shares_page', 'conversation_shares', 'account_id, conversation_id, created_at DESC, id DESC')],
+  account_profiles: [addedIndex('account_profiles_owner', 'account_profiles', 'account_id, id')],
   product_events: [addedIndex('product_events_support_seq', 'product_events', 'seq', " WHERE (kind = ANY (ARRAY['support_ticket_changed'::text, 'support_reply'::text]))")],
 };
 const cdkIndexes = {
