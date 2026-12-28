@@ -20,6 +20,8 @@ export function parseVoicePresets(rows:unknown):Record<string,string>{
  if(!Array.isArray(rows)||rows.length>100)throw Error('预制音色目录必须是最多 100 项的列表。');
  const presets:Record<string,string>={};for(const row of rows){if(!exact(row,['code','name'])||typeof row.code!=='string'||!voiceModel(row.code)||Array.from(row.code).length>256||/[\s\u001c-\u001f\u0085\x00-\x1f]/u.test(row.code)||typeof row.name!=='string'||!trim(row.name)||Array.from(trim(row.name)).length>80||row.code in presets)throw Error('预制音色需要唯一有效的 Code 和名称。');presets[row.code]=trim(row.name);}return presets;
 }
+// 列表只返回最近 50 条删除记录；多取 1 条判断是否被截断（PG14）。
+const deletionLimit=50;
 export class VoicesService {
  readonly cloningEnabled:boolean; readonly presets:Record<string,string>;
  readonly registrationModels=REGISTRATION_MODELS;
@@ -43,7 +45,7 @@ export class VoicesService {
   for(const r of catalogRows)catalog.set(r.voice_code,{code:r.voice_code,name:r.name,model:r.model,shared:r.creator_id==='root',creator_id:r.creator_id});
   const blocked=await s.blockedPresets(Object.keys(this.presets));for(const [code,label] of Object.entries(this.presets))if(!blocked.includes(code))catalog.set(code,{code,name:label,model:voiceModel(code),shared:true,creator_id:'root',preset:true});
   const registered=new Set(catalogRows.map(r=>r.voice_code));for(const [code,v] of catalog){v.can_delete=registered.has(code)&&!this.options.systemCodes.includes(code)&&!(code in this.presets)&&(actor.role==='superadmin'||v.creator_id===actor.id);v.delete_reason=v.can_delete?'':code in this.presets?'预制音色须先从公共目录移除。':this.options.systemCodes.includes(code)?'配置导入的音色不通过此处删除。':'只能删除自己注册的音色。';}
-  const jobs=[];for(const row of rows)jobs.push(await this.public(s,row));return {voices:[...catalog.values()],jobs,cloning_enabled:this.cloningEnabled,upload_enabled:this.cloningEnabled&&Boolean(this.options.uploads),deletions:(await s.deletions(actor)).map(r=>this.publicDeletion(r))};
+  const jobs=[];for(const row of rows)jobs.push(await this.public(s,row));const deletions=await s.deletions(actor,deletionLimit+1);return {voices:[...catalog.values()],jobs,cloning_enabled:this.cloningEnabled,upload_enabled:this.cloningEnabled&&Boolean(this.options.uploads),deletions:deletions.slice(0,deletionLimit).map(r=>this.publicDeletion(r)),deletions_has_more:deletions.length>deletionLimit};
  });}
  async deletion(actor:Principal,id:string){consoleActor(actor);return this.repository.read(async s=>{const row=await s.deletion(id);if(!row||(actor.role!=='superadmin'&&row.creator_id!==actor.id))fail('not_found','音色删除记录不存在。');return {job:this.publicDeletion(row)};});}
  async create(actor:Principal,input:unknown){consoleActor(actor);this.requireCloning();if(!exact(input,['operation_id','name','model','audio_file_url']))fail('invalid','需要操作编号、音色名称、模型和公网音频 URL。');const body=input as VoiceRow,url=body.audio_file_url;

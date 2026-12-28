@@ -9,7 +9,7 @@ export interface VoiceSession {
  insertRegistration(row:VoiceRow):Promise<void>; updateRegistration(id:string,values:VoiceRow):Promise<void>;
  upload(id:string):Promise<VoiceRow|undefined>; insertUpload(id:string,key:string,after:number):Promise<void>; updateUpload(id:string,values:VoiceRow):Promise<void>;
  cleanupDue(now:number,id?:string):Promise<VoiceRow[]>;
- deletion(id:string):Promise<VoiceRow|undefined>; deletions(actor:Principal):Promise<VoiceRow[]>;
+ deletion(id:string):Promise<VoiceRow|undefined>; deletions(actor:Principal,limit?:number):Promise<VoiceRow[]>;
  insertDeletion(row:VoiceRow):Promise<void>; updateDeletion(id:string,values:VoiceRow):Promise<void>;
  references(code:string):Promise<{apps:string[];devices:string[];owners:string[];bindings:boolean;routes:boolean;previews:boolean;drafts:string[];sync:string[]}>;
  recover():Promise<void>;
