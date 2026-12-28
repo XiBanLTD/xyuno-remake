@@ -16,7 +16,7 @@ import { id, bool, enumValue, positive, nonnegative, pagination, page, json } fr
 import { readCdk, writeCdk } from './cdk-admin.js';
 import { validateCardBudget } from '../works/service.js';
 import { imageIds } from '../assets/images.js';
-import type { AdminBillingAccount, AdminActor, AdminResource, AdminOwned, AdminScope, AdminAsset, AdminPreview, AdminResult, AdminHandleRequest, AdminReadRequest, AdminWriteRequest, AdminUnitOfWork } from '../ports/product-operations-admin.js';
+import type { AdminBillingAccount, AdminActor, AdminResource, AdminOwned, AdminScope, AdminAsset, AdminPreview, AdminResult, AdminRoute, AdminHandleRequest, AdminReadRequest, AdminWriteRequest, AdminUnitOfWork } from '../ports/product-operations-admin.js';
 function required<T>(value: T | undefined): T { requireValue(value, 'not_found', '内容不存在或无权访问。', 'missing'); return value; }
 export function operator(actor: AdminActor) {
     requireValue(actor &&
@@ -51,7 +51,7 @@ function ticketCursor(value: string): [
 }
 export class ProductAdminOperations {
     constructor(private readonly unit: AdminUnitOfWork) { }
-    async adminHandle({ actor, method, path, query: suppliedQuery, body = {}, requestId, expectedCaseAttempt, replayOnly }: AdminHandleRequest) {
+    async adminHandle({ actor, method, path, query: suppliedQuery, body = {}, requestId, expectedCaseAttempt, replayOnly, route }: AdminHandleRequest) {
         const tenant = operator(actor), query = suppliedQuery;
         if (/^\/prices(?:\/|$)/.test(path)) requireValue(actor.role === 'superadmin', 'permission_denied', '仅超级管理员可以管理模型价格。', 'forbidden');
         const auditLinks = method === 'POST' && path === '/security-audit-links';
@@ -71,7 +71,7 @@ export class ProductAdminOperations {
             if(method==='POST' && (path==='/internal/v1/credit-grant-orders/execute' || path==='/internal/v1/credit-grant-orders/receipt'))
                 return handleCreditOrder(c,actor,tenant,body,path.endsWith('/receipt'));
             if (method === 'GET') {
-                const result = await this.adminRead(c, request);
+                const result = await this.adminRead(c, { ...request, operation: (route.action as Extract<AdminRoute['action'], { kind: 'read' }>).operation });
                 if (path.startsWith('/dashboard') && actor.role === 'superadmin' && query.tenant_id)
                     await c.repository.auditDetailed([id('op'), actor.id, query.tenant_id, method + ' ' + path, query.tenant_id, JSON.stringify({ cross_tenant: true })]);
                 return result;
@@ -94,7 +94,7 @@ export class ProductAdminOperations {
                 return replayOnly ? {found:true, result:replay.result} : replay.result;
             }
             if (replayOnly) return {found:false};
-            const result:AdminResult = await this.adminWrite(c, request);
+            const result:AdminResult = await this.adminWrite(c, { ...request, operation: (route.action as Extract<AdminRoute['action'], { kind: 'write' }>).operation });
             // Withdrawal records its publication and reason in the shared helper,
             // including withdrawals triggered by report resolution.
             if (!path.startsWith('/publications/') && !path.startsWith('/accounts/'))
@@ -209,7 +209,7 @@ export class ProductAdminOperations {
             requireValue(replay.fingerprint === hash, 'idempotency_conflict', '相同请求ID用于不同操作。', 'conflict');
             return {found:true,result:replay.result};
         }
-        if (statisticsPath(path)) return readStatistics(c,{actor,path,query,tenant});
+        if (statisticsPath(path)) return readStatistics(c,{actor,path,query,tenant,operation:request.operation});
         const parts = path.split('/').filter(Boolean);
         const filters = operationFilters(parts[0],query);
         const cursor = filters.cursor;

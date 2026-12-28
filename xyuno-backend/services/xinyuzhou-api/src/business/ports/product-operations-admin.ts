@@ -132,6 +132,66 @@ export type AdminResource = keyof AdminResources;
 export type AdminOwned<R extends AdminResource> = AdminResources[R];
 // List queries select x.*, account name and tenant; they do not select upstream identity.
 export interface AdminResourceRow extends AdminId { account_name: string | null; tenant_id: string; account_id?: string; snapshot?: {content?: WorkContent}; }
+export const adminResourceKinds: readonly AdminResource[] = ['reviews', 'creators', 'reports', 'tickets', 'withdrawals', 'participations', 'earnings'];
+/** Reads decided before the list validation: the filters, pagination and sort checks run only for the listed reads below. */
+export type AdminDirectRead =
+    | {name: 'cdk'}
+    | {name: 'ticket-events'}
+    | {name: 'ticket-receipt'; ticket: string}
+    | {name: 'statistics'; view: 'overview' | 'users' | 'trends' | 'model-summary' | 'account'; account: string};
+/** What the list validation needs: `resource` is the first path segment and `sortScope` names the sort fields of the list, empty for none. */
+export interface AdminListing {
+    resource: string;
+    sortScope: string;
+}
+export type AdminListedRead = AdminListing & (
+    | {name: 'dashboard-settings'}
+    | {name: 'dashboard'}
+    | {name: 'publication-stats'; publication: string}
+    | {name: 'publications'; publication: string | undefined}
+    | {name: 'model-usage'; detail: boolean}
+    | {name: 'billing'}
+    | {name: 'invite-policy-records'}
+    | {name: 'invite-policy'}
+    | {name: 'prices'; root: boolean}
+    | {name: 'tickets'}
+    | {name: 'ticket-asset'; ticket: string; asset: string}
+    | {name: 'overview'}
+    | {name: 'resource'; kind: AdminResource; id: string | undefined}
+    | {name: 'accounts'; parts: string[]}
+    | {name: 'catalog' | 'activities'}
+);
+export type AdminReadOperation = AdminDirectRead | AdminListedRead;
+export type AdminWriteOperation =
+    | {name: 'cdk'}
+    | {name: 'dashboard-settings'}
+    | {name: 'dashboard-push-weights'}
+    | {name: 'publication-takedown'; publication: string}
+    | {name: 'invite-policy'; create: boolean}
+    | {name: 'prices'}
+    | {name: 'review-decision'; review: string}
+    | {name: 'participation-decision'; participation: string}
+    | {name: 'earning-settle'; earning: string}
+    | {name: 'creator-decision'; creator: string}
+    | {name: 'report-resolve'; report: string}
+    | {name: 'ticket'; ticket: string; action: 'ensure-review' | 'decision' | 'message'}
+    | {name: 'withdrawal-decision'; withdrawal: string}
+    | {name: 'accounts'; parts: string[]}
+    | {name: 'catalog' | 'activities'; resource: string}
+    | {name: 'unmatched'};
+/** Which reads run in a read-only snapshot: always, only when paged, or only when the sort needs asset sizes. */
+export type AdminSnapshotRead = 'always' | 'paged-accounts' | 'sized-works' | null;
+/** The request class the API resolved from the method and path. The raw method and path still travel with the request. */
+export interface AdminRoute {
+    /** The path is under `/prices`, whatever the method. */
+    prices: boolean;
+    action:
+        | {kind: 'audit-links'}
+        | {kind: 'credit-receipt'; account: string; operation: string}
+        | {kind: 'credit-order'; receipt: boolean}
+        | {kind: 'read'; operation: AdminReadOperation; snapshot: AdminSnapshotRead; dashboard: boolean}
+        | {kind: 'write'; operation: AdminWriteOperation; audited: boolean};
+}
 export interface AdminHandleRequest {
     replayOnly?: boolean;
     expectedCaseAttempt?: string;
@@ -141,12 +201,14 @@ export interface AdminHandleRequest {
     query: AdminQuery;
     body?: unknown;
     requestId?: unknown;
+    route: AdminRoute;
 }
 export interface AdminReadRequest {
     actor: AdminActor;
     path: string;
     query: AdminQuery;
     tenant: string | null;
+    operation: AdminReadOperation;
 }
 export interface AdminWriteRequest {
     expectedCaseAttempt?: string;
@@ -155,6 +217,7 @@ export interface AdminWriteRequest {
     body: unknown;
     tenant: string | null;
     method: string;
+    operation: AdminWriteOperation;
 }
 export interface AdminBilling {
     wallet(account: AdminBillingAccount, options: Record<string, never>): Promise<unknown>;
@@ -200,15 +263,15 @@ export interface AdminScope {
     related: {
         dashboardSettings(actor: AdminActor): Promise<AdminResult>;
         changeDashboardSettings(actor: AdminActor, body: Record<string, unknown>): Promise<AdminResult>;
-        dashboardRead(input: Omit<AdminReadRequest, 'path'>): Promise<AdminResult>;
-        dashboardWrite(input: Omit<AdminWriteRequest, 'method'>): Promise<AdminResult>;
+        dashboardRead(input: Omit<AdminReadRequest, 'path' | 'operation'>): Promise<AdminResult>;
+        dashboardWrite(input: Omit<AdminWriteRequest, 'method' | 'operation'>): Promise<AdminResult>;
         accountsRead(input: {
             actor: AdminActor;
             parts: string[];
             query: AdminQuery;
             tenant: string | null;
         }): Promise<AdminResult>;
-        accountsWrite(input: Omit<AdminWriteRequest, 'path'> & {
+        accountsWrite(input: Omit<AdminWriteRequest, 'path' | 'operation'> & {
             parts: string[];
         }): Promise<AdminResult>;
         changeAccountStatus(actor: AdminActor, target: {
@@ -218,10 +281,10 @@ export interface AdminScope {
         }, status: string, reason: unknown): Promise<unknown>;
         invitePolicy(tenant: string): Promise<AdminResult>;
         capabilities(): AdminResult;
-        adminCatalog(input: Omit<AdminWriteRequest, 'path'> & {
+        adminCatalog(input: Omit<AdminWriteRequest, 'path' | 'operation'> & {
             resource: string;
         }): Promise<AdminResult>;
-        adminActivity(input: Omit<AdminWriteRequest, 'path'> & {
+        adminActivity(input: Omit<AdminWriteRequest, 'path' | 'operation'> & {
             resource: string;
         }): Promise<AdminResult>;
     };

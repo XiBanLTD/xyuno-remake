@@ -1,7 +1,8 @@
 import {accountCreditGrantPath} from '../../business/product/account-credit-grant.js';
 import type { AdminHandleRequest, AdminQuery } from '../../business/ports/product-operations-admin.js';
 import { select, when } from '../route-table.js';
-export interface LegacyAdminRequest extends Omit<AdminHandleRequest, 'query'> {
+import { adminRoute } from './admin-operation-routes.js';
+export interface LegacyAdminRequest extends Omit<AdminHandleRequest, 'query' | 'route'> {
     url?: URL;
 }
 export function adminQuery(query: URLSearchParams): AdminQuery { const result: Record<string, string> = {}; for (const key of query.keys())
@@ -19,8 +20,8 @@ interface Admission {
     /** The path with the `/admin/v1/product` prefix and one trailing slash removed. */
     path: string;
 }
-const withQuery = ({ input, path }: Admission): AdminHandleRequest => ({ ...input, path, query: adminQuery(input.url?.searchParams || new URLSearchParams()) });
-const withoutQuery = ({ input, path }: Admission): AdminHandleRequest => ({ ...input, path, query: {} });
+const withQuery = ({ input, path }: Admission): AdminHandleRequest => ({ ...input, path, query: adminQuery(input.url?.searchParams || new URLSearchParams()), route: adminRoute(input.method, path) });
+const withoutQuery = ({ input, path }: Admission): AdminHandleRequest => ({ ...input, path, query: {}, route: adminRoute(input.method, path) });
 /**
  * Which method and path pairs the product admin service accepts, and the request it receives. The first matching route decides, and a route
  * that refuses answers `undefined`, which the dispatcher turns into 404: a refusal never falls through to a later route. The last two routes

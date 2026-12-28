@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ProductAdminOperations } from "../../src/business/product/operations-admin.js";
 import type { AdminScope } from "../../src/business/ports/product-operations-admin.js";
+import { adminReadOperation } from "../../src/api/product/admin-operation-routes.js";
 import pg from "pg";
 import { randomUUID, createHash } from "node:crypto";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
@@ -24,6 +25,7 @@ test("price distribution is optional and superadmin only", async () => {
     path: "/prices",
     query: {},
     tenant: null,
+    operation: adminReadOperation("/prices"),
   } as const;
   assert.deepEqual(await service.adminRead(scope, request), {
     items: [],
@@ -182,7 +184,7 @@ test('price signals project only existing public models and preserve unavailable
     repository: {billingRoutes:async () => ({rows:[{model:'public',channel:'text',enabled:false}]})},
     modelSignals: async () => new Map([['public',{model:'public',signal:'故障',total:101,failures:101,fault_count:99,timeout_count:1,rate_limited_count:1}]]),
   } as unknown as AdminScope;
-  const request = {actor:{id:'root',role:'superadmin'},path:'/prices',query:{},tenant:null} as const;
+  const request = {actor:{id:'root',role:'superadmin'},path:'/prices',query:{},tenant:null,operation:adminReadOperation('/prices')} as const;
   assert.deepEqual((await service.adminRead(scope, request)).model_signals, {public:{model:'public',signal:'故障',total:101,failures:101,fault_count:99,timeout_count:1,rate_limited_count:1}});
   scope.modelSignals = async () => null;
   assert.deepEqual((await service.adminRead(scope, request)).model_signals, {public:{signal:'暂无数据',total:null,failures:null,timeout_count:null,rate_limited_count:null,fault_count:null}});
