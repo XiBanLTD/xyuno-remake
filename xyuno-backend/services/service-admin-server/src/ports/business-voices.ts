@@ -6,7 +6,7 @@ export interface BusinessVoiceStore {
  registrations(tenant:string,user:string):Promise<ObjectValue[]>;registration(id:string):Promise<ObjectValue|undefined>;
  registrationName(code:string,tenant:string,user:string):Promise<string|undefined>;speechGrants(p:VoicePrincipal):Promise<ObjectValue[]>;
  bindings(query:{device?:string;voice?:string;app?:string;operation?:string;active?:boolean}):Promise<ObjectValue[]>;
- adminJobs(id?:string):Promise<ObjectValue[]>;
+ adminJobs(id?:string,limit?:number):Promise<ObjectValue[]>;
  pendingBinding(device:string,voice:string):Promise<boolean>;upsertBinding(row:ObjectValue):Promise<void>;
  updateBindings(query:{device?:string;voice?:string;app?:string;operation?:string;states?:string[];notUnbound?:boolean},values:ObjectValue):Promise<void>;
  device(id:string):Promise<ObjectValue|undefined>;app(id:string):Promise<ObjectValue|undefined>;

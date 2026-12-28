@@ -58,3 +58,14 @@ test('binding preserves shared routes, refuses busy SN, and rejects stale device
  const before=f.cloudCalls.length;await f.call({action:'unbinding',voice_id:voiceId,operation_id:randomUUID()});await f.service.close();
  assert.equal(f.cloudCalls.length,before,'a public/released route must not be deleted by private unbinding');assert.equal((await f.pool.query('SELECT count(*) FROM platform.application_voice_routes')).rows[0].count,'1');
 });
+test('admin binding view returns the first 100 pending jobs and says when more exist',{timeout:30000},async t=>{
+ const f=await fixture(t,false),insert=(from:number,to:number)=>f.pool.query(`INSERT INTO platform.business_voice_jobs(id,tenant_id,user_id,kind,voice_code,fingerprint,remote_id,state)
+  SELECT 'job-'||lpad(n::text,4,'0'),'root','device','binding','voice','fp','remote','pending_reconcile' FROM generate_series($1::int,$2::int) n`,[from,to]);
+ assert.deepEqual(await f.service.bindings.adminView(root),{items:[],has_more:false});
+ await insert(1,100);
+ const exact=await f.service.bindings.adminView(root);assert.equal(exact.items.length,100);assert.equal(exact.has_more,false);
+ await insert(101,101);
+ const more=await f.service.bindings.adminView(root);assert.equal(more.items.length,100);assert.equal(more.has_more,true);
+ assert.deepEqual(more.items,exact.items,'the extra row is not returned');
+ const single=await f.service.bindings.adminView(root,'job-0101');assert.equal(single.items.length,1);assert.equal(single.has_more,false);
+});

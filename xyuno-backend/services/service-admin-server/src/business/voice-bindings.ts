@@ -7,6 +7,8 @@ import type {Principal} from '../ports/bootstrap.js';
 import type {ObjectValue} from '../ports/synchronization.js';
 class PendingReconcile extends Error {}
 const matches=(actual:ObjectValue,expected:ObjectValue)=>Object.entries(expected).every(([k,v])=>sortedVoiceJson(actual[k]??null)===sortedVoiceJson(v));
+// 管理端核对列表只返回最近待核对的 100 个任务；多取 1 个判断是否被截断（PG14）。
+const adminViewLimit=100;
 export class VoiceBindingsService {
  private tasks=new Set<Promise<void>>();
  constructor(private readonly service:BusinessVoicesService){}
@@ -52,7 +54,7 @@ export class VoiceBindingsService {
   let result:ObjectValue;try{result=await this.cloud.mutate({operation_id:operation,...body},actor,sn);}catch(error){if(error instanceof ManagementFailure||error&&typeof error==='object'&&'status'in error)throw error;throw new PendingReconcile();}
   if(['uncertain','running'].includes(result.status))throw new PendingReconcile();if(result.status!=='completed')fail('upstream',result.result?.message??'上游拒绝绑定操作。');return result;
  }
- async adminView(actor:Principal,id?:string){if(actor.role!=='superadmin')fail('forbidden','只有超级管理员可以核对上游未知操作。');const rows=await this.repo.read(db=>db.adminJobs(id));if(id&&!rows.length)fail('not_found','绑定任务不存在。');const items=[];for(const row of rows){const data=JSON.parse(row.result||'{}'),operations=[];for(const operation of data._upstream_operations??[]){const j=await this.cloud.operation(operation);operations.push(j?{id:j.id,action:j.action,sn:j.sn,app_code:j.app_code,status:j.status,result:j.result}:{id:operation,status:'not_submitted'});}items.push({...this.status(row),device_id:row.user_id,tenant_id:row.tenant_id,voice:row.voice_code,operations});}return {items};}
+ async adminView(actor:Principal,id?:string){if(actor.role!=='superadmin')fail('forbidden','只有超级管理员可以核对上游未知操作。');const found=await this.repo.read(db=>db.adminJobs(id,adminViewLimit+1)),rows=found.slice(0,adminViewLimit);if(id&&!rows.length)fail('not_found','绑定任务不存在。');const items=[];for(const row of rows){const data=JSON.parse(row.result||'{}'),operations=[];for(const operation of data._upstream_operations??[]){const j=await this.cloud.operation(operation);operations.push(j?{id:j.id,action:j.action,sn:j.sn,app_code:j.app_code,status:j.status,result:j.result}:{id:operation,status:'not_submitted'});}items.push({...this.status(row),device_id:row.user_id,tenant_id:row.tenant_id,voice:row.voice_code,operations});}return {items,has_more:found.length>adminViewLimit};}
  private async catalog(sn:string){const items:Record<string,ObjectValue>={},seen=new Set<string>();for(let page=1;page<=50;page++){const result=await this.cloud.listApps(sn,page,20),rows=result.data;if(!Array.isArray(rows)||rows.some(r=>!r||typeof r!=='object'||!r.ai_app_code))fail('upstream','上游应用目录不完整，未解除未知状态。');const signature=JSON.stringify(rows.map((r:ObjectValue)=>r.ai_app_code).sort());if(rows.length&&seen.has(signature))fail('upstream','上游分页重复，不能确认子应用已删除。');seen.add(signature);for(const row of rows)items[row.ai_app_code]=row;if(rows.length<20)return items;}return fail('upstream','上游应用目录超出核对范围，未解除未知状态。');}
  async reconcile(actor:Principal,body:unknown){
   if(actor.role!=='superadmin')fail('forbidden','只有超级管理员可以核对上游未知操作。');
