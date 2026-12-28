@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useBlocker } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -21,9 +21,17 @@ export function TicketConversation({ ticket, onStateChange, onUpdate }: { ticket
   const [readError, setReadError] = useState("");
   const [reading, setReading] = useState(false);
   const [sent, setSent] = useState(false);
+  // Older pages the operator asked for, oldest first, and the cursor of the next older page (null when everything is loaded).
+  const [older, setOlder] = useState<{ rows: Row[]; cursor: string | null }>({ rows: [], cursor: str(ticket.messages_next_cursor) && ticket.messages_has_more === true ? str(ticket.messages_next_cursor) : null });
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [olderError, setOlderError] = useState("");
   const lifetime = useRef(0);
   const loading = useRef(false);
+  const loadingOlderNow = useRef(false);
   const readSequence = useRef(0);
+  const known = useRef(new Set<string>());
+  const olderState = useRef(older);
+  olderState.current = older;
   const refresh = useCallback(async (force = false) => {
     if (loading.current && !force) return;
     const generation = lifetime.current;
@@ -32,13 +40,37 @@ export function TicketConversation({ ticket, onStateChange, onUpdate }: { ticket
     loading.current = true; setReading(true);
     try {
       const result = await adminRequest(token, adapter.detailPath(ticketId));
-      if (isCurrent()) { setCurrent(result); onUpdate?.(result); setReadError(""); }
+      if (isCurrent()) {
+        // The latest page is contiguous with the older pages already loaded unless a burst of new messages pushed its start past them;
+        // then the older pages are dropped and the cursor restarts from this page.
+        const first = rows(result.messages)[0];
+        const gap = result.messages_has_more === true && first !== undefined && !known.current.has(str(first.id));
+        if (gap || olderState.current.rows.length === 0)
+          setOlder({ rows: [], cursor: result.messages_has_more === true && result.messages_next_cursor ? str(result.messages_next_cursor) : null });
+        setCurrent(result); onUpdate?.(result); setReadError("");
+      }
     } catch (error) {
       if (isCurrent()) setReadError((error as Error).message);
     } finally {
       if (isCurrent()) { loading.current = false; setReading(false); }
     }
   }, [token, adapter, ticketId, onUpdate]);
+  const loadOlder = useCallback(async () => {
+    const cursor = olderState.current.cursor;
+    if (!cursor || loadingOlderNow.current) return;
+    const generation = lifetime.current;
+    loadingOlderNow.current = true; setLoadingOlder(true); setOlderError("");
+    try {
+      const result = await adminRequest(token, adapter.olderPath(ticketId, cursor));
+      if (generation !== lifetime.current || olderState.current.cursor !== cursor) return;
+      setOlder({ rows: [...rows(result.messages), ...olderState.current.rows],
+        cursor: result.messages_has_more === true && result.messages_next_cursor ? str(result.messages_next_cursor) : null });
+    } catch (error) {
+      if (generation === lifetime.current) setOlderError((error as Error).message);
+    } finally {
+      if (generation === lifetime.current) { loadingOlderNow.current = false; setLoadingOlder(false); }
+    }
+  }, [token, adapter, ticketId]);
   const command = useTicketReply(ticketId, message => {
     setCurrent(previous => ({ ...previous, status: "answered", messages: [...rows(previous.messages).filter(item => item.id !== message.id), message] }));
     setDraft(""); setSent(true);
@@ -50,8 +82,13 @@ export function TicketConversation({ ticket, onStateChange, onUpdate }: { ticket
     onStateChange({ dirty: draft.length > 0, busy: command.locked });
   }, [draft, command.locked, onStateChange]);
   useEffect(() => {
-    return () => { lifetime.current++; loading.current = false; };
+    return () => { lifetime.current++; loading.current = false; loadingOlderNow.current = false; };
   }, [token, ticketId, target.id]);
+  const messages = useMemo(() => {
+    const seen = new Set<string>();
+    return [...older.rows, ...rows(current.messages)].filter(message => { const id = str(message.id); if (seen.has(id)) return false; seen.add(id); return true; });
+  }, [older.rows, current.messages]);
+  known.current = new Set(messages.map(message => str(message.id)));
   const realtime = useTicketEvents(true, event => { if (!event.ticketId || event.ticketId === ticketId) void refresh(true); });
   const closed = current.status === "closed";
   return <section className="grid min-w-0 gap-4" aria-label="客服会话">
@@ -61,7 +98,12 @@ export function TicketConversation({ ticket, onStateChange, onUpdate }: { ticket
     </div>
     <TicketRealtimeStatus status={realtime} />
     {readError && <p role="alert" className="text-sm text-destructive">对话更新失败：{readError} 已保留当前内容。</p>}
-    <TicketMessages key={`${target.id}:${ticketId}`} ticketId={ticketId} messages={rows(current.messages)} caption="对话记录" />
+    {older.cursor && <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+      <span>已显示最近 {messages.length} 条消息，还有更早的消息。</span>
+      <Button variant="outline" size="sm" disabled={loadingOlder} onClick={() => void loadOlder()}>{loadingOlder ? "正在加载…" : "加载更早的消息"}</Button>
+    </div>}
+    {olderError && <p role="alert" className="text-sm text-destructive">加载更早的消息失败：{olderError} 已保留当前内容。</p>}
+    <TicketMessages key={`${target.id}:${ticketId}`} ticketId={ticketId} messages={messages} caption="对话记录" />
     <form className="grid gap-2 border-t pt-4" onSubmit={event => {
       event.preventDefault();
       if (draft.trim() && !command.locked && !closed) { setSent(false); void command.submit(draft); }

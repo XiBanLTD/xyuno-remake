@@ -167,3 +167,61 @@ test("a confirmed response after identity changes cannot update the new session"
   expect(host.textContent).not.toContain("回复已发送");
   expect(sessionStorage.length).toBe(1);
 });
+// PG13：详情只带最近一页消息；更早的消息按游标逐页加载，实时刷新不丢已加载的更早消息。
+const paged = { ...ticket, messages: [{ id: "m5", author_role: "user", text: "最近一条", created_at: "2026-11-27T00:00:05.000Z" }], messages_has_more: true, messages_next_cursor: "m5" };
+async function mountPaged(value = paged) { await act(async () => root.render(<TicketConversation ticket={value} onStateChange={changed} />)); }
+test("older messages load page by page above the newest ones until none remain", async () => {
+  let release!: (value: unknown) => void;
+  state.request.mockReturnValueOnce(new Promise(resolve => { release = resolve; }));
+  await mountPaged();
+  expect(host.textContent).toContain("已显示最近 1 条消息，还有更早的消息。");
+  await click("加载更早的消息");
+  expect(state.request.mock.calls[0][1]).toBe("product/tickets/t1?message_cursor=m5");
+  const loading = [...host.querySelectorAll("button")].find(button => button.textContent === "正在加载…")!;
+  expect(loading.disabled).toBe(true);
+  await act(async () => loading.click()); expect(state.request).toHaveBeenCalledTimes(1);
+  await act(async () => release({ ...ticket, messages: [{ id: "m3", text: "较早消息" }, { id: "m4", text: "较早消息二" }], messages_has_more: true, messages_next_cursor: "m3" }));
+  const order = [...host.querySelectorAll("article")].map(node => node.textContent ?? "");
+  expect(order).toHaveLength(3); expect(order[0]).toContain("较早消息"); expect(order[1]).toContain("较早消息二"); expect(order[2]).toContain("最近一条");
+  expect(host.textContent).toContain("已显示最近 3 条消息");
+  state.request.mockResolvedValueOnce({ ...ticket, messages: [{ id: "m1", text: "最早消息" }], messages_has_more: false, messages_next_cursor: null });
+  await click("加载更早的消息");
+  expect(state.request.mock.calls[1][1]).toBe("product/tickets/t1?message_cursor=m3");
+  await waitForReact(() => expect(host.textContent).toContain("最早消息"));
+  expect(host.textContent).not.toContain("加载更早的消息"); expect(host.textContent).not.toContain("还有更早的消息");
+});
+test("a failed older-page read keeps the shown messages and can be retried", async () => {
+  state.request.mockRejectedValueOnce(new ApiError("read unavailable", 503));
+  await mountPaged(); await click("加载更早的消息");
+  await waitForReact(() => expect(host.textContent).toContain("加载更早的消息失败：read unavailable"));
+  expect(host.textContent).toContain("最近一条");
+  state.request.mockResolvedValueOnce({ ...ticket, messages: [{ id: "m4", text: "重试读到的消息" }], messages_has_more: false, messages_next_cursor: null });
+  await click("加载更早的消息");
+  await waitForReact(() => expect(host.textContent).toContain("重试读到的消息")); expect(host.textContent).not.toContain("加载更早的消息失败");
+});
+test("a realtime refresh keeps loaded older messages when the newest page still overlaps them", async () => {
+  state.request.mockResolvedValueOnce({ ...ticket, messages: [{ id: "m4", text: "较早消息" }], messages_has_more: true, messages_next_cursor: "m4" });
+  await mountPaged(); await click("加载更早的消息"); await waitForReact(() => expect(host.textContent).toContain("较早消息"));
+  state.request.mockResolvedValueOnce({ ...ticket, messages: [{ id: "m4", text: "较早消息" }, { id: "m5", text: "最近一条" }, { id: "m6", text: "新消息" }], messages_has_more: true, messages_next_cursor: "m4" });
+  await act(async () => state.change?.({ ticketId: "t1" }));
+  await waitForReact(() => expect(host.textContent).toContain("新消息"));
+  expect([...host.querySelectorAll("article")]).toHaveLength(3); expect(host.textContent).toContain("加载更早的消息");
+  state.request.mockResolvedValueOnce({ ...ticket, messages: [{ id: "m1", text: "最早消息" }], messages_has_more: false, messages_next_cursor: null });
+  await click("加载更早的消息");
+  expect(state.request.mock.calls.at(-1)![1]).toBe("product/tickets/t1?message_cursor=m4");
+});
+test("a refresh whose newest page no longer touches the loaded messages restarts from that page", async () => {
+  state.request.mockResolvedValueOnce({ ...ticket, messages: [{ id: "m4", text: "较早消息" }], messages_has_more: true, messages_next_cursor: "m4" });
+  await mountPaged(); await click("加载更早的消息"); await waitForReact(() => expect(host.textContent).toContain("较早消息"));
+  state.request.mockResolvedValueOnce({ ...ticket, messages: [{ id: "m900", text: "很晚的消息" }], messages_has_more: true, messages_next_cursor: "m900" });
+  await act(async () => state.change?.({ ticketId: "t1" }));
+  await waitForReact(() => expect(host.textContent).toContain("很晚的消息"));
+  expect(host.textContent).not.toContain("较早消息"); expect([...host.querySelectorAll("article")]).toHaveLength(1);
+  state.request.mockResolvedValueOnce({ ...ticket, messages: [{ id: "m899", text: "补上的消息" }], messages_has_more: false, messages_next_cursor: null });
+  await click("加载更早的消息");
+  expect(state.request.mock.calls.at(-1)![1]).toBe("product/tickets/t1?message_cursor=m900");
+});
+test("a ticket from a backend without paging fields shows no load button", async () => {
+  await mount();
+  expect(host.textContent).not.toContain("加载更早的消息");
+});
