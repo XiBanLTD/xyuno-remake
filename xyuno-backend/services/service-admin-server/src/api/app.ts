@@ -160,7 +160,10 @@ export function createManagementApp(bootstrap: BootstrapService, cleaner: Public
             const query = legacyQuery(req.url);
             if(path==='/api/model-catalog'||path?.startsWith('/api/model-catalog/')) {
                 if(!reads.modelCatalog) throw new ManagementFailure('unavailable','模型目录尚未启用。');
-                send(200,await reads.modelCatalog.handle(actor,req.method!,path.slice('/api/model-catalog'.length).split('/').filter(Boolean).map(decodeURIComponent),req.method==='GET'?undefined:await readJsonBody(req,65536)));return;
+                const route=path.slice('/api/model-catalog'.length).split('/').filter(Boolean).map(segment=>{
+                    try{return decodeURIComponent(segment);}catch{throw new ManagementFailure('invalid','请求路径编码无效。');}
+                });
+                send(200,await reads.modelCatalog.handle(actor,req.method!,route,req.method==='GET'?undefined:await readJsonBody(req,65536)));return;
             }
             if (path === '/api/service-connections' || path?.startsWith('/api/service-connections/')) {
                 if (actor.role !== 'superadmin' || !req.headers.authorization?.startsWith('Bearer ams-')) {

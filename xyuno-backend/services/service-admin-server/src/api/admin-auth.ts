@@ -95,8 +95,10 @@ export async function handleAdminAuth(
     return svc.list(auth, url.searchParams);
   const match = /^\/api\/admin-users\/([^/]+)(?:\/(.*))?$/.exec(path);
   if (match) {
-    const id = decodeURIComponent(match[1]!),
-      action = match[2];
+    let id: string;
+    try { id = decodeURIComponent(match[1]!); }
+    catch { throw new ManagementFailure('invalid', '请求路径编码无效。'); }
+    const action = match[2];
     if (!action && method === 'GET') return svc.detail(auth, id);
     if (!action && method === 'PATCH')
       return svc.update(auth, id, 'rename', await body());
