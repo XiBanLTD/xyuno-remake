@@ -11,7 +11,7 @@ import type { WorkContent } from '../ports/works.js';
 import { validateCaseDecision } from './case-decision-input.js';
 import { createHash } from 'node:crypto';
 import { ticketMessagePaging, ticketMessages } from './ticket-messages.js';
-import { fields, text, requireValue, BusinessError } from '../rules.js';
+import { fields, text, requireValue, BusinessError, methodNotAllowed } from '../rules.js';
 import { id, bool, enumValue, positive, nonnegative, pagination, page, json } from './values.js';
 import { readCdk, writeCdk } from './cdk-admin.js';
 import { validateCardBudget } from '../works/service.js';
@@ -405,14 +405,14 @@ export class ProductAdminOperations {
         const { actor, path, body, tenant, method, expectedCaseAttempt, operation } = request;
         if (operation.name === 'cdk') return writeCdk(c, { ...request, operation });
         if (operation.name === 'dashboard-settings') {
-            requireValue(method === 'PATCH', 'invalid_method', '修改数据更新间隔需要 PATCH。', 'method_not_allowed');
+            if (method !== 'PATCH') methodNotAllowed(['PATCH'], '修改数据更新间隔需要 PATCH。', 'invalid_method');
             fields(body, ['interval_minutes', 'revision']);
             return c.related.changeDashboardSettings(actor, body);
         }
         if (operation.name === 'dashboard-push-weights')
             return c.related.dashboardWrite({ actor, tenant, path, body });
         if (operation.name === 'publication-takedown') {
-            requireValue(method === 'POST', 'invalid_method', '下架操作需要 POST。', 'method_not_allowed');
+            if (method !== 'POST') methodNotAllowed(['POST'], '下架操作需要 POST。', 'invalid_method');
             fields(body, ['revision', 'reason']);
             nonnegative(body.revision, 'revision');
             const reason = text(body.reason, 'reason', 2000, true).trim();

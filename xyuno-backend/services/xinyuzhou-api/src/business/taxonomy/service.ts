@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { fields, requireValue, revision, text } from '../rules.js';
+import { fields, methodNotAllowed, requireValue, revision, text } from '../rules.js';
 import type { TaxonomyQuery, TaxonomyRepository, TaxonomyScope, TaxonomyTerm } from '../ports/taxonomy.js';
 
 export type TaxonomyActor = { id: string; role: string; tenant_id?: string | null };
@@ -72,7 +72,7 @@ export class TaxonomyService {
         });
     }
     async change(actor: TaxonomyActor, method: string, id: string | undefined, input: unknown, key: unknown) {
-        requireValue(method === 'POST' && !id || method === 'PATCH' && !!id, 'method_not_allowed', '仅支持新增和修改词条；停用请修改 enabled。', 'method_not_allowed');
+        if (!(method === 'POST' && !id || method === 'PATCH' && !!id)) methodNotAllowed(id ? ['PATCH'] : ['POST'], '仅支持新增和修改词条；停用请修改 enabled。');
         return this.save(actor, input, key, id);
     }
 }

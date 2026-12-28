@@ -10,7 +10,7 @@ export function dataAccessSettingsAdmin(service: IngestSettingsService, input: A
     return legacyAsync(async () => {
         if (input.method === 'GET') return service.read(input.actor);
         if (input.method === 'PATCH') return service.change(input.actor, (input.body ?? {}) as Record<string, unknown>);
-        throw new BusinessError(405, 'method_not_allowed', '不支持该操作。');
+        throw new BusinessError(405, 'method_not_allowed', '不支持该操作。', { allow: ['GET', 'PATCH'] });
     });
 }
 /** The Client worker polls this through the communication node (client-to-business). */

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { fields, text, requireValue } from '../rules.js';
+import { fields, text, requireValue, methodNotAllowed } from '../rules.js';
 import { plainProse } from '@xinyuzhou/contracts/semantic-prose';
 import { boundedPaging, forwardPage } from '../pagination.js';
 import { shareBounds } from './page-bounds.js';
@@ -19,7 +19,7 @@ export class ConversationProductService {
                     await repository.withdrawShare(row.id);
                     return { id: row.id, deleted: true };
                 }
-                requireValue(method === 'GET', 'method_not_allowed', '不支持此操作。', 'method_not_allowed');
+                if (method !== 'GET') methodNotAllowed(['GET', 'DELETE'], '不支持此操作。');
                 await product.account(row.account_id);
                 const safety = await product.enforce(account);
                 requireValue(!safety.youth_enabled && !(await product.blocked(account.id, row.account_id)), 'not_found', '分享暂不可见。', 'missing');
@@ -28,7 +28,7 @@ export class ConversationProductService {
             const conversation = await repository.findConversation(account.id, target.id);
             requireValue(conversation, 'not_found', '内容不存在或无权访问。', 'missing');
             if (target.kind === 'read') {
-                requireValue(method === 'POST', 'method_not_allowed', '不支持此操作。', 'method_not_allowed');
+                if (method !== 'POST') methodNotAllowed(['POST'], '不支持此操作。');
                 fields(body, ['message_id']);
                 const message = await repository.findMessage(body.message_id, conversation.id);
                 requireValue(message, 'invalid_message', '已读消息不存在。', 'missing');
@@ -40,7 +40,7 @@ export class ConversationProductService {
                     requireValue(await repository.shareExists(account.id, conversation.id, paging.cursor), 'invalid_pagination', 'Invalid cursor');
                 return forwardPage(await repository.listShares(account.id, conversation.id, paging.cursor, paging.limit + 1), paging.limit);
             }
-            requireValue(method === 'POST', 'method_not_allowed', '不支持此操作。', 'method_not_allowed');
+            if (method !== 'POST') methodNotAllowed(['GET', 'POST'], '不支持此操作。');
             fields(body, ['message_ids', 'title']);
             await product.enforce(account, { kind: 'publish' });
             requireValue(Array.isArray(body.message_ids) && body.message_ids.length > 0 && body.message_ids.length <= 100 && new Set(body.message_ids).size === body.message_ids.length, 'invalid_messages', '请选择1至100条消息。');

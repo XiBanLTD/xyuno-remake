@@ -30,7 +30,7 @@ function query(input: AdminRequest): AccountQuery {
 }
 const decodeAccount = (segment: string) => decodePathSegment(segment, 'invalid_account', '账号标识无效。');
 const readOnly = (input: AdminRequest) => {
-    if (input.method !== 'GET') throw new BusinessError(405, 'method_not_allowed', '该入口仅支持查询。');
+    if (input.method !== 'GET') throw new BusinessError(405, 'method_not_allowed', '该入口仅支持查询。', { allow: ['GET'] });
 };
 /** Operators search the local copy; deep search is reserved for when the Client servers provide it. */
 export function userSummaryAdmin(service: UserSummaries, input: AdminRequest) {

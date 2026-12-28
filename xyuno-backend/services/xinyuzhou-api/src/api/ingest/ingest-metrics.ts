@@ -8,7 +8,7 @@ import type { IngestMetrics } from '../../business/ingest/ingest-metrics.js';
 export const dataAccessStatusPath = /^\/admin\/v1\/product\/data-access\/status\/?$/;
 export function dataAccessStatusAdmin(service: IngestMetrics, input: AdminRequest) {
     return legacyAsync(async () => {
-        if (input.method !== 'GET') throw new BusinessError(405, 'method_not_allowed', '不支持该操作。');
+        if (input.method !== 'GET') throw new BusinessError(405, 'method_not_allowed', '不支持该操作。', { allow: ['GET'] });
         return service.status(input.actor);
     });
 }

@@ -28,12 +28,12 @@ export function workflowAdmin(service:WorkflowService,cases:CaseService,peer:Adm
             return service.summary(input.actor);
         const route=input.path.replace(/\/$/,'');
         if(route==='/admin/v1/product/work-orders/notices') {
-            if(input.method!=='GET') throw new BusinessError(405,'method_not_allowed','该入口不支持此操作。');
+            if(input.method!=='GET') throw new BusinessError(405,'method_not_allowed','该入口不支持此操作。',{allow:['GET']});
             const search=input.url.searchParams, value=(key:string)=>search.get(key) ?? undefined;
             return service.notices(input.actor,{cursor:value('cursor'),limit:value('limit'),unread:value('unread'),event:value('event'),q:value('q')});
         }
         if(route==='/admin/v1/product/work-orders/notices/read') {
-            if(input.method!=='POST') throw new BusinessError(405,'method_not_allowed','该入口不支持此操作。');
+            if(input.method!=='POST') throw new BusinessError(405,'method_not_allowed','该入口不支持此操作。',{allow:['POST']});
             return service.markNoticesRead(input.actor,input.body);
         }
         if(input.method==='GET' && input.path.replace(/\/$/,'')==='/admin/v1/product/work-orders/counts') {
@@ -98,6 +98,9 @@ export function workflowAdmin(service:WorkflowService,cases:CaseService,peer:Adm
                 },reviewers);
             }
         }
-        throw new BusinessError(405,'method_not_allowed','该入口不支持此操作。');
+        const allow=kind==='workflows'
+            ?(!id?['GET','POST']:['draft','publish','disable'].includes(op)?['POST']:[])
+            :(!op?['GET']:['claim','assign','check','decide','reconcile'].includes(op)?['POST']:[]);
+        throw new BusinessError(405,'method_not_allowed','该入口不支持此操作。',{allow});
     });
 }

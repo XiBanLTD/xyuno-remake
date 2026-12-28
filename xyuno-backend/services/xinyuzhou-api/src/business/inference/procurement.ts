@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { fields, requireValue, text } from '../rules.js';
+import { fields, methodNotAllowed, requireValue, text } from '../rules.js';
 import { fingerprint } from '../idempotency/mutation.js';
 import type { PurchaseRepository, PurchaseUnit, PurchaseResult, BalanceReading } from '../ports/procurement.js';
 
@@ -28,7 +28,7 @@ export class Procurement {
             requireValue(op,'not_found','未找到已确认的操作结果。','missing');
             return op.result;
         }
-        requireValue(method==='POST' && parts.length<=3,'method_not_allowed','不支持此操作。','method_not_allowed');
+        if(!(method==='POST' && parts.length<=3)) methodNotAllowed(['GET','POST'],'不支持此操作。');
         requireValue(operation && /^[a-zA-Z0-9_.:-]{8,160}$/.test(operation),'invalid_request_id','写操作需要稳定请求编号。');
         const fp=fingerprint({parts,body});
         if(action==='sync') return this.sync(id,operation,fp);

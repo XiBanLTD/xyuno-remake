@@ -12,7 +12,7 @@ import type { ApplicationController } from './application/controller.js';
 import type { ResourceController } from './resources/controller.js';
 import type { EmailController } from './auth/email.js';
 import type { BrowserSessionsController } from './auth/browser-sessions.js';
-import { BusinessError, fields, requireValue } from './errors.js';
+import { BusinessError, fields, methodNotAllowed, requireValue } from './errors.js';
 import type { AdminAuthorizationController } from './auth/admin-authorization.js';
 import { recordAccessActor } from './middleware/access-log.js';
 import { featureForPath, usageSource } from './product/usage.js';
@@ -186,7 +186,7 @@ export function createAdminDispatcher(
                 return email.accountSk(input,accountId);
             }),
             when(input => input.path === customerCreatePath, input => {
-                requireValue(input.method === 'POST', 'method_not_allowed', '创建账号需要 POST。', 405);
+                if (input.method !== 'POST') methodNotAllowed(['POST'], '创建账号需要 POST。');
                 requireValue(email, 'account_service_unavailable', '账号服务暂时不可用。', 503);
                 return email.createCustomer(input);
             }),
@@ -254,7 +254,7 @@ export function createApiRouter(dependencies: ApiDependencies, dispatchAdmin = c
             },
             routes: [
                 when(({ url }) => url.pathname === '/api/v1/auth/rotate-sk', async ({ req, res, body, method }) => {
-                    requireValue(method === 'POST', 'method_not_allowed', '此认证操作需要 POST。', 405);
+                    if (method !== 'POST') methodNotAllowed(['POST'], '此认证操作需要 POST。');
                     requireValue(email, 'email_auth_unavailable', '邮箱认证服务暂不可用。', 503);
                     const session = await sessions.read(req, { write: true });
                     requireValue(!session.support_only && session.credential !== null, 'resource_not_granted', '当前会话不能刷新 SK。', 403);
@@ -337,13 +337,13 @@ export function createApiRouter(dependencies: ApiDependencies, dispatchAdmin = c
                     return method === 'GET' ? moderation.token(account) : moderation.report(body);
                 }),
                 when(({ url }) => url.pathname === '/api/v1/taxonomy', ({ url, method }) => {
-                    requireValue(method === 'GET', 'method_not_allowed', '不支持此请求方法。', 405);
+                    if (method !== 'GET') methodNotAllowed(['GET'], '不支持此请求方法。');
                     taxonomyQuery(url.searchParams, true);
                     requireValue(dependencies.taxonomy, 'taxonomy_unavailable', '词库服务暂不可用。', 503);
                     return dependencies.taxonomy(url.searchParams);
                 }),
                 when(({ url }) => clientAnnouncementPath.test(url.pathname), ({ url, method, account }) => {
-                    requireValue(method === 'GET', 'method_not_allowed', '不支持此请求方法。', 405);
+                    if (method !== 'GET') methodNotAllowed(['GET'], '不支持此请求方法。');
                     return dependencies.announcements(account, clientAnnouncementPath.exec(url.pathname)![1], url.searchParams);
                 }),
                 when(({ url, method }) => url.pathname === '/v1/models' && method === 'GET', ({ req, account }) =>
@@ -356,7 +356,7 @@ export function createApiRouter(dependencies: ApiDependencies, dispatchAdmin = c
             name: 'client api',
             gate: ({ method }) => {
                 if (!['GET', 'POST', 'PATCH', 'DELETE'].includes(method))
-                    throw new BusinessError(405, 'method_not_allowed', '不支持此请求方法。');
+                    throw new BusinessError(405, 'method_not_allowed', '不支持此请求方法。', { allow: ['GET', 'POST', 'PATCH', 'DELETE'] });
             },
             routes: [
                 when(({ path, method }) => path === '/me/export' && method === 'GET', ({ account }) => exportAccount(account.id)),

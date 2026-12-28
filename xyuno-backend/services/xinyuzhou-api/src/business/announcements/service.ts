@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { fields, requireValue, revision, text } from '../rules.js';
+import { fields, methodNotAllowed, requireValue, revision, text } from '../rules.js';
 import type { Announcement, AnnouncementContent, AnnouncementRepository, AnnouncementStore } from '../ports/announcements.js';
 type Actor = {
     id: string;
@@ -77,7 +77,8 @@ export class AnnouncementsService {
         const own = scope(actor);
         requireValue(typeof key === 'string' && /^[A-Za-z0-9_.:-]{8,160}$/.test(key), 'idempotency_key_required', '写操作需要 Idempotency-Key。');
         const create = method === 'POST' && !id;
-        requireValue(create || method === 'PATCH' && !!id && !action || method === 'DELETE' && !!id && !action || method === 'POST' && !!id && ['publish', 'offline', 'schedule', 'unschedule'].includes(action ?? ''), 'method_not_allowed', '不支持此操作。', 'method_not_allowed');
+        if (!(create || method === 'PATCH' && !!id && !action || method === 'DELETE' && !!id && !action || method === 'POST' && !!id && ['publish', 'offline', 'schedule', 'unschedule'].includes(action ?? '')))
+            methodNotAllowed(!id || action ? ['POST'] : ['PATCH', 'DELETE'], '不支持此操作。');
         fields(input, create ? ['title', 'content', 'expires_at', ...(own === null ? ['tenant_id'] : [])] : method === 'PATCH' ? ['title', 'content', 'expires_at', 'revision'] : action === 'schedule' ? ['revision', 'publish_at'] : ['revision']);
         const fingerprint = createHash('sha256').update(canonical({ method, id: id ?? null, action: action ?? null, input })).digest('hex');
         return this.repository.transaction(own, true, async (store) => {

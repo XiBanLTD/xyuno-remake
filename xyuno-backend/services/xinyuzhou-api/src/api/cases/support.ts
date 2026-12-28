@@ -21,7 +21,7 @@ export async function supportReviewAdmin(service:WorkflowService|undefined,peer:
         return legacyAsync(async()=>id?(await service.supportTickets(input.actor,[result]))[0]
             :{...result,items:await service.supportTickets(input.actor,result.items)});
     }
-    if(input.method!=='POST') throw new BusinessError(405,'method_not_allowed','该入口仅支持 POST。');
+    if(input.method!=='POST') throw new BusinessError(405,'method_not_allowed','该入口仅支持 POST。',{allow:['POST']});
     fields(input.body,[]);
     requireValue(typeof input.requestId==='string' && /^[a-zA-Z0-9_.:-]{8,160}$/.test(input.requestId),
         'idempotency_key_required','写操作需要 Idempotency-Key。');

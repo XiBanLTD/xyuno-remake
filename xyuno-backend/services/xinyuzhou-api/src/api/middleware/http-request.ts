@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { BusinessHttpPort, IdentifyHttpFailure, HttpFailure } from '../business-http-port.js';
 import { ownsHttpPath, type HttpRole } from '../route-policy.js';
 import { failureDiagnostic } from './failure-diagnostic.js';
+import { allowHeader } from '../internal-envelope.js';
 
 const MAX_BODY = 15 * 1024 * 1024;
 class TransportError extends Error {
@@ -48,11 +49,15 @@ export function sendFailure(res: ServerResponse, error: unknown, identifyFailure
   const revision = failure?.details?.revision;
   if (role === 'business-admin' && typeof revision === 'number' && Number.isSafeInteger(revision))
     res.setHeader('X-Current-Revision', String(revision));
+  // Q13/D3: the permitted methods of a 405 go to the Allow header only, so no body shape changes.
+  const allow = allowHeader(failure?.details);
+  if (allow) res.setHeader('Allow', allow);
+  const { allow: _allow, ...details } = failure?.details ?? {};
   const code = failure?.code ?? 'internal_error';
   const message = failure?.message ?? '操作未完成，请稍后重试。';
   return json(res, failure?.status ?? 500, role === 'business-admin'
     ? { code, data: null, message }
-    : { error: { code, message, ...(failure?.details ?? {}) } });
+    : { error: { code, message, ...details } });
 }
 
 export function prepareHttpRequest(

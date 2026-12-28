@@ -4,6 +4,10 @@ export function requireValue(ok: unknown, code: string, message: string, kind: F
     if (!ok)
         throw new BusinessError(kind, code, message);
 }
+/** Q13/D3: a method the route does not accept; `allow` is sent as the Allow header by the HTTP layer and is not part of the body. */
+export function methodNotAllowed(allow: readonly string[], message: string, code = 'method_not_allowed'): never {
+    throw new BusinessError('method_not_allowed', code, message, { allow });
+}
 export function fields(body: unknown, allowed: readonly string[]): asserts body is Record<string, unknown> {
     requireValue(body && typeof body === 'object' && !Array.isArray(body), 'invalid_request', 'Expected a JSON object');
     for (const key of Object.keys(body))

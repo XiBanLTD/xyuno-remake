@@ -33,7 +33,7 @@ export function taxonomyAdmin(service: TaxonomyService, input: AdminRequest) {
             requireValue(input.body && typeof input.body === 'object' && !Array.isArray(input.body), 'invalid_request', '词条内容无效。');
             return { item: await service.save(input.actor, input.body, input.requestId, id) };
         }
-        throw new BusinessError(405, 'method_not_allowed', '不支持此词库操作。');
+        throw new BusinessError(405, 'method_not_allowed', '不支持此词库操作。', { allow: id ? ['GET', 'PATCH'] : ['GET', 'POST'] });
     });
 }
 export function registerTaxonomy(app: express.Express, service: TaxonomyService, ready: () => Promise<void>) {

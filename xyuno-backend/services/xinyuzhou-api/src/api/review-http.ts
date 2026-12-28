@@ -141,13 +141,16 @@ async function sendAdmin(peer:AdminPeer,input:AdminRequest,target:URL,review:boo
     } catch {
         throw new BusinessError(504, review ? 'review_result_unknown' : 'admin_result_unknown', '服务响应未确认，请使用原请求重试。');
     }
-    const details: Record<string, number> = {};
+    const details: Record<string, number | string[]> = {};
     for (const [header, key] of [['Retry-After','retry_after'],['X-Current-Revision','revision']]) {
         const value = response.headers.get(header);
         if (value && /^\d+$/.test(value) && Number.isSafeInteger(Number(value))) details[key] = Number(value);
     }
+    // Q13/D3: keep the upstream Allow header so the forwarded 405 still tells the caller which methods are permitted.
+    const allow = response.headers.get('Allow')?.split(',').map(item => item.trim()).filter(item => /^[A-Z]+$/.test(item));
+    if (allow?.length) details.allow = allow;
     if (method === 'HEAD') {
-        if (!response.ok) throw new BusinessError(response.status, 'request_failed', '请求失败。', details);
+        if (!response.ok) throw new BusinessError(response.status, response.status === 405 ? 'method_not_allowed' : 'request_failed', response.status === 405 ? '此接口不支持 HEAD 请求。' : '请求失败。', details);
         return null;
     }
     let result;
@@ -251,7 +254,7 @@ export function adminListener(token: string, handle: (input: AdminRequest) => Pr
             const details = failure.extra ?? failure.details;
             if (Number.isSafeInteger(details.retry_after)) res.setHeader('Retry-After',String(details.retry_after));
             if (Number.isSafeInteger(details.revision)) res.setHeader('X-Current-Revision',String(details.revision));
-            sendEnvelopeFailure(res,failure.status,failure.code,failure.message);
+            sendEnvelopeFailure(res,failure.status,failure.code,failure.message,details);
         }
     });
     const parseError: express.ErrorRequestHandler = (error, _req, res, _next) => {

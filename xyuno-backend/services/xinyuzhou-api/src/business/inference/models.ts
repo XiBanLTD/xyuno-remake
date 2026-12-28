@@ -4,7 +4,7 @@ import type { ModelsUnit } from '../ports/inference-repositories.js';
 import type { ProviderRow, ModelRoute, InferenceCredential, InferenceAccount } from '../ports/inference.js';
 import { randomUUID } from 'node:crypto';
 const id = (prefix: string) => `${prefix}_${randomUUID()}`;
-import { BusinessError, fields, text, requireValue, revision, } from '../rules.js';
+import { BusinessError, fields, text, requireValue, revision, methodNotAllowed } from '../rules.js';
 const providerView = ({ credential, ...row }: ProviderRow | ModelRoute) => ({
     ...row,
     has_credential: !!credential,
@@ -33,8 +33,8 @@ export class ModelRegistry {
             const rows = (await this.unit.repository.configurations([], provider)).rows;
             return { items: provider ? rows.map(providerView) : rows };
         }
-        requireValue((operation === 'create' && parts.length === 1) ||
-            (operation === 'update' && parts.length === 2), 'method_not_allowed', '使用新增或带 revision 的修改操作；停用请设置 enabled=false。', 'method_not_allowed');
+        if (!((operation === 'create' && parts.length === 1) || (operation === 'update' && parts.length === 2)))
+            methodNotAllowed(parts.length === 1 ? ['GET', 'POST'] : ['PATCH'], '使用新增或带 revision 的修改操作；停用请设置 enabled=false。');
         fields(body, provider
             ? [
                 'name',

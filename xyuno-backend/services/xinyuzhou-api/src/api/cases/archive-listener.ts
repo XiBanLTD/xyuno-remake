@@ -38,7 +38,7 @@ export const internalListenerErrors:express.ErrorRequestHandler=(error,req,res,_
         const retryAfter=e.details.retry_after;
         if(typeof retryAfter==='number' && Number.isSafeInteger(retryAfter) && retryAfter>0) res.setHeader('Retry-After',String(retryAfter));
         else if(e.status===503) res.setHeader('Retry-After','5');
-        sendEnvelopeFailure(res,e.status,e.code,e.message);
+        sendEnvelopeFailure(res,e.status,e.code,e.message,e.details);
     }
     else if(error.type==='entity.too.large' || error.type==='entity.parse.failed')
         sendEnvelopeFailure(res,error.status,'invalid_request','请求内容无效。');

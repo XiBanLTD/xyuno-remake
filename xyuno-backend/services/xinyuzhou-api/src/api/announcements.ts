@@ -19,7 +19,7 @@ export function announcementsAdmin(service: AnnouncementsService, input: AdminRe
             when(({ input, action }) => input.method === 'GET' && !action, ({ input, id }) =>
                 service.read(input.actor, id, new Map(input.url.searchParams))),
             when(({ input }) => input.method === 'GET', () => {
-                throw new BusinessError(405, 'method_not_allowed', '不支持此操作。');
+                throw new BusinessError(405, 'method_not_allowed', '不支持此操作。', { allow: ['GET'] });
             }),
             when(() => true, ({ input, id, action }) =>
                 service.change(input.actor, input.method, id, action, input.body, input.requestId)),

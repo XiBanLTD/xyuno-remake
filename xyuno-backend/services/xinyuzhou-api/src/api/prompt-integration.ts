@@ -5,7 +5,7 @@ import { legacyAsync } from './failures.js';
 export const promptIntegrationPath=/^\/integrations\/v1\/prompts(?:\/|$)/;
 export function promptIntegration(service:ModelCallerService,req:IncomingMessage,url:URL,res:ServerResponse){
     return legacyAsync(async()=>{
-        if(req.method!=='GET')throw new BusinessError(405,'method_not_allowed','Prompt 对外接口仅支持 GET。');
+        if(req.method!=='GET')throw new BusinessError(405,'method_not_allowed','Prompt 对外接口仅支持 GET。',{allow:['GET']});
         const match=/^\/integrations\/v1\/prompts\/([^/]+)\/versions\/([1-9][0-9]*)(\/file)?$/.exec(url.pathname);
         if(!match)throw new BusinessError(404,'not_found','Prompt 对外接口不存在。');
         if([...url.searchParams.keys()].some(key=>key!=='format')||url.searchParams.getAll('format').length>1)throw new BusinessError(400,'invalid_query','仅支持单个 format=markdown|xml 参数；当前接口只提供模板。');

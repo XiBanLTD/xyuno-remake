@@ -38,7 +38,7 @@ export function registerCaseEnrichment(app:Express,ready:Promise<void>,service:C
             // Q3: a rule error raised by the business layer keeps its category instead of becoming a generic 500.
             const error=asHttpFailure(thrown);
             const fail=error instanceof BusinessError?error:new BusinessError(500,'internal_error','案卷关联数据读取失败。');
-            sendEnvelopeFailure(res,fail.status,fail.code,fail.message);
+            sendEnvelopeFailure(res,fail.status,fail.code,fail.message,fail.details);
         }
     });
 }

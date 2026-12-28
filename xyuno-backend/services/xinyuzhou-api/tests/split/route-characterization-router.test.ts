@@ -207,7 +207,7 @@ test('transport checks run before the router: ownership 404, then content type 4
  for (const row of rows) await check(server.port, state, row);
 });
 
-test('failure responses are written with a fixed header set, chunked, without Content-Length or Allow', async t => {
+test('failure responses are written with a fixed header set, chunked, without Content-Length; only a 405 carries Allow', async t => {
  const state = fixture();
  const server = await serve('legacy', state);
  t.after(server.close);
@@ -219,7 +219,8 @@ test('failure responses are written with a fixed header set, chunked, without Co
   const observed = await check(server.port, state, row);
   assertJsonFailureHeaders(observed);
   assertFraming(observed);
-  assert.equal(observed.headers.allow, undefined, row.title + ' has no Allow header');
+  // Q13/D3 用户 2026-12-28 授权：405 带 Allow 头，其余失败仍然没有。
+  assert.equal(observed.headers.allow, row.status === 405 ? 'GET, POST, PATCH, DELETE' : undefined, row.title + ' Allow header');
   assert.equal(observed.headers['access-control-allow-origin'], undefined);
  }
  // A successful JSON response uses the same writer and therefore the same framing.
@@ -235,7 +236,8 @@ test('HEAD and OPTIONS are never answered by the framework: HEAD reaches the rou
  const head = await check(server.port, state, {title: 'HEAD authenticated', method: 'HEAD', target: '/api/v1/me', auth: full, status: 405, code: undefined, calls: entry('HEAD', '/api/v1/me')});
  assert.equal(head.text, '');
  assertFraming(head, true);
- assert.equal(head.headers.allow, undefined);
+ // Q13/D3 用户 2026-12-28 授权：HEAD 的 405 也带 Allow 头。
+ assert.equal(head.headers.allow, 'GET, POST, PATCH, DELETE');
  await check(server.port, state, {title: 'HEAD without credential', method: 'HEAD', target: '/api/v1/me', status: 401, calls: ['identity.authenticate']});
  await check(server.port, state, withBody({title: 'OPTIONS with JSON body', method: 'OPTIONS', target: '/api/v1/me', auth: full, status: 405, code: 'method_not_allowed', calls: entry('OPTIONS', '/api/v1/me')}));
  await check(server.port, state, withBody({title: 'OPTIONS without credential', method: 'OPTIONS', target: '/api/v1/me', status: 401, code: 'unauthorized', calls: ['identity.authenticate']}));

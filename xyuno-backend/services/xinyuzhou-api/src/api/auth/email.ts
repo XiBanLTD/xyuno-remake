@@ -2,7 +2,7 @@ import type { ManagedAccountSk } from '../../business/auth/managed-account-sk.js
 import type { IncomingMessage } from 'node:http';
 import { EmailAuth, normalizeEmail } from '../../business/auth/email.js';
 import type { EmailPolicy } from '../../business/ports/email.js';
-import { fields, requireValue, BusinessError } from '../../business/rules.js';
+import { fields, requireValue, BusinessError, methodNotAllowed } from '../../business/rules.js';
 import { clientAddress } from './client-address.js';
 import { legacyAsync } from '../failures.js';
 import type { InvitationsController, InvitationRequest } from './invitations.js';
@@ -20,7 +20,7 @@ export class EmailController {
         return legacyAsync(async () => {
             requireValue(this.managedSk,'sk_service_unavailable','尚未配置客户密钥管理服务。','unavailable');
             if(input.method==='GET') return this.managedSk.read(input.actor,accountId);
-            requireValue(input.method==='POST','method_not_allowed','密钥操作需要 POST。','method_not_allowed');
+            if(input.method!=='POST') methodNotAllowed(['GET','POST'],'密钥操作需要 POST。');
             return this.managedSk.change(input.actor,accountId,input.body,input.requestId);
         });
     }
@@ -33,7 +33,7 @@ export class EmailController {
             requireValue(request.headers['sec-fetch-site'] !== 'cross-site', 'origin_not_allowed', '拒绝跨站认证请求。', 'forbidden');
             if (request.method === 'GET' && url.pathname === '/api/v1/auth/capabilities')
                 return this.service.capabilities();
-            requireValue(request.method === 'POST', 'method_not_allowed', '此认证操作需要 POST。', 'method_not_allowed');
+            if (request.method !== 'POST') methodNotAllowed(['POST'], '此认证操作需要 POST。');
             const ip = clientAddress(request, this.config.trustedProxyAddresses);
             if (url.pathname === '/api/v1/auth/email-code') {
                 fields(body, ['email']);

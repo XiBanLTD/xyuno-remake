@@ -1,6 +1,6 @@
 import type { WorkflowService } from '../../business/cases/workflows.js';
 import { grantInput, grantOperationId } from '../../business/product/account-credit-grant.js';
-import { BusinessError, requireValue } from '../errors.js';
+import { BusinessError, methodNotAllowed, requireValue } from '../errors.js';
 import { legacyAsync } from '../failures.js';
 import { forwardAdmin, type AdminPeer } from '../review-http.js';
 import type { AdminRequest } from '../router.js';
@@ -11,7 +11,7 @@ export function creditApplication(service: WorkflowService | undefined, peer: Ad
     return legacyAsync(async () => {
         const [,accountId,operation] = creditApplicationPath.exec(input.path)!;
         const receiptOnly = input.method === 'GET' && !!operation;
-        requireValue(receiptOnly || input.method === 'POST' && !operation, 'method_not_allowed', '该入口仅支持提交申请或查询申请回执。',405);
+        if (!(receiptOnly || input.method === 'POST' && !operation)) methodNotAllowed(operation ? ['GET'] : ['POST'], '该入口仅支持提交申请或查询申请回执。');
         const key = grantOperationId(operation || input.requestId);
         const credit = receiptOnly ? undefined : grantInput(input.body);
         const request = {actor:input.actor, key, path:input.path.replace(/\/$/,''), body:input.body, query:{}};

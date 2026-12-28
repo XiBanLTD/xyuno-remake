@@ -1,6 +1,6 @@
 import { ControlService, adminTenant } from '../../business/admin/control.js';
 import type { ControlActor } from '../../business/ports/admin-control.js';
-import { BusinessError, requireValue } from '../../business/rules.js';
+import { BusinessError, methodNotAllowed, requireValue } from '../../business/rules.js';
 import { runSegments, when, type Segment } from '../route-table.js';
 export interface AdminControlRequest {
     actor: ControlActor;
@@ -34,11 +34,11 @@ export class ControlController {
                         this.service.listPolicies(tenant)),
                     when(({ parts }) => parts[0] === 'capabilities', ({ actor, tenant, method, path, parts, body, requestId }) => {
                         requireValue(typeof requestId === 'string' && /^[a-zA-Z0-9_.:-]{8,160}$/.test(requestId), 'idempotency_key_required', '能力配置写操作需要 Idempotency-Key。');
-                        requireValue((method === 'POST' && parts.length === 1) || (method === 'PATCH' && parts.length === 2), 'method_not_allowed', '能力配置使用新增或带 revision 的修改操作。', 'method_not_allowed');
+                        if (!((method === 'POST' && parts.length === 1) || (method === 'PATCH' && parts.length === 2))) methodNotAllowed(parts.length === 1 ? ['GET', 'POST'] : ['PATCH'], '能力配置使用新增或带 revision 的修改操作。');
                         return this.service.saveCapability({ actor, tenant, operation: method === 'POST' ? 'create' : 'update', id: parts[1], body, requestId, requestIdentity: { method, path } });
                     }),
                     when(({ method, parts }) => method !== 'GET' || parts.length !== 1, () => {
-                        throw new BusinessError('method_not_allowed', 'method_not_allowed', '任务和台账只读。');
+                        methodNotAllowed(['GET'], '任务和台账只读。');
                     }),
                     when(() => true, ({ parts, tenant, url }) => this.list(parts[0], tenant, url!.searchParams)),
                 ],

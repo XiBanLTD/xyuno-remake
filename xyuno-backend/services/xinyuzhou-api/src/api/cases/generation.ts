@@ -60,7 +60,7 @@ export function generationIngress(tokens:GenerationCredentials|(()=>GenerationCr
         } catch(error) {
             const failure=asHttpFailure(error);
             const e=failure instanceof BusinessError?failure:new BusinessError(500,'internal_error','生成内容提交失败。');
-            sendEnvelopeFailure(res,e.status,e.code,e.message);
+            sendEnvelopeFailure(res,e.status,e.code,e.message,e.details);
         }
     });
 }

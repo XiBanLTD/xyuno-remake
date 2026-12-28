@@ -29,7 +29,7 @@ export function createReadonlyTechnicalServer(options:ReadonlyTechnicalOptions) 
         health:async()=>{try{await ready;await database.query('SELECT 1');return true;}catch{return false;}},
         route:async(request,url)=>{
             await ready;
-            if(request.method!=='GET')throw new BusinessError(405,'read_only','当前技术数据源仅提供只读查询。');
+            if(request.method!=='GET')throw new BusinessError(405,'read_only','当前技术数据源仅提供只读查询。',{allow:['GET']});
             const result=await registry.manage(request,url.pathname.replace(/^\/admin\/v1/,'')+url.search,undefined);
             return {...result,source_scope:{readonly:true,source:'configured_technical_database',recovery_enabled:false,maintenance_enabled:false}};
         },
