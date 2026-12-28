@@ -350,9 +350,10 @@ export class PgDashboardRepository implements DashboardRepository {
       GROUP BY segment ORDER BY segment`, values));
     }
     recentWeightAudits(values: [
-        scope: string | null
+        scope: string | null,
+        limit?: number
     ]) {
-        return this.query(async orm => rowsResult(await orm.select({ publication_id: tables.dashboardWeightAudits.publication_id, action: tables.dashboardWeightAudits.action, old_multiplier_bps: tables.dashboardWeightAudits.old_multiplier_bps, new_multiplier_bps: tables.dashboardWeightAudits.new_multiplier_bps, reason: tables.dashboardWeightAudits.reason, created_at: tables.dashboardWeightAudits.created_at, actor_id: tables.dashboardWeightAudits.actor_id }).from(tables.dashboardWeightAudits).where(sql`${tables.dashboardWeightAudits.tenant_id} IS DISTINCT FROM ${demoTenant} AND (${sql.param(values[0])}::text IS NULL OR ${tables.dashboardWeightAudits.tenant_id}=${sql.param(values[0])})`).orderBy(desc(tables.dashboardWeightAudits.created_at)).limit(100)));
+        return this.query(async orm => rowsResult(await orm.select({ publication_id: tables.dashboardWeightAudits.publication_id, action: tables.dashboardWeightAudits.action, old_multiplier_bps: tables.dashboardWeightAudits.old_multiplier_bps, new_multiplier_bps: tables.dashboardWeightAudits.new_multiplier_bps, reason: tables.dashboardWeightAudits.reason, created_at: tables.dashboardWeightAudits.created_at, actor_id: tables.dashboardWeightAudits.actor_id }).from(tables.dashboardWeightAudits).where(sql`${tables.dashboardWeightAudits.tenant_id} IS DISTINCT FROM ${demoTenant} AND (${sql.param(values[0])}::text IS NULL OR ${tables.dashboardWeightAudits.tenant_id}=${sql.param(values[0])})`).orderBy(desc(tables.dashboardWeightAudits.created_at)).limit(values[1] ?? 100)));
     }
     lockPublication(values: [
         id: string,

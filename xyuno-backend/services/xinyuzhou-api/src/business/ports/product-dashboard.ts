@@ -289,7 +289,8 @@ export interface DashboardRepository {
         }[];
     }>;
     recentWeightAudits(values: [
-        scope: string | null
+        scope: string | null,
+        limit?: number
     ]): Promise<{
         rows: WeightAudit[];
     }>;

@@ -81,6 +81,7 @@ export async function recordUsage(repository: DashboardRepository, event: UsageE
 /** Version of the heat formula; bump when weights, decay or normalization change. */
 export const HEAT_VERSION = 1;
 const WORK_LIST_LIMIT = 500;
+const WEIGHT_AUDIT_LIMIT = 100;
 const MAX_CUSTOM_DAYS = 92, DAY_MS = 86400000, DAY_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const shanghaiDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' });
 const dayText = (date: Date) => shanghaiDay.format(date);
@@ -319,7 +320,9 @@ export async function calculateDashboard(repository: DashboardRepository, {scope
     if (view === 'works' || view === 'push') {
         const rows = await workRows(repository, scope, r, query);
         if (view === 'push') {
-            const audits = (await repository.recentWeightAudits([scope])).rows;
+            // The latest 100 adjustments; one more is read to tell whether older ones exist (PG14).
+            const recent = (await repository.recentWeightAudits([scope, WEIGHT_AUDIT_LIMIT + 1])).rows;
+            const audits = recent.slice(0, WEIGHT_AUDIT_LIMIT);
             const [field,direction] = (query.sort || 'heat:desc').split(':') as ['name'|'published_at'|'heat'|'conversation_turns'|'likes'|'collections'|'multiplier','asc'|'desc'];
             const sorted = rows.sort((a,b) => {
                 if (!query.sort) return b.heat - a.heat;
@@ -333,7 +336,7 @@ export async function calculateDashboard(repository: DashboardRepository, {scope
             const pageSize = Number(query.push_limit || 10);
             const start = (page - 1) * pageSize;
             const pageRows = await enrichWorkRows(repository, sorted.slice(start, start + pageSize), scope);
-            return { range: r.value, refreshed_at: new Date().toISOString(), heat_version: HEAT_VERSION, works: pageRows, push_page: page, push_page_size: pageSize, push_total: sorted.length, push_has_more: start + pageSize < sorted.length, can_write: true, audits };
+            return { range: r.value, refreshed_at: new Date().toISOString(), heat_version: HEAT_VERSION, works: pageRows, push_page: page, push_page_size: pageSize, push_total: sorted.length, push_has_more: start + pageSize < sorted.length, can_write: true, audits, audits_has_more: recent.length > WEIGHT_AUDIT_LIMIT };
         }
         // The list keeps its previous size bound, now taken from the top of the global ranking.
         const top = rows.sort((a, b) => b.heat - a.heat || a.id.localeCompare(b.id)).slice(0, WORK_LIST_LIMIT);

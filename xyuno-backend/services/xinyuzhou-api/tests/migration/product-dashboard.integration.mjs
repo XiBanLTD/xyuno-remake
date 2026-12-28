@@ -103,6 +103,19 @@ test('dashboard Drizzle views and event listener preserve scoped reads, arrays a
   assert.deepEqual(filtered.genres_top.map(x=>[x.name,x.work_count]),[['冒险',11],['奇幻',11]]);
   assert.deepEqual((await scoped('&kind=character')).authors_top,[]);
  });
+ await t.test('push audits keep the latest 100 and audits_has_more reports older ones (PG14)',async()=>{
+  const audits=(from,to)=>db.query(`INSERT INTO dashboard_weight_audits(id,actor_id,tenant_id,publication_id,action,old_multiplier_bps,new_multiplier_bps,reason,created_at)
+   SELECT 'bulk-'||n,'operator','audit-limit','pa','boost',10000,15000,'bulk',now()-make_interval(secs=>1000-n) FROM generate_series($1::int,$2::int) n`,[from,to]);
+  const push=()=>db.transaction(c=>dashboardRead(c,{actor,tenant:'audit-limit',query:new URLSearchParams('view=push')}));
+  assert.deepEqual((await push()).audits,[]);assert.equal((await push()).audits_has_more,false);
+  await audits(1,100);
+  const exact=await push();assert.equal(exact.audits.length,100);assert.equal(exact.audits_has_more,false);
+  await audits(101,101);
+  const more=await push();assert.equal(more.audits.length,100);assert.equal(more.audits_has_more,true);
+  assert.equal(more.audits[0].created_at.getTime()>=more.audits.at(-1).created_at.getTime(),true);
+  assert.equal(more.audits.some(row=>row.reason==='bulk'),true);
+  assert.equal((await db.query("SELECT count(*)::int n FROM dashboard_weight_audits WHERE tenant_id='audit-limit'")).rows[0].n,101);
+ });
  await t.test('LISTEN wakes account after committed notify, and unwatch/close stop delivery',async()=>{
   let wakes=0;const stop=events.watch('a',()=>wakes++);await events.connecting;const initial=wakes;
   await assert.rejects(db.transaction(async c=>{await core.event(c,'a','test','rolledback');throw new Error('rollback');}),/rollback/);
