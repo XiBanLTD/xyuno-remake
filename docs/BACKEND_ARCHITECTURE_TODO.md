@@ -129,14 +129,27 @@
   - 依赖与锁文件：xinyuzhou-api 与三个 services 加 `link:../../packages/xinyuzhou-service-rules`。四个 bun.lock 只新增该包的 workspace 声明与 link 条目（及 xinyuzhou-api 本地条目里新增的依赖字段），注册表条目逐项与改前一致。三个 services `bun install --frozen-lockfile` 通过。
   - 生产打包：服务在容器内用 `bun run start` 直接加载 `.ts`，镜像按 `package-server.ts` 产出的发布包构建，所以 `package-server.ts` 把包放进 `vendor/xinyuzhou-service-rules`（只含 `src/*.ts` 与去掉脚本和 devDependencies 的 package.json），改写 manifest 与 lock 中的本地路径；`deploy/containers/Dockerfile` 补 COPY 并在依赖阶段加载检查。service-admin-server 的 `connection-control.mjs` 由 `bun build --packages=bundle` 打入。已实际打出三个发布包，解压后 `bun install --production --frozen-lockfile --ignore-scripts` 通过，`@xinyuzhou/service-rules/*` 与 `xinyuzhou-api/runtime/server` 可加载，bundle 内含目录。未执行 Docker 镜像构建（`containers.test.ts` 需要 Docker）。
   - 测试（与基线对照）：xinyuzhou-api `bun run test` 106 通过；两份 `tsc --noEmit` 干净；`test:endpoints` 54 通过 2 失败（基线 2）；`test:all` 410 通过 6 失败（基线 6，同名）；`test:envelope` 通过；communication-node 10/10；xinyuzhou-api `taxonomy-api` 与 `direct-authorization` 8/8。service-admin-server `bun run test` 144 通过 8 失败（基线 9 个环境失败；其中 7 个是 Linux ffmpeg/flock 与 Docker 卷、Pillow、ffprobe、Python 对照和管理 HTTP 的环境用例，1 个是下一条的目录用例；比基线少 1 个，没有逐个对照是哪一个），`tsc -p tsconfig.build.json` 通过，`bun run check` 只剩一条迁移前就存在的 TS6059（测试用相对路径引用 `../../xinyuzhou-api/.../access-log-paths.js` 超出 `rootDir`）；business-admin-server `bun run test` 686 通过 11 失败（基线约 12–13，失败用例是 PG 超时与负载类、bun 下没有 `req.socket.getPeerCertificate` 等，没有一个涉及 service-rules）；client-server 的 `bun run test`（`packages.test.ts`）在启动 business-admin-server 一步失败，原因是测试没有提供 `BUSINESS_ADMIN_DATABASE_URL`（business-admin 自己的脚本因此忽略该文件），client-server 一步已通过，与本次搬迁无关。
-  - 未修的旧问题：service-admin-server `service-api-catalog.test.ts`「every product admin route that Business forwards to the Client is in the catalog」因 `/admin/v1/product/security-audit/*` 路由不在目录也不在 `notForwarded` 而失败，目录文件与迁移前逐字节一致，与本次搬迁无关。
+  - 当时未修的旧问题（已于 2026-12-28 处理，`a59176ff`）：service-admin-server `service-api-catalog.test.ts`「every product admin route that Business forwards to the Client is in the catalog」失败。原因分两类：Business 本地处理的路由（`security-audit/*`、工单流程、提示词、词库、用户摘要等）被误报，测试改用 Business 路由所用的路径谓词判定；真实缺口是 14 个 Business 转发给 Client 但目录缺条目的接口（账号摘要、兑换码导出/领取/作废、公告定时发布与取消、`security-audit-links`、内容溯源 7 项），已补入目录。`announcements/summary` 由 `b2c.announcements.detail` 覆盖，作为测试的显式例外，不单列授权项以保持现有授权行为。上线后运营需要在「服务间通信 → 授权」勾选这些新项并重新下发，见 `SERVICE_COMMUNICATION_AUTHORIZATION_DESIGN.md` 4.10.2。TS6059 同日修复（`90b4a1da`）：`tsconfig.json` 去掉 `rootDir`，只在 `tsconfig.build.json` 设 `rootDir: "."`，构建产物文件列表与改前逐项相同（254 个）。
 - ✅ **D3 疑似旧问题**：用户 2026-12-28 同意修复优先批次，每条单独提交，先补在改前代码上失败的测试再修；T13 特征测试里锁定旧行为的断言改为新期望并注明「D3 用户 2026-12-28 授权修复」。其余条目（中等、低）待排期，见下。
   - 优先批次已修：
     - 路由前缀分段边界：`/admin/v1/productivity`、`/integrations/v1/promptsx` 在传输层返回 404（`92a68fee`，T13-6、7）；`createAdminDispatcher` 的 product 前缀（`4891e80a`，T13-3）；`POST /v1/models`、`GET /v1/chat/completions` 返回 404「业务接口不存在。」，不再截 7 字符进 resources，权限门槛顺序不变（`8cca666b`，T13-1）。
     - 非法路径编码返回 400：账号命令 `PATCH /accounts/%ZZ`（含 `/sk`）在转发前返回 400 `invalid_account`，命令不执行（`d2f5e76f`）；voices 返回 400 `invalid_voice_id`，解码仍在原位置，校验顺序不变（`2e85086f`，T13-2）；`/internal/v1/model-prices/%ZZ` 返回 400 `invalid_model`（`f58d1e0b`，T13-8）。
     - Q2 `jobFailure` 保留真实 code/message（`a04b33e5`）：1212 的 `failJob` 对任何 `BusinessError` 都保留 code/message、details，remake 因状态表缺项而丢失，按旧版语义补齐。
     - Q8 安全响应头：内部信封失败响应补 `Cache-Control: no-store` 与 `X-Content-Type-Options: nosniff`（`9e1c05fe`）；service-admin `runtime/server.ts` 补 nosniff（`e16eb5aa`）。
-  - 其余待排期：T13-4、5、9、10、11；T16 的 5 条；Q3–Q7、Q9–Q14。
+  - 第二批已修（2026-12-28，同样先补在改前代码上失败的测试）：
+    - Q11 `catalog/works` 改用排序值加 id 的不透明游标（`c.` 开头），只对返回页计算 heat、点赞数等卡片列；空游标与 `0` 仍是第一页，其他数字游标返回 400 `invalid_pagination`（`77964589`）。客户端 `xyuno-client/legacy/src/views/ExploreView.vue` 只回传服务端给出的 `next_cursor`，不拼偏移量，无需同步；管理端不调用该接口。
+    - Q12 管理端工单列表游标带首页读取时刻，已读分组与已读筛选按该时刻判断；旧三元素游标继续按当前状态（`de73e1ed`）。business-admin 前端（`live/compat/v0/legacy-product.ts`）把 `next_cursor` 当不透明字符串回传，无需同步。
+    - Q3 内部监听器与案卷展示接口的规则错误经 `asHttpFailure` 映射为对应 4xx（`953be828`）。Q4 「案卷事件尚未确认。」只用于案卷事件路由，其余监听器路由用通用 500 文案，失败带 `retry_after` 时发 `Retry-After`，503 缺省 5 秒；信封快照里 7 个非案卷事件路由的 500 正文随之更新（`dea467d6`）。Q5 检测模板损坏返回 500 与准确文案，报告本身无效仍为 400（`f3504cbb`）。
+    - Q10 工单详情 GET 不再对工单行加 `FOR UPDATE`：用户端 GET 为普通读，PATCH 仍先锁行；管理端详情读取不加锁，标记已读改为只更新未读行的条件 UPDATE（`a9f9b896`）。
+    - 非法路径编码返回 400：账号历史、账号详情 `invalid_account`，提示词 `invalid_prompt_id`，工作量详情 `invalid_workload`（`52b38f67`）；service-admin 的 admin-users 与 model-catalog 路径返回 400「请求路径编码无效。」（`985fd872`）。
+    - Q14 service-admin 数据库检查接口新增参数 `q`（最长 200 个字符、不含 NUL）：在该表可筛选且名称不含敏感词的列上做不区分大小写的字面匹配，与 `field`/`value` 筛选取交集，总数与分页用同一条件，SQL 全部参数化，JSON 与长文本列不参与（后端 `e8472db7`）；前端搜索框停顿 350 ms 后带 `q` 请求、重置页码，「查询共 N 条」即搜索结果总数，其他页面的当前页搜索不变（前端 `3798cf2a`）。Python 对照测试 `control-http.test.ts` 只比较不带 `q` 的请求，`q` 是 Node 端新增参数，专用测试为 `tests/database-inspection-search.test.ts`。
+  - 第二批与 Q14 之后的全量回归（2026-12-28，HEAD `a59176ff`，对照 `1aef333e`；基线在临时 worktree 里同命令重跑，用完已移除）：
+    - xinyuzhou-api：`bun run test` 106 通过；`test:endpoints` 62 通过 2 失败（HTTP core、authentication HTTP，与基线同名；53300 没有出现）；`test:all` 413 通过 6 失败（500 simultaneous business reads、business verification history、customer ordering、pilot tenant、procurement account、review facets，与基线同名）；`test:envelope` 通过；`tsc --noEmit` 与 `tsc -p tsconfig.production.json --noEmit` 干净。
+    - service-admin-server：`bun run test` 基线 142 通过 8 失败，现 147 通过 7 失败。失败名单逐名比较，现在的 7 个都在基线里（Linux 命名卷 flock、Linux ffmpeg/flock、预览真实 PG 与 Python 对照、管理 HTTP 上传、role image Pillow、ffprobe、`control-http` 的 Python 对照，原因是本机缺 ffmpeg/Docker，且 Python 对照的库缺 `platform.app_drafts`，基线同样失败）；基线多出的一个失败是目录用例，已由 `a59176ff` 修复。通过数多出的 5 个：目录用例 1、Q14 搜索 1、`985fd872` 的路径编码 1，另 2 个是另一会话尚未提交的 `postgres-lifecycle` 测试。`bun run check`、`bun run build` 通过，构建产物文件列表与改前相同。
+    - business-admin-server：`bun run test` 基线 687 通过 1 跳过 10 失败，现 691 通过 1 跳过 10 失败，两边失败名单相同（moderation 并发 PG、M10 三例、rollup close、managed mTLS、moderation role 两例、pre-aggregation 等价、installed release 目录）；跳过的 1 例是 100 万行账号列表的 30 天查询超时用例，为原有跳过。
+    - 其他：communication-node `test:communication` 10/10；`@xinyuzhou/service-rules` `bun test` 6/6 与 `tsc --noEmit` 干净；xinyuzhou-api 的 `direct-authorization` 2/2。xyuno-business-admin 164 个文件 1149 个测试通过，`bun run build` 通过；xyuno-service-admin 23 个文件 102 个测试通过，`bun run build` 与 `tsc --noEmit` 通过。没有新增失败。
+    - 环境：service-admin-server 的 Python 对照需要 `/private/tmp/xyuno-python-control-acceptance`（指向 `/tmp/xyuno-pg1-venv`）。该目录已被系统清理，本次按 `xyuno/apps/webui/requirements.txt` 重建了 venv 并重建软链。
+  - 其余待排期：T13-4、5、9、10、11；T16 的 5 条；Q6、Q7、Q9、Q13。
   - 同类未修（本次只改清单内的条目）：`decodeURIComponent` 无保护的其他位置 `api/ingest/account-history.ts:8`、`api/ingest/user-summaries.ts:39,72`、`api/cases/workflows.ts:53`、`api/prompts.ts:10`；T17 路由表中 `/admin/v1/product/prompts` 等前缀判断是否都有分段边界未逐条核对（特征测试 `route-characterization-business-admin.test.ts` 里的 `/promptsx` 仍转发）。
 - ✅ **D4** `tsx` 已显式加入 xinyuzhou-api 的 devDependencies（`4.23.15`，`88afea38`）。
   - 背景：根目录 `AGENTS.md:10` 已规定包管理与脚本统一用 bun（`2c2cf51b`）。`tsx` 原先只是 drizzle-kit 的传递依赖，而 `xinyuzhou-api/package.json` 的 `test:tsx`、`test:split-integration` 等脚本直接用 `node --import tsx`。
@@ -146,18 +159,18 @@
 
 - ✅ **Q1** 主池 `max:4` 来自 11-16 快照，1212 对照点为主池 8、email 池 4；已按 D1 处理（`3535b4b6`）。
 - ✅ **Q2** `jobFailure` 状态表缺 402/413/504 与非标准状态码，failJob 记为 `generation_failed`，丢失真实 code/message（`a04b33e5`，D3）。402/413/504 加入状态表；其余错误状态按 `upstream` 转为业务错误并记住原状态码，请求路径经 `jobHttpAsync` 仍按原状态码应答。1212 `jobs/service.mjs:2135、2202` 对任何 `BusinessError` 保留 code。失败记录里的 message 不再是固定的「生成未完成，原对话已保留。」，而是上游原文。
-- 📝 **Q3** `review-http.ts:244`、`api/cases/enrichment.ts:24` 未调用 `asHttpFailure`，规则错误报成 500。
-- 📝 **Q4** `api/cases/archive-listener.ts:36` 的 500 文案「案卷事件尚未确认。」覆盖其上挂载的全部路由，且失败不发 `Retry-After`。
-- 📝 **Q5** 数据库检测模板损坏时返回 400「检测报告无效。」。
+- ✅ **Q3** `review-http.ts:244`、`api/cases/enrichment.ts:24` 未调用 `asHttpFailure`，规则错误报成 500。已修（D3，`953be828`）。
+- ✅ **Q4** `api/cases/archive-listener.ts:36` 的 500 文案「案卷事件尚未确认。」覆盖其上挂载的全部路由，且失败不发 `Retry-After`。已修（D3，`dea467d6`）。
+- ✅ **Q5** 数据库检测模板损坏时返回 400「检测报告无效。」。已修（D3，`f3504cbb`）：模板损坏返回 500，报告本身无效仍为 400。
 - 📝 **Q6** `taxonomySnapshotReader` 可能在建池后同步抛错，`createBusinessApi` 无清理，legacy 角色下 product 定时器可能已启动。
 - 📝 **Q7** service-admin 内嵌 technical 运行时的链路无任何测试。
 - ✅ **Q8**（D3）内部信封失败响应补 `no-store`、nosniff（`9e1c05fe`，T9 逐字节快照 98 例中 67 个失败例只多这两个响应头，4 个已有 `private, no-store` 的只多 nosniff，正文与其余响应头不变，成功例不变，Node 与 Bun 均通过）；service-admin `runtime/server.ts` 补 nosniff（`e16eb5aa`）。**CSP 未加**：该服务只返回 JSON 与下载，不提供页面（仅 Python 对照的 501 错误页除外），仓库里也没有托管前端静态文件的配置，页面需要的 script/style/connect/img 来源无从确认，页面 CSP 应由托管静态文件的一侧设置。
 - 📝 **Q9** `releases/` 产物为旧版，与当前打包脚本不一致；compose 中无 connection-control。
-- 📝 **Q10** 工单详情返回全部消息，GET 请求还加 `FOR UPDATE` 行锁（旧行为）。2026-12-28：消息已分页（PG13），`FOR UPDATE` 未改。
-- 📝 **Q11** `catalog/works` 用 OFFSET 翻页而排序列会变，翻页可能重复或遗漏；每页对全部匹配作品计算 heat（旧行为）。
-- 📝 **Q12** 管理端工单列表游标含 `is_read`，打开工单后换组，翻页可能重复或遗漏（旧行为）。
+- ✅ **Q10** 工单详情返回全部消息，GET 请求还加 `FOR UPDATE` 行锁（旧行为）。2026-12-28：消息已分页（PG13）；`FOR UPDATE` 已去掉（D3，`a9f9b896`）。
+- ✅ **Q11** `catalog/works` 用 OFFSET 翻页而排序列会变，翻页可能重复或遗漏；每页对全部匹配作品计算 heat（旧行为）。已修（D3，`77964589`）。
+- ✅ **Q12** 管理端工单列表游标含 `is_read`，打开工单后换组，翻页可能重复或遗漏（旧行为）。已修（D3，`de73e1ed`）。
 - 📝 **Q13** 分页参数、默认条数、越界处理、错误码在接口间不统一，多数继承旧协议，不建议统一。
-- 📝 **Q14** service-admin 数据库检查页只在当前页搜索，却显示「查询共 N 条」，与 `ADMIN_UI_GUIDELINES.md:151,153` 冲突。
+- ✅ **Q14** service-admin 数据库检查页只在当前页搜索，却显示「查询共 N 条」，与 `ADMIN_UI_GUIDELINES.md:151,153` 冲突。已修（D3，后端 `e8472db7`，前端 `3798cf2a`）。
 
 ## 确定不做
 
