@@ -66,7 +66,7 @@ export interface ResourceScope {
     conversationDetail(account: ResourceAccount, id: string): Promise<unknown>;
     conversationWorkPreview(account: ResourceAccount, id: string): Promise<unknown>;
     conversationMessages(account: ResourceAccount, id: string, query: ConversationMessageQuery): Promise<unknown>;
-    conversationMemories(account: ResourceAccount, id: string, memoryId: string | null, method: string, body: unknown): Promise<unknown>;
+    conversationMemories(account: ResourceAccount, id: string, memoryId: string | null, method: string, body: unknown, paging?: BoundedPaging): Promise<unknown>;
     conversationState(account: ResourceAccount, id: string, method: string, body: unknown): Promise<unknown>;
     conversationCandidates(account: ResourceAccount, id: string, paging: BoundedPaging): Promise<unknown>;
     conversationSaves(account: ResourceAccount, id: string): Promise<unknown>;

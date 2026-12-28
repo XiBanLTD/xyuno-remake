@@ -11,8 +11,8 @@ async function owned(c: Pick<ConversationScope, 'conversations'>, account: Conve
     return row;
 }
 import { BusinessError, fields, text, requireValue, revision, } from '../rules.js';
-import { page, tailPage, type BoundedPaging } from '../pagination.js';
-import { candidateBounds } from './page-bounds.js';
+import { page, tailPage, forwardPage, type BoundedPaging } from '../pagination.js';
+import { candidateBounds, memoryBounds } from './page-bounds.js';
 import { fingerprint } from '../idempotency/mutation.js';
 import { validateContextPolicy } from '../context/policy.js';
 import { validateCardBudget } from '../works/service.js';
@@ -380,12 +380,10 @@ export class ConversationsService {
             ...(backwards ? { next_before_seq: rows.length > limit ? items[0].seq : null } : {}),
         };
     }
-    async memory(c: ConversationScope, account: ConversationAccount, convId: string, memoryId: string | null, method: string, body: unknown) {
+    async memory(c: ConversationScope, account: ConversationAccount, convId: string, memoryId: string | null, method: string, body: unknown, paging: BoundedPaging = { limit: memoryBounds.limit, cursor: null }) {
         if (method === 'GET') {
             await owned(c, account, 'conversations', convId);
-            return {
-                items: (await c.conversations.memories([convId])).rows,
-            };
+            return forwardPage((await c.conversations.memoryPage([convId, paging.cursor, paging.limit + 1])).rows, paging.limit);
         }
         const conv = await idleConversation(c, account, convId);
         fields(body, method === 'DELETE'

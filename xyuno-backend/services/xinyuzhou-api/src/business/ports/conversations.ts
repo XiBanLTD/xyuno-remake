@@ -368,8 +368,16 @@ export interface ConversationsRepository {
     ], backwards: boolean): Promise<{
         rows: ConversationMessage[];
     }>;
+    /** Every memory of the conversation; the save snapshot needs all of them. */
     memories(values: [
         id: string
+    ]): Promise<{
+        rows: ConversationMemory[];
+    }>;
+    memoryPage(values: [
+        conversationId: string,
+        after: string | null,
+        limit: number
     ]): Promise<{
         rows: ConversationMemory[];
     }>;

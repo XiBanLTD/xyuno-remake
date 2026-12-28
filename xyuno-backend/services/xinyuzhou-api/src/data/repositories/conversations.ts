@@ -163,6 +163,11 @@ export class PgConversationsRepository implements Models.ConversationsRepository
     memories(values: [
         id: string
     ]) { return this.query(async orm => rowsResult(await orm.select().from(tables.conversationMemories).where(sql`${tables.conversationMemories.conversation_id}=${sql.param(values[0])}`).orderBy(asc(tables.conversationMemories.id)))); }
+    memoryPage(values: [
+        conversationId: string,
+        after: string | null,
+        limit: number
+    ]) { return this.query(async orm => rowsResult(await orm.select().from(tables.conversationMemories).where(sql`${tables.conversationMemories.conversation_id}=${sql.param(values[0])}${values[1] === null ? sql`` : sql` AND ${tables.conversationMemories.id}>${sql.param(values[1])}`}`).orderBy(asc(tables.conversationMemories.id)).limit(values[2]))); }
     lockMemory(values: [
         id: string,
         conversationId: string
