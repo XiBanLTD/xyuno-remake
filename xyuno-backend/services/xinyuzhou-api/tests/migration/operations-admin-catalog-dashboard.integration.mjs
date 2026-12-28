@@ -7,13 +7,15 @@ import {adminFixture} from '../helpers/admin-operations-fixture.mjs';
  * method, path parts) and the answers that show the choice.
  */
 const post = (f, path, body, options = {}) => f.call(path, {method: 'POST', body, ...options});
-test('catalog writes create under the operator tenant or *, update by id with any method, and refuse foreign and immutable changes', async t => {
+// Q13/D3 用户 2026-12-28 授权（T16-2）：单个目录项、活动只接受 PATCH，其他方法在入口表被拒绝（不再「任意方法」更新）。
+const patch = (f, path, body, options = {}) => f.call(path, {method: 'PATCH', body, ...options});
+test('catalog writes create under the operator tenant or *, update by id with PATCH, and refuse foreign and immutable changes', async t => {
  const f = await adminFixture(t);
  const credits = {name: '积分包', kind: 'credits', price: 100, config: {credits: 500}};
  await assert.rejects(post(f, '/catalog', {...credits, extra: 1}), {code: 'unknown_field'});
  await assert.rejects(post(f, '/catalog', {...credits, kind: 'gift'}), {code: 'invalid_field'});
  await assert.rejects(post(f, '/catalog', {...credits, config: {credits: 0}}), {code: 'invalid_amount'});
- await assert.rejects(post(f, '/catalog/missing', {name: '新名'}), {code: 'not_found'});
+ await assert.rejects(patch(f, '/catalog/missing', {name: '新名'}), {code: 'not_found'});
  const created = await post(f, '/catalog', credits);
  assert.deepEqual([created.tenant_id, created.name, created.kind, created.price], ['tenant', '积分包', 'credits', '100']);
  const global = await post(f, '/catalog', {...credits, name: '全局包'}, {who: f.root});
@@ -21,13 +23,13 @@ test('catalog writes create under the operator tenant or *, update by id with an
  assert.equal((await post(f, '/catalog', {...credits, name: '他租户', tenant_id: 'other'}, {who: f.root})).tenant_id, 'other');
  assert.equal((await post(f, '/catalog', {...credits, name: '忽略租户', tenant_id: 'other'})).tenant_id, 'tenant', 'an operator tenant wins over the body');
  // Update by id, with POST or PATCH, only inside the tenant.
- assert.equal((await post(f, '/catalog/' + created.id, {name: '改名'})).name, '改名');
+ assert.equal((await patch(f, '/catalog/' + created.id, {name: '改名'})).name, '改名');
  assert.equal((await f.call('/catalog/' + created.id, {method: 'PATCH', body: {enabled: false}})).enabled, false);
- await assert.rejects(post(f, '/catalog/' + global.id, {name: '越权'}), {code: 'not_found'});
- await assert.rejects(post(f, '/catalog/' + created.id, {kind: 'membership', config: {days: 3}}), {code: 'invalid_product_change'});
- assert.equal((await post(f, '/catalog/' + global.id, {name: '超管改'}, {who: f.root})).name, '超管改');
+ await assert.rejects(patch(f, '/catalog/' + global.id, {name: '越权'}), {code: 'not_found'});
+ await assert.rejects(patch(f, '/catalog/' + created.id, {kind: 'membership', config: {days: 3}}), {code: 'invalid_product_change'});
+ assert.equal((await patch(f, '/catalog/' + global.id, {name: '超管改'}, {who: f.root})).name, '超管改');
  // The id segment is checked after the body fields.
- await assert.rejects(post(f, '/catalog/missing', {bogus: 1}), {code: 'unknown_field'});
+ await assert.rejects(patch(f, '/catalog/missing', {bogus: 1}), {code: 'unknown_field'});
  // Reads list the tenant's products whatever follows the first segment.
  assert.deepEqual((await f.call('/catalog')).items.map(i => i.id).sort(), [created.id, ...(await f.call('/catalog')).items.map(i => i.id).filter(id => id !== created.id)].sort());
  assert.ok((await f.call('/catalog')).items.every(i => i.tenant_id === 'tenant' || i.tenant_id === '*'));
@@ -45,22 +47,22 @@ test('activity writes follow the same shape and refuse reward changes once someo
  await f.db.query("INSERT INTO accounts(id,tenant_id,upstream_user_id,display) VALUES('joiner','tenant','joiner','{}')");
  await assert.rejects(post(f, '/activities', {title: '活动', extra: 1}), {code: 'unknown_field'});
  await assert.rejects(post(f, '/activities', {}), {code: 'invalid_field'});
- await assert.rejects(post(f, '/activities/missing', {title: '改'}), {code: 'not_found'});
+ await assert.rejects(patch(f, '/activities/missing', {title: '改'}), {code: 'not_found'});
  await assert.rejects(post(f, '/activities', {title: '活动', starts_at: '2099-01-02T00:00:00Z', ends_at: '2099-01-01T00:00:00Z'}), {code: 'invalid_dates'});
  const created = await post(f, '/activities', {title: '活动', primary_reward: 5, secondary_reward: 2});
  assert.deepEqual([created.tenant_id, created.title, created.primary_reward], ['tenant', '活动', '5']);
  assert.equal((await post(f, '/activities', {title: '全局'}, {who: f.root})).tenant_id, '*');
  assert.equal((await f.call('/activities/' + created.id, {method: 'PATCH', body: {title: '改名'}})).title, '改名');
  await f.db.query("INSERT INTO product_participations(id,activity_id,account_id,review_status) VALUES('join',$1,'joiner','pending')", [created.id]);
- await assert.rejects(post(f, '/activities/' + created.id, {primary_reward: 6}), {code: 'activity_started'});
- assert.equal((await post(f, '/activities/' + created.id, {title: '仍可改名'})).title, '仍可改名');
+ await assert.rejects(patch(f, '/activities/' + created.id, {primary_reward: 6}), {code: 'activity_started'});
+ assert.equal((await patch(f, '/activities/' + created.id, {title: '仍可改名'})).title, '仍可改名');
  assert.deepEqual((await f.call('/activities')).items.map(i => i.id), [created.id]);
  assert.deepEqual((await f.call('/activities/anything')).items.map(i => i.id), [created.id]);
  assert.deepEqual((await f.call('/activities', {who: f.other})).items, []);
  assert.equal((await f.call('/activities', {who: f.root})).items.length, 2);
  assert.deepEqual((await f.call('/activities', {query: 'filter_enabled=false'})).items, []);
  await assert.rejects(f.call('/activities', {query: 'filter_kind=credits'}).then(r => { if (r.items) throw Object.assign(new Error('no'), {code: 'list'}); }), {code: 'list'}, 'kind is a catalog filter and is ignored');
- await assert.rejects(post(f, '/activities/' + created.id, {title: '他租户'}, {who: f.other}), {code: 'not_found'});
+ await assert.rejects(patch(f, '/activities/' + created.id, {title: '他租户'}, {who: f.other}), {code: 'not_found'});
 });
 test('dashboard settings are read by anyone and changed by a superadmin with PATCH and a revision', async t => {
  const f = await adminFixture(t);
@@ -69,7 +71,7 @@ test('dashboard settings are read by anyone and changed by a superadmin with PAT
  assert.equal(settings.can_edit, false);
  assert.equal((await read(f.root)).can_edit, true);
  const write = (body, options = {}) => f.call('/dashboard/settings', {method: 'PATCH', body, who: f.root, ...options});
- await assert.rejects(f.call('/dashboard/settings', {method: 'POST', body: {interval_minutes: 5, revision: settings.revision}, who: f.root}), {code: 'invalid_method', status: 405});
+ await assert.rejects(f.call('/dashboard/settings', {method: 'POST', body: {interval_minutes: 5, revision: settings.revision}, who: f.root}), {code: 'method_not_allowed', status: 405}); // Q13/D3 用户 2026-12-28 授权：入口表 405，code 为 method_not_allowed
  await assert.rejects(write({interval_minutes: 5, revision: 0, extra: 1}), {code: 'unknown_field'});
  await assert.rejects(f.call('/dashboard/settings', {method: 'PATCH', body: {interval_minutes: 5, revision: 0}, who: f.admin}), {code: 'permission_denied'});
  await assert.rejects(write({interval_minutes: 0, revision: 0}), {code: 'invalid_interval'});
@@ -116,8 +118,9 @@ test('account paths reach the account module with the path parts and the method'
  assert.ok((await f.call('/accounts/a1/summary')) && !(await f.call('/accounts/a1/summary')).items);
  await assert.rejects(f.call('/accounts/b1/summary'), {code: 'not_found'});
  // Writes: patch needs PATCH, batch-suspend needs POST, delete by DELETE with the expected status.
- await assert.rejects(post(f, '/accounts/a1', {status: 'suspended', expected_status: 'active', reason: '测试'}), {code: 'invalid_method'});
- await assert.rejects(f.call('/accounts/batch-suspend', {method: 'PATCH', body: {ids: ['a1'], reason: '测试'}}), {code: 'invalid_method'});
+ // Q13/D3 用户 2026-12-28 授权（T16-2）：错误方法在入口表返回 405 method_not_allowed（原为业务层 400 invalid_method）。
+ await assert.rejects(post(f, '/accounts/a1', {status: 'suspended', expected_status: 'active', reason: '测试'}), {code: 'method_not_allowed', status: 405});
+ await assert.rejects(f.call('/accounts/batch-suspend', {method: 'PATCH', body: {ids: ['a1'], reason: '测试'}}), {code: 'method_not_allowed', status: 405});
  const batch = await post(f, '/accounts/batch-suspend', {ids: ['a1', 'b1', 'nobody'], reason: '批量'});
  assert.equal(batch.succeeded, 1);
  assert.equal(batch.skipped, 2);

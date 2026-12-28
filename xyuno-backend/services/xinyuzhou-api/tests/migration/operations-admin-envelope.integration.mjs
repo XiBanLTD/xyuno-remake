@@ -12,7 +12,8 @@ test('price paths need a superadmin for every method, after the operator check a
   await assert.rejects(f.call('/prices',{who}),{code:'permission_denied',status:403,message:'仅超级管理员可以管理模型价格。'});
   await assert.rejects(f.call('/prices/anything',{who}),{code:'permission_denied',message:'仅超级管理员可以管理模型价格。'});
   await assert.rejects(f.call('/prices',{method:'POST',who,body:{model:'m'},key:'x'}),{code:'permission_denied',message:'仅超级管理员可以管理模型价格。'});
-  await assert.rejects(f.call('/prices',{method:'PATCH',who,body:{model:'m'},key:'x'}),{code:'permission_denied',message:'仅超级管理员可以管理模型价格。'});
+  // Q13/D3 用户 2026-12-28 授权（T16-2）：价格写入只接受 POST，PATCH 在入口表先于运营权限被拒绝（405）。
+  await assert.rejects(f.call('/prices',{method:'PATCH',who,body:{model:'m'},key:'x'}),{code:'method_not_allowed',status:405});
  }
  await assert.rejects(f.call('/prices',{who:{id:'nobody',role:'admin'}}),{code:'tenant_required'});
  await assert.rejects(f.call('/prices',{who:{id:'user',role:'user'}}),{code:'forbidden'});
@@ -53,7 +54,8 @@ test('a write needs a key before it locks, replays the stored result, and confli
  assert.equal(await f.count("SELECT count(*) n FROM product_operations WHERE action='POST /invite-policy'"),1);
  assert.equal(await f.count('SELECT count(*) n FROM product_admin_requests'),1);
  await assert.rejects(policy({enabled:true,bind_reward:4},{key:'policy-key-1'}),{code:'idempotency_conflict',status:409});
- await assert.rejects(f.call('/invite-policy',{method:'PATCH',body:{enabled:true,bind_reward:3},key:'policy-key-1'}),{code:'idempotency_conflict'});
+ // Q13/D3 用户 2026-12-28 授权（T16-2）：PATCH 不再是邀请策略的写方法，入口表 405，不会进入幂等判定，也不写幂等记录。
+ await assert.rejects(f.call('/invite-policy',{method:'PATCH',body:{enabled:true,bind_reward:3},key:'policy-key-1'}),{code:'method_not_allowed',status:405});
  await assert.rejects(f.call('/invite-policy/records',{method:'POST',body:{enabled:true,bind_reward:3},key:'policy-key-1'}),{code:'idempotency_conflict'});
  // The same key and request from another actor is a new request: keys are per actor.
  const second=await policy({enabled:true,bind_reward:3},{key:'policy-key-1',who:f.dealer});

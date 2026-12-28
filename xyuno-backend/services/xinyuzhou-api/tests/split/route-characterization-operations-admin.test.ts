@@ -11,18 +11,27 @@ const prefix = '/admin/v1/product';
 const actor = {id: 'a', role: 'superadmin', tenant_id: null};
 const make = (method: string, path: string, search = ''): LegacyAdminRequest =>
  ({actor, method, path, url: new URL(path + search, 'http://internal'), body: {x: 1}, requestId: 'key-12345678'} as never);
-const admitted = (method: string, path: string, search = '') => adminRequest(make(method, path, search));
+// Q13/D3 用户 2026-12-28 授权（T16-2）：路径在写方法表中而方法不在表中时入口表返回 405（带 Allow）；这里把它记为 {path: '405 <Allow>'}，404 仍是 undefined。
+const admitted = (method: string, path: string, search = '') => {
+ try { return adminRequest(make(method, path, search)); }
+ catch (error) {
+  const failure = error as {status?: number; details?: {allow?: string[]}};
+  if (failure.status !== 405) throw error;
+  return {path: '405 ' + failure.details!.allow!.join(',')} as ReturnType<typeof adminRequest>;
+ }
+};
 
 test('the invite policy record paths accept GET and POST only, in front of the general patterns', () => {
  assert.equal(admitted('GET', prefix + '/invite-policy/records')?.path, '/invite-policy/records');
  assert.equal(admitted('POST', prefix + '/invite-policy/records')?.path, '/invite-policy/records');
  assert.equal(admitted('POST', prefix + '/invite-policy/records/')?.path, '/invite-policy/records');
  // PATCH is a write pattern for `/invite-policy` itself, not for the record path.
- assert.equal(admitted('PATCH', prefix + '/invite-policy/records'), undefined);
- assert.equal(admitted('PATCH', prefix + '/invite-policy')?.path, '/invite-policy');
+ // Q13/D3 用户 2026-12-28 授权（T16-2）：邀请策略只接受 POST，PATCH /invite-policy 不再是创建；记录路径的其他方法返回 405。
+ assert.equal(admitted('PATCH', prefix + '/invite-policy/records')?.path, '405 GET,POST');
+ assert.equal(admitted('PATCH', prefix + '/invite-policy')?.path, '405 GET,POST');
  assert.equal(admitted('POST', prefix + '/invite-policy')?.path, '/invite-policy');
- assert.equal(admitted('PUT', prefix + '/invite-policy/records'), undefined);
- assert.equal(admitted('DELETE', prefix + '/invite-policy/records'), undefined);
+ assert.equal(admitted('PUT', prefix + '/invite-policy/records')?.path, '405 GET,POST');
+ assert.equal(admitted('DELETE', prefix + '/invite-policy/records')?.path, '405 GET,POST');
  assert.equal(admitted('POST', prefix + '/invite-policy/other'), undefined);
  assert.equal(admitted('POST', prefix + '/Invite-Policy/records'), undefined);
  assert.deepEqual(admitted('POST', prefix + '/invite-policy/records', '?a=1&b=2')?.query, {a: '1', b: '2'});
@@ -53,9 +62,9 @@ test('what each branch hands on: the query, the original body and key, and an em
 
 test('the special cases are judged before the general patterns, and their refusals are final', () => {
  // `/cdk` is its own table: the general read pattern would not match it anyway, and a refused CDK request never reaches the general patterns.
- assert.equal(admitted('PATCH', prefix + '/cdk/c1/revoke'), undefined);
- assert.equal(admitted('POST', prefix + '/cdk/export'), undefined);
- assert.equal(admitted('GET', prefix + '/cdk/c1/revoke'), undefined);
+ assert.equal(admitted('PATCH', prefix + '/cdk/c1/revoke')?.path, '405 POST', 'Q13/D3：路径是 CDK 的写路径，其他方法 405');
+ assert.equal(admitted('POST', prefix + '/cdk/export')?.path, '405 GET');
+ assert.equal(admitted('GET', prefix + '/cdk/c1/revoke')?.path, '405 POST');
  assert.equal(admitted('POST', prefix + '/cdk/c1/revoke/x'), undefined);
  assert.equal(admitted('GET', prefix + '/cdk/c1/claims/x'), undefined);
  assert.equal(admitted('GET', prefix + '/cdkx'), undefined);
@@ -76,11 +85,11 @@ test('the special cases are judged before the general patterns, and their refusa
  assert.equal(admitted('PATCH', '/internal/v1/credit-grant-orders/execute'), undefined);
  // Account removal: one segment, and not the reserved account words; other methods keep the general write rules.
  assert.equal(admitted('DELETE', prefix + '/accounts/a1/sk'), undefined);
- assert.equal(admitted('DELETE', prefix + '/accounts/batch-suspend/'), undefined);
- assert.equal(admitted('DELETE', prefix + '/accounts/Create')?.path, '/accounts/Create');
+ assert.equal(admitted('DELETE', prefix + '/accounts/batch-suspend/')?.path, '405 GET,POST', 'Q13/D3 用户 2026-12-28 授权：保留名的 DELETE 原为 404，现为 405');
+ assert.equal(admitted('DELETE', prefix + '/accounts/Create')?.path, '/accounts/Create', 'the reserved words are case sensitive');
  assert.equal(admitted('PATCH', prefix + '/accounts/create')?.path, '/accounts/create');
- for (const method of ['PUT', 'HEAD', 'OPTIONS']) assert.equal(admitted(method, prefix + '/accounts/a1'), undefined, method);
- assert.equal(admitted('POST', prefix + '/accounts/export')?.path, '/accounts/export');
+ for (const method of ['PUT', 'HEAD', 'OPTIONS']) assert.equal(admitted(method, prefix + '/accounts/a1')?.path, '405 GET,PATCH,DELETE', method);
+ assert.equal(admitted('POST', prefix + '/accounts/export')?.path, '405 GET,PATCH', 'Q13/D3 用户 2026-12-28 授权：账号写路径的错误方法在入口表 405');
  // The general gate: a GET must match a read pattern, anything else a POST or PATCH write pattern.
  assert.equal(admitted('GET', prefix + '/publications/p1/takedown')?.path, '/publications/p1/takedown', 'two extra segments are also a read pattern');
  assert.equal(admitted('GET', prefix + '/publications/p1/takedown/x'), undefined);

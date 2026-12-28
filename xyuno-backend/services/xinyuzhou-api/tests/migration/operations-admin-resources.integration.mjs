@@ -216,7 +216,7 @@ test('review decisions cover publications and generation reviews, and a takedown
  assert.equal((await post('/reviews/gen_2/decision', {status: 'rejected', reason: '空'})).status, 'rejected');
  // Takedown: POST only, the body is checked before the publication is looked up.
  await f.db.query("UPDATE shared_works SET visibility='public',moderation_status='approved' WHERE id IN ('pub','fpub')");
- await assert.rejects(f.call('/publications/pub/takedown', {method: 'PATCH', body: {revision: 0, reason: 'x'}}), {code: 'invalid_method', status: 405});
+ await assert.rejects(f.call('/publications/pub/takedown', {method: 'PATCH', body: {revision: 0, reason: 'x'}}), {code: 'method_not_allowed', status: 405}); // Q13/D3 用户 2026-12-28 授权：入口表 405
  await assert.rejects(post('/publications/missing/takedown', {revision: 'x', reason: 'x'}), {code: 'invalid_amount'});
  await assert.rejects(post('/publications/missing/takedown', {revision: 0}), {code: 'invalid_field'});
  await assert.rejects(post('/publications/missing/takedown', {revision: 0, reason: '  '}), {code: 'invalid_field'});

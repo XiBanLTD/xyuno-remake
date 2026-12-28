@@ -111,11 +111,11 @@ test('the cdk paths read the list, the export as the same list, and the claims o
  await assert.rejects(f.call('/cdk/missing/claims'), {code: 'not_found'});
  await assert.rejects(f.call('/cdk/' + created.id + '/claims', {who: f.other}), {code: 'not_found'});
  assert.deepEqual((await f.call('/cdk', {who: f.other})).items, []);
- // PATCH creates like POST; revoke is POST only and unknown codes are 404.
- const patched = await f.call('/cdk', {method: 'PATCH', body: {amount: 1}});
- assert.equal(patched.mode, 'sandbox');
+ // Q13/D3 用户 2026-12-28 授权（T16-2）：PATCH /cdk 不再等同创建，两个写路径只接受 POST，其他方法 405；未知兑换码仍是 404。
+ await assert.rejects(f.call('/cdk', {method: 'PATCH', body: {amount: 1}}), {code: 'method_not_allowed', status: 405});
+ assert.equal((await f.call('/cdk', {method: 'POST', body: {amount: 1}})).mode, 'sandbox');
  await assert.rejects(f.call('/cdk/missing/revoke', {method: 'POST'}), {code: 'not_found'});
- assert.equal(await f.call('/cdk/' + created.id + '/revoke', {method: 'PATCH'}), undefined);
+ await assert.rejects(f.call('/cdk/' + created.id + '/revoke', {method: 'PATCH'}), {code: 'method_not_allowed', status: 405});
  assert.equal((await f.call('/cdk/' + created.id + '/revoke', {method: 'POST'})).status, 'revoked');
  await assert.rejects(f.call('/cdk/' + created.id + '/revoke', {method: 'POST', who: f.other}), {code: 'not_found'});
  assert.equal(await f.call('/cdk/' + created.id), undefined, 'not an admitted path');

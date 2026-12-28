@@ -35,8 +35,9 @@ test('the price paths read the price list for a superadmin and set a price by th
  const again = await price({model: 'm1', mode: 'per_success', revision: 0, unit_price: 5, max_charge: 9}, {key: 'price-key-1'});
  assert.deepEqual(again, JSON.parse(JSON.stringify(saved)), 'a replayed key does not set the price twice');
  assert.equal((await f.one("SELECT action,tenant_id,actor_id FROM product_operations WHERE action='POST /prices'")).tenant_id, '*');
- // PATCH is accepted for the same operation.
- assert.equal((await f.call('/prices', {method: 'PATCH', who: f.root, body: {model: 'm1', mode: 'free', revision: 1}})).mode, 'free');
+ // Q13/D3 用户 2026-12-28 授权（T16-2）：设置价格只接受 POST，PATCH 在入口表被拒绝（原来与 POST 等价）。
+ await assert.rejects(f.call('/prices', {method: 'PATCH', who: f.root, body: {model: 'm1', mode: 'free', revision: 1}}), {code: 'method_not_allowed', status: 405});
+ assert.equal((await price({model: 'm1', mode: 'free', revision: 1})).mode, 'free');
  for (const who of [f.admin, f.dealer]) {
   await assert.rejects(f.call('/prices', {who}), {code: 'permission_denied'});
   await assert.rejects(price({model: 'm2', mode: 'free', revision: 0}, {who}), {code: 'permission_denied'});
