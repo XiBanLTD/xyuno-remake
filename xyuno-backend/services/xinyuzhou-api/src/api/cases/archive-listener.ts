@@ -29,8 +29,8 @@ export function peerNode(value:string|undefined) {
     requireValue(value===undefined || /^[A-Za-z0-9_.:-]{1,160}$/.test(value),'invalid_peer_node','通信节点身份无效。');
     return value;
 }
-const caseEventPath=/^\/internal\/v1\/case-events\/?$/i;
-/** Express's own routing is case-insensitive and ignores one trailing slash; the unconfirmed-event wording follows the same rule. */
+const caseEventPath=/^\/internal\/v1\/case-events\/?$/;
+/** The listener's routing is case-sensitive and ignores one trailing slash (Q13/D3, T13-9); the unconfirmed-event wording follows the same rule. */
 export const internalListenerErrors:express.ErrorRequestHandler=(error,req,res,_next)=>{
     const e=asHttpFailure(error);
     if(e instanceof BusinessError) {
@@ -49,7 +49,10 @@ export const internalListenerErrors:express.ErrorRequestHandler=(error,req,res,_
 export function caseListener(token:string,receive:(event:CaseArchiveEvent,peerNode?:string)=>Promise<void>,attach?:(app:express.Express)=>void) {
     if(Buffer.byteLength(token)<32) throw Error('Case archive token must contain at least 32 bytes');
     const app=express();
-    app.disable('x-powered-by'); app.disable('etag'); app.use(accessLog('business-admin'));
+    app.disable('x-powered-by'); app.disable('etag');
+    // Q13/D3 (T13-9): same routing rule as the admin listener and the router: case-sensitive, one trailing slash tolerated.
+    app.enable('case sensitive routing');
+    app.use(accessLog('business-admin'));
     app.use(internalTokenAuth(token));
     // Echo the source already verified by the receiving communication node. Direct loopback stays local.
     app.use((req,res,next)=>{ res.set('X-Xyuno-Verified-Peer-Node',peerNode(req.get(peerNodeHeader))??'local'); next(); });

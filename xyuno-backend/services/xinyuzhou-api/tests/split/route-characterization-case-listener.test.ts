@@ -9,7 +9,7 @@ import {listen, send, jsonHeaders} from './helpers/route-characterization.js';
 /**
  * Characterization of the routes the Business Admin runtime mounts on the case archive listener (`createBusinessAdmin(...).caseListener(token)`):
  * the two fixed routes of the listener, the moderation, taxonomy, ingest and case-result routes the runtime attaches, and what the listener
- * answers for everything else. The listener uses Express's own routing (case-insensitive, trailing slash tolerated), which these rows pin.
+ * answers for everything else. The listener uses Express's own routing (case-sensitive since Q13/D3 用户 2026-12-28 授权（T13-9）, trailing slash tolerated), which these rows pin.
  * Bodies are invalid on purpose: a request that reaches its handler is refused by validation, one that does not is a 404.
  */
 const token = 'case-archive-token-case-archive-token-12';
@@ -55,12 +55,12 @@ test('every route needs the internal token first, known or not', async () => {
 test('routes of the listener itself', async () => {
  const rows: Row[] = [
   {title: 'connectivity probe', method: 'POST', target: '/internal/v1/communication-check', status: 200},
-  {title: 'probe case', method: 'POST', target: '/Internal/V1/Communication-Check', status: 200},
+  {title: 'probe case', method: 'POST', target: '/Internal/V1/Communication-Check', status: 404, code: 'not_found'}, // Q13/D3 用户 2026-12-28 授权（T13-9）：原来 200
   {title: 'probe trailing slash', method: 'POST', target: '/internal/v1/communication-check/', status: 200},
   {title: 'probe GET', method: 'GET', target: '/internal/v1/communication-check', status: 404, code: 'not_found'},
   {title: 'case events need a JSON event', method: 'POST', target: '/internal/v1/case-events', ...json('{}'), status: 400, code: 'invalid_case_event'},
   {title: 'case events trailing slash', method: 'POST', target: '/internal/v1/case-events/', ...json('{}'), status: 400, code: 'invalid_case_event'},
-  {title: 'case events case', method: 'POST', target: '/internal/v1/Case-Events', ...json('{}'), status: 400, code: 'invalid_case_event'},
+  {title: 'case events case', method: 'POST', target: '/internal/v1/Case-Events', ...json('{}'), status: 404, code: 'not_found'}, // Q13/D3 用户 2026-12-28 授权（T13-9）：原来 400
   {title: 'case events GET', method: 'GET', target: '/internal/v1/case-events', status: 404, code: 'not_found'},
   {title: 'case events invalid JSON', method: 'POST', target: '/internal/v1/case-events', ...json('{'), status: 400, code: 'invalid_request'},
   {title: 'unknown path', method: 'GET', target: '/internal/v1/nowhere', status: 404, code: 'not_found'},
@@ -75,7 +75,7 @@ test('routes the runtime attaches: moderation, taxonomy, ingest and case results
   // Moderation.
   {title: 'guardrail policy', method: 'GET', target: '/internal/v1/guardrail-policies/p1', status: 200},
   {title: 'guardrail policy trailing slash', method: 'GET', target: '/internal/v1/guardrail-policies/p1/', status: 200},
-  {title: 'guardrail policy case', method: 'GET', target: '/Internal/V1/Guardrail-Policies/p1', status: 200},
+  {title: 'guardrail policy case', method: 'GET', target: '/Internal/V1/Guardrail-Policies/p1', status: 404, code: 'not_found'}, // Q13/D3 用户 2026-12-28 授权（T13-9）：原来 200
   {title: 'guardrail policy without a ref', method: 'GET', target: '/internal/v1/guardrail-policies', status: 404, code: 'not_found'},
   {title: 'guardrail policy POST', method: 'POST', target: '/internal/v1/guardrail-policies/p1', ...json('{}'), status: 404, code: 'not_found'},
   {title: 'moderation check', method: 'POST', target: '/internal/v1/inference-moderation', ...json('{}'), status: 400, code: 'invalid_moderation'},

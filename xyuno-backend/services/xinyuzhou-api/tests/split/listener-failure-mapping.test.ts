@@ -71,7 +71,10 @@ test('Q4 案卷监听器：案卷事件文案只用于案卷事件路由，Retry
   const post = (target: string) => send(port, 'POST', target, {headers, body: JSON.stringify(event)});
   const events = await post('/internal/v1/case-events');
   assert.deepEqual([events.status, events.json.message], [500, '案卷事件尚未确认。']);
-  assert.equal((await post('/Internal/V1/Case-Events/')).json.message, '案卷事件尚未确认。', '路由大小写与结尾斜杠与 Express 一致');
+  assert.equal((await post('/internal/v1/case-events/')).json.message, '案卷事件尚未确认。', '结尾斜杠与 Express 一致');
+  // Q13/D3 用户 2026-12-28 授权（T13-9）：路由区分大小写，另一种大小写不是案卷事件路由，是 404 而不是「案卷事件尚未确认。」。
+  const otherCase = await post('/Internal/V1/Case-Events/');
+  assert.deepEqual([otherCase.status, otherCase.json.code], [404, 'not_found']);
   const other = await send(port, 'GET', '/internal/v1/attached', {headers});
   assert.deepEqual([other.status, other.json.code, other.json.message], [500, 'internal_error', '操作未完成，请稍后重试。']);
   // 可重试的失败带 Retry-After：错误自带 retry_after 用它，503 缺省 5 秒，其余状态不发。
