@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BusinessError as HttpError } from '../src/shared/errors.js';
 import { BusinessError as RuleFailure, type FailureKind } from '../src/business/rules.js';
-import { jobAsync, jobFailure, jobResult } from '../src/api/jobs/errors.js';
+import { jobAsync, jobFailure, jobResult, jobStatus } from '../src/api/jobs/errors.js';
 import { socialRule } from '../src/api/product/social-errors.js';
 import { commerceRule } from '../src/api/product/commerce-errors.js';
 import { domainAsync, transportStatus } from '../src/infrastructure/inference/errors.js';
@@ -13,10 +13,13 @@ const common: Record<number, FailureKind> = { 400: 'invalid', 401: 'unauthorized
 const probes = [200, 400, 401, 402, 403, 404, 405, 409, 413, 418, 422, 429, 500, 502, 503, 504];
 const withPayment = { ...common, 402: 'payment_required' as FailureKind };
 const withTransport = { ...withPayment, 504: 'gateway_timeout' as FailureKind };
+// D3 用户 2026-12-28 授权修复（Q2）：任务路径补全 402、413、504，其余错误状态（418、500 等）按 upstream 转为业务错误并记住原状态码，
+// 任务失败记录因此保留上游真实 code/message，而不是 generation_failed。
+const jobKinds = { ...withTransport, 413: 'payload_too_large' as FailureKind };
 
 type Conversion = (run: () => Promise<unknown>) => Promise<unknown>;
 const conversions: Array<{ name: string; convert: Conversion; kinds: Record<number, FailureKind>; usesExtra: boolean }> = [
-    { name: 'jobAsync', convert: jobAsync, kinds: common, usesExtra: false },
+    { name: 'jobAsync', convert: jobAsync, kinds: jobKinds, usesExtra: false },
     { name: 'socialRule', convert: socialRule, kinds: common, usesExtra: true },
     { name: 'commerceRule', convert: commerceRule, kinds: withPayment, usesExtra: true },
     { name: 'domainAsync', convert: domainAsync, kinds: withTransport, usesExtra: true },
@@ -44,7 +47,7 @@ for (const { name, convert, kinds, usesExtra } of conversions) {
                 assert.equal(thrown.message, `message ${status}`);
                 assert.deepEqual(thrown.details, { status });
                 assert.equal(thrown instanceof HttpError, false);
-            } else if (name === 'domainAsync') {
+            } else if (name === 'domainAsync' || (name === 'jobAsync' && status >= 400)) {
                 assert.ok(thrown instanceof RuleFailure, `${name} ${status} 应转为业务错误`);
                 assert.equal(thrown.kind, 'upstream', `${name} ${status} 未映射状态按 upstream`);
                 assert.equal(thrown.code, `code_${status}`);
@@ -53,6 +56,7 @@ for (const { name, convert, kinds, usesExtra } of conversions) {
                 assert.equal(thrown, original, `${name} ${status} 应原样抛出同一对象`);
             }
             if (name === 'domainAsync') assert.equal(transportStatus(thrown as Error), status, `${name} ${status} 保留原始状态码`);
+            if (name === 'jobAsync' && status >= 400) assert.equal(jobStatus(thrown as Error) ?? status, status, `${name} ${status} 未映射状态保留原始状态码`);
         }
     });
 
@@ -96,16 +100,16 @@ test('jobFailure 与 jobResult 与 jobAsync 使用同一张状态表', () => {
     for (const status of probes) {
         const original = httpError(status, { from: 'extra' }, { status });
         const converted = jobFailure(original);
-        if (common[status]) {
+        if (jobKinds[status] || status >= 400) {
             assert.ok(converted instanceof RuleFailure);
-            assert.equal((converted as RuleFailure).kind, common[status]);
+            assert.equal((converted as RuleFailure).kind, jobKinds[status] ?? 'upstream');
             assert.deepEqual((converted as RuleFailure).details, { status });
         } else {
             assert.equal(converted, original);
         }
         let thrown: unknown;
         try { jobResult(() => { throw original; })(); } catch (error) { thrown = error; }
-        assert.equal(thrown instanceof RuleFailure, Boolean(common[status]));
+        assert.equal(thrown instanceof RuleFailure, Boolean(jobKinds[status]) || status >= 400);
     }
     assert.equal(jobResult((a: number, b: number) => a + b)(2, 3), 5);
 });
@@ -120,7 +124,7 @@ test('四个转换函数的差异：402 与 504 的归属', async () => {
         return `${name} ${entries.join(' ')}`;
     }));
     assert.deepEqual(fingerprints, [
-        'jobAsync 402:passthrough 413:passthrough 504:passthrough',
+        'jobAsync 402:payment_required 413:payload_too_large 504:gateway_timeout',
         'socialRule 402:passthrough 413:passthrough 504:passthrough',
         'commerceRule 402:payment_required 413:passthrough 504:passthrough',
         'domainAsync 402:payment_required 413:upstream 504:gateway_timeout',
