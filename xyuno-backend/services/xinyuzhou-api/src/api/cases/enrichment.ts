@@ -2,6 +2,7 @@ import type { Express } from 'express';
 import { caseDomains, type CaseDomain } from '../../shared/case-archive.js';
 import { delegatedActor, type AdminPeer } from '../review-http.js';
 import { BusinessError, requireValue } from '../errors.js';
+import { asHttpFailure } from '../failures.js';
 import { sendEnvelope, sendEnvelopeFailure } from '../internal-envelope.js';
 import type { EnrichCases, LiveCaseFields, SearchCaseAccounts } from '../../business/ports/case-archive.js';
 import type { CaseEnrichment } from '../../business/cases/enrichment.js';
@@ -33,7 +34,9 @@ export function registerCaseEnrichment(app:Express,ready:Promise<void>,service:C
             await ready;
             const items=await service.load(body.domain,body.ids,tenant,body.previews,body.media_owner);
             sendEnvelope(res,items);
-        } catch(error) {
+        } catch(thrown) {
+            // Q3: a rule error raised by the business layer keeps its category instead of becoming a generic 500.
+            const error=asHttpFailure(thrown);
             const fail=error instanceof BusinessError?error:new BusinessError(500,'internal_error','案卷关联数据读取失败。');
             sendEnvelopeFailure(res,fail.status,fail.code,fail.message);
         }

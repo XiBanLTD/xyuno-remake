@@ -8,6 +8,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { accessLog } from './middleware/access-log.js';
 import { failureDiagnostic } from './middleware/failure-diagnostic.js';
 import { BusinessError } from './errors.js';
+import { asHttpFailure } from './failures.js';
 import { ownsHttpPath } from './route-policy.js';
 import type { AdminRequest } from './router.js';
 
@@ -242,7 +243,9 @@ export function adminListener(token: string, handle: (input: AdminRequest) => Pr
             });
             if (data === undefined) throw new BusinessError(404,'not_found','运营接口不存在。');
             sendEnvelope(res,data);
-        } catch (error) {
+        } catch (thrown) {
+            // Q3: a rule error raised by the business layer keeps its category instead of becoming a generic 500.
+            const error = asHttpFailure(thrown);
             const failure = error instanceof BusinessError ? error : new BusinessError(500,'internal_error','操作未完成，请稍后重试。');
             if (failure.status >= 500) res.locals.failureDiagnostic = failureDiagnostic(error);
             const details = failure.extra ?? failure.details;
