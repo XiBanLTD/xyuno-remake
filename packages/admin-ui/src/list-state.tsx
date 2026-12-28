@@ -22,3 +22,7 @@ export function ListLoadingLayout({ label, compact = false, skeleton }: { label?
     <p className={label ? "text-sm text-muted-foreground" : "sr-only"}>{label ?? "加载中"}</p>
   </div></DeferredLoading>;
 }
+// Note under a list whose read returned only the latest rows; the server reports this with has_more and the list has no paging.
+export function ListTruncatedNotice({ shown, noun }: { shown: number; noun: string }) {
+  return <p role="status" className="text-sm text-muted-foreground">仅显示最近 {shown} 条{noun}，更早的记录未列出。</p>;
+}

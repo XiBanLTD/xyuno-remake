@@ -20,7 +20,7 @@ import {StatusBadge} from '@/components/shared/status-badge'
 import {Badge} from '@/components/ui/badge'
 import { ListToolbar } from "@/components/shared/list-layout";
 import { ListLoading, ListState } from "@/components/shared/list-state";
-import { defaultTablePageSize, FilterField, ProviderIcon, ListPage, ListPageHeader, DataTable, listTable, type DataColumn, type TableSort } from "@xinyuzhou/admin-ui";
+import { defaultTablePageSize, FilterField, ListTruncatedNotice, ProviderIcon, ListPage, ListPageHeader, DataTable, listTable, type DataColumn, type TableSort } from "@xinyuzhou/admin-ui";
 import {RightDrawer} from '@/components/shared/right-drawer'
 import {AccessDialog} from './access-dialog'
 const recordOrder = new Intl.Collator('zh-CN', { numeric: true })
@@ -242,6 +242,7 @@ export function ModulePage({module:m}:{module:Module}){
  {sourceScope?.source==='historical_snapshot'&&<div role="status" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"><Badge tone="info">历史快照 · 只读</Badge><span>内容时间：{displayChinaTime(sourceScope.content_checked_at??sourceScope.snapshot_checked_at)}</span></div>}
  {auditDay&&<div className="text-sm">{auditDay} · 北京时间 <Button size="sm" variant="link" onClick={()=>{setAuditDay('');setPage(0)}}>查看全部日期</Button></div>}
  {attention&&<div className="text-sm">仅显示工作台待处理记录 <Button size="sm" variant="link" onClick={()=>{setAttention(false);setPage(0)}}>查看全部</Button></div>}
+ {m.id==='bindings'&&data?.has_more===true&&<ListTruncatedNotice shown={rows.length} noun="待核对的绑定任务"/>}
  {m.note&&!['voices','upstream'].includes(m.id)&&<div className="rounded-lg border bg-muted/30 px-4 py-3 text-sm leading-6 text-muted-foreground">{m.note}</div>}
  <ListToolbar refresh={refreshButton}>
  {m.id==='actions'&&<form className="flex min-w-0 flex-wrap items-center gap-2" onSubmit={e=>{e.preventDefault();setServerFilter(filterDraft);setPage(0)}}><Input aria-label="动作或能力" placeholder="动作或能力，例如 conversation.turn" value={filterDraft} onChange={e=>setFilterDraft(e.target.value)} className="h-8 w-64 min-w-0 max-w-full"/><Button size="sm" variant="outline" disabled={preview}>查询</Button></form>}

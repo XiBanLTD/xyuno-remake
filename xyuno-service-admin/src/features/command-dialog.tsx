@@ -194,6 +194,8 @@ export function CommandDialog({ command: c, client, onClose, onSaved }: {
                 const technical = client.base === '/control-api';
                 const audit = await client.request(technical ? '/actions?limit=200' : '/audit', undefined, signal);
                 const found = Array.isArray(audit.items) && audit.items.find(r => r.id === operation || r.operation_id === operation || technical && String(r.action_id).endsWith(':' + operation));
+                if (!found && audit.has_more === true)
+                    throw Error('审计列表只覆盖最近的 ' + (audit.items as unknown[]).length + ' 条记录，未找到该操作，请到审计记录页按日期查询。');
                 if (!found || !['completed', 'failed'].includes(found.status))
                     throw Error('尚无已确认的操作结果，请稍后核实。');
                 result = found;

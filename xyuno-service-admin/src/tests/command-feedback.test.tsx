@@ -85,6 +85,21 @@ it('checks the audio source before upload and verifies an uncertain result witho
   expect(close).toHaveBeenCalledOnce()
 })
 
+it('says the audit journal only covers the latest records when an uncertain operation is not found in a truncated list', async () => {
+  const client = new AdminClient('/platform-api', '')
+  const request = vi.spyOn(client, 'request')
+  await act(async () => root.render(<CommandDialog client={client} onClose={vi.fn()} onSaved={vi.fn()}
+    command={{ title: '保存', path: '/save', fields: [], payload: () => ({}) }} />))
+  request.mockRejectedValueOnce(new ApiError('请求结果未知', 0, true))
+  await click('确认提交')
+  request.mockResolvedValueOnce({ items: [{ id: 'other', status: 'completed' }], has_more: true })
+  await click('核实原操作')
+  expect(request.mock.calls[1][0]).toBe('/audit')
+  expect(document.body.textContent).toContain('审计列表只覆盖最近的 1 条记录，未找到该操作，请到审计记录页按日期查询。')
+  request.mockResolvedValueOnce({ items: [{ id: 'other', status: 'completed' }], has_more: false })
+  await click('核实原操作')
+  expect(document.body.textContent).toContain('尚无已确认的操作结果，请稍后核实。')
+})
 it('resolves a provider creation path before stripping its routing ID from the HTTP body', async () => {
   const { providerCommand } = await import('@/features/model-catalog-page')
   const c = providerCommand()

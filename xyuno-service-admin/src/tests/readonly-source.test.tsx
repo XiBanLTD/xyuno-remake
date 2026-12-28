@@ -59,3 +59,16 @@ it('labels historical sources separately and retains read-only configuration acc
   expect(document.body.textContent).toContain('历史配置')
   expect(document.body.textContent).not.toContain('编辑本地草稿')
 })
+it('tells the binding list is cut at the latest 100 only when the server reports more', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
+  const host = document.createElement('div'), root = createRoot(host)
+  document.body.append(host)
+  unmount = async () => { await act(async () => root.unmount()); host.remove() }
+  const items = [{ id: 'job-1', device_id: 'device', voice: '音色', status: 'pending_reconcile' }]
+  request.mockResolvedValueOnce({ items, has_more: true })
+  await act(async () => root.render(<ModulePage module={modules.find(module => module.id === 'bindings')!}/>))
+  expect(host.textContent).toContain('仅显示最近 1 条待核对的绑定任务，更早的记录未列出。')
+  request.mockResolvedValueOnce({ items, has_more: false })
+  await act(async () => Array.from(host.querySelectorAll('button')).find(button => button.textContent === '刷新')!.click())
+  expect(host.textContent).not.toContain('仅显示最近')
+})

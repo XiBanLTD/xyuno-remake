@@ -5,7 +5,7 @@ import { StatusBadge } from "@/components/shared/status-badge";
 import { ListPagination } from "@/components/shared/list-pagination";
 import { ListToolbar } from "@/components/shared/list-layout";
 import { ListLoading, ListState } from "@/components/shared/list-state";
-import { useNumberedPaging, defaultTablePageSize, ListPage, DataTable, listTable, type DataColumn, type TableSort } from "@xinyuzhou/admin-ui";
+import { useNumberedPaging, defaultTablePageSize, ListPage, ListTruncatedNotice, DataTable, listTable, type DataColumn, type TableSort } from "@xinyuzhou/admin-ui";
 import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { legacyAuth, useSession } from "@/api/session";
@@ -147,6 +147,7 @@ function AccountDetail({
   const [account, setAccount] = useState(initial),
     [username, setUsername] = useState(initial.username ?? "");
   const [sessions, setSessions] = useState<SessionRow[]>([]),
+    [sessionsMore, setSessionsMore] = useState(false),
     [busy, setBusy] = useState(false),
     [ready, setReady] = useState(false);
   const [error, setError] = useState(""),
@@ -174,7 +175,7 @@ function AccountDetail({
     async function load() {
       const [details, records] = await Promise.all([
         client.request<Account>(path, undefined, ctl.signal),
-        client.request<{ items: SessionRow[] }>(
+        client.request<{ items: SessionRow[]; has_more?: boolean }>(
           path + "/sessions",
           undefined,
           ctl.signal,
@@ -184,6 +185,7 @@ function AccountDetail({
       setAccount(details);
       setUsername(details.username ?? "");
       setSessions(records.items);
+      setSessionsMore(records.has_more === true);
       setReady(true);
     }
     void load().catch((e: Error) => {
@@ -197,10 +199,11 @@ function AccountDetail({
     try {
       const [current, records] = await Promise.all([
         client.request<Account>(path),
-        client.request<{ items: SessionRow[] }>(path + "/sessions"),
+        client.request<{ items: SessionRow[]; has_more?: boolean }>(path + "/sessions"),
       ]);
       setAccount(current);
       setSessions(records.items);
+      setSessionsMore(records.has_more === true);
       setReady(true);
       if (uncertain === "setup") {
         try {
@@ -427,6 +430,7 @@ function AccountDetail({
       {ready && !sessions.length && (
         <p className="text-sm text-muted-foreground">暂无会话。</p>
       )}
+      {sessionsMore && <ListTruncatedNotice shown={sessions.length} noun="会话" />}
       <ul className="space-y-1 text-sm">
         {sessions.map((s) => (
           <li key={s.id}>

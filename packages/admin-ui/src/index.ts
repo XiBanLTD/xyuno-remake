@@ -24,6 +24,6 @@ export { useRevalidatingRead } from "./revalidating-read";
 
 export { badgeToneClasses, type BadgeTone } from './badge-tone';
 
-export { ListState, ListLoadingLayout, type ListStateProps } from "./list-state";
+export { ListState, ListLoadingLayout, ListTruncatedNotice, type ListStateProps } from "./list-state";
 
 export { CopyableTextLayout, type CopyableTextLayoutProps } from './copyable-text';

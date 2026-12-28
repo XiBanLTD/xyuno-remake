@@ -85,6 +85,18 @@ it('reconciles an uncertain password ticket by its original request ID before an
  expect(document.querySelector('[role="dialog"]')).toBeNull()
 })
 
+it('tells the session list is cut at the latest 100 when the server reports more',async()=>{
+ const session={id:'s1',login_method:'password',created_at:'2026-12-28T00:00:00Z',expires_at:'2026-12-28T08:00:00Z',revoked_at:null}
+ request.mockImplementation(async(path:string)=>{
+  if(path.startsWith('/admin-users?'))return {items:[account],next_cursor:null}
+  if(path==='/admin-users/dealer-a')return account
+  if(path.endsWith('/sessions'))return {items:[session],has_more:true}
+  throw new Error('未预期的请求')
+ })
+ await act(async()=>root.render(<AdminUsers/>))
+ await click('详情与安全')
+ expect(document.querySelector('[role="dialog"]')?.textContent).toContain('仅显示最近 1 条会话，更早的记录未列出。')
+})
 it('jumps directly to an administrator page and resets to page one when the limit changes', async () => {
  const accounts=Array.from({length:45},(_,i)=>({...account,id:'dealer-'+(i+1), name:'管理员 '+(i+1)}))
  request.mockImplementation(async(path:string)=>{
