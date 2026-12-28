@@ -187,17 +187,17 @@
 - [ ] 11. Checkpoint：配置校验通过
   - 确认 10.6 全部通过、9.3 脱敏回归通过；有问题先询问用户。
 
-- [ ] 12. 隔离环境验收
-  - [ ] 12.1 搭建 Acceptance_Env 并执行方案文档 P0 验收 1–8
-    - 独立凭据与隔离 PG；阿里云与模型供应商模拟器记录请求头，核对外部请求不带关联 ID；公网伪造关联 ID 查不到
-    - 停 Loki、停 Telegraf、停整个监控栈时业务成功率与 p95 不变；应用无到监控主机的出站连接
-    - 结果写入 `docs/records/`
+- [ ] 12. 验收集成测试
+  - [ ] 12.1 编写 Acceptance_Env 的 compose 与集成测试脚本 `obs/acceptance/`
+    - compose：业务服务、两个 communication-node、隔离 PG、阿里云与模型供应商模拟器（记录请求头）、Telegraf、socket proxy、监控栈；凭据由脚本现场生成
+    - 测试脚本覆盖方案文档 P0 验收 1–8：外部请求不带关联 ID、公网伪造关联 ID 查不到、socket proxy 拒绝写接口、停 Loki/Telegraf/监控栈时业务成功率与 p95 不变、应用无到监控主机的出站连接、每请求日志条数
+    - 运行结果写入 `docs/records/`
     - _Requirements: 1.8, 10.7, 10.8, 13.4, 14.1, 14.2, 14.8, 15.3, 16.3, 17.5, 17.6, 18.4, 19.2, 20.5, 22.1, 22.2, 22.5_
-  - [ ] 12.2 开销基准
-    - `bench-guardrail.local.ts`、`bench-admin-mix.local.ts` 对比改动前提交与改动后各 5 轮，记录护栏生成前 p95、CPU、RSS
+  - [ ] 12.2 编写开销对比脚本 `api/tests/bench-observability.local.ts`
+    - 对改动前提交与改动后各跑 5 轮 `bench-guardrail.local.ts`、`bench-admin-mix.local.ts`，输出护栏生成前 p95、CPU、RSS 差值并按需求 20.3、20.4 判定
     - _Requirements: 20.3, 20.4_
-  - [ ] 12.3 V4 主机侧验收（获主机运维授权后执行）
-    - 部署 9.5 的文件；强制重启 Telegraf 前后比较 journald 与 Loki 行数，结果写入 `docs/records/`
+  - [ ] 12.3 编写 V4 主机 journald 行数核对脚本 `obs/v4/verify-journal-lines.sh`
+    - 强制重启 Telegraf 前后比较 journald 与 Loki 的行数并输出差值；脚本只读，执行需主机运维授权
     - _Requirements: 21.9_
 
 - [ ] 13. 最终 Checkpoint
