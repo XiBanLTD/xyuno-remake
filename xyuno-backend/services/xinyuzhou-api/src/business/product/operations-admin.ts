@@ -26,10 +26,15 @@ export function operator(actor: AdminActor) {
         requireValue(typeof actor.tenant_id === 'string' && actor.tenant_id, 'tenant_required', '运营账号缺少租户范围。', 'forbidden');
     return actor.role === 'superadmin' ? null : actor.tenant_id!;
 }
+/**
+ * Default ticket list cursor: `[unread group read as of the first page, created_at, id, as-of microseconds]`. Cursors issued before
+ * Q12 have three elements and no as-of time; they continue by the current read state, as they always did.
+ */
 function ticketCursor(value: string): [
     boolean,
     string,
-    string
+    string,
+    string | null
 ] | null {
     if (!value)
         return null;
@@ -38,15 +43,12 @@ function ticketCursor(value: string): [
         tuple = JSON.parse(Buffer.from(value, 'base64url').toString('utf8'));
     }
     catch { /* Reject malformed cursors below. */ }
-    requireValue(Array.isArray(tuple) && tuple.length === 3 && typeof tuple[0] === 'boolean'
+    requireValue(Array.isArray(tuple) && (tuple.length === 3 || tuple.length === 4) && typeof tuple[0] === 'boolean'
         && typeof tuple[1] === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(tuple[1])
         && Number.isFinite(Date.parse(tuple[1])) && new Date(tuple[1]).toISOString().slice(0, 19) === tuple[1].slice(0, 19)
-        && typeof tuple[2] === 'string' && tuple[2].length > 0 && tuple[2].length <= 120, 'invalid_pagination', '工单分页游标无效，请刷新列表。');
-    return tuple as [
-        boolean,
-        string,
-        string
-    ];
+        && typeof tuple[2] === 'string' && tuple[2].length > 0 && tuple[2].length <= 120
+        && (tuple.length === 3 || (typeof tuple[3] === 'string' && /^\d{1,18}$/.test(tuple[3]))), 'invalid_pagination', '工单分页游标无效，请刷新列表。');
+    return [tuple[0], tuple[1], tuple[2], tuple[3] ?? null];
 }
 export class ProductAdminOperations {
     constructor(private readonly unit: AdminUnitOfWork) { }
@@ -323,17 +325,17 @@ export class ProductAdminOperations {
             const status = query.statuses != null ? filters.status : text(query.status || '', 'status', 30);
             const requestedTenant = text(query.tenant_id || '', 'tenant_id', 160);
             requireValue(!tenant || !requestedTenant || tenant === requestedTenant, 'permission_denied', '只能查看本租户工单。', 'forbidden');
-            const listed = (await c.repository.tickets([tenant || requestedTenant || null, limit + 1, after?.[0] ?? null, after?.[1] ?? null, after?.[2] ?? null, status],order,filters.facets.is_read)).rows;
+            const listed = (await c.repository.tickets([tenant || requestedTenant || null, limit + 1, after?.[0] ?? null, after?.[1] ?? null, after?.[2] ?? null, status, after?.[3] ?? null],order,filters.facets.is_read)).rows;
             if (order) {
                 const result=sortedPage(listed,limit,order);
-                return {...result,next_cursor:filters.next(result.next_cursor),items:result.items.map(({cursor_created_at,...row})=>row)};
+                return {...result,next_cursor:filters.next(result.next_cursor),items:result.items.map(({cursor_created_at,cursor_read,cursor_as_of,...row})=>row)};
             }
             const items = listed.slice(0, limit), last = items.at(-1);
-            // Store the original ordering tuple, not a lookup of a ticket whose
-            // read state may change before the next page. Keep PG microseconds.
+            // Store the original ordering tuple, not a lookup of a ticket whose read state may change before the next
+            // page. The read group is the one as of the first page (Q12), not the ticket's current state. Keep PG microseconds.
             const next = listed.length > limit
-                ? Buffer.from(JSON.stringify([last!.is_read, last!.cursor_created_at, last!.id])).toString('base64url') : null;
-            return { items: items.map(({ cursor_created_at, ...item }) => item), next_cursor: filters.next(next) };
+                ? Buffer.from(JSON.stringify([last!.cursor_read, last!.cursor_created_at, last!.id, last!.cursor_as_of])).toString('base64url') : null;
+            return { items: items.map(({ cursor_created_at, cursor_read, cursor_as_of, ...item }) => item), next_cursor: filters.next(next) };
         }
         if (operation.name === 'ticket-asset') {
             const ticket = await this.adminOwned(c, actor, 'tickets', operation.ticket);

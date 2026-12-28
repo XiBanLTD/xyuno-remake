@@ -283,15 +283,21 @@ export class PgAdminOperationsRepository implements M.AdminOperationsRepository 
         read: boolean | null,
         created: string | null,
         id: string | null,
-        status: string
+        status: string,
+        asOf: string | null
     ], order?:ListSort,readStatus='') {
+        // Q12: the default order groups unread tickets first. Opening a ticket changes its read state while a cursor is held,
+        // so the group is evaluated as of the time the first page was read (microseconds since the epoch, kept in the cursor):
+        // a ticket read after that moment still sorts in the unread group for the whole walk.
+        const asOf = sql`COALESCE('epoch'::timestamptz+${sql.param(values[6])}::bigint*interval '1 microsecond',statement_timestamp())`;
+        const read = sql`(x.operator_read_at IS NOT NULL AND x.operator_read_at<=${asOf})`;
         const key = order?.field==='name' ? sql`x.subject` : order?.field==='account_name' ? sql`a.display->>'name'`
             : order?.field==='is_read' ? sql`(x.operator_read_at IS NOT NULL)` : sql`x.${sql.identifier(order?.field ?? 'id')}`;
         const sort = order && orderedSql(order,key,sql`x.id`);
-        return this.query(async orm => rowsResult(await orm.select({ ...(sort && {sort_value:sort.value.as('sort_value')}), ...getTableColumns(alias(tables.productTickets,"x")), review_attempt_id:sql<string|null>`x.review_attempt_id`, account_name: sql<string | null>`${alias(tables.accounts,"a").display}->>'name'`.as("account_name"), tenant_id: alias(tables.accounts,"a").tenant_id, is_read: sql<boolean>`(${alias(tables.productTickets,"x").operator_read_at} IS NOT NULL)`.as("is_read"), cursor_created_at: sql<string>`to_char(${alias(tables.productTickets,"x").created_at} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.as("cursor_created_at") }).from(alias(tables.productTickets,"x")).innerJoin(alias(tables.accounts,"a"), sql`${alias(tables.accounts,"a").id}=${alias(tables.productTickets,"x").account_id}`).where(sql`(${sql.param(values[0])}::text IS NULL OR ${alias(tables.accounts,"a").tenant_id}=${sql.param(values[0])})
-          AND (${readStatus}='' OR (x.operator_read_at IS NOT NULL)::text=ANY(string_to_array(${readStatus},',')))
+        return this.query(async orm => rowsResult(await orm.select({ ...(sort && {sort_value:sort.value.as('sort_value')}), ...getTableColumns(alias(tables.productTickets,"x")), review_attempt_id:sql<string|null>`x.review_attempt_id`, account_name: sql<string | null>`${alias(tables.accounts,"a").display}->>'name'`.as("account_name"), tenant_id: alias(tables.accounts,"a").tenant_id, is_read: sql<boolean>`(${alias(tables.productTickets,"x").operator_read_at} IS NOT NULL)`.as("is_read"), cursor_read: sql<boolean>`${read}`.as("cursor_read"), cursor_as_of: sql<string>`(extract(epoch from ${asOf})::numeric*1000000)::bigint::text`.as("cursor_as_of"), cursor_created_at: sql<string>`to_char(${alias(tables.productTickets,"x").created_at} AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`.as("cursor_created_at") }).from(alias(tables.productTickets,"x")).innerJoin(alias(tables.accounts,"a"), sql`${alias(tables.accounts,"a").id}=${alias(tables.productTickets,"x").account_id}`).where(sql`(${sql.param(values[0])}::text IS NULL OR ${alias(tables.accounts,"a").tenant_id}=${sql.param(values[0])})
+          AND (${readStatus}='' OR ${read}::text=ANY(string_to_array(${readStatus},',')))
           AND (${values[5]}='' OR ${alias(tables.productTickets,"x").status}=ANY(string_to_array(${values[5]},',')))
-          AND ${sort?.seek ?? sql`true`} AND (${sql.param(values[2])}::boolean IS NULL OR (${alias(tables.productTickets,"x").operator_read_at} IS NOT NULL,${alias(tables.productTickets,"x").created_at},${alias(tables.productTickets,"x").id})>(${sql.param(values[2])}::boolean,${sql.param(values[3])}::timestamptz,${sql.param(values[4])}::text))`).orderBy(...(sort?.keys ?? [sql`(${alias(tables.productTickets,"x").operator_read_at} IS NOT NULL)`, sql`${alias(tables.productTickets,"x").created_at}`, sql`${alias(tables.productTickets,"x").id}`])).limit(values[1])));
+          AND ${sort?.seek ?? sql`true`} AND (${sql.param(values[2])}::boolean IS NULL OR (${read},${alias(tables.productTickets,"x").created_at},${alias(tables.productTickets,"x").id})>(${sql.param(values[2])}::boolean,${sql.param(values[3])}::timestamptz,${sql.param(values[4])}::text))`).orderBy(...(sort?.keys ?? [read, sql`${alias(tables.productTickets,"x").created_at}`, sql`${alias(tables.productTickets,"x").id}`])).limit(values[1])));
     }
     ticketAsset(values: [
         id: string,

@@ -107,6 +107,8 @@ export interface AdminTicket extends AdminId {
     account_id: string; tenant_id: string; status: string;
     operator_read_at: Date | string | null;
     is_read: boolean;
+    cursor_read: boolean;
+    cursor_as_of: string;
     cursor_created_at: string;
 }
 export interface AdminWithdrawal extends AdminBase {
@@ -403,7 +405,8 @@ export interface AdminOperationsRepository {
         read: boolean | null,
         created: string | null,
         id: string | null,
-        status: string
+        status: string,
+        asOf: string | null
     ], order?: ListSort,readStatus?:string): Promise<{
         rows: AdminTicket[];
     }>;
