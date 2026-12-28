@@ -133,6 +133,8 @@ export function createManagementServer(options: ManagementServerOptions) {
     }
     let draining = false;
     const server = http.createServer(async (req, res) => {
+        // Every response of this server, including the ones the technical and management handlers write, must not be sniffed.
+        res.setHeader('X-Content-Type-Options', 'nosniff');
         try { await ready; }
         catch {
             res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
