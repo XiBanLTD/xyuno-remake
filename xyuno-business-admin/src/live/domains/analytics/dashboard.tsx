@@ -7,7 +7,7 @@ import { getActiveTarget, getTargetEpoch } from "../../infra/target";
 import { ListReadState, ListState } from "../../shared/lists/list-layout";
 import { type TableSort } from "@xinyuzhou/admin-ui";
 import { useReportSort, sortReport } from "../../shared/lists/report-sort";
-import { defaultTablePageSize, FilterField } from "@xinyuzhou/admin-ui";
+import { defaultTablePageSize, FilterField, ListTruncatedNotice } from "@xinyuzhou/admin-ui";
 import { DateRangePicker } from "@xinyuzhou/admin-ui/date-picker";
 import { useEffect, useRef, useState } from "react";
 import { WorksCharts } from "./works-charts";
@@ -229,6 +229,7 @@ export function Analytics() {
     if (data[kind] === undefined) return null;
     return <Panel title={labels[kind]}>
       <AnalyticsDetail kind={kind} data={data[kind]} featureLabels={featureLabels} />
+      {kind === "audits" && data.audits_has_more === true && <ListTruncatedNotice shown={rows(data.audits).length} noun="权重变更" />}
     </Panel>;
   }
   return (

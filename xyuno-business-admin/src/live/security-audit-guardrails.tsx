@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from "react";
-import { ListPanel, SelectControl } from "@xinyuzhou/admin-ui";
+import { ListPanel, ListTruncatedNotice, SelectControl } from "@xinyuzhou/admin-ui";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { GuardedDialog } from "@/components/shared/dialog";
 import { Button } from "@/components/ui/button";
@@ -106,6 +106,7 @@ function PolicyPanel({token}: {token: string}) {
   const [draft, setDraft] = useState(emptyScope);
   const [activeScope, setActiveScope] = useState<Scope>();
   const [items, setItems] = useState<Row[]>([]);
+  const [more, setMore] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -122,9 +123,11 @@ function PolicyPanel({token}: {token: string}) {
       const result = await adminRequest(token, queryPath(scope));
       setActiveScope(scope);
       setItems(rows(result.items));
+      setMore(result.has_more === true);
     } catch (failure) {
       setActiveScope(undefined);
       setItems([]);
+      setMore(false);
       setError((failure as Error).message);
     } finally {setLoading(false);}
   }
@@ -136,8 +139,10 @@ function PolicyPanel({token}: {token: string}) {
     setDraft({...draft, channel, scene, direction: scene === "private_chat" ? draft.direction : "output"});
   }
   function saved(result: Row[], message: string) {
-    setItems(previous => [...result, ...previous.filter(item => !result.some(row => row.revision === item.revision))]
-      .sort((a, b) => Number(b.revision) - Number(a.revision)).slice(0, 100));
+    const merged = [...result, ...items.filter(item => !result.some(row => row.revision === item.revision))]
+      .sort((a, b) => Number(b.revision) - Number(a.revision));
+    if (merged.length > 100) setMore(true);
+    setItems(merged.slice(0, 100));
     setEditing(undefined);
     setNotice(message);
   }
@@ -156,6 +161,7 @@ function PolicyPanel({token}: {token: string}) {
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {notice && <p role="status" className="text-sm">{notice}</p>}
     {scopeMatches && !items.length && <p className="text-sm text-muted-foreground">此范围还没有单独配置的策略版本。</p>}
+    {scopeMatches && more && <ListTruncatedNotice shown={items.length} noun="策略版本" />}
     {scopeMatches && !!items.length && <Table aria-label="防护策略版本"><TableHeader><TableRow>{["版本", "模式", "超时", "每分钟请求数", "变更人", "原因", "变更时间", "操作"].map(label => <TableHead key={label}>{label}</TableHead>)}</TableRow></TableHeader><TableBody>
       {items.map((row, index) => <TableRow key={str(row.revision)}>
         <TableCell>{str(row.revision)}{index === 0 && "（当前）"}</TableCell><TableCell>{modes[str(row.mode) as keyof typeof modes] ?? "未知"}</TableCell>

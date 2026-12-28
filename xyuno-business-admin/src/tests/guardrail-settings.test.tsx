@@ -64,6 +64,7 @@ test("edit and rollback carry the current revision, and an uncertain write is ve
     await fill(policy, "model-guard");
     await click("查询策略");
     expect(state.request.mock.calls[0][1]).toBe("product/security-audit/guardrail-policies?" + new URLSearchParams(scope));
+    expect(host.textContent).not.toContain("仅显示最近");
     await click("编辑策略");
     await fill(document.getElementById("guardrail-reason") as HTMLTextAreaElement, "未保存");
     await click("取消");
@@ -84,6 +85,31 @@ test("edit and rollback carry the current revision, and an uncertain write is ve
     expect(state.request.mock.calls[3].slice(1)).toEqual(["product/security-audit/guardrail-policies/rollback", "POST",
       {...scope, revision: 2, target_revision: 1, reason: "恢复上一个设置"}]);
     expect(host.textContent).toContain("3（当前）");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});
+test("the version list says when older versions were left out of the latest 100", async () => {
+  Object.assign(globalThis, {IS_REACT_ACT_ENVIRONMENT: true});
+  state.version = "v1";
+  state.role = "superadmin";
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const version = (revision: number) => ({tenant_id: "tenant-a", policy_ref: "model-guard", channel: "direct", scene: "private_chat", direction: "input",
+    revision, mode: "observe", timeout_ms: 4000, requests_per_minute: 50, actor_id: "root", reason: "批量", changed_at: "2026-12-28T00:00:00Z"});
+  const search = async () => {
+    await act(async () => root.render(<AuditGuardrailSettings />));
+    const [tenant, policy] = host.querySelectorAll<HTMLInputElement>("input");
+    await fill(tenant, "tenant-a");
+    await fill(policy, "model-guard");
+    await click("查询策略");
+  };
+  try {
+    state.request.mockReset().mockResolvedValueOnce({items: [version(101), version(100)], has_more: true});
+    await search();
+    expect(host.textContent).toContain("仅显示最近 2 条策略版本，更早的记录未列出。");
   } finally {
     await act(async () => root.unmount());
     host.remove();

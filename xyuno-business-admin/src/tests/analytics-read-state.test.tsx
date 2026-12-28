@@ -60,3 +60,22 @@ test("总览全空热榜合并，独立卡片使用量仍可查看", async () =>
     query.view = "works";
   }
 });
+test("推流页权重变更超过 100 条时提示只显示最近记录，没有更多时不提示", async () => {
+  query.view = "push";
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const audit = {publication_id:"p1",action:"boost",old_multiplier_bps:10000,new_multiplier_bps:15000,reason:"活动",created_at:"2026-12-28T00:00:00Z",actor_id:"operator"};
+  request.mockResolvedValueOnce({works:[],audits:[audit,audit],audits_has_more:true});
+  try {
+    await act(async () => root.render(<Analytics />));
+    expect(host.textContent).toContain("仅显示最近 2 条权重变更，更早的记录未列出。");
+    request.mockResolvedValueOnce({works:[],audits:[audit],audits_has_more:false});
+    await act(async () => [...host.querySelectorAll("button")].find(b=>b.textContent==="刷新")!.click());
+    expect(host.textContent).not.toContain("仅显示最近");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    query.view = "works";
+  }
+});
