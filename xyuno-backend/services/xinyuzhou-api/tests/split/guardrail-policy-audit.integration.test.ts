@@ -63,7 +63,7 @@ test("scoped policy changes are audited, isolated, versioned, and reversible", a
         assert.equal(restored.revision, 3);
         assert.equal(restored.mode, "off");
         assert.equal(restored.rollback_revision, 1);
-        assert.deepEqual((await settings.history(root, scope)).map(row => [row.revision, row.actor_id]), [[3,"root"],[2,"root"],[1,"root"]]);
+        assert.deepEqual((await settings.history(root, scope)).items.map(row => [row.revision, row.actor_id]), [[3,"root"],[2,"root"],[1,"root"]]);
 
         const timeoutScope = {...scope, channel: "conversation"} as const;
         await settings.change(root, {...first, ...timeoutScope, mode: "enforce"});
@@ -195,6 +195,23 @@ test("formal Business policy routes authenticate, validate revision and return a
         const history = await (await read("root-fixture")).json() as {data: {items: {mode: string; rollback_revision: number | null; actor_id: string}[]}};
         assert.deepEqual(history.data.items.map(({mode, rollback_revision, actor_id}) => [mode, rollback_revision, actor_id]),
             [["observe",1,"root"],["enforce",null,"root"],["observe",null,"root"]]);
+        // PG14: only the latest 100 revisions are listed; has_more says whether older ones were left out.
+        type Page = {data: {items: {revision: number}[]; has_more: boolean}};
+        const page = async () => await (await read("root-fixture")).json() as Page;
+        assert.equal((await page()).data.has_more, false);
+        const addRevisions = (from: number, to: number) => db.query(
+            `INSERT INTO business_archive.guardrail_policy_changes(tenant_id,policy_ref,channel,scene,direction,revision,mode,timeout_ms,requests_per_minute,actor_id,reason)
+             SELECT $1,$2,$3,$4,$5,n,'observe',250,5,'root','bulk' FROM generate_series($6::int,$7::int) n`,
+            [scope.tenant_id, scope.policy_ref, scope.channel, scope.scene, scope.direction, from, to]);
+        await addRevisions(4, 100);
+        const exact = await page();
+        assert.equal(exact.data.items.length, 100);
+        assert.equal(exact.data.has_more, false);
+        await addRevisions(101, 101);
+        const more = await page();
+        assert.equal(more.data.items.length, 100);
+        assert.equal(more.data.has_more, true);
+        assert.deepEqual([more.data.items[0]!.revision, more.data.items.at(-1)!.revision], [101, 2], "revision 1 is the one left out");
     } finally {
         for (const close of resources.reverse()) await close();
         await db.close();

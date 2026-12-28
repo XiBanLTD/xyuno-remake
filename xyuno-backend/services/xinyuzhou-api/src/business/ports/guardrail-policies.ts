@@ -26,7 +26,7 @@ export interface GuardrailChange extends GuardrailSettings, GuardrailScope {
 }
 export interface GuardrailPoliciesStore {
     current(context: GuardrailContext): Promise<GuardrailChange[]>;
-    history(scope: GuardrailScope): Promise<GuardrailChange[]>;
+    history(scope: GuardrailScope, limit?: number): Promise<GuardrailChange[]>;
     save(scope: GuardrailScope, expected: number, update: GuardrailSettings | number, actor: string, reason: string): Promise<GuardrailChange | undefined>;
     reserve(scope: GuardrailScope, limit: number): Promise<boolean>;
 }

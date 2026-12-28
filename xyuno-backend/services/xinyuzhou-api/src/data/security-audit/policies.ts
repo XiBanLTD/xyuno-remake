@@ -11,10 +11,10 @@ export class PgGuardrailPolicies implements GuardrailPoliciesStore {
             `SELECT DISTINCT ON(direction) * FROM business_archive.guardrail_policy_changes WHERE ${context}
              ORDER BY direction,revision DESC`, args(scope))).rows;
     }
-    async history(scope: GuardrailScope) {
+    async history(scope: GuardrailScope, limit = 100) {
         return (await this.db.query<GuardrailChange>(
-            `SELECT * FROM business_archive.guardrail_policy_changes WHERE ${scoped} ORDER BY revision DESC LIMIT 100`,
-            [...args(scope), scope.direction])).rows;
+            `SELECT * FROM business_archive.guardrail_policy_changes WHERE ${scoped} ORDER BY revision DESC LIMIT $6`,
+            [...args(scope), scope.direction, limit])).rows;
     }
     save(scope: GuardrailScope, expected: number, update: GuardrailSettings | number, actor: string, reason: string) {
         return this.db.transaction(async client => {

@@ -12,6 +12,7 @@ function integer(value: unknown, min: number, max: number, label: string) {
         "invalid_guardrail_value", label + "超出允许范围。");
     return value;
 }
+const historyLimit = 100;
 export class GuardrailPolicies {
     constructor(private readonly store: GuardrailPoliciesStore) {}
     private scope(actor: {role: string; tenant_id?: string | null}, value: Record<string, unknown>): GuardrailScope {
@@ -20,8 +21,10 @@ export class GuardrailPolicies {
             channel: option(value.channel, guardrailChannels), scene: option(value.scene, guardrailScenes),
             direction: option(value.direction, guardrailDirections)};
     }
-    history(actor: Parameters<GuardrailPolicies["scope"]>[0], query: Record<string, unknown>) {
-        return this.store.history(this.scope(actor, query));
+    // Only the latest 100 revisions are returned; one more is read to tell whether older ones exist (PG14).
+    async history(actor: Parameters<GuardrailPolicies["scope"]>[0], query: Record<string, unknown>) {
+        const rows = await this.store.history(this.scope(actor, query), historyLimit + 1);
+        return {items: rows.slice(0, historyLimit), has_more: rows.length > historyLimit};
     }
     async change(actor: Parameters<GuardrailPolicies["scope"]>[0] & {id: string}, body: unknown, rollback = false) {
         fields(body, ["tenant_id", "policy_ref", "channel", "scene", "direction", "revision", "reason",
