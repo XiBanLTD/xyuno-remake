@@ -379,6 +379,9 @@ export function createApiRouter(dependencies: ApiDependencies, dispatchAdmin = c
                 requireValue(local || account.grants.includes(required), 'permission_denied', '当前令牌没有此操作权限。', 403);
             },
             routes: [
+                // `path` is the pathname minus the 7-character `/api/v1` prefix, which is meaningless for the
+                // top-level `/v1/models` and `/v1/chat/completions`. Their other methods are not routes.
+                when(({ url }) => !url.pathname.startsWith('/api/v1/'), () => { throw new BusinessError(404, 'not_found', '业务接口不存在。'); }),
                 when(({ method, path }) => method === 'GET' && path === '/me/generated-results', ({ account, url }) =>
                     dependencies.generationInbox(account.id, productQuery(url.searchParams))),
                 when(() => true, declining(({ account, method, path, url, body, req }: AccountContext) =>

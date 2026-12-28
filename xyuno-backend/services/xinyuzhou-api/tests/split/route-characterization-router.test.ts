@@ -299,19 +299,21 @@ test('trailing slash, case and double slash are not normalized: the route-specif
  ]) await check(server.port, state, row);
 });
 
-test('/v1/models and /v1/chat/completions: exact method gates, and the other methods fall into the resource route with a truncated path', async t => {
+test('/v1/models and /v1/chat/completions: exact method gates, and the other methods are 404 instead of reaching the resource route with a truncated path', async t => {
  const state = fixture();
  const server = await serve('legacy', state);
  t.after(server.close);
  await check(server.port, state, {title: 'models GET', method: 'GET', target: '/v1/models', auth: full, status: 200, calls: [...entry('GET', '/v1/models'), 'application.standardModels']});
  await check(server.port, state, withBody({title: 'chat POST', method: 'POST', target: '/v1/chat/completions', auth: full, status: 200, calls: [...entry('POST', '/v1/chat/completions'), 'application.synchronousChat']}));
- // Suspected old defect: the generic dispatch removes `'/api/v1'.length` characters from a '/v1/...' path, so these requests reach
- // the resource route as 'els' and 't/completions' instead of being rejected.
- await check(server.port, state, withBody({title: 'models POST', method: 'POST', target: '/v1/models', auth: full, status: 200, calls: fallback('POST', '/v1/models', 'els', 'read')}));
- await check(server.port, state, {title: 'chat GET', method: 'GET', target: '/v1/chat/completions', auth: full, status: 200, calls: fallback('GET', '/v1/chat/completions', 't/completions')});
+ // D3 用户 2026-12-28 授权修复：'/v1/...' 路径不再被截掉 '/api/v1'.length 个字符后当作 'els'、't/completions' 进入 resources；
+ // 与未知的 /api/v1 路径一样返回 404「业务接口不存在。」，访问检查与权限门槛的顺序不变。
+ const missing = async (row: Row) => assert.equal((await check(server.port, state, {...row, status: 404, code: 'not_found'})).text.includes('业务接口不存在。'), true, row.title + ' message');
+ await missing(withBody({title: 'models POST', method: 'POST', target: '/v1/models', auth: full, calls: entry('POST', '/v1/models')}));
+ await missing({title: 'chat GET', method: 'GET', target: '/v1/chat/completions', auth: full, calls: entry('GET', '/v1/chat/completions')});
+ // The history permission gate still runs first, as it does for an unknown /api/v1 path.
+ await check(server.port, state, withBody({title: 'models POST without the write grant', method: 'POST', target: '/v1/models', auth: 'Bearer nogrant', status: 403, code: 'permission_denied', calls: entry('POST', '/v1/models')}));
  await check(server.port, state, withBody({title: 'models PUT', method: 'PUT', target: '/v1/models', auth: full, status: 405, code: 'method_not_allowed', calls: entry('PUT', '/v1/models')}));
 });
-
 test('announcements: GET only, matched on the raw path; other forms fall through to the generic chain', async t => {
  const state = fixture();
  const server = await serve('legacy', state);
