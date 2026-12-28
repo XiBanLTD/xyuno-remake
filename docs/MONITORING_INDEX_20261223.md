@@ -11,7 +11,7 @@
 | [MONITORING_INDEX_20261223.md](MONITORING_INDEX_20261223.md)（本文） | 所有监控相关设计的汇总、现状、冲突与待决 |
 | [MONITORING_PROMETHEUS_LOKI_DESIGN_20261222.md](MONITORING_PROMETHEUS_LOKI_DESIGN_20261222.md) | 技术运行监控方案：Prometheus、Alertmanager、Loki、Grafana、Telegraf，只做指标和日志 |
 | [需求](../.kiro/specs/observability-metrics-logs/requirements.md)、[设计](../.kiro/specs/observability-metrics-logs/design.md)、[任务](../.kiro/specs/observability-metrics-logs/tasks.md) | 上述方案的实施 spec |
-| [V4_CHAT_AUDIT_TRAIL_DESIGN_20261223.md](V4_CHAT_AUDIT_TRAIL_DESIGN_20261223.md) 第 7 节 | V4 对话全链路留痕与监控、日志的分工：日志不含正文，用 `trail_id` 关联，留痕管道的指标与告警 |
+| [V4_CHAT_AUDIT_TRAIL_DESIGN_20261223.md](V4_CHAT_AUDIT_TRAIL_DESIGN_20261223.md) | V4 对话全链路留痕：查询 API、可视化分析、数据存储（沿用 v2 现有 SLS 归档）；第 8 节为与监控、日志的分工 |
 
 监控文档统一以 `MONITORING_` 开头放在 docs 根目录。业务内监控的设计分散在各业务文档中，没有移动，见第 2、4 节的链接。
 
