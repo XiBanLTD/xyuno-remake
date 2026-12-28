@@ -318,7 +318,7 @@ export class ServiceConnections {
     if (path.join('/') === 'capabilities') return this.onboarding ? {...this.onboarding.capabilities(),certificate_generation:this.clientFacade?.generationAvailable()===true} : { diagnostics: false, certificate_issuing: false, certificate_import: false, allow_loopback: false, reason: '通信接入工具尚未配置。' };
     if (path.length === 1 && ['certificates', 'diagnostics'].includes(path[0])) {
       if (!this.onboarding) throw new ConnectionError(503, 'MATERIAL_NOT_READY', '通信接入工具尚未配置。');
-      return this.onboarding.list(path[0] === 'certificates' ? 'certificate' : 'diagnostic');
+      return this.onboarding.list(path[0] === 'certificates' ? 'certificate' : 'diagnostic', q);
     }
     if (path.join('/') === 'catalog') {
       const profiles = this.catalog.profiles.filter(

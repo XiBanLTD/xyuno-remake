@@ -6,8 +6,20 @@ import { ConnectionError, conflict, digest, invalid, notFound, object, string } 
 export class ConnectionOnboarding {
   constructor(private readonly db: ConnectionRepository, readonly adapter: ConnectionOnboardingAdapter) {}
   capabilities() { return this.adapter.capabilities(); }
-  async list(kind?: ConnectionAsset['kind']) {
-    return { items: await this.db.transaction((tx) => tx.assets(kind)) };
+  /** Newest `limit` assets of the kind (default 100, 1-100) across environments; `cursor` is the id of the last asset of the previous page. */
+  async list(kind: 'certificate' | 'diagnostic', q: URLSearchParams) {
+    const limitText = q.get('limit'), cursor = q.get('cursor') || null;
+    let limit = 100;
+    if (limitText) {
+      limit = /^\d{1,6}$/.test(limitText) ? Number(limitText) : 0;
+      if (limit < 1 || limit > 100) invalid('每页条数必须为 1 至 100 的整数。');
+    }
+    if (cursor !== null && cursor.length > 160) invalid('分页位置不正确。');
+    return this.db.transaction(async (tx) => {
+      if (cursor !== null && (await tx.asset(cursor))?.kind !== kind) invalid('分页位置不正确。');
+      const rows = await tx.assetPage(kind, cursor, limit + 1), items = rows.slice(0, limit), hasMore = rows.length > limit;
+      return { items, has_more: hasMore, next_cursor: hasMore ? items[items.length - 1]!.id : null };
+    });
   }
   async download(id: string, file: string) {
     if (!['certificate','chain','ca'].includes(file)) invalid('下载类型错误。');

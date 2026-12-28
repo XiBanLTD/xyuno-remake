@@ -24,6 +24,12 @@ export class PgConnections implements ConnectionRepository {
         async assets(kind) {
           return (await db.query('SELECT id,kind,environment,node_id,actor,created_at,state FROM platform.service_connection_assets WHERE ($1::text IS NULL OR kind=$1) ORDER BY created_at DESC,id DESC', [kind ?? null])).rows.map((a) => ({ ...a, created_at: a.created_at.toISOString() }));
         },
+        async assetPage(kind, cursor, limit) {
+          const rows = (await db.query(`SELECT id,kind,environment,node_id,actor,created_at,state FROM platform.service_connection_assets WHERE kind=$1
+            AND ($2::text IS NULL OR (created_at,id) < (SELECT b.created_at,b.id FROM platform.service_connection_assets b WHERE b.id::text=$2 AND b.kind=$1))
+            ORDER BY created_at DESC,id DESC LIMIT $3`, [kind, cursor, limit])).rows;
+          return rows.map((a) => ({ ...a, created_at: a.created_at.toISOString() }));
+        },
         async asset(id) {
           const a = (await db.query('SELECT id,kind,environment,node_id,actor,created_at,state FROM platform.service_connection_assets WHERE id::text=$1', [id])).rows[0];
           return a ? { ...a, created_at: a.created_at.toISOString() } : undefined;

@@ -199,6 +199,8 @@ export interface ConnectionTransaction {
   /** Saves when the stored revision equals `revision` (0 for a direction never saved); undefined when another change won. */
   saveAuthorization(environment: string, direction: Direction, apis: string[], revision: number, actor: string): Promise<SavedAuthorization | undefined>;
   assets(kind?: ConnectionAsset['kind']): Promise<ConnectionAsset[]>;
+  /** Newest first by (created_at, id), strictly after the asset `cursor` of the same kind when given; the caller has checked that it exists. */
+  assetPage(kind: ConnectionAsset['kind'], cursor: string | null, limit: number): Promise<ConnectionAsset[]>;
   asset(id: string): Promise<ConnectionAsset | undefined>;
   saveAsset(asset: ConnectionAsset): Promise<void>;
   completeRequest(actor: string, environment: string, kind: string, key: string, value: SavedRequest): Promise<void>;
