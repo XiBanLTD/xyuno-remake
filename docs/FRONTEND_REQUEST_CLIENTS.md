@@ -45,7 +45,7 @@
 
 - 响应结算（`settle`）仍各客户端自带：四者读取响应体与判断 `ok` 的先后顺序不同（auth 先 `!ok` 后读体，admin 与 AdminClient 先读体，accounts 在传输阶段读体），强行统一会改变非 JSON 错误响应的状态码与文案。
 - 两个 `ApiError` 类保持分离：构造参数与 `instanceof` 判断方不同。
-- `scripts/live-api.integration.ts` 与 `communication.integration.mjs` 依赖真实数据库与浏览器，未运行。
+- `scripts/live-api.integration.ts` 与 `communication.integration.mjs` 依赖真实数据库与浏览器；2026-12-28 已实跑，均因用例未跟进工单流程与当前路由而失败，见 [后端架构待办](BACKEND_ARCHITECTURE_TODO.md)。
 
 ## 验证
 
