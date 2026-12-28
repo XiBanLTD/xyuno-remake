@@ -25,7 +25,7 @@ test('ticket events list the visible support events with a cursor, scoped to the
  assert.deepEqual((await f.call('/tickets/events', {who: f.root, query: 'after_seq=0'})).scope, {tenant_id: null, access: 'tickets'});
  assert.equal((await f.call('/tickets/events', {query: 'after_seq=99999'})).reset, true);
  for (const bad of ['-1', '1.5', 'x', '9007199254740993']) await assert.rejects(f.call('/tickets/events', {query: 'after_seq=' + bad}), {code: 'invalid_pagination'}, bad);
- await assert.rejects(f.call('/tickets/events', {who: {id: 'u', role: 'user'}}), {code: 'forbidden'});
+ await assert.rejects(f.call('/tickets/events', {who: {id: 'u', role: 'user'}}), {code: 'permission_denied'});
  await assert.rejects(f.call('/tickets/events', {who: {id: 'u', role: 'admin'}}), {code: 'tenant_required'});
  assert.equal(await f.count('SELECT count(*) n FROM product_admin_requests'), 0);
 });
@@ -100,7 +100,7 @@ test('statistics views each keep their own result, scope and validation', async 
  assert.ok((await view('/model-usage/summary', 'metric=bogus&grain=hour')));
  // Who may read: an operator without a tenant or a plain user never reaches the view.
  await assert.rejects(view('/data-statistics/overview', '', {id: 'x', role: 'admin'}), {code: 'tenant_required'});
- await assert.rejects(view('/data-statistics/overview', '', {id: 'x', role: 'user'}), {code: 'forbidden'});
+ await assert.rejects(view('/data-statistics/overview', '', {id: 'x', role: 'user'}), {code: 'permission_denied'});
 });
 test('the cdk paths read the list, the export as the same list, and the claims of a code in scope', async t => {
  const f = await adminFixture(t);

@@ -62,7 +62,7 @@ test('every social/library/catalog/author route performs its real HTTP business 
  await request('POST','/social/threads/'+direct.id+'/read',{through_seq:0},{verify:r=>assert.equal(r.through_seq,2)});
  await request('POST','/social/threads/'+direct.id+'/read',{through_seq:99},{status:400,code:'invalid_cursor'});
  const group=await request('POST','/social/threads',{kind:'group',title:'HTTP群组',member_ids:[bob]},{verify:r=>assert.equal(r.title,'HTTP群组')});
- await request('PATCH','/social/threads/'+group.id,{title:'越权修改'},{actor:'bob',status:403,code:'forbidden'});
+ await request('PATCH','/social/threads/'+group.id,{title:'越权修改'},{actor:'bob',status:403,code:'permission_denied'});
  await request('PATCH','/social/threads/'+group.id,{title:'HTTP群组改名'},{verify:r=>assert.equal(r.title,'HTTP群组改名')});
  await request('PATCH','/social/threads/'+group.id+'/members',{add:[carol]},{verify:r=>assert.equal(r.member_count,3)});
  await request('GET','/social/threads/'+group.id,undefined,{actor:'carol',verify:r=>assert.equal(r.members.length,3)});

@@ -27,7 +27,7 @@ test('tenant/model filing settings persist, filter before pagination, retain unk
   assert.ok((await service.list(other,{})).items.every(r=>r.filing_status==='not_recorded'),'same model in other tenant unchanged');
   assert.ok((await service.list(admin,{})).items.filter(r=>r.model!=='model').every(r=>r.filing_status==='not_recorded'),'other/absent model unchanged');
  }
- await assert.rejects(save('algorithm_filed',1),{code:'filing_revision_conflict'});
+ await assert.rejects(save('algorithm_filed',1),{code:'revision_conflict'});
  await assert.rejects(service.saveFilingSetting(admin,{tenant_id:'tenant-a',model:'not-present',status:'algorithm_filed',revision:0}),{code:'filing_model_not_found'});
  const route=await contentProvenanceAdmin(service,{actor:admin,path:'/admin/v1/product/content-provenance/filing-settings',method:'GET'} as never);assert.equal((route as {items:unknown[]}).items.length,2);
  assert.equal((await db.query('SELECT count(*) n FROM content_provenance_filing_settings')).rows[0].n,'1');

@@ -114,7 +114,7 @@ test("同步结果未知关闭受限，核实时只读取状态，不重复同�
   expect(host.textContent).toContain("此次未再次触发同步");
 });
 test("读取无权限不能变成成功空列表", async () => {
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: { code: "forbidden", message: "没有审计查看权限" } }, { status: 403 })));
+  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: { code: "permission_denied", message: "没有审计查看权限" } }, { status: 403 })));
   await render(<ConversationAuditsPage />);
   expect(notifications.error).toHaveBeenCalledWith("没有审计查看权限", expect.any(Object));
   expect(host.textContent).not.toContain("没有审计查看权限");

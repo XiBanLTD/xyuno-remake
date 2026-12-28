@@ -254,17 +254,18 @@ test('methods and bodies: GET and HEAD give an empty object, other methods the p
  assert.equal(head.text, ''); assert.equal(head.headers['content-length'], get.headers['content-length']); assert.equal(head.headers['content-type'], get.headers['content-type']);
 });
 
-test('parse errors are 400 invalid_request and come after authentication but before the path decision; an oversized body is 413', async () => {
+// Q13/D3 用户 2026-12-28 授权：解析失败的 code 与公开入口一致，400 invalid_json（原 invalid_request），超限 413 request_too_large（原 invalid_request，消息「请求内容超过大小限制。」）。
+test('parse errors are 400 invalid_json and come after authentication but before the path decision; an oversized body is 413 request_too_large', async () => {
  const port = await serve(false, false);
  const bad = {...asRoot, ...jsonHeaders};
  for (const target of [ops + '/product/overview', '/nothing', '/internal/v1/communication-check/x']) {
-  const observed = await check(port, {title: 'invalid JSON', method: 'POST', target, headers: bad, body: '{', status: 400, code: 'invalid_request', handled: false});
+  const observed = await check(port, {title: 'invalid JSON', method: 'POST', target, headers: bad, body: '{', status: 400, code: 'invalid_json', handled: false});
   assert.equal(observed.json.message, '请求内容无效。');
  }
  await check(port, {title: 'invalid JSON on the probe is not parsed', method: 'POST', target: '/internal/v1/communication-check', headers: bad, body: '{', status: 200, handled: false});
  const large = JSON.stringify({pad: 'x'.repeat(16 * 1024 * 1024)});
- await check(port, {title: 'above 15 MB', method: 'POST', target: ops + '/product/overview', headers: bad, body: large, status: 413, code: 'invalid_request', handled: false});
- await check(port, {title: 'invalid JSON wins over a bad principal', method: 'POST', target: ops + '/product/overview', headers: {...bearer, ...jsonHeaders}, body: '{', status: 400, code: 'invalid_request', handled: false});
+ await check(port, {title: 'above 15 MB', method: 'POST', target: ops + '/product/overview', headers: bad, body: large, status: 413, code: 'request_too_large', handled: false});
+ await check(port, {title: 'invalid JSON wins over a bad principal', method: 'POST', target: ops + '/product/overview', headers: {...bearer, ...jsonHeaders}, body: '{', status: 400, code: 'invalid_json', handled: false});
 });
 
 test('checks after the principal, in order: risk source, restricted identity, case command shape, case intent, superseded attempt', async () => {

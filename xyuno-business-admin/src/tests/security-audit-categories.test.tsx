@@ -78,7 +78,7 @@ test("切换分类立即清旧数据，延迟读取期间不把全量数字或�
 });
 test("分维查询失败显示错误且不伪造成功零值，改回全部可恢复", async () => {
   await render();
-  respond = async dimension => dimension === "contentModeration" ? Response.json({ error: { code: "forbidden", message: "没有当前维度查看权限" } }, { status: 403 }) : Response.json(all);
+  respond = async dimension => dimension === "contentModeration" ? Response.json({ error: { code: "permission_denied", message: "没有当前维度查看权限" } }, { status: 403 }) : Response.json(all);
   await clickDimension("内容合规");
   expect(notifications.error).toHaveBeenCalledWith("没有当前维度查看权限", expect.any(Object));
   expect(metric("已同步检测记录")).toBe("—");

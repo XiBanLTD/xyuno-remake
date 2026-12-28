@@ -72,7 +72,8 @@ export class BillingUseCase {
         requireValue(price?.enabled === true && Number.isSafeInteger(Number(price.revision)) && Number(price.revision) > 0,
             'model_price_unavailable', '模型没有已启用的价格策略。', 'conflict');
         const pricing_ref = `price:${model}:${price.revision}`;
-        requireValue(reference === pricing_ref, 'model_price_revision_conflict', '模型价格版本已变化。', 'conflict');
+        // Q13/D3: the common revision_conflict code, with the current revision so the caller can see which version is now valid.
+        if (reference !== pricing_ref) throw new BusinessError('conflict', 'revision_conflict', '模型价格版本已变化。', { revision: Number(price.revision) });
         return { ...price, model, pricing_ref };
     }
     async setPrice(model: unknown, body: unknown, actor: unknown, client?: BillingRepository) {

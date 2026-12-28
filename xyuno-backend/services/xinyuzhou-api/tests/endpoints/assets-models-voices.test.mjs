@@ -89,7 +89,7 @@ test('voices HTTP: complete management chain, message ownership, NDJSON completi
  assert.deepEqual(await f.call('POST','/api/v1/voices/registrations',registrationBody,{key:registrationKey}),registration);
  assert.equal(voice.registrations.size,1);assert.equal(voice.calls.filter(x=>x.request.action==='registration').length,2,'operation ID replay is delegated unchanged to the management boundary');
  await f.call('POST','/api/v1/voices/registrations',registrationBody,{actor:'reader',status:403,code:'permission_denied'});
- await f.call('POST','/api/v1/voices/registrations',registrationBody,{key:'bad-key',status:400,code:'idempotency_required'});
+ await f.call('POST','/api/v1/voices/registrations',registrationBody,{key:'bad-key',status:400,code:'idempotency_key_required'});
  await f.call('POST','/api/v1/voices/registrations',{...registrationBody,data:'!'},{status:413,code:'invalid_audio'});
  await f.call('POST','/api/v1/voices/registrations',{...registrationBody,data:'A'.repeat(Math.ceil(5*1024*1024/3)*4+4)},{status:413,code:'invalid_audio'});
  await f.call('POST','/api/v1/voices/registrations',{...registrationBody,data:''},{status:400,code:'invalid_audio'});
@@ -116,7 +116,7 @@ test('voices HTTP: complete management chain, message ownership, NDJSON completi
  await f.call('GET',jobPath+'/stream',undefined,{route:'/api/v1/voices/jobs/:id/stream',raw:true,verify:(raw,res)=>{assert.match(res.headers.get('content-type'),/application\/x-ndjson/);const lines=raw.trim().split('\n').map(x=>JSON.parse(x));assert.equal(lines[0].data,'YQ==');assert.equal(lines.at(-1).done,true);assert.equal(lines.at(-1).status,'completed');}});
  assert.equal(voice.cancelled.includes(preview.id),false,'completed stream must not cancel its completed job');
  await f.call('GET',jobPath+'/stream',undefined,{actor:'bob',route:'/api/v1/voices/jobs/:id/stream',status:404,code:'voice_operation_failed'});
- await f.call('GET','/api/v1/voices/jobs/not-a-uuid/stream',undefined,{route:'/api/v1/voices/jobs/:id/stream',status:400,code:'idempotency_required'});
+ await f.call('GET','/api/v1/voices/jobs/not-a-uuid/stream',undefined,{route:'/api/v1/voices/jobs/:id/stream',status:400,code:'invalid_id'}); // Q13/D3 用户 2026-12-28 授权：流路径上的是任务编号，不是请求标识
  await f.call('POST',jobPath+'/cancel',{unexpected:1},{route:'/api/v1/voices/jobs/:id/cancel',status:400,code:'unknown_field'});
  await f.call('POST',jobPath+'/cancel',{}, {actor:'bob',route:'/api/v1/voices/jobs/:id/cancel',status:404,code:'voice_operation_failed'});
  await f.call('POST',jobPath+'/cancel',{}, {route:'/api/v1/voices/jobs/:id/cancel',verify:r=>assert.equal(r.status,'cancelled')});

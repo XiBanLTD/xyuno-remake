@@ -4,18 +4,19 @@ type Principal = { id:string; role:string; tenant_id?:string|null; permissions?:
 import type { PromptRecord, PromptListRecord, PromptRepository, PromptSnapshot, PromptStore, PromptVersion, PromptFileRecord, PromptRequestContext } from '../ports/prompts.js';
 import { BusinessError, requireValue } from '../rules.js';
 class ManagementFailure extends BusinessError {
-    constructor(kind:'invalid'|'forbidden'|'not_found'|'conflict'|'unprocessable',message:string,code?:string) { super(kind==='not_found'?'missing':kind,code??kind,message); }
+    constructor(kind:'invalid'|'forbidden'|'not_found'|'conflict'|'unprocessable',message:string,code?:string) { super(kind==='not_found'?'missing':kind,code??(kind==='forbidden'?'permission_denied':kind),message); }
 }
 function tenant(actor:Principal):string|null {
     if(actor.role==='superadmin') return null;
     requireValue(typeof actor.tenant_id==='string' && !!actor.tenant_id && (actor.role==='dealer'||actor.role==='admin'&&[actor.permissions,actor.capabilities].some(value=>Array.isArray(value)&&value.includes('product.prompt.manage'))),'permission_denied','当前运营身份无权管理提示词方案。','forbidden');
     return actor.tenant_id;
 }
-const invalid=(message:string):never=>{throw new ManagementFailure('invalid',message);};
+// Q13/D3: the code names the meaning instead of the kind: `invalid_request` for a body of the wrong shape, `invalid_field` for a value that is not acceptable.
+const invalid=(message:string,code='invalid_field'):never=>{throw new ManagementFailure('invalid',message,code);};
 function object(value:unknown,allowed:string[],required=allowed):Record<string,unknown> {
-    if(!value || typeof value!=='object' || Array.isArray(value)) return invalid('请求必须是对象。');
+    if(!value || typeof value!=='object' || Array.isArray(value)) return invalid('请求必须是对象。','invalid_request');
     const result=value as Record<string,unknown>;
-    if(Object.keys(result).some(key=>!allowed.includes(key)) || required.some(key=>!Object.hasOwn(result,key))) return invalid('请求字段不正确。');
+    if(Object.keys(result).some(key=>!allowed.includes(key)) || required.some(key=>!Object.hasOwn(result,key))) return invalid('请求字段不正确。','invalid_request');
     return result;
 }
 function text(value:unknown,max:number,label:string) {if(typeof value!=='string'||value.length>max) return invalid(`${label}必须是长度不超过 ${max} 的文本。`); return value;}
@@ -60,10 +61,10 @@ async function load(store:PromptStore,actor:Principal,id:string,write=false,allo
     const row=await store.get(id);
     if(!row||!readable(actor,row)) throw new ManagementFailure('not_found','提示词方案不存在。');
     if(write&&!editable(actor,row)) throw new ManagementFailure('forbidden','无权修改此提示词方案。');
-    if(write&&row.archived&&!allowArchived) throw new ManagementFailure('conflict','方案已归档，请先恢复。');
+    if(write&&row.archived&&!allowArchived) throw new ManagementFailure('conflict','方案已归档，请先恢复。','prompt_archived');
     return row;
 }
-function revision(body:Record<string,unknown>,row:PromptRecord) {if(integer(body.revision,1,Number.MAX_SAFE_INTEGER)!==row.revision) throw new ManagementFailure('conflict','草稿已更新，请保留当前输入并刷新比较。','REVISION_CONFLICT');}
+function revision(body:Record<string,unknown>,row:PromptRecord) {if(integer(body.revision,1,Number.MAX_SAFE_INTEGER)!==row.revision) throw new ManagementFailure('conflict','草稿已更新，请保留当前输入并刷新比较。','revision_conflict');}
 function canonical(value:unknown):string {if(Array.isArray(value))return '['+value.map(canonical).join(',')+']';if(value&&typeof value==='object')return '{'+Object.keys(value).sort().map(key=>JSON.stringify(key)+':'+canonical((value as Record<string,unknown>)[key])).join(',')+'}';return JSON.stringify(value);}
 const hash=(value:unknown)=>createHash('sha256').update(canonical(value)).digest('hex');
 export class PromptsService {
@@ -145,13 +146,13 @@ export class PromptsService {
             }
             if(route.length!==2)throw new ManagementFailure('not_found','提示词接口不存在。');
             if(action==='publish') {
-                const body=object(input,['revision','operation_id','note']);const key=text(body.operation_id,100,'操作 ID');if(!/^[A-Za-z0-9_-]{8,100}$/.test(key))return invalid('操作 ID 须为 8–100 位字母、数字、下划线或短横线。');
+                const body=object(input,['revision','operation_id','note']);const key=text(body.operation_id,100,'操作 ID');if(!/^[A-Za-z0-9_-]{8,100}$/.test(key))return invalid('操作 ID 须为 8–100 位字母、数字、下划线或短横线。','idempotency_key_required');
                 const note=text(body.note,2000,'发布说明'),fingerprint=hash({revision:body.revision,note});
                 const previous=await store.operation(actor.id,row.id,key);
-                if(previous){if(previous.fingerprint!==fingerprint)throw new ManagementFailure('conflict','同一操作 ID 不可用于不同发布内容。','IDEMPOTENCY_CONFLICT');const {fingerprint:_,...result}=previous;return result;}
-                if(row.archived)throw new ManagementFailure('conflict','方案已归档，请先恢复。');
+                if(previous){if(previous.fingerprint!==fingerprint)throw new ManagementFailure('conflict','同一操作 ID 不可用于不同发布内容。','idempotency_conflict');const {fingerprint:_,...result}=previous;return result;}
+                if(row.archived)throw new ManagementFailure('conflict','方案已归档，请先恢复。','prompt_archived');
                 revision(body,row);
-                const issues=validatePrompt(row.content);if(issues.some(issue=>issue.severity==='error'))throw new ManagementFailure('unprocessable','草稿校验未通过，请修正后发布。');
+                const issues=validatePrompt(row.content);if(issues.some(issue=>issue.severity==='error'))throw new ManagementFailure('unprocessable','草稿校验未通过，请修正后发布。','prompt_draft_invalid');
                 const frozen=snapshot(row),version:PromptVersion={...structuredClone(frozen),version:(row.versions.at(-1)?.version??0)+1,published_at:this.now(),note,checksum:hash(frozen),renderer_version:rendererVersion,revision:row.revision};
                 row.versions.push(version);await store.put(row);
                 const result={operation_id:key,status:'succeeded' as const,version:version.version};
@@ -179,8 +180,8 @@ export function renderOptions(body:Record<string,unknown>):Parameters<typeof ren
 
 /** The same frozen version renderer supplies downloads and outbound delivery bytes. */
 export function renderVersionFile(id:string,version:PromptVersion,options:Parameters<typeof renderPrompt>[1],action:'下载'|'发送'='下载') {
-    if(version.renderer_version!==rendererVersion)throw new ManagementFailure('conflict','当前渲染器不支持此历史版本。');
+    if(version.renderer_version!==rendererVersion)throw new ManagementFailure('conflict','当前渲染器不支持此历史版本。','prompt_renderer_unsupported');
     const result=renderPrompt(version.content,options);
-    if(result.issues.some(issue=>issue.severity==='error'))throw new ManagementFailure('unprocessable',`校验未通过，无法${action}。`);
+    if(result.issues.some(issue=>issue.severity==='error'))throw new ManagementFailure('unprocessable',`校验未通过，无法${action}。`,'prompt_draft_invalid');
     return {result,filename:`prompt-${id}-v${version.version}-${options.mode}.${options.format==='markdown'?'md':'xml'}`,content_type:options.format==='markdown'?'text/markdown; charset=utf-8':'application/xml; charset=utf-8'};
 }

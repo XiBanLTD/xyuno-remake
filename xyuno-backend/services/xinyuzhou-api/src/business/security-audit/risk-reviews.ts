@@ -32,7 +32,7 @@ export class RiskReviews {
     async decide(actor: Actor, id: string, body: unknown) {
         const scope = this.scope(actor);
         fields(body, ['revision', 'conclusion', 'reason']);
-        requireValue(Number.isSafeInteger(body.revision) && Number(body.revision) >= 0, 'invalid_revision', '缺少有效版本。');
+        requireValue(Number.isSafeInteger(body.revision) && Number(body.revision) >= 0, 'revision_required', '缺少有效版本。');
         requireValue(body.conclusion === 'confirmed' || body.conclusion === 'dismissed', 'invalid_conclusion', '复核结论无效。');
         requireValue(typeof body.reason === 'string' && body.reason.trim().length > 0 && body.reason.length <= 2000, 'reason_required', '请填写复核理由。');
         const row = await this.store.decide(id, scope, body.revision as number, body.conclusion, body.reason.trim(), actor.id);
@@ -44,7 +44,7 @@ export class RiskReviews {
         fields(body,['revision','support_case_id']);
         const ticket=text(body.support_case_id,'support_case_id',160,true);
         requireValue(/^ticket_[a-zA-Z0-9-]+$/.test(ticket),'invalid_support_case','请提供有效客服案卷编号。');
-        requireValue(Number.isSafeInteger(body.revision) && Number(body.revision)>=0,'invalid_revision','缺少有效版本。');
+        requireValue(Number.isSafeInteger(body.revision) && Number(body.revision)>=0,'revision_required','缺少有效版本。');
         const result=await this.store.appeal?.(id,scope,Number(body.revision),ticket,actor.id);
         requireValue(result && result!=='missing','not_found','未找到同一用户的复核工单及客服案卷。','missing');
         requireValue(result==='accepted','revision_conflict','复核工单当前无法关联申诉，请刷新。','conflict');

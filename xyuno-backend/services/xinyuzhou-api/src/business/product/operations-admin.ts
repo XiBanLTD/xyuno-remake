@@ -21,7 +21,7 @@ function required<T>(value: T | undefined): T { requireValue(value, 'not_found',
 export function operator(actor: AdminActor) {
     requireValue(actor &&
         ['superadmin', 'admin', 'dealer'].includes(actor.role) &&
-        typeof actor.id === 'string', 'forbidden', '需要运营权限。', 'forbidden');
+        typeof actor.id === 'string', 'permission_denied', '需要运营权限。', 'forbidden');
     if (actor.role !== 'superadmin')
         requireValue(typeof actor.tenant_id === 'string' && actor.tenant_id, 'tenant_required', '运营账号缺少租户范围。', 'forbidden');
     return actor.role === 'superadmin' ? null : actor.tenant_id!;
@@ -407,14 +407,14 @@ export class ProductAdminOperations {
         const { actor, path, body, tenant, method, expectedCaseAttempt, operation } = request;
         if (operation.name === 'cdk') return writeCdk(c, { ...request, operation });
         if (operation.name === 'dashboard-settings') {
-            if (method !== 'PATCH') methodNotAllowed(['PATCH'], '修改数据更新间隔需要 PATCH。', 'invalid_method');
+            if (method !== 'PATCH') methodNotAllowed(['PATCH'], '修改数据更新间隔需要 PATCH。');
             fields(body, ['interval_minutes', 'revision']);
             return c.related.changeDashboardSettings(actor, body);
         }
         if (operation.name === 'dashboard-push-weights')
             return c.related.dashboardWrite({ actor, tenant, path, body });
         if (operation.name === 'publication-takedown') {
-            if (method !== 'POST') methodNotAllowed(['POST'], '下架操作需要 POST。', 'invalid_method');
+            if (method !== 'POST') methodNotAllowed(['POST'], '下架操作需要 POST。');
             fields(body, ['revision', 'reason']);
             nonnegative(body.revision, 'revision');
             // Q13/D3 (T16-3): a blank reason is answered first with reason_required; the length and type check follows.

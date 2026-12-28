@@ -48,7 +48,7 @@ export class PromptDeliveryService {
         const delivery=body.delivery as 'json'|'file',options=renderOptions(body),fingerprint=digest({prompt_id:path[0],version:path[2],...body});
         // Replays inspect durable intent before reading mutable configuration or re-rendering.
         const previous=await this.models.transaction(store=>store.request(id),true);
-        if(previous){requireValue(previous.actor_id===actor.id&&previous.fingerprint===fingerprint,'IDEMPOTENCY_CONFLICT','该操作编号已用于其他发送请求。','conflict');return this.read(actor,['deliveries',id]);}
+        if(previous){requireValue(previous.actor_id===actor.id&&previous.fingerprint===fingerprint,'idempotency_conflict','该操作编号已用于其他发送请求。','conflict');return this.read(actor,['deliveries',id]);}
         const file=await this.prompts.transaction(async store=>{
             const row=await store.get(path[0]!);
             requireValue(!!row&&row.owner_id===null,'prompt_not_found','平台提示词方案不存在。','missing');
@@ -58,7 +58,7 @@ export class PromptDeliveryService {
         },true);
         const prepared=await this.models.transaction(async store=>{
             const existing=await store.request(id);
-            if(existing){requireValue(existing.actor_id===actor.id&&existing.fingerprint===fingerprint,'IDEMPOTENCY_CONFLICT','该操作编号已用于其他发送请求。','conflict');return {existing:existing.record};}
+            if(existing){requireValue(existing.actor_id===actor.id&&existing.fingerprint===fingerprint,'idempotency_conflict','该操作编号已用于其他发送请求。','conflict');return {existing:existing.record};}
             const connection=await store.connection(destination);
             requireValue(!!connection&&connection.enabled,'destination_unavailable','Model 服务不存在或已停用。','conflict');
             if(!this.credential)return fail('credential_unavailable','现有服务凭据加密设施尚未配置。','unavailable');
@@ -84,9 +84,9 @@ export class PromptDeliveryService {
         if(!this.credential)return fail('credential_unavailable','现有服务凭据加密设施尚未配置。','unavailable');
         const key=operation(body.operation_id),fingerprint=digest({id:creating?null:path[1],...body});
         return this.models.transaction(async store=>{
-            if(key){const previous=await store.creation(actor.id,key);if(previous){requireValue(previous.fingerprint===fingerprint,'IDEMPOTENCY_CONFLICT','该操作编号已用于其他创建内容。','conflict');return publicConnection(previous.connection);}}
+            if(key){const previous=await store.creation(actor.id,key);if(previous){requireValue(previous.fingerprint===fingerprint,'idempotency_conflict','该操作编号已用于其他创建内容。','conflict');return publicConnection(previous.connection);}}
             const old=creating?undefined:await store.connection(path[1]!);
-            if(!creating){requireValue(!!old,'not_found','Model 服务不存在。','missing');requireValue(body.revision===old.revision,'REVISION_CONFLICT','Model 配置已更新，请刷新核对。','conflict');}
+            if(!creating){requireValue(!!old,'not_found','Model 服务不存在。','missing');requireValue(body.revision===old.revision,'revision_conflict','Model 配置已更新，请刷新核对。','conflict');}
             let credential=old?.credential;
             if(body.bearer_token!==undefined){const token=text(body.bearer_token,'接收端 Bearer 凭据',4096);requireValue(!/[\r\n]/.test(token),'invalid_credential','Bearer 凭据不能包含换行。');credential=this.credential!.seal(token);}
             requireValue(!!credential,'credential_required','请填写接收端 Bearer 凭据。');

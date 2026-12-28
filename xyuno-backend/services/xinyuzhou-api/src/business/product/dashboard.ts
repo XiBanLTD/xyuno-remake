@@ -259,7 +259,7 @@ export function dashboardSpec(actor: DashboardActor, tenant: string | null, inpu
     const scope = actor.role === 'superadmin' && input.tenant_id ? text(input.tenant_id, 'tenant_id', 120, true) : tenant;
     const window = dashboardRange(input);
     const view = input.view || 'overview';
-    requireValue(['overview', 'realtime', 'features', 'users', 'works', 'push', 'failures'].includes(view), 'invalid_view', '数据看板页面不存在。', 'missing');
+    requireValue(['overview', 'realtime', 'features', 'users', 'works', 'push', 'failures'].includes(view), 'not_found', '数据看板页面不存在。', 'missing');
     const query: DashboardQuery = { view, range: window.value };
     if (window.value === 'custom') {
         query.from = window.from.toISOString();
@@ -346,7 +346,7 @@ export async function calculateDashboard(repository: DashboardRepository, {scope
         const top = rows.sort((a, b) => b.heat - a.heat || a.id.localeCompare(b.id)).slice(0, WORK_LIST_LIMIT);
         return { range: r.value, refreshed_at: new Date().toISOString(), heat_version: HEAT_VERSION, works: await enrichWorkRows(repository, top, scope) };
     }
-    requireValue(false, 'invalid_view', '数据看板页面不存在。', 'missing');
+    requireValue(false, 'not_found', '数据看板页面不存在。', 'missing');
 }
 function writable(actor: DashboardActor) {
     const permissions = new Set([...(Array.isArray(actor.permissions) ? actor.permissions : []), ...(Array.isArray(actor.capabilities) ? actor.capabilities : [])]);

@@ -153,8 +153,8 @@ test('operator ingress: authentication, session short-circuit and the checks tha
  }
  await check({title: 'sec-fetch-site cross-site', method: 'POST', target: base + '/prompts', ...write({'Sec-Fetch-Site': 'cross-site'}), status: 403, code: 'origin_not_allowed'});
  await check({title: 'prompt read ignores origin', method: 'GET', target: base + '/prompts', headers: {...root, ...evil}, status: 200, peer: []});
- await check({title: 'same-origin write passes the check', method: 'POST', target: base + '/prompts', ...write({Origin: 'http://127.0.0.1:' + port, Host: '127.0.0.1:' + port, 'Sec-Fetch-Site': 'same-origin'}), status: 400, code: 'invalid', peer: []});
- await check({title: 'a request without Origin passes the check', method: 'POST', target: base + '/prompts', ...write(), status: 400, code: 'invalid', peer: []});
+ await check({title: 'same-origin write passes the check', method: 'POST', target: base + '/prompts', ...write({Origin: 'http://127.0.0.1:' + port, Host: '127.0.0.1:' + port, 'Sec-Fetch-Site': 'same-origin'}), status: 400, code: 'invalid_request', peer: []}); // Q13/D3 用户 2026-12-28 授权：提示词的请求体错误由 invalid 改为 invalid_request
+ await check({title: 'a request without Origin passes the check', method: 'POST', target: base + '/prompts', ...write(), status: 400, code: 'invalid_request', peer: []});
  await check({title: 'prefix case skips the check and is forwarded', method: 'POST', target: base + '/Prompts', ...write(evil), status: 200, peer: ['POST ' + internal + '/Prompts']});
  await check({title: 'prefix is not a segment', method: 'POST', target: base + '/promptsx', ...write(evil), status: 200, peer: ['POST ' + internal + '/promptsx']});
 

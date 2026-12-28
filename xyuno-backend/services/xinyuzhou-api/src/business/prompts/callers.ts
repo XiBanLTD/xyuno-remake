@@ -34,12 +34,12 @@ export class ModelCallerService {
         }
         // Inspect successful operation before checking mutable Prompt availability on a replay.
         const previous=await this.callers.transaction(store=>store.operation(actor.id,key),true);
-        if(previous){requireValue(previous.fingerprint===fingerprint,'IDEMPOTENCY_CONFLICT','同一操作编号不能用于不同配置。','conflict');return previous.result;}
+        if(previous){requireValue(previous.fingerprint===fingerprint,'idempotency_conflict','同一操作编号不能用于不同配置。','conflict');return previous.result;}
         if(prompt_ids)await this.prompts.transaction(async store=>{for(const id of prompt_ids!){const row=await store.get(id);requireValue(!!row&&row.owner_id===null&&(!row.archived||body.enabled===false)&&row.versions.length>0,'invalid_scope','只能授权平台未归档且已发布的 Prompt。');}},true);
         return this.callers.transaction(async store=>{
-            const previous=await store.operation(actor.id,key);if(previous){requireValue(previous.fingerprint===fingerprint,'IDEMPOTENCY_CONFLICT','同一操作编号不能用于不同配置。','conflict');return previous.result;}
+            const previous=await store.operation(actor.id,key);if(previous){requireValue(previous.fingerprint===fingerprint,'idempotency_conflict','同一操作编号不能用于不同配置。','conflict');return previous.result;}
             const old=creating?undefined:await store.get(path[0]!);
-            if(!creating){requireValue(!!old,'not_found','调用方不存在。','missing');requireValue(body.revision===old.revision,'REVISION_CONFLICT','调用方配置已变化，请刷新核对。','conflict');}
+            if(!creating){requireValue(!!old,'not_found','调用方不存在。','missing');requireValue(body.revision===old.revision,'revision_conflict','调用方配置已变化，请刷新核对。','conflict');}
             const token=creating||rotating?'mpc_'+randomBytes(32).toString('base64url'):undefined;
             const caller:ModelCaller={id:old?.id??randomUUID(),name:name??old!.name,prompt_ids:prompt_ids??old!.prompt_ids,enabled:rotating?old!.enabled:(body.enabled as boolean|undefined)??true,revision:(old?.revision??0)+1,token_hash:token?digest(token):old!.token_hash,updated_at:this.now()};
             await store.save(caller);const result=publicCaller(caller);await store.saveOperation(actor.id,key,{fingerprint,result});return {...result,...(token?{token}:{})};

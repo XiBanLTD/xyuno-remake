@@ -171,7 +171,7 @@ export class PgProvenanceStore implements ProvenanceStore{
    if(result.rows.length)return result.rows[0];
    const updated=await client.query<FilingSetting>(`UPDATE content_provenance_filing_settings SET status=$3,revision=revision+1,updated_by=$4,updated_at=now()
     WHERE tenant_id=$1 AND model=$2 AND revision=$5 RETURNING *`,[setting.tenant_id,setting.model,setting.status,actor,setting.revision]);
-   if(!updated.rows.length)throw new BusinessError('conflict','filing_revision_conflict','备案配置已被更新，请重新读取后编辑。');
+   if(!updated.rows.length)throw new BusinessError('conflict','revision_conflict','备案配置已被更新，请重新读取后编辑。');
    return updated.rows[0];
   });
  }

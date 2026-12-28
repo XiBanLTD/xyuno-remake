@@ -265,7 +265,9 @@ export function adminListener(token: string, handle: (input: AdminRequest) => Pr
         }
     });
     const parseError: express.ErrorRequestHandler = (error, _req, res, _next) => {
-        sendEnvelopeFailure(res,error.status === 413 ? 413 : 400,'invalid_request','请求内容无效。');
+        // Q13/D3: the codes the public entry uses for the same failures: invalid_json (400) and request_too_large (413).
+        if (error.status === 413) sendEnvelopeFailure(res,413,'request_too_large','请求内容超过大小限制。');
+        else sendEnvelopeFailure(res,400,'invalid_json','请求内容无效。');
     };
     app.use(parseError);
     return createServer(app);

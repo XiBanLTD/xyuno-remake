@@ -87,7 +87,7 @@ test('dashboard views and push weights are chosen by the second segment', async 
  const f = await adminFixture(t);
  const overview = await f.call('/dashboard');
  assert.ok(overview.range && overview.refreshed_at !== undefined || Object.keys(overview).length > 0);
- await assert.rejects(f.call('/dashboard', {query: 'view=bogus'}), {code: 'invalid_view'});
+ await assert.rejects(f.call('/dashboard', {query: 'view=bogus'}), {code: 'not_found', status: 404});
  assert.ok(await f.call('/dashboard', {query: 'view=realtime'}));
  // Q13/D3 用户 2026-12-28 授权（T16-1、T16-4）：路径的其余部分不是视图，原来回落为总览，现在是 404。
  await assert.rejects(f.call('/dashboard/anything'), {code: 'not_found', status: 404, message: '运营接口不存在。'});

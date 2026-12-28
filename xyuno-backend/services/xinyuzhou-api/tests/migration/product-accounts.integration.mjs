@@ -79,7 +79,7 @@ test('account operations keep tenant scoping, status revocation, savepoints, bac
   assert.equal(result.succeeded,1);assert.equal(result.skipped,3);assert.deepEqual(result.results.map(row=>row.id),['a','b','c','missing']);
   assert.equal((await db.query("SELECT product_status FROM accounts WHERE id='c'")).rows[0].product_status,'active');
   await assert.rejects(write('b',{status:'active'}),{code:'account_deactivated'});
-  await assert.rejects(write('batch-suspend',{ids:[],reason:'batch'},null,'PATCH'),{code:'invalid_method'});
+  await assert.rejects(write('batch-suspend',{ids:[],reason:'batch'},null,'PATCH'),{code:'method_not_allowed',status:405});
  });
  await t.test('backfill keeps shared identity lock, normalization, conflict priority and single assignment',async()=>{
   await write('a',{xiaohongshu_id:'ABC_123'});

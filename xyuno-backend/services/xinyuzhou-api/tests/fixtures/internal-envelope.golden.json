@@ -788,12 +788,12 @@
       "Cache-Control: no-store",
       "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
-      "Content-Length: 72",
+      "Content-Length: 69",
       "Date: <date>",
       "Connection: close"
     ],
-    "body": "{\"code\":\"invalid_request\",\"data\":null,\"message\":\"请求内容无效。\"}",
-    "sha256": "b4e92434b3164fb8d40c182e4f918d41fc932ee77b545d998e1d5dffeb28ad21"
+    "body": "{\"code\":\"invalid_json\",\"data\":null,\"message\":\"请求内容无效。\"}",
+    "sha256": "ad64100446cd4680748b4f61c60567c1f9d232746ce368ace39b890427272072"
   },
   "admin/too-large": {
     "head": [
@@ -802,12 +802,12 @@
       "Cache-Control: no-store",
       "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
-      "Content-Length: 72",
+      "Content-Length: 86",
       "Date: <date>",
       "Connection: close"
     ],
-    "body": "{\"code\":\"invalid_request\",\"data\":null,\"message\":\"请求内容无效。\"}",
-    "sha256": "78f42286b0936e7ae7ae52ca18d6d4c9475ae627a4c42ef80e576f3be1cb720d"
+    "body": "{\"code\":\"request_too_large\",\"data\":null,\"message\":\"请求内容超过大小限制。\"}",
+    "sha256": "39b9ad92d9e39b61b90b18203a5493708820052aee19c43b199427751dc9aa73"
   },
   "admin/model-price": {
     "head": [
@@ -1169,12 +1169,12 @@
       "Cache-Control: no-store",
       "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
-      "Content-Length: 72",
+      "Content-Length: 69",
       "Date: <date>",
       "Connection: close"
     ],
-    "body": "{\"code\":\"invalid_request\",\"data\":null,\"message\":\"请求内容无效。\"}",
-    "sha256": "b4e92434b3164fb8d40c182e4f918d41fc932ee77b545d998e1d5dffeb28ad21"
+    "body": "{\"code\":\"invalid_json\",\"data\":null,\"message\":\"请求内容无效。\"}",
+    "sha256": "ad64100446cd4680748b4f61c60567c1f9d232746ce368ace39b890427272072"
   },
   "moderation/auth-missing": {
     "head": [

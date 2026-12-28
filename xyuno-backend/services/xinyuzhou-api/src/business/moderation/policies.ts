@@ -37,7 +37,7 @@ export class GuardrailPolicies {
             requests_per_minute: integer(body.requests_per_minute, 1, 10000, "每分钟请求数"),
         };
         const change = await this.store.save(scope, revision, update, actor.id, text(body.reason, "reason", 1000, true));
-        requireValue(change, "guardrail_revision_conflict", "防护策略版本已变更或目标版本不存在，请刷新。", "conflict");
+        requireValue(change, "revision_conflict", "防护策略版本已变更或目标版本不存在，请刷新。", "conflict");
         return change;
     }
 }

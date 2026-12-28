@@ -5,7 +5,10 @@ import { plainProse } from '@xinyuzhou/contracts/semantic-prose';
 import { stripInnerOs } from '@xinyuzhou/contracts/inner-os';
 import type { VoiceAccount, VoiceResult, VoiceRequest, VoicePorts, VoiceStream } from '../ports/voices.js';
 export const MAX_AUDIO_BYTES = 5 * 1024 * 1024;
-export const uuid = (value: unknown) => requireValue(typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value), 'idempotency_required', '音色操作的请求标识无效，请刷新后重试。');
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const uuid = (value: unknown) => requireValue(typeof value === 'string' && uuidPattern.test(value), 'idempotency_key_required', '音色操作的请求标识无效，请刷新后重试。');
+// Q13/D3: the stream path names a job, not a request, so it is not an idempotency key problem.
+const jobId = (value: unknown) => requireValue(typeof value === 'string' && uuidPattern.test(value), 'invalid_id', '音色任务编号无效。');
 export function publicVoiceResult(result: VoiceResult) {
     const message = publicVoiceMessage(result?.message);
     return message === result?.message ? result : { ...result, message };
@@ -89,7 +92,7 @@ export class VoiceUseCase {
             tts_mode: 'llm_verbatim_tts', tts_max_characters: 2900, real_standalone_tts: false };
     }
     async stream(account: VoiceAccount, id: unknown, output: VoiceStream) {
-        uuid(id);
+        jobId(id);
         let offset: number | undefined = 0, terminal = false;
         // Validate ownership before sending headers. Every subsequent read also rechecks credentials.
         let chunk = await this.call(account, { action: 'stream', id, offset });

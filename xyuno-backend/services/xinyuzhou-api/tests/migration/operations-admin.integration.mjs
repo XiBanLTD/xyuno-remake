@@ -26,7 +26,7 @@ test('operator migration retains moderation locks, scoped reads, idempotency and
  const publication=async(id,review)=>{await db.query("INSERT INTO shared_works(id,account_id,source_work_id,kind,name,content,visibility,moderation_status) VALUES($1,'author','work','character','原稿','{}','private','pending')",[id]);await db.query("INSERT INTO product_reviews(id,account_id,work_id,publication_id,source_revision,snapshot,requested_visibility) VALUES($1,'author','work',$2,1,$3,'public')",[review,id,JSON.stringify({kind:'character',name:'审核稿',content:{introduction:'简介'}})]);};
  await t.test('route matching, operator validation and tenant scoped lists remain separate',async()=>{
   assert.equal(await call('/not-supported'),undefined);
-  await assert.rejects(call('/overview',{who:{id:'reader',role:'user'}}),{code:'forbidden',status:403});
+  await assert.rejects(call('/overview',{who:{id:'reader',role:'user'}}),{code:'permission_denied',status:403});
   await assert.rejects(call('/overview',{who:{id:'operator',role:'admin'}}),{code:'tenant_required'});
   await publication('pub','review');
   assert.equal((await call('/reviews')).items.length,1);assert.equal((await call('/reviews',{who:other})).items.length,0);

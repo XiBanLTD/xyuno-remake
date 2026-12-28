@@ -31,7 +31,7 @@ export class ConversationProductService {
                 if (method !== 'POST') methodNotAllowed(['POST'], '不支持此操作。');
                 fields(body, ['message_id']);
                 const message = await repository.findMessage(body.message_id, conversation.id);
-                requireValue(message, 'invalid_message', '已读消息不存在。', 'missing');
+                requireValue(message, 'not_found', '已读消息不存在。', 'missing');
                 return repository.markRead(account.id, conversation.id, message.seq);
             }
             if (method === 'GET') {
@@ -45,7 +45,7 @@ export class ConversationProductService {
             await product.enforce(account, { kind: 'publish' });
             requireValue(Array.isArray(body.message_ids) && body.message_ids.length > 0 && body.message_ids.length <= 100 && new Set(body.message_ids).size === body.message_ids.length, 'invalid_messages', '请选择1至100条消息。');
             const rows = await repository.sharedMessages(conversation.id, body.message_ids);
-            requireValue(rows.length === body.message_ids.length, 'invalid_messages', '包含不存在的消息。', 'missing');
+            requireValue(rows.length === body.message_ids.length, 'not_found', '包含不存在的消息。', 'missing');
             const messages = rows.map(row => ({ role: row.role, text: plainProse(row.content), at: row.created_at }));
             requireValue(JSON.stringify(messages).length <= 200000, 'share_too_large', '分享内容过长，请减少消息数量。');
             return repository.createShare(`share_${randomUUID()}`, account.id, conversation.id, text(body.title || conversation.title, 'title', 150, true), messages);

@@ -45,7 +45,7 @@ export class InvitationsService {
     }
 
     async change(actor: InvitationActor, method: 'POST' | 'PATCH' | 'DELETE', path: string, id: string | undefined, body: unknown, requestId: unknown) {
-        requireValue(typeof requestId === 'string' && /^[a-zA-Z0-9_-]{8,128}$/.test(requestId), 'idempotency_required', '缺少操作标识，请刷新后重试。');
+        requireValue(typeof requestId === 'string' && /^[a-zA-Z0-9_-]{8,128}$/.test(requestId), 'idempotency_key_required', '缺少操作标识，请刷新后重试。');
         const tenant = tenantScope(actor);
         fields(body, method === 'POST' ? ['count', 'policy_tenant_id', 'share_text'] :
             method === 'PATCH' ? ['revision', 'state', 'share_text'] : ['revision']);

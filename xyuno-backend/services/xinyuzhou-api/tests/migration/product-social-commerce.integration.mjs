@@ -284,7 +284,7 @@ test('product resources: scoped social, immutable reviews, durable cursors and a
         call(bob, `/social/threads/${group.id}/members`, 'PATCH', {
           remove: [carol.id],
         }),
-        'forbidden',
+        'permission_denied',
       );
       await call(alice, `/social/threads/${group.id}/members`, 'PATCH', {
         remove: [carol.id],

@@ -20,7 +20,7 @@ export async function demoProductRequest(token:string,path:string,method:string,
   const run=async()=>{
     const db=demoDatabase()
     const actor=validateDemoToken(db,token)
-    if(actor.role!=='superadmin')throw new DemoFailure('该本机演示数据集仅向演示超级管理员开放。',403,'forbidden')
+    if(actor.role!=='superadmin')throw new DemoFailure('该本机演示数据集仅向演示超级管理员开放。',403,'permission_denied')
     seedOperations(db)
     const ctx:DemoContext={token,segments,query:url.searchParams,method,body,operationKey,db}
     if(segments.length===3 && segments[0]==='accounts' && segments[2]==='sk'){

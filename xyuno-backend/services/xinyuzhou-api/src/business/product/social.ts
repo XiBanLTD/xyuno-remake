@@ -257,7 +257,7 @@ export class SocialService {
         let thread = await this.thread(c, account, params[0], operation === 'update');
         if (operation === 'update') {
             fields(body, ['title']);
-            requireValue(thread.kind === 'group' && thread.owner_id === account.id, 'forbidden', '只有群主可以修改群名称。', 'forbidden');
+            requireValue(thread.kind === 'group' && thread.owner_id === account.id, 'permission_denied', '只有群主可以修改群名称。', 'forbidden');
             thread = (await c.social.renameThread([thread.id, text(body.title, 'title', 100, true)])).rows[0];
         }
         const members = (await c.social.members([thread.id])).rows;
@@ -307,7 +307,7 @@ export class SocialService {
     async threadMembers(c: SocialScope, { account, params, body }: SocialContext) {
         fields(body, ['add', 'remove']);
         const thread = await this.thread(c, account, params[0], true);
-        requireValue(thread.kind === 'group' && thread.owner_id === account.id, 'forbidden', '只有群主可以管理群成员。', 'forbidden');
+        requireValue(thread.kind === 'group' && thread.owner_id === account.id, 'permission_denied', '只有群主可以管理群成员。', 'forbidden');
         for (const action of ['add', 'remove'])
             requireValue(Array.isArray(body[action] || []) && ((body[action] || []) as unknown[]).length <= 49, 'invalid_members', '成员列表无效。');
         requireValue(!((body.remove || []) as unknown[]).includes(account.id), 'invalid_members', '不能移除群主。');

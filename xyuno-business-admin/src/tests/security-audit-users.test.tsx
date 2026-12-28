@@ -82,7 +82,7 @@ test("搜索与风险筛选在服务端执行并重置分页，覆盖汇总不�
   expect(metric("已关联")).toBe("246");
 });
 test("用户分析无权限与详情越权显示真实错误，不伪装成功空态", async () => {
-  respond = async () => Response.json({ error: { code: "forbidden", message: "没有用户分析权限" } }, { status: 403 });
+  respond = async () => Response.json({ error: { code: "permission_denied", message: "没有用户分析权限" } }, { status: 403 });
   await render();
   expect(notifications.error).toHaveBeenCalledWith("没有用户分析权限", expect.any(Object));
   expect(host.textContent).not.toContain("没有用户分析权限");

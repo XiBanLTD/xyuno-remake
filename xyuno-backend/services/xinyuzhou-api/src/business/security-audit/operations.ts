@@ -59,7 +59,7 @@ export class ModerationOperations {
   async changeAlert(actor:Actor,id:string,action:"claim"|"close",body:unknown) {
     const tenant=this.scope(actor);
     fields(body,action==="claim"?["revision"]:["revision","reason"]);
-    requireValue(Number.isSafeInteger(body.revision)&&Number(body.revision)>=0,"invalid_revision","缺少有效版本。");
+    requireValue(Number.isSafeInteger(body.revision)&&Number(body.revision)>=0,"revision_required","缺少有效版本。");
     const reason=action==="close"?text(body.reason,"reason",1000,true).trim():null;
     const row=await this.store.changeAlert(id,tenant,Number(body.revision),actor.id,action,reason);
     requireValue(row,"alert_state_conflict","告警不存在、已变更或当前不可操作。","conflict");

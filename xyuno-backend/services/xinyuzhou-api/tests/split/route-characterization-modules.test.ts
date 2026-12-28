@@ -80,9 +80,9 @@ test('voices: path normalization, method gates and the order of the regular expr
  // Validation order: body shape, then request id for operations that need one.
  assert.equal((await selected('POST', '/voices/jobs/j1/cancel', {x: 1})).code, 'unknown_field');
  assert.equal((await selected('POST', '/voices/v1/prepare', {x: 1})).code, 'unknown_field');
- assert.equal((await selected('POST', '/voices/v1/preview', {}, 'not-a-uuid')).code, 'idempotency_required');
- assert.equal((await selected('POST', '/voices/v1/preview', {x: 1}, 'not-a-uuid')).code, 'idempotency_required', 'the request id is checked before the body');
- assert.equal((await selected('DELETE', '/voices/v1/binding', {}, null)).code, 'idempotency_required');
+ assert.equal((await selected('POST', '/voices/v1/preview', {}, 'not-a-uuid')).code, 'idempotency_key_required');
+ assert.equal((await selected('POST', '/voices/v1/preview', {x: 1}, 'not-a-uuid')).code, 'idempotency_key_required', 'the request id is checked before the body');
+ assert.equal((await selected('DELETE', '/voices/v1/binding', {}, null)).code, 'idempotency_key_required');
  assert.equal((await selected('GET', '/voices/v1/binding', {}, null)).status, undefined, 'a read needs no request id');
  // D3 用户 2026-12-28 授权修复：非法百分号编码返回 400 invalid_voice_id（原先 decodeURIComponent 抛出的 URIError 无人映射，返回 500），不调用服务；
  // 解码仍在原位置发生，所以请求标识与请求体的校验顺序不变。
@@ -90,7 +90,7 @@ test('voices: path normalization, method gates and the order of the regular expr
   const malformed = await selected(method, path);
   assert.deepEqual({status: malformed.status, code: malformed.code, calls: malformed.calls}, {status: 400, code: 'invalid_voice_id', calls: []}, method + ' ' + path);
  }
- assert.equal((await selected('DELETE', '/voices/%ZZ', {}, 'not-a-uuid')).code, 'idempotency_required', 'the request id is still checked before the path is decoded');
+ assert.equal((await selected('DELETE', '/voices/%ZZ', {}, 'not-a-uuid')).code, 'idempotency_key_required', 'the request id is still checked before the path is decoded');
  assert.equal((await selected('POST', '/voices/%ZZ/prepare', {x: 1})).code, 'unknown_field', 'the body is still checked before the path is decoded');
 });
 test('resources: read and write operation tables, with unknown shapes passed to the service as operation "unknown"', async () => {

@@ -1831,7 +1831,7 @@ test("绑定手机号会话超过五分钟时在原流程重新认证并保留�
 });
 
 test("绑定手机号普通权限403不会显示重新认证入口", async () => {
-  vi.stubGlobal('fetch',vi.fn(async () => Response.json({error:{code:'forbidden',message:'没有权限执行此操作。'}},{status:403})));
+  vi.stubGlobal('fetch',vi.fn(async () => Response.json({error:{code:'permission_denied',message:'没有权限执行此操作。'}},{status:403})));
   await act(async () => root.render(<BindPhone token="ams-test" user={{id:'dealer',revision:2}} close={vi.fn()} saved={vi.fn()}/>));
   await fillBoundInput('input[type=tel]','13900000000');await click('获取验证码');
   expect(document.body.textContent).toContain('没有权限执行此操作');

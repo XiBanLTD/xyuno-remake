@@ -113,7 +113,7 @@ test('conversation read/share APIs keep idempotency, ownership, ordering, revoca
  youth=true;await assert.rejects(call('GET',`/shares/${share.id}`,{},undefined,reader),{code:'not_found'});youth=false;
  blocked=true;await assert.rejects(call('GET',`/shares/${share.id}`,{},undefined,reader),{code:'not_found'});blocked=false;
  await assert.rejects(call('POST','/conversations/conversation/shares',{message_ids:['m1','m1']},'share-duplicates'),{code:'invalid_messages'});
- await assert.rejects(call('POST','/conversations/conversation/shares',{message_ids:['m1','missing']},'share-missing'),{code:'invalid_messages',status:404});
+ await assert.rejects(call('POST','/conversations/conversation/shares',{message_ids:['m1','missing']},'share-missing'),{code:'not_found',status:404});
  await assert.rejects(call('GET','/conversations/conversation/read'),{code:'method_not_allowed',status:405});
  assert.equal((await call('DELETE',`/shares/${share.id}`,{},'share-withdraw')).deleted,true);
  await assert.rejects(call('GET',`/shares/${share.id}`,{},undefined,reader),{code:'not_found'});

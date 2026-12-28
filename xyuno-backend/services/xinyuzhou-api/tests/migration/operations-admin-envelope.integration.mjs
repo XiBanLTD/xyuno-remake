@@ -16,7 +16,7 @@ test('price paths need a superadmin for every method, after the operator check a
   await assert.rejects(f.call('/prices',{method:'PATCH',who,body:{model:'m'},key:'x'}),{code:'method_not_allowed',status:405});
  }
  await assert.rejects(f.call('/prices',{who:{id:'nobody',role:'admin'}}),{code:'tenant_required'});
- await assert.rejects(f.call('/prices',{who:{id:'user',role:'user'}}),{code:'forbidden'});
+ await assert.rejects(f.call('/prices',{who:{id:'user',role:'user'}}),{code:'permission_denied'});
  assert.equal((await f.call('/prices',{who:f.root})).currency,'sandbox_microcredits');
  assert.equal(await f.count('SELECT count(*) n FROM product_admin_requests'),0);
  // A tenant operator may still read other paths whose names start the same way.

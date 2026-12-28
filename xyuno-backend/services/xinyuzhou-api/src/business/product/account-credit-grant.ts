@@ -35,7 +35,7 @@ function approvedOrder(body:unknown):CreditOrder {
     const id=grantOperationId(body.order_id);
     requireValue(body.decision==='approved','approval_required','工单尚未批准。','forbidden');
     const revision=body.work_order_revision;
-    requireValue(typeof revision==='number' && Number.isSafeInteger(revision) && revision>0,'invalid_revision','审批版本无效。');
+    requireValue(typeof revision==='number' && Number.isSafeInteger(revision) && revision>0,'revision_required','审批版本无效。');
     const amount=body.amount_microcredits;
     requireValue(typeof amount==='number' && Number.isSafeInteger(amount) && amount>0 && amount<=BILLING_MAX,
         'invalid_credit_amount','积分金额超出允许范围。');

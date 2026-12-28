@@ -14,7 +14,7 @@ import { PromptsService } from '../src/business/prompts/service.js';
 import { BusinessError } from '../src/business/rules.js';
 import type { PromptContent } from '@xinyuzhou/contracts/prompt-config';
 
-// Q13/D3 用户 2026-12-28 授权：page、page_size 越界的错误由 invalid「整数参数超出范围。」改为 invalid_pagination「分页参数无效。」，golden 中只有这些错误项变化。
+// Q13/D3 用户 2026-12-28 授权：page、page_size 越界的错误由 invalid「整数参数超出范围。」改为 invalid_pagination「分页参数无效。」，筛选项错误（选项、标签）由 invalid 改为 invalid_field，golden 中只有这些错误项变化。
 const goldenUrl = new URL('./fixtures/prompts-list.golden.json', import.meta.url);
 const content: PromptContent = { sections: [{ id: 'role', title: '角色', body: '你好 {{name}}', enabled: true, includeTitle: true, headingLevel: 2 }], variables: [{ id: 'name', name: 'name', label: '名称', group: '', description: '', type: 'text', source: 'admin', required: true }], configText: '{}' };
 const uuid = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`;
