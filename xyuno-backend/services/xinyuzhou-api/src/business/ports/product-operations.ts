@@ -231,6 +231,12 @@ export interface OperationsRepository {
     ]): Promise<{
         rows: Ticket[];
     }>;
+    ownedTicket(values: [
+        id: string,
+        accountId: string
+    ]): Promise<{
+        rows: Ticket[];
+    }>;
     setTicketStatus(values: [
         id: string,
         status: unknown

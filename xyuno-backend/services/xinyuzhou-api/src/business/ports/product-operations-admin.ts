@@ -354,7 +354,7 @@ export interface AdminOperationsRepository {
     owned<R extends AdminResource>(values: [
         resource: string,
         tenant: string | null
-    ], resourceKind: R): Promise<{
+    ], resourceKind: R, lock?: boolean): Promise<{
         rows: AdminOwned<R>[];
     }>;
     contentAssets(records: {id:string;account_id:string}[]): Promise<(AdminAsset & {resource_id:string;bytes:number})[]>;

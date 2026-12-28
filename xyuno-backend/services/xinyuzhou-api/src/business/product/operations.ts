@@ -137,7 +137,8 @@ export class ProductOperations {
     }
     async ticketDetail(scope: OperationsScope, { account, params, method, body, query }: OperationRequest) {
         const paging = ticketMessagePaging(query.get('message_limit'), query.get('message_cursor'));
-        let ticket = required(await scope.repository.lockOwnedTicket([params[0], account.id]));
+        // Q10: only a status change locks the ticket row; a plain read does not.
+        let ticket = required(method === 'PATCH' ? await scope.repository.lockOwnedTicket([params[0], account.id]) : await scope.repository.ownedTicket([params[0], account.id]));
         if (method === 'PATCH') {
             fields(body, ['status']);
             enumValue(body.status, ['open', 'closed'], 'status');

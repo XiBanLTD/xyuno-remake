@@ -113,6 +113,10 @@ export class PgOperationsRepository implements OperationsRepository {
         id: string,
         accountId: string
     ]) { return this.query(async orm => rowsResult(await orm.select().from(tables.productTickets).where(sql`${tables.productTickets.id}=${sql.param(values[0])} AND ${tables.productTickets.account_id}=${sql.param(values[1])}`).for("update"))); }
+    ownedTicket(values: [
+        id: string,
+        accountId: string
+    ]) { return this.query(async orm => rowsResult(await orm.select().from(tables.productTickets).where(sql`${tables.productTickets.id}=${sql.param(values[0])} AND ${tables.productTickets.account_id}=${sql.param(values[1])}`))); }
     setTicketStatus(values: [
         id: string,
         status: unknown

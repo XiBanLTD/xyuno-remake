@@ -110,10 +110,10 @@ export class ProductAdminOperations {
             || (action.snapshot === 'paged-accounts' && query.page != null)
             || (action.snapshot === 'sized-works' && needsAssetMeasurement(query.sort?.split(':')[0])))});
     }
-    async adminOwned<R extends AdminResource>(c: AdminScope, actor: AdminActor, resourceKind: R, resource: string): Promise<AdminOwned<R>> {
+    async adminOwned<R extends AdminResource>(c: AdminScope, actor: AdminActor, resourceKind: R, resource: string, lock = true): Promise<AdminOwned<R>> {
         requireValue(adminResourceKinds.includes(resourceKind), 'invalid_resource', '不支持的运营资源。');
         const tenant = operator(actor);
-        return required((await c.repository.owned([resource, tenant], resourceKind)).rows[0]);
+        return required((await c.repository.owned([resource, tenant], resourceKind, lock)).rows[0]);
     }
     // Review previews use the existing review list/detail response.  Sign only
     // assets that are present in the immutable review snapshot and have an
@@ -359,7 +359,8 @@ export class ProductAdminOperations {
             const resourceKind = operation.kind;
             if (operation.id) {
                 const messagePaging = resourceKind === 'tickets' ? ticketMessagePaging(query.message_limit, query.message_cursor) : undefined;
-                const item = await this.adminOwned(c, actor, resourceKind, operation.id);
+                // Q10: a ticket detail read takes no row lock; marking it read is one conditional UPDATE that only touches an unread row.
+                const item = await this.adminOwned(c, actor, resourceKind, operation.id, resourceKind !== 'tickets');
                 if (resourceKind === 'tickets') {
                     await c.repository.markTicketRead([item.id]);
                     item.operator_read_at ||= new Date().toISOString();

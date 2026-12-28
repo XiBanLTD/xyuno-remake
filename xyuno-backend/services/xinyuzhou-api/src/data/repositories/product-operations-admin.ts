@@ -130,11 +130,11 @@ export class PgAdminOperationsRepository implements M.AdminOperationsRepository 
     owned<R extends M.AdminResource>(values: [
         resource: string,
         tenant: string | null
-    ], resourceKind: R) {
+    ], resourceKind: R, lock = true) {
         const [table, owner] = resources[resourceKind];
         const accountColumn = owner;
         return this.run<M.AdminOwned<R>>(statement(`SELECT x.*,a.tenant_id,a.upstream_user_id${resourceKind === 'reviews' ? ',octet_length(x.snapshot::text)::text AS structured_bytes' : ''} FROM ${table} x JOIN accounts a ON a.id=x.${accountColumn}
-      WHERE x.id=$1 AND ($2::text IS NULL OR a.tenant_id=$2) FOR UPDATE OF x`, values));
+      WHERE x.id=$1 AND ($2::text IS NULL OR a.tenant_id=$2)${lock ? ' FOR UPDATE OF x' : ''}`, values));
     }
     async contentAssets(records: {id:string;account_id:string}[]) {
         const result=await this.run<M.AdminAsset & {resource_id:string;bytes:number}>(sql`
@@ -329,7 +329,7 @@ case 'participations': { const x=tables.productParticipations, a=tables.accounts
 case 'earnings': { const x=tables.productEarnings, a=tables.accounts; return this.query(async orm=>rowsResult(await orm.select({n:sql<number>`count(*)::integer`}).from(x).innerJoin(a,sql`${a.id}=${x.account_id}`).where(sql`(${values[0]}::text IS NULL OR ${a.tenant_id}=${values[0]})`))); }} }
     markTicketRead(values: [
         id: string
-    ]) { return this.query(async orm => orm.update(tables.productTickets).set({ operator_read_at: sql`COALESCE(${tables.productTickets.operator_read_at},now())` }).where(sql`${tables.productTickets.id}=${sql.param(values[0])}`).execute()); }
+    ]) { return this.query(async orm => orm.update(tables.productTickets).set({ operator_read_at: sql`now()` }).where(sql`${tables.productTickets.id}=${sql.param(values[0])} AND ${tables.productTickets.operator_read_at} IS NULL`).execute()); }
     ticketMessagePage(values: [
         ticketId: string,
         cursor: string | null,
