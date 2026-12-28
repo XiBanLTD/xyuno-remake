@@ -38,7 +38,7 @@ import { PgIngestMetricsStore } from '../data/ingest/ingest-metrics.js';
 import { reviewerDirectory } from '../infrastructure/auth/workflow-reviewers.js';
 import { PgCaseStore } from '../data/cases/repository.js';
 import { CaseService } from '../business/cases/service.js';
-import { caseEnrichmentPeer } from '../api/cases/enrichment.js';
+import { caseAccountSearchPeer, caseEnrichmentPeer } from '../api/cases/enrichment.js';
 import { caseListener } from '../api/cases/archive-listener.js';
 import { UserSummaries } from '../business/ingest/user-summaries.js';
 import { PgUserSummaryStore } from '../data/ingest/user-summaries.js';
@@ -120,7 +120,7 @@ export function createBusinessAdmin(
     let closed = false;
     const enrich=caseEnrichmentPeer(peer);
     const frozen=caseArchiveToken?frozenModerationRuntime(db,enrich,event=>cases!.receive(event),frozenModeration,aliyunGuard,monitor.retry):undefined;
-    const cases:CaseService|undefined=caseArchiveToken?new CaseService(new PgCaseStore(db),enrich,frozen?.policy):undefined;
+    const cases:CaseService|undefined=caseArchiveToken?new CaseService(new PgCaseStore(db),enrich,frozen?.policy,caseAccountSearchPeer(peer)):undefined;
     const workflows=cases?new WorkflowService(new PgWorkflowStore(db,readTimeoutMs),caseEnrichmentPeer(peer)):undefined;
     const summaryStore=new PgUserSummaryStore(db);
     const userSummaries=new UserSummaries(summaryStore);

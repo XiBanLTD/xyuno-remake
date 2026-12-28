@@ -42,13 +42,18 @@ export interface CaseModeration {
     mode:"observe"|"enforce";
     route:ModerationRoute;
 }
+/** Candidate filter for the review keyword search: the archived text fields contain `text`, or the case belongs to one of `accountIds`. */
+export interface CaseSearch {
+    text: string;
+    accountIds: readonly string[];
+}
 export interface CaseStore {
     publishedOrders(reviewIds:string[],tenant:string|null,viewer?:string):Promise<{review_id:string;work_order_id:string}[]>;
     history(domain:CaseDomain, id:string, tenant:string|null, cursor:string, limit:number,viewer?:string):Promise<ArchivedCase[]>;
     decisions(domain:CaseDomain,id:string,attempts:string[],tenant:string|null):Promise<JsonObject[]>;
     receive(event: CaseArchiveEvent, digest: string, moderation?: CaseModeration, policy?:FrozenPolicy): Promise<void>;
     current(domain: CaseDomain, id: string, tenant: string | null,viewer?:string): Promise<ArchivedCase | undefined>;
-    list(domain: CaseDomain, tenant: string | null, cursor: string, status: string, limit: number,viewer?:string,order?:ListSort,visibility?:string,targetType?:string): Promise<ArchivedCase[]>;
+    list(domain: CaseDomain, tenant: string | null, cursor: string, status: string, limit: number,viewer?:string,order?:ListSort,visibility?:string,targetType?:string,search?:CaseSearch): Promise<ArchivedCase[]>;
     reserve(item: ArchivedCase, command: CaseCommand): Promise<Decision>;
     finish(id: string, state: 'applied' | 'refused' | 'unknown', result: unknown): Promise<void>;
     refuseConflictingReplay(command: CaseCommand): Promise<void>;
@@ -61,3 +66,10 @@ export interface LiveCaseFields {
     review_assets?: JsonObject;
 }
 export type EnrichCases = (actor: Scope, domain: CaseDomain, ids: string[], previews?:boolean, mediaOwner?:string) => Promise<LiveCaseFields[]>;
+export interface CaseAccountMatches {
+    ids: string[];
+    /** More than `limit` accounts matched; `ids` is incomplete and the caller must not rely on it. */
+    truncated: boolean;
+}
+/** Accounts in the actor's scope whose current name contains `text` (case-folded), at most `limit` of them. */
+export type SearchCaseAccounts = (actor: Scope, domain: CaseDomain, text: string, limit: number) => Promise<CaseAccountMatches>;

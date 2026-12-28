@@ -7,7 +7,7 @@ import type { Database } from '../database.js';
 import { withOrm } from '../orm.js';
 import { caseFiles as f, received, decisions as d } from './schema.js';
 import { caseEvidenceDigest,type CaseArchiveEvent } from '../../shared/case-archive.js';
-import type { CaseStore, CaseDomain, ArchivedCase, CaseCommand, CaseModeration, JsonObject } from '../../business/ports/case-archive.js';
+import type { CaseStore, CaseDomain, ArchivedCase, CaseCommand, CaseModeration, CaseSearch, JsonObject } from '../../business/ports/case-archive.js';
 import { BusinessError } from '../../shared/errors.js';
 import { caseModerationRows,ordinaryCase,saveRestrictedCase } from './moderation.js';
 import { enqueueFrozenModeration } from './frozen-moderation.js';
@@ -140,7 +140,7 @@ export class PgCaseStore implements CaseStore {
             return item && item.status!=='deleted' ? toCase(item) : undefined;
         });
     }
-    list(domain:CaseDomain,tenant:string|null,cursor:string,status:string,limit:number,viewer?:string,order?:ListSort,visibility = '',targetType = '') {
+    list(domain:CaseDomain,tenant:string|null,cursor:string,status:string,limit:number,viewer?:string,order?:ListSort,visibility = '',targetType = '',search?:CaseSearch) {
         return withOrm(this.db,async orm => {
             // Choose the current creator round before filtering by its approval state.
             const current = orm.selectDistinctOn([f.case_id],caseWithOrder).from(f).where(and(eq(f.domain,domain),currentRound,visibleTo(viewer),ordinary,
@@ -167,7 +167,11 @@ export class PgCaseStore implements CaseStore {
                 ...(sorted && {sort_value:sorted.value.as('sort_value')})}).from(current).where(and(ne(current.status,'deleted'),
                 sorted?.seek,status ? inArray(current.status,status.split(',')) : undefined,
                 targetType ? inArray(sql`${current.evidence}->>'target_type'`,targetType.split(',')) : undefined,
-                visibility ? inArray(sql`${current.evidence}->>'requested_visibility'`,visibility.split(',')) : undefined,domain==='review'?
+                visibility ? inArray(sql`${current.evidence}->>'requested_visibility'`,visibility.split(',')) : undefined,
+                // Candidates only: lower() follows the database locale, so the service re-checks every row with JS toLowerCase.
+                search ? sql`(strpos(lower(concat_ws(' ',${current.evidence}#>>'{snapshot,name}',${current.case_id},${current.evidence}->>'work_id',
+                    ${current.evidence}->>'publication_id',${current.account_id})),lower(${search.text}::text))>0
+                    OR ${current.account_id}=ANY(${sql.param([...search.accountIds])}::text[]))` : undefined,domain==='review'?
                     sql`${current.evidence}->>'requested_visibility' IN ('public','unlisted')`:undefined))
                 .orderBy(...(sorted?.keys ?? [asc(current.case_id)])).limit(limit);
             return rows.map(toCase);

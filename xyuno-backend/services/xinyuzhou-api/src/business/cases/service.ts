@@ -12,7 +12,7 @@ import type { FrozenPolicyReader } from '../ports/frozen-moderation.js';
 import { validateCaseDecision } from '../product/case-decision-input.js';
 import { pagination } from '../product/values.js';
 import { requireValue, text } from '../rules.js';
-import type { CaseDomain, CaseStore, Scope, ArchivedCase, JsonObject, CaseCommand, EnrichCases, LiveCaseFields } from '../ports/case-archive.js';
+import type { CaseDomain, CaseStore, Scope, ArchivedCase, JsonObject, CaseCommand, EnrichCases, LiveCaseFields, CaseSearch, SearchCaseAccounts } from '../ports/case-archive.js';
 
 export const digest = caseEvidenceDigest;
 export interface CaseRequest {
@@ -73,13 +73,27 @@ function project(item:ArchivedCase, live:LiveCaseFields, list:boolean, page?:Pag
     }
     return value;
 }
+/** Most account ids one keyword search sends to the database; a name matching more accounts reads the archive in batches instead. */
+export const accountSearchLimit=1000;
+/**
+ * The database lower() follows its locale (a C locale leaves non-ASCII letters alone), JS toLowerCase folds them, so a query with a cased
+ * non-ASCII letter could miss rows the batch scan finds. Caseless text (CJK, digits, ASCII punctuation) and ASCII letters fold the same way.
+ */
+const foldsLikeDatabase=(q:string)=>[...q].every(ch=>ch.charCodeAt(0)<128 || (ch.toLowerCase()===ch && ch.toUpperCase()===ch));
 const tenant = (actor:Scope) => {
     if(actor.role==='superadmin') return null;
     requireValue(['admin','dealer'].includes(actor.role) && actor.tenant_id,'tenant_required','运营账号缺少租户范围。','forbidden');
     return actor.tenant_id;
 };
 export class CaseService {
-    constructor(private readonly store:CaseStore, private readonly enrich:EnrichCases, private readonly frozenPolicy?:FrozenPolicyReader) {}
+    constructor(private readonly store:CaseStore, private readonly enrich:EnrichCases, private readonly frozenPolicy?:FrozenPolicyReader,
+        private readonly searchAccounts?:SearchCaseAccounts) {}
+    /** The keyword filter the archive query can apply; undefined means the caller scans the archive in batches and matches in memory. */
+    private async searchPlan(actor:Scope,domain:CaseDomain,q:string):Promise<CaseSearch|undefined> {
+        if(!q || !this.searchAccounts || !foldsLikeDatabase(q)) return undefined;
+        const accounts=await this.searchAccounts(actor,domain,q,accountSearchLimit);
+        return accounts.truncated ? undefined : {text:q,accountIds:accounts.ids};
+    }
     async workflowLink(domain:CaseDomain,id:string,actor:Scope) {
         const item=await this.store.current(domain,id,tenant(actor),managesWorkflows(actor)?undefined:actor.id);
         return item?.work_order_id ? {work_order_id:item.work_order_id,can_open_work_order:true} : {can_open_work_order:false};
@@ -156,12 +170,13 @@ export class CaseService {
         const status=request.query.statuses != null ? filters.status : text(request.query.status||'','status',30);
         const q=domain==='review'?text((request.query.q||'').trim(),'q',200).toLowerCase():'';
         const result:JsonObject[]=[];
+        const search=await this.searchPlan(request.actor,domain,q);
         const sizes=domain==='review' ? new PageContentSizes() : undefined;
         const ranked=order && domain==='review' && needsAssetMeasurement(order.field) ? new MeasuredSizePage<ArchivedCase>(order,limit) : undefined;
         let position=ranked ? '' : cursor, positionOrder=ranked ? undefined : order, next:string|null=null;
         while(result.length<=limit) {
-            const take=ranked || q ? 100 : Math.min(101,limit+1-result.length);
-            const files=await this.store.list(domain,scope,position,status,take,managesWorkflows(request.actor)?undefined:request.actor.id,positionOrder,filters.visibility,filters.facets.target_type);
+            const take=ranked || (q && !search) ? 100 : Math.min(101,limit+1-result.length);
+            const files=await this.store.list(domain,scope,position,status,take,managesWorkflows(request.actor)?undefined:request.actor.id,positionOrder,filters.visibility,filters.facets.target_type,search);
             if(files.length===0) break;
             const live=new Map((await this.enrich(request.actor,domain,files.map(f=>f.case_id),!ranked)).map(x=>[x.id,x]));
             for(const item of files) {

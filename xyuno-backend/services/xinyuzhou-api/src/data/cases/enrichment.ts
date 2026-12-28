@@ -20,6 +20,15 @@ export class PgCaseEnrichment {
                 ${domain==='review'?sql`UNION ALL SELECT g.id,a.display->>'name',a.upstream_user_id FROM generation_reviews g
                     JOIN accounts a ON a.id=g.account_id WHERE g.id=ANY(${sql.param(ids)}::text[]) AND (${tenant}::text IS NULL OR a.tenant_id=${tenant})`:sql.empty()}`)).rows);
     }
+    /** Candidate ids by current name; the caller's JS toLowerCase check on the names it then loads decides the final match. */
+    accountsByName(domain:CaseDomain,text:string,tenant:string|null,limit:number) {
+        const [table,owner]=resources[domain];
+        return withOrm(this.db,async orm=>(await orm.execute<{id:string}>(
+            sql`SELECT a.id FROM accounts a
+                WHERE (${tenant}::text IS NULL OR a.tenant_id=${tenant}) AND strpos(lower(coalesce(a.display->>'name','')),lower(${text}::text))>0
+                AND a.id IN (SELECT x.${sql.identifier(owner)} FROM ${sql.identifier(table)} x)
+                ORDER BY a.id LIMIT ${limit}`)).rows.map(row=>row.id));
+    }
     previews(ids:string[],tenant:string|null,mediaOwner?:string) {
         // The exact review references and the private retention mapping both bind the asset to this case.
         return withOrm(this.db,async orm=>(await orm.execute<{review_id:string;id:string;width:number;height:number;bytes:number;object_key:string;content:ImageContent}>(

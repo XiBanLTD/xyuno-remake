@@ -2,10 +2,16 @@ import type { CaseDomain, LiveCaseFields } from '../ports/case-archive.js';
 import { imageIds,type ImageContent } from '../assets/images.js';
 interface Source {
     accounts(domain:CaseDomain,ids:string[],tenant:string|null): Promise<Omit<LiveCaseFields,'review_assets'>[]>;
+    accountsByName(domain:CaseDomain,text:string,tenant:string|null,limit:number): Promise<string[]>;
     previews(ids:string[],tenant:string|null,mediaOwner?:string):Promise<{review_id:string;id:string;width:number;height:number;bytes:number;object_key:string;content:ImageContent}[]>;
 }
 export class CaseEnrichment {
     constructor(private readonly source:Source,private readonly sign?: (key:string)=>string|Promise<string>) {}
+    /** Ids of the accounts whose current name contains `text`; `limit` bounds the answer and `truncated` reports that more matched. */
+    async searchAccounts(domain:CaseDomain,text:string,tenant:string|null,limit:number) {
+        const ids=await this.source.accountsByName(domain,text,tenant,limit+1);
+        return {account_ids:ids.slice(0,limit),truncated:ids.length>limit};
+    }
     async load(domain:CaseDomain,ids:string[],tenant:string|null,includePreviews=true, mediaOwner?:string) {
         const results:LiveCaseFields[]=await this.source.accounts(domain,ids,tenant);
         if(domain!=='review' || !includePreviews) return results;
