@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "preview": "vite preview --host 127.0.0.1",
     "test": "vitest run",
-    "test:live-api": "bun run --cwd ../xyuno-backend/services/xinyuzhou-api build && bun test --preserve-symlinks --timeout 180000 ./scripts/live-api.integration.ts"
+    "test:live-api": "bun run --cwd ../xyuno-backend/services/xinyuzhou-api build && bun test --preserve-symlinks --timeout 180000 ./scripts/live-api.integration.ts",
+    "test:communication": "bun run build && XYUNO_SPLIT_ENDPOINTS=1 bun test --timeout 180000 ./scripts/communication.integration.mjs"
   },
   "dependencies": {
     "@radix-ui/react-alert-dialog": "1.1.15",
@@ -53,6 +54,7 @@
     "@types/react-dom": "19.2.3",
     "@vitejs/plugin-react": "6.0.1",
     "jsdom": "26.1.0",
+    "playwright-core": "1.66.1",
     "tailwindcss": "4.2.2",
     "typescript": "6.0.3",
     "vite": "8.0.8",

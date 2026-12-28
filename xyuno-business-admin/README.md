@@ -86,6 +86,7 @@ bun run build
 - 按模块整理的 v1 接口清单见 [Business Admin 接口清单](../docs/BUSINESS_ADMIN_API_ENDPOINTS.md)。
 
 真实接口验收 `scripts/live-api.integration.ts`：`bun run test:live-api`（先构建 `xinyuzhou-api` 的 `dist`，再用 bun 运行；`--preserve-symlinks` 让 bun 按链接路径从本目录解析 `packages/admin-ui` 里的 `react` 等依赖，与 `tsconfig.json` 的 `preserveSymlinks` 一致，无需给该包单独安装依赖）。审核类决定按当前流程走工单：用例发布创作者、作品发布、举报三条流程，先断言旧决定路由返回 409 `workflow_decision_required`，再以 root 在审核工单上提交结论。数据库由 `localCaseDatabase` 创建并清理（`xyuno_case_<uuid>`，需要 `.runtime/dev-admin` 的本地 PostgreSQL，或设置 `XYUNO_CASE_TEST_LOOPBACK=1` 连接 127.0.0.1:5432；`XYUNO_PILOT_LOCAL_PG=1` 改用 `xyuno_pilot_` 库）。真实数据库及拆分管理服务，管理上游、邮件、OSS 使用受控测试依赖，不访问生产。
+浏览器联调 `scripts/communication.integration.mjs`：`bun run test:communication`（先 `bun run build`，再用 bun 与 Playwright Chromium 运行）。首次需安装浏览器：`bunx playwright-core install chromium`（`playwright-core` 为开发依赖，版本 1.66.1 对应 Chromium 1260；也可用 `PLAYWRIGHT_CORE_MODULE` 指向其他安装，`CHROME_BIN` 指定浏览器可执行文件）。测试内的静态服务把 `/api/v1/product/*` 等转发到真实 Business Admin，并用最小桩代替 admin-auth（登录兑换、会话恢复、身份查询）；管理 Token 是否被接受仍由真实 `product/overview` 决定。用例用 Token 登录后展开侧边栏“商品与活动”进入“兑换码”页，点“生成兑换码”覆盖 502、504 两种结果未知后的“重试原请求”与幂等重放。数据库同上由 `localCaseDatabase` 创建并清理，需要案卷归档。
 ## 代码入口
 
 当前运行入口以 `src/app/router.tsx` 和 `src/app/navigation.ts` 为准；目录保留不代表仍在当前页面链路使用。新增或修改页面先阅读 [管理端页面装修规范](../docs/ADMIN_UI_GUIDELINES.md)，从当前路由选择同类样板。
