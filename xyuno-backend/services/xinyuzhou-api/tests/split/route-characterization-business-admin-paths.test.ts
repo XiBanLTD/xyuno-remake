@@ -118,9 +118,11 @@ test('after an account command the account is requested again: which paths, whic
   peer: ['POST ' + internal + '/accounts/s1/sk/', 'GET ' + internal + '/accounts/s1']});
  // Reserved words, other shapes and other prefixes refresh nothing.
  for (const target of [base + '/accounts/export', base + '/accounts/export/', base + '/accounts/batch-suspend/x', base + '/accounts/a1/other', base + '/accounts/a1/sk/x',
-  base + '/accounts', base + '/accounts/', base + '/Accounts/a1', base + '/accounts//a1', base + '/overview']) {
+  base + '/accounts', base + '/accounts/', base + '/Accounts/a1', base + '/overview']) {
   await check({title: 'no refresh', method: 'POST', target, ...write(key), status: 200, peer: ['POST ' + internal + target.slice(base.length)]});
  }
+ // Q13/D3 用户 2026-12-28 授权（T13-11）：含空段的路径在路由阶段返回 404，不再转发给 Client，也不刷新任何内容。
+ await check({title: 'an empty segment is 404 before anything is forwarded', method: 'POST', target: base + '/accounts//a1', ...write(key), status: 404, code: 'not_found', peer: []});
  // A query string is not part of the path.
  await check({title: 'query string', method: 'PATCH', target: base + '/accounts/q1?x=1', ...write(key), status: 200,
   peer: ['PATCH ' + internal + '/accounts/q1?x=1', 'GET ' + internal + '/accounts/q1']});
@@ -168,7 +170,8 @@ test('segment boundaries of the prefixes: what is local, what is another local r
   {title: 'prices HEAD from a dealer is forwarded', method: 'HEAD', target: base + '/prices', headers: dealer, status: 200, peer: ['HEAD ' + internal + '/prices']},
   {title: 'prices write from a dealer is forwarded', method: 'PATCH', target: base + '/prices', headers: {...dealer, ...jsonHeaders, ...key}, body: '{}', status: 200, peer: ['PATCH ' + internal + '/prices']},
   {title: 'prices case', method: 'GET', target: base + '/Prices', headers: root, status: 200, peer: ['GET ' + internal + '/Prices']},
-  {title: 'prices double slash', method: 'GET', target: base + '/prices//', headers: root, status: 200, peer: ['GET ' + internal + '/prices//']},
+  // Q13/D3 用户 2026-12-28 授权（T13-11）：含空段的路径在路由阶段 404，不再转发。
+  {title: 'prices double slash', method: 'GET', target: base + '/prices//', headers: root, status: 404, code: 'not_found', peer: []},
   {title: 'prices sub path', method: 'GET', target: base + '/prices/x', headers: root, status: 200, peer: ['GET ' + internal + '/prices/x']},
   {title: 'prices with a query', method: 'GET', target: base + '/prices?a=1', headers: root, status: 200, peer: ['GET ' + internal + '/prices?a=1']},
   // content provenance.
@@ -211,7 +214,7 @@ test('segment boundaries of the prefixes: what is local, what is another local r
   {title: 'user summaries two segments is forwarded', method: 'GET', target: base + '/user-summaries/a1/b', headers: root, status: 200, peer: ['GET ' + internal + '/user-summaries/a1/b']},
   {title: 'data access settings case is forwarded', method: 'GET', target: base + '/Data-Access/settings', headers: root, status: 200, peer: ['GET ' + internal + '/Data-Access/settings']},
   {title: 'data access status with a query', method: 'GET', target: base + '/data-access/status?x=1', headers: root, status: 200, peer: []},
-  {title: 'data access double slash is forwarded', method: 'GET', target: base + '/data-access//status', headers: root, status: 200, peer: ['GET ' + internal + '/data-access//status']},
+  {title: 'data access double slash is 404 before it is forwarded', method: 'GET', target: base + '/data-access//status', headers: root, status: 404, code: 'not_found', peer: []},
   // Local account reads: list, export and exactly one id segment; the command words are forwarded.
   {title: 'account create GET is forwarded', method: 'GET', target: base + '/accounts/create', headers: root, status: 200, peer: ['GET ' + internal + '/accounts/create']},
   {title: 'account batch-suspend GET is forwarded', method: 'GET', target: base + '/accounts/batch-suspend/', headers: root, status: 200, peer: ['GET ' + internal + '/accounts/batch-suspend/']},
@@ -231,7 +234,7 @@ test('segment boundaries of the prefixes: what is local, what is another local r
   {title: 'workflows prefix without a boundary is forwarded', method: 'GET', target: base + '/workflowsx', headers: root, status: 200, peer: ['GET ' + internal + '/workflowsx']},
   {title: 'work orders prefix bare', method: 'GET', target: base + '/work-orders', headers: root, status: 503, code: 'case_archive_required', peer: []},
   {title: 'work orders case is forwarded', method: 'GET', target: base + '/Work-Orders', headers: root, status: 200, peer: ['GET ' + internal + '/Work-Orders']},
-  {title: 'work orders double slash', method: 'GET', target: base + '/work-orders//', headers: root, status: 503, code: 'case_archive_required', peer: []},
+  {title: 'work orders double slash', method: 'GET', target: base + '/work-orders//', headers: root, status: 404, code: 'not_found', peer: []},
   {title: 'decision approval: the creators path needs a single id', method: 'POST', target: base + '/creators/a/b/decision', ...write(key), status: 200, peer: ['POST ' + internal + '/creators/a/b/decision']},
   {title: 'decision approval: DELETE is forwarded', method: 'DELETE', target: base + '/creators/c1/decision', ...write(key), status: 200, peer: ['DELETE ' + internal + '/creators/c1/decision']},
   {title: 'decision approval: reports resolve with a trailing slash', method: 'POST', target: base + '/reports/r1/resolve/', ...write(key), status: 503, code: 'case_archive_required', peer: []},

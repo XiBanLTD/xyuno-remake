@@ -21,7 +21,8 @@ function approvedCredit(order:WorkOrder):CreditOrder {
         amount_microcredits:evidence.amount_microcredits, work_order_revision:revision, decision:'approved'};
 }
 
-export const isWorkflowPath=(p:string)=>/^\/admin\/v1\/product\/(workflows|work-orders)(?:\/|$)/.test(p);
+// Q13/D3 (T13-11): a path with an empty segment is not a workflow path; only one trailing slash is tolerated.
+export const isWorkflowPath=(p:string)=>!p.includes('//')&&/^\/admin\/v1\/product\/(workflows|work-orders)(?:\/|$)/.test(p);
 export function workflowAdmin(service:WorkflowService,cases:CaseService,peer:AdminPeer|undefined,input:AdminRequest,reviewers:ReviewerDirectory,caseArchiveToken?:string,dispatch?:Dispatch){
     return legacyAsync(async()=>{
         if(input.method==='GET' && input.path.replace(/\/$/,'')==='/admin/v1/product/work-orders/summary')

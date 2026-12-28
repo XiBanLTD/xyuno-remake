@@ -97,6 +97,10 @@ export function createBusinessAdminRoute(deps: BusinessAdminRoutes) {
     const segments: Segment<AdminRequest>[] = [{
         name: 'business-admin',
         routes: [
+            // Q13/D3 (T13-11): a path with an empty segment (`//`) is answered 404 here, before any local read or any call to the Client.
+            when(input => input.path.includes('//'), () => {
+                throw new BusinessError(404, 'not_found', '运营接口不存在。');
+            }),
             when(input => !!input.body && typeof input.body === 'object' && Object.hasOwn(input.body, 'risk_source'), input =>
                 riskSuspension(input, deps.riskReviews, deps.securityAudit, peer, caseArchiveToken, localAudit)),
             when(input => input.method === 'GET' && pricesPath.test(input.path), input =>

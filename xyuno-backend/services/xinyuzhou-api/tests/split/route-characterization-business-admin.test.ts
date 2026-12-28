@@ -189,10 +189,13 @@ test('registration invites: application id, then access, are resolved in the ing
  await check({title: 'other path', method: 'GET', target: base + '/overview', headers: dealer, status: 200});
  assert.equal(forwarded[0].actor?.registration_app_id, undefined);
  // The prefix has a segment boundary and a case: near misses are plain forwarded paths without the checks.
- for (const target of [invites + 'x', base + '/Registration-Invites', base + '//registration-invites']) {
+ for (const target of [invites + 'x', base + '/Registration-Invites']) {
   const bareResult = await check({title: 'near miss on an unconfigured runtime', at: bare, method: 'GET', target, headers: root, status: 503, code: 'admin_service_unavailable', peer: []});
   assert.equal(bareResult.json.message, '运营服务尚未配置。');
  }
+ // Q13/D3 用户 2026-12-28 授权（T13-11）：含空段的路径在路由阶段返回 404（原来按未配置的运行时返回 503，已配置时转发给 Client），先于任何外部调用。
+ const emptySegment = await check({title: 'an empty segment on an unconfigured runtime', at: bare, method: 'GET', target: base + '//registration-invites', headers: root, status: 404, code: 'not_found', peer: []});
+ assert.equal(emptySegment.json.message, '运营接口不存在。');
 });
 
 test('forwarding to the Client: delegated principal, reviews mapped to their own prefix, bodies and keys, and every method is passed through', async () => {

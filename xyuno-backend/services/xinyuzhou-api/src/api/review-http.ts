@@ -52,6 +52,8 @@ function delegate(actor: Actor, path: string) {
 }
 
 function externalPath(internal: string, method: string): string {
+    // Q13/D3 (T13-11): an empty segment is never part of an internal path; only one trailing slash is tolerated.
+    if (internal.includes('//')) throw new BusinessError(404, 'not_found', '接口不存在。');
     if (internal === internalReviews || internal.startsWith(internalReviews + '/')) {
         const path = reviewPrefix + internal.slice(internalReviews.length);
         if (reviewRoute(method, path)) return path;

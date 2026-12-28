@@ -82,10 +82,12 @@ test('unrecognized requests are 404 after the identity check, for every method a
  }
  // Only one trailing slash is removed before matching.
  await run({title: 'one trailing slash is accepted', method: 'GET', path: base + '/work-orders/', calls: [sessionCall, ...syncOf('creators', 'reports', 'reviews')]});
- // The workflow prefix test is open-ended after the slash, so a second slash still selects the workflow routes: the old deployment is
- // synchronized, and then the workflow service itself answers 404 with its own message.
- const doubled = await run({title: 'two trailing slashes', method: 'GET', path: base + '/work-orders//', status: 404, code: 'not_found', calls: [sessionCall, ...syncOf('creators', 'reports', 'reviews')]});
- assert.equal(doubled.message, '接口不存在。');
+ // Q13/D3 用户 2026-12-28 授权（T13-11）：含空段的路径不是工单路径，只容忍一个末尾斜杠。原来第二个斜杠仍选中工单路由，先同步旧部署，再由工单服务返回
+ // 404「接口不存在。」；现在在工单路由之前返回 404「旧工单入口不存在。」，调用序列只剩会话校验，不再同步旧部署。
+ for (const path of [base + '/work-orders//', base + '/work-orders//x', base + '/work-orders/x//', base + '/workflows//']) {
+  const doubled = await run({title: 'an empty segment', method: 'GET', path, status: 404, code: 'not_found', calls: [sessionCall]});
+  assert.equal(doubled.message, '旧工单入口不存在。', path);
+ }
  // Wrong method on a recognized path: the narrower routes simply do not match and the request falls through.
  await run({title: 'reviewers directory by POST', method: 'POST', path: base + '/reviewers/directory', ...missing});
  await run({title: 'reviewers by HEAD', method: 'HEAD', path: base + '/reviewers', ...missing});

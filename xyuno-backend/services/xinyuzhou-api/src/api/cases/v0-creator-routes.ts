@@ -80,7 +80,8 @@ export const v0CreatorSegments: Segment<V0CreatorContext>[] = [{
                 },
             });
         }),
-        when(({ path }) => !isWorkflowPath(path), () => {
+        // Q13/D3 (T13-11): judged on the raw path, so a second trailing slash or an empty segment is not a workflow path (the stripped `path` would hide it).
+        when(({ input }) => !isWorkflowPath(input.path), () => {
             throw new BusinessError(404, 'not_found', '旧工单入口不存在。');
         }),
         when(() => true, async ({ input, path, actor, workflows, cases, service, reports, publications, sync }) => {

@@ -151,7 +151,7 @@ test('path mapping: operations and review prefixes become /admin/v1 paths; every
   if (method !== 'HEAD') assert.equal(observed.json.message, '接口不存在。');
  }
  // Anything else under the operations prefix has to be a path the Business Admin service owns.
- for (const target of [ops, ops + '/', ops + 'x/product/overview', ops + '//product/overview', ops + '/Product/overview', ops + '/providers', ops + '/models/m1', ops + '/capabilitiesx', ops + '/api/v1/me',
+ for (const target of [ops, ops + '/', ops + 'x/product/overview', ops + '//product/overview', ops + '/product//overview', ops + '/product/reviews//r1', ops + '/product/overview//', ops + '/Product/overview', ops + '/providers', ops + '/models/m1', ops + '/capabilitiesx', ops + '/api/v1/me',
   '/internal/v1/Business-Admin/product/overview', '/internal/v1/business-admin2/product/overview', '/admin/v1/product/overview', '/api/v1/me', '/internal/v1/unknown', '/internal/v1', '/']) {
   await check(port, {title: 'not a mapped path', method: 'GET', target, headers: asRoot, status: 404, code: 'not_found', handled: false});
  }
