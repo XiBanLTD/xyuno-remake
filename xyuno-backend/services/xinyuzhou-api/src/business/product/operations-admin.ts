@@ -16,7 +16,7 @@ import { id, bool, enumValue, positive, nonnegative, pagination, page, json } fr
 import { readCdk, writeCdk } from './cdk-admin.js';
 import { validateCardBudget } from '../works/service.js';
 import { imageIds } from '../assets/images.js';
-import type { AdminBillingAccount, AdminActor, AdminResource, AdminOwned, AdminScope, AdminAsset, AdminPreview, AdminResult, AdminHandleRequest, AdminReadRequest, AdminWriteRequest, AdminUnitOfWork } from '../ports/product-operations-admin.js';
+import { adminResourceKinds, type AdminBillingAccount, type AdminActor, type AdminResource, type AdminOwned, type AdminScope, type AdminAsset, type AdminPreview, type AdminResult, type AdminHandleRequest, type AdminReadRequest, type AdminWriteRequest, type AdminUnitOfWork } from '../ports/product-operations-admin.js';
 function required<T>(value: T | undefined): T { requireValue(value, 'not_found', '内容不存在或无权访问。', 'missing'); return value; }
 export function operator(actor: AdminActor) {
     requireValue(actor &&
@@ -26,7 +26,6 @@ export function operator(actor: AdminActor) {
         requireValue(typeof actor.tenant_id === 'string' && actor.tenant_id, 'tenant_required', '运营账号缺少租户范围。', 'forbidden');
     return actor.role === 'superadmin' ? null : actor.tenant_id!;
 }
-const adminResources: AdminResource[] = ['reviews', 'creators', 'reports', 'tickets', 'withdrawals', 'participations', 'earnings'];
 function ticketCursor(value: string): [
     boolean,
     string,
@@ -110,7 +109,7 @@ export class ProductAdminOperations {
             || (action.snapshot === 'sized-works' && needsAssetMeasurement(query.sort?.split(':')[0])))});
     }
     async adminOwned<R extends AdminResource>(c: AdminScope, actor: AdminActor, resourceKind: R, resource: string): Promise<AdminOwned<R>> {
-        requireValue(adminResources.includes(resourceKind), 'invalid_resource', '不支持的运营资源。');
+        requireValue(adminResourceKinds.includes(resourceKind), 'invalid_resource', '不支持的运营资源。');
         const tenant = operator(actor);
         return required((await c.repository.owned([resource, tenant], resourceKind)).rows[0]);
     }
@@ -210,14 +209,13 @@ export class ProductAdminOperations {
             return {found:true,result:replay.result};
         }
         if (operation.name === 'statistics') return readStatistics(c,{actor,path,query,tenant,operation});
-        const parts = path.split('/').filter(Boolean);
         const filters = operationFilters(operation.resource,query);
         const cursor = filters.cursor;
         const {limit} = pagination({get:key => key === 'cursor' ? (query.sort || query.ledger_sort ? null : cursor) : query[key] ?? null});
         const order = Object.hasOwn(operationSortFields,operation.sortScope)
             ? readListSort(operation.sortScope,query.sort,cursor,operationSortFields[operation.sortScope]) : undefined;
-        if (path === '/dashboard/settings') return c.related.dashboardSettings(actor);
-        if (parts[0] === 'dashboard')
+        if (operation.name === 'dashboard-settings') return c.related.dashboardSettings(actor);
+        if (operation.name === 'dashboard')
             return c.related.dashboardRead({ actor, query, tenant });
         if (operation.name === 'publication-stats')
             return this.publicationStats(c, actor, operation.publication);
@@ -349,7 +347,7 @@ export class ProductAdminOperations {
         }
         if (operation.name === 'overview') {
             const result: Record<string, unknown> = {};
-            for (const resourceKind of adminResources)
+            for (const resourceKind of adminResourceKinds)
                 result[resourceKind] = (await c.repository.countResources([tenant], resourceKind)).rows[0].n;
             result.pending = await c.repository.pendingOperations(tenant);
             result.capabilities = c.related.capabilities();
@@ -381,9 +379,9 @@ export class ProductAdminOperations {
             return {...result,next_cursor:filters.next(result.next_cursor),
                 ...(resourceKind==='reviews' && {size_summary:await this.measureWorks(c,result.items,'review_snapshot')})};
         }
-        if (parts[0] === 'accounts')
-            return c.related.accountsRead({ actor, parts, query, tenant });
-        const resourceKind = parts[0] === 'activities' ? 'activities' : 'catalog';
+        if (operation.name === 'accounts')
+            return c.related.accountsRead({ actor, parts: operation.parts, query, tenant });
+        const resourceKind = operation.name;
         const result=sortedPage((await c.repository.activitiesOrCatalog([tenant,cursor,limit+1],resourceKind,order,filters.facets)).rows,limit,order);
         return {...result,next_cursor:filters.next(result.next_cursor)};
     }
@@ -403,13 +401,12 @@ export class ProductAdminOperations {
     async adminWrite(c: AdminScope, request: AdminWriteRequest): Promise<AdminResult> {
         const { actor, path, body, tenant, method, expectedCaseAttempt, operation } = request;
         if (operation.name === 'cdk') return writeCdk(c, { ...request, operation });
-        const parts = path.split('/').filter(Boolean);
-        if (path === '/dashboard/settings') {
+        if (operation.name === 'dashboard-settings') {
             requireValue(method === 'PATCH', 'invalid_method', '修改数据更新间隔需要 PATCH。', 'method_not_allowed');
             fields(body, ['interval_minutes', 'revision']);
             return c.related.changeDashboardSettings(actor, body);
         }
-        if (parts[0] === 'dashboard' && parts[1] === 'push-weights')
+        if (operation.name === 'dashboard-push-weights')
             return c.related.dashboardWrite({ actor, tenant, path, body });
         if (operation.name === 'publication-takedown') {
             requireValue(method === 'POST', 'invalid_method', '下架操作需要 POST。', 'method_not_allowed');
@@ -596,23 +593,23 @@ export class ProductAdminOperations {
             });
             return result;
         }
-        if (parts[0] === 'accounts')
-            return c.related.accountsWrite({ actor, parts, body, tenant, method });
-        if (parts[0] === 'catalog')
+        if (operation.name === 'accounts')
+            return c.related.accountsWrite({ actor, parts: operation.parts, body, tenant, method });
+        if (operation.name === 'catalog')
             return c.related.adminCatalog({
                 actor,
                 tenant,
                 method,
                 body,
-                resource: parts[1],
+                resource: operation.resource,
             });
-        if (parts[0] === 'activities')
+        if (operation.name === 'activities')
             return c.related.adminActivity({
                 actor,
                 tenant,
                 method,
                 body,
-                resource: parts[1],
+                resource: operation.resource,
             });
         throw new BusinessError('missing', 'not_found', '运营接口不存在。');
     }
