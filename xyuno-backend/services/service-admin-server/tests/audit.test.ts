@@ -36,9 +36,13 @@ access=Tenancy.__new__(Tenancy); access.path=sys.argv[2]; access.dsn=sys.argv[3]
 body=json.load(sys.stdin)
 result=read_audit(access,body['actor']) if body['kind']=='audit' else read_detail(access,body['actor'],{k:[v] for k,v in body['query'].items()})
 print(json.dumps(result,ensure_ascii=False))`, process.env.XYUNO_LEGACY_APPS || '/Users/markqin/xb-project/xyuno/apps', legacy.path, `host=${temp.config.host} port=${temp.config.port} user=postgres dbname=postgres`], { input: JSON.stringify({ actor, kind, query }), encoding: 'utf8' }));
-    assert.deepEqual(await service.read(root), oracle(root, 'audit'));
+    // 默认模式的 has_more 是用户 2026-12-28 授权的新增字段（PG14），旧 Python 没有，所以与 Python 对照时只比较 items，has_more 另行断言。
+    const withoutHasMore = ({ has_more, ...rest }: Record<string, unknown>) => rest;
+    assert.deepEqual(withoutHasMore(await service.read(root)), oracle(root, 'audit'));
     const owner = { id: dealer, name: 'audit dealer', role: 'dealer' } as const;
-    assert.deepEqual(await service.read(owner), oracle(owner, 'audit'));
+    assert.deepEqual(withoutHasMore(await service.read(owner)), oracle(owner, 'audit'));
+    assert.equal((await service.read(root)).has_more, false);
+    assert.equal((await service.read(owner)).has_more, false);
     // 用户 2026-12-28 决定（PG1）：审计详情每页统一为 10 条，不恢复旧 Python 的 50 条。
     // 其余字段（排序、可见范围、has_more 语义）仍与 Python 一致，所以 Python 的页只取前 10 条比较。
     const pageSize = 10;
@@ -51,4 +55,20 @@ print(json.dumps(result,ensure_ascii=False))`, process.env.XYUNO_LEGACY_APPS || 
         if (offset !== '50') assert.equal(actual.items.length, pageSize);
     }
     await assert.rejects(service.detail(owner, new Map([['kind', 'account'], ['id', 'root']])), { kind: 'not_found' });
+    // 默认模式取最近 100 条：合并后恰好 100 条时没有更多，多 1 条时 has_more 为 true，条数仍为 100。
+    const fill = (count: number) => pool.query("INSERT INTO platform.access_audit(actor_id,action,target,created_at) SELECT 'root','change',$1,'2026-01-01T00:00:00Z' FROM generate_series(1,$2)", [dealer, count]);
+    const total = async () => Number((await pool.query('SELECT count(*) FROM platform.access_audit')).rows[0].count) + 1; // 加上 SQLite 里的 1 条 operation
+    await fill(100 - await total());
+    const exact = await service.read(root);
+    assert.equal(exact.items.length, 100);
+    assert.equal(exact.has_more, false);
+    assert.deepEqual(withoutHasMore(exact), oracle(root, 'audit'));
+    await fill(1);
+    await pool.query("INSERT INTO platform.access_audit(actor_id,action,target,created_at) SELECT $1,'change',$1,'2026-01-01T00:00:00Z' FROM generate_series(1,101)", [dealer]);
+    for (const actor of [root, owner]) {
+        const truncated = await service.read(actor);
+        assert.equal(truncated.items.length, 100);
+        assert.equal(truncated.has_more, true);
+        assert.deepEqual(withoutHasMore(truncated), oracle(actor, 'audit'));
+    }
 });

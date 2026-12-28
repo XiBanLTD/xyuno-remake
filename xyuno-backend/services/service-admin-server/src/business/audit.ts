@@ -4,6 +4,8 @@ import { cleanInspectionRow, inspectionOffset } from './database-inspection.js';
 import { ManagementFailure } from './errors.js';
 // 用户 2026-12-28 决定（PG1）：审计详情每页统一为 10 条，旧 Python 为 50 条。
 const detailPageSize = 10;
+// 默认模式每个来源取最近 100 条后合并，再取前 100 条。
+const recentLimit = 100;
 export class AuditService {
     constructor(private readonly repository: AuditRepository) {}
     private console(actor: Principal) {
@@ -11,11 +13,11 @@ export class AuditService {
     }
     async read(actor: Principal, scope?: AuditScope, offset = 0) {
         this.console(actor);
-        const items = await this.repository.sourceItems(actor.role === 'superadmin' ? undefined : actor.id, scope, scope ? offset + detailPageSize + 1 : 100);
+        const items = await this.repository.sourceItems(actor.role === 'superadmin' ? undefined : actor.id, scope, scope ? offset + detailPageSize + 1 : recentLimit + 1);
         const identity = (id: string) => id.startsWith('access:') ? 'access:' + id.slice(7).padStart(20, '0') : id;
         const compare = (a: string, b: string) => a === b ? 0 : a < b ? -1 : 1;
         items.sort((a, b) => (b.created_at ? Date.parse(b.created_at) : 0) - (a.created_at ? Date.parse(a.created_at) : 0) || compare(identity(b.id), identity(a.id)) || compare(b.actor_id, a.actor_id));
-        return scope ? { items: items.slice(offset, offset + detailPageSize), offset, has_more: items.length > offset + detailPageSize } : { items: items.slice(0, 100) };
+        return scope ? { items: items.slice(offset, offset + detailPageSize), offset, has_more: items.length > offset + detailPageSize } : { items: items.slice(0, recentLimit), has_more: items.length > recentLimit };
     }
     async detail(actor: Principal, query: ReadonlyMap<string, string>) {
         this.console(actor);
