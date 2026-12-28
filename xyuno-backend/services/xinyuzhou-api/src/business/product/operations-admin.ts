@@ -10,6 +10,7 @@ import { measureContent, PageContentSizes, MeasuredSizePage, needsAssetMeasureme
 import type { WorkContent } from '../ports/works.js';
 import { validateCaseDecision } from './case-decision-input.js';
 import { createHash } from 'node:crypto';
+import { ticketMessagePaging, ticketMessages } from './ticket-messages.js';
 import { fields, text, requireValue, BusinessError } from '../rules.js';
 import { id, bool, enumValue, positive, nonnegative, pagination, page, json } from './values.js';
 import { readCdk, writeCdk } from './cdk-admin.js';
@@ -358,6 +359,7 @@ export class ProductAdminOperations {
         if (adminResources.includes(parts[0] as AdminResource)) {
             const resourceKind = parts[0] as AdminResource;
             if (parts[1]) {
+                const messagePaging = parts[0] === 'tickets' ? ticketMessagePaging(query.message_limit, query.message_cursor) : undefined;
                 const item = await this.adminOwned(c, actor, resourceKind, parts[1]);
                 if (parts[0] === 'tickets') {
                     await c.repository.markTicketRead([item.id]);
@@ -367,8 +369,8 @@ export class ProductAdminOperations {
                 if (parts[0] === 'reviews') {
                     await this.measureWorks(c,[item],'review_snapshot');
                 }
-                if (parts[0] === 'tickets')
-                    item.messages = (await c.repository.ticketMessages([item.id])).rows;
+                if (messagePaging)
+                    Object.assign(item, await ticketMessages(c.repository, item.id, messagePaging));
                 return item;
             }
             const status = query.statuses != null ? filters.status : text(query.status || '', 'status', 30);

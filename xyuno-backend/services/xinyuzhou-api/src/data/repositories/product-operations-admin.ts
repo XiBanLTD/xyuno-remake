@@ -13,6 +13,7 @@ import { sql, type SQL } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { PoolClient, QueryResult } from 'pg';
 import { pgResult } from '../pg-results.js';
+import { ticketMessageExists, ticketMessagePage } from './ticket-message-page.js';
 import { publicationHeatSql } from './product-featured.js';
 const resources = { reviews: ['product_reviews', 'account_id'], creators: ['product_creators', 'account_id'], reports: ['product_reports', 'target_account_id'], tickets: ['product_tickets', 'account_id'], withdrawals: ['product_withdrawals', 'account_id'], participations: ['product_participations', 'account_id'], earnings: ['product_earnings', 'account_id'] } as const;
 const readyEarning=sql`x.status='pending' AND x.available_at<=now() AND EXISTS (
@@ -323,9 +324,15 @@ case 'earnings': { const x=tables.productEarnings, a=tables.accounts; return thi
     markTicketRead(values: [
         id: string
     ]) { return this.query(async orm => orm.update(tables.productTickets).set({ operator_read_at: sql`COALESCE(${tables.productTickets.operator_read_at},now())` }).where(sql`${tables.productTickets.id}=${sql.param(values[0])}`).execute()); }
-    ticketMessages(values: [
+    ticketMessagePage(values: [
+        ticketId: string,
+        cursor: string | null,
+        limit: number
+    ]) { return this.query(async orm => rowsResult(await ticketMessagePage(orm, values))); }
+    ticketMessageExists(values: [
+        ticketId: string,
         id: string
-    ]) { return this.query(async orm => rowsResult(await orm.select().from(tables.productTicketMessages).where(sql`${tables.productTicketMessages.ticket_id}=${sql.param(values[0])}`).orderBy(asc(tables.productTicketMessages.created_at), asc(tables.productTicketMessages.id)))); }
+    ]) { return this.query(orm => ticketMessageExists(orm, values)); }
     listResources(values: [
         tenant: string | null,
         cursor: string,

@@ -10,6 +10,7 @@ import { sql, type SQL } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import type { PoolClient } from 'pg';
 import { pgResult } from '../pg-results.js';
+import { ticketMessageExists, ticketMessagePage } from './ticket-message-page.js';
 import type { OperationsRepository, Creator, OperationPublication, Review, Report, Comment, ThreadMessage, Ticket, TicketMessage, PrivateResource } from '../../business/ports/product-operations.js';
 function statement(source: string, values: readonly unknown[]): SQL { return sql.join(source.split(/(\$\d+)/g).map(part => /^\$\d+$/.test(part) ? sql `${sql.param(values[Number(part.slice(1)) - 1])}` : sql.raw(part)), sql.raw('')); }
 const privateTables = { jobs: 'generation_jobs', conversations: 'conversations', works: 'personal_works', personas: 'personas', profileFacts: 'account_profiles', migrationSnapshots: 'migration_snapshots', migrationImports: 'migration_imports', legacyAssets: 'legacy_assets', likes: 'product_likes', safety: 'product_safety', events: 'product_events', eventReceipts: 'product_event_receipts', requestReplays: 'idempotency' };
@@ -116,9 +117,15 @@ export class PgOperationsRepository implements OperationsRepository {
         id: string,
         status: unknown
     ]) { return this.query(async orm => rowsResult(await orm.update(tables.productTickets).set({ status: sql`${sql.param(values[1])}`, updated_at: sql`now()` }).where(sql`${tables.productTickets.id}=${sql.param(values[0])}`).returning())); }
-    ticketMessages(values: [
+    ticketMessagePage(values: [
+        ticketId: string,
+        cursor: string | null,
+        limit: number
+    ]) { return this.query(async orm => rowsResult(await ticketMessagePage(orm, values))); }
+    ticketMessageExists(values: [
+        ticketId: string,
         id: string
-    ]) { return this.query(async orm => rowsResult(await orm.select().from(tables.productTicketMessages).where(sql`${tables.productTicketMessages.ticket_id}=${sql.param(values[0])}`).orderBy(asc(tables.productTicketMessages.created_at), asc(tables.productTicketMessages.id)))); }
+    ]) { return this.query(orm => ticketMessageExists(orm, values)); }
     createTicketReply(values: [
         id: string,
         ticketId: string,

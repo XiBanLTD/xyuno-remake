@@ -237,11 +237,17 @@ export interface OperationsRepository {
     ]): Promise<{
         rows: Ticket[];
     }>;
-    ticketMessages(values: [
-        id: string
+    ticketMessagePage(values: [
+        ticketId: string,
+        cursor: string | null,
+        limit: number
     ]): Promise<{
         rows: TicketMessage[];
     }>;
+    ticketMessageExists(values: [
+        ticketId: string,
+        id: string
+    ]): Promise<boolean>;
     createTicketReply(values: [
         id: string,
         ticketId: string,

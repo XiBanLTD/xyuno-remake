@@ -363,11 +363,17 @@ export interface AdminOperationsRepository {
     ]): Promise<{
         rows: Record<string, unknown>[];
     }>;
-    ticketMessages(values: [
-        id: string
+    ticketMessagePage(values: [
+        ticketId: string,
+        cursor: string | null,
+        limit: number
     ]): Promise<{
         rows: AdminId[];
     }>;
+    ticketMessageExists(values: [
+        ticketId: string,
+        id: string
+    ]): Promise<boolean>;
     listResources(values: [
         tenant: string | null,
         cursor: string,

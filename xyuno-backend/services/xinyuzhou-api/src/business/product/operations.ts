@@ -1,5 +1,6 @@
 import { fields, requireValue, text } from '../rules.js';
 import { id, enumValue, pagination, page, json } from './values.js';
+import { ticketMessagePaging, ticketMessages } from './ticket-messages.js';
 import { validateCardBudget } from '../works/service.js';
 import type { WorkContent, Snapshot } from '../ports/works.js';
 import type { OperationsScope, OperationRequest, PublicationInput, PrivateResource } from '../ports/product-operations.js';
@@ -134,7 +135,8 @@ export class ProductOperations {
         await scope.core.event(account.id, 'support_ticket_changed', ticket.id, {});
         return ticket;
     }
-    async ticketDetail(scope: OperationsScope, { account, params, method, body }: OperationRequest) {
+    async ticketDetail(scope: OperationsScope, { account, params, method, body, query }: OperationRequest) {
+        const paging = ticketMessagePaging(query.get('message_limit'), query.get('message_cursor'));
         let ticket = required(await scope.repository.lockOwnedTicket([params[0], account.id]));
         if (method === 'PATCH') {
             fields(body, ['status']);
@@ -148,7 +150,7 @@ export class ProductOperations {
         }
         return {
             ...ticket,
-            messages: (await scope.repository.ticketMessages([ticket.id])).rows,
+            ...await ticketMessages(scope.repository, ticket.id, paging),
         };
     }
     async ticketReply(scope: OperationsScope, { account, params, body }: OperationRequest) {
