@@ -11,7 +11,7 @@
 
 | 序 | 项 | 理由 | 改法 | 预计收益（实测；标“推算”的除外） |
 | --- | --- | --- | --- | --- |
-| 1 | PG3 业务库索引，一次迁移 | 每个索引都把整表顺序扫描换成索引定位，语句不变，行为不变。`conversation_memories` 在每个生成任务构建上下文时读一次（`business/jobs/service.ts:372`）。 | 先 `conversation_memories(conversation_id,id)`、`product_collections(account_id,album_id)`、`product_collections(account_id,id)`，再其余列表类索引。`billing.entries` 暂缓。 | 记忆 50 ms → 0.01 ms；重度账号相册列表 1,304 ms → 0.18 ms；收藏 55 ms → 0.07 ms；其余 1.6–35 ms → 0.3 ms 以内 |
+| 1 | PG3 业务库索引，一次迁移 | 每个索引都把整表顺序扫描换成索引定位，语句不变，行为不变。`conversation_memories` 在每个生成任务构建上下文时读一次（`business/jobs/service.ts:372`）。 | 先 `conversation_memories(conversation_id,id)`、`product_collections(account_id,album_id)`、`product_collections(account_id,id)`，再其余列表类索引。`billing.entries` 在用户 2026-12-28 同意后另行加入（billing 迁移 v5，`5e050a63`）。 | 记忆 50 ms → 0.01 ms；重度账号相册列表 1,304 ms → 0.18 ms；收藏 55 ms → 0.07 ms；其余 1.6–35 ms → 0.3 ms 以内 |
 | 2 | PG6 工单事件轮询 | 每个管理端 WebSocket 每秒一次，最多 64 个连接；单次 `MAX(seq)` 约 95 ms，全表顺序扫描。64 个连接同时在线约占 6 个核。 | 部分索引 `product_events(seq) WHERE kind IN (…)`，并去掉每秒一次的 `MAX(seq)`。 | `MAX` 95 ms → 5–23 ms；支持事件稀少的租户，取页 169 ms → 4.4 ms |
 | 3 | PG9 用户审计 `readAuditUsers` | 每页 11 条语句各扫一遍整张审计表。150 万条时 30 天区间 18.8 s，按行数线性外推 1,500 万条约 190 s，远超交互页面可接受的时间，也会撞上读取超时（`34786a8b`）。 | 需要设计：沿用 PG4 的投影和小时预聚合思路。工作量最大，与第 1、2 项并行开始设计。 | 目标参照 PG4（100 万条明细 12–35 ms） |
 | 4 | PG8 service-admin 客户端列表与 `/api/access` | 客户端列表耗时随客户端数平方增长，200 个 4.1 s，而一页只返回 20 个；`/api/access`（超级管理员）2,932 条语句。 | 代码改造：无 `status` 筛选时列表先分页再补查（有筛选要先补查，因为状态在补查里算出）；`/api/access` 改成按实体类型批量查。需等价测试。 | 200 个客户端 4,059 ms → 约 0.4 s（推算：只补查当页 20 个，按每次链路读取约 10 ms 计）；`/api/access` SQL 时间 615 ms → 1.1 ms（6 条语句，实测下界） |
@@ -20,7 +20,7 @@
 | 7 | PG3 service-admin 审计来源表与 `gw_requests` | 仅运营后台读，超级管理员 `/api/audit` 约 266 ms，代理商约 16 ms。 | 先决定索引放哪里（见第 6 节）。 | 125 ms → 0.06 ms；`gw_requests` 租户范围 25 ms → 0.02 ms |
 | 8 | PG7 排序补 `id` 兜底 | 补列后四处查询耗时没有可测差异（≤0.2 ms）。属于确定性排序修正，不是性能项。 | 动到这些接口时顺手补。 | 无 |
 
-第 1 项里没有排进去的索引：`billing.entries(tenant_id,user_id,id)`。普通用户和重度用户已经走 `(tenant_id,user_id,operation_id)` 唯一索引，耗时 0.05 ms 和 0.17 ms。只有“历史流水多、近期没有流水”的用户退化到 100.9 ms（计划沿主键倒序扫描 21,715 块）。该索引 57.6 MB，加在追加写的账本表上，建议等有真实慢查询再加。
+第 1 项里没有排进去的索引：`billing.entries(tenant_id,user_id,id)`。普通用户和重度用户已经走 `(tenant_id,user_id,operation_id)` 唯一索引，耗时 0.05 ms 和 0.17 ms。只有“历史流水多、近期没有流水”的用户退化到 100.9 ms（计划沿主键倒序扫描 21,715 块）。该索引 57.6 MB，加在追加写的账本表上，原建议等有真实慢查询再加；用户 2026-12-28 同意后已作为 billing 迁移 v5 加入（`5e050a63`），上线时的锁影响见 [容量整改部署说明](CAPACITY_REMEDIATION_DEPLOYMENT_20261222.md)。
 
 ## 2. 机器与负载
 
