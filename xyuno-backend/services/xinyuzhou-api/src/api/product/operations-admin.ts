@@ -56,10 +56,16 @@ const admissions = [
         if (readable || writable) methodNotAllowed([...(readable ? ['GET'] : []), ...(writable ? ['POST'] : [])], '此接口不支持 ' + input.method + ' 请求。');
         return undefined;
     }),
-    when<Admission>(({ input, path }) => input.method === 'POST' && path === '/security-audit-links', withoutQuery),
+    when<Admission>(({ path }) => path === '/security-audit-links', admission => {
+        if (admission.input.method === 'POST') return withoutQuery(admission);
+        return methodNotAllowed(['POST'], '此接口不支持 ' + admission.input.method + ' 请求。');
+    }),
     when<Admission>(({ path }) => accountCreditGrantPath.test(path), admission => {
         const grant = accountCreditGrantPath.exec(admission.path)!;
-        return admission.input.method === 'GET' && grant[2] ? withQuery(admission) : undefined;
+        if (admission.input.method === 'GET' && grant[2]) return withQuery(admission);
+        // Q13/D3 (T13-5): the receipt path of an operation answers 405 for other methods; the list path without an operation id stays 404.
+        if (grant[2]) methodNotAllowed(['GET'], '此接口不支持 ' + admission.input.method + ' 请求。');
+        return undefined;
     }),
     when<Admission>(({ input, path }) => input.method === 'POST' && input.path === path && creditOrderPath.test(path), withoutQuery),
     when<Admission>(({ input, path }) => path === '/invite-policy/records' && ['GET', 'POST'].includes(input.method), withQuery),
@@ -69,8 +75,10 @@ const admissions = [
         return !writeMethods.find(rule => rule.path.test(path))?.methods.includes(input.method);
     }, admission => {
         const { input, path } = admission;
+        // Q13/D3 (T13-5): a path that is a read or write path answers 405 with the methods it accepts; only a path that is neither stays 404.
         const rule = writeMethods.find(item => item.path.test(path));
-        if (input.method !== 'GET' && rule) methodNotAllowed([...(readPaths.test(path) ? ['GET'] : []), ...rule.methods], '此接口不支持 ' + input.method + ' 请求。');
+        const allow = [...(readPaths.test(path) ? ['GET'] : []), ...(rule?.methods ?? [])];
+        if (allow.length) methodNotAllowed(allow, '此接口不支持 ' + input.method + ' 请求。');
         return undefined;
     }),
     when<Admission>(() => true, withQuery),

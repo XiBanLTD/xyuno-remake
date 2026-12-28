@@ -39,8 +39,8 @@ test('the audit link lookup is superadmin only, validates its body, and neither 
  assert.deepEqual(await lookup({bailian_request_ids:Array.from({length:100},(_,i)=>'r'+i)}),{items:[]});
  assert.equal(await f.count('SELECT count(*) n FROM product_admin_requests'),0);
  assert.equal(await f.count('SELECT count(*) n FROM product_operations'),0);
- // Other methods on this path are not admitted at all.
- assert.equal(await f.call('/security-audit-links',{method:'PATCH',who:f.root,key:'',body:{}}),undefined);
+ // Other methods on this path are not admitted. Q13/D3 用户 2026-12-28 授权（T13-5）：原来是 404（undefined），现在是 405 并带 Allow。
+ await assert.rejects(f.call('/security-audit-links',{method:'PATCH',who:f.root,key:'',body:{}}),{code:'method_not_allowed',status:405,details:{allow:['POST']}});
 });
 test('a write needs a key before it locks, replays the stored result, and conflicts on any change of method, path, body or role',async t=>{
  const f=await adminFixture(t);

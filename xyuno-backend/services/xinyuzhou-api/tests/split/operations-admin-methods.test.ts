@@ -61,9 +61,26 @@ test('保留的行为：保留名账号的 DELETE、不在表中的路径与精�
  // `create` and `export` stay reserved: removal refuses them (405 now, it was 404), PATCH is still admitted as before.
  assert.equal(entry('DELETE', '/accounts/create'), '405 method_not_allowed GET,PATCH');
  assert.equal(entry('PATCH', '/accounts/create'), '/accounts/create');
- assert.equal(entry('DELETE', '/accounts/a1/sk'), 'undefined');
- assert.equal(entry('POST', '/publications/p1'), 'undefined');
+ assert.equal(entry('DELETE', '/accounts/a1/sk'), '405 method_not_allowed GET', 'the sk path is a read path of this table; the router answers it before');
+ assert.equal(entry('POST', '/publications/p1'), '405 method_not_allowed GET', 'a read-only path (T13-5)');
  assert.equal(entry('POST', '/unknown'), 'undefined');
  assert.equal(entry('POST', '/security-audit-links'), '/security-audit-links');
- assert.equal(entry('PATCH', '/security-audit-links'), 'undefined');
+});
+test('T13-5：路径命中读模式或专用分支但方法不被接受时 405 并带 Allow，路径都不命中仍是 404', () => {
+ // 只读路径：除 GET 以外的方法（含 HEAD、OPTIONS、PUT、DELETE）。
+ for (const path of ['/overview', '/reviews', '/reviews/r1', '/publications/p1', '/tickets/t1/receipt', '/data-statistics/users', '/model-usage', '/model-usage/summary', '/tickets/t1/assets/a1', '/billing', '/billing/request'])
+  for (const method of ['POST', 'PATCH', 'DELETE', 'PUT', 'HEAD', 'OPTIONS'])
+   assert.equal(entry(method, path), '405 method_not_allowed GET', method + ' ' + path);
+ // 只用于写的路径（不能 GET 读取）：GET 返回 405，Allow 是写方法。
+ assert.equal(entry('GET', '/cdk/c1/revoke'), '405 method_not_allowed POST');
+ // 专用分支：审计链接只接受 POST，积分回执只接受 GET，CDK 导出与领取记录只接受 GET。
+ assert.equal(entry('POST', '/security-audit-links'), '/security-audit-links');
+ for (const method of ['GET', 'PATCH', 'DELETE', 'PUT']) assert.equal(entry(method, '/security-audit-links'), '405 method_not_allowed POST', method);
+ for (const method of ['POST', 'PATCH', 'DELETE', 'PUT']) assert.equal(entry(method, '/accounts/a1/credit-grants/op1'), '405 method_not_allowed GET', method);
+ assert.equal(entry('GET', '/accounts/a1/credit-grants/op1'), '/accounts/a1/credit-grants/op1');
+ assert.equal(entry('POST', '/cdk/export'), '405 method_not_allowed GET');
+ // 路径都不命中：仍然是 404（undefined），包括大小写、多余路径段与前缀不符。
+ for (const path of ['/unknown', '/Overview', '/overview/a/b/c', '/', '/cdk/c1', '/security-audit-links/x', '/accounts/a1/sk/x'])
+  for (const method of ['GET', 'POST', 'PATCH', 'DELETE', 'HEAD'])
+   assert.equal(entry(method, path), 'undefined', method + ' ' + path);
 });

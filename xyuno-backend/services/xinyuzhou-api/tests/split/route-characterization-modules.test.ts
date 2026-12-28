@@ -304,7 +304,7 @@ test('announcements (admin): the path pattern, GET reads, every other method goe
 
 test('operations admin path table: which method and path pairs the product admin service accepts, and the path it receives', () => {
  const make = (method: string, path: string): LegacyAdminRequest => ({actor: {id: 'a', role: 'superadmin', tenant_id: null}, method, path, url: new URL(path, 'http://internal'), body: {}, requestId: 'key-12345678'} as never);
- // Q13/D3 用户 2026-12-28 授权（T16-2）：路径在写方法表中而方法不在表中时入口表返回 405（带 Allow），这里记为 '405 <Allow>'。
+ // Q13/D3 用户 2026-12-28 授权（T16-2、T13-5）：路径是读路径、写方法表中的路径或专用分支而方法不被接受时，入口表返回 405（带 Allow），这里记为 '405 <Allow>'；路径都不命中仍是 undefined（404）。
  const accepted = (method: string, path: string) => {
   try { return adminRequest(make(method, path))?.path; }
   catch (error) {
@@ -336,9 +336,8 @@ test('operations admin path table: which method and path pairs the product admin
  assert.equal(accepted('GET', prefix + '/unknown'), undefined);
  assert.equal(accepted('GET', prefix + '/productivity'), undefined);
 
- // Method gate: reads are GET only, writes POST and PATCH only; HEAD, OPTIONS and PUT never match, so they end as 404 rather than 405.
- for (const method of ['HEAD', 'OPTIONS', 'PUT', 'DELETE', 'TRACE', 'get']) assert.equal(accepted(method, prefix + '/overview'), undefined, method);
- assert.equal(accepted('POST', prefix + '/overview'), undefined);
+ // Method gate: reads are GET only. Q13/D3 用户 2026-12-28 授权（T13-5）：HEAD、OPTIONS、PUT、POST 等落在读路径上时由 404 改为 405（Allow: GET）；路径都不命中仍是 404。
+ for (const method of ['HEAD', 'OPTIONS', 'PUT', 'DELETE', 'TRACE', 'get', 'POST']) assert.equal(accepted(method, prefix + '/overview'), '405 GET', method);
  assert.equal(accepted('POST', prefix + '/reviews/r1/decision'), '/reviews/r1/decision');
  assert.equal(accepted('PATCH', prefix + '/reviews/r1/decision/'), '/reviews/r1/decision');
  assert.equal(accepted('GET', prefix + '/reviews/r1/decision'), '/reviews/r1/decision', 'a read pattern with two extra segments also accepts this GET');
@@ -346,7 +345,7 @@ test('operations admin path table: which method and path pairs the product admin
  assert.equal(accepted('POST', prefix + '/earnings/e1/settle'), '/earnings/e1/settle');
  assert.equal(accepted('PATCH', prefix + '/dashboard/settings'), '/dashboard/settings');
  assert.equal(accepted('POST', prefix + '/dashboard/settings'), '405 GET,PATCH', 'settings are changed with PATCH only (Q13/D3 T16-2)');
- assert.equal(accepted('POST', prefix + '/dashboard/other'), undefined);
+ assert.equal(accepted('POST', prefix + '/dashboard/other'), '405 GET');
  assert.equal(accepted('POST', prefix + '/prices'), '/prices');
  assert.equal(accepted('PATCH', prefix + '/activities/a1'), '/activities/a1');
  assert.equal(accepted('POST', prefix + '/activities/a1'), '405 GET,PATCH', 'a single activity is changed with PATCH only (Q13/D3 T16-2)');
@@ -357,7 +356,7 @@ test('operations admin path table: which method and path pairs the product admin
  assert.equal(accepted('DELETE', prefix + '/accounts/export'), '405 GET,PATCH');
  assert.equal(accepted('DELETE', prefix + '/accounts/batch-suspend'), '405 GET,POST');
  assert.equal(accepted('DELETE', prefix + '/accounts/a1/'), '/accounts/a1');
- assert.equal(accepted('DELETE', prefix + '/reviews/r1'), undefined);
+ assert.equal(accepted('DELETE', prefix + '/reviews/r1'), '405 GET');
  // CDK has its own table.
  assert.equal(accepted('GET', prefix + '/cdk'), '/cdk');
  assert.equal(accepted('GET', prefix + '/cdk/export'), '/cdk/export');
@@ -373,10 +372,10 @@ test('operations admin path table: which method and path pairs the product admin
  assert.equal(accepted('GET', prefix + '/accounts/a1/credit-grants/op1'), '/accounts/a1/credit-grants/op1');
  assert.equal(accepted('GET', prefix + '/accounts/a1/credit-grants'), undefined);
  assert.equal(accepted('POST', prefix + '/accounts/a1/credit-grants'), undefined);
- assert.equal(accepted('POST', prefix + '/accounts/a1/credit-grants/op1'), undefined);
+ assert.equal(accepted('POST', prefix + '/accounts/a1/credit-grants/op1'), '405 GET');
  // Special entries.
  assert.equal(accepted('POST', prefix + '/security-audit-links'), '/security-audit-links');
- assert.equal(accepted('GET', prefix + '/security-audit-links'), undefined);
+ assert.equal(accepted('GET', prefix + '/security-audit-links'), '405 POST');
  assert.equal(accepted('GET', prefix + '/invite-policy/records'), '/invite-policy/records');
  assert.equal(accepted('POST', prefix + '/invite-policy/records'), '/invite-policy/records');
  assert.equal(accepted('PATCH', prefix + '/invite-policy/records'), '405 GET,POST');
