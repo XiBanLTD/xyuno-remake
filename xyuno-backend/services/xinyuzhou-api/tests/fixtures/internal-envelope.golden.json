@@ -3,25 +3,29 @@
     "head": [
       "HTTP/1.1 401 Unauthorized",
       "X-Request-Id: <uuid>",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 75",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"unauthorized\",\"data\":null,\"message\":\"内部服务身份无效。\"}",
-    "sha256": "beabfcc68dafbaa0a93761b866744d0567399adf00f09bc2cbe961186f150262"
+    "sha256": "5e853f279308ad2ebeef472a7c5740a9e2c464c397460b28877d3980385f897f"
   },
   "case/auth-wrong": {
     "head": [
       "HTTP/1.1 401 Unauthorized",
       "X-Request-Id: <uuid>",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 75",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"unauthorized\",\"data\":null,\"message\":\"内部服务身份无效。\"}",
-    "sha256": "beabfcc68dafbaa0a93761b866744d0567399adf00f09bc2cbe961186f150262"
+    "sha256": "5e853f279308ad2ebeef472a7c5740a9e2c464c397460b28877d3980385f897f"
   },
   "case/communication-check": {
     "head": [
@@ -55,13 +59,15 @@
     "head": [
       "HTTP/1.1 400 Bad Request",
       "X-Request-Id: <uuid>",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 80",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"invalid_peer_node\",\"data\":null,\"message\":\"通信节点身份无效。\"}",
-    "sha256": "811bbb374386ac46311ccfe9838c4a5ff2ac4d29da0e7507ea94b989f35e51fe"
+    "sha256": "46a1a3d8431e086dcb454a0ef6c387583ee062426c7b4dcd1722ddd1cb4ee74a"
   },
   "case/events-ok": {
     "head": [
@@ -81,65 +87,75 @@
       "HTTP/1.1 400 Bad Request",
       "X-Request-Id: <uuid>",
       "X-Xyuno-Verified-Peer-Node: local",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 81",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"invalid_case_event\",\"data\":null,\"message\":\"案卷事件类型无效。\"}",
-    "sha256": "cf09ebcb81f3796f1c409f69a9dc9f51a551f227f41c1d0e2c359b536a0a6235"
+    "sha256": "81ef1b19f0dad34504f5496cb4b30ceebf99b80666d3aadfac5f2bd92a5b2158"
   },
   "case/events-malformed-json": {
     "head": [
       "HTTP/1.1 400 Bad Request",
       "X-Request-Id: <uuid>",
       "X-Xyuno-Verified-Peer-Node: local",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 72",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"invalid_request\",\"data\":null,\"message\":\"请求内容无效。\"}",
-    "sha256": "f7df0c784eea10c9df8bc2917e180b69853c1056ab04d08d60091052c24d6a2c"
+    "sha256": "4f2679d9af28eb6817e19c75b4a1575885189ae8266d43b5db8963eb8aa1d9f3"
   },
   "case/events-receive-error": {
     "head": [
       "HTTP/1.1 500 Internal Server Error",
       "X-Request-Id: <uuid>",
       "X-Xyuno-Verified-Peer-Node: local",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 77",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"internal_error\",\"data\":null,\"message\":\"案卷事件尚未确认。\"}",
-    "sha256": "8f4c94290645ce051fe41212c57f57eea82f4c4b7541f13ca5323cb1a6a64e47"
+    "sha256": "463f3a6b628a3d959531a6e1c4dd6fb386a15cd8f4faff3e2a6b80815eec7430"
   },
   "case/events-receive-rule-error": {
     "head": [
       "HTTP/1.1 409 Conflict",
       "X-Request-Id: <uuid>",
       "X-Xyuno-Verified-Peer-Node: local",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 64",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"case_conflict\",\"data\":null,\"message\":\"案卷冲突。\"}",
-    "sha256": "4ad305088573f5250bb5199db52e94ccdf6259b3f288472b30e3ba93c597be38"
+    "sha256": "1671b2c735f6f8e0e57b6c130375080c4b01ee71d0c635c5f44e602d8cf5484b"
   },
   "case/not-found": {
     "head": [
       "HTTP/1.1 404 Not Found",
       "X-Request-Id: <uuid>",
       "X-Xyuno-Verified-Peer-Node: local",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 63",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"not_found\",\"data\":null,\"message\":\"接口不存在。\"}",
-    "sha256": "87cc81c660c1510c4ede11329bda1d970fe3fcc5f1ad8275a341ae14bdafe407"
+    "sha256": "ecde404e5e30e19d0c6b09fa93f3c71ffca790f5c667d061e9f93762c02cccc8"
   },
   "case/taxonomy-snapshot": {
     "head": [
@@ -160,26 +176,30 @@
       "HTTP/1.1 500 Internal Server Error",
       "X-Request-Id: <uuid>",
       "X-Xyuno-Verified-Peer-Node: local",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 77",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"internal_error\",\"data\":null,\"message\":\"案卷事件尚未确认。\"}",
-    "sha256": "8f4c94290645ce051fe41212c57f57eea82f4c4b7541f13ca5323cb1a6a64e47"
+    "sha256": "463f3a6b628a3d959531a6e1c4dd6fb386a15cd8f4faff3e2a6b80815eec7430"
   },
   "case/taxonomy-snapshot-rule-error": {
     "head": [
       "HTTP/1.1 404 Not Found",
       "X-Request-Id: <uuid>",
       "X-Xyuno-Verified-Peer-Node: local",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 66",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"item_missing\",\"data\":null,\"message\":\"条目不存在。\"}",
-    "sha256": "2324ee00fa34984c60f0f9943b9b91ba648c440415e8338828b10186d6e908e8"
+    "sha256": "28779bd13a0109a275ef8037442f56bc0e6411a05be8e5564663e376c60fd7e2"
   },
   "case/taxonomy-client": {
     "head": [
@@ -200,26 +220,30 @@
       "HTTP/1.1 400 Bad Request",
       "X-Request-Id: <uuid>",
       "X-Xyuno-Verified-Peer-Node: local",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 76",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"invalid_query\",\"data\":null,\"message\":\"词库查询参数无效。\"}",
-    "sha256": "4998c2fdb6d8477075bcd5f5d13608b6cae593187273ccf44e0532747529fe5a"
+    "sha256": "6b3787278f9c8a6de41c09a112898bf61b9e193e8557e594b901ceb952e3faa2"
   },
   "case/taxonomy-client-error": {
     "head": [
       "HTTP/1.1 500 Internal Server Error",
       "X-Request-Id: <uuid>",
       "X-Xyuno-Verified-Peer-Node: local",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 77",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"internal_error\",\"data\":null,\"message\":\"案卷事件尚未确认。\"}",
-    "sha256": "8f4c94290645ce051fe41212c57f57eea82f4c4b7541f13ca5323cb1a6a64e47"
+    "sha256": "463f3a6b628a3d959531a6e1c4dd6fb386a15cd8f4faff3e2a6b80815eec7430"
   },
   "case/ingest-settings": {
     "head": [
@@ -241,13 +265,14 @@
       "X-Request-Id: <uuid>",
       "X-Xyuno-Verified-Peer-Node: local",
       "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 77",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"internal_error\",\"data\":null,\"message\":\"案卷事件尚未确认。\"}",
-    "sha256": "152a9b08d57fced80073fcf95dcd468348d762d76951f4d335587b740a86849c"
+    "sha256": "463f3a6b628a3d959531a6e1c4dd6fb386a15cd8f4faff3e2a6b80815eec7430"
   },
   "case/ingest-metrics": {
     "head": [
@@ -280,39 +305,45 @@
       "HTTP/1.1 400 Bad Request",
       "X-Request-Id: <uuid>",
       "X-Xyuno-Verified-Peer-Node: local",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 72",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"invalid_request\",\"data\":null,\"message\":\"请求内容无效。\"}",
-    "sha256": "f7df0c784eea10c9df8bc2917e180b69853c1056ab04d08d60091052c24d6a2c"
+    "sha256": "4f2679d9af28eb6817e19c75b4a1575885189ae8266d43b5db8963eb8aa1d9f3"
   },
   "case/ingest-metrics-rule-error": {
     "head": [
       "HTTP/1.1 404 Not Found",
       "X-Request-Id: <uuid>",
       "X-Xyuno-Verified-Peer-Node: local",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 66",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"item_missing\",\"data\":null,\"message\":\"条目不存在。\"}",
-    "sha256": "2324ee00fa34984c60f0f9943b9b91ba648c440415e8338828b10186d6e908e8"
+    "sha256": "28779bd13a0109a275ef8037442f56bc0e6411a05be8e5564663e376c60fd7e2"
   },
   "case/ingest-metrics-too-large": {
     "head": [
       "HTTP/1.1 413 Payload Too Large",
       "X-Request-Id: <uuid>",
       "X-Xyuno-Verified-Peer-Node: local",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 72",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"invalid_request\",\"data\":null,\"message\":\"请求内容无效。\"}",
-    "sha256": "d7f30f16cf1518f81c65f5610bffea01c9f360eb7dc4f0df459f826aca4946ca"
+    "sha256": "34a738e9232f8108e375d24a4f7098649d8336ae3637670cb3233b0ed86b8691"
   },
   "case/ingest-checkpoints": {
     "head": [
@@ -332,26 +363,30 @@
       "HTTP/1.1 500 Internal Server Error",
       "X-Request-Id: <uuid>",
       "X-Xyuno-Verified-Peer-Node: local",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 77",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"internal_error\",\"data\":null,\"message\":\"案卷事件尚未确认。\"}",
-    "sha256": "8f4c94290645ce051fe41212c57f57eea82f4c4b7541f13ca5323cb1a6a64e47"
+    "sha256": "463f3a6b628a3d959531a6e1c4dd6fb386a15cd8f4faff3e2a6b80815eec7430"
   },
   "case/ingest-checkpoints-too-large": {
     "head": [
       "HTTP/1.1 413 Payload Too Large",
       "X-Request-Id: <uuid>",
       "X-Xyuno-Verified-Peer-Node: local",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 72",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"invalid_request\",\"data\":null,\"message\":\"请求内容无效。\"}",
-    "sha256": "d7f30f16cf1518f81c65f5610bffea01c9f360eb7dc4f0df459f826aca4946ca"
+    "sha256": "34a738e9232f8108e375d24a4f7098649d8336ae3637670cb3233b0ed86b8691"
   },
   "case/ingest-entities": {
     "head": [
@@ -371,26 +406,30 @@
       "HTTP/1.1 400 Bad Request",
       "X-Request-Id: <uuid>",
       "X-Xyuno-Verified-Peer-Node: local",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 72",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"invalid_request\",\"data\":null,\"message\":\"请求内容无效。\"}",
-    "sha256": "f7df0c784eea10c9df8bc2917e180b69853c1056ab04d08d60091052c24d6a2c"
+    "sha256": "4f2679d9af28eb6817e19c75b4a1575885189ae8266d43b5db8963eb8aa1d9f3"
   },
   "case/ingest-entities-error": {
     "head": [
       "HTTP/1.1 500 Internal Server Error",
       "X-Request-Id: <uuid>",
       "X-Xyuno-Verified-Peer-Node: local",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 77",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"internal_error\",\"data\":null,\"message\":\"案卷事件尚未确认。\"}",
-    "sha256": "8f4c94290645ce051fe41212c57f57eea82f4c4b7541f13ca5323cb1a6a64e47"
+    "sha256": "463f3a6b628a3d959531a6e1c4dd6fb386a15cd8f4faff3e2a6b80815eec7430"
   },
   "case/results-generation": {
     "head": [
@@ -411,26 +450,30 @@
       "HTTP/1.1 400 Bad Request",
       "X-Request-Id: <uuid>",
       "X-Xyuno-Verified-Peer-Node: local",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 73",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"unknown_field\",\"data\":null,\"message\":\"Unsupported field: other\"}",
-    "sha256": "f41c9bf9155cfced6e07f8644b026cc973d58e4cec5e2a45fa8f06374d531e9a"
+    "sha256": "0132bafa0a6be2b04f92abc062b9b71549b00c17af93ab4c45f78eb681826a65"
   },
   "case/results-generation-rule-error": {
     "head": [
       "HTTP/1.1 404 Not Found",
       "X-Request-Id: <uuid>",
       "X-Xyuno-Verified-Peer-Node: local",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 66",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"item_missing\",\"data\":null,\"message\":\"条目不存在。\"}",
-    "sha256": "2324ee00fa34984c60f0f9943b9b91ba648c440415e8338828b10186d6e908e8"
+    "sha256": "28779bd13a0109a275ef8037442f56bc0e6411a05be8e5564663e376c60fd7e2"
   },
   "case/results-case": {
     "head": [
@@ -451,26 +494,30 @@
       "HTTP/1.1 400 Bad Request",
       "X-Request-Id: <uuid>",
       "X-Xyuno-Verified-Peer-Node: local",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 70",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"invalid_field\",\"data\":null,\"message\":\"审核轮次无效。\"}",
-    "sha256": "3be693a69365161524e408e573a471e0f28ce3e57bfdf5e0ccf11c35f5d967e9"
+    "sha256": "580b4f9566fd533cd71d53c2dc3a9a49baae69214d33299bf3385f45880bf0e8"
   },
   "case/results-case-error": {
     "head": [
       "HTTP/1.1 500 Internal Server Error",
       "X-Request-Id: <uuid>",
       "X-Xyuno-Verified-Peer-Node: local",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 77",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"internal_error\",\"data\":null,\"message\":\"案卷事件尚未确认。\"}",
-    "sha256": "8f4c94290645ce051fe41212c57f57eea82f4c4b7541f13ca5323cb1a6a64e47"
+    "sha256": "463f3a6b628a3d959531a6e1c4dd6fb386a15cd8f4faff3e2a6b80815eec7430"
   },
   "case/notifications": {
     "head": [
@@ -491,26 +538,30 @@
       "HTTP/1.1 400 Bad Request",
       "X-Request-Id: <uuid>",
       "X-Xyuno-Verified-Peer-Node: local",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 74",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"invalid_field\",\"data\":null,\"message\":\"审核 ID 列表无效。\"}",
-    "sha256": "db4f59021fd82122a128926c1a20a6911daa3595612199239f731dab8cecc6a8"
+    "sha256": "032a67112b7d7e1c917b7e04e1c36603a3e8ebdfa3149a4b7a0377eebb779169"
   },
   "case/direct-authorization-refused": {
     "head": [
       "HTTP/1.1 403 Forbidden",
       "X-Request-Id: <uuid>",
       "X-Xyuno-Verified-Peer-Node: local",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 95",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"api_not_authorized\",\"data\":null,\"message\":\"该 API 未在服务间通信中授权。\"}",
-    "sha256": "661eabb4469f9907f905b2a9ab6216b7015ca141f3073bbbcca64d98cf8c244c"
+    "sha256": "c8683ebe0469035a02b48c65b392e02d0694e5b06fae889b21d06f9df27e0c14"
   },
   "case/direct-authorization-probe": {
     "head": [
@@ -556,25 +607,29 @@
     "head": [
       "HTTP/1.1 401 Unauthorized",
       "X-Request-Id: <uuid>",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 75",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"unauthorized\",\"data\":null,\"message\":\"内部服务身份无效。\"}",
-    "sha256": "beabfcc68dafbaa0a93761b866744d0567399adf00f09bc2cbe961186f150262"
+    "sha256": "5e853f279308ad2ebeef472a7c5740a9e2c464c397460b28877d3980385f897f"
   },
   "admin/auth-wrong": {
     "head": [
       "HTTP/1.1 401 Unauthorized",
       "X-Request-Id: <uuid>",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 75",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"unauthorized\",\"data\":null,\"message\":\"内部服务身份无效。\"}",
-    "sha256": "beabfcc68dafbaa0a93761b866744d0567399adf00f09bc2cbe961186f150262"
+    "sha256": "5e853f279308ad2ebeef472a7c5740a9e2c464c397460b28877d3980385f897f"
   },
   "admin/communication-check": {
     "head": [
@@ -630,111 +685,129 @@
     "head": [
       "HTTP/1.1 404 Not Found",
       "X-Request-Id: <uuid>",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 69",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"not_found\",\"data\":null,\"message\":\"运营接口不存在。\"}",
-    "sha256": "120960745145ec858b752286c0ce277510d9bb0165b7209fa97a22f4be5231d9"
+    "sha256": "85a1ae7b12adec258acc35eebe1bf0a00b80c24338651c88864b69ae40015e75"
   },
   "admin/route-business-error": {
     "head": [
       "HTTP/1.1 403 Forbidden",
       "X-Request-Id: <uuid>",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 68",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"permission_denied\",\"data\":null,\"message\":\"没有权限。\"}",
-    "sha256": "4eb86e26f912009d5d9cb28e330a101ed4cf22f98176c59649aa8ab99ae825f0"
+    "sha256": "0dfd242b3f582d4b69868d624d96b24defe27c319195695b29dd7f8973a62a4c"
   },
   "admin/route-retry-after": {
     "head": [
       "HTTP/1.1 429 Too Many Requests",
       "X-Request-Id: <uuid>",
       "Retry-After: 7",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 69",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"rate_limited\",\"data\":null,\"message\":\"请求过于频繁。\"}",
-    "sha256": "da7b911d9619891d7cb563c44a0fd2d3b894e17c57b2e4a784088c87094799d8"
+    "sha256": "7f446d660b29e0535278dda8c39991dc0a14b4510f34236ae6646ce8edf81f09"
   },
   "admin/route-revision": {
     "head": [
       "HTTP/1.1 409 Conflict",
       "X-Request-Id: <uuid>",
       "X-Current-Revision: 3",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 71",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"revision_conflict\",\"data\":null,\"message\":\"内容已修改。\"}",
-    "sha256": "cdb077525afb6ee7489d0837c1499c8a7b55f30b2d0d822c69da34d8e47fdfe0"
+    "sha256": "6d8c4de5f8b55fba64572289e2fb238bff666ae70087299e8bc3d1862b4cf3db"
   },
   "admin/route-plain-error": {
     "head": [
       "HTTP/1.1 500 Internal Server Error",
       "X-Request-Id: <uuid>",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 86",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"internal_error\",\"data\":null,\"message\":\"操作未完成，请稍后重试。\"}",
-    "sha256": "a518370a8a4adf9d7a1c0ed0f75557e4c23839d0c6293511cb003aa3d4730a83"
+    "sha256": "78f8f374f6970325230669673e4ede98d400b9028db35e4739843cfd30b0ccb0"
   },
   "admin/route-unowned-path": {
     "head": [
       "HTTP/1.1 404 Not Found",
       "X-Request-Id: <uuid>",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 63",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"not_found\",\"data\":null,\"message\":\"接口不存在。\"}",
-    "sha256": "94efa4291dff2e9c1d82ed11209dceddd25c9bba559665956af2df239cc1f0f9"
+    "sha256": "d01cfa96e01d2429ee6fada1f4585361999847eef927a6614cb9a15ad631cbd8"
   },
   "admin/route-no-actor": {
     "head": [
       "HTTP/1.1 403 Forbidden",
       "X-Request-Id: <uuid>",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 80",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"invalid_principal\",\"data\":null,\"message\":\"内部委托身份无效。\"}",
-    "sha256": "c5e8e18adc2592f38105b0c2df76c4d6a96786f4b7d35c53b267652750bd1f2e"
+    "sha256": "bae00b292f3fd95c7fb3267cc42ba9baddfa230e9e42c5181a6ec6ffc46dbf19"
   },
   "admin/malformed-json": {
     "head": [
       "HTTP/1.1 400 Bad Request",
       "X-Request-Id: <uuid>",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 72",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"invalid_request\",\"data\":null,\"message\":\"请求内容无效。\"}",
-    "sha256": "6fca78dd70319db5cbf241dc54813b9c7206cb2a8dba25ef0b7f572dd9aea70d"
+    "sha256": "b4e92434b3164fb8d40c182e4f918d41fc932ee77b545d998e1d5dffeb28ad21"
   },
   "admin/too-large": {
     "head": [
       "HTTP/1.1 413 Payload Too Large",
       "X-Request-Id: <uuid>",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 72",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"invalid_request\",\"data\":null,\"message\":\"请求内容无效。\"}",
-    "sha256": "450cabded8c57db4d86a2e3d70854f0e824fb669288ac0f6221487e1f7886ce1"
+    "sha256": "78f42286b0936e7ae7ae52ca18d6d4c9475ae627a4c42ef80e576f3be1cb720d"
   },
   "admin/model-price": {
     "head": [
@@ -753,25 +826,29 @@
     "head": [
       "HTTP/1.1 404 Not Found",
       "X-Request-Id: <uuid>",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 67",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"price_missing\",\"data\":null,\"message\":\"价格不存在。\"}",
-    "sha256": "95038663dcda0df288361c64e5d13c08e766262cb331e966ab07a23f5c246d4a"
+    "sha256": "e0844a0f00053a4cd6e65357eab2d91256c77b2705f983143c577afda3b9c53a"
   },
   "admin/model-price-error": {
     "head": [
       "HTTP/1.1 500 Internal Server Error",
       "X-Request-Id: <uuid>",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 86",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"internal_error\",\"data\":null,\"message\":\"操作未完成，请稍后重试。\"}",
-    "sha256": "a518370a8a4adf9d7a1c0ed0f75557e4c23839d0c6293511cb003aa3d4730a83"
+    "sha256": "78f8f374f6970325230669673e4ede98d400b9028db35e4739843cfd30b0ccb0"
   },
   "admin/support-events": {
     "head": [
@@ -789,61 +866,71 @@
     "head": [
       "HTTP/1.1 500 Internal Server Error",
       "X-Request-Id: <uuid>",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 86",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"internal_error\",\"data\":null,\"message\":\"操作未完成，请稍后重试。\"}",
-    "sha256": "a518370a8a4adf9d7a1c0ed0f75557e4c23839d0c6293511cb003aa3d4730a83"
+    "sha256": "78f8f374f6970325230669673e4ede98d400b9028db35e4739843cfd30b0ccb0"
   },
   "admin/credit-order-proof-missing": {
     "head": [
       "HTTP/1.1 403 Forbidden",
       "X-Request-Id: <uuid>",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 87",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"credit_approval_required\",\"data\":null,\"message\":\"工单审批授权无效。\"}",
-    "sha256": "04f60958a364da10b76f66d7e135727fedbc69101a9717f7f9c94d7d49b18636"
+    "sha256": "f57b84d7819a59c1047cfb489e11bcea9e58fa0503de84295ac782e3ae2496f2"
   },
   "admin/credit-order-receipt-proof-missing": {
     "head": [
       "HTTP/1.1 403 Forbidden",
       "X-Request-Id: <uuid>",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 87",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"credit_approval_required\",\"data\":null,\"message\":\"工单审批授权无效。\"}",
-    "sha256": "04f60958a364da10b76f66d7e135727fedbc69101a9717f7f9c94d7d49b18636"
+    "sha256": "f57b84d7819a59c1047cfb489e11bcea9e58fa0503de84295ac782e3ae2496f2"
   },
   "admin/credit-order-get": {
     "head": [
       "HTTP/1.1 403 Forbidden",
       "X-Request-Id: <uuid>",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 96",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"credit_approval_required\",\"data\":null,\"message\":\"需要独立的工单审批授权。\"}",
-    "sha256": "5b875a36d1e5bf6664ef636701b1ee2e4cfca4734ee9957e5739cc9b68a9c273"
+    "sha256": "ca4007a5f7f6ba15885edd7b3301bf477da5d48f4b1e4996cff3f63a629197b8"
   },
   "admin/direct-authorization-refused": {
     "head": [
       "HTTP/1.1 403 Forbidden",
       "X-Request-Id: <uuid>",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 95",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"api_not_authorized\",\"data\":null,\"message\":\"该 API 未在服务间通信中授权。\"}",
-    "sha256": "e791db97af2e67fe5eef8e9f80115a751c645c16b055e013d8e1fd0847426039"
+    "sha256": "bf849204a687b5ed68827fcccef460c13cf22b9c6f8b804a3d81ea61b56d1faa"
   },
   "admin/enrichment": {
     "head": [
@@ -861,61 +948,71 @@
     "head": [
       "HTTP/1.1 400 Bad Request",
       "X-Request-Id: <uuid>",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 72",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"invalid_request\",\"data\":null,\"message\":\"案卷查询无效。\"}",
-    "sha256": "2b02dabdd97f10029a868f961b2c450281e530c9a960c3b77d4b36fb48e01c9b"
+    "sha256": "9e3ecaf63535efc2d536a6f9c9ad91f6a2a57362792aae77a2102fc5e9f6682d"
   },
   "admin/enrichment-no-actor": {
     "head": [
       "HTTP/1.1 403 Forbidden",
       "X-Request-Id: <uuid>",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 80",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"invalid_principal\",\"data\":null,\"message\":\"内部委托身份无效。\"}",
-    "sha256": "c5e8e18adc2592f38105b0c2df76c4d6a96786f4b7d35c53b267652750bd1f2e"
+    "sha256": "bae00b292f3fd95c7fb3267cc42ba9baddfa230e9e42c5181a6ec6ffc46dbf19"
   },
   "admin/enrichment-plain-error": {
     "head": [
       "HTTP/1.1 500 Internal Server Error",
       "X-Request-Id: <uuid>",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 83",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"internal_error\",\"data\":null,\"message\":\"案卷关联数据读取失败。\"}",
-    "sha256": "2cef816dc1de24d273124ea2843ca0f3c0a2e899753cc52bcddcd22eb436efcb"
+    "sha256": "de9fe5494c1c22e2dfbbc44a0f72912854cc893f9e85e3b2b37a57f02d23a554"
   },
   "generation/token-missing": {
     "head": [
       "HTTP/1.1 401 Unauthorized",
       "X-Request-Id: <uuid>",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 81",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"unauthorized\",\"data\":null,\"message\":\"生成内容提交凭据无效。\"}",
-    "sha256": "b67fd63d6a60ef940e4d9a0580419fae7e43cf565f02c2cc252639de5a4c93a8"
+    "sha256": "1ffb8efc412347763e0ccc1afbf406e0f5f3532b4efe2a53fbd54ab3d02663e0"
   },
   "generation/token-wrong": {
     "head": [
       "HTTP/1.1 401 Unauthorized",
       "X-Request-Id: <uuid>",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 81",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"unauthorized\",\"data\":null,\"message\":\"生成内容提交凭据无效。\"}",
-    "sha256": "b67fd63d6a60ef940e4d9a0580419fae7e43cf565f02c2cc252639de5a4c93a8"
+    "sha256": "1ffb8efc412347763e0ccc1afbf406e0f5f3532b4efe2a53fbd54ab3d02663e0"
   },
   "generation/submit": {
     "head": [
@@ -933,25 +1030,29 @@
     "head": [
       "HTTP/1.1 409 Conflict",
       "X-Request-Id: <uuid>",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 71",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"duplicate_submission\",\"data\":null,\"message\":\"重复提交。\"}",
-    "sha256": "3187c6fb2f231d6329195e3c4af5f4fc0c3874d27a81a02e6f4349b5e7422d5c"
+    "sha256": "d179e61e6b3cf2a52347c376737f2508911d927ec74c02e87f7070dfdc7dd6f0"
   },
   "generation/submit-plain-error": {
     "head": [
       "HTTP/1.1 500 Internal Server Error",
       "X-Request-Id: <uuid>",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 77",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"internal_error\",\"data\":null,\"message\":\"生成内容提交失败。\"}",
-    "sha256": "d2089054593ec0263937f86f33ee45a010ec51fb3f89be698280f4a517502ab8"
+    "sha256": "79ab3f870357038d59e77491846b56c947ae5e4a02f6e05d93bbde8251dd820e"
   },
   "generation/lookup": {
     "head": [
@@ -971,26 +1072,28 @@
       "HTTP/1.1 400 Bad Request",
       "X-Request-Id: <uuid>",
       "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 73",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"unknown_field\",\"data\":null,\"message\":\"Unsupported field: other\"}",
-    "sha256": "ad59b099a91c1407a38b61f3fb3e1f5763761a1d0aae68388763f0787c5b97cd"
+    "sha256": "0bc914802b2d4a51f6c33d4a9c8e1f11bbbd8845a3115fb111aa12187011c17e"
   },
   "generation/lookup-plain-error": {
     "head": [
       "HTTP/1.1 500 Internal Server Error",
       "X-Request-Id: <uuid>",
       "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 77",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"internal_error\",\"data\":null,\"message\":\"生成内容提交失败。\"}",
-    "sha256": "23f928ffd344e1a9002c6275a0199781ba724032329ccb58e63d57166d4d477b"
+    "sha256": "79ab3f870357038d59e77491846b56c947ae5e4a02f6e05d93bbde8251dd820e"
   },
   "generation/assets": {
     "head": [
@@ -1008,25 +1111,29 @@
     "head": [
       "HTTP/1.1 400 Bad Request",
       "X-Request-Id: <uuid>",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 83",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"invalid_audio\",\"data\":null,\"message\":\"只支持音频类型 audio/wav。\"}",
-    "sha256": "307c8f61fe3ee8c07c618d21810391a3c0edaf6325f0b2e6c2f3805d53425504"
+    "sha256": "c4aa691d3671864039f617e49f8ca13153a9809d4ddc0b0dd9bd63c7ecdad225"
   },
   "generation/assets-plain-error": {
     "head": [
       "HTTP/1.1 500 Internal Server Error",
       "X-Request-Id: <uuid>",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 77",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"internal_error\",\"data\":null,\"message\":\"生成内容提交失败。\"}",
-    "sha256": "d2089054593ec0263937f86f33ee45a010ec51fb3f89be698280f4a517502ab8"
+    "sha256": "79ab3f870357038d59e77491846b56c947ae5e4a02f6e05d93bbde8251dd820e"
   },
   "generation/notifications": {
     "head": [
@@ -1046,63 +1153,72 @@
       "HTTP/1.1 400 Bad Request",
       "X-Request-Id: <uuid>",
       "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 74",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"invalid_field\",\"data\":null,\"message\":\"审核 ID 列表无效。\"}",
-    "sha256": "f08708a8ab32c4052ded274a27aa801e4a19ee1f71d6435093f71c60bcc534fe"
+    "sha256": "1b16988720e92d53f51282ca7ffebbf8e4fb8174bcafb052560b7be03fdfe138"
   },
   "generation/malformed-json": {
     "head": [
       "HTTP/1.1 400 Bad Request",
       "X-Request-Id: <uuid>",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 72",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"invalid_request\",\"data\":null,\"message\":\"请求内容无效。\"}",
-    "sha256": "6fca78dd70319db5cbf241dc54813b9c7206cb2a8dba25ef0b7f572dd9aea70d"
+    "sha256": "b4e92434b3164fb8d40c182e4f918d41fc932ee77b545d998e1d5dffeb28ad21"
   },
   "moderation/auth-missing": {
     "head": [
       "HTTP/1.1 401 Unauthorized",
       "X-Request-Id: <uuid>",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 75",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"unauthorized\",\"data\":null,\"message\":\"内部服务身份无效。\"}",
-    "sha256": "beabfcc68dafbaa0a93761b866744d0567399adf00f09bc2cbe961186f150262"
+    "sha256": "5e853f279308ad2ebeef472a7c5740a9e2c464c397460b28877d3980385f897f"
   },
   "moderation/not-found": {
     "head": [
       "HTTP/1.1 404 Not Found",
       "X-Request-Id: <uuid>",
       "X-Xyuno-Verified-Peer-Node: local",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 63",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"not_found\",\"data\":null,\"message\":\"接口不存在。\"}",
-    "sha256": "87cc81c660c1510c4ede11329bda1d970fe3fcc5f1ad8275a341ae14bdafe407"
+    "sha256": "ecde404e5e30e19d0c6b09fa93f3c71ffca790f5c667d061e9f93762c02cccc8"
   },
   "moderation/communication-check-not-found": {
     "head": [
       "HTTP/1.1 404 Not Found",
       "X-Request-Id: <uuid>",
       "X-Xyuno-Verified-Peer-Node: local",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 63",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"not_found\",\"data\":null,\"message\":\"接口不存在。\"}",
-    "sha256": "87cc81c660c1510c4ede11329bda1d970fe3fcc5f1ad8275a341ae14bdafe407"
+    "sha256": "ecde404e5e30e19d0c6b09fa93f3c71ffca790f5c667d061e9f93762c02cccc8"
   },
   "moderation/policy": {
     "head": [
@@ -1135,52 +1251,60 @@
       "HTTP/1.1 400 Bad Request",
       "X-Request-Id: <uuid>",
       "X-Xyuno-Verified-Peer-Node: local",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 72",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"invalid_request\",\"data\":null,\"message\":\"请求内容无效。\"}",
-    "sha256": "f7df0c784eea10c9df8bc2917e180b69853c1056ab04d08d60091052c24d6a2c"
+    "sha256": "4f2679d9af28eb6817e19c75b4a1575885189ae8266d43b5db8963eb8aa1d9f3"
   },
   "moderation/check-too-large": {
     "head": [
       "HTTP/1.1 413 Payload Too Large",
       "X-Request-Id: <uuid>",
       "X-Xyuno-Verified-Peer-Node: local",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 72",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"invalid_request\",\"data\":null,\"message\":\"请求内容无效。\"}",
-    "sha256": "d7f30f16cf1518f81c65f5610bffea01c9f360eb7dc4f0df459f826aca4946ca"
+    "sha256": "34a738e9232f8108e375d24a4f7098649d8336ae3637670cb3233b0ed86b8691"
   },
   "moderation/check-invalid": {
     "head": [
       "HTTP/1.1 400 Bad Request",
       "X-Request-Id: <uuid>",
       "X-Xyuno-Verified-Peer-Node: local",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 75",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"invalid_moderation\",\"data\":null,\"message\":\"审核标识无效。\"}",
-    "sha256": "6900e2583dd5c530a67cbd39bbc756ff98fbdf4d7c1b01f7948c8177b611318b"
+    "sha256": "16cbf413769676d9192970df57de1e4433a2e2c6da469964c0d9af9102938397"
   },
   "moderation/check-plain-error": {
     "head": [
       "HTTP/1.1 500 Internal Server Error",
       "X-Request-Id: <uuid>",
       "X-Xyuno-Verified-Peer-Node: local",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 77",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"internal_error\",\"data\":null,\"message\":\"案卷事件尚未确认。\"}",
-    "sha256": "8f4c94290645ce051fe41212c57f57eea82f4c4b7541f13ca5323cb1a6a64e47"
+    "sha256": "463f3a6b628a3d959531a6e1c4dd6fb386a15cd8f4faff3e2a6b80815eec7430"
   },
   "moderation/blocked": {
     "head": [
@@ -1198,13 +1322,15 @@
       "HTTP/1.1 403 Forbidden",
       "X-Request-Id: <uuid>",
       "X-Xyuno-Verified-Peer-Node: local",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 95",
       "Date: <date>",
       "Connection: close"
     ],
     "body": "{\"code\":\"api_not_authorized\",\"data\":null,\"message\":\"该 API 未在服务间通信中授权。\"}",
-    "sha256": "661eabb4469f9907f905b2a9ab6216b7015ca141f3073bbbcca64d98cf8c244c"
+    "sha256": "c8683ebe0469035a02b48c65b392e02d0694e5b06fae889b21d06f9df27e0c14"
   },
   "bare/generation-submit": {
     "head": [
@@ -1223,6 +1349,8 @@
     "head": [
       "HTTP/1.1 401 Unauthorized",
       "X-Powered-By: Express",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 81",
       "ETag: W/\"51-reUJnNPoMInyFYkHU9fdiuh86m4\"",
@@ -1230,12 +1358,14 @@
       "Connection: close"
     ],
     "body": "{\"code\":\"unauthorized\",\"data\":null,\"message\":\"生成内容提交凭据无效。\"}",
-    "sha256": "4dd7f43d8b374b2eaaf9a25dd3597ce3ccfca85d215e0bb6a69e0f65fc771690"
+    "sha256": "a0abbb50ce4e3ff2ef77420a19f568e753f34f821292aaec699f2c0fb4e1c5e3"
   },
   "bare/generation-plain-error": {
     "head": [
       "HTTP/1.1 500 Internal Server Error",
       "X-Powered-By: Express",
+      "Cache-Control: no-store",
+      "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
       "Content-Length: 77",
       "ETag: W/\"4d-3cMZYnJzjJDy1bCFIwU3VoPiCAE\"",
@@ -1243,6 +1373,6 @@
       "Connection: close"
     ],
     "body": "{\"code\":\"internal_error\",\"data\":null,\"message\":\"生成内容提交失败。\"}",
-    "sha256": "74b88ab4f934f744480cf84e9a27037d5179fe3817c90a706dcc0ee38c007f53"
+    "sha256": "559bba87ca1dfec5349497e23de90248cdc6def3ea9a0beb132adeeca6e2bf38"
   }
 }

@@ -66,13 +66,13 @@ test('the bearer is checked before everything else, for every method and path, a
   }
  }
  assert.deepEqual(attached, []); assert.deepEqual(supportReads, []); assert.deepEqual(priceReads, []);
- // Failure headers of this listener: Express JSON defaults, unlike the public routes there is no Cache-Control or nosniff.
+ // Failure headers of this listener: Express JSON defaults plus Cache-Control: no-store and nosniff (D3 用户 2026-12-28 授权修复，Q8)。
  const observed = await send(port, 'GET', ops + '/product/overview');
  assert.equal(observed.headers['content-type'], 'application/json; charset=utf-8');
  assert.equal(observed.headers['content-length'], String(Buffer.byteLength(observed.text)));
  assert.equal(observed.headers['transfer-encoding'], undefined);
- assert.equal(observed.headers['cache-control'], undefined);
- assert.equal(observed.headers['x-content-type-options'], undefined);
+ assert.equal(observed.headers['cache-control'], 'no-store');
+ assert.equal(observed.headers['x-content-type-options'], 'nosniff');
  assert.equal(observed.headers['x-powered-by'], undefined);
  assert.equal(observed.headers.etag, undefined);
  assert.equal(observed.headers.allow, undefined);
