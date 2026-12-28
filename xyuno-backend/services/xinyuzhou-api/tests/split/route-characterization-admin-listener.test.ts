@@ -129,7 +129,8 @@ test('path mapping: operations and review prefixes become /admin/v1 paths; every
  await mapped('capabilities', 'GET', ops + '/capabilities', '/admin/v1/capabilities');
  await mapped('tasks with a child', 'GET', ops + '/tasks/t1', '/admin/v1/tasks/t1');
  await mapped('actions', 'GET', ops + '/actions/', '/admin/v1/actions/');
- await mapped('product prefix has no segment boundary', 'GET', ops + '/productivity', '/admin/v1/productivity');
+ // D3 用户 2026-12-28 授权修复：`product` 前缀要求分段边界，`productivity` 不再映射为 /admin/v1 路径。
+ await mapped('product prefix needs a segment boundary', 'GET', ops + '/productivity', undefined);
  await mapped('the bare product root', 'GET', ops + '/product', '/admin/v1/product');
  // Reviews have a dedicated internal prefix: GET for the list and detail, POST or PATCH for a decision.
  await mapped('review list', 'GET', reviews, '/admin/v1/product/reviews');

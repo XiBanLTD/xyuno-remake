@@ -94,7 +94,7 @@ const write = (extra: Record<string, string> = {}) => ({headers: {...root, ...js
 
 test('unowned admin paths 404 in the transport layer, before readiness and authentication; the envelope is {code,data,message}', async () => {
  for (const target of ['/admin/v1/providers', '/admin/v1/models', '/admin/v1', '/Admin/v1/product/overview', '/admin/v1//product/overview', '/admin/V1/product/overview',
-  '/admin/v1/Capabilities', '/admin/v1/capabilitiesx', '/admin/v1/tasks-x', '/api/v1/me', '/v1/models', '/internal/v1/business-admin/product/overview', '/integrations/v1/Prompts/p1/versions/1', '/integrations/v1', '/']) {
+  '/admin/v1/Capabilities', '/admin/v1/capabilitiesx', '/admin/v1/tasks-x', '/admin/v1/productivity', '/integrations/v1/promptsx', '/api/v1/me', '/v1/models', '/internal/v1/business-admin/product/overview', '/integrations/v1/Prompts/p1/versions/1', '/integrations/v1', '/']) {
   for (const at of [port, bare, down]) {
    const observed = await check({title: 'unowned', at, method: 'GET', target, headers: root, status: 404, code: 'not_found', peer: []});
    assert.equal(observed.json.message, '业务接口不存在。');
@@ -102,8 +102,7 @@ test('unowned admin paths 404 in the transport layer, before readiness and authe
    assertFraming(observed);
   }
  }
- // The ownership prefix `/admin/v1/product` has no segment boundary, and capabilities/tasks/actions need one.
- await check({title: 'no boundary after product', method: 'GET', target: '/admin/v1/productivity', headers: root, status: 200, peer: ['/internal/v1/business-admin/productivity'].map(path => 'GET ' + path)});
+ // D3 用户 2026-12-28 授权修复：`/admin/v1/product` 与 capabilities/tasks/actions 一样要求分段边界，`/admin/v1/productivity` 在传输层返回 404（见上面的未归属列表）。
  await check({title: 'capabilities boundary', method: 'GET', target: '/admin/v1/capabilities/x', headers: root, status: 200, peer: ['GET /internal/v1/business-admin/capabilities/x']});
 });
 
@@ -377,7 +376,5 @@ test('prompt integration: its own prefix, outside operator authentication, GET o
   {title: 'the 404 for the path runs before the credential', method: 'GET', target: ok + 'x', status: 404, code: 'not_found'},
  ];
  for (const row of rows) await check({...row, peer: []});
- // Unlike the other prefixes, owned paths that the pattern rejects fall into the operator ingress and are forwarded under a garbled internal path.
- await check({title: 'prefix without a boundary needs the operator credential', method: 'GET', target: '/integrations/v1/promptsx', status: 401, code: 'unauthorized'});
- await check({title: 'prefix without a boundary is forwarded with a truncated path', method: 'GET', target: '/integrations/v1/promptsx', headers: root, status: 200, peer: ['GET /internal/v1/business-adminions/v1/promptsx']});
+ // D3 用户 2026-12-28 授权修复：`/integrations/v1/promptsx` 不属于 prompts 前缀，在传输层返回 404（见未归属列表），不再要求运营凭据，也不再转发。
 });

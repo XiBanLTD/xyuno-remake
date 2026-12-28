@@ -1,10 +1,12 @@
 /** Entry ownership only. Original dispatchers retain method/path validation,
  * authorization, normalization and failure ordering within their own surface. */
+import { promptIntegrationPath } from './prompt-integration.js';
+const productPath = /^\/admin\/v1\/product(?:\/|$)/;
 export type HttpRole = 'legacy' | 'client' | 'business-admin' | 'service-admin' | 'moderation';
 
 export function ownsHttpPath(role: HttpRole, path: string): boolean {
     const client = path.startsWith('/api/v1/') || path === '/v1/models' || path === '/v1/chat/completions';
-    if(path.startsWith('/integrations/v1/prompts'))return role==='business-admin';
+    if(promptIntegrationPath.test(path))return role==='business-admin';
     const admin = path.startsWith('/admin/v1/');
     // The moderation role serves only its dedicated internal listener; the public entry answers health probes and nothing else.
     if (role === 'moderation') return false;
@@ -15,7 +17,7 @@ export function ownsHttpPath(role: HttpRole, path: string): boolean {
     const first = admin ? path.slice('/admin/v1'.length).split('/').filter(Boolean)[0] : undefined;
     const technical = first === 'providers' || first === 'models' || first === 'procurement' || first === 'supplier-costs';
     if (role === 'service-admin') return admin && technical;
-    return admin && (path.startsWith('/admin/v1/product') ||
+    return admin && (productPath.test(path) ||
         /^\/admin\/v1\/(capabilities|tasks|actions)(?:\/|$)/.test(path));
 }
 

@@ -487,7 +487,8 @@ test('admin namespace in the router: business-admin paths enter the operator ing
   {title: 'product path', method: 'GET', target: '/admin/v1/product/overview', auth: root, status: 200, calls: dispatched('GET', '/admin/v1/product/overview')},
   {title: 'product path without credential', method: 'GET', target: '/admin/v1/product/overview', status: 401, code: 'unauthorized', calls: []},
   {title: 'product root without slash', method: 'GET', target: '/admin/v1/product', auth: root, status: 200, calls: dispatched('GET', '/admin/v1/product')},
-  {title: 'prefix match has no segment boundary', method: 'GET', target: '/admin/v1/productivity', auth: root, status: 200, calls: dispatched('GET', '/admin/v1/productivity')},
+  // D3 用户 2026-12-28 授权修复：`product` 前缀要求分段边界，`productivity` 与 `capabilitiesx` 一样交给 registry。
+  {title: 'product prefix needs a segment boundary', method: 'GET', target: '/admin/v1/productivity', auth: root, status: 200, calls: ['registry.manage /productivity']},
   {title: 'trailing slash is kept', method: 'GET', target: '/admin/v1/product/overview/', auth: root, status: 200, calls: dispatched('GET', '/admin/v1/product/overview/')},
   {title: 'capabilities', method: 'GET', target: '/admin/v1/capabilities', auth: root, status: 200, calls: dispatched('GET', '/admin/v1/capabilities')},
   {title: 'tasks with a child', method: 'GET', target: '/admin/v1/tasks/t1', auth: root, status: 200, calls: dispatched('GET', '/admin/v1/tasks/t1')},
