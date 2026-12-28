@@ -81,7 +81,7 @@ bun run build
 
 - v0/v1 表示选择哪套后端，不是 URL 版本号；v0 前缀本次不变。
 - 管理会话 Cookie 由认证服务以 `Path=/api/admin-auth` 设置，代理改写为 `/api/v1/admin-auth`。切换前登录的会话不会随新前缀发送，需要重新登录一次。
-- 原 `/admin/v1/*` 与 `/api/*` 代理暂时保留用于回滚，下线时间另行决定。
+- 原 `/admin/v1/*` 与 `/api/*` 浏览器入口继续保留，不删除；用户 2026-12-28 决定与未来的管理端口合并一起下线，届时单独评估。
 - `/integrations/v1/prompts` 是对外集成接口，不属于浏览器前缀。
 - 按模块整理的 v1 接口清单见 [Business Admin 接口清单](../docs/BUSINESS_ADMIN_API_ENDPOINTS.md)。
 
