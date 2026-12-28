@@ -32,7 +32,7 @@
 | 2 | `api/voices/controller.ts:13–58`、`api/resources/controller.ts:5–81`、`api/admin/control.ts:14–31`、`api/auth/invitations.ts:16–26`、`api/announcements.ts:5` | 控制器内部再匹配一次：去 `/api/v1` 或 `/admin/v1` 前缀和一个末尾斜杠后用 `===`、正则或分段数组 | API 层，路由表在控制器里，router 看不到 | T15 ✅ 五个控制器已改为有序表（邀请码 `cce285f7`、公告 `b5025f8c`、control `5f299b51`、voices `852521a3`、resources `f7b5a1f1`；路由表仍在控制器内，`router` 经 `voices.handle` 等入口调用） |
 | 3 | `runtime/application.ts:320–326` `executeAdmin`、`dispatchAdmin` | 组合根用 `announcementPath.test(input.path)` 截走公告，再按 `input.method !== 'GET'` 套案卷请求 | 组合根 | T15 ✅ 公告截走逻辑已收回 `api/announcements.ts`（`b5025f8c`）；`dispatchAdmin` 按 GET 套案卷请求仍在组合根 |
 | 4 | `runtime/v0-creators.ts:37–99` `handle`；`api/cases/workflows.ts:23` `isWorkflowPath` | 去一个末尾斜杠后 `===`、`includes`、`startsWith` 和正则 | 组合根；`src` 内无调用方 | T15 ✅ 匹配表已移到 `api/cases/v0-creator-routes.ts`（`92db7880`）；`createV0Creators` 仍无调用方，未删除未启用 |
-| 5 | `business/product/operations-admin.ts:53–608` `adminHandle`；`business/product/data-statistics.ts:28`；入口表 `api/product/operations-admin.ts:11–31` `adminRequest` | API 层先按读写正则筛一次；业务层再 `split('/').filter(Boolean)` 按 `parts[0]` 分派（读 `:212–385`，写 `:404–608`），另有 `:55` `/^\/prices/`、`:194` 工单回执正则；统计从 `path` 取账号 | 业务层 | T16 🟡 入口表 `adminRequest` 已改为有序表（`e2b612d1`，特征测试 `de8c53eb`、`5c0013bb`）；业务层 `adminRead`/`adminWrite` 的 `parts[0]` 分派、`/^\/prices/`、工单回执正则和统计取账号仍在业务层，原因见 TODO T16 |
+| 5 | `api/product/admin-operation-routes.ts` `adminRoute`/`adminReadOperation`/`adminWriteOperation`；入口表 `api/product/operations-admin.ts` `adminRequest`；业务层 `business/product/operations-admin.ts` `adminHandle`/`adminRead`/`adminWrite` | API 层按读写正则筛一次，再由 `adminRoute` 按原 if 链顺序的有序表解析出请求类别、读写操作名和路径参数（`parts` 取值、`/prices`、工单回执、统计账号、cdk claims/revoke）；业务层按操作名执行，原始 `method`/`path` 仍传入用于幂等指纹与审计标签 | API 层；业务层不再解析路径 | T16 ✅（端口 `f03bea33`，外层 `15b78e35`，直接读取 `0fec3383`，资源类 `5a2d6af2`，计费与价格 `22a7cf1b`，目录看板账号与未匹配 `dd2d8bfb`；特征测试 `d560a123`、`d571ccfe`、`4e54befd`）；`runtime/product-operations-admin.ts` 的 `contentProvenancePath` 截走仍在组合根 |
 | 6 | `api/business-admin-routes.ts` `createBusinessAdminRoute`、`accountsChangedBy`、`createBusinessAdminEntry`（原 `runtime/business-admin.ts` 的 `route`、`requestAfterCommand`、`route()`） | 按原顺序的有序表：约 25 个前缀判断决定本地处理或转发，审批网关正则为 `approvalDecisionPath`；命令后刷新哪个账号由纯函数 `accountsChangedBy` 判定；入口先截走提示词集成再交给 ingress | API 层；组合根只构造服务并注入 | T17 ✅（`14b8c284`，特征测试 `f24c0433`） |
 | 7 | `api/business-admin-routes.ts` `registerBusinessListenerRoutes`；`api/cases/archive-listener.ts:39–56` | Express 固定两条 `app.post`，其余路由由 `registerBusinessListenerRoutes` 按原调用顺序挂到同一个 app；`:54–55` 的 404 和错误处理覆盖全部挂载路由；Express 默认路由规则（大小写不敏感、容忍末尾斜杠）不变 | API 层 | T17 ✅（`4a706030`，特征测试 `d0640b46`；审核监控观测器 `monitor.request` 的接线没有测试覆盖） |
 | 8 | `api/route-policy.ts:5–19` `ownsHttpPath`；`api/review-http.ts:168–256` `adminListener` | 归属按 `startsWith` 判断；adminListener 用 Express 默认路由（大小写不敏感、非严格）加手写 `externalPath` | API 层，但与 router 规则不同 | 无单列 TODO |
@@ -57,6 +57,15 @@ T13 各 commit 只有标题行，下表依据测试注释与代码整理，来�
 | 10 | `createV0Creators` 在 `src` 内无引用，只有特征测试调用 | `runtime/v0-creators.ts:20` | remake 新引入 |
 | 11 | v0 工单前缀 `(?:\/|$)` 后不限制，`/work-orders//` 先同步旧部署（外部调用）再由工单服务返回 404 | `api/cases/workflows.ts:23`、`runtime/v0-creators.ts:84`；`v0-creators.test.ts:85` | remake 新引入 |
 
+### T16 发现的疑似旧问题（只记录，未修）
+迁移 operations-admin 业务层分派时，特征测试在改前代码上固定了下列行为，均继承自原 `operations.mjs` 的路径分派，未修。
+| 序 | 问题 | 位置 | 来源 |
+| --- | --- | --- | --- |
+| 1 | 列表类读取只看第一段：`GET /catalog/{id}`、`/activities/{x}`、`/prices/{x}`、`/dashboard/{x}`、`/invite-policy/{x}` 忽略后续段，返回整张列表或总览，不是详情，也不报 404 | `business/product/operations-admin.ts` `adminRead`；`tests/migration/operations-admin-catalog-dashboard.integration.mjs`、`operations-admin-billing.integration.mjs` | 继承 |
+| 2 | 除下架、看板设置、账号外，写操作不检查方法：`PATCH /reviews/{id}/decision` 与 POST 等价，`PATCH /cdk` 等价于创建 | `adminWrite`、`cdk-admin.ts` `writeCdk`；`operations-admin-resources.integration.mjs` | 继承 |
+| 3 | 下架原因 `text(reason, …, true).trim()` 后的 `reason_required` 判空不可达（`text` 已拒绝纯空白，返回 `invalid_field`） | `adminWrite` 下架分支；`operations-admin-resources.integration.mjs` | 继承 |
+| 4 | 业务层对未知写路径抛 404，但准入表不会放行，只有直接调用服务才能到达；未知读路径回落目录列表而不是 404 | `adminRead` 末尾、`adminWrite` 末尾；`operations-admin-unmatched.test.ts` | 继承 |
+| 5 | 工单写操作的第三段只认 `ensure-review`、`decision`，其他段都按回复处理（准入表只放行 `messages`） | `adminWrite` 工单分支；`admin-operation-routes.test.ts` | 继承 |
 ## 0. 总览与建议顺序
 
 | 序 | 项目 | 类型 | 后端改动 | 规模 | 需确认 |
