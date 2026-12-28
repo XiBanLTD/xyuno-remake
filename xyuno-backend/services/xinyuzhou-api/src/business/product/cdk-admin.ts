@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { fields, requireValue, text } from '../rules.js';
-import type { AdminReadRequest, AdminScope, AdminWriteRequest, CdkCursor, CdkStatus } from '../ports/product-operations-admin.js';
+import type { AdminReadOperation, AdminReadRequest, AdminScope, AdminWriteOperation, AdminWriteRequest, CdkCursor, CdkStatus } from '../ports/product-operations-admin.js';
 import { enumValue, id, pagination, positive } from './values.js';
 
 const statuses: CdkStatus[] = ['active', 'expired', 'exhausted', 'revoked'];
@@ -41,12 +41,12 @@ function datedPage<T extends {created_at: string}>(rows: T[], limit: number, row
         ? Buffer.from(JSON.stringify([last.created_at, rowId(last)])).toString('base64url') : null };
 }
 
-export async function readCdk(c: AdminScope, { path, query, tenant }: AdminReadRequest) {
+export async function readCdk(c: AdminScope, { query, tenant, operation }: AdminReadRequest & { operation: Extract<AdminReadOperation, { name: 'cdk' }> }) {
     const { limit } = pagination({get: key => key === 'limit' ? query.limit ?? null : null});
     const rawCursor = query.cursor ?? '';
     requireValue(rawCursor.length <= 240, 'invalid_pagination', '兑换码分页游标无效，请刷新列表。');
     const cursor = readCursor(rawCursor);
-    const claimCode = /^\/cdk\/([^/]+)\/claims$/.exec(path)?.[1];
+    const claimCode = operation.claims;
     if (claimCode) {
         requireValue(await c.repository.cdkOwned(claimCode, tenant), 'not_found', '兑换码不存在或无权访问。', 'missing');
         return datedPage(await c.repository.listCdkClaims(claimCode, tenant, cursor, limit + 1), limit, row => row.account_id);
@@ -64,11 +64,11 @@ export async function readCdk(c: AdminScope, { path, query, tenant }: AdminReadR
         createdFrom, createdTo, expiresFrom, expiresTo, cursor, limit: limit + 1}), limit, row => row.id);
 }
 
-export async function writeCdk(c: AdminScope, { actor, path, body, tenant }: AdminWriteRequest) {
-    const revoke = /^\/cdk\/([^/]+)\/revoke$/.exec(path);
+export async function writeCdk(c: AdminScope, { actor, body, tenant, operation }: AdminWriteRequest & { operation: Extract<AdminWriteOperation, { name: 'cdk' }> }) {
+    const revoke = operation.revoke;
     if (revoke) {
         fields(body, []);
-        const row = await c.repository.revokeCdk(revoke[1], tenant, actor.id);
+        const row = await c.repository.revokeCdk(revoke, tenant, actor.id);
         requireValue(row, 'not_found', '兑换码不存在或无权访问。', 'missing');
         return row;
     }

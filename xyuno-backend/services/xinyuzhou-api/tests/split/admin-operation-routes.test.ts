@@ -75,6 +75,10 @@ test('every path gets the read and write operation the old if chains gave it', (
  assert.ok(count > 40000);
 });
 test('read operations carry the path parameters the chain took from the segments', () => {
+ assert.deepEqual(adminReadOperation('/cdk/c1/claims'), {name: 'cdk', claims: 'c1'});
+ assert.deepEqual(adminReadOperation('/cdk'), {name: 'cdk', claims: undefined});
+ assert.deepEqual(adminReadOperation('/cdk/export'), {name: 'cdk', claims: undefined});
+ assert.deepEqual(adminReadOperation('/cdk/a/b/claims'), {name: 'cdk', claims: undefined});
  assert.deepEqual(adminReadOperation('/tickets/t1/receipt'), {name: 'ticket-receipt', ticket: 't1'});
  assert.deepEqual(adminReadOperation('/tickets/t1/assets/a1'), {name: 'ticket-asset', ticket: 't1', asset: 'a1', resource: 'tickets', sortScope: ''});
  assert.deepEqual(adminReadOperation('/publications/p1/stats'), {name: 'publication-stats', publication: 'p1', resource: 'publications', sortScope: ''});
@@ -103,6 +107,9 @@ test('read operations carry the path parameters the chain took from the segments
  assert.equal(adminReadOperation('/Reviews').name, 'catalog');
 });
 test('write operations carry the path parameters and the ticket action', () => {
+ assert.deepEqual(adminWriteOperation('/cdk/c1/revoke'), {name: 'cdk', revoke: 'c1'});
+ assert.deepEqual(adminWriteOperation('/cdk'), {name: 'cdk', revoke: undefined});
+ assert.deepEqual(adminWriteOperation('/cdk/c1/revoke/x'), {name: 'cdk', revoke: undefined});
  assert.deepEqual(adminWriteOperation('/publications/p1/takedown'), {name: 'publication-takedown', publication: 'p1'});
  assert.deepEqual(adminWriteOperation('/reviews/r1/decision'), {name: 'review-decision', review: 'r1'});
  assert.deepEqual(adminWriteOperation('/tickets/t1/ensure-review'), {name: 'ticket', ticket: 't1', action: 'ensure-review'});

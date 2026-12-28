@@ -5,7 +5,7 @@ import { executionFields, usageFields, orderedPage } from '../billing/list-order
 import {operationSortFields} from '@xinyuzhou/contracts/operation-sort';
 import {readListSort,sortedPage,sortCursor} from '../list-sort.js';
 import type { ListSort } from '../ports/list-sort.js';
-import { billingDay, readStatistics, statisticsPath } from './data-statistics.js';
+import { billingDay, readStatistics } from './data-statistics.js';
 import { measureContent, PageContentSizes, MeasuredSizePage, needsAssetMeasurement, type SizeSource } from './content-size.js';
 import type { WorkContent } from '../ports/works.js';
 import { validateCaseDecision } from './case-decision-input.js';
@@ -185,15 +185,15 @@ export class ProductAdminOperations {
         return ranked.page();
     }
     async adminRead(c: AdminScope, request: AdminReadRequest): Promise<AdminResult> {
-        const { actor, path, query, tenant } = request;
-        if (path === '/cdk' || path.startsWith('/cdk/')) return readCdk(c, request);
-        if(path==='/tickets/events') {
+        const { actor, path, query, tenant, operation } = request;
+        if (operation.name === 'cdk') return readCdk(c, { ...request, operation });
+        if (operation.name === 'ticket-events') {
             const after=query.after_seq===undefined || query.after_seq===null ? null : Number(query.after_seq);
             requireValue(after===null || (Number.isSafeInteger(after) && after>=0),'invalid_cursor','无效消息游标。');
             return {...await c.repository.supportEvents(tenant,after),scope:{tenant_id:tenant,access:'tickets'}};
         }
-        if (/^\/tickets\/[^/]+\/receipt$/.test(path)) {
-            const ticketId = path.split('/')[2];
+        if (operation.name === 'ticket-receipt') {
+            const ticketId = operation.ticket;
             const requestId = query.request_id;
             requireValue(typeof requestId === 'string' && /^[a-zA-Z0-9_.:-]{8,160}$/.test(requestId),
                 'idempotency_key_required', '查询回执需要原请求ID。');
@@ -209,14 +209,13 @@ export class ProductAdminOperations {
             requireValue(replay.fingerprint === hash, 'idempotency_conflict', '相同请求ID用于不同操作。', 'conflict');
             return {found:true,result:replay.result};
         }
-        if (statisticsPath(path)) return readStatistics(c,{actor,path,query,tenant,operation:request.operation});
+        if (operation.name === 'statistics') return readStatistics(c,{actor,path,query,tenant,operation});
         const parts = path.split('/').filter(Boolean);
-        const filters = operationFilters(parts[0],query);
+        const filters = operationFilters(operation.resource,query);
         const cursor = filters.cursor;
         const {limit} = pagination({get:key => key === 'cursor' ? (query.sort || query.ledger_sort ? null : cursor) : query[key] ?? null});
-        const sortScope = path === '/invite-policy/records' ? 'invite-policy' : parts.length===1 ? parts[0] : '';
-        const order = Object.hasOwn(operationSortFields,sortScope)
-            ? readListSort(sortScope,query.sort,cursor,operationSortFields[sortScope]) : undefined;
+        const order = Object.hasOwn(operationSortFields,operation.sortScope)
+            ? readListSort(operation.sortScope,query.sort,cursor,operationSortFields[operation.sortScope]) : undefined;
         if (path === '/dashboard/settings') return c.related.dashboardSettings(actor);
         if (parts[0] === 'dashboard')
             return c.related.dashboardRead({ actor, query, tenant });
@@ -402,8 +401,8 @@ export class ProductAdminOperations {
         };
     }
     async adminWrite(c: AdminScope, request: AdminWriteRequest): Promise<AdminResult> {
-        const { actor, path, body, tenant, method, expectedCaseAttempt } = request;
-        if (path === '/cdk' || path.startsWith('/cdk/')) return writeCdk(c, request);
+        const { actor, path, body, tenant, method, expectedCaseAttempt, operation } = request;
+        if (operation.name === 'cdk') return writeCdk(c, { ...request, operation });
         const parts = path.split('/').filter(Boolean);
         if (path === '/dashboard/settings') {
             requireValue(method === 'PATCH', 'invalid_method', '修改数据更新间隔需要 PATCH。', 'method_not_allowed');

@@ -135,7 +135,7 @@ export interface AdminResourceRow extends AdminId { account_name: string | null;
 export const adminResourceKinds: readonly AdminResource[] = ['reviews', 'creators', 'reports', 'tickets', 'withdrawals', 'participations', 'earnings'];
 /** Reads decided before the list validation: the filters, pagination and sort checks run only for the listed reads below. */
 export type AdminDirectRead =
-    | {name: 'cdk'}
+    | {name: 'cdk'; claims: string | undefined}
     | {name: 'ticket-events'}
     | {name: 'ticket-receipt'; ticket: string}
     | {name: 'statistics'; view: 'overview' | 'users' | 'trends' | 'model-summary' | 'account'; account: string};
@@ -163,7 +163,7 @@ export type AdminListedRead = AdminListing & (
 );
 export type AdminReadOperation = AdminDirectRead | AdminListedRead;
 export type AdminWriteOperation =
-    | {name: 'cdk'}
+    | {name: 'cdk'; revoke: string | undefined}
     | {name: 'dashboard-settings'}
     | {name: 'dashboard-push-weights'}
     | {name: 'publication-takedown'; publication: string}

@@ -13,6 +13,8 @@ interface Request {
     path: string;
     parts: string[];
 }
+const cdkClaimsPath = /^\/cdk\/([^/]+)\/claims$/;
+const cdkRevokePath = /^\/cdk\/([^/]+)\/revoke$/;
 const ticketReceiptPath = /^\/tickets\/[^/]+\/receipt$/;
 const statisticsAccountPath = /^\/accounts\/[^/]+\/data-statistics$/;
 const pricesPath = /^\/prices(?:\/|$)/;
@@ -26,7 +28,7 @@ const isCdk = ({ path }: Request) => path === '/cdk' || path.startsWith('/cdk/')
 const sortScope = ({ path, parts }: Request) => path === '/invite-policy/records' ? 'invite-policy' : parts.length === 1 ? parts[0] : '';
 const listed = (request: Request, operation: object) => ({ ...operation, resource: request.parts[0], sortScope: sortScope(request) });
 const readOperations = [
-    when<Request>(isCdk, () => ({ name: 'cdk' })),
+    when<Request>(isCdk, ({ path }) => ({ name: 'cdk', claims: cdkClaimsPath.exec(path)?.[1] })),
     when<Request>(({ path }) => path === '/tickets/events', () => ({ name: 'ticket-events' })),
     when<Request>(({ path }) => ticketReceiptPath.test(path), ({ path }) => ({ name: 'ticket-receipt', ticket: path.split('/')[2] })),
     when<Request>(({ path }) => isStatistics(path), ({ path }) => statisticsAccountPath.test(path)
@@ -49,7 +51,7 @@ const readOperations = [
     when<Request>(() => true, request => listed(request, { name: request.parts[0] === 'activities' ? 'activities' : 'catalog' })),
 ];
 const writeOperations = [
-    when<Request>(isCdk, () => ({ name: 'cdk' })),
+    when<Request>(isCdk, ({ path }) => ({ name: 'cdk', revoke: cdkRevokePath.exec(path)?.[1] })),
     when<Request>(({ path }) => path === '/dashboard/settings', () => ({ name: 'dashboard-settings' })),
     when<Request>(({ parts }) => parts[0] === 'dashboard' && parts[1] === 'push-weights', () => ({ name: 'dashboard-push-weights' })),
     when<Request>(first('publications'), ({ parts }) => ({ name: 'publication-takedown', publication: parts[1] })),
