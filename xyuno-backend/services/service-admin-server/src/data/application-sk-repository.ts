@@ -1,13 +1,15 @@
 import {sql} from 'drizzle-orm';
 import {drizzle} from 'drizzle-orm/node-postgres';
 import type {Pool} from 'pg';
-import type {ApplicationSkRepository,AppRow,DeviceRow,PlanRow} from '../ports/application-sk.js';
+import type {ApplicationSkRepository,AccessPage,AppRow,DeviceRow,PlanRow} from '../ports/application-sk.js';
 const numericFields=new Set(['disabled','deleted_at','version','expires_at','request_quota','assignment_version','legacy','max_apps','max_devices','concurrency','concurrency_max','concurrency_editable','revoked','synced_version']);
 const normalize=(row:any)=>row&&Object.fromEntries(Object.entries(row).map(([key,value])=>[key,numericFields.has(key)&&typeof value==='string'?Number(value):value]));
 const planRow=(p:any)=>({...p,concurrency:p.owner_role==='superadmin'?0:p.concurrency,concurrency_max:p.owner_role==='superadmin'?0:p.concurrency_max,concurrency_editable:p.owner_role==='superadmin'?false:!!p.concurrency_editable}) as PlanRow;
 /** Group rows by an owner column; `strip` drops that column from the grouped rows (when the single-id statement did not select it). Rows stay in statement order within each group. */
 const groupBy=(list:any[],owner:string,strip:boolean)=>{const groups=new Map<string,any[]>();for(const row of list){let key:string,kept=row;if(strip){const {[owner]:value,...rest}=row;key=value;kept=rest;}else key=row[owner];const group=groups.get(key);if(group)group.push(kept);else groups.set(key,[kept]);}return groups;};
 const list=(ids:string[])=>sql`${sql.param(ids)}::text[]`;
+/** Keyset page by id for the opt-in access listing; no page leaves the statement (and its physical row order) untouched. */
+const paged=(page?:AccessPage)=>page?sql`${page.after===null?sql``:sql` AND id>${page.after}`} ORDER BY id LIMIT ${page.limit}`:sql``;
 export class PgApplicationSkRepository implements ApplicationSkRepository {
  constructor(private readonly pool:Pool){}
  read<T>(work:(store:import('../ports/application-sk.js').ApplicationSkStore)=>Promise<T>){return this.transaction<T>(work,false);}
@@ -27,9 +29,9 @@ export class PgApplicationSkRepository implements ApplicationSkRepository {
  key:id=>one(sql`SELECT k.id,k.digest,s.ciphertext FROM platform.device_keys k LEFT JOIN platform.device_key_secrets s ON s.key_id=k.id WHERE k.device_id=${id} AND k.revoked=0 ORDER BY k.id DESC LIMIT 1`),
  issue:async(id,k,expiry)=>{await run(sql`UPDATE platform.device_keys SET revoked=1 WHERE device_id=${id}`);await run(sql`INSERT INTO platform.device_keys(id,device_id,digest,expires_at) VALUES(${k.keyId},${id},${k.digest},${expiry})`);await run(sql`INSERT INTO platform.device_key_secrets VALUES(${k.keyId},${Buffer.from(k.ciphertext)}) ON CONFLICT DO NOTHING`);},
  audit:(actor,action,target)=>run(sql`INSERT INTO platform.access_audit(actor_id,action,target) VALUES(${actor},${action},${target})`),
- listApps:dealer=>dealer===undefined?rows(sql`SELECT * FROM platform.managed_apps WHERE deleted_at=0`):rows(sql`SELECT * FROM platform.managed_apps WHERE deleted_at=0 AND dealer_id=${dealer}`),
- listDevices:dealer=>dealer===undefined?rows(sql`SELECT * FROM platform.devices WHERE id NOT IN (SELECT device_id FROM platform.device_deletions)`):rows(sql`SELECT * FROM platform.devices WHERE dealer_id=${dealer} AND id NOT IN (SELECT device_id FROM platform.device_deletions)`),
- listAccounts:dealer=>dealer===undefined?rows(sql`SELECT * FROM platform.accounts WHERE role IN ('dealer','superadmin')`):rows(sql`SELECT * FROM platform.accounts WHERE role IN ('dealer','superadmin') AND id=${dealer}`),
+ listApps:(dealer,page)=>rows(sql`SELECT * FROM platform.managed_apps WHERE deleted_at=0${dealer===undefined?sql``:sql` AND dealer_id=${dealer}`}${paged(page)}`),
+ listDevices:(dealer,page)=>rows(sql`SELECT * FROM platform.devices WHERE ${dealer===undefined?sql``:sql`dealer_id=${dealer} AND `}id NOT IN (SELECT device_id FROM platform.device_deletions)${paged(page)}`),
+ listAccounts:(dealer,page)=>rows(sql`SELECT * FROM platform.accounts WHERE role IN ('dealer','superadmin')${dealer===undefined?sql``:sql` AND id=${dealer}`}${paged(page)}`),
  routesByApp:async(apps,voice)=>!apps.length?new Map():voice?groupBy(await rows(sql`SELECT app_id,voice_code,sn,code,synced_version FROM platform.application_voice_routes WHERE app_id=ANY(${list(apps)})`),'app_id',true):groupBy(await rows(sql`SELECT * FROM platform.application_routes WHERE app_id=ANY(${list(apps)})`),'app_id',false),
  deviceCounts:async apps=>new Map(!apps.length?[]:(await rows(sql`SELECT app_id,count(*) AS n FROM platform.devices d WHERE app_id=ANY(${list(apps)}) AND NOT EXISTS(SELECT 1 FROM platform.device_deletions x WHERE x.device_id=d.id) GROUP BY app_id`)).map(row=>[row.app_id as string,Number(row.n)])),
  plans:async ids=>{const plans=new Map<string,PlanRow>();if(ids.length)for(const p of await rows(sql`SELECT p.*,a.disabled,a.role AS owner_role FROM platform.dealer_plans p JOIN platform.accounts a ON a.id=p.dealer_id WHERE dealer_id=ANY(${list(ids)})`))if(!plans.has(p.dealer_id))plans.set(p.dealer_id,planRow(p));return plans;},

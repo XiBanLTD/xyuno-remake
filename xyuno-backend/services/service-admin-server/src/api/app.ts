@@ -75,7 +75,7 @@ export interface ManagementReads {
     applicationAccess?(actor: Principal, appId: string): Promise<unknown>;
     access?: {
         mutate(actor: Principal, input: unknown): Promise<unknown>;
-        view?(actor: Principal): Promise<unknown>;
+        view?(actor: Principal, page?: { collection: string | null; limit: string | null; cursor: string | null }): Promise<unknown>;
     };
     registration?: { appId: string; customerSk?(input: Record<string,unknown>):Promise<unknown>; rotate?(appId: string, input: Record<string,unknown>): Promise<unknown>; provision(appId: string, subject: unknown): Promise<unknown> };
     identity?: {
@@ -225,7 +225,7 @@ export function createManagementApp(bootstrap: BootstrapService, cleaner: Public
                     return;
                 }
                 if (path === '/api/access' && reads.access?.view) {
-                    send(200, await reads.access.view(actor));
+                    send(200, await reads.access.view(actor, { collection: query.get('collection') ?? null, limit: query.get('limit') ?? null, cursor: query.get('cursor') ?? null }));
                     return;
                 }
                 if (path === '/api/bootstrap') {

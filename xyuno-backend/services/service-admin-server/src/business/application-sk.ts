@@ -5,7 +5,7 @@ import type {DeviceSecrets} from '../ports/device-secrets.js';
 import {ManagementFailure} from './errors.js';
 import {applicationName as name,applicationNumber as number,applicationBoolean as boolean,applicationConfig as config,applicationVoices as voices,applicationJson as json} from './application-sk-validation.js';
 import {applicationConfigurations,resolveDevice,runtimeRoutes} from './application-sk-runtime.js';
-import {readApplicationAccess} from './application-access-read.js';
+import {readApplicationAccess,type AccessPageQuery,type AccessPageView,type FullAccess} from './application-access-read.js';
 export {applicationConfigurations} from './application-sk-runtime.js';
 const supplied=(body:Record<string,any>,key:string,fallback:unknown)=>Object.hasOwn(body,key)?body[key]:fallback;
 const fail=(kind:ConstructorParameters<typeof ManagementFailure>[0],message:string):never=>{throw new ManagementFailure(kind,message)};
@@ -36,7 +36,9 @@ export class ApplicationSkService {
    return result;
   });
  }
- async view(actor:Principal){return readApplicationAccess(this.repository,actor);}
+ async view(actor:Principal):Promise<FullAccess>;
+ async view(actor:Principal,page:AccessPageQuery|undefined):Promise<FullAccess|AccessPageView>;
+ async view(actor:Principal,page?:AccessPageQuery){return readApplicationAccess(this.repository,actor,page);}
  async application(actor:Principal,id:string){return this.repository.read(async db=>{const a=await this.owned(db,actor,id) as AppRow,c=JSON.parse(a.config),routes=await db.routes(id,false);return {...a,config:c,routes,configurations:applicationConfigurations(id,c,routes,await db.routes(id,true))};});}
  async resolve(key:unknown=null,keyId:unknown=null){return this.repository.read(db=>resolveDevice(db,this.secrets,this.now(),key,keyId));}
  async runtimeRoutes(key:unknown,configurationId:unknown,settings:RuntimeRouteConfiguration){

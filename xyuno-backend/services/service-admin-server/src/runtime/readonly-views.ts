@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import pg, { type PoolConfig } from 'pg';
-import { readApplicationAccess } from '../business/application-access-read.js';
+import { readApplicationAccess, type AccessPageQuery } from '../business/application-access-read.js';
 import { DatabaseInspectionService } from '../business/database-inspection.js';
 import { InspectionService } from '../business/inspection.js';
 import { PgApplicationSkRepository } from '../data/application-sk-repository.js';
@@ -51,7 +51,7 @@ export function createReadonlyViews(postgres: PoolConfig, config: ReadonlyViewsC
     })();
     void ready.catch(() => {});
     return {
-        accessView: (actor: Principal) => readApplicationAccess(repository, actor),
+        accessView: (actor: Principal, page?: AccessPageQuery) => readApplicationAccess(repository, actor, page),
         reads: {
             database: new DatabaseInspectionService(new ReadonlyDatabaseInspectionRepository(pool, upstream)),
             inspection,
