@@ -144,6 +144,10 @@ export function createBusinessAdminRoute(deps: BusinessAdminRoutes) {
             when(input => userSummaryPath.test(input.path), input => userSummaryAdmin(deps.userSummaries, input)),
             when(input => dataAccessSettingsPath.test(input.path), input => dataAccessSettingsAdmin(deps.ingestSettings, input)),
             when(input => dataAccessStatusPath.test(input.path), input => dataAccessStatusAdmin(deps.ingestMetrics, input)),
+            // A command naming an account that cannot be decoded is refused before anything is forwarded: the account is requested again afterwards by its decoded id.
+            when(input => input.method !== 'GET' && undecodableAccount(input.path), () => {
+                throw new BusinessError(400, 'invalid_account', '客户账号编号无效。');
+            }),
             // Account lists, exports and details come from the local copy; commands and their panels still go to the Client.
             when(input => localAccountRead(input), input => accountsLocalAdmin(deps.userSummaries, input)),
             when(input => creditApplicationPath.test(input.path), input => creditApplication(workflows, peer, input)),
@@ -163,6 +167,11 @@ export function createBusinessAdminRoute(deps: BusinessAdminRoutes) {
 
 const accountCommand = /^\/admin\/v1\/product\/accounts\/([^/]+?)(?:\/sk)?\/?$/;
 const batchSuspendPath = /^\/admin\/v1\/product\/accounts\/batch-suspend\/?$/;
+function undecodableAccount(path: string) {
+    const named = accountCommand.exec(path)?.[1];
+    if (!named || ['create', 'export', 'batch-suspend'].includes(named)) return false;
+    try { decodeURIComponent(named); return false; } catch { return true; }
+}
 export type AccountRefresh = { batch: string[] } | { account: string } | undefined;
 /**
  * The accounts an operator command changed, from the request and the Client's reply: the ones a batch suspension reports as succeeded,

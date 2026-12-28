@@ -132,8 +132,14 @@ test('after an account command the account is requested again: which paths, whic
  await check({title: 'peer failure', method: 'PATCH', target: base + '/accounts/failed-1', ...write(key), status: 409, code: 'revision_conflict', peer: ['PATCH ' + internal + '/accounts/failed-1']});
  assert.deepEqual(await known(), before);
  peerReply = () => ({status: 200});
- // An id that cannot be decoded fails after the command was forwarded.
- await check({title: 'undecodable id', method: 'PATCH', target: base + '/accounts/%ZZ', ...write(key), status: 500, peer: ['PATCH ' + internal + '/accounts/%ZZ']});
+ // D3 用户 2026-12-28 授权修复：无法解码的账号编号在转发前返回 400，命令不会执行（原先转发执行后在刷新阶段抛 URIError，返回 500）。
+ for (const at of [port, archive]) {
+  await check({title: 'undecodable id', at, method: 'PATCH', target: base + '/accounts/%ZZ', ...write(key), status: 400, code: 'invalid_account', peer: []});
+  await check({title: 'undecodable id on the sk path', at, method: 'POST', target: base + '/accounts/%ZZ/sk', ...write(key), status: 400, code: 'invalid_account', peer: []});
+  await check({title: 'undecodable id with a trailing slash', at, method: 'PATCH', target: base + '/accounts/%E0%A4%A/', ...write(key), status: 400, code: 'invalid_account', peer: []});
+ }
+ // A decodable escape is still forwarded as written and refreshes the decoded account.
+ await check({title: 'decodable escape', method: 'PATCH', target: base + '/accounts/a%20b', ...write(key), status: 200, peer: ['PATCH ' + internal + '/accounts/a%20b', 'GET ' + internal + '/accounts/a%20b']});
 });
 
 test('batch suspend requests a sync for each succeeded account only, and does not read the Client again', async () => {
