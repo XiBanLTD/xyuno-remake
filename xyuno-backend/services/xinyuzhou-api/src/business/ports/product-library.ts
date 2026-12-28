@@ -355,7 +355,7 @@ export interface LibraryRepository {
         author: string,
         youth: boolean,
         limit: number,
-        offset: number,
+        after: string | null,
         selected: string[],
         tags: string[]
     ], sort: string, view: string, taxonomy?: TaxonomyCatalogFilter[]): Promise<{

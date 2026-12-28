@@ -254,21 +254,29 @@ export class PgLibraryRepository implements M.LibraryRepository {
         author: string,
         youth: boolean,
         limit: number,
-        offset: number,
+        after: string | null,
         selected: string[],
         tags: string[]
     ], sort: string, view: string, taxonomy?: M.TaxonomyCatalogFilter[]) {
         // discovery score; expired or absent weights fall back to 1.0x. Keep the
         // complete formula in SQL so pagination and the client use one ranking:
         // ((cumulative likes + counted reads) * 100 + seed) * multiplier.
-        const heat = publicationHeatSql("(SELECT sum(l.like_count) FROM product_likes l WHERE l.target_type='publication' AND l.target_id=p.id)");
-        return this.run<M.LibraryCard>(statement(`SELECT p.id,p.account_id AS author_id,p.kind,p.name,${view === 'card' ? "(p.catalog_card || jsonb_strip_nulls(jsonb_build_object('category_ids',p.content->'category_ids','tag_ids',p.content->'tag_ids')))" : 'p.content'} AS content,p.revision,p.updated_at,p.published_at,p.age_rating,COALESCE(p.author_name,a.display->>'name') AS author_name,
-      p.read_count::double precision AS read_count,p.heat_seed,COALESCE(pw.multiplier_bps,10000)::integer AS push_multiplier_bps,${heat} AS heat,
-      (SELECT COALESCE(sum(l.like_count),0)::integer FROM product_likes l WHERE l.target_type='publication' AND l.target_id=p.id) AS like_count,
-      COALESCE((SELECT l.like_count FROM product_likes l WHERE l.account_id=$1 AND l.target_type='publication' AND l.target_id=p.id),0) AS own_like_count,
-      EXISTS(SELECT 1 FROM product_likes l WHERE l.account_id=$1 AND l.target_type='publication' AND l.target_id=p.id) AS liked,
-      (SELECT count(*)::integer FROM product_collections x WHERE x.publication_id=p.id) AS collection_count,
-      (SELECT count(*)::integer FROM product_comments x WHERE x.target_type='publication' AND x.target_id=p.id AND x.status='active') AS comment_count
+        const likes = "(SELECT sum(l.like_count) FROM product_likes l WHERE l.target_type='publication' AND l.target_id=p.id)";
+        const heat = publicationHeatSql(likes);
+        // Q11: keyset paging. Only the sort keys are computed for every matching work (and only when the sort uses them);
+        // the card columns (counts, heat, ...) are computed for the returned page alone. $9 is the previous page's last
+        // row as a JSON array [key1, key2|null, id] of text values (microsecond timestamps survive as text).
+        const keys = sort === 'recommend' ? [{ expr: heat, type: 'integer' }, { expr: 'p.updated_at', type: 'timestamptz' }]
+            : sort === 'popular' ? [{ expr: `COALESCE(${likes},0)::integer`, type: 'integer' }, { expr: 'p.updated_at', type: 'timestamptz' }]
+                : sort === 'published' ? [{ expr: 'COALESCE(p.published_at,p.created_at)', type: 'timestamptz' }]
+                    : [{ expr: 'p.updated_at', type: 'timestamptz' }];
+        const keyNames = keys.map((_, index) => 'k' + (index + 1));
+        const after = keys.map((key, index) => `${keyNames[index]}=(($9::jsonb)->>${index})::${key.type}`);
+        const before = keys.map((key, index) => `${keyNames[index]}<(($9::jsonb)->>${index})::${key.type}`);
+        const keyset = keys.map((_, index) => `(${[...after.slice(0, index), before[index]].join(' AND ')})`);
+        keyset.push(`(${[...after, `id>(($9::jsonb)->>${keys.length})`].join(' AND ')})`);
+        const order = keyNames.map(name => name + ' DESC,').join('');
+        return this.run<M.LibraryCard>(statement(`WITH keyed AS ${keys.length > 1 ? 'MATERIALIZED ' : ''}(SELECT p.id,${keys.map((key, index) => `${key.expr} AS ${keyNames[index]}`).join(',')}
       FROM shared_works p JOIN accounts a ON a.id=p.account_id
       LEFT JOIN publication_push_weights pw ON pw.publication_id=p.id AND (pw.expires_at IS NULL OR pw.expires_at>now())
       WHERE ${catalogVisibility(7)}
@@ -288,8 +296,19 @@ export class PgLibraryRepository implements M.LibraryRepository {
               OR (NOT p.content ? fields.refs AND EXISTS(
                 SELECT 1 FROM jsonb_array_elements_text(COALESCE(p.catalog_card->fields.names,'[]')) saved(value),
                   jsonb_array_elements_text(term->'values') choice(value)
-                WHERE lower(btrim(saved.value))=lower(btrim(choice.value)))))))))
-      ORDER BY ${sort === 'recommend' ? 'heat DESC,' : sort === 'popular' ? 'like_count DESC,' : ''} ${sort === 'published' ? 'COALESCE(p.published_at,p.created_at)' : 'p.updated_at'} DESC,p.id LIMIT $8 OFFSET $9`, [...values,JSON.stringify(taxonomy ?? [])]));
+                WHERE lower(btrim(saved.value))=lower(btrim(choice.value)))))))))),
+      page AS (SELECT * FROM keyed WHERE $9::jsonb IS NULL OR ${keyset.join(' OR ')} ORDER BY ${order}id LIMIT $8)
+      SELECT p.id,p.account_id AS author_id,p.kind,p.name,${view === 'card' ? "(p.catalog_card || jsonb_strip_nulls(jsonb_build_object('category_ids',p.content->'category_ids','tag_ids',p.content->'tag_ids')))" : 'p.content'} AS content,p.revision,p.updated_at,p.published_at,p.age_rating,COALESCE(p.author_name,a.display->>'name') AS author_name,
+      p.read_count::double precision AS read_count,p.heat_seed,COALESCE(pw.multiplier_bps,10000)::integer AS push_multiplier_bps,${heat} AS heat,
+      (SELECT COALESCE(sum(l.like_count),0)::integer FROM product_likes l WHERE l.target_type='publication' AND l.target_id=p.id) AS like_count,
+      COALESCE((SELECT l.like_count FROM product_likes l WHERE l.account_id=$1 AND l.target_type='publication' AND l.target_id=p.id),0) AS own_like_count,
+      EXISTS(SELECT 1 FROM product_likes l WHERE l.account_id=$1 AND l.target_type='publication' AND l.target_id=p.id) AS liked,
+      (SELECT count(*)::integer FROM product_collections x WHERE x.publication_id=p.id) AS collection_count,
+      (SELECT count(*)::integer FROM product_comments x WHERE x.target_type='publication' AND x.target_id=p.id AND x.status='active') AS comment_count,
+      page.k1::text AS cursor_k1,${keys.length > 1 ? 'page.k2::text' : 'NULL::text'} AS cursor_k2
+      FROM page JOIN shared_works p ON p.id=page.id JOIN accounts a ON a.id=p.account_id
+      LEFT JOIN publication_push_weights pw ON pw.publication_id=p.id AND (pw.expires_at IS NULL OR pw.expires_at>now())
+      ORDER BY ${keyNames.map(name => 'page.' + name + ' DESC,').join('')}p.id`, [...values, JSON.stringify(taxonomy ?? [])]));
     }
     likedWorks(values: [
         accountId: string,

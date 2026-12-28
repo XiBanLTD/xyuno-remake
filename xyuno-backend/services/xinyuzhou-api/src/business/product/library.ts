@@ -1,15 +1,44 @@
 import { taxonomyValues, projectTaxonomyContent } from '../taxonomy/resolver.js';
 import type { WorkContent } from '../ports/works.js';
 import { randomUUID, createHash } from 'node:crypto';
-import { fields, text, requireValue } from '../rules.js';
+import { fields, text, requireValue, BusinessError } from '../rules.js';
 import { page } from '../pagination.js';
 import { withFeatured } from './featured.js';
 import { nonnegative, enumValue } from './values.js';
-import type { LibraryScope, LibraryContext, LibraryAccount, LibraryQuery } from '../ports/product-library.js';
+import type { LibraryScope, LibraryContext, LibraryAccount, LibraryQuery, LibraryCard } from '../ports/product-library.js';
 const id = (prefix: string) => `${prefix}_${randomUUID()}`;
 const json = (value: unknown) => JSON.stringify(value);
 function required<T>(value: T | undefined): T { requireValue(value, 'not_found', '内容不存在或无权访问。', 'missing'); return value; }
-function pagination(query: LibraryQuery) { const limit = Number(query.limit || 30); requireValue(Number.isSafeInteger(limit) && limit >= 1 && limit <= 100, 'invalid_pagination', 'limit must be 1–100'); const cursor = query.cursor || ''; requireValue(cursor.length <= 160, 'invalid_pagination', 'Invalid cursor'); return { limit, cursor }; }
+function pagination(query: LibraryQuery, maxCursor = 160) { const limit = Number(query.limit || 30); requireValue(Number.isSafeInteger(limit) && limit >= 1 && limit <= 100, 'invalid_pagination', 'limit must be 1–100'); const cursor = query.cursor || ''; requireValue(cursor.length <= maxCursor, 'invalid_pagination', 'Invalid cursor'); return { limit, cursor }; }
+/**
+ * Q11: `catalog/works` cursor. `c.` + base64url JSON `[sort, key1, key2 | null, id]`: the last returned row's sort key texts
+ * (heat or like count, then the update time; or only the update/publish time) and its id. The first page is an empty cursor or
+ * the legacy start `0`; any other numeric offset cursor is refused so a stale offset can never silently skip or repeat works.
+ */
+const catalogKeyTypes = { new: ['time'], published: ['time'], popular: ['int', 'time'], recommend: ['int', 'time'] } as const;
+const catalogTimestamp = /^\d{4,}-\d\d-\d\d \d\d:\d\d:\d\d(?:\.\d{1,6})?[+-]\d\d(?::\d\d(?::\d\d)?)?$/;
+function catalogAfter(cursor: string, sort: keyof typeof catalogKeyTypes) {
+    if (cursor === '' || cursor === '0')
+        return null;
+    const invalid = () => new BusinessError('invalid', 'invalid_pagination', '分页标识无效或已失效，请从第一页重新加载。');
+    if (!cursor.startsWith('c.'))
+        throw invalid();
+    let tuple: unknown;
+    try { tuple = JSON.parse(Buffer.from(cursor.slice(2), 'base64url').toString()); }
+    catch { throw invalid(); }
+    const types = catalogKeyTypes[sort];
+    requireValue(Array.isArray(tuple) && tuple.length === 4 && tuple[0] === sort, 'invalid_pagination', '分页标识与排序方式不匹配。');
+    const [, first, second, id] = tuple as [string, unknown, unknown, unknown];
+    const valid = (value: unknown, type: 'int' | 'time' | undefined) => type === 'int' ? typeof value === 'string' && /^\d{1,10}$/.test(value) && Number(value) <= 2147483647
+        : type === 'time' ? typeof value === 'string' && catalogTimestamp.test(value) : value === null;
+    requireValue(valid(first, types[0]) && valid(second, types[1]) && typeof id === 'string' && id.length > 0 && id.length <= 180 && !id.includes('\0'),
+        'invalid_pagination', '分页标识无效或已失效，请从第一页重新加载。');
+    return JSON.stringify(types.length === 2 ? [first, second, id] : [first, id]);
+}
+function catalogNext(sort: keyof typeof catalogKeyTypes, row: LibraryCard) {
+    const { cursor_k1, cursor_k2 } = row as LibraryCard & { cursor_k1: string; cursor_k2: string | null };
+    return 'c.' + Buffer.from(JSON.stringify([sort, cursor_k1, catalogKeyTypes[sort].length === 2 ? cursor_k2 : null, row.id])).toString('base64url');
+}
 export class LibraryService {
     async catalogTags(c: LibraryScope, { account, query, safety }: Pick<Required<LibraryContext>, 'account' | 'query'> & Pick<LibraryContext, 'safety'>) {
         const kind = enumValue(query.kind || '', ['', 'character', 'story'], 'kind');
@@ -206,10 +235,11 @@ export class LibraryService {
     }
     async catalogWorks(c: LibraryScope, { account, query, safety }: Pick<Required<LibraryContext>, 'account' | 'query'> & Pick<LibraryContext, 'safety'>) {
         const view = enumValue(query.view || 'full', ['full', 'card'], 'view');
-        const { limit } = pagination(query), offset = nonnegative(Number(query.cursor || 0), 'cursor', 100000);
+        const { limit, cursor } = pagination(query, 512);
         const q = text(query.q || '', 'q', 100), kind = query.kind || '', category = text(query.category || '', 'category', 120), tag = text(query.tag || '', 'tag', 120), author = text(query.author_id || '', 'author_id', 120);
         enumValue(kind, ['', 'character', 'story'], 'kind');
-        const sort = enumValue(query.sort || 'new', ['new', 'popular', 'recommend', 'published'], 'sort');
+        const sort = enumValue(query.sort || 'new', ['new', 'popular', 'recommend', 'published'] as const, 'sort');
+        const after = catalogAfter(cursor, sort);
         safety ||= await c.product.enforce(account, { kind: 'read' });
         const groups = {
             orientation: ['BG', 'GB', 'GL', 'BL', '全性向', '人外', '其他'],
@@ -242,17 +272,19 @@ export class LibraryService {
             author,
             safety.youth_enabled,
             limit + 1,
-            offset,
+            after,
             terms ? selected : [...selected, ...(world ? [world] : [])],
             terms ? [] : selectedTags,
         ], sort, view, terms ? [...(category ? [filter('category',category)] : []), ...(world ? [filter('world',world)] : []),
             ...[...(tag ? [tag] : []), ...selectedTags].map(value => filter('tag',value))] : undefined)).rows;
         if (terms) for (const row of rows) if (row.content && typeof row.content === 'object')
             row.content = projectTaxonomyContent(terms, String(row.kind), row.content as WorkContent);
-        return {
-            items: await withFeatured(c.featured, rows.slice(0, limit)),
-            next_cursor: rows.length > limit ? String(offset + limit) : null,
-        };
+        const items = rows.slice(0, limit), next_cursor = rows.length > limit ? catalogNext(sort, items[items.length - 1]) : null;
+        for (const row of items) {
+            delete row.cursor_k1;
+            delete row.cursor_k2;
+        }
+        return { items: await withFeatured(c.featured, items), next_cursor };
     }
     async likedWorks(c: LibraryScope, { account, query }: Pick<Required<LibraryContext>, 'account' | 'query'>) {
         const { limit, cursor } = pagination(query), safety = await c.product.enforce(account);

@@ -52,36 +52,37 @@ test('分页边界：客户端列表、目录与历史游标、管理端控制�
   const unknown=await get('/api/v1/library/albums?limit=2&cursor=nonexistent');assert.deepEqual([unknown.items.length,unknown.next_cursor],[0,null]);
  });
 
- await t.test('catalog/works 与 library/history 的偏移游标：100000 为上限，越界返回 400',async()=>{
+ await t.test('catalog/works 的排序值游标（Q11，D3 用户 2026-12-28 授权）与 library/history 的偏移游标：100000 为上限，越界返回 400',async()=>{
   for(let i=1;i<=5;i++){
    await f.db.query("INSERT INTO personal_works(id,account_id,kind,name,content,client_ref) VALUES($1,$2,'character',$3,'{}',$1)",['pw'+i,alice,'作品'+i]);
    await f.db.query("INSERT INTO shared_works(id,account_id,source_work_id,kind,name,content,visibility,moderation_status,age_rating) VALUES($1,$2,$3,'character',$4,'{}','public','approved','general')",['pub'+i,alice,'pw'+i,'公开'+i]);
   }
-  // 翻完 5 条：limit=2 的游标是「偏移量」字符串。
+  // 翻完 5 条：catalog/works 的游标是 `c.` 开头的不透明字符串（排序值 + id），不再是偏移量；翻页的不重不漏见 catalog-works-cursor.test.mjs。
   const seen=[];let cursor='0';
   for(let guard=0;guard<10;guard++){
    const page=await get('/api/v1/catalog/works?limit=2&cursor='+cursor,{actor:'bob'});
    seen.push(...ids(page));
    if(page.next_cursor===null)break;
-   assert.equal(page.next_cursor,String(Number(cursor)+2));cursor=page.next_cursor;
+   assert.match(page.next_cursor,/^c\./);cursor=encodeURIComponent(page.next_cursor);
   }
   assert.deepEqual([...seen].sort(),['pub1','pub2','pub3','pub4','pub5']);assert.equal(new Set(seen).size,5);
   const exact=await get('/api/v1/catalog/works?limit=5',{actor:'bob'});assert.deepEqual([exact.items.length,exact.next_cursor],[5,null]);
-  const partial=await get('/api/v1/catalog/works?limit=4',{actor:'bob'});assert.deepEqual([partial.items.length,partial.next_cursor],[4,'4']);
-  const beyond=await get('/api/v1/catalog/works?limit=2&cursor=6',{actor:'bob'});assert.deepEqual([beyond.items.length,beyond.next_cursor],[0,null]);
-  for(const path of ['/api/v1/catalog/works','/api/v1/library/history']){
-   const atLimit=await get(path+'?cursor=100000',{actor:'bob'});assert.deepEqual([atLimit.items.length,atLimit.next_cursor],[0,null],path);
-   for(const bad of ['100001','abc','-1','1.5']){
-    const error=await get(path+'?cursor='+bad,{actor:'bob',status:400,code:'invalid_amount'});
-    assert.equal(error.error.message,'cursor必须为0至100000的整数。',path+' '+bad);
-   }
-   // Number() 的宽松解析：科学计数法、十六进制按数值取偏移，纯空白等同偏移 0。
-   for(const lenient of ['1e3','0x10'])assert.equal((await get(path+'?cursor='+lenient,{actor:'bob'})).items.length,0,path+' '+lenient);
-   assert.deepEqual(ids(await get(path+'?cursor=%20',{actor:'bob'})),ids(await get(path+'?cursor=0',{actor:'bob'})),path+' 纯空白等同偏移 0');
+  const partial=await get('/api/v1/catalog/works?limit=4',{actor:'bob'});assert.equal(partial.items.length,4);assert.match(partial.next_cursor,/^c\./);
+  // 旧的偏移游标（数字）不再接受：返回 400，而不是按偏移静默跳过或重复作品。
+  for(const stale of ['6','100000','100001','abc','-1','1.5','1e3','0x10'])
+   await get('/api/v1/catalog/works?cursor='+stale,{actor:'bob',status:400,code:'invalid_pagination'});
+  const history='/api/v1/library/history';
+  const atLimit=await get(history+'?cursor=100000',{actor:'bob'});assert.deepEqual([atLimit.items.length,atLimit.next_cursor],[0,null]);
+  for(const bad of ['100001','abc','-1','1.5']){
+   const error=await get(history+'?cursor='+bad,{actor:'bob',status:400,code:'invalid_amount'});
+   assert.equal(error.error.message,'cursor必须为0至100000的整数。',history+' '+bad);
   }
-  await rejected('/api/v1/catalog/works?cursor='+'1'.repeat(161),'invalid_pagination');
+  // Number() 的宽松解析：科学计数法、十六进制按数值取偏移，纯空白等同偏移 0。
+  for(const lenient of ['1e3','0x10'])assert.equal((await get(history+'?cursor='+lenient,{actor:'bob'})).items.length,0,history+' '+lenient);
+  assert.deepEqual(ids(await get(history+'?cursor=%20',{actor:'bob'})),ids(await get(history+'?cursor=0',{actor:'bob'})),history+' 纯空白等同偏移 0');
+  await rejected('/api/v1/catalog/works?cursor='+'1'.repeat(513),'invalid_pagination');
+  await rejected(history+'?cursor='+'1'.repeat(161),'invalid_pagination');
  });
-
  await t.test('admin control：limit 的非整数返回 400、取整与 200 上限，offset 的边界',async()=>{
   await f.db.query("INSERT INTO generation_jobs(id,account_id,request_id,kind,fingerprint,input,status) SELECT 'job-'||n,$1,'request-'||n,'polish','fixture','{}','pending' FROM generate_series(1,205) n",[alice]);
   await f.db.query("INSERT INTO business_action_ledger(id,action_id,action,capability_id,tenant_id,status,result,metadata) SELECT 'ledger-'||n,'ledger-'||n,'alpha','test.cap','tenant-a','completed','{}','{}' FROM generate_series(1,205) n");
