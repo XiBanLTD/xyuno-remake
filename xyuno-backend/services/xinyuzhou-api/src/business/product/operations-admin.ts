@@ -1,4 +1,4 @@
-import {accountCreditGrantPath,handleCreditOrder,legacyCreditReceipt,mayGrantAccountCredit} from './account-credit-grant.js';
+import {handleCreditOrder,legacyCreditReceipt,mayGrantAccountCredit} from './account-credit-grant.js';
 import {billingSelection} from '../billing/list-order.js';
 import {operationFilters,selected} from './operation-filters.js';
 import { executionFields, usageFields, orderedPage } from '../billing/list-order.js';
@@ -16,7 +16,7 @@ import { id, bool, enumValue, positive, nonnegative, pagination, page, json } fr
 import { readCdk, writeCdk } from './cdk-admin.js';
 import { validateCardBudget } from '../works/service.js';
 import { imageIds } from '../assets/images.js';
-import type { AdminBillingAccount, AdminActor, AdminResource, AdminOwned, AdminScope, AdminAsset, AdminPreview, AdminResult, AdminRoute, AdminHandleRequest, AdminReadRequest, AdminWriteRequest, AdminUnitOfWork } from '../ports/product-operations-admin.js';
+import type { AdminBillingAccount, AdminActor, AdminResource, AdminOwned, AdminScope, AdminAsset, AdminPreview, AdminResult, AdminHandleRequest, AdminReadRequest, AdminWriteRequest, AdminUnitOfWork } from '../ports/product-operations-admin.js';
 function required<T>(value: T | undefined): T { requireValue(value, 'not_found', '内容不存在或无权访问。', 'missing'); return value; }
 export function operator(actor: AdminActor) {
     requireValue(actor &&
@@ -52,10 +52,9 @@ function ticketCursor(value: string): [
 export class ProductAdminOperations {
     constructor(private readonly unit: AdminUnitOfWork) { }
     async adminHandle({ actor, method, path, query: suppliedQuery, body = {}, requestId, expectedCaseAttempt, replayOnly, route }: AdminHandleRequest) {
-        const tenant = operator(actor), query = suppliedQuery;
-        if (/^\/prices(?:\/|$)/.test(path)) requireValue(actor.role === 'superadmin', 'permission_denied', '仅超级管理员可以管理模型价格。', 'forbidden');
-        const auditLinks = method === 'POST' && path === '/security-audit-links';
-        if (auditLinks) {
+        const tenant = operator(actor), query = suppliedQuery, action = route.action;
+        if (route.prices) requireValue(actor.role === 'superadmin', 'permission_denied', '仅超级管理员可以管理模型价格。', 'forbidden');
+        if (action.kind === 'audit-links') {
             requireValue(actor.role === 'superadmin', 'permission_denied', '仅超级管理员可以查询安全审计关联。', 'forbidden');
             fields(body, ['bailian_request_ids']);
             requireValue(Array.isArray(body.bailian_request_ids) && body.bailian_request_ids.length > 0 && body.bailian_request_ids.length <= 100
@@ -64,15 +63,14 @@ export class ProductAdminOperations {
         }
         const request = { actor, method, path, body, query, tenant, expectedCaseAttempt };
         return this.unit.transaction(async (c) => {
-            if (auditLinks) return { items: await c.repository.securityAuditLinks((body as {bailian_request_ids:string[]}).bailian_request_ids) };
-            const legacyGrant=accountCreditGrantPath.exec(path);
-            if(method==='GET' && legacyGrant?.[2])
-                return legacyCreditReceipt(c,actor,tenant,legacyGrant[1],legacyGrant[2],query.check_reuse==='1');
-            if(method==='POST' && (path==='/internal/v1/credit-grant-orders/execute' || path==='/internal/v1/credit-grant-orders/receipt'))
-                return handleCreditOrder(c,actor,tenant,body,path.endsWith('/receipt'));
-            if (method === 'GET') {
-                const result = await this.adminRead(c, { ...request, operation: (route.action as Extract<AdminRoute['action'], { kind: 'read' }>).operation });
-                if (path.startsWith('/dashboard') && actor.role === 'superadmin' && query.tenant_id)
+            if (action.kind === 'audit-links') return { items: await c.repository.securityAuditLinks((body as {bailian_request_ids:string[]}).bailian_request_ids) };
+            if (action.kind === 'credit-receipt')
+                return legacyCreditReceipt(c,actor,tenant,action.account,action.operation,query.check_reuse==='1');
+            if (action.kind === 'credit-order')
+                return handleCreditOrder(c,actor,tenant,body,action.receipt);
+            if (action.kind === 'read') {
+                const result = await this.adminRead(c, { ...request, operation: action.operation });
+                if (action.dashboard && actor.role === 'superadmin' && query.tenant_id)
                     await c.repository.auditDetailed([id('op'), actor.id, query.tenant_id, method + ' ' + path, query.tenant_id, JSON.stringify({ cross_tenant: true })]);
                 return result;
             }
@@ -94,20 +92,22 @@ export class ProductAdminOperations {
                 return replayOnly ? {found:true, result:replay.result} : replay.result;
             }
             if (replayOnly) return {found:false};
-            const result:AdminResult = await this.adminWrite(c, { ...request, operation: (route.action as Extract<AdminRoute['action'], { kind: 'write' }>).operation });
+            const result:AdminResult = await this.adminWrite(c, { ...request, operation: action.operation });
             // Withdrawal records its publication and reason in the shared helper,
             // including withdrawals triggered by report resolution.
-            if (!path.startsWith('/publications/') && !path.startsWith('/accounts/'))
+            if (action.audited)
                 await c.repository.audit([
                     id('op'),
                     actor.id,
-                    tenant || ((path === '/cdk' || path.startsWith('/cdk/')) && typeof result.tenant_id === 'string' ? result.tenant_id : '*'),
+                    tenant || (action.operation.name === 'cdk' && typeof result.tenant_id === 'string' ? result.tenant_id : '*'),
                     method + ' ' + path,
                     result.id || '',
                 ]);
             await c.repository.saveReplay([actor.id, requestId, hash, json(result)]);
             return result;
-        }, {readOnlySnapshot:auditLinks || method==='GET' && (statisticsPath(path) || (path==='/accounts' && query.page != null) || (['/reviews','/publications'].includes(path) && needsAssetMeasurement(query.sort?.split(':')[0])))});
+        }, {readOnlySnapshot:action.kind === 'audit-links' || action.kind === 'read' && (action.snapshot === 'always'
+            || (action.snapshot === 'paged-accounts' && query.page != null)
+            || (action.snapshot === 'sized-works' && needsAssetMeasurement(query.sort?.split(':')[0])))});
     }
     async adminOwned<R extends AdminResource>(c: AdminScope, actor: AdminActor, resourceKind: R, resource: string): Promise<AdminOwned<R>> {
         requireValue(adminResources.includes(resourceKind), 'invalid_resource', '不支持的运营资源。');

@@ -107,6 +107,7 @@ test('a superadmin reading another tenant dashboard is audited, other dashboard 
  assert.deepEqual((await crossTenant()).map(r=>[r.action,r.tenant_id,r.details]),[['GET /dashboard','other',{cross_tenant:true}],['GET /dashboard/settings','other',{cross_tenant:true}]]);
  await f.call('/overview',{who:f.root,query:'tenant_id=other'});
  assert.equal((await crossTenant()).length,2);
+ assert.equal(await f.count("SELECT count(*) n FROM product_operations WHERE action LIKE 'GET %'"),2,'no audit for reads outside the dashboard');
  assert.equal(await f.count('SELECT count(*) n FROM product_admin_requests'),0,'reads store no result');
 });
 test('only statistics, a paged account list and size-sorted work lists run in a read-only snapshot',async t=>{
