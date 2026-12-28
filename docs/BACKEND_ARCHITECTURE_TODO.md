@@ -52,7 +52,7 @@
 
 ## P4：路由收回 API 层（分模块单独排期）
 
-- ✅ **T13 路由特征测试**（`2ec17c9d`、`405f7311`、`c7302b06`、`926940e7`、`18e3fe95`，55 例，约 70 个变异检出；疑似旧问题 11 条见 `BUSINESS_ADMIN_REMAINING_PLAN_20261217.md` 现状差距一节，含 `/integrations/v1/prompts` 无分段边界、voices `%ZZ` 返回 500、`createV0Creators` 无引用）（2–3 人日）：404、405、HEAD、OPTIONS、末尾斜杠、大小写、双斜杠、首个错误顺序；覆盖 router、dispatchAdmin、business-admin、adminListener 四个入口。
+- ✅ **T13 路由特征测试**（`2ec17c9d`、`405f7311`、`c7302b06`、`926940e7`、`18e3fe95`，55 例，约 70 个变异检出；疑似旧问题 11 条见 `BUSINESS_ADMIN_REMAINING_PLAN_20261217.md` 现状差距一节，含 `/integrations/v1/prompts` 无分段边界、voices `%ZZ` 返回 500、`createV0Creators` 无引用；其中 1、2、3、6、7、8 已在 D3 修复）（2–3 人日）：404、405、HEAD、OPTIONS、末尾斜杠、大小写、双斜杠、首个错误顺序；覆盖 router、dispatchAdmin、business-admin、adminListener 四个入口。
 - ✅ **T14 `router.ts` 改为分段有序表**（`29599d6c`；新增 `api/route-table.ts` 的 `runSegments`/`when`/`declining`，T13 路由特征测试 55 例未改动全过，另有 `route-table.test.ts`）（2–3 人日，需 T13）：支持段间门槛、谓词匹配、未匹配继续；不做路径规整，`method`/`path` 继续传入业务层（幂等指纹与签名依赖）；不使用 Express Router（HEAD/OPTIONS/大小写/strict/解码行为不同）。`routeInner` 拆成未认证与已认证两张表，`createAdminDispatcher` 同改为表；`createAdminIngress` 的来源与权限检查是依次执行的前置检查而非分派，用量记录包装 `route()` 也不是路由，两者保持原样。
 - ✅ **T15 按模块迁移，各一个 commit**（邀请码 `cce285f7`、公告 `b5025f8c`、control `5f299b51`、voices `852521a3`、resources `f7b5a1f1`、v0-creators `92db7880`，六个模块全部完成）：邀请码 → 公告 → control → voices → resources → v0-creators。公告把 `runtime/application.ts` 的 `announcementPath` 截走逻辑收回 `api/announcements.ts` 的 `createAnnouncementDispatcher`；resources 的操作名选择改为 `readTable`/`writeTable`，用同步的 `select`；v0-creators 的匹配表移到 `api/cases/v0-creator-routes.ts`，`createV0Creators` 仍无引用，不删不启用，只迁移了路由声明。
 - ✅ **T16 operations-admin：API 入口表与业务层分派均已迁移**（入口表 `e2b612d1`，特征测试 `de8c53eb`、`5c0013bb`；端口与解析器 `f03bea33`；adminHandle 外层 测试 `d560a123`、迁移 `15b78e35`；直接读取（cdk、tickets/events、回执、统计）与列表校验输入 测试 `d571ccfe`、迁移 `0fec3383`；资源、计费价格邀请规则、目录活动看板账号 测试 `4e54befd`，迁移 资源类 `5a2d6af2`、计费与价格 `22a7cf1b`、目录与看板与账号及未匹配写路径 `dd2d8bfb`）：API 层新增 `api/product/admin-operation-routes.ts`，`adminRoute(method, path)` 解析出请求类别（审计关联、积分回执、积分订单、读、写）、读操作（直接读取 4 个、列表读 15 个）和写操作（16 个加未匹配），随原始 `method`/`path` 一起传入业务层；端口类型在 `business/ports/product-operations-admin.ts`（`AdminRoute`、`AdminReadOperation`、`AdminWriteOperation`、`adminResourceKinds`）。业务层 `adminHandle`/`adminRead`/`adminWrite`、`cdk-admin.ts`、`data-statistics.ts` 不再解析路径（`statisticsPath` 已删除）；原始 `method`/`path` 仍用于幂等指纹与审计标签，回执查询重建指纹用的 `/tickets/{id}/messages` 是业务自己构造的标签，保留。校验顺序保持：直接读取先于列表校验，列表读先做 filters/分页/排序（400 先于 404/403），再进入各操作；未匹配写操作由 API 层作为 `unmatched` 传下，业务层仍在所有前置检查之后抛 404，未知读路径仍回落目录列表。`readOnlySnapshot` 由 `route.action.snapshot` 与查询条件共同决定，与原谓词结果一致。调用点：经 `adminOperationMethods.adminHandle` 传原始 path 的 11 个 `tests/migration` 集成测试与 `runtime/` 的 `admin-control`、`legacy-auth`、`application` 不需改动（`adminRequest` 在入口补上 `route`）；直接调用服务的 `tests/split/model-distribution-view.test.ts`、`tests/migration/admin-scope-business.test.mjs` 只补了解析后的操作，断言未改。测试：`tests/split/admin-operation-routes.test.ts`（以旧 if 链为参照核对 4 万余条路径的操作名及参数）、`operations-admin-unmatched.test.ts`、`tests/migration/operations-admin-{envelope,read-order,direct-reads,resources,billing,catalog-dashboard}.integration.mjs`（共 28 个带 PG 的测试，夹具 `tests/helpers/admin-operations-fixture.mjs`），每组先在改前代码上通过再迁移；对业务层与解析器共做 150 余个变异，存活的均为等价或不可达：审计关联的方法判断被准入表遮蔽、操作员锁需并发才可观察、下架原因 `trim` 后判空是不可达的死检查、`readListSort` 的范围名恒等于资源名、`/publications//stats` 的 `parts[1]` 非空检查冗余。仍留在业务层之外的路径判断：`runtime/product-operations-admin.ts` 的 `contentProvenancePath` 截走（组合根，不属于 T16）。新增疑似旧问题见 `BUSINESS_ADMIN_REMAINING_PLAN_20261217.md` 现状差距一节后的「T16 发现的疑似旧问题」。（4–6 人日）
@@ -115,25 +115,37 @@
 
 ## 待决策
 
-- ❓ **D1 连接池**：business-admin 已完成，其余服务待定。
-  - 已完成：business-admin 的 Admin_Pool 由 `BUSINESS_ADMIN_DB_POOL_MAX` 配置（`596a6cf7`，在 `fc23d7ab` 之前；`runtime/config.ts:38-41`，1–32，未设置为 4）。容量整改另加独立的 Guardrail_Pool，由 `BUSINESS_ADMIN_GUARDRAIL_POOL_MAX` 配置（`eb2a37c8`、`b4e07ad3`；`config.ts:48-51`，默认 4）。
-  - 待定：`Database` 未传 `max` 时仍为 4（`data/database.ts:53`）。client 角色的主池与 email 池（`runtime/application.ts:120`、`:153`）不读环境变量，固定为 4；service-admin-server 写死 `max: 4`（`runtime/server.ts:80`、`runtime/connection-control-main.ts:10`）。这些是否可配置、是否对齐 1212 的主池 8、email 池 4，需容量实测后决定。
+- ✅ **D1 连接池**（用户 2026-12-28 选项 C：对齐 1212 对照点）：client、worker 的主库连接池由 4 改为 8，邮件池保持 4，均固定值、不读环境变量（`3535b4b6`）。
+  - 1212 出处（`fddef8b7`）：`webapp2/backend/db/database.mjs:27` 的 `Database` 构造参数 `max = 8`（主池，`webapp2/backend/api.mjs:67` 未传参，覆盖该进程所有业务服务）；`webapp2/backend/api.mjs:83` 邮件池 `new Database(postgres, schema, 4)`。1212 是单进程，没有 client/worker 角色拆分。
+  - remake：`runtime/application.ts` 的 `mainPoolMax = 8`、`emailPoolMax = 4`，`createBusinessApi` 的所有角色（legacy、client、worker、migration）主库为 8；`pg.Pool` 惰性建连，migration 角色启动即关闭，不实际占用。`WorkerLease`、内容留存等直接用原始连接配置的路径不变。
+  - 连接预算：client 12 → 16，worker 13 → 17，单套部署默认约 55 → 63、建议配置约 59 → 67（见 `HIGH_CONCURRENCY_PLAN_20261221.md` 第三节、`CAPACITY_REMEDIATION_DEPLOYMENT_20261222.md` 连接预算）。上线前须确认生产 `max_connections`（默认 100）并为迁移、运维预留。
+  - 测试：`tests/endpoints/pg-concurrency.test.mjs` 对主池断言由 4 改为 8。
+  - 副作用（`35fd0fd1`）：`test:endpoints` 每个文件各起一个 PostgreSQL 集群，主池 8 后 12 核机器上全并行运行时 `database_unavailable`（SQLSTATE 53300）明显增多（同一机器 A/B：主池 4 失败 4、4，主池 8 失败 9、5，其中 2 个是对主池大小的断言本身；各文件单独运行只有既有 2 个失败）。把集群的 `max_connections` 提到 200 没有改善，所以不是单集群的连接上限，更像整机资源；脚本改为 `--test-concurrency=4` 后 56 例失败 2、无 53300，与改前基线一致。根因（整机哪项资源耗尽）未查明。
+  - 已完成（早先）：business-admin 的 Admin_Pool 由 `BUSINESS_ADMIN_DB_POOL_MAX` 配置（`596a6cf7`，`runtime/config.ts:38-41`，1–32，未设置为 4）；Guardrail_Pool 由 `BUSINESS_ADMIN_GUARDRAIL_POOL_MAX` 配置（`eb2a37c8`、`b4e07ad3`，默认 4）。
+  - 未动：service-admin-server 写死 `max: 4`（`runtime/server.ts:80`、`runtime/connection-control-main.ts:10`），1212 无对应实现（该服务由 Python 重写），保持不变。
 - ❓ **D2 共享规则搬迁**：等独立发布需要时，决定放进 `xinyuzhou-contracts`（`.mjs`，`direct-authorization` 不能放）还是新建 TS 包。
-- ❓ **D3 疑似旧问题**是否立项修复（见下节）。
+- ✅ **D3 疑似旧问题**：用户 2026-12-28 同意修复优先批次，每条单独提交，先补在改前代码上失败的测试再修；T13 特征测试里锁定旧行为的断言改为新期望并注明「D3 用户 2026-12-28 授权修复」。其余条目（中等、低）待排期，见下。
+  - 优先批次已修：
+    - 路由前缀分段边界：`/admin/v1/productivity`、`/integrations/v1/promptsx` 在传输层返回 404（`92a68fee`，T13-6、7）；`createAdminDispatcher` 的 product 前缀（`4891e80a`，T13-3）；`POST /v1/models`、`GET /v1/chat/completions` 返回 404「业务接口不存在。」，不再截 7 字符进 resources，权限门槛顺序不变（`8cca666b`，T13-1）。
+    - 非法路径编码返回 400：账号命令 `PATCH /accounts/%ZZ`（含 `/sk`）在转发前返回 400 `invalid_account`，命令不执行（`d2f5e76f`）；voices 返回 400 `invalid_voice_id`，解码仍在原位置，校验顺序不变（`2e85086f`，T13-2）；`/internal/v1/model-prices/%ZZ` 返回 400 `invalid_model`（`f58d1e0b`，T13-8）。
+    - Q2 `jobFailure` 保留真实 code/message（`a04b33e5`）：1212 的 `failJob` 对任何 `BusinessError` 都保留 code/message、details，remake 因状态表缺项而丢失，按旧版语义补齐。
+    - Q8 安全响应头：内部信封失败响应补 `Cache-Control: no-store` 与 `X-Content-Type-Options: nosniff`（`9e1c05fe`）；service-admin `runtime/server.ts` 补 nosniff（`e16eb5aa`）。
+  - 其余待排期：T13-4、5、9、10、11；T16 的 5 条；Q3–Q7、Q9–Q14。
+  - 同类未修（本次只改清单内的条目）：`decodeURIComponent` 无保护的其他位置 `api/ingest/account-history.ts:8`、`api/ingest/user-summaries.ts:39,72`、`api/cases/workflows.ts:53`、`api/prompts.ts:10`；T17 路由表中 `/admin/v1/product/prompts` 等前缀判断是否都有分段边界未逐条核对（特征测试 `route-characterization-business-admin.test.ts` 里的 `/promptsx` 仍转发）。
 - ✅ **D4** `tsx` 已显式加入 xinyuzhou-api 的 devDependencies（`4.23.15`，`88afea38`）。
   - 背景：根目录 `AGENTS.md:10` 已规定包管理与脚本统一用 bun（`2c2cf51b`）。`tsx` 原先只是 drizzle-kit 的传递依赖，而 `xinyuzhou-api/package.json` 的 `test:tsx`、`test:split-integration` 等脚本直接用 `node --import tsx`。
   - 做法：`bun add -d tsx@4.23.15 --exact`（与 `bun.lock` 原先解析的版本相同）。`bun.lock` 只多了 workspace 声明里的一行 `"tsx": "4.23.15"`，`tsx`、`esbuild@0.28.2` 等解析版本不变；`service-admin-server`、`business-admin-server`、`client-server` 的 `bun install --frozen-lockfile` 通过，它们的锁文件没有变化。`service-admin-server/tests/model-delivery*.test.mjs` 只在注释里提到 `node --import tsx`，该包 `scripts` 不使用，未加。
 
 ## 疑似旧问题（只记录）
 
-- 📝 **Q1** 主池 `max:4` 来自 11-16 快照，1212 对照点 `fddef8b7` 为主池 8、email 池 4，差异无文档记录。
-- 📝 **Q2** `jobFailure` 状态表缺 402/413/504 与非标准状态码，failJob 记为 `generation_failed`，丢失真实 code/message。
+- ✅ **Q1** 主池 `max:4` 来自 11-16 快照，1212 对照点为主池 8、email 池 4；已按 D1 处理（`3535b4b6`）。
+- ✅ **Q2** `jobFailure` 状态表缺 402/413/504 与非标准状态码，failJob 记为 `generation_failed`，丢失真实 code/message（`a04b33e5`，D3）。402/413/504 加入状态表；其余错误状态按 `upstream` 转为业务错误并记住原状态码，请求路径经 `jobHttpAsync` 仍按原状态码应答。1212 `jobs/service.mjs:2135、2202` 对任何 `BusinessError` 保留 code。失败记录里的 message 不再是固定的「生成未完成，原对话已保留。」，而是上游原文。
 - 📝 **Q3** `review-http.ts:244`、`api/cases/enrichment.ts:24` 未调用 `asHttpFailure`，规则错误报成 500。
 - 📝 **Q4** `api/cases/archive-listener.ts:36` 的 500 文案「案卷事件尚未确认。」覆盖其上挂载的全部路由，且失败不发 `Retry-After`。
 - 📝 **Q5** 数据库检测模板损坏时返回 400「检测报告无效。」。
 - 📝 **Q6** `taxonomySnapshotReader` 可能在建池后同步抛错，`createBusinessApi` 无清理，legacy 角色下 product 定时器可能已启动。
 - 📝 **Q7** service-admin 内嵌 technical 运行时的链路无任何测试。
-- 📝 **Q8** 内部信封失败响应缺 `no-store`、nosniff；service-admin `runtime/server.ts` 缺 nosniff 与 CSP。
+- ✅ **Q8**（D3）内部信封失败响应补 `no-store`、nosniff（`9e1c05fe`，T9 逐字节快照 98 例中 67 个失败例只多这两个响应头，4 个已有 `private, no-store` 的只多 nosniff，正文与其余响应头不变，成功例不变，Node 与 Bun 均通过）；service-admin `runtime/server.ts` 补 nosniff（`e16eb5aa`）。**CSP 未加**：该服务只返回 JSON 与下载，不提供页面（仅 Python 对照的 501 错误页除外），仓库里也没有托管前端静态文件的配置，页面需要的 script/style/connect/img 来源无从确认，页面 CSP 应由托管静态文件的一侧设置。
 - 📝 **Q9** `releases/` 产物为旧版，与当前打包脚本不一致；compose 中无 connection-control。
 - 📝 **Q10** 工单详情返回全部消息，GET 请求还加 `FOR UPDATE` 行锁（旧行为）。2026-12-28：消息已分页（PG13），`FOR UPDATE` 未改。
 - 📝 **Q11** `catalog/works` 用 OFFSET 翻页而排序列会变，翻页可能重复或遗漏；每页对全部匹配作品计算 heat（旧行为）。

@@ -39,20 +39,20 @@
 
 T13 已用特征测试锁住当前行为（`2ec17c9d`、`405f7311`、`c7302b06`、`926940e7`、`18e3fe95`，`API/tests/split/route-characterization-*.test.ts`）：第 1、2 行由 router 与 modules 测试覆盖，第 4 行由 v0-creators 测试覆盖，第 6 行由 business-admin 测试覆盖，第 8 行由 adminListener 与 business-admin 测试覆盖，`createAdminDispatcher` 由 dispatch-admin 测试单独覆盖。T16、T17 另补 `route-characterization-business-admin-paths`、`-business-admin-local-audit`、`-case-listener`、`-operations-admin` 四个测试文件（第 5 行入口表、第 6 行命令后刷新与前缀边界、第 7 行监听器挂载路由已覆盖）。以下仍未被直接覆盖：第 3 行 `executeAdmin` 的组合顺序（router 测试注入桩）、第 5 行业务层 `parts[0]` 分派（只锁了 `adminRequest` 入口表，T16 未迁移该部分）。
 
-### T13 发现的疑似旧问题（只记录，未修）
+### T13 发现的疑似旧问题（1、2、3、6、7、8 已在 D3 修复，其余只记录，未修）
 
 T13 各 commit 只有标题行，下表依据测试注释与代码整理，来源用 1212 对照点 `fddef8b7` 的 `services/xinyuzhou-api/backend` 核对。
 
 | 序 | 问题 | 位置 | 来源 |
 | --- | --- | --- | --- |
-| 1 | `POST /v1/models`、`GET /v1/chat/completions` 不被拒绝：通用分支按 `'/api/v1'.length` 截掉 7 个字符，以 `els`、`t/completions` 进入 resources | `api/router.ts:298–302,383`；测试 `router.test.ts:308` | 继承（`api.mjs:258,293,365`） |
-| 2 | voices 路径含 `%ZZ` 时 `decodeURIComponent` 抛 URIError，无人映射，返回 500 | `api/voices/controller.ts:36,46,52,58`；`modules.test.ts:87` | 继承（`voices/service.mjs:163–181`） |
-| 3 | `createAdminDispatcher` 的 product 前缀无分段边界，`/admin/v1/productivity` 进 product | `api/router.ts:193`；`dispatch-admin.test.ts:38` | 继承（`api.mjs:195`） |
+| 1 | `POST /v1/models`、`GET /v1/chat/completions` 不被拒绝：通用分支按 `'/api/v1'.length` 截掉 7 个字符，以 `els`、`t/completions` 进入 resources | `api/router.ts:298–302,383`；测试 `router.test.ts:308` | 继承（`api.mjs:258,293,365`） **✅ 已修**：`8cca666b`（D3，用户 2026-12-28 授权）；`POST /v1/models`、`GET /v1/chat/completions` 返回 404 |
+| 2 | voices 路径含 `%ZZ` 时 `decodeURIComponent` 抛 URIError，无人映射，返回 500 | `api/voices/controller.ts:36,46,52,58`；`modules.test.ts:87` | 继承（`voices/service.mjs:163–181`） **✅ 已修**：`2e85086f`（D3）；返回 400 `invalid_voice_id` |
+| 3 | `createAdminDispatcher` 的 product 前缀无分段边界，`/admin/v1/productivity` 进 product | `api/router.ts:193`；`dispatch-admin.test.ts:38` | 继承（`api.mjs:195`） **✅ 已修**：`4891e80a`（D3）；`/admin/v1/productivity` 交给 control |
 | 4 | control 写操作先查 Idempotency-Key 再判方法，HEAD/PUT 无 key 返回 400 而非 405 | `api/admin/control.ts:23–24`；`modules.test.ts:184` | 继承（`admin/control.mjs:199,203`） |
 | 5 | 运营路径表对 GET/POST/PATCH 以外的方法返回 `undefined`，最终 404 而非 405 | `api/product/operations-admin.ts:30–31`；`modules.test.ts:319` | 继承（`product/operations.mjs:591–596`） |
-| 6 | business-admin 归属判断的 `/admin/v1/product` 无分段边界，`/admin/v1/productivity` 被转发到 `/internal/v1/business-admin/productivity` | `api/route-policy.ts:18`；`business-admin.test.ts:105` | remake 新引入（1212 无 business-admin 角色） |
-| 7 | `/integrations/v1/prompts` 归属无分段边界，而 `promptIntegrationPath` 有边界；`/integrations/v1/promptsx` 落入运营入口，要求运营凭据，并被转发为 `/internal/v1/business-adminions/v1/promptsx` | `api/route-policy.ts:7`、`api/prompt-integration.ts:5`、`api/review-http.ts:117`；`business-admin.test.ts:380` | remake 新引入 |
-| 8 | adminListener 的 `/internal/v1/model-prices/%ZZ` 返回通用 500，应为客户端错误 | `api/review-http.ts:195`；`admin-listener.test.ts:350` | remake 新引入 |
+| 6 | business-admin 归属判断的 `/admin/v1/product` 无分段边界，`/admin/v1/productivity` 被转发到 `/internal/v1/business-admin/productivity` | `api/route-policy.ts:18`；`business-admin.test.ts:105` | remake 新引入（1212 无 business-admin 角色） **✅ 已修**：`92a68fee`（D3）；传输层 404 |
+| 7 | `/integrations/v1/prompts` 归属无分段边界，而 `promptIntegrationPath` 有边界；`/integrations/v1/promptsx` 落入运营入口，要求运营凭据，并被转发为 `/internal/v1/business-adminions/v1/promptsx` | `api/route-policy.ts:7`、`api/prompt-integration.ts:5`、`api/review-http.ts:117`；`business-admin.test.ts:380` | remake 新引入 **✅ 已修**：`92a68fee`（D3）；传输层 404 |
+| 8 | adminListener 的 `/internal/v1/model-prices/%ZZ` 返回通用 500，应为客户端错误 | `api/review-http.ts:195`；`admin-listener.test.ts:350` | remake 新引入 **✅ 已修**：`f58d1e0b`（D3）；返回 400 `invalid_model` |
 | 9 | adminListener 内 Express 路由大小写不敏感、容忍末尾斜杠，而同一 listener 的手写前缀（model-prices 等）区分大小写 | `api/review-http.ts:186,194`；`admin-listener.test.ts:90,342` | remake 新引入 |
 | 10 | `createV0Creators` 在 `src` 内无引用，只有特征测试调用 | `runtime/v0-creators.ts:20` | remake 新引入 |
 | 11 | v0 工单前缀 `(?:\/|$)` 后不限制，`/work-orders//` 先同步旧部署（外部调用）再由工单服务返回 404 | `api/cases/workflows.ts:23`、`runtime/v0-creators.ts:84`；`v0-creators.test.ts:85` | remake 新引入 |
