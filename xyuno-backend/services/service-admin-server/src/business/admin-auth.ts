@@ -33,6 +33,7 @@ interface Passwords {
   hash(value: string): Promise<string>;
   verify(value: string, encoded?: string): Promise<boolean>;
 }
+const sessionListLimit = 100;
 const digest = (v: string) => createHash('sha256').update(v).digest('hex');
 const invalid = () => new ManagementFailure('unauthorized', '登录凭据无效。');
 const denied = () => new ManagementFailure('forbidden', '没有权限执行此操作。');
@@ -510,7 +511,9 @@ export class AdminAuthService {
   async sessions(auth: string, id?: string) {
     const s = await this.requireSession(auth);
     if (id && id !== s.id) await this.target(s, id);
-    return { items: await this.repo.sessions(id ?? s.id) };
+    // 只返回最近 100 个会话；多取 1 个判断是否被截断（PG14）。
+    const rows = await this.repo.sessions(id ?? s.id, sessionListLimit + 1);
+    return { items: rows.slice(0, sessionListLimit), has_more: rows.length > sessionListLimit };
   }
   async update(
     auth: string,

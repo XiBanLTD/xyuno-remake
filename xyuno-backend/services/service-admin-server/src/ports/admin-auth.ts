@@ -106,7 +106,7 @@ export interface AdminAuthStore {
     root: boolean,
   ): Promise<Date>;
   logout(digest: string): Promise<void>;
-  sessions(owner: string): Promise<SessionSummary[]>;
+  sessions(owner: string, limit?: number): Promise<SessionSummary[]>;
   revoke(owner: string, id?: string): Promise<void>;
   verifySession(id: string): Promise<void>;
   createDealer(id: string, name: string): Promise<void>;

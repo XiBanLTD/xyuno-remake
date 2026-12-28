@@ -321,6 +321,24 @@ test('shared admin sessions and account lifecycle over HTTP with isolated Postgr
     (await call('admin-auth/sms/challenges', 'POST', '', {})).status,
     503,
   );
+  // PG14：会话列表只返回最近 100 个，恰好 100 个时没有更多，多 1 个时 has_more 为 true。
+  const sessionRows = async () =>
+    Number((await pool.query("SELECT count(*) FROM platform.admin_sessions WHERE account_id='dealer'")).rows[0].count);
+  const addSessions = (count: number) =>
+    pool.query(
+      "INSERT INTO platform.admin_sessions(id,digest,account_id,login_method,root_source,expires_at) SELECT gen_random_uuid(),'bulk-'||gen_random_uuid(),'dealer','password',false,now()+interval '1 hour' FROM generate_series(1,$1)",
+      [count],
+    );
+  await addSessions(100 - (await sessionRows()));
+  const hundred = await call('admin-users/dealer/sessions', 'GET', admin);
+  assert.equal(hundred.status, 200);
+  assert.equal(hundred.data.items.length, 100);
+  assert.equal(hundred.data.has_more, false);
+  await addSessions(1);
+  const truncated = await call('admin-users/dealer/sessions', 'GET', admin);
+  assert.equal(truncated.data.items.length, 100);
+  assert.equal(truncated.data.has_more, true);
+  assert.equal((await call('admin-auth/sessions', 'GET', admin)).data.has_more, false);
   const expiring = (await exchange(root)).data.session_token;
   await pool.query(
     'UPDATE platform.admin_sessions SET expires_at=now() WHERE digest=$1',

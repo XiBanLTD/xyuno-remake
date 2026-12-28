@@ -293,9 +293,9 @@ class PgAuthStore implements AdminAuthStore {
       sql`UPDATE platform.admin_sessions SET revoked_at=now() WHERE digest=${digest} AND revoked_at IS NULL`,
     );
   }
-  async sessions(owner: string) {
+  async sessions(owner: string, limit = 100) {
     const r = await this.db.execute(
-      sql`SELECT id,login_method,created_at,expires_at,revoked_at FROM platform.admin_sessions WHERE account_id=${owner} ORDER BY created_at DESC,id DESC LIMIT 100`,
+      sql`SELECT id,login_method,created_at,expires_at,revoked_at FROM platform.admin_sessions WHERE account_id=${owner} ORDER BY created_at DESC,id DESC LIMIT ${limit}`,
     );
     return r.rows as unknown as SessionSummary[];
   }
