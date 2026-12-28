@@ -17,20 +17,22 @@ function oracleRead(path: string): string {
  if (/^\/tickets\/[^/]+\/receipt$/.test(path)) return 'ticket-receipt';
  if (statisticsPath(path)) return 'statistics';
  if (path === '/dashboard/settings') return 'dashboard-settings';
- if (parts[0] === 'dashboard') return 'dashboard';
+ // Q13/D3 用户 2026-12-28 授权（T16-1、T16-4）：列表类读取不再忽略多余路径段，原来落入各自列表的路径现在是 unmatched。
+ if (path === '/dashboard') return 'dashboard';
  if (parts[0] === 'publications' && parts[1] && parts[2] === 'stats') return 'publication-stats';
  if (parts[0] === 'publications') return 'publications';
  if (path === '/model-usage' || path === '/billing/request') return 'model-usage';
- if (parts[0] === 'billing') return 'billing';
+ if (path === '/billing') return 'billing';
  if (path === '/invite-policy/records') return 'invite-policy-records';
- if (parts[0] === 'invite-policy') return 'invite-policy';
- if (parts[0] === 'prices') return 'prices';
+ if (path === '/invite-policy') return 'invite-policy';
+ if (path === '/prices') return 'prices';
  if (parts[0] === 'tickets' && !parts[1]) return 'tickets';
  if (parts[0] === 'tickets' && parts[1] && parts[2] === 'assets') return 'ticket-asset';
- if (parts[0] === 'overview') return 'overview';
+ if (path === '/overview') return 'overview';
  if (adminResources.includes(parts[0])) return 'resource';
  if (parts[0] === 'accounts') return 'accounts';
- return parts[0] === 'activities' ? 'activities' : 'catalog';
+ if (path === '/activities') return 'activities';
+ return path === '/catalog' ? 'catalog' : 'unmatched';
 }
 function oracleWrite(path: string): string {
  const parts = path.split('/').filter(Boolean);
@@ -89,22 +91,28 @@ test('read operations carry the path parameters the chain took from the segments
  assert.deepEqual(adminReadOperation('/billing/request'), {name: 'model-usage', detail: true, resource: 'billing', sortScope: ''});
  assert.deepEqual(adminReadOperation('/model-usage'), {name: 'model-usage', detail: false, resource: 'model-usage', sortScope: 'model-usage'});
  assert.deepEqual(adminReadOperation('/prices'), {name: 'prices', root: true, resource: 'prices', sortScope: 'prices'});
- assert.deepEqual(adminReadOperation('//prices'), {name: 'prices', root: false, resource: 'prices', sortScope: 'prices'});
- assert.deepEqual(adminReadOperation('/prices/x'), {name: 'prices', root: false, resource: 'prices', sortScope: ''});
+ assert.deepEqual(adminReadOperation('//prices'), {name: 'unmatched', resource: 'prices', sortScope: 'prices'});
+ assert.deepEqual(adminReadOperation('/prices/x'), {name: 'unmatched', resource: 'prices', sortScope: ''});
  assert.deepEqual(adminReadOperation('/invite-policy/records'), {name: 'invite-policy-records', resource: 'invite-policy', sortScope: 'invite-policy'});
  assert.deepEqual(adminReadOperation('/invite-policy'), {name: 'invite-policy', resource: 'invite-policy', sortScope: 'invite-policy'});
  assert.deepEqual(adminReadOperation('/catalog'), {name: 'catalog', resource: 'catalog', sortScope: 'catalog'});
- assert.deepEqual(adminReadOperation('/anything/else'), {name: 'catalog', resource: 'anything', sortScope: ''});
- assert.deepEqual(adminReadOperation('/'), {name: 'catalog', resource: undefined, sortScope: ''});
- assert.deepEqual(adminReadOperation('/activities/a1'), {name: 'activities', resource: 'activities', sortScope: ''});
+ assert.deepEqual(adminReadOperation('/anything/else'), {name: 'unmatched', resource: 'anything', sortScope: ''});
+ assert.deepEqual(adminReadOperation('/'), {name: 'unmatched', resource: undefined, sortScope: ''});
+ assert.deepEqual(adminReadOperation('/activities'), {name: 'activities', resource: 'activities', sortScope: 'activities'});
+ assert.deepEqual(adminReadOperation('/activities/a1'), {name: 'unmatched', resource: 'activities', sortScope: ''});
+ assert.deepEqual(adminReadOperation('/catalog/c1'), {name: 'unmatched', resource: 'catalog', sortScope: ''});
+ assert.deepEqual(adminReadOperation('/overview/x'), {name: 'unmatched', resource: 'overview', sortScope: ''});
+ assert.deepEqual(adminReadOperation('/billing/x'), {name: 'unmatched', resource: 'billing', sortScope: ''});
+ assert.deepEqual(adminReadOperation('/dashboard/x'), {name: 'unmatched', resource: 'dashboard', sortScope: ''});
+ assert.deepEqual(adminReadOperation('/invite-policy/x'), {name: 'unmatched', resource: 'invite-policy', sortScope: ''});
  assert.deepEqual(adminReadOperation('/data-statistics/users'), {name: 'statistics', view: 'users', account: ''});
  assert.deepEqual(adminReadOperation('/model-usage/summary'), {name: 'statistics', view: 'model-summary', account: ''});
  assert.deepEqual(adminReadOperation('/accounts/a1/data-statistics'), {name: 'statistics', view: 'account', account: 'a1'});
  // Empty segments are dropped for the segment parameters and kept for the whole-path predicates.
  assert.deepEqual(adminReadOperation('//reviews//r1'), {name: 'resource', kind: 'reviews', id: 'r1', resource: 'reviews', sortScope: ''});
- assert.equal(adminReadOperation('//model-usage').name, 'catalog');
- assert.equal(adminReadOperation('//prices').name, 'prices');
- assert.equal(adminReadOperation('/Reviews').name, 'catalog');
+ assert.equal(adminReadOperation('//model-usage').name, 'unmatched');
+ assert.equal(adminReadOperation('//prices').name, 'unmatched');
+ assert.equal(adminReadOperation('/Reviews').name, 'unmatched');
 });
 test('write operations carry the path parameters and the ticket action', () => {
  assert.deepEqual(adminWriteOperation('/cdk/c1/revoke'), {name: 'cdk', revoke: 'c1'});

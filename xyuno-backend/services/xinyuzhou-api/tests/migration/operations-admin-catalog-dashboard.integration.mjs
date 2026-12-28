@@ -33,7 +33,8 @@ test('catalog writes create under the operator tenant or *, update by id with PA
  // Reads list the tenant's products whatever follows the first segment.
  assert.deepEqual((await f.call('/catalog')).items.map(i => i.id).sort(), [created.id, ...(await f.call('/catalog')).items.map(i => i.id).filter(id => id !== created.id)].sort());
  assert.ok((await f.call('/catalog')).items.every(i => i.tenant_id === 'tenant' || i.tenant_id === '*'));
- assert.deepEqual((await f.call('/catalog/' + created.id)).items.map(i => i.id), (await f.call('/catalog')).items.map(i => i.id));
+ // Q13/D3 用户 2026-12-28 授权（T16-1、T16-4）：列表读取不再忽略多余路径段，/catalog/{id} 是 404。
+ await assert.rejects(f.call('/catalog/' + created.id), {code: 'not_found', status: 404, message: '运营接口不存在。'});
  assert.deepEqual((await f.call('/catalog', {query: 'filter_enabled=false'})).items.map(i => i.id), [created.id]);
  assert.deepEqual((await f.call('/catalog', {query: 'filter_kind=membership'})).items, []);
  assert.equal((await f.call('/catalog', {who: f.root})).items.length, 4);
@@ -57,7 +58,7 @@ test('activity writes follow the same shape and refuse reward changes once someo
  await assert.rejects(patch(f, '/activities/' + created.id, {primary_reward: 6}), {code: 'activity_started'});
  assert.equal((await patch(f, '/activities/' + created.id, {title: '仍可改名'})).title, '仍可改名');
  assert.deepEqual((await f.call('/activities')).items.map(i => i.id), [created.id]);
- assert.deepEqual((await f.call('/activities/anything')).items.map(i => i.id), [created.id]);
+ await assert.rejects(f.call('/activities/anything'), {code: 'not_found', status: 404, message: '运营接口不存在。'}); // Q13/D3 用户 2026-12-28 授权（T16-1、T16-4）
  assert.deepEqual((await f.call('/activities', {who: f.other})).items, []);
  assert.equal((await f.call('/activities', {who: f.root})).items.length, 2);
  assert.deepEqual((await f.call('/activities', {query: 'filter_enabled=false'})).items, []);
@@ -88,7 +89,8 @@ test('dashboard views and push weights are chosen by the second segment', async 
  assert.ok(overview.range && overview.refreshed_at !== undefined || Object.keys(overview).length > 0);
  await assert.rejects(f.call('/dashboard', {query: 'view=bogus'}), {code: 'invalid_view'});
  assert.ok(await f.call('/dashboard', {query: 'view=realtime'}));
- assert.deepEqual(Object.keys(await f.call('/dashboard/anything')).sort(), Object.keys(overview).sort(), 'the rest of the path is not a view');
+ // Q13/D3 用户 2026-12-28 授权（T16-1、T16-4）：路径的其余部分不是视图，原来回落为总览，现在是 404。
+ await assert.rejects(f.call('/dashboard/anything'), {code: 'not_found', status: 404, message: '运营接口不存在。'});
  await f.db.query("INSERT INTO accounts(id,tenant_id,upstream_user_id,display) VALUES('author','tenant','author','{}'),('stranger','other','stranger','{}')");
  for (const [id, account] of [['pub', 'author'], ['fpub', 'stranger']])
   await f.db.query("INSERT INTO shared_works(id,account_id,kind,name,content,visibility,moderation_status) VALUES($1,$2,'character','作品','{}','public','approved')", [id, account]);

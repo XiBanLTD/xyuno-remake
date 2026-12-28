@@ -384,6 +384,8 @@ export class ProductAdminOperations {
         }
         if (operation.name === 'accounts')
             return c.related.accountsRead({ actor, parts: operation.parts, query, tenant });
+        // Q13/D3 (T16-1, T16-4): a read path no operation owns is 404, after the list validation above, like an unmatched write.
+        if (operation.name === 'unmatched') throw new BusinessError('missing', 'not_found', '运营接口不存在。');
         const resourceKind = operation.name;
         const result=sortedPage((await c.repository.activitiesOrCatalog([tenant,cursor,limit+1],resourceKind,order,filters.facets)).rows,limit,order);
         return {...result,next_cursor:filters.next(result.next_cursor)};

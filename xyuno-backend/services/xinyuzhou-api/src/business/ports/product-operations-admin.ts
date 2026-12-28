@@ -162,6 +162,7 @@ export type AdminListedRead = AdminListing & (
     | {name: 'resource'; kind: AdminResource; id: string | undefined}
     | {name: 'accounts'; parts: string[]}
     | {name: 'catalog' | 'activities'}
+    | {name: 'unmatched'}
 );
 export type AdminReadOperation = AdminDirectRead | AdminListedRead;
 export type AdminWriteOperation =

@@ -11,7 +11,9 @@ async function seed(f) {
 }
 test('the price paths read the price list for a superadmin and set a price by the body, never for a tenant operator', async t => {
  const f = await adminFixture(t);
- for (const path of ['/prices', '/prices/anything', '/prices/a/b']) {
+ // Q13/D3 用户 2026-12-28 授权（T16-1、T16-4）：价格列表只读 /prices 自身；多余路径段不再回落为列表，而是 404（在超级管理员检查之后）。
+ for (const path of ['/prices/anything', '/prices/a/b']) await assert.rejects(f.call(path, {who: f.root}), {code: 'not_found', status: 404, message: '运营接口不存在。'}, path);
+ for (const path of ['/prices']) {
   const result = await f.call(path, {who: f.root});
   assert.equal(result.default_mode, 'free', path);
   assert.deepEqual(result.items, [], path);

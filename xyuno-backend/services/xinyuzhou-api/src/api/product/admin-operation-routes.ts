@@ -27,6 +27,10 @@ const first = (name: string) => ({ parts }: Request) => parts[0] === name;
 const isCdk = ({ path }: Request) => path === '/cdk' || path.startsWith('/cdk/');
 const sortScope = ({ path, parts }: Request) => path === '/invite-policy/records' ? 'invite-policy' : parts.length === 1 ? parts[0] : '';
 const listed = (request: Request, operation: object) => ({ ...operation, resource: request.parts[0], sortScope: sortScope(request) });
+/**
+ * Q13/D3 (T16-1, T16-4): a list read answers for its own path only. A path with extra segments, such as `/catalog/{x}` or `/overview/{x}`, no longer
+ * falls back to the list; it is `unmatched`, which the business layer answers with 404 after the list validation, as it does for an unmatched write.
+ */
 const readOperations = [
     when<Request>(isCdk, ({ path }) => ({ name: 'cdk', claims: cdkClaimsPath.exec(path)?.[1] })),
     when<Request>(({ path }) => path === '/tickets/events', () => ({ name: 'ticket-events' })),
@@ -35,20 +39,21 @@ const readOperations = [
         ? { name: 'statistics', view: 'account', account: path.split('/')[2] }
         : { name: 'statistics', view: statisticsViews[path as keyof typeof statisticsViews], account: '' }),
     when<Request>(({ path }) => path === '/dashboard/settings', request => listed(request, { name: 'dashboard-settings' })),
-    when<Request>(first('dashboard'), request => listed(request, { name: 'dashboard' })),
+    when<Request>(({ path }) => path === '/dashboard', request => listed(request, { name: 'dashboard' })),
     when<Request>(({ parts }) => parts[0] === 'publications' && !!parts[1] && parts[2] === 'stats', request => listed(request, { name: 'publication-stats', publication: request.parts[1] })),
     when<Request>(first('publications'), request => listed(request, { name: 'publications', publication: request.parts[1] })),
     when<Request>(({ path }) => path === '/model-usage' || path === '/billing/request', request => listed(request, { name: 'model-usage', detail: request.path === '/billing/request' })),
-    when<Request>(first('billing'), request => listed(request, { name: 'billing' })),
+    when<Request>(({ path }) => path === '/billing', request => listed(request, { name: 'billing' })),
     when<Request>(({ path }) => path === '/invite-policy/records', request => listed(request, { name: 'invite-policy-records' })),
-    when<Request>(first('invite-policy'), request => listed(request, { name: 'invite-policy' })),
-    when<Request>(first('prices'), request => listed(request, { name: 'prices', root: request.path === '/prices' })),
+    when<Request>(({ path }) => path === '/invite-policy', request => listed(request, { name: 'invite-policy' })),
+    when<Request>(({ path }) => path === '/prices', request => listed(request, { name: 'prices', root: true })),
     when<Request>(({ parts }) => parts[0] === 'tickets' && !parts[1], request => listed(request, { name: 'tickets' })),
     when<Request>(({ parts }) => parts[0] === 'tickets' && !!parts[1] && parts[2] === 'assets', request => listed(request, { name: 'ticket-asset', ticket: request.parts[1], asset: request.parts[3] })),
-    when<Request>(first('overview'), request => listed(request, { name: 'overview' })),
+    when<Request>(({ path }) => path === '/overview', request => listed(request, { name: 'overview' })),
     when<Request>(({ parts }) => (adminResourceKinds as readonly string[]).includes(parts[0]), request => listed(request, { name: 'resource', kind: request.parts[0] as AdminResource, id: request.parts[1] })),
     when<Request>(first('accounts'), request => listed(request, { name: 'accounts', parts: request.parts })),
-    when<Request>(() => true, request => listed(request, { name: request.parts[0] === 'activities' ? 'activities' : 'catalog' })),
+    when<Request>(({ path }) => path === '/activities' || path === '/catalog', request => listed(request, { name: request.path === '/activities' ? 'activities' : 'catalog' })),
+    when<Request>(() => true, request => listed(request, { name: 'unmatched' })),
 ];
 const writeOperations = [
     when<Request>(isCdk, ({ path }) => ({ name: 'cdk', revoke: cdkRevokePath.exec(path)?.[1] })),
