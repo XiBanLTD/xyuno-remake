@@ -23,6 +23,22 @@ client访问控制面目前受原loopback限制。跨服务器部署需要明确
 
 将业务入口的 `ADMIN_AUTH_ORIGIN` 和独立技术服务 JSON 的 `technical.config.adminAuthOrigin` 设为同一个 Node 管理服务地址。已有 `WEBAPP2_MANAGEMENT_URL` 继续服务资源接口。未配独立认证地址的后端沿用既有 management 设置，适用于旧环境。旧控制面仍参与管理鉴权时，两个前端均以 `VITE_ADMIN_AUTH_MODE=legacy` 构建。
 
+## 运营管理端 WebSocket（工单事件）
+工单事件 WebSocket 路径为 `/admin/v1/product/tickets/events/ws`，浏览器经 `/api/v1/` 前缀访问时由 `$request_uri` 改写到同一后端路径。`scripts/deploy/business-admin-server/business-admin-server.nginx.conf.example` 的 `/admin/v1/` 与 `/api/v1/{product,capabilities,tasks,actions}` 两个业务 location 已加入升级头：
+
+```
+proxy_http_version 1.1;
+proxy_set_header Upgrade $http_upgrade;
+proxy_set_header Connection $xyuno_admin_connection_upgrade;
+```
+
+- **map 定义。** 示例文件开头在 `http {}` 层定义 `map $http_upgrade $xyuno_admin_connection_upgrade { default upgrade; '' close; }`。变量名与 `client-upstream.conf.example` 的 `$xyuno_connection_upgrade` 不同，两个文件可同时加载到同一个 `http {}`。map 变量不能重复定义；若目标 `http {}` 已有等价 map，改用其变量名并删除示例中的定义。
+- **普通请求。** 没有 `Upgrade` 头的请求映射为 `Connection: close`，nginx 不向上游保持连接，行为与改动前一致；上游收到的请求多出一个显式 `Connection: close` 头。
+- **超时。** 该路径服务端每 5 秒发一次 ping，300 秒 `proxy_read_timeout` 只在上游完全静默时断开，对工单事件足够，不需要另设。`proxy_buffering off` 已设置。
+- **认证 location 未加。** `/api/` 与 `/api/v1/` 的认证、服务连接 location 指向认证服务，该服务没有 WebSocket 端点（升级请求直接返回 404），不加升级头。
+- **其他配置。** `deploy/versions/web/v1.conf` 与 `v0.conf` 已对工单事件 WS 与用户社交 WS 单独 `include websocket.conf`，`deploy/containers/nginx.conf` 与 `client-upstream.conf.example` 已有升级头，本次均未改动。`business-admin-auth.conf.example`、`service-admin-auth.conf.example` 只含认证路由，不需要。
+- **本地验收。** `tests/deployment/business-admin-nginx-ws.test.ts` 用真实 nginx 加载该示例（只替换监听与上游端口），经 `/admin/v1/` 与 `/api/v1/` 两个入口完成 WebSocket 握手（101）并收发消息，断言上游收到 `Upgrade: websocket` 和改写后的 `/admin/v1/…` 路径；普通 GET 断言无 `Upgrade` 且 `Connection: close`。去掉升级头后该测试握手失败。已并入 `bun run test:deployment:nginx`。
+
 ## 入口限流（示例，未上线）
 
 `rate-limit-zones.conf.example` 在 `http {}` 中引入一次，用来定义限流区；`rate-limit-server.conf.example` 在每个用到限流的 `server {}` 中引入，把 429 返回成和后端一致的 JSON：`{"error":{"code":"rate_limited","message":"请求过于频繁，请稍后重试。"}}`，并附带 `Retry-After: 1`。管理端前端会直接显示这条提示，GET 请求会保留已加载的数据。各 `location` 按需加上以下配置：

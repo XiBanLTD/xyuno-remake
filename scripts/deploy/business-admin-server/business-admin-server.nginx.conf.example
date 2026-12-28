@@ -1,6 +1,14 @@
 # 内网测试代理；按服务器实际内网 IP/测试端口修改 listen。
 # 新会话恢复要求 HTTPS 或 HTTP loopback；可通过 SSH 转发后访问 localhost。
 # 不是可独立启动的 nginx.conf；由现有 http{} include conf.d/*.conf 加载。
+# 工单事件 WebSocket（/admin/v1/product/tickets/events/ws，浏览器经 /api/v1/ 前缀时同路径）需要转发 Upgrade 头。
+# 无 Upgrade 的普通请求映射为 close，与 nginx 不设置 Connection 时的默认行为一致。
+# 变量名不与 client-upstream.conf.example 的 $xyuno_connection_upgrade 相同，两个文件可加载到同一个 http{}。
+# 若同一 http{} 已有等价 map，改用其变量名并删除这里的定义（map 变量不能重复定义）。
+map $http_upgrade $xyuno_admin_connection_upgrade {
+    default upgrade;
+    '' close;
+}
 server {
     listen 127.0.0.1:8087;
     server_name _;
@@ -10,12 +18,15 @@ server {
     location ^~ /admin/v1/ {
         proxy_pass http://127.0.0.1:18087;
         proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $xyuno_admin_connection_upgrade;
         proxy_set_header Host $http_host;
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_cache off;
         proxy_buffering off;
         proxy_next_upstream off;
+        # 工单事件 WS 由服务端每 5 秒 ping 一次，300 秒读超时只在上游完全静默时才断开。
         proxy_read_timeout 300s;
     }
 
@@ -37,12 +48,15 @@ server {
         if ($xyuno_v1_uri = "") { return 404; }
         proxy_pass http://127.0.0.1:18087/admin/v1$xyuno_v1_uri;
         proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $xyuno_admin_connection_upgrade;
         proxy_set_header Host $http_host;
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_cache off;
         proxy_buffering off;
         proxy_next_upstream off;
+        # 工单事件 WS 由服务端每 5 秒 ping 一次，300 秒读超时只在上游完全静默时才断开。
         proxy_read_timeout 300s;
     }
 
