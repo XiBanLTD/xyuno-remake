@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import WebSocket from 'ws';
-import { deploymentRuntime } from './helpers/runtime.ts';
+import { deploymentRuntime, until } from './helpers/runtime.ts';
 import { freePort, nginxProxy, tlsRequest } from './helpers/nginx.ts';
 
 async function socketSession(base: string, ca: Buffer, path: string, protocol: string, cookie: string) {
@@ -152,6 +152,8 @@ test('real nginx preserves streaming timing, overwrites forged XFF, and never re
   });
   const ambiguous = await tlsRequest(proxy.base, '/probe/commit', proxy.ca, 'POST', { operation: 'test-only' });
   assert.equal(ambiguous.status, 502); assert.equal(commits, 1);
+  // nginx writes the access line after it has sent the 502, so the line may appear a moment later.
+  await until(() => proxy.logs().includes('/probe/commit'), 5000);
   const line = proxy.logs().split('\n').find(line => line.includes('/probe/commit'))!;
   assert(line); assert(!line.includes(','), 'nginx tried more than one upstream: ' + line);
   if (process.env.XYUNO_NGINX_REPORT_DIR) writeFileSync(join(process.env.XYUNO_NGINX_REPORT_DIR, 'NGINX_TRANSPORT_RESULT.json'), JSON.stringify({ forwarded: address.body, committedRequests: commits, streaming: 'first chunk received before finishing upstream response', accessLog: proxy.logs() }, null, 2) + '\n');
