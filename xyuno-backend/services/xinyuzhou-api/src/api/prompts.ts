@@ -1,13 +1,14 @@
 import type { ModelCallerService } from '../business/prompts/callers.js';
 import { BusinessError } from './errors.js';
 import { legacyAsync } from './failures.js';
+import { decodePathSegment } from './path-segment.js';
 import type { AdminRequest } from './router.js';
 import type { PromptDeliveryService } from '../business/prompts/delivery.js';
 import type { PromptsService } from '../business/prompts/service.js';
 export const promptPath = /^\/admin\/v1\/product\/prompts(?:\/|$)/;
 export function promptsAdmin(service: PromptsService, input: AdminRequest, delivery?:PromptDeliveryService,callers?:ModelCallerService) {
     return legacyAsync(async () => {
-        const route = input.path.slice('/admin/v1/product/prompts'.length).split('/').filter(Boolean).map(decodeURIComponent);
+        const route = input.path.slice('/admin/v1/product/prompts'.length).split('/').filter(Boolean).map(segment=>decodePathSegment(segment,'invalid_prompt_id','Prompt 编号编码无效。'));
         if(callers&&route[0]==='model-callers'){
             if(input.method==='GET')return callers.read(input.actor,route.slice(1));
             if(input.method==='POST')return callers.write(input.actor,route.slice(1),input.body);

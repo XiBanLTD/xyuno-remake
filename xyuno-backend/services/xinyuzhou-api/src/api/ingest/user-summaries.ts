@@ -2,6 +2,7 @@ import {redactAccountRiskSource} from '../../business/product/accounts.js';
 import express from 'express';
 import { BusinessError, requireValue } from '../errors.js';
 import { legacyAsync } from '../failures.js';
+import { decodePathSegment } from '../path-segment.js';
 import { sendEnvelope } from '../internal-envelope.js';
 import type { AdminRequest } from '../router.js';
 import type { AccountQuery, UserSummaries } from '../../business/ingest/user-summaries.js';
@@ -27,6 +28,7 @@ function query(input: AdminRequest): AccountQuery {
     return { q: get('q'), tenant_id: get('tenant_id'), status: get('status'), beta: get('beta'), sources: get('sources'), missing: get('missing'),
         sort: get('sort'), limit: get('limit'), cursor: get('cursor'), page: get('page'), mode: get('mode') };
 }
+const decodeAccount = (segment: string) => decodePathSegment(segment, 'invalid_account', '账号标识无效。');
 const readOnly = (input: AdminRequest) => {
     if (input.method !== 'GET') throw new BusinessError(405, 'method_not_allowed', '该入口仅支持查询。');
 };
@@ -36,7 +38,7 @@ export function userSummaryAdmin(service: UserSummaries, input: AdminRequest) {
         readOnly(input);
         const segment = userSummaryPath.exec(input.path)?.[1];
         if (segment === 'export') return service.export(input.actor, query(input));
-        if (segment) return redactAccountRiskSource(await service.detail(input.actor, decodeURIComponent(segment), input.url.searchParams.get('before') || ''),input.actor.role);
+        if (segment) return redactAccountRiskSource(await service.detail(input.actor, decodeAccount(segment), input.url.searchParams.get('before') || ''),input.actor.role);
         return service.list(input.actor, query(input));
     });
 }
@@ -69,7 +71,7 @@ export function accountsLocalAdmin(service: UserSummaries, input: AdminRequest) 
     return legacyAsync(async () => {
         const segment = accountsPath.exec(input.path)?.[1];
         if (segment === 'export') return service.export(input.actor, query(input));
-        if (segment) return redactAccountRiskSource(legacyDetail(await service.detail(input.actor, decodeURIComponent(segment), input.url.searchParams.get('before') || '')),input.actor.role);
+        if (segment) return redactAccountRiskSource(legacyDetail(await service.detail(input.actor, decodeAccount(segment), input.url.searchParams.get('before') || '')),input.actor.role);
         const { items, ...rest } = await service.list(input.actor, query(input));
         return { items: items.map(legacyRow), ...rest };
     });

@@ -5,6 +5,7 @@ import type { CaseService } from '../../business/cases/service.js';
 import type { AdminRequest } from '../router.js';
 import { BusinessError } from '../errors.js';
 import { asHttpFailure,legacyAsync } from '../failures.js';
+import { decodePathSegment } from '../path-segment.js';
 import { forwardAdmin,forwardCreditOrder,lookupAdminReplay,type AdminPeer } from '../review-http.js';
 
 function approvedCredit(order:WorkOrder):CreditOrder {
@@ -50,7 +51,7 @@ export function workflowAdmin(service:WorkflowService,cases:CaseService,peer:Adm
             const params=input.url.searchParams;
             const query={from:params.get('from')??undefined,to:params.get('to')??undefined,
                 tenant:params.get('tenant')??undefined,source:params.get('source')??undefined};
-            return workload[1]?service.workloadDetail({actor:input.actor,query},decodeURIComponent(workload[1])):service.workload({actor:input.actor,query});
+            return workload[1]?service.workloadDetail({actor:input.actor,query},decodePathSegment(workload[1],'invalid_workload','人员编号编码无效。')):service.workload({actor:input.actor,query});
         }
         const match=/^\/admin\/v1\/product\/(workflows|work-orders)(?:\/([\da-f-]{36})(?:\/(draft|publish|disable|claim|assign|check|decide|reconcile))?)?\/?$/.exec(input.path);
         if(!match) throw new BusinessError(404,'not_found','接口不存在。');
