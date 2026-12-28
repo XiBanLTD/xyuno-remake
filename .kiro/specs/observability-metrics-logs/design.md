@@ -2,7 +2,7 @@
 
 ## Overview
 
-本设计实现 [requirements.md](requirements.md) 的 22 项需求，方案依据为 `docs/monitoring/PROMETHEUS_LOKI_DESIGN_20261222.md`（下称"方案文档"）。只做指标和日志，不做 tracing。
+本设计实现 [requirements.md](requirements.md) 的 22 项需求，方案依据为 `docs/MONITORING_PROMETHEUS_LOKI_DESIGN_20261222.md`（下称"方案文档"）。只做指标和日志，不做 tracing。
 
 路径约定同方案文档：`api/` = `xyuno-backend/services/xinyuzhou-api/`，`comm/` = `xyuno-backend/services/communication-node/`，`sa/` = `xyuno-backend/services/service-admin-server/`，`obs/` = `xyuno-backend/deploy/observability/`（新建）。
 

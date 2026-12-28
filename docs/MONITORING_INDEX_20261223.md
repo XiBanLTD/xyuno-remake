@@ -4,12 +4,22 @@
 
 "已实现"指代码已在仓库中且原文记录了隔离验收，不代表已生产部署。
 
+## 文档清单
+
+| 文件 | 内容 |
+| --- | --- |
+| [MONITORING_INDEX_20261223.md](MONITORING_INDEX_20261223.md)（本文） | 所有监控相关设计的汇总、现状、冲突与待决 |
+| [MONITORING_PROMETHEUS_LOKI_DESIGN_20261222.md](MONITORING_PROMETHEUS_LOKI_DESIGN_20261222.md) | 技术运行监控方案：Prometheus、Alertmanager、Loki、Grafana、Telegraf，只做指标和日志 |
+| [需求](../.kiro/specs/observability-metrics-logs/requirements.md)、[设计](../.kiro/specs/observability-metrics-logs/design.md)、[任务](../.kiro/specs/observability-metrics-logs/tasks.md) | 上述方案的实施 spec |
+
+监控文档统一以 `MONITORING_` 开头放在 docs 根目录。业务内监控的设计分散在各业务文档中，没有移动，见第 2、4 节的链接。
+
 ## 1. 两类监控
 
 | 类别 | 面向 | 数据在哪 | 告警方式 | 代表 |
 | --- | --- | --- | --- | --- |
 | 业务内监控 | 运营、审核、平台超级管理员 | 业务 PG（Business 库） | 站内告警与站内消息，可认领、关闭，不外发 | 审核运行监控、严重事件告警、服务商用量、余额告警 |
-| 技术运行监控 | 开发、运维 | Prometheus（指标）、Loki（日志） | Alertmanager，本轮只有 null receiver，显示在 Grafana，不外发 | [Prometheus + Loki 方案](OBSERVABILITY_PROMETHEUS_LOKI_DESIGN_20261222.md) |
+| 技术运行监控 | 开发、运维 | Prometheus（指标）、Loki（日志） | Alertmanager，本轮只有 null receiver，显示在 Grafana，不外发 | [Prometheus + Loki 方案](MONITORING_PROMETHEUS_LOKI_DESIGN_20261222.md) |
 
 两类互不替代：业务告警不迁到 Prometheus，Prometheus 告警不写业务库（方案 7.4）。同一个采集点（如 ModerationMonitor 的回调）可以同时喂两边，数字以业务页面为业务口径（方案第 8 节）。
 
@@ -37,7 +47,7 @@
 
 | 设计 | 状态 | 说明 |
 | --- | --- | --- |
-| [Prometheus + Loki 方案](OBSERVABILITY_PROMETHEUS_LOKI_DESIGN_20261222.md) | 方案定稿；spec `.kiro/specs/observability-metrics-logs` 已有需求与设计，任务清单见同目录 `tasks.md` | 当前唯一的技术运行监控方案。组件 Prometheus、Alertmanager、Loki、Grafana、Telegraf；不做 tracing |
+| [Prometheus + Loki 方案](MONITORING_PROMETHEUS_LOKI_DESIGN_20261222.md) | 方案定稿；spec `.kiro/specs/observability-metrics-logs` 已有需求与设计，任务清单见同目录 `tasks.md` | 当前唯一的技术运行监控方案。组件 Prometheus、Alertmanager、Loki、Grafana、Telegraf；不做 tracing |
 | [Admin 与 Client 数据通信及监控计划](ADMIN_CLIENT_DATA_PLAN.md) 阶段二、三（2026-11-23） | 早期规划，已被上一行取代 | 采集器写的是 node_exporter、postgres_exporter、blackbox_exporter，新方案改为 Telegraf；Alertmanager"按负责人路由"在新方案中本轮不外发。其指标范围和告警类型（持续不可达、错误率与延迟、案卷超龄或 blocked、未决命令超龄、Worker 与统计刷新停滞）已在新方案 5.5、7.3 覆盖 |
 | [统计保留与备份](STATISTICS_RETENTION_BACKUP_DESIGN.md) 容量告警 | 设计，未实施 | 数据库大小与增长率、备份存量、任务延迟、失败批次、剩余空间；容量达预算 70% 预警、85% 紧急。可由新方案的 Telegraf `postgresql` 与磁盘指标实现，阈值作为告警规则加入；备份任务的失败告警需备份任务先输出指标或日志事件（[备份计划](STATISTICS_RETENTION_BACKUP_PLAN.md) B8） |
 | 峰值 DAU 告警 | 待决策 | 看板第 20 项按 80% 黄、90% 红（[容量目标](CAPACITY_TARGETS_20261221.md) 第 3 行）；推送渠道未定（[看板差距](DATA_DASHBOARD_GAP_20261218.md) B5、问题 4）。属业务内监控。新方案 7.1 的"在线容量"是技术侧的同类阈值 |
@@ -59,7 +69,7 @@
 
 ## 6. 冲突与需要统一的地方
 
-1. **旧计划与新方案的采集器和路由不同**。[数据通信及监控计划](ADMIN_CLIENT_DATA_PLAN.md)阶段二、三写的是三个 exporter 和按负责人外发。建议在原文"四、后续运行监控与通知"开头加一句"已由 OBSERVABILITY_PROMETHEUS_LOKI_DESIGN_20261222.md 取代"，避免两份文档并存时按旧版实施。本文未修改原文。
+1. **旧计划与新方案的采集器和路由不同**。[数据通信及监控计划](ADMIN_CLIENT_DATA_PLAN.md)阶段二、三写的是三个 exporter 和按负责人外发。建议在原文"四、后续运行监控与通知"开头加一句"已由 MONITORING_PROMETHEUS_LOKI_DESIGN_20261222.md 取代"，避免两份文档并存时按旧版实施。本文未修改原文。
 2. **"Prometheus 不在本期范围"的旧表述**。[数据合并设计](ADMIN_CLIENT_BUSINESS_DATA_CONSOLIDATED_DESIGN.md)、[通信总计划](ADMIN_CLIENT_COMMUNICATION_MASTER_PLAN.md)、[看板数据采集](DASHBOARD_DATA_COLLECTION_DESIGN.md)写于 2026-11-23，指当时那一期。这不构成冲突，新方案是后续的一期。
 3. **告警外发渠道在五处分别待决**：新方案 11.5、[剩余计划](BUSINESS_ADMIN_REMAINING_PLAN_20261217.md) 9.3、[看板差距](DATA_DASHBOARD_GAP_20261218.md)问题 4、[人机审核流程](MODERATION_HUMAN_AI_WORKFLOW_20261222.md) D9、[备份计划](STATISTICS_RETENTION_BACKUP_PLAN.md)第 84 行。建议一次决定：是否外发、哪些级别外发、用什么渠道、谁值班。若决定外发，技术告警可由 Alertmanager 或夜莺发送，业务告警由业务服务发送，两者分开。
 4. **业务日志的查看方式**。[容量整改部署说明](CAPACITY_REMEDIATION_DEPLOYMENT_20261222.md)写 `journalctl | grep`，compose 部署则是 Docker json-file。新方案的 Telegraf 两种都读，上线后该文档"监控"一节可补一句 Loki 查询写法（`{service="business-admin-server"} |= "\"event\":\"audit_retention\""`，注意 Loki 中为 logfmt，见方案 2.6）。
