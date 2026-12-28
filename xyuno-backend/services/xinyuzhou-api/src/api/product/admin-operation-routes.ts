@@ -67,7 +67,8 @@ const writeOperations = [
     when<Request>(first('earnings'), ({ parts }) => ({ name: 'earning-settle', earning: parts[1] })),
     when<Request>(first('creators'), ({ parts }) => ({ name: 'creator-decision', creator: parts[1] })),
     when<Request>(first('reports'), ({ parts }) => ({ name: 'report-resolve', report: parts[1] })),
-    when<Request>(first('tickets'), ({ parts }) => ({ name: 'ticket', ticket: parts[1],
+    // Q13/D3 (T16-5): the third segment is one of the three ticket actions; any other value is `unmatched` (404) instead of a message.
+    when<Request>(({ parts }) => parts[0] === 'tickets' && ['messages', 'ensure-review', 'decision'].includes(parts[2]), ({ parts }) => ({ name: 'ticket', ticket: parts[1],
         action: parts[2] === 'ensure-review' ? 'ensure-review' : parts[2] === 'decision' ? 'decision' : 'message' })),
     when<Request>(first('withdrawals'), ({ parts }) => ({ name: 'withdrawal-decision', withdrawal: parts[1] })),
     when<Request>(first('accounts'), ({ parts }) => ({ name: 'accounts', parts })),

@@ -47,7 +47,8 @@ function oracleWrite(path: string): string {
  if (parts[0] === 'earnings') return 'earning-settle';
  if (parts[0] === 'creators') return 'creator-decision';
  if (parts[0] === 'reports') return 'report-resolve';
- if (parts[0] === 'tickets') return 'ticket';
+ // Q13/D3 用户 2026-12-28 授权（T16-5）：工单写操作的第三段只认 messages、ensure-review、decision，其他值是 unmatched。
+ if (parts[0] === 'tickets' && ['messages', 'ensure-review', 'decision'].includes(parts[2])) return 'ticket';
  if (parts[0] === 'withdrawals') return 'withdrawal-decision';
  if (parts[0] === 'accounts') return 'accounts';
  if (parts[0] === 'catalog') return 'catalog';
@@ -123,7 +124,10 @@ test('write operations carry the path parameters and the ticket action', () => {
  assert.deepEqual(adminWriteOperation('/tickets/t1/ensure-review'), {name: 'ticket', ticket: 't1', action: 'ensure-review'});
  assert.deepEqual(adminWriteOperation('/tickets/t1/decision'), {name: 'ticket', ticket: 't1', action: 'decision'});
  assert.deepEqual(adminWriteOperation('/tickets/t1/messages'), {name: 'ticket', ticket: 't1', action: 'message'});
- assert.deepEqual(adminWriteOperation('/tickets/t1/other'), {name: 'ticket', ticket: 't1', action: 'message'});
+ assert.deepEqual(adminWriteOperation('/tickets/t1/other'), {name: 'unmatched'});
+ assert.deepEqual(adminWriteOperation('/tickets/t1'), {name: 'unmatched'});
+ assert.deepEqual(adminWriteOperation('/tickets'), {name: 'unmatched'});
+ assert.deepEqual(adminWriteOperation('/tickets/t1/receipt'), {name: 'unmatched'});
  assert.deepEqual(adminWriteOperation('/invite-policy/records'), {name: 'invite-policy', create: true});
  assert.deepEqual(adminWriteOperation('/invite-policy'), {name: 'invite-policy', create: false});
  assert.deepEqual(adminWriteOperation('/invite-policy/other'), {name: 'invite-policy', create: false});
