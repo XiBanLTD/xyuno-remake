@@ -348,9 +348,10 @@ test('model prices and support events: their own exact GET routes, enabled by th
  assert.equal((await price(withReaders, '/internal/v1/model-prices/m', 'POST')).status, 404);
  assert.equal((await price(without, '/internal/v1/model-prices/m')).status, 404);
  assert.equal(priceReads.length, before);
- // A malformed escape is not a business error: it is the generic 500 (suspected old defect, a client error would be expected).
+ // D3 用户 2026-12-28 授权修复：非法百分号编码是客户端错误，返回 400 invalid_model（原先是通用 500），不读取价格。
  observed = await price(withReaders, '/internal/v1/model-prices/%ZZ');
- assert.equal(observed.status, 500); assert.equal(adminCode(observed), 'internal_error');
+ assert.equal(observed.status, 400); assert.equal(adminCode(observed), 'invalid_model');
+ assert.equal(priceReads.length, before);
 
  const events = async (port: number, target: string, method = 'GET', extra: Record<string, string> = {}) => send(port, method, target, {headers: {...bearer, ...extra}});
  observed = await events(withReaders, '/internal/v1/support-events?after_seq=7', 'GET', {'X-Support-Operator-Token': 'mk-ops-1'});
