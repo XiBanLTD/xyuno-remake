@@ -41,7 +41,7 @@ test('physical-client FIFO preserves transaction scope, failure ordering and ind
    const labels=(await client.query('SELECT label FROM fifo_order ORDER BY position')).rows.map(r=>r.label);
    assert.deepEqual(labels,['native-first','drizzle-second','native-third']);
    const accounts=new PgAccountsRepository(client),personas=new PgPersonasRepository(client);
-   const values=await Promise.all([accounts.listFacts('alice'),personas.list('alice','',10),accounts.updateSettings('alice',{extraction_enabled:false})]);
+   const values=await Promise.all([accounts.listFactPage('alice',null,201),personas.list('alice','',10),accounts.updateSettings('alice',{extraction_enabled:false})]);
    assert.deepEqual(values[0],[]);assert.deepEqual(values[1],[]);assert.equal(values[2].revision,1);
   });
   assert.equal((await db.query("SELECT revision FROM accounts WHERE id='alice'")).rows[0].revision,1);

@@ -1,6 +1,7 @@
 import { directoryPreferences, mergeDraftChanges } from './workspace-directory.js';
 import type { AccountsRepository, ProfileFact } from '../ports/accounts.js';
 import { forwardPage, type BoundedPaging } from '../pagination.js';
+import { factBounds } from './page-bounds.js';
 export class AccountError extends Error {
   constructor(readonly code: string, message: string, readonly details: Record<string, unknown> = {}) { super(message); }
 }
@@ -22,7 +23,7 @@ function revision(body: Record<string, unknown>, actual: number) {
 }
 export class AccountsService {
   constructor(private readonly repository: AccountsRepository) {}
-  async profile(accountId: string, settings: unknown, revision: number, paging: BoundedPaging) {
+  async profile(accountId: string, settings: unknown, revision: number, paging: BoundedPaging = { limit: factBounds.limit, cursor: null }) {
     const page = forwardPage(await this.repository.listFactPage(accountId, paging.cursor, paging.limit + 1), paging.limit);
     return { settings, revision, facts: page.items, facts_has_more: page.has_more, facts_next_cursor: page.next_cursor };
   }
