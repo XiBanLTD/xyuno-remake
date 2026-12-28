@@ -23,10 +23,13 @@ export class ReadonlyDatabaseInspectionRepository implements DatabaseInspectionR
             return run({
                 exists: async table => !!this.upstream.query('SELECT 1 FROM sqlite_master WHERE name=? AND type=?').get(table, 'table'),
                 page: async (table, filter, offset, limit, includeTotal) => {
-                    const where = filter.field && filter.value ? ` WHERE LOWER(CAST(${quoted(filter.field)} AS TEXT)) LIKE LOWER(?) ESCAPE '!'` : '';
+                    const conditions = [...(filter.field && filter.value ? [`LOWER(CAST(${quoted(filter.field)} AS TEXT)) LIKE LOWER(?) ESCAPE '!'`] : []),
+                        ...(filter.search ? [`(${filter.search.fields.map(c => `LOWER(CAST(${quoted(c)} AS TEXT)) LIKE LOWER(?) ESCAPE '!'`).join(' OR ') || '0'})`] : [])];
+                    const where = conditions.length ? ' WHERE ' + conditions.join(' AND ') : '';
+                    const bindings = [...(filter.field && filter.value ? [escapeLike(filter.value)] : []), ...(filter.search ? filter.search.fields.map(() => escapeLike(filter.search!.value)) : [])];
                     const count = includeTotal ? ',count(*) OVER() AS _matched_rows' : '';
                     const order = [...(table.sort ? [quoted(table.sort.field) + ' ' + table.sort.direction + ' NULLS LAST'] : []), ...table.order.map(quoted)];
-                    const records = this.upstream.query(`SELECT ${table.columns.map(quoted).join(',')}${count} FROM ${quoted(table.id)}${where} ORDER BY ${order.join(',')} LIMIT ? OFFSET ?`).all(...(where ? [escapeLike(filter.value)] : []), limit, offset);
+                    const records = this.upstream.query(`SELECT ${table.columns.map(quoted).join(',')}${count} FROM ${quoted(table.id)}${where} ORDER BY ${order.join(',')} LIMIT ? OFFSET ?`).all(...bindings, limit, offset);
                     return inspectionPage(records, offset, includeTotal);
                 },
             });
@@ -39,7 +42,9 @@ export class ReadonlyDatabaseInspectionRepository implements DatabaseInspectionR
                 exists: async table => (await db.execute(sql`SELECT 1 FROM information_schema.tables WHERE table_schema=${table.startsWith('gw_') ? 'public' : 'platform'} AND table_name=${table}`)).rows.length > 0,
                 page: async (table, filter, offset, limit, includeTotal) => {
                     const name = sql`${sql.identifier(table.id.startsWith('gw_') ? 'public' : 'platform')}.${sql.identifier(table.id)}`;
-                    const where = filter.field && filter.value ? sql` WHERE LOWER(CAST(${sql.identifier(filter.field)} AS TEXT)) LIKE LOWER(${escapeLike(filter.value)}) ESCAPE '!'` : sql``;
+                    const conditions = [...(filter.field && filter.value ? [sql`LOWER(CAST(${sql.identifier(filter.field)} AS TEXT)) LIKE LOWER(${escapeLike(filter.value)}) ESCAPE '!'`] : []),
+                        ...(filter.search ? [sql`(${filter.search.fields.length ? sql.join(filter.search.fields.map(c => sql`LOWER(CAST(${sql.identifier(c)} AS TEXT)) LIKE LOWER(${escapeLike(filter.search!.value)}) ESCAPE '!'`), sql` OR `) : sql`false`})`] : [])];
+                    const where = conditions.length ? sql` WHERE ${sql.join(conditions, sql` AND `)}` : sql``;
                     const count = includeTotal ? sql`,count(*) OVER() AS _matched_rows` : sql``;
                     const order = [...(table.sort ? [sql`${sql.identifier(table.sort.field)} ${sql.raw(table.sort.direction)} NULLS LAST`] : []), ...table.order.map(c => sql.identifier(c))];
                     const records = numericRows(await db.execute(sql`SELECT ${sql.join(table.columns.map(c => sql.identifier(c)), sql`, `)}${count} FROM ${name}${where} ORDER BY ${sql.join(order, sql`, `)} LIMIT ${limit} OFFSET ${offset}`));

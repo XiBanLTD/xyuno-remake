@@ -50,11 +50,16 @@ export class DatabaseInspectionService {
             if (!spec) throw new ManagementFailure('invalid', '此表不允许浏览或尚未建立。');
             const field = query.get('field') ?? '', value = query.get('value') ?? '';
             if ((field && !spec.filters.includes(field)) || [...value].length > 200 || (value && !field)) throw new ManagementFailure('invalid', '筛选字段或内容不正确。');
+            // Q14: keyword search over the table's filterable columns (literal, case-insensitive), combined with the field filter.
+            // The count and the paging below are computed on the same condition. JSON and long-text columns are never searched.
+            const keyword = query.get('q') ?? '';
+            if ([...keyword].length > 200 || keyword.includes('\0')) throw new ManagementFailure('invalid', '搜索内容不正确。');
+            const search = keyword ? { fields: spec.filters.filter(c => !privateKey.test(c.replace(/[^a-zA-Z0-9]/g, ''))), value: keyword } : undefined;
             const offset = inspectionOffset(query);
             const limit = Number(query.get('limit') ?? 50);
             if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw new ManagementFailure('invalid', '每页条数必须在 1–50 之间。');
             const sort = listSort(query.get('sort'), spec.sortable);
-            const { rows, total } = await session.page({ ...(sort && {sort}), id: table, columns: spec.columns, order: inspectionTables[store]![table]![2].split(' ') }, { field, value }, offset, limit + 1, query.has('limit'));
+            const { rows, total } = await session.page({ ...(sort && {sort}), id: table, columns: spec.columns, order: inspectionTables[store]![table]![2].split(' ') }, { field, value, ...(search && { search }) }, offset, limit + 1, query.has('limit'));
             return { ...spec, store, items: rows.slice(0, limit).map(cleanInspectionRow), offset, page_size: limit, ...(total !== undefined && { total }), has_more: rows.length > limit };
         });
     }
