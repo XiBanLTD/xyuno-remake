@@ -21,8 +21,11 @@ export type GenerationArchiveResult = {
 };
 // A null entry means the archive has no case. An absent entry means its result could not be read.
 export type GenerationArchiveReader = (tenant:string,ids:string[])=>Promise<Map<string,GenerationArchiveResult|null>>;
-interface Delivery {
+export interface DeliveryPosition {decided_key:string;id:string}
+export interface Delivery {
     id:string;source_id:string;source_version:number;generated_text:string|null;generated_images:string[];decided_at:Date;
+    /** decided_at in UTC with microseconds ("YYYY-MM-DDTHH:MM:SS.ffffffZ"); the Date above keeps only milliseconds. */
+    decided_key:string;
     audio: {id:string;object_key:string}[];
     assets: {id:string;object_key:string;width:number;height:number}[];
 }
@@ -38,5 +41,6 @@ interface GenerationTransaction {
 export interface GenerationStore {
     lookup(tenant:string,ids:string[]):Promise<GenerationLookupRow[]>;
     transaction<T>(run:(tx:GenerationTransaction)=>Promise<T>):Promise<T>;
-    delivered(owner:string,cursor:string,limit:number):Promise<Delivery[]>;
+    /** Approved results of the owner after the position, ordered by (decided_at, id). */
+    delivered(owner:string,after:DeliveryPosition|null,limit:number):Promise<Delivery[]>;
 }

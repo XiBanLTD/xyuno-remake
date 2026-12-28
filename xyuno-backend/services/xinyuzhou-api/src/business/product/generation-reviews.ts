@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
-import {fields,requireValue,text} from '../rules.js';
-import {page,positive} from './values.js';
+import {BusinessError,fields,requireValue,text} from '../rules.js';
+import {positive} from './values.js';
 
-import type { GenerationArchiveReader, GenerationArchiveResult, GenerationLookupRow, GenerationMaterial, GenerationStore } from '../ports/generation-reviews.js';
+import type { DeliveryPosition, GenerationArchiveReader, GenerationArchiveResult, GenerationLookupRow, GenerationMaterial, GenerationStore } from '../ports/generation-reviews.js';
 import type { ProductQuery } from '../ports/product-query.js';
 import { pagination } from './query.js';
 
@@ -26,6 +26,29 @@ function lookupItem(row:GenerationLookupRow, archive:GenerationArchiveResult|nul
             applied_at:applied?decided_at?.toISOString()??null:null},
         validity:{status:cancelled?'superseded':'valid',invalidated_at:cancelled?decided_at?.toISOString()??null:null},
     };
+}
+const inboxCursorTime=/^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)\.(\d{6})Z$/;
+// The inbox order is (decided_at, id). The cursor carries both so that rows approved later with a smaller id are never skipped.
+// Cursors of the former id order ("gen_…") are rejected instead of being read as a position, since that would skip results.
+function inboxCursor(row:DeliveryPosition) {
+    return 'd.'+Buffer.from(JSON.stringify([row.decided_key,row.id])).toString('base64url');
+}
+function readInboxCursor(cursor:string):DeliveryPosition|null {
+    if(!cursor) return null;
+    const invalid=()=>new BusinessError('invalid','invalid_pagination','分页标识无效，请从头重新拉取。');
+    if(!cursor.startsWith('d.')) throw invalid();
+    let tuple:unknown;
+    try { tuple=JSON.parse(Buffer.from(cursor.slice(2),'base64url').toString()); }
+    catch { throw invalid(); }
+    if(!Array.isArray(tuple) || tuple.length!==2) throw invalid();
+    const [decided_key,id]=tuple;
+    if(typeof decided_key!=='string' || typeof id!=='string' || !/^gen_[a-f0-9]{64}$/.test(id)) throw invalid();
+    const parts=inboxCursorTime.exec(decided_key);
+    if(!parts) throw invalid();
+    // Date rolls impossible dates such as February 31 forward and rejects month 13, so compare the parsed value with the text.
+    const parsed=new Date(decided_key.slice(0,19)+'.'+parts[7].slice(0,3)+'Z');
+    if(Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0,19)!==decided_key.slice(0,19) || Number(parts[1])<1) throw invalid();
+    return {decided_key,id};
 }
 export class GenerationReviews {
     private readonly queuedLookups = new Map<string,{
@@ -109,8 +132,11 @@ export class GenerationReviews {
     }
     async inbox(owner:string,query:ProductQuery) {
         const {cursor,limit}=pagination(query);
-        const result=page(await this.store.delivered(owner,cursor,limit+1),limit);
-        return {...result,items:await Promise.all(result.items.map(async ({assets,audio,...row})=>({
+        const rows=await this.store.delivered(owner,readInboxCursor(cursor),limit+1);
+        const items=rows.slice(0,limit),last=items.at(-1);
+        // end_cursor is the position after the last item of this page, also on the final page, so a client can resume with it later.
+        const end_cursor=last ? inboxCursor(last) : null;
+        return {next_cursor:rows.length>limit ? end_cursor : null,end_cursor,items:await Promise.all(items.map(async ({assets,audio,decided_key,...row})=>({
             ...row, ...(audio?.length && {audio:await Promise.all(audio.map(async asset=>({id:asset.id,url:this.sign?await this.sign(asset.object_key):null})))}),
             images:await Promise.all(assets.map(async asset=>({
                 id:asset.id,width:asset.width,height:asset.height,url:this.sign?await this.sign(asset.object_key):null,

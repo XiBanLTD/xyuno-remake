@@ -267,7 +267,12 @@ test('published workflows enforce assignments, isolate tenants and apply decisio
     const generatedEffects=await f.db.query("SELECT count(*)::int AS count FROM product_operations WHERE resource_id=$1",[generationRow.id]);
     assert.equal(generatedEffects.rows[0].count,1);
     assert.equal((await call('POST','work-orders/'+owned.id+'/decide',send,{actor,key})).state,'completed');
-    assert.deepEqual((await f.call('GET','/api/v1/me/generated-results')).items.map(x=>x.generated_text),['仅本人收件']);
+    const inbox=await f.call('GET','/api/v1/me/generated-results');
+    assert.deepEqual(inbox.items.map(x=>x.generated_text),['仅本人收件']);
+    // PG11: the inbox pages by (decided_at, id); the cursor after the only result returns nothing and a former id cursor is refused.
+    assert.equal(inbox.next_cursor,null);
+    assert.deepEqual((await f.call('GET','/api/v1/me/generated-results?cursor='+encodeURIComponent(inbox.end_cursor))).items,[]);
+    await f.call('GET','/api/v1/me/generated-results?cursor='+generationRow.id,undefined,{status:400,code:'invalid_pagination'});
     for(const third of ['bob','carol']) assert.equal((await f.call('GET','/api/v1/me/generated-results',undefined,{actor:third})).items.length,0);
     // Put the check and decision history inside yesterday's Shanghai day, with a
     // synthetic next-midnight report decision to prove the upper bound is exclusive.

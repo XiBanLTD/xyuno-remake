@@ -54,7 +54,7 @@
 | ↳ | GET/POST `/social/relations`、`/social/posts`、`/social/threads`、`/social/threads/:id/messages` |  |
 | 交易与增长 | `/commerce` 下 catalog/orders/wallet/ledger/checkins/cdk/inventory/earnings/withdrawals | 各动作保留原锁与事务；沙箱支付/提现不是实际收付款 |
 | ↳ | `/growth` 下 invite/activities |  |
-| 公告、词库、生成收件箱 | GET `/announcements`、`/announcements/:id`、`/taxonomy`、`/me/generated-results` | taxonomy 必须给 `scope=character\|story` 和 `surface=create\|discover`，可选 kind |
+| 公告、词库、生成收件箱 | GET `/announcements`、`/announcements/:id`、`/taxonomy`、`/me/generated-results` | taxonomy 必须给 `scope=character\|story` 和 `surface=create\|discover`，可选 kind；`/me/generated-results` 按 `(decided_at, id)` 升序分页，`cursor` 是不透明字符串（`d.` 开头），`next_cursor` 在还有下一页时为页末项位置，`end_cursor` 为本页末项位置（最后一页也有，用于下次增量拉取，空页为 null）；旧的 `gen_…` id 游标返回 400 `invalid_pagination`，客户端需从头拉取 |
 | 工作区迁入 | POST `/migration/workspace` | 显式导入与幂等；不能把缺失旧数据当作空数据成功 |
 
 主要源码：[主路由](../xyuno-backend/services/xinyuzhou-api/src/api/router.ts)、[资源控制器](../xyuno-backend/services/xinyuzhou-api/src/api/resources/controller.ts)、[运营用户路由](../xyuno-backend/services/xinyuzhou-api/src/api/product/operation-routes.ts)、[商业路由](../xyuno-backend/services/xinyuzhou-api/src/api/product/commerce-routes.ts)、[社交路由](../xyuno-backend/services/xinyuzhou-api/src/api/product/social-routes.ts)、[语音控制器](../xyuno-backend/services/xinyuzhou-api/src/api/voices/controller.ts)。会话保存、记忆、候选、分享等附属接口的更细清单见 [API 归属清单 §4](CLIENT_BUSINESS_API_OWNERSHIP.md#4-对话生成语音和迁入迁出)，实施时仍以当前路由为准。

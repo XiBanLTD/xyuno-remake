@@ -1,6 +1,6 @@
 import type {PoolClient} from 'pg';
 import type {Database} from '../database.js';
-import type {GenerationStore,GenerationRow,GenerationLookupRow,GenerationSubmission} from '../../business/ports/generation-reviews.js';
+import type {DeliveryPosition,GenerationStore,GenerationRow,GenerationLookupRow,GenerationSubmission} from '../../business/ports/generation-reviews.js';
 
 class PgGenerationTransaction {
     constructor(private readonly client:PoolClient) {}
@@ -46,8 +46,9 @@ export class PgGenerationStore implements GenerationStore {
           FROM generation_reviews r JOIN accounts a ON a.id=r.account_id
           WHERE a.tenant_id=$1 AND a.product_status='active' AND r.id=ANY($2::text[]) ORDER BY r.id`,[tenant,ids])).rows;
     }
-    async delivered(owner:string,cursor:string,limit:number) {
+    async delivered(owner:string,after:DeliveryPosition|null,limit:number) {
         return (await this.db.query<Awaited<ReturnType<GenerationStore['delivered']>>[number]>(`SELECT r.id,r.source_id,r.source_version::float8,r.generated_text,r.generated_images,r.decided_at,
+            to_char(r.decided_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS decided_key,
             COALESCE((SELECT jsonb_agg(jsonb_build_object('id',s.id,'width',s.width,'height',s.height,'object_key',s.object_key) ORDER BY i.n)
               FROM unnest(r.generated_images) WITH ORDINALITY AS i(id,n)
               JOIN case_archive_assets ref ON ref.review_id=r.id AND ref.asset_id=i.id
@@ -57,6 +58,7 @@ export class PgGenerationStore implements GenerationStore {
               JOIN case_archive_assets ref ON ref.review_id=r.id AND ref.asset_id=i.id
               JOIN assets s ON s.id=ref.asset_id AND s.status='ready'),'[]') AS audio
             FROM generation_reviews r JOIN accounts a ON a.id=r.account_id WHERE r.account_id=$1 AND a.product_status='active'
-            AND r.status='approved' AND r.id>$2 ORDER BY r.id LIMIT $3`,[owner,cursor,limit])).rows;
+            AND r.status='approved' AND ($2::timestamptz IS NULL OR (r.decided_at,r.id)>($2::timestamptz,$3::text))
+            ORDER BY r.decided_at,r.id LIMIT $4`,[owner,after?.decided_key??null,after?.id??null,limit])).rows;
     }
 }
