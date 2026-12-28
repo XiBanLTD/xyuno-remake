@@ -55,7 +55,13 @@ it("recovers an actor-scoped Client configuration request after a lost response 
       online:async()=>[], agent:async()=>undefined, environment:async id=>[...connections.values()].filter(connection=>connection.environment===id),
       denied:async()=>{}, heartbeat:async()=>{}, authorized:async()=>true, authorizations:async()=>[], saveAuthorization:async()=>undefined,
       get:async id=>connections.get(id),save:async connection=>{connections.set(connection.id,connection);},
-      assets:async kind=>[...assets.values()].filter(asset=>!kind||asset.kind===kind),asset:async id=>assets.get(id),saveAsset:async asset=>{assets.set(asset.id,asset);},
+      assets:async kind=>[...assets.values()].filter(asset=>!kind||asset.kind===kind),
+      assetPage:async(kind,cursor,limit)=>{
+        const sorted=[...assets.values()].filter(asset=>asset.kind===kind).sort((a,b)=>b.created_at.localeCompare(a.created_at)||b.id.localeCompare(a.id));
+        const start=cursor===null?0:sorted.findIndex(asset=>asset.id===cursor)+1;
+        return sorted.slice(start,start+limit);
+      },
+      asset:async id=>assets.get(id),saveAsset:async asset=>{assets.set(asset.id,asset);},
       request:async(...scope)=>requests.get(JSON.stringify(scope)),
       record:async(actor,environment,kind,key,value)=>{requests.set(JSON.stringify([actor,environment,kind,key]),value);},
       completeRequest:async(actor,environment,kind,key,value)=>{requests.set(JSON.stringify([actor,environment,kind,key]),value);},
