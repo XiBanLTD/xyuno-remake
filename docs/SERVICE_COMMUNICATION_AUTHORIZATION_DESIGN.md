@@ -170,23 +170,25 @@ Business Admin 打开「系统配置 → 服务间通信 → 授权」时，会�
 
 ## 4. 当前可配置 API 清单
 
-核对日期为 2026-11-30。本节按实际授权目录列出 Admin → Client 的 73 个授权项，展开方法后为 95 个方法与路径组合。一个授权项可以同时包含多个方法，保存时以稳定编号为粒度。公告管理的七个操作各占一个授权项。源目录与节点转发入口分别见 [service-apis.ts](../xyuno-backend/packages/xinyuzhou-service-rules/src/service-apis.ts)和 [transport.mjs](../xyuno-backend/services/communication-node/transport.mjs)。
+核对日期为 2026-12-28。本节按实际授权目录列出 Admin → Client 的 87 个授权项，展开方法后为 110 个方法与路径组合。一个授权项可以同时包含多个方法，保存时以稳定编号为粒度。公告管理的九个操作各占一个授权项。源目录与节点转发入口分别见 [service-apis.ts](../xyuno-backend/packages/xinyuzhou-service-rules/src/service-apis.ts)和 [transport.mjs](../xyuno-backend/services/communication-node/transport.mjs)。
 
 平台超级管理员可在 Business Admin 的「系统配置 → 服务间通信 → Client 行的授权 → Admin → Client」查看这些项。路径中的 `:id`、`:grant_id` 等为路径参数。`/internal/v1/business-admin/product` 前缀对应 Business 收到的 `/admin/v1/product` 管理请求，委托到 Client 时使用下表内部路径。实际执行还要通过原有管理员、租户、revision 和幂等校验。目录中的个别能力由 Business 本地处理时，调用不会经过 Client 通信授权。
 
 | 模块 | 授权项数 | 方法与路径组合数 |
 | --- | --- | --- |
-| 账号管理 | 8 | 12 |
+| 账号管理 | 9 | 13 |
 | 积分发放 | 4 | 5 |
 | 数据看板与统计 | 9 | 10 |
 | 计费与价格 | 3 | 5 |
 | 作品审核与发布 | 14 | 14 |
 | 举报与客服 | 10 | 10 |
-| 商品与活动 | 8 | 15 |
+| 商品与活动 | 11 | 18 |
 | 收益与提现 | 6 | 6 |
 | 邀请与注册 | 4 | 11 |
-| 公告管理 | 7 | 7 |
-| 合计 | 73 | 95 |
+| 公告管理 | 9 | 9 |
+| 安全审计 | 1 | 1 |
+| 内容溯源 | 7 | 8 |
+| 合计 | 87 | 110 |
 
 ### 4.1 账号管理
 
@@ -200,6 +202,7 @@ Business Admin 打开「系统配置 → 服务间通信 → 授权」时，会�
 | `b2c.accounts.batch-suspend` | POST | `/internal/v1/business-admin/product/accounts/batch-suspend` | 批量停用客户账号 |
 | `b2c.accounts.sk` | GET / POST / DELETE | `/internal/v1/business-admin/product/accounts/:id/sk` | 查看与重置账号 SK |
 | `b2c.accounts.statistics` | GET | `/internal/v1/business-admin/product/accounts/:id/data-statistics` | 读取账号数据统计 |
+| `b2c.accounts.summary` | GET | `/internal/v1/business-admin/product/accounts/:id/summary` | 读取客户账号摘要（2026-12-28 新增） |
 
 ### 4.2 积分发放
 
@@ -273,6 +276,9 @@ Business Admin 打开「系统配置 → 服务间通信 → 授权」时，会�
 | `b2c.catalog.list` | GET / POST | `/internal/v1/business-admin/product/catalog` | 读取与创建商品 |
 | `b2c.catalog.detail` | GET / PATCH / DELETE | `/internal/v1/business-admin/product/catalog/:id` | 读取、修改与删除商品 |
 | `b2c.cdk` | GET / POST | `/internal/v1/business-admin/product/cdk` | 读取与生成兑换码 |
+| `b2c.cdk.export` | GET | `/internal/v1/business-admin/product/cdk/export` | 导出兑换码（2026-12-28 新增） |
+| `b2c.cdk.claims` | GET | `/internal/v1/business-admin/product/cdk/:id/claims` | 读取兑换码领取记录（2026-12-28 新增） |
+| `b2c.cdk.revoke` | POST | `/internal/v1/business-admin/product/cdk/:id/revoke` | 作废兑换码（2026-12-28 新增） |
 | `b2c.activities.list` | GET / POST | `/internal/v1/business-admin/product/activities` | 读取与创建推广活动 |
 | `b2c.activities.detail` | GET / PATCH / DELETE | `/internal/v1/business-admin/product/activities/:id` | 读取、修改与删除推广活动 |
 | `b2c.participations.list` | GET | `/internal/v1/business-admin/product/participations` | 读取活动参与列表 |
@@ -310,6 +316,32 @@ Business Admin 打开「系统配置 → 服务间通信 → 授权」时，会�
 | `b2c.announcements.delete` | DELETE | `/internal/v1/business-admin/product/announcements/:id` | 删除公告草稿 |
 | `b2c.announcements.publish` | POST | `/internal/v1/business-admin/product/announcements/:id/publish` | 发布公告 |
 | `b2c.announcements.offline` | POST | `/internal/v1/business-admin/product/announcements/:id/offline` | 下线公告 |
+| `b2c.announcements.schedule` | POST | `/internal/v1/business-admin/product/announcements/:id/schedule` | 设置公告定时发布（2026-12-28 新增） |
+| `b2c.announcements.unschedule` | POST | `/internal/v1/business-admin/product/announcements/:id/unschedule` | 取消公告定时发布（2026-12-28 新增） |
+
+`GET /internal/v1/business-admin/product/announcements/summary` 由 Client 在公告详情路由内应答，已由 `b2c.announcements.detail` 授权覆盖。它不单列授权项，使已保存的授权行为保持不变；目录自检测试把它列为“由其他条目覆盖”的显式例外。
+### 4.10.1 安全审计与内容溯源（2026-12-28 新增）
+| 授权编号 | 方法 | 内部路径 | 用途 |
+| --- | --- | --- | --- |
+| `b2c.security-audit-links` | POST | `/internal/v1/business-admin/product/security-audit-links` | 核对安全审计请求的关联账号（系统调用） |
+| `b2c.content-provenance.filing-settings` | GET / PUT | `/internal/v1/business-admin/product/content-provenance/filing-settings` | 读取与保存备案设置 |
+| `b2c.content-provenance.settings` | GET | `/internal/v1/business-admin/product/content-provenance/settings` | 读取内容溯源设置 |
+| `b2c.content-provenance.records` | GET | `/internal/v1/business-admin/product/content-provenance/records` | 读取内容溯源记录列表 |
+| `b2c.content-provenance.record` | GET | `/internal/v1/business-admin/product/content-provenance/records/:id` | 读取内容溯源记录详情 |
+| `b2c.content-provenance.artifact` | GET | `/internal/v1/business-admin/product/content-provenance/records/:id/artifact` | 下载溯源文件包 |
+| `b2c.content-provenance.original` | GET | `/internal/v1/business-admin/product/content-provenance/records/:id/original` | 下载未标识文本原文 |
+| `b2c.content-provenance.attachment` | GET | `/internal/v1/business-admin/product/content-provenance/records/:id/attachment` | 下载带标识成品附件 |
+
+`security-audit-links` 由 Business 的安全审计同步以系统身份（`system:security-audit`）经 `forwardAdmin` 发往 Client，走的是 Admin → Client 方向的通信节点，因此在该方向授权。内容溯源中的 `inspect` 与 `verifications*` 由 Business 本地处理，不在目录中。
+
+### 4.10.2 上线后需要补授权（2026-12-28）
+这 14 个授权项（账号摘要 1、兑换码 3、公告定时 2、安全审计关联 1、内容溯源 7）此前不在目录里。已经保存过 Admin → Client 授权的部署，保存的选择不含这些编号，节点会继续对它们返回 403。新增编号不会扩大已保存的授权，这是预期行为。上线后运营需在 Business Admin「系统配置 → 服务间通信 → 授权 → Admin → Client」勾选需要的项，保存并重新下发配置：
+
+- 使用安全审计同步的部署必须勾选 `b2c.security-audit-links`，否则 Business 取不到审计请求的关联账号，同步失败且不推进水位。
+- 使用兑换码导出、领取记录、作废的部署勾选 `b2c.cdk.export`、`b2c.cdk.claims`、`b2c.cdk.revoke`。
+- 使用定时发布公告的部署勾选 `b2c.announcements.schedule`、`b2c.announcements.unschedule`。
+- 使用内容溯源页面的部署勾选 `b2c.content-provenance.*` 的 7 项；需要读取账号摘要时勾选 `b2c.accounts.summary`。
+- 从未保存过授权的方向仍按原样放行全部已登记 API，不需要操作。
 
 ### 4.11 Client → Business 的六项授权
 

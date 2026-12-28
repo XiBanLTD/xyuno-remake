@@ -74,7 +74,7 @@ test('saved Business to Client choices acquire announcement APIs only after expl
   await save(['b2c.accounts.list'], 0);
   const read = await service.read('op', ['authorization'], new URLSearchParams(), undefined) as Read;
   const announcements = read.catalog.filter(api => api.id.startsWith('b2c.announcements.'));
-  assert.equal(announcements.length, 7);
+  assert.equal(announcements.length, 9);
   assert.ok(announcements.every(api => api.direction === 'business-to-client' && api.module === '公告管理'));
   assert.deepEqual(read.directions['business-to-client']!.allowed, ['b2c.accounts.list']);
   const chosen = ['b2c.accounts.list', 'b2c.announcements.list', 'b2c.announcements.publish'];

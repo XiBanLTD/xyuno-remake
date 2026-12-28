@@ -24,6 +24,7 @@ const toClient: Group = [
         ['accounts.batch-suspend', '批量停用客户账号', ['POST'], admin('/accounts/batch-suspend')],
         ['accounts.sk', '查看与重置账号 SK', ['GET', 'POST', 'DELETE'], admin('/accounts/:id/sk')],
         ['accounts.statistics', '读取账号数据统计', ['GET'], admin('/accounts/:id/data-statistics')],
+        ['accounts.summary', '读取客户账号摘要', ['GET'], admin('/accounts/:id/summary')],
     ]],
     ['积分发放', [
         ['credit.grants', '查询与发放账号积分', ['GET', 'POST'], admin('/accounts/:id/credit-grants')],
@@ -79,6 +80,9 @@ const toClient: Group = [
         ['catalog.list', '读取与创建商品', ['GET', 'POST'], admin('/catalog')],
         ['catalog.detail', '读取、修改与删除商品', ['GET', 'PATCH', 'DELETE'], admin('/catalog/:id')],
         ['cdk', '读取与生成兑换码', ['GET', 'POST'], admin('/cdk')],
+        ['cdk.export', '导出兑换码', ['GET'], admin('/cdk/export')],
+        ['cdk.claims', '读取兑换码领取记录', ['GET'], admin('/cdk/:id/claims')],
+        ['cdk.revoke', '作废兑换码', ['POST'], admin('/cdk/:id/revoke')],
         ['activities.list', '读取与创建推广活动', ['GET', 'POST'], admin('/activities')],
         ['activities.detail', '读取、修改与删除推广活动', ['GET', 'PATCH', 'DELETE'], admin('/activities/:id')],
         ['participations.list', '读取活动参与列表', ['GET'], admin('/participations')],
@@ -107,6 +111,20 @@ const toClient: Group = [
         ['announcements.delete', '删除公告草稿', ['DELETE'], admin('/announcements/:id')],
         ['announcements.publish', '发布公告', ['POST'], admin('/announcements/:id/publish')],
         ['announcements.offline', '下线公告', ['POST'], admin('/announcements/:id/offline')],
+        ['announcements.schedule', '设置公告定时发布', ['POST'], admin('/announcements/:id/schedule')],
+        ['announcements.unschedule', '取消公告定时发布', ['POST'], admin('/announcements/:id/unschedule')],
+    ]],
+    ['安全审计', [
+        ['security-audit-links', '核对安全审计请求的关联账号（系统调用）', ['POST'], admin('/security-audit-links')],
+    ]],
+    ['内容溯源', [
+        ['content-provenance.filing-settings', '读取与保存备案设置', ['GET', 'PUT'], admin('/content-provenance/filing-settings')],
+        ['content-provenance.settings', '读取内容溯源设置', ['GET'], admin('/content-provenance/settings')],
+        ['content-provenance.records', '读取内容溯源记录列表', ['GET'], admin('/content-provenance/records')],
+        ['content-provenance.record', '读取内容溯源记录详情', ['GET'], admin('/content-provenance/records/:id')],
+        ['content-provenance.artifact', '下载溯源文件包', ['GET'], admin('/content-provenance/records/:id/artifact')],
+        ['content-provenance.original', '下载未标识文本原文', ['GET'], admin('/content-provenance/records/:id/original')],
+        ['content-provenance.attachment', '下载带标识成品附件', ['GET'], admin('/content-provenance/records/:id/attachment')],
     ]],
 ];
 const toBusiness: Group = [

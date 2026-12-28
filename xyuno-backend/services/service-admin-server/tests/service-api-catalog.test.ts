@@ -2,6 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { serviceApis, serviceApiRules, validateServiceApiIds, serviceApiDirections } from '@xinyuzhou/service-rules/service-apis';
 import { accessLogPaths } from '../../xinyuzhou-api/src/api/middleware/access-log-paths.js';
+// The path predicates Business itself uses to decide which admin routes it answers locally (api/business-admin-routes.ts).
+import { securityAuditPath } from '../../xinyuzhou-api/src/api/security-audit/admin.js';
+import { isWorkflowPath } from '../../xinyuzhou-api/src/api/cases/workflows.js';
+import { promptPath } from '../../xinyuzhou-api/src/api/prompts.js';
+import { taxonomyPath } from '../../xinyuzhou-api/src/api/taxonomy.js';
+import { userSummaryPath } from '../../xinyuzhou-api/src/api/ingest/user-summaries.js';
+import { accountHistoryPath } from '../../xinyuzhou-api/src/api/ingest/account-history.js';
+import { dataAccessSettingsPath } from '../../xinyuzhou-api/src/api/ingest/ingest-settings.js';
+import { dataAccessStatusPath } from '../../xinyuzhou-api/src/api/ingest/ingest-metrics.js';
+import { ownsWebSocketPath } from '../../xinyuzhou-api/src/api/route-policy.js';
 import { authorizedByRules, compileRules } from '@xinyuzhou/service-rules/rules';
 // @ts-expect-error The node is plain JavaScript without declarations.
 import { compileAuthorization, authorizedApi } from '../../communication-node/config.mjs';
@@ -26,11 +36,12 @@ test('announcement authorization registers each real operation separately and ke
     ['list', 'GET', base], ['detail', 'GET', base + '/:id'], ['create', 'POST', base],
     ['update', 'PATCH', base + '/:id'], ['delete', 'DELETE', base + '/:id'],
     ['publish', 'POST', base + '/:id/publish'], ['offline', 'POST', base + '/:id/offline'],
+    ['schedule', 'POST', base + '/:id/schedule'], ['unschedule', 'POST', base + '/:id/unschedule'],
   ];
   assert.deepEqual(serviceApis.filter(api => api.module === '公告管理').map(api => [api.id, api.methods[0], api.path]),
     expected.map(([suffix, method, path]) => ['b2c.announcements.' + suffix, method, path]));
   const previous = serviceApiRules('business-to-client', ['b2c.accounts.list']);
-  assert.equal(previous.filter(rule => rule.id.startsWith('b2c.announcements.')).length, 7);
+  assert.equal(previous.filter(rule => rule.id.startsWith('b2c.announcements.')).length, expected.length);
   assert.ok(previous.filter(rule => rule.id.startsWith('b2c.announcements.')).every(rule => !rule.allowed));
   const oldProfile = previous.filter(rule => !rule.id.startsWith('b2c.announcements.'));
   for (const [suffix, method, path] of expected) {
@@ -127,22 +138,22 @@ test('a list of ids is validated: unknown ids, duplicates and the other directio
   assert.throws(() => serviceApiRules('client-to-business', ['b2c.accounts.list']));
 });
 
-// Business-owned or Service Admin-owned routes that never cross the communication nodes.
-const notForwarded = [
-  '/admin/v1/product/user-summaries', '/admin/v1/product/data-access/settings', '/admin/v1/product/data-access/status',
-  '/admin/v1/product/security-audit/monitor',
-  '/admin/v1/product/security-audit/dashboard/metrics',
-  '/admin/v1/product/security-audit/dashboard/metrics/records',
-  '/admin/v1/product/security-audit/dashboard/metrics/records/export',
-  '/admin/v1/product/security-audit/guardrail-policies',
-  '/admin/v1/product/security-audit/guardrail-policies/rollback',
-  '/admin/v1/product/taxonomy', '/admin/v1/product/taxonomy/:id',
-];
+// Admin routes Business answers itself and never forwards to the Client. Most use the predicates Business routes by; the two below have no
+// exported predicate (`contentVerificationPath` is private to business-admin-routes.ts, the archive route lives inside caseAdmin).
+const contentVerificationPath = /^\/admin\/v1\/product\/content-provenance\/(?:inspect|verifications)(?:\/|$)/;
+const caseArchivePath = /^\/admin\/v1\/product\/(?:reviews|creators|reports|participations|withdrawals)\/[^/]+\/archive$/;
+const businessLocal = (path: string) =>
+  [securityAuditPath, isWorkflowPath, promptPath, taxonomyPath, userSummaryPath, accountHistoryPath, dataAccessSettingsPath, dataAccessStatusPath,
+    contentVerificationPath, caseArchivePath].some(match => typeof match === 'function' ? match(path) : match.test(path)) ||
+  path === '/admin/v1/product/session' || ownsWebSocketPath('business-admin', path);
+// Forwarded paths the catalog covers under another entry: Business forwards `announcements/summary`, which the Client answers inside the
+// announcement detail route, so the detail choice authorizes it. It is not listed separately so that existing authorizations behave as before.
+const coveredByAnotherEntry = ['/admin/v1/product/announcements/summary'];
 test('every product admin route that Business forwards to the Client is in the catalog', () => {
   const catalogued = new Set(serviceApis.filter(api => api.direction === 'business-to-client')
     .map(api => api.path.replace('/internal/v1/business-admin', '/admin/v1').replace(/:[a-z_]+/g, ':id')));
-  const missing = accessLogPaths.filter(path => path.startsWith('/admin/v1/product/') && !notForwarded.includes(path) && !catalogued.has(path));
-  assert.deepEqual(missing, [], 'add these routes to the service API catalog (or to notForwarded when Business serves them itself)');
+  const missing = accessLogPaths.filter(path => path.startsWith('/admin/v1/product/') && !businessLocal(path) && !coveredByAnotherEntry.includes(path) && !catalogued.has(path));
+  assert.deepEqual(missing, [], 'add these routes to the service API catalog (or recognise them in businessLocal when Business serves them itself)');
 });
 
 test('the local test switch judges every API exactly as the communication node does', () => {
