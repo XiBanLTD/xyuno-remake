@@ -21,10 +21,18 @@ test('Nginx balances user submissions and internal decisions across two Client l
   const first=await user('POST','publications',input,key);
   const again=await user('POST','publications',input,key);
   assert.equal(again.review_id,first.review_id);
+  // Decisions are made on the work order by the assigned reviewer; the legacy decision route only points there.
+  const admin=(method:string,path:string,body?:unknown,options:Record<string,unknown>={})=>f.call(method,'/admin/v1/product'+path,body,{actor:'root',...options});
+  const flow=await admin('POST','/workflows',{tenant_id:'tenant-a',domain:'review',source:'publication',
+    config:{name:'publication',actions:['publish'],reviewers:['operator-root'],reasons:[],checks:[]}});
+  await admin('POST','/workflows/'+flow.id+'/publish',{revision:flow.revision});
+  await admin('POST','/reviews/'+first.review_id+'/decision',{status:'approved',age_rating:'general'},
+    {status:409,code:'workflow_decision_required',route:'/admin/v1/product/reviews/:id/decision'});
+  const order=await admin('GET','/work-orders/'+(await admin('GET','/reviews/'+first.review_id)).work_order_id);
   const reqKey=randomUUID();
   for(let i=0;i<2;i++) {
-    await f.call('POST','/admin/v1/product/reviews/'+first.review_id+'/decision',{status:'approved',age_rating:'general'},
-      {key:reqKey,actor:'dealer',route:'/admin/v1/product/reviews/:id/decision'});
+    const done=await admin('POST','/work-orders/'+order.id+'/decide',{revision:order.revision,conclusion:'approved',age_rating:'general'},{key:reqKey});
+    assert.equal(done.state,'completed',done.error);
   }
   const review=await f.adminServer.business.db.query("SELECT status,evidence FROM business_archive.case_files WHERE domain='review' AND case_id=$1",[first.review_id]);
   assert.equal(review.rowCount,1);assert.equal(review.rows[0].status,'approved');assert.equal(review.rows[0].evidence.snapshot.name,'负载分流存档');

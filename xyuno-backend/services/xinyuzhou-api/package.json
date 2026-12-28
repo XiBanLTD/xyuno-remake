@@ -28,6 +28,7 @@
     "test:deployment": "bun run test:deployment:node && bun run test:deployment:bun",
     "test:deployment:node": "node --import tsx --test tests/deployment/case-nginx.test.ts tests/deployment/case-release-failover.test.ts tests/deployment/nginx.test.ts tests/deployment/releases.test.ts",
     "test:deployment:bun": "bun test ./tests/deployment/faults.test.ts ./tests/deployment/containers.test.ts",
+    "test:deployment:nginx": "XYUNO_SPLIT_ENDPOINTS=1 bun test --timeout 120000 ./tests/deployment/case-nginx.test.ts ./tests/deployment/nginx.test.ts",
     "test:communication": "node --import tsx --test ../communication-node/*.test.mjs",
     "statistics-backfill": "bun run src/runtime/statistics-backfill.ts",
     "case-archive": "bun run src/runtime/case-archive-maintenance.ts"
