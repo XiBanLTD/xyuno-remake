@@ -1,6 +1,7 @@
 import { fields } from '../../business/rules.js';
 import { VoiceUseCase, uuid } from '../../business/voices/service.js';
 import type { VoiceAccount } from '../../business/ports/voices.js';
+import { BusinessError } from '../errors.js';
 import { runSegments, unmatched, when, type Route, type Segment } from '../route-table.js';
 export interface VoiceHandleRequest {
     account: VoiceAccount;
@@ -12,6 +13,10 @@ export interface VoiceHandleRequest {
 interface VoiceContext extends VoiceHandleRequest {
     body: unknown;
 }
+const voiceId = (segment: string) => {
+    try { return decodeURIComponent(segment); }
+    catch { throw new BusinessError(400, 'invalid_voice_id', '音色编号编码无效。'); }
+};
 const methodPath = (method: string, path: string, handle: (context: VoiceContext) => unknown): Route<VoiceContext> =>
     when(context => context.method === method && context.path === path, handle);
 const methodPattern = (methods: string[], pattern: RegExp, handle: (context: VoiceContext, match: RegExpExecArray) => unknown): Route<VoiceContext> =>
@@ -37,7 +42,7 @@ export class VoiceController {
                 methodPattern(['GET'], /^\/voices\/jobs\/([^/]+)\/audio$/, ({ account }, audio) =>
                     this.service.call(account, { action: 'audio', id: audio[1] })),
                 methodPattern(['GET', 'POST', 'DELETE'], /^\/voices\/([^/]+)\/binding$/, ({ account, method, body, requestId }, binding) => {
-                    const voice_id = decodeURIComponent(binding[1]);
+                    const voice_id = voiceId(binding[1]);
                     if (method === 'GET')
                         return this.service.call(account, { action: 'binding_status', voice_id });
                     uuid(requestId);
@@ -46,17 +51,17 @@ export class VoiceController {
                 }),
                 methodPattern(['POST'], /^\/voices\/([^/]+)\/prepare$/, ({ account, body }, prepare) => {
                     fields(body, []);
-                    return this.service.call(account, { action: 'prepare', voice_id: decodeURIComponent(prepare[1]) });
+                    return this.service.call(account, { action: 'prepare', voice_id: voiceId(prepare[1]) });
                 }),
                 methodPattern(['POST'], /^\/voices\/([^/]+)\/preview$/, ({ account, body, requestId }, preview) => {
                     uuid(requestId);
                     fields(body, []);
-                    return this.service.call(account, { action: 'preview', operation_id: requestId, voice_id: decodeURIComponent(preview[1]) });
+                    return this.service.call(account, { action: 'preview', operation_id: requestId, voice_id: voiceId(preview[1]) });
                 }),
                 methodPattern(['DELETE'], /^\/voices\/([^/]+)$/, ({ account, body, requestId }, remove) => {
                     uuid(requestId);
                     fields(body, []);
-                    return this.service.call(account, { action: 'deletion', operation_id: requestId, voice_id: decodeURIComponent(remove[1]) });
+                    return this.service.call(account, { action: 'deletion', operation_id: requestId, voice_id: voiceId(remove[1]) });
                 }),
                 methodPath('POST', '/voices/tts', ({ account, body, requestId }) => this.service.tts(account, body, requestId)),
             ],
