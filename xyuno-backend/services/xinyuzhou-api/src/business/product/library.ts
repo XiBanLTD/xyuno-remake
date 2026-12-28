@@ -15,7 +15,7 @@ function historyOffset(cursor: string | null | undefined): number {
     requireValue(/^\d{1,6}$/.test(cursor) && Number(cursor) <= 100000, 'invalid_pagination', '分页参数无效。');
     return Number(cursor);
 }
-function pagination(query: LibraryQuery, maxCursor = 160) { const limit = Number(query.limit || 30); requireValue(Number.isSafeInteger(limit) && limit >= 1 && limit <= 100, 'invalid_pagination', 'limit must be 1–100'); const cursor = query.cursor || ''; requireValue(cursor.length <= maxCursor, 'invalid_pagination', 'Invalid cursor'); return { limit, cursor }; }
+function pagination(query: LibraryQuery, maxCursor = 160) { const limit = Number(query.limit || 30); requireValue(Number.isSafeInteger(limit) && limit >= 1 && limit <= 100, 'invalid_pagination', '每页条数应为 1 至 100。'); const cursor = query.cursor || ''; requireValue(cursor.length <= maxCursor, 'invalid_pagination', '分页游标无效。'); return { limit, cursor }; }
 /**
  * Q11: `catalog/works` cursor. `c.` + base64url JSON `[sort, key1, key2 | null, id]`: the last returned row's sort key texts
  * (heat or like count, then the update time; or only the update/publish time) and its id. The first page is an empty cursor or

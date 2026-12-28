@@ -579,7 +579,7 @@ export class ConversationsService {
     /** The newest candidates, oldest first within the page; `cursor` is the id of the oldest candidate already held. */
     async #candidateList(c: ConversationScope, convId: string, paging: BoundedPaging) {
         if (paging.cursor !== null)
-            requireValue(await c.conversations.candidateExists([convId, paging.cursor]), 'invalid_pagination', 'Invalid cursor');
+            requireValue(await c.conversations.candidateExists([convId, paging.cursor]), 'invalid_pagination', '分页游标无效。');
         return tailPage((await c.conversations.candidatePage([convId, paging.cursor, paging.limit + 1])).rows, paging.limit);
     }
     async selectCandidate(c: ConversationScope, account: ConversationAccount, convId: string, candidateId: string, body: unknown) {

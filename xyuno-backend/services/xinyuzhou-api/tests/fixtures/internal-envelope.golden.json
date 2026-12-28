@@ -453,12 +453,12 @@
       "Cache-Control: no-store",
       "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
-      "Content-Length: 73",
+      "Content-Length: 78",
       "Date: <date>",
       "Connection: close"
     ],
-    "body": "{\"code\":\"unknown_field\",\"data\":null,\"message\":\"Unsupported field: other\"}",
-    "sha256": "0132bafa0a6be2b04f92abc062b9b71549b00c17af93ab4c45f78eb681826a65"
+    "body": "{\"code\":\"unknown_field\",\"data\":null,\"message\":\"不支持的字段：other。\"}",
+    "sha256": "8eb9c6e2626b1b65dae850c38cf1dda5947f93af04f8457591ac43c9a2dc786f"
   },
   "case/results-generation-rule-error": {
     "head": [
@@ -1074,12 +1074,12 @@
       "Cache-Control: no-store",
       "X-Content-Type-Options: nosniff",
       "Content-Type: application/json; charset=utf-8",
-      "Content-Length: 73",
+      "Content-Length: 78",
       "Date: <date>",
       "Connection: close"
     ],
-    "body": "{\"code\":\"unknown_field\",\"data\":null,\"message\":\"Unsupported field: other\"}",
-    "sha256": "0bc914802b2d4a51f6c33d4a9c8e1f11bbbd8845a3115fb111aa12187011c17e"
+    "body": "{\"code\":\"unknown_field\",\"data\":null,\"message\":\"不支持的字段：other。\"}",
+    "sha256": "fd36f70f14490524d950d937f4384b677148384c3d8bd6ba6f4e605fbf88fddb"
   },
   "generation/lookup-plain-error": {
     "head": [

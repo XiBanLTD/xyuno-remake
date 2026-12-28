@@ -11,7 +11,7 @@ export interface TicketMessageSource<Row extends { id: string }> {
 }
 export async function ticketMessages<Row extends { id: string }>(repository: TicketMessageSource<Row>, ticketId: string, paging: BoundedPaging) {
     if (paging.cursor !== null)
-        requireValue(await repository.ticketMessageExists([ticketId, paging.cursor]), 'invalid_pagination', 'Invalid cursor');
+        requireValue(await repository.ticketMessageExists([ticketId, paging.cursor]), 'invalid_pagination', '分页游标无效。');
     const page = tailPage((await repository.ticketMessagePage([ticketId, paging.cursor, paging.limit + 1])).rows, paging.limit);
     return { messages: page.items, messages_has_more: page.has_more, messages_next_cursor: page.next_cursor };
 }

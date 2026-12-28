@@ -26,9 +26,9 @@ export function pagination(search: {
     get(key: string): string | null;
 }) {
     const limit = Number(search.get('limit') || 30);
-    requireValue(Number.isSafeInteger(limit) && limit >= 1 && limit <= 100, 'invalid_pagination', 'limit must be 1–100');
+    requireValue(Number.isSafeInteger(limit) && limit >= 1 && limit <= 100, 'invalid_pagination', '每页条数应为 1 至 100。');
     const cursor = search.get('cursor') || '';
-    requireValue(cursor.length <= 160, 'invalid_pagination', 'Invalid cursor');
+    requireValue(cursor.length <= 160, 'invalid_pagination', '分页游标无效。');
     return { limit, cursor };
 }
 export function page<T extends {

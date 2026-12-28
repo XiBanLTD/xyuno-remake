@@ -24,7 +24,9 @@ test('分页边界：客户端列表、目录与历史游标、管理端控制�
    assert.ok(Array.isArray((await get(path+'?limit=')).items),list);
   }
   const error=await get('/api/v1/library/albums?limit=101',{status:400,code:'invalid_pagination'});
-  assert.equal(error.error.message,'limit must be 1–100');
+  // Q13/D3 用户 2026-12-28 授权：分页与通用校验的英文消息改为中文完整句。
+  assert.equal(error.error.message,'每页条数应为 1 至 100。');
+  assert.equal((await get('/api/v1/library/albums?cursor='+'1'.repeat(161),{status:400,code:'invalid_pagination'})).error.message,'分页游标无效。');
  });
 
  await t.test('albums 游标翻页：105 条分别按 100 与 33 翻完，不重复不遗漏',async()=>{
@@ -157,7 +159,7 @@ test('分页边界：客户端列表、目录与历史游标、管理端控制�
   const empty=await records('kind=export&page=2');assert.deepEqual([empty.items.length,empty.total,empty.page,empty.page_size],[0,0,2,20]);
   assert.equal((await records('kind=export&page=1000000')).page,1000000);
   for(const bad of ['kind=export&page=1000001','kind=send&page=0','kind=export&page_size=101','kind=export&page=abc'])await records(bad,{status:400,code:'invalid_pagination'});
-  await records('kind=bogus',{status:400,code:'invalid'});
+  await records('kind=bogus',{status:400,code:'invalid_field'}); // Q13/D3 用户 2026-12-28 授权：提示词的选项错误由 invalid 改为 invalid_field
  });
 
  await t.test('看板：推流页码与失败明细页码越界都返回 400',async()=>{

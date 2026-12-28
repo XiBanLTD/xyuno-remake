@@ -7,12 +7,12 @@ function requireValue(ok: unknown, code: string, message: string): asserts ok {
   if (!ok) throw new PersonaError(code, message);
 }
 function fields(body: unknown, allowed: string[]): asserts body is Record<string, unknown> {
-  requireValue(body && typeof body === 'object' && !Array.isArray(body), 'invalid_request', 'Expected a JSON object');
-  for (const key of Object.keys(body)) requireValue(allowed.includes(key), 'unknown_field', `Unsupported field: ${key}`);
+  requireValue(body && typeof body === 'object' && !Array.isArray(body), 'invalid_request', '请求内容必须是 JSON 对象。');
+  for (const key of Object.keys(body)) requireValue(allowed.includes(key), 'unknown_field', `不支持的字段：${key}。`);
 }
 function text(value: unknown, name: string, max: number, required = false): string {
   requireValue(typeof value === 'string' && value.length <= max && !value.includes('\0') && (!required || value.trim()),
-    'invalid_field', `${name} must be ${required ? 'nonempty ' : ''}text of at most ${max} characters`);
+    'invalid_field', `${name}必须是不超过 ${max} 个字符的${required ? '非空' : ''}文本。`);
   return value;
 }
 export class PersonasService {
@@ -45,7 +45,7 @@ export class PersonasService {
     fields(body, method === 'DELETE' ? ['revision'] : ['revision', 'name', 'description', 'avatar_asset_id']);
     const persona = await this.get(accountId, id, true);
     requireValue(typeof body.revision === 'number' && Number.isSafeInteger(body.revision) && body.revision >= 0,
-      'revision_required', 'revision is required');
+      'revision_required', '缺少有效的版本号 revision。');
     if (body.revision !== Number(persona.revision))
       throw new PersonaError('revision_conflict', '内容已在其他操作中修改，请刷新后重试。', { revision: Number(persona.revision) });
     if (method === 'DELETE') {

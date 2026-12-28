@@ -21,7 +21,7 @@ export function json(res: ServerResponse, status: number, body: unknown): void {
 async function bodyJson(req: IncomingMessage): Promise<unknown> {
   const maximum = req.url?.startsWith('/api/v1/auth/') ? 8192 : MAX_BODY;
   if (!String(req.headers['content-type'] || '').toLowerCase().startsWith('application/json'))
-    throw new TransportError(415, 'invalid_content_type', 'Expected application/json');
+    throw new TransportError(415, 'invalid_content_type', '请求内容类型须为 application/json。');
   const chunks: Buffer[] = []; let size = 0;
   for await (const chunk of req) {
     const bytes: Buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
@@ -30,7 +30,7 @@ async function bodyJson(req: IncomingMessage): Promise<unknown> {
     chunks.push(bytes);
   }
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); }
-  catch { throw new TransportError(400, 'invalid_json', 'Invalid JSON'); }
+  catch { throw new TransportError(400, 'invalid_json', '请求内容不是有效的 JSON。'); }
 }
 export interface PreparedRequest {
   url: URL;

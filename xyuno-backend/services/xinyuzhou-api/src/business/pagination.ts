@@ -10,9 +10,9 @@ export function boundedPaging(limit: string | null | undefined, cursor: string |
     let size = bounds.limit;
     if (limit) {
         size = /^\d{1,6}$/.test(limit) ? Number(limit) : 0;
-        requireValue(size >= 1 && size <= bounds.max, 'invalid_pagination', `limit must be 1–${bounds.max}`);
+        requireValue(size >= 1 && size <= bounds.max, 'invalid_pagination', `每页条数应为 1 至 ${bounds.max}。`);
     }
-    requireValue(!cursor || cursor.length <= 160, 'invalid_pagination', 'Invalid cursor');
+    requireValue(!cursor || cursor.length <= 160, 'invalid_pagination', '分页游标无效。');
     return { limit: size, cursor: cursor || null };
 }
 export interface BoundedPaging { limit: number; cursor: string | null }

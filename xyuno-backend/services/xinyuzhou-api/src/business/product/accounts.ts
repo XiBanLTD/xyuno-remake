@@ -137,7 +137,7 @@ export async function betaAccountsRead(repository: ProductAccountsRepository, { 
         };
     }
     const limit = Number(query.limit || 30);
-    requireValue(Number.isSafeInteger(limit) && limit >= 1 && limit <= 100, 'invalid_pagination', 'limit must be 1–100');
+    requireValue(Number.isSafeInteger(limit) && limit >= 1 && limit <= 100, 'invalid_pagination', '每页条数应为 1 至 100。');
     const order = accountOrder(query.sort);
     const after = accountPosition(query.cursor || '', order);
     const requestedPage = query.page == null ? undefined : Number(query.page);

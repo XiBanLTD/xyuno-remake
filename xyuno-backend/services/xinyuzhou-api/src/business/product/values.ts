@@ -11,5 +11,5 @@ export function list<T extends {
 }>(rows: T[], limit: number) { const items = rows.slice(0, limit); return { items, next_cursor: rows.length > limit ? items[items.length - 1].id : null }; }
 export function pagination(search: {
     get(name: string): string | null;
-}) { const limit = Number(search.get('limit') || 30); requireValue(Number.isSafeInteger(limit) && limit >= 1 && limit <= 100, 'invalid_pagination', 'limit must be 1–100'); const cursor = search.get('cursor') || ''; requireValue(cursor.length <= 160, 'invalid_pagination', 'Invalid cursor'); return { limit, cursor }; }
+}) { const limit = Number(search.get('limit') || 30); requireValue(Number.isSafeInteger(limit) && limit >= 1 && limit <= 100, 'invalid_pagination', '每页条数应为 1 至 100。'); const cursor = search.get('cursor') || ''; requireValue(cursor.length <= 160, 'invalid_pagination', '分页游标无效。'); return { limit, cursor }; }
 export { list as page };

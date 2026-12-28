@@ -105,7 +105,7 @@ export class UserSummaries {
         requireValue(mode === 'local' || mode === 'deep', 'invalid_mode', '搜索方式无效。');
         if (mode === 'deep') throw new BusinessError('unprocessable', 'deep_search_unavailable', '深度搜索尚未开放，待 Client 服务接入后提供。');
         const limit = query.limit === undefined ? 30 : Number(query.limit);
-        requireValue(Number.isSafeInteger(limit) && limit >= 1 && limit <= 100, 'invalid_pagination', 'limit must be 1–100');
+        requireValue(Number.isSafeInteger(limit) && limit >= 1 && limit <= 100, 'invalid_pagination', '每页条数应为 1 至 100。');
         const sort = order(query.sort);
         const after = query.cursor ? position(query.cursor, sort) : undefined;
         const requested = query.page === undefined ? undefined : Number(query.page);

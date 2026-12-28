@@ -37,7 +37,7 @@ export class ConversationProductService {
             if (method === 'GET') {
                 const paging = boundedPaging(listing.limit, listing.cursor, shareBounds);
                 if (paging.cursor !== null)
-                    requireValue(await repository.shareExists(account.id, conversation.id, paging.cursor), 'invalid_pagination', 'Invalid cursor');
+                    requireValue(await repository.shareExists(account.id, conversation.id, paging.cursor), 'invalid_pagination', '分页游标无效。');
                 return forwardPage(await repository.listShares(account.id, conversation.id, paging.cursor, paging.limit + 1), paging.limit);
             }
             if (method !== 'POST') methodNotAllowed(['GET', 'POST'], '不支持此操作。');
