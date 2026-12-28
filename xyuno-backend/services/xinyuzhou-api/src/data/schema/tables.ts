@@ -36,6 +36,7 @@ export const billingEntries = billing.table("entries", {
   primaryKey({ name: "entries_pkey", columns: [t.id] }),
   foreignKey({ name: "entries_tenant_id_user_id_fkey", columns: [t.tenant_id, t.user_id], foreignColumns: [billingWallets.tenant_id, billingWallets.user_id] }),
   unique("entries_tenant_id_user_id_operation_id_key").on(t.tenant_id, t.user_id, t.operation_id),
+  index("entries_user_page").using("btree", sql.raw("tenant_id, user_id, id")),
 ]);
 
 export const billingExecutions = billing.table("executions", {

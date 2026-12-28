@@ -15,6 +15,7 @@ const increments:Partial<Record<Component,readonly {version:number;file:string}[
   {version:2,file:'migrations/0002-managed-model-prices.sql'},
   {version:3,file:'migrations/0003-managed-price-snapshot-reference.sql'},
   {version:4,file:'migrations/0004-execution-model-version.sql'},
+  {version:5,file:'migrations/0005-entries-user-index.sql'},
  ],
  email:[
   {version:2,file:'migrations/0002-local-email-accounts.sql'},

@@ -130,6 +130,15 @@ runuser -u <服务用户> -- env -i PATH=/usr/bin:/bin NODE_ENV=production <bun>
 
 迁移需要停机（0043 在 1,000 万行上约 10–20 s，加上其他迁移），回填完成前看板大范围查询可能超时。上线安排在低峰期，选"启动后运行"时上线后立即开始回填。
 
+## 账本索引（billing 迁移 v5）
+billing 组件迁移 v5（`backend/migrations/0005-entries-user-index.sql`）新增 `entries_user_page`，即 `billing.entries (tenant_id, user_id, id)`，对应账本流水列表 `WHERE tenant_id AND user_id ORDER BY id DESC LIMIT n`（`data/repositories/billing.ts:49`）。它属于 client 库的 billing 组件，与上文案卷库迁移 0038–0046 不在同一条迁移链；由迁移命令（`services/client-server` 的 `bun run migrate`，即 `migration-main`）建立。
+- **收益。** 只对“历史流水多、近期没有流水”的用户有效：101 ms、21,715 块降到 0.1 ms、24 块（[基线](PAGINATION_EXPLAIN_BASELINE_20261225.md)第 5.1 节）。其他用户本来走 `(tenant_id, user_id, operation_id)` 唯一索引，耗时 0.05–0.17 ms，不变。
+- **大小与耗时。** 150 万行流水时索引 57.6 MB，开发机上建索引 2.2 s；两者随行数大致线性增长。上线前用 `SELECT pg_size_pretty(pg_total_relation_size('billing.entries'))` 看实际表大小，按 150 万行 2.2 s 估算建索引时间。之后每条新流水多维护一个索引项。
+- **锁。** 迁移在组件事务里执行，不能用 `CONCURRENTLY`。`CREATE INDEX` 持有 `billing.entries` 的 `SHARE` 锁到建完：读不受影响，所有往 `billing.entries` 插入流水的操作（预留、结算、退款、调账）等锁释放，对应请求在这段时间排队，可能超时。其余 billing 表不受影响。
+- **维护窗口。** 在迁移命令运行时让写账本的服务（client、worker、business-admin 的积分调整）停写，与其他迁移同一个停服窗口。表在百万行量级时锁约数秒，千万行以上建议放进窗口；窗口长度按上一条的估算再留余量。
+- **回退。** 迁移不回退。库里登记了 billing v5 后，旧代码的迁移校验会因登记的版本多于代码已知版本而报错（`validateEntries`，`src/data/migrations/runner.ts`）。索引本身可由运维 `DROP INDEX billing.entries_user_page` 去掉，但不会改变登记版本。
+- **验收。** `tests/migration/billing-entries-index.integration.mjs`：从 v4 升级后索引存在、定义为 `btree (tenant_id, user_id, id)`、已有流水不变、重复执行无变化；账本列表语句的计划使用该索引（含 `enable_seqscan=off`），返回与原查询一致。
+
 ## 保留期
 
 保留期在「安全审计 › 接入设置 › 数据保留」修改，点击「编辑保留期」。只有超级管理员能打开该页面和修改（`src/business/security-audit/service.ts:25`、`28-40`）；本地演练来源下不能修改。两项都是 1–3,650 的整数天：

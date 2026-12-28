@@ -74,6 +74,9 @@ const measurementColumns = {
 const byName = (a,b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
 
 export function migratedTable(table) {
+  // billing v5: ledger listing order (tenant_id, user_id, id).
+  if (table.schema === 'billing' && table.name === 'entries') return {...table, indexes:[...table.indexes, {name:'entries_user_page', definition:
+    'CREATE INDEX entries_user_page ON billing.entries USING btree (tenant_id, user_id, id)', primary:false, unique:false}].sort(byName)};
   if (table.schema !== 'inventory') return table;
   const columns = table.columns.map(c => nullable[table.name]?.includes(c.name) ? {...c, not_null:false} : c);
   const triggers = [...table.triggers];
