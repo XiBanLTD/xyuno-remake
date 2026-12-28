@@ -21,7 +21,7 @@ const key = '123e4567-e89b-42d3-a456-426614174000';
 // The controllers throw rule errors; the runtime maps them with legacyAsync, so the same mapping is used here.
 const outcome = async (run: () => unknown) => {
  try { return {value: await legacyAsync(async () => run())}; }
- catch (error) { const {status, code} = error as {status?: number; code?: string}; return {status, code, name: (error as Error).name}; }
+ catch (error) { const {status, code, details} = error as {status?: number; code?: string; details?: {allow?: string[]}}; return {status, code, name: (error as Error).name, ...(details?.allow ? {allow: details.allow} : {})}; }
 };
 
 test('voices: path normalization, method gates and the order of the regular expressions', async () => {
@@ -157,7 +157,7 @@ test('resources: read and write operation tables, with unknown shapes passed to 
  assert.deepEqual(seen[0], {write: {operation: 'publication-copy', id: 'w1', childId: 'copies', method: 'POST', path: '/discovery/works/w1/copies', body: {b: 1}}, key: 'k9'});
 });
 
-test('control: first segment decides ownership, the tenant is resolved before the method, and writes need a key before the method check', async () => {
+test('control: first segment decides ownership, the tenant is resolved before the method, and the method is checked before the key (Q13/D3)', async () => {
  const calls: string[] = [];
  const service = {
   migrate: async () => { calls.push('migrate'); },
@@ -184,11 +184,20 @@ test('control: first segment decides ownership, the tenant is resolved before th
  for (const path of ['/admin/v1/capabilities', '/admin/v1/capabilities/', '/admin/v1//capabilities', '/capabilities', '//capabilities//']) {
   assert.deepEqual(await run(root, 'GET', path), {value: 'policies', calls: ['migrate', 'listPolicies null']}, path);
  }
- // Capability writes: the key is required before the method is judged, so HEAD or PUT without a key is 400, not 405.
- for (const method of ['HEAD', 'PUT', 'DELETE', 'OPTIONS', 'POST', 'PATCH']) {
-  assert.equal((await run(root, method, '/admin/v1/capabilities')).code, 'idempotency_key_required', method);
-  assert.equal((await run(root, method, '/admin/v1/capabilities', {requestId: 'short'})).code, 'idempotency_key_required', method + ' short');
+ // Capability writes: the method is judged before the key. Q13/D3 用户 2026-12-28 授权（T13-4）：HEAD、PUT、DELETE、OPTIONS 不带 key 现在是 405（原为 400），
+ // POST /capabilities 与 PATCH /capabilities/{id} 缺 key 仍是 400。
+ for (const method of ['HEAD', 'PUT', 'DELETE', 'OPTIONS', 'PATCH']) {
+  assert.deepEqual({status: (await run(root, method, '/admin/v1/capabilities')).status, code: (await run(root, method, '/admin/v1/capabilities')).code}, {status: 405, code: 'method_not_allowed'}, method);
+  assert.equal((await run(root, method, '/admin/v1/capabilities', {requestId: 'short'})).code, 'method_not_allowed', method + ' short');
  }
+ assert.equal((await run(root, 'POST', '/admin/v1/capabilities')).code, 'idempotency_key_required', 'POST');
+ assert.equal((await run(root, 'POST', '/admin/v1/capabilities', {requestId: 'short'})).code, 'idempotency_key_required', 'POST short');
+ assert.equal((await run(root, 'PATCH', '/admin/v1/capabilities/c1')).code, 'idempotency_key_required', 'PATCH id');
+ assert.equal((await run(root, 'PATCH', '/admin/v1/capabilities/c1', {requestId: 'short'})).code, 'idempotency_key_required', 'PATCH id short');
+ // 405 的 Allow：集合是 GET、POST，单个能力是 PATCH；先于 key 判定，不写入任何幂等记录。
+ assert.deepEqual((await run(root, 'PUT', '/admin/v1/capabilities')).allow, ['GET', 'POST']);
+ assert.deepEqual((await run(root, 'DELETE', '/admin/v1/capabilities/c1')).allow, ['PATCH']);
+ assert.deepEqual((await run(root, 'DELETE', '/admin/v1/capabilities')).calls, ['migrate']);
  for (const [method, path] of [['PUT', '/admin/v1/capabilities'], ['HEAD', '/admin/v1/capabilities'], ['DELETE', '/admin/v1/capabilities/c1'], ['POST', '/admin/v1/capabilities/c1'], ['PATCH', '/admin/v1/capabilities'], ['PATCH', '/admin/v1/capabilities/c1/x']]) {
   const result = await run(root, method, path, {requestId});
   assert.deepEqual({status: result.status, code: result.code, calls: result.calls}, {status: 405, code: 'method_not_allowed', calls: ['migrate']}, method + ' ' + path);

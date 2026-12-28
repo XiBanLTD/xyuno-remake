@@ -79,7 +79,8 @@ test('layered control keeps scoped capabilities, action ledger and admin replay 
  });
  await t.test('API validation order and unsupported routes match legacy',async()=>{
   assert.equal(await invoke('GET','/admin/v1/unknown',{},undefined),undefined);
-  await assert.rejects(invoke('DELETE','/admin/v1/capabilities',{},undefined),{code:'idempotency_key_required'});
+  // Q13/D3 用户 2026-12-28 授权（T13-4）：方法先于 key 判定，不带 key 的 DELETE 也是 405。
+  await assert.rejects(invoke('DELETE','/admin/v1/capabilities',{},undefined),{status:405,code:'method_not_allowed'});
   await assert.rejects(invoke('DELETE','/admin/v1/capabilities',{},'valid-request'),{status:405,code:'method_not_allowed'});
   await assert.rejects(invoke('POST','/admin/v1/tasks',{},'valid-request'),{status:405});
   const actions=await invoke('GET','/admin/v1/actions',{},undefined,actor,'?offset=0');

@@ -33,8 +33,9 @@ export class ControlController {
                     when(({ parts, method }) => parts[0] === 'capabilities' && method === 'GET' && parts.length === 1, ({ tenant }) =>
                         this.service.listPolicies(tenant)),
                     when(({ parts }) => parts[0] === 'capabilities', ({ actor, tenant, method, path, parts, body, requestId }) => {
-                        requireValue(typeof requestId === 'string' && /^[a-zA-Z0-9_.:-]{8,160}$/.test(requestId), 'idempotency_key_required', '能力配置写操作需要 Idempotency-Key。');
+                        // Q13/D3 (T13-4): the method is judged before the key, so a wrong method is 405 whether or not a key was sent.
                         if (!((method === 'POST' && parts.length === 1) || (method === 'PATCH' && parts.length === 2))) methodNotAllowed(parts.length === 1 ? ['GET', 'POST'] : ['PATCH'], '能力配置使用新增或带 revision 的修改操作。');
+                        requireValue(typeof requestId === 'string' && /^[a-zA-Z0-9_.:-]{8,160}$/.test(requestId), 'idempotency_key_required', '能力配置写操作需要 Idempotency-Key。');
                         return this.service.saveCapability({ actor, tenant, operation: method === 'POST' ? 'create' : 'update', id: parts[1], body, requestId, requestIdentity: { method, path } });
                     }),
                     when(({ method, parts }) => method !== 'GET' || parts.length !== 1, () => {
