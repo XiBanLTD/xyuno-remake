@@ -73,7 +73,7 @@ test('atomic replacement reloads even with identical mtime and size', t => {
     const allowed = () => {
         let passed = false;
         middleware({ originalUrl: '/internal/v1/case-events', method: 'POST' } as never,
-            { status: () => ({ json: () => undefined }) } as never, () => { passed = true; });
+            { getHeader: () => undefined, set: () => undefined, status: () => ({ json: () => undefined }) } as never, () => { passed = true; });
         return passed;
     };
     assert.equal(allowed(), true);
