@@ -176,6 +176,8 @@ export function adminListener(token: string, handle: (input: AdminRequest) => Pr
     const app = express();
     app.disable('x-powered-by');
     app.disable('etag');
+    // Q13/D3 (T13-9): Express routes match case-sensitively, like the router and the hand-written prefixes below; one trailing slash is still tolerated.
+    app.enable('case sensitive routing');
     app.use(accessLog('client'));
     generationIngress?.(app);
     app.use((req, res, next) => {
@@ -196,8 +198,11 @@ export function adminListener(token: string, handle: (input: AdminRequest) => Pr
         try {
             const url = new URL(req.url, 'http://internal');
             if(req.method==='GET' && url.pathname.startsWith('/internal/v1/model-prices/') && releasePrice){
+                // Q13/D3 (T13-9): one trailing slash is dropped before the model name is taken, and an empty name is a 404.
+                const name=(url.pathname.endsWith('/')?url.pathname.slice(0,-1):url.pathname).slice('/internal/v1/model-prices/'.length);
+                if(!name)throw new BusinessError(404,'not_found','接口不存在。');
                 let model:string;
-                try{model=decodeURIComponent(url.pathname.slice('/internal/v1/model-prices/'.length));}catch{throw new BusinessError(400,'invalid_model','模型编号编码无效。');}
+                try{model=decodeURIComponent(name);}catch{throw new BusinessError(400,'invalid_model','模型编号编码无效。');}
                 const data=await releasePrice(model,url.searchParams.get('pricing_ref'));
                 sendEnvelope(res.set('Cache-Control','no-store'),data);return;
             }

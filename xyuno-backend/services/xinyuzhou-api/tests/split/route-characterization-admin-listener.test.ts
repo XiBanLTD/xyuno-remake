@@ -87,24 +87,28 @@ test('requests ahead of the bearer check: the generation ingress is registered f
  generation.length = 0;
  assert.equal((await send(port, 'GET', '/internal/v1/generation-probe')).status, 200);
  assert.deepEqual(generation, ['generation']);
- // Express routing is case-insensitive and tolerates a trailing slash here.
- assert.equal((await send(port, 'GET', '/Internal/V1/Generation-Probe/')).status, 200);
+ // Q13/D3 用户 2026-12-28 授权（T13-9）：Express 路由区分大小写（原来不区分），仍容忍一个末尾斜杠；大小写不符的路径不是这条路由，继续走后面的凭据检查。
+ assert.equal((await send(port, 'GET', '/internal/v1/generation-probe/')).status, 200);
+ assert.equal((await send(port, 'GET', '/Internal/V1/Generation-Probe/')).status, 401);
  assert.equal((await send(port, 'POST', '/internal/v1/generation-probe', {headers: jsonHeaders, body: '{}'})).status, 401, 'only the method it registered');
  // The attached routes sit behind the bearer check and the JSON parser.
  assert.equal((await send(port, 'GET', '/internal/v1/attached')).status, 401);
  assert.equal((await send(port, 'GET', '/internal/v1/attached', {headers: bearer})).status, 200);
- assert.equal((await send(port, 'GET', '/INTERNAL/v1/attached/', {headers: bearer})).status, 200);
+ assert.equal((await send(port, 'GET', '/internal/v1/attached/', {headers: bearer})).status, 200);
+ assert.equal((await send(port, 'GET', '/INTERNAL/v1/attached/', {headers: bearer})).status, 404, 'Q13/D3 用户 2026-12-28 授权（T13-9）：大小写不符是 404（原来 200）');
  assert.equal((await send(port, 'GET', '/internal/v1/attached', {headers: {...bearer, ...jsonHeaders}, body: '{'})).status, 400, 'the JSON parser runs before attached routes');
  assert.deepEqual(seen, []);
 });
 
-test('communication probe: POST only, matched case-insensitively with an optional trailing slash, answered before the body parser', async () => {
+test('communication probe: POST only, matched case-sensitively with an optional trailing slash, answered before the body parser', async () => {
  const port = await serve(false, false);
- for (const target of ['/internal/v1/communication-check', '/internal/v1/communication-check/', '/Internal/V1/Communication-Check', '/internal/v1/communication-check?x=1']) {
+ for (const target of ['/internal/v1/communication-check', '/internal/v1/communication-check/', '/internal/v1/communication-check?x=1']) {
   const observed = await check(port, {title: 'probe', method: 'POST', target, headers: bearer, body: 'not json at all', status: 200, handled: false});
   assert.deepEqual(observed.json, {code: 'ok', data: {service: 'client', protocol: 'mtls-proxy-v1'}, message: '成功'});
   assert.equal(observed.headers['cache-control'], 'no-store');
  }
+ // Q13/D3 用户 2026-12-28 授权（T13-9）：路由区分大小写，另一种大小写不是探针（原来也应答 200），落到路径映射后是 404。
+ await check(port, {title: 'probe in another case', method: 'POST', target: '/Internal/V1/Communication-Check', headers: bearer, body: '{}', status: 404, code: 'not_found', handled: false});
  // Other methods are not answered by the probe and fall to the path mapping, which has no such route.
  for (const method of ['GET', 'HEAD', 'PUT', 'DELETE', 'OPTIONS']) {
   await check(port, {title: 'probe with another method', method, target: '/internal/v1/communication-check', headers: bearer, status: 404, code: method === 'HEAD' ? undefined : 'not_found', handled: false});
@@ -335,11 +339,17 @@ test('model prices and support events: their own exact GET routes, enabled by th
  assert.deepEqual(priceReads.at(-1), ['gpt/x', 'price:1']);
  await price(withReaders, '/internal/v1/model-prices/m');
  assert.deepEqual(priceReads.at(-1), ['m', null]);
- // The model is whatever follows the prefix: a trailing slash stays part of it, and an empty name is passed on.
+ // Q13/D3 用户 2026-12-28 授权（T13-9）：模型名是前缀之后的部分，先去掉一个末尾斜杠（原来算进模型名）；去掉后为空时是 404，不再把空名交给读取方。
  await price(withReaders, '/internal/v1/model-prices/m/');
+ assert.deepEqual(priceReads.at(-1), ['m', null]);
+ await price(withReaders, '/internal/v1/model-prices/m//');
  assert.deepEqual(priceReads.at(-1), ['m/', null]);
- await price(withReaders, '/internal/v1/model-prices/');
- assert.deepEqual(priceReads.at(-1), ['', null]);
+ const emptyBefore = priceReads.length;
+ for (const target of ['/internal/v1/model-prices/', '/internal/v1/model-prices//']) {
+  observed = await price(withReaders, target);
+  assert.deepEqual([observed.status, observed.json.code], [404, 'not_found'], target);
+ }
+ assert.equal(priceReads.length, emptyBefore, 'an empty model name never reaches the reader');
  // The prefix is matched on the raw path, so another case is not this route.
  const before = priceReads.length;
  assert.equal((await price(withReaders, '/internal/v1/Model-Prices/m')).status, 404);
