@@ -78,7 +78,11 @@
 - ✅ **PG10**（`3c4e7ed7`，返回 400 `invalid_pagination`；`Infinity` 也返回 400） `api/admin/control.ts:31` 对 NaN、非整数 limit 返回 400；超过 200 静默截断的旧语义保留。
 - ❓ **PG11** `/me/generated-results` 按 sha256 id 排序，增量拉取会漏数据；改为 `(decided_at,id)` 会改变游标与顺序（接口为 remake 新增）。
 - ❓ **PG12** CaseService.read 关键词搜索下推 SQL，会改变「匹配 enrich 后字段」的语义。
-- ❓ **PG13** 不分页的增长集合（工单消息、会话候选、memories、shares、profile facts、service-admin `/api/access`、certificates/diagnostics）加上限或分页，会改变响应结构。
+- ✅ **PG13**（2026-12-28 用户决定“需要加上”并授权改变响应结构；调查与设计 `25c4e287`，详见 [PG13 设计与结果](PG13_GROWING_COLLECTIONS_20261228.md)；索引 `a7c5257d`，product 迁移 v19） 不分页的增长集合加上限或分页，已有字段与元素结构不变，只新增 `has_more`/`next_cursor` 与可选参数。
+  - 工单消息（`d501e5ad`，用户端与管理端详情默认最近 100 条，`message_limit`/`message_cursor`；business-admin 加“加载更早的消息” `dca5dd14`）、会话候选（`0e821b5b`，默认最近 100 条）、记忆（`2ae8500d`，默认 200 条，保存存档仍读全部）、分享（`08a486fc`，默认 100 条，补 `id DESC` 兜底）、画像（`173d7e36`、`4e5a8469`，`/profile` 的 `facts_limit`/`facts_cursor`，默认 200 条；`/profile/facts` 没有 GET）。
+  - service-admin：`/api/access` 默认仍全量以保持与 Python 对照一致，传 `collection` 才按 id 分页（`9d84d6d9`）；`/service-connections/certificates` 与 `/diagnostics` 默认最近 100 条（`2d618c79`），Client 视图内嵌的 `certificates`/`diagnostics` 数组未改。
+  - 未做：service-admin 前端没有改用 `/api/access` 分页（三页与结果对账依赖全量）；xyuno-client 未改（`/memories` 超过 200 条会少于全量）。
+  - 疑似旧问题已记入设计文档第 5 节，包括 `/api/access` 默认无 `ORDER BY`。
 - ❓ **PG14** `/api/audit` 固定 100 条、音色绑定与 guardrail-policies LIMIT 100 静默截断，是否加 `has_more`。
 - ✅ **PG15**（`8a179b0f`）补分页边界测试。疑似旧问题只记录：同类参数错误码不统一；看板 `push_page` 对非法值静默纠正；`catalog/works`、`library/history` 游标接受 `1e3`、`0x10`；control 的 limit≤0 改为 1；control offset 越界不返回 `total`；service-admin 的 page 无上限：客户端列表 `limit=101` 与完整翻页不重不漏；`catalog/works`、`library/history` 的 `cursor>100000`；admin control 的 `limit=abc/1.5/201`；公告、prompts、dashboard 页码越界；service-connections、clients 的 page 边界。
 - ✅ **PG16** 对 PG3–PG9 跑 EXPLAIN ANALYZE 基线（`tests/bench-*.local.ts`），决定先后顺序。2026-12-25 完成：脚本为 `xinyuzhou-api/tests/bench-pagination.local.ts` 与 `service-admin-server/tests/bench-pagination.local.ts`，方法、规模依据和全部数据见 `PAGINATION_EXPLAIN_BASELINE_20261225.md`。
@@ -114,7 +118,7 @@
 - 📝 **Q7** service-admin 内嵌 technical 运行时的链路无任何测试。
 - 📝 **Q8** 内部信封失败响应缺 `no-store`、nosniff；service-admin `runtime/server.ts` 缺 nosniff 与 CSP。
 - 📝 **Q9** `releases/` 产物为旧版，与当前打包脚本不一致；compose 中无 connection-control。
-- 📝 **Q10** 工单详情返回全部消息，GET 请求还加 `FOR UPDATE` 行锁（旧行为）。
+- 📝 **Q10** 工单详情返回全部消息，GET 请求还加 `FOR UPDATE` 行锁（旧行为）。2026-12-28：消息已分页（PG13），`FOR UPDATE` 未改。
 - 📝 **Q11** `catalog/works` 用 OFFSET 翻页而排序列会变，翻页可能重复或遗漏；每页对全部匹配作品计算 heat（旧行为）。
 - 📝 **Q12** 管理端工单列表游标含 `is_read`，打开工单后换组，翻页可能重复或遗漏（旧行为）。
 - 📝 **Q13** 分页参数、默认条数、越界处理、错误码在接口间不统一，多数继承旧协议，不建议统一。

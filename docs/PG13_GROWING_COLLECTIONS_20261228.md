@@ -9,11 +9,12 @@
 - **兼容优先**：保留原字段名和元素结构；只新增可选参数和响应字段。没有参数时按默认上限返回，默认值取各集合的典型数量的数倍。
 - **参数**：只返回一个集合的接口用 `limit` 和 `cursor`，响应里加 `next_cursor`（字符串或 `null`）和 `has_more`（布尔）。对象里嵌套子集合的接口（工单详情、`/profile`）用带前缀的 `message_limit`/`message_cursor`、`facts_limit`/`facts_cursor`，响应字段为 `messages_next_cursor`、`messages_has_more`、`facts_next_cursor`、`facts_has_more`。
 - **游标**：一律是最后一条（或最早一条）记录的 `id`，不编码时间戳。`timestamptz` 在 PG 里是微秒精度，经 Node `Date` 会丢到毫秒，把时间戳放进游标会让翻页重复或遗漏。按 `(created_at, id)` 排序的集合，数据层用 `(created_at, id) <(>) (SELECT created_at, id FROM … WHERE id = $游标 AND <范围>)` 取得边界；游标记录不在范围内时业务层返回 400 `invalid_pagination`。
-- **错误**：`limit` 不是 1 到上限的整数、`cursor` 超过 160 字符或指向不存在的记录，一律 400 `invalid_pagination`，与 `business/product/values.ts` 的 `pagination()` 同码同风格。空字符串 `limit=` 视为非法。
+- **错误**：`limit` 不是 1 到上限的十进制整数（`1e1`、`0x10`、`1.5` 都拒绝）、`cursor` 超过 160 字符，或按 `(created_at, id)` 排序的集合里游标指向不存在的记录，一律 400 `invalid_pagination`，与 `business/product/values.ts` 的 `pagination()` 同码同风格；空字符串的 `limit=`、`cursor=` 按未传处理。按 `id` 排序的集合（记忆、画像）不查游标是否存在，未知游标只会得到空页。service-admin 沿用自己的错误风格（`/api/access` 为 400 `{error:{message}}`，service-connections 为 400 `INVALID_CONFIG`）。
 - **方向**：按时间追加的日志类集合（工单消息、候选）取“最近 N 条”，元素在页内仍按时间升序，`next_cursor` 指向更早的一页；按 `id` 或最近创建倒序的目录类集合（记忆、分享、画像）沿原排序向后翻页。
 - **默认上限与最大值**：工单消息 100/100，候选 100/100，记忆 200/200，分享 100/100，画像 200/200，service-connections 的 certificates/diagnostics 100/100，`/api/access` 仅传参时生效，默认 50，最大 100。
 - **不改业务计算**：凡内部计算依赖全量的读取（`enabledMemories`、`recentMessages`、Job 里的 `memories`/`profiles`、案卷归档的 SQL 函数 `archive_support_review`），保持原查询，不走分页。
-- **索引**：现有索引见各节。缺索引的集合在 product 迁移 v18 补（见 2.8）。
+- **索引**：现有索引见各节。缺索引的集合在 product 迁移 v19 补（见 2.8）。
+- **V4**：`xyuno-v2` 目前没有任何通往 v1 的链路（`V4_INTEGRATION_RESEARCH_20261221.md` 第一节结论 3），不是这些接口的调用方。
 
 ## 2. 逐集合
 
@@ -28,7 +29,7 @@
 | 业务层依赖全量 | 否。消息只用于输出 |
 | 旧版 | `fddef8b7` 同样不分页：`services/xinyuzhou-api/backend/product/operations.mjs:340,881`，`ORDER BY created_at,id` |
 | 增长量级 | 每条 ≤4000 字，无条数上限；关闭后可重新打开，一张工单可累积数百条，每条另带最多 6 个附件 id。典型 <30 条 |
-| 索引 | `product_ticket_messages_ticket (ticket_id)`（迁移 0016）可定位到单张工单，页内排序只涉及该工单的行；迁移 v18 补 `(ticket_id, created_at, id)` 使最近 N 条免排序 |
+| 索引 | `product_ticket_messages_ticket (ticket_id)`（迁移 0016）可定位到单张工单，页内排序只涉及该工单的行；迁移 v19 补 `(ticket_id, created_at, id)` 使最近 N 条免排序 |
 | 设计 | 最近 N 条，`message_limit`（默认 100，1–100）、`message_cursor`（更早一页的边界消息 id）；响应新增 `messages_has_more`、`messages_next_cursor`（该页最早一条的 id，没有更早则 `null`）。PATCH 返回的详情同样默认最近 100 条 |
 | FOR UPDATE | 用户端 GET 的 `FOR UPDATE` 是旧行为（Q10），**本次不改锁**。分页后锁仍随每次详情读取（含翻页）取得 |
 | 实施 | 见 4 |
@@ -44,7 +45,7 @@
 | 业务层依赖全量 | 否。`selectCandidate` 单条读取（`conversations.candidate`），不依赖列表 |
 | 旧版 | 同样不分页（`conversations/service.mjs:985`） |
 | 增长量级 | 每次重新生成追加一行，行里带完整回复文本和状态快照；候选只在会话级联删除，不会清理。长会话上千行 |
-| 索引 | `message_candidates_anchor (conversation_id, anchor_message_id, created_at, id)` 可定位会话但不能按 `(created_at, id)` 排序；迁移 v18 补 `(conversation_id, created_at, id)` |
+| 索引 | `message_candidates_anchor (conversation_id, anchor_message_id, created_at, id)` 可定位会话但不能按 `(created_at, id)` 排序；迁移 v19 补 `(conversation_id, created_at, id)` |
 | 设计 | 最近 N 条，`limit`（默认 100，1–100）、`cursor`（更早一页的边界候选 id）；`items` 页内升序，响应新增 `has_more`、`next_cursor`。`view?candidates=all` 同样默认最近 100 条并带这两个字段，不新增参数；`candidates=latest` 不变 |
 
 ### 2.3 记忆
@@ -55,7 +56,7 @@
 | 读取代码 | `business/resources/service.ts:52`；`business/conversations/service.ts:382-388`；查询 `data/repositories/conversations.ts:163-166`（`ORDER BY id`） |
 | 当前响应 | `{ items: [...] }`，`conversation_memories` 整行 |
 | 调用方 | xyuno-client `store.ts:1385` 读取 `items` 并**整体覆盖**本地该会话的记忆（`services/business.ts:610,625` 是写入）；测试 `core-conversations.test.mjs`、`migration/server.integration.mjs`、`inference-media.integration.mjs` |
-| 业务层依赖全量 | 否。写入前的上下文预算用 `enabledMemories`（只取启用的，第 136-139 行），Job 用 `jobs.ts:127-128`，导出用 `workspace.ts:38`，均不走本接口 |
+| 业务层依赖全量 | 否（本接口）。但**保存存档**（`business/conversations/service.ts` 的 `save`）把全部记忆写进快照，仍走保留的全量查询 `memories`，不受分页影响。写入前的上下文预算用 `enabledMemories`（只取启用的，第 136-139 行），Job 用 `jobs.ts:127-128`，导出用 `workspace.ts:38`，均不走本接口 |
 | 旧版 | 同样不分页（`conversations/service.mjs:635`） |
 | 增长量级 | 启用的记忆受上下文预算（`validateFixedContext`）约束，但停用的、Job 自动写入的没有上限 |
 | 索引 | `conversation_memories_conversation (conversation_id, id)`（迁移 0016）已覆盖 |
@@ -72,7 +73,7 @@
 | 业务层依赖全量 | 否 |
 | 旧版 | 同样不分页，也无 `id` 兜底（`conversations/product.mjs:28`） |
 | 增长量级 | 每次分享一行，无条数上限；列表只返回三个小字段，单行很小，上千条也只有几十 KB。真正的增长压力是缺索引（见下） |
-| 索引 | `conversation_shares` 只有主键，列表对全表顺序扫描；迁移 v18 补 `(account_id, conversation_id, created_at DESC, id DESC) WHERE active` |
+| 索引 | `conversation_shares` 只有主键，列表对全表顺序扫描；迁移 v19 补 `(account_id, conversation_id, created_at DESC, id DESC)` |
 | 设计 | `created_at DESC, id DESC` 向后翻页：`limit`（默认 100，1–100）、`cursor`（上一页最后一条的 id，数据层查其 `(created_at, id)` 作边界，边界记录不限 `active`，分享在翻页期间被撤回不会让游标失效）。补 `id DESC` 只影响同一时间戳的相对顺序 |
 
 ### 2.5 画像（profile facts）
@@ -86,7 +87,7 @@
 | 业务层依赖全量 | 否 |
 | 旧版 | 同样不分页（`backend/api.mjs:714`） |
 | 增长量级 | Job 在会话总结时自动推断新增事实（`data/repositories/jobs.ts:304` 写入 `account_profiles`，旧版 `jobs/service.mjs:1774`），用户可停用但不能清除已推断的记录；每条 ≤1000 字，随使用时长持续增长 |
-| 索引 | `account_profiles` 只有主键，按 `account_id` 对全表顺序扫描；迁移 v18 补 `(account_id, id)` |
+| 索引 | `account_profiles` 只有主键，按 `account_id` 对全表顺序扫描；迁移 v19 补 `(account_id, id)` |
 | 设计 | 沿 `id` 升序向后翻页：`facts_limit`（默认 200，1–200）、`facts_cursor`（上一页最后一条的 id）；响应新增 `facts_has_more`、`facts_next_cursor`。`settings`、`revision` 不变 |
 
 ### 2.6 service-admin `GET /api/access`
@@ -99,7 +100,7 @@
 | 业务层依赖全量 | 是。上述两个前端用法都要全量；写入结果未知时的对账只能靠完整列表 |
 | 旧版 | Python 控制面同样返回全量 |
 | 增长量级 | SK 数量“不限”（`PLAN.md`），设备与 key 随客户增长到万级，响应同时带每台设备的 key 列表 |
-| 设计 | **默认行为不变，与 Python 对照一致**。仅在传参时分页：`GET /api/access?collection=accounts\|applications\|devices&limit=N&cursor=ID`，响应只含该集合，`{ <collection>: [...], has_more, next_cursor }`，按 `id` 升序（`ORDER BY id`，键集游标 `id > $cursor`），`limit` 默认 50、1–100；`limit` 或 `cursor` 缺 `collection`、`collection` 非法均 400。每页只对该页的 id 做批量补查，语句数与 PG8 一致。`application_id` 查询（`/api/access?application_id=`）不变 |
+| 设计 | **默认行为不变，与 Python 对照一致**。仅在传参时分页：`GET /api/access?collection=accounts\|applications\|devices&limit=N&cursor=ID`，响应只含该集合，`{ <collection>: [...], has_more, next_cursor }`，按 `id` 升序（`ORDER BY id`，键集游标 `id > $cursor`），`limit` 默认 50、1–100；`limit` 或 `cursor` 缺 `collection`、`collection` 非法均 400。每页只对该页的 id 做批量补查。`application_id` 查询（`/api/access?application_id=`）不变 |
 | 前端 | 不改。默认仍返回全量，页面和对账逻辑依赖它；改成服务端分页需要重做三页的筛选与结果对账，不在本项范围。已记录在 4 |
 
 ### 2.7 service-connections certificates / diagnostics
@@ -116,14 +117,56 @@
 | 索引 | `service_connection_assets` 当前没有 `(kind, created_at DESC, id DESC)` 索引；资产总量是人工操作量级，不在本项补 |
 | 设计 | 列表接口：`limit`（默认 100，1–100）、`cursor`（上一页最后一条的 id，数据层取其 `(created_at, id)` 作边界），响应新增 `has_more`、`next_cursor`。内嵌数组**不改**：UI 逻辑依赖整个数组，量级受人工操作限制，列为跳过项 |
 
-### 2.8 迁移 v18
+### 2.8 迁移 v19
 
-product 迁移 v18 新增四个索引：`product_ticket_messages (ticket_id, created_at, id)`、`message_candidates (conversation_id, created_at, id)`、`conversation_shares (account_id, conversation_id, created_at DESC, id DESC) WHERE active`、`account_profiles (account_id, id)`。沿用 0016/0017 的做法：迁移 SQL、`manifest.ts`、`schema/tables.ts`、`scripts/migrated-table.mjs`。`CREATE INDEX` 在组件事务里执行，会短暂阻塞对应表写入，上线前先跑迁移（与 0016 相同）。
+product 迁移 v19（`0019-growing-collection-indexes.sql`）新增四个索引：`product_ticket_messages (ticket_id, created_at, id)`、`message_candidates (conversation_id, created_at, id)`、`conversation_shares (account_id, conversation_id, created_at DESC, id DESC)`、`account_profiles (account_id, id)`。沿用 0016/0017 的做法：迁移 SQL、`manifest.ts`、`schema/tables.ts`、`scripts/migrated-table.mjs`。`CREATE INDEX` 在组件事务里执行，会短暂阻塞对应表写入，上线前先跑迁移（与 0016 相同）。
 
-## 3. 实施顺序与提交
+## 3. 提交
 
-每个集合一个后端提交（含测试），有前端调用且需要翻页时再一个前端提交；本节在实施完成后补提交号。
+| 集合 | 提交 | 内容 |
+| --- | --- | --- |
+| 调查与设计 | `25c4e287` | 本文 |
+| 索引 | `a7c5257d` | product 迁移 v19，四个索引与迁移测试 |
+| 工单消息 | `d501e5ad` | 用户端与管理端详情；`tests/endpoints/growing-ticket-messages.test.mjs` |
+| 会话候选 | `0e821b5b` | `/candidates` 与 `view?candidates=all`；`growing-conversation-candidates.test.mjs` |
+| 记忆 | `2ae8500d` | `/memories`；`growing-conversation-memories.test.mjs` |
+| 分享 | `08a486fc` | `/shares`，补 `id DESC` 兜底；`growing-conversation-shares.test.mjs` |
+| 画像 | `173d7e36`、`4e5a8469` | `/profile` 的 facts；后者补 `profile()` 默认参数并更新直连仓储的测试 |
+| `/api/access` | `9d84d6d9` | 可选分页；`service-admin-server/tests/access-pagination.test.ts` |
+| certificates/diagnostics | `2d618c79` | `tests/connection-assets-pagination.test.ts` |
+| 工单前端 | `dca5dd14` | business-admin 对话“加载更早的消息” |
+| 端点用例合并 | `7309eb44` | 五个端点用例合并为 `growing-collections.test.mjs` 顺序执行 |
 
-## 4. 实施结果
+## 4. 实施结果与已知影响
 
-（实施后补充。）
+- 默认行为的变化只有两类：一是 `candidates`、`shares`、`memories`、`facts`、工单 `messages`、证书和诊断列表超过各自默认值时不再返回全部（见第 1 节的默认值）；二是响应多了 `has_more`/`next_cursor`（或带前缀的同义字段）。字段名、元素结构、排序（除分享补了 `id DESC` 兜底）不变。
+- 工单详情的 `FOR UPDATE` 未改，翻页读取同样会取锁。
+- xyuno-client（已暂停）：`/memories` 读取后会整体覆盖本地该会话的记忆，超过 200 条时只会看到前 200 条；其余调用点（`view?candidates=latest`、`/shares` 只 POST、工单详情读 `messages`）在默认值内不受影响。本次没有修改 xyuno-client。
+- `/api/access` 的前端未改：service-admin 的代理商、应用、SK 三页和 `access-dialog` 的结果对账依赖默认全量，改成服务端分页需要重做这三页的筛选和结果核实，不在本项范围。要用分页的调用方传 `collection`。
+- service-connections 的 Client 视图里内嵌的 `certificates`、`diagnostics` 数组未分页：UI 用 id 在整个数组里找当前数据/控制证书，量级受人工操作限制。
+- 工单消息的前端有“加载更早的消息”；候选、记忆、分享、画像在管理端没有调用方，无前端改动。
+- 没有补 `service_connection_assets (kind, created_at DESC, id DESC)` 索引：资产总量是人工操作量级，`LIMIT` 下的排序可以忽略。
+
+### 验证
+
+测试在本机回环库上运行，命令前缀见任务记录。基线失败来自 `BACKEND_ARCHITECTURE_TODO.md` 的记录。
+
+| 项 | 结果 |
+| --- | --- |
+| xinyuzhou-api `bun run test` | 106/106 通过 |
+| `bun run test:endpoints` | 56 个测试，54 通过，2 失败，正是基线的 HTTP core 与 authentication HTTP。新增的 34 个分页用例在内 |
+| `bun run test:all` | 387 个测试，381 通过，失败的是基线 6 项中的 5 项（500 simultaneous business reads、business verification history、customer ordering、procurement account、review facets），pilot tenant 这次通过 |
+| xinyuzhou-api `bunx tsc --noEmit` | 无错误 |
+| service-admin-server `bunx tsc --noEmit` | 只有 `tests/service-api-catalog.test.ts` 的 `rootDir` 错误，与本次无关 |
+| service-admin-server `bun run test` | 147 个测试，138 通过，9 失败，全部是环境项：Linux ffmpeg 与 flock 容器、预览与上传依赖的 ffprobe、Pillow、Node 26 不支持对 `node_modules` 做类型剥离导致的 control 独立监听（`ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`）、`app_drafts` 表缺失的完整控制面用例，以及 `service-api-catalog`（在 `a582de3a` 的干净工作区里同样失败） |
+| 与本次直接相关的 service-admin 用例 | `access-pagination`、`access-read-characterization`、`access-clients-statement-count`（PG8 的 11 条语句）、`connection-assets-pagination`、`connection-pagination`、`connection-clients`、`http-contract`、`application-sk` 全部通过 |
+| business-admin `bun run test`、`bun run build` | 164 个文件、1,147 个测试通过；构建通过 |
+
+`test:endpoints` 在本机会随机出现 `too many clients`（`53300`，每次不同的无关用例）：`XYUNO_TEST_CASE_ARCHIVE=1` 时端点 fixture 共用本机 5432 的 PostgreSQL。五个分页用例最初是五个并行的 `.test.mjs`，加重了这种随机失败，已合并为 `growing-collections.test.mjs` 顺序执行（提交 `7309eb44`）。
+
+## 5. 疑似旧问题（只记录，未改）
+
+- `GET /api/access` 的 `listApps`、`listDevices`、`listAccounts` 默认没有 `ORDER BY`，顺序取决于物理存放；Python 控制面对照依赖这个顺序，所以默认路径保持原样。
+- 用户端工单详情的 GET 也取 `FOR UPDATE` 行锁（Q10），每次翻页同样加锁。
+- `message_candidates` 只在会话删除时级联清理，回溯后被隐藏的候选仍占行，长会话的行数只增不减。
+- 记忆的停用与自动写入没有条数上限，只有启用的记忆受上下文预算约束。
