@@ -219,14 +219,14 @@ export class ProductAdminOperations {
         if (path === '/dashboard/settings') return c.related.dashboardSettings(actor);
         if (parts[0] === 'dashboard')
             return c.related.dashboardRead({ actor, query, tenant });
-        if (parts[0] === 'publications' && parts[1] && parts[2] === 'stats')
-            return this.publicationStats(c, actor, parts[1]);
-        if (parts[0] === 'publications') {
+        if (operation.name === 'publication-stats')
+            return this.publicationStats(c, actor, operation.publication);
+        if (operation.name === 'publications') {
             const status = query.statuses != null ? filters.status || 'published,withdrawn'
                 : enumValue(query.status || 'published', ['published', 'withdrawn'], 'status');
             const search = text((query.q || '').trim(), 'q', 200);
             const result=await this.workPage(c,'publication',cursor,limit,order,(after,take,sort)=>
-                c.repository.publications([tenant,parts[1] || '',sort ? '' : after,status,search,take],sort,filters.facets.age_rating));
+                c.repository.publications([tenant,operation.publication || '',sort ? '' : after,status,search,take],sort,filters.facets.age_rating));
             const size_summary=await this.measureWorks(c,result.items,'publication');
             const items = result.items.map(p => ({
                 ...p, publication_id: p.id, publication_revision: p.revision,
@@ -234,7 +234,7 @@ export class ProductAdminOperations {
                 status: p.moderation_status === 'taken_down' ? 'withdrawn' : p.visibility !== 'private' ? 'published' : 'private',
                 requested_visibility: p.visibility,
             }));
-            if (parts[1]) {
+            if (operation.publication) {
                 requireValue(items.length, 'not_found', '作品不存在或无权访问。', 'missing');
                 return items[0];
             }
@@ -320,7 +320,7 @@ export class ProductAdminOperations {
             const result = {...prices, routes, ...(distribution ? {distribution} : {})};
             return c.modelSignals ? priceModelSignals(result, await c.modelSignals()) : result;
         }
-        if (parts[0] === 'tickets' && !parts[1]) {
+        if (operation.name === 'tickets') {
             const after = order ? null : ticketCursor(cursor);
             const status = query.statuses != null ? filters.status : text(query.status || '', 'status', 30);
             const requestedTenant = text(query.tenant_id || '', 'tenant_id', 160);
@@ -337,9 +337,9 @@ export class ProductAdminOperations {
                 ? Buffer.from(JSON.stringify([last!.is_read, last!.cursor_created_at, last!.id])).toString('base64url') : null;
             return { items: items.map(({ cursor_created_at, ...item }) => item), next_cursor: filters.next(next) };
         }
-        if (parts[0] === 'tickets' && parts[1] && parts[2] === 'assets') {
-            const ticket = await this.adminOwned(c, actor, 'tickets', parts[1]);
-            const asset = await required((await c.repository.ticketAsset([parts[3], ticket.id])).rows[0]);
+        if (operation.name === 'ticket-asset') {
+            const ticket = await this.adminOwned(c, actor, 'tickets', operation.ticket);
+            const asset = await required((await c.repository.ticketAsset([operation.asset, ticket.id])).rows[0]);
             requireValue(c.assets?.storage, 'assets_unavailable', '图片存储未配置。', 'unavailable');
             return {
                 id: asset.id,
@@ -347,7 +347,7 @@ export class ProductAdminOperations {
                 expires_at: Math.floor(Date.now() / 1000) + 300,
             };
         }
-        if (parts[0] === 'overview') {
+        if (operation.name === 'overview') {
             const result: Record<string, unknown> = {};
             for (const resourceKind of adminResources)
                 result[resourceKind] = (await c.repository.countResources([tenant], resourceKind)).rows[0].n;
@@ -355,17 +355,17 @@ export class ProductAdminOperations {
             result.capabilities = c.related.capabilities();
             return result;
         }
-        if (adminResources.includes(parts[0] as AdminResource)) {
-            const resourceKind = parts[0] as AdminResource;
-            if (parts[1]) {
-                const messagePaging = parts[0] === 'tickets' ? ticketMessagePaging(query.message_limit, query.message_cursor) : undefined;
-                const item = await this.adminOwned(c, actor, resourceKind, parts[1]);
-                if (parts[0] === 'tickets') {
+        if (operation.name === 'resource') {
+            const resourceKind = operation.kind;
+            if (operation.id) {
+                const messagePaging = resourceKind === 'tickets' ? ticketMessagePaging(query.message_limit, query.message_cursor) : undefined;
+                const item = await this.adminOwned(c, actor, resourceKind, operation.id);
+                if (resourceKind === 'tickets') {
                     await c.repository.markTicketRead([item.id]);
                     item.operator_read_at ||= new Date().toISOString();
                     item.is_read = true;
                 }
-                if (parts[0] === 'reviews') {
+                if (resourceKind === 'reviews') {
                     await this.measureWorks(c,[item],'review_snapshot');
                 }
                 if (messagePaging)
@@ -373,7 +373,7 @@ export class ProductAdminOperations {
                 return item;
             }
             const status = query.statuses != null ? filters.status : text(query.status || '', 'status', 30);
-            const search = parts[0] === 'reviews' ? text((query.q || '').trim(), 'q', 200) : '';
+            const search = resourceKind === 'reviews' ? text((query.q || '').trim(), 'q', 200) : '';
             const load=(after:string,take:number,sort?:ListSort)=>c.repository.listResources([tenant,after,status,take,
                 ...(resourceKind==='reviews' ? [search,filters.visibility] : resourceKind==='reports' ? [filters.facets.target_type || ''] : [])],resourceKind,sort);
             const result=resourceKind==='reviews' ? await this.workPage(c,'review_snapshot',cursor,limit,order,load)
@@ -411,13 +411,13 @@ export class ProductAdminOperations {
         }
         if (parts[0] === 'dashboard' && parts[1] === 'push-weights')
             return c.related.dashboardWrite({ actor, tenant, path, body });
-        if (parts[0] === 'publications') {
+        if (operation.name === 'publication-takedown') {
             requireValue(method === 'POST', 'invalid_method', '下架操作需要 POST。', 'method_not_allowed');
             fields(body, ['revision', 'reason']);
             nonnegative(body.revision, 'revision');
             const reason = text(body.reason, 'reason', 2000, true).trim();
             requireValue(reason, 'reason_required', '请填写下架原因。');
-            return this.takedownPublication(c, actor, parts[1], reason, body.revision);
+            return this.takedownPublication(c, actor, operation.publication, reason, body.revision);
         }
         if (parts[0] === 'invite-policy') {
             fields(body, [
@@ -443,11 +443,11 @@ export class ProductAdminOperations {
             const { model, ...price } = body as Record<string, unknown>;
             return (await c.requireBilling()).setPrice(model, price, actor, {});
         }
-        if (parts[0] === 'reviews')
-            return this.decideReview(c, actor, parts[1], body);
-        if (parts[0] === 'participations') {
+        if (operation.name === 'review-decision')
+            return this.decideReview(c, actor, operation.review, body);
+        if (operation.name === 'participation-decision') {
             validateCaseDecision('participation',body);
-            const item = await this.adminOwned(c, actor, 'participations', parts[1]);
+            const item = await this.adminOwned(c, actor, 'participations', operation.participation);
             requireValue(item.review_status === 'pending', 'already_decided', '参与申请已审核。', 'conflict');
             const result = (await c.repository.decideParticipation([item.id, body.status, body.reason || '', actor.id])).rows[0];
             await c.event(item.account_id, 'activity_reviewed', item.id, {
@@ -455,12 +455,12 @@ export class ProductAdminOperations {
             });
             return result;
         }
-        if (parts[0] === 'earnings') {
+        if (operation.name === 'earning-settle') {
             fields(body, []);
-            const located = await required((await c.repository.earningOrder([parts[1], tenant])).rows[0]);
+            const located = await required((await c.repository.earningOrder([operation.earning, tenant])).rows[0]);
             // Refunds also lock the order before its revenue record.
             const order = await required((await c.repository.lockOrder([located.order_id])).rows[0]);
-            const item = await this.adminOwned(c, actor, 'earnings', parts[1]);
+            const item = await this.adminOwned(c, actor, 'earnings', operation.earning);
             if (item.status === 'settled')
                 return { ...item, replay: true };
             requireValue(item.status === 'pending' && new Date(item.available_at as string) <= new Date(), 'settlement_not_ready', '收益仍在7天退款观察期或已撤销。', 'conflict');
@@ -476,9 +476,9 @@ export class ProductAdminOperations {
             });
             return (await c.repository.settleEarning([item.id])).rows[0];
         }
-        if (parts[0] === 'creators') {
+        if (operation.name === 'creator-decision') {
             validateCaseDecision('creator',body);
-            const item = await this.adminOwned(c, actor, 'creators', parts[1]);
+            const item = await this.adminOwned(c, actor, 'creators', operation.creator);
             if (expectedCaseAttempt !== undefined)
                 requireValue(expectedCaseAttempt === await c.repository.creatorAttempt(item.id),
                     'already_decided', '该申请轮次已经失效。', 'conflict');
@@ -490,9 +490,9 @@ export class ProductAdminOperations {
             });
             return result;
         }
-        if (parts[0] === 'reports') {
+        if (operation.name === 'report-resolve') {
             validateCaseDecision('report',body);
-            const item = await this.adminOwned(c, actor, 'reports', parts[1]);
+            const item = await this.adminOwned(c, actor, 'reports', operation.report);
             requireValue(item.status === 'open', 'already_decided', '举报已处理。', 'conflict');
             const action=body.action ?? 'none';
             if(body.conclusion!==undefined && (action==='suspend' || action==='hide_suspend'))
@@ -534,18 +534,18 @@ export class ProductAdminOperations {
             if(body.conclusion!==undefined) return {...result,action_results:effects};
             return result;
         }
-        if (parts[0] === 'tickets') {
-            if(parts[2]==='ensure-review') {
+        if (operation.name === 'ticket') {
+            if(operation.action==='ensure-review') {
                 fields(body,[]);
-                const ticket=await this.adminOwned(c,actor,'tickets',parts[1]);
+                const ticket=await this.adminOwned(c,actor,'tickets',operation.ticket);
                 requireValue(ticket.status!=='closed','ticket_closed','工单已关闭。','conflict');
                 const attempt=await c.repository.archiveTicket(ticket.id);
                 requireValue(attempt,'case_archive_required','客服审核需要启用案卷归档。','unavailable');
                 return {id:ticket.id,attempt_id:attempt};
             }
-            if(parts[2]==='decision') {
+            if(operation.action==='decision') {
                 validateCaseDecision('support',body);
-                const ticket=await this.adminOwned(c,actor,'tickets',parts[1]);
+                const ticket=await this.adminOwned(c,actor,'tickets',operation.ticket);
                 requireValue(expectedCaseAttempt,'workflow_decision_required','请在审核工单中提交结论。','conflict');
                 requireValue(ticket.review_attempt_id===expectedCaseAttempt,'case_superseded','客服审核轮次已变更。','conflict');
                 requireValue(ticket.status!=='closed','ticket_closed','工单已关闭。','conflict');
@@ -559,7 +559,7 @@ export class ProductAdminOperations {
             }
             fields(body, ['text']);
             text(body.text, 'text', 4000, true);
-            const item = await this.adminOwned(c, actor, 'tickets', parts[1]);
+            const item = await this.adminOwned(c, actor, 'tickets', operation.ticket);
             requireValue(item.status !== 'closed', 'ticket_closed', '工单已关闭。', 'conflict');
             const result = (await c.repository.replyTicket([id('support_msg'), item.id, actor.id, body.text])).rows[0];
             await c.repository.answerTicket([item.id]);
@@ -569,9 +569,9 @@ export class ProductAdminOperations {
             });
             return result;
         }
-        if (parts[0] === 'withdrawals') {
+        if (operation.name === 'withdrawal-decision') {
             validateCaseDecision('withdrawal',body);
-            const item = await this.adminOwned(c, actor, 'withdrawals', parts[1]);
+            const item = await this.adminOwned(c, actor, 'withdrawals', operation.withdrawal);
             requireValue(item.status === 'pending', 'already_decided', '提现已处理。', 'conflict');
             if (body.status === 'rejected')
                 await (await c.requireBilling()).credit({
