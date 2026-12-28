@@ -2,6 +2,7 @@ import type { AuditRepository, AuditScope } from '../ports/audit.js';
 import type { Principal } from '../ports/bootstrap.js';
 import { cleanInspectionRow, inspectionOffset } from './database-inspection.js';
 import { ManagementFailure } from './errors.js';
+// 用户 2026-12-28 决定（PG1）：审计详情每页统一为 10 条，旧 Python 为 50 条。
 const detailPageSize = 10;
 export class AuditService {
     constructor(private readonly repository: AuditRepository) {}

@@ -2,7 +2,7 @@
 
 ## Introduction
 
-本 spec 把 `docs/OBSERVABILITY_PROMETHEUS_LOKI_DESIGN_20261222.md`（下称"设计文档"）中的监控方案落成可验收的需求。只做指标和日志，不做分布式 tracing。组件为 Prometheus、Alertmanager、Loki、Grafana 和每台主机一个 Telegraf。
+本 spec 把 `docs/monitoring/PROMETHEUS_LOKI_DESIGN_20261222.md`（下称"设计文档"）中的监控方案落成可验收的需求。只做指标和日志，不做分布式 tracing。组件为 Prometheus、Alertmanager、Loki、Grafana 和每台主机一个 Telegraf。
 
 背景：护栏 SLO 要求生成前检测 p95 ≤ 350 ms、失败 0（`docs/CAPACITY_REMEDIATION_PLAN_20261221.md:186`），线上目前无法持续度量。一次 487 ms 的离群发生时没有 `pg_stat_activity` 采样，无法定位。定时任务停滞、积压增长、连接池等待、供应商限流、结果未知增加也没有告警。一次护栏调用会经过 client、两个 communication-node、business-admin 四个进程，现在无法把这几个进程的日志对上。
 

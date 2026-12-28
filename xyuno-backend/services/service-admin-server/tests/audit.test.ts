@@ -39,10 +39,16 @@ print(json.dumps(result,ensure_ascii=False))`, process.env.XYUNO_LEGACY_APPS || 
     assert.deepEqual(await service.read(root), oracle(root, 'audit'));
     const owner = { id: dealer, name: 'audit dealer', role: 'dealer' } as const;
     assert.deepEqual(await service.read(owner), oracle(owner, 'audit'));
+    // 用户 2026-12-28 决定（PG1）：审计详情每页统一为 10 条，不恢复旧 Python 的 50 条。
+    // 其余字段（排序、可见范围、has_more 语义）仍与 Python 一致，所以 Python 的页只取前 10 条比较。
+    const pageSize = 10;
     for (const offset of ['0', '10', '50']) {
         const query = { kind: 'account', id: dealer, offset };
         const original = oracle(owner, 'detail', query);
-        assert.deepEqual(await service.detail(owner, new Map(Object.entries(query))), { ...original, items: original.items.slice(0, 10), has_more: original.items.length > 10 || original.has_more });
+        const actual = await service.detail(owner, new Map(Object.entries(query)));
+        assert.deepEqual(actual, { ...original, items: original.items.slice(0, pageSize), has_more: original.items.length > pageSize || original.has_more });
+        assert.ok(actual.items.length <= pageSize);
+        if (offset !== '50') assert.equal(actual.items.length, pageSize);
     }
     await assert.rejects(service.detail(owner, new Map([['kind', 'account'], ['id', 'root']])), { kind: 'not_found' });
 });
