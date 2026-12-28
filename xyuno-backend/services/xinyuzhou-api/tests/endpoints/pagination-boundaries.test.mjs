@@ -73,12 +73,11 @@ test('分页边界：客户端列表、目录与历史游标、管理端控制�
    await get('/api/v1/catalog/works?cursor='+stale,{actor:'bob',status:400,code:'invalid_pagination'});
   const history='/api/v1/library/history';
   const atLimit=await get(history+'?cursor=100000',{actor:'bob'});assert.deepEqual([atLimit.items.length,atLimit.next_cursor],[0,null]);
-  for(const bad of ['100001','abc','-1','1.5']){
-   const error=await get(history+'?cursor='+bad,{actor:'bob',status:400,code:'invalid_amount'});
-   assert.equal(error.error.message,'cursor必须为0至100000的整数。',history+' '+bad);
+  // Q13/D3 用户 2026-12-28 授权（PG15）：游标只接受 1 至 6 位十进制数字，其余返回 400 invalid_pagination（原为 invalid_amount，科学计数法与十六进制按数值通过）；纯空白仍等同偏移 0。
+  for(const bad of ['100001','abc','-1','1.5','1e3','0x10','1234567','%2B1']){
+   const error=await get(history+'?cursor='+bad,{actor:'bob',status:400,code:'invalid_pagination'});
+   assert.equal(error.error.message,'分页参数无效。',history+' '+bad);
   }
-  // Number() 的宽松解析：科学计数法、十六进制按数值取偏移，纯空白等同偏移 0。
-  for(const lenient of ['1e3','0x10'])assert.equal((await get(history+'?cursor='+lenient,{actor:'bob'})).items.length,0,history+' '+lenient);
   assert.deepEqual(ids(await get(history+'?cursor=%20',{actor:'bob'})),ids(await get(history+'?cursor=0',{actor:'bob'})),history+' 纯空白等同偏移 0');
   await rejected('/api/v1/catalog/works?cursor='+'1'.repeat(513),'invalid_pagination');
   await rejected(history+'?cursor='+'1'.repeat(161),'invalid_pagination');
@@ -92,21 +91,15 @@ test('分页边界：客户端列表、目录与历史游标、管理端控制�
    assert.equal(await size(''),50,kind+' 缺省 50');
    assert.equal(await size('limit='),50,kind+' 空串按缺省处理');
    assert.equal(await size('limit=200'),200);
-   assert.equal(await size('limit=201'),200,kind+' 超过 200 静默截断为 200');
-   assert.equal(await size('limit=500'),200);
-   assert.equal(await size('limit=1e2'),100,kind+' 科学计数法按数值解析');
-   assert.equal(await size('limit=2.0'),2);
-   assert.equal(await size('limit=0'),1,kind+' 小于 1 取 1');
-   assert.equal(await size('limit=-5'),1);
-   assert.equal(await size('limit=%20'),1,kind+' 纯空白解析为 0，取 1');
-   const capped=await control(kind,'limit=201');assert.notEqual(capped.next_cursor,null,kind+' 还有剩余时给出游标');
-   // limit 不是整数（NaN、小数、Infinity）时返回 400；超过 200 仍按 200 截断。
-   for(const bad of ['abc','1.5','Infinity','-Infinity','0.5'])
-    assert.equal((await control(kind,'limit='+bad,{status:400,code:'invalid_pagination'})).error.message,'每页条数必须是整数。',kind+' limit='+bad);
+   assert.equal(await size('limit=1'),1);
+   // Q13/D3 用户 2026-12-28 授权（PG15）：limit 只接受 1 至 200 的十进制整数，其余返回 400 invalid_pagination（原来超过 200 截断为 200，小于 1 取 1，1e2 与 2.0 按数值解析，纯空白取 1）。
+   const capped=await control(kind,'limit=200');assert.notEqual(capped.next_cursor,null,kind+' 还有剩余时给出游标');
+   for(const bad of ['abc','1.5','Infinity','-Infinity','0.5','201','500','1e2','2.0','0','-5','%20','%2B5','0x10'])
+    assert.equal((await control(kind,'limit='+bad,{status:400,code:'invalid_pagination'})).error.message,'每页条数应为 1 至 200。',kind+' limit='+bad);
    // limit 与 offset 同时无效时先报 limit。
    await control(kind,'limit=abc&offset=abc',{status:400,code:'invalid_pagination'});
    // offset：非负整数；只要带了 offset 参数就按偏移分页，空串解析为 0；越界返回空页且不带 total。
-   for(const bad of ['abc','1.5','-1'])await control(kind,'offset='+bad,{status:400,code:'invalid_offset'});
+   for(const bad of ['abc','1.5','-1'])await control(kind,'offset='+bad,{status:400,code:'invalid_pagination'}); // Q13/D3 用户 2026-12-28 授权：invalid_offset 改为 invalid_pagination
    assert.equal((await control(kind,'offset=')).offset,0,kind+' offset= 解析为 0');
    assert.equal((await control(kind,'limit=2')).offset,undefined,kind+' 不带 offset 时不返回 offset 与 total');
    const last=await control(kind,'limit=100&offset=200');assert.equal(last.items.length,5);assert.equal(last.offset,200);
@@ -116,7 +109,8 @@ test('分页边界：客户端列表、目录与历史游标、管理端控制�
   }
   // 租户管理员读到同样的结果，不因身份不同而改变参数规则。
   await f.call('GET','/admin/v1/tasks?limit=abc',undefined,{actor:'dealer',status:400,code:'invalid_pagination'});
-  assert.equal((await f.call('GET','/admin/v1/tasks?limit=201',undefined,{actor:'dealer'})).items.length,200);
+  await f.call('GET','/admin/v1/tasks?limit=201',undefined,{actor:'dealer',status:400,code:'invalid_pagination'});
+  assert.equal((await f.call('GET','/admin/v1/tasks?limit=200',undefined,{actor:'dealer'})).items.length,200);
  });
 
  await t.test('公告：管理端与客户端的 page、page_size 边界',async()=>{
@@ -134,7 +128,7 @@ test('分页边界：客户端列表、目录与历史游标、管理端控制�
   assert.equal((await admin('page_size=100')).page_size,100);
   assert.equal((await admin('status=published&page=2&page_size=2')).items.length,1);
   for(const bad of ['page=1000001','page=0','page=-1','page=1.5','page=abc','page=','page_size=0','page_size=101','page_size=1.5','page_size=abc','page_size='])
-   assert.equal((await admin(bad,{status:400,code:'invalid_page'})).error.message,'分页参数无效。',bad);
+   assert.equal((await admin(bad,{status:400,code:'invalid_pagination'})).error.message,'分页参数无效。',bad); // Q13/D3 用户 2026-12-28 授权：invalid_page 改为 invalid_pagination
   await admin('status=bogus',{status:400,code:'invalid_status'});
   // 客户端只返回已上线的公告；total 是已发布总数，越界页为空。
   const clientFirst=await client('page_size=2'),clientSecond=await client('page=2&page_size=2'),clientThird=await client('page=3&page_size=2');
@@ -142,7 +136,7 @@ test('分页边界：客户端列表、目录与历史游标、管理端控制�
   assert.deepEqual([clientFirst.total,clientSecond.total,clientThird.total],[3,3,3]);
   assert.deepEqual([...ids(clientFirst),...ids(clientSecond)].sort(),[...created.slice(0,3)].sort());
   assert.deepEqual([clientThird.page,clientThird.page_size],[3,2]);
-  for(const bad of ['page=1000001','page=0','page=1.5','page=abc','page_size=101','page_size='])await client(bad,{status:400,code:'invalid_page'});
+  for(const bad of ['page=1000001','page=0','page=1.5','page=abc','page_size=101','page_size='])await client(bad,{status:400,code:'invalid_pagination'});
  });
 
  await t.test('提示词：列表与记录的 page、page_size 边界',async()=>{
@@ -156,17 +150,17 @@ test('分页边界：客户端列表、目录与历史游标、管理端控制�
   const defaults=await list('');assert.deepEqual([defaults.page,defaults.page_size,defaults.items.length],[1,20,3]);
   const far=await list('page=1000000');assert.deepEqual([far.items.length,far.total,far.page],[0,3,1000000]);
   assert.equal((await list('page_size=100')).page_size,100);
-  // 提示词的参数错误统一用 invalid，不区分字段。
+  // Q13/D3 用户 2026-12-28 授权：分页参数错误统一用 invalid_pagination（原为 invalid、「整数参数超出范围。」）。
   for(const bad of ['page=1000001','page=0','page=-1','page=1.5','page=abc','page=','page_size=0','page_size=101','page_size=1.5','page_size=abc'])
-   assert.equal((await list(bad,{status:400,code:'invalid'})).error.message,'整数参数超出范围。',bad);
+   assert.equal((await list(bad,{status:400,code:'invalid_pagination'})).error.message,'分页参数无效。',bad);
   const records=(query,expect={})=>f.call('GET','/admin/v1/product/prompts/records?'+query,undefined,{actor:'root',...expect});
   const empty=await records('kind=export&page=2');assert.deepEqual([empty.items.length,empty.total,empty.page,empty.page_size],[0,0,2,20]);
   assert.equal((await records('kind=export&page=1000000')).page,1000000);
-  for(const bad of ['kind=export&page=1000001','kind=send&page=0','kind=export&page_size=101','kind=export&page=abc'])await records(bad,{status:400,code:'invalid'});
+  for(const bad of ['kind=export&page=1000001','kind=send&page=0','kind=export&page_size=101','kind=export&page=abc'])await records(bad,{status:400,code:'invalid_pagination'});
   await records('kind=bogus',{status:400,code:'invalid'});
  });
 
- await t.test('看板：推流页码越界被截到 100000，失败明细页码越界返回 400',async()=>{
+ await t.test('看板：推流页码与失败明细页码越界都返回 400',async()=>{
   const dashboard=(query,expect={})=>f.call('GET','/admin/v1/product/dashboard?'+query,undefined,{actor:'dealer',...expect});
   const first=await dashboard('view=push&push_limit=2'),second=await dashboard('view=push&push_limit=2&push_page=2'),third=await dashboard('view=push&push_limit=2&push_page=3');
   assert.deepEqual([first.works.length,second.works.length,third.works.length],[2,2,1]);
@@ -176,9 +170,11 @@ test('分页边界：客户端列表、目录与历史游标、管理端控制�
   assert.equal(new Set(seen).size,5,'没有重复');assert.deepEqual([...seen].sort(),['pub1','pub2','pub3','pub4','pub5']);
   const defaults=await dashboard('view=push');assert.deepEqual([defaults.push_page,defaults.push_page_size,defaults.works.length],[1,10,5]);
   const past=await dashboard('view=push&push_limit=2&push_page=4');assert.deepEqual([past.works.length,past.push_total,past.push_has_more,past.push_page],[0,5,false,4]);
-  // push_page 宽松解析：小于 1 或无法解析按 1，超过 100000 按 100000，不报错。
-  for(const lenient of ['0','-1','abc','1.5'])assert.equal((await dashboard('view=push&push_page='+lenient)).push_page,1,'push_page='+lenient);
-  for(const clamped of ['100000','100001','9999999999']){const row=await dashboard('view=push&push_limit=2&push_page='+clamped);assert.deepEqual([row.push_page,row.works.length],[100000,0],'push_page='+clamped);}
+  // Q13/D3 用户 2026-12-28 授权（PG15）：push_page 与 failure_page 一致，空串取 1，否则必须是 1 至 100000 的十进制整数，其余返回 400 invalid_pagination（原来小于 1 或无法解析按 1，超过 100000 截为 100000）。
+  assert.equal((await dashboard('view=push&push_page=')).push_page,1);
+  {const row=await dashboard('view=push&push_limit=2&push_page=100000');assert.deepEqual([row.push_page,row.works.length],[100000,0]);}
+  for(const bad of ['0','-1','abc','1.5','100001','9999999999','1e2','%2B1','%201'])
+   assert.equal((await dashboard('view=push&push_page='+bad,{status:400,code:'invalid_pagination'})).error.message,'分页参数无效。','push_page='+bad);
   // push_limit 严格校验：1 至 100 的整数。
   assert.equal((await dashboard('view=push&push_limit=100')).push_page_size,100);
   for(const bad of ['101','0','abc','1.5'])assert.equal((await dashboard('view=push&push_limit='+bad,{status:400,code:'invalid_pagination'})).error.message,'每页条数应为 1 至 100。',bad);

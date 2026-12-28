@@ -23,7 +23,7 @@ export class RiskReviews {
         const scope = this.scope(actor), tenant = query.tenant_id?.trim() || null, account = query.account_id?.trim() || null, page = Number(query.page ?? 1);
         const auditRecord = query.audit_record_id?.trim();
         requireValue(query.audit_record_id==null || !!auditRecord, 'invalid_audit_record', '审核记录标识不能为空。');
-        requireValue(Number.isSafeInteger(page) && page > 0 && page <= 100000, 'invalid_page', '分页无效。');
+        requireValue(Number.isSafeInteger(page) && page > 0 && page <= 100000, 'invalid_pagination', '分页参数无效。');
         requireValue(!scope || !tenant || scope === tenant, 'permission_denied', '不能访问其他租户。', 'forbidden');
         const items = await this.store.list(scope ?? tenant, account, page, auditRecord);
         return { items, page, page_size: 25, summary: await this.store.summary(scope ?? tenant, account, auditRecord) };

@@ -281,7 +281,11 @@ export function dashboardSpec(actor: DashboardActor, tenant: string | null, inpu
             'invalid_sort', '推流排序字段或方向无效。');
         query.sort = input.sort;
     }
-    if (view === 'push' && input.push_page) query.push_page = input.push_page;
+    // Q13/D3 (PG15): like failure_page, an empty push_page is 1; otherwise a decimal integer from 1 to 100000, anything else is 400 instead of being corrected.
+    if (view === 'push' && input.push_page) {
+        requireValue(/^\d{1,6}$/.test(input.push_page) && Number(input.push_page) >= 1 && Number(input.push_page) <= 100000, 'invalid_pagination', '分页参数无效。');
+        query.push_page = input.push_page;
+    }
     if (view === 'failures') {
         requireValue(businessFailureCodes.includes(input.error_code || ''), 'invalid_error_code', '业务异常错误码无效。');
         query.error_code = input.error_code;

@@ -4,11 +4,17 @@ import { randomUUID, createHash } from 'node:crypto';
 import { fields, text, requireValue, BusinessError } from '../rules.js';
 import { page } from '../pagination.js';
 import { withFeatured } from './featured.js';
-import { nonnegative, enumValue } from './values.js';
+import { enumValue } from './values.js';
 import type { LibraryScope, LibraryContext, LibraryAccount, LibraryQuery, LibraryCard } from '../ports/product-library.js';
 const id = (prefix: string) => `${prefix}_${randomUUID()}`;
 const json = (value: unknown) => JSON.stringify(value);
 function required<T>(value: T | undefined): T { requireValue(value, 'not_found', '内容不存在或无权访问。', 'missing'); return value; }
+/** Q13/D3 (PG15): the history cursor is an offset of 1 to 6 decimal digits, at most 100000; an empty or blank cursor is the first page. */
+function historyOffset(cursor: string | null | undefined): number {
+    if (!cursor?.trim()) return 0;
+    requireValue(/^\d{1,6}$/.test(cursor) && Number(cursor) <= 100000, 'invalid_pagination', '分页参数无效。');
+    return Number(cursor);
+}
 function pagination(query: LibraryQuery, maxCursor = 160) { const limit = Number(query.limit || 30); requireValue(Number.isSafeInteger(limit) && limit >= 1 && limit <= 100, 'invalid_pagination', 'limit must be 1–100'); const cursor = query.cursor || ''; requireValue(cursor.length <= maxCursor, 'invalid_pagination', 'Invalid cursor'); return { limit, cursor }; }
 /**
  * Q11: `catalog/works` cursor. `c.` + base64url JSON `[sort, key1, key2 | null, id]`: the last returned row's sort key texts
@@ -225,7 +231,7 @@ export class LibraryService {
                 counted: counted.rows.length > 0,
             };
         }
-        const { limit } = pagination(query), offset = nonnegative(Number(query.cursor || 0), 'cursor', 100000);
+        const { limit } = pagination(query), offset = historyOffset(query.cursor);
         const safety = await c.product.enforce(account);
         const rows = (await c.library.history([account.id, limit + 1, offset, safety.youth_enabled])).rows;
         return {

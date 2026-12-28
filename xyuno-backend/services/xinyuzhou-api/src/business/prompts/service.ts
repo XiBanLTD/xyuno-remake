@@ -20,6 +20,8 @@ function object(value:unknown,allowed:string[],required=allowed):Record<string,u
 }
 function text(value:unknown,max:number,label:string) {if(typeof value!=='string'||value.length>max) return invalid(`${label}必须是长度不超过 ${max} 的文本。`); return value;}
 function integer(value:unknown,min:number,max:number) {if(typeof value!=='number'||!Number.isInteger(value)||value<min||value>max) return invalid('整数参数超出范围。');return value;}
+// Q13/D3: a page or page size outside its range is invalid_pagination like every other list; `integer` keeps its other uses.
+function pageParameter(value:unknown,max:number) {if(typeof value!=='number'||!Number.isInteger(value)||value<1||value>max) throw new ManagementFailure('invalid','分页参数无效。','invalid_pagination');return value;}
 function boolean(value:unknown) {if(typeof value!=='boolean') return invalid('开关字段必须是布尔值。');return value;}
 function choice<T extends string>(value:unknown,values:readonly T[]):T {if(!values.includes(value as T)) return invalid('选项不正确。');return value as T;}
 function jsonValue(value:unknown):boolean {return value===null||typeof value==='string'||typeof value==='boolean'||(typeof value==='number'&&Number.isFinite(value))||(Array.isArray(value)&&value.every(jsonValue))||(!!value&&typeof value==='object'&&Object.values(value).every(jsonValue));}
@@ -78,11 +80,11 @@ export class PromptsService {
             if(route[0]==='records' && route.length<=2) {
                 const scope=tenant(actor);
                 if(route.length===2) {const record=await store.fileRecord(scope,route[1]!);if(!record)throw new ManagementFailure('not_found','记录不存在。');return record;}
-                const kind=choice(query.get('kind')??'export',['export','send'] as const),page=integer(Number(query.get('page')??1),1,1000000),page_size=integer(Number(query.get('page_size')??20),1,100);
+                const kind=choice(query.get('kind')??'export',['export','send'] as const),page=pageParameter(Number(query.get('page')??1),1000000),page_size=pageParameter(Number(query.get('page_size')??20),100);
                 return {...await store.fileRecords(scope,kind,page,page_size),page,page_size};
             }
             if(!route.length) {
-                const page=integer(Number(query.get('page')??1),1,1000000),page_size=integer(Number(query.get('page_size')??20),1,100);
+                const page=pageParameter(Number(query.get('page')??1),1000000),page_size=pageParameter(Number(query.get('page_size')??20),100);
                 const ownership=choice(query.get('ownership')??'all',['all','own','public'] as const),status=choice(query.get('status')??'active',['active','archived','all'] as const),q=(query.get('q')??'').toLocaleLowerCase();
                 let selectedTags:unknown=[];
                 try { selectedTags=JSON.parse(query.get('tags')??'[]'); } catch { return invalid('标签筛选必须是 JSON 数组。'); }

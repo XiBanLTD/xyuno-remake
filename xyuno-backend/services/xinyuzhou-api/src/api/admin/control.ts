@@ -52,11 +52,12 @@ export class ControlController {
     }
     // Legacy read endpoints require url; do not invent a default query object.
     private list(kind: string, tenant: string | null, search: URLSearchParams) {
-        const requested = Number(search.get('limit') || 50);
-        requireValue(Number.isInteger(requested), 'invalid_pagination', '每页条数必须是整数。');
-        const limit = Math.min(Math.max(requested, 1), 200);
+        // Q13/D3 (PG15): an empty limit is 50; otherwise a decimal integer from 1 to 200, anything else is 400 instead of being clamped or parsed loosely.
+        const rawLimit = search.get('limit');
+        requireValue(!rawLimit || (/^\d{1,3}$/.test(rawLimit) && Number(rawLimit) >= 1 && Number(rawLimit) <= 200), 'invalid_pagination', '每页条数应为 1 至 200。');
+        const limit = rawLimit ? Number(rawLimit) : 50;
         const offset = search.has('offset') ? Number(search.get('offset')) : undefined;
-        requireValue(offset === undefined || (Number.isSafeInteger(offset) && offset >= 0), 'invalid_offset', '分页位置必须是非负整数。');
+        requireValue(offset === undefined || (Number.isSafeInteger(offset) && offset >= 0), 'invalid_pagination', '分页位置必须是非负整数。');
         const sort = search.get('sort');
         const statuses = search.get('statuses') || '';
         const kinds = search.get('kinds') || '';

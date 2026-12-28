@@ -61,7 +61,7 @@ export class AnnouncementsService {
             if (id)
                 return project(await load(store, tenant, id), now);
             const page = Number(query.get('page') ?? 1), pageSize = Number(query.get('page_size') ?? 20), status = query.get('status') ?? 'all', q = (query.get('q') ?? '').toLocaleLowerCase();
-            requireValue(Number.isSafeInteger(page) && page >= 1 && page <= 1000000 && Number.isSafeInteger(pageSize) && pageSize >= 1 && pageSize <= 100, 'invalid_page', '分页参数无效。');
+            requireValue(Number.isSafeInteger(page) && page >= 1 && page <= 1000000 && Number.isSafeInteger(pageSize) && pageSize >= 1 && pageSize <= 100, 'invalid_pagination', '分页参数无效。');
             requireValue(['all', 'draft', 'published', 'offline', 'expired'].includes(status), 'invalid_status', '公告状态无效。');
             const rows = await store.list(tenant, { page, page_size: pageSize, status, q, now, client: false });
             return { items: rows.items.map(row => project(row, now)), total: rows.total, page, page_size: pageSize, tenant_id: tenant, can_write: true };
@@ -175,7 +175,7 @@ export class AnnouncementsService {
         const now = this.now();
         return this.repository.transaction(tenant, false, async (store) => {
             const page = Number(query.get('page') ?? 1), pageSize = Number(query.get('page_size') ?? 20);
-            requireValue(Number.isSafeInteger(page) && page >= 1 && page <= 1000000 && Number.isSafeInteger(pageSize) && pageSize >= 1 && pageSize <= 100, 'invalid_page', '分页参数无效。');
+            requireValue(Number.isSafeInteger(page) && page >= 1 && page <= 1000000 && Number.isSafeInteger(pageSize) && pageSize >= 1 && pageSize <= 100, 'invalid_pagination', '分页参数无效。');
             const found = id ? { items: [await load(store, tenant, id)], total: 1 } : await store.list(tenant, { page, page_size: pageSize, status: 'published', q: '', now, client: true });
             const items = found.items.filter(row => row.online && row.published && (row.published.expires_at === null || row.published.expires_at > now)).map(row => ({ id: row.id, ...row.published! }));
             if (id) {

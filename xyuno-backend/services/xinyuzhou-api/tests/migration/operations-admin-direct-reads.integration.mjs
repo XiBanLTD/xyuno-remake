@@ -24,7 +24,7 @@ test('ticket events list the visible support events with a cursor, scoped to the
  assert.deepEqual((await f.call('/tickets/events', {who: f.root, query: 'after_seq=0'})).items.map(i => i.ticket_id), ['ticket', 'foreign']);
  assert.deepEqual((await f.call('/tickets/events', {who: f.root, query: 'after_seq=0'})).scope, {tenant_id: null, access: 'tickets'});
  assert.equal((await f.call('/tickets/events', {query: 'after_seq=99999'})).reset, true);
- for (const bad of ['-1', '1.5', 'x', '9007199254740993']) await assert.rejects(f.call('/tickets/events', {query: 'after_seq=' + bad}), {code: 'invalid_cursor'}, bad);
+ for (const bad of ['-1', '1.5', 'x', '9007199254740993']) await assert.rejects(f.call('/tickets/events', {query: 'after_seq=' + bad}), {code: 'invalid_pagination'}, bad);
  await assert.rejects(f.call('/tickets/events', {who: {id: 'u', role: 'user'}}), {code: 'forbidden'});
  await assert.rejects(f.call('/tickets/events', {who: {id: 'u', role: 'admin'}}), {code: 'tenant_required'});
  assert.equal(await f.count('SELECT count(*) n FROM product_admin_requests'), 0);

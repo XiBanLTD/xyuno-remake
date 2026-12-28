@@ -5,7 +5,7 @@ import { id, positive, nonnegative, bool, enumValue, page, json } from './values
 import type { SocialScope, SocialUnitOfWork, SocialContext, SocialAccount } from '../ports/product-social.js';
 function required<T>(row: T | undefined, message: string): T { requireValue(row, 'not_found', message, 'missing'); return row; }
 function sequencePage(query: ProductQuery, maximum = Number.MAX_SAFE_INTEGER) {
-    requireValue(!((query.after !== undefined) && (query.before !== undefined)), 'invalid_cursor', 'after与before不能同时使用。');
+    requireValue(!((query.after !== undefined) && (query.before !== undefined)), 'invalid_pagination', 'after与before不能同时使用。');
     const params = { ...query, limit: query.limit === undefined ? '50' : query.limit };
     return {
         limit: pagination(params).limit,

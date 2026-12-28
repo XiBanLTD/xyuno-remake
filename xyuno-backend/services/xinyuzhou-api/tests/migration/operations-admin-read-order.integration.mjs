@@ -12,7 +12,7 @@ test('reads that do not list ignore the list parameters', async t => {
  assert.deepEqual((await f.call('/cdk', {query: noisy})).items, []);
  await assert.rejects(f.call('/cdk', {query: 'limit=0'}), {code: 'invalid_pagination'});
  assert.deepEqual((await f.call('/tickets/events', {query: noisy + '&limit=0'})).scope, {tenant_id: 'tenant', access: 'tickets'});
- await assert.rejects(f.call('/tickets/events', {query: 'after_seq=-1&limit=0'}), {code: 'invalid_cursor'});
+ await assert.rejects(f.call('/tickets/events', {query: 'after_seq=-1&limit=0'}), {code: 'invalid_pagination'});
  await assert.rejects(f.call('/tickets/t1/receipt', {query: noisy + '&limit=0'}), {code: 'idempotency_key_required'});
  assert.ok((await f.call('/data-statistics/trends', {query: noisy + '&limit=0&cursor=' + 'x'.repeat(200)})).trend);
 });

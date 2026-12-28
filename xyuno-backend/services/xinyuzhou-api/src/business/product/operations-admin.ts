@@ -190,7 +190,7 @@ export class ProductAdminOperations {
         if (operation.name === 'cdk') return readCdk(c, { ...request, operation });
         if (operation.name === 'ticket-events') {
             const after=query.after_seq===undefined || query.after_seq===null ? null : Number(query.after_seq);
-            requireValue(after===null || (Number.isSafeInteger(after) && after>=0),'invalid_cursor','无效消息游标。');
+            requireValue(after===null || (Number.isSafeInteger(after) && after>=0),'invalid_pagination','无效消息游标。');
             return {...await c.repository.supportEvents(tenant,after),scope:{tenant_id:tenant,access:'tickets'}};
         }
         if (operation.name === 'ticket-receipt') {

@@ -57,7 +57,7 @@ test('every social/library/catalog/author route performs its real HTTP business 
  const reply=await request('POST','/social/threads/'+direct.id+'/messages',{text:'HTTP回复'},{actor:'bob',verify:r=>assert.equal(r.seq,2)});
  await request('GET','/social/threads/'+direct.id+'/messages?after=0&limit=1',undefined,{actor:'bob',verify:r=>{assert.equal(r.items[0].id,message.id);assert.equal(r.has_more,true);assert.equal(r.after_cursor,1);}});
  await request('GET','/social/threads/'+direct.id+'/messages?before=2',undefined,{actor:'bob',verify:r=>assert.deepEqual(r.items.map(m=>m.id),[message.id])});
- await request('GET','/social/threads/'+direct.id+'/messages?after=0&before=2',undefined,{actor:'bob',status:400,code:'invalid_cursor'});
+ await request('GET','/social/threads/'+direct.id+'/messages?after=0&before=2',undefined,{actor:'bob',status:400,code:'invalid_pagination'});
  await request('POST','/social/threads/'+direct.id+'/read',{through_seq:reply.seq},{verify:r=>assert.equal(r.through_seq,2)});
  await request('POST','/social/threads/'+direct.id+'/read',{through_seq:0},{verify:r=>assert.equal(r.through_seq,2)});
  await request('POST','/social/threads/'+direct.id+'/read',{through_seq:99},{status:400,code:'invalid_cursor'});
@@ -72,7 +72,7 @@ test('every social/library/catalog/author route performs its real HTTP business 
  const events=await request('GET','/social/events?after=0&limit=100',undefined,{actor:'bob',verify:r=>{assert.ok(r.items.some(row=>row.kind==='message'&&row.payload.message_id===message.id));assert.ok(r.unread_count>=1);}});
  await request('POST','/social/events/read',{through_seq:events.next_cursor},{actor:'bob',verify:r=>assert.equal(String(r.through_seq),String(events.next_cursor))});
  await request('GET','/social/events?after=0&limit=100',undefined,{actor:'bob',verify:r=>assert.equal(r.unread_count,0)});
- await request('GET','/social/events?after=0&before=2',undefined,{status:400,code:'invalid_cursor'});
+ await request('GET','/social/events?after=0&before=2',undefined,{status:400,code:'invalid_pagination'});
  await request('DELETE','/social/relations/'+follow.id,{}, {actor:'carol',status:404,code:'not_found'});
  await request('DELETE','/social/relations/'+follow.id,{}, {verify:r=>assert.equal(r.deleted,true)});
 

@@ -25,9 +25,9 @@ export class InvitationsService {
 
     async list(actor: InvitationActor, cursor: string, policy: string | null = null, q = '', status = '', limit = 50,rawSort?:string|null) {
         const order = readListSort('registration-invites',rawSort,cursor,operationSortFields['registration-invites']);
-        requireValue(order || !cursor || /^[1-9]\d{0,17}$/.test(cursor), 'invalid_cursor', '分页位置无效。');
+        requireValue(order || !cursor || /^[1-9]\d{0,17}$/.test(cursor), 'invalid_pagination', '分页位置无效。');
         requireValue(Number.isSafeInteger(limit) && limit >= 1 && limit <= 100, 'invalid_pagination', '每页条数须为 1 至 100 的整数。');
-        if(order?.after) requireValue(/^[1-9]\d{0,17}$/.test(order.after.id),'invalid_cursor','分页位置无效。');
+        if(order?.after) requireValue(/^[1-9]\d{0,17}$/.test(order.after.id),'invalid_pagination','分页位置无效。');
         const tenant = tenantScope(actor);
         if (policy !== null) {
             requireValue(policy.trim() && policy.length <= 120 && !policy.includes('\0'), 'invalid_invite_policy', '邀请规则无效。');

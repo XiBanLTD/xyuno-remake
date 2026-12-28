@@ -1130,7 +1130,7 @@ test('product resources: scoped social, immutable reviews, durable cursors and a
       );
       await fails(
         call(dora, `/social/threads/${thread.id}/messages?before=60&after=0`),
-        'invalid_cursor',
+        'invalid_pagination',
       );
       const summary = (await call(dora, '/social/threads')).items.find(
         (x) => x.id === thread.id,

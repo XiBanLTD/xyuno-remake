@@ -81,7 +81,7 @@ test('authentication HTTP endpoints complete registration, cookie rotation, logo
  await admin('DELETE','/'+adjustable.id,{revision:2},{key:'auth_invite_delete',verify:r=>{assert.equal(r.state,'deleted');assert.equal(r.revision,3);}});
  await admin('DELETE','/'+adjustable.id,{revision:2},{key:'auth_invite_delete',verify:r=>assert.equal(r.state,'deleted')});
  await admin('PATCH','/'+adjustable.id,{revision:3,state:'active'},{status:409,code:'invite_deleted'});
- await admin('GET','?cursor=0',undefined,{status:400,code:'invalid_cursor'});
+ await admin('GET','?cursor=0',undefined,{status:400,code:'invalid_pagination'});
  const foreign=(await f.db.query("INSERT INTO registration_invites(code,app_id,created_by) VALUES($1,'pa_other','fixture') RETURNING id",[randomBytes(10).toString('hex').toUpperCase()])).rows[0];
  await admin('PATCH','/'+foreign.id,{revision:0,state:'paused'},{status:404,code:'not_found'});
  const foreignAfter=(await f.db.query('SELECT state,revision FROM registration_invites WHERE id=$1',[foreign.id])).rows[0];assert.equal(foreignAfter.state,'active');assert.equal(foreignAfter.revision,0,'Rejected cross-APP write changes no invite state');

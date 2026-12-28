@@ -222,14 +222,20 @@ test('control: first segment decides ownership, the tenant is resolved before th
  const at = async (query: string, path = '/admin/v1/tasks') => (await run(root, 'GET', path + '?' + query)).code;
  assert.equal(await at('limit=abc&offset=-1&statuses=bad&kinds=!'), 'invalid_pagination');
  assert.equal(await at('limit=1.5'), 'invalid_pagination');
- assert.equal(await at('offset=-1&statuses=bad&kinds=!'), 'invalid_offset');
- assert.equal(await at('offset=1.5'), 'invalid_offset');
+ // Q13/D3 用户 2026-12-28 授权：invalid_offset 改为 invalid_pagination。
+ assert.equal(await at('offset=-1&statuses=bad&kinds=!'), 'invalid_pagination');
+ assert.equal(await at('offset=1.5'), 'invalid_pagination');
  assert.equal(await at('statuses=bad&kinds=!'), 'invalid_statuses');
  assert.equal(await at('kinds=!'), 'invalid_kinds');
  assert.equal(await at('kinds=turn', '/admin/v1/actions'), 'invalid_kinds', 'kinds only apply to tasks');
- // An out-of-range limit is clamped, not rejected.
- assert.deepEqual((await run(root, 'GET', '/admin/v1/tasks?limit=0')).calls, ['migrate', 'listTasks [null,"",1,null,null,"","",false]']);
- assert.deepEqual((await run(root, 'GET', '/admin/v1/tasks?limit=999')).calls, ['migrate', 'listTasks [null,"",200,null,null,"","",false]']);
+ // Q13/D3 用户 2026-12-28 授权（PG15）：limit 只接受 1 至 200 的十进制整数；超出范围、1e2、2.0、纯空白、0、负数都返回 400（原来 0 取 1、超过 200 截为 200、1e2 解析为 100）。空串取 50。
+ for (const bad of ['0', '999', '201', '1e2', '2.0', '-5', '%20', '+5', '0x10']) {
+  const result = await run(root, 'GET', '/admin/v1/tasks?limit=' + bad);
+  assert.deepEqual([result.status, result.code, result.calls], [400, 'invalid_pagination', ['migrate']], 'limit=' + bad);
+ }
+ assert.deepEqual((await run(root, 'GET', '/admin/v1/tasks?limit=1')).calls, ['migrate', 'listTasks [null,"",1,null,null,"","",false]']);
+ assert.deepEqual((await run(root, 'GET', '/admin/v1/tasks?limit=200')).calls, ['migrate', 'listTasks [null,"",200,null,null,"","",false]']);
+ assert.deepEqual((await run(root, 'GET', '/admin/v1/tasks?limit=')).calls, ['migrate', 'listTasks [null,"",50,null,null,"","",false]']);
 });
 
 test('invitations: operator authorization runs before routing, and only exact method and path pairs are accepted', async () => {
