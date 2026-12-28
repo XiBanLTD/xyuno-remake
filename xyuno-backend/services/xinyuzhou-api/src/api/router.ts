@@ -393,8 +393,8 @@ export function createApiRouter(dependencies: ApiDependencies, dispatchAdmin = c
                 }),
                 when(() => true, declining(({ account, method, path, body, req }: AccountContext) =>
                     voices.handle({ account, method, path, body, requestId: req.headers['idempotency-key'] }))),
-                when(() => true, declining(({ account, method, path, body, req }: AccountContext) =>
-                    conversationExtraRoute({ account, method, path, body, requestId: req.headers['idempotency-key'] }))),
+                when(() => true, declining(({ account, method, path, body, req, url }: AccountContext) =>
+                    conversationExtraRoute({ account, method, path, url, body, requestId: req.headers['idempotency-key'] }))),
                 // Rendering is a read operation despite the POST body: no mutation,
                 // idempotency record, task, conversation or model invocation is created.
                 when(({ presentationPreview }) => presentationPreview, ({ account, body, parts }) =>

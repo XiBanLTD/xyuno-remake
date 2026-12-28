@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { fields, text, requireValue } from '../rules.js';
 import { plainProse } from '@xinyuzhou/contracts/semantic-prose';
+import { boundedPaging, forwardPage } from '../pagination.js';
+import { shareBounds } from './page-bounds.js';
 import type { ConversationsProductUnit, ConversationsProductInput, ConversationsProductScope } from '../ports/conversations-product.js';
 export class ConversationProductService {
     constructor(private readonly unit: ConversationsProductUnit) { }
     execute(input: ConversationsProductInput) {
-        const { account, method, path, body, requestId, target } = input;
+        const { account, method, path, body, requestId, target, listing } = input;
         const action = async (scope: ConversationsProductScope) => {
             const { repository, product } = scope;
             if (target.kind === 'share') {
@@ -32,8 +34,12 @@ export class ConversationProductService {
                 requireValue(message, 'invalid_message', '已读消息不存在。', 'missing');
                 return repository.markRead(account.id, conversation.id, message.seq);
             }
-            if (method === 'GET')
-                return { items: await repository.listShares(account.id, conversation.id) };
+            if (method === 'GET') {
+                const paging = boundedPaging(listing.limit, listing.cursor, shareBounds);
+                if (paging.cursor !== null)
+                    requireValue(await repository.shareExists(account.id, conversation.id, paging.cursor), 'invalid_pagination', 'Invalid cursor');
+                return forwardPage(await repository.listShares(account.id, conversation.id, paging.cursor, paging.limit + 1), paging.limit);
+            }
             requireValue(method === 'POST', 'method_not_allowed', '不支持此操作。', 'method_not_allowed');
             fields(body, ['message_ids', 'title']);
             await product.enforce(account, { kind: 'publish' });

@@ -7,10 +7,12 @@ export function routeConversationProduct(service: ConversationProductService, in
     path: string;
     body: unknown;
     requestId: unknown;
+    url?: URL;
 }) {
     const match = input.path.match(/^\/conversations\/([^/]+)\/(read|shares)$/), shared = input.path.match(/^\/shares\/([^/]+)$/);
     if (!match && !shared)
         return undefined;
     const target = shared ? { kind: 'share' as const, id: shared[1] } : { kind: match![2] as 'read' | 'shares', id: match![1] };
-    return legacyAsync(() => service.execute({ ...input, target }));
+    const listing = { limit: input.url?.searchParams.get('limit') ?? null, cursor: input.url?.searchParams.get('cursor') ?? null };
+    return legacyAsync(() => service.execute({ ...input, listing, target }));
 }

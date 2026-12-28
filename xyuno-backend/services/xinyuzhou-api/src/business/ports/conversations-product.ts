@@ -32,7 +32,9 @@ export interface ConversationsProductRepository {
         seq: number;
     } | undefined>;
     markRead(accountId: string, conversationId: string, seq: number): Promise<ConversationRead>;
-    listShares(accountId: string, conversationId: string): Promise<ConversationShareHeader[]>;
+    /** Newest first, strictly after the boundary share when `cursor` is given (the boundary may since have been withdrawn). */
+    listShares(accountId: string, conversationId: string, cursor: string | null, limit: number): Promise<ConversationShareHeader[]>;
+    shareExists(accountId: string, conversationId: string, id: string): Promise<boolean>;
     sharedMessages(conversationId: string, ids: unknown[]): Promise<SharedMessage[]>;
     createShare(id: string, accountId: string, conversationId: string, title: string, messages: unknown): Promise<ConversationShareHeader>;
 }
@@ -58,6 +60,11 @@ export interface ConversationsProductInput {
     path: string;
     body: unknown;
     requestId: unknown;
+    /** Raw `limit` / `cursor` query values of the share listing. */
+    listing: {
+        limit: string | null;
+        cursor: string | null;
+    };
     target: {
         kind: 'share';
         id: string;

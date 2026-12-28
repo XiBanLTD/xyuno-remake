@@ -25,6 +25,7 @@ export function conversationProduct(input: {
     path: string;
     body: unknown;
     requestId: unknown;
+    url?: URL;
 }) {
     const { db, product } = input;
     const scope = (client: PoolClient): ConversationsProductScope => ({ repository: new PgConversationsProductRepository(client), product: {
