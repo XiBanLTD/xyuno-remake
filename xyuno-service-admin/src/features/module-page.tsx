@@ -59,6 +59,9 @@ export function ModulePage({module:m}:{module:Module}){
  const [costDay,setCostDay]=useState(()=>chinaDate(new Date()))
  const client=m.technical?control:platform
  const database = m.id === 'database'
+ // Q14: the database page searches on the server (whole table, same condition for total and paging); `q` is the input, `dbSearch` the applied keyword.
+ const [dbSearch,setDbSearch]=useState(()=>(new URLSearchParams(location.search).get('q')||'').trim())
+ useEffect(()=>{if(!database)return;const next=q.trim();if(next===dbSearch)return;const timer=setTimeout(()=>{setDbSearch(next);setPage(0)},350);return()=>clearTimeout(timer)},[database,q,dbSearch])
  const controlLog = m.id === 'tasks' || m.id === 'actions'
  const serverPaged = database || controlLog
  const [pageSize, setPageSize] = useState<number>(defaultTablePageSize)
@@ -74,6 +77,7 @@ export function ModulePage({module:m}:{module:Module}){
      params.set('store', store)
      if (table) {
        params.set('table', table); params.set('field', dbField); params.set('value', dbValue)
+       if (dbSearch) params.set('q', dbSearch)
      }
    }
    if (m.id === 'actions' && serverFilter) params.set('action', serverFilter)
@@ -97,7 +101,7 @@ export function ModulePage({module:m}:{module:Module}){
  useEffect(() => {
    setData(null)
    setReadAt('')
- }, [client,preview,m.id,m.path,costDay,store,table,submittedJob,dbField,dbValue,serverFilter,database,controlLog,offset,remoteSize,remoteSort,remoteStatuses,remoteKinds])
+ }, [client,preview,m.id,m.path,costDay,store,table,submittedJob,dbField,dbValue,dbSearch,serverFilter,database,controlLog,offset,remoteSize,remoteSort,remoteStatuses,remoteKinds])
  useEffect(() => {
    if (!listRead.data) return
    setReadAt(new Date().toLocaleTimeString('zh-CN'))
@@ -125,13 +129,13 @@ export function ModulePage({module:m}:{module:Module}){
      .catch(e => { if (!abort.signal.aborted) { if ([401,403].includes(e.status)) { setData(null); setTables([]) } setError(e); toast.error('读取列表失败', {description:e.message}) } })
      .finally(() => { if (!abort.signal.aborted) setLoading(false) })
    return () => abort.abort()
- }, [client,preview,m.id,m.path,refresh,costDay,store,table,submittedJob,dbField,dbValue,serverFilter,database,controlLog,offset,remoteSize,remoteSort,remoteStatuses,remoteKinds])
+ }, [client,preview,m.id,m.path,refresh,costDay,store,table,submittedJob,dbField,dbValue,dbSearch,serverFilter,database,controlLog,offset,remoteSize,remoteSort,remoteStatuses,remoteKinds])
  useEffect(()=>{if(m.id!=='sync'||(data?.job as RecordValue)?.state!=='running')return;const timer=setTimeout(()=>setRefresh(x=>x+1),1000);return()=>clearTimeout(timer)},[data,m.id])
  const rows=useMemo(()=>{if(!data)return [];if(m.id==='capabilities'){
  const items=(data.items??[]) as RecordValue[]
  return [...items,...Object.entries(data.defaults??{}).filter(([k])=>!items.some(r=>r.capability_id===k&&!r.tenant_id&&!r.app_id&&!r.configuration_id)).map(([capability_id,state])=>({capability_id,state,enabled:state==='enabled'}))] as RecordValue[]
  };const raw=m.id==='sync'&&data.job?[data.job]:m.id==='database'?data.items:data[m.collection]??data.items;return Array.isArray(raw)?raw.filter(v=>v&&typeof v==='object') as RecordValue[]:[]},[data,m.collection,m.id])
- const filtered=useMemo(()=>{const source=serverPaged ? rows.slice(0, pageSize) : rows; const result=source.filter(r=>(!auditDay||chinaDate(r.created_at)===auditDay)&&(!attention||(m.id==='licenses'?r.binding_matches===false:m.id==='upstream'?['pending','failed','uncertain'].includes(String(r.sync_state)):r.status==='uncertain'))&&(m.id!=='devices'||!appFilter||r.app_id===appFilter)&&JSON.stringify(redact(r)).toLowerCase().includes(q.toLowerCase())&&(controlLog || Object.entries(facets).every(([field,values]) => !values.length || values.includes(display(r[field])))));if (sort && !serverPaged) {
+ const filtered=useMemo(()=>{const source=serverPaged ? rows.slice(0, pageSize) : rows; const result=source.filter(r=>(!auditDay||chinaDate(r.created_at)===auditDay)&&(!attention||(m.id==='licenses'?r.binding_matches===false:m.id==='upstream'?['pending','failed','uncertain'].includes(String(r.sync_state)):r.status==='uncertain'))&&(m.id!=='devices'||!appFilter||r.app_id===appFilter)&&(database||JSON.stringify(redact(r)).toLowerCase().includes(q.toLowerCase()))&&(controlLog || Object.entries(facets).every(([field,values]) => !values.length || values.includes(display(r[field])))));if (sort && !serverPaged) {
    const order = sort.direction === 'asc' ? 1 : -1
    result.sort((a, b) => {
      const left = a[sort.columnId], right = b[sort.columnId]
@@ -225,7 +229,7 @@ export function ModulePage({module:m}:{module:Module}){
  } else if (database && !table) {
    tableState = <Empty title="选择一个数据表开始检查" text="可选数据表由服务端白名单提供，字段与分页继续遵循原管理接口。" />
  } else if ((!loading || data) && !filtered.length && !Object.values(facets).some(values=>values.length)) {
-   const hasFilters = !!q || !!appFilter || !!auditDay || attention
+   const hasFilters = (database ? !!dbSearch||!!dbValue : !!q) || !!appFilter || !!auditDay || attention
    const emptyText = m.id === 'sync' && !submittedJob ? '输入任务编号后查询原任务。' : '当前服务已返回空列表。'
    tableState = <Empty title={hasFilters ? '没有符合条件的记录' : '暂无记录'}
      text={hasFilters ? '尝试调整搜索、所属应用、日期或状态筛选。' : emptyText} />
@@ -251,9 +255,9 @@ export function ModulePage({module:m}:{module:Module}){
  {m.id==='sync'&&<form className="flex min-w-0 flex-wrap items-center gap-2" onSubmit={e=>{e.preventDefault();setSubmittedJob(jobId.trim());setRefresh(x=>x+1)}}><Input aria-label="同步任务编号" placeholder="输入保存 APP 后返回的同步任务 ID" value={jobId} onChange={e=>setJobId(e.target.value)} className="h-8 w-64 min-w-0 max-w-full"/><Button size="sm" disabled={preview||loading||!jobId.trim()}>查询任务</Button></form>}
  {m.id==='database'&&<div className="flex min-w-0 flex-wrap items-center gap-2"><FilterField label="数据来源"><SelectControl aria-label="数据来源" className={selectClass} value={store} disabled={preview} onValueChange={e=>{setSort(null);setStore(e);setTable('');setTables([]);setDbField('');setDbValue('');setPage(0)}}><option value="platform">平台业务库</option><option value="upstream">上游快照库</option></SelectControl></FilterField><FilterField label="数据表"><SelectControl aria-label="数据表" className={selectClass} value={table} disabled={preview||!tables.length} onValueChange={e=>{setSort(null);setTable(e);setDbField('');setDbValue('');setPage(0)}}><option value="">选择白名单数据表</option>{tables.map(t=><option key={display(t.id)} value={display(t.id)}>{display(t.name??t.id)}</option>)}</SelectControl></FilterField></div>}
  {m.id==='database'&&table&&<form className="flex min-w-0 flex-wrap items-center gap-2" onSubmit={e=>{e.preventDefault();setDbValue(filterDraft);setPage(0)}}><SelectControl aria-label="筛选字段" className={selectClass + " max-w-48"} value={dbField} onValueChange={e=>{setDbField(e);setPage(0);setDbValue('');setFilterDraft('')}}><option value="">选择筛选字段</option>{dbFilters.map(k=><option key={k}>{k}</option>)}</SelectControl><Input aria-label="包含内容" value={filterDraft} onChange={e=>setFilterDraft(e.target.value)} className="h-8 w-40 min-w-0 max-w-full" maxLength={200}/><Button size="sm" disabled={!dbField}>筛选此表</Button></form>}
-   <div className="relative w-56 min-w-0 max-w-full"><Search className="absolute top-2 left-3 size-4 text-muted-foreground"/><Input aria-label="搜索记录" placeholder="搜索当前已加载记录…" className="h-8 pl-9" value={q} onChange={e=>{setQ(e.target.value);setPage(0)}}/></div>
+   <div className="relative w-56 min-w-0 max-w-full"><Search className="absolute top-2 left-3 size-4 text-muted-foreground"/><Input aria-label="搜索记录" placeholder={database?"搜索当前数据表的全部记录…":"搜索当前已加载记录…"} className="h-8 pl-9" value={q} maxLength={database?200:undefined} onChange={e=>{setQ(e.target.value);if(!database)setPage(0)}}/></div>
 
-   <span className="text-xs text-muted-foreground">{data?`${filtered.length} 条匹配 · ${rows.length} 条已加载`:'尚未加载'}</span>
+   <span className="text-xs text-muted-foreground">{data?database?`${typeof total==='number'?`共 ${total} 条匹配 · `:''}本页 ${rows.length} 条`:`${filtered.length} 条匹配 · ${rows.length} 条已加载`:'尚未加载'}</span>
  </ListToolbar>
    </>}
    pagination={<ListPagination page={currentPage + 1} maxPage={database ? Math.floor(1000000 / pageSize) + 1 : undefined} onPageChange={target => setPage(target - 1)} pageSize={pageSize} total={total}
