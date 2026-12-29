@@ -34,6 +34,7 @@ export class JobsService {
     readonly credential: JobsOptions['credential'];
     readonly product: JobsOptions['product'];
     readonly control: JobsOptions['control'];
+    readonly turnBilling: JobsOptions['turnBilling'];
     readonly pollMs: number;
     readonly idleMs: number;
     readonly maxRunning: number;
@@ -44,7 +45,7 @@ export class JobsService {
     timer: ReturnType<typeof setInterval> | null;
     scanning: Promise<void> | null;
     readonly changes: EventEmitter;
-    constructor({ modelTarget, provenance, signals, algorithms, unit, identity, inference, credential, product, control, pollMs = 300, idleMs = 120000, maxRunning = 16, executionEnabled = true }: JobsOptions) {
+    constructor({ turnBilling, modelTarget, provenance, signals, algorithms, unit, identity, inference, credential, product, control, pollMs = 300, idleMs = 120000, maxRunning = 16, executionEnabled = true }: JobsOptions) {
         this.modelTarget = modelTarget;
         this.provenance=provenance??{producer_name:'',content_producer:'',algorithm_name:''};
         this.executionEnabled = executionEnabled;
@@ -56,6 +57,7 @@ export class JobsService {
         this.credential = credential;
         this.product = product;
         this.control = control;
+        this.turnBilling = turnBilling;
         this.pollMs = pollMs;
         this.idleMs = idleMs;
         this.maxRunning = maxRunning;
@@ -141,9 +143,9 @@ export class JobsService {
         fields(body, kind === 'inner_os'
             ? ['request_id', 'expected_revision', 'message_id']
             : kind === 'turn'
-                ? ['request_id', 'expected_revision', 'input', 'audio']
+                ? ['request_id', 'expected_revision', 'input', 'audio', 'chat_quote']
                 : kind === 'candidate'
-                    ? ['request_id', 'expected_revision', 'instruction']
+                    ? ['request_id', 'expected_revision', 'instruction', 'chat_quote']
                     : ['request_id', 'expected_revision']);
         if (body.request_id !== undefined)
             requireValue(body.request_id === key, 'request_id_mismatch', 'request_id 必须与 Idempotency-Key 相同。');
@@ -174,7 +176,16 @@ export class JobsService {
         requireValue(body.audio === undefined || typeof body.audio === 'boolean', 'invalid_request', 'audio 必须是布尔值。');
         if (voice || body.audio)
             requireValue(account.grants.includes('chat:voice'), 'permission_denied', '当前账号没有使用语音功能的权限。', 'forbidden');
-        const result = await this.unit.mutation(account, key, { kind, convId, body }, async (c) => {
+        // Billing (batch 2): the order of a billed turn exists before its task is queued. Nothing is ordered while billing is not published.
+        let order: Awaited<ReturnType<NonNullable<JobsOptions['turnBilling']>['admit']>> = null;
+        if (this.turnBilling && (kind === 'turn' || kind === 'candidate') && typeof key === 'string') {
+            const target = (await this.unit.jobs.conversationConfiguration([convId, account.id])).rows[0];
+            if (target)
+                order = await this.turnBilling.admit(account, { kind, key, model: target.model, instruction: typeof body.instruction === 'string' ? body.instruction : '', quote: body.chat_quote });
+        }
+        let result;
+        try {
+            result = await this.unit.mutation(account, key, { kind, convId, body }, async (c) => {
             let osTarget;
             if (kind === 'inner_os') {
                 const locked = await owned(c, account, 'conversations', convId, true);
@@ -187,6 +198,7 @@ export class JobsService {
             // the next turn durably; account serialization runs it after maintenance.
             const conv = await c.conversations.idle(account, convId, { queueBehindAutomatic: kind === 'turn' });
             revision({ revision: body.expected_revision }, conv.revision);
+            if (order) requireValue(conv.model === order.model, 'chat_price_changed', '会话模型已变化，请刷新并确认最新单价。', 'conflict');
             const inputLimit = Math.min(CHAT_INPUT_LIMIT, contextPolicy(conv).maxInput ?? CHAT_INPUT_LIMIT);
             if (kind === 'turn' && !voice && inputLimit !== undefined)
                 requireValue(input.length <= inputLimit, 'input_limit_exceeded', `本角色单次输入最多 ${inputLimit} 字符，请精简后发送。`);
@@ -253,11 +265,27 @@ export class JobsService {
                 metadata: { kind },
             });
             return publicTask(row);
-        });
+            });
+        }
+        catch (error) {
+            // A refusal the rules produced means no task was queued: give back the hold this call made. An unknown
+            // outcome (connection lost) keeps the hold; the sweep decides it from what became of the task.
+            if (order && !order.replay && error instanceof BusinessError)
+                await this.turnBilling!.release(account, String(key), 'not_queued').catch(() => { });
+            throw error;
+        }
         this.kick();
         this.notify({ account_id: account.id, request_id: key });
         // Return current state on replay, not the stale original 'pending' response.
         return this.get(account, result.id);
+    }
+    /** Decides the order of a turn whose task reached a final state. A failure here is left to the sweep. */
+    private async finishTurn(accountId: string, requestId: unknown, status: string) {
+        if (!this.turnBilling || typeof requestId !== 'string' || !terminal(status)) return;
+        try {
+            await this.turnBilling.finish({ id: accountId }, requestId, status === 'completed' ? 'completed' : status === 'cancelled' ? 'cancelled' : 'failed');
+        }
+        catch { /* The sweep settles or releases it by the task's final state. */ }
     }
     async get(account: JobAccount, jobId: string) {
         const job = await owned(this.unit, account, 'generation_jobs', jobId);
@@ -324,8 +352,10 @@ export class JobsService {
         this.notify({ account_id: account.id, request_id: result.request_id });
         // Post-commit hint only; the owner checks durable state. Its existing
         // lease heartbeat covers lost notifications without replaying cancel.
-        if (result.status === 'cancelled')
+        if (result.status === 'cancelled') {
             void this.signals?.publish(JSON.stringify([account.id, jobId])).catch(() => { });
+            await this.finishTurn(account.id, result.request_id, 'cancelled');
+        }
         const entry = this.running.get(jobId);
         if (entry && result.status === 'cancelled') {
             entry.controller.abort(new BusinessError('conflict', 'cancelled', '任务已停止。'));
@@ -1201,8 +1231,10 @@ export class JobsService {
             this.notify(job);
             try {
                 const current = (await this.unit.jobs.jobOutcome([job.id])).rows[0];
-                if (current)
+                if (current) {
                     await this.syncAction(job.id, current.status, current.result, current.error);
+                    if (job.kind === 'turn' || job.kind === 'candidate') await this.finishTurn(job.account_id, job.request_id, current.status);
+                }
             }
             catch { /* Audit can be rebuilt from the durable generation job. */ }
         }

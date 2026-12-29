@@ -228,7 +228,14 @@ export interface JobsUnitOfWork extends JobsScope {
     transaction<T>(run: (scope: JobsScope) => Promise<T>): Promise<T>;
     mutation<T>(account: JobAccount, key: unknown, request: unknown, run: (scope: JobsScope) => Promise<T>): Promise<T>;
 }
+/** The order of one billed turn (batch 2). Absent, or answering null while billing is not published, means the turn is not billed. */
+export interface TurnBilling {
+    admit(account: JobAccount, request: { kind: 'turn' | 'candidate'; key: string; model: string; instruction?: string; quote?: unknown }): Promise<{ action_id: string; model: string; state: string; replay: boolean } | null>;
+    finish(account: { id: string }, key: string, outcome: 'completed' | 'failed' | 'cancelled'): Promise<unknown>;
+    release(account: { id: string }, key: string, why: string): Promise<unknown>;
+}
 export interface JobsOptions {
+    turnBilling?: TurnBilling;
     modelTarget?: JobModelTarget;
     provenance?: import('../content-provenance/record.js').ProducerConfig;
     signals?: { watch(key: string, wake: () => void): () => void; publish(key: string): Promise<void>; close(): Promise<void> };
@@ -298,6 +305,7 @@ export interface JobsRepository {
     ]): Promise<{
         rows: {
             configuration_id: string;
+            model: string;
         }[];
     }>;
     cancelAutomaticCloses(values: [

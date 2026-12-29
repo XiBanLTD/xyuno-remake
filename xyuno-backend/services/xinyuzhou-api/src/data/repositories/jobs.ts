@@ -55,7 +55,7 @@ export class PgJobsRepository implements JobsRepository {
     conversationConfiguration(values: [
         conversationId: unknown,
         accountId: unknown
-    ]) { return this.query(async orm => rowsResult(await orm.select({ configuration_id: tables.conversations.configuration_id }).from(tables.conversations).where(sql`${tables.conversations.id}=${sql.param(values[0])} AND ${tables.conversations.account_id}=${sql.param(values[1])}`))); }
+    ]) { return this.query(async orm => rowsResult(await orm.select({ configuration_id: tables.conversations.configuration_id, model: tables.conversations.model }).from(tables.conversations).where(sql`${tables.conversations.id}=${sql.param(values[0])} AND ${tables.conversations.account_id}=${sql.param(values[1])}`))); }
     cancelAutomaticCloses(values: [
         conversationId: unknown
     ]) {

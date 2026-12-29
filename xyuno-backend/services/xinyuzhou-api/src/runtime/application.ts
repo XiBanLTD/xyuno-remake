@@ -229,6 +229,7 @@ function buildBusinessApi({
         inference: executor,
         product,
         control: { require: (account, capability, configuration) => control.require(account as JobAccount, capability, configuration) },
+        turnBilling: billing.wallets.turns,
         maxRunning,
     });
     const archive = role === 'client' ? new ClientCaseDelivery(db,caseArchivePeer,caseDelivery) : undefined;
@@ -295,6 +296,7 @@ function buildBusinessApi({
                     assets.collect(),
                     jobs.collectMedia(),
                     billing.reconcile(),
+                    billing.wallets.sweep(),
                     completionRetention.recover(),
                     registry.procurement?.syncDue(),
                     email?.collect(),

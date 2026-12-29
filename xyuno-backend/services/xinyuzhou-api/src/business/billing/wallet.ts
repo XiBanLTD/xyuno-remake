@@ -99,7 +99,7 @@ export class WalletUseCase {
             intent: digest({ kind: request.kind, model: request.model, operation, instruction: request.instruction ?? '', quote: quote ?? null }),
             quotaDay: dailyFree && !daily!.unlimited ? daily!.day : null, quotaLimit: dailyFree && !daily!.unlimited ? benefits.free_rounds : null, ttlSeconds });
         if (!outcome.ok) throw failure(outcome, quote);
-        return summary(outcome.order!);
+        return { ...summary(outcome.order!), replay: !!outcome.replay };
     }
     private readQuote(value: unknown) {
         if (value === undefined || value === null) return undefined;
