@@ -1,5 +1,5 @@
 // 角色卡大小：V4 的 30000 额度 / 35000 保存上限 × 真实本地 v1 Client。
-// 上限内保存成功；超出返回 character_card_too_large；大卡的上下文保护（窗口不足时开会话被拒，不发给上游）仍然成立。
+// 上限内保存成功；超出返回 character_card_too_large；大卡在灵芯路线开会话不再被拒（设定在发给灵芯时按 V4 的做法截取）。
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { ApiError } from '../../packages/web-shared/src/services/api';
 import { authorUnits } from '../../packages/contracts/runtime/story-lines.mjs';
@@ -7,11 +7,10 @@ import { createBrowser, registerPlayer, startClient } from './client-harness';
 (globalThis as any).window = { isSecureContext: true, dispatchEvent: () => true, addEventListener() {}, removeEventListener() {} };
 let client: Awaited<ReturnType<typeof startClient>>;
 let business: Awaited<ReturnType<typeof registerPlayer>>['business'];
-let generated = 0;
 beforeAll(async () => {
   client = await startClient('player_card_limit', {
-    // 与默认桩相同的窗口（12000 / 9100），另记录发给上游的生成次数。
-    inference: { budget: async () => ({ budget: 12000, promptBudget: 9100, inputBudget: 2900, applicationCharacters: 0 }), generate: async () => { generated++; return { text: '测试回复', finish_reason: 'stop', request_id: crypto.randomUUID() }; }, cancel: async () => {} },
+    // 与默认桩相同的窗口（12000 / 9100）。
+    inference: { budget: async () => ({ budget: 12000, promptBudget: 9100, inputBudget: 2900, applicationCharacters: 0 }), generate: async () => { return { text: '测试回复', finish_reason: 'stop', request_id: crypto.randomUUID() }; }, cancel: async () => {} },
   });
   createBrowser(client.fixture.base).use();
   ({ business } = await registerPlayer(client, 'limit'));
@@ -53,15 +52,17 @@ describe('角色卡大小上限', () => {
     expect(result.budget).toEqual({ characters: 36000, limit: 30000 });
   }, 120_000);
 });
-describe('大卡的上下文保护', () => {
-  test('固定内容放得进窗口的卡可以开会话，放不进的在开会话时被拒绝且不请求上游', async () => {
+describe('大卡在灵芯路线（V4 的做法：截取设定，不拒绝）', () => {
+  test('30000 单位的卡可以开会话，保存的作品与会话快照保持完整', async () => {
     const fits = await save('小卡', sized(3000));
     const small = await business.write('/conversations', 'POST', { work_id: fits.id, configuration_id: 'test' });
     expect(small.id).toBeTruthy();
-    const large = await save('超窗口', sized(30000));
-    const error = await failure(() => business.write('/conversations', 'POST', { work_id: large.id, configuration_id: 'test' }));
-    expect(error?.status).toBe(400);
-    expect(error?.code).toBe('context_length_exceeded');
-    expect(generated).toBe(0);
+    const large = await save('大卡', sized(30000));
+    const room = await business.write('/conversations', 'POST', { work_id: large.id, configuration_id: 'test' });
+    expect(room.id).toBeTruthy();
+    expect(room.model).toBe('qwen3.7-plus');
+    // 已保存的作品与会话里的卡快照仍是完整内容，只有发给灵芯的请求被截取。
+    expect(String((await business.read('/works/' + large.id)).content.identity).length).toBeGreaterThan(29000);
+    expect(String(room.work_snapshot.content.identity).length).toBeGreaterThan(29000);
   }, 120_000);
 });

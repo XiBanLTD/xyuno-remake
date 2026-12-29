@@ -833,7 +833,7 @@ async function saveCharacterPrepared(chat = false, fallback = false) {
   const overFreeLimit = lines.some(content =>
     freeRoleWarning({ kind: 'character', name: card.name.trim(), content }));
   if (overFreeLimit && !await confirmAction('温馨提示',
-    '蓝色猫猫 Free 处理超长文本的能力有限。内容超过 5000 字时，会优先读取前后状态栏、变量和开场白，可能会「记不全」部分角色设定。\n\n想让设定更稳定，可以精简状态栏和开场白，或使用其他模型。',
+    '蓝色猫猫 Free 处理超长文本的能力有限。内容超过 5000 字时，会优先读取前后状态栏和变量，较靠后的设定可能被截断而「记不全」。\n\n想让设定更稳定，可以精简设定和状态栏，或使用其他模型。',
     true)) return;
   saving.value = true;
   error.value = '';
