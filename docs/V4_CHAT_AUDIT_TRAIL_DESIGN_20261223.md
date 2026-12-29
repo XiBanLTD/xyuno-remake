@@ -1,5 +1,39 @@
 # V4 对话全链路留痕方案：API、可视化分析与数据存储（2026-12-23，2026-12-27 改版）
 
+> **方向变更（2026-12-29）：方案的落点从 V4 改为 v1。** 用户决定只在 v1 上做，不改 `xyuno-v2`，最终由 v1 取代 V4（见 [差距清单](V4_FEATURES_ON_V1_GAP_20261229.md)）。第 1–10 节按 V4 链路（chat-server、SLS 归档、本机转发器）写成，保留作历史；实施时以下面"0. v1 落点"为准。需求本身（记录用户请求、请求参数、人工审核、机器审核、生成返回，并能可视化分析）不变。
+
+## 0. v1 落点（2026-12-29）
+
+**v1 链路现状**（路径相对 `xyuno-backend/services/xinyuzhou-api/`）：
+
+| 需求环节 | v1 已有的记录 | 位置 |
+| --- | --- | --- |
+| 用户请求与会话 | Client 服务端持久会话、消息、任务（`conversations`、`messages`、`generation_jobs`、`generation_events`） | `backend/db/schema.sql` |
+| 请求参数（实际发给模型的请求）与模型输出 | 每个生成步骤的 `request` 与 `result` JSON 存在 `generation_steps`（音频输入会被清除）；供应商执行回执在 `provider_executions.response` | `backend/db/schema.sql:244-251,371-383`；`src/business/jobs/service.ts:411-426`；`src/data/repositories/jobs.ts:98` |
+| 机器审核 | Client 每轮三次调用 Business 护栏（输入、上下文、输出），通过后才交付；结果写 Business `security_audit_records` 等表，但护栏写入不带正文（`content` 列存在而未写） | `src/runtime/inference-moderation.ts:198-228`；`backend/migrations/business/0017-security-audit.sql:13`；[链路摸查](V4_CHAT_REQUEST_CHAIN_SURVEY_20261223.md)结论 5 |
+| 人工审核 | Business 风险复核、审核工单与案卷，R4 专岗隔离 | `backend/migrations/business/0021-risk-reviews.sql`、`0037-restricted-review-index.sql`；[审核分流](V1_MODERATION_ROUTING_20261214.md) |
+| 生成内容返回 | Client 消息即下发正文；生成的图片、音频经生成送审与内容溯源 | `backend/migrations/0012-content-output-assets.sql`、`0013-generation-audio.sql` |
+| 保留期 | Business 审计保留设置 | `backend/migrations/business/0042-audit-retention-settings.sql` |
+| 可视化入口 | Business Admin「安全审计」下的审计总览、用户内容审计、用户安全分析、生成内容台账、内容溯源核验、接入设置 | `xyuno-business-admin/src/app/navigation.ts:29-34` |
+
+**各节按 v1 重写的要点：**
+
+| 原章节 | v1 下的处理 |
+| --- | --- |
+| 1 现状 | 改写为上表。V4 的 SLS 归档、`V4_CHAT_ARCHIVE*` 开关、本机转发器不再涉及 |
+| 2 缺口 | 按 v1 重新列：用户原始输入（替换前）与操作类型是否单独记录；护栏审计记录不带正文；`generation_steps` 的保留期与清理规则未与审计保留期对齐（待核实）；没有按轮串起各阶段的时间线与查询 API |
+| 3 总体思路 | 第 1 条"沿用 SLS 归档"改为"正文以 Client 库现有记录为准"；留痕键改为 v1 的请求 ID 与护栏 `operation_id`；第 4 条"把审核挪到服务端"在 v1 已是现状，删除 |
+| 4 数据存储 | 三层改为：正文层＝Client 库（已有）；元数据层＝Business 审计库，在 `security_audit_records` 基础上补阶段与关联键；工作流层＝Business 风险复核与工单（已有）。Business 不复制正文。是否另把正文长期归档到对象存储或 SLS，取决于第 9 节第 1、2 条 |
+| 5.1 机器审核 | v1 已在服务端三次检测并缓冲交付（用户 2026-12-29 决定），"输入审核迁到服务端""浏览器并行过渡""下线浏览器检测"都删除 |
+| 5.2 人工审核 | 直接复用 Business 风险复核、审核工单与 R4 隔离，不另起一套 |
+| 6 API | 查询 API 挂在 Business 管理接口下；列表、时间线、统计读 Business 元数据；展开正文由 Business 经受托管理员命令向 Client 读取，保留"POST 带理由、每次访问留审计"的规则 |
+| 7 可视化 | 放 Business Admin「安全审计」，与「生成内容台账」合并考虑；Grafana 只看技术指标 |
+| 8 监控 | 指标按 v1 角色（client、business-admin、moderation、worker）埋点，名称沿用；删去 relay、SLS 上传相关指标 |
+| 9 待决 | 第 1–3 条（法务：留存依据、原始层保留期 3650 天、被拒回复能否保留；存储资源；能否丢失）**保留，待用户与法务决定**；第 4 条首字延迟按缓冲交付已定，只需实测；第 5、6、8 条保留；第 7 条已定为 Business Admin；第 9 条改为"哪些租户启用留痕" |
+| 10 分阶段 | 按 v1 重排：先补元数据与关联键、只读时间线与统计；再做正文展开与访问审计；最后接人工审核入口。不再有 V4 侧阶段 |
+
+完整的 v1 版方案在第 9 节第 1–3 条有结论后另写。
+
 需求：完整记录用户的 API 请求和返回，覆盖用户请求、请求参数、人工审核及结果、LLM（机器）审核及结果、系统生成的返回内容，并能对整条流程做可视化分析。
 
 本文是概要方案，只定方向、边界和分工，不展开字段与接口细节。现状核对基于 xyuno-v2 `origin/main` `8c08553`（2026-12-27），只读；下文 `v2/` 指该仓库。xyuno-v2 的改动全部需要该仓库另行授权。存储资源待向上申请，本方案不预设容量。

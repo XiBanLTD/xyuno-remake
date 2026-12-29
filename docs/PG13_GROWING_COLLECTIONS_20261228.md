@@ -14,7 +14,7 @@
 - **默认上限与最大值**：工单消息 100/100，候选 100/100，记忆 200/200，分享 100/100，画像 200/200，service-connections 的 certificates/diagnostics 100/100，`/api/access` 仅传参时生效，默认 50，最大 100。
 - **不改业务计算**：凡内部计算依赖全量的读取（`enabledMemories`、`recentMessages`、Job 里的 `memories`/`profiles`、案卷归档的 SQL 函数 `archive_support_review`），保持原查询，不走分页。
 - **索引**：现有索引见各节。缺索引的集合在 product 迁移 v19 补（见 2.8）。
-- **V4**：`xyuno-v2` 目前没有任何通往 v1 的链路（`V4_INTEGRATION_RESEARCH_20261221.md` 第一节结论 3），不是这些接口的调用方。
+- **V4**：`xyuno-v2` 目前没有任何通往 v1 的链路（`V4_INTEGRATION_RESEARCH_20261221.md` 第一节结论 3），不是这些接口的调用方。2026-12-29 方向变更后也不会接入；将来 v1 玩家端（[差距清单](V4_FEATURES_ON_V1_GAP_20261229.md) A1）调用这些接口时按本文分页参数实现。
 
 ## 2. 逐集合
 

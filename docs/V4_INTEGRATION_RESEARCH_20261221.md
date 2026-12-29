@@ -1,5 +1,13 @@
 # V4 client 节点接入 v1 调研（2026-12-21）
 
+> **方向变更（2026-12-29）：本文的接入方案已不采用。** 用户决定"我们只在 v1 的基础上做"：不改 `xyuno-v2`，不做 V4 节点接入 v1；V4 有而 v1 没有的功能在 v1 上实现，最终由 v1 取代 V4，运营与所有后台管理由 Business Admin 承担。现行的差距清单与计划见 [V4 功能在 v1 实现的差距清单与计划](V4_FEATURES_ON_V1_GAP_20261229.md)。
+>
+> - 第一节结论 1 的**方案甲、乙都不再采用**，第四节的对比只作历史记录。
+> - 第四节五个问题的决定在 v1 内的含义见第四节末尾的补充说明，其中多数就是 v1 现状。
+> - 第五节 v1 侧已完成的性能整改（P1、P2、P4、P5、P7）仍然有效；P6 已按缓冲交付决定；P8（V4 单节点）不再适用，改为评估 v1 Client 多实例；P9（SN 与经销商额度）仍适用，因为 v1 同样经网关使用 SN。
+> - **第六节"接入工作清单"作废**，其中需要在 V4 仓库内修改代码的各项都不再做。
+> - 第二、三节对 V4 与 v1 差异的调研、结论 2 的同源表分析仍可作为参考；V4 独有表已在新文档第 3 节重算（`mark` 52 张、`origin/main` 50 张，并集 53 张）。
+
 范围：`/Users/markqin/xb-project/xyuno-v2`（芯宇宙 V4，只读，未修改未运行）接入 v1（`xyuno-remake`）需要做什么，以及接入链路上的性能差距。v1 路径相对 `xyuno-backend/services/xinyuzhou-api/`，V4 路径相对 `xyuno-v2/`。
 
 ## 一、结论
@@ -77,6 +85,16 @@
 - 问题 1：Business Admin 用自己的库，对接多个 Client；多个 Client（含 V4 节点）共用一个 Client 库。与 `docs/CLIENT_SHARED_DATABASE_DESIGN.md` 一致：多个 Client 实例经入口分流、读写同一个 Client 库，Business 看到的是同一份 Client 数据，不需要按节点区分数据来源；V4 节点不再各自独立建库。
 - 问题 2：按问题 4 的决定，V4 的审核、举报、提现、客服改为送 Business Admin 工单，不保留节点自审；V4 独有的支付与创作者收益是否纳入 Business Admin 另行决定。
 
+**方向变更后（2026-12-29）这五个决定在 v1 内的含义：**
+
+| 问题 | 在 v1 内的含义 |
+| --- | --- |
+| 1 共库 | 就是 v1 现状：多个 v1 Client 实例共用一个 Client 库，Business Admin 用自己的库（[共享库方案](CLIENT_SHARED_DATABASE_DESIGN.md)）。不再有"V4 节点"这一类 Client。多实例上线前仍需按 `xyuno-backend/AGENTS.md` 验证跨进程会话吊销、任务取消、唯一 worker 和连接预算 |
+| 2 工单 | 就是 v1 现状：审核、举报、提现、客服走 Business 工单。V4 的支付与创作者收益要在 v1 实现，其中支付核对、创作者补结与冲正是否走工单，见新文档第 7 节决定 5 |
+| 3 护栏 | 就是 v1 现状：Client 服务端三次检测，缓冲后交付（`src/runtime/inference-moderation.ts:198-228`）。V4 的浏览器端检测不迁 |
+| 4 运营后台 | V4 admin-web/admin-server 随 V4 整体下线，不再需要"逐步分工"；V4 有、Business Admin 没有的运营功能列在新文档 4.8 节 |
+| 5 模型配置 | 就是 v1 现状：Platform 下发、Client 拉取。V4 "模型计价"页里的执行模型与运营单价在 v1 要分开归属，见新文档决定 4 |
+
 ## 五、接入链路上的性能差距
 
 按方案甲（V4 会移植 v1 Client 的实现）评估。**v1 侧可以在本阶段补齐的已并入 `capacity-remediation` spec**；V4 侧的只记录，接入时处理。2026-12-22 状态：P1、P2、P4、P5、P7 的 v1 侧已完成；P3 已验证保持；P6、P8、P9 不在 v1 侧，保持原状。2026-12-23 第二阶段补充：P1 的 client 护栏地址配置改为两个及以上 `INFERENCE_MODERATION_ORIGINS` 必须开 `INFERENCE_MODERATION_CONNECT_RETRY=1`，否则启动报错（`63887caa`）；Bun 运行时下连接失败重试不生效已修复（`27e0ef45`），V4 移植 client 时沿用这两处。其余各项状态不变。
@@ -100,6 +118,8 @@
 - V4 移植 Client 时沿用同一套补投配置和接收实现；这些数字是 v1 代码在本机的结果，V4 节点的实际延迟和并发要在接入时重测。
 
 ## 六、接入工作清单（建议另立 spec）
+
+> **已作废（2026-12-29）。** 方向变更后不做 V4 接入，本节清单不再执行，"在 V4 仓库内修改代码"的各项都取消。v1 上的实施批次见 [差距清单](V4_FEATURES_ON_V1_GAP_20261229.md)第 6 节。以下保留原文作历史记录。
 
 状态：未开始（2026-12-23 `capacity-remediation` 第二阶段完成时仍未开始）。`capacity-remediation` 只处理了第五节 v1 侧的性能差距，本节仍作为后续接入 spec 的输入。
 

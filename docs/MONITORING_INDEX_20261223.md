@@ -11,7 +11,7 @@
 | [MONITORING_INDEX_20261223.md](MONITORING_INDEX_20261223.md)（本文） | 所有监控相关设计的汇总、现状、冲突与待决 |
 | [MONITORING_PROMETHEUS_LOKI_DESIGN_20261222.md](MONITORING_PROMETHEUS_LOKI_DESIGN_20261222.md) | 技术运行监控方案：Prometheus、Alertmanager、Loki、Grafana、Telegraf，只做指标和日志 |
 | [需求](../.kiro/specs/observability-metrics-logs/requirements.md)、[设计](../.kiro/specs/observability-metrics-logs/design.md)、[任务](../.kiro/specs/observability-metrics-logs/tasks.md) | 上述方案的实施 spec |
-| [V4_CHAT_AUDIT_TRAIL_DESIGN_20261223.md](V4_CHAT_AUDIT_TRAIL_DESIGN_20261223.md) | V4 对话全链路留痕：查询 API、可视化分析、数据存储（沿用 v2 现有 SLS 归档）；第 8 节为与监控、日志的分工 |
+| [V4_CHAT_AUDIT_TRAIL_DESIGN_20261223.md](V4_CHAT_AUDIT_TRAIL_DESIGN_20261223.md) | V4 对话全链路留痕：查询 API、可视化分析、数据存储（沿用 v2 现有 SLS 归档）；第 8 节为与监控、日志的分工。2026-12-29 起落点改为 v1，见该文第 0 节 |
 
 监控文档统一以 `MONITORING_` 开头放在 docs 根目录。业务内监控的设计分散在各业务文档中，没有移动，见第 2、4 节的链接。
 
@@ -85,7 +85,7 @@
 | Loki 与 Prometheus 保留期，审计相关 90 天是否满足合规 | 新方案 11.6；spec D1 |
 | 线上护栏可用性 SLO 数值（建议 99.9%） | 新方案 11.9；spec D2 |
 | PG 只读监控角色的创建批准 | 新方案 11.10；spec D4 |
-| V4 主机部署与 xyuno-v2 代码授权 | 新方案 11.11；spec D5 |
+| V4 主机部署与 xyuno-v2 代码授权（2026-12-29 方向变更后不改 v2 代码，只剩主机侧采集，见 [差距清单](V4_FEATURES_ON_V1_GAP_20261229.md)） | 新方案 11.11；spec D5 |
 | 自建还是托管 | 新方案 11.7 |
 | 峰值 DAU 告警的推送方式 | [看板差距](DATA_DASHBOARD_GAP_20261218.md)问题 4 |
 | R4 专岗名单、值班与告警渠道 | [人机审核流程](MODERATION_HUMAN_AI_WORKFLOW_20261222.md) D9 |
