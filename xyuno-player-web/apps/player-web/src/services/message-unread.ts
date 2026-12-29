@@ -1,6 +1,7 @@
 import { reactive } from 'vue';
 import { app, businessClient } from '../../../../packages/web-shared/src/store';
 import { socialRefreshInterval, watchVisibleRefresh } from './visible-refresh';
+import { v1UnreadCounts, v1UnreadProbe } from './v1-unread';
 
 const empty = { like: 0, collection: 0, discussion: 0, follows: 0, system: 0 };
 export const messageUnread = reactive({ ...empty });
@@ -23,9 +24,10 @@ export async function refreshMessageUnread() {
   try {
     // An earlier read can predate another window's receipt even at the same cursor.
     const { unread, event_cursor } = await client.inbox('summary', { revalidate: true });
+    const [comments, follows] = await Promise.all(['comments', 'follows'].map(category =>
+      client.read(v1UnreadProbe(category))));
     if (request !== attempt || owner !== app.key || client !== businessClient()) return;
-    const counts = { like: unread?.like, collection: unread?.collection_follow ?? unread?.collection, discussion: unread?.comments,
-      follows: unread?.follows, system: unread?.system };
+    const counts = v1UnreadCounts(unread, comments, follows);
     if (!Object.values(counts).every(n => Number.isSafeInteger(n) && n >= 0)) return;
     Object.assign(messageUnread, counts);
     hasSummary = true;

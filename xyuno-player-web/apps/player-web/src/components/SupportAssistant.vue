@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ticketRefreshPath } from '../services/visible-refresh';
+import { v1Features } from '../services/v1-availability';
 import { refreshMessageUnread, watchSocialPage } from '../services/message-unread';
 import { browserSessionHeaders, usesBrowserSession, sessionRevoked } from '../../../../packages/web-shared/src/services/browser-session';
 import BackButton from '../../../../packages/web-shared/src/components/BackButton.vue';
@@ -162,12 +163,15 @@ async function scrollLatest(force = false) {
       behavior: 'instant',
     });
 }
+// v1 没有 /support/assistant：没有小助手时只保留人工工单，对话区用来整理问题与截图，再整理为工单提交。
+const human = !v1Features.supportAssistant;
+const feedbackPrompt = '我要反馈一个问题';
 const prompts = [
   { text: '怎么发布作品', icon: Pencil },
   { text: '审核要多久', icon: Clock },
   { text: '如何注册和登录', icon: Diamond },
-  { text: '我要反馈一个问题', icon: CircleAlert },
-];
+  { text: feedbackPrompt, icon: CircleAlert },
+].filter(prompt => !human || prompt.text === feedbackPrompt);
 const feedback = ref(false);
 const sending = ref(false),
   replying = ref(false),
@@ -542,13 +546,14 @@ function send(text = draft.value, clearDraft = true) {
     status: 'sending',
   };
   messages.value.push(message);
-  if (text === prompts[3].text) feedback.value = false; // The actual assistant asks follow-up questions.
+  if (text === feedbackPrompt) feedback.value = human; // The actual assistant asks follow-up questions; without it the page shows the guidance itself.
   if (clearDraft) draft.value = '';
   attachments.value = [];
   toolsOpen.value = false;
   void nextTick(resizeInput);
   void scrollLatest(true);
-  void deliver(messages.value[messages.value.length - 1]);
+  if (human) message.status = 'sent';
+  else void deliver(messages.value[messages.value.length - 1]);
 }
 const owner = businessClient()?.account.account_id || '';
 const identity = app.key;
@@ -1101,7 +1106,7 @@ onBeforeUnmount(() => {
     class="support-chat-page composer-panel"
     tabindex="-1"
     :style="{ top: viewportTop + 'px', height: viewportHeight + 'px' }"
-    aria-label="小助手"
+    :aria-label="human ? '客服与反馈' : '小助手'"
     @keydown="keyboard"
   >
     <header
@@ -1111,8 +1116,8 @@ onBeforeUnmount(() => {
       <BackButton @click="back" />
       <span class="reading-avatar"><img :src="logo" alt="小助手" /></span>
       <div class="reading-name">
-        <h1>小助手</h1>
-        <small>{{ replying ? (waited ? '正忙' : '···') : '持续记录中' }}</small>
+        <h1>{{ human ? '客服与反馈' : '小助手' }}</h1>
+        <small>{{ human ? '人工客服' : replying ? (waited ? '正忙' : '···') : '持续记录中' }}</small>
       </div>
       <div class="reading-tools">
         <button
@@ -1146,7 +1151,7 @@ onBeforeUnmount(() => {
           <img :src="logo" alt="小助手" width="128" height="128" />
         </div>
         <h2>遇到什么问题了？</h2>
-        <p>产品怎么用、卡在哪，都可以问我。</p>
+        <p>{{ human ? '描述遇到的问题并添加截图，整理为工单后由客服处理。' : '产品怎么用、卡在哪，都可以问我。' }}</p>
         <div v-if="!draft.trim()" class="support-chat-prompts">
           <button
             v-for="prompt in prompts"
@@ -1410,7 +1415,7 @@ onBeforeUnmount(() => {
           <Icon name="close" :size="17" />
         </button>
       </p>
-      <p class="support-chat-disclaimer">小助手可能会出错，请核对重要信息。</p>
+      <p v-if="!human" class="support-chat-disclaimer">小助手可能会出错，请核对重要信息。</p>
       <p v-if="!online" role="status">网络断了，恢复后自动发</p>
       <form v-validate
         class="composer glass conversation-composer support-chat-composer"
@@ -1432,8 +1437,8 @@ onBeforeUnmount(() => {
           v-model="draft"
           rows="1"
           maxlength="4000"
-          aria-label="问小助手"
-          placeholder='问功能，或说"我要反馈问题"…'
+          :aria-label="human ? '描述问题' : '问小助手'"
+          :placeholder="human ? '描述遇到的问题，可点「＋」添加截图…' : '问功能，或说&quot;我要反馈问题&quot;…'"
           @input="resizeInput"
           @keydown="enterMessage"
         />

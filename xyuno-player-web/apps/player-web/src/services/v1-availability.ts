@@ -10,4 +10,12 @@ export const v1Features = {
   // v1 的回合接口没有 replace_message_id（改写已发出的玩家消息）与 input.prompt_hint（指令助手）；回溯后重发可达到同样效果。
   rewriteMessage: false,
   readerCommands: false,
+  // v1 的客服与举报接口只收 subject/text/attachments 与 target_type/target_id/reason。
+  // card_snapshot（美化反馈）、charge_entry_id（消耗疑问）、小助手（/support/assistant）、未登录反馈在 v1 没有对应字段或接口。
+  sandboxFeedback: false,
+  chargeQuestion: false,
+  supportAssistant: false,
+  // v1 没有 /badges 与 /commerce/notices/claim（系统通知发奖），逐条已读（/social/events/read-items）改为按类别已读。
+  badges: false,
+  noticeClaim: false,
 } as const;

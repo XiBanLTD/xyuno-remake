@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { playerPlatform, publicPlayerUrl } from '../../../../packages/web-shared/src/services/player-platform';
 import { Settings, UsersRound, Share2 } from '@lucide/vue';
+import { v1Features } from '../services/v1-availability';
 import ProfileWorks from '../components/ProfileWorks.vue';
 import WalletOverview from '../components/WalletOverview.vue';
 import CheckinJourney from '../components/CheckinJourney.vue';
@@ -52,7 +53,7 @@ watch(()=>[app.key,app.authenticated,app.businessMode,page.value,profileRetry.va
   let active=true;
   cleanup(()=>{active=false});
   badges.value=[];worn.value=[];badgeError.value='';reading.value=false;
-  if(!app.authenticated||!app.businessMode||!['profile','editProfile'].includes(page.value))return;
+  if(!v1Features.badges||!app.authenticated||!app.businessMode||!['profile','editProfile'].includes(page.value))return;
   reading.value=true;
   try{
     const {items}=await productRequest('/badges');
@@ -553,7 +554,7 @@ onBeforeUnmount(resetAvatar);
             placeholder="写一点关于你自己的事"
           /><small>{{ bio.length }} / 200</small></label
         >
-        <fieldset v-if="app.businessMode" class="badge-kit" :disabled="saving">
+        <fieldset v-if="v1Features.badges && app.businessMode" class="badge-kit" :disabled="saving">
           <legend>装配标签</legend>
           <p v-if="reading">正在读取标签…</p>
           <p v-if="badgeError" role="alert">{{ badgeError }}<button type="button" class="quiet" @click="profileRetry++">重新读取</button></p>

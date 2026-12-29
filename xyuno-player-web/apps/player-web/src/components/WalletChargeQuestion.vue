@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import { v1Features } from '../services/v1-availability';
 import { CircleHelp, CircleCheck } from '@lucide/vue';
 import { blockNotice } from '../services/blocked-inputs';
 import { app, businessClient, notify, uid } from '../../../../packages/web-shared/src/store';
@@ -60,7 +61,7 @@ async function check() {
 </script>
 
 <template>
-  <button v-if="eligible" class="charge-question" type="button" :disabled="busy"
+  <button v-if="v1Features.chargeQuestion && eligible" class="charge-question" type="button" :disabled="busy"
     title="自动核对这笔消耗，已结算且未退回时提交客服工单" @click="check">
     <component :is="label==='已发送工单' ? CircleCheck : CircleHelp" :size="13" aria-hidden="true" />
     {{ busy ? '核对中…' : label }}

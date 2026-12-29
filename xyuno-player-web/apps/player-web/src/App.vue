@@ -27,6 +27,7 @@ import { defineRouteView } from './services/route-view';
 import { manageOverlayFocus } from './services/overlay-focus';
 import RegistrationGuide from './components/RegistrationGuide.vue';
 import FeedbackFloat from './components/FeedbackFloat.vue';
+import { v1Features } from './services/v1-availability';
 import { mountAppViewport } from './services/app-viewport';
 import { DEVELOPMENT_NOTICE } from './services/development-notice';
 import { routeAvailable as available, v1023Capability } from '../../../packages/web-shared/src/v1023';
@@ -44,8 +45,8 @@ import { productPages } from '../../../packages/web-shared/src/services/product'
 import { decorations, refreshDecorations, decorationStyles } from './services/decorations';
 watch(()=>[app.key,app.businessMode],()=>{decorations.value=[];if(app.businessMode)void refreshDecorations().catch(()=>{});},{immediate:true});
 const feedback = ref<InstanceType<typeof FeedbackFloat>>();
-provide('sandboxFeedback', (role: import('../../../packages/contracts/types').RoleCard, variablesText: string) =>
-  feedback.value?.openSandbox(role, variablesText));
+provide('sandboxFeedback', v1Features.sandboxFeedback ? (role: import('../../../packages/contracts/types').RoleCard, variablesText: string) =>
+  feedback.value?.openSandbox(role, variablesText) : undefined);
 
 const ProductHub = defineRouteView('ProductHub', () => import('./views/ProductHub.vue'));
 const StudioView = defineRouteView('StudioView', () => import('./views/StudioView.vue'));
