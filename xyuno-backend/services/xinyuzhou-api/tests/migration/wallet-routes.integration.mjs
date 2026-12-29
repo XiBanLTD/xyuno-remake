@@ -37,6 +37,7 @@ test('wallet routes answer through the product service, with and without a publi
   const balances=await call('w1','GET','/wallet/sources?view=balances');
   assert.deepEqual([balances.timed_general_available,balances.timed_general.available,balances.available,balances.legacy_available,balances.refund_review_required],[String(20*P),String(20*P),'0','0',false]);
   assert.ok(balances.timed_general.next_expiry.expires_at);
+  assert.equal('timed' in balances,false,'a timed object appears only when a batch has an expiry');
   assert.equal((await call('w1','GET','/points/timed-rewards')).general.available,'20');
   assert.deepEqual(await call('w1','GET','/points/daily-tasks'),{items:[],daily_plan:true});
   const ledger=await call('w1','GET','/wallet/entries?view=timeline&limit=5');

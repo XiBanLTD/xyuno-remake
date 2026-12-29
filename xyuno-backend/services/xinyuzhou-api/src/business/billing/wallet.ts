@@ -93,6 +93,9 @@ export class WalletUseCase {
             requireValue(quote && quote.model === request.model && quote.purpose_revision === prices.revision && quote.max_charge === (this.rate(prices, request.model, 'turn')?.price ?? 0),
                 'chat_price_changed', '用途价格已更新，请刷新并确认最新单价。', 'conflict');
         }
+        // A model that also has a charged per-model price would be billed by the gateway ledger and again by the order.
+        const gateway = await s.wallet.modelPrice(request.model);
+        requireValue(!gateway || !gateway.enabled || gateway.mode === 'free', 'price_conflict', '该模型同时配置了模型售价与用途价格，请联系运营处理。', 'conflict');
         const owner = await this.owner(account, s);
         const outcome = await s.wallet.reserve({ owner, account: account.id, action: actionId(account.id, request.key), requestId: request.key, operation, model: request.model,
             modelRevision: prices.revision, purposeRevision: prices.revision, price: price!, freePrice: freePrice!, generalLimit: quote?.general_limit ?? 0,
@@ -146,7 +149,8 @@ export class WalletUseCase {
             timed: view(timed), timed_general: view(general), timed_available: points(timed.available), timed_held: points(timed.held),
             timed_general_available: points(general.available), timed_general_held: points(general.held),
             total_available: points(Number(wallet.available) + Number(general.available)), total_free_available: points(Number(wallet.free_available) + Number(timed.available)),
-            daily_free: await this.daily(account, benefits, s), daily_plan: benefits.daily_plan };
+            daily_free: await this.daily(account, benefits, s), daily_plan: benefits.daily_plan,
+            billing_active: this.active(await s.wallet.latestPurposePrices() ?? defaultPurposePolicy(), benefits) };
     }
     /** The balances in micro-credits, the shape of the wallet card and the ledger header. Provenance of the permanent general balance is not tracked, so all of it is "history". */
     async balances(account: WalletAccount, scope?: WalletScope) {
@@ -154,7 +158,8 @@ export class WalletUseCase {
         const text = (n: unknown) => String(Number(n ?? 0)), timed = (t: TimedView) => ({ as_of: t.as_of, available: text(t.available), next_expiry: t.next_expiry ? { available: text(t.next_expiry.available), expires_at: t.next_expiry.expires_at } : null });
         return { available: text(wallet.available), reserved: text(wallet.held), free_available: text(wallet.free_available), free_reserved: text(wallet.free_held),
             recharge_available: '0', reward_available: '0', legacy_available: text(wallet.available), recharge_shortfall: '0', refund_review_required: false,
-            timed: timed(wallet.timed_free), timed_general: timed(wallet.timed_general), timed_available: text(wallet.timed_free.available), timed_held: text(wallet.timed_free.held),
+            // The wallet card reads a `timed` object as "there is a batch with an expiry"; without one only the totals are given.
+            ...(wallet.timed_free.next_expiry ? { timed: timed(wallet.timed_free) } : {}), ...(wallet.timed_general.next_expiry ? { timed_general: timed(wallet.timed_general) } : {}), timed_available: text(wallet.timed_free.available), timed_held: text(wallet.timed_free.held),
             timed_general_available: text(wallet.timed_general.available), timed_general_held: text(wallet.timed_general.held) };
     }
     async timedStatus(account: WalletAccount, scope?: WalletScope) {

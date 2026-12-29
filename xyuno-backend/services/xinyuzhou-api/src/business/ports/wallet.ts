@@ -55,6 +55,8 @@ export interface WalletRepository {
     saveBenefits(revision: number, policy: Omit<BenefitPolicy, 'revision'>, actor: string): Promise<void>;
     lock(key: string): Promise<void>;
     rewardDay(): Promise<{ day: string; resets_at: string }>;
+    /** The per-model price of the gateway ledger, if the operator set one. */
+    modelPrice(model: string): Promise<{ mode: string; enabled: boolean } | undefined>;
     balances(owner: BillingOwner): Promise<Balances>;
     reserve(input: TurnReserve): Promise<WalletOutcome>;
     end(action: string, outcome: 'settle' | 'release', why: string): Promise<WalletOutcome>;

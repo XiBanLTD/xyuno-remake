@@ -90,6 +90,16 @@ test('a quote is frozen into the order and the order settles or releases',async 
  const b=await s.account('b2');
  assert.equal(await code(s.use.status(b,'p2')),'not_found','another account cannot read the order');
 });
+test('a model charged by the gateway ledger cannot also be ordered',async t=>{
+ const s=await setup(t);const a=await s.account('a7');
+ await s.use.publishPurposePrices('boss',prices(0,full()));
+ await s.db.query("SELECT bill_w.adjust('t','up-a7','c',20000000,'sandbox','{}')");
+ await s.db.query("INSERT INTO bill_w.prices(model,mode,unit_price,max_charge) VALUES('paid-model','per_success',100,100)");
+ const quote={model:'paid-model',revision:1,purpose_revision:1,max_charge:6*P,rule_version:2,general_limit:6*P};
+ assert.equal(await code(s.use.admit(a,{kind:'turn',key:'g1',model:'paid-model',quote})),'price_conflict');
+ await s.db.query("UPDATE bill_w.prices SET enabled=false WHERE model='paid-model'");
+ assert.equal((await s.use.admit(a,{kind:'turn',key:'g1',model:'paid-model',quote})).state,'reserved');
+});
 test('FREE turns are counted per reward day and members are unlimited',async t=>{
  const s=await setup(t);const a=await s.account('a3'),m=await s.account('m3');
  await s.use.publishBenefits('boss',benefits(0));

@@ -42,6 +42,7 @@ export class PgWalletRepository implements WalletRepository {
     }
     async lock(key: string) { await run(this.connection, statement('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [`${this.schema}:${key}`])); }
     async rewardDay() { return (await this.q<{ day: string; resets_at: string }>('SELECT billing.reward_day()::text AS day,billing.next_reset()::text AS resets_at')).rows[0]; }
+    async modelPrice(model: string) { return (await this.q<{ mode: string; enabled: boolean }>('SELECT mode,enabled FROM billing.prices WHERE model=$1', [model])).rows[0]; }
     async balances(owner: BillingOwner) { return (await this.q<{ value: Balances }>('SELECT billing.wallet_balances($1,$2) value', owner)).rows[0].value; }
     reserve(i: TurnReserve) {
         return this.call('billing.turn_reserve($1,$2,$3,$4,$5,$6,$7,$8::integer,$9::integer,$10::bigint,$11::bigint,$12::bigint,$13::date,$14::integer,$15::integer,$16)',
