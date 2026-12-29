@@ -68,7 +68,7 @@ export async function startClient(name: string, fixtureOptions: Record<string, u
       }
       const value = allocations.get(subject)!;
       // 受控上游桩只认登记过的 SK。
-      fixture!.identities.set(value.issued_sk, { tenant_id: value.tenant_id, user_id: value.device_id, application_id: value.app_id, token_id: value.key_id, scopes: ['history:read', 'history:write', 'chat:text'] });
+      fixture!.identities.set(value.issued_sk, { tenant_id: value.tenant_id, user_id: value.device_id, application_id: value.app_id, token_id: value.key_id, scopes: ['history:read', 'history:write', 'chat:text', 'chat:voice'] });
       return value;
     },
   };
