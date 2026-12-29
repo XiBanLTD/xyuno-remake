@@ -671,3 +671,96 @@ V4 玩家端把平台默认模型叫 `bluecatfree`（V4 服务端在响应里做
 4. 评论顺序（8.8.2）是 v1 的旧问题：评论 id 为随机 UUID 且按 id 分页。
 5. 6.2 的“决定保存但 Client 未执行时玩家端不显示为已生效”与跨租户用例尚未覆盖：进程内的 Business 决定同步执行，harness 里所有账号同租户 `tenant-a`；留给 1-9。
 6. R5 剩余的 404（`points/timed-rewards`、`wallet/entries`、`wallet/sources`）属积分中心，留给 1-8。
+
+## 9. 实施记录（批 1 步骤 1-6 至 1-9，2026-12-30）
+
+### 9.1 提交
+
+| 步 | commit | 内容 |
+| --- | --- | --- |
+| 大卡 | `ca0a11a7` | 灵芯路线的大卡按 V4 方式截取设定（8.7.2 遗留的"7000～8000 单位以上的卡开不了会话"）：设定超过 5000 单位时，前后状态栏规则与变量先占位，其余设定依次填入剩余额度，句末截断，首个被截断字段之后的字段不再放入。其他路线与不超限的卡发送内容不变，保存的作品与会话快照不改。改 v1（`business/context/lingxin-role.ts`、`planner.ts`），带 `tests/lingxin-role.test.ts` |
+| 大卡 | `0e6e89b3` | 玩家端大卡保存提示改为 v1 实际的截取说明；集成用例改为大卡可开会话（原来断言开会话被拒） |
+| 1-6 | `90c87a05` | 社群、客服、举报 |
+| 1-7 | `6f60c8cc` | 沙箱钱包与签到 |
+| 测试 | `acd1e038` | 修复测试 harness 泄漏临时 PostgreSQL（见 9.5） |
+| 1-8 | `902a44e6` | 未开放入口统一 deferred |
+| 1-9 | `0658a114`、`723a9521` | 验收补缺：跨租户、决定未执行、会话界面操作、60 秒长等待、语音 |
+
+### 9.2 1-6 社群、客服、举报
+
+| 项 | 做法 |
+| --- | --- |
+| 互动消息分类 | V4 的"赞""收藏与关注"对应 v1 的 `likes`、`follows`（`v1EventCategory`）；已读从逐条 `read-items` 改为按类别 `POST /social/events/read`，`through_seq` 取本页已显示的最大序号 |
+| 未读数 | v1 收件箱只给 `likes`、`system`；评论与关注各读一条事件取 `unread_count`（`v1-unread.ts`） |
+| 客服 | 没有小助手：客服页只保留人工工单，对话区用来整理问题与截图，"整理为工单"后提交 `subject`、`text`、`attachments`（≤6 个 `asset_*`）。附件走通用 `POST /assets`，用 `/assets/:id/content` 读回。V4 的 `conversation_id`、`card_snapshot`、`charge_entry_id`、`/support/attachments` 在 v1 是未知字段或没有接口，一律不发（集成用例逐个断言 `unknown_field`） |
+| 举报 | 作品详情与作者页的举报原样可用（`target_type` 为 `publication`、`account`），形成 Business 举报工单；处理结果经 `report_resolved` 事件出现在系统消息 |
+| 关闭的入口 | 徽章、通知领取、消耗疑问、美化反馈、小助手（`v1Features`） |
+| R7 | 100 个线程的账号读 `GET /social/inbox?view=summary`：5 ms，返回第一页 30 条并带游标 |
+
+### 9.3 1-7 沙箱钱包
+
+| 项 | 做法 |
+| --- | --- |
+| 应用能力 | `store.ts` 原来读 `/api/v1/platform/capabilities`（网关原样转发，没有 `business`、`v1023`），改读 `/api/v1/capabilities`。`business.payments.available` 决定积分与会员页是否开放 |
+| 路由 | V4 把 `points`、`membership` 重定向到充电中心（`/points/*`）。v1 没有那些接口，去掉重定向，两个路由仍是沙箱商品、订单与明细页（`ProductHub`） |
+| 入口 | 我的 → 钱包：`SandboxWallet`（`/commerce/wallet`，单一余额，微积分）；我的 → 活动：`SandboxCheckin`（`/commerce/checkins`，每天一次，北京时间）与兑换码。账本 reason 与兑换码回执改中文 |
+| 邀请 | 入口关闭：v1 注册没有 `friend_code`（批 2 的 B3），邀请页的一键领取（`{all: true}`）v1 返回 `unknown_field` |
+| 收益与提现 | v1 的 `deferred_routes` 本来就含 `withdrawal`、`dressingStore`，页面保持未开放；接口层验证：创作者分账收益结算后申请提现，申请形成 Business 案卷，驳回后积分退回 |
+| 订单 | 同键重放下单只生成一单；支付响应丢失后用原订单"继续此订单"，账本只入账一次；并发支付同一订单只扣一次（v1 靠账本 `operationId` 去重，订单状态检查不是唯一防线）；余额不足时订单保留，补足后继续支付 |
+
+### 9.4 1-8 未开放入口
+
+整页：`v1023.ts` 把 `wallet`、`charging`、`chargingOrders`、`walletLedger`、`inviteReward` 标 `deferred`（名称与原因），去掉邀请奖励按 `business.accounts` 放行的特例；`workAnalysis` 已是 `deferred`。清单 `v1DeferredPages` 在 `v1-availability.ts`。按钮级：`v1Features` 十二项全部为 `false`，单元测试逐项断言各有页面或组件在用。V4 的积分中心组件只被 `CommunityView` 在这四个 deferred 页面下渲染。R5 巡检的 23 个路由现在没有任何 4xx。
+
+### 9.5 测试 harness 修复
+
+bun 的 `afterAll` 写在被导入的模块里，只属于第一个导入它的测试文件。此后每个文件起的 Client 与临时 PostgreSQL 都不会停，一轮完整测试留下约 30 个 `postgres` 进程，耗尽系统共享内存段后 `initdb` 失败。停止函数改放 `tests/cleanup.ts`，由 `bunfig.toml` 的 `[test] preload`（`tests/setup.ts`）在整次运行结束时执行；在 hook 里再注册 `afterAll` 会立刻执行，不能用。修复后一轮测试结束没有残留进程与临时目录。
+
+### 9.6 批 1 验收表（设计 6.2 与差距清单第 6 节批 1）
+
+| # | 要求 | 结论 | 对应测试 |
+| --- | --- | --- | --- |
+| 1 | 每轮护栏三次检测（改写、候选、重新生成各验一次；输出被拒不显示被拒文本） | 通过。生成时 3 次（输入、上下文、输出），读已完成任务时按任务键再审 1 次，同键去重（8.9.3）；候选每个 3 次 | `chat.integration`（回合、候选、护栏拒绝）；`chat.e2e`、`chat-ui.e2e`（重说） |
+| 2 | 缓冲交付：`task.done` 前浏览器收不到回复文本 | 通过 | `chat.e2e`（HTTP 响应与 WebSocket 帧） |
+| 3 | 断网刷新后按原请求恢复，上游只收到一次，WebSocket 断开不取消任务 | 通过 | `chat.e2e`；`chat.integration`（响应丢失、客户端放弃等待） |
+| 4 | 结果未知不重发 | 通过：同键重放、先按原键查 `/requests/:key` | `chat.integration`、`wallet.integration`（支付与签到响应丢失） |
+| 5 | 送审形成 Business 工单并执行回执 | 通过 | `browse-works.integration`、`browse-works.e2e` |
+| 6 | 举报形成 Business 工单并执行回执，玩家端看到结果 | 通过 | `support-report.integration`、`report.e2e` |
+| 7 | 客服（含附件）形成 Business 工单并执行回执，玩家端看到结果 | 通过 | `support-report.integration`、`support.e2e` |
+| 8 | 决定已保存但 Client 未执行时，玩家端不显示为已生效 | 通过：送审、举报、客服三类，对账后才生效；我的创作在对账前显示审核中 | `decision-unknown.integration`、`decision-unknown.e2e` |
+| 9 | 跨账号访问被拒（作品、会话、任务、请求、工单、私信线程、素材） | 通过 | `auth-session`、`chat`、`browse-works`、`support-report`、`community`、`tenant` 的集成用例 |
+| 10 | 跨租户访问被拒；发现页不出现另一租户的作品 | **部分成立**。运营与账务一侧按租户隔离（审核、客服、举报工单与流程，商品，兑换码）已验证；已发布作品、作者页、发现页、社交关系 v1 与 V4 都不按租户隔离，用例固定了这一现状。见 9.7 第 1 项 | `tenant.integration` |
+| 11 | 未开放入口不发请求 | 通过 | `availability.test`、`deferred.e2e`、`login.e2e`（R5） |
+| 12 | 选段分享同键重放（C8） | 通过 | `shares.integration`（同键重放返回同一条链接；撤回后链接失效，原键再提交不新建，别人不能撤回）；`chat-ui.e2e`（界面分享） |
+| 13 | R6：60 秒以上的生成不误报失败，文案不暗示正在输出 | 通过：上游扣住 70 秒，页面一直是"正在思考"，没有失败文案、没有 4xx、回复不提前出现，放行后正常显示（任务等待上限 180 秒） | `chat-ui.e2e` |
+| 14 | 候选、回滚、记忆、分享走界面 | 通过 | `chat-ui.e2e` |
+| 15 | 语音走界面 | **不适用**。V4 玩家端没有语音界面：主角声音 `protagonistVoiceEnabled`、单句朗读 `sentenceSpeech` 写死为关，音色库 `voiceLib` 为 deferred。接口层已验证 | `voices.integration` |
+| 16 | 差距清单批 1："用户流程全部走 v1 Client" | 通过：R5 巡检 23 个路由无 4xx | `login.e2e` |
+
+### 9.7 偏离、发现与待决
+
+1. **跨租户（设计 6.2 第 10 行）。** v1 的目录、作者页、社交查询没有租户条件，V4 `8c08553` 的 `library.mjs` 同样没有。租户隔离只在运营与账务一侧。没有改 v1：内容的租户隔离是平台级的行为变化，V4 也没有。若产品要求内容按租户隔离，需单独立项。
+2. **玩家消息的操作条。** 点玩家消息不展开操作条（气泡本身是按钮，页面事件处理忽略按钮上的点击）；重说、回溯、记忆都从回复消息进入。没有改。
+3. **回合的默认模型、评论顺序、模型选择器缺默认模型**（8.9.2、8.8.2）沿用 8.10 的结论，未处理。
+4. **社群页面。** V4 的路由表把动态（`moments`）、好友与真人聊天（`msgAdd`、`socialChat`）列为 v2 隐藏，玩家端界面没有入口。接口层（关注、好友、动态、评论、私信、群聊、拉黑）已逐项验证；若要开放页面，另做。
+5. **协议版本（4.4）** 仍是 v1 内置版本，未改。
+6. **`stream`、小助手、电卡、报价、补签、四类余额** 等 V4 功能按设计留给批 2、批 6。
+7. **8.10 遗留项的结果：** 第 3 项（灵芯路线大卡）由 `ca0a11a7` 处理；第 5、6 项由 1-9、1-8 处理；第 1、2、4 项不变。
+
+### 9.8 本轮验证与基线
+
+| 项 | 结果 |
+| --- | --- |
+| 玩家端 `typecheck`、`build` | 通过 |
+| 玩家端单元 | 54 通过 |
+| 玩家端集成（真实本地 Client，隔离库） | 93 通过，12 个文件 |
+| 玩家端 E2E（Chromium） | 17 通过，9 个文件（含 70 秒长等待用例，全套约 150 秒） |
+| xinyuzhou-api `bun run test`（带指定环境前缀） | 106 通过；两份 `bunx tsc --noEmit`（`tsconfig.json`、`tsconfig.production.json`）通过。本轮没有改 v1 的 commit，仅作回归 |
+| `test:all` | 419 项，413 通过，失败 6 项，与基线同名（500 simultaneous business reads、business verification history、customer ordering、pilot tenant、procurement account、review facets） |
+| `test:endpoints` | 2896 个请求，2894 通过，失败 2 项，与基线同名（`auth` 账号详情、`core-conversations` 审核决定） |
+| xyuno-business-admin | `bun run test` 164 个文件、1149 项通过；`bun run build` 通过 |
+| `bun install --frozen-lockfile` | xinyuzhou-api、business-admin-server、client-server 通过，锁文件无变化；service-admin-server 由另一会话在改，未执行 |
+
+### 9.9 批 1 结论
+
+玩家端 1-1 至 1-9 全部完成。验收表 16 行中 14 行通过，1 行部分成立（跨租户：内容不按租户隔离，是 v1 与 V4 共同的现状，未改），1 行不适用（语音界面，V4 没有）。未解决项见 9.7，其中第 1 项（内容的租户隔离）需要产品决定。
