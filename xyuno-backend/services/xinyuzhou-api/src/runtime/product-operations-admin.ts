@@ -25,6 +25,12 @@ type BillingAccount = {
 };
 interface LegacyBilling {
     schema: string;
+    wallets: {
+        readPurposePrices(options: { client: PoolClient }): Promise<unknown>;
+        publishPurposePrices(actor: string, body: unknown, options: { client: PoolClient }): Promise<unknown>;
+        readBenefits(options: { client: PoolClient }): Promise<unknown>;
+        publishBenefits(actor: string, body: unknown, options: { client: PoolClient }): Promise<unknown>;
+    };
     wallet(account: BillingAccount, options: {
         client: PoolClient;
     }): Promise<unknown>;
@@ -66,6 +72,8 @@ interface LegacyAdminHost {
         };
     };
 }
+/** The audit record names the published version, so the result carries it as its id. */
+const versioned = (policy: unknown) => ({ ...(policy as { revision: number }), id: String((policy as { revision: number }).revision) }) as AdminResult;
 function scope(host: LegacyAdminHost, client: PoolClient): AdminScope {
     let currentBilling: LegacyBilling | undefined;
     const assets = host.works?.assets;
@@ -79,7 +87,10 @@ function scope(host: LegacyAdminHost, client: PoolClient): AdminScope {
             const billing = await host.requireBilling();
             currentBilling = billing;
             return {
-                wallet: (account, options) => billing.wallet(account, { ...options, client }), entries: (account, options) => billing.entries(account, { ...options, client }), prices: options => billing.prices({ ...options, client }), setPrice: (model, price, actor, options) => billing.setPrice(model, price, actor, { ...options, client }), credit: (account, options) => billing.credit(account, { ...options, client }),
+                wallet: (account, options) => billing.wallet(account, { ...options, client }), entries: (account, options) => billing.entries(account, { ...options, client }), prices: options => billing.prices({ ...options, client }), setPrice: (model, price, actor, options) => billing.setPrice(model, price, actor, { ...options, client }),
+                wallets: { readPurposePrices: async () => versioned(await billing.wallets.readPurposePrices({ client })), publishPurposePrices: async (actor, body) => versioned(await billing.wallets.publishPurposePrices(actor.id, body, { client })),
+                    readBenefits: async () => versioned(await billing.wallets.readBenefits({ client })), publishBenefits: async (actor, body) => versioned(await billing.wallets.publishBenefits(actor.id, body, { client })) },
+                credit: (account, options) => billing.credit(account, { ...options, client }),
             } satisfies AdminBilling;
         }),
         event: (...args) => ruleAsync(() => host.event(client, ...args)),

@@ -17,6 +17,8 @@ import { recordActivity } from './product-accounts.js';
 import { socialMethods } from './product-social.js';
 import { libraryMethods } from './product-library.js';
 import { commerceMethods } from './product-commerce.js';
+import { walletMethods } from './product-wallet.js';
+import { walletRoutes } from '../api/product/wallet-routes.js';
 import { creatorSupportMethods } from './product-operations.js';
 import { adminOperationMethods } from './product-operations-admin.js';
 import { socialRoutes } from '../api/product/social-routes.js';
@@ -27,7 +29,7 @@ import { requireValue } from '../api/errors.js';
 const operationMethods = { ...creatorSupportMethods, ...adminOperationMethods };
 type Connection = Database | PoolClient;
 const route = (methods: string, pattern: RegExp, method: string) => ({ methods: methods.split('|'), pattern, method });
-type Mixins = typeof socialMethods & typeof libraryMethods & typeof commerceMethods & typeof operationMethods;
+type Mixins = typeof socialMethods & typeof libraryMethods & typeof commerceMethods & typeof operationMethods & typeof walletMethods;
 type BoundMixins = {
     [K in keyof Mixins]: OmitThisParameter<Mixins[K]>;
 };
@@ -68,6 +70,7 @@ export class ProductService {
             ...socialRoutes,
             ...libraryRoutes,
             ...commerceRoutes,
+            ...walletRoutes,
             ...operationRoutes,
             route('GET', /^\/product\/capabilities$/, 'capabilities'),
             route('GET|PATCH', /^\/safety$/, 'safety'),
@@ -147,6 +150,6 @@ export class ProductService {
     }
     async verifyPin(c: Connection, account: ProductAccount, supplied: unknown) { return this.core.verifyPin(c, account, supplied); }
 }
-Object.assign(ProductService.prototype, socialMethods, libraryMethods, commerceMethods, operationMethods);
+Object.assign(ProductService.prototype, socialMethods, libraryMethods, commerceMethods, operationMethods, walletMethods);
 // Standalone migration entry point for the application startup sequence.
 export const migrateProduct = (db: Database) => new ProductService(db, { background: false }).migrate();

@@ -320,6 +320,11 @@ export class ProductAdminOperations {
             const result = {...prices, routes, ...(distribution ? {distribution} : {})};
             return c.modelSignals ? priceModelSignals(result, await c.modelSignals()) : result;
         }
+        if (operation.name === 'purpose-prices' || operation.name === 'benefits') {
+            requireValue(actor.role === 'superadmin', 'permission_denied', '仅超级管理员可以查看用途价格与权益设置。', 'forbidden');
+            const wallets = (await c.requireBilling()).wallets;
+            return operation.name === 'benefits' ? wallets.readBenefits() : wallets.readPurposePrices();
+        }
         if (operation.name === 'tickets') {
             const after = order ? null : ticketCursor(cursor);
             const status = query.statuses != null ? filters.status : text(query.status || '', 'status', 30);
@@ -445,6 +450,11 @@ export class ProductAdminOperations {
             requireValue(actor.role === 'superadmin', 'permission_denied', '仅超级管理员可以配置模型价格。', 'forbidden');
             const { model, ...price } = body as Record<string, unknown>;
             return (await c.requireBilling()).setPrice(model, price, actor, {});
+        }
+        if (operation.name === 'purpose-prices' || operation.name === 'benefits') {
+            requireValue(actor.role === 'superadmin', 'permission_denied', '仅超级管理员可以发布用途价格与权益。', 'forbidden');
+            const wallets = (await c.requireBilling()).wallets;
+            return operation.name === 'benefits' ? wallets.publishBenefits(actor, body) : wallets.publishPurposePrices(actor, body);
         }
         if (operation.name === 'review-decision')
             return this.decideReview(c, actor, operation.review, body);

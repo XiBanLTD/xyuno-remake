@@ -47,6 +47,8 @@ const toClient: Group = [
         ['billing.list', '读取账单与钱包', ['GET'], admin('/billing')],
         ['billing.request', '读取账单请求详情', ['GET'], admin('/billing/request')],
         ['prices', '读取与配置模型价格', ['GET', 'POST', 'PATCH'], admin('/prices')],
+        ['purpose-prices', '读取与发布用途价格', ['GET', 'POST'], admin('/purpose-prices')],
+        ['benefits', '读取与发布权益策略', ['GET', 'POST'], admin('/benefits')],
     ]],
     ['作品审核与发布', [
         ['reviews.list', '读取作品审核列表', ['GET'], admin('/reviews')],

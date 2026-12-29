@@ -4,12 +4,15 @@ import { BillingUseCase } from '../business/billing/service.js';
 import type { BillingAccount, BillingAdjustment } from '../business/ports/billing.js';
 import { PgBillingUnit, PgBillingRepository, billingSchema } from '../data/repositories/billing.js';
 import { legacyAsync, legacyResult } from '../api/failures.js';
+import { WalletBilling } from './wallet-billing.js';
 export { BILLING_MAX } from '../business/billing/service.js';
 type Account = BillingAccount | null | undefined;
 export class BillingService {
     readonly schema: string;
     private readonly service: BillingUseCase;
-    constructor(readonly db: Database, { schema = 'billing' } = {}) { this.schema = billingSchema(schema); this.service = new BillingUseCase(new PgBillingUnit(db, this.schema)); }
+    /** Free balance, timed batches, turn orders and operator price and benefit versions (batch 2). */
+    readonly wallets: WalletBilling;
+    constructor(readonly db: Database, { schema = 'billing' } = {}) { this.schema = billingSchema(schema); this.service = new BillingUseCase(new PgBillingUnit(db, this.schema)); this.wallets = new WalletBilling(db, this.schema); }
     private repository(client?: Database | PoolClient) { return client ? new PgBillingRepository(client, this.schema) : undefined; }
     migrate() { return this.service.migrate(); }
     owner(account: Account, client: Database | PoolClient = this.db) { return legacyAsync(() => this.service.owner(account, this.repository(client))); }

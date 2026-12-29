@@ -156,6 +156,8 @@ export type AdminListedRead = AdminListing & (
     | {name: 'invite-policy-records'}
     | {name: 'invite-policy'}
     | {name: 'prices'; root: boolean}
+    | {name: 'purpose-prices'}
+    | {name: 'benefits'}
     | {name: 'tickets'}
     | {name: 'ticket-asset'; ticket: string; asset: string}
     | {name: 'overview'}
@@ -172,6 +174,8 @@ export type AdminWriteOperation =
     | {name: 'publication-takedown'; publication: string}
     | {name: 'invite-policy'; create: boolean}
     | {name: 'prices'}
+    | {name: 'purpose-prices'}
+    | {name: 'benefits'}
     | {name: 'review-decision'; review: string}
     | {name: 'participation-decision'; participation: string}
     | {name: 'earning-settle'; earning: string}
@@ -186,7 +190,7 @@ export type AdminWriteOperation =
 export type AdminSnapshotRead = 'always' | 'paged-accounts' | 'sized-works' | null;
 /** The request class the API resolved from the method and path. The raw method and path still travel with the request. */
 export interface AdminRoute {
-    /** The path is under `/prices`, whatever the method. */
+    /** The path is under `/prices`, `/purpose-prices` or `/benefits`, whatever the method: superadmin only. */
     prices: boolean;
     action:
         | {kind: 'audit-links'}
@@ -232,6 +236,13 @@ export interface AdminBilling {
         cursor?: string;
     }): Promise<unknown>;
     prices(options: Record<string, never>): Promise<AdminResult>;
+    /** Operator-published purpose prices and benefit policies (batch 2). Reads and writes run in the caller's transaction. */
+    wallets: {
+        readPurposePrices(): Promise<AdminResult>;
+        publishPurposePrices(actor: AdminActor, body: unknown): Promise<AdminResult>;
+        readBenefits(): Promise<AdminResult>;
+        publishBenefits(actor: AdminActor, body: unknown): Promise<AdminResult>;
+    };
     setPrice(model: unknown, price: Record<string, unknown>, actor: AdminActor, options: Record<string, never>): Promise<AdminResult>;
     credit(account: {
         id: string;

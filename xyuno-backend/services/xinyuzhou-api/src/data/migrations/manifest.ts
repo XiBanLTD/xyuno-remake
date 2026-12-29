@@ -19,6 +19,7 @@ const increments:Partial<Record<Component,readonly {version:number;file:string}[
   {version:6,file:'migrations/0006-free-balance.sql'},
   {version:7,file:'migrations/0007-timed-grants.sql'},
   {version:8,file:'migrations/0008-turn-orders.sql'},
+  {version:9,file:'migrations/0009-benefit-policies.sql'},
  ],
  email:[
   {version:2,file:'migrations/0002-local-email-accounts.sql'},

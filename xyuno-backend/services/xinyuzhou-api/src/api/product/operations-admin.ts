@@ -11,7 +11,7 @@ export function adminQuery(query: URLSearchParams): AdminQuery { const result: R
 export function adminSearch(query: AdminQuery): URLSearchParams { const result = new URLSearchParams(); for (const [key, value] of Object.entries(query))
     if (value !== null)
         result.set(key, value); return result; }
-const readPaths = /^\/(?:(overview|reviews|publications|creators|reports|tickets|withdrawals|activities|catalog|accounts|participations|earnings|prices|billing|invite-policy|dashboard)(\/[^/]+){0,2}|data-statistics\/(overview|users|trends)|model-usage(?:\/summary)?|tickets\/[^/]+\/assets\/[^/]+)$/;
+const readPaths = /^\/(?:(overview|reviews|publications|creators|reports|tickets|withdrawals|activities|catalog|accounts|participations|earnings|prices|purpose-prices|benefits|billing|invite-policy|dashboard)(\/[^/]+){0,2}|data-statistics\/(overview|users|trends)|model-usage(?:\/summary)?|tickets\/[^/]+\/assets\/[^/]+)$/;
 const cdkRead = /^\/cdk(?:\/export|\/[^/]+\/claims)?$/, cdkRevoke = /^\/cdk\/[^/]+\/revoke$/;
 const creditOrderPath = /^\/internal\/v1\/credit-grant-orders\/(?:execute|receipt)$/;
 /**
@@ -23,7 +23,7 @@ const decisionMethods = ['POST', 'PATCH'] as const;
 const writeMethods: readonly { path: RegExp; methods: readonly string[] }[] = [
     { path: /^\/(?:catalog|activities)$/, methods: ['POST'] },
     { path: /^\/(?:catalog|activities)\/[^/]+$/, methods: ['PATCH'] },
-    { path: /^\/(?:prices|invite-policy|invite-policy\/records)$/, methods: ['POST'] },
+    { path: /^\/(?:prices|purpose-prices|benefits|invite-policy|invite-policy\/records)$/, methods: ['POST'] },
     { path: /^\/dashboard\/push-weights$/, methods: ['POST'] },
     { path: /^\/dashboard\/settings$/, methods: ['PATCH'] },
     { path: /^\/publications\/[^/]+\/takedown$/, methods: ['POST'] },

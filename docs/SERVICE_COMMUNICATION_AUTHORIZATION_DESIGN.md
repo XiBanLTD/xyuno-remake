@@ -234,6 +234,8 @@ Business Admin 打开「系统配置 → 服务间通信 → 授权」时，会�
 | `b2c.billing.list` | GET | `/internal/v1/business-admin/product/billing` | 读取账单与钱包 |
 | `b2c.billing.request` | GET | `/internal/v1/business-admin/product/billing/request` | 读取账单请求详情 |
 | `b2c.prices` | GET / POST / PATCH | `/internal/v1/business-admin/product/prices` | 读取与配置模型价格 |
+| `b2c.purpose-prices` | GET / POST | `/internal/v1/business-admin/product/purpose-prices` | 读取与发布用途价格（批 2 新增，需补授权） |
+| `b2c.benefits` | GET / POST | `/internal/v1/business-admin/product/benefits` | 读取与发布权益策略（批 2 新增，需补授权） |
 
 ### 4.5 作品审核与发布
 
