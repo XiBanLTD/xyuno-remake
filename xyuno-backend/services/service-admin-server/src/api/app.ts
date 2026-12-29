@@ -75,7 +75,7 @@ export interface ManagementReads {
     applicationAccess?(actor: Principal, appId: string): Promise<unknown>;
     access?: {
         mutate(actor: Principal, input: unknown): Promise<unknown>;
-        view?(actor: Principal, page?: { collection: string | null; limit: string | null; cursor: string | null }): Promise<unknown>;
+        view?(actor: Principal, page?: Record<'collection' | 'limit' | 'cursor' | 'q' | 'disabled' | 'role' | 'dealer_id' | 'app_id' | 'ids', string | null>): Promise<unknown>;
     };
     registration?: { appId: string; customerSk?(input: Record<string,unknown>):Promise<unknown>; rotate?(appId: string, input: Record<string,unknown>): Promise<unknown>; provision(appId: string, subject: unknown): Promise<unknown> };
     identity?: {
@@ -228,7 +228,8 @@ export function createManagementApp(bootstrap: BootstrapService, cleaner: Public
                     return;
                 }
                 if (path === '/api/access' && reads.access?.view) {
-                    send(200, await reads.access.view(actor, { collection: query.get('collection') ?? null, limit: query.get('limit') ?? null, cursor: query.get('cursor') ?? null }));
+                    send(200, await reads.access.view(actor, { collection: query.get('collection') ?? null, limit: query.get('limit') ?? null, cursor: query.get('cursor') ?? null,
+                        q: query.get('q') ?? null, disabled: query.get('disabled') ?? null, role: query.get('role') ?? null, dealer_id: query.get('dealer_id') ?? null, app_id: query.get('app_id') ?? null, ids: query.get('ids') ?? null }));
                     return;
                 }
                 if (path === '/api/bootstrap') {
@@ -351,7 +352,9 @@ export function createManagementApp(bootstrap: BootstrapService, cleaner: Public
                 send(error.status, { error: { message: error.message } }); return;
             }
             if (error instanceof ManagementFailure) {
-                send(statuses[error.kind], { error: { ...(req.url.startsWith('/api/model-catalog') ? {code:error.code??error.kind}:{}), message: error.message } });
+                // The optional paging parameters of GET /api/access (PG13) report invalid_pagination / invalid_field; every other legacy /api error keeps the message-only envelope.
+                const pagedAccessRead = req.method === 'GET' && /^\/api\/access(?:[?#]|$)/.test(req.url ?? '') && error.code !== undefined;
+                send(statuses[error.kind], { error: { ...(req.url.startsWith('/api/model-catalog') ? {code:error.code??error.kind}:pagedAccessRead ? {code:error.code}:{}), message: error.message } });
                 return;
             }
             if (error instanceof SyntaxError || error instanceof TypeError) {

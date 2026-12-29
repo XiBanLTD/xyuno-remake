@@ -34,8 +34,11 @@ INSERT INTO platform.application_routes(app_id,sn,code) SELECT id,'sn-'||id,'c-'
 INSERT INTO platform.application_voice_routes(app_id,voice_code,sn,code) SELECT id,'v','vs-'||id,'vc-'||id FROM platform.managed_apps WHERE deleted_at=0;
 INSERT INTO platform.devices(id,dealer_id,app_id,name) SELECT 'dev'||lpad((261-g)::text,3,'0'),CASE WHEN g%2=0 THEN 'dealer001' ELSE 'dealer002' END,'pa'||lpad((g%130+1)::text,3,'0'),'设备'||g FROM generate_series(1,260) g;
 INSERT INTO platform.device_deletions(device_id,deleted_at) VALUES('dev010',1),('dev011',1);
-INSERT INTO platform.device_keys(id,device_id,digest,expires_at) SELECT 'dk'||id,id,'dd'||id,0 FROM platform.devices;`;
-type Page = {has_more: boolean; next_cursor: string | null; accounts?: {id: string; keys: unknown[]; plan: unknown}[]; applications?: {id: string; device_count: number; routes: unknown[]}[]; devices?: {id: string; keys: {id: string}[]}[]};
+INSERT INTO platform.device_keys(id,device_id,digest,expires_at) SELECT 'dk'||id,id,'dd'||id,0 FROM platform.devices;
+UPDATE platform.accounts SET disabled=1 WHERE id IN ('dealer005','dealer006');
+UPDATE platform.managed_apps SET disabled=1 WHERE id LIKE 'pa01%';
+UPDATE platform.devices SET disabled=1 WHERE id LIKE 'dev02%';`;
+type Page = {has_more: boolean; next_cursor: string | null; total: number; accounts?: {id: string; keys: unknown[]; plan: unknown}[]; applications?: {id: string; device_count: number; routes: unknown[]}[]; devices?: {id: string; keys: {id: string}[]}[]};
 const identities: Record<string, Principal | null> = {
   root: {id: 'root', name: '超级管理员', role: 'superadmin'},
   dealer001: {id: 'dealer001', name: '代理商1', role: 'dealer'},
@@ -74,7 +77,8 @@ test('GET /api/access 默认全量不变，collection 参数按 id 分页', {tim
   for (const collection of ['accounts', 'applications', 'devices'] as const) {
     await t.test(collection + '：默认 50 条，翻页不重不漏，与全量一致', async () => {
       const first = (await get('?collection=' + collection)).body as Page;
-      assert.deepEqual(Object.keys(first).sort(), [collection, 'has_more', 'next_cursor'].sort());
+      assert.deepEqual(Object.keys(first).sort(), [collection, 'has_more', 'next_cursor', 'total'].sort());
+      assert.equal(first.total, full[collection].length);
       assert.equal(first[collection]!.length, 50); assert.equal(first.has_more, true); assert.equal(first.next_cursor, first[collection]!.at(-1)!.id);
       for (const size of [1, 37, 100]) {
         const ids: string[] = [];
@@ -111,8 +115,95 @@ test('GET /api/access 默认全量不变，collection 参数按 id 分页', {tim
     assert.equal((await get('?collection=devices&limit=100')).status, 200);
     for (const bad of ['?collection=other', '?limit=10', '?cursor=pa001', '?collection=devices&limit=0', '?collection=devices&limit=101', '?collection=devices&limit=-1',
       '?collection=devices&limit=1.5', '?collection=devices&limit=abc', '?collection=devices&limit=1e1', '?collection=devices&cursor=' + 'x'.repeat(257)]) {
-      const result = await get(bad); assert.equal(result.status, 400, bad); assert.equal(typeof result.body.error.message, 'string');
+      const result = await get(bad); assert.equal(result.status, 400, bad); assert.equal(typeof result.body.error.message, 'string'); assert.equal(result.body.error.code, 'invalid_pagination', bad);
     }
     assert.equal((await get('?collection=devices', 'device')).status, 403);
+  });
+  type Row = {id: string; name: string; disabled: number; role?: string; dealer_id?: string; app_id?: string};
+  const fullRows = full as unknown as Record<'accounts' | 'applications' | 'devices', Row[]>;
+  const oracle = (collection: 'accounts' | 'applications' | 'devices', match: (row: Row) => boolean) => fullRows[collection].filter(match).map(row => row.id).sort();
+  const contains = (row: Row, text: string, columns: (keyof Row)[]) => columns.some(column => String(row[column]).toLowerCase().includes(text.toLowerCase()));
+  const walk = async (query: string, collection: 'accounts' | 'applications' | 'devices', size: number, actor = 'root') => {
+    const ids: string[] = [], totals = new Set<number>();
+    for (let cursor = '', guard = 0;; guard++) {
+      const page = (await get('?collection=' + collection + '&limit=' + size + query + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''), actor)).body as Page;
+      ids.push(...page[collection]!.map(row => row.id)); totals.add(page.total);
+      if (!page.has_more) { assert.equal(page.next_cursor, null); break; }
+      cursor = page.next_cursor!; assert.ok(guard < 400);
+    }
+    return {ids, totals: [...totals]};
+  };
+  await t.test('q 在 SQL 里按名称与编号子串搜索（不区分大小写），翻页不重不漏，total 与结果数一致', async () => {
+    for (const [collection, text, columns] of [['applications', '应用1', ['name', 'id', 'dealer_id']], ['applications', 'PA01', ['name', 'id', 'dealer_id']], ['devices', '设备2', ['name', 'id', 'app_id']], ['devices', 'DEV1', ['name', 'id', 'app_id']], ['accounts', '代理商12', ['name', 'id']], ['accounts', 'DEALER1', ['name', 'id']]] as const) {
+      const expected = oracle(collection, row => contains(row, text, columns as unknown as (keyof Row)[]));
+      assert.ok(expected.length > 1, collection + text);
+      for (const size of [1, 13, 100]) {
+        const result = await walk('&q=' + encodeURIComponent(text), collection, size);
+        assert.deepEqual(result.ids, expected, collection + ' ' + text + ' ' + size); assert.deepEqual(result.totals, [expected.length]);
+      }
+    }
+    // %、_ 与引号不是通配符或语法，按字面子串匹配，没有命中。
+    for (const text of ['%', '_', "'", "' OR '1'='1", '\\']) {
+      const page = (await get('?collection=applications&q=' + encodeURIComponent(text))).body as Page;
+      assert.equal(page.total, 0, text); assert.deepEqual(page.applications, []); assert.equal(page.has_more, false); assert.equal(page.next_cursor, null);
+    }
+    assert.equal(((await get('?collection=applications&q=%20%20')).body as Page).total, 130, '纯空白按未传处理');
+  });
+  await t.test('disabled、role、dealer_id、app_id 精确筛选，可与 q 组合，total 对应同一条件', async () => {
+    const cases: [string, 'accounts' | 'applications' | 'devices', (row: Row) => boolean][] = [
+      ['&disabled=1', 'applications', row => !!row.disabled], ['&disabled=0', 'applications', row => !row.disabled],
+      ['&disabled=1', 'devices', row => !!row.disabled], ['&disabled=1', 'accounts', row => !!row.disabled],
+      ['&role=dealer', 'accounts', row => row.role === 'dealer'], ['&role=superadmin', 'accounts', row => row.role === 'superadmin'],
+      ['&role=dealer&disabled=0', 'accounts', row => row.role === 'dealer' && !row.disabled],
+      ['&dealer_id=dealer001', 'applications', row => row.dealer_id === 'dealer001'], ['&dealer_id=dealer002', 'devices', row => row.dealer_id === 'dealer002'],
+      ['&app_id=pa005', 'devices', row => row.app_id === 'pa005'],
+      ['&dealer_id=dealer001&disabled=0&q=%E5%BA%94%E7%94%A81', 'applications', row => row.dealer_id === 'dealer001' && !row.disabled && contains(row, '应用1', ['name', 'id', 'dealer_id'])],
+    ];
+    for (const [query, collection, match] of cases) {
+      const expected = oracle(collection, match);
+      assert.ok(expected.length > 0, query);
+      const result = await walk(query, collection, 7);
+      assert.deepEqual(result.ids, expected, collection + query); assert.deepEqual(result.totals, [expected.length], collection + query);
+    }
+    assert.equal(oracle('applications', row => !!row.disabled).length, 10);
+  });
+  await t.test('ids 按编号批量读取：不存在与已删除的不返回，元素与全量一致', async () => {
+    const page = (await get('?collection=devices&ids=dev001,dev010,dev011,nope,dev002')).body as Page;
+    assert.deepEqual(page.devices!.map(row => row.id), ['dev001', 'dev002']); assert.equal(page.total, 2); assert.equal(page.has_more, false);
+    for (const row of page.devices!) assert.deepEqual(row, full.devices.find(other => other.id === row.id));
+    assert.deepEqual(((await get('?collection=applications&ids=pa999,pa001')).body as Page).applications!.map(row => row.id), ['pa001']);
+    assert.deepEqual(((await get('?collection=accounts&ids=root,user1,dealer002')).body as Page).accounts!.map(row => row.id), ['dealer002', 'root']);
+    const hundred = Array.from({length: 100}, (_, i) => 'dev' + String(i + 1).padStart(3, '0')).join(',');
+    assert.equal(((await get('?collection=devices&limit=100&ids=' + hundred)).body as Page).total, 98);
+  });
+  await t.test('代理商的搜索、筛选、ids 与 total 都限于自己的记录', async () => {
+    const own = oracle('applications', row => row.dealer_id === 'dealer001');
+    const ownResult = await walk('&q=pa', 'applications', 9, 'dealer001');
+    assert.deepEqual(ownResult.ids, own); assert.deepEqual(ownResult.totals, [own.length]);
+    const other = fullRows.applications.find(row => row.dealer_id === 'dealer002')!.id, mine = own[0]!;
+    const byIds = (await get('?collection=applications&ids=' + other + ',' + mine, 'dealer001')).body as Page;
+    assert.deepEqual(byIds.applications!.map(row => row.id), [mine]); assert.equal(byIds.total, 1);
+    assert.equal(((await get('?collection=applications&dealer_id=dealer002', 'dealer001')).body as Page).total, 0);
+    assert.equal(((await get('?collection=devices&app_id=' + other, 'dealer001')).body as Page).devices!.every(row => (full.devices.find(d => d.id === row.id) as unknown as Row).dealer_id === 'dealer001'), true);
+    const accounts = (await get('?collection=accounts&role=dealer', 'dealer001')).body as Page;
+    assert.deepEqual(accounts.accounts!.map(row => row.id), ['dealer001']); assert.equal(accounts.total, 1);
+    assert.equal(((await get('?collection=accounts&q=%E4%BB%A3%E7%90%86%E5%95%861', 'dealer001')).body as Page).total, 1);
+    assert.equal(((await get('?collection=accounts&q=%E4%BB%A3%E7%90%86%E5%95%8620', 'dealer001')).body as Page).total, 0);
+    assert.equal((await get('?collection=devices&q=a', 'device')).status, 403);
+  });
+  await t.test('筛选参数非法 400 invalid_field；缺 collection 时筛选参数被忽略；空值按未传', async () => {
+    const tooMany = Array.from({length: 101}, (_, i) => 'x' + i).join(',');
+    for (const bad of ['?collection=applications&role=dealer', '?collection=accounts&dealer_id=a', '?collection=accounts&app_id=a', '?collection=applications&app_id=a', '?collection=accounts&role=user',
+      '?collection=devices&disabled=2', '?collection=devices&disabled=true', '?collection=devices&q=' + 'x'.repeat(81), '?collection=devices&ids=a,,b', '?collection=devices&ids=' + tooMany, '?collection=devices&ids=' + 'x'.repeat(257), '?collection=devices&dealer_id=' + 'x'.repeat(257)]) {
+      const result = await get(bad); assert.equal(result.status, 400, bad); assert.equal(result.body.error.code, 'invalid_field', bad);
+    }
+    const bogus = await get('?collection=bogus&q=a'); assert.equal(bogus.status, 400); assert.equal(bogus.body.error.code, 'invalid_pagination');
+    // 没有 collection 时这些参数与其他未知参数一样被忽略，仍是全量（旧行为，如 ?dealer_id=b）。
+    for (const ignored of ['?q=a', '?disabled=1', '?role=dealer', '?dealer_id=a', '?app_id=a', '?ids=a', '?dealer_id=dealer001&q=zzz']) {
+      const result = await get(ignored); assert.equal(result.status, 200, ignored); assert.deepEqual(Object.keys(result.body), ['accounts', 'applications', 'devices'], ignored);
+      assert.deepEqual(result.body, full, ignored);
+    }
+    assert.deepEqual(Object.keys((await get('?q=&disabled=&role=&dealer_id=&app_id=&ids=')).body), ['accounts', 'applications', 'devices']);
+    assert.equal(((await get('?collection=devices&q=&disabled=&ids=')).body as Page).total, 258);
   });
 });
