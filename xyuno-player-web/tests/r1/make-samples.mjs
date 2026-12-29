@@ -15,6 +15,7 @@ const dev = spawn('bunx', ['vite', 'apps/player-web', '--host', '127.0.0.1', '--
   cwd: new URL('../../', import.meta.url).pathname,
   stdio: 'ignore',
   detached: true,
+  env: { ...process.env, PLAYER_WEB_CLIENT_ORIGIN: 'http://127.0.0.1:9' },
 });
 let browser;
 try {

@@ -2,7 +2,6 @@ import { ApiError } from './api';
 
 const actions: Record<string, string> = {
   login: '1', register: '2', 'email-code': '3', session: '4', exchange: '5', logout: '6', appeal: '7', capabilities: '8',
-  'reset-code': '9', 'reset-password': 'A',
 };
 const phases = { network: '01', timeout: '02', read: '03', json: '04', payload: '05', rejected: '06', initialize: '07', https: '08' };
 

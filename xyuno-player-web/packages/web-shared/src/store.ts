@@ -1135,7 +1135,7 @@ window.addEventListener('xyuno-session-revoked', () => {
   if (!app.authenticated) return;
   resetLocalSession();
   app.authOpen = true;
-  notify('当前登录已失效，可能已在其他设备登录。本机聊天记录已保留。');
+  notify('当前登录已失效，请重新登录。');
 });
 window.addEventListener('storage', event => {
   if (event.key !== 'xinyuzhou2:auth-changed') return;

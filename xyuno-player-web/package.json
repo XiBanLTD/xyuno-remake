@@ -8,6 +8,8 @@
     "build": "bun run typecheck && vite build apps/player-web",
     "typecheck": "vue-tsc -p apps/player-web/tsconfig.json --noEmit",
     "test": "bun test tests/unit",
+    "test:integration": "bun test --timeout 180000 tests/integration",
+    "test:e2e": "bun test --timeout 180000 tests/e2e",
     "preview": "vite preview apps/player-web --host 127.0.0.1"
   },
   "dependencies": {

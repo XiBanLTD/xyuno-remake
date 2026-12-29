@@ -5,9 +5,9 @@ import BackButton from '../../../../packages/web-shared/src/components/BackButto
 import { app, back, navigate, connect } from '../../../../packages/web-shared/src/store';
 import { emailAuthRequest } from '../../../../packages/web-shared/src/services/email-auth';
 import { startGuideSession } from '../services/registration-guide';
+import { registrationBody } from '../services/registration-body';
 import { authFailure, authRequestId } from '../../../../packages/web-shared/src/services/auth-diagnostics';
 import { installBrowserSession, clearBrowserSession, type BrowserSession } from '../../../../packages/web-shared/src/services/browser-session';
-import FeedbackFloat from '../components/FeedbackFloat.vue';
 import AccountAppeal from '../components/AccountAppeal.vue';
 import { ApiError } from '../../../../packages/web-shared/src/services/api';
 import { playerFetch } from '../../../../packages/web-shared/src/services/player-platform';
@@ -18,7 +18,7 @@ import GuestWelcome from '../components/GuestWelcome.vue';
 import { platformTheme } from '../../../../packages/web-shared/src/services/platform-theme';
 import '../styles/auth.css';
 
-type Field = 'email' | 'code' | 'password' | 'confirm' | 'friend_code';
+type Field = 'email' | 'code' | 'password' | 'confirm' | 'identity';
 const mode = computed(() => app.route.page);
 // Authentication shares the global palette, including saved custom choices.
 const authTheme = computed(() => platformTheme(app.data.preferences));
@@ -28,14 +28,9 @@ const settingPassword = computed(() => register.value || forgot.value);
 const codeDigits = computed(() => forgot.value ? 6 : 4);
 const resetAvailable = ref(false);
 const title = computed(() => register.value ? '注册' : mode.value === 'forgot' ? '找回密码' : '登录');
-const values = reactive<Record<Field, string>>({ email: '', code: '', password: '', confirm: '', friend_code: '' });
-// null means ordinary registration. Even a malformed invitation must not
-// silently become an editable field or submit a registration without a code.
-const linkedCode = computed(() => register.value && app.route.id?.startsWith('friend-') ? app.route.id.slice(7) : null);
-const friendCode = computed(() => linkedCode.value ?? values.friend_code);
-const linkRejected = ref(false);
-// Switching links invalidates invitation feedback, not a successful registration.
-let invitationEntry = 0;
+const values = reactive<Record<Field, string>>({ email: '', code: '', password: '', confirm: '', identity: '' });
+// v1 registration needs one identity: a Xiaohongshu ID or an invitation code, never both.
+const identityMode = ref<'xiaohongshu_id' | 'invitation'>('xiaohongshu_id');
 const appealAvailable = ref(false), appealKey = ref('');
 const touched = reactive<Partial<Record<Field, boolean>>>({});
 const revealed = reactive({ password: false, confirm: false });
@@ -72,11 +67,13 @@ const fields = computed(() => [
     { key: 'confirm' as Field, label: forgot.value ? '确认新密码' : '确认密码', placeholder: '请再次输入密码', icon: LockKeyhole, autocomplete: 'new-password', max: 128 },
   ] : []),
   ...(register.value ? [
-    { key: 'friend_code' as Field, label: linkedCode.value === null ? '好友邀请码（选填）' : '好友邀请码（不可修改）', placeholder: '注册后不能补填', icon: Ticket, autocomplete: 'off', max: 12 },
+    identityMode.value === 'xiaohongshu_id'
+      ? { key: 'identity' as Field, label: '小红书号', placeholder: '请输入小红书号', icon: Ticket, autocomplete: 'off', max: 64 }
+      : { key: 'identity' as Field, label: '内测邀请码', placeholder: '请输入内测邀请码', icon: Ticket, autocomplete: 'off', max: 40 },
   ] : []),
 ]);
 function error(key: Field) {
-  const value = key === 'friend_code' ? friendCode.value : values[key];
+  const value = values[key];
   if (key === 'email') {
     if (!value.trim()) return '请输入邮箱。';
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())) return '请输入正确的邮箱地址。';
@@ -86,8 +83,10 @@ function error(key: Field) {
   if (key === 'code' && (value.length !== codeDigits.value || !/^\d+$/.test(value))) return `请输入 ${codeDigits.value} 位数字验证码。`;
   if (key === 'password' && (!value || (settingPassword.value && value.length < 8))) return settingPassword.value ? '密码至少需要 8 位。' : '请输入密码。';
   if (key === 'confirm' && (!value || value !== values.password)) return '两次输入的密码不一致。';
-  if (key === 'friend_code' && (value || linkedCode.value !== null) && !/^[a-f0-9]{12}$/i.test(value))
-    return linkedCode.value !== null ? '邀请链接无效，请使用普通注册。' : '好友邀请码应为 12 位，请更正或清除。';
+  if (key === 'identity') {
+    if (!value.trim()) return identityMode.value === 'xiaohongshu_id' ? '请填写小红书号，或改用内测邀请码。' : '请填写内测邀请码，或改用小红书号。';
+    if (identityMode.value === 'invitation' && !/^[A-Za-z0-9_-]{4,24}$/.test(value.trim())) return '请输入有效的内测邀请码。';
+  }
   return '';
 }
 // One shared feedback location, ordered by the form rather than by event timing.
@@ -118,14 +117,14 @@ async function copyDiagnostic() {
   catch { copiedNotice.value = '请长按或选中提示文字复制'; }
 }
 async function sendCode() {
-  if ((!forgot.value && accountDebug.value) || sending.value || submitting.value || cooldown.value || !available.value) return;
+  if (accountDebug.value || sending.value || submitting.value || cooldown.value || !available.value) return;
   notice.value = '';
   touched.email = true;
   if (error('email')) { form.value?.querySelector<HTMLInputElement>('#auth-email')?.focus(); return; }
   const email = normalizedEmail.value, epoch = operation, key = resendKey.value;
   sending.value = true; notice.value = '';
   try {
-    const result = await emailAuthRequest<{ retry_after: number; message: string }>(forgot.value ? 'reset-code' : 'email-code', { email });
+    const result = await emailAuthRequest<{ retry_after: number; message: string }>('email-code', { email });
     resendAt[key] = Date.now() + result.retry_after * 1000;
     clock.value = Date.now();
     if (!disposed && epoch === operation && email === normalizedEmail.value) await showNotice(result.message);
@@ -143,20 +142,6 @@ async function submit() {
   const invalid = fields.value.find(field => error(field.key));
   consentError.value = !forgot.value && (!consent.value || !agreementsComplete.value);
   if (invalid) { await nextTick(); const input = form.value?.querySelector<HTMLInputElement>(`#auth-${invalid.key}`); input?.focus({ preventScroll: true }); input?.scrollIntoView({ block: 'center' }); return; }
-  if (forgot.value) {
-    const epoch = ++operation;
-    submitting.value = true;
-    try {
-      await emailAuthRequest('reset-password', { email: normalizedEmail.value, code: values.code, password: values.password });
-      if (disposed || epoch !== operation) return;
-      navigate('login');
-      await nextTick();
-      if (!disposed && mode.value === 'login') await showNotice('密码已重置，请使用新密码登录。');
-    } catch (error) {
-      if (!disposed && epoch === operation) await showNotice(error instanceof Error ? error.message : '密码重置失败，请重试。');
-    } finally { submitting.value = false; }
-    return;
-  }
   if (!agreementsComplete.value) {
     const kind = legalKinds.find(kind => !legalRead[kind]);
     form.value?.querySelector<HTMLElement>(kind ? `[data-legal="${kind}"]` : '#auth-agreement')?.focus();
@@ -164,38 +149,25 @@ async function submit() {
   }
   if (!consent.value) { form.value?.querySelector<HTMLInputElement>('#auth-consent')?.focus(); return; }
   const epoch = ++operation, creating = register.value;
-  const submittedEntry = invitationEntry;
   const action = creating ? 'register' : 'login', requestId = authRequestId();
   submitting.value = true; notice.value = ''; appealAvailable.value = false;
   let authenticated = false;
   try {
-    const result = await emailAuthRequest<BrowserSession>(action, {
-      email: normalizedEmail.value, password: values.password,
-      ...(creating ? { ...(accountDebug.value ? {} : { code: values.code }), ...(friendCode.value ? { friend_code: friendCode.value } : {}),
-        consent: { terms: true, privacy: true, adult: true, version: legalVersion.value } } : {}),
-    }, requestId);
+    const result = await emailAuthRequest<BrowserSession>(action, creating
+      ? registrationBody({ email: normalizedEmail.value, password: values.password, code: accountDebug.value ? undefined : values.code,
+          identityMode: identityMode.value, identity: values.identity, legalVersion: legalVersion.value })
+      : { email: normalizedEmail.value, password: values.password }, requestId);
     authenticated = true;
     if (disposed || epoch !== operation) return;
-    if (creating && linkedCode.value !== null) leaveInvitation();
     await connect(result, true);
     startGuideSession(result.account_id);
     if (disposed || epoch !== operation) return;
     values.password = ''; values.confirm = ''; values.code = '';
     navigate('discover');
   } catch (caught) {
-    if (creating && !authenticated && submittedEntry !== invitationEntry && caught instanceof ApiError &&
-        ['invalid_friend_code', 'invite_closed', 'invalid_inviter', 'invite_registration_only',
-          'invite_unavailable', 'contact_unavailable'].includes(caught.code)) return;
     const error = authenticated ? authFailure(action, 'initialize', requestId, caught instanceof ApiError
       ? caught : new ApiError('login_initialization_failed', caught instanceof Error ? caught.message : '登录后的页面初始化未完成，请重试。')) : caught;
     if (!disposed && epoch === operation) appealAvailable.value = error instanceof ApiError && error.details.appeal_available === true;
-    if (!disposed && epoch === operation && !authenticated && linkedCode.value !== null && error instanceof ApiError &&
-        ['invite_closed', 'invalid_friend_code'].includes(error.code)) {
-      linkRejected.value = true;
-      const reason = error.code === 'invite_closed' ? '邀请活动未开放' : '邀请链接无效';
-      await showNotice(`${reason}，可转到普通注册，不填好友码继续。注册后不能补填。\n诊断码：${error.details.diagnostic_code}；请求号：${requestId}`);
-      return;
-    }
     if (!disposed && epoch === operation) await showNotice((authenticated && creating ? '账号已创建，请稍后使用邮箱登录。' : '') +
       (error instanceof Error ? error.message : '操作失败，请重试。'));
   } finally { submitting.value = false; }
@@ -217,26 +189,13 @@ async function closeAppeal() {
   try { await emailAuthRequest('logout', {}); } catch { /* Restricted cookie expires in 30 minutes. */ }
   clearBrowserSession(key);
 }
-// Keep the link across refresh until registration succeeds or the player
-// explicitly exits an unavailable invitation. Never copy it to the manual field.
-function leaveInvitation() {
-  app.route.id = undefined;
-  history.replaceState(history.state, '', '#register');
-}
-watch(linkedCode, () => {
-  invitationEntry++;
-  values.friend_code = '';
-  linkRejected.value = false;
-  notice.value = '';
-  delete touched.friend_code;
-});
 watch(mode, () => {
   operation++;
   void closeAppeal();
   closeLegal();
   void nextTick(syncDialog);
   notice.value = ''; consentError.value = false;
-  values.friend_code = '';
+  values.identity = ''; identityMode.value = 'xiaohongshu_id';
   values.password = ''; values.confirm = ''; values.code = '';
   revealed.password = false; revealed.confirm = false;
   for (const key of Object.keys(touched) as Field[]) delete touched[key];
@@ -285,7 +244,7 @@ async function openLegal(kind: LegalKind) {
   const controller = new AbortController(); legalRequest = controller;
   const timeout = window.setTimeout(() => controller.abort(), 10000);
   try {
-    const response = await playerFetch(appPath('/app2-api/legal'), { signal: controller.signal });
+    const response = await playerFetch(appPath('/api/v1/legal'), { signal: controller.signal });
     if (!response.ok) throw new Error('unavailable');
     const data = await response.json();
     const documents: LegalDocument[] = Array.isArray(data.documents) ? data.documents : [];
@@ -365,7 +324,6 @@ onBeforeUnmount(() => {
     <div inert class="auth-underlay"><GuestWelcome :actions="false" /></div>
     <dialog ref="authDialog" class="auth-dialog" :aria-labelledby="readingLegal ? 'auth-legal-title' : 'auth-page-title'" @cancel.prevent="dismiss">
     <div v-show="!readingLegal" class="auth-form-view">
-    <FeedbackFloat v-if="(mode === 'login' || mode === 'register') && !appealKey" :key="mode" :auth-page="mode" />
     <header class="auth-header">
       <BackButton class="auth-icon" aria-label="返回上一页" @click="back()" />
       <h1 id="auth-page-title">{{ title }}</h1>
@@ -385,12 +343,10 @@ onBeforeUnmount(() => {
           <div class="auth-field-row">
             <div class="auth-input-wrap">
               <component :is="field.icon" :size="17" :stroke-width="1.6" aria-hidden="true" />
-              <input v-if="field.key === 'friend_code' && linkedCode !== null" id="auth-friend_code" name="friend_code"
-                type="text" :value="linkedCode" readonly autocomplete="off" :aria-invalid="!!error('friend_code')" />
-              <input v-else :id="`auth-${field.key}`" v-model="values[field.key]" :name="field.key" :type="inputType(field.key)"
+              <input :id="`auth-${field.key}`" v-model="values[field.key]" :name="field.key" :type="inputType(field.key)"
                 :placeholder="field.placeholder" :autocomplete="field.autocomplete" :maxlength="field.max" :disabled="submitting"
                 :inputmode="field.key === 'code' ? 'numeric' : field.key === 'email' ? 'email' : 'text'"
-                :required="field.key !== 'friend_code'" autocapitalize="off" :spellcheck="false"
+                required autocapitalize="off" :spellcheck="false"
                 :aria-invalid="firstInvalidField === field.key"
                 :aria-describedby="firstInvalidField === field.key ? 'auth-feedback' : undefined"
                 @input="touched[field.key] = true" @blur="touched[field.key] = true" />
@@ -403,12 +359,9 @@ onBeforeUnmount(() => {
             <button v-if="field.key === 'code'" class="auth-code" type="button" :disabled="!available || sending || submitting || cooldown > 0" @click="sendCode">{{ sending ? '发送中…' : cooldown ? `${cooldown} 秒后重发` : '发送验证码' }}</button>
           </div>
           <small v-if="field.key === 'email' && register && accountDebug">测试环境免验证码，不会发送邮件。</small>
-          <small v-if="field.key === 'friend_code'">注册后不能补填或更换好友码。
-            <template v-if="linkedCode !== null">
-              <span v-if="error('friend_code')">邀请链接无效。</span>
-              <button v-if="linkRejected || error('friend_code')" type="button" class="quiet" :disabled="submitting" @click="leaveInvitation">转到普通注册</button>
-            </template>
-            <button v-else-if="values.friend_code" type="button" class="quiet" :disabled="submitting" @click="values.friend_code = ''">清除好友码</button>
+          <small v-if="field.key === 'identity'">
+            <button type="button" class="quiet" :disabled="submitting"
+              @click="identityMode = identityMode === 'xiaohongshu_id' ? 'invitation' : 'xiaohongshu_id'; values.identity = ''; delete touched.identity">{{ identityMode === 'xiaohongshu_id' ? '改用内测邀请码' : '改用小红书号' }}</button>
           </small>
         </div>
         <button v-if="mode === 'login' && resetAvailable" type="button" class="auth-link auth-forgot" :disabled="submitting" @click="navigate('forgot')">忘记密码？</button>

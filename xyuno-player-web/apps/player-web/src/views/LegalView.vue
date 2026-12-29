@@ -23,7 +23,7 @@ async function load() {
   loading.value = true;
   error.value = '';
   try {
-    const response = await playerFetch(appPath('/app2-api/legal'), {
+    const response = await playerFetch(appPath('/api/v1/legal'), {
       cache: 'no-store',
       signal: AbortSignal.timeout(10000),
     });
