@@ -75,10 +75,15 @@ export const v1023Routes: Record<string, V1023Capability> = {
   identity: { availability: 'deferred', label: '实名认证' },
   points: { availability: 'v2', label: '积分', reason: '正式商业化暂列 v2。' },
   membership: { availability: 'v2', label: '会员', reason: '正式商业化暂列 v2。' },
-  inviteReward: { availability: 'v2', label: '邀请奖励', reason: '活动和奖励暂列 v2。' },
+  inviteReward: { availability: 'deferred', label: '邀请奖励', reason: 'v1 的注册没有好友邀请码，邀请绑定在批 2。' },
   withdrawal: { availability: 'v2', label: '提现', reason: '正式资金渠道尚未接入。' },
   dressingStore: { availability: 'v2', label: '装扮商城', reason: '商业化暂列 v2。' },
   moments: { availability: 'v2', label: '动态', reason: '朋友圈发布暂列 v2。' },
+  // V4 的积分中心：四类电量余额、充值与会员订单、电量明细（/wallet/*、/points/*），v1 没有这些接口。v1 的沙箱钱包在 points、membership。
+  wallet: { availability: 'deferred', label: '钱包', reason: 'v1 暂无四类电量余额与积分中心接口。' },
+  charging: { availability: 'deferred', label: '充电中心', reason: 'v1 暂无充值与会员订单接口。' },
+  chargingOrders: { availability: 'deferred', label: '充电记录', reason: 'v1 暂无充值订单接口。' },
+  walletLedger: { availability: 'deferred', label: '电量明细', reason: 'v1 暂无电量明细接口。' },
   youthMode: { availability: 'v2', label: '青少年模式', reason: '监护能力暂列 v2。' },
 };
 
@@ -95,7 +100,6 @@ export function isV1023Visible(page: string): boolean {
 
 export function routeAvailable(page: string, capabilities: any): boolean {
   if (page === 'points' || page === 'membership') return capabilities?.business?.payments?.available === true;
-  if (page === 'inviteReward') return !!capabilities?.business?.accounts;
   const deferred = capabilities?.v1023?.deferred_routes;
   return isV1023Visible(page) && (!Array.isArray(deferred) || !deferred.includes(page));
 }

@@ -136,7 +136,7 @@ test('未登录访问：首页可浏览，受保护接口 401，不弹登录框�
   await context.close();
 }, 60_000);
 
-test('登录后逐页巡检（R5）：页面无脚本错误，v1 不支持的请求逐项记录', async () => {
+test('登录后逐页巡检（R5）：页面无脚本错误，没有 4xx 响应（v1 不支持的请求已全部移除）', async () => {
   const context = await browser.newContext();
   const page = await context.newPage();
   const errors: string[] = [];
@@ -150,12 +150,14 @@ test('登录后逐页巡检（R5）：页面无脚本错误，v1 不支持的请
   });
   await signIn(page);
   await page.waitForFunction(() => !document.querySelector('dialog.auth-dialog[open]'), undefined, { timeout: 30_000 });
-  for (const route of ['discover', 'messages', 'myCreation', 'collection', 'personal', 'settings', 'wallet', 'notifications']) {
+  for (const route of ['discover', 'messages', 'myCreation', 'collection', 'personal', 'settings', 'wallet', 'notifications', 'profile?tab=wallet', 'profile?tab=activity', 'points', 'membership',
+    'editProfile', 'sysMessages', 'newFollows', 'likesCollect', 'commentsAt', 'support', 'supportChat', 'supportTickets', 'charging', 'walletLedger', 'inviteReward']) {
     await page.goto(pageOrigin + '/webapp2/#' + route);
     await page.waitForTimeout(800);
   }
   console.log('R5 失败请求：\n' + [...failed.keys()].sort().join('\n'));
   console.log('R5 脚本错误：' + JSON.stringify(errors));
   expect(errors).toEqual([]);
+  expect([...failed.keys()]).toEqual([]);
   await context.close();
-}, 120_000);
+}, 180_000);

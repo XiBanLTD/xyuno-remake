@@ -1,0 +1,54 @@
+// 1-8 未开放入口：v1 没有对应接口的功能，按钮级由 v1Features 关闭，整页由 v1023 路由表标 deferred（深链显示"暂未开放"，不发请求）。
+import { describe, expect, test } from 'bun:test';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { v1DeferredPages, v1Features } from '../../apps/player-web/src/services/v1-availability';
+import { isV1023Visible, routeAvailable, v1023Capability } from '../../packages/web-shared/src/v1023';
+const root = new URL('../../', import.meta.url).pathname;
+const walk = (directory: string): string[] => readdirSync(directory).flatMap(name => {
+  const path = join(directory, name);
+  return statSync(path).isDirectory() ? (name === 'node_modules' || name === 'dist' ? [] : walk(path)) : /\.(vue|ts)$/.test(name) ? [path] : [];
+});
+const files = [...walk(join(root, 'apps/player-web/src')), ...walk(join(root, 'packages/web-shared/src'))].map(path => ({ path: relative(root, path), text: readFileSync(path, 'utf8') }));
+describe('按钮级入口（v1Features）', () => {
+  test('清单：这些功能在 v1 下全部关闭', () => {
+    expect(v1Features).toEqual({
+      followFeed: false, importCard: false, creatorCenter: false, workAnalysis: false, rewriteMessage: false, readerCommands: false,
+      sandboxFeedback: false, chargeQuestion: false, supportAssistant: false, badges: false, noticeClaim: false, inviteReward: false,
+    });
+  });
+  test('每个开关都有对应页面或组件在用，不是死开关', () => {
+    for (const key of Object.keys(v1Features)) {
+      const users = files.filter(file => !file.path.endsWith('v1-availability.ts') && file.text.includes('v1Features.' + key));
+      expect([key, users.length > 0]).toEqual([key, true]);
+    }
+  });
+});
+describe('整页入口（v1023 路由表）', () => {
+  const paymentsOn = { business: { accounts: true, payments: { available: true } }, v1023: { deferred_routes: [] } };
+  test('清单内的页面都标 deferred，有名称与原因，即使服务端报告可用也不开放', () => {
+    for (const page of v1DeferredPages) {
+      const capability = v1023Capability(page);
+      expect([page, capability.availability]).toEqual([page, 'deferred']);
+      expect(capability.label).not.toBe(page);
+      expect(capability.reason).toBeTruthy();
+      expect(isV1023Visible(page)).toBe(false);
+      expect([page, routeAvailable(page, paymentsOn)]).toEqual([page, false]);
+    }
+  });
+  test('v1 的沙箱钱包页：积分与会员在支付可用时开放，否则不开放', () => {
+    expect(routeAvailable('points', paymentsOn)).toBe(true);
+    expect(routeAvailable('membership', paymentsOn)).toBe(true);
+    expect(routeAvailable('points', { business: {} })).toBe(false);
+    expect(routeAvailable('membership', {})).toBe(false);
+  });
+  test('V4 的积分中心组件只在已标 deferred 的页面里渲染，其他页面不引用', () => {
+    const wallet = /(ChargingCenter|MembershipCenter|PointsPurchase|WalletOverview|WalletLedger|WalletConsumption|WalletTurnCards|DailyTasks|MembershipDailyReward|CheckinJourney|WalletLegacyHistory|TimedWalletBalance)\.vue/;
+    const importers = files.filter(file => !wallet.test(file.path) && new RegExp("import [^\\n]*(" + wallet.source.replace('\\.vue', '') + ")[^\\n]*from").test(file.text));
+    expect(importers.map(file => file.path)).toEqual(['apps/player-web/src/views/CommunityView.vue']);
+    const community = importers[0].text;
+    expect(community).toContain(`<ChargingCenter v-if="page === 'charging' || page === 'chargingOrders'"`);
+    expect(community).toContain(`<WalletOverview v-else-if="page === 'wallet'"`);
+    expect(community).toContain(`<WalletLedger v-else-if="page === 'walletLedger'"`);
+  });
+});

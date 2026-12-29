@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { catalogQuery, type CatalogQueryInput } from '../../apps/player-web/src/services/catalog-query';
 import { adaptCommentPage, commentPageSize, deletePath, listPath, listQuery, newestFirst, submitBody } from '../../apps/player-web/src/services/v1-comments';
-import { v1Features } from '../../apps/player-web/src/services/v1-availability';
 import { isV1023Visible } from '../../packages/web-shared/src/v1023';
 const base: CatalogQueryInput = { family: 'discovery', sort: 'recommend', kind: 'role', query: '', category: '全部', topic: '全部分类', filters: {}, filterKeys: ['orientation', 'preference', 'gameplay', 'world', 'recommended'] };
 describe('发现页的目录参数（v1 形状）', () => {
@@ -59,8 +58,7 @@ describe('评论适配', () => {
   });
 });
 describe('v1 没有的功能入口', () => {
-  test('关注流、导入角色卡、创作者收益、作品数据分析、改写消息、指令助手在 v1 下关闭，数据分析路由为未开放', () => {
-    expect(v1Features).toEqual({ followFeed: false, importCard: false, creatorCenter: false, workAnalysis: false, rewriteMessage: false, readerCommands: false, sandboxFeedback: false, chargeQuestion: false, supportAssistant: false, badges: false, noticeClaim: false, inviteReward: false });
+  test('数据分析路由为未开放，发现页可用', () => {
     expect(isV1023Visible('workAnalysis')).toBe(false);
     expect(isV1023Visible('discover')).toBe(true);
   });
