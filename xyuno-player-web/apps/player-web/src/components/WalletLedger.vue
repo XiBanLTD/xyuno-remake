@@ -7,7 +7,7 @@ import {app,navigate} from '../../../../packages/web-shared/src/store';
 import {pointAdjustmentLabel,operationError} from '../../../../packages/web-shared/src/services/error-feedback';
 import {usesBrowserSession} from '../../../../packages/web-shared/src/services/browser-session';
 import {useCheckinRefresh} from '../services/checkin';
-import {localConversationFetch} from '../services/local-chat/conversation-route';
+import { sessionFetch } from '../services/session-fetch';
 import {productRequest} from '../../../../packages/web-shared/src/services/product';
 import {useTimedWalletRefresh,type TimedBalances} from '../services/timed-wallet';
 import TimedWalletBalance from './TimedWalletBalance.vue';
@@ -127,7 +127,7 @@ async function load(next?:string,older=false){
  try{
   let page;
   if(usesBrowserSession(owner)){
-   const response=await localConversationFetch(owner)('/api/v1/wallet/entries?'+query,{signal});
+   const response=await sessionFetch(owner)('/api/v1/wallet/entries?'+query,{signal});
    if(!response.ok)throw new Error('电量明细暂时无法读取，请重试。');
    page=await response.json();
   }else page=await productRequest('/wallet/entries?'+query);

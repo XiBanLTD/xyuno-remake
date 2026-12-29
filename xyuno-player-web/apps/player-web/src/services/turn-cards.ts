@@ -4,7 +4,7 @@ import { turnCardId } from './commerce-contract';
 import { z } from 'zod';
 import { app, businessClient } from '../../../../packages/web-shared/src/store';
 
-import { localConversationFetch } from './local-chat/conversation-route';
+import { sessionFetch } from './session-fetch';
 
 const cardSchema=z.object({
   card_id:turnCardId,work_id:z.string(),model_route:z.string(),rate_version:z.string(),
@@ -42,7 +42,7 @@ export function cardModel(route:string) {
 async function read(path:string,signal?:AbortSignal,base=root) {
   const owner=app.key;
   if (!businessClient() || !turnCardAvailable()) throw new Error('TURN_CARD_UNAVAILABLE');
-  const response=await localConversationFetch(owner)(base+path,{signal});
+  const response=await sessionFetch(owner)(base+path,{signal});
   if (owner!==app.key) throw new Error('TURN_CARD_UNAVAILABLE');
   if (!response.ok) {
     const error=await response.json().catch(()=>({}));
@@ -52,7 +52,7 @@ async function read(path:string,signal?:AbortSignal,base=root) {
 }
 export async function walletTurnCards(after?:string|null,signal?:AbortSignal) {
  const owner=app.key;
- const response=await localConversationFetch(owner)('/api/v1/wallet/sources?view=turn_cards&limit=20'+(after?'&cursor='+encodeURIComponent(after):''),{signal});
+ const response=await sessionFetch(owner)('/api/v1/wallet/sources?view=turn_cards&limit=20'+(after?'&cursor='+encodeURIComponent(after):''),{signal});
  if(owner!==app.key || !response.ok)throw new Error('TURN_CARD_UNAVAILABLE');
  return z.object({items:z.array(cardSchema.extend({work:workSchema.nullable()})),next_cursor:z.string().nullable(),
    total:z.number().int().nonnegative(),holding_limit:z.number().int().nullable()}).parse(await response.json());

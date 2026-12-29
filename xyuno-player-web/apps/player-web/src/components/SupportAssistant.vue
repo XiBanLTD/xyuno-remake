@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ticketRefreshPath } from '../services/visible-refresh';
 import { refreshMessageUnread, watchSocialPage } from '../services/message-unread';
-import { deviceBackupGuide } from '../services/backup-guidance';
 import { browserSessionHeaders, usesBrowserSession, sessionRevoked } from '../../../../packages/web-shared/src/services/browser-session';
 import BackButton from '../../../../packages/web-shared/src/components/BackButton.vue';
 import {
@@ -1193,7 +1192,6 @@ onBeforeUnmount(() => {
           ><small role="status">{{ copyStatus }}</small>
         </div>
         <Prose :text="message.text" />
-        <Prose v-if="message.faq && businessClient()?.device" :text="deviceBackupGuide()" />
         <span
           v-if="message.status === 'sending'"
           role="status"

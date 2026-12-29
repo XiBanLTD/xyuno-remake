@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { deviceBackupGuide } from '../services/backup-guidance';
 import ChargingCenter from '../components/ChargingCenter.vue';
 import WalletOverview from '../components/WalletOverview.vue';
 import WalletLedger from '../components/WalletLedger.vue';
@@ -92,9 +91,7 @@ const questions = [
   {
     title: '如何备份角色和聊天记录？',
     category: '数据',
-    answer: businessClient()?.device
-      ? deviceBackupGuide()
-      : '前往「我的 → 账号与安全 → 导出我的数据」下载备份。请妥善保存文件，备份可能包含个人对话内容。',
+    answer: '前往「我的 → 账号与安全 → 导出我的数据」下载备份。请妥善保存文件，备份可能包含个人对话内容。',
   },
   {
     title: '模型会记住角色设定吗？',

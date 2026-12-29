@@ -1,6 +1,5 @@
 import { freeRoleWarning } from '../../../contracts/lingxin/role-prompt-budget.mjs';
 import { playerPlatform } from './player-platform';
-import { DeviceChat, localPath } from './local-chat/device';
 import type { GatewayApi } from './api';
 import {
   TASK_WAIT_TIMEOUT_MS,
@@ -84,10 +83,7 @@ export class BusinessWorkspace {
   private workReads = new Map<string, Promise<Row>>();
   private directoryMode = false;
   constructor(readonly api: GatewayApi) {}
-  device?: DeviceChat;
-  local(path: string) { return localPath(path) ? this.device : undefined; }
   async read(path: string, signal?: AbortSignal) {
-    if (this.local(path)) return this.device!.request(path, 'GET', undefined, undefined, signal);
     return this.api.request('/api/v1' + path, 'GET', undefined, undefined, signal);
   }
   inbox(view: 'summary' | 'full' = 'full', { revalidate = false } = {}): Promise<Row> {
@@ -131,8 +127,7 @@ export class BusinessWorkspace {
     this.pending.set(signature, key);
     const receipt = saveTarget ? this.saveReceipt(saveTarget, key) : undefined;
     try {
-      const result = this.local(path) ? await this.device!.request(path, method, body, key) :
-        await this.api.request('/api/v1' + path, method, body, key);
+      const result = await this.api.request('/api/v1' + path, method, body, key);
       if (path.startsWith('/social/')) this.invalidateInbox();
       this.pending.delete(signature);
       receipt?.(true);
@@ -326,7 +321,6 @@ export class BusinessWorkspace {
   }
   async exportState(): Promise<Workspace> {
     const snapshot = await this.read('/me/export');
-    if (this.device) snapshot.conversations = await this.device.exportRooms();
     // Do not replace the live workspace's revision baselines or loaded windows.
     return (await new BusinessWorkspace(this.api).load(snapshot)).state;
   }
@@ -337,10 +331,6 @@ export class BusinessWorkspace {
   }> {
     this.directoryMode = !snapshot;
     this.account = snapshot ? snapshot.account : await this.read('/me?view=directory');
-    if (!snapshot && playerPlatform && !this.account.device_chat)
-      throw new Error('当前账号未开启设备会话，无法在应用中加载。原有记录已保留。');
-    if (!snapshot && this.account.device_chat && this.account.account_id !== this.device?.owner)
-      this.device = new DeviceChat(this.api, this.account.account_id);
     const [works, personas, conversations]: Row[][] = snapshot ? [snapshot.works, snapshot.personas, snapshot.conversations] : await Promise.all([
       this.list('/works?view=directory'),
       this.list('/personas'),
@@ -429,17 +419,6 @@ export class BusinessWorkspace {
       }
     }
     return { state, revision: this.account.revision, writeId: '' };
-  }
-  async pendingDisplay(s: Session, key: string) {
-    if (!s.conversationId || !this.device) return;
-    const screen = await this.device.pendingScreen(s.conversationId, key);
-    if (!screen || screen.conversation.revision !== s.revision) return;
-    // Project onto a detached session. Never publish old task state or write the save baseline.
-    const display = { ...s };
-    this.applyConversation(display, screen.conversation, screen.summary);
-    const { roleSnapshot, playerDisplayName, chatOptions, innerOs } = display;
-    const messages: Message[] = screen.messages.items.map(messageModel);
-    return { roleSnapshot, playerDisplayName, chatOptions, innerOs, messages };
   }
   async refresh(s: Session, signal?: AbortSignal) {
     const existing = this.conversation(s),
@@ -850,7 +829,6 @@ export class BusinessWorkspace {
     return { revision: this.account.revision, workIssues };
   }
   async task(path: string, body: Row, key: string = requestId(), completion?: Promise<void>, assertCurrent?: () => void) {
-    if (this.local(path)) return this.device!.request(path, 'POST', body, key);
     let active = true, lookup: Promise<Row> | undefined;
     const lookupController = new AbortController();
     const unknown = () => failed('task_submission_unknown', '连接断了，正在重连；这次回复可能已经生成。', { requestId: key });

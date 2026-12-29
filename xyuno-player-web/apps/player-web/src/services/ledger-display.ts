@@ -46,12 +46,8 @@ export function useLedgerLabels() {
       if (row.purpose || !id || requests.has(id) || names.value.has(id)) continue;
       requests.add(id);
       try {
-        let name;
-        if (client.device) name = await client.device.ledgerRoleName(id);
-        else {
-          const conv = await client.read('/conversations/' + encodeURIComponent(id));
-          name = conv.kind === 'character' && conv.work_snapshot ? characterNameOf(conv.work_snapshot) : '';
-        }
+        const conv = await client.read('/conversations/' + encodeURIComponent(id));
+        const name = conv.kind === 'character' && conv.work_snapshot ? characterNameOf(conv.work_snapshot) : '';
         if (pending === requests && client === businessClient()) names.value.set(id, name);
       } catch { /* A removed or inaccessible conversation only shows the charge type. */ }
       finally { requests.delete(id); }

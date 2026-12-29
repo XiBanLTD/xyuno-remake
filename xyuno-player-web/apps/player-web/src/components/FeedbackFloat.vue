@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { backupDiagnostic } from '../../../../packages/web-shared/src/services/local-chat/backup-diagnostics';
 import { feedbackSnapshot } from '../services/feedback-snapshot';
 import { blockNotice } from '../services/blocked-inputs';
 import { nextTick, onMounted, onUnmounted, ref } from 'vue';
@@ -126,7 +125,6 @@ function sessionSummary() {
   }));
 }
 function diagnosticText(conversation?:string) {
-  const backup = !sandbox.value && backupDiagnostic(accountId());
   const route = `${location.pathname}${location.hash}`.slice(0, 240);
   const diagnostics = recentDiagnostics(10)
     .map((entry) => [entry.at, entry.code, entry.message, entry.requestId].filter(Boolean).join(' ')
@@ -134,7 +132,6 @@ function diagnosticText(conversation?:string) {
     .join('\n');
   return [
     `反馈类型：${kind.value}`,
-    ...(backup ? [backup] : []),
     `账号：${accountId() || '未知'}`,
     `账号名称：${String(app.data.profile.name || '').slice(0, 80) || '未知'}`,
     ...(conversation ? [blockNotice(accountId(),conversation)].filter(Boolean) : []),

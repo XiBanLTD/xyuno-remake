@@ -35,7 +35,6 @@ import AuthDialog from './components/AuthDialog.vue';
 import AuthView from './views/AuthView.vue';
 import AuthSplash from './components/AuthSplash.vue';
 import GuestWelcome from './components/GuestWelcome.vue';
-import { localTestEntry, localTestSession, leaveLocalTest } from '../../../packages/web-shared/src/services/local-test-session';
 import ImageCropDialog from './components/ImageCropDialog.vue';
 import ExploreView from './views/ExploreView.vue';
 import ConversationView from './views/ConversationView.vue';
@@ -75,7 +74,6 @@ const LegalView = defineRouteView(
   'LegalView',
   () => import('./views/LegalView.vue'),
 );
-if (localTestEntry) replaceRoute({ page: 'discover' });
 const family = computed(() => routeFamily(app.route.page));
 const supportRoute = computed(() => ['support', 'supportChat', 'supportTickets'].includes(app.route.page));
 const overlayArea = computed(() => {
@@ -108,7 +106,7 @@ onBeforeUnmount(() => { stopActivity?.(); stopGuestActivity?.(); });
 const startupDismissed = ref(false);
 const splashTransition = ref(false);
 const returnAuthFocus = ref(false);
-const guestRoute = computed(() => !app.authenticated && !localTestSession.active && !adminRoute.value &&
+const guestRoute = computed(() => !app.authenticated && !adminRoute.value &&
   ['feed', 'discovery', 'messages', 'studio', 'collection', 'personal', 'conversation', 'content'].includes(family.value));
 let stopGuestActivity: (() => void) | undefined;
 watch(() => [app.authenticated, app.businessMode, guestRoute.value, adminRoute.value, authRoute.value], () => {
@@ -218,7 +216,7 @@ onMounted(() => {
   void bootstrap().catch(report).finally(() => {
     window.removeEventListener('xyuno-session-restore-expired', restoreExpired);
     if (expiredOnRestore && !app.authenticated && !app.connecting && !app.workspaceError &&
-        !adminRoute.value && !legalRoute.value && !localTestSession.active) {
+        !adminRoute.value && !legalRoute.value) {
       try { sessionStorage.removeItem(previousLogin); } catch { /* May be blocked. */ }
       app.authOpen = true;
     }
@@ -336,12 +334,6 @@ onBeforeUnmount(() => { navigationObserver?.disconnect(); window.removeEventList
         class="page-outlet"
         :class="{ wide: homeFeed || family === 'conversation', 'home-feed-main': homeFeed }"
       >
-<!-- web-only -->
-        <div v-if="localTestSession.active && !authRoute && !adminRoute" class="auth-test-banner status-banner" role="status">
-          <span>{{ localTestSession.error || (app.authenticated ? '测试账号已连接' : app.ready ? '本地预览' : '正在连接测试账号…') }}</span>
-          <button class="auth-link" @click="leaveLocalTest(); navigate('login')">退出测试</button>
-        </div>
-<!-- /web-only -->
         <Transition :name="authRoute || splashTransition ? 'auth-route' : 'page'" mode="out-in" @after-enter="finishRouteEntry"
           ><div
             :key="['feed', 'studio', 'authentication'].includes(family) ? family : app.route.page"

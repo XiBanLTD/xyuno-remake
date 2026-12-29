@@ -35,7 +35,7 @@ import Artwork from '../../../../packages/web-shared/src/components/Artwork.vue'
 import { productRequest } from '../../../../packages/web-shared/src/services/product';
 import PublicationLikeButton from '../../../../packages/web-shared/src/components/PublicationLikeButton.vue';
 import { Discussion } from '../services/discussion';
-import { localConversationFetch } from '../services/local-chat/conversation-route';
+import { sessionFetch } from '../services/session-fetch';
 import PublishedWorkGrid from '../components/PublishedWorkGrid.vue';
 import RoleDetail from '../components/RoleDetail.vue';
 import { observePublicationLikes, publicationLikes } from '../services/publication-likes';
@@ -334,7 +334,7 @@ async function publish(withdraw = false) {
     if (current()) publishing.value = false;
   }
 }
-const requestDiscussion = computed(() => localConversationFetch(app.key));
+const requestDiscussion = computed(() => sessionFetch(app.key));
 async function copyLink(share = false) {
   moreOpen.value=false;
   const link=publicPlayerUrl();

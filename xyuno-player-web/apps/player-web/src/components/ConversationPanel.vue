@@ -1,7 +1,5 @@
 <script setup lang="ts">
 import { markReply, tracingReply } from '../../../../packages/web-shared/src/services/reply-timing';
-import { rememberBlock } from '../services/blocked-inputs';
-import { inputModerator } from '../services/input-moderation';
 import { generationErrors } from '../../../../packages/web-shared/src/services/user-messages';
 import { VoiceStream } from '../../../../packages/web-shared/src/services/voice-stream';
 import ReplyTextEditor from './ReplyTextEditor.vue';
@@ -43,7 +41,7 @@ import type { BusinessWorkspace } from '../../../../packages/web-shared/src/serv
 import { media, prepareSound } from '../media';
 import Icon from '../../../../packages/web-shared/src/components/Icon.vue';
 import Prose from '../../../../packages/web-shared/src/components/Prose.vue';
-import { chatBillNotice, quoteLabel, loadChatQuotes, confirmedQuote, needsModelSwitch } from '../../../../packages/web-shared/src/store';
+import { chatBillNotice, quoteLabel, confirmedQuote, needsModelSwitch } from '../../../../packages/web-shared/src/store';
 import ConversationComposerBar from '../../../../packages/web-shared/src/components/ConversationComposerBar.vue';
 import ReaderCommands from './ReaderCommands.vue';
 import ConversationMessages from '../../../../packages/web-shared/src/components/ConversationMessages.vue';
@@ -82,20 +80,10 @@ const session = computed(() => sessionFor(props.sessionId));
 const writeBlocked = computed(() => sessionWriteBlocked(session.value));
 const emit = defineEmits<{ switchModel: [] }>();
 const modelWarning = computed(() => session.value && needsModelSwitch(session.value));
-watch(()=>[app.key,app.authenticated,props.visible,session.value?.configurationId || app.defaultConfiguration,session.value?.id],()=>{
-  if (props.visible && app.authenticated && session.value)
-    void loadChatQuotes(session.value.configurationId || app.defaultConfiguration);
-},{immediate:true});
 watch(() => [session.value?.memoryNoticeId, session.value?.compressionNoticeId, props.sessionId, props.visible, app.key, app.connecting], () => {
   if (props.visible && session.value) notifyMemoryDiscard(session.value);
 }, { immediate: true });
 const historyLoading = ref(false), historyIssue = ref('');
-const restoringKey = computed(() => {
-  const s = session.value;
-  return s?.detailLoaded === false && !s.historyLoaded && businessClient()?.device
-    ? s.pendingRequestId : undefined;
-});
-const restored = shallowRef<Awaited<ReturnType<BusinessWorkspace['pendingDisplay']>>>();
 const openingForEntry = ref<Message>();
 const { floatingDock, dockClearance } = useFloatingComposer(() => !props.embedded);
 let historyEpoch = 0;
@@ -106,19 +94,8 @@ async function loadHistory(older = false, signal?: AbortSignal) {
   historyLoading.value = true;
   historyIssue.value = '';
   const container = history.value, height = container?.scrollHeight || 0, top = container?.scrollTop || 0;
-  const request = restoringKey.value;
   if (older) readHistory();
   try {
-    if (request) {
-      const room = s.conversationId, revision = s.revision;
-      const display = await client.pendingDisplay(s, request);
-      if (signal?.aborted || epoch !== historyEpoch || client !== businessClient() ||
-          key !== app.key || s !== session.value || room !== s.conversationId ||
-          revision !== s.revision || request !== restoringKey.value) return;
-      restored.value = display;
-      if (!display) historyIssue.value = 'failed';
-      return;
-    }
     if (older) await client.loadOlder(s, signal);
     else {
       if (!s.historyLoaded) await client.refresh(s, signal);
@@ -134,7 +111,7 @@ async function loadHistory(older = false, signal?: AbortSignal) {
   } catch (error) {
     if (!signal?.aborted && epoch === historyEpoch && key === app.key && s === session.value) {
       historyIssue.value = 'failed';
-      if (!request) reportReply(error);
+      reportReply(error);
     }
   } finally { if (epoch === historyEpoch) historyLoading.value = false; }
 }
@@ -142,7 +119,7 @@ watch([
   session, () => app.key,
   () => !!(app.authenticated && !app.connecting && props.visible &&
     (session.value?.pending || session.value?.pendingRequestId) &&
-    !(app.busy && (app.deviceGeneration?.sessionId || app.currentSessionId) === props.sessionId)),
+    !(app.busy && app.currentSessionId === props.sessionId)),
 ], ([s, key, enabled], _, cleanup) => {
   if (!s || !enabled) return;
   if (!app.businessMode) {
@@ -153,7 +130,7 @@ watch([
     });
     return;
   }
-  cleanup(startSessionRecovery(key, () => businessClient()?.device ? undefined : s.pendingRequestId || s.lastTask?.request_id,
+  cleanup(startSessionRecovery(key, () => s.pendingRequestId || s.lastTask?.request_id,
     async signal => {
       await recoverSession(s, signal);
       return !!(s.pending || s.pendingRequestId);
@@ -342,7 +319,7 @@ onBeforeUnmount(() => {
   spokenAudio.value?.pause();
   if (spokenUrl.value) URL.revokeObjectURL(spokenUrl.value);
 });
-const roleDisplay = computed(() => restored.value?.roleSnapshot ?? session.value?.roleSnapshot);
+const roleDisplay = computed(() => session.value?.roleSnapshot);
 const freeNoticeDismissed = ref(false);
 watch([() => app.key, () => props.sessionId], () => { freeNoticeDismissed.value = false; });
 const showFreeNotice = computed(() => !props.embedded && !modelWarning.value && !freeNoticeDismissed.value &&
@@ -359,7 +336,7 @@ const { role: messageRole, island, player: playerSource, widgets, navigation, de
   useConversationPlayer(() => roleDisplay.value, () => !props.embedded, () => widgetScope.value);
 const compactHistoryOpen = ref(false);
 const openingGap = computed(() => !!openingForEntry.value && !!session.value?.historyBefore && !session.value.messages.some(m => m.id === openingForEntry.value!.id));
-const historyMessages = computed(() => restoringKey.value ? restored.value?.messages : session.value?.messages);
+const historyMessages = computed(() => session.value?.messages);
 const compactMessages = computed(() => {
   const messages = (historyMessages.value || []).filter(m => m.role !== 'user' || m.text.trim());
   if (!props.embedded) return openingGap.value ? [openingForEntry.value!, ...messages] : messages;
@@ -437,7 +414,7 @@ watch(composerBar, value => { composerInput.value = value?.composerInput; inspir
 let inspirationEpoch = 0, polishEpoch = 0;
 const active = computed(
     () =>
-      ((app.busy && (app.deviceGeneration?.sessionId || app.currentSessionId) === props.sessionId) ||
+      ((app.busy && app.currentSessionId === props.sessionId) ||
         !!session.value?.pending ||
         !!session.value?.pendingRequestId) &&
       !media.recording &&
@@ -720,7 +697,7 @@ watch(
     }
   },
 );
-const entryPending = computed(() => (historyLoading.value && !restoringKey.value) ||
+const entryPending = computed(() => historyLoading.value ||
   (app.connecting && session.value?.detailLoaded === false));
 defineExpose({ openInspiration, entryPending, roleDisplay });
 let entryPositioning = !props.embedded;
@@ -770,10 +747,6 @@ async function scroll() {
   if (entryPositioning && container) {
     // The saved window ends before the pending turn. Follow its waiting
     // indicator until the final answer replaces it or the reader scrolls.
-    if (restoringKey.value && props.entry !== 'top') {
-      container.scrollTop = container.scrollHeight;
-      return;
-    }
     const tail = historyMessages.value?.at(-1);
     const resume = props.entry === 'reload' && (session.value?.historyBefore ||
       (historyMessages.value?.length || 0) > 1 || tail?.role === 'user' || tail?.requestId || (tail?.seq || 0) > 1);
@@ -886,28 +859,6 @@ async function sendRecording(audio: Uint8Array) {
     }
   }
 }
-let moderator: ReturnType<typeof inputModerator> | undefined;
-let checkingInput = false;
-function resetModerator() { moderator?.stop(); moderator = undefined; }
-watch(() => app.key, resetModerator, { flush:'sync' });
-onBeforeUnmount(resetModerator);
-function moderationClient() {
-  const client = businessClient();
-  if (!client) throw new Error('内容检测暂时不可用，请稍后重新发送。');
-  const checker = moderator ??= inputModerator(() => client.read('/moderation/token'), data =>
-    client.api.request('/api/v1/moderation/report','POST',data));
-  const conversation = session.value?.conversationId;
-  return {
-    async check(...args: Parameters<typeof checker.check>) {
-      try { return await checker.check(...args); }
-      catch (error) {
-        if ((error as {code?:string})?.code==='content_rejected' && conversation && client===businessClient())
-          rememberBlock(client.account.account_id,conversation);
-        throw error;
-      }
-    },
-  };
-}
 async function submitText(text: string, clearDraft: boolean, options: { promptHint?: string; replaceId?: string; moderated?: boolean | string[] } = {}) {
   const s = session.value;
   if (clearDraft) text = splitChatImages(text).text.trim();
@@ -925,22 +876,6 @@ async function submitText(text: string, clearDraft: boolean, options: { promptHi
   }
   const quote = confirmedQuote(s);
   if (!quote) return false;
-  if (app.capabilities.input_moderation && text.trim()) {
-    const client = businessClient(), owner = app.key, originalDraft = draft.value;
-    if (!client || checkingInput) return;
-    checkingInput = true;
-    const checker = moderationClient();
-    try {
-      const {text:plain,imageIds} = splitChatImages(text);
-      text = encodeChatImages(await checker.check(plain, hits => { options = {...options, moderated:hits}; }),imageIds);
-    } catch (error) {
-      if (!disposed && owner === app.key && s === session.value)
-        notify((error as {code?:string})?.code === 'content_rejected'
-          ? '哎呀被拒绝了~建议老师换种说法哟~' : '内容检测暂时不可用，请稍后重新发送。');
-      return;
-    } finally { checkingInput = false; }
-    if (disposed || owner !== app.key || s !== session.value || app.busy || s.pending || s.pendingRequestId || (clearDraft && draft.value !== originalDraft)) return;
-  }
   if (s.audio) {
     const owner = app.key;
     await prepareSound();
@@ -1105,15 +1040,10 @@ async function rewriteCandidate() {
   if (!quote) return;
   regenerationPhase.value = 'generating';
   try {
-    let instruction = rewrite.value.trim(), moderated: boolean | string[] = false;
-    if (instruction && app.capabilities.input_moderation) {
-      instruction = await moderationClient().check(instruction, hits => { moderated = hits; });
-      if (!valid()) return;
-      if (app.busy) { regenerationPhase.value='confirm'; return; }
-    }
+    const instruction = rewrite.value.trim();
     const key=uid();
     candidateStop={sessionId,key};
-    const candidateId = await generateCandidates(session.value, message, instruction, moderated, quote, key);
+    const candidateId = await generateCandidates(session.value, message, instruction, false, quote, key);
     if (valid()) {
       if (candidateId === false) { regenerationPhase.value='confirm'; return; }
       const index = candidateId ? message.candidateIds?.indexOf(candidateId) ?? -1 : (message.candidates?.length || 0) - 1;
@@ -1141,14 +1071,6 @@ async function adoptCandidate() {
     const index = preview.id ? message.candidateIds?.indexOf(preview.id) ?? -1 : preview.index;
     if (preview.id && index < 0) throw new Error(generationErrors.version);
     const edits = edited.value ? preview.edits.slice() : undefined;
-    if (edits && app.capabilities.input_moderation) {
-      const checker = moderationClient();
-      for (const [i, part] of edits.entries()) {
-        edits[i] = await checker.check(part);
-        if (disposed || operation !== regenerationOperation || owner !== app.key ||
-            session.value !== target || menu.value !== message) return;
-      }
-    }
     await selectCandidate(target, message, index, edits);
     if (!disposed && operation === regenerationOperation && owner === app.key) { regenerationPhase.value = 'complete'; menu.value = undefined; }
   } catch (error) {
@@ -1156,8 +1078,7 @@ async function adoptCandidate() {
   }
 }
 const stopPrompt = shallowRef<{ sessionId: string; key?: string; candidate: boolean }>();
-const replyKey = computed(() => session.value?.pendingRequestId ||
-  (app.deviceGeneration?.sessionId === props.sessionId ? app.deviceGeneration.key : undefined));
+const replyKey = computed(() => session.value?.pendingRequestId);
 function requestStop() {
   if (active.value) stopPrompt.value = { sessionId: props.sessionId, key: replyKey.value, candidate: false };
 }
@@ -1257,15 +1178,14 @@ watch(
   },
   { immediate: true },
 );
-watch([session, () => props.sessionId, () => app.key, () => props.visible, () => app.connecting, restoringKey], (_, __, cleanup) => {
+watch([session, () => props.sessionId, () => app.key, () => props.visible, () => app.connecting], (_, __, cleanup) => {
   historyEpoch++;
-  restored.value = undefined;
   historyLoading.value = false;
   historyIssue.value = '';
   const s = session.value;
   const needsBeginning = !props.embedded && props.entry === 'top' && !!s?.historyBefore;
   if (!s || !app.businessMode || app.connecting || !props.visible || (s.historyLoaded && !needsBeginning)) return;
-  if ((s.pending || s.pendingRequestId) && !restoringKey.value) return;
+  if (s.pending || s.pendingRequestId) return;
   const controller = new AbortController();
   cleanup(() => controller.abort());
   void loadHistory(false, controller.signal);
@@ -1313,10 +1233,10 @@ watch([session, () => props.sessionId, () => app.key, () => props.visible, () =>
         :defer-showcase="visible && deferShowcase"
         :collapsible-showcase="widgets.length > 0"
         :key="app.key + ':' + session.id"
-        @readable="replyReadable" :messages="displayMessages" :live-id="pendingReply?.id" :role="messageRole" :title="session.title" :user-name="restored?.playerDisplayName || session.playerDisplayName || app.data.profile.name || '你'" :player="app.data.masks.find(mask => mask.id === session?.maskId)"
+        @readable="replyReadable" :messages="displayMessages" :live-id="pendingReply?.id" :role="messageRole" :title="session.title" :user-name="session.playerDisplayName || app.data.profile.name || '你'" :player="app.data.masks.find(mask => mask.id === session?.maskId)"
         :gap-before-id="openingGap ? session.messages[0]?.id : undefined"
-        :pure-chat="restored?.chatOptions ?? session.chatOptions"
-        :inner-os-enabled="(restored?.innerOs ?? session.innerOs) !== false"
+        :pure-chat="session.chatOptions"
+        :inner-os-enabled="session.innerOs !== false"
         :busy="app.busy" :inner-os-open="innerOsOpen" :selected-id="mode === 'menu' ? menu?.id : undefined"
         :editing-id="mode === 'edit-player' ? menu?.id : undefined"
         :speech="sentenceSpeech" :speech-message-id="spokenMessageId" :speech-index="spokenIndex" :speech-state="spokenPlaying ? 'playing' : reading ? 'loading' : ''"

@@ -1,11 +1,9 @@
 import { combineAbortSignals } from './abort-signals';
-import { digest } from '../../../contracts/runtime/device-memory.mjs';
-import { markReply } from './reply-timing';
 import type { Workspace } from '../../../contracts/types';
 import { playerFetch, playerPlatform } from './player-platform';
 import { appPath } from '../paths';
 import { BusinessWorkspace, type WorkspaceSaveResult } from './business';
-import { browserSessionHeaders, usesBrowserSession, sessionRevoked } from './browser-session';
+import { browserSessionHeaders, sessionRevoked } from './browser-session';
 import { authoringError } from './user-messages';
 
 export class ApiError extends Error {
@@ -19,31 +17,17 @@ export class ApiError extends Error {
     this.name = 'ApiError';
   }
 }
-// Only buffered 4A candidates can renew the local read window. Bound even
-// continuous transport activity by the existing 280s order check.
-function candidateWindow(timeout: number) {
-  const stop = new AbortController();
-  const deadline = performance.now() + 280000;
-  let timer: ReturnType<typeof setTimeout>;
-  function renew() {
-    clearTimeout(timer);
-    const left = deadline - performance.now();
-    if (left <= 0) return stop.abort();
-    timer = setTimeout(() => stop.abort(), Math.min(timeout, left));
-  }
-  renew();
-  return { signal: stop.signal, renew, dispose: () => clearTimeout(timer) };
+async function digest(text: string) {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(hash), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
 export class GatewayApi {
   business?: BusinessWorkspace;
   constructor(private key: string) {}
-  deliveryLogin() {
-    return digest(usesBrowserSession(this.key) ? browserSessionHeaders(this.key)['X-CSRF-Token'] : this.key);
-  }
   sessionCurrent() {
     try {
-      if (usesBrowserSession(this.key)) browserSessionHeaders(this.key);
+      browserSessionHeaders(this.key);
       return true;
     } catch { return false; }
   }
@@ -59,32 +43,20 @@ export class GatewayApi {
     body?: unknown,
     idempotencyKey?: string,
     signal?: AbortSignal,
-    frame?: (data: Record<string, any>) => void | Promise<void>,
-    trackCandidateActivity = false,
   ): Promise<T> {
-    if (!path.startsWith('/')) path = '/gateway/v1/' + path;
-    if (usesBrowserSession(this.key) && path.startsWith('/gateway/v1/'))
-      path = '/api/v1/platform/' + path.slice('/gateway/v1/'.length);
-    if (
-      !path.startsWith('/gateway/') &&
-      !path.startsWith('/app2-api/') &&
-      !path.startsWith('/api/v1/')
-    )
+    if (!path.startsWith('/')) path = '/api/v1/platform/' + path;
+    if (!path.startsWith('/app2-api/') && !path.startsWith('/api/v1/'))
       throw new ApiError('invalid_path', '暂时无法完成此操作，请刷新页面后重试。');
-    const timeout = path === '/api/v1/local-chat' || path === '/api/v1/local-chat/backup' ? 235000 : 45000;
-    const candidate = trackCandidateActivity && path === '/api/v1/local-chat' ? candidateWindow(timeout) : undefined;
-    const deadline = candidate?.signal ?? AbortSignal.timeout(timeout);
+    const deadline = AbortSignal.timeout(45000);
     const combined = signal ? combineAbortSignals([signal, deadline]) : undefined;
     let response: Response;
     try {
       response = await playerFetch(
-        path.startsWith('/app2-api/') || path.startsWith('/api/v1/')
-          ? appPath(path)
-          : path,
+        appPath(path),
         {
           method,
           headers: {
-            ...(usesBrowserSession(this.key) ? browserSessionHeaders(this.key) : { Authorization: `Bearer ${this.key}` }),
+            ...browserSessionHeaders(this.key),
             ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
             ...(body === undefined || body instanceof FormData
               ? {}
@@ -98,38 +70,12 @@ export class GatewayApi {
       );
     } catch {
       combined?.dispose();
-      candidate?.dispose();
       if (signal?.aborted) throw new ApiError('cancelled', '查询已停止');
       throw new ApiError('connection_error', '网络连接失败，请稍后重试');
     }
     let result: any;
     try {
-      if (response.ok && response.body && response.headers.get('content-type')?.includes('ndjson')) {
-        const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-        let buffer = '';
-        for (;;) {
-          const part = await reader.read();
-          if (part.done) break;
-          markReply(idempotencyKey,'read',part.value.length);
-          buffer += part.value;
-          const lines = buffer.split('\n');
-          buffer = lines.pop() || '';
-          for (const line of lines) {
-            if (!line) continue;
-            const data = JSON.parse(line);
-            markReply(idempotencyKey,data.type==='result' ? 'terminal' : 'line',line.length);
-            if (usesBrowserSession(this.key)) browserSessionHeaders(this.key);
-            if (data.type === 'event' && data.event?.type === 'candidate.activity') {
-              candidate?.renew();
-              continue;
-            }
-            if (data.type === 'result') result = data;
-            else if (data.type === 'error') throw new ApiError(data.code, data.message, 409);
-            else await frame?.(data);
-          }
-        }
-        if (!result) throw new Error('stream interrupted');
-      } else result = await response.json();
+      result = await response.json();
     } catch (error) {
       if (error instanceof ApiError) throw error;
       if (signal?.aborted) throw new ApiError('cancelled', '操作已停止。');
@@ -140,10 +86,9 @@ export class GatewayApi {
       );
     } finally {
       combined?.dispose();
-      candidate?.dispose();
     }
     // A response from the old login must not enter the new account's stores.
-    if (usesBrowserSession(this.key)) browserSessionHeaders(this.key);
+    browserSessionHeaders(this.key);
     if (response.status === 401 && result.error?.code === 'session_expired') sessionRevoked(this.key);
     if (!response.ok)
       throw new ApiError(
@@ -161,18 +106,16 @@ export class GatewayApi {
     state: Workspace | null;
     writeId: string;
   }> {
-    if (this.business) return this.business.load();
-    return this.request('/app2-api/state');
+    return this.business!.load();
   }
   save(
     state: Workspace,
-    revision: number,
-    writeId: string,
+    _revision: number,
+    _writeId: string,
     retainDraftIds: string[] = [],
     manualDeleteIds: string[] = [],
   ): Promise<WorkspaceSaveResult> {
-    if (this.business) return this.business.save(state, retainDraftIds, manualDeleteIds);
-    return this.request('/app2-api/state', 'PUT', { state, revision, writeId });
+    return this.business!.save(state, retainDraftIds, manualDeleteIds);
   }
   // Scoped to this login. Crop retries may wrap the original bytes in a new File.
   private unresolvedImages = new Map<string, string>();
@@ -198,35 +141,24 @@ export class GatewayApi {
     let raw = '';
     for (let offset = 0; offset < bytes.length; offset += 8192)
       raw += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
-    if (this.business) {
-      const data = btoa(raw);
-      const hash = await digest(data);
-      let id = this.unresolvedImages.get(hash);
-      if (!id) {
-        const asset = await this.business.write('/assets', 'POST', { data }, undefined, hash);
-        id = String(asset.id);
-        if (this.unresolvedImages.size >= 16)
-          this.unresolvedImages.delete(this.unresolvedImages.keys().next().value!);
-        this.unresolvedImages.set(hash, id);
-      }
-      try {
-        const url = await this.imageResolve(id);
-        this.unresolvedImages.delete(hash);
-        return { id, url };
-      } catch (error) {
-        if (error instanceof ApiError && error.status === 404) this.unresolvedImages.delete(hash);
-        throw error;
-      }
+    const data = btoa(raw);
+    const hash = await digest(data);
+    let id = this.unresolvedImages.get(hash);
+    if (!id) {
+      const asset = await this.business!.write('/assets', 'POST', { data }, undefined, hash);
+      id = String(asset.id);
+      if (this.unresolvedImages.size >= 16)
+        this.unresolvedImages.delete(this.unresolvedImages.keys().next().value!);
+      this.unresolvedImages.set(hash, id);
     }
-    const uploaded = await this.request<{ image_id: string }>(
-      '/gateway/v1/webapp/images',
-      'POST',
-      { action: 'upload', data: btoa(raw) },
-    );
-    return {
-      id: uploaded.image_id,
-      url: await this.imageResolve(uploaded.image_id),
-    };
+    try {
+      const url = await this.imageResolve(id);
+      this.unresolvedImages.delete(hash);
+      return { id, url };
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) this.unresolvedImages.delete(hash);
+      throw error;
+    }
   }
   async imageContent(id: string): Promise<Blob> {
     if (!/^asset_[a-f0-9-]{36}$/.test(id))
@@ -234,7 +166,7 @@ export class GatewayApi {
     let response: Response;
     try {
       response = await playerFetch(appPath('/api/v1/assets/' + encodeURIComponent(id) + '/content'), {
-        headers: usesBrowserSession(this.key) ? browserSessionHeaders(this.key) : { Authorization: 'Bearer ' + this.key },
+        headers: browserSessionHeaders(this.key),
         credentials: 'same-origin',
         cache: 'no-store',
         signal: AbortSignal.timeout(30000),
@@ -247,20 +179,13 @@ export class GatewayApi {
     if (response.headers.get('content-type')?.split(';')[0] !== 'image/webp')
       throw new ApiError('invalid_image', '封面返回格式不正确，请重试。');
     const blob = await response.blob();
-    if (usesBrowserSession(this.key)) browserSessionHeaders(this.key);
+    browserSessionHeaders(this.key);
     if (!blob.size || blob.size > 16 * 1024 * 1024)
       throw new ApiError('invalid_image', '封面过大或为空，暂时无法生成分享图。');
     return blob;
   }
   async imageResolve(id: string): Promise<string> {
-    if (this.business && id.startsWith('asset_'))
-      return (await this.business.read('/assets/' + encodeURIComponent(id)))
-        .url;
-    const result = await this.request<{
-      images: Record<string, { url: string }>;
-    }>('/gateway/v1/webapp/images', 'POST', { action: 'resolve', ids: [id] });
-    const url = result.images?.[id]?.url;
-    if (!url) throw new ApiError('image_not_found', '图片不存在或无权访问');
-    return url;
+    if (!id.startsWith('asset_')) throw new ApiError('image_not_found', '图片不存在或无权访问');
+    return (await this.business!.read('/assets/' + encodeURIComponent(id))).url;
   }
 }

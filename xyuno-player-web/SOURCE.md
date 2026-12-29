@@ -35,3 +35,12 @@
 ## 已知遗留
 
 - `packages/contracts/runtime/product-models.mjs` 引用未复制的 `server-runtime/errors.mjs`。前端没有引用该文件，构建不受影响，原样保留。
+
+## 复制后删除（批 1 步骤 1-2）
+
+- 设备层：`packages/web-shared/src/services/local-chat/`、`apps/player-web/src/services/local-chat/`（其中通用的带 CSRF 请求封装改放 `apps/player-web/src/services/session-fetch.ts`）、`contracts/runtime/device-*.mjs`、`backup-guidance.mjs`、`DeviceArchive.vue`、`WorkspaceBackupImport.vue`、`services/backup-guidance.ts`。
+- 浏览器端输入检测：`services/input-moderation.ts`、`contracts/runtime/aliyun-rpc.mjs`。
+- 本地测试会话：`web-shared/src/services/local-test-session.ts`。
+- SK 直连与独立工作区模式：`web-shared/src/services/chat.ts`，`api.ts` 中的 `Authorization: Bearer`、`/gateway/v1/*` 改写、`/app2-api/state`、NDJSON 读取与候选窗口。
+- 保留 `contracts/runtime/stream-playout.mjs`：`reply-reveal.ts` 用它对已交付全文做本地展示动效，不涉及未检测内容。
+- `store.ts` 里只在无业务服务时可达的旧分支（本地生成、本地回滚等）未逐段清理，`connect()` 在业务服务不可用时直接失败，这些分支不可达。

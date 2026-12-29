@@ -4,9 +4,8 @@ import { CHAT_INPUT_LIMIT } from '../../contracts/runtime/context-policy.mjs';
 import { parseCreatorJSON } from '../../contracts/runtime/creator-ai.mjs';
 import { nextTick, reactive, shallowRef, watch } from 'vue';
 import { playerPlatform } from './services/player-platform';
-import { resolveLocalTestKey } from './services/local-test-session';
 import { applyPlatformTheme } from './services/platform-theme';
-import { isSaveFailure, ownSaveFailure, isUpstreamCongestion, sessionUiError } from './services/error-feedback';
+import { isSaveFailure, ownSaveFailure, sessionUiError } from './services/error-feedback';
 import type {
   Capabilities,
   Configuration,
@@ -21,7 +20,6 @@ import type {
 import { emptyWorkspace, builtInStories } from './catalog';
 import { allRoutes, routeFamily } from './routes';
 import { GatewayApi } from './services/api';
-import { ChatConnection } from './services/chat';
 import { BusinessWorkspace, isUncertainResponse, type WorkSaveIssue } from './services/business';
 import { BusinessEvents, opusBase64 } from './services/business-events';
 import { authoringBudget, authorSaveLimit, type RoleTemplate } from './services/authoring-budget';
@@ -113,7 +111,6 @@ export const app = reactive({
   defaultConfiguration: '',
   currentSessionId: '',
   // Navigation can change currentSessionId while a send is still preparing.
-  deviceGeneration: undefined as {sessionId:string; key:string} | undefined,
   partial: '',
   audioStatus: '',
   sheet: '',
@@ -167,7 +164,6 @@ export const chatAvailable = shallowRef<number>();
 export const chatQuotes = reactive(new Map<string,ChatQuote>());
 export const chatBillNotice = reactive({session:'',key:'',message:'',charged:false});
 let modelRead = 0;
-let loadingConfiguration: string | undefined;
 const offerConfiguration = shallowRef<string>();
 export function needsModelSwitch(session: Session) {
   if (offerConfiguration.value === undefined ||
@@ -183,7 +179,6 @@ function resetModels() {
 }
 function clearChatOffers() {
   ++modelRead;
-  loadingConfiguration = undefined;
   resetModels();
   Object.assign(chatBillNotice,{session:'',key:'',message:'',charged:false});
 }
@@ -223,31 +218,21 @@ export function quoteLabel(model?:string, { showPrice = true, operation = '' } =
 // replace a newer selection, even when both reads belong to the same login.
 export async function readChatModels(client: BusinessWorkspace, configuration: string) {
   const request = ++modelRead, owner = identity;
-  loadingConfiguration = configuration;
   // During a same-configuration refresh keep the last labels in the picker,
   // but invalidate submission until the new read succeeds.
   if (configuration !== offerConfiguration.value) resetModels();
-  if (client.device) offerConfiguration.value = undefined;
   try {
     const result = await client.read('/models?configuration_id=' + encodeURIComponent(configuration));
     if (owner === identity && client === businessClient() && request === modelRead && Array.isArray(result.items)) {
       setModelStreamingCapabilities(result.items);
-      client.device?.setModelCatalog(modelStreamingCapabilities.keys());
       offerConfiguration.value = configuration;
     }
     return result;
   } finally {
     if (request === modelRead) {
-      loadingConfiguration = undefined;
       if (offerConfiguration.value === undefined) resetModels();
     }
   }
-}
-export async function loadChatQuotes(configuration: string) {
-  const client = businessClient();
-  if (!client?.local('/conversations')) return;
-  try { await readChatModels(client, configuration); }
-  catch { /* A new click can retry the catalog read, never the turn. */ }
 }
 
 type ChatSelection = {
@@ -266,84 +251,8 @@ export function confirmedQuote(s: Session, candidate = false, prior?: ChatSelect
     notify('会话或模型已变化，本次未发送。请重新确认。');
     return;
   }
-  if (!businessClient()?.device) return selection;
-  const q = offerConfiguration.value === configuration ? chatQuotes.get(model) : undefined;
-  const external = model !== 'bluecatfree';
-  const unpriced = !external && offerConfiguration.value === configuration && modelStreamingCapabilities.has(model) && !chatQuotes.size;
-  if (!unpriced && (!q || q.model !== model || q.available !== true ||
-      !Number.isSafeInteger(q.revision) || q.revision <= 0 || q.revision > 2147483647 ||
-      !Number.isSafeInteger(q.max_charge) || q.max_charge < 0 || q.max_charge > 9e15 ||
-      (q.prices && !q.daily_free && q.purpose_revision === undefined) ||
-      (q.purpose_revision !== undefined && (!Number.isSafeInteger(q.purpose_revision) || q.purpose_revision <= 0)) ||
-      (external && !candidate && !modelStreamingCapabilities.get(model)))) {
-    const missing = offerConfiguration.value === configuration && !modelStreamingCapabilities.has(model);
-    if (loadingConfiguration !== configuration) void loadChatQuotes(configuration);
-    notify(missing || q?.available === false ? '当前模型暂不可用，请切换模型。' : '模型报价尚未就绪，本次未发送。请确认报价后再试。');
-    return;
-  }
-  if (prior) {
-    const previous = prior.chat_quote;
-    if (previous?.model !== q?.model || previous?.revision !== q?.revision || previous?.max_charge !== q?.max_charge ||
-        previous?.purpose_revision !== q?.purpose_revision) {
-      notify('模型报价已变化，本次未发送。请确认新价格后再试。');
-      return;
-    }
-    return prior;
-  }
-  return q ? { ...selection, chat_quote: { model, revision:q.revision, max_charge:q.max_charge,
-    rule_version:2, purpose_revision:q.purpose_revision } } : selection;
-}
-function chargeText(item:{charged?:number;free_charged?:number;timed_share?:number;timed_general_share?:number}) {
-  const free=item.free_charged || 0;
-  const timed=Math.min(item.timed_share || 0,free);
-  const general=item.charged || 0;
-  const temporary=Math.min(item.timed_general_share || 0,general);
-  return [timed && timed/1000000+' 限时免费电量',free>timed && (free-timed)/1000000+' 永久免费电量',
-    temporary && temporary/1000000+' 限时通用电量',general>temporary && (general-temporary)/1000000+' 永久通用电量'].filter(Boolean).join(' + ');
-}
-function displayBill(key:string,bill:any) {
-  if (key !== chatBillNotice.key) return;
-  const freeQuote=chatQuotes.get('bluecatfree');
-  if (freeQuote && bill?.daily_free) freeQuote.daily_free=bill.daily_free;
-  if (bill?.wallet_available != null) chatAvailable.value = bill.wallet_available;
-  if (bill?.rule_version===2) {
-    const messages:string[]=[];
-    const items=[bill,...(bill.memories || [])];
-    const pending=items.some(item=>item.held>0 || item.free_held>0);
-    const insufficient=items.some(item=>item.reason==='insufficient_balance');
-    const freeShort=items.some(item=>item.reason==='free_balance_insufficient');
-    if (chargeText(bill)) messages.push('聊天已扣 '+chargeText(bill));
-    else if (bill.price && bill.operation!=='memory_task' && bill.state!=='queued' && !bill.held && !bill.free_held) messages.push('聊天未扣电');
-    for (const memory of bill.memories || []) {
-      if (chargeText(memory)) messages.push('记忆已扣 '+chargeText(memory));
-    }
-    if (pending) messages.push('生成结果待核对，请查看消耗明细');
-    if (items.some(item=>item.reason==='free_daily_limit')) messages.push('今日 FREE 次数已用完，下次将在北京时间 04:00 自动刷新');
-    if (insufficient) messages.push('可用电量不足，请补充电量或切换免费模型');
-    if (freeShort) messages.push('免费电量不足');
-    // The panel suppresses routine receipts only. A posted item must
-    // never hide a warning about another item in the same operation.
-    chatBillNotice.charged=!pending && !insufficient && !freeShort && items.some(item=>item.charged || item.free_charged) &&
-      items.every(item=>item.state==='charged' || item.state==='free');
-    chatBillNotice.message=messages.length ? messages.join('，')+'。' : '';
-    return;
-  }
-  chatBillNotice.charged = bill?.state === 'charged';
-  chatBillNotice.message = !bill ? '扣电状态待确认，请查看消耗明细，勿重复提交。'
-    : bill.state === 'charged' ? `模型已受理，已扣 ${bill.charged/1000000} 电量。`
-    : bill.state === 'rejected' ? '未派发，未扣电。'
-    : bill.state === 'stopped' || bill.state === 'released' ? '未扣电，预留已释放。'
-    : bill.state === 'free' ? '' : `已预留 ${bill.held/1000000} 电量，受理待核实，请查看消耗明细。`;
-}
-async function checkBill(client:BusinessWorkspace,key:string,stop=false) {
-  try {
-    const path='/local-chat/billing/'+encodeURIComponent(key);
-    const result = stop ? await client.write(path,'POST',{}) : await client.read(path);
-    displayBill(key,result.billing);
-    if (stop && (['pending','reserved'].includes(result.billing?.state) ||
-        result.billing?.memories?.some((item:{held:number;free_held:number})=>item.held>0 || item.free_held>0)))
-      setTimeout(()=>{if (chatBillNotice.key === key) void checkBill(client,key);},1200);
-  } catch { displayBill(key,null); }
+  // v1 has no per-turn quote yet (batch 2), so the selection is sent as is.
+  return selection;
 }
 function setModelStreamingCapabilities(
   rows: Array<{ id?: unknown; stream?: unknown; chat_quote?:ChatQuote }>,
@@ -360,9 +269,7 @@ function setModelStreamingCapabilities(
     }
   }
 }
-let api: GatewayApi | undefined,
-  connection: ChatConnection | undefined,
-  helper: ChatConnection | undefined;
+let api: GatewayApi | undefined;
 let toastTimer: ReturnType<typeof setTimeout>,
   saveTail = Promise.resolve(),
   identity = 0,
@@ -707,10 +614,6 @@ function localName() {
 const liveEditorRecovery = new Map<string, string>();
 const pendingCacheClock = new Map<string, { request?: string; at: number }>();
 const cacheWarning = () => (playerPlatform ? '此应用的' : '浏览器') + '恢复副本未保存，请保持页面打开并导出本机副本。服务器保存状态另行显示。';
-window.addEventListener('xyuno-backup-warning', () => {
-  const device=api?.business?.device;
-  if (device?.recoveryNotice && !app.connecting) notify(device.recoveryNotice);
-});
 window.addEventListener('xinyuzhou2:cache-error', event => {
   if ((event as CustomEvent).detail === uiAccount) app.cacheError = cacheWarning();
 });
@@ -1089,19 +992,14 @@ export async function connect(input: string | BrowserSession, accept = false, br
       const original = stored(accountCache);
       if (original) recoveryCopies.push({ key: accountCache, value: original });
     }
-    const deliveries = await client.business?.device?.deliveries();
     if (epoch !== connectionEpoch) return;
-    connection?.close();
-    helper?.close();
     rememberPageScroll();
     uiAccount = '';
-    api?.business?.device?.dispose();
     identity++;
     if (playerPlatform) app.saveRetrying = false;
     clearChatOffers();
     unconfirmedSave = undefined;
     api = client;
-    connection = undefined; // Cookie clients use durable business tasks, never the legacy SK socket.
     app.key = key;
     app.authenticated = true;
     app.businessMode = !!client.business;
@@ -1115,29 +1013,14 @@ export async function connect(input: string | BrowserSession, accept = false, br
     app.recoveryAvailable = hasRecovery || recoveryCopies.some(row => row.key === accountCache);
     app.error = '';
     app.currentSessionId = '';
-    app.deviceGeneration = undefined;
     app.partial = '';
     app.drafts = {};
     app.sheet = '';
     app.search = '';
     resetNavigation();
     hydrate(saved.state);
-    if (client.business) restorePendingSubmissions(recoveryCopies,deliveries);
-    if (deliveries?.size) for (const room of app.data.sessions) {
-      const key=room.conversationId && deliveries.get(room.conversationId);
-      if (!key) continue;
-      if (room.pendingRequestId!==key) {
-        room.pendingSubmission=undefined;
-        room.pendingText=undefined;
-      }
-      room.pendingRequestId=key;
-      room.status='uncertain';
-    }
+    if (client.business) restorePendingSubmissions(recoveryCopies);
     if (client.business) {
-      const device=client.business.device;
-      if (device) device.onMemoryNotice=(id,message)=>{
-        if (api?.business?.device===device && app.data.sessions.some(s=>s.conversationId===id)) notify(message);
-      };
       const accountId = String(client.business.account?.account_id || '');
       const cachedDrafts = readSessionUi<Record<string, string>>(accountId, 'composer', {});
       for (const session of app.data.sessions) {
@@ -1158,9 +1041,9 @@ export async function connect(input: string | BrowserSession, accept = false, br
     if (!cacheFailure) restored?.();
     if (broadcast) announceSessionChange();
     notify(
-      client.business?.device?.recoveryNotice || (client.business?.migration.unresolved?.length
+      client.business?.migration.unresolved?.length
         ? '已连接；旧数据已备份，部分历史条目需要核对。'
-        : '已连接，角色与进度按当前账号保存。'),
+        : '已连接，角色与进度按当前账号保存。',
     );
   } catch (e) {
     if (epoch === connectionEpoch) {
@@ -1222,19 +1105,14 @@ function resetLocalSession() {
   app.connecting = false;
   app.workspaceStatus = 'idle';
   app.workspaceError = '';
-  connection?.close();
-  helper?.close();
-  api?.business?.device?.dispose();
   identity++;
   if (playerPlatform) app.saveRetrying = false;
   unconfirmedSave = undefined;
   api = undefined;
-  connection = undefined;
   app.authenticated = false;
   app.businessMode = false;
   app.key = '';
   app.currentSessionId = '';
-  app.deviceGeneration = undefined;
   app.saveError = '';
   app.workSaveIssues = [];
   app.cacheError = '';
@@ -1299,7 +1177,7 @@ export async function retryWorkspace() {
   } catch (error) { if (epoch === connectionEpoch) workspaceRestoreFailed(error); }
   finally { if (epoch === connectionEpoch) app.connecting = false; }
 }
-function restorePendingSubmissions(copies: Array<{ key: string; value: string }>, deliveries?: Map<string,string>) {
+function restorePendingSubmissions(copies: Array<{ key: string; value: string }>) {
   // Restore only unconfirmed requests, never overwrite newer cloud content
   // with the local workspace snapshot. The cache is scoped to this account.
   try {
@@ -1326,7 +1204,6 @@ function restorePendingSubmissions(copies: Array<{ key: string; value: string }>
       if (!local.pendingRequestId || !local.pendingSubmission) continue;
       const session = app.data.sessions.find((s) => s.id === local.id);
       if (!session || session.messages.some((m) => m.requestId === local.pendingRequestId)) continue;
-      if (playerPlatform && (!session.conversationId || deliveries?.get(session.conversationId)!==local.pendingRequestId)) continue;
       if (restored.has(session.id)) {
         // A second unconfirmed request for the same conversation cannot replace
         // the first one. Keep its text available in the composer for recovery.
@@ -1369,8 +1246,6 @@ export async function bootstrap() {
       try { await connect(await emailAuthRequest<BrowserSession>('session'), false, false); }
       catch (error) {
         if ((error as {status?: number}).status !== 401) throw error;
-        const key = await resolveLocalTestKey();
-        if (key) await connect(key);
       }
     }
   } catch (error) { workspaceRestoreFailed(error); }
@@ -1382,7 +1257,6 @@ export function exportWorkspace(): Promise<void> {
   if (exporting?.owner === owner) return exporting.task;
   const current = () => owner === identity && authKey === app.key && client === businessClient();
   const task = (async () => {
-    if (client?.device) return notify('请在账号设置中导出本机聊天。');
     notify('正在整理完整数据，请稍候…');
     try {
       if (client) {
@@ -1853,7 +1727,7 @@ export async function summarizeSession(s: Session) {
 }
 let generationEpoch = 0;
 let activeBusinessTask:
-  | { client: BusinessWorkspace; controller: AbortController; id?: string; chatKey?:string; room?:string; operation?:string }
+  | { client: BusinessWorkspace; controller: AbortController; id?: string; operation?: string }
   | undefined;
 async function runBusinessTask(
   client: BusinessWorkspace,
@@ -1864,7 +1738,6 @@ async function runBusinessTask(
   onEvent?: (event: any) => void,
   onStatus?: (task: any) => void,
   signal?: AbortSignal,
-  intentId?: string,
 ) {
   const owner = identity,
     authKey = app.key,
@@ -1872,9 +1745,7 @@ async function runBusinessTask(
       client,
       controller: new AbortController(),
       id: undefined as string | undefined,
-      room:client.local(path) && /^\/conversations\/[\w-]+\/(turns|candidates)$/.test(path) ? path.split('/')[2] : undefined,
       operation:key,
-      chatKey: body.chat_quote && client.local(path) ? key : undefined,
     };
   const abort = () => {
     task.controller.abort();
@@ -1885,51 +1756,6 @@ async function runBusinessTask(
   activeBusinessTask = task;
   const events = typeof WebSocket === 'function' ? new BusinessEvents(authKey) : undefined;
   try {
-    const local = client.local(path);
-    if (local) {
-      let response, billReceived = false;
-      if (task.chatKey) Object.assign(chatBillNotice,{session:app.data.sessions.find(
-        s=>s.conversationId === path.split('/')[2])?.id || app.route.id,key,message:'',charged:false});
-      try {
-        response = await local.request(path, 'POST', body, key, task.controller.signal, async frame => {
-          assertOwner(owner, authKey);
-          if (frame.type === 'accepted') {
-            await accepted?.(frame.task);
-            onStatus?.(frame.task);
-          } else if (frame.type === 'event') {
-            const event = frame.event;
-            markReply(key,'dispatch');
-            if (event.type === 'chat.billing') {
-              billReceived = true;
-              displayBill(key,event.billing);
-              return;
-            }
-            onEvent?.(event.type === 'text.delta' || event.type === 'text.final'
-              ? { ...event, type:'response.' + event.type } : event);
-          }
-        }, undefined, undefined, intentId);
-      } catch (error) {
-        const {deliveryKey,code,status}=error as any;
-        if (deliveryKey || code==='delivery_unavailable' || (code==='delivery_changed' && status===409)) throw error;
-        const details = (error as any).details || {};
-        if (task.chatKey && owner === identity && !task.controller.signal.aborted) {
-          if (!billReceived) {
-            if (details.billing) displayBill(key,details.billing);
-            else void checkBill(client,key);
-          }
-          if (['free_daily_limit','chat_price_changed','chat_price_unavailable','model_not_available','model_route_changed','invalid_model'].includes((error as any).code))
-            await loadChatQuotes(sessionFor()?.configurationId || app.defaultConfiguration);
-        }
-        throw Object.assign(error as Error, {details:{...details,chatBill:!!task.chatKey,
-          terminalStatus:task.controller.signal.aborted ? 'cancelled' : 'failed'}});
-      }
-      assertOwner(owner, authKey);
-      try { return await client.wait(response, task.controller.signal, onStatus); }
-      catch (error) {
-        if (task.chatKey) Object.assign(error as Error,{details:{...(error as any).details,chatBill:true}});
-        throw error;
-      }
-    }
     // Notifications are an accelerator, not a prerequisite for submission.
     // A blocked/lost socket must still leave HTTP recovery usable.
     try { void events?.open(key, task.controller.signal, onEvent || (() => {})).catch(() => {}); }
@@ -2057,17 +1883,13 @@ async function sendBusinessMessage(
   const recovering = s.pending || s.pendingRequestId;
   const selection = recovering ? undefined : confirmedQuote(s, false, options.quote);
   if (!recovering && !selection) return;
-  let releaseIntent:(()=>Promise<void>)|undefined;
   const timingKey=uid();
   startTiming(timingKey);
-  if (client.device) app.deviceGeneration={sessionId:s.id,key:timingKey};
   app.busy = true;
   app.busyLabel = '正忙，请稍候…';
   app.currentSessionId = s.id;
   app.error = '';
   try {
-    const intent=await client.device?.intend();
-    releaseIntent=intent;
     assertOwner(owner,authKey,epoch);
     if (s.pending || s.pendingRequestId) {
       await recoverSession(s);
@@ -2080,13 +1902,11 @@ async function sendBusinessMessage(
     assertOwner(owner, authKey);
     assertOwner(owner, authKey, epoch);
     const conv = client.conversation(s), rid = timingKey;
-    if (!client.device) await ensureModelStreamingCapability(client, s.model, s.configurationId || app.defaultConfiguration);
+    await ensureModelStreamingCapability(client, s.model, s.configurationId || app.defaultConfiguration);
     assertOwner(owner, authKey, epoch);
-    if (!selection || !confirmedQuote(s, false, selection, client.device && conv)) return;
+    if (!selection || !confirmedQuote(s, false, selection)) return;
     if (options.onReady?.() === false) return;
     s.pendingRequestId = rid;
-    // A replacement can fail before the first accepted frame calls startPending.
-    if (client.device && options.replaceId) s.replyStopped = false;
     app.partial = '';
     livePanel.value = undefined;
     s.pendingText = text;
@@ -2180,7 +2000,6 @@ async function sendBusinessMessage(
         )
           app.busyLabel = '正忙，请稍候…';
       },
-      undefined, intent?.id,
     );
     assertOwner(owner, authKey);
     const bufferedId = bufferedFree && !receivedTextDelta && generationEpoch === epoch ? result.message?.id : undefined;
@@ -2287,8 +2106,6 @@ async function sendBusinessMessage(
     await cacheWorkspace();
   } finally {
     markReply(timingKey,'finish');
-    if (app.deviceGeneration?.key===timingKey) app.deviceGeneration=undefined;
-    await releaseIntent?.().catch(()=>{});
     if (owner === identity) {
       app.busy = false;
       app.busyLabel = '';
@@ -2349,55 +2166,19 @@ async function helperRequest(
   text: string,
   configurationId = app.defaultConfiguration,
 ) {
-  if (!app.authenticated || !api) throw new Error('请先连接 SK。');
-  if (api.business) {
-    const kind = prompt.includes('状态栏预览')
-      ? 'status-preview'
-      : prompt.includes('润色')
-        ? 'polish'
-        : prompt.includes('角色创作')
-          ? 'character-draft'
-          : 'reply-hints';
-    const result = await runBusinessTask(api.business, '/assist/' + kind, {
-      text,
-      configuration_id: configurationId,
-    });
-    return result.text as string;
-  }
-  if (prompt.length > LOCAL_WIRE_LIMIT)
-    throw new Error('辅助生成的设定过长，请先精简，内容不会被静默截断。');
-  const owner = identity,
-    key = app.key,
-    epoch = generationEpoch,
-    ownerApi = api,
-    client = new ChatConnection(key);
-  helper = client;
-  let conversationId = '';
-  try {
-    const result = await client.generate({
-      prompt,
-      configurationId,
-      text,
-      requestId: uid(),
-      onSession: (binding) => {
-        assertOwner(owner, key, epoch);
-        conversationId = binding.conversationId;
-      },
-    });
-    assertOwner(owner, key, epoch);
-    return result.text;
-  } finally {
-    client.close();
-    if (helper === client) helper = undefined;
-    if (conversationId)
-      void ownerApi
-        .request(
-          'conversations/' + encodeURIComponent(conversationId) + '/close',
-          'POST',
-          {},
-        )
-        .catch(() => {});
-  }
+  if (!app.authenticated || !api?.business) throw new Error('请先连接服务后再使用此功能。');
+  const kind = prompt.includes('状态栏预览')
+    ? 'status-preview'
+    : prompt.includes('润色')
+      ? 'polish'
+      : prompt.includes('角色创作')
+        ? 'character-draft'
+        : 'reply-hints';
+  const result = await runBusinessTask(api.business, '/assist/' + kind, {
+    text,
+    configuration_id: configurationId,
+  });
+  return result.text as string;
 }
 // Both creator entry points use one durable task and its one JSON retry.
 // Reuse durable task waiting; account changes and explicit cancellation still stop it.
@@ -2548,47 +2329,6 @@ export async function recoverSession(s: Session, signal?: AbortSignal) {
           JSON.stringify(s.pendingSubmission) ===
             JSON.stringify(pendingSubmission));
       let task;
-      if (pendingRequestId && client.device && s.conversationId) {
-        // A missing receipt must never fall through to the cloud resubmission path.
-        const row=await client.device.recover(s.conversationId,pendingRequestId,signal);
-        assertOwner(owner,authKey);
-        if (!sameRequest()) return;
-        if (row?.billing || (!row && pendingSubmission && 'chat_quote' in pendingSubmission)) {
-          Object.assign(chatBillNotice,{session:s.id,key:pendingRequestId,message:'',charged:false});
-          if (row?.billing) displayBill(pendingRequestId,row.billing);
-          else void checkBill(client,pendingRequestId);
-        }
-        if (row && ['queued','running','unknown'].includes(row.state)) {
-          s.status='uncertain';
-          return;
-        }
-        await client.refresh(s,signal);
-        assertOwner(owner,authKey);
-        if (!sameRequest()) return;
-        const result=row?.task || (s.lastTask?.request_id===pendingRequestId && s.lastTask);
-        const state=row?.state==='expired' ? 'expired' : result?.status || result?.task_status || row?.state;
-        s.replyStopped = state === 'cancelled';
-        if (state!=='completed' && state!=='saved') {
-          if (s.pendingText && !app.drafts[s.id]) app.drafts[s.id]=s.pendingText;
-          if (state==='expired' && row?.billing?.generation==='completed')
-            notify('本轮已生成，但取回时间已过，未保存到本机。请核对电量明细。');
-          else if (state==='failed' && (result?.error?.code || row?.billing?.generation==='not_sent'))
-            reportReply({
-              code:result?.error?.code || row?.billing?.reason || 'not_sent',
-              details:{terminalStatus:state,chatBill:!!row?.billing && row.billing.generation!=='not_sent'},
-            });
-          else if (!s.replyStopped) notify(state==='conflict' ? '本机进度已变化，已保留当前分支。' :
-            '未能保存这轮回复，已保留原进度。请查看本轮状态和电量明细。');
-        }
-        s.pending = undefined;
-        s.pendingRequestId = undefined;
-        s.pendingSubmission = undefined;
-        s.pendingText = undefined;
-        clearPendingNotice(s);
-        s.status = 'idle';
-        await cacheWorkspace();
-        return;
-      }
       if (pendingRequestId) {
         try {
           task = await client.read(
@@ -2766,204 +2506,21 @@ export async function sendMessage(
   s.audio = false;
   text = text.trim();
   if ((!text && !inputAudio && !options.promptHint) || app.busy || app.connecting) return;
-  if (!app.authenticated || !api || (!api.business && !connection)) {
+  if (!app.authenticated || !api?.business) {
     app.authOpen = true;
     return;
   }
-  if ((api.business ? splitChatImages(text).text.length : text.length) > CHAT_INPUT_LIMIT) {
+  if (splitChatImages(text).text.length > CHAT_INPUT_LIMIT) {
     app.drafts[s.id] = text;
     notify('字数超了（最多 800 字），拆成两段发哦～');
     return;
   }
-  if (api.business) {
-    if ((inputAudio || s.audio) && s.model && s.model !== 'bluecatfree') {
-      app.drafts[s.id] = text;
-      report(new Error('此模型仅支持文字，请关闭语音或切换模型。'));
-      return;
-    }
-    await sendBusinessMessage(s, text, api.business, inputAudio, options);
+  if ((inputAudio || s.audio) && s.model && s.model !== 'bluecatfree') {
+    app.drafts[s.id] = text;
+    report(new Error('此模型仅支持文字，请关闭语音或切换模型。'));
     return;
   }
-  if (options.onReady?.() === false) return;
-  const owner = identity,
-    key = app.key,
-    client = connection!,
-    ownerApi = api,
-    epoch = ++generationEpoch;
-  app.busy = true;
-  app.busyLabel = '正在回复';
-  app.currentSessionId = s.id;
-  app.partial = '';
-  app.error = '';
-  let userMessage: Message | undefined,
-    rid = '',
-    started = false;
-  try {
-    if (s.pending) {
-      const previous = s.pending,
-        previousText = s.pendingText;
-      await recoverSession(s);
-      assertOwner(owner, key, epoch);
-      if (s.pending) return;
-      if (
-        s.messages.some(
-          (m) => m.role === 'assistant' && m.requestId === previous,
-        )
-      ) {
-        if (text !== previousText) app.drafts[s.id] = text;
-        notify('上次回复已恢复，本次没有重复发送。');
-        return;
-      }
-    }
-    if (options.replaceId) {
-      await rollbackLocal(s, options.replaceId);
-      await new Promise(resolve => setTimeout(resolve, 350));
-      assertOwner(owner, key, epoch);
-    }
-    const modelText = options.promptHint ? [text, '（OOC，仅本轮的场外指导，角色听不见）' + options.promptHint].filter(Boolean).join('\n') : text;
-    const args = await prepareLocalSession(s, modelText.length, !!(inputAudio || s.audio));
-    assertOwner(owner, key, epoch);
-    if (app.drafts[s.id] === text) app.drafts[s.id] = '';
-    rid = uid();
-    userMessage = {
-      id: uid(),
-      role: 'user',
-      stateSnapshot: playerMessageSnapshot(s),
-      text: inputAudio ? '语音识别中…' : text,
-      at: now(),
-      requestId: rid,
-    };
-    s.messages.push(userMessage);
-    s.pending = rid;
-    s.pendingText = text;
-    startPending(s);
-    s.status = 'running';
-    s.choices = [];
-    await persist();
-    assertOwner(owner, key, epoch);
-    started = true;
-    const result = await client.generate({
-      ...args,
-      configurationId: s.configurationId || app.defaultConfiguration,
-      text: modelText,
-      requestId: rid,
-      audio: s.audio,
-      inputAudio,
-      onSession: async (binding) => {
-        assertOwner(owner, key, epoch);
-        s.conversationId = binding.conversationId;
-        s.revision = binding.revision;
-        await persist();
-        assertOwner(owner, key, epoch);
-      },
-      onDelta: (value) => {
-        if (owner === identity && key === app.key && epoch === generationEpoch)
-          app.partial = parseInnerOs(value, innerOsEnabled(s)).text;
-      },
-      onTranscript: (value) => {
-        if (
-          owner === identity &&
-          key === app.key &&
-          epoch === generationEpoch &&
-          userMessage
-        )
-          userMessage.text = value;
-      },
-      onAudio: (event) => {
-        if (owner === identity && key === app.key) audioListener?.(event);
-      },
-    });
-    assertOwner(owner, key);
-    if (s.pending !== rid) return;
-    s.conversationId = result.conversationId;
-    s.revision = result.revision;
-    if (result.transcript && userMessage) userMessage.text = result.transcript;
-    const parsedReply = parseInnerOs(
-      result.text,
-      innerOsEnabled(s),
-    );
-    if (!s.messages.some((m) => m.role === 'assistant' && m.requestId === rid))
-      s.messages.push({
-        id: uid(),
-        role: 'assistant',
-        text: parsedReply.text,
-        at: now(),
-        requestId: rid,
-        innerOs: parsedReply.innerOs || undefined,
-        stateSnapshot: { dialogueMode: s.pendingDialogueMode },
-      });
-    s.status = 'idle';
-    s.pending = undefined;
-    s.pendingText = undefined;
-    clearPendingNotice(s);
-    s.updatedAt = now();
-    s.unread = app.route.id !== s.id && app.route.page !== 'homeCore';
-    app.partial = '';
-    await persist();
-    if (app.data.preferences.replyHints && epoch === generationEpoch) {
-      app.busyLabel = '正在准备回复提示';
-      try {
-        const raw = await helperRequest(
-          '根据最后一段故事或角色对话，写3个玩家可以选择的简短回复。只输出JSON字符串数组，每项不超过30字，不替玩家决定。',
-          (s.roleSnapshot?.presentation?.version === 2 ? plainProse(parsedReply.text) : parsedReply.text).slice(-2500),
-          s.configurationId || app.defaultConfiguration,
-        );
-        assertOwner(owner, key, epoch);
-        const choices = JSON.parse(
-          raw.replace(/^```(?:json)?\s*|\s*```$/g, ''),
-        );
-        if (Array.isArray(choices))
-          s.choices = choices
-            .filter((x) => typeof x === 'string' && x.length <= 50)
-            .slice(0, 3);
-        await persist();
-      } catch (e) {
-        if (owner === identity && key === app.key)
-          reportReply(e, generationErrors.hint);
-      }
-    }
-  } catch (e) {
-    if (owner !== identity || key !== app.key) return;
-    const error = e as any;
-    if (error.details?.conversationId && s.pending === rid)
-      s.conversationId = error.details.conversationId;
-    if (rid && s.pending === rid) {
-      if (
-        !started ||
-        error.details?.submitted === false ||
-        ['failed', 'cancelled'].includes(error.details?.terminalStatus)
-      )
-        discardPending(s, rid);
-      else {
-        s.status = 'uncertain';
-        if (error.details?.timeout) s.pendingNotice = '超时';
-        if (error.code === 'cancelled')
-          try {
-            await ownerApi.request(
-              'requests/' + encodeURIComponent(rid) + '/cancel',
-              'POST',
-              {},
-            );
-            assertOwner(owner, key);
-            await recoverSession(s);
-          } catch {
-            /* Keep uncertain until an authoritative result can be read. */
-          }
-      }
-    } else if (!rid && text && !app.drafts[s.id]) app.drafts[s.id] = text;
-    if (owner === identity && key === app.key) {
-      await persist().catch(() => {});
-      if (owner === identity && key === app.key) {
-        if (error.code === 'cancelled' && !s.pending) notify('已停止');
-        else reportReply(e);
-      }
-    }
-  } finally {
-    if (owner === identity && key === app.key) {
-      app.busy = false;
-      app.busyLabel = '';
-    }
-  }
+  await sendBusinessMessage(s, text, api.business, inputAudio, options);
 }
 let audioListener: ((event: unknown) => void) | undefined;
 export function setAudioListener(
@@ -2971,32 +2528,10 @@ export function setAudioListener(
 ) {
   audioListener = listener;
 }
-export function cancelGeneration(sessionId?:string, requestId?:string) {
+export function cancelGeneration(sessionId?:string, _requestId?:string) {
   const s=sessionFor(sessionId), task=activeBusinessTask;
   if (sessionId && !s) return;
-  const pending=s?.pendingRequestId, active=app.deviceGeneration;
-  if (requestId && api?.business?.device && requestId!==(pending || task?.operation || active?.key)) return;
-  // The visible room may be awaiting a previous result while a different
-  // operation owns the foreground controller and its generation epoch.
-  if (pending && s?.conversationId && api?.business?.device &&
-      (task?.room!==s.conversationId || task.operation!==pending)) {
-    // A local send can still be persisting its envelope before runBusinessTask.
-    if (!task && active?.sessionId===s.id && active.key===pending) {
-      ++generationEpoch;
-      return;
-    }
-    const client=api.business;
-    void api.business.device.operation(s.conversationId,pending,'stop')
-      .then(()=>api?.business===client && s.pendingRequestId===pending ? recoverSession(s) : undefined).catch(report);
-    return;
-  }
-  if (task?.room && task.room!==s?.conversationId) return;
-  if (active && active.sessionId!==s?.id) return;
   if (task) {
-    if (task.room && task.operation && task.client.device) {
-      void task.client.device.operation(task.room,task.operation,'stop')
-        .then(row=>{ if(row?.billing) displayBill(task.operation!,row.billing); }).catch(report);
-    } else if (task.chatKey) void checkBill(task.client,task.chatKey,true);
     task.controller.abort();
     if (task.id)
       void task.client
@@ -3010,8 +2545,6 @@ export function cancelGeneration(sessionId?:string, requestId?:string) {
         .catch(report);
   }
   ++generationEpoch;
-  connection?.cancel();
-  helper?.cancel();
   if (app.busy) app.busyLabel = '正在停止';
 }
 export async function rollback(s: Session, messageId: string) {
@@ -3073,14 +2606,12 @@ export async function generateCandidates(
     const owner = identity, authKey=app.key, startEpoch=generationEpoch,
       client = api.business;
     app.busy = true;
-    if (client.device) app.deviceGeneration={sessionId:s.id,key:requestId};
     app.busyLabel = '正在生成候选';
     try {
       await persist();
       assertOwner(owner,authKey,startEpoch);
       const conv = client.conversation(s);
-      if (!confirmedQuote(s, true, selection, client.device && conv)) return false;
-      if (client.device) s.replyStopped = false;
+      if (!confirmedQuote(s, true, selection)) return false;
       const result = await runBusinessTask(client, `/conversations/${conv.id}/candidates`, {
         ...(selection.chat_quote && { chat_quote: selection.chat_quote }),
         expected_revision: conv.revision,
@@ -3098,13 +2629,9 @@ export async function generateCandidates(
       if (key && owner===identity) {
         s.pendingRequestId=key;
         s.status='uncertain';
-      } else if (owner===identity && app.deviceGeneration?.key===requestId &&
-          (error as any).details?.terminalStatus==='cancelled') {
-        s.replyStopped = true;
       }
       throw error;
     } finally {
-      if (app.deviceGeneration?.key===requestId) app.deviceGeneration=undefined;
       if (owner === identity) {
         app.busy = false;
         app.busyLabel = '';

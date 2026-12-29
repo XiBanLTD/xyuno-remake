@@ -1,7 +1,4 @@
 <script setup lang="ts">
-import { deviceBackupNotice } from '../services/backup-guidance';
-import DeviceArchive from '../components/DeviceArchive.vue';
-import WorkspaceBackupImport from '../components/WorkspaceBackupImport.vue';
 import BackButton from '../../../../packages/web-shared/src/components/BackButton.vue';
 import { operationError } from '../../../../packages/web-shared/src/services/error-feedback';
 import { computed, ref, watch } from 'vue';
@@ -95,7 +92,7 @@ async function deactivateAccount() {
   if (!canDeactivate.value) return;
   const version = formVersion;
   const owner = app.key,
-    accountId = String(businessClient()?.account.account_id || ''), device = businessClient()?.device;
+    accountId = String(businessClient()?.account.account_id || '');
   deactivating.value = true;
   accountError.value = '';
   try {
@@ -104,13 +101,12 @@ async function deactivateAccount() {
       ...(pinState.value === 'required' ? { pin: deletePin.value } : {}),
     });
     if (playerPlatform && (owner !== app.key || result.account_id !== accountId)) return;
-    const cleared = await device?.eraseAfterDeactivation().then(()=>true,()=>false);
     if (playerPlatform && owner !== app.key) return;
     if (playerPlatform) {
-      finishNativeDeactivation(result.local_cleanup_pending || cleared===false);
+      finishNativeDeactivation(result.local_cleanup_pending);
     } else if (owner === app.key) {
       await disconnect();
-      notify(cleared===false?'账户已注销，本账号在此浏览器中的记录未能清理。':'账户已注销，公开内容已下架。其他设备及已导出的备份不受影响。');
+      notify('账户已注销，公开内容已下架。其他设备及已导出的备份不受影响。');
     }
     clearAccountUi(accountId);
   } catch (e) {
@@ -509,8 +505,7 @@ async function leave() {
       ><article class="glass panel stack">
         <ShieldCheck :size="30" />
         <h2>当前账户与空间</h2>
-        <p v-if="businessClient()?.device" class="muted">{{ deviceBackupNotice() }}</p>
-        <p v-else class="muted">
+        <p class="muted">
           {{
             app.authenticated
               ? '你的角色、会话和进度保存在当前账户的空间中。'
@@ -529,14 +524,9 @@ async function leave() {
         <button class="settings-row" @click="navigate('authorBlock')">
           <span>屏蔽名单</span><ChevronRight :size="17" />
         </button>
-        <button v-if="businessClient()?.device" class="settings-row" @click="navigate('historyShare')">
-          <span>我的对话分享</span><ChevronRight :size="17" />
-        </button>
-        <button v-if="!businessClient()?.device" class="settings-row" @click="exportWorkspace()">
+        <button class="settings-row" @click="exportWorkspace()">
           <span>导出我的数据</span><Download :size="18" />
         </button>
-        <WorkspaceBackupImport v-if="app.businessMode && !businessClient()?.device" />
-        <DeviceArchive v-if="businessClient()?.device" />
       </div>
       <details v-if="app.businessMode" :key="app.key" class="glass panel stack" @toggle="toggleDeactivation">
         <summary>注销账户</summary>
