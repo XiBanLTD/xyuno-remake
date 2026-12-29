@@ -10,7 +10,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import type { PoolClient } from 'pg';
 import { Database, databaseError } from '../database.js';
 import { pgResult } from '../pg-results.js';
-import type { CommerceRepository, Catalog, Order, Earning, Entitlement, Checkin, Cdk, Withdrawal, InvitePolicy, Invitation, CommerceAccount, Activity, Participation, Empty } from '../../business/ports/product-commerce.js';
+import type { CommerceRepository, Catalog, Order, Earning, Entitlement, Checkin, Cdk, Withdrawal, InvitePolicy, Invitation, InviteOutstanding, CommerceAccount, Activity, Participation, Empty } from '../../business/ports/product-commerce.js';
 const statement = (source: string, values: readonly unknown[]): SQL => sql.join(source.split(/(\$\d+)/g).map(part => /^\$\d+$/.test(part) ? sql `${sql.param(values[Number(part.slice(1)) - 1])}` : sql.raw(part)), sql.raw(''));
 export class PgCommerceRepository implements CommerceRepository {
     constructor(private readonly connection: Database | PoolClient) { }
@@ -257,6 +257,42 @@ export class PgCommerceRepository implements CommerceRepository {
     markInviteReward(values: [
         p1: string
     ]) { return this.query(async orm => orm.update(tables.productInvites).set({ conversation_claimed_at: sql`now()` }).where(sql`${tables.productInvites.account_id}=${sql.param(values[0])}`).execute()); }
+    inviteOutstanding(values: [
+        accountId: string,
+        tenantId: string
+    ]) {
+        return this.run<InviteOutstanding>(statement(`WITH invited AS (
+      SELECT i.account_id AS id,i.bound_at,i.reward_snapshot,
+        CASE WHEN a.product_status='active' AND i.conversation_claimed_at IS NULL AND (i.reward_snapshot->>'conversation_reward')::bigint>0 THEN EXISTS(
+          SELECT 1 FROM messages m JOIN conversations v ON v.id=m.conversation_id
+          JOIN generation_jobs j ON j.account_id=v.account_id AND j.conversation_id=v.id AND j.request_id=m.request_id
+          WHERE v.account_id=i.account_id AND m.role='assistant' AND m.active=true AND j.kind='turn' AND j.status='completed' AND j.created_at>=i.bound_at
+        ) ELSE false END AS eligible
+      FROM product_invites i JOIN accounts a ON a.id=i.account_id WHERE i.inviter_id=$1 AND a.tenant_id=$2
+    ), amounts AS (
+      SELECT id,bound_at,'bind' AS stage,(reward_snapshot->>'bind_reward')::bigint AS due FROM invited WHERE reward_snapshot->>'delivery'='claim_timed'
+      UNION ALL SELECT id,bound_at,'conversation',(reward_snapshot->>'conversation_reward')::bigint FROM invited WHERE eligible
+      UNION ALL SELECT i.account_id,i.bound_at,'registration',(i.reward_snapshot->>'invitee_reward')::bigint
+        FROM product_invites i JOIN accounts a ON a.id=i.inviter_id AND a.tenant_id=$2 WHERE i.account_id=$1 AND i.reward_snapshot->>'delivery'='claim_timed'
+    ), paid AS (
+      SELECT invited AS id,stage,sum(amount) AS received FROM product_invite_payouts WHERE beneficiary=$1 GROUP BY invited,stage
+    ) SELECT id,bound_at,stage,(due-coalesce(received,0))::text AS remaining FROM amounts LEFT JOIN paid USING(id,stage)
+      WHERE due>coalesce(received,0) ORDER BY bound_at,id,stage`, values));
+    }
+    insertInvitePayouts(values: [
+        beneficiary: string,
+        operationId: string,
+        parts: string
+    ]) {
+        return this.run<Empty>(statement(`INSERT INTO product_invite_payouts(beneficiary,invited,stage,operation_id,amount)
+      SELECT $1,invited,stage,$2,amount FROM jsonb_to_recordset($3::jsonb) AS p(invited text,stage text,amount bigint)`, values));
+    }
+    markInvitesClaimed(values: [
+        inviterId: string,
+        invited: string[]
+    ]) {
+        return this.run<Empty>(statement('UPDATE product_invites SET conversation_claimed_at=now() WHERE inviter_id=$1 AND account_id=ANY($2::text[])', values));
+    }
     activities(values: [
         p1: string,
         p2: string | undefined,

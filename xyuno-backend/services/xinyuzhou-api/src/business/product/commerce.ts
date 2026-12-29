@@ -265,7 +265,9 @@ export class CommerceService {
         const count = (await c.commerce.inviteCount([account.id])).rows[0].n;
         const { limit, cursor } = pagination(query!);
         const inviteRows = (await c.commerce.invitees([account.id, cursor, limit + 1])).rows;
+        const outstanding = c.billing ? (await c.commerce.inviteOutstanding([account.id, account.tenant_id!])).rows : [];
         return {
+            ...(outstanding.length ? { pending: { claimable_amount: String(outstanding.reduce((sum, row) => sum + BigInt(row.remaining), 0n)), claimable_count: outstanding.length } } : {}),
             code: inviteCode(account.id),
             inviter_id: invitation?.inviter_id || null,
             bound_at: invitation?.bound_at || null,
@@ -291,6 +293,9 @@ export class CommerceService {
         const cycle = await c.commerce.inviteCycle([inviter.id, account.id]);
         requireValue(!cycle.rows.length, 'invite_cycle', '邀请关系不能形成循环。');
         const policy = await this.invitePolicy(c, inviter.tenant_id);
+        // While the daily plan is in force both sides are rewarded by claim, as timed general credit: the inviter for the binding and
+        // the invited for registering. Earlier bindings keep paying at once.
+        const byClaim = !!c.billing && await c.billing.dailyPlan();
         const snapshot = {
             tenant_id: policy.tenant_id,
             revision: policy.revision,
@@ -298,25 +303,54 @@ export class CommerceService {
             conversation_reward: policy.enabled
                 ? Number(policy.conversation_reward)
                 : 0,
+            ...(byClaim ? { delivery: 'claim_timed', invitee_reward: policy.enabled ? Number(policy.bind_reward) : 0 } : {}),
         };
         await c.commerce.bindInvitation([account.id, inviteCode(account.id), inviter.id, json(snapshot)]);
-        if (snapshot.bind_reward)
+        if (snapshot.bind_reward && !byClaim)
             await (await this.requireBilling(c)).credit(inviter, {
                 operationId: 'invite-bind:' + account.id,
                 amount: snapshot.bind_reward,
                 reason: 'invite_reward',
                 metadata: { invited_id: account.id, stage: 'bind' },
             });
+        const paid = byClaim ? 0 : snapshot.bind_reward;
         await c.core.event(inviter.id, 'invite_bound', account.id, {
-            awarded: snapshot.bind_reward,
+            awarded: paid,
         });
         return {
             inviter_id: inviter.id,
             bound: true,
-            awarded_to_inviter: snapshot.bind_reward,
+            awarded_to_inviter: paid,
         };
     }
+    /** One claim for everything owed to the account: the binding and conversation rewards of its invitations and its own registration reward. */
+    private async inviteClaimAll(c: CommerceScope, account: CommerceAccount) {
+        const billing = await this.requireBilling(c);
+        const rows = (await c.commerce.inviteOutstanding([account.id, account.tenant_id!])).rows;
+        if (!rows.length) return { claimed: false, awarded: 0 };
+        const total = rows.reduce((sum, row) => sum + BigInt(row.remaining), 0n);
+        const operationId = id('invite');
+        const grant = await billing.grantTimedGeneral(account, { operationId, amount: Number(total), reason: 'invite_reward' });
+        let left = BigInt(grant.granted);
+        const parts: { invited: string; stage: string; amount: string }[] = [], completed: string[] = [];
+        for (const row of rows) {
+            if (!left) break;
+            const due = BigInt(row.remaining), amount = left < due ? left : due;
+            parts.push({ invited: row.id, stage: row.stage, amount: String(amount) });
+            if (row.stage === 'conversation' && amount === due) completed.push(row.id);
+            left -= amount;
+        }
+        await c.commerce.insertInvitePayouts([account.id, operationId, json(parts)]);
+        if (completed.length) await c.commerce.markInvitesClaimed([account.id, completed]);
+        await c.core.event(account.id, 'invite_reward', operationId, { awarded: grant.granted, expires_at: grant.expires_at });
+        return { claimed: true, awarded: grant.granted, expires_at: grant.expires_at, remaining: String(total - BigInt(grant.granted)) };
+    }
     async inviteClaim(c: CommerceScope, { account, body }: CommerceContext) {
+        if (body && typeof body === 'object' && 'all' in body) {
+            fields(body, ['all']);
+            requireValue(body.all === true, 'invalid_invitation', '领取方式无效。');
+            return this.inviteClaimAll(c, account);
+        }
         fields(body, ['account_id']);
         const invitation = await required(await c.commerce.lockInviteReward([text(body.account_id, 'account_id', 120, true), account.id]), '内容不存在或无权访问。');
         if (invitation.conversation_claimed_at)

@@ -233,6 +233,14 @@ export class WalletUseCase {
         await scope.facts.recordCheckin(account.id, day, Number(issued.granted ?? 0));
         return { replay: !!issued.replay, kind: 'daily', day, points: Number(issued.granted ?? 0) / POINT, amount: issued.granted ?? 0, expires_at: issued.expires_at, membership_tier: null, tier_name: tier?.name ?? null };
     }
+    /** Timed general credit for a reward that is claimed (invitations). The holding limit cuts the grant to the room left and refuses when there is none. */
+    async grantTimedGeneral(account: WalletAccount, options: { operationId: string; amount: number; reason: string; metadata?: Record<string, unknown> }, scope?: WalletScope) {
+        const s = this.scope(scope), { benefits } = await this.policies(s), owner = await this.owner(account, s), limit = benefits.rewards.limits.timed_general;
+        const outcome = await s.wallet.issueTimed({ owner, operation: options.operationId, amount: options.amount, reason: options.reason, metadata: options.metadata ?? {}, bucket: 'general',
+            limit: limit.limit * POINT, partial: true, quantum: 1, revision: benefits.revision });
+        if (!outcome.ok) throw failure(outcome);
+        return { granted: Number(outcome.granted), expires_at: String(outcome.expires_at) };
+    }
     async dailyTasks(account: WalletAccount, scope?: WalletScope) {
         const s = this.scope(scope), { benefits } = await this.policies(s);
         requireValue(benefits.daily_plan, 'reward_unavailable', '每日权益尚未启用。', 'conflict');

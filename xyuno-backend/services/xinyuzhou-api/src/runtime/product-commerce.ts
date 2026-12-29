@@ -8,6 +8,7 @@ import { commerceRule } from '../api/product/commerce-errors.js';
 import { legacyAsync } from '../api/failures.js';
 import type { LegacyProductCore } from './product-core.js';
 import { mapRepository } from './map-repository.js';
+import type { WalletBilling } from './wallet-billing.js';
 type Connection = Database | PoolClient;
 type LegacyBilling = {
     [K in keyof CommerceBilling]: (account: CommerceAccount, options: Parameters<CommerceBilling[K]>[1] & {
@@ -18,7 +19,7 @@ interface CommerceHost {
     db: Database;
     core: LegacyProductCore;
     sandboxPayments: boolean;
-    billing?: LegacyBilling | null;
+    billing?: (LegacyBilling & { wallets: WalletBilling }) | null;
 }
 const commerceKeys: Record<keyof CommerceRepository, true> = {
     catalog: true,
@@ -66,6 +67,9 @@ const commerceKeys: Record<keyof CommerceRepository, true> = {
     lockInviteReward: true,
     completedInviteTurn: true,
     markInviteReward: true,
+    inviteOutstanding: true,
+    insertInvitePayouts: true,
+    markInvitesClaimed: true,
     activities: true,
     availableActivity: true,
     joinActivity: true,
@@ -91,6 +95,8 @@ function scope(host: CommerceHost, connection: Connection): CommerceScope {
             entries: (account, options) => commerceRule(() => billing.entries(account, { ...options, client: connection })),
             credit: (account, options) => commerceRule(() => billing.credit(account, { ...options, client: connection })),
             debit: (account, options) => commerceRule(() => billing.debit(account, { ...options, client: connection })),
+            dailyPlan: () => commerceRule(async () => (await billing.wallets.benefitPolicies({ client: connection })).benefits.daily_plan),
+            grantTimedGeneral: (account, options) => commerceRule(() => billing.wallets.grantTimedGeneral(account, options, { client: connection })),
         } : null, core: {
             allowContact: (first, second) => commerceRule(() => host.core.allowContact(connection, first, second)),
             event: (accountId, kind, resourceId, payload) => commerceRule(() => host.core.event(connection, accountId, kind, resourceId, payload)),

@@ -80,6 +80,7 @@ export interface Invitation extends Record<string, unknown> {
         bind_reward?: number | string;
     };
 }
+export interface InviteOutstanding extends Record<string, unknown> { id: string; stage: 'registration' | 'bind' | 'conversation'; remaining: string; bound_at: Date }
 export interface Activity extends Record<string, unknown> {
     id: string;
     tenant_id: string;
@@ -113,6 +114,15 @@ export interface CommerceBilling {
         reason: string;
         metadata?: Record<string, unknown>;
     }): Promise<unknown>;
+    /** Whether the daily plan is in force; invitations bound while it is deliver their rewards by claim, as timed general credit. */
+    dailyPlan(): Promise<boolean>;
+    /** A timed general batch at most up to the holding limit; `granted` may be less than asked, or the call refuses when there is no room. */
+    grantTimedGeneral(account: CommerceAccount, options: {
+        operationId: string;
+        amount: number;
+        reason: string;
+        metadata?: Record<string, unknown>;
+    }): Promise<{ granted: number; expires_at: string }>;
     debit(account: CommerceAccount, options: {
         operationId: string;
         amount: unknown;
@@ -394,6 +404,26 @@ export interface CommerceRepository {
     }>;
     markInviteReward(values: [
         p1: string
+    ]): Promise<{
+        rows: Empty[];
+    }>;
+    /** What the account has not been paid yet, per invited account and stage, for invitations that deliver by claim. */
+    inviteOutstanding(values: [
+        accountId: string,
+        tenantId: string
+    ]): Promise<{
+        rows: InviteOutstanding[];
+    }>;
+    insertInvitePayouts(values: [
+        beneficiary: string,
+        operationId: string,
+        parts: string
+    ]): Promise<{
+        rows: Empty[];
+    }>;
+    markInvitesClaimed(values: [
+        inviterId: string,
+        invited: string[]
     ]): Promise<{
         rows: Empty[];
     }>;
