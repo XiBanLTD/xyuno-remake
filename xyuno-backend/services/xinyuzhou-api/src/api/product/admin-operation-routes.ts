@@ -17,7 +17,7 @@ const cdkClaimsPath = /^\/cdk\/([^/]+)\/claims$/;
 const cdkRevokePath = /^\/cdk\/([^/]+)\/revoke$/;
 const ticketReceiptPath = /^\/tickets\/[^/]+\/receipt$/;
 const statisticsAccountPath = /^\/accounts\/[^/]+\/data-statistics$/;
-const pricesPath = /^\/(?:prices|purpose-prices|benefits)(?:\/|$)/;
+const pricesPath = /^\/(?:prices|purpose-prices|benefits|payment-offers)(?:\/|$)/;
 const creditOrderPaths = ['/internal/v1/credit-grant-orders/execute', '/internal/v1/credit-grant-orders/receipt'];
 const statisticsViews = {
     '/data-statistics/overview': 'overview', '/data-statistics/users': 'users', '/data-statistics/trends': 'trends', '/model-usage/summary': 'model-summary',
@@ -48,6 +48,7 @@ const readOperations = [
     when<Request>(({ path }) => path === '/invite-policy', request => listed(request, { name: 'invite-policy' })),
     when<Request>(({ path }) => path === '/prices', request => listed(request, { name: 'prices', root: true })),
     when<Request>(({ path }) => path === '/purpose-prices' || path === '/benefits', request => listed(request, { name: request.path === '/benefits' ? 'benefits' : 'purpose-prices' })),
+    when<Request>(({ path }) => path === '/payment-offers', request => listed(request, { name: 'payment-offers' })),
     when<Request>(({ parts }) => parts[0] === 'tickets' && !parts[1], request => listed(request, { name: 'tickets' })),
     when<Request>(({ parts }) => parts[0] === 'tickets' && !!parts[1] && parts[2] === 'assets', request => listed(request, { name: 'ticket-asset', ticket: request.parts[1], asset: request.parts[3] })),
     when<Request>(({ path }) => path === '/overview', request => listed(request, { name: 'overview' })),
@@ -65,6 +66,7 @@ const writeOperations = [
     when<Request>(first('prices'), () => ({ name: 'prices' })),
     when<Request>(first('purpose-prices'), () => ({ name: 'purpose-prices' })),
     when<Request>(first('benefits'), () => ({ name: 'benefits' })),
+    when<Request>(first('payment-offers'), () => ({ name: 'payment-offers' })),
     when<Request>(({ parts }) => parts[0] === 'payment-reviews' && parts[2] === 'conclusion', ({ parts }) => ({ name: 'payment-review', review: parts[1] })),
     when<Request>(first('reviews'), ({ parts }) => ({ name: 'review-decision', review: parts[1] })),
     when<Request>(first('participations'), ({ parts }) => ({ name: 'participation-decision', participation: parts[1] })),

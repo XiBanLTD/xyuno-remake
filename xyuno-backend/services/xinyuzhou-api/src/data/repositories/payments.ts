@@ -39,6 +39,10 @@ export class PgPaymentRepository implements PaymentRepository {
     async allOffers(tenant: string | null) {
         return (await this.q<Record<string, unknown>>(`SELECT ${offerColumns} FROM payment_offers o WHERE ($1::text IS NULL OR o.tenant_id=$1) AND ${currentOffer} ORDER BY o.tenant_id,o.sku`, [tenant])).rows as unknown as Offer[];
     }
+    async lockOffer(tenant: string, sku: string) {
+        await this.q('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [`payment-offer:${tenant}:${sku}`]);
+        return this.one<Offer>(`SELECT ${offerColumns} FROM payment_offers o WHERE o.tenant_id=$1 AND o.sku=$2 ORDER BY o.revision DESC LIMIT 1`, [tenant, sku]);
+    }
     async saveOffer(o: Omit<Offer, 'created_at'>) {
         await this.q(`INSERT INTO payment_offers(tenant_id,sku,revision,kind,name,amount_minor,base_points,first_bonus_points,regular_bonus_points,days,channels,enabled,updated_by)
             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::text[],$12,$13)`, [o.tenant_id, o.sku, o.revision, o.kind, o.name, o.amount_minor, o.base_points, o.first_bonus_points, o.regular_bonus_points, o.days, `{${o.channels.join(',')}}`, o.enabled, o.updated_by]);

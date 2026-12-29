@@ -56,6 +56,8 @@ export interface PaymentRepository {
     /** Current revision of every offer, for the operator. */
     allOffers(tenant: string | null): Promise<Offer[]>;
     saveOffer(offer: Omit<Offer, 'created_at'>): Promise<void>;
+    /** Serializes publication of one offer and returns its exact current revision for that tenant (no fallback to the global one). */
+    lockOffer(tenant: string, sku: string): Promise<Offer | undefined>;
     lockActiveAccount(accountId: string): Promise<PayAccount | undefined>;
     /** Locks account, order, attempt and receipt in that order; undefined when the order is not a real payment. */
     lock(orderId: string): Promise<Locked | undefined>;

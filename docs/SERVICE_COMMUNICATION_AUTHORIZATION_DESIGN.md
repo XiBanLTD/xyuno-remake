@@ -241,9 +241,10 @@ Business Admin 打开「系统配置 → 服务间通信 → 授权」时，会�
 
 | id | 方法 | 路径 | 说明 |
 | --- | --- | --- | --- |
+| `b2c.payment-offers` | GET / POST | `/internal/v1/business-admin/product/payment-offers` | 读取与发布支付商品（电量包、月卡） |
 | `b2c.payment-reviews.conclusion` | POST | `/internal/v1/business-admin/product/payment-reviews/:id/conclusion` | 记录支付核对结论（只记录，不退款、不扣回、不改订单） |
 
-部署时需要在 Service Admin「服务间通信 → 授权」里为 Admin → Client 方向补勾此项，否则「支付核对」工单的决定会被节点拒绝。
+部署时需要在 Service Admin「服务间通信 → 授权」里为 Admin → Client 方向补勾这两项，否则「支付商品」页的读写与「支付核对」工单的决定会被节点拒绝。
 
 ### 4.5 作品审核与发布
 

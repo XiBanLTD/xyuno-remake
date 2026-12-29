@@ -1,4 +1,5 @@
-import type { TradeObservation } from './channel.js';
+import { fields, requireValue } from '../rules.js';
+import type { ChannelName, TradeObservation } from './channel.js';
 import type { Attempt, Evidence, Offer, OfferSnapshot, OrderRowView, PayOrder, Receipt, ReviewKind } from '../ports/payments.js';
 /** Payment rules that need no database and no channel: quotes, what a signed statement means for an order, and the order's public face. */
 export const QUOTE_SHIFT = 2 ** 52;
@@ -113,3 +114,36 @@ export function projectOrder(view: OrderRowView) {
 }
 // The points the order credited are whatever delivery recorded; before that, the quote.
 const grantOfStored = (view: OrderRowView) => view.delivered_total ?? view.snapshot.config.points ?? 0;
+
+export interface OfferInput { sku: string; expected_revision: number; kind: 'credits' | 'membership'; name: string; amount_minor: number; base_points: number; first_bonus_points: number; regular_bonus_points: number; days: number | null; channels: ChannelName[]; enabled: boolean }
+const whole = (value: unknown, min: number, max: number) => typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max;
+/** An operator's offer lines. Everything is checked here, before any revision is read: amounts in fen, points whole, channels the two we have. */
+export function validateOffers(body: unknown): { tenant: string | null; items: OfferInput[] } {
+    fields(body, ['tenant_id', 'items']);
+    requireValue(body.tenant_id === undefined || (typeof body.tenant_id === 'string' && /^(?:\*|[A-Za-z0-9][A-Za-z0-9._:-]{0,159})$/.test(body.tenant_id)), 'invalid_offer', '租户范围无效。');
+    requireValue(Array.isArray(body.items) && body.items.length >= 1 && body.items.length <= 50, 'invalid_offer', '请提交 1 至 50 个商品。');
+    const seen = new Set<string>(), items: OfferInput[] = [];
+    for (const row of body.items as unknown[]) {
+        fields(row, ['sku', 'expected_revision', 'kind', 'name', 'amount_minor', 'base_points', 'first_bonus_points', 'regular_bonus_points', 'days', 'channels', 'enabled']);
+        const { sku, kind, name, channels } = row;
+        requireValue(typeof sku === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,99}$/.test(sku) && !seen.has(sku), 'invalid_offer', '商品编号无效或重复。');
+        requireValue(kind === 'credits' || kind === 'membership', 'invalid_offer', '商品类型须为电量包或月卡。');
+        requireValue(typeof name === 'string' && name.trim().length > 0 && Buffer.byteLength(name.trim()) <= 127, 'invalid_offer', '商品名称须为 1 至 127 字节。');
+        requireValue(whole(row.expected_revision, 0, 2 ** 31 - 1), 'invalid_offer', '请提交当前版本号。');
+        requireValue(whole(row.amount_minor, 1, 2147483647), 'invalid_offer', '售价须为 1 至 2147483647 分的整数。');
+        const first = row.first_bonus_points ?? 0, regular = row.regular_bonus_points ?? 0, base = row.base_points ?? 0;
+        requireValue(whole(base, 0, 1_000_000) && whole(first, 0, 1_000_000) && whole(regular, 0, 1_000_000), 'invalid_offer', '电量须为 0 至 1,000,000 的整数点。');
+        const days = row.days ?? null;
+        if (kind === 'credits') requireValue(base as number > 0 && days === null && (base as number) + (first as number) <= 1_000_000 && (base as number) + (regular as number) <= 1_000_000, 'invalid_offer', '电量包的本金须大于 0，本金加赠电不超过 1,000,000 点，不设天数。');
+        else requireValue(days !== null && whole(days, 1, 3660) && base === 0 && first === 0 && regular === 0, 'invalid_offer', '月卡须设 1 至 3660 天，不设电量与赠电。');
+        requireValue(Array.isArray(channels) && channels.length <= 2 && new Set(channels).size === channels.length && channels.every(c => c === 'wechat' || c === 'alipay'), 'invalid_offer', '支付渠道只能是微信、支付宝，且不重复。');
+        requireValue(typeof row.enabled === 'boolean', 'invalid_offer', '请说明是否上架。');
+        seen.add(sku as string);
+        items.push({ sku: sku as string, expected_revision: row.expected_revision as number, kind, name: (name as string).trim(), amount_minor: row.amount_minor as number, base_points: base as number,
+            first_bonus_points: first as number, regular_bonus_points: regular as number, days: days as number | null, channels: [...(channels as ChannelName[])].sort(), enabled: row.enabled });
+    }
+    return { tenant: (body.tenant_id as string | undefined) ?? null, items: items.sort((a, b) => a.sku < b.sku ? -1 : 1) };
+}
+export const sameOffer = (a: OfferInput, b: Offer) => a.kind === b.kind && a.name === b.name && a.amount_minor === b.amount_minor && a.base_points === b.base_points
+    && a.first_bonus_points === b.first_bonus_points && a.regular_bonus_points === b.regular_bonus_points && a.days === b.days && a.enabled === b.enabled
+    && JSON.stringify(a.channels) === JSON.stringify([...b.channels].sort());

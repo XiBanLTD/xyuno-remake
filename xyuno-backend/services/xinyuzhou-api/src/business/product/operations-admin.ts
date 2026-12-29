@@ -325,6 +325,11 @@ export class ProductAdminOperations {
             const wallets = (await c.requireBilling()).wallets;
             return operation.name === 'benefits' ? wallets.readBenefits() : wallets.readPurposePrices();
         }
+        if (operation.name === 'payment-offers') {
+            requireValue(actor.role === 'superadmin', 'permission_denied', '仅超级管理员可以查看支付商品。', 'forbidden');
+            requireValue(c.payments, 'payment_unavailable', '支付服务未配置。', 'unavailable');
+            return c.payments.offers(null);
+        }
         if (operation.name === 'tickets') {
             const after = order ? null : ticketCursor(cursor);
             const status = query.statuses != null ? filters.status : text(query.status || '', 'status', 30);
@@ -455,6 +460,11 @@ export class ProductAdminOperations {
             requireValue(actor.role === 'superadmin', 'permission_denied', '仅超级管理员可以发布用途价格与权益。', 'forbidden');
             const wallets = (await c.requireBilling()).wallets;
             return operation.name === 'benefits' ? wallets.publishBenefits(actor, body) : wallets.publishPurposePrices(actor, body);
+        }
+        if (operation.name === 'payment-offers') {
+            requireValue(actor.role === 'superadmin', 'permission_denied', '仅超级管理员可以发布支付商品。', 'forbidden');
+            requireValue(c.payments, 'payment_unavailable', '支付服务未配置。', 'unavailable');
+            return c.payments.publishOffers(actor, null, body);
         }
         if (operation.name === 'payment-review') {
             // The conclusion belongs to a work order: it is the order's decision, executed once, against the exact held fact.

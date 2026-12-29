@@ -158,6 +158,7 @@ export type AdminListedRead = AdminListing & (
     | {name: 'prices'; root: boolean}
     | {name: 'purpose-prices'}
     | {name: 'benefits'}
+    | {name: 'payment-offers'}
     | {name: 'tickets'}
     | {name: 'ticket-asset'; ticket: string; asset: string}
     | {name: 'overview'}
@@ -177,6 +178,7 @@ export type AdminWriteOperation =
     | {name: 'purpose-prices'}
     | {name: 'benefits'}
     | {name: 'payment-review'; review: string}
+    | {name: 'payment-offers'}
     | {name: 'review-decision'; review: string}
     | {name: 'participation-decision'; participation: string}
     | {name: 'earning-settle'; earning: string}
@@ -265,6 +267,8 @@ export interface AdminScope {
     /** Real payments (batch 3): a person's conclusion on a held payment, recorded in the caller's transaction. */
     payments?: {
         conclude(actor: AdminActor, tenant: string | null, id: string, body: unknown): Promise<AdminResult>;
+        offers(tenant: string | null): Promise<AdminResult>;
+        publishOffers(actor: AdminActor, tenant: string | null, body: unknown): Promise<AdminResult>;
     };
     event(account: string, type: string, resource: string, payload: Record<string, unknown>): Promise<unknown>;
     assets?: {

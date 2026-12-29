@@ -96,6 +96,8 @@ function scope(host: LegacyAdminHost, client: PoolClient): AdminScope {
         }),
         payments: host.payments ? (() => { const p = host.payments; const run = <T>(work: (s: ReturnType<typeof p.unit.scopeFor>) => Promise<T>) => ruleAsync(() => work(p.unit.scopeFor(client))); return {
             conclude: (actor, tenant, id, body) => run(s => p.service.conclude(s, actor.id, id, body, tenant)) as Promise<AdminResult>,
+            offers: tenant => run(s => p.service.offers(s, tenant)) as Promise<AdminResult>,
+            publishOffers: (actor, tenant, body) => run(s => p.service.publishOffers(s, actor.id, tenant, body)) as Promise<AdminResult>,
         }; })() : undefined,
         event: (...args) => ruleAsync(() => host.event(client, ...args)),
         assets: assets ? { storage: assets.storage, references: (...args) => ruleAsync(() => assets.references(client, ...args)) } : undefined,

@@ -4,7 +4,8 @@ import { enumValue } from '../product/values.js';
 import type { NotificationRejected } from './channel.js';
 import type { ChannelName, ChannelOrder, PaymentChannel, RefundSignal, TradeObservation, VerifiedNotification } from './channel.js';
 import type { Attempt, Evidence, Locked, PayAccount, PaymentRepository, PaymentScope, PaymentUnit, ReviewKind } from '../ports/payments.js';
-import { POLL_SECONDS, consistent, evaluate, evidenceOf, grantOf, paymentTitle, projectOrder, quoteOf, snapshotOf } from './rules.js';
+import { POLL_SECONDS, consistent, evaluate, evidenceOf, grantOf, paymentTitle, projectOrder, quoteOf, sameOffer, snapshotOf, validateOffers } from './rules.js';
+import { BusinessError } from '../rules.js';
 import type { Verdict } from './rules.js';
 const POINT = 1_000_000;
 export interface PaymentSettings { processing: boolean; newOrders: ReadonlySet<ChannelName> }
@@ -356,6 +357,28 @@ export class PaymentService {
         };
         await Promise.allSettled([worker(), worker()]);
         return ids.length;
+    }
+
+    // ── the operator's offers ─────────────────────────────────────────────────────────────────────────────
+    async offers(scope: PaymentScope, tenant: string | null) {
+        return { items: await scope.payments.allOffers(tenant) };
+    }
+    /** One transaction, one revision per changed offer. An offer whose content is unchanged adds nothing; a stale revision refuses all. */
+    async publishOffers(scope: PaymentScope, actor: string, tenantScope: string | null, body: unknown) {
+        const { tenant: requested, items } = validateOffers(body);
+        const tenant = tenantScope ?? requested ?? '*';
+        requireValue(tenantScope === null || requested === null || requested === tenantScope, 'permission_denied', '只能发布本租户的商品。', 'forbidden');
+        const p = scope.payments, changed: string[] = [];
+        for (const item of items) {
+            const current = await p.lockOffer(tenant, item.sku);
+            const revision = current?.revision ?? 0;
+            if (item.expected_revision !== revision) throw new BusinessError('conflict', 'revision_conflict', `商品 ${item.sku} 已在其他操作中修改，请刷新后重试。`, { revision });
+            if (current && sameOffer(item, current)) continue;
+            await p.saveOffer({ tenant_id: tenant, sku: item.sku, revision: revision + 1, kind: item.kind, name: item.name, amount_minor: item.amount_minor, base_points: item.base_points,
+                first_bonus_points: item.first_bonus_points, regular_bonus_points: item.regular_bonus_points, days: item.days, channels: item.channels, enabled: item.enabled, updated_by: actor });
+            changed.push(`${item.sku}@${revision + 1}`);
+        }
+        return { id: changed.join(',').slice(0, 200) || 'unchanged', changed, items: await p.allOffers(tenantScope) };
     }
 
     // ── facts that stop an order, and the person's answer ────────────────────────────────────────────────
