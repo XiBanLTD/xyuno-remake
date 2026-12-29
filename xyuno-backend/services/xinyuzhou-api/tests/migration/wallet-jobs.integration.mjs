@@ -27,6 +27,8 @@ test('turn orders follow their tasks: settle on success, release on failure, can
  await db.query(`INSERT INTO conversations(id,account_id,title,kind,work_snapshot,model) VALUES('conv','alice','fixture','character',$1,'paid-model')`,[JSON.stringify(snapshot)]);
  const wallet=async()=>(await db.query('SELECT balance::int b,held::int h FROM wallet_jobs_billing.wallets WHERE user_id=$1',['alice'])).rows[0];
  const orders=async()=>(await db.query('SELECT request_id,state,reason FROM wallet_jobs_billing.chat_turns ORDER BY created_at')).rows;
+ // The order is decided right after the task's final state is stored, so a read in between can still see the hold.
+ const decided=async()=>{for(let i=0;i<200;i++){if(!(await orders()).some(o=>o.state==='reserved'))return;await delay(10);}assert.fail('order stayed reserved');};
  const run=async initial=>{
   worker.stopped=false;await worker.scan();
   for(let i=0;i<400;i++){
@@ -53,6 +55,7 @@ test('turn orders follow their tasks: settle on success, release on failure, can
   const replayed=await worker.enqueue(account,'conv','turn',body,key);
   assert.equal(replayed.id,queued.id);assert.deepEqual(await wallet(),{b:10*P,h:2*P},'the same key holds nothing more');
   const done=await run(queued);assert.equal(done.status,'completed');revision=done.result.revision;
+  await decided();
   assert.deepEqual(await wallet(),{b:8*P,h:0});
   assert.equal((await orders())[0].state,'charged');
   const generated=calls.length;
@@ -64,6 +67,7 @@ test('turn orders follow their tasks: settle on success, release on failure, can
   fail=true;
   const done=await run(await worker.enqueue(account,'conv','turn',{expected_revision:revision,input:{text:'会失败'},chat_quote:quote},randomUUID()));
   fail=false;assert.equal(done.status,'failed');
+  await decided();
   assert.deepEqual(await wallet(),{b:8*P,h:0});
   assert.equal((await orders()).at(-1).state,'released');assert.equal((await orders()).at(-1).reason,'failed');
  });

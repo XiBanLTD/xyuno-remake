@@ -26,6 +26,15 @@ const quoteOf = async (business: any, model: string, extra: Record<string, unkno
   return { model, revision: quote.revision, purpose_revision: quote.purpose_revision, max_charge: quote.max_charge, rule_version: 2, ...extra };
 };
 const balances = async (business: any) => await business.read('/wallet/sources?view=balances');
+/** 任务到终态后，原单随即被决定；两者之间读余额还能看到预留。 */
+const decided = async (business: any, id: string) => {
+  for (let attempt = 0; attempt < 200; attempt++) {
+    const order = await business.read('/chat-turns/' + id);
+    if (order.state !== 'reserved') return order;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  throw new Error('原单没有被决定');
+};
 beforeAll(async () => {
   client = await startChatClient('player_wallet_billing', { freeModel: true });
   player = await registerPlayer(client, 'wallet-billing', createBrowser(client.fixture.base));
@@ -61,7 +70,7 @@ describe('用途价格与回合原单', () => {
     // 价格在回合排队后被运营改了：原单仍是确认时的版本。
     await publish('purpose-prices', { expected_revision: 1, rules: [{ purpose: 'turn', model: MODEL, price: 5 * P, free_price: P, allow_free: true }] });
     await business.wait(task);
-    const order = await business.read('/chat-turns/' + id);
+    const order = await decided(business, id);
     // 免费电量足够时按免费单价付：一轮 1 点免费电量，通用电量不动。
     expect(order).toMatchObject({ state: 'charged', price: 2 * P, free_price: P, general_share: 0, free_share: P, purpose_revision: 1, operation: 'turn' });
     expect(await balances(business)).toMatchObject({ available: String(10 * P), free_available: '0', reserved: '0', free_reserved: '0' });
@@ -87,6 +96,7 @@ describe('用途价格与回合原单', () => {
     const again = await business.write(`/conversations/${conv.id}/turns`, 'POST', { expected_revision: conv.revision, input: { text: '重放' }, audio: false, chat_quote: quote }, id);
     expect(again.id).toBe(first.id);
     await business.wait(first);
+    await decided(business, id);
     expect(Number(before) - Number((await balances(business)).available)).toBe(5 * P);
     const peer = (await other.as()).business;
     expect((await failure(() => peer.read('/chat-turns/' + id)))?.status).toBe(404);
@@ -103,7 +113,7 @@ describe('用途价格与回合原单', () => {
       const id = crypto.randomUUID();
       const error = await failure(async () => business.wait(await send(business, conv, '你好', id, quote)));
       expect(error?.code).toBe('inference_moderation_unconfirmed');
-      expect(await business.read('/chat-turns/' + id)).toMatchObject({ state: 'released', reason: 'failed' });
+      expect(await decided(business, id)).toMatchObject({ state: 'released', reason: 'failed' });
     } finally { client.provider.reply = previous; client.rejected.delete(rejected); }
     expect(await balances(business)).toMatchObject({ available: before.available, reserved: '0' });
   }, 120_000);
@@ -128,7 +138,9 @@ describe('每日权益：FREE 次数与签到', () => {
     const quote = { model: LINGXIN, revision: free.revision, purpose_revision: free.purpose_revision, max_charge: 0, rule_version: 2 };
     let current = conv;
     for (const text of ['一', '二']) {
-      const done = await business.wait(await send(business, current, text, crypto.randomUUID(), quote));
+      const turnId = crypto.randomUUID();
+      const done = await business.wait(await send(business, current, text, turnId, quote));
+      await decided(business, turnId);
       current = { ...current, revision: done.revision ?? (await business.read('/conversations/' + conv.id)).revision };
     }
     const denied = await failure(() => send(business, current, '三', crypto.randomUUID(), quote));
