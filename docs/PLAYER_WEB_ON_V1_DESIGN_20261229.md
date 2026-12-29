@@ -457,12 +457,12 @@ A2、A3（宿主）、模型卡失败率分档核对（C9，仅核对阈值，�
 | 4 | 状态栏未知 HTML 包装标签解包，给警告 `html_tag_unwrapped`，不再报错 | **采纳** | 阻止清单仍报错：`html head body base link meta title script style iframe frame frameset object embed audio video source form input textarea select button template noscript noembed noframes xmp plaintext math foreignobject`。未知标签本身不输出，属性照常审计，所以 `<custom onclick=…>` 仍被拒。沙盒中 `textarea noscript xmp iframe object embed os state variables` 连同内容丢弃 |
 | 5 | 作者样式允许 `.xyuno-message-bubble[data-who="…"]`，并为 `::before` 头像规则追加只隐藏默认头像的配套规则 | **采纳** | `data-who` 仅在选择器含气泡类时放行，其他位置仍为 `css_selector` 错误；属性值由 css-tree 序列化，引号逃逸只会留在同一个属性值里；配套规则只有 `display:none!important`，不带资源 |
 | 6 | 允许 `-webkit-text-fill-color`、`-webkit-background-clip:text`；透明文字填充没有同块渐变与文字裁切时丢弃（`TEXT_FILL_UNSAFE`） | **采纳** | `-webkit-background-clip` 只许 `text`；防止文字被设为不可见 |
-| 7 | 状态栏作者脚本在保存时移除（`status_script_removed`，V4 的加严） | **未采纳** | v1 沙盒内状态栏脚本保留至今，已保存内容的行为不变；沙盒是不透明源，与 showcase 同权。需要时由用户另决 |
+| 7 | 状态栏作者脚本在保存时移除（`status_script_removed`，V4 的加严） | **已处理（2026-12-29 用户决定“全部放到 v1”，`e285c189`）** | 见 8.7.1。原结论“v1 沙盒内状态栏脚本保留至今”只对契约层成立；API 的 `style_placement` 门禁一直拒绝输入里的状态栏脚本 |
 | 8 | 平台 OS 控件保护：`filterLockedStyles`、`protectOsControls`、`protectInlineStyle`（给作者的 `span` 选择器追加 `:not(.xyuno-os-…)`，删除对 `.xyuno-think` 等锁定类的规则） | **未采纳** | v1 没有 `xyuno-os-*` 平台控件，守卫是空操作；`.xyuno-think` 在 v1 只出现在作者自己的状态栏里，作者改它的样式不越界 |
 | 9 | `@font-face` 同源字体、`@import` 提示、字体素材 ID 映射 | **未采纳** | 依赖 V4 的字体素材管线与 `font-src`；v1 卡片 CSP 为 `font-src 'none'`，且无字体素材存储 |
 | 10 | `xml-panels`、`agent-panels`、`opening-panels`、`status-filler`、`display-compat`、`author-api`（作者岛脚本）、`bodyCode`、`openingHtml`、`xmlDisplayRules` | **未采纳** | V4 的新功能与导入兼容，R1 的 14 个样例不涉及；v1 对这些展示字段仍报 `presentation_field`。需要时作为独立功能引入 |
 | 11 | 开场白格式检查 `OPENING_FORMAT_MESSAGE`、`normalizeOpening`（V4 的加严） | **未采纳** | v1 不拒绝不合规开场白，保持 |
-| 12 | 作者卡片预算 30000 / 35000（`authorUnits`），v1 为 8000 Token | **未改** | 预算影响推理成本，不属于展示清洗；V4 手动创建的长卡在 v1 会得到 `character_card_too_large`，需用户决定 |
+| 12 | 作者卡片预算 30000 / 35000（`authorUnits`），v1 为 8000 Token | **已处理（2026-12-29 用户决定“全部放到 v1”，`03a629f9`）** | 见 8.7.2，含推理侧影响 |
 | 13 | `parseProse`、`plainProse`、`openingReference`、`completedReplyProse` 等解析与提示词侧改动 | **未改** | `jobs/service.ts`、`creator-content.mjs`、`planner.ts` 依赖现有解析语义，属批 6 |
 
 #### 8.6.4 R1 重跑（真实 Client，隔离库，14 个样例）
@@ -511,9 +511,163 @@ A2、A3（宿主）、模型卡失败率分档核对（C9，仅核对阈值，�
 
 #### 8.6.7 遗留
 
-1. 状态栏脚本（审阅表第 7 项）与 8000 Token 预算（第 12 项）需要用户决定。
+1. ~~状态栏脚本（审阅表第 7 项）与 8000 Token 预算（第 12 项）需要用户决定。~~ 已处理：状态栏脚本 `e285c189`，卡片大小上限 `03a629f9`，见 8.7。
 2. 推理侧使用新字段（批 6）：`promptTier`、`postHistoryInstruction`、`protagonists` 名单、故事线选择、`stageEnabled`。
 3. V4 的 XML 面板、Agent 状态栏、字体素材、卡片导入显示兼容未引入；含这些字段的 V4 作品在 v1 仍会被拒（`presentation_field`）。
 4. 业务端预览若加上 iframe 自适应高度，可再采纳 `overflow:hidden` 与隐藏滚动条两组规则。
 5. 契约包原先没有测试，现在 `bun run test` 在 `xyuno-backend/packages/xinyuzhou-contracts` 下运行；xinyuzhou-api 的 `test`、`test:endpoints`、`test:all` 没有包含它，需要时单独执行。
 
+
+### 8.7 V4 差异处理：状态栏脚本与角色卡大小上限（2026-12-29，用户决定“全部放到 v1”）
+
+V4 取自 `8c08553`（只读）。范围只限内容规则与大小上限；审核、工单、计费、权限、幂等不变。
+
+#### 8.7.1 状态栏脚本（`e285c189`）
+
+| 项 | 做法 |
+| --- | --- |
+| 保存与预览 | `inspectIsolatedPresentation` 对 `before`、`after` 以 `scripts: false` 解析：`<script>`（含 `src`）一律移除，每个字段报一次 `status_script_removed`（warning，不使内容无效）；`showcase` 仍可带脚本，在不透明沙盒里运行 |
+| 渲染 | `renderPresentation` 对 `before`、`after` 同样不输出脚本，已存内容也一样；**不改写已存数据**（没有迁移） |
+| 与 API 门禁的关系 | `inspectAuthoringFields`（`style_placement`）先于它运行，V4 与 v1 都一样：经 API 提交的 `before`/`after` 含 `<script>` 会被 400 拒绝，到不了移除这一步。所以真正受影响的是：展示预览、快照复核（发布、参演、开会话时的 `validateCardBudget`）、客户端本地渲染，以及这条规则之前就已存下的快照。8.6.3 第 7 项当时写“v1 沙盒内状态栏脚本保留至今”，只对契约层成立 |
+| 实现 | `presentation-runtime.mjs`（`status_script_removed` 与 `inspectIsolatedPresentation` 的 `scripts` 参数）、`role-presentation.mjs`（渲染时 `path`、`scripts: field === 'showcase'`）。玩家端的 contracts 副本取自 V4，本来就是这个行为 |
+| 测试 | 契约包 `tests/status-script.test.mjs` 7 项（保存后脚本被移除且其余状态栏内容与 showcase、css 不变；每字段只报一次；外链脚本；二次检查不再报；渲染不执行，新旧内容一样；移除脚本前后渲染文档逐字节相同）。去掉实现后 5 项失败。xinyuzhou-api `works-content-rules.test.ts` 加 1 项（API 门禁仍拒绝、快照复核移除并保留其余内容）；玩家端 `tests/unit/status-script.test.ts` 2 项 |
+
+#### 8.7.2 角色卡大小上限（`03a629f9`）
+
+**V4 的值与计数**（`business-core/works/service.mjs`、`contracts/runtime/story-lines.mjs`）：
+
+| 项 | V4 |
+| --- | --- |
+| 保存硬限 | `authorSaveLimit = 35000`，保存角色卡（非预览）时 `authorUnits(content) > 35000` 返回 400 `character_card_too_large`，消息 `Token 超出 N，请删减后再提交。`，`details` 为 `{characters, limit: 35000, unit: 'chars'}`；世界线逐条按“根字段加该线字段”计数，消息前缀 `世界线N ` |
+| 编辑器额度 | `authorLimit = 30000`，只在编辑器显示与每条世界线的“超出额度”提示，服务端不强制 |
+| 计数 | `authorUnits`：`prompt`、角色名与人设（`identity` 与 `personality` 以两个单位的分隔连接，多人卡用主角名单）、配角名与描述、玩家名与描述、`openingForModel(opening)`、前后状态栏的提示规则（`statusPromptRule`）、`authoredOutputRules`、`plotRules`、`postHistoryInstruction`、`replyStyle`；每个字段先 `trim()`，长度是 UTF-16 单位；展示字段（简介、作者的话、`presentation`、`css`）不计 |
+| 其他类型 | 快速创建、高级、多世界线共用同一个服务端上限；快速创建只在客户端把角色名取 `name`（`authorUnits(card, true)`）。剧本（`story`）不限 |
+| 已存快照 | V4 的 `validateCardBudget` 只复核展示策略，不再按大小拒绝 |
+
+**v1 的改动**：`validateContent` 在 `kind === 'character'` 且非预览时调用 `checkAuthoringBudget`（`works/service.ts`）；`validateCardBudget` 去掉原 8000 的大小检查，保留展示与字段校验（发布、参演、开会话、恢复存档照旧调用它）；预览改为不拒绝，返回 `budget: {characters: authorUnits, limit: 30000}`。契约包补 `opening-layout.mjs`、`imported-status-contract.mjs`（照抄 V4）、`statusPromptRule`、`authorUnits` 及常量；`work-budget.mjs` 的 `CHARACTER_CARD_LIMIT = 8000` 保留为兼容常量（V4 也保留），保存不再用它。
+
+**与 V4 的差异**：
+
+1. `statusPromptRule` 去掉 XML 面板分支（那条要 `saxes` 与 `re2js`，会给契约包加依赖，且 v1 没有 XML 面板，见 8.6.3 第 10 项）；统一状态栏源一律按 HTML 读：根级文字是规则，元素是展示。只有含 XML 面板的卡才会和 V4 的计数有细小出入。
+2. V4 保存时把超过 5000 的卡自动标为 `promptTier: 'extended'`（走 Agent 路线）。v1 推理不看 `promptTier`（批 6），所以不自动升级，字段按提交值保存。
+3. 预览的 `budget` 在 V4 是灵芯或 Agent 的提示词预算结构，v1 沿用原来的 `{characters, limit}` 形状，数值改为 `authorUnits` 与 30000。没有任何调用方读它（V4 玩家端与业务端都没有）。
+
+**推理侧对大卡的保护（核对结果）**：
+
+| 位置 | 现状 | 在大卡下 |
+| --- | --- | --- |
+| 开会话、恢复存档、改设置时 | `validateFixedContext`：把固定内容（卡、自设、记忆、状态）加一条最小输入与模型窗口比较，放不下返回 400 `context_length_exceeded`（“原文已保留”），不请求上游 | 仍成立。测得：灵芯路线的窗口是 `LingxinInference.budget` 写死的 12000 总量、10000 提示、2900 输入（`business/inference/service.ts:34-36`）；测试桩 12000/9100 下，7000 单位的卡可开会话，8000 单位起被拒（真实灵芯的提示窗口是 10000，边界略有不同）。**也就是说灵芯路线上超过 7000 到 8000 单位之间某处的卡能保存、能发布，但开不了会话**，原 8000 上限在这条路线上实际由窗口检查承担。V4 靠 `promptTier: extended` 走另一条路线，v1 没有（批 6） |
+| 注册表模型（`HttpProviderInference`） | 窗口取 `context_tokens - output_tokens`，计量是 UTF-8 字节加每条消息 32（`estimatedTokens`） | 一个汉字约 3 个单位，35000 字的卡约 10.5 万，只有窗口不小于约 11 万的模型能开会话；测试里 128000 窗口的模型可用 |
+| 每轮请求 | 整张卡作为系统消息随每轮发送，不截断；历史预算 = 窗口 − 固定内容，`compressionPlan` 在历史不足 200 字时返回 `context_length_exceeded` | 成立，大卡会让历史更早被摘要 |
+| 成本 | 按上游实际用量结算（注册表路线经网关账本，`max_charge` 为单次上限）；灵芯路线的计费在网关 | 输入成本随卡大小线性增加：每轮都发整张卡，35000 单位的卡每轮输入约是 8000 单位卡的 4 倍多。没有新增保护，也没有改任何计费逻辑 |
+| 硬编码 8000 | `work-budget.mjs` 的兼容常量（不再用于保存）；`creator-content.mjs:116` 的开场白分段总长（另一回事）；`service-admin-server` 的 `instructions` 上限（另一回事）；业务端没有；冻结的 `xyuno-client/legacy` 另有自己的前端校验，不动 | 无需处理 |
+
+**测试**：契约包 `author-budget.test.mjs` 6 项（V4 的 `authoring-budget.test.mjs` 移植，另测快速创建计数、开场白、统一状态栏）；xinyuzhou-api `card-size-limit.test.ts` 7 项（8001、30000、30001、35000 保存成功，35001 返回 `character_card_too_large` 与 V4 的消息和 details；按字段之和计数；世界线逐条；剧本不限；预览不拒绝；快照复核不再按大小拒绝）；玩家端集成 `card-limit.integration.test.ts` 5 项（真实 Client：保存、更新被拒且原内容保留、世界线、预览、大卡开会话被拒且上游 0 次调用）。
+
+#### 8.7.3 验证
+
+| commit | 契约包 | xinyuzhou-api `test` | `tsx` 作品规则 | 两份 `tsc` | 玩家端 |
+| --- | --- | --- | --- | --- | --- |
+| `e285c189` | 126 通过 | 106 通过 | 9 通过 | 通过 | typecheck、build 通过；单元 26 |
+| `03a629f9` | 132 通过 | 106 通过 | 16 通过（含 `card-size-limit` 7） | 通过 | typecheck、build 通过；单元 26、集成 22 |
+
+### 8.8 步骤 1-4 浏览与作品（`dd601e53`）
+
+#### 8.8.1 发现页 `catalog/works`
+
+v1 `GET /catalog/works` 的参数（`library-query.ts`、`library.ts`）：`limit`、`cursor`、`q`、`kind`、`category`、`tag`、`tags`、`author_id`、`sort`、`view`、`orientation`、`preference`、`gameplay`、`world`。`sort` 只接受 `new`、`popular`、`recommend`、`published`；游标是 `c.` 加排序值与 id（Q11），排序值与游标不一致返回 `invalid_pagination`；不认识的参数被忽略。实测：
+
+| V4 发出的 | v1 | 处理 |
+| --- | --- | --- |
+| `sort=random&seed=N`（发现页默认的推荐排序） | 400 `invalid_field` | 改为 `sort=recommend`，不带 `seed`；v1 没有随机排序，发现页的推荐是固定的热度排序，首页另在本地洗牌（保留） |
+| `following=1`（关注流） | 被忽略，把全站作品当作“关注”返回 | 关闭关注流：隐藏“关注”页签，`follow` 路由改到发现页；`v1Features.followFeed = false` |
+| `view=card` | 返回 `catalog_card`：`cover`、`introduction`、`subtitle`、`tags`、`categories`（没有 `opening`、`identity`） | 玩家端本来对缺字段取空串，不用改 |
+| `tag`、`category`、`tags`、四个筛选组、`q`、`kind` | 同名同义，筛选结果与游标分页逐页读完不重复不遗漏 | 直接 |
+
+参数构造抽成 `services/catalog-query.ts`，集成与 E2E 都用它；`sort=random` 在测试里固定为 400 `invalid_field`，防止回归。
+
+#### 8.8.2 其他适配与新发现
+
+| 项 | 内容 |
+| --- | --- |
+| `GET /role-template` | v1 返回 404（V4 的已发布角色模板接口），角色编辑器因此一直停在“重试加载作品”，**创建角色卡的第一步就失败**。改为一直用内置 `DEFAULT_LINGXIN_TEMPLATE`，不再请求。这是 E2E 才发现的，设计 3 节表里没有 |
+| 评论 | 路径改 `/catalog/works/:id/comments`，删除走 `DELETE /social/comments/:id`，写入只发 `text`。v1 的行只有 `id`、`account_id`、`text`、`created_at`、`author_name`，没有总数、回复、点赞、提及、排序和按 id 定位。适配在 `services/v1-comments.ts`：补齐玩家端评论行的字段，只有本人可删除，隐藏回复、点赞、提及按钮，评论数显示已加载条数（还有下一页时加“+”）。**v1 的评论 id 是随机 UUID，按 id 分页不代表时间顺序**，玩家端只能把已加载的部分按时间倒序显示（旧问题，只记录） |
+| 关闭的入口 | 导入角色卡（`POST /card/import`）、创作者中心收益（`/creator/center`）、作品数据分析（`/creator/works/:id/analysis`，路由改为 `deferred`）。创作者申请通过后显示“已是创作者”。清单在 `services/v1-availability.ts`，1-8 汇总并逐项测试 |
+| 通知里点评论 | v1 不能按 id 定位评论，`focus` 只回到评论区 |
+
+#### 8.8.3 验收（真实 Client、隔离库）
+
+集成 `browse-works.integration.test.ts` 10 项：创建角色卡与剧本；旧 revision 的编辑返回 409 `revision_conflict`；他人读写得到 404；送审后作品仍是私有，`/creator/reviews` 与 Business 的 `/admin/v1/product/reviews` 都出现 `pending` 工单，读者的目录里没有；审核通过后发布状态为 `public/approved`，读者按发现页的各种参数读到；未通过的状态为 `rejected` 且不在目录；已发布作品更新需要重新审核，审核前读者看到上一版；游标分页；详情、互动、点赞、作者页；评论。E2E `browse-works.e2e.test.ts`：在编辑器里创建角色卡（展示信息、角色设定、故事设定），提交审核，Business 出现工单，另一账号审核前看不到、通过后在发现页看到并打开详情，作者端读回“已发布”；整个过程没有 4xx 响应与脚本错误，发现页的请求不含 `seed` 与 `following`。
+
+测试技巧备忘：编辑器的 URL 里的 `id` 是草稿副本的 id，不是作品 id；E2E 深链进作品详情时从 store 取角色 id（动态 `import` 开发服务器里同一个 `store.ts` 模块）。
+
+### 8.9 步骤 1-5 会话与消息（`ce446b89`）
+
+#### 8.9.1 回合请求体
+
+在真实 Client 上逐项试（`chat.integration.test.ts`）：
+
+| 字段 | v1 | 处理 |
+| --- | --- | --- |
+| `stream: true` | 400 `unknown_field` | 去掉。V4 只在 `/models` 的行带 `stream: true` 时才发，v1 的 `/models` 没有这个字段，所以实际从未发出；仍删除了这段代码并加源码断言 |
+| `replace_message_id`（改写已发出的玩家消息） | 400 `unknown_field` | 隐藏“改写消息”入口；回溯到该消息后重发可达到同样效果 |
+| `input.prompt_hint`（指令助手） | 400 `unknown_field` | 隐藏“指令助手”入口 |
+| `input.moderated`（候选的 `moderated`） | 同上 | 去掉（浏览器端检测已在 1-2 删除） |
+| `chat_quote` | v1 没有 | 本来就不会出现 |
+| `expected_revision`、`input.text`、`audio` | 接受 | 保留 |
+
+回合请求现在只有 `expected_revision`、`input`（`{text}` 或 `{audio}`）、`audio`。候选请求只有 `expected_revision`、`instruction`。
+
+#### 8.9.2 默认模型标识
+
+V4 玩家端把平台默认模型叫 `bluecatfree`（V4 服务端在响应里做产品代号映射）。v1 直接返回路线标识 `qwen3.7-plus`，原来 `POST /conversations` 带的是 `model: 'bluecatfree'`，开出的会话到回合时会 `model_not_available`。全部改用常量 `LINGXIN_MODEL = 'qwen3.7-plus'`（`web-shared/src/services/models.ts`），涉及 `store.ts`、`business.ts`、`ModelPicker`、`ConversationPanel`、`SessionMemoryPage`、`CheckinJourney`。v1 的 `/models` 只列注册表里的模型、不列这个默认模型，`needsModelSwitch` 对它不再误报“需要切换模型”。**已知缺口**：模型选择器因此不显示默认模型，切到注册表模型后不能在选择器里切回默认（留给批 2 的模型与计费）。
+
+#### 8.9.3 护栏检测次数（实测）
+
+护栏桩复用 Client 自己的 `ModerationService`，按 `operation_id` 去重。一轮回合的实测是：**生成时 3 次**（当前输入 `input:current_user`、上下文 `input:mixed_context`、输出 `output:model_output`，同一个生成请求号），另外**读取已完成任务时按任务键再审 1 次结果**（`business/jobs/service.ts` 的 `get()` 与 `step()` 里的 `review`，`operation_id` 由任务键与结果摘要决定，重复读取是同一次检测，不随读取次数增加）。设计 6.2 写的“恰好 3 次”指前者；候选每个候选同样是一次生成，各 3 次。输出被拒时 Client 会按需向同一个 peer 的 `/inference-moderation/unavailable`、`/blocked` 回报审计（桩一律回 204），任务终态为 `failed`、`inference_moderation_unconfirmed`，被拒文本不进入会话，也不出现在任何响应里。
+
+#### 8.9.4 测试搭建
+
+`tests/integration/chat-harness.ts` 在 `endpointFixture` 上搭：注册表模型 `qwen-plus-direct`（供应商桩）加网关路线 `qwen3.7-plus`（`/internal/v1/inference` 桩），模型准入快照经 `synchronizeModels` 发布并每 8 秒续租（租约 30 秒）、价格、PostgreSQL 计费账本（桩网关代记账）、护栏桩。供应商桩可用 `gate` 把回复扣在上游，用 `reply` 控制正文，记录每次调用。`createBrowser().loseResponse()` 模拟“请求已执行但响应丢失”。
+
+#### 8.9.5 验收（真实 Client）
+
+| 用例 | 结果 |
+| --- | --- |
+| 每轮供应商 1 次、生成检测 3 次，回复经任务结果交付 | 通过（灵芯路线与注册表模型各一条；注册表路线账本多 1 笔 `settled`） |
+| 同键重放回合、过期 revision | 返回原任务、供应商不再被调用；409 `revision_conflict` |
+| 提交的响应丢失 | 按原请求键查 `/requests/:key` 取回，供应商仍 1 次，用户消息 1 条 |
+| 上游处理中、客户端放弃等待 | 任务不取消，之后按原请求键取回，供应商 1 次 |
+| 输出被护栏拒绝 | 见 8.9.3 |
+| 候选、选择候选、回滚、历史分页（`latest=true` 加 `before_seq`） | 通过；候选保留旧回复 |
+| 他人读会话、消息、`/tasks/:id`、`/requests/:key`，越权发回合 | 全部 404 |
+| E2E：上游扣住时浏览器收不到回复 | 页面与全部 HTTP 响应、WebSocket 帧里都没有回复正文；回复正文最早随 WebSocket 的 `task.done` 帧到达（帧里带任务结果，v1 没有 `delta` 帧）；其后经 `/tasks/:id` 与 `/conversations/:id/view` 读到 |
+| E2E：断网刷新 | 上游收到第二轮请求后断网、恢复、刷新（上游仍扣住）：页面显示“正在思考…”，`GET /requests/:id` 轮询并重新订阅 WebSocket，没有新的回合 POST；放行后回复出现，供应商共 2 次（每轮 1 次），用户消息不重复，每轮护栏 3 次 |
+
+#### 8.9.6 本步没有覆盖
+
+- R6（60 秒以上的生成不误报失败，等待文案不暗示正在输出）：E2E 只扣住几秒，没有跑长时等待；文案保持“正在思考…”。
+- 候选、回滚、记忆、分享、语音、回复提示的界面操作：只在接口层验证（请求体与玩家端一致）。
+- 世界线会话：`POST /conversations` 的 `workId`、`storyId`、`authorId` 字段 v1 不认（400 `unknown_field`），故事互动本来是 v2 隐藏，不处理。
+- 灵芯路线的 12000 窗口对已有会话的影响见 8.7.2。
+
+### 8.10 本轮验证、基线与待决
+
+| 项 | 结果 |
+| --- | --- |
+| 契约包 `bun run test` | 132 通过 |
+| xinyuzhou-api `bun run test`（带指定环境前缀） | 106 通过；两份 `bunx tsc --noEmit` 通过 |
+| `test:all` | 419 项，413 通过，失败 6 项，与基线同名（500 simultaneous business reads、business verification history、customer ordering、pilot tenant、procurement account、review facets） |
+| `test:endpoints` | 2896 个请求，2894 通过，失败 2 项，与基线同名（`auth` 账号详情、`core-conversations` 审核决定 409） |
+| xyuno-business-admin | `bun run test` 164 个文件、1149 项通过；`bun run build` 通过 |
+| 三个 services `bun install --frozen-lockfile` | 通过，锁文件无变化 |
+| 玩家端（最后一个 commit） | typecheck、build 通过；单元 36、集成 44、E2E 5 |
+
+待决与遗留：
+
+1. 协议版本（4.4）仍是 v1 内置版本，未改。
+2. 模型选择器缺默认模型（8.9.2）；`/models` 是否应列出灵芯路线属 v1 接口，不在批 1。
+3. 灵芯路线 12000 窗口使 8000 单位上下及以上的卡开不了会话（8.7.2）。若要让 35000 的上限在灵芯路线上也能玩，需要 v1 侧新增大窗口路线或 Agent 路线（批 6），不在批 1 顺带。
+4. 评论顺序（8.8.2）是 v1 的旧问题：评论 id 为随机 UUID 且按 id 分页。
+5. 6.2 的“决定保存但 Client 未执行时玩家端不显示为已生效”与跨租户用例尚未覆盖：进程内的 Business 决定同步执行，harness 里所有账号同租户 `tenant-a`；留给 1-9。
+6. R5 剩余的 404（`points/timed-rewards`、`wallet/entries`、`wallet/sources`）属积分中心，留给 1-8。
