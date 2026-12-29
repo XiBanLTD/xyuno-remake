@@ -15,3 +15,4 @@ export function isProtagonistSpeaker(value?: string, protagonist?: string): bool
 export function renderNamedBlock(tag: 'charname' | 'think', body: string, label?: string): string;
 export function semanticClass(tag: string, pureChat?: boolean): string;
 export function messageSpeaker(node: { tagName?: string; attrs?: { name: string; value: string }[] }, options?: { character?: string; protagonist?: { name?: string }; multiCharacter?: boolean }): string;
+export function isPlainOpening(text: string): boolean;

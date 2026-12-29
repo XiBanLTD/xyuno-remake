@@ -157,26 +157,33 @@ function html(nodes, assetUrls = {}, unavailableLabel, messageTag = 'div', prota
     const body = html(node.children || [], assetUrls, unavailableLabel, messageTag, protagonist, forceAvatar);
     if (node.kind === 'element' && TEXT_TAGS.has(node.tag)) return node.tag === 'br' ? '<br>' : `<${node.tag}${node.open ? ' open' : ''}>${body}</${node.tag}>`;
     if (node.kind === 'paragraph') return `<p${node.dialogue ? ' class="xyuno-dialogue"' : ''}>${body}</p>`;
-    const speaker = node.speaker ? `<span class="xyuno-speaker">${escape(node.speaker)}</span>` : '';
-    const tag = node.kind === 'message' && messageTag === 'message' ? 'message' : 'div';
-    if (protagonist && node.kind === 'message' && (!node.speaker || (protagonist.name && isProtagonistSpeaker(node.speaker, protagonist.name))) && (forceAvatar || !body.includes('<img'))) {
+    if (node.kind !== 'message') return `<div class="${semanticClass(node.kind)}">${body}</div>`;
+    const name = escape(node.speaker || '');
+    const speaker = name ? `<span class="xyuno-speaker">${name}</span>` : '';
+    const attributes = name ? ` speaker="${name}" data-who="${name}"` : '';
+    const tag = messageTag === 'message' ? 'message' : 'div';
+    let avatar = '';
+    if (protagonist && (!node.speaker || (protagonist.name && isProtagonistSpeaker(node.speaker, protagonist.name))) && (forceAvatar || !body.includes('<img'))) {
       const url = safeImageUrl(protagonist.url);
-      const avatar = `<span class="xyuno-default-avatar" aria-hidden="true">${url ? `<img data-main-avatar="true"${protagonist.assetId ? ` data-asset-id="${escape(protagonist.assetId)}"` : ''} src="${escape(url)}" alt="" referrerpolicy="no-referrer">` : escape((protagonist.name || '角').slice(0,1))}</span>`;
-      return `<${tag} class="xyuno-message xyuno-with-avatar"${node.speaker ? ` speaker="${escape(node.speaker)}"` : ''}>${avatar}${speaker}${body}</${tag}>`;
+      avatar = `<span class="xyuno-default-avatar" aria-hidden="true">${url ? `<img data-main-avatar="true"${protagonist.assetId ? ` data-asset-id="${escape(protagonist.assetId)}"` : ''} src="${escape(url)}" alt="" referrerpolicy="no-referrer">` : escape((protagonist.name || '角').slice(0,1))}</span>`;
     }
-    return `<${tag} class="xyuno-${node.kind}"${node.speaker ? ` speaker="${escape(node.speaker)}"` : ''}>${speaker}${body}</${tag}>`;
+    return `<${tag} class="xyuno-message xyuno-message-bubble${avatar ? ' xyuno-with-avatar' : ''}"${attributes}>${avatar}${speaker}${body}</${tag}>`;
   }).join('');
 }
 export function renderProse(text, options = {}) {
-  return html(parseProse(options.opening ? openingProse(text) : text, options), options.assetUrls, options.unavailableLabel, options.messageTag, options.protagonist, options.forceAvatar === true);
+  if (options.opening) {
+    text = openingProse(text);
+    // A plain-text opening is one paragraph; line breaks stay line breaks.
+    if (isPlainOpening(text)) return text.trim() ? '<p>' + escape(text).replace(/\r\n?|\n/g, '<br>') + '</p>' : '';
+  }
+  return html(parseProse(text, options), options.assetUrls, options.unavailableLabel, options.messageTag, options.protagonist, options.forceAvatar === true);
 }
-// Only opening messages get a narration fallback. User messages and authored
-// documents retain their existing rendering; unknown HTML remains escaped.
+export function isPlainOpening(text) {
+  return !/<(?:[a-z!?]|\/[a-z])/i.test(text);
+}
+// Opening messages never produce OS, including legacy author/model markup.
 export function openingProse(text = '') {
-  // Opening messages never produce OS, including legacy author/model markup.
-  text = stripInnerOs(text);
-  return text.trim() && !/<[a-z][\w:-]*(?:\s|>|\/)/i.test(text)
-    ? `<narration>${escape(text)}</narration>` : text;
+  return stripInnerOs(text);
 }
 
 export function plainProse(text) {
@@ -251,15 +258,16 @@ export function filterSemanticImages(text, allowedIds) {
 }
 
 // Shared with the iframe renderer so previews and ordinary messages keep the
-// same geometry. Colors inherit the host's theme rather than authoring a theme.
+// same geometry. Replaceable defaults have zero specificity so author layout wins.
+// Colors inherit the host's theme rather than authoring a theme.
 export const SEMANTIC_PROSE_CSS = `
-.xyuno-prose .xyuno-message{display:table;max-width:95%;margin:12px 0;padding:10px 13px;border:1px solid color-mix(in srgb,currentColor 14%,transparent);border-radius:14px;background:color-mix(in srgb,currentColor 5%,transparent)}
+:where(.xyuno-prose .xyuno-message:not(.xyuno-opening-dialogue)){display:table;max-width:95%;margin:12px 0;padding:10px 13px;border:1px solid color-mix(in srgb,currentColor 14%,transparent);border-radius:14px;background:color-mix(in srgb,currentColor 5%,transparent)}
 .xyuno-prose .xyuno-message.xyuno-with-avatar{position:relative;display:table;margin-left:44px;max-width:calc(95% - 44px)}
 .xyuno-prose .xyuno-default-avatar{position:absolute;left:-44px;top:0;width:36px;height:36px;display:grid;place-items:center;overflow:hidden;border-radius:50%;background:var(--surface);color:var(--ink);font-size:.9em}
 .xyuno-prose .xyuno-default-avatar img{display:block;width:100%;height:100%;max-width:none;object-fit:cover;border-radius:50%}
-.xyuno-prose .xyuno-message p,.xyuno-prose .xyuno-narration p,.xyuno-prose .xyuno-scene p,.xyuno-prose .xyuno-status p,.xyuno-prose .xyuno-emphasize p{margin:0 0 .65em;white-space:pre-wrap}.xyuno-prose .xyuno-message p:last-child,.xyuno-prose .xyuno-narration p:last-child,.xyuno-prose .xyuno-scene p:last-child,.xyuno-prose .xyuno-status p:last-child,.xyuno-prose .xyuno-emphasize p:last-child{margin-bottom:0}
-.xyuno-prose .xyuno-narration{margin:12px 0;opacity:.86}.xyuno-prose .xyuno-scene{margin:14px 0;padding:7px 0;border-bottom:1px solid color-mix(in srgb,currentColor 16%,transparent);font-size:.86em;opacity:.75}.xyuno-prose .xyuno-emphasize{font-weight:650;color:var(--prose-accent,var(--accent,currentColor))}
-.xyuno-prose .xyuno-status{margin:12px 0;padding:10px 12px;border:1px solid color-mix(in srgb,currentColor 14%,transparent);border-radius:10px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-variant-numeric:tabular-nums;font-size:.9em}.xyuno-prose .xyuno-speaker{display:none;margin-bottom:5px;font-size:.78em;font-weight:650;opacity:.7}
+:where(.xyuno-prose .xyuno-message p),:where(.xyuno-prose .xyuno-narration p),:where(.xyuno-prose .xyuno-scene p),:where(.xyuno-prose .xyuno-status p),:where(.xyuno-prose .xyuno-emphasize p){margin:0;white-space:pre-wrap}:where(.xyuno-prose .xyuno-message p:last-child),:where(.xyuno-prose .xyuno-narration p:last-child),:where(.xyuno-prose .xyuno-scene p:last-child),:where(.xyuno-prose .xyuno-status p:last-child),:where(.xyuno-prose .xyuno-emphasize p:last-child){margin-bottom:0}
+:where(.xyuno-prose .xyuno-scene){margin:14px 0;padding:7px 0;border-bottom:1px solid color-mix(in srgb,currentColor 16%,transparent);font-size:.86em;opacity:.75}:where(.xyuno-prose .xyuno-emphasize){white-space:pre-wrap;font-weight:650;color:var(--prose-accent,var(--accent,currentColor))}
+:where(.xyuno-prose .xyuno-status){margin:12px 0;padding:10px 12px;border:1px solid color-mix(in srgb,currentColor 14%,transparent);border-radius:10px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-variant-numeric:tabular-nums;font-size:.9em}.xyuno-prose .xyuno-speaker{display:none;margin-bottom:5px;font-size:.78em;font-weight:650;opacity:.7}
 .xyuno-prose .xyuno-image{margin:14px 0}.xyuno-prose .xyuno-image img{display:block;max-width:100%;height:auto;border-radius:10px}.xyuno-prose .xyuno-image-unavailable{display:block;margin:12px 0;font-size:.85em;opacity:.65}
 `;
 export const semanticStyles = SEMANTIC_PROSE_CSS;

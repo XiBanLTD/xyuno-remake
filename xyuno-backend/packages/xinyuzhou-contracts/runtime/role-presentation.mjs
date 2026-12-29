@@ -724,13 +724,18 @@ body{${tokens};--prose-accent:var(--accent);color:var(--ink);font-family:${serif
 *,*::before,*::after{box-sizing:border-box}
 .xyuno-card{position:relative;display:flow-root;isolation:isolate;max-width:100%;overflow:auto;--xyuno-ink:var(--ink);--xyuno-muted:var(--muted);--xyuno-accent:var(--accent);--xyuno-soft:var(--soft);--xyuno-surface:var(--surface);--xyuno-line:var(--line)}
 .xyuno-scene-bar,.xyuno-state-bar,.xyuno-showcase{margin:0 0 16px;${shell === 'panel' ? 'padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface)' : 'padding:0;border:0;border-radius:0;background:transparent'}}
-.xyuno-state-bar{margin:16px 0 0}.xyuno-prose{padding:${shell === 'panel' ? '0 4px' : '0'}}.xyuno-prose p{margin:0 0 1em;white-space:pre-wrap}.xyuno-prose p:last-child{margin-bottom:0}.xyuno-prose .xyuno-dialogue{color:var(--accent)}
+.xyuno-state-bar{margin:4px 0 0;display:flow-root}:where(.xyuno-state-bar>p:first-child){margin-block-start:0}:where(.xyuno-prose p){margin:0;white-space:pre-wrap}.xyuno-prose .xyuno-dialogue{color:var(--accent)}
 .xyuno-prose strong{font-weight:700}table{max-width:100%;border-collapse:collapse}th,td{padding:6px 10px;text-align:left}pre{white-space:pre-wrap;overflow-wrap:anywhere}details>summary{cursor:pointer}
 .xyuno-card img{display:block;max-width:100%;height:auto;object-fit:contain}.xyuno-image-unavailable{display:block;padding:12px;border:1px dashed var(--line);color:var(--muted);font-size:.85em}
 details{max-width:100%}details>summary{padding:8px 0;transition:color .3s ease}details>summary:hover{color:var(--accent)}details>summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}details[open]>summary{margin-bottom:8px}
+html[data-xyuno-stalled-layout] .xyuno-card details::details-content{transition:none!important}
 @supports(interpolate-size:allow-keywords){details{interpolate-size:allow-keywords}details::details-content{block-size:0;overflow:hidden;transition:block-size .3s ease,content-visibility .3s;transition-behavior:allow-discrete}details[open]::details-content{block-size:auto}}
 .xyuno-image-placeholder{position:relative;display:flex;align-items:center;justify-content:center;min-height:0;aspect-ratio:2/3;max-width:100%;background:var(--soft);border:1px dashed var(--line);border-radius:10px;color:var(--muted)}.xyuno-image-placeholder small{position:absolute;right:8px;top:8px;padding:3px 8px;background:var(--surface);border-radius:6px;color:var(--ink);font-size:12px}
 ${semanticStyles}
+:where(.xyuno-opening :is(narration,message,scene,emphasize,status)){white-space:pre-line}
+:where(.xyuno-opening > narration){display:block}
+:where(.xyuno-prose[data-xyuno-message-kind="reply"] :is(narration,message,.chat)){white-space:pre-line}
+:where(.xyuno-prose[data-xyuno-message-kind="reply"] narration){display:block}
 /* Pure-chat keeps the toggle anchored to the last dialogue line. The outer
    block keeps one geometry in both states; only the state content is added
    below it, so opening the details never changes the arrow's horizontal or
@@ -746,8 +751,15 @@ ${semanticStyles}
 .xyuno-after-collapsed>.xyuno-state-bar{width:100%;max-width:none;margin:0}
 .xyuno-after-collapsed:not([open])>.xyuno-state-bar{display:none!important}
 .xyuno-after-collapsed>summary span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-narration,scene,emphasize,status{display:block}
+:where(scene,status){display:block}
 @media(prefers-reduced-motion:reduce){.xyuno-card,.xyuno-card *,.xyuno-card *::before,.xyuno-card *::after,.xyuno-card details::details-content{transition:none!important;animation:none!important}}`;
+}
+
+// Opening identity belongs to the actual first message only; the kind marker
+// lets author CSS tell an opening from a later reply.
+function replyContainer(body, options) {
+  const user = options.messageRole === 'user';
+  return `<div class="xyuno-prose${!user && options.opening ? ' xyuno-opening' : ''}${user ? '' : ' xyuno-para'}" data-xyuno-role="${user ? 'user' : 'assistant'}" data-xyuno-message-kind="${options.opening ? 'opening' : 'reply'}">${body}</div>`;
 }
 
 export function renderPresentation(options = {}) {
@@ -777,7 +789,7 @@ export function renderPresentation(options = {}) {
     const collapsibleAfter = !user && options.pureChat?.enabled && options.pureChat.afterStatus && !options.opening && afterSection.trim();
     const after = collapsibleAfter
       ? `<details class="xyuno-after-collapsed"><summary aria-label="展开状态栏"><span>展开状态栏</span></summary>${afterSection}</details>` : afterSection;
-    const replyMarkup = reply.trim() ? `<div class="xyuno-prose${options.opening ? ' xyuno-opening' : ''}" data-xyuno-role="${user ? 'user' : 'assistant'}">${reply}</div>` : '';
+    const replyMarkup = reply.trim() ? replyContainer(reply, options) : '';
     const bodyReply = collapsibleAfter && replyMarkup
       ? `<div class="xyuno-pure-chat-block"><div class="xyuno-pure-chat-reply">${replyMarkup}</div>${after}</div>`
       : replyMarkup + (user ? '' : after);
@@ -812,7 +824,7 @@ export function renderPresentation(options = {}) {
   const collapsibleAfter = options.messageRole !== 'user' && options.pureChat?.enabled && options.pureChat.afterStatus && !options.opening && afterPart.trim();
   const after = collapsibleAfter
     ? `<details class="xyuno-after-collapsed"><summary aria-label="展开状态栏"><span>展开状态栏</span></summary>${afterPart}</details>` : afterPart;
-  const reply = `<div class="xyuno-prose" data-xyuno-role="${options.messageRole === 'user' ? 'user' : 'assistant'}">${renderProse(options.text ?? '', { semantic: inspected.presentation.version === 2 || options.messageRole === 'assistant', assetUrls: options.assetUrls, unavailableLabel: options.unavailableLabel, protagonist: options.messageRole === 'assistant' ? { name: options.character, assetId: options.avatarAssetId, url: options.assetUrls?.[options.avatarAssetId || ''] || options.assets?.avatar } : undefined, forceAvatar: options.pureChat?.enabled === true })}</div>`;
+  const reply = replyContainer(renderProse(options.text ?? '', { semantic: inspected.presentation.version === 2 || options.messageRole === 'assistant', assetUrls: options.assetUrls, unavailableLabel: options.unavailableLabel, protagonist: options.messageRole === 'assistant' ? { name: options.character, assetId: options.avatarAssetId, url: options.assetUrls?.[options.avatarAssetId || ''] || options.assets?.avatar } : undefined, forceAvatar: options.pureChat?.enabled === true }), options);
   const bodyReply = collapsibleAfter
     ? `<div class="xyuno-pure-chat-block"><div class="xyuno-pure-chat-reply">${reply}</div>${after}</div>`
     : reply + after;
