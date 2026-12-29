@@ -14,6 +14,7 @@ import RoleArtworkEditor from '../../../../packages/web-shared/src/components/Ro
 import { addAuthorTag, TAG_LIMIT } from '../../../../packages/web-shared/src/services/author-tags';
 import WorkPublishingFields from '../../../../packages/web-shared/src/components/WorkPublishingFields.vue';
 import CardImport from '../components/CardImport.vue';
+import { v1Features } from '../services/v1-availability';
 import MultiCastFields from '../../../../packages/web-shared/src/components/MultiCastFields.vue';
 import AuthoringDisplayIntro from '../../../../packages/web-shared/src/components/AuthoringDisplayIntro.vue';
 import AuthoringFooter from '../../../../packages/web-shared/src/components/AuthoringFooter.vue';
@@ -431,16 +432,9 @@ async function load() {
     editorLoading.value = true;
     try {
       if (kind === 'role') {
-        // Only local editing can proceed without the published template.
-        // Never bypass a failed work/draft read or an authorization error.
-        const published = await client.read('/role-template').catch(cause => {
-          if (import.meta.env.MODE === 'direct' && cause instanceof ApiError &&
-              (cause.code === 'connection_error' && !cause.status || cause.status === 503)) return null;
-          throw cause;
-        });
-        if (!active || attempt !== editorLoad || owner !== app.data || key !== app.key) return;
-        templatePending = published === null;
-        if (published) roleTemplate.value = published.template;
+        // v1 没有已发布的角色模板接口（GET /role-template 返回 404）：编辑器一直用内置的默认模板。
+        templatePending = false;
+        roleTemplate.value = DEFAULT_LINGXIN_TEMPLATE;
       }
       if (id && (app.route.draft || kind === 'story' || !client.works.has(id))) await ensureEditorDrafts(id);
       if (id && client.works.has(id)) await ensureWorkDetails(id);
@@ -1825,7 +1819,7 @@ async function discardDraft(key: string) {
           <span class="tool__desc">AI 反推人设标签</span>
         </button
         >
-        <CardImport :home="app.route.page === 'myCreation'" />
+        <CardImport v-if="v1Features.importCard" :home="app.route.page === 'myCreation'" />
       </section>
       <header class="studio-works-heading">
         <h2>我的作品</h2>
@@ -1862,7 +1856,7 @@ async function discardDraft(key: string) {
               type="button"
               @click="editRole(card)"
             ><EditIcon v-if="roleStatusFilter==='approved'" :size="14" aria-hidden="true"/>编辑</button>
-            <button v-if="roleStatusFilter === 'approved' && publishedIds.has(card.id)"
+            <button v-if="v1Features.workAnalysis && roleStatusFilter === 'approved' && publishedIds.has(card.id)"
               class="button chip quiet" type="button"
               @click="navigate({page:'workAnalysis',id:publishedIds.get(card.id)})"
             ><ChartLine :size="14" aria-hidden="true"/>数据分析</button>

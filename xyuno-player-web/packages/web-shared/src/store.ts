@@ -65,7 +65,7 @@ function keep(key: string, value: string) {
 }
 // Retired feed links remain compatible, but only discovery is exposed.
 const visibleTarget = (target: Target): Target =>
-  target.page === 'follow' ? {page:'discover',tab:'following'} :
+  target.page === 'follow' ? {page:'discover'} :
   target.page === 'homeCore' ? {page:'discover'} :
   target.page === 'activityCenter' ? {page:'splash'} :
   target.page === 'membership' ? {page:'charging', tab:'membership', id:target.id} :

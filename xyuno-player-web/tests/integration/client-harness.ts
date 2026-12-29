@@ -85,22 +85,28 @@ export function createBrowser(origin: string) {
     cookieNames: () => [...jar.keys()],
   };
 }
-/** 在当前浏览器里注册一个新账号，并按 store.connect 的顺序启用业务工作区，返回 GatewayApi。 */
+/** 注册一个新账号（各自独立的浏览器与 Cookie 罐）。as() 切回该账号：激活它的浏览器并重新安装会话、启用业务工作区。 */
 let registrations = 0;
-export async function registerPlayer(client: Awaited<ReturnType<typeof startClient>>, label: string) {
+export async function registerPlayer(client: Awaited<ReturnType<typeof startClient>>, label: string, browser = createBrowser(client.fixture.base)) {
   const { emailAuthRequest } = await import('../../packages/web-shared/src/services/email-auth');
   const { GatewayApi } = await import('../../packages/web-shared/src/services/api');
   const { installBrowserSession } = await import('../../packages/web-shared/src/services/browser-session');
   const { registrationBody } = await import('../../apps/player-web/src/services/registration-body');
+  browser.use();
   const email = `${label}${Date.now()}${registrations++}@qq.com`.toLowerCase();
   await emailAuthRequest('email-code', { email });
   const code = client.mails.findLast(mail => mail.email === email)!.code;
   const session = await emailAuthRequest<any>('register', registrationBody({
     email, password: 'Player-Web-Password-1', code, identityMode: 'xiaohongshu_id', identity: '9' + String(Date.now()).slice(-9) + registrations, legalVersion: client.emailAuth.legalVersion,
   }));
-  const api = new GatewayApi(installBrowserSession(session));
-  const consent = await api.request<{ accepted: boolean; version: string }>('webapp/consent');
-  if (!consent.accepted) await api.request('webapp/consent', 'POST', { version: consent.version, accepted: true });
-  await api.enableBusiness();
-  return { api, business: api.business!, session, email };
+  const open = async () => {
+    browser.use();
+    const api = new GatewayApi(installBrowserSession(session));
+    const consent = await api.request<{ accepted: boolean; version: string }>('webapp/consent');
+    if (!consent.accepted) await api.request('webapp/consent', 'POST', { version: consent.version, accepted: true });
+    await api.enableBusiness();
+    return { api, business: api.business!, session };
+  };
+  const first = await open();
+  return { ...first, browser, session, email, as: open };
 }

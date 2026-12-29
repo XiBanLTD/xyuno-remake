@@ -21,6 +21,8 @@ const browsing = reactive<
 </script>
 <script setup lang="ts">
 import { useListWindow } from '../services/list-window';
+import { v1Features } from '../services/v1-availability';
+import { catalogQuery } from '../services/catalog-query';
 import {
   computed,
   onMounted,
@@ -68,7 +70,7 @@ import '../styles/message-inbox.css';
 const props = defineProps<{ family: string }>();
 const filterDrawer = ref(false);
 const filterRoot = ref<HTMLElement>();
-const followingTab = computed(() => app.route.page === 'discover' && app.route.tab === 'following');
+const followingTab = computed(() => v1Features.followFeed && app.route.page === 'discover' && app.route.tab === 'following');
 const followingSummary = ref<{author_count:number;recent_card_count:number;visible_card_count:number;as_of:string}>();
 const sortOpen = ref(false), sortRoot = ref<HTMLElement>(), sortMenu = ref<HTMLElement>(), sortTrigger = ref<HTMLButtonElement>();
 function closeSort(restoreFocus = true) {
@@ -246,22 +248,9 @@ async function loadDiscovery() {
       if (!current()) return;
       const cursor = discoveryCursor;
       const randomRecommendation = app.route.page === 'homeCore';
-      const shuffle = app.route.page === 'discover' && !followingTab.value && sort.value === 'recommend';
-      const catalogSort = props.family === 'feed' ? 'published' : shuffle ? 'random' : sort.value === 'recommend' ? 'recommend' : 'new';
-      const params = new URLSearchParams({ limit: '20', kind: kind.value === 'story' ? 'story' : 'character', sort: catalogSort });
-      if (catalogSort === 'random') params.set('seed', discoverySeed);
-      if (props.family !== 'feed') params.set('view', 'card');
-      if (followingTab.value) params.set('following','1');
-      else {
-      if (query.value.trim()) params.set('q', query.value.trim());
-      if (category.value !== '全部') params.set('tag', category.value);
-      if (topic.value !== '全部分类') params.set('category', topic.value);
-      if (props.family === 'discovery') for (const group of filterGroups) {
-        if (group.key === 'recommended') for (const value of filters.value.recommended.split('|').filter(Boolean)) params.append('tags', value);
-        else if (filters.value[group.key]) params.set(group.key, filters.value[group.key]);
-      }
-      }
-      if (cursor) params.set('cursor', cursor);
+      // 参数形状见 catalog-query.ts：v1 没有 sort=random、seed 与 following。
+      const params = catalogQuery({ family: props.family, sort: sort.value, kind: kind.value, query: query.value, category: category.value,
+        topic: topic.value, filters: filters.value, filterKeys: filterGroups.map(group => group.key), cursor });
       const page = await client.read(
         '/catalog/works?' + params,
       );
@@ -327,10 +316,7 @@ async function loadDiscovery() {
     if (current()) discoveryLoading.value = false;
   }
 }
-let discoverySeed = '';
 function resetDiscovery() {
-    // One seed for the whole result set, including retries and subsequent pages.
-    discoverySeed = String(crypto.getRandomValues(new Uint32Array(1))[0]);
     followingSummary.value = undefined;
     discoveryEpoch++;
     publicWorks.value = [];
@@ -1186,8 +1172,10 @@ const messageLinks = [
       <nav class="discovery-sections" aria-label="发现与关注">
         <h1 v-if="!followingTab" aria-current="page">发现</h1>
         <button v-else type="button" @click="navigate('discover')">发现</button>
+        <template v-if="v1Features.followFeed">
         <h1 v-if="followingTab" aria-current="page">关注</h1>
         <button v-else type="button" @click="navigate({ page: 'discover', tab: 'following' })">关注</button>
+        </template>
       </nav></div>
       <span v-if="!followingTab" id="discovery-search-trigger" class="search-trigger-slot" />
     </header>

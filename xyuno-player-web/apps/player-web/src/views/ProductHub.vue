@@ -23,6 +23,7 @@ import Icon from '../../../../packages/web-shared/src/components/Icon.vue';
 import SupportAssistant from '../components/SupportAssistant.vue';
 import InteractionInbox from '../components/InteractionInbox.vue';
 import CreatorWorkEarnings from '../components/CreatorWorkEarnings.vue';
+import { v1Features } from '../services/v1-availability';
 import RedeemCode from '../components/RedeemCode.vue';
 import MessageNotifications from '../components/MessageNotifications.vue';
 import { VoiceStream } from '../../../../packages/web-shared/src/services/voice-stream';
@@ -1700,7 +1701,8 @@ onBeforeUnmount(() => {
 
     <template v-else-if="page === 'creatorApply'">
       <section v-if="rows[0]?.status === 'pending'" class="product-card glass" role="status"><h2>审核中</h2><p>申请正在审核中，审核结果将通过站内通知告知。</p></section>
-      <CreatorWorkEarnings v-else-if="rows[0]?.status === 'approved'" :key="app.key + ':creator-center'" standalone @denied="load" />
+      <CreatorWorkEarnings v-else-if="v1Features.creatorCenter && rows[0]?.status === 'approved'" :key="app.key + ':creator-center'" standalone @denied="load" />
+      <section v-else-if="rows[0]?.status === 'approved'" class="product-card glass" role="status"><h2>已是创作者</h2><p>创作者收益与作品数据即将开放。</p></section>
       <template v-else-if="data.items">
         <section v-if="['rejected','revoked'].includes(rows[0]?.status)" class="product-card glass"><h2>{{rows[0].status==='revoked'?'创作者标记已撤销':'审核未通过'}}</h2><p>{{ rows[0].reason || '请补充创作说明后重新申请。' }}</p></section>
         <form v-validate class="product-card glass product-form" novalidate @submit.prevent="submitCreator">
