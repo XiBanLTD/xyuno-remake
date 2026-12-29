@@ -51,6 +51,7 @@ export interface ContextContent extends Record<string, unknown> {
 }
 export interface ContextConversation {
     next_seq: number;
+    model?: string;
     work_snapshot: ContextSnapshot & {
         content: ContextContent;
     };

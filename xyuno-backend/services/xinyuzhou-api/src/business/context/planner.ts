@@ -6,6 +6,7 @@ import { rankProfile } from './profile.js';
 import { chapterSelection } from './story.js';
 import { variableDefinitions } from './variables.js';
 import { contextPolicy } from './policy.js';
+import { lingxinSnapshot } from './lingxin-role.js';
 import { hasPresentation } from '@xinyuzhou/contracts/role-presentation';
 import { plainProse, imageManifest } from '@xinyuzhou/contracts/semantic-prose';
 import { characterNameOf, characterExtensionsPrompt, CHARACTER_REPLY_STYLE } from '@xinyuzhou/contracts/character-contract';
@@ -122,7 +123,8 @@ export function assemble({ conversation: conversationInput, memories: memoryInpu
     const persona = Object.fromEntries(['name', 'gender', 'description'].map(key => [key,
         [mask[key], defaults[key], accountDefaults[key]].find(value => typeof value === 'string' && value.trim() && value !== 'unspecified') || '',
     ]));
-    const fixed = setting(conversation.work_snapshot, state, { semanticOutput, playerDefault: false, pureChat: conversation.chat_options });
+    const roleSnapshot = lingxinSnapshot(conversation);
+    const fixed = setting(roleSnapshot, state, { semanticOutput, playerDefault: false, pureChat: conversation.chat_options });
     const semantic = conversation.work_snapshot?.content?.presentation?.version === 2;
     const data: {
         persona?: Record<string, unknown>;
@@ -232,8 +234,8 @@ export function assemble({ conversation: conversationInput, memories: memoryInpu
         // is metadata only; the assembled wire messages remain the same.
         innerOsSystem: JSON.stringify({
             character: Object.fromEntries(['identity', 'personality', 'scenario', 'age', 'supportingRoles', 'plotRules', 'before', 'after']
-                .filter(key => conversation.work_snapshot.content[key] !== undefined)
-                .map(key => [key, conversation.work_snapshot.content[key]])),
+                .filter(key => roleSnapshot.content[key] !== undefined)
+                .map(key => [key, roleSnapshot.content[key]])),
             name: characterNameOf(conversation.work_snapshot),
             ...data,
             ...(state.variables ? { variables: state.variables } : {}),
