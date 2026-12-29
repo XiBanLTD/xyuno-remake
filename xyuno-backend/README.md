@@ -10,6 +10,7 @@
 - [services/business-admin-server/](services/business-admin-server/README.md)：业务运营服务的独立启动入口，实际 API／业务／数据实现复用 `xinyuzhou-api`；模块导航、Client 委托与本地同步边界见该服务说明。
 - `packages/xinyuzhou-contracts/`：后端使用的共享协议包，整体保留其导出与依赖。
 - `packages/xinyuzhou-service-rules/`：后端共享的服务间 API 目录与授权规则匹配（`@xinyuzhou/service-rules`，TypeScript 源码，仅后端使用）。各服务以 `link:` 依赖，发布包由 `scripts/package-server.ts` 放入 `vendor/`，镜像构建见 `deploy/containers/Dockerfile`；说明见包内 README。
+- `releases/`：本机打包输出目录，已被 Git 忽略，不入库；其中旧目录（如 `case-split-20261119/`）与当前打包脚本不一致，只作历史对照。需要发布包时执行 `bun run scripts/package-server.ts <client-server|business-admin-server|service-admin-server> [输出目录]`（Bun 1.4.4）重新生成；容器镜像由 `deploy/containers/Dockerfile` 在构建阶段调用同一脚本，不依赖该目录。
 - [重写决策与阶段安排](docs/BACKEND_REWRITE.md)：Express 5 + Drizzle ORM + TypeScript 已确定；严格三层，旧有业务流程和逻辑不变，高并发纳入专项设计与验收。
 - [第二轮审查](docs/BACKEND_REWRITE_REVIEW.md)：旧流程遗漏、三层边界与高并发风险。
 - [细化阶段任务](docs/BACKEND_REWRITE_STAGES.md)：任务编号、前置条件、交付物与验收门槛，结合实施记录查看状态。

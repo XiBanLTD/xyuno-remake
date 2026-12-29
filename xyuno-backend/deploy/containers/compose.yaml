@@ -52,6 +52,21 @@ services:
       SERVICE_ADMIN_READONLY_SLICE: "1"
       SERVICE_ADMIN_CONFIG: /run/secrets/service-admin-config
     secrets: [service-token, service-admin-config]
+  # Agent control listener for service connections (services/service-admin-server/SERVICE_CONNECTIONS.md). It uses the same image and
+  # SERVICE_ADMIN_CONFIG as service-admin and starts after it. In that config serviceConnections.listener needs an IP host (0.0.0.0
+  # inside the container) and the container port published below; certFile, keyFile and agentCaFile must point under
+  # /etc/xyuno/service-connections. Publish the port to registered nodes only.
+  connection-control:
+    stop_grace_period: 45s
+    image: xyuno-service-admin-server:acceptance
+    profiles: [connection-control]
+    depends_on: [service-admin]
+    command: [bun, run, connection-control]
+    ports: ["${XYUNO_CONNECTION_CONTROL_PUBLISH:?Supply host_ip:host_port:container_port matching serviceConnections.listener}"]
+    environment:
+      SERVICE_ADMIN_CONFIG: /run/secrets/service-admin-config
+    volumes: ["${XYUNO_CONNECTION_CONTROL_TLS_DIR:?Supply the private directory with the control certificate, key and agent CA}:/etc/xyuno/service-connections:ro"]
+    secrets: [service-admin-config]
   worker:
     stop_grace_period: 45s
     image: xyuno-client-server:acceptance
