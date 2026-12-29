@@ -8,7 +8,7 @@ export function supportModules(profile: Row): string[] {
   return ["reviews", "tickets", ...(riskReviewer ? ["content-audits", "user-safety"] : [])];
 }
 
-const superadminOnly = new Set(["work-categories", "recommended-tags", "service-connections", "data-access"]);
+const superadminOnly = new Set(["work-categories", "recommended-tags", "service-connections", "data-access", "benefits", "purpose-prices"]);
 const promptModules = new Set(["prompts", "prompt-exports", "prompt-sends"]);
 
 // v1 menu visibility mirrors page-level rules that the pages already enforce; the server stays authoritative.

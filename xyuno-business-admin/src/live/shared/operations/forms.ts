@@ -6,6 +6,8 @@ import { commerceForm } from "../../domains/commerce/forms";
 import { inviteForm } from "../../domains/invitations/forms";
 import { dashboardForm } from "../../domains/content/dashboard-form";
 import { priceForm } from "../../domains/billing/price-form";
+import { purposePriceForm } from "../../domains/billing/purpose-price-form";
+import { benefitsForm } from "../../domains/commerce/benefits-form";
 export { localDate, type Field, type FormSpec } from "../forms/model";
 export { supportsReplay } from "../forms/replay";
 export { priceForm, type PriceModelOption } from "../../domains/billing/price-form";
@@ -20,6 +22,8 @@ export function formSpec(module: string, action: string, row: Row = {}, ids: str
       return commerceForm(module, action, row);
     case "invite-policy": case "registration-invites": return inviteForm(module, action, row);
     case "prices": return priceForm(row);
+    case "purpose-prices": return purposePriceForm(row);
+    case "benefits": return benefitsForm(row);
     case "dashboard": return dashboardForm(module, action, row, ids);
     default: return createFormSpec(module, action, row);
   }

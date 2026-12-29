@@ -36,6 +36,8 @@ const OperationsPage = page(() => import("@/live/shared/operations/page"), "Oper
 const TaxonomyPage = page(() => import("@/live/domains/content/taxonomy-page"), "TaxonomyPage");
 const PromptsPage = page(() => import("@/live/domains/prompts/page"), "PromptsPage");
 const PromptRecordsPage = page(() => import("@/live/domains/prompts/records"), "PromptRecordsPage");
+const BenefitsPage = page(() => import("@/live/domains/commerce/benefits-page"), "BenefitsPage");
+const PurposePricesPage = page(() => import("@/live/domains/billing/purpose-prices-page"), "PurposePricesPage");
 const InvitePolicyPage = page(() => import("@/live/domains/invitations/invite-policy-page"), "InvitePolicyPage");
 const WorkflowPage = page(() => import("@/live/domains/workflows/editor"), "WorkflowPage");
 const WorkOrdersPage = page(() => import("@/live/domains/workflows/orders"), "WorkOrdersPage");
@@ -179,6 +181,8 @@ function ModulePage() {
   if (id === "content-trace") return <ContentProvenancePage inspect />;
   if (id === "audit-settings") return <AuditSettingsPage />;
   if (id === "system-models") return <ModelUsagePage key={id} />;
+  if (id === "purpose-prices") return <PurposePricesPage />;
+  if (id === "benefits") return <BenefitsPage />;
   if (id === "billing" && !search.usage_id && (search.view === "wallet" || search.account_id))
     return <BillingWalletPage />;
   if (id === "billing") return <ModelUsagePage key={id} billing />;
