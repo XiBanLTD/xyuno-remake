@@ -28,7 +28,8 @@ const listingIndexes = {
     addedIndex('product_collections_album_id', 'product_collections', 'album_id'),
     addedIndex('product_collections_owner', 'product_collections', 'account_id, id'),
   ],
-  product_orders: [addedIndex('product_orders_owner', 'product_orders', 'account_id, id')],
+  product_orders: [addedIndex('product_orders_owner', 'product_orders', 'account_id, id'),
+    addedIndex('product_orders_payment_owner', 'product_orders', 'account_id, product_id', " WHERE (payment_mode <> 'sandbox'::text)")],
   product_tickets: [addedIndex('product_tickets_owner', 'product_tickets', 'account_id, id')],
   product_reports: [addedIndex('product_reports_owner', 'product_reports', 'account_id, id')],
   product_thread_members: [addedIndex('product_thread_members_account', 'product_thread_members', 'account_id')],
@@ -54,6 +55,8 @@ const cdkIndexes = {
     addedIndex('product_cdk_claims_created_idx', 'product_cdk_claims', 'code_id, created_at DESC, account_id DESC'),
   ],
 };
+// product v22: real payment modes widen the original sandbox-only check.
+const paymentModeCheck = check('product_orders_payment_mode_v22', "CHECK ((payment_mode = ANY (ARRAY['sandbox'::text, 'wechat'::text, 'alipay'::text])))");
 const addedChecks = {
   email_accounts: [check('email_allocation_pair', 'CHECK (((credential IS NULL) = (allocation_subject IS NULL)))')],
   product_reports: [
@@ -104,6 +107,9 @@ export function migratedTable(table) {
   if (table.name === 'product_reports') {
     triggers.push({name:'bind_reported_publication', definition:"CREATE TRIGGER bind_reported_publication BEFORE INSERT ON inventory.product_reports FOR EACH ROW WHEN ((new.target_type = 'publication'::text)) EXECUTE FUNCTION bind_reported_publication()"});
   }
+  const constraints = table.name === 'product_orders'
+    ? [...table.constraints.filter(c => c.name !== 'product_orders_payment_mode_check'), paymentModeCheck]
+    : [...table.constraints, ...(addedChecks[table.name] ?? [])];
   return {...table, columns:[...columns, ...(addedColumns[table.name] ?? [])],
-    indexes:indexes.sort(byName), constraints:[...table.constraints, ...(addedChecks[table.name] ?? [])].sort(byName), triggers:triggers.sort(byName)};
+    indexes:indexes.sort(byName), constraints:constraints.sort(byName), triggers:triggers.sort(byName)};
 }
