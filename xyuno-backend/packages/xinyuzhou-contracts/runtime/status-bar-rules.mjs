@@ -1,4 +1,28 @@
 import { parseFragment } from 'parse5';
+// Unified authoring pairs top-level prose with display elements. Only prose
+// belongs in a prompt; the existing variables schema carries declarations.
+// V4 additionally reads XML panels here; v1 has no XML panels, so a unified
+// source is always read as HTML (top-level text is the rule, elements are display).
+export function statusPromptRule(content, field) {
+  const source = content?.[field];
+  if (typeof source !== 'string') return '';
+  if (content.statusBarMode !== 'unified' || !/[<&]/.test(source)) return source;
+  const { childNodes } = parseFragment(source, { sourceCodeLocationInfo: true });
+  const rules = [];
+  let end = 0;
+  for (const node of childNodes) {
+    const loc = node.sourceCodeLocation;
+    // HTML repairs (e.g. foster parenting in tables) can promote display
+    // text to the root. Ambiguous source ownership must not become a rule.
+    if (!loc || loc.startOffset < end || source.slice(end, loc.startOffset).trim()) return '';
+    if (node.nodeName === '#text') {
+      if (/<[a-z!/?]/i.test(source.slice(loc.startOffset, loc.endOffset))) return '';
+      if (node.value.trim()) rules.push(node.value.trim());
+    }
+    end = loc.endOffset;
+  }
+  return source.slice(end).trim() ? '' : rules.join('\n');
+}
 
 export const STYLE_PLACEMENT_MESSAGE = '禁止包含 <style>、静态 style 属性、<font>、<center> 等美化写法。请将美化移到「样式代码」；此处仅保留内容、结构和变量绑定。';
 const forbiddenTags = /^(?:style|font|center|marquee|big|script)$/i;

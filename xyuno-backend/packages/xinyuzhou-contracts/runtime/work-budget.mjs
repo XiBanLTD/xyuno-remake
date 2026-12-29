@@ -1,7 +1,7 @@
-// Shared by the browser and business API. Lingxin counts UTF-16 code units,
-// so emoji use two units and must not use Array.from/string iteration here.
-// Product Token budget: one UTF-16 code unit is one budget unit. This is
-// independent of provider tokenizer usage and billing.
+// Compatibility helper for older card import/export callers (V4 keeps it the same way). The limit
+// applied when a card is saved is authorUnits / authorSaveLimit in story-lines.mjs, not this 8000.
+// Lingxin counts UTF-16 code units, so emoji use two units and must not use Array.from/string
+// iteration here. One UTF-16 code unit is one budget unit, independent of provider tokenizer usage and billing.
 export const CHARACTER_CARD_LIMIT = 8000;
 
 export const CHARACTER_CARD_TEXT_FIELDS = Object.freeze([

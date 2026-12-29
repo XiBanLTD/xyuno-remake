@@ -15,12 +15,11 @@ import { page } from '../pagination.js';
 import { imageIds } from '../assets/images.js';
 import { variableDefinitions, validateVariables } from '../context/variables.js';
 import { validateContextPolicy } from '../context/policy.js';
-import { CHARACTER_CARD_LIMIT, characterCardCharacters } from '@xinyuzhou/contracts/budget';
 import { inspectPresentation, renderPresentation } from '@xinyuzhou/contracts/role-presentation';
 import { inspectAuthoringFields } from '@xinyuzhou/contracts/status-bar-rules';
 import { semanticAssetIds } from '@xinyuzhou/contracts/semantic-prose';
 import { CHARACTER_EXTRA_FIELDS, validateCharacterExtras, characterNameOf, protagonistFields } from '@xinyuzhou/contracts/character-contract';
-import { storyKeys, storyFromRoot, selectedContent, STORY_LINE_LIMIT, STORY_TITLE_LIMIT, STORY_INTRO_LIMIT, type StoryLine } from '@xinyuzhou/contracts/story-lines';
+import { storyKeys, storyFromRoot, selectedContent, authorLimit, authorSaveLimit, authorUnits, STORY_LINE_LIMIT, STORY_TITLE_LIMIT, STORY_INTRO_LIMIT, type StoryLine } from '@xinyuzhou/contracts/story-lines';
 function validateCharacterContract(snapshot: Snapshot) {
     if (snapshot.kind !== 'character')
         return;
@@ -62,17 +61,23 @@ export function validateAuthoringStyles<T extends Snapshot>(snapshot: T): T {
         validateAuthoringStyles({ ...role, kind: 'character' });
     return snapshot;
 }
+// Stored snapshots are revalidated against the presentation policy only. As in V4, the size of a
+// card is limited when it is authored (checkAuthoringBudget), never again when it is read back:
+// a saved card must stay usable for publication, casting and conversations. Whether it fits the
+// model window is checked per conversation (validateFixedContext).
 export function validateCardBudget<T extends Snapshot>(snapshot: T): T {
     validateCharacterContract(snapshot);
     validateRolePresentation(snapshot);
-    if (snapshot.kind === 'character') {
-        const characters = characterCardCharacters(snapshot);
-        if (characters > CHARACTER_CARD_LIMIT)
-            throw new BusinessError('invalid', 'character_card_too_large', `角色卡「${snapshot.name || '未命名'}」共 ${characters} Token，最多 ${CHARACTER_CARD_LIMIT} Token；请精简后重试，原文已保留。`, { characters, limit: CHARACTER_CARD_LIMIT, unit: 'utf16' });
-    }
     for (const role of snapshot.content?.cast || [])
         validateCardBudget({ ...role, kind: 'character' });
     return snapshot;
+}
+// V4 author budget: authorUnits (UTF-16 units of the prompt-bearing fields) above authorSaveLimit
+// is refused. authorLimit is the editor's quota and is not enforced here.
+function checkAuthoringBudget(content: WorkContent) {
+    const used = authorUnits(content);
+    if (used > authorSaveLimit)
+        throw new BusinessError('invalid', 'character_card_too_large', `Token 超出 ${used - authorSaveLimit}，请删减后再提交。`, { characters: used, limit: authorSaveLimit, unit: 'chars' });
 }
 const stringFields = [
     'subtitle',
@@ -90,7 +95,7 @@ const stringFields = [
 ];
 // Story lines: the first line is mirrored into the root fields, and every line
 // must pass the same card rules as a standalone card.
-function validateStoryLines(kind: string, content: WorkContent, name: string): WorkContent {
+function validateStoryLines(kind: string, content: WorkContent, name: string, preview: boolean): WorkContent {
     const lines = content.stories;
     requireValue(Array.isArray(lines) && lines.length > 0, 'invalid_character', '至少保留 1 个故事');
     requireValue(lines.length <= STORY_LINE_LIMIT, 'invalid_character', `一张卡最多 ${STORY_LINE_LIMIT} 个故事`);
@@ -116,7 +121,7 @@ function validateStoryLines(kind: string, content: WorkContent, name: string): W
             }
         }
         try {
-            return storyFromRoot(validateContent(kind, selectedContent(content, line as unknown as StoryLine), name), id);
+            return storyFromRoot(validateContent(kind, selectedContent(content, line as unknown as StoryLine), name, { preview }), id);
         }
         catch (error) {
             if (error instanceof BusinessError && error.code === 'character_card_too_large')
@@ -126,7 +131,7 @@ function validateStoryLines(kind: string, content: WorkContent, name: string): W
     });
     return protagonistFields({ ...selectedContent(content, stories[0]), stories }) as WorkContent;
 }
-export function validateContent(kind: string, input: unknown, name = ''): WorkContent {
+export function validateContent(kind: string, input: unknown, name = '', { preview = false }: { preview?: boolean } = {}): WorkContent {
     fields(input, [
         ...stringFields,
         'variables',
@@ -142,7 +147,7 @@ export function validateContent(kind: string, input: unknown, name = ''): WorkCo
     ]);
     const content = input as WorkContent;
     if (kind === 'character' && content.stories !== undefined)
-        return validateStoryLines(kind, content, name);
+        return validateStoryLines(kind, content, name, preview);
     for (const k of stringFields)
         if (k in content)
             text(content[k], k, k === 'cover' ? 2000 : 100000);
@@ -193,6 +198,8 @@ export function validateContent(kind: string, input: unknown, name = ''): WorkCo
     requireValue(!('cast' in content), 'invalid_cast', '参演快照由服务器从自己的角色生成。');
     validateAuthoringStyles({ kind, content });
     validateCardBudget({ kind, name, content });
+    if (kind === 'character' && !preview)
+        checkAuthoringBudget(content);
     return content;
 }
 async function resolveCast(c: WorkScope, account: WorkAccount, content: WorkContent) {
@@ -254,7 +261,7 @@ export class WorksService {
         delete supplied.presentation;
         // Validate ordinary card fields normally, but return presentation errors
         // alongside the sanitized document so an editor can show useful feedback.
-        const content = validateContent(kind, supplied, name);
+        const content = validateContent(kind, supplied, name, { preview: true });
         const values = body.values === undefined
             ? undefined
             : validateVariables({ kind, name, content }, body.values as object);
@@ -271,7 +278,7 @@ export class WorksService {
         }
         return {
             ...renderPresentation({ presentation, variables: content.variables, values: values as Record<string, unknown> | undefined, character: characterNameOf({ name, content }), text: sample, opening: true, assetUrls: previewAssets }),
-            budget: { characters: characterCardCharacters({ content }), limit: CHARACTER_CARD_LIMIT },
+            budget: { characters: authorUnits(content), limit: authorLimit },
         };
     }
     async list(account: WorkAccount, { limit, cursor }: {

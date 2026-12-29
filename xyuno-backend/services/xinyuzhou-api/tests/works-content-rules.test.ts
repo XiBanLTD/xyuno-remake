@@ -27,7 +27,7 @@ test('the fields keep their V4 type and length limits', () => {
 });
 
 test('postHistoryInstruction counts toward the card budget', () => {
-  rejects(() => validateContent('character', { postHistoryInstruction: '长'.repeat(8001) }, '角色'), 'character_card_too_large');
+  rejects(() => validateContent('character', { postHistoryInstruction: '长'.repeat(35001) }, '角色'), 'character_card_too_large');
 });
 
 test('story lines are validated like cards and mirrored into the root fields', () => {
@@ -57,7 +57,7 @@ test('story line limits: count, keys, ids, title, intro, opening', () => {
   rejects(run([line({ presentation: [] })]), 'invalid_presentation');
   rejects(run([line({ presentation: { statusSource: { before: '', after: '', unified: 'yes' } } })]), 'invalid_character');
   rejects(run([line({ presentation: { statusSource: { before: '', after: '', unified: false, extra: 1 } } })]), 'unknown_field');
-  rejects(run([line({ postHistoryInstruction: '长'.repeat(8001) })]), 'character_card_too_large');
+  rejects(run([line({ postHistoryInstruction: '长'.repeat(35001) })]), 'character_card_too_large');
   rejects(() => validateContent('story', { stories: [line()] }, '剧本'), 'unknown_field');
 });
 
