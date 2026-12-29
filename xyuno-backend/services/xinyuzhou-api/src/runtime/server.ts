@@ -104,7 +104,7 @@ export function createXinyuzhouServer(options: ServerOptions = {}) {
     let draining = false;
     const app = createHttpApp(business, error => error instanceof BusinessError
         ? { status: error.status, code: error.code, message: error.message, details: error.extra || error.details }
-        : undefined, role, () => draining, role==='client'?clientRuntime?.observeCaseExposure:undefined);
+        : undefined, role, () => draining, role==='client'?clientRuntime?.observeCaseExposure:undefined, clientRuntime?.paymentNotify);
     const token = options.adminToken ?? options.reviewToken;
     const dispatcher = clientRuntime;
     const intake = dispatcher && options.caseArchivePeer && options.generationSubmissionTokens

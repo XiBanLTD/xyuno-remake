@@ -105,7 +105,7 @@ export class PaymentService {
             const p = scope.payments, L = await p.lock(id);
             if (!L) { requireValue(!owner, 'not_found', '查不到订单。', 'missing'); return undefined; }
             const { account, order, attempt: a } = L;
-            if (owner) { requireValue(owner.id === account.id, 'not_found', '查不到订单。', 'missing'); await scope.access.enforce(account); }
+            if (owner) { requireValue(owner.id === account.id, 'not_found', '查不到订单。', 'missing'); await scope.access.enforce(owner); }
             const channel = this.channels.get(a.channel);
             if (!channel || a.review || order.status !== 'pending' || a.state === 'delivered' || a.state === 'closed') return undefined;
             // Work belongs to the holder of a live lease, or to a due order; a player may also ask for an unleased, unretried one.

@@ -1,0 +1,70 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {temporaryPostgres} from '../helpers/postgres.mjs';
+import {createBusinessApi} from '../../src/runtime/application.js';
+import {PaymentRecovery} from '../../src/business/payments/recovery.js';
+import {wechatPlatform} from '../helpers/payment-fixtures.mjs';
+// Batch 3: recovery of unsettled payments runs only where the one worker lease is held, and never reaches a real channel here.
+const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+test('the recovery scan is single-flight, immediate, periodic and final once stopped',async()=>{
+ let sweeps=0,release,stops=0;
+ const work={sweep:()=>{sweeps++;return new Promise(resolve=>{release=resolve;});},stop:async()=>{stops++;}};
+ const recovery=new PaymentRecovery(work,10);
+ assert.equal(recovery.running,false);
+ recovery.start();recovery.start();
+ assert.equal(sweeps,1,'the first scan starts at once');
+ await delay(60);assert.equal(sweeps,1,'a scan in flight is not overlapped');
+ release();await delay(30);assert.ok(sweeps>=2);
+ const stopping=recovery.stop();release();await stopping;
+ const seen=sweeps;recovery.start();await delay(40);
+ assert.equal(sweeps,seen,'a stopped recovery does not come back');assert.equal(stops,1);assert.equal(recovery.running,false);
+});
+test('only the worker that owns the lease runs recovery; HTTP roles and a refused second worker do not',{timeout:40000},async t=>{
+ const pg=temporaryPostgres(),directory=mkdtempSync(join(tmpdir(),'xyuno-pay-roles-'));
+ const credentialFile=join(directory,'key');writeFileSync(credentialFile,'e'.repeat(64),{mode:0o600});
+ const platform=wechatPlatform(t);
+ const saved={fetch:globalThis.fetch,env:{...process.env}},requests=[];
+ // Nothing in this test may reach a real host: any request is recorded and refused.
+ globalThis.fetch=async url=>{requests.push(String(url));throw new Error('no network in tests');};
+ Object.assign(process.env,{PAYMENT_WECHAT_CONFIG_FILE:join(platform.dir,'wechat.json'),PAYMENT_PROCESSING:'1',PAYMENT_NEW_ORDERS:'1'});
+ const apps=[];
+ t.after(async()=>{
+  globalThis.fetch=saved.fetch;for(const key of ['PAYMENT_WECHAT_CONFIG_FILE','PAYMENT_PROCESSING','PAYMENT_NEW_ORDERS'])key in saved.env?process.env[key]=saved.env[key]:delete process.env[key];
+  await Promise.allSettled(apps.map(app=>app.close()));pg.close();rmSync(directory,{recursive:true,force:true});
+ });
+ const options={postgres:pg.config,schema:'pay_roles',upstream:'http://127.0.0.1:1',credentialFile,assetStorage:null};
+ const make=role=>{const app=createBusinessApi({...options,role});apps.push(app);return app;};
+ const migration=make('migration');await migration.ready;await migration.close();
+ const clients=[make('client'),make('business-admin')];
+ await Promise.all(clients.map(app=>app.ready));
+ for(const app of clients)assert.equal(app.payments.recovery.running,false,'an HTTP role never starts recovery');
+ assert.equal(clients[0].product.merchantPayments,true,'the channel is configured');
+ assert.equal(clients[0].product.sandboxPayments,false,'opening real orders closes the sandbox');
+ assert.equal(clients[0].paymentNotify.size,1,'and the notification endpoint exists');
+ const first=make('worker');await first.ready;
+ assert.equal(first.payments.recovery.running,true,'the lease holder runs recovery');
+ const second=make('worker');
+ await assert.rejects(second.ready,/already owns/);
+ assert.equal(second.payments.recovery.running,false,'a refused worker never starts it');
+ await second.close();
+ await delay(150);
+ await first.close();
+ assert.equal(first.payments.recovery.running,false,'recovery stops with the worker');
+ assert.deepEqual(requests,[],'no request left the process');
+ assert.equal(platform.calls.length,0);
+});
+test('without merchant files there is no channel, no new order and the sandbox stays open',{timeout:30000},async t=>{
+ const pg=temporaryPostgres(),directory=mkdtempSync(join(tmpdir(),'xyuno-pay-none-'));
+ const credentialFile=join(directory,'key');writeFileSync(credentialFile,'e'.repeat(64),{mode:0o600});
+ const saved={...process.env};for(const key of ['PAYMENT_WECHAT_CONFIG_FILE','PAYMENT_ALIPAY_CONFIG_FILE','PAYMENT_PROCESSING','PAYMENT_NEW_ORDERS'])delete process.env[key];
+ const apps=[];
+ t.after(async()=>{Object.assign(process.env,saved);await Promise.allSettled(apps.map(app=>app.close()));pg.close();rmSync(directory,{recursive:true,force:true});});
+ const options={postgres:pg.config,schema:'pay_none',upstream:'http://127.0.0.1:1',credentialFile,assetStorage:null};
+ const migration=createBusinessApi({...options,role:'migration'});apps.push(migration);await migration.ready;await migration.close();
+ const client=createBusinessApi({...options,role:'client'});apps.push(client);await client.ready;
+ assert.deepEqual([client.payments.setup.channels.length,client.payments.setup.processing,client.product.sandboxPayments,client.product.merchantPayments,client.paymentNotify.size],[0,false,true,false,0]);
+ assert.deepEqual(await client.product.capabilities().payments,{mode:'sandbox',available:true,real_payment:false,real_withdrawal:false});
+});

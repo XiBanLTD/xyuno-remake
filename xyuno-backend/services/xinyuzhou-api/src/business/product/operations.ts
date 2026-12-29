@@ -194,6 +194,9 @@ export class ProductOperations {
         requireValue(!busy.rows.length, 'account_busy', '请先结束正在执行的生成任务。', 'conflict');
         const moneyPending = await scope.repository.pendingMoney([account.id]);
         requireValue(!moneyPending.rows.length, 'settlement_pending', '请先处理待结算收益或提现。', 'conflict');
+        // A payment that may have been taken, or waits on a person, is settled before the account goes.
+        const paymentsPending = await scope.repository.pendingPayments([account.id]);
+        requireValue(!paymentsPending.rows.length, 'payment_pending', '请先等待支付结果确认后再注销。', 'conflict');
         const providerBusy = await scope.repository.providerLeases([account.id]);
         const wallet = scope.billing
             ? await scope.billing.wallet(account)
@@ -228,6 +231,7 @@ export class ProductOperations {
         await scope.repository.removeReadReceipts([account.id]);
         await scope.repository.removeLikeNotifications([account.id]);
         await scope.repository.cancelOrders([account.id]);
+        await scope.repository.closeUnissuedPayments([account.id]);
         await scope.repository.disableCatalog([account.id]);
         const pending = (await scope.repository.cancelReviews([account.id])).rows;
         for (const review of pending)

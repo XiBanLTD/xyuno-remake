@@ -4,6 +4,7 @@ import { publicLegal } from './legal.js';
 import { defaultWebappLegalVersion } from '../business/legal/service.js';
 import { mayGrantAccountCredit } from '../business/product/account-credit-grant.js';
 import { productQuery } from './product/query.js';
+import { paymentActionPath } from './product/payment-routes.js';
 import type { ProductQuery } from '../business/ports/product-query.js';
 import { ownsHttpPath } from './route-policy.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -98,6 +99,7 @@ export interface ApiDependencies {
         cancel(account: ApplicationAccount, id: string, key: unknown): Promise<unknown>;
         get(account: ApplicationAccount, id: string): Promise<unknown>;
     };
+    payments?: { action(account: ApplicationAccount, orderId: string, action: 'checkout' | 'sync'): Promise<unknown> };
     announcements(account: ApplicationAccount, id: string | undefined, query: URLSearchParams): Promise<unknown>;
     moderation?: { enabled: boolean; token(account: ApplicationAccount): Promise<unknown>; report(body: unknown): Promise<unknown> };
     taxonomy?(query: URLSearchParams): Promise<unknown>;
@@ -384,6 +386,13 @@ export function createApiRouter(dependencies: ApiDependencies, dispatchAdmin = c
                 when(({ url }) => !url.pathname.startsWith('/api/v1/'), () => { throw new BusinessError(404, 'not_found', '业务接口不存在。'); }),
                 when(({ method, path }) => method === 'GET' && path === '/me/generated-results', ({ account, url }) =>
                     dependencies.generationInbox(account.id, productQuery(url.searchParams))),
+                // Checkout and sync talk to a payment channel, so they cannot run inside the product dispatch's one transaction.
+                when(({ method, path }) => method === 'POST' && paymentActionPath.test(path), ({ account, path, body }) => {
+                    fields(body, []);
+                    requireValue(dependencies.payments, 'payment_unavailable', '支付服务未配置。', 503);
+                    const [, id, action] = paymentActionPath.exec(path)!;
+                    return dependencies.payments.action(account, id, action as 'checkout' | 'sync');
+                }),
                 when(() => true, declining(({ account, method, path, url, body, req }: AccountContext) =>
                     product.handle({ account, method, path, url, body, requestId: req.headers['idempotency-key'] }))),
                 when(({ method, path }) => method === 'GET' && voiceStreamPath.test(path), async ({ account, path, res }) => {

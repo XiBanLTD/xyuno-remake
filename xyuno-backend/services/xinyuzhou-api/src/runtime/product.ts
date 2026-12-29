@@ -18,6 +18,9 @@ import { socialMethods } from './product-social.js';
 import { libraryMethods } from './product-library.js';
 import { commerceMethods } from './product-commerce.js';
 import { walletMethods } from './product-wallet.js';
+import { paymentMethods } from './product-payments.js';
+import type { PaymentRuntime } from './payments.js';
+import { paymentRoutes } from '../api/product/payment-routes.js';
 import { walletRoutes } from '../api/product/wallet-routes.js';
 import { creatorSupportMethods } from './product-operations.js';
 import { adminOperationMethods } from './product-operations-admin.js';
@@ -29,7 +32,7 @@ import { requireValue } from '../api/errors.js';
 const operationMethods = { ...creatorSupportMethods, ...adminOperationMethods };
 type Connection = Database | PoolClient;
 const route = (methods: string, pattern: RegExp, method: string) => ({ methods: methods.split('|'), pattern, method });
-type Mixins = typeof socialMethods & typeof libraryMethods & typeof commerceMethods & typeof operationMethods & typeof walletMethods;
+type Mixins = typeof socialMethods & typeof libraryMethods & typeof commerceMethods & typeof operationMethods & typeof walletMethods & typeof paymentMethods;
 type BoundMixins = {
     [K in keyof Mixins]: OmitThisParameter<Mixins[K]>;
 };
@@ -52,6 +55,8 @@ export class ProductService {
     readonly sandboxPayments: boolean;
     readonly events: ProductEvents;
     readonly core: LegacyProductCore;
+    /** Real payments (batch 3). Set by the composition root once the runtime exists; absent in tests that do not use them. */
+    payments?: PaymentRuntime | null;
     dashboardSampler?: ReturnType<typeof setInterval>;
     private sampling: Promise<unknown> = Promise.resolve();
     readonly routes: ProductRoute[];
@@ -71,6 +76,7 @@ export class ProductService {
             ...libraryRoutes,
             ...commerceRoutes,
             ...walletRoutes,
+            ...paymentRoutes,
             ...operationRoutes,
             route('GET', /^\/product\/capabilities$/, 'capabilities'),
             route('GET|PATCH', /^\/safety$/, 'safety'),
@@ -87,6 +93,7 @@ export class ProductService {
                 return new ProductDispatch(new PgProductDispatchUnit(this.db, scope)).execute(request);
             } });
     }
+    get merchantPayments() { return (this.payments?.setup.newOrders.size ?? 0) > 0; }
     async migrate() { return this.core.migrate(); }
     startBackground() {
         if (this.dashboardSampler) return;
@@ -113,10 +120,11 @@ export class ProductService {
             manual_moderation: true,
             account_safety: true,
             payments: {
-                mode: 'sandbox',
-                available: !!this.billing && this.sandboxPayments,
-                real_payment: false,
+                mode: this.merchantPayments ? 'merchant' : 'sandbox',
+                available: !!this.billing && (this.sandboxPayments || this.merchantPayments),
+                real_payment: this.merchantPayments,
                 real_withdrawal: false,
+                ...(this.merchantPayments ? { channels: [...this.payments!.setup.newOrders] } : {}),
             },
             identity_verification: {
                 available: false,
@@ -150,6 +158,6 @@ export class ProductService {
     }
     async verifyPin(c: Connection, account: ProductAccount, supplied: unknown) { return this.core.verifyPin(c, account, supplied); }
 }
-Object.assign(ProductService.prototype, socialMethods, libraryMethods, commerceMethods, operationMethods, walletMethods);
+Object.assign(ProductService.prototype, socialMethods, libraryMethods, commerceMethods, operationMethods, walletMethods, paymentMethods);
 // Standalone migration entry point for the application startup sequence.
 export const migrateProduct = (db: Database) => new ProductService(db, { background: false }).migrate();

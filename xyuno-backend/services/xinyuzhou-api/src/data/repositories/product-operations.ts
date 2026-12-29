@@ -1,5 +1,6 @@
 // Bind unvalidated legacy inputs and pre-serialized JSON without a column encoder.
 // Keep undefined as PostgreSQL NULL; typed values below are validated primitives only.
+import { unsettledPaymentSql } from './payments.js';
 import { contactPhones } from '../schema/contact-phones.js';
 import * as tables from '../schema/tables.js';
 import { withOrm, rowsResult } from '../orm.js';
@@ -152,6 +153,12 @@ export class PgOperationsRepository implements OperationsRepository {
     pendingMoney(values: [
         accountId: string
     ]) { return this.run<Record<string, unknown>>(statement("SELECT 1 FROM product_withdrawals WHERE account_id=$1 AND status='pending' UNION ALL SELECT 1 FROM product_earnings WHERE account_id=$1 AND status='pending' LIMIT 1", values)); }
+    pendingPayments(values: [
+        accountId: string
+    ]) { return this.run<Record<string, unknown>>(statement(unsettledPaymentSql, values)); }
+    closeUnissuedPayments(values: [
+        accountId: string
+    ]) { return this.run<Record<string, unknown>>(statement("UPDATE payment_attempts SET state='closed',closed_at=clock_timestamp(),due_at=NULL,last_result='account_deactivated' WHERE state='ready' AND order_id IN (SELECT id FROM product_orders WHERE account_id=$1 AND status='cancelled')", values)); }
     providerLeases(values: [
         accountId: string
     ]) { return this.query(async orm => rowsResult(await orm.select({ "?column?": sql<number>`1` }).from(tables.providerLeases).where(sql`${tables.providerLeases.account_id}=${sql.param(values[0])} AND ${tables.providerLeases.expires_at}>now()`).limit(1))); }

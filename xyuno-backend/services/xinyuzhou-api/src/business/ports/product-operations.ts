@@ -285,6 +285,18 @@ export interface OperationsRepository {
     ]): Promise<{
         rows: Record<string, unknown>[];
     }>;
+    /** Real payments that may have been paid or wait on a person; they pause deactivation. */
+    pendingPayments(values: [
+        accountId: string
+    ]): Promise<{
+        rows: Record<string, unknown>[];
+    }>;
+    /** Closes the payment rows of orders that were cancelled before anything was sent. */
+    closeUnissuedPayments(values: [
+        accountId: string
+    ]): Promise<{
+        rows: Record<string, unknown>[];
+    }>;
     providerLeases(values: [
         accountId: string
     ]): Promise<{

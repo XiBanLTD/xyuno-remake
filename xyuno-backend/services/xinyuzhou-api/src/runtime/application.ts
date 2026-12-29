@@ -89,6 +89,8 @@ import { recordUsage } from './product-dashboard.js';
 import type { RuntimeRole } from './role.js';
 import { WorkerLease } from './worker-lease.js';
 import { ClientReportingRuntime } from './client-reporting.js';
+import { createPayments, paymentSetup } from './payments.js';
+import type { PayAccount } from '../business/ports/payments.js';
 export interface BusinessApiOptions {
     modelTarget?: ModelTarget;
     caseArchivePeer?:CasePeer;
@@ -183,8 +185,13 @@ function buildBusinessApi({
     const assetPorts = { references, privateAccess: assets.privateAccess.bind(assets), grant: assets.grant.bind(assets), remove: assets.remove.bind(assets) };
     const works = new WorksService(db, assets, caseArchivePeer ? taxonomySnapshotReader(caseArchivePeer) : undefined);
     const billing = new BillingService(db, { schema: schema === 'webapp2' ? 'billing' : `${schema.slice(0, 54)}_billing` });
-    const product = new ProductService(db, { modelTarget: role === 'client' ? modelTarget : undefined, taxonomySnapshot: caseArchivePeer ? taxonomySnapshotReader(caseArchivePeer) : undefined, billing, works, background: role === 'legacy' });
+    // Real payments exist only for the merchants the environment names. Opening them closes the sandbox, as in V4.
+    const paymentConfig = paymentSetup(process.env);
+    const product = new ProductService(db, { modelTarget: role === 'client' ? modelTarget : undefined, taxonomySnapshot: caseArchivePeer ? taxonomySnapshotReader(caseArchivePeer) : undefined, billing, works, background: role === 'legacy',
+        sandboxPayments: paymentConfig.newOrders.size === 0 });
     rollback.push(() => product.stopBackground());
+    const payments = createPayments(db, billing, paymentConfig, (account, connection) => product.enforce(account as unknown as Parameters<typeof product.enforce>[0], { kind: 'commerce', client: connection as PoolClient }));
+    product.payments = payments;
     const control = new ControlService(db, { onlineMigration: role === 'legacy' });
     works.product = {
         // These facade result types describe selected columns; SELECT * preserves
@@ -247,6 +254,7 @@ function buildBusinessApi({
         jobs.stopped = true;
         clearInterval(assetTimer);
         clearInterval(likeTimer);
+        void payments.recovery.stop();
         void product.stopBackground();
         void close().catch(() => { });
     }) : undefined;
@@ -289,6 +297,8 @@ function buildBusinessApi({
         if (role === 'legacy' || role === 'worker' && workerMode === 'full') {
         stopDashboardRefresh = startDashboardRefresh(db);
         jobs.start();
+        // Recovery of unsettled payments belongs to the one worker that holds the lease (or to the single legacy process).
+        payments.recovery.start();
         assetTimer = setInterval(() => {
             if (!assets.collecting)
                 assetSweep = Promise.allSettled([
@@ -387,6 +397,7 @@ function buildBusinessApi({
                 return parseLegacyModerationTemplates(row?.template, row?.revision ?? 0);
             })),
         },
+        payments: { action: (account, id, action) => generationHttpResult(() => action === 'checkout' ? payments.service.checkout(account as unknown as PayAccount, id) : payments.service.sync(account as unknown as PayAccount, id)) },
         announcements: (account, id, query) => generationHttpResult(() => announcements.forClient(account.tenant_id!, id, new Map(query))),
         generationInbox:(account,query)=>generationHttpResult(()=>generation.inbox(account,query)),
         exportAccount: id => exportWorkspace(db, id),
@@ -402,6 +413,7 @@ function buildBusinessApi({
     };
     function stopWork() {
         readiness = 'closing';
+        void payments.recovery.stop();
         reporting?.stop();
         jobs.executionEnabled = false;
         jobs.stopped = true;
@@ -424,6 +436,7 @@ function buildBusinessApi({
             const release = async (operation: () => Promise<unknown>) => {
                 try { await operation(); } catch (error) { failures.push(error); }
             };
+            await release(() => payments.recovery.stop());
             await release(async () => reporting?.close());
             await release(async () => archive?.close());
             await release(async () => moderationDelivery?.close());
@@ -437,6 +450,8 @@ function buildBusinessApi({
         })();
     }
     return {
+        paymentNotify: payments.notify,
+        payments,
         observeCaseExposure:(path:string,result:unknown)=>archive?.observeExposure(path,result),
         db,
         supportEventsForToken,
