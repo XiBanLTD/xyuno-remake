@@ -39,11 +39,14 @@ export function compileAuthorCss(source, workId = 'preview') {
       first.type === 'AttributeSelector' && ['data-xyuno-slot', 'data-xyuno-role'].includes(first.name.name));
     let valid = !!starts, compounds = 1;
     for (const child of node.children || []) if (child.type === 'Combinator') compounds++;
+    // A speaker portrait rule addresses one named speaker's bubble, e.g. .xyuno-message-bubble[data-who="玄微"].
+    const bubble = [...node.children].some(n => n.type === 'ClassSelector' && ['xyuno-message-bubble', 'xyuno-message-bubble-vc'].includes(n.name));
     if (compounds > 4) valid = false;
     walk(node, n => {
       if (n.type === 'Raw' || n.type === 'NestingSelector') valid = false;
       if (n.type === 'TypeSelector' && /^(?:html|body)$/i.test(n.name)) valid = false;
-      if (n.type === 'AttributeSelector' && !/^data-xyuno-[a-z-]+$/.test(n.name.name) && n.name.name !== 'data-theme') valid = false;
+      if (n.type === 'AttributeSelector' && !/^data-xyuno-[a-z-]+$/.test(n.name.name) && n.name.name !== 'data-theme' &&
+          !(bubble && n.name.name === 'data-who')) valid = false;
       if (n.type === 'PseudoClassSelector' && !pseudos.has(n.name.toLowerCase())) valid = false;
       if (n.type === 'PseudoElementSelector' && !pseudoElements.has(n.name.toLowerCase())) valid = false;
     });
@@ -56,16 +59,18 @@ export function compileAuthorCss(source, workId = 'preview') {
     // Pseudo-elements cannot occur inside :is(); keep them on the outside.
     const pseudo = value.match(/::(?:before|after|first-letter|first-line|selection|placeholder)$/i)?.[0] || '';
     const target = pseudo ? value.slice(0, -pseudo.length) : value;
-    const scoped = suffix => `${scope} :is(${target})${suffix}${pseudo},${scope}:is(${target})${suffix}${pseudo}`;
+    const scoped = (suffix, ending = pseudo) => `${scope} :is(${target})${suffix}${ending},${scope}:is(${target})${suffix}${ending}`;
     // Pseudo-elements are non-interactive decorations; their size/position
     // may remain free, with pointer-events guarded by platform CSS.
-    return { normal: scoped(''), layout: scoped(pseudo ? '' : protectedLayout) };
+    return { normal: scoped(''), layout: scoped(pseudo ? '' : protectedLayout),
+      defaultAvatar: bubble && pseudo === '::before' ? scoped('', '>.xyuno-default-avatar') : '' };
   }
   function declaration(node) {
     if (node.type !== 'Declaration') { add('css_declaration', '不支持规则内嵌套选择器。'); return null; }
     const custom = /^--[a-z][\w-]*$/i.test(node.property);
     const property = custom ? node.property : node.property.toLowerCase(), value = generate(node.value);
-    if ((!custom && !properties.test(property)) || property.startsWith('--xyuno-z-')) {
+    const webkitText = property === '-webkit-text-fill-color' || property === '-webkit-background-clip' && value === 'text';
+    if ((!custom && !webkitText && !properties.test(property)) || property.startsWith('--xyuno-z-')) {
       add('css_property', `属性 ${property} 不可用于作者美化。`); return null;
     }
     let safe = true, urls = 0;
@@ -113,6 +118,9 @@ export function compileAuthorCss(source, workId = 'preview') {
       const selectors = selected.map(s => s.normal).join(',');
       const layoutSelectors = selected.map(s => s.layout).join(',');
       const ds = [...node.block.children].map(declaration).filter(Boolean);
+      const gradientText = ds.some(d => d.property === 'background-image' && !d.urls &&
+        /^(?:repeating-)?(?:linear|radial|conic)-gradient\(/i.test(d.value)) &&
+        ds.some(d => ['background-clip','-webkit-background-clip'].includes(d.property) && d.value === 'text');
       const viewport = ds.some(d => /100(?:d|s|l)?vw\b/i.test(d.value)) && ds.some(d => /100(?:d|s|l)?vh\b/i.test(d.value));
       const zeroEdges = ['top', 'right', 'bottom', 'left'].every(p => ds.some(d => d.property === p && /^0(?:px|%)?$/.test(d.value)));
       const zeroInset = ds.some(d => d.property === 'inset' && /^(?:0(?:px|%)?\s*){1,4}$/.test(d.value));
@@ -120,6 +128,10 @@ export function compileAuthorCss(source, workId = 'preview') {
         add('css_page_overlay', '全屏固定遮罩不可保存；需要沙盒内全屏布局时，请写在开场卡片的 style 中。');
       let da = '', db = '', layout = '';
       for (const d of ds) {
+        if (d.property === '-webkit-text-fill-color' && d.value.toLowerCase() === 'transparent' && !gradientText) {
+          add('TEXT_FILL_UNSAFE','透明文字填充缺少同块的渐变与文字裁切。','warning');
+          continue;
+        }
         da += `${d.property}:${d.value}${d.important ? '!important' : ''};`;
         // User-approved scope: arbitrary HTTPS resources belong only to the
         // formal author sandbox. Host/preview chrome never initiates them.
@@ -140,6 +152,12 @@ export function compileAuthorCss(source, workId = 'preview') {
         else db += `${d.property}:${value};`;
       }
       if (da) a += `${selectors}{${da}}`;
+      // A speaker portrait replaces only the platform avatar on the same
+      // bubble. Keep this companion selector inside the same media condition.
+      if (ds.some(d => ['background', 'background-image'].includes(d.property) && /var\(--xyuno-avatar\s*[,)]/.test(d.value))) {
+        const avatars = selected.map(s => s.defaultAvatar).filter(Boolean);
+        if (avatars.length) a += `${avatars.join(',')}{display:none!important;}`;
+      }
       if (db) b += `${selectors}{${db}}`;
       if (layout) {
         b += `${layoutSelectors}{${layout}}`;

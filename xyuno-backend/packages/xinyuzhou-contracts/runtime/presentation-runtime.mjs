@@ -1,6 +1,7 @@
 import { parseFragment } from 'parse5';
 import { parse as parseCss, generate, walk } from 'css-tree';
 import { dynamicDeclarations, resolveDynamicStyle } from './status-bar-rules.mjs';
+import { messageSpeaker, renderNamedBlock, semanticClass } from './semantic-prose.mjs';
 
 // Only this explicit mode permits author scripts. The caller MUST use an opaque
 // sandbox (allow-scripts, never allow-same-origin). No platform credentials are
@@ -14,6 +15,9 @@ const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
 const ASSET = /^asset_[a-f0-9-]{36}$/i;
 const VOID = new Set(['br', 'hr', 'img', 'source', 'input', 'col']);
 const TAGS = new Set(('div section article aside header footer main span p br hr strong em b i u s mark small del ins sub sup h1 h2 h3 h4 h5 h6 pre code blockquote q cite abbr time address ul ol li dl dt dd figure figcaption table caption colgroup col thead tbody tfoot tr td th details summary ruby rt rp bdi bdo a img audio video source button input label template style script message narration scene emphasize status svg g path rect circle ellipse line polyline polygon defs linearGradient radialGradient stop clipPath mask text tspan use title desc').toLowerCase().split(' '));
+// Tags dropped together with their content when text is all that may remain.
+const DISCARD_TEXT = new Set(['script', 'style', 'template', 'input', 'button', 'audio', 'video', 'source',
+  'iframe', 'object', 'embed', 'state', 'variables', 'os', 'textarea', 'noscript', 'noembed', 'noframes', 'xmp', 'plaintext']);
 const ATTRS = new Set(('id class title lang dir role hidden style open colspan rowspan width height alt controls loop muted preload type value min max step disabled tabindex for speaker viewbox d fill stroke stroke-width stroke-linecap stroke-linejoin opacity transform x y x1 y1 x2 y2 cx cy r rx ry points offset stop-color stop-opacity preserveaspectratio xmlns').split(' '));
 export const escapeMarkup = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const attr = (node, name) => node.attrs?.find(a => a.name === name)?.value;
@@ -88,12 +92,24 @@ export function runtimeHtml(source, options = {}) {
   const trusted = Object.values(assetUrls).flatMap(url => { try { return [new URL(url).origin]; } catch { return []; } });
   let count = 0;
   const substitute = value => values ? value.replace(/\{\{\s*([\w]+)\s*\}\}/g, (_, key) => String(key === 'char' ? character || '—' : Object.hasOwn(values, key) && ['string','number','boolean'].includes(typeof values[key]) ? values[key] : '—')) : value;
-  const visit = (nodes, depth = 0) => nodes.map(node => {
+  const visit = (nodes, depth = 0, textOnly = false) => nodes.map(node => {
     if (++count > 12000 || depth > 64) return '';
     if (node.nodeName === '#text') return escapeMarkup(substitute(node.value));
-    if (node.nodeName === '#comment') return `<!--${node.data.replace(/-->/g, '')}-->`;
+    if (node.nodeName === '#comment') return textOnly ? '' : `<!--${node.data.replace(/-->/g, '')}-->`;
     const tag = node.tagName?.toLowerCase();
-    if (!TAGS.has(tag)) return '';
+    if (textOnly && DISCARD_TEXT.has(tag)) return '';
+    // Inside a named block only the text survives; no markup of any kind.
+    if (textOnly) return node.namespaceURI === 'http://www.w3.org/1999/xhtml' ? visit(node.childNodes || [], depth + 1, true) : '';
+    if (tag === 'charname' || tag === 'think') {
+      if (node.namespaceURI !== 'http://www.w3.org/1999/xhtml') return '';
+      return renderNamedBlock(tag, visit(node.childNodes || [], depth + 1, true), attr(node, 'label'));
+    }
+    if (!TAGS.has(tag)) {
+      // Status panels keep the readable content of an unknown HTML wrapper; the wrapper itself is never emitted.
+      const statusTemplate = path === 'presentation.before' || path === 'presentation.after';
+      return statusTemplate && node.namespaceURI === 'http://www.w3.org/1999/xhtml' && !DISCARD_TEXT.has(tag)
+        ? visit(node.childNodes || [], depth + 1) : '';
+    }
     if (tag === 'script') {
       if (!scripts || attr(node, 'src')) return '';
       const code = text(node);
@@ -108,12 +124,17 @@ export function runtimeHtml(source, options = {}) {
       return `<div class="xyuno-player-stage">${visit(node.content?.childNodes || [], depth + 1)}</div>`;
     }
     const attrs = [];
-    const semanticClass = { message: 'xyuno-message', narration: 'xyuno-narration', scene: 'xyuno-scene', status: 'xyuno-status', emphasize: 'xyuno-emphasize' }[tag];
-    if (semanticClass) attrs.push(`class="${semanticClass}"`);
+    const classes = semanticClass(tag);
+    if (classes) attrs.push(`class="${classes}"`);
     for (const a of node.attrs || []) {
-      if (a.name === 'class' && semanticClass) { attrs[0] = `class="${escapeMarkup([...new Set([semanticClass, ...a.value.split(/\s+/).filter(Boolean)])].join(' '))}"`; continue; }
+      if (a.name === 'class' && classes) { attrs[0] = `class="${escapeMarkup([...new Set([...classes.split(' '), ...a.value.split(/\s+/).filter(Boolean)])].join(' '))}"`; continue; }
+      // The public speaker hooks always reflect the same parsed name.
+      if (tag === 'message' && ['who', 'speaker', 'data-who'].includes(a.name)) continue;
       if (a.name === 'preload' && ['audio','video'].includes(tag) || a.name === 'type' && tag === 'button') continue;
-      if (ATTRS.has(a.name) || /^aria-[\w-]+$/.test(a.name) || /^data-[\w-]+$/.test(a.name)) {
+      // parse5 canonicalizes these two names in the SVG namespace, so the lowercase allowlist never matches them.
+      const viewport = tag === 'svg' && node.namespaceURI === 'http://www.w3.org/2000/svg' &&
+        (a.name === 'viewBox' || a.name === 'preserveAspectRatio');
+      if (viewport || ATTRS.has(a.name) || /^aria-[\w-]+$/.test(a.name) || /^data-[\w-]+$/.test(a.name)) {
         if (a.name === 'style') { if (styles) attrs.push(`style="${escapeMarkup(!values && dynamicDeclarations(a.value) ? a.value : runtimeCss(values ? resolveDynamicStyle(a.value, values) : a.value, { inline: true, trusted, diagnostics, path, externalResources }))}"`); }
         else if (a.name !== 'type' || tag !== 'input' || ['range','checkbox','radio','button'].includes(a.value)) attrs.push(`${a.name}="${escapeMarkup(substitute(a.value))}"`);
       }
@@ -134,7 +155,8 @@ export function runtimeHtml(source, options = {}) {
     if (['audio','video'].includes(tag)) attrs.push('preload="none"');
     if (tag === 'img') attrs.push('referrerpolicy="no-referrer"');
     if (tag === 'button') attrs.push('type="button"');
-    const speaker = tag === 'message' ? (attr(node, 'speaker') || '').trim().slice(0, 80) : '';
+    const speaker = messageSpeaker(node, options);
+    if (speaker) attrs.push(`speaker="${escapeMarkup(speaker)}" data-who="${escapeMarkup(speaker)}"`);
     // Reinspection of saved author markup must not duplicate the speaker label.
     const hasSpeaker = node.childNodes?.some(child => child.tagName === 'span' && attr(child, 'class') === 'xyuno-speaker');
     const speakerLabel = speaker && !hasSpeaker ? `<span class="xyuno-speaker">${escapeMarkup(speaker)}</span>` : '';

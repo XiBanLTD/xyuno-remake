@@ -12,3 +12,6 @@ export const SEMANTIC_PROSE_CSS: string;
 export const semanticStyles: string;
 
 export function isProtagonistSpeaker(value?: string, protagonist?: string): boolean;
+export function renderNamedBlock(tag: 'charname' | 'think', body: string, label?: string): string;
+export function semanticClass(tag: string, pureChat?: boolean): string;
+export function messageSpeaker(node: { tagName?: string; attrs?: { name: string; value: string }[] }, options?: { character?: string; protagonist?: { name?: string }; multiCharacter?: boolean }): string;

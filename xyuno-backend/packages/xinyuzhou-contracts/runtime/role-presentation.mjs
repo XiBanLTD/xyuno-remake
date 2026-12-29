@@ -1,6 +1,6 @@
 import { Parser, parseFragment } from 'parse5';
 import { parse as parseCss, generate as generateCss, walk, lexer } from 'css-tree';
-import { renderProse, proseAssetIds, semanticStyles } from './semantic-prose.mjs';
+import { renderProse, proseAssetIds, semanticStyles, semanticClass, renderNamedBlock, messageSpeaker } from './semantic-prose.mjs';
 import { inspectIsolatedPresentation, runtimeCss, runtimeHtml, isolatedDocument, presentationAssetVariables, ISOLATED_HTML_LIMIT } from './presentation-runtime.mjs';
 import { stripInnerOs } from './inner-os.mjs';
 import { compileAuthorCss } from './xyuno-author-css.mjs';
@@ -27,6 +27,15 @@ const TAGS = new Set((
   'thead tbody tfoot tr td th details summary ruby rt rp bdi bdo a img'
 ).split(' '));
 const VOID_TAGS = new Set(['br', 'hr', 'col', 'img', 'source']);
+// Status panels (before/after) may also hold static SVG shapes and the reply
+// tags message/think/charname. Shapes get a value allowlist per attribute, never
+// style sheets, references, scripts, <use>, <image> or <foreignObject>.
+const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
+const statusPath = path => path === 'presentation.before' || path === 'presentation.after';
+const svgShapes = new Set('svg g path rect circle ellipse line polyline polygon'.split(' '));
+// Tags that stay an error in a status panel; any other unknown HTML tag is unwrapped with a warning.
+const blockedStatusTags = new Set('html head body base link meta title script style iframe frame frameset object embed audio video source form input textarea select button template noscript noembed noframes xmp plaintext math foreignobject'.split(' '));
+const statusSemantic = tag => semanticClass(tag) || tag === 'charname' || tag === 'think';
 const GLOBAL_ATTRIBUTES = new Set(['class', 'id', 'title', 'lang', 'dir', 'role', 'hidden']);
 const PROPERTIES = new Set((
   'align-content align-items align-self aspect-ratio background background-color ' +
@@ -365,6 +374,19 @@ function sanitizeCss(source, collector, path, inline = false) {
 
 function attribute(tag, attr, collector, path) {
   const { name, value } = attr;
+  if (statusPath(path) && svgShapes.has(tag)) {
+    const key = name.toLowerCase();
+    if (key === 'xmlns' && tag === 'svg' && value === SVG_NAMESPACE) return value;
+    if (!attr.namespace && !attr.prefix) {
+      if (['x','y','x1','x2','y1','y2','width','height','cx','cy','rx','ry','r','stroke-width','opacity','viewbox','points'].includes(key) &&
+          /^[-+.\d,eE%\s]+$/.test(value)) return value;
+      if (key === 'd' && tag === 'path' && /^[MmLlHhVvCcSsQqTtAaZz\d+.\s,eE-]+$/.test(value)) return value;
+      if (['fill','stroke'].includes(key) && /^(?:#[a-f\d]{3,8}|[a-z]+)$/i.test(value)) return value;
+      if (key === 'stroke-linecap' && ['butt','round','square'].includes(value) ||
+          key === 'stroke-linejoin' && ['miter','round','bevel'].includes(value)) return value;
+    }
+  }
+  if (statusPath(path) && (tag === 'message' && ['speaker','who'].includes(name) || tag === 'think' && name === 'label')) return value.slice(0, 80);
   if (/\{\{|\}\}/.test(value)) {
     collector.add('error', 'template_attribute', path, `属性 ${name} 中不支持占位符；请将变量放到元素的文本内容中。`);
     return null;
@@ -441,8 +463,14 @@ function htmlTree(source, collector, path) {
     onParseError: (error) => collector.add('error', 'html_parse', path, `HTML 格式不正确（${error.code}），预览已按安全结构修复。`),
   });
   const disallowTag = (tag) => collector.add('error', 'html_tag', path, `不支持 <${tag}>；只允许静态卡片布局、授权图片或 HTTPS 外链图片，不允许脚本、音频、表单或嵌入页面。`);
+  const checkTag = tag => {
+    if (TAGS.has(tag) || statusPath(path) && (svgShapes.has(tag) || statusSemantic(tag))) return;
+    if (statusPath(path) && !blockedStatusTags.has(tag))
+      collector.add('warning', 'html_tag_unwrapped', path, `已移除未识别的 <${tag}>，保留可显示内容。`);
+    else disallowTag(tag);
+  };
   parser.auditTag = (token) => {
-    if (!TAGS.has(token.tagName)) disallowTag(token.tagName);
+    checkTag(token.tagName);
     if (['audio', 'source'].includes(token.tagName) && !token.attrs.some((attr) => attr.name === 'data-asset-id' && PRESENTATION_ASSET_ID.test(attr.value)))
       collector.add('error', 'html_asset_id', path, '音频只能引用已授权的平台素材：data-asset-id="asset_…"。');
     if (token.tagName === 'img') {
@@ -453,13 +481,14 @@ function htmlTree(source, collector, path) {
     }
     for (const attr of token.attrs) attribute(token.tagName, attr, collector, path);
   };
-  parser.auditEndTag = (token) => { if (!TAGS.has(token.tagName)) disallowTag(token.tagName); };
+  parser.auditEndTag = (token) => checkTag(token.tagName);
   parser.auditDoctype = () => collector.add('error', 'html_document', path, '请只填写 HTML 片段，不要包含文档类型、html、head 或 body。');
   parser.tokenizer.write(source, true);
   return parser.getFragment();
 }
 
-function serializeTree(nodes, { collector, path, keys, resolve, styles = true, assetUrls, unavailableLabel }, depth = 0) {
+function serializeTree(nodes, options, depth = 0) {
+  const { collector, path, keys, resolve, styles = true, assetUrls, unavailableLabel } = options;
   if (depth > 40) {
     collector.add('error', 'html_depth', path, 'HTML 嵌套不能超过 40 层。');
     return '';
@@ -472,7 +501,18 @@ function serializeTree(nodes, { collector, path, keys, resolve, styles = true, a
     }
     if (node.nodeName === '#comment') continue;
     const tag = node.tagName;
-    if (!TAGS.has(tag) || node.namespaceURI !== HTML_NAMESPACE) continue;
+    const status = statusPath(path);
+    const svg = status && node.namespaceURI === SVG_NAMESPACE && svgShapes.has(tag);
+    if (!svg && node.namespaceURI !== HTML_NAMESPACE) continue;
+    if (!svg && !TAGS.has(tag) && !(status && statusSemantic(tag))) {
+      if (status && !blockedStatusTags.has(tag) && !svgShapes.has(tag))
+        output.push(serializeTree(node.childNodes || [], options, depth + 1));
+      continue;
+    }
+    if (status && (tag === 'think' || tag === 'charname')) {
+      output.push(renderNamedBlock(tag, serializeTree(node.childNodes || [], options, depth + 1), node.attrs.find(a => a.name === 'label')?.value));
+      continue;
+    }
     const assetId = ['img', 'audio', 'source'].includes(tag) && node.attrs.find((item) => item.name === 'data-asset-id')?.value;
     const externalSrc = tag === 'img' && !PRESENTATION_ASSET_ID.test(assetId || '') && approvedExternalImageUrl(node.attrs.find((item) => item.name === 'src')?.value);
     if (['img', 'audio', 'source'].includes(tag) && !PRESENTATION_ASSET_ID.test(assetId || '') && !externalSrc) continue;
@@ -492,19 +532,28 @@ function serializeTree(nodes, { collector, path, keys, resolve, styles = true, a
       } else output.push(`<span class="xyuno-image-unavailable" role="img" aria-label="${escapeHtml(alt)}">${escapeHtml(alt)}</span>`);
       continue;
     }
+    const classes = status && semanticClass(tag);
     const attrs = [];
+    if (classes) {
+      const authorClasses = node.attrs.find(a => a.name === 'class')?.value.split(/\s+/) || [];
+      attrs.push(` class="${escapeHtml([...new Set([...classes.split(' '), ...authorClasses.filter(Boolean)])].join(' '))}"`);
+      const speaker = messageSpeaker(node);
+      if (speaker) attrs.push(` speaker="${escapeHtml(speaker)}" data-who="${escapeHtml(speaker)}"`);
+    }
     for (const attr of node.attrs) {
       if (!styles && attr.name === 'style') continue;
+      if (classes && (attr.name === 'class' || tag === 'message' && ['speaker','who','data-who'].includes(attr.name))) continue;
       let value = attribute(tag, attr, collector, path);
       if (resolve && attr.name === 'style' && /\bwriting-mode:vertical-/.test(value || ''))
         value += ';max-height:1200px!important;max-inline-size:1200px!important;overflow:auto';
       if (value !== null) attrs.push(` ${attr.name}="${escapeHtml(value)}"`);
     }
     if (mediaUrl) attrs.push(` src="${escapeHtml(mediaUrl)}" decoding="async" referrerpolicy="no-referrer"`);
-    output.push(`<${tag}${attrs.join('')}>`);
-    if (!VOID_TAGS.has(tag)) {
-      output.push(serializeTree(node.childNodes ?? [], { collector, path, keys, resolve, styles, assetUrls, unavailableLabel }, depth + 1));
-      output.push(`</${tag}>`);
+    if (VOID_TAGS.has(tag)) output.push(`<${tag}${attrs.join('')}>`);
+    else {
+      const body = serializeTree(node.childNodes ?? [], options, depth + 1);
+      // An empty <svg> shell carries nothing to display.
+      if (tag !== 'svg' || body.trim()) output.push(`<${tag}${attrs.join('')}>${body}</${tag}>`);
     }
   }
   return output.join('');

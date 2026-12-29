@@ -15,6 +15,33 @@ const ASSET_ID = /^asset_[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9
 const escape = (value) => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const attrs = (node) => Object.fromEntries((node.attrs || []).map((a) => [a.name, a.value]));
 
+// The body has already passed through the caller's renderer; the label is raw
+// author/model text and must never create markup in the disclosure.
+export function renderNamedBlock(tag, body, label) {
+  return tag === 'charname'
+    ? `<span class="xyuno-message-charname">${body}</span>`
+    : `<details class="xyuno-think"><summary>${escape(label?.trim() || '思考')}</summary>${body}</details>`;
+}
+
+const proseClasses = new Map([
+  ['message', 'xyuno-message xyuno-message-bubble'],
+  ['narration', 'xyuno-narration xyuno-message-narration'],
+  ['emphasize', 'xyuno-emphasize xyuno-message-emphasize'],
+  ['scene', 'xyuno-scene'], ['status', 'xyuno-status'],
+]);
+export function semanticClass(tag, pureChat = false) {
+  return (proseClasses.get(tag) || '') + (tag === 'message' && pureChat ? ' xyuno-message-bubble-vc' : '');
+}
+
+// Both `who` and `speaker` name the speaker; `{{char}}` stands for the card's character.
+export function messageSpeaker(node, options = {}) {
+  if (node.tagName !== 'message') return '';
+  const { who, speaker } = attrs(node);
+  const name = who?.trim() || speaker?.trim() || '';
+  const character = options.character || options.protagonist?.name;
+  return (!options.multiCharacter && character && /^\{\{\s*char\s*\}\}$/.test(name) ? character.trim() : name).slice(0, 80);
+}
+
 function sourceText(node, source) {
   const loc = node.sourceCodeLocation;
   return loc ? source.slice(loc.startOffset, loc.endOffset) : '';
