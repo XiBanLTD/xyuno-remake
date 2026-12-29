@@ -8,6 +8,7 @@ const resources = {
     review:['product_reviews','account_id'],creator:['product_creators','account_id'],
     report:['product_reports','target_account_id'],participation:['product_participations','account_id'],
     withdrawal:['product_withdrawals','account_id'], support:['product_tickets','account_id'],
+    payment_review:['payment_reviews','account_id'],
 } as const;
 export class PgCaseEnrichment {
     constructor(private readonly db:Database) {}

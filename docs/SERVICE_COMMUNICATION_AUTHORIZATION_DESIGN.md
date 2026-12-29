@@ -237,6 +237,14 @@ Business Admin 打开「系统配置 → 服务间通信 → 授权」时，会�
 | `b2c.purpose-prices` | GET / POST | `/internal/v1/business-admin/product/purpose-prices` | 读取与发布用途价格（批 2 新增，需补授权） |
 | `b2c.benefits` | GET / POST | `/internal/v1/business-admin/product/benefits` | 读取与发布权益策略（批 2 新增，需补授权） |
 
+### 4.4a 支付（批 3 新增，需补授权）
+
+| id | 方法 | 路径 | 说明 |
+| --- | --- | --- | --- |
+| `b2c.payment-reviews.conclusion` | POST | `/internal/v1/business-admin/product/payment-reviews/:id/conclusion` | 记录支付核对结论（只记录，不退款、不扣回、不改订单） |
+
+部署时需要在 Service Admin「服务间通信 → 授权」里为 Admin → Client 方向补勾此项，否则「支付核对」工单的决定会被节点拒绝。
+
 ### 4.5 作品审核与发布
 
 | 授权编号 | 方法 | 内部路径 | 用途 |

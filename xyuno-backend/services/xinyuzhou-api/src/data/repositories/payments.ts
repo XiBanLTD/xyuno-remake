@@ -46,6 +46,7 @@ export class PgPaymentRepository implements PaymentRepository {
     lockActiveAccount(accountId: string) {
         return this.one<PayAccount>("SELECT id,tenant_id,upstream_user_id,product_status FROM accounts WHERE id=$1 AND product_status='active' FOR UPDATE", [accountId]);
     }
+    async accountTenant(accountId: string) { return (await this.one<{ tenant_id: string }>('SELECT tenant_id FROM accounts WHERE id=$1', [accountId]))?.tenant_id; }
     async ownerOf(orderId: string) { return (await this.one<{ account_id: string }>('SELECT account_id FROM product_orders WHERE id=$1', [orderId]))?.account_id; }
     /** Account, order, attempt, receipt: the one order in which every writer takes them. */
     async lock(orderId: string): Promise<Locked | undefined> {

@@ -1,8 +1,8 @@
 import type {ListSort} from './list-sort.js';
 import type { JsonObject, Scope } from './case-archive.js';
 import type { ModerationRoute } from './moderation-routing.js';
-export type WorkflowDomain='review'|'creator'|'report'|'support'|'credit_grant';
-export type WorkflowSource='generation'|'publication'|'creator'|'report'|'support'|'credit_grant';
+export type WorkflowDomain='review'|'creator'|'report'|'support'|'credit_grant'|'payment_review';
+export type WorkflowSource='generation'|'publication'|'creator'|'report'|'support'|'credit_grant'|'payment_review';
 export type WorkflowCheck={id:string;title:string;description:string;required:boolean};
 /** sla_hours: optional processing window from submission; frozen with the published version. Overdue is only reported, never acted on. */
 export type WorkflowConfig={name:string;reviewers:string[];actions:string[];reasons:string[];checks?:WorkflowCheck[];sla_hours?:number};

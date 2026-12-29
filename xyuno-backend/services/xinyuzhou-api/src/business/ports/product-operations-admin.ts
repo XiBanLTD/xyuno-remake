@@ -176,6 +176,7 @@ export type AdminWriteOperation =
     | {name: 'prices'}
     | {name: 'purpose-prices'}
     | {name: 'benefits'}
+    | {name: 'payment-review'; review: string}
     | {name: 'review-decision'; review: string}
     | {name: 'participation-decision'; participation: string}
     | {name: 'earning-settle'; earning: string}
@@ -261,6 +262,10 @@ export interface AdminScope {
     modelSignals?: () => Promise<Map<string, ModelSignalDetails> | null>;
     repository: AdminOperationsRepository;
     requireBilling(): Promise<AdminBilling>;
+    /** Real payments (batch 3): a person's conclusion on a held payment, recorded in the caller's transaction. */
+    payments?: {
+        conclude(actor: AdminActor, tenant: string | null, id: string, body: unknown): Promise<AdminResult>;
+    };
     event(account: string, type: string, resource: string, payload: Record<string, unknown>): Promise<unknown>;
     assets?: {
         storage?: {

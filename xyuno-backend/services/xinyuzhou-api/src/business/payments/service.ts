@@ -369,13 +369,14 @@ export class PaymentService {
         return id;
     }
     /** A person's conclusion is recorded; no order, receipt or ledger row changes with it. */
-    async conclude(scope: PaymentScope, actor: string, id: string, body: unknown) {
+    async conclude(scope: PaymentScope, actor: string, id: string, body: unknown, tenant: string | null = null) {
         fields(body, ['conclusion', 'reason', 'work_order_revision']);
         const conclusion = enumValue(body.conclusion, ['verified_paid', 'verified_unpaid', 'refund_handled', 'no_action'] as const, 'conclusion');
         const reason = text(typeof body.reason === 'string' ? body.reason.trim() : body.reason, '结论说明', 2000, true);
         requireValue(typeof body.work_order_revision === 'number' && Number.isSafeInteger(body.work_order_revision) && body.work_order_revision > 0, 'revision_required', '审批版本无效。');
         const review = await scope.payments.review(id);
-        requireValue(review, 'not_found', '待核记录不存在。', 'missing');
+        // An operator limited to a tenant sees only that tenant's accounts; anything else is simply not there.
+        requireValue(review && (tenant === null || await scope.payments.accountTenant(review.account_id) === tenant), 'not_found', '待核记录不存在。', 'missing');
         if (review.status === 'concluded') {
             requireValue(review.conclusion === conclusion && review.reason === reason && review.reviewed_by === actor, 'idempotency_conflict', '该待核记录已有不同的结论。', 'conflict');
             return { ...review, replay: true };

@@ -60,6 +60,7 @@ export interface PaymentRepository {
     /** Locks account, order, attempt and receipt in that order; undefined when the order is not a real payment. */
     lock(orderId: string): Promise<Locked | undefined>;
     ownerOf(orderId: string): Promise<string | undefined>;
+    accountTenant(accountId: string): Promise<string | undefined>;
     attemptByNumber(channel: ChannelName, merchant: string, outTradeNo: string): Promise<string | undefined>;
     /** Every order of one product, with what is needed to decide first-recharge and protection. */
     history(accountId: string, sku: string, ignore?: string): Promise<HistoryOrder[]>;

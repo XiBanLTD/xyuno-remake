@@ -56,6 +56,7 @@ interface LegacyBilling {
 }
 interface LegacyAdminHost {
     modelTarget?: ModelTarget;
+    payments?: import('./payments.js').PaymentRuntime | null;
     db: Database;
     requireBilling(): Promise<LegacyBilling>;
     event(client: PoolClient, ...args: Parameters<AdminScope['event']>): Promise<unknown>;
@@ -93,6 +94,9 @@ function scope(host: LegacyAdminHost, client: PoolClient): AdminScope {
                 credit: (account, options) => billing.credit(account, { ...options, client }),
             } satisfies AdminBilling;
         }),
+        payments: host.payments ? (() => { const p = host.payments; const run = <T>(work: (s: ReturnType<typeof p.unit.scopeFor>) => Promise<T>) => ruleAsync(() => work(p.unit.scopeFor(client))); return {
+            conclude: (actor, tenant, id, body) => run(s => p.service.conclude(s, actor.id, id, body, tenant)) as Promise<AdminResult>,
+        }; })() : undefined,
         event: (...args) => ruleAsync(() => host.event(client, ...args)),
         assets: assets ? { storage: assets.storage, references: (...args) => ruleAsync(() => assets.references(client, ...args)) } : undefined,
         related: {

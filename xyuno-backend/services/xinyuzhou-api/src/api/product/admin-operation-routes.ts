@@ -65,6 +65,7 @@ const writeOperations = [
     when<Request>(first('prices'), () => ({ name: 'prices' })),
     when<Request>(first('purpose-prices'), () => ({ name: 'purpose-prices' })),
     when<Request>(first('benefits'), () => ({ name: 'benefits' })),
+    when<Request>(({ parts }) => parts[0] === 'payment-reviews' && parts[2] === 'conclusion', ({ parts }) => ({ name: 'payment-review', review: parts[1] })),
     when<Request>(first('reviews'), ({ parts }) => ({ name: 'review-decision', review: parts[1] })),
     when<Request>(first('participations'), ({ parts }) => ({ name: 'participation-decision', participation: parts[1] })),
     when<Request>(first('earnings'), ({ parts }) => ({ name: 'earning-settle', earning: parts[1] })),

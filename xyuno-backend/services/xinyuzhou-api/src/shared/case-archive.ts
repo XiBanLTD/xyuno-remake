@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-export const caseDomains = ['review', 'creator', 'report', 'participation', 'withdrawal', 'support'] as const;
+export const caseDomains = ['review', 'creator', 'report', 'participation', 'withdrawal', 'support', 'payment_review'] as const;
 export type CaseDomain = typeof caseDomains[number];
 
 function canonical(value: unknown): unknown {

@@ -50,6 +50,9 @@ const toClient: Group = [
         ['purpose-prices', '读取与发布用途价格', ['GET', 'POST'], admin('/purpose-prices')],
         ['benefits', '读取与发布权益策略', ['GET', 'POST'], admin('/benefits')],
     ]],
+    ['支付', [
+        ['payment-reviews.conclusion', '记录支付核对结论', ['POST'], admin('/payment-reviews/:id/conclusion')],
+    ]],
     ['作品审核与发布', [
         ['reviews.list', '读取作品审核列表', ['GET'], admin('/reviews')],
         ['reviews.detail', '读取作品审核详情', ['GET'], admin('/reviews/:id')],

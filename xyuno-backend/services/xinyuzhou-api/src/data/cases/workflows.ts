@@ -12,6 +12,7 @@ const ns='business_archive.';
 const titleColumn=`left(CASE o.source
         WHEN 'credit_grant' THEN coalesce(nullif(f.evidence->>'account_name',''),f.account_id)
         WHEN 'support' THEN f.evidence->>'subject'
+        WHEN 'payment_review' THEN coalesce(nullif(f.evidence#>>'{evidence,out_trade_no}',''),f.evidence->>'order_id')
         WHEN 'creator' THEN f.evidence->>'statement'
         WHEN 'publication' THEN coalesce(nullif(f.evidence#>>'{snapshot,name}',''),f.evidence->>'name')
         WHEN 'generation' THEN coalesce(nullif(trim(f.evidence->>'input_text'),''),nullif(trim(f.evidence->>'generated_text'),''),f.evidence->>'source_id')

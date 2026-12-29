@@ -456,6 +456,13 @@ export class ProductAdminOperations {
             const wallets = (await c.requireBilling()).wallets;
             return operation.name === 'benefits' ? wallets.publishBenefits(actor, body) : wallets.publishPurposePrices(actor, body);
         }
+        if (operation.name === 'payment-review') {
+            // The conclusion belongs to a work order: it is the order's decision, executed once, against the exact held fact.
+            requireValue(c.payments, 'payment_unavailable', '支付服务未配置。', 'unavailable');
+            requireValue(expectedCaseAttempt, 'workflow_decision_required', '请在审核工单中提交结论。', 'conflict');
+            requireValue(expectedCaseAttempt === operation.review, 'case_superseded', '待核记录轮次已变更。', 'conflict');
+            return c.payments.conclude(actor, tenant, operation.review, body);
+        }
         if (operation.name === 'review-decision')
             return this.decideReview(c, actor, operation.review, body);
         if (operation.name === 'participation-decision') {
