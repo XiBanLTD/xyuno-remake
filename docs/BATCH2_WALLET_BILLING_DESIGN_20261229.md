@@ -253,3 +253,79 @@ Business Admin 新增页面「权益」（商品与活动分组），读写 `GET
 | 2-8 | 验收记录与差距清单 |
 
 实施记录、验收表、偏离与待决在本文后续章节追加。
+
+## 13. 实施记录（2026-12-30）
+
+### 13.1 提交
+
+| 步 | commit | 内容 |
+| --- | --- | --- |
+| 2-0 | `084d3b25` | 本设计 |
+| 2-1 | `a89ffe3e` | billing v6、v7：永久免费余额、分录新列、`reward_day`／`next_reset`、`adjust_free`、限时批次、`expire_timed`、`issue_timed`、`timed_view`、`wallet_balances`、`sweep_timed`；`wallet-migrations.integration.mjs` |
+| 2-2 | `77880917` | billing v8：`purpose_prices`、`chat_turns`、`timed_allocations`、`timed_hold`、`turn_reserve`、`turn_end`（`turn_settle`、`turn_release`）、`turn_defer`、`turn_reconcile`；`turn-orders.integration.mjs` |
+| 2-3 | `73976dbd` | billing v9 与业务层 `WalletUseCase`、仓储、`WalletBilling` 门面；钱包只读路由；运营发布 `GET/POST /admin/v1/product/purpose-prices`、`/benefits`；服务间目录两项；`wallet-service`、`wallet-routes`、`wallet-admin-publication` 三个集成测试 |
+| 2-4 | `1ba5b908` | 任务集成：`chat_quote` 建单、任务终态结算与释放、取消释放、每分钟清扫；`wallet-jobs.integration.mjs` |
+| 2-5 | `8d64cea7` | Business Admin「权益」页与「用途价格」页 |
+| 2-3b | `c9b3ec71` | 钱包视图对齐玩家端形状：电量明细窗口、余额卡、签到状态 |
+| 2-3c | `0a27309c` | 同时配有模型售价的模型不建回合原单；余额卡的 `timed` 对象只在有到期批次时给 |
+| 2-7 | `fcdc3c08` | 玩家端：积分中心、电量明细、电卡、回合报价；`wallet-plan.ts` |
+| 2-7b | `317c8c2c` | 测试：等原单被决定后再核对余额 |
+| 2-6 | `991e4b0e` | product v21 与 B3 邀请双向奖励 |
+
+### 13.2 与设计的偏离
+
+| 项 | 设计 | 实际 | 原因 |
+| --- | --- | --- | --- |
+| 迁移目录 | `ddl/migrations/` | `backend/migrations/`（`ddl/` 是文档里的简写，实际目录名为 `backend/`） | 与已有迁移同目录 |
+| 迁移文件名 | v9 `0009-benefit-policies.sql` | 同；另加 product v21 `0021-invite-payouts.sql` | 一致 |
+| 报价入口 | 报价同时并入 `GET /models` 每行的 `chat_quote` | 只提供 `GET /api/v1/chat-turns/quotes?model=…`，`/models` 不改 | v1 的 `/models` 不列平台默认的灵芯路线（批 1 记录 8.9.2），免费模型的 FREE 次数必须单独读；玩家端在读 `/models` 后再读一次报价 |
+| 用途价格页 | 「模型计价」页新增页签 | 用量与计费分组下独立菜单「用途价格」 | 「系统模型」页是单一的模型用量页，加页签要动它的 URL 状态与测试，不属本批 |
+| 发布表单 | 结构化编辑 | 每行一条规则（用途,模型,单价,免费单价,允许免费）与每行一档会员的文本区，客户端先校验再提交 | 复用 `ActionDialog` 的关闭守卫、结果未知与重放逻辑；结构化表格编辑器留待有需要时做 |
+| Platform 下发 `purposes` | Client 的快照校验接受可选字段 `purposes` | **未实现**。快照校验、生产者（`service-admin-server`）与 Service Admin 配置页都没有改 | 另一会话正在维护 `service-admin-server` 的测试与重写；记忆类用途（C4）在批 6 才有消费方。本批的回合只使用玩家选择的模型，上下架与执行路由沿用现有快照 |
+| 报价 `available` | 取自 Platform 快照 | 只看价格行是否存在；模型是否上架由推理侧准入（`model_not_available`）把关 | 报价读取不依赖 Business 的节点快照 |
+| 注册赠电、会员开通赠电 | 注册与开通时发放 | 策略与校验已存，**没有挂到注册与沙箱订单支付**；`opening` 字段保存并展示，发放留给批 3（E5） | 不改注册与订单流程（K2） |
+| 注册时绑定好友码 | 邮箱注册接受 `friend_code` | **未实现**；绑定沿用 `POST /growth/invite/bind` | 不改注册协议；玩家端「邀请奖励」页仍为 deferred |
+| 用途与操作 | 8 个用途 | 价格表可发布 8 个用途；回合只对 `turn`、`candidate`、`rewrite` 建单；`replace` 与记忆类 v1 没有入口 | 与差距清单一致，记忆类在批 6 |
+| 电卡 | 只读视图 | 同；v1 没有电卡发放，列表恒为空，使用记录按 V4 形状返回 | 发放来源不在本批 |
+| `/commerce/checkins` | 同日互斥 | 新签到写 `product_checkins`，沙箱签到同日返回重放；但沙箱签到先领时，新签到同日也返回重放（该日不发限时奖励）。两者的日界线不同（沙箱 00:00，奖励日 04:00），00:00 到 04:00 之间两种签到都能领一次 | 不改沙箱签到；建议启用每日权益后在 Business 下线沙箱签到入口 |
+| 价格冲突保护 | 未设计 | `admit` 在模型同时有启用的非免费模型售价（`billing.prices`）时拒绝（`price_conflict`） | 网关账本会按模型售价再收一次；先由运营把模型售价改为免费，或先停用 |
+| 视觉验收 | 浏览器检查 | **未做**：两个管理页只有 jsdom 测试与构建，没有浅色／深色／charcoal 与窄屏截图 | 本轮不启动浏览器会话 |
+
+### 13.3 验收表（差距清单第 6 节批 2）
+
+| # | 要求 | 结论 | 证据 |
+| --- | --- | --- | --- |
+| 1 | 追加迁移在空库与 v1 现有库上均可执行 | 通过。v5 库灌数据后升级到 v9，行、分录 id 与数、现有函数定义哈希都不变；重复执行不变；空库安装全部版本；product v21 随 `versioned-migrations` 与 `test:migration` 通过 | `wallet-migrations.integration.mjs`、`turn-orders.integration.mjs`（v8）、`versioned-migrations.integration.mjs` |
+| 2 | 回合原单的重放 | 通过：同键同内容不重复预留，同键异内容、异账号 409，拒绝墓碑可重放，结算后重放不再扣款 | `turn-orders`、`wallet-service`、`wallet-jobs`、玩家端 `wallet-billing.integration` |
+| 3 | 并发 | 通过：12 个同键并发只建 1 单；10 个异键并发在余额只够一单时恰 1 单成功；结算与释放并发恰一个生效 | `turn-orders.integration.mjs` |
+| 4 | 结果未知到期释放 | 通过：到期且无任务结果的原单释放，不产生扣款；晚到成功不扣款；清扫按任务终态结算、顺延运行中的任务、超 24 小时释放 | `turn-orders`、`wallet-service`（sweep）、`wallet-jobs`（结算回执丢失由清扫补） |
+| 5 | 四类余额混合扣款按批次到期顺序 | 通过：限时免费、限时通用各按 `(expires_at, id)` 占用，永久免费与永久通用补足，份额只在最后一步向上取整，分录逐列核对 | `turn-orders.integration.mjs` |
+| 6 | FREE 次数与签到按北京时间 04:00 | 通过：03:59:59 与 04:00:00 的奖励日不同，批次到期为下一个 04:00，FREE 次数按奖励日计、失败回合退回、会员不限次，签到同日重放 | `wallet-migrations`（日界线）、`turn-orders`（FREE）、`wallet-service`、`wallet-billing.integration` |
+| 7 | 现有账本函数回归不变 | 通过：`adjust`、`reserve`、`finish`、`reconcile`、`wallet_view` 定义哈希升级前后相同；同一脚本在 v5 与最新 schema 上输出逐字段相同；`wallet_view` 键集不变；`test:all`、`test:endpoints` 的失败名与批 1 基线相同 | `wallet-migrations.integration.mjs`、见 13.4 |
+| 8 | 运营发布有 revision 与审计 | 通过：超级管理员专用，`expected_revision` 冲突 409，内容未变不追加，同键重放返回原结果、同键异内容 409，审计行 `POST /purpose-prices`、`POST /benefits` 带版本号，历史版本只追加（触发器拒绝更新与删除） | `wallet-admin-publication.integration.mjs`、Business Admin `wallet-publication.test.tsx` |
+| 9 | 玩家端积分中心、电卡、回合报价走 v1 | 通过：个人页钱包在运营发布后是四类电量、每日奖励、电量明细与电卡区，未发布时仍是沙箱钱包；电量明细页开放；回合带 `chat_quote`，价格变化、余额不足、FREE 用尽都有明确提示；充电中心与充电记录仍 deferred（批 3） | 玩家端单元 60、集成 `wallet-billing`（8）、E2E `wallet-billing`（2） |
+| 10 | B3 邀请双向奖励 | 后端通过，玩家端页面未开：日计划下绑定不立即发放，双方各自 `{all:true}` 一键领取，合并为一个限时通用批次，按发放记录去重，持有上限满则保留待领 | `invite-rewards.integration.mjs` |
+
+### 13.4 验证与基线
+
+| 项 | 结果 |
+| --- | --- |
+| xinyuzhou-api `bun run test`（指定环境前缀） | 106 通过 |
+| 两份 `bunx tsc --noEmit` | 通过 |
+| `test:all`（B3 提交之后重跑） | 476 项，470 通过，失败 6 项，与批 1 基线同名（500 simultaneous business reads、business verification history、customer ordering、pilot tenant、procurement account、review facets） |
+| `test:migration` | 441 项，6 项基线失败 + 本批 `wallet-jobs` 的一处竞态（任务到终态与结算之间读余额），已在 `317c8c2c` 修为等待原单被决定，重复 3 次通过 |
+| `test:endpoints`（B3 提交之后重跑） | 2896 个请求，2894 通过，失败 2 项与基线同名（auth 账号详情 404、core-conversations 审核决定 409） |
+| `test:envelope` | 通过 |
+| Business Admin `bun run test`、`bun run build` | 165 个文件 1154 项通过（批 1 为 164 个文件 1149 项）；构建通过 |
+| 玩家端 | typecheck、build 通过；单元 60、集成 102、E2E 19 通过 |
+| 三个 services `bun install --frozen-lockfile` | xinyuzhou-api、business-admin-server、client-server 通过，锁文件无变化；service-admin-server 由另一会话维护，未执行 |
+| business-admin-server `bun run test` | 721 项，704 通过，16 失败（14 个名字），1 跳过。其中 `audit-users-read`、`dashboard-rollup-timer` 单独运行通过（负载引起）；`model-signals`（3）、`security-audit`、`website-sk-lifecycle`、`case-release`、`client-reporting-managed`、`moderation-role.smoke` 在批 1 之前的提交副本上同样失败；`case-review-search`、`risk-moderation-http`、`moderation-role.integration` 未做批 1 之前的对照，失败原因是 5 秒超时与本机环境，不涉及账务 |
+
+### 13.5 待决与后续
+
+1. Platform 下发 `purposes`（8 的第 2 行）：快照校验、生产者与 Service Admin 配置页，批 6 之前定。
+2. 注册赠电与会员开通赠电的触发点，以及注册时绑定好友码（玩家端「邀请奖励」页因此仍 deferred）：批 3 随订单与注册一并做。
+3. 启用每日权益后，`/commerce/checkins`（沙箱签到）是否下线；日界线不同会在 00:00 到 04:00 之间多领一次。
+4. 发布表单目前是文本行，需要时做结构化编辑；两页的浅色、深色、charcoal 与窄屏视觉检查未做。
+5. 电卡的发放来源与按电卡扣款不在本批。
+6. 部署：Service Admin「服务间通信 → 授权」里为 Admin → Client 方向补勾 `b2c.purpose-prices`、`b2c.benefits`（已在 [服务间通信授权设计](SERVICE_COMMUNICATION_AUTHORIZATION_DESIGN.md) 的目录表登记）；按迁移手册先迁移 Client 库（billing v6–v9、product v21）再启动新版 worker，HTTP 角色只检查版本；v8 的 `chat_turns` 与 v7 的 `timed_grants` 只被唯一 worker 的每分钟清扫处理。
