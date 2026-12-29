@@ -382,7 +382,7 @@ A2、A3（宿主）、模型卡失败率分档核对（C9，仅核对阈值，�
 差异与影响：
 
 1. **字段集不同，手动创建的角色卡无法保存。** V4 的 `CHARACTER_EXTRA_FIELDS` 比 v1 多 6 个：`protagonists`（仅多人卡）、`postHistoryInstruction`、`stageEnabled`、`promptTier`、`stories`、`storyIntro`。`blankRole()` 默认带 `promptTier: 'standard'`，编辑器载入时又补 `storyIntro`，所以每张手动创建的卡都会被 v1 以 `unknown_field` 拒绝。`BusinessWorkspace.save()` 只把 `style_placement`、`invalid_presentation` 当作单卡失败继续，其余 400 会中断整个工作区保存（`business.ts` 的 `catch` 分支），后果是用户保存任何内容都失败。快速创建不带这些字段，不受影响。
-2. **v1 的展示模板清洗会删掉 SVG 的 `viewBox` 与 `preserveAspectRatio`。** 快速创建的默认开场卡含 2 处 `viewBox`、1 处 `preserveAspectRatio`，v1 保存后全部去掉（`showcase` 从 20208 字符变为 17683 字符），没有报错。V4 的清洗保留这些属性。SVG 缺少 `viewBox` 后按像素尺寸而不是等比缩放渲染。另外 `BusinessWorkspace.save()` 用"服务端内容与本地内容是否相同"判断是否需要 PATCH，内容被清洗后每次保存都会判为已修改，重复发 PATCH。
+2. **v1 的展示模板清洗会删掉 SVG 的 `viewBox` 与 `preserveAspectRatio`。** 快速创建的默认开场卡含 2 处 `viewBox`、1 处 `preserveAspectRatio`，v1 保存后全部去掉（`showcase` 从 20208 字符变为 17683 字符），没有报错。V4 的清洗保留这些属性。SVG 缺少 `viewBox` 后按像素尺寸而不是等比缩放渲染。另外 `BusinessWorkspace.save()` 用"服务端内容与本地内容是否相同"判断是否需要 PATCH，内容被清洗后本地与服务端不再相同，可能导致每次保存都重复发 PATCH（未验证，1-4 用集成测试确认）。
 3. **渲染外壳不同。** 对同一份展示模板，V4 与 v1 的 `renderPresentation` 输出的 `document` 有 35 与 26 条 CSS 规则互不相同：V4 多了隐藏滚动条、`overflow:hidden`、纯聊天头像与 `prefers-reduced-motion` 等规则，v1 保留较旧的 `.xyuno-prose p` 等规则。预览与会话中的卡片外观会与 V4 线上不一致。
 4. **v1 没有 V4 的开场白格式检查。** V4 的 `inspectAuthoringFields` 还检查 `opening`（`OPENING_FORMAT_MESSAGE`），`normalizeOpening` 与 `statusPromptRule` 也只在 V4 contracts 里。v1 对不合规开场白不拒绝也不提示，不会导致保存失败。
 5. 夹具 `poster`、`shell`、`avatar` 被拒不算 v1 差异：V4 自己的 `inspectAuthoringFields` 同样判它们不合格，这些夹具是旧版预览草稿，不是 V4 前端实际保存的内容。
