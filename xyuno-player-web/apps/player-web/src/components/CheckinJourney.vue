@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { LINGXIN_MODEL } from '../../../../packages/web-shared/src/services/models';
 import {computed,onBeforeUnmount,ref,watch} from 'vue';
 import { Check, Clock, CreditCard } from '@lucide/vue';
 import {app,navigate,chatQuotes} from '../../../../packages/web-shared/src/store';
@@ -103,7 +104,7 @@ async function load(){
     confirmation.value=undefined;
    }
    state.value=result;
-   const quote=chatQuotes.get('bluecatfree');
+   const quote=chatQuotes.get(LINGXIN_MODEL);
    if(quote && result.daily_free)quote.daily_free=result.daily_free;
   }
  }

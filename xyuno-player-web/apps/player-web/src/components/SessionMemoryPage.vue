@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { LINGXIN_MODEL } from '../../../../packages/web-shared/src/services/models';
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
 import { Pencil, RotateCw } from '@lucide/vue';
 import { app, businessClient, sessionFor } from '../../../../packages/web-shared/src/store';
@@ -33,7 +34,7 @@ const timer = computed(()=>{
   if (!p) return '';
   if (!p.settings.enabled) return '自动记忆已关闭';
   if (p.short_remaining === 0) return '短期记忆等待归档';
-  if (p.model === 'bluecatfree') return '距下一次轮数归档还有 ' + p.short_remaining + ' 轮';
+  if (p.model === LINGXIN_MODEL) return '距下一次轮数归档还有 ' + p.short_remaining + ' 轮';
   const short = '距下一次短记还有 ' + p.short_remaining + ' 轮';
   return short + (p.long_min_remaining > 0 ? '，长期记忆至少还需 ' + p.long_min_remaining + ' 轮' : '，达到压缩线可生成长期记忆');
 });
@@ -134,7 +135,7 @@ onBeforeUnmount(()=>{epoch++; controller.abort();});
         <input id="memory-ratio" v-model.number="form.percent" type="range" min="50"
           :max="Math.max(90, Math.round(page.settings.compression_trigger*100))" step="1" :aria-valuetext="form.percent+'%'"
           aria-describedby="memory-ratio-hint" :disabled="locked || !form.enabled" />
-        <small id="memory-ratio-hint" class="muted">{{page.model==='bluecatfree'
+        <small id="memory-ratio-hint" class="muted">{{page.model===LINGXIN_MODEL
           ? '灵芯达到轮数或历史占用达到 ' + form.percent + '% 时生成短记。'
           : 'Agent 历史占用达到 ' + form.percent + '%，且有三个连续短记时生成长记。'}}</small>
       </div>
@@ -162,8 +163,8 @@ onBeforeUnmount(()=>{epoch++; controller.abort();});
           <template v-else>
             <p class="memory-prose"><template v-for="(part,i) in pieces(block.text)" :key="i"><strong v-if="i%2">{{part}}</strong><template v-else>{{part}}</template></template></p>
             <div v-if="block.active" class="toolbar">
-              <button type="button" class="button quiet" :disabled="locked || !!editing || settingsDirty || !page.settings.enabled || (block.kind==='long' && page.model==='bluecatfree')"
-                :title="block.kind==='long' && page.model==='bluecatfree' ? '切换到 Agent 可重新生成长期记忆' : undefined" @click="act('regenerate',block)"><RotateCw :size="14" />{{busy==='regenerate' && workingBlock===block.id ? '生成中…' : '重新生成'}}</button>
+              <button type="button" class="button quiet" :disabled="locked || !!editing || settingsDirty || !page.settings.enabled || (block.kind==='long' && page.model===LINGXIN_MODEL)"
+                :title="block.kind==='long' && page.model===LINGXIN_MODEL ? '切换到 Agent 可重新生成长期记忆' : undefined" @click="act('regenerate',block)"><RotateCw :size="14" />{{busy==='regenerate' && workingBlock===block.id ? '生成中…' : '重新生成'}}</button>
               <button type="button" class="button quiet" :disabled="locked || !!editing || settingsDirty" @click="edit(block)"><Pencil :size="14" />编辑</button>
             </div>
           </template>

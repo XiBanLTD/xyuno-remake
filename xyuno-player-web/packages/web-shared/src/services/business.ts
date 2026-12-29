@@ -1,3 +1,4 @@
+import { LINGXIN_MODEL } from './models';
 import { freeRoleWarning } from '../../../contracts/lingxin/role-prompt-budget.mjs';
 import { playerPlatform } from './player-platform';
 import type { GatewayApi } from './api';
@@ -674,7 +675,7 @@ export class BusinessWorkspace {
           title: s.title,
           configuration_id: s.configurationId,
           persona_id: persona,
-          model: s.model || 'bluecatfree',
+          model: s.model || LINGXIN_MODEL,
         });
         this.conversations.set(s.id, row);
         continue;

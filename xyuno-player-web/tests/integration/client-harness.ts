@@ -55,6 +55,8 @@ export async function startClient(name: string, fixtureOptions: Record<string, u
 export function createBrowser(origin: string) {
   const jar = new Map<string, string>();
   const requests: Array<{ method: string; url: string; status: number }> = [];
+  // 响应丢失：请求已到达并在服务端执行，但浏览器没有收到回应（断网、超时）。
+  const lost: Array<{ match: (method: string, url: string) => boolean; times: number }> = [];
   const browserFetch = (async (input: string | URL | Request, init: RequestInit = {}) => {
     const url = String(input);
     // Client 与上游桩同在本进程，它们的出站请求不经过浏览器。
@@ -75,11 +77,15 @@ export function createBrowser(origin: string) {
       else jar.set(name.trim(), value.join('='));
     }
     requests.push({ method, url, status: response.status });
+    const fault = lost.find(item => item.times > 0 && item.match(method, url));
+    if (fault) { fault.times--; await response.arrayBuffer(); throw new TypeError('fetch failed'); }
     return response;
   }) as typeof fetch;
   return {
     jar,
     requests,
+    /** 让匹配的下 n 个请求在服务端执行后丢失响应。 */
+    loseResponse(match: (method: string, url: string) => boolean, times = 1) { lost.push({ match, times }); },
     /** 之后的 fetch 都由这个浏览器发出。 */
     use() { globalThis.fetch = browserFetch; },
     cookieNames: () => [...jar.keys()],

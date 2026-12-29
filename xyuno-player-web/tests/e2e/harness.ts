@@ -6,8 +6,8 @@ import { startClient } from '../integration/client-harness';
 export const port = 18083;
 export const pageOrigin = `http://127.0.0.1:${port}`;
 export type Account = { email: string; password: string; id: string };
-export async function startE2E(name: string, fixtureOptions: Record<string, unknown> = {}) {
-  const client = await startClient(name, fixtureOptions);
+export async function startE2E<T extends Awaited<ReturnType<typeof startClient>>>(name: string, start: (name: string) => Promise<T> = (n => startClient(n) as Promise<T>)) {
+  const client = await start(name);
   // 页面源即 WEBAPP2_PUBLIC_ORIGIN。
   client.fixture.config.browserSession.publicOrigin = pageOrigin;
   client.fixture.config.emailAuth.publicOrigin = pageOrigin;

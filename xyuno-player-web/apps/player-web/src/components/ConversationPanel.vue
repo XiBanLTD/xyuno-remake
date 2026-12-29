@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { LINGXIN_MODEL } from '../../../../packages/web-shared/src/services/models';
 import { markReply, tracingReply } from '../../../../packages/web-shared/src/services/reply-timing';
 import { generationErrors } from '../../../../packages/web-shared/src/services/user-messages';
 import { VoiceStream } from '../../../../packages/web-shared/src/services/voice-stream';
@@ -44,6 +45,7 @@ import Prose from '../../../../packages/web-shared/src/components/Prose.vue';
 import { chatBillNotice, quoteLabel, confirmedQuote, needsModelSwitch } from '../../../../packages/web-shared/src/store';
 import ConversationComposerBar from '../../../../packages/web-shared/src/components/ConversationComposerBar.vue';
 import ReaderCommands from './ReaderCommands.vue';
+import { v1Features } from '../services/v1-availability';
 import ConversationMessages from '../../../../packages/web-shared/src/components/ConversationMessages.vue';
 import ConversationNavigation from '../../../../packages/web-shared/src/components/ConversationNavigation.vue';
 import ConversationMusicPlayer from '../../../../packages/web-shared/src/components/ConversationMusicPlayer.vue';
@@ -323,7 +325,7 @@ const roleDisplay = computed(() => session.value?.roleSnapshot);
 const freeNoticeDismissed = ref(false);
 watch([() => app.key, () => props.sessionId], () => { freeNoticeDismissed.value = false; });
 const showFreeNotice = computed(() => !props.embedded && !modelWarning.value && !freeNoticeDismissed.value &&
-  session.value?.kind === 'role' && (session.value.model || 'bluecatfree') === 'bluecatfree' &&
+  session.value?.kind === 'role' && (session.value.model || LINGXIN_MODEL) === LINGXIN_MODEL &&
   roleDisplay.value?.freeRoleWarning);
 watch([showFreeNotice, dockClearance, () => props.visible], ([shown, height, visible], _, cleanup) => {
   if (!shown || !visible || !height) return;
@@ -1258,7 +1260,7 @@ watch([session, () => props.sessionId, () => app.key, () => props.visible, () =>
         </template>
         <template #actions>
           <div class="message-inline-actions" :class="{ 'above-player': menu?.role === 'user' && playerActionsAbove }" role="toolbar" aria-label="消息操作" @click.stop>
-            <button v-if="menu?.role === 'user'" type="button" class="xyuno-message-edit" aria-label="改写消息" title="改写消息" :disabled="app.busy || !!session.pendingRequestId" @click="editPlayer"><Icon name="edit" :size="18" /></button>
+            <button v-if="v1Features.rewriteMessage && menu?.role === 'user'" type="button" class="xyuno-message-edit" aria-label="改写消息" title="改写消息" :disabled="app.busy || !!session.pendingRequestId" @click="editPlayer"><Icon name="edit" :size="18" /></button>
             <button v-else type="button" class="xyuno-message-regenerate" aria-label="重说" title="重说" :disabled="app.busy || !canResay" @click="candidates"><Icon name="retry" :size="18" /></button>
             <button type="button" aria-label="回溯" title="回溯" :disabled="writeBlocked" @click="mode = 'rollback'"><Icon name="history" :size="18" /></button>
             <button type="button" aria-label="复制" title="复制" @click="copy"><Icon name="copy" :size="18" /></button>
@@ -1444,7 +1446,7 @@ watch([session, () => props.sessionId, () => app.key, () => props.visible, () =>
           <header class="inspiration-heading"><strong>{{ commandsOpen ? '指令助手' : '快捷工具栏' }}</strong><button type="button" class="icon-button" aria-label="关闭快捷工具栏" @click="toolsOpen = false"><Icon name="close" :size="17" /></button></header>
           <ReaderCommands v-if="commandsOpen" :disabled="app.busy || !!session.pending || !!session.pendingRequestId" @use="promptHint => submitText(draft, true, { promptHint })" />
           <div v-else class="composer-tool-grid conversation-tool-grid">
-            <button type="button" @click="commandsOpen = true"><span><Icon name="feather" :size="14" />指令助手</span></button>
+            <button v-if="v1Features.readerCommands" type="button" @click="commandsOpen = true"><span><Icon name="feather" :size="14" />指令助手</span></button>
             <button type="button" :disabled="!app.businessMode || !session.conversationId || !shareable.length || !!session.pending || !!session.pendingRequestId || sharing" @click="chooseShare"><span><Icon name="external" :size="14" />{{ sharing ? '分享中…' : '分享' }}</span></button>
           </div>
         </section>

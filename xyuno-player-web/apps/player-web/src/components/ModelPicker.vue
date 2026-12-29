@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { LINGXIN_MODEL } from '../../../../packages/web-shared/src/services/models';
 import { sessionUiError } from '../../../../packages/web-shared/src/services/error-feedback';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { app, businessClient, chatQuotes, chatAvailable, readChatModels } from '../../../../packages/web-shared/src/store';
@@ -40,7 +41,7 @@ function priceLabel(price?: ModelPrice) {
 const error = ref(''),
   busy = ref(false);
 const expanded = defineModel<boolean>('expanded', { default: false });
-const selected = computed(() => session.value?.model || 'bluecatfree');
+const selected = computed(() => session.value?.model || LINGXIN_MODEL);
 const visibleModels = computed(() => {
   const items = models.value || [];
   const active = session.value && items.find(item => item.id === selected.value);

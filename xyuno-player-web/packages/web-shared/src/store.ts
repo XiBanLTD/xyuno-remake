@@ -1,3 +1,4 @@
+import { LINGXIN_MODEL } from './services/models';
 import { startTiming, markReply } from './services/reply-timing';
 import { generationErrors } from './services/user-messages';
 import { CHAT_INPUT_LIMIT } from '../../contracts/runtime/context-policy.mjs';
@@ -168,7 +169,9 @@ const offerConfiguration = shallowRef<string>();
 export function needsModelSwitch(session: Session) {
   if (offerConfiguration.value === undefined ||
       offerConfiguration.value !== (session.configurationId || app.defaultConfiguration)) return false;
-  const model = session.model || 'bluecatfree';
+  const model = session.model || LINGXIN_MODEL;
+  // v1 的 /models 只列注册表里的模型，不列平台默认的灵芯路线；默认模型始终可用。
+  if (model === LINGXIN_MODEL) return false;
   return !modelStreamingCapabilities.has(model) || chatQuotes.get(model)?.available === false;
 }
 function resetModels() {
@@ -183,7 +186,7 @@ function clearChatOffers() {
   Object.assign(chatBillNotice,{session:'',key:'',message:'',charged:false});
 }
 export function quoteLabel(model?:string, { showPrice = true, operation = '' } = {}) {
-  const q = chatQuotes.get(model || 'bluecatfree');
+  const q = chatQuotes.get(model || LINGXIN_MODEL);
   if (!q) return chatQuotes.size ? '当前模型暂不可用，请切换模型' : '';
   if (!q.available) return '当前模型暂不可用，请切换模型';
   if (q.daily_free && (operation || showPrice)) return q.daily_free.unlimited
@@ -206,7 +209,7 @@ export function quoteLabel(model?:string, { showPrice = true, operation = '' } =
     const names:Record<string,string>={turn:'聊天',replace:'修改重发',candidate:'重说',rewrite:'改写',summary:'摘要',short:'短记忆',long:'长记忆',regenerate:'手动重建'};
     const prices=q.prices;
     if (q.short_memory && prices.short) names.short+='（周期低于'+q.short_memory.charge_below+'轮）';
-    const items=Object.keys(names).filter(k=>model!=='bluecatfree'||k!=='long');
+    const items=Object.keys(names).filter(k=>model!==LINGXIN_MODEL||k!=='long');
     if (items.every(k=>prices[k]===0)) return balance+'聊天和记忆免费';
     const free=items.filter(k=>q.free_prices?.[k]).map(k=>names[k]+' '+q.free_prices![k]/1000000);
     const discount=free.length ? '。免费电量抵扣（限时优先）'+free.join(' · ')+' 电量/次' : '';
@@ -243,7 +246,7 @@ type ChatSelection = {
 // moderation, foreground acquisition and workspace persistence.
 export function confirmedQuote(s: Session, candidate = false, prior?: ChatSelection,
   conversation?: { model?: string; configuration_id?: string }): ChatSelection | undefined {
-  const model = s.model || 'bluecatfree', configuration = s.configurationId || app.defaultConfiguration;
+  const model = s.model || LINGXIN_MODEL, configuration = s.configurationId || app.defaultConfiguration;
   const selection = { owner: identity, room: s.id, configuration, model };
   if (prior && (prior.owner !== identity || prior.room !== s.id || prior.configuration !== configuration ||
       prior.model !== model || (conversation?.model && conversation.model !== model) ||
@@ -1859,7 +1862,7 @@ async function ensureModelStreamingCapability(
   model: string | undefined,
   configuration: string,
 ) {
-  if (!model || model === 'bluecatfree' || modelStreamingCapabilities.has(model)) return;
+  if (!model || model === LINGXIN_MODEL || modelStreamingCapabilities.has(model)) return;
   try {
     await readChatModels(client, configuration);
   } catch {
@@ -1913,14 +1916,9 @@ async function sendBusinessMessage(
     s.pendingSubmission = {
       ...(selection.chat_quote && { chat_quote: selection.chat_quote }),
       expected_revision: conv.revision,
-      input: inputAudio ? { audio: opusBase64(inputAudio) } : { text, ...(options.moderated && { moderated:options.moderated }), ...(options.promptHint && { prompt_hint: options.promptHint }) },
-      ...(options.replaceId && { replace_message_id: options.replaceId }),
+      // v1 的回合接口只认 input.text 或 input.audio：没有 stream、replace_message_id、prompt_hint、moderated。
+      input: inputAudio ? { audio: opusBase64(inputAudio) } : { text },
       audio: !!s.audio,
-      // Only an explicitly enabled model capability may opt into streaming;
-      // legacy routes remain byte-for-byte compatible with their old request.
-      ...(s.model && modelStreamingCapabilities.get(s.model) === true
-        ? { stream: true }
-        : {}),
     };
     s.status = 'running';
     const pendingMessage: Message = {
@@ -1939,7 +1937,7 @@ async function sendBusinessMessage(
     await cacheWorkspace(app.data, true);
     assertOwner(owner, authKey);
     assertOwner(owner, authKey, epoch);
-    const bufferedFree = (!s.model || s.model === 'bluecatfree') && !s.audio && !inputAudio;
+    const bufferedFree = (!s.model || s.model === LINGXIN_MODEL) && !s.audio && !inputAudio;
     let streamedText = '', receivedTextDelta = false;
     const result = await runBusinessTask(
       client,
@@ -2515,7 +2513,7 @@ export async function sendMessage(
     notify('字数超了（最多 800 字），拆成两段发哦～');
     return;
   }
-  if ((inputAudio || s.audio) && s.model && s.model !== 'bluecatfree') {
+  if ((inputAudio || s.audio) && s.model && s.model !== LINGXIN_MODEL) {
     app.drafts[s.id] = text;
     report(new Error('此模型仅支持文字，请关闭语音或切换模型。'));
     return;
@@ -2616,7 +2614,6 @@ export async function generateCandidates(
         ...(selection.chat_quote && { chat_quote: selection.chat_quote }),
         expected_revision: conv.revision,
         instruction,
-        ...(moderated && { moderated }),
       },requestId);
       assertOwner(owner, authKey);
       await client.refresh(s);
