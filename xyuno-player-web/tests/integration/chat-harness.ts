@@ -6,7 +6,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll } from 'bun:test';
+import { cleanups } from '../cleanup';
 import { ModerationService } from '../../../xyuno-backend/services/xinyuzhou-api/src/business/moderation/service.js';
 import { synchronizeModels } from '../../../xyuno-backend/services/xinyuzhou-api/src/business/model-sync.js';
 import { snapshotStore } from '../../../xyuno-backend/services/xinyuzhou-api/src/data/model-sync.js';
@@ -16,8 +16,6 @@ export type GuardCheck = { operation_id: string; request_id: string; direction: 
 export const MODEL = 'qwen-plus-direct';
 /** 平台默认模型（V4 叫 bluecatfree）：经网关的灵芯路线，不走供应商注册表。 */
 export const LINGXIN = 'qwen3.7-plus';
-const cleanups: Array<() => unknown> = [];
-afterAll(async () => { for (const stop of cleanups.splice(0).reverse()) await stop(); });
 const read = async (req: IncomingMessage) => { let raw = ''; for await (const chunk of req) raw += chunk; return JSON.parse(raw); };
 const json = (res: ServerResponse, value: unknown, status = 200) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(value)); return true; };
 export async function startChatClient(name: string, options: { cardAccepted?: (text: string) => boolean } = {}) {

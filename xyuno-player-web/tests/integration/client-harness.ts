@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll } from 'bun:test';
+import { cleanups } from '../cleanup';
 import { endpointFixture } from '../../../xyuno-backend/services/xinyuzhou-api/tests/helpers/endpoint-fixture.mjs';
 
 process.env.XINYUZHOU_TEST_PG_BIN ??= '/opt/homebrew/bin';
@@ -15,13 +15,9 @@ process.env.XYUNO_ENDPOINT_REPORT_DIR = reportDirectory;
 
 export type Fixture = Awaited<ReturnType<typeof endpointFixture>>;
 
-const cleanups: Array<() => unknown> = [];
-afterAll(async () => {
-  for (const stop of cleanups.reverse()) await stop();
-  globalThis.fetch = realFetch;
-  rmSync(reportDirectory, { recursive: true, force: true });
-});
 const realFetch = globalThis.fetch;
+cleanups.push(() => { globalThis.fetch = realFetch; });
+cleanups.unshift(() => rmSync(reportDirectory, { recursive: true, force: true }));
 
 /** 与 node:test 的 TestContext 兼容的最小实现，供 endpointFixture 注册清理。 */
 const context = { after: (stop: () => unknown) => { cleanups.push(stop); } };
