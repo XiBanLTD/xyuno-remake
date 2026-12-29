@@ -34,6 +34,7 @@ const reviewQueues: [string, string, string, string][] = [
   ["generation", "生成内容审核", "file-chart", "blue"],
   ["support", "客服工单审核", "call-headset", "amber"],
   ["credit_grant", "积分发放申请", "coins", "amber"],
+  ["payment_review", "支付核对", "coins", "red"],
 ];
 const otherQueues: [string, string, string, string, string][] = [
   ["tickets", "客服待处理", "call-headset", "blue", "open"],

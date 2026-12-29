@@ -87,6 +87,7 @@ export function Evidence({ order }: { order: Row }) {
       </section>;
     })}
   </div>;
+  if (order.source === "payment_review") return <PaymentReviewEvidence order={order} />;
   if (order.source === "credit_grant") return <section className="rounded-lg border p-4">
     <h2 className="mb-3 font-semibold">沙箱积分申请</h2>
     <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm [&_dt]:text-muted-foreground [&_dd]:break-words">
@@ -108,4 +109,38 @@ export function Evidence({ order }: { order: Row }) {
     {evidence.target_evidence != null && <div className="mt-3"><DataView data={evidence.target_evidence} /></div>}
   </section>;
   return null;
+}
+
+const reviewKinds: Record<string, string> = { discrepancy: "差异", refund_signal: "退款信号", trade_contested: "交易号争抢", apple_sandbox_unlisted: "Apple Sandbox 非名单订单" };
+const channels: Record<string, string> = { wechat: "微信支付", alipay: "支付宝", apple: "App Store" };
+const reasons: Record<string, string> = {
+  identity_or_amount: "渠道返回的商户、应用或金额与原订单不一致", payer_amount: "实付金额异常", refund: "收到退款信号", refund_mismatch: "退款通知与原订单不符",
+  closed_after_payment: "付款后交易被关闭，无法排除全额退款", closed_unconfirmed: "渠道显示交易已关闭，但不是本系统发起的关闭", closed_after_receipt: "已收款的订单被渠道关闭",
+  receipt_mismatch: "同一交易号被另一张订单认领", duplicate_reference: "该交易号已属于另一张订单", notification_reused: "通知号被另一张订单复用", notification_mismatch: "通知内容与本商户不符",
+  snapshot_mismatch: "订单快照与冻结的摘要不符", delivery_mismatch: "发货前复核不通过", payment_after_close: "订单已关闭后又收到付款", payment_without_issue: "订单尚未出码却收到付款",
+  unexpected_payment: "待付状态下出现付款迹象", unrecognised_status: "渠道返回了无法识别的交易状态", payer_error: "渠道报告付款失败", close_mismatch: "关单应答与原交易不一致", sandbox_not_listed: "Sandbox 订单的账号不在审核名单",
+};
+const money = (fen: unknown) => typeof fen === "number" ? (fen / 100).toFixed(2) + " 元" : "—";
+/** The facts the Client froze when it stopped the order. Read-only: the work order records a conclusion and nothing else. */
+function PaymentReviewEvidence({ order }: { order: Row }) {
+  const facts = object(object(order.evidence).evidence), kind = str(object(order.evidence).kind), peer = str(object(order.evidence).peer_order_id);
+  const reason = str(facts.reason);
+  return <section className="rounded-lg border p-4" aria-label="待核事实">
+    <h2 className="mb-1 font-semibold">待核事实</h2>
+    <p className="mb-3 text-xs text-muted-foreground">以下为系统停发订单时冻结的证据，只读。结论只作记录：不会退款、扣回或修改订单。</p>
+    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm [&_dt]:text-muted-foreground [&_dd]:break-words">
+      <dt>类型</dt><dd>{reviewKinds[kind] ?? "未知类型"}{!reviewKinds[kind] && <span className="ms-2 text-xs text-muted-foreground">{kind}</span>}</dd>
+      <dt>原因</dt><dd>{reasons[reason] ?? (reason || "—")}{reasons[reason] === undefined && reason && <span className="ms-2 text-xs text-muted-foreground">{reason}</span>}</dd>
+      <dt>支付渠道</dt><dd>{channels[str(facts.channel)] ?? (str(facts.channel) || "—")}</dd>
+      <dt>订单号</dt><dd>{str(object(order.evidence).order_id) || "—"}</dd>
+      {peer && <><dt>关联订单</dt><dd>{peer}</dd></>}
+      <dt>商户单号</dt><dd>{str(facts.out_trade_no) || "—"}</dd>
+      <dt>渠道交易号</dt><dd>{str(facts.transaction_id) || "—"}</dd>
+      <dt>订单金额</dt><dd>{money(facts.expected_total)}</dd>
+      <dt>渠道回报金额</dt><dd>{money(facts.observed_total)}</dd>
+      <dt>实付金额</dt><dd>{money(facts.payer_total)}</dd>
+      <dt>渠道交易状态</dt><dd>{str(facts.trade_state) || str(facts.trade_status) || "—"}</dd>
+      <dt>订单状态</dt><dd>{str(facts.order_status) || "—"}{facts.delivered === true && "（已发货，原账保留）"}</dd>
+      <dt>发现时间</dt><dd>{display(facts.observed_at, "created_at")}</dd>
+    </dl></section>;
 }

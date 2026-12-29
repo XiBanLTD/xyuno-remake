@@ -94,7 +94,7 @@ function OrderDetail({ id, close, changed, selectNext, scope, neighbors, navigat
   const readOnly = state === "completed" || state === "superseded";
   const checks = orderChecks(order), hasIssues = checks.some(check => check.issue);
   const needsChecks = checks.some(check => check.required && !check.issue && !check.confirmation);
-  const earlyConclusion = order.domain === "report" ? "dismissed" : "rejected";
+  const earlyConclusion = order.domain === "report" ? "dismissed" : order.domain === "payment_review" ? "" : "rejected";
   const saved = () => {
     if (operation) toast.success({ claim: "已领取工单", decide: "审核决定已提交", assign: "工单已转派", reconcile: "已更新执行结果" }[operation]);
     setOperation(undefined); refresh(); changed();
@@ -106,7 +106,7 @@ function OrderDetail({ id, close, changed, selectNext, scope, neighbors, navigat
             <Field label="来源"><WorkOrderSourceBadge value={str(order.source)} /></Field>
             <Field label="当前审核人">{assignee || "未分配"}</Field>
             <Field label="租户">{str(order.tenant_id)}</Field>
-            <Field label={order.source === "credit_grant" ? "目标账号" : order.domain === "report" ? "举报人" : "提交用户"}>{v1 ? <UserReference id={str(order.account_id)} tenantId={str(order.tenant_id)} canOpen={profile.access !== "review_tickets"} empty="-" backLabel="审核工单" /> : str(order.account_id)}</Field>
+            <Field label={order.source === "credit_grant" ? "目标账号" : order.domain === "report" ? "举报人" : order.source === "payment_review" ? "付款账号" : "提交用户"}>{v1 ? <UserReference id={str(order.account_id)} tenantId={str(order.tenant_id)} canOpen={profile.access !== "review_tickets"} empty="-" backLabel="审核工单" /> : str(order.account_id)}</Field>
             <Field label="业务对象">{str(order.case_id)}</Field>
             <Field label="提交轮次">{str(order.attempt_id)}</Field>
             <Field label="提交时间">{detailDate(order.created_at)}</Field>

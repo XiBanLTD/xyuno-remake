@@ -18,6 +18,9 @@ export function defaultChecks(source: string): Check[] {
   ] : source === "credit_grant" ? [
     ["account", "核对目标账号", "核对租户、账号和申请人。"],
     ["amount", "核对积分和原因", "确认本次申请的积分数量和发放理由。"],
+  ] : source === "payment_review" ? [
+    ["facts", "核对待核事实", "对照渠道、订单号、交易号与金额，确认证据与订单一致或不一致的原因。"],
+    ["channel", "在商户后台核实", "到商户后台核对该交易的实际状态，再填写结论。"],
   ] : source === "support" ? [
     ["request", "核对用户诉求", "阅读工单主题和用户提交的事项。"],
     ["conversation", "核对对话材料", "核对本轮客服对话与附件。"],

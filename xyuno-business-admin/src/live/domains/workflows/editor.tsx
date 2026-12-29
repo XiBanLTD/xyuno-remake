@@ -19,7 +19,7 @@ import { CheckEditor, defaultChecks, readChecks } from "./checklist";
 
 const workflowPath = "product/workflows";
 const reportActions = ["none", "hide", "suspend", "hide_suspend", "reject_review"];
-const approvalActions: Record<string, string> = { generation: "release", publication: "publish", creator: "approve", report: "hide", support: "resolve", credit_grant: "grant_credit" };
+const approvalActions: Record<string, string> = { generation: "release", publication: "publish", creator: "approve", report: "hide", support: "resolve", credit_grant: "grant_credit", payment_review: "record_conclusion" };
 const initialActions = (source: string) => [approvalActions[source]];
 function toggle(values: string[], value: string) {
   return values.includes(value) ? values.filter(v => v !== value) : [...values, value];
@@ -54,7 +54,7 @@ function Editor({ item, actor, tenantDefault, preferredSource, allowedSources, a
       e.preventDefault();
       if (!config.name || !tenant.trim() || checks.some(c => !c.title.trim()) || !slaValid) return;
       const path = item ? workflowPath + "/" + encodeURIComponent(str(item.id)) + "/draft" : workflowPath;
-      command.submit(path, item ? { revision: item.revision, config } : { ...(source === "credit_grant" || explicitTenant ? {tenant_id:tenant} : {}), domain: ["report", "creator", "support", "credit_grant"].includes(source) ? source : "review", source, config });
+      command.submit(path, item ? { revision: item.revision, config } : { ...(source === "credit_grant" || explicitTenant ? {tenant_id:tenant} : {}), domain: ["report", "creator", "support", "credit_grant", "payment_review"].includes(source) ? source : "review", source, config });
     }}>
       <fieldset disabled={command.locked} className="grid gap-4 text-sm">
         <label className="admin-form-field"><span className="font-medium">来源业务</span><span className="admin-form-control grid gap-1.5"><SelectControl className={selectClass} disabled={!!item || preferredSource === "credit_grant" || allowedSources?.length === 1} value={source} onValueChange={e => changeSource(e)}>
@@ -69,14 +69,14 @@ function Editor({ item, actor, tenantDefault, preferredSource, allowedSources, a
           <ReviewerPicker selected={reviewers} set={setReviewers} actor={actor} tenant={tenant.trim()} />
           <p className="text-xs text-muted-foreground">{reviewers.length === 1 ? "新工单将直接分配给此人。" : "选择多人后，由其中一人领取工单。"}</p></section>
         <CheckEditor checks={checks} set={setChecks} />
-        <section className="grid gap-2 rounded-lg border p-3"><h3 className="font-semibold">{source === "report" ? "举报成立后的可选处置" : "审核通过后的动作"}</h3>
+        <section className="grid gap-2 rounded-lg border p-3"><h3 className="font-semibold">{source === "report" ? "举报成立后的可选处置" : source === "payment_review" ? "提交结论后的动作" : "审核通过后的动作"}</h3>
           {source === "report" ? (allowedReportActions || reportActions).map(a => <label key={a} className="flex items-center gap-2"><Checkbox  checked={actions.includes(a)}
             disabled={a.includes("suspend") && !canSuspend} onCheckedChange={() => setActions(toggle(actions, a))} />{actionNames[a]}</label>) : <p>{approve}</p>}
           <label className="admin-form-field mt-1"><span className="font-medium">快捷原因（每行一条）</span><span className="admin-form-control grid gap-1.5"><Textarea value={reasonText} onChange={e => setReasonText(e.target.value)} /></span></label></section>
         <section className="rounded-lg bg-muted/50 p-3"><h3 className="font-semibold">流程预览</h3>
           <p className="mt-1">案卷归档 → {reviewers.length > 1 ? "候选人员领取" : "分配审核人员"} → 人工决定</p>
-          <p>{source === "report" ? "成立" : "通过"} → {approve || "待选择处置"}</p>
-          <p>{source === "report" ? "不成立 → 记录结论，结束举报" : "驳回 → 保存原因并同步审核结果"}</p></section>
+          <p>{source === "report" ? "成立" : source === "payment_review" ? "提交结论" : "通过"} → {approve || "待选择处置"}</p>
+          <p>{source === "report" ? "不成立 → 记录结论，结束举报" : source === "payment_review" ? "结论只作记录，订单与账务不因结论改变" : "驳回 → 保存原因并同步审核结果"}</p></section>
       </fieldset>
     </form><WriteFeedback command={command} />
   </WorkflowDialog>;
