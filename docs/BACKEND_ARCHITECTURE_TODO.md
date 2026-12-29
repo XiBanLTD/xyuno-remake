@@ -159,7 +159,8 @@
     - business-admin-server：`bun run test` 需 `XINYUZHOU_TEST_PG_BIN`、`XINYUZHOU_TEST_PG_LOOPBACK=1`、`XYUNO_SPLIT_ENDPOINTS=1`、`XYUNO_CASE_TEST_LOOPBACK=1`，PG 用本机 127.0.0.1:5432。基线 687 通过 1 跳过，9 个失败名（另有同名重复计数，bun 报 13）；改前的 HEAD 为 707 通过 1 跳过 9 失败，失败名单与基线逐名比较，只有两处不同：基线多出 1 个并发清理用例（5 秒超时，现已通过），HEAD 多出 `model-distribution-view.test.ts` 的价格事务用例。后者由 Q13 批 5 引起：该用例断言 `/prices/anything` 与价格列表同一读取，批 5 起该路径返回 404。已改为断言 404 `not_found` 并注明「Q13/D3 用户 2026-12-28 授权」（`035966fa`），该文件 3/3 通过。其余 8 个失败（moderation 并发 PG、rollup close、managed mTLS、moderation role 两例、review 关键词搜索、pre-aggregation 等价、installed release 目录）与基线同名同因，未改。
     - service-admin-server：`bun run test` 147 通过 7 失败，与基线一致（7 个环境失败：Linux flock 两例、ffprobe、Pillow、预览真实 PG、管理 HTTP 上传、`control-http` 的 Python 对照）；Q13 没有改动该目录与共享包。只设 `XINYUZHOU_TEST_PG_BIN`（不设 `XINYUZHOU_TEST_PG_LOOPBACK`，让测试自起私有 PG）；若同时设了 LOOPBACK，审计范围等测试会因共用 PG 多出 4 至 6 个失败，属环境差异。Python 对照 venv 再次被系统清理，按 `requirements.txt` 用 python3.12 重建并重建软链。
     - xyuno-business-admin `bun run build`、xyuno-service-admin `bun run test`（23 个文件 102 个测试）与 `bun run build` 通过。
-  - 其余待排期：T13-10、Q6、Q7、Q9。
+  - 其余四项（T13-10、Q6、Q7、Q9）已在 2026-12-29 之后的批次处理，见各自条目；T13-10 核查后保留，没有删除。
+  - 这四项之后的回归（2026-12-29，HEAD 含 `1786d938`，各命令用前述环境前缀）：xinyuzhou-api `bun run test` 106/106、`test:endpoints` 64 例 62 通过 2 失败（auth 的账号详情 404 期望、core-conversations 的案卷决定 409，与基线同数）、`test:all` 419 例 413 通过 6 失败（与基线同数）；两份 `tsc --noEmit` 干净。三个 services `bun install --frozen-lockfile` 通过，锁文件无变化。service-admin-server `bun run test` 147 通过 7 失败（与基线同名同因），`bun run check`、`bun run build` 通过。business-admin-server `bun run test` 722 例，8 个失败名与基线一致（moderation 并发 PG、rollup close、managed mTLS、moderation role 两例、review 关键词搜索、pre-aggregation 等价、installed release 目录），1 跳过为既有。service-admin-server 的测试运行时工作区里另一会话尚未提交的 `tests/helpers/postgres*`、`control-http.test.ts` 改动在场，结果按当时工作区计。
   - 同类未修（本次只改清单内的条目）：`decodeURIComponent` 无保护的其他位置 `api/ingest/account-history.ts:8`、`api/ingest/user-summaries.ts:39,72`、`api/cases/workflows.ts:53`、`api/prompts.ts:10`；T17 路由表中 `/admin/v1/product/prompts` 等前缀判断是否都有分段边界未逐条核对（特征测试 `route-characterization-business-admin.test.ts` 里的 `/promptsx` 仍转发）。
 - ✅ **D4** `tsx` 已显式加入 xinyuzhou-api 的 devDependencies（`4.23.15`，`88afea38`）。
   - 背景：根目录 `AGENTS.md:10` 已规定包管理与脚本统一用 bun（`2c2cf51b`）。`tsx` 原先只是 drizzle-kit 的传递依赖，而 `xinyuzhou-api/package.json` 的 `test:tsx`、`test:split-integration` 等脚本直接用 `node --import tsx`。
@@ -172,10 +173,21 @@
 - ✅ **Q3** `review-http.ts:244`、`api/cases/enrichment.ts:24` 未调用 `asHttpFailure`，规则错误报成 500。已修（D3，`953be828`）。
 - ✅ **Q4** `api/cases/archive-listener.ts:36` 的 500 文案「案卷事件尚未确认。」覆盖其上挂载的全部路由，且失败不发 `Retry-After`。已修（D3，`dea467d6`）。
 - ✅ **Q5** 数据库检测模板损坏时返回 400「检测报告无效。」。已修（D3，`f3504cbb`）：模板损坏返回 500，报告本身无效仍为 400。
-- 📝 **Q6** `taxonomySnapshotReader` 可能在建池后同步抛错，`createBusinessApi` 无清理，legacy 角色下 product 定时器可能已启动。
-- 📝 **Q7** service-admin 内嵌 technical 运行时的链路无任何测试。
+- ✅ **Q6** `taxonomySnapshotReader` 可能在建池后同步抛错，`createBusinessApi` 无清理，legacy 角色下 product 定时器可能已启动。已修（D3，`b7e8e86d`）。
+  - 做法：`createBusinessApi` 改为薄包装，装配过程在 `buildBusinessApi` 内按顺序登记回滚步骤（主池、product 后台定时器、email 池），抛错时按逆序执行并重新抛出原错误；回滚失败只记录 `error.name`，不覆盖原错误。`ready` 启动任务一创建，回滚改为整条关闭路径（`stopWork` + `releaseAll`，由 `close()` 拆出，`close()` 行为与顺序不变），并先把 `closing` 置位，使 `ready` 失败时的 `close()` 不会碰到尚未创建的 sockets（否则是未处理的 ReferenceError）；`sockets`、`socialSockets`、`support` 建成后依次替换为带 socket 的版本，最后一步即 `close()`。email 池原先内联在 `createEmail(new Database(...))` 的参数里，抛错时无从引用，改为先绑定变量。
+  - 测试：`tests/split/business-api-startup-failure.test.ts` 3 例。词库对端非法时主池关闭；legacy 角色在 product 定时器启动后因邮件配置抛错，两个池关闭且所有 `setInterval` 句柄都被清除；启动任务已开始后抛错，整条关闭路径执行且无未处理拒绝。前两例在改前代码上失败（池未关闭），第三例在改前代码上通过：改前靠启动任务失败后的 `close()` 兜底，本例只证明新路径等价，不证明修复。
+  - 未覆盖：`ready` 创建之后、`sockets`/`socialSockets` 建成之前的两段回滚（第一段与第二段）没有找到能让代码自然抛错的触发点，只由代码审查保证；测试覆盖的是 `support` 建成之后的最后一段（`close()`）。
+  - 结果：xinyuzhou-api `bun run test` 106/106，两份 `tsc --noEmit` 干净；`client-reporting-e2e`、`model-admission-worker`、`website-sk-lifecycle`、`model-distribution-view` 共 7 例与 `runtime-roles.integration` 2 例通过。
+- ✅ **Q7** service-admin 内嵌 technical 运行时的链路无任何测试。已补测试（`b898e74a`，只加测试）。
+  - 核查：并非完全没有测试，`tests/split/entries.test.ts` 已覆盖内嵌运行时的入口归属与读取鉴权（`/admin/v1/providers` 的 200/403/401、冗余斜杠别名）；缺的是装配失败清理、经内嵌链路的写入、`/readyz` 联动与关闭。
+  - 新增 `tests/split/service-admin-embedded-technical.test.ts` 2 例：①`createManagementServer({technical})` 装配后 `/readyz` 200；root 经 `POST /admin/v1/providers` 写入，响应和列表不含凭据且带 `nosniff`，同库行数为 1；经销商 403、Python root 令牌 401、无令牌 401；内嵌运行时停止后 `/readyz` 503、`/healthz` 200；`management.close()` 后监听停止、内嵌连接池结束，重复 `closeRuntime()` 幂等。②词库对端非法使内嵌运行时装配抛错：管理端自己的池与内嵌主池全部结束，错误原样抛出（依赖 Q6 的修复，两个模块各有一份 `pg`，测试对两份都做了跟踪）。
+  - 未发现缺陷。
 - ✅ **Q8**（D3）内部信封失败响应补 `no-store`、nosniff（`9e1c05fe`，T9 逐字节快照 98 例中 67 个失败例只多这两个响应头，4 个已有 `private, no-store` 的只多 nosniff，正文与其余响应头不变，成功例不变，Node 与 Bun 均通过）；service-admin `runtime/server.ts` 补 nosniff（`e16eb5aa`）。**CSP 未加**：该服务只返回 JSON 与下载，不提供页面（仅 Python 对照的 501 错误页除外），仓库里也没有托管前端静态文件的配置，页面需要的 script/style/connect/img 来源无从确认，页面 CSP 应由托管静态文件的一侧设置。
-- 📝 **Q9** `releases/` 产物为旧版，与当前打包脚本不一致；compose 中无 connection-control。
+- ✅ **Q9** `releases/` 产物为旧版，与当前打包脚本不一致；compose 中无 connection-control。已处理（`1786d938`）。
+  - `releases/`：`xyuno-backend/releases/` 早已在 `.gitignore:64`，`git ls-files` 为空，约 350 MB 的本机产物，不入库。引用只有 `docs/CASE_ARCHIVE_CUTOVER.md:7`（该目录在 `.gitignore` 的 `**/docs/` 之下，不入库）和历史 records，没有脚本、测试、Dockerfile 读取它（`releases.test.ts` 用临时目录，镜像在构建阶段自己调用 `package-server.ts`）。因此没有删除本机文件，改为在 `xyuno-backend/README.md` 说明它是本机忽略目录、旧产物只作历史对照、用 `bun run scripts/package-server.ts <服务名> [输出目录]` 重新生成；未重新生成（制品体积大且不入库）。
+  - compose：`deploy/containers/compose.yaml` 新增 `connection-control` 服务，profile `connection-control`（与 worker、migrate 一致，按需启用），镜像与 `SERVICE_ADMIN_CONFIG` 同 `service-admin`，命令 `bun run connection-control`（发布包脚本指向打包出的 `connection-control.mjs`），`depends_on: [service-admin]`，端口由 `XYUNO_CONNECTION_CONTROL_PUBLISH`（`host_ip:host_port:container_port`）发布，证书、私钥、agent CA 所在目录由 `XYUNO_CONNECTION_CONTROL_TLS_DIR` 只读挂到 `/etc/xyuno/service-connections`。配置要求写在 `SERVICE_CONNECTIONS.md`。
+  - 验证：`docker compose --env-file … --profile connection-control config` 通过，服务列表含 `connection-control`；不启用 profile 时服务列表不变；缺 `XYUNO_CONNECTION_CONTROL_PUBLISH` 时按预期报必填。没有构建镜像、没有启动容器，所以运行时行为（Bun 镜像里的 `bun run connection-control`、TLS 目录权限）未验证；该入口的 TLS 监听测试 `connection-control.test.ts` 在 Bun 下通过。
+  - 遗留：`deploy/versions/compose.v1.yaml` 同样没有 `connection-control`，不在本条范围，未改。
 - ✅ **Q10** 工单详情返回全部消息，GET 请求还加 `FOR UPDATE` 行锁（旧行为）。2026-12-28：消息已分页（PG13）；`FOR UPDATE` 已去掉（D3，`a9f9b896`）。
 - ✅ **Q11** `catalog/works` 用 OFFSET 翻页而排序列会变，翻页可能重复或遗漏；每页对全部匹配作品计算 heat（旧行为）。已修（D3，`77964589`）。
 - ✅ **Q12** 管理端工单列表游标含 `is_read`，打开工单后换组，翻页可能重复或遗漏（旧行为）。已修（D3，`de73e1ed`）。
