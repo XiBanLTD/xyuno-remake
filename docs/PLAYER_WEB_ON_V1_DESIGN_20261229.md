@@ -342,14 +342,77 @@ A2、A3（宿主）、模型卡失败率分档核对（C9，仅核对阈值，�
 
 | # | 风险 | 先验证 |
 | --- | --- | --- |
-| R1 | **作品内容校验差异。** V4 前端用新版 contracts（开场白美化、状态栏、XML 面板等，`origin/main` 21 个提交中多个改了内容结构），v1 服务端用后端 contracts 校验与渲染（`works.preview`、作品写入）。V4 前端生成的内容可能被 v1 拒绝（`invalid_*`）或渲染不一致 | 1-1 后立即：用 `pw` 前端创建 V4 三个内置作品与一张含开场白美化的角色卡，经 v1 `POST /works`、`/works/preview` 写入与渲染，记录被拒字段。若有，列出差异，交用户决定是否同步后端 contracts（属 v1 改动，不在批 1 顺带） |
-| R2 | `__Secure-` Cookie 在 `http://127.0.0.1` 下的写入与发送 | 1-3 前用 Playwright Chromium 实测；不行则本地改用自签 HTTPS |
+| R1 | **作品内容校验差异。** V4 前端用新版 contracts（开场白美化、状态栏、XML 面板等，`origin/main` 21 个提交中多个改了内容结构），v1 服务端用后端 contracts 校验与渲染（`works.preview`、作品写入）。V4 前端生成的内容可能被 v1 拒绝（`invalid_*`）或渲染不一致 | 1-1 后立即：用 `pw` 前端创建 V4 三个内置作品与一张含开场白美化的角色卡，经 v1 `POST /works`、`/works/preview` 写入与渲染，记录被拒字段。若有，列出差异，交用户决定是否同步后端 contracts（属 v1 改动，不在批 1 顺带） | **（2026-12-29 已实测，见第 8 节 8.2：手动创建的角色卡被 v1 拒绝，快速创建卡的 SVG 被改写，需用户决定）**
+| R2 | `__Secure-` Cookie 在 `http://127.0.0.1` 下的写入与发送 | 1-3 前用 Playwright Chromium 实测；不行则本地改用自签 HTTPS | **（已验证：Chromium 在 `http://127.0.0.1` 下可写入并发送 Secure Cookie，不需要自签 HTTPS，见 8.3）**
 | R3 | `WEBAPP2_PUBLIC_ORIGIN` 只有一个值，若有其他用户页面（如 `xyuno-client/legacy` 联调）依赖旧值会失效 | 批 0 改值前检索仓库对 `WEBAPP2_PUBLIC_ORIGIN` 的使用（`scripts/run-business-admin.sh:222-224`、`deploy/versions/compose.v1.yaml:12`、`scripts/local/business.env.example:14`） |
-| R4 | `fields()` 拒绝未知字段：V4 请求里可能还有本文未列出的 V4 新增字段（如工单 `conversation_id`、钱包 `sources`） | 1-3 至 1-7 各步对每个写接口跑一遍集成用例；凡 400 `invalid_field` 的都补进 3 节表 |
-| R5 | V4 页面依赖 `/me` 中 v1 没有的字段（如会员档位、四类余额、`support_*`）而报错或空白 | 1-3 后用 v1 `/me?view=directory` 实际响应跑一遍各页面，记录报错 |
+| R4 | `fields()` 拒绝未知字段：V4 请求里可能还有本文未列出的 V4 新增字段（如工单 `conversation_id`、钱包 `sources`） | 1-3 至 1-7 各步对每个写接口跑一遍集成用例；凡 400 `invalid_field` 的都补进 3 节表 | **（登录页已发现两项，见 8.3；其余各步继续补）**
+| R5 | V4 页面依赖 `/me` 中 v1 没有的字段（如会员档位、四类余额、`support_*`）而报错或空白 | 1-3 后用 v1 `/me?view=directory` 实际响应跑一遍各页面，记录报错 | **（登录后主页面巡检结果见 8.3）**
 | R6 | 任务等待时长：v1 缓冲交付后首字延迟变为整段生成加检测时间，V4 的 `TASK_WAIT_TIMEOUT_MS` 与等待文案按流式设计 | 1-5 用上游桩模拟 60 秒以上的生成，确认不误报失败，文案不暗示"正在输出" |
 | R7 | `social/inbox` 无摘要视图，每次读完整线程列表，账号私信多时首页变慢 | 1-6 用 100 个线程的账号测首页耗时，结果写入验收记录 |
 | R8 | 协议版本不一致（4.4） | 批 1 验收前由用户决定是否更新 v1 协议 |
 | R9 | V4 `origin/main` 是否就是线上玩家端版本 | 向运维确认线上构建提交；不同则在 `SOURCE.md` 记录差异 |
 | R10 | 角色卡导入未列入差距清单 | 批 1 结束时回填差距清单第 4 节 |
 | R11 | 本地 Client 端口与 `run-business-admin.sh` 的其他会话共用（另一会话正在改 `scripts/lib/local-service-*`） | 实施时只读该脚本，玩家端开发服务器通过环境变量指向 Client，不改脚本 |
+
+## 8. 实施记录（批 1 步骤 1-1、1-2、1-3，2026-12-29）
+
+### 8.1 提交与结果
+
+| 步 | commit | 内容 | 验证 |
+| --- | --- | --- | --- |
+| 1-1 | `f8d22e79` | 从 V4 `8c08553` 复制基线，新建 bun 工程，去运营入口与 Android 构建插件，`vendor-plugin` 提供 opus-recorder worker | `bun run typecheck`、`bun run build` 通过；依赖核对见下 |
+| R1 | `80b09a37` | R1 实测脚本 `tests/r1/` 与 V4 夹具 `tests/fixtures/v4/` | 结果见 8.2 |
+| 1-2 | `21a52c15` | 删除设备层、浏览器端输入检测、SK 直连、NDJSON、本地测试会话 | 类型检查、构建、单元测试 12 项通过；2.3 指定的 `rg` 检索无结果 |
+| 1-3 | `a929c033` | 登录与会话接 v1：开发服务器转发、认证动作裁剪、注册身份、协议路径 | 单元 24 项、集成 11 项（真实 Client）、E2E 3 项（Chromium）通过；类型检查、构建通过 |
+
+依赖核对（`bun install` 解析 94 个包，对照 V4 `package-lock.json`）：19 个直接依赖与设计 2.5 一致；12 个包版本与 V4 锁文件不同。`playwright-core` 1.66.1（V4 1.64.0）是设计指定。其余 11 个是传递依赖，bun 解析到较新版本：`@babel/helper-string-parser`、`@babel/helper-validator-identifier` 7.29.20（7.29.7）、`@babel/types` 7.29.20（7.29.8）、`@rolldown/pluginutils` 1.1.2（1.0.1）、`rollup` 与 `@rollup/rollup-darwin-arm64` 4.71.1（4.64.3）、`@types/estree` 1.0.11（1.0.9）、`csstype` 3.2.4（3.2.3）、`postcss` 8.5.35（8.5.29）、`source-map-js` 1.3.0（1.2.2）、`tslib` 2.9.1（2.8.1）。V4 锁文件之外没有新增包。构建与测试在这些版本下通过，未用 `overrides` 钉回。
+
+### 8.2 R1 实测结果（作品内容校验）
+
+方法：`tests/r1/make-samples.mjs` 用玩家端前端自己的代码生成 `POST /works` 的 `content`，共 14 个样例：快速创建 `finalizeQuickRole` 的 3 种草稿（猫、机械、普通）各生成"无 AI 文本"与"带润色开场白"两版，共 6 张；手动创建的 `blankRole()` 填入名称与身份后经 `roleContent()`，1 张；V4 测试夹具"旧钟表店"4 种展示模板；3 个内置剧本。`tests/r1/check-v1-validation.ts` 直接调用 v1 的 `validateContent` 与 `WorksService.preview`，另用真实 Client（隔离库）逐个发 `POST /works` 复核，两种方式结果一致。只读 v1，未改动。
+
+| 样例 | `POST /works` | `POST /works/preview` |
+| --- | --- | --- |
+| 快速创建 6 张 | 通过 | 通过，`valid`，0 条诊断 |
+| 手动创建（`blankRole`） | **400 `unknown_field`：`promptTier`；去掉后依次还有 `storyIntro`** | 通过（预览只带 `presentation` 与 `variables`） |
+| 内置剧本 3 个 | 通过 | 不适用（预览只用于角色卡） |
+| V4 夹具 `prose` | 通过 | 通过 |
+| V4 夹具 `poster`、`shell`、`avatar` | 400 `style_placement`（`presentation.before/after` 含 `<style>`） | 通过 |
+
+差异与影响：
+
+1. **字段集不同，手动创建的角色卡无法保存。** V4 的 `CHARACTER_EXTRA_FIELDS` 比 v1 多 6 个：`protagonists`（仅多人卡）、`postHistoryInstruction`、`stageEnabled`、`promptTier`、`stories`、`storyIntro`。`blankRole()` 默认带 `promptTier: 'standard'`，编辑器载入时又补 `storyIntro`，所以每张手动创建的卡都会被 v1 以 `unknown_field` 拒绝。`BusinessWorkspace.save()` 只把 `style_placement`、`invalid_presentation` 当作单卡失败继续，其余 400 会中断整个工作区保存（`business.ts` 的 `catch` 分支），后果是用户保存任何内容都失败。快速创建不带这些字段，不受影响。
+2. **v1 的展示模板清洗会删掉 SVG 的 `viewBox` 与 `preserveAspectRatio`。** 快速创建的默认开场卡含 2 处 `viewBox`、1 处 `preserveAspectRatio`，v1 保存后全部去掉（`showcase` 从 20208 字符变为 17683 字符），没有报错。V4 的清洗保留这些属性。SVG 缺少 `viewBox` 后按像素尺寸而不是等比缩放渲染。另外 `BusinessWorkspace.save()` 用"服务端内容与本地内容是否相同"判断是否需要 PATCH，内容被清洗后每次保存都会判为已修改，重复发 PATCH。
+3. **渲染外壳不同。** 对同一份展示模板，V4 与 v1 的 `renderPresentation` 输出的 `document` 有 35 与 26 条 CSS 规则互不相同：V4 多了隐藏滚动条、`overflow:hidden`、纯聊天头像与 `prefers-reduced-motion` 等规则，v1 保留较旧的 `.xyuno-prose p` 等规则。预览与会话中的卡片外观会与 V4 线上不一致。
+4. **v1 没有 V4 的开场白格式检查。** V4 的 `inspectAuthoringFields` 还检查 `opening`（`OPENING_FORMAT_MESSAGE`），`normalizeOpening` 与 `statusPromptRule` 也只在 V4 contracts 里。v1 对不合规开场白不拒绝也不提示，不会导致保存失败。
+5. 夹具 `poster`、`shell`、`avatar` 被拒不算 v1 差异：V4 自己的 `inspectAuthoringFields` 同样判它们不合格，这些夹具是旧版预览草稿，不是 V4 前端实际保存的内容。
+
+结论：差异 1 阻止手动创建的卡保存，差异 2、3 影响卡片显示。解决办法都要同步后端 contracts 或改字段集，属于 v1 改动，按设计 5.1 停在此处，交用户决定：（a）把 `xinyuzhou-contracts` 的字段集与展示清洗对齐 V4（后端改动，需单独评估与回归）；（b）玩家端在 `roleContent()` 里去掉 v1 不认的 6 个字段，`promptTier`、`stories`（多世界线）等功能随之不可用，不改 v1。批 1 的 1-4 步在决定前不能验收"创建角色卡并送审"。
+
+### 8.3 其他发现
+
+- **R2：** `http://127.0.0.1:18083` 下 Chromium 接受 `__Secure-xyuno_session`（`Path=/webapp2/`、HttpOnly、Secure、SameSite=Lax），刷新后随请求发送。不需要自签 HTTPS，批 0 的 HTTPS 验收仍按 4.1 做。
+- **R4（1-3 内发现）：** 设计 3.1 没有列出注册身份。v1 `capabilities` 返回 `registration_identity_required: true`，注册要在小红书号与内测邀请码中二选一，缺少时返回 `registration_identity_required`，V4 的 `friend_code` 返回 `unknown_field`。登录页已改为身份字段加切换。
+- **R5（登录后主页面巡检）：** 逐页访问 `discover`、`messages`、`myCreation`、`collection`、`personal`、`settings`、`wallet`、`notifications`，无脚本错误，页面能渲染。v1 返回的错误只有：`GET /catalog/works?...sort=random&seed=...&view=card` 400 `invalid_field`（发现页，1-4 处理）；`GET /points/timed-rewards`、`/wallet/entries`、`/wallet/sources` 404（积分中心，设计已列为未开放，1-8 隐藏入口）。
+- **`stream` 字段：** 回合请求在模型 `/models` 标 `stream: true` 时会带 `stream: true`（`store.ts` 的 `sendBusinessMessage`）。v1 回合接口是否接受该字段，留到 1-5 在真实回合中验证。
+
+### 8.4 偏离设计之处
+
+| 项 | 设计 | 实际 | 原因 |
+| --- | --- | --- | --- |
+| 复制范围 | 2.3 清单 | 另复制 `tools/web/card-widget-overlays.js`、`card-widget-runtime.js`；不复制 `packages/contracts/android-download.json` | `PreviewWidgetFrame.vue` 以 `?raw` 引用前两者，没有它们构建失败；后者含 V4 下载地址，属批 7 |
+| 写卡指南 HTML | 放 `public/` | 留在 `resources/`，沿用 `?url` 引用 | 放 `public/` 后 `StudioView.vue` 的 `?url` 引用会失效，保留引用方式不用改源码 |
+| `stream-playout.mjs` | 2.3 列入删除 | 保留 | `reply-reveal.ts` 用它对已交付全文做本地展示动效，2.3 同一段明确要求保留该动效 |
+| `local-chat/conversation-route.ts` | 随设备层删除 | 改名为 `services/session-fetch.ts` 保留 | 它是通用的带 CSRF 请求封装，钱包明细、电卡、评论仍在用 |
+| `store.ts` 旧分支 | "去掉 SK 直连" | 只删设备与 `ChatConnection` 相关代码，其余"无业务服务时"的本地分支保留 | `connect()` 在业务服务不可用时直接失败，这些分支不可达；逐段清理风险大，留待后续 |
+| 玩家端原生 `device_chat` 检查 | 未提 | 随设备层一并删除 | 该检查要求账号必须开启设备会话才能在应用内加载，批 7 做原生宿主时重新设计 |
+| 注册 | 只写"不发 `friend_code`" | 增加小红书号或内测邀请码字段 | v1 注册必须有身份，见 8.3 |
+| 找回密码 | 隐藏入口 | 隐藏入口并删除 `reset-*` 动作调用 | v1 `capabilities.password_reset` 为 `false`，页面已不显示，同时从请求白名单去掉 |
+| 测试位置 | 6.1 | 集成、E2E 在 1-3 就加了，复用 `endpointFixture` 而不是 `scripts/run-business-admin.sh` | 前者在进程内起隔离 Client，不依赖另一会话维护的脚本（R11） |
+
+### 8.5 阻塞与待决
+
+1. **R1 的差异 1、2、3 需要用户决定**（8.2 结论）。决定前 1-4 的"创建角色卡"验收不能通过。
+2. 设计 4.4：协议版本仍是 v1 内置的 `2026-11-01-internal-test-1`，未改。
+3. 设计 3.2 的"评论改 `/catalog/works/:id/comments`""discovery 的 `sort=random&seed=`" 等适配留给 1-4。
+
