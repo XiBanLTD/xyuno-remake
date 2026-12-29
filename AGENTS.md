@@ -3,6 +3,7 @@
 - 工作区根目录 `/Users/markqin/xb-project/xyuno-remake`，原 `/Users/markqin/xb-project/xyuno` 仅作旧实现对照，不自动修改。
 - `xyuno-backend/`：当前Express + TypeScript + Drizzle后端及协议/测试/记录；其子树继续遵守 `xyuno-backend/AGENTS.md` 的业务与三层边界约束。
 - `xyuno-business-admin/`：业务运营管理前端；`xyuno-service-admin/`：服务资源与技术控制前端。两个新前端使用React + TypeScript + Vite + shadcn/ui，参考satnaing/shadcn-admin。
+- `xyuno-player-web/`：玩家端（2026-12-29 决定）。以 V4（`/Users/markqin/xb-project/xyuno-v2`，只读）的 `apps/player-web` 与 `packages/web-shared` 为基线复制，只复制源码，不带 V4 的 `.git`、凭据和生产配置，改接 v1 Client。它是 Vue 3 + Vite，沿用 V4 玩家端的界面设计，不适用管理端的 React + shadcn/ui 与 `docs/ADMIN_UI_GUIDELINES.md`；包管理仍用 bun。`xyuno-client/` 的 React 用户端与 `legacy/` 冻结，仅作追溯。
 - 两个管理端已有实际页面与共享 UI；实施入口见 `docs/ADMIN_REWRITE.md`、各目录 `README.md` 与 `PLAN.md`，按实际代码与对应验收记录确认完成范围，不把历史规划、目录存在或构建成功称作全量迁移完成。
 - 更换前端不得更改旧业务流程、权限、租户隔离、幂等/revision、分页、异步任务和结果未知时的处理。管理凭据与用户SK分开；不沿用模板fake登录或默认Clerk替换旧认证。
 - service-admin同时面对旧Python控制面与Node技术API，分别适配；Python 管理后端已获追加授权重写，在 xyuno-backend/services/service-admin-server 逐接口实施，未完成前不得替代旧服务或误称全量完成；C++ 与独立 Python 资源适配器保持不动。
