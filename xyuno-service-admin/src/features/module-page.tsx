@@ -23,6 +23,7 @@ import { ListLoading, ListState } from "@/components/shared/list-state";
 import { defaultTablePageSize, FilterField, ListTruncatedNotice, ProviderIcon, ListPage, ListPageHeader, DataTable, listTable, type DataColumn, type TableSort } from "@xinyuzhou/admin-ui";
 import {RightDrawer} from '@/components/shared/right-drawer'
 import {AccessDialog} from './access-dialog'
+import {AccessPicker} from './access-picker'
 const recordOrder = new Intl.Collator('zh-CN', { numeric: true })
 const moneyFields = new Set(['threshold','balance','billed','difference','estimate'])
 // PostgreSQL returns the decimal amounts as text. Comparing digits keeps their full precision.
@@ -61,7 +62,9 @@ export function ModulePage({module:m}:{module:Module}){
  const database = m.id === 'database'
  // Q14: the database page searches on the server (whole table, same condition for total and paging); `q` is the input, `dbSearch` the applied keyword.
  const [dbSearch,setDbSearch]=useState(()=>(new URLSearchParams(location.search).get('q')||'').trim())
- useEffect(()=>{if(!database)return;const next=q.trim();if(next===dbSearch)return;const timer=setTimeout(()=>{setDbSearch(next);setPage(0)},350);return()=>clearTimeout(timer)},[database,q,dbSearch])
+ // PG13: the access pages (dealers, applications, devices) page by id cursor on the server; search and filters are part of the same query as the total.
+ const cursorPaged = m.path === '/access'
+ useEffect(()=>{if(!database&&!cursorPaged)return;const next=q.trim();if(next===dbSearch)return;const timer=setTimeout(()=>{setDbSearch(next);setPage(0)},350);return()=>clearTimeout(timer)},[database,cursorPaged,q,dbSearch])
  const controlLog = m.id === 'tasks' || m.id === 'actions'
  const serverPaged = database || controlLog
  const [pageSize, setPageSize] = useState<number>(defaultTablePageSize)
@@ -70,6 +73,13 @@ export function ModulePage({module:m}:{module:Module}){
  const remoteStatuses = controlLog ? (facets.task_status ?? facets.status)?.join(',') || '' : ''
  const remoteKinds = controlLog ? facets.kind?.join(',') || '' : ''
  const remoteSize = serverPaged ? pageSize : 0
+ // Both facets are two-valued; ticking both is the same as no filter.
+ const singleFacet = (key: string) => facets[key]?.length === 1 ? facets[key]![0] : ''
+ const accessKey = JSON.stringify([m.id, pageSize, dbSearch, singleFacet('disabled'), singleFacet('role'), appFilter])
+ const [cursorState, setCursorState] = useState<{ key: string; list: (string | null)[] }>({ key: accessKey, list: [null] })
+ // cursors[n] is the id to start after for page n; a page's next_cursor makes the following page reachable.
+ const cursors = cursorState.key === accessKey ? cursorState.list : [null]
+ const currentCursorPage = Math.min(page, cursors.length - 1)
  const params = new URLSearchParams()
    if (m.id === 'supplier-costs') params.set('day', costDay)
    if (m.id === 'sync') params.set('job_id', submittedJob)
@@ -79,6 +89,14 @@ export function ModulePage({module:m}:{module:Module}){
        params.set('table', table); params.set('field', dbField); params.set('value', dbValue)
        if (dbSearch) params.set('q', dbSearch)
      }
+   }
+   if (cursorPaged) {
+     params.set('collection', m.collection); params.set('limit', String(pageSize))
+     if (cursors[currentCursorPage]) params.set('cursor', cursors[currentCursorPage]!)
+     if (dbSearch) params.set('q', dbSearch)
+     if (singleFacet('disabled')) params.set('disabled', singleFacet('disabled'))
+     if (m.id === 'dealers' && singleFacet('role')) params.set('role', singleFacet('role'))
+     if (m.id === 'devices' && appFilter) params.set('app_id', appFilter)
    }
    if (m.id === 'actions' && serverFilter) params.set('action', serverFilter)
    if (controlLog && remoteStatuses) params.set('statuses', remoteStatuses)
@@ -135,7 +153,7 @@ export function ModulePage({module:m}:{module:Module}){
  const items=(data.items??[]) as RecordValue[]
  return [...items,...Object.entries(data.defaults??{}).filter(([k])=>!items.some(r=>r.capability_id===k&&!r.tenant_id&&!r.app_id&&!r.configuration_id)).map(([capability_id,state])=>({capability_id,state,enabled:state==='enabled'}))] as RecordValue[]
  };const raw=m.id==='sync'&&data.job?[data.job]:m.id==='database'?data.items:data[m.collection]??data.items;return Array.isArray(raw)?raw.filter(v=>v&&typeof v==='object') as RecordValue[]:[]},[data,m.collection,m.id])
- const filtered=useMemo(()=>{const source=serverPaged ? rows.slice(0, pageSize) : rows; const result=source.filter(r=>(!auditDay||chinaDate(r.created_at)===auditDay)&&(!attention||(m.id==='licenses'?r.binding_matches===false:m.id==='upstream'?['pending','failed','uncertain'].includes(String(r.sync_state)):r.status==='uncertain'))&&(m.id!=='devices'||!appFilter||r.app_id===appFilter)&&(database||JSON.stringify(redact(r)).toLowerCase().includes(q.toLowerCase()))&&(controlLog || Object.entries(facets).every(([field,values]) => !values.length || values.includes(display(r[field])))));if (sort && !serverPaged) {
+ const filtered=useMemo(()=>{const source=serverPaged ? rows.slice(0, pageSize) : rows; const result=source.filter(r=>(!auditDay||chinaDate(r.created_at)===auditDay)&&(!attention||(m.id==='licenses'?r.binding_matches===false:m.id==='upstream'?['pending','failed','uncertain'].includes(String(r.sync_state)):r.status==='uncertain'))&&(cursorPaged||m.id!=='devices'||!appFilter||r.app_id===appFilter)&&(database||cursorPaged||JSON.stringify(redact(r)).toLowerCase().includes(q.toLowerCase()))&&(controlLog||cursorPaged|| Object.entries(facets).every(([field,values]) => !values.length || values.includes(display(r[field])))));if (sort && !serverPaged) {
    const order = sort.direction === 'asc' ? 1 : -1
    result.sort((a, b) => {
      const left = a[sort.columnId], right = b[sort.columnId]
@@ -148,15 +166,28 @@ export function ModulePage({module:m}:{module:Module}){
        ? left - right : recordOrder.compare(display(left), display(right)))
    })
  }
- return result},[rows,q,facets,controlLog,sort,appFilter,m.id,attention,auditDay,serverPaged,pageSize])
- const total = !data ? undefined : serverPaged
+ return result},[rows,q,facets,controlLog,cursorPaged,sort,appFilter,m.id,attention,auditDay,serverPaged,pageSize])
+ const total = !data ? undefined : serverPaged || cursorPaged
    ? typeof data.total === 'number' ? data.total : undefined
    : filtered.length
- const currentPage = !serverPaged && total !== undefined
+ const currentPage = cursorPaged ? currentCursorPage : !serverPaged && total !== undefined
    ? Math.min(page, Math.max(0, Math.ceil(total / pageSize) - 1)) : page
- const visible = serverPaged ? filtered : filtered.slice(currentPage * pageSize, (currentPage + 1) * pageSize)
+ const visible = serverPaged || cursorPaged ? filtered : filtered.slice(currentPage * pageSize, (currentPage + 1) * pageSize)
  const hasNext = database ? !!table && (rows.length > pageSize || !!data?.has_more)
-   : controlLog ? !!data?.next_cursor : (currentPage + 1) * pageSize < filtered.length
+   : controlLog ? !!data?.next_cursor : cursorPaged ? data?.has_more === true && typeof data.next_cursor === 'string' : (currentPage + 1) * pageSize < filtered.length
+ const nextCursor = cursorPaged && typeof data?.next_cursor === 'string' ? data.next_cursor : null
+ useEffect(() => {
+   if (!cursorPaged || !data) return
+   // A removed last row can leave the page empty while earlier pages exist: step back to a page that still has rows.
+   if (!rows.length && currentCursorPage > 0) { setPage(currentCursorPage - 1); return }
+   setCursorState(previous => {
+     const base = previous.key === accessKey ? previous.list : [null]
+     // Later pages stay reachable while their start still follows from this page's next cursor.
+     const list = !nextCursor ? base.slice(0, currentCursorPage + 1)
+       : base[currentCursorPage + 1] === nextCursor ? base : [...base.slice(0, currentCursorPage + 1), nextCursor]
+     return previous.key === accessKey && previous.list.length === list.length && previous.list.every((cursor, index) => cursor === list[index]) ? previous : { key: accessKey, list }
+   })
+ }, [cursorPaged, data, rows.length, currentCursorPage, nextCursor, accessKey])
  const dbColumns = (data?.id === table && data?.store === store ? data.columns : tableSpec?.columns) as string[] | undefined
  const columns: Module['columns'] = database ? (dbColumns ?? []).map(key => [key, key]) : m.columns
  const isRoot=preview||bootstrap?.principal.role==='superadmin';const create=m.id==='dealers'?isRoot?'create_dealer':null:m.id==='applications'?'create_application':m.id==='devices'?'create_device':null
@@ -174,6 +205,8 @@ export function ModulePage({module:m}:{module:Module}){
  function columnFilter(key:string) {
    if (!facetFields[m.id]?.includes(key)) return undefined
    const values = facets[key] ?? []
+   if (cursorPaged) return { options: key === 'role' ? [['dealer', '代理商'], ['superadmin', '超级管理员']] as const : [['0', '否'], ['1', '是']] as const,
+     values, onChange: (selected: string[]) => { setFacets(previous => ({ ...previous, [key]: selected })); setPage(0) } }
    const remoteOptions = key === 'kind' ? (data?.kinds ?? []) as string[] : controlOptions[key]
    const choices = new Set([...(controlLog ? remoteOptions : []), ...rows.map(row => display(row[key])), ...values])
    return {
@@ -228,8 +261,8 @@ export function ModulePage({module:m}:{module:Module}){
    tableState = <Empty title="登录后查看真实数据" text="当前为页面布局预览。这里没有示例业务记录，也不会请求或修改管理数据。" />
  } else if (database && !table) {
    tableState = <Empty title="选择一个数据表开始检查" text="可选数据表由服务端白名单提供，字段与分页继续遵循原管理接口。" />
- } else if ((!loading || data) && !filtered.length && !Object.values(facets).some(values=>values.length)) {
-   const hasFilters = (database ? !!dbSearch||!!dbValue : !!q) || !!appFilter || !!auditDay || attention
+ } else if ((!loading || data) && !filtered.length && (cursorPaged || !Object.values(facets).some(values=>values.length))) {
+   const hasFilters = (database ? !!dbSearch||!!dbValue : cursorPaged ? !!dbSearch||Object.values(facets).some(values=>values.length) : !!q) || !!appFilter || !!auditDay || attention
    const emptyText = m.id === 'sync' && !submittedJob ? '输入任务编号后查询原任务。' : '当前服务已返回空列表。'
    tableState = <Empty title={hasFilters ? '没有符合条件的记录' : '暂无记录'}
      text={hasFilters ? '尝试调整搜索、所属应用、日期或状态筛选。' : emptyText} />
@@ -250,26 +283,26 @@ export function ModulePage({module:m}:{module:Module}){
  {m.note&&!['voices','upstream'].includes(m.id)&&<div className="rounded-lg border bg-muted/30 px-4 py-3 text-sm leading-6 text-muted-foreground">{m.note}</div>}
  <ListToolbar refresh={refreshButton}>
  {m.id==='actions'&&<form className="flex min-w-0 flex-wrap items-center gap-2" onSubmit={e=>{e.preventDefault();setServerFilter(filterDraft);setPage(0)}}><Input aria-label="动作或能力" placeholder="动作或能力，例如 conversation.turn" value={filterDraft} onChange={e=>setFilterDraft(e.target.value)} className="h-8 w-64 min-w-0 max-w-full"/><Button size="sm" variant="outline" disabled={preview}>查询</Button></form>}
- {m.id==='devices'&&<FilterField label="所属应用"><SelectControl className={selectClass} value={appFilter} onValueChange={e=>{setAppFilter(e);setPage(0)}}><option value="">全部应用</option>{appFilter && data && !((data.applications??[]) as RecordValue[]).some(a=>String(a.id)===appFilter) && <option value={appFilter}>该应用不在当前可见范围</option>}{((data?.applications??[]) as RecordValue[]).map(a=><option key={String(a.id)} value={String(a.id)}>{display(a.name)}</option>)}</SelectControl></FilterField>}
+ {m.id==='devices'&&<FilterField label="所属应用"><AccessPicker layout="inline" client={platform} collection="applications" noun="应用" value={appFilter} onChange={e=>{setAppFilter(e);setPage(0)}} emptyLabel="全部应用"/></FilterField>}
  {m.id==='supplier-costs'&&<DatePicker label="成本账期（北京时间）" value={costDay} required onChange={date=>{setCostDay(date);setPage(0)}} />}
  {m.id==='sync'&&<form className="flex min-w-0 flex-wrap items-center gap-2" onSubmit={e=>{e.preventDefault();setSubmittedJob(jobId.trim());setRefresh(x=>x+1)}}><Input aria-label="同步任务编号" placeholder="输入保存 APP 后返回的同步任务 ID" value={jobId} onChange={e=>setJobId(e.target.value)} className="h-8 w-64 min-w-0 max-w-full"/><Button size="sm" disabled={preview||loading||!jobId.trim()}>查询任务</Button></form>}
  {m.id==='database'&&<div className="flex min-w-0 flex-wrap items-center gap-2"><FilterField label="数据来源"><SelectControl aria-label="数据来源" className={selectClass} value={store} disabled={preview} onValueChange={e=>{setSort(null);setStore(e);setTable('');setTables([]);setDbField('');setDbValue('');setPage(0)}}><option value="platform">平台业务库</option><option value="upstream">上游快照库</option></SelectControl></FilterField><FilterField label="数据表"><SelectControl aria-label="数据表" className={selectClass} value={table} disabled={preview||!tables.length} onValueChange={e=>{setSort(null);setTable(e);setDbField('');setDbValue('');setPage(0)}}><option value="">选择白名单数据表</option>{tables.map(t=><option key={display(t.id)} value={display(t.id)}>{display(t.name??t.id)}</option>)}</SelectControl></FilterField></div>}
  {m.id==='database'&&table&&<form className="flex min-w-0 flex-wrap items-center gap-2" onSubmit={e=>{e.preventDefault();setDbValue(filterDraft);setPage(0)}}><SelectControl aria-label="筛选字段" className={selectClass + " max-w-48"} value={dbField} onValueChange={e=>{setDbField(e);setPage(0);setDbValue('');setFilterDraft('')}}><option value="">选择筛选字段</option>{dbFilters.map(k=><option key={k}>{k}</option>)}</SelectControl><Input aria-label="包含内容" value={filterDraft} onChange={e=>setFilterDraft(e.target.value)} className="h-8 w-40 min-w-0 max-w-full" maxLength={200}/><Button size="sm" disabled={!dbField}>筛选此表</Button></form>}
-   <div className="relative w-56 min-w-0 max-w-full"><Search className="absolute top-2 left-3 size-4 text-muted-foreground"/><Input aria-label="搜索记录" placeholder={database?"搜索当前数据表的全部记录…":"搜索当前已加载记录…"} className="h-8 pl-9" value={q} maxLength={database?200:undefined} onChange={e=>{setQ(e.target.value);if(!database)setPage(0)}}/></div>
+   <div className="relative w-56 min-w-0 max-w-full"><Search className="absolute top-2 left-3 size-4 text-muted-foreground"/><Input aria-label="搜索记录" placeholder={database?"搜索当前数据表的全部记录…":cursorPaged?"搜索名称或编号…":"搜索当前已加载记录…"} className="h-8 pl-9" value={q} maxLength={database?200:cursorPaged?80:undefined} onChange={e=>{setQ(e.target.value);if(!database&&!cursorPaged)setPage(0)}}/></div>
 
-   <span className="text-xs text-muted-foreground">{data?database?`${typeof total==='number'?`共 ${total} 条匹配 · `:''}本页 ${rows.length} 条`:`${filtered.length} 条匹配 · ${rows.length} 条已加载`:'尚未加载'}</span>
+   <span className="text-xs text-muted-foreground">{data?database||cursorPaged?`${typeof total==='number'?`共 ${total} 条匹配 · `:''}本页 ${rows.length} 条`:`${filtered.length} 条匹配 · ${rows.length} 条已加载`:'尚未加载'}</span>
  </ListToolbar>
    </>}
-   pagination={<ListPagination page={currentPage + 1} maxPage={database ? Math.floor(1000000 / pageSize) + 1 : undefined} onPageChange={target => setPage(target - 1)} pageSize={pageSize} total={total}
-   totalLabel={data?.complete === false ? '已加载' : serverPaged ? '查询共' : '共'}
+   pagination={<ListPagination page={currentPage + 1} maxPage={database ? Math.floor(1000000 / pageSize) + 1 : undefined} lastVisitedPage={cursorPaged ? cursors.length : undefined} onPageChange={target => setPage(target - 1)} pageSize={pageSize} total={total}
+   totalLabel={data?.complete === false ? '已加载' : serverPaged || cursorPaged ? '查询共' : '共'}
    hasNext={hasNext && (!database || (currentPage + 1) * pageSize <= 1000000)} busy={loading || !data}
    summary={readAt && data ? `最近读取 ${readAt}` : undefined}
    onPageSize={size => { setPageSize(size); setPage(0) }}
    previous={() => setPage(currentPage - 1)} next={() => setPage(currentPage + 1)} />}>
    {!columns.length && tableState ? <div className={listTable}>{tableState}</div> :
-     <DataTable columnEditor={columnPrefs.editor} empty={tableState} loading={loading && !data && <ListLoading label="正在读取管理服务…" />} sorting={{ value: sort, onChange: next => {
+     <DataTable columnEditor={columnPrefs.editor} empty={tableState} loading={loading && !data && <ListLoading label="正在读取管理服务…" />} sorting={{ value: sort, ...(cursorPaged ? { scope: 'page' as const } : {}), onChange: next => {
        setSort(next)
-       setPage(0)
+       if (!cursorPaged) setPage(0)
      } }} columns={columnPrefs.visibleColumns} sizing={columnPrefs.sizing} rowOffset={currentPage * pageSize} rows={tableState ? [] : visible} rowKey={(row,index) => display(row.id ?? row.code ?? row.sn ?? index)} />}
  </ListPage>
  {activity&&<ActivityDetail {...activity} onClose={()=>setActivity(null)}/>}

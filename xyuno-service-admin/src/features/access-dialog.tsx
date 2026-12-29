@@ -1,9 +1,10 @@
-import { SelectControl } from '@xinyuzhou/admin-ui'
 import { Checkbox } from '@/components/ui/checkbox'
 import {useEffect, useRef, useState, type ReactNode} from 'react'
+import {accessPath,type AccessCollection} from '@/api/access'
 import {ApiError, type RecordValue} from '@/api/client'
 import {useSession} from '@/api/session'
 import {GuardedDialog} from '@/components/shared/dialog'
+import {AccessPicker,type PickerStatus} from './access-picker'
 import {Button} from '@/components/ui/button'
 import {Input} from '@/components/ui/input'
 import {Textarea} from '@/components/ui/textarea'
@@ -41,7 +42,15 @@ export function accessPayload(action:string,row:RecordValue,f:Fields,root:boolea
  }
  throw new Error('此操作尚未接入。')
 }
-/** Read verification can establish current state, never reconstruct an unknown newly issued secret. */
+/** Which single record a read can use to prove the final state of an unknown write. Creates and credential rotations have none: a same-name record is not proof. */
+export function verificationTarget(body:RecordValue):{collection:AccessCollection;id:string}|null{
+ const target=(collection:AccessCollection,value:unknown)=>typeof value==='string'&&value?{collection,id:value}:null
+ if(body.action==='disable_dealer'||body.action==='set_plan')return target('accounts',body.dealer_id)
+ if(body.action==='configure_application'||body.action==='delete_application')return target('applications',body.app_id)
+ if(body.action==='configure_device'||body.action==='delete_device_key')return target('devices',body.device_id)
+ return null
+}
+/** Read verification can establish current state, never reconstruct an unknown newly issued secret. `data` is the by-id `/access` reply of `verificationTarget`. */
 export function confirmedByRead(body:RecordValue,data:RecordValue):boolean{
  const apps=rows(data.applications),devices=rows(data.devices),accounts=rows(data.accounts)
  const account=accounts.find(r=>r.id===body.dealer_id),app=apps.find(r=>r.id===body.app_id),device=devices.find(r=>r.id===body.device_id)
@@ -56,21 +65,24 @@ export function confirmedByRead(body:RecordValue,data:RecordValue):boolean{
 export function AccessDialog({action,row={},onClose,onSaved}:{action:string;row?:RecordValue;onClose:()=>void;onSaved:()=>void}){
  const {platform,bootstrap}=useSession(),root=bootstrap?.principal.role==='superadmin'
  const [start]=useState(()=>initial(action,row,bootstrap?.principal.id??'')),[fields,setFields]=useState(start)
- const [busy,setBusy]=useState(false),[unknown,setUnknown]=useState(false),[error,setError]=useState(''),[result,setResult]=useState<RecordValue|null>(null),[catalog,setCatalog]=useState<RecordValue|null>(null),[catalogError,setCatalogError]=useState(''),[showSecret,setShowSecret]=useState(false),[copyMessage,setCopyMessage]=useState(''),[verified,setVerified]=useState(false)
+ const [busy,setBusy]=useState(false),[unknown,setUnknown]=useState(false),[error,setError]=useState(''),[result,setResult]=useState<RecordValue|null>(null),[catalog,setCatalog]=useState<{status:PickerStatus;message:string}>({status:'loading',message:''}),[showSecret,setShowSecret]=useState(false),[copyMessage,setCopyMessage]=useState(''),[verified,setVerified]=useState(false)
  const [voiceCatalog,setVoiceCatalog]=useState<RecordValue[]>([])
  useEffect(()=>{if(!platform||!['create_application','configure_application','configure_device'].includes(action))return;const abort=new AbortController();platform.request('/voices',undefined,abort.signal).then(r=>{if(!abort.signal.aborted)setVoiceCatalog(rows(r.voices))}).catch(()=>{});return()=>abort.abort()},[action,platform])
  const pending=useRef<RecordValue|null>(null),inFlight=useRef(false),live=useRef(true)
  const appForm=action==='create_application'||action==='configure_application',deviceForm=action==='create_device'||action==='configure_device',planForm=action==='set_plan'
- useEffect(()=>{live.current=true;const controller=new AbortController();if(platform&&(deviceForm||action==='create_application'))platform.request('/access',undefined,controller.signal).then(v=>{if(live.current)setCatalog(v)}).catch(e=>{if(live.current&&!controller.signal.aborted)setCatalogError(e instanceof Error?e.message:'无法读取可选资源。')});return()=>{live.current=false;controller.abort()}},[platform,deviceForm,action])
+ useEffect(()=>{live.current=true;return()=>{live.current=false}},[])
  const set=<K extends keyof Fields>(key:K,value:Fields[K])=>setFields(f=>({...f,[key]:value}))
  const promptVariable=text((bootstrap as unknown as RecordValue|null)?.prompt_variable)
  let dirty=false;try{dirty=canonical(accessPayload(action,row,fields,root,promptVariable))!==canonical(accessPayload(action,row,start,root,promptVariable))}catch{dirty=canonical(fields)!==canonical(start)}
  const label=(name:string,children:ReactNode,hint?:string)=><label className="admin-form-field font-medium"><span>{name}</span><span className="admin-form-control grid gap-1.5">{children}{hint&&<span className="text-xs leading-relaxed text-muted-foreground font-normal">{hint}</span>}</span></label>
+ const group=(name:string,children:ReactNode)=><div role="group" aria-label={name} className="admin-form-field font-medium"><span aria-hidden="true">{name}</span><span className="admin-form-control grid gap-1.5">{children}</span></div>
  const input=(key:keyof Fields,options:Record<string,unknown>={})=><Input value={text(fields[key])} onChange={e=>set(key,e.target.value as never)} disabled={busy||unknown||!!result} {...options}/>
  const check=(key:'disabled'|'profile_enabled'|'enable_search'|'concurrency_editable',name:string,disabled=false)=><label className="admin-form-field"><span>{name}</span><span className="admin-form-control flex min-h-9 items-center"><Checkbox checked={fields[key]} onCheckedChange={e=>set(key,(e === true))} disabled={busy||unknown||!!result||disabled}/></span></label>
  const isRootRow=row.role==='superadmin'||row.id==='root'
- const accounts=rows(catalog?.accounts),apps=rows(catalog?.applications).filter(a=>(!row.dealer_id||a.dealer_id===row.dealer_id)&&(!a.disabled||a.id===row.app_id))
- const blocked=!platform||!!result||unknown||busy||(action==='delete_application'&&Number(row.device_count)>0)||(planForm&&!root&&!object(row.plan).concurrency_editable)||(deviceForm&&!catalog)||(action==='create_application'&&root&&!catalog)
+ const needsCatalog=deviceForm||(action==='create_application'&&root)
+ const appFilter=row.dealer_id?{dealer_id:text(row.dealer_id),disabled:'0'}:{disabled:'0'}
+ const onCatalog=(status:PickerStatus,message='')=>setCatalog({status,message})
+ const blocked=!platform||!!result||unknown||busy||(action==='delete_application'&&Number(row.device_count)>0)||(planForm&&!root&&!object(row.plan).concurrency_editable)||(needsCatalog&&catalog.status!=='ready')
  async function submit(){
   if(blocked||inFlight.current)return
   let body:RecordValue;try{body=accessPayload(action,row,fields,root,promptVariable)}catch(e){setError(e instanceof Error?e.message:'请检查输入。');return}
@@ -81,7 +93,12 @@ export function AccessDialog({action,row={},onClose,onSaved}:{action:string;row?
  }
  async function verify(){
   if(!platform||!pending.current||busy)return;setBusy(true);setError('')
-  try{const data=await platform.request('/access');if(!live.current)return;setCatalog(data);if(confirmedByRead(pending.current,data)){setUnknown(false);setVerified(true);setResult({});onSaved()}else setError('已读取最新记录，但无法证明这次请求的最终结果。仍禁止重复提交，请联系管理员核实原记录；新建或轮换口令不能仅凭同名记录确认。')}
+  try{
+   const target=verificationTarget(pending.current)
+   if(!target){setError('此操作无法用只读查询证明最终结果。仍禁止重复提交，请联系管理员核实原记录；新建或轮换口令不能仅凭同名记录确认。');return}
+   // Only the written record is read, by id; the reply must carry the collection list for a missing record to count as deleted.
+   const data=await platform.request(accessPath(target.collection,{ids:[target.id],limit:1}));if(!live.current)return
+   if(confirmedByRead(pending.current,data)){setUnknown(false);setVerified(true);setResult({});onSaved()}else setError('已读取最新记录，但无法证明这次请求的最终结果。仍禁止重复提交，请联系管理员核实原记录；新建或轮换口令不能仅凭同名记录确认。')}
   catch(e){if(live.current)setError(e instanceof Error?e.message:'读取核实失败。')}
   finally{if(live.current)setBusy(false)}
  }
@@ -97,11 +114,11 @@ export function AccessDialog({action,row={},onClose,onSaved}:{action:string;row?
   </div>:<div className="space-y-4">
    {unknown&&<div className="rounded-lg border border-warning/40 bg-warning/5 p-4 text-sm" role="alert">请求结果未知。为避免重复创建、重复轮换或丢失结果，当前禁止再次提交和关闭。可只读查询核实；无法核实时需管理员检查原请求记录。</div>}
    {error&&<p role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
-   {catalogError&&<p role="alert" className="rounded-md border p-3 text-sm text-muted-foreground">可选账号 / APP 未能加载：{catalogError}。依赖所属资源的创建操作暂不可提交。</p>}
+   {needsCatalog&&catalog.status==='error'&&<p role="alert" className="rounded-md border p-3 text-sm text-muted-foreground">可选账号 / APP 未能加载：{catalog.message}。依赖所属资源的创建操作暂不可提交。</p>}
    {action==='create_dealer'&&label('代理商名称',input('name',{maxLength:80,autoComplete:'off'}),'名称为 1～80 个字符；提交成功后仅展示一次管理口令。')}
    {planForm&&<><p className="text-sm text-muted-foreground">{text(row.name)} · {text(row.id)}</p>{root&&<>{label('到期时间',input('expires_at',{type:'datetime-local'}),'留空表示无限期。')}{label('应用名额',input('max_apps',{type:'number',min:0,max:1000000}))}{label('允许的最大总并发',input('concurrency_max',{type:'number',min:0,max:1000000,disabled:busy||unknown||isRootRow}))}{check('concurrency_editable','允许代理商自行调整总并发',isRootRow)}</>}{label('账号总并发',input('concurrency',{type:'number',min:root?0:1,max:1000000,disabled:busy||unknown||isRootRow||(!root&&!object(row.plan).concurrency_editable)}),'APP、SK 与试听共享。0 表示账号级不限；每个 SK 固定并发 1，SK 数量和请求额度不限。保存仅影响新请求。')}</>}
-   {appForm&&<>{action==='create_application'&&root&&label('所属代理商',<SelectControl className="h-9 rounded-md border bg-background px-3" value={fields.dealer_id} disabled={busy||unknown||!catalog} onValueChange={e=>set('dealer_id',e)}><option value="">请选择所属账号</option>{accounts.map(a=><option key={text(a.id)} value={text(a.id)}>{text(a.name)} · {text(a.id)}</option>)}</SelectControl>)}{label('APP 名称',input('name',{maxLength:80}))}{label('提示词',<Textarea maxLength={8000} rows={4} value={fields.instructions} disabled={busy||unknown} onChange={e=>set('instructions',e.target.value)}/>,promptVariable?'提示词变量：'+promptVariable:'服务端尚未配置提示词变量；同步能力以服务端为准。')}{label('默认音色 Code',input('timbre_code',{maxLength:256,list:'service-voice-options'}))}{label('可选音色 Code',<Textarea rows={2} value={fields.voice_codes} disabled={busy||unknown} onChange={e=>set('voice_codes',e.target.value)}/>,'每行一个，可使用公共音色及所属账号已注册成功的音色。')}{label('开场白',<Textarea rows={2} maxLength={4000} value={fields.prologue} disabled={busy||unknown} onChange={e=>set('prologue',e.target.value)}/>)}{label('其他自定义变量（JSON 对象）',<Textarea rows={3} value={fields.llm_variable} disabled={busy||unknown} onChange={e=>set('llm_variable',e.target.value)} className="font-mono text-xs"/>)}{check('profile_enabled','启用设备画像')}{check('enable_search','启用联网搜索')}{action==='configure_application'&&check('disabled','停用应用')}<p className="text-xs leading-relaxed text-muted-foreground">创建或配置保存后由原控制 API 受理同步。同步失败仍保留本地配置；停用只保存。此页面不会直接调用底层执行。</p></>}
-   {deviceForm&&<>{label('SK 名称 / 设备备注',input('name',{maxLength:80}))}{label('绑定 APP',<SelectControl className="h-9 rounded-md border bg-background px-3" value={fields.app_id} disabled={busy||unknown||!catalog} onValueChange={e=>set('app_id',e)}><option value="">请选择 APP</option>{apps.map(a=><option key={text(a.id)} value={text(a.id)}>{text(a.name)} · {text(a.id)}</option>)}</SelectControl>)}{action==='configure_device'&&<>{label('设备专属音色 Code',input('timbre_code',{maxLength:256,list:'service-voice-options'}),'留空继承 APP；必须是绑定 APP 的可选音色。')}{label('设备有效期',input('expires_at',{type:'datetime-local'}),'留空继承代理商；不可超过代理商到期时间。')}{check('disabled','停用设备')}</>}<p className="text-xs text-muted-foreground">SK 创建后不变；换绑后须新建会话，历史记录保留。每个 SK 并发固定为 1。</p></>}
+   {appForm&&<>{action==='create_application'&&root&&group('所属代理商',<AccessPicker client={platform} collection="accounts" noun="所属账号" value={fields.dealer_id} onChange={e=>set('dealer_id',e)} emptyLabel="请选择所属账号" disabled={busy||unknown} onStatus={onCatalog}/>)}{label('APP 名称',input('name',{maxLength:80}))}{label('提示词',<Textarea maxLength={8000} rows={4} value={fields.instructions} disabled={busy||unknown} onChange={e=>set('instructions',e.target.value)}/>,promptVariable?'提示词变量：'+promptVariable:'服务端尚未配置提示词变量；同步能力以服务端为准。')}{label('默认音色 Code',input('timbre_code',{maxLength:256,list:'service-voice-options'}))}{label('可选音色 Code',<Textarea rows={2} value={fields.voice_codes} disabled={busy||unknown} onChange={e=>set('voice_codes',e.target.value)}/>,'每行一个，可使用公共音色及所属账号已注册成功的音色。')}{label('开场白',<Textarea rows={2} maxLength={4000} value={fields.prologue} disabled={busy||unknown} onChange={e=>set('prologue',e.target.value)}/>)}{label('其他自定义变量（JSON 对象）',<Textarea rows={3} value={fields.llm_variable} disabled={busy||unknown} onChange={e=>set('llm_variable',e.target.value)} className="font-mono text-xs"/>)}{check('profile_enabled','启用设备画像')}{check('enable_search','启用联网搜索')}{action==='configure_application'&&check('disabled','停用应用')}<p className="text-xs leading-relaxed text-muted-foreground">创建或配置保存后由原控制 API 受理同步。同步失败仍保留本地配置；停用只保存。此页面不会直接调用底层执行。</p></>}
+   {deviceForm&&<>{label('SK 名称 / 设备备注',input('name',{maxLength:80}))}{group('绑定 APP',<AccessPicker client={platform} collection="applications" noun="APP" value={fields.app_id} onChange={e=>set('app_id',e)} filter={appFilter} emptyLabel="请选择 APP" disabled={busy||unknown} onStatus={onCatalog}/>)}{action==='configure_device'&&<>{label('设备专属音色 Code',input('timbre_code',{maxLength:256,list:'service-voice-options'}),'留空继承 APP；必须是绑定 APP 的可选音色。')}{label('设备有效期',input('expires_at',{type:'datetime-local'}),'留空继承代理商；不可超过代理商到期时间。')}{check('disabled','停用设备')}</>}<p className="text-xs text-muted-foreground">SK 创建后不变；换绑后须新建会话，历史记录保留。每个 SK 并发固定为 1。</p></>}
    {action==='rotate_login'&&<p className="text-sm leading-relaxed">确认轮换「{text(row.name)}」的管理口令？旧管理口令将立即失效，设备 SK 保持有效。新口令仅展示一次。</p>}
    {action==='disable_dealer'&&<p className="text-sm leading-relaxed">确认{row.disabled?'启用':'停用'}「{text(row.name)}」？{!row.disabled&&'该代理商下所有设备将暂时不可用。'}</p>}
    {action==='delete_application'&&<p className="text-sm leading-relaxed">删除「{text(row.name)}」后应用将停用并保留审计记录，不能恢复。{Number(row.device_count)>0?'此 APP 仍有 SK，必须先换绑或删除这些 SK。':''}</p>}
