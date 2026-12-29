@@ -8,6 +8,7 @@ import { dashboardForm } from "../../domains/content/dashboard-form";
 import { priceForm } from "../../domains/billing/price-form";
 import { purposePriceForm } from "../../domains/billing/purpose-price-form";
 import { benefitsForm } from "../../domains/commerce/benefits-form";
+import { paymentOfferForm } from "../../domains/commerce/payment-offer-form";
 export { localDate, type Field, type FormSpec } from "../forms/model";
 export { supportsReplay } from "../forms/replay";
 export { priceForm, type PriceModelOption } from "../../domains/billing/price-form";
@@ -24,6 +25,7 @@ export function formSpec(module: string, action: string, row: Row = {}, ids: str
     case "prices": return priceForm(row);
     case "purpose-prices": return purposePriceForm(row);
     case "benefits": return benefitsForm(row);
+    case "payment-offers": return paymentOfferForm(row);
     case "dashboard": return dashboardForm(module, action, row, ids);
     default: return createFormSpec(module, action, row);
   }

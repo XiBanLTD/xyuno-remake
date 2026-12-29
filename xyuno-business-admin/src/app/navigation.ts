@@ -36,6 +36,7 @@ export const modules = [
   { id: "reports", title: "举报处理", group: "客服与反馈", icon: "flag" },
   { id: "catalog", title: "商品与会员", group: "商品与活动", icon: "bag" },
   { id: "benefits", title: "权益", group: "商品与活动", icon: "ticket" },
+  { id: "payment-offers", title: "支付商品", group: "商品与活动", icon: "bag" },
   { id: "cdk", title: "兑换码", group: "商品与活动", icon: "ticket" },
   { id: "activities", title: "推广活动", group: "商品与活动", icon: "megaphone" },
   { id: "participations", title: "参与审核", group: "商品与活动", icon: "clipboard-check" },
