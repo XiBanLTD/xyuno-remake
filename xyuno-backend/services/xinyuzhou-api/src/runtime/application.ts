@@ -117,7 +117,25 @@ export interface BusinessApiOptions {
 const mainPoolMax = 8, emailPoolMax = 4;
 const withPoolMax = (postgres: string | PoolConfig, max: number): PoolConfig =>
     typeof postgres === 'string' ? { connectionString: postgres, max } : { ...postgres, max };
-export function createBusinessApi({
+// Resources acquired while the runtime is being assembled. If assembly throws, the caller never receives close(),
+// so the steps run newest first and the original error is rethrown.
+type Rollback = Array<() => unknown>;
+export function createBusinessApi(options: BusinessApiOptions) {
+    const rollback: Rollback = [];
+    try {
+        return buildBusinessApi(options, rollback);
+    } catch (error) {
+        void (async () => {
+            for (const step of rollback.reverse()) {
+                try { await step(); } catch (failure) {
+                    console.error('Business runtime startup cleanup failed', failure instanceof Error ? failure.name : 'unknown error');
+                }
+            }
+        })();
+        throw error;
+    }
+}
+function buildBusinessApi({
     postgres,
     schema = 'webapp2',
     upstream,
@@ -140,14 +158,16 @@ export function createBusinessApi({
     clientReportingNodeId,
     role = 'legacy',
     modelTarget,
-}: BusinessApiOptions) {
+}: BusinessApiOptions, rollback: Rollback) {
     if (role === 'worker' && workerMode === 'ingest-only' && clientIngestEnabled && !caseArchivePeer) throw new Error('ingest-only worker requires a Business peer');
     const maxRunning = Number(process.env.XINYUZHOU_JOB_CONCURRENCY || 16);
     if (!Number.isSafeInteger(maxRunning) || maxRunning < 1 || maxRunning > 100)
         throw new Error('Job execution concurrency must be between 1 and 100');
     // Validate local credentials before constructing any pool or periodic owner.
     const credential = serviceCredential(credentialFile);
-    const db = new Database(withPoolMax(postgres, mainPoolMax), schema), identitySource = createIdentity(db, upstream);
+    const db = new Database(withPoolMax(postgres, mainPoolMax), schema);
+    rollback.push(() => db.close());
+    const identitySource = createIdentity(db, upstream);
     const provenance=createContentProvenance(db),completionRetention=createCompletionRetention(db,postgres);
     // Authentication enriches the same durable account row for HTTP, jobs and WS.
     // Existing header-only internal requests deliberately keep their shape.
@@ -164,6 +184,7 @@ export function createBusinessApi({
     const works = new WorksService(db, assets, caseArchivePeer ? taxonomySnapshotReader(caseArchivePeer) : undefined);
     const billing = new BillingService(db, { schema: schema === 'webapp2' ? 'billing' : `${schema.slice(0, 54)}_billing` });
     const product = new ProductService(db, { modelTarget: role === 'client' ? modelTarget : undefined, taxonomySnapshot: caseArchivePeer ? taxonomySnapshotReader(caseArchivePeer) : undefined, billing, works, background: role === 'legacy' });
+    rollback.push(() => product.stopBackground());
     const control = new ControlService(db, { onlineMigration: role === 'legacy' });
     works.product = {
         // These facade result types describe selected columns; SELECT * preserves
@@ -180,7 +201,9 @@ export function createBusinessApi({
     // This bounded pool uses the same durable schema and shared rate counters.
     const legacyModerationToken = new LegacyModerationTokenService(new AliyunLegacyModerationIssuer());
     const legacyModerationTemplates = new PgLegacyModerationTemplates(db);
-    const email = createEmail(new Database(withPoolMax(postgres, emailPoolMax), schema), credential, emailAuth ?? {
+    const emailDb = new Database(withPoolMax(postgres, emailPoolMax), schema);
+    rollback.push(() => emailDb.close());
+    const email = createEmail(emailDb, credential, emailAuth ?? {
         appId: registrationAppId || '', legalVersion: '', loginOnly: true, publicOrigin: browserSession?.publicOrigin ?? '',
         management, managementTokenFile:process.env.WEBAPP2_MANAGEMENT_TOKEN_FILE,
     });
@@ -292,8 +315,13 @@ export function createBusinessApi({
             readiness = 'failed';
         void close().catch(() => { });
     });
+    // From here the migration and start-up work is already running, so rollback means the whole shutdown path. The sockets are
+    // built in the next lines and are closed only once they exist: `closing` is set first, so the handler above returns it
+    // instead of reaching sockets that are still in their temporal dead zone.
+    rollback.splice(0, rollback.length, () => { stopWork(); return closing = releaseAll(async () => { }); });
     const sockets = businessSockets({ db, identity: { authenticate: identity.authenticate, browserSessions: sessions }, jobs, ready, product, managed: Boolean(admission) });
     const socialSockets = productSockets({ identity: { authenticate: identity.authenticate, browserSessions: sessions }, product, ready, background: role === 'legacy' });
+    rollback.splice(0, rollback.length, () => { stopWork(); sockets.close(); socialSockets.close(); return closing = releaseAll(() => socialSockets.drain()); });
     const modelSignals = modelSignalReaderForDatabase(db);
     const application = createApplicationController(db, billing.schema, {
         require: (account, capability, configuration) => control.require(account, capability, configuration),
@@ -330,6 +358,7 @@ export function createBusinessApi({
     const supportEvents=supportEventReaders({ready,restrictedSupport,adminAuthorization,dispatchAdmin});
     const supportEventsForToken=supportEvents.forToken;
     const support=supportSockets(supportEvents.forSocket,1);
+    rollback.splice(0, rollback.length, close);
     const publicRoute = createApiRouter({
         adminAuthorization,
         ready,
@@ -369,20 +398,26 @@ export function createBusinessApi({
             ? archive.request(()=>archiveRequestId('user',req.__dashboardAccount?.id,req.headers['idempotency-key']),()=>publicRoute(...args))
             : publicRoute(...args);
     };
-    function close(): Promise<void> {
-        if (closing) return closing;
+    function stopWork() {
         readiness = 'closing';
         reporting?.stop();
         jobs.executionEnabled = false;
         jobs.stopped = true;
         clearInterval(assetTimer);
         clearInterval(likeTimer);
+    }
+    function close(): Promise<void> {
+        if (closing) return closing;
+        stopWork();
         sockets.close();
         socialSockets.close();
         support.close();
-        closing = (async () => {
+        return closing = releaseAll(() => socialSockets.drain());
+    }
+    function releaseAll(drainSockets: () => Promise<unknown>): Promise<void> {
+        return (async () => {
             await ready.catch(() => { });
-            await Promise.allSettled([assetSweep, likeSweep, stopDashboardRefresh?.(), product.stopBackground(), socialSockets.drain()]);
+            await Promise.allSettled([assetSweep, likeSweep, stopDashboardRefresh?.(), product.stopBackground(), drainSockets()]);
             const failures: unknown[] = [];
             const release = async (operation: () => Promise<unknown>) => {
                 try { await operation(); } catch (error) { failures.push(error); }
@@ -398,7 +433,6 @@ export function createBusinessApi({
             await release(() => db.close());
             if (failures.length) throw new AggregateError(failures, 'Runtime cleanup failed');
         })();
-        return closing;
     }
     return {
         observeCaseExposure:(path:string,result:unknown)=>archive?.observeExposure(path,result),
