@@ -146,11 +146,10 @@ test(
         sequence: "1",
         models: [{ id: "public", version: 2, display_name: "公开", pricing_ref: "price:public:2", guardrail_policy_ref: route.guardrail_policy_ref }],
       });
-      // Only the price list itself carries the model signals; a deeper price path is the same read without them.
+      // Only the price list itself carries the model signals. Q13/D3 用户 2026-12-28 授权: a deeper price path used to be the same read
+      // without them; it now answers 404 like every other list read with extra path segments.
       assert.equal(Object.hasOwn(await read(), "model_signals"), true);
-      const deeper = await product.adminHandle({ ...request, path: "/admin/v1/product/prices/anything" });
-      assert.equal(Object.hasOwn(deeper, "model_signals"), false);
-      assert.equal(Object.hasOwn(deeper, "distribution"), true);
+      await assert.rejects(product.adminHandle({ ...request, path: "/admin/v1/product/prices/anything" }), { status: 404, code: "not_found" });
       const old = await legacy.adminHandle(request);
       assert.equal(Object.hasOwn(old, "distribution"), false);
       assert.deepEqual(old.items, [{ model: "legacy" }]);
