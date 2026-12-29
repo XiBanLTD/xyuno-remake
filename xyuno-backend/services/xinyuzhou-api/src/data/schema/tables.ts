@@ -1007,10 +1007,11 @@ export const productOrders = pgTable("product_orders", {
   refunded_at: timestamp({ withTimezone: true, mode: 'date' }),
 }, t => [
   foreignKey({ name: "product_orders_account_id_fkey", columns: [t.account_id], foreignColumns: [accounts.id] }),
-  check("product_orders_payment_mode_check", sql.raw("((payment_mode = 'sandbox'::text))")),
+  check("product_orders_payment_mode_v22", sql.raw("((payment_mode = ANY (ARRAY['sandbox'::text, 'wechat'::text, 'alipay'::text])))")),
   primaryKey({ name: "product_orders_pkey", columns: [t.id] }),
   check("product_orders_status_check", sql.raw("((status = ANY (ARRAY['pending'::text, 'paid'::text, 'refunded'::text, 'cancelled'::text])))")),
   index("product_orders_owner").using("btree", sql.raw("account_id, id")),
+  index("product_orders_payment_owner").using("btree", sql.raw("account_id, product_id")).where(sql.raw("(payment_mode <> 'sandbox'::text)")),
 ]);
 
 export const productParticipations = pgTable("product_participations", {
