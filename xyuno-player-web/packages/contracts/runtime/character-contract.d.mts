@@ -1,0 +1,14 @@
+import type { RoleCard } from '../src/types';
+export const CHARACTER_PROSE_STYLE: string;
+export const CHARACTER_REPLY_STYLE: string;
+export const CHARACTER_EXTRA_FIELDS: readonly string[];
+export const MULTI_CHARACTER_LIMIT: number;
+export function characterNameOf(value?: any): string;
+export function protagonistFields(content?: any): any;
+export function multiCastPrompt(content?: any): string;
+export function isMultiCharacterCard(content?: { cardType?: string; supportingRoles?: readonly unknown[] }): boolean;
+export function compileDisplayPattern(pattern: string, flags?: string): RegExp;
+export function validateCharacterExtras<T>(content: T, options?: {castLimit?:number}): T;
+export function applyDisplayRules(text?: string, rules?: RoleCard['displayRules']): string;
+export function parseDisplayRules(source: string): NonNullable<RoleCard['displayRules']>;
+export function characterExtensionsPrompt(content?: any, options?: { playerDefault?: boolean; currentPacing?: boolean; includeMultiCast?: boolean; pureChat?: unknown }): string;

@@ -1,0 +1,86 @@
+/* Charging-specific presentation. Shared wallet and settlement layout stay in commerce.css. */
+.universe-shell .commerce-page .commerce-purchase--catalog .product-grid.commerce-pack-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.universe-shell .commerce-page .commerce-purchase--catalog .commerce-pack.product-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 1fr auto;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+.universe-shell .commerce-purchase--catalog .commerce-pack-copy { padding: 18px; gap: 8px; width: 100%; }
+.universe-shell .commerce-purchase--catalog .commerce-pack-orb,
+.universe-shell .commerce-membership .membership-plan .membership-offer .membership-offer-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  color: var(--accent);
+  background: radial-gradient(circle at 45% 32%, color-mix(in srgb, var(--accent) 24%, var(--surface-solid)), var(--surface));
+  box-shadow: inset 0 0 0 4px color-mix(in srgb, var(--surface-solid) 50%, transparent);
+}
+.universe-shell .commerce-purchase--catalog .commerce-pack-price {
+  width: 100%;
+  box-sizing: border-box;
+  justify-content: center;
+  padding: 10px 18px;
+  background: linear-gradient(hsl(var(--hue) calc(var(--saturation) * .72) 36%), hsl(var(--hue) calc(var(--saturation) * .58) 27%));
+  color: white;
+  font-size: var(--text-19);
+}
+.universe-shell .commerce-purchase--catalog .commerce-pack-selected {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  font-size: var(--text-12);
+  background: var(--accent);
+  color: var(--surface-solid);
+}
+.universe-shell .commerce-purchase--catalog .commerce-first-heading { padding: 16px 46px 0 18px; }
+.universe-shell .commerce-purchase--catalog .commerce-first-badge { padding: 3px 9px; border-radius: 999px; color: var(--surface-solid); background: var(--accent); }
+.universe-shell .commerce-purchase--catalog .commerce-first-row { padding: 16px 18px; align-items: center; }
+.universe-shell .commerce-purchase--catalog .commerce-first-info { gap: 5px; }
+.universe-shell .commerce-purchase--catalog .commerce-first-note { padding: 3px 8px; border: 1px solid var(--border); border-radius: 999px; }
+.universe-shell .commerce-purchase--catalog .commerce-first-price { justify-content: space-between; gap: 8px; }
+.universe-shell .commerce-purchase--catalog .commerce-first-pick { padding: 4px 12px; border: 1px solid #fff5; border-radius: 999px; color: white; background: #fff2; }
+.universe-shell .commerce-purchase--catalog .commerce-pack--used { opacity: .68; }
+.universe-shell .commerce-purchase--catalog .commerce-pack--first { width: 100%; }
+.universe-shell .commerce-purchase--catalog .commerce-pack-grid > .commerce-pack:last-child:nth-child(odd):not(:first-child) {
+  grid-column: 1 / -1;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 42px 12px 16px;
+}
+.universe-shell .commerce-purchase--catalog .commerce-pack-grid > .commerce-pack:last-child:nth-child(odd):not(:first-child) .commerce-pack-copy {
+  grid-area: 1 / 2;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 0;
+  gap: 8px;
+}
+.universe-shell .commerce-purchase--catalog .commerce-pack-grid > .commerce-pack:last-child:nth-child(odd):not(:first-child) .commerce-pack-price { grid-area: 1 / 1; padding: 8px 12px; border-radius: 12px; width: auto; }
+.universe-shell .commerce-purchase--catalog .commerce-pack-grid > .commerce-pack:last-child:nth-child(odd):not(:first-child) .commerce-pack-selected { inset-block-start: 50%; transform: translateY(-50%); }
+.universe-shell .commerce-membership .product-grid.membership-offers { grid-template-columns: minmax(0, 1fr); }
+.commerce-membership .membership-plan { padding: 18px; }
+.commerce-membership .membership-plan.is-selected { outline: 1px solid var(--accent); }
+.universe-shell .commerce-membership .membership-plan .membership-plan-terms { padding: 10px 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; text-align: center; }
+.universe-shell .commerce-membership .membership-plan .membership-offer { gap: 14px; }
+.commerce-membership .membership-plan-current { padding-top: 12px; }
+@media (max-width: 360px) {
+  .universe-shell .commerce-purchase--catalog .commerce-pack-copy { padding: 14px; }
+  .universe-shell .commerce-purchase--catalog .commerce-pack-grid > .commerce-pack:last-child:nth-child(odd):not(:first-child) { gap: 8px; padding-inline-start: 12px; }
+  .universe-shell .commerce-purchase--catalog .commerce-pack-grid > .commerce-pack:last-child:nth-child(odd):not(:first-child) .commerce-pack-orb { width: 30px; height: 30px; }
+}
+
+.universe-shell .commerce-purchase--catalog .commerce-pack--first .commerce-pack-amount { font-size: var(--text-22); }

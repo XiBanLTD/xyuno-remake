@@ -1,0 +1,10 @@
+export type Part = {name:string;content:string;when:string;omitEmpty:boolean};
+export type MessageRow = {role:'system'|'assistant'|'user';content:string;parts?:Part[]} | {role:'history';content?:never;parts?:never};
+export const slotGroups:Record<string,string[]>;
+export const conditions:Record<string,string>;
+export function expandedLayout(rows:MessageRow[],innerOsRule:string):MessageRow[];
+export const sources:Record<string,string>;
+export function initialLayout(texts?:string[]):MessageRow[];
+export const originalSources:Record<string,string>;
+export function originalLayout():MessageRow[];
+export function layoutError(rows:unknown,mode?:string):string;

@@ -1,0 +1,10 @@
+export function statusPromptRule(content: { statusBarMode?: string; before?: string; after?: string }, field: 'before' | 'after'): string;
+export const OPENING_FORMAT_MESSAGE: string;
+export function splitOpeningLayout<T extends { opening: string }>(content: T): T;
+export function normalizeOpening(source?: string): string;
+export function inspectOpening(source?: string, role?: { name?: string; characterName?: string; cardType?: string; supportingRoles?: Array<{ name: string }> }): { valid: boolean; message: string; issues: Array<{ kind: string }>; speakerNotice: string };
+export const STYLE_PLACEMENT_MESSAGE: string;
+export function inspect(source?: string): { valid: boolean; message: string; issues: Array<{ kind: string }> };
+export function inspectAuthoringFields(content?: object): Array<{ field: string; message: string }>;
+export function dynamicDeclarations(source: string): Array<{ property: string; value: string }> | null;
+export function resolveDynamicStyle(source: string, values?: Record<string, unknown>): string;

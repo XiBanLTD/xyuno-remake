@@ -1,0 +1,95 @@
+.message-notifications {
+  max-width: 760px;
+  margin: auto;
+  padding: 8px 8px 36px;
+  min-width: 0;
+}
+.message-notifications .message-notification-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+.message-notifications .message-notification-heading h1 {
+  flex: 1;
+  margin: 0;
+  font-size: var(--text-22);
+}
+.message-notifications .message-notification-heading .icon-button {
+  width: 44px;
+  height: 44px;
+  flex: none;
+}
+.message-notifications .message-notification-empty {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18% 4%;
+  text-align: center;
+  color: var(--muted);
+}
+.message-notifications .message-notification-empty p {
+  margin: 0;
+  font-size: var(--text-13);
+  color: var(--ink);
+}
+.message-notifications .message-notification-empty small {
+  font-size: var(--text-12);
+}
+.message-notifications .message-notification-card {
+  display: flex;
+  gap: 12px;
+  margin: 12px 0;
+  padding: 18px 16px;
+  border-radius: 18px;
+}
+.message-notifications .message-notification-symbol {
+  color: var(--accent);
+  flex: none;
+  padding-top: 2px;
+}
+.message-notifications .message-notification-content {
+  flex: 1;
+  min-width: 0;
+}
+.message-notifications .message-notification-content h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-13);
+  margin: 0 0 8px;
+  font-weight: 500;
+}
+.message-notifications .message-notification-content p {
+  margin: 0 0 8px;
+  font-size: var(--text-13);
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.message-notifications .message-notification-content time {
+  display: block;
+  color: var(--muted);
+  font-size: var(--text-12);
+}
+.message-notifications .message-notification-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}
+.message-notifications .message-notification-action {
+  display: flex;
+  margin-top: 4px;
+  min-height: 44px;
+  color: var(--accent);
+  font-size: var(--text-12);
+  padding: 0;
+}
+.message-notifications .message-notification-more {
+  display: flex;
+  min-height: 44px;
+  margin: 16px auto;
+  font-size: var(--text-12);
+}

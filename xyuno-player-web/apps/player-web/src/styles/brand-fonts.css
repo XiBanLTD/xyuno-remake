@@ -1,0 +1,46 @@
+@font-face {
+  font-family: XinSerif;
+  src: local('Noto Serif SC'), url('../../../../packages/web-shared/src/assets/fonts/xin-serif-400.woff2') format('woff2');
+  font-weight: 400; font-style: normal; font-display: swap;
+  unicode-range: U+0000-002F, U+003A-10FFFF;
+}
+@font-face {
+  font-family: XinSerif;
+  src: local('Noto Serif SC Medium'), url('../../../../packages/web-shared/src/assets/fonts/xin-serif-500.woff2') format('woff2');
+  font-weight: 500; font-style: normal; font-display: swap;
+  unicode-range: U+0000-002F, U+003A-10FFFF;
+}
+@font-face {
+  font-family: XinSerif;
+  src: local('Noto Serif SC SemiBold'), url('../../../../packages/web-shared/src/assets/fonts/xin-serif-600.woff2') format('woff2');
+  font-weight: 600; font-style: normal; font-display: swap;
+  unicode-range: U+0000-002F, U+003A-10FFFF;
+}
+@font-face {
+  font-family: XinSerif;
+  src: url('../../../../packages/web-shared/src/assets/fonts/xin-numbers-400.woff2') format('woff2');
+  font-weight: 400; font-display: swap; unicode-range: U+0030-0039; font-feature-settings: 'tnum';
+}
+@font-face {
+  font-family: XinSerif;
+  src: url('../../../../packages/web-shared/src/assets/fonts/xin-numbers-500.woff2') format('woff2');
+  font-weight: 500; font-display: swap; unicode-range: U+0030-0039; font-feature-settings: 'tnum';
+}
+@font-face {
+  font-family: XinSerif;
+  src: url('../../../../packages/web-shared/src/assets/fonts/xin-numbers-600.woff2') format('woff2');
+  font-weight: 600; font-display: swap; unicode-range: U+0030-0039; font-feature-settings: 'tnum';
+}
+/* Real bold is reserved for featured titles; ordinary UI keeps its 400–600 faces. */
+@font-face {
+  font-family: XinFeatured;
+  src: url('../../../../packages/web-shared/src/assets/fonts/xin-serif-700.woff2') format('woff2');
+  font-weight: 700; font-style: normal; font-display: swap;
+  unicode-range: U+0000-002F, U+003A-10FFFF;
+}
+@font-face {
+  font-family: XinFeatured;
+  src: url('../../../../packages/web-shared/src/assets/fonts/xin-numbers-700.woff2') format('woff2');
+  font-weight: 700; font-style: normal; font-display: swap;
+  unicode-range: U+0030-0039; font-feature-settings: 'tnum';
+}

@@ -1,0 +1,67 @@
+/* Do not use this file in RolePresentationFrame. Its raw legacy stylesheet
+   remains unchanged; these are only defaults for the platform conversation. */
+@import './conversation-messages.css' layer(xin-message-legacy);
+
+:where(.conversation-entries .message) { position: relative; width: 100%; margin: 0 0 14px; min-width: 0; }
+:where(.conversation-entries .message > .xyuno-prose) { font: 400 var(--text-15)/1.85 var(--serif); text-align: left; }
+:where(.conversation-entries .message.user) { width: fit-content; max-width: calc(78% - 44px); margin-left: auto; margin-right: 52px; }
+/* The history keeps its 14px inset; only the player row reaches 10px farther
+   right, leaving a 4px minimum edge. Wide screens retain the centered column. */
+:where(.conversation-surface .conversation-entries .message.user) { margin-right: calc(44px + .5em - 10px); }
+/* Quoted paragraphs get a bubble only when the character or player row
+   has not already supplied one. Keep their dialogue markup for controls. */
+:where(.conversation-entries .xyuno-message,
+       .conversation-entries p.xyuno-dialogue:not(:where(.xyuno-message, .message.user) *)) {
+  display: table; max-width: 72%; margin: 0 0 8px;
+  padding: 10px 14px; border-radius: 18px 18px 18px 6px;
+  font: 400 var(--text-15)/1.75 var(--serif);
+  color: var(--chat-say-ink,var(--ink));
+  background: hsl(var(--hue) calc(var(--saturation) * .36) var(--chat-say-lit,99%) / .56);
+  border: .5px solid hsl(var(--hue) calc(var(--saturation) * .16) var(--light-lit) / .48);
+  box-shadow: inset 0 .5px 0 hsl(var(--hue) calc(var(--saturation) * .16) var(--light-lit) / .58),0 6px 16px -12px hsl(var(--hue) calc(var(--saturation) * .26) 22% / .4);
+  backdrop-filter: blur(12px) saturate(1.14);
+}
+:where(.conversation-entries .message.user > .xyuno-prose) {
+  width: fit-content; padding: 10px 14px; border-radius: 18px 18px 6px 18px;
+  font: 400 var(--text-15)/1.75 var(--serif); color: var(--chat-user-ink,var(--ink));
+  background: linear-gradient(152deg,hsl(var(--hue) calc(var(--saturation) * .16) 99% / var(--chat-user-sheen,.22)),hsl(var(--hue) calc(var(--saturation) * .16) 99% / .04)),hsl(var(--hue) calc(var(--saturation) * 1.48) var(--chat-user-lit,62%) / var(--chat-user-alpha,.34));
+  border: .5px solid hsl(var(--hue) calc(var(--saturation) * .60) 72% / .42);
+  backdrop-filter: blur(12px) saturate(1.2); box-shadow: inset 0 .5px 0 hsl(var(--hue) calc(var(--saturation) * .16) 99% / .50),0 6px 16px -12px hsl(var(--hue) calc(var(--saturation) * .40) 26% / .42);
+}
+:where(.conversation-entries .xyuno-narration) {
+  color: var(--ink); font: 400 var(--text-15)/1.85 var(--serif);
+}
+:where(.conversation-entries .xyuno-speaker) { display: none; }
+:where(.conversation-entries .xyuno-prose p) { color: inherit; margin: 0; }
+/* An authored host bubble replaces the whole material instead of stacking
+   its background on the platform's gradient or blur. No iframe is touched. */
+:where(.conversation-entries [data-custom-bubble]:not([data-custom-bubble="text"])) { background: none; box-shadow: none; border: 0; backdrop-filter: none; text-shadow: none; }
+.conversation-entries :is(.xyuno-message,p.xyuno-dialogue:not(:where(.xyuno-message, .message.user) *)) { max-width: 72%; }
+/* The width caps and the controls' hit boxes are usability constraints, not
+   part of the replaceable default material. Never inject them into a frame. */
+.conversation-entries :is(.xyuno-message,p.xyuno-dialogue:not(:where(.xyuno-message, .message.user) *))[data-custom-bubble] { max-width: 78% !important; }
+/* A table expands to a fixed-width child before its percentage cap resolves.
+   Keep the host bubble shrink-to-fit and bound authored text to its content box. */
+:where(.conversation-entries .xyuno-message:has(p.xyuno-dialogue[data-custom-bubble])) {
+  display: flow-root;
+  width: fit-content;
+}
+.conversation-entries :is(.xyuno-message, .message.user) p.xyuno-dialogue[data-custom-bubble] {
+  box-sizing: border-box !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+}
+.conversation-entries .message.user { max-width: calc(78% - 44px) !important; }
+.conversation-entries .message.user > .xyuno-prose { max-width: 100% !important; }
+.conversation-entries .xyuno-speech-end { --speech-icon-size: 13px; }
+.conversation-entries .xyuno-speech-toggle svg { width: 13px; height: 13px; }
+
+/* Keep the iframe at its reading width while it measures off the list flow. */
+.conversation-entries article.message:has(> [data-reply-awaiting-layout]) {
+  height: 0;
+  margin-block: 0;
+  padding-block: 0;
+  overflow: clip;
+  opacity: 0;
+  pointer-events: none;
+}

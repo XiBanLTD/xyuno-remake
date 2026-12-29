@@ -1,0 +1,24 @@
+.universe-shell.legal-shell .page-outlet { width: min(100%, 980px); margin-inline: auto; }
+.legal-page { display: grid; gap: 18px; padding: clamp(20px, 4vw, 48px) clamp(16px, 4vw, 40px) 56px; }
+.legal-page-header { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 14px; align-items: start; }
+.legal-back { margin-top: -4px; }
+.legal-page-header h1 { margin: 5px 0 8px; font-size: clamp(1.55rem, 3vw, 2.2rem); font-weight: 500; }
+.legal-page-header p { max-width: 60ch; margin: 0; color: var(--muted); line-height: 1.65; }
+.legal-switcher { display: flex; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+.legal-switcher button { min-height: 38px; padding: 7px 14px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); background: transparent; cursor: pointer; }
+.legal-switcher button.active { color: var(--ink); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.legal-page-meta { color: var(--muted); font-size: .82rem; }
+.legal-document { min-width: 0; padding: clamp(18px, 3vw, 34px); border: 1px solid var(--line); border-radius: 8px; background: var(--surface, transparent); box-shadow: var(--shadow-subtle, none); }
+.legal-paragraph { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.9; }
+.legal-paragraph + .legal-paragraph { margin-top: 12px; }
+.legal-table { width: 100%; margin: 16px 0; border-collapse: collapse; font-size: .94em; }
+.legal-table td { padding: 9px 10px; border: 1px solid var(--line); vertical-align: top; white-space: pre-wrap; }
+.legal-state { display: grid; justify-items: start; gap: 12px; padding: 30px; border: 1px dashed var(--line); color: var(--muted); }
+.legal-state p { margin: 0; }
+.legal-error .button { display: inline-flex; align-items: center; gap: 7px; }
+.legal-page-footer { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; }
+@media (max-width: 640px) {
+  .legal-document { padding: 16px; }
+  .legal-page-footer { display: grid; grid-template-columns: 1fr; }
+  .legal-page-footer .button { width: 100%; }
+}

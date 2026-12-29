@@ -1,0 +1,72 @@
+/* v4 supplement: existing theme/type tokens, two work surfaces, distinct
+   step navigation / native choices / actions. Scoped to the display editor. */
+.advanced-editor { container-type: inline-size; }
+.advanced-page-createProBasic .advanced-form { gap: 3.3cqi; }
+.display-intro { padding: 1.5cqi 0; }
+.display-intro .eyebrow { color: var(--accent); font-size: var(--text-12); font-weight: 400; }
+.display-intro h2 { margin: 1.5cqi 0; font-size: var(--text-22); font-weight: 500; line-height: 1.5; }
+.display-intro p { margin: 0; font-size: var(--text-12); color: var(--muted); }
+.advanced-page-createProBasic .advanced-section { gap: 3.3cqi; padding: 3.3cqi; border-radius: 23px; }
+.display-work > h3, .display-settings > h3 { margin: 0; font-size: var(--text-15); font-weight: 500; }
+.display-label { display: flex; align-items: baseline; gap: 1.5cqi; font-size: var(--text-13); font-weight: 500; }
+.display-label .advanced-field-counter { margin-left: auto; float: none; font-variant-numeric: tabular-nums; }
+.display-work .field { gap: 1.5cqi; }
+.display-work input, .display-work textarea { width: 100%; font-size: var(--text-13); font-weight: 400; border-radius: 13px; }
+.display-work textarea { min-height: 8em; resize: vertical; }
+.display-work [aria-invalid='true'] { border-color: var(--danger-text); }
+.display-options { min-width: 0; padding: 0; margin: 0; border: 0; }
+.display-options legend { padding: 0; margin-bottom: 1.5cqi; font-size: var(--text-13); font-weight: 500; }
+.display-option-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5cqi; }
+.display-options label, .display-tags .advanced-tag-picker label {
+  min-height: 3.4em;
+  display: flex;
+  align-items: center;
+  gap: 2cqi;
+  padding: 1.5cqi 2cqi;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  font-size: var(--text-13);
+  font-weight: 400;
+  cursor: pointer;
+}
+.display-options label:has(:checked), .display-tags label:has(:checked) { color: var(--accent); border-color: var(--accent); background: var(--advanced-tint); }
+.display-options label:has(:focus-visible), .display-tags label:has(:focus-visible) { outline: 1px solid var(--accent); outline-offset: 1px; }
+.display-options input, .display-tags input { width: 1.38em; height: 1.38em; margin: 0; flex: none; accent-color: var(--accent); }
+.display-visibility { display: grid; gap: 1.5cqi; }
+.display-tags { display: grid; gap: 1.5cqi; }
+.display-tags .advanced-tag-picker { padding: 2cqi; gap: 1.5cqi; }
+.display-tags .display-tag { min-height: 3.4em; border-bottom: 1px solid var(--line); color: var(--accent); font-size: var(--text-13); white-space: nowrap; padding-inline: 2cqi; }
+.advanced-page-createProBasic .button {
+  height: 3.4em;
+  min-height: 3.4em;
+  width: auto;
+  flex: 0 0 auto;
+  padding: 0 1em;
+  border-radius: 14px;
+  font-size: var(--text-13);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.advanced-page-createProBasic .advanced-footer { position: sticky; bottom: 1.5cqi; padding: 2.5cqi; gap: 2cqi; z-index: 5; }
+.advanced-page-createProBasic .advanced-footer-status { margin-bottom: 2cqi; }
+.advanced-page-createProBasic .advanced-save-actions { margin-top: 0; }
+.display-step-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2cqi; }
+.advanced-page-createProBasic .advanced-save-hint { margin-block: 0 2cqi; }
+.advanced-page-createProBasic .advanced-save-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 1.5cqi; }
+.advanced-editor .budget-count { display: grid; align-content: center; color: var(--muted); font-size: var(--text-12); font-weight: 400; font-variant-numeric: tabular-nums; margin-right: auto; }
+.advanced-editor .budget-count small { font-size: inherit; }
+.advanced-page-createProBasic :is(input, textarea, button) { scroll-margin-block: 20dvh; }
+@media (min-width: 760px) {
+  .advanced-page-createProBasic .advanced-section { padding: 2.5cqi; gap: 2cqi; }
+}
+@media (prefers-reduced-motion: reduce) {
+}
+
+/* Shared authoring hierarchy; quick creation follows the approved complex editor. */
+.advanced-editor .advanced-form :is(.display-label, legend, h3, h4, .field, .advanced-group-heading strong, .advanced-status-fold summary strong, .preset-title, .style-code-heading > label, .advanced-toggle strong) { font-size: var(--text-13); font-weight: 400; }
+/* Keep the quick editor's last card close to the shared action bar. */
+.quick-creation .authoring-footer-spacer { margin-top: calc(13px - 3.3cqi); }
+.quick-creation :is(input, textarea, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-transparency: reduce) {
+  .universe-shell .quick-creation .advanced-section.glass { background: var(--paper); backdrop-filter: none; -webkit-backdrop-filter: none; }
+}

@@ -1,0 +1,87 @@
+/* Keep host overlays outside the card's styling boundary. The compact tools
+   share the same optics as the drawer with a lighter fill. */
+:root .universe-shell[data-overlay-area] :is(
+  .conversation-settings-drawer.glass,
+  .settings-unsaved-dialog.glass,
+  .scene-popover.glass,
+  .inspiration-sheet,
+  .composer-quick-sheet,
+  .new-reply-notice,
+  .conversation-update-notice,
+  .pure-chat-help [role="tooltip"],
+  .card-navigation,
+  .card-navigation-search,
+  .conversation-music-player > .player-toggle,
+  .inbox-row-menu,
+  .support-chat-drawer,
+  .support-delete-confirm,
+  .support-chat-dialog.glass
+),
+:root:has(.universe-shell[data-overlay-area]) :is(.help-hint, .hold-hint) {
+  color: var(--modal-ink);
+  background: var(--overlay-sheen), var(--overlay-float);
+  border-color: var(--overlay-edge);
+  box-shadow: var(--overlay-inset), var(--overlay-shadow);
+  -webkit-backdrop-filter: var(--overlay-blur);
+  backdrop-filter: var(--overlay-blur);
+}
+
+:root .universe-shell[data-overlay-area] :is(.conversation-settings-drawer.glass, .support-chat-drawer) {
+  background: var(--overlay-sheen), var(--overlay-pane);
+}
+:root .universe-shell[data-overlay-area] :is(.settings-unsaved-dialog, .support-chat-dialog).glass {
+  background: var(--overlay-sheen), var(--overlay-dialog-pane);
+}
+.universe-shell[data-overlay-area] .support-chat-page .support-chat-overlay {
+  background: var(--overlay-veil);
+}
+:root:has(.universe-shell[data-overlay-area]) .progress-confirm.dialog .progress-link {
+  color: var(--modal-ink);
+}
+:root .universe-shell[data-overlay-area] .conversation-entries .message-inline-actions {
+  border-radius: var(--r-s);
+}
+.universe-shell[data-overlay-area] .message-inline-actions button {
+  color: inherit;
+}
+.universe-shell[data-overlay-area] .inbox-row-menu::before {
+  background: var(--overlay-float);
+  border-color: var(--overlay-edge);
+}
+.universe-shell[data-overlay-area] .card-navigation-search input {
+  border-color: var(--overlay-edge);
+}
+
+/* A form section lives on the drawer's glass; it does not need a second pane. */
+.universe-shell[data-overlay-area] .conversation-settings-drawer .session-context-panel {
+  background: transparent;
+  box-shadow: none;
+}
+
+/* Keep native selection, keyboard navigation and the OS picker on browsers
+   which do not implement a styleable select popup. */
+@supports (appearance: base-select) and selector(::picker(select)) {
+  .conversation-settings-drawer select,
+  .conversation-settings-drawer select::picker(select) {
+    appearance: base-select;
+  }
+  .conversation-settings-drawer select::picker(select) {
+    padding: 4px;
+    border: 1px solid var(--overlay-edge);
+    border-radius: var(--r-m);
+    color: var(--modal-ink);
+    background: var(--overlay-sheen), var(--overlay-float);
+    box-shadow: var(--overlay-inset), var(--overlay-shadow);
+    -webkit-backdrop-filter: var(--overlay-blur);
+    backdrop-filter: var(--overlay-blur);
+  }
+  .conversation-settings-drawer select option {
+    min-height: 44px;
+    padding-inline: 10px;
+    border-radius: var(--r-s);
+  }
+  .conversation-settings-drawer select option:is(:checked, :focus-visible) {
+    color: var(--modal-ink);
+    background: color-mix(in srgb, var(--modal-accent) 14%, transparent);
+  }
+}

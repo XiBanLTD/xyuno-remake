@@ -1,0 +1,22 @@
+/* Native browser editing remains enabled. Use an existing type-scale step
+   above iOS's focus-zoom threshold, including at the smallest user font size.
+   These selectors only reach platform documents, never author iframes. */
+@media (hover: none) and (pointer: coarse) {
+  :root :is(.universe-shell, .modal-scrim, dialog[open], .support-chat-overlay)
+    :is(input:not([type='range'], [type='color'], [type='checkbox'], [type='radio'], [type='file']), textarea, select) {
+    font-size: max(17px, var(--text-17)) !important;
+  }
+  .reply-text-editor textarea { -webkit-user-select: text; user-select: text; touch-action: auto; }
+
+  /* Extend hit areas without enlarging the existing visual buttons. */
+  .regeneration-dialog .candidate-versions { padding-block: 4px; }
+  .regeneration-dialog .candidate-versions button { position: relative; min-width: 44px; }
+  .regeneration-dialog .candidate-versions button::after { content: ''; position: absolute; inset: -4px 0; }
+  .universe-shell .studio-index :is(.studio-creator-apply, .empty-state .button)::after {
+    top: 50%; bottom: auto; height: max(100%, 44px); transform: translateY(-50%);
+  }
+}
+
+@media (max-width: 1100px) and (max-height: 600px) and (hover: none) and (pointer: coarse) {
+  .universe-shell .support-chat-page { inset-inline-start: 0; inset-inline-end: 0; }
+}

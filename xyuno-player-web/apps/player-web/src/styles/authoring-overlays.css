@@ -1,0 +1,26 @@
+/* The story-line menu and character-removal confirmation use native top-layer
+   popovers. Help bubbles and the editor action bar are teleported to body. */
+:root .universe-shell[data-overlay-area='studio'] :is(.line-menu, .support-delete-confirm, .studio-delete-confirm),
+:root:has(.universe-shell[data-overlay-area='studio']) :is(.help-hint, .hold-hint, .authoring-footer) {
+  background: var(--overlay-float);
+  border-color: var(--overlay-edge);
+  color: var(--modal-ink);
+  box-shadow: var(--overlay-inset), var(--overlay-shadow);
+  -webkit-backdrop-filter: var(--overlay-blur);
+  backdrop-filter: var(--overlay-blur);
+}
+
+.studio-action-dialog form {
+  display: grid;
+  gap: 12px;
+}
+.studio-action-dialog :is(h2, p) { margin: 0; }
+.studio-action-dialog .toolbar { justify-content: flex-end; }
+
+.studio-action-dialog.free-limit-dialog {
+  width: min(26rem, calc(100% - 32px));
+  padding: clamp(16px, 5vw, 24px);
+}
+.free-limit-dialog p { white-space: pre-line; line-height: 1.7; }
+.free-limit-dialog .toolbar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.free-limit-dialog .button { min-height: 44px; padding-inline: 6px; white-space: normal; }

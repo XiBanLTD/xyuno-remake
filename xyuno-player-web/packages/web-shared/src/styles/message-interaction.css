@@ -1,0 +1,65 @@
+.xyuno-prose .xyuno-sentence-controls { display: inline-flex; vertical-align: middle; align-items: center; white-space: nowrap; margin-inline-start: .15em; }
+.xyuno-prose .xyuno-os-panel { display: block; margin: 8px 0 0; padding: 0; border: 0; line-height: 1.5; white-space: normal; overflow-wrap: anywhere; text-wrap: balance; }
+/* Both the dialogue and its expanded thought contribute to the bubble's width. */
+@layer xyuno-interaction-limits {
+  .xyuno-prose .xyuno-os-expanded {
+    box-sizing: border-box !important;
+    max-inline-size: var(--xyuno-os-max) !important;
+    min-inline-size: var(--xyuno-os-min) !important;
+  }
+}
+:where(.xyuno-prose .xyuno-message-aside) { font-size: max(12px, 1em - 2px); font-style: italic; }
+.xyuno-prose .xyuno-sentence[hidden], .xyuno-prose .xyuno-os-panel[hidden] { display: none !important; }
+.xyuno-prose .xyuno-os-toggle, .xyuno-prose .xyuno-speech-toggle {
+  display: inline-flex; vertical-align: middle; align-items: center; justify-content: center;
+  position: relative; width: 32px; height: 28px; margin: 0; padding: 0; border: 0;
+  border-radius: 50%; color: var(--xyuno-accent, var(--accent, currentColor));
+  background: transparent; cursor: pointer;
+}
+.xyuno-prose .xyuno-os-toggle::after, .xyuno-prose .xyuno-speech-toggle::after { content: ''; position: absolute; inset: -8px 0; }
+/* OS occupies only an inline dot slot. Its 44px touch target is out of flow,
+   so adding the control cannot force a taller dialogue line in hosts/frames. */
+.xyuno-prose .xyuno-os-area { position: relative; width: 18px; height: 1em; vertical-align: -.1em; }
+.xyuno-prose .xyuno-os-toggle { position: absolute; width: 44px; height: 44px; min-width: 0; min-height: 0; left: calc(50% - 22px); top: calc(50% - 22px); }
+.xyuno-prose .xyuno-os-toggle::after { content: none; }
+.xyuno-prose .xyuno-speech-toggle svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+/* Keep the trailing icon on the text baseline and the touch target out of flow. */
+.xyuno-prose .xyuno-speech-end { position: relative; width: var(--speech-icon-size,16px); height: 1em; vertical-align: -.1em; margin-inline: .25em .12em; }
+.xyuno-prose .xyuno-sentence:has(+ .xyuno-speech-end) { margin-inline-end: 16px; }
+.xyuno-prose .xyuno-speech-end:has(+ .xyuno-sentence) { margin-inline-end: 16px; }
+.xyuno-prose .xyuno-speech-toggle { position: absolute; width: 44px; height: 44px; min-width: 0; min-height: 0; left: calc((var(--speech-icon-size,16px) - 44px) / 2); top: calc(50% - 22px); background: transparent; box-shadow: none; }
+.xyuno-prose .xyuno-speech-toggle::after { content: none; }
+.xyuno-prose .xyuno-speech-toggle[data-state='playing'] .xyuno-speech-wave { animation: xyuno-speaking-wave .9s ease-in-out infinite; }
+.xyuno-prose .xyuno-speech-toggle[data-state='loading'] { opacity: .55; cursor: progress; }
+@keyframes xyuno-speaking-wave { 0%,100% { opacity: .25; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .xyuno-prose .xyuno-speech-toggle[data-state='playing'] .xyuno-speech-wave { animation: none; } }
+:root[data-motion='reduced'] .xyuno-prose .xyuno-speech-toggle[data-state='playing'] .xyuno-speech-wave { animation: none; }
+.xyuno-prose .xyuno-speech-toggle:disabled { opacity: .5; cursor: wait; }
+.xyuno-prose .xyuno-speech-toggle:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.xyuno-prose .xyuno-os-dot { width: 7px; height: 7px; border: 1px solid currentColor; border-radius: 50%; }
+.xyuno-prose .xyuno-os-toggle[aria-expanded='true'] .xyuno-os-dot { background: currentColor; }
+.xyuno-prose .xyuno-os-toggle:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.conversation-entries .message-inline-actions {
+  display: flex; align-items: center; gap: 2px; width: fit-content; max-width: 100%;
+  margin: 2px 0 0; padding: 0; border: 0; background: transparent;
+}
+.conversation-entries .message.user .message-inline-actions {
+  position:absolute; right:0; width:max-content; max-width:none; z-index:2;
+}
+.conversation-entries .message.user:has(.message-inline-actions:not(.above-player)) { padding-bottom:32px; }
+.conversation-entries .message.user .message-inline-actions:not(.above-player) { bottom:0; }
+.conversation-entries .message.user .message-inline-actions.above-player { bottom:100%; margin:0 0 2px; }
+.conversation-entries .message-inline-actions button { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 34px; min-height: 0; height: 30px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--ink); }
+.conversation-entries .message.user.editing-player { width: min(34rem, 100%); }
+.player-message-editor { display: grid; gap: 6px; padding: 10px; border-radius: 14px; background: var(--surface); color: var(--ink); }
+.player-message-editor textarea { width: 100%; min-width: 0; box-sizing: border-box; resize: vertical; padding: 4px; border: 0; box-shadow: none; background: transparent; color: inherit; font: inherit; }
+.player-edit-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+.player-edit-footer small { flex: 1 1 9em; text-align: left; color: var(--muted); }
+.player-edit-footer .button { min-height: 32px; padding: 3px 12px; }
+.conversation-entries .message-inline-actions button:hover { background: var(--soft); }
+.message-inline-actions button:disabled { opacity: .35; cursor: default; }
+.message-inline-actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.conversation-entries .message[data-message-id]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+/* Appending the note must not activate the dialogue's inter-paragraph gap. */
+.xyuno-prose .xyuno-message > p:has(+ .xyuno-os-panel) { margin-bottom: 0; }

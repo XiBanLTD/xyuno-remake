@@ -1,0 +1,133 @@
+/* Only the two web checkout sheets. Keep other payment and wallet dialogs unchanged. */
+.commerce-sheet-centered:has(.wechat-order, .wechat-qr) .commerce-sheet-body {
+  padding: 22px 24px 24px;
+}
+.commerce-sheet-centered:has(.wechat-order, .wechat-qr) .commerce-sheet-close {
+  inset-block-start: 12px;
+  inset-inline-end: 12px;
+}
+.commerce-sheet-centered:has(.wechat-order, .wechat-qr)::backdrop {
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+}
+.wechat-order, .wechat-qr { display: grid; gap: 21px; min-width: 0; overflow-wrap: anywhere; }
+.wechat-order { text-align: start; }
+.wechat-order h2, .wechat-qr h2 { font-size: var(--text-19); line-height: 1.4; font-weight: 600; }
+.wechat-order h2 { padding-inline-end: 36px; }
+.wechat-order h2:focus, .wechat-qr h2:focus { outline: none; }
+.wechat-summary {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  gap: 16px;
+  padding: 19px 20px;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: radial-gradient(80% 150% at 100% 0%, color-mix(in srgb, var(--accent) 12%, transparent), transparent), var(--surface);
+}
+.wechat-summary::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  right: -104px;
+  top: -130px;
+  width: 213px;
+  height: 213px;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--accent) 17%, transparent);
+  outline: 1px solid color-mix(in srgb, var(--accent) 17%, transparent);
+  outline-offset: 8px;
+}
+.wechat-item { display: flex; align-items: center; gap: 10px; font-size: var(--text-17); }
+.wechat-energy {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  color: var(--accent);
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  width: 34px;
+  height: 34px;
+  background: radial-gradient(circle at 45% 32%, color-mix(in srgb, var(--accent) 24%, var(--surface-solid)), var(--surface));
+  box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--surface-solid) 50%, transparent);
+}
+.wechat-price { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px; line-height: 1.2; font-size: var(--text-19); font-weight: 600; }
+.wechat-price strong { font-size: calc(34px * var(--fs)); font-weight: 650; letter-spacing: -1px; }
+.wechat-price .wechat-quantity { font-size: var(--text-15); font-weight: 500; color: var(--muted); margin-left: 6px; }
+.wechat-summary small { margin-top: -8px; color: var(--muted); font-size: var(--text-13); }
+.wechat-channels, .wechat-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 6px; }
+.wechat-channels .button, .wechat-actions .button {
+  width: 100%;
+  min-height: 46px;
+  padding-inline: 6px;
+  gap: 7px;
+  white-space: normal;
+  font-size: var(--text-15);
+  font-weight: 600;
+}
+.commerce-sheet .wechat-channels .wechat-pay:not(:disabled) {
+  --button-hue: 156;
+  --button-sat: 72%;
+  --button-lit: 33%;
+  --sugar: .22;
+  background-color: #058356;
+}
+.commerce-sheet .wechat-channels .wechat-pay:hover:not(:disabled) { background-color: #007749; }
+.commerce-sheet .wechat-channels .alipay-preview:disabled {
+  background: linear-gradient(180deg, #547cc9, #4166a9);
+  color: white;
+  box-shadow: inset 0 .5px 0 #fff7, inset 0 0 7px #fff3;
+}
+.alipay-preview span { display: grid; place-items: center; flex: none; width: 21px; height: 21px; background: white; color: #426cbe; border-radius: 50%; font: 700 15px/1 system-ui, sans-serif; }
+.alipay-preview small {
+  position: absolute;
+  background: #e6eeff;
+  right: 6px;
+  top: -11px;
+  border: 1px solid #c6d7f9;
+  color: #365b9d;
+  font: 500 12px/17px system-ui, sans-serif;
+  border-radius: 8px 8px 8px 2px;
+  padding-inline: 6px;
+}
+:root[data-theme='dark'] .alipay-preview small { background: #273952; border-color: #5871a3; color: #dce8ff; }
+:root[data-theme='dark'] .wechat-channels .alipay-preview:disabled { background: linear-gradient(#466398, #375383); }
+.wechat-qr { gap: 7px; justify-items: center; text-align: center; }
+.wechat-qr h2 { padding-inline: 32px; }
+.wechat-qr > strong { font-size: var(--text-26); line-height: 1.3; margin-top: 6px; }
+.wechat-qr p { color: var(--muted); font-size: var(--text-15); }
+.commerce-sheet .payment-qr.wechat-qr img {
+  width: min(226px, 100%);
+  margin-block: 12px 6px;
+  background: white;
+  border-radius: 13px;
+  box-shadow: 0 3px 15px #32112312;
+  filter: none;
+}
+.wechat-qr .payment-qr-countdown { display: flex; align-items: center; gap: 6px; font-size: var(--text-13); }
+.wechat-qr .payment-qr-countdown b { color: var(--accent); }
+.wechat-actions { grid-template-columns: 1fr 1.65fr; width: 100%; margin-top: 18px; }
+@media (max-width: 370px) {
+  .commerce-sheet-centered:has(.wechat-order, .wechat-qr) .commerce-sheet-body { padding: 18px 16px; }
+  .wechat-price strong { font-size: calc(29px * var(--fs)); }
+  .wechat-summary { padding: 16px; }
+  .wechat-actions .button, .wechat-channels .button { font-size: calc(14px * var(--fs)); }
+}
+
+.commerce-sheet .wechat-channels .alipay-preview:not(:disabled) {
+  background: #1364d9;
+  border-color: #1364d9;
+  color: white;
+}
+.commerce-sheet .wechat-channels .alipay-preview:hover:not(:disabled) { background: #1056b9; }
+.wechat-channels .wechat-pay:disabled { position: relative; }
+.wechat-pay small { font-size: var(--text-12); }
+.wechat-qr .alipay-page {
+  width: min(100%, 228px);
+  height: 228px;
+  background: #fff;
+  border: 0;
+  border-radius: 12px;
+}
+.wechat-qr small { color: var(--muted); font-size: var(--text-13); }
