@@ -60,7 +60,7 @@ describe('评论适配', () => {
 });
 describe('v1 没有的功能入口', () => {
   test('关注流、导入角色卡、创作者收益、作品数据分析、改写消息、指令助手在 v1 下关闭，数据分析路由为未开放', () => {
-    expect(v1Features).toEqual({ followFeed: false, importCard: false, creatorCenter: false, workAnalysis: false, rewriteMessage: false, readerCommands: false, sandboxFeedback: false, chargeQuestion: false, supportAssistant: false, badges: false, noticeClaim: false });
+    expect(v1Features).toEqual({ followFeed: false, importCard: false, creatorCenter: false, workAnalysis: false, rewriteMessage: false, readerCommands: false, sandboxFeedback: false, chargeQuestion: false, supportAssistant: false, badges: false, noticeClaim: false, inviteReward: false });
     expect(isV1023Visible('workAnalysis')).toBe(false);
     expect(isV1023Visible('discover')).toBe(true);
   });

@@ -68,9 +68,8 @@ function keep(key: string, value: string) {
 const visibleTarget = (target: Target): Target =>
   target.page === 'follow' ? {page:'discover'} :
   target.page === 'homeCore' ? {page:'discover'} :
-  target.page === 'activityCenter' ? {page:'splash'} :
-  target.page === 'membership' ? {page:'charging', tab:'membership', id:target.id} :
-  target.page === 'points' ? {page:'charging'} : target;
+  target.page === 'activityCenter' ? {page:'splash'} : target;
+// V4 把 points、membership 改到充电中心（/points/* 的积分中心）；v1 没有那些接口，两个路由仍是沙箱钱包的商品、订单与明细页。
 const routeFromHash = (initial = false): Target => {
   let [path, query] = location.hash.slice(1).split('?');
   // Local visual preview replays on reload only, never on Back/Forward.
@@ -928,7 +927,9 @@ export async function connect(input: string | BrowserSession, accept = false, br
     const key = installBrowserSession(session);
     const client = new GatewayApi(key);
     const restored = await playerPlatform?.storage.activate(session.account_id,client);
-    const capability = await client.request<Capabilities>('capabilities');
+    // v1 的业务能力（business、v1023）在 /api/v1/capabilities；/platform/capabilities 只是网关的原样转发，没有这两块，
+    // 页面是否开放（积分与会员依赖 business.payments）都由前者决定。
+    const capability = await client.request<Capabilities>('/api/v1/capabilities');
     if (epoch !== connectionEpoch) return;
     const consent = await client.request<{
       accepted: boolean;

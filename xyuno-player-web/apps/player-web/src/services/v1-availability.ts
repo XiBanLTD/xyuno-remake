@@ -18,4 +18,6 @@ export const v1Features = {
   // v1 没有 /badges 与 /commerce/notices/claim（系统通知发奖），逐条已读（/social/events/read-items）改为按类别已读。
   badges: false,
   noticeClaim: false,
+  // 好友邀请码只能在注册时绑定（v1 的注册没有 friend_code，批 2 的 B3）；邀请页的一键领取（claim all）也不是 v1 的接口形状。
+  inviteReward: false,
 } as const;

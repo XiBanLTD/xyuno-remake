@@ -13,7 +13,8 @@ async function redeem() {
   error.value = receipt.value = '';
   try {
     const result = await productRequest('/commerce/cdk/redeem','POST',{code:code.value.trim()});
-    const type = result.bucket === 'timed_general' ? '限时通用电量' : '永久通用电量';
+    // v1 只有一种余额，没有 bucket；V4 的账本才区分限时与永久通用电量。
+    const type = result.bucket === undefined ? '积分' : result.bucket === 'timed_general' ? '限时通用电量' : '永久通用电量';
     const expiry = result.reward_expires_at ? new Date(result.reward_expires_at).toLocaleString('zh-CN',
       { timeZone:'Asia/Shanghai', year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', hour12:false }) : '';
     receipt.value = (result.replay ? '此码已兑换，未重复发放' : '兑换成功') +

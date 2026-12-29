@@ -3,8 +3,8 @@ import { playerPlatform, publicPlayerUrl } from '../../../../packages/web-shared
 import { Settings, UsersRound, Share2 } from '@lucide/vue';
 import { v1Features } from '../services/v1-availability';
 import ProfileWorks from '../components/ProfileWorks.vue';
-import WalletOverview from '../components/WalletOverview.vue';
-import CheckinJourney from '../components/CheckinJourney.vue';
+import SandboxWallet from '../components/SandboxWallet.vue';
+import SandboxCheckin from '../components/SandboxCheckin.vue';
 import RedeemCode from '../components/RedeemCode.vue';
 import UserBadges from '../../../../packages/web-shared/src/UserBadges.vue';
 import { productRequest } from '../../../../packages/web-shared/src/services/product';
@@ -74,14 +74,11 @@ watch(() => [app.key,app.authenticated,app.businessMode,page.value,profileTab.va
   profileFailed.value=false;
   invitedCount.value=undefined;
   invitePending.value=undefined;
-  if(!app.authenticated || !app.businessMode || page.value!=='profile')return;
+  // v1 没有 /wallet/profile；好友邀请码的绑定在 v1 注册里没有对应字段（批 2 的 B3），邀请入口关闭，也不读邀请人数。
+  if(!v1Features.inviteReward || !app.authenticated || !app.businessMode || page.value!=='profile')return;
   try {
-    const profile=await productRequest('/wallet/profile');
-    if(active){
-      invitedCount.value=profile.invited;
-      if(profile.invite_pending!=null) invitePending.value=(Number(profile.invite_pending)/1000000)
-        .toLocaleString('zh-CN',{maximumFractionDigits:6});
-    }
+    const invite=await productRequest('/growth/invite?limit=1');
+    if(active) invitedCount.value=invite.invited_count;
   } catch { if(active) profileFailed.value=true; }
 }, {immediate:true});
 async function shareProfile(){
@@ -498,11 +495,11 @@ onBeforeUnmount(resetAvatar);
         <button v-for="item in profileTabs" :key="item.id" type="button" :class="{selected:profileTab===item.id}" :aria-pressed="profileTab===item.id"
           @click="navigate({page:'profile',tab:item.id})">{{ item.label }}</button>
       </nav>
-      <WalletOverview v-if="app.businessMode && profileTab === 'wallet'" :key="app.key" embedded />
+      <SandboxWallet v-if="app.businessMode && profileTab === 'wallet'" :key="app.key" />
       <section v-else-if="app.businessMode && profileTab === 'activity'" class="stack commerce-profile-activity">
-        <CheckinJourney :key="app.key" />
+        <SandboxCheckin :key="app.key" />
         <RedeemCode :key="'redeem:'+app.key" />
-        <article class="glass commerce-card activity-links">
+        <article v-if="v1Features.inviteReward" class="glass commerce-card activity-links">
           <div class="activity-invitation">
             <span class="activity-orb" aria-hidden="true"><UsersRound :size="18" /></span>
             <div class="activity-copy"><h3>邀请好友</h3><p v-if="invitedCount !== undefined" class="muted">已邀请 {{ invitedCount }} 人<template v-if="invitePending !== undefined"> · 可领取 {{ invitePending }} 电量</template></p></div>

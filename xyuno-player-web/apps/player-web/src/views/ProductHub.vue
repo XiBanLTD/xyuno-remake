@@ -31,6 +31,7 @@ import { voiceJob } from '../../../../packages/web-shared/src/services/voice-job
 import { refreshDecorations } from '../services/decorations';
 import { GatewayApi } from '../../../../packages/web-shared/src/services/api';
 import { randomId } from '../../../../packages/web-shared/src/services/random-id';
+import { ledgerReason } from '../services/v1-wallet';
 import '../../../../packages/web-shared/src/styles/product.css';
 
 const page = computed(() => app.route.page);
@@ -1448,7 +1449,7 @@ onBeforeUnmount(() => {
           class="product-card glass product-row"
         >
           <div>
-            <b>{{ row.reason || row.kind }}</b
+            <b>{{ ledgerReason(row.reason) || row.reason || row.kind }}</b
             ><small>{{ when(row.created_at) }}</small>
           </div>
           <strong>{{ points(row.amount) }}</strong>
