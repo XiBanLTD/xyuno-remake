@@ -220,6 +220,8 @@ SELECT relname, reloptions FROM pg_class
 WHERE relnamespace = 'business_archive'::regnamespace AND reloptions IS NOT NULL ORDER BY relname;
 ```
 
+## 错误码统一（Q13）的部署注意
+本次与 Q13 错误码统一（`6ff2fc5f` 至 `6a539360`）使用同一版 xinyuzhou-api 时，部署前阅读 [`ERROR_CODE_UNIFICATION_20261229.md`](ERROR_CODE_UNIFICATION_20261229.md) 7.3「对外可见的行为变化」：部分运营接口的状态码（405、404、400）、code 名称、`Allow` 与 `X-Current-Revision` 响应头、英文消息会变化。Q13 没有迁移和新增配置项，回滚不涉及数据。
 ## 回滚
 
 **迁移不回退。** 0038–0046 都是新增索引、表、触发器、约束、列和表参数，不改已有数据。代码回退到本次之前的版本不可行：`assertCaseSchema` 要求数据库登记的迁移条数和校验和与代码完全一致（`src/data/cases/migrations.ts:11-17`），business-admin 的健康检查调用它（`src/runtime/business-admin.ts:188-191`），已登记 0038–0046 的库上旧代码一直不就绪，部署脚本等不到 `/readyz`；旧版的迁移命令也会因条数不符报错。按 [案件库切换说明「故障处理与回退门槛」](../xyuno-backend/docs/CASE_ARCHIVE_CUTOVER.md) 的原则，在当前版本上修复。

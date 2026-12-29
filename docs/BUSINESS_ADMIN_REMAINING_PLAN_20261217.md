@@ -39,7 +39,7 @@
 
 T13 已用特征测试锁住当前行为（`2ec17c9d`、`405f7311`、`c7302b06`、`926940e7`、`18e3fe95`，`API/tests/split/route-characterization-*.test.ts`）：第 1、2 行由 router 与 modules 测试覆盖，第 4 行由 v0-creators 测试覆盖，第 6 行由 business-admin 测试覆盖，第 8 行由 adminListener 与 business-admin 测试覆盖，`createAdminDispatcher` 由 dispatch-admin 测试单独覆盖。T16、T17 另补 `route-characterization-business-admin-paths`、`-business-admin-local-audit`、`-case-listener`、`-operations-admin` 四个测试文件（第 5 行入口表、第 6 行命令后刷新与前缀边界、第 7 行监听器挂载路由已覆盖）。以下仍未被直接覆盖：第 3 行 `executeAdmin` 的组合顺序（router 测试注入桩）、第 5 行业务层 `parts[0]` 分派（只锁了 `adminRequest` 入口表，T16 未迁移该部分）。
 
-### T13 发现的疑似旧问题（1、2、3、6、7、8 已在 D3 修复，其余只记录，未修）
+### T13 发现的疑似旧问题（1、2、3、4、5、6、7、8、9、11 已在 D3 修复，只剩 10 未处理）
 
 T13 各 commit 只有标题行，下表依据测试注释与代码整理，来源用 1212 对照点 `fddef8b7` 的 `services/xinyuzhou-api/backend` 核对。
 
@@ -48,24 +48,24 @@ T13 各 commit 只有标题行，下表依据测试注释与代码整理，来�
 | 1 | `POST /v1/models`、`GET /v1/chat/completions` 不被拒绝：通用分支按 `'/api/v1'.length` 截掉 7 个字符，以 `els`、`t/completions` 进入 resources | `api/router.ts:298–302,383`；测试 `router.test.ts:308` | 继承（`api.mjs:258,293,365`） **✅ 已修**：`8cca666b`（D3，用户 2026-12-28 授权）；`POST /v1/models`、`GET /v1/chat/completions` 返回 404 |
 | 2 | voices 路径含 `%ZZ` 时 `decodeURIComponent` 抛 URIError，无人映射，返回 500 | `api/voices/controller.ts:36,46,52,58`；`modules.test.ts:87` | 继承（`voices/service.mjs:163–181`） **✅ 已修**：`2e85086f`（D3）；返回 400 `invalid_voice_id` |
 | 3 | `createAdminDispatcher` 的 product 前缀无分段边界，`/admin/v1/productivity` 进 product | `api/router.ts:193`；`dispatch-admin.test.ts:38` | 继承（`api.mjs:195`） **✅ 已修**：`4891e80a`（D3）；`/admin/v1/productivity` 交给 control |
-| 4 | control 写操作先查 Idempotency-Key 再判方法，HEAD/PUT 无 key 返回 400 而非 405 | `api/admin/control.ts:23–24`；`modules.test.ts:184` | 继承（`admin/control.mjs:199,203`） |
-| 5 | 运营路径表对 GET/POST/PATCH 以外的方法返回 `undefined`，最终 404 而非 405 | `api/product/operations-admin.ts:30–31`；`modules.test.ts:319` | 继承（`product/operations.mjs:591–596`） |
+| 4 | control 写操作先查 Idempotency-Key 再判方法，HEAD/PUT 无 key 返回 400 而非 405 | `api/admin/control.ts:23–24`；`modules.test.ts:184` | 继承（`admin/control.mjs:199,203`） **✅ 已修**：`26a67afc`（Q13 批 2，D3）；`/capabilities` 只接受 GET、POST，`/capabilities/{id}` 只接受 PATCH，其余方法不论是否带 key 一律 405 并带 `Allow`；方法正确但缺 key 仍是 400 |
+| 5 | 运营路径表对 GET/POST/PATCH 以外的方法返回 `undefined`，最终 404 而非 405 | `api/product/operations-admin.ts:30–31`；`modules.test.ts:319` | 继承（`product/operations.mjs:591–596`） **✅ 已修**：`b1889090`（Q13 批 3，D3；依赖写方法表 `cd3abefe`）；路径命中读模式、写方法表或专用分支但方法不被接受时返回 405 并带 `Allow`，路径都不命中仍是 404 |
 | 6 | business-admin 归属判断的 `/admin/v1/product` 无分段边界，`/admin/v1/productivity` 被转发到 `/internal/v1/business-admin/productivity` | `api/route-policy.ts:18`；`business-admin.test.ts:105` | remake 新引入（1212 无 business-admin 角色） **✅ 已修**：`92a68fee`（D3）；传输层 404 |
 | 7 | `/integrations/v1/prompts` 归属无分段边界，而 `promptIntegrationPath` 有边界；`/integrations/v1/promptsx` 落入运营入口，要求运营凭据，并被转发为 `/internal/v1/business-adminions/v1/promptsx` | `api/route-policy.ts:7`、`api/prompt-integration.ts:5`、`api/review-http.ts:117`；`business-admin.test.ts:380` | remake 新引入 **✅ 已修**：`92a68fee`（D3）；传输层 404 |
 | 8 | adminListener 的 `/internal/v1/model-prices/%ZZ` 返回通用 500，应为客户端错误 | `api/review-http.ts:195`；`admin-listener.test.ts:350` | remake 新引入 **✅ 已修**：`f58d1e0b`（D3）；返回 400 `invalid_model` |
-| 9 | adminListener 内 Express 路由大小写不敏感、容忍末尾斜杠，而同一 listener 的手写前缀（model-prices 等）区分大小写 | `api/review-http.ts:186,194`；`admin-listener.test.ts:90,342` | remake 新引入 |
+| 9 | adminListener 内 Express 路由大小写不敏感、容忍末尾斜杠，而同一 listener 的手写前缀（model-prices 等）区分大小写 | `api/review-http.ts:186,194`；`admin-listener.test.ts:90,342` | remake 新引入 **✅ 已修**：adminListener `12548f1f`、案卷监听器 `639c877d`（Q13 批 8、9，D3）；两个监听器都区分大小写并容忍一个末尾斜杠，model-prices 去掉一个末尾斜杠后取模型名，空名返回 404；moderation-listener 未改 |
 | 10 | `createV0Creators` 在 `src` 内无引用，只有特征测试调用 | `runtime/v0-creators.ts:20` | remake 新引入 |
-| 11 | v0 工单前缀 `(?:\/|$)` 后不限制，`/work-orders//` 先同步旧部署（外部调用）再由工单服务返回 404 | `api/cases/workflows.ts:23`、`runtime/v0-creators.ts:84`；`v0-creators.test.ts:85` | remake 新引入 |
+| 11 | v0 工单前缀 `(?:\/|$)` 后不限制，`/work-orders//` 先同步旧部署（外部调用）再由工单服务返回 404 | `api/cases/workflows.ts:23`、`runtime/v0-creators.ts:84`；`v0-creators.test.ts:85` | remake 新引入 **✅ 已修（范围缩小）**：`960b5244`（Q13 批 10，D3）；`/work-orders//` 不再先同步旧部署，返回 404；Business 管理端运营路径与 adminListener 内部路径映射对含 `//` 的路径返回 404。control、technical 角色已有的 `/admin/v1//providers/`、`/admin/v1//capabilities` 冗余斜杠别名由 `entries.test.ts`、`route-characterization-modules.test.ts` 锁定，保留 |
 
-### T16 发现的疑似旧问题（只记录，未修）
-迁移 operations-admin 业务层分派时，特征测试在改前代码上固定了下列行为，均继承自原 `operations.mjs` 的路径分派，未修。
+### T16 发现的疑似旧问题（五条均已在 D3 修复）
+迁移 operations-admin 业务层分派时，特征测试在改前代码上固定了下列行为，均继承自原 `operations.mjs` 的路径分派；Q13 已逐条修复，见各行。
 | 序 | 问题 | 位置 | 来源 |
 | --- | --- | --- | --- |
-| 1 | 列表类读取只看第一段：`GET /catalog/{id}`、`/activities/{x}`、`/prices/{x}`、`/dashboard/{x}`、`/invite-policy/{x}` 忽略后续段，返回整张列表或总览，不是详情，也不报 404 | `business/product/operations-admin.ts` `adminRead`；`tests/migration/operations-admin-catalog-dashboard.integration.mjs`、`operations-admin-billing.integration.mjs` | 继承 |
-| 2 | 除下架、看板设置、账号外，写操作不检查方法：`PATCH /reviews/{id}/decision` 与 POST 等价，`PATCH /cdk` 等价于创建 | `adminWrite`、`cdk-admin.ts` `writeCdk`；`operations-admin-resources.integration.mjs` | 继承 |
-| 3 | 下架原因 `text(reason, …, true).trim()` 后的 `reason_required` 判空不可达（`text` 已拒绝纯空白，返回 `invalid_field`） | `adminWrite` 下架分支；`operations-admin-resources.integration.mjs` | 继承 |
-| 4 | 业务层对未知写路径抛 404，但准入表不会放行，只有直接调用服务才能到达；未知读路径回落目录列表而不是 404 | `adminRead` 末尾、`adminWrite` 末尾；`operations-admin-unmatched.test.ts` | 继承 |
-| 5 | 工单写操作的第三段只认 `ensure-review`、`decision`，其他段都按回复处理（准入表只放行 `messages`） | `adminWrite` 工单分支；`admin-operation-routes.test.ts` | 继承 |
+| 1 | 列表类读取只看第一段：`GET /catalog/{id}`、`/activities/{x}`、`/prices/{x}`、`/dashboard/{x}`、`/invite-policy/{x}` 忽略后续段，返回整张列表或总览，不是详情，也不报 404 | `business/product/operations-admin.ts` `adminRead`；`tests/migration/operations-admin-catalog-dashboard.integration.mjs`、`operations-admin-billing.integration.mjs` | 继承 **✅ 已修**：`ab8536b7`（Q13 批 5，D3）；多余路径段返回 404 `not_found`「运营接口不存在。」，`/billing/request`、`/dashboard/settings`、`/invite-policy/records` 保留 |
+| 2 | 除下架、看板设置、账号外，写操作不检查方法：`PATCH /reviews/{id}/decision` 与 POST 等价，`PATCH /cdk` 等价于创建 | `adminWrite`、`cdk-admin.ts` `writeCdk`；`operations-admin-resources.integration.mjs` | 继承 **✅ 已修**：`cd3abefe`（Q13 批 4，D3）；入口表按路径限定写方法，错误方法返回 405 并带 `Allow`，不进业务层、不写幂等记录；决定类路径保留 POST、PATCH |
+| 3 | 下架原因 `text(reason, …, true).trim()` 后的 `reason_required` 判空不可达（`text` 已拒绝纯空白，返回 `invalid_field`） | `adminWrite` 下架分支；`operations-admin-resources.integration.mjs` | 继承 **✅ 已修**：`2fb22eeb`（Q13 批 7，D3）；纯空白原因返回 400 `reason_required`「请填写下架原因。」，之后才做长度与类型校验 |
+| 4 | 业务层对未知写路径抛 404，但准入表不会放行，只有直接调用服务才能到达；未知读路径回落目录列表而不是 404 | `adminRead` 末尾、`adminWrite` 末尾；`operations-admin-unmatched.test.ts` | 继承 **✅ 已修**：读路径 `ab8536b7`（Q13 批 5）已改为 404；写路径本来就是 404，入口表现在对错误方法返回 405（`cd3abefe`、`b1889090`） |
+| 5 | 工单写操作的第三段只认 `ensure-review`、`decision`，其他段都按回复处理（准入表只放行 `messages`） | `adminWrite` 工单分支；`admin-operation-routes.test.ts` | 继承 **✅ 已修**：`8be60546`（Q13 批 6，D3）；第三段只认 `messages`、`ensure-review`、`decision`，其他值返回 404 |
 ## 0. 总览与建议顺序
 
 | 序 | 项目 | 类型 | 后端改动 | 规模 | 需确认 |

@@ -328,3 +328,87 @@ service-admin 前端经 AdminClient 请求，不读 code。v0 兼容层 `live/co
 1. **客户端 `/api/v1` 的方法与空段规则是否纳入。** 现状：voices、resources 等把方法不匹配作为 `unknown` 交给服务（`route-characterization-modules.test.ts:63-68,150-153`），`split('/').filter(Boolean)` 会吞掉空段。
    - 默认**不改**：这是 xyuno-client 与外部客户端的协议面，T13 也没有列入。
    - 若纳入：另加一批，404→405 与空段→404 都在「结果已知」范围内，但要对照 xyuno-client 的全部调用路径再执行。
+
+## 7. 实施记录
+实施日期 2026-12-29，用户 2026-12-28 授权（D3）。设计提交 `dc14a8aa`，实施 13 批加本文档回写。每批先补在改前代码上失败的测试，被改的特征测试期望注明「Q13/D3 用户 2026-12-28 授权」。
+### 7.1 提交
+| 批 | 提交 | 内容 |
+| --- | --- | --- |
+| 1 | `6ff2fc5f` | 405 响应带 `Allow` 头 |
+| 2 | `26a67afc` | T13-4 能力写先判方法再查 Idempotency-Key |
+| 3 | `b1889090` | T13-5 运营入口表对读路径与专用分支的错误方法返回 405 |
+| 4 | `cd3abefe` | T16-2 运营写操作按路径限定方法 |
+| 5 | `ab8536b7` | T16-1、T16-4 运营列表读取多余路径段返回 404 |
+| 6 | `8be60546` | T16-5 工单写操作第三段只认 `messages`、`ensure-review`、`decision` |
+| 7 | `2fb22eeb` | T16-3 下架原因先判空再校验长度 |
+| 8 | `12548f1f` | T13-9 adminListener 区分大小写，model-prices 去掉一个末尾斜杠 |
+| 9 | `639c877d` | T13-9 案卷监听器区分大小写 |
+| 10 | `960b5244` | T13-11 管理路径含空段（`//`）返回 404 |
+| 11 | `bf32669d` | 分页错误码统一与 PG15 三处严格化 |
+| 12 | `cd925fcf` | 幂等、版本、方法、权限、不存在、解析失败的同义码统一 |
+| 13 | `6a539360` | 通用校验与分页的英文消息改中文 |
+| 14 | 本文档回写提交 | `BACKEND_ARCHITECTURE_TODO.md`、`BUSINESS_ADMIN_REMAINING_PLAN_20261217.md`、`BUSINESS_ADMIN_API_ENDPOINTS.md`、本文、`CAPACITY_REMEDIATION_DEPLOYMENT_20261222.md` |
+### 7.2 与设计的偏离
+- **T13-11 范围缩小。** 只处理 Business 管理端运营路径表（含 `//` 返回 404，先于本地读取与对 Client 的转发）、adminListener 的内部路径映射、v0 工单（`isWorkflowPath` 与 `/work-orders//` 按原始路径判断）。control、technical 角色已有的 `/admin/v1//providers/`、`/admin/v1//capabilities` 等冗余斜杠别名保留，因为 `entries.test.ts` 与 `route-characterization-modules.test.ts` 锁定了它们，service-admin 前端按 base 加 path 拼接，不产生空段。
+- **`/accounts/{id}/credit-grants` 没有操作号时保持 404。** 该路径由 router 先行处理，批 3 的 405 只用于带操作号的回执路径。
+- **案卷与审核监听器（`internalListenerErrors`）的解析失败仍是 `invalid_request`。** 批 12 只改 adminListener 的 `invalid_json`、`request_too_large`；设计 §3 只列了 adminListener，另两个监听器未列入，未改。
+- **moderation-listener 的大小写规则未动。** 批 9 只改案卷监听器，与 adminListener 对齐；moderation-listener 不在设计范围。
+- **`details.revision` 只给模型价格补。** 防护策略与备案设置在冲突点取不到当前版本，不补。模型价格的 409 `revision_conflict` 经 adminListener 发 `X-Current-Revision`。
+- **提示词新增三个自拟 code**（设计 §3 只写「按含义改」）：`prompt_archived`（方案已归档）、`prompt_draft_invalid`（草稿无法发布，原 `unprocessable`）、`prompt_renderer_unsupported`（渲染器不支持历史版本）。草稿版本冲突用 `revision_conflict`，发布幂等冲突用 `idempotency_conflict`。
+- **音色流路径使用 `invalid_id`。** `/voices/jobs/{id}/stream` 校验的是任务编号，不是请求标识，消息为「音色任务编号无效。」，不随 `idempotency_required` 改名。
+- **单处英文消息未改。** `accounts/service.ts`（`Invalid fact status`、preferences）、`works/service.ts`（`Invalid visibility`）等只在一处出现的英文消息不在批 13 内。
+- **429 缺 `Retry-After` 只记录，未补。**
+- **§6.2 客户端 `/api/v1` 的方法与空段规则未改**，按设计默认值处理，等待用户另行确认。
+### 7.3 对外可见的行为变化（部署清单）
+本轮没有数据迁移，没有新增配置项。回滚用 `git revert` 对应批次即可；改名后写入 `product_usage_events.error_code` 的新码与历史旧码并存，看板只按白名单展示，不受影响。以下变化都不会把状态码移入或移出 {408, 409, 429, ≥500}。
+#### 状态码变化
+| 变化 | 接口与条件 | 批 |
+| --- | --- | --- |
+| 400→405 | `/admin/v1/capabilities`（只接受 GET、POST）与 `/admin/v1/capabilities/{id}`（只接受 PATCH）收到其他方法，不带 Idempotency-Key 时原为 400 `idempotency_key_required` | 2 |
+| 400→405 | `/admin/v1/product/accounts/*` 错误方法，原为 400 `invalid_method` | 4 |
+| 200→405 | 运营写路径收到方法表之外的方法，原先与允许的方法等价：`PATCH /cdk`、`PATCH /prices`、`PATCH /invite-policy`、`POST /catalog/{id}`、`POST /activities/{id}`，以及 `/invite-policy/records`、`/dashboard/push-weights`、`/dashboard/settings`、`/publications/{id}/takedown`、`/earnings/{id}/settle`、`/tickets/{id}/messages`、`/tickets/{id}/ensure-review`、`/accounts/batch-suspend`、`/accounts/{id}` 上方法表之外的方法。决定类路径（`reviews`、`creators`、`participations`、`withdrawals`、`tickets` 的 `decision`，`reports` 的 `resolve`）仍接受 POST、PATCH。405 在入口表返回，不进业务层，不写幂等记录 | 4 |
+| 404→405 | 运营读路径（如 `/catalog`、`/overview`、`/tickets/{id}`）上的非 GET 方法，包括 HEAD、OPTIONS、PUT、DELETE | 3 |
+| 404→405 | GET 落在只写路径，如 `/cdk/{id}/revoke`、`/dashboard/push-weights` | 3 |
+| 404→405 | 专用分支的错误方法：CDK 读写路径、`/invite-policy/records`、`/security-audit-links`、带操作号的 `/accounts/{id}/credit-grants/{operation}` 回执、账号保留名（`create`、`export`）的 DELETE | 3、4 |
+| 200→404 | 运营列表读取带多余路径段：`/catalog/{x}`、`/activities/{x}`、`/prices/{x}`、`/overview/{x}`、`/billing/{x}`（`/billing/request` 除外）、`/dashboard/{x}`（`/dashboard/settings` 除外）、`/invite-policy/{x}`（`/invite-policy/records` 除外）及更深路径，原回落为列表，现为 404 `not_found`「运营接口不存在。」 | 5 |
+| 200→404 | adminListener 与案卷监听器路由大小写不符（通信探针、案卷展示、案卷事件、护栏策略、ingest 等），原先应答；部分走凭据映射后为 401。案卷事件的「案卷事件尚未确认。」只用于小写路由。调用方核对：全仓库 `/internal/v1/` 调用均为小写常量 | 8、9 |
+| 200→404 | adminListener `/internal/v1/model-prices/` 去掉一个末尾斜杠后模型名为空，原把空名交给读取方；带一个末尾斜杠的 `/internal/v1/model-prices/{model}/` 现在按去斜杠后的名称读取 | 8 |
+| 200/404→404 | 含 `//` 的 Business 管理端运营路径与 adminListener 内部路径，原转发后由 Client 返回 404/200，或 503 `case_archive_required`，现在本地 404 `not_found`「运营接口不存在。」；`/work-orders//` 不再先同步旧部署，返回 404「旧工单入口不存在。」 | 10 |
+| 200→400 | `GET /admin/v1/tasks`、`/actions` 的 `limit`：`0`、负数、`1e2`、`2.0`、纯空白、超过 200 原为取 1、取 200 或按数值解析，现为 400 `invalid_pagination`；空串仍取 50 | 11 |
+| 200→400 | 看板 `push_page`：`0`、`-1`、`abc`、`1.5`、超过 100000 原为取 1 或截为 100000，现为 400 `invalid_pagination`；空串仍取 1 | 11 |
+| 200→400 | `GET /api/v1/library/history` 偏移游标：`1e3`、`0x10` 等不再按数值通过，只接受 1 至 6 位十进制数字且不超过 100000；空串或纯空白仍是首页 | 11 |
+| 400 内部 code 变化 | 纯空白下架原因原为 `invalid_field`，现为 `reason_required`「请填写下架原因。」 | 7 |
+#### code 改名
+均为同一状态下的改名，除标注外状态不变。
+| 旧 code | 新 code | 位置 | 批 |
+| --- | --- | --- | --- |
+| `invalid_page`（公告管理与客户端列表、风险复核列表） | `invalid_pagination` | 400 | 11 |
+| `invalid_offset`（`/admin/v1/tasks`、`actions`） | `invalid_pagination` | 400 | 11 |
+| `invalid_cursor`（邀请码列表、运营工单事件 `after_seq`、社交 after/before 同时出现） | `invalid_pagination` | 400；已读位置、会话事件游标、WS 的 `invalid_cursor` 不变 | 11 |
+| `invalid_amount`（`library/history` 游标） | `invalid_pagination` | 400 | 11 |
+| 提示词 page/page_size 的 `invalid` | `invalid_pagination` | 400 | 11 |
+| `idempotency_required`（邀请码写、`/api/v1/voices` 写） | `idempotency_key_required` | 400 | 12 |
+| `/voices/jobs/{id}/stream` 的任务编号校验 | `invalid_id` | 400 | 12 |
+| `IDEMPOTENCY_CONFLICT`（提示词调用方、发布、发送） | `idempotency_conflict` | 409 | 12 |
+| `REVISION_CONFLICT`（提示词调用方、发布、发送） | `revision_conflict` | 409 | 12 |
+| `guardrail_revision_conflict`、`filing_revision_conflict`、`model_price_revision_conflict` | `revision_conflict` | 409 | 12 |
+| `invalid_revision`（积分申请、安全审计运维、风险复核） | `revision_required` | 400 | 12 |
+| `invalid_method`（账号写入业务层、看板设置、下架） | `method_not_allowed` | 账号业务层 400→405；HTTP 路径已在入口表返回 405 | 12 |
+| `forbidden`（运营入口、群名称与成员管理、提示词） | `permission_denied` | 403 | 12 |
+| `invalid_view`、`invalid_message`、`invalid_messages`（404 那处） | `not_found` | 404；`invalid_messages` 的 400 保留 | 12 |
+| adminListener 请求体解析失败 `invalid_request` | `invalid_json`（400）、`request_too_large`（413，消息「请求内容超过大小限制。」） | 400/413 | 12 |
+| 提示词 kind 码 `invalid` | `invalid_request`（请求体不是对象或字段不符）、`invalid_field`（值无效）、`idempotency_key_required`（操作 ID 格式） | 400 | 12 |
+| 提示词 kind 码 `conflict` | `revision_conflict`（草稿版本）、`idempotency_conflict`（发布幂等）、`prompt_archived`（方案已归档）、`prompt_renderer_unsupported`（渲染器不支持历史版本） | 409 | 12 |
+| 提示词 kind 码 `unprocessable` | `prompt_draft_invalid` | 422 | 12 |
+| `request_failed`（HEAD 经 business-admin 转发后收到上游 405） | `method_not_allowed` | 405 | 1 |
+#### 响应头与信封
+- **`Allow`**：所有 405（公开入口、adminListener、案卷监听器、business-admin 转发后）都带 `Allow` 响应头，值为该路径接受的方法；不写入响应正文，四种信封的形状不变。
+- **`X-Current-Revision`**：模型价格的 409 `revision_conflict` 带当前版本（business-admin 角色与 adminListener 用此头，`{error:{...}}` 信封用 `details.revision`）。防护策略与备案设置不带。
+- **信封快照（T9）变化**：批 12 只有 adminListener 的三个解析失败探针（malformed-json 与超限）的 code、消息和 `Content-Length`；批 13 只有 `unknown_field` 两个探针的消息和 `Content-Length`；`prompts-list` golden 只有错误项变化。成功响应与其他失败例不变。
+- **消息中文化（批 13）**：`fields`、`text`、`revision`、分页、`415`（「请求内容类型须为 application/json。」）、`invalid_json`（「请求内容不是有效的 JSON。」）的英文消息改为中文完整句；code 与状态不变。前端不按英文消息匹配（grep 确认）。
+#### 部署注意
+1. 前端与 xyuno-client 不读被改名的 code，没有先后顺序要求；business-admin 测试夹具中 4 处 mock 的 `forbidden` 已同步为 `permission_denied`。
+2. 运维脚本、告警与日志检索若按旧 code（上表左列）、旧状态码或英文消息过滤，部署前改为新值。
+3. 若有外部调用方以大小写不符的路径访问 `/internal/v1/*`，部署后会得到 404。仓库内调用均为小写常量。
+4. 部署瞬间用 PATCH 重试同一 Idempotency-Key 的运营写请求会收到 405，拿不到已存结果；v1 前端不发 PATCH 到这些路径，评估为可忽略。
+5. 回滚：`git revert` 对应批次，不涉及数据。批 12 回滚后，新旧 code 在 `product_usage_events.error_code` 中并存的情况不需要处理。

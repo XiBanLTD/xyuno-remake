@@ -2,6 +2,7 @@
 
 核对日期：2026-12-21，基于提交 `90a00c5e` 的前端代码静态整理。范围只含 v1 · remake 目标实际发出的请求，不含 `xyuno-business-admin/src/live/compat/v0/` 的 v0 适配与测试代码。接口语义以后端实现为准；本清单用于查看前端按模块调用了哪些接口，不代表接口验收。
 
+错误码、405 与 `Allow` 头、分页错误、判定顺序见 [Q13 错误码统一](ERROR_CODE_UNIFICATION_20261229.md)；对外可见的行为变化清单见该文 7.3。
 ## 路径映射
 
 浏览器只使用同源 `/api/v1/*`，由 Vite 开发代理和 nginx 改写到后端原路径，映射来源为 `xyuno-business-admin/src/live/infra/proxy-routes.ts`，说明见 [README 浏览器 API 前缀](../xyuno-business-admin/README.md#浏览器-api-前缀)。
