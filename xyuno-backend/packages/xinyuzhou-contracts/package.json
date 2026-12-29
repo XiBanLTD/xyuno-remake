@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
   "dependencies": {
     "parse5": "^8.0.1",
     "css-tree": "^3.2.1"
@@ -21,6 +24,7 @@
     "./xyuno-prose-contract": "./runtime/xyuno-prose-contract.mjs",
     "./role-presentation": "./runtime/role-presentation.mjs",
     "./character-contract": "./runtime/character-contract.mjs",
+    "./story-lines": "./runtime/story-lines.mjs",
     "./pure-chat": "./runtime/pure-chat.mjs",
     "./artwork-crop": "./runtime/artwork-crop.mjs",
     "./operation-sort": "./runtime/operation-sort.mjs",

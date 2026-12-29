@@ -12,6 +12,7 @@ export const CHARACTER_CARD_TEXT_FIELDS = Object.freeze([
   'characterName',
   'storyTitle',
   'plotRules',
+  'postHistoryInstruction',
   'replyStyle',
   'outputRules',
 ]);
@@ -32,6 +33,15 @@ export function characterCardBreakdown(card = {}) {
   // explicitly persists its source in before/after; count that source once.
   for (const field of ['before', 'after']) add(field, content[field]);
   if (content.age !== undefined) add('age', String(content.age));
+  // The first lead is mirrored into characterName/personality once normalized;
+  // those root fields are already counted above.
+  const leads = Array.isArray(content.protagonists) ? content.protagonists : [];
+  for (const [index, lead] of leads.entries()) {
+    if (index === 0 && content.characterName === lead?.name) continue;
+    add('protagonists.' + index + '.name', lead?.name);
+    add('protagonists.' + index + '.persona', lead?.persona);
+    if (lead?.age !== undefined) add('protagonists.' + index + '.age', String(lead.age));
+  }
   for (const field of ['name', 'gender', 'description'])
     if (!(field === 'gender' && content.player?.[field] === 'unspecified')) add('player.' + field, content.player?.[field]);
   for (const [index, role] of (content.supportingRoles || []).entries()) {

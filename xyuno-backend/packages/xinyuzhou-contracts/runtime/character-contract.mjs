@@ -2,13 +2,15 @@
 import { CHARACTER_CARD_LIMIT } from './work-budget.mjs';
 import { validThinkingPhrases } from './thinking-phrases.mjs';
 import { effectivePureChat } from './pure-chat.mjs';
+import { STORY_INTRO_LIMIT } from './story-lines.mjs';
 export const CHARACTER_REPLY_STYLE = '每轮正文380至600字（含标点，不含排版标签、状态栏和内心OS）；普通日常控制在380至430字，明确冲突、追逐、危险或重大转折控制在550至600字；不要把日常写得比冲突更长。台词1至2句，允许说半句后停住。旁白长短错落，忌等长：至少一段明显短、一段明显长，短段用于瞬间动作，长段展开关键行动；不要平均分配每段字数，不固定为两段。动作细到手边物件、触感、声音和细小反应。主角每轮主动推进一件可观察的事，结尾留出可回应的接口；不替玩家说话、行动或决定。';
 export const CHARACTER_EXTRA_FIELDS = Object.freeze([
   'thinkingPhrases', 'characterName', 'authorNote', 'cardType', 'source', 'player',
-  'supportingRoles', 'storyTitle', 'plotRules', 'replyStyle', 'displayRules', 'commands',
-  'innerOs', 'pureChat', 'age', 'outputRules', 'backgroundImageId', 'storyTags', 'voiceConfigurationId', 'statusBarMode',
-  'artwork',
+  'supportingRoles', 'protagonists', 'storyTitle', 'plotRules', 'postHistoryInstruction', 'replyStyle', 'displayRules', 'commands',
+  'innerOs', 'pureChat', 'stageEnabled', 'age', 'outputRules', 'backgroundImageId', 'storyTags', 'voiceConfigurationId', 'statusBarMode',
+  'artwork', 'promptTier', 'stories', 'storyIntro',
 ]);
+export const MULTI_CHARACTER_LIMIT = 10;
 const fail = (message) => { throw Object.assign(new Error(message), { code: 'invalid_character' }); };
 const object = (value, name, allowed) => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) fail(`${name}必须是对象。`);
@@ -27,7 +29,26 @@ const modelText = (value, name, required = false) => {
 };
 export function characterNameOf(value = {}) {
   const content = value.content || value;
+  if (content.cardType === 'multi' && Array.isArray(content.protagonists) && content.protagonists[0]?.name?.trim()) return content.protagonists[0].name.trim();
   return content.characterName?.trim() || value.name || '';
+}
+// A multi-character card keeps its leads in protagonists. Older cards stored the
+// first lead in the root fields; fold both shapes into the structured one.
+export function protagonistFields(content = {}) {
+  if (content.cardType !== 'multi') return content;
+  let leads = content.protagonists;
+  if (leads === undefined && content.supportingRoles?.length && content.characterName?.trim()) {
+    const {identity, ...legacy} = content;
+    const persona = [...new Set([identity, content.personality].filter(value => value?.trim()))].join('\n\n');
+    leads = [{name:content.characterName, persona, ...(content.age !== undefined && {age:content.age})}];
+    content = legacy;
+  }
+  if (!Array.isArray(leads) || !leads.length) return content;
+  const {supportingRoles, age:oldAge, ...base} = content;
+  if (supportingRoles?.length) leads = [...leads, ...supportingRoles.map(({name, age, description}) =>
+    ({name, ...(age !== undefined && {age}), persona:description || ''}))];
+  return {...base, protagonists:leads, characterName:leads[0].name, personality:leads[0].persona,
+    ...(leads[0].age !== undefined && {age:leads[0].age})};
 }
 
 // Display-only regex subset: escaped/literal text and at most one bounded dot.
@@ -57,7 +78,9 @@ export function compileDisplayPattern(pattern, flags = 'g') {
   expression.lastIndex = 0;
   return expression;
 }
-export function validateCharacterExtras(content = {}) {
+export function validateCharacterExtras(content = {}, {castLimit = MULTI_CHARACTER_LIMIT} = {}) {
+  if (content.promptTier !== undefined && !['standard', 'extended'].includes(content.promptTier))
+    fail('角色卡提示词档位无效。');
   if (content.thinkingPhrases !== undefined && !validThinkingPhrases(content.thinkingPhrases))
     fail('角色状态句必须为20条不重复的纯文本，每条不超过8字。');
   if (content.artwork !== undefined) {
@@ -79,10 +102,10 @@ export function validateCharacterExtras(content = {}) {
       crop(artwork.avatar.crop);
     }
   }
-  for (const [key, max] of [['authorNote', 1500], ['storyTitle', 100]])
-    if (key in content) string(content[key], key, max);
-  for (const key of ['characterName', 'plotRules', 'replyStyle', 'outputRules'])
-    if (key in content) modelText(content[key], key);
+  for (const [key, label, max] of [['authorNote', '作者的话', 1500], ['storyTitle', '故事名称', 100], ['storyIntro', '故事简介', STORY_INTRO_LIMIT]])
+    if (key in content) string(content[key], label, max);
+  for (const [key, label] of Object.entries({characterName:'角色名称', plotRules:'故事走向', postHistoryInstruction:'历史后置指令', replyStyle:'回复风格', outputRules:'输出规范'}))
+    if (key in content) modelText(content[key], label);
   age(content.age);
   if (content.statusBarMode !== undefined && content.statusBarMode !== 'unified') fail('状态栏编辑模式无效。');
   if ('backgroundImageId' in content) string(content.backgroundImageId, '背景图片', 100);
@@ -92,6 +115,7 @@ export function validateCharacterExtras(content = {}) {
     for (const tag of content.storyTags) string(tag, '故事标签', 8, true);
   }
   if ('innerOs' in content && typeof content.innerOs !== 'boolean') fail('内心 OS 开关必须是布尔值。');
+  if ('stageEnabled' in content && typeof content.stageEnabled !== 'boolean') fail('舞台开关设置无效。');
   if ('pureChat' in content) {
     if (!content.pureChat || typeof content.pureChat !== 'object' || Array.isArray(content.pureChat) ||
       Object.keys(content.pureChat).some(key => !['enabled', 'supplementalDescription', 'beforeStatus', 'afterStatus'].includes(key)) ||
@@ -102,27 +126,39 @@ export function validateCharacterExtras(content = {}) {
   if ('source' in content && !['original', 'adapted'].includes(content.source)) fail('请选择有效的作品来源。');
   if (content.player !== undefined) {
     object(content.player, '玩家默认设定', ['name', 'gender', 'description']);
-    for (const key of ['name', 'description'])
-      if (key in content.player) modelText(content.player[key], `玩家${key}`);
+    if ('name' in content.player) modelText(content.player.name, '玩家名称');
+    if ('description' in content.player) modelText(content.player.description, '玩家初始设定');
     if (content.player.gender !== undefined && !['unspecified', 'female', 'male', 'other'].includes(content.player.gender)) fail('玩家性别无效。');
   }
+  if (content.cardType === 'multi' && content.protagonists !== undefined) {
+    if (!Array.isArray(content.protagonists) || !content.protagonists.length) fail('多角色卡至少需要一位角色。');
+    if (content.protagonists.length + (Array.isArray(content.supportingRoles) ? content.supportingRoles.length : 0) > castLimit)
+      fail(`多角色卡最多 ${castLimit} 位角色。`);
+    for (const lead of content.protagonists) {
+      object(lead, '主角', ['name', 'age', 'persona']);
+      modelText(lead.name, '主角名称', true);
+      modelText(lead.persona, '角色人设');
+      age(lead.age);
+    }
+  }
   for (const [field, max, allowed] of [
-    ['supportingRoles', 8, ['id', 'name', 'age', 'description']],
+    ['supportingRoles', 9, ['id', 'name', 'age', 'description']],
     ['displayRules', 20, ['id', 'name', 'pattern', 'replacement', 'flags', 'enabled']],
     ['commands', 20, ['id', 'label', 'text']],
   ]) {
     if (content[field] === undefined) continue;
     const values = content[field];
-    if (!Array.isArray(values) || values.length > max) fail(`${field}最多 ${max} 项。`);
+    const label = { supportingRoles:'配角', displayRules:'显示规则', commands:'指令' }[field];
+    if (!Array.isArray(values) || values.length > max) fail(`${label}最多 ${max} 项。`);
     const ids = new Set();
     for (const value of values) {
-      object(value, field, allowed);
+      object(value, label, allowed);
       string(value.id, '条目标识', 100, true);
-      if (ids.has(value.id)) fail(`${field}条目标识不能重复。`);
+      if (ids.has(value.id)) fail(`${label}条目标识不能重复。`);
       ids.add(value.id);
       if (field === 'supportingRoles') {
         modelText(value.name, '配角名称', true);
-        modelText(value.description, '配角设定', true);
+        if (value.description !== undefined) modelText(value.description, '配角设定');
         age(value.age);
       } else if (field === 'commands') {
         if (typeof value.label !== 'string' || !value.label.trim() || value.label.length > 12) fail('指令名称不能为空，最多 12 字');

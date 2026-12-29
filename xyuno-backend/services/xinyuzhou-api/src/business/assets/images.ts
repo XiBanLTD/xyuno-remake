@@ -13,6 +13,7 @@ export interface ImageContent {
     cast?: {
         content: ImageContent;
     }[];
+    stories?: Pick<ImageContent, 'backgroundImageId' | 'presentation' | 'opening'>[];
 }
 export const imageIds = (content: ImageContent | null | undefined): string[] => [...new Set([
         content?.imageId, content?.artwork?.avatar?.imageId, content?.backgroundImageId,
@@ -21,4 +22,5 @@ export const imageIds = (content: ImageContent | null | undefined): string[] => 
             ? presentationAssetIds({ version: 2, runtime: 'isolated', showcase: content?.opening || '' })
             : content?.presentation?.version === 2 ? semanticAssetIds(content?.opening || '') : []),
         ...(content?.cast || []).flatMap(x => imageIds(x.content)),
+        ...(content?.stories || []).flatMap(story => imageIds({ backgroundImageId: story.backgroundImageId, presentation: story.presentation, opening: story.opening })),
     ].filter((value): value is string => Boolean(value)))];

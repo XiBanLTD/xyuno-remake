@@ -19,7 +19,8 @@ import { CHARACTER_CARD_LIMIT, characterCardCharacters } from '@xinyuzhou/contra
 import { inspectPresentation, renderPresentation } from '@xinyuzhou/contracts/role-presentation';
 import { inspectAuthoringFields } from '@xinyuzhou/contracts/status-bar-rules';
 import { semanticAssetIds } from '@xinyuzhou/contracts/semantic-prose';
-import { CHARACTER_EXTRA_FIELDS, validateCharacterExtras, characterNameOf } from '@xinyuzhou/contracts/character-contract';
+import { CHARACTER_EXTRA_FIELDS, validateCharacterExtras, characterNameOf, protagonistFields } from '@xinyuzhou/contracts/character-contract';
+import { storyKeys, storyFromRoot, selectedContent, STORY_LINE_LIMIT, STORY_TITLE_LIMIT, STORY_INTRO_LIMIT, type StoryLine } from '@xinyuzhou/contracts/story-lines';
 function validateCharacterContract(snapshot: Snapshot) {
     if (snapshot.kind !== 'character')
         return;
@@ -87,6 +88,44 @@ const stringFields = [
     'imageId',
     'configurationId',
 ];
+// Story lines: the first line is mirrored into the root fields, and every line
+// must pass the same card rules as a standalone card.
+function validateStoryLines(kind: string, content: WorkContent, name: string): WorkContent {
+    const lines = content.stories;
+    requireValue(Array.isArray(lines) && lines.length > 0, 'invalid_character', '至少保留 1 个故事');
+    requireValue(lines.length <= STORY_LINE_LIMIT, 'invalid_character', `一张卡最多 ${STORY_LINE_LIMIT} 个故事`);
+    const seen = new Set<string>();
+    const stories = (lines as Record<string, unknown>[]).map((line, index) => {
+        requireValue(line && typeof line === 'object' && !Array.isArray(line) && Object.keys(line).every(key => storyKeys.includes(key)), 'invalid_character', '世界线包含未支持的字段');
+        const id = line.id ?? 'story_' + randomUUID();
+        requireValue(typeof id === 'string' && /^(?:legacy|story_[a-zA-Z0-9_-]{1,80})$/.test(id) && !seen.has(id), 'invalid_character', '世界线标识无效或重复');
+        seen.add(id);
+        requireValue(typeof line.title === 'string' && line.title.trim(), 'invalid_character', '请填写故事名称');
+        requireValue(line.title.length <= STORY_TITLE_LIMIT, 'invalid_character', `故事名称最多 ${STORY_TITLE_LIMIT} 个字`);
+        text(line.intro ?? '', '故事简介', STORY_INTRO_LIMIT);
+        requireValue(typeof line.opening === 'string' && line.opening.trim(), 'invalid_character', '请填写开场白');
+        text(line.opening, '开场白', 100000, true);
+        if (line.presentation !== undefined) {
+            requireValue(line.presentation && typeof line.presentation === 'object' && !Array.isArray(line.presentation), 'invalid_presentation', '故事展示模板无效');
+            const source = (line.presentation as Record<string, unknown>).statusSource;
+            if (source !== undefined) {
+                fields(source, ['before', 'after', 'unified']);
+                text(source.before, '前置状态栏', 100000);
+                text(source.after, '后置状态栏', 100000);
+                requireValue(typeof source.unified === 'boolean', 'invalid_character', '状态栏格式无效');
+            }
+        }
+        try {
+            return storyFromRoot(validateContent(kind, selectedContent(content, line as unknown as StoryLine), name), id);
+        }
+        catch (error) {
+            if (error instanceof BusinessError && error.code === 'character_card_too_large')
+                error.message = `世界线${index + 1} ${error.message}`;
+            throw error;
+        }
+    });
+    return protagonistFields({ ...selectedContent(content, stories[0]), stories }) as WorkContent;
+}
 export function validateContent(kind: string, input: unknown, name = ''): WorkContent {
     fields(input, [
         ...stringFields,
@@ -102,6 +141,8 @@ export function validateContent(kind: string, input: unknown, name = ''): WorkCo
         'cast',
     ]);
     const content = input as WorkContent;
+    if (kind === 'character' && content.stories !== undefined)
+        return validateStoryLines(kind, content, name);
     for (const k of stringFields)
         if (k in content)
             text(content[k], k, k === 'cover' ? 2000 : 100000);

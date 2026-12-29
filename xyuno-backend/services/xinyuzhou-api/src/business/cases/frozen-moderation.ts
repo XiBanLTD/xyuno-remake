@@ -12,9 +12,10 @@ export function frozenScene(evidence: JsonObject): FrozenScene {
 }
 
 const workFields = ["subtitle","introduction","identity","personality","scenario","opening","before","after","prompt",
-  "characterName","authorNote","storyTitle","plotRules","replyStyle","innerOs","outputRules"];
-const structuredFields = ["presentation","variables","thinkingPhrases","player","supportingRoles","displayRules",
+  "characterName","authorNote","storyTitle","storyIntro","plotRules","postHistoryInstruction","replyStyle","innerOs","outputRules"];
+const structuredFields = ["presentation","variables","thinkingPhrases","player","supportingRoles","protagonists","displayRules",
   "commands","tags","storyTags"];
+const storyTextFields = ["title","intro","opening","outputRules","plotRules","postHistoryInstruction","replyStyle"];
 export function frozenItems(evidence: JsonObject): Item[] {
   const items: Item[] = [];
   function add(name: string, modality: Item["modality"], value: unknown) {
@@ -39,6 +40,12 @@ export function frozenItems(evidence: JsonObject): Item[] {
       for (const [i, chapter] of (content.chapters ?? []).entries()) add(path+".chapters."+i,"text",JSON.stringify(chapter));
       for (const field of structuredFields)
         if (content[field]!==undefined) add(path+"."+field,"text",JSON.stringify(content[field]));
+      // Every story line is separate authored material, not a copy of the root fields.
+      if (Array.isArray(content.stories))
+        for (const [i, story] of (content.stories as Record<string, unknown>[]).entries()) {
+          for (const field of storyTextFields) add(path+".stories."+i+"."+field,"text",story?.[field]);
+          if (story?.presentation !== undefined) add(path+".stories."+i+".presentation","text",JSON.stringify(story.presentation));
+        }
       for (const [i, role] of (content.cast ?? []).entries()) work(role,path+".cast."+i);
       if (content.cover && !imageIds(content).some(id=>content.cover===id || content.cover?.endsWith("/"+id)))
         add(path+".cover","unsupported",content.cover);
