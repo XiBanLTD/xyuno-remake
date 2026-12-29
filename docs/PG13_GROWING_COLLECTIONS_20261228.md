@@ -101,7 +101,7 @@
 | 旧版 | Python 控制面同样返回全量 |
 | 增长量级 | SK 数量“不限”（`PLAN.md`），设备与 key 随客户增长到万级，响应同时带每台设备的 key 列表 |
 | 设计 | **默认行为不变，与 Python 对照一致**。仅在传参时分页：`GET /api/access?collection=accounts\|applications\|devices&limit=N&cursor=ID`，响应只含该集合，`{ <collection>: [...], has_more, next_cursor }`，按 `id` 升序（`ORDER BY id`，键集游标 `id > $cursor`），`limit` 默认 50、1–100；`limit` 或 `cursor` 缺 `collection`、`collection` 非法均 400。每页只对该页的 id 做批量补查。`application_id` 查询（`/api/access?application_id=`）不变 |
-| 前端 | 不改。默认仍返回全量，页面和对账逻辑依赖它；改成服务端分页需要重做三页的筛选与结果对账，不在本项范围。已记录在 4 |
+| 前端 | 初版不改；2026-12-28 用户要求后已接入，见第 6 节 |
 
 ### 2.7 service-connections certificates / diagnostics
 
@@ -142,7 +142,7 @@ product 迁移 v19（`0019-growing-collection-indexes.sql`）新增四个索引�
 - 默认行为的变化只有两类：一是 `candidates`、`shares`、`memories`、`facts`、工单 `messages`、证书和诊断列表超过各自默认值时不再返回全部（见第 1 节的默认值）；二是响应多了 `has_more`/`next_cursor`（或带前缀的同义字段）。字段名、元素结构、排序（除分享补了 `id DESC` 兜底）不变。
 - 工单详情的 `FOR UPDATE` 未改，翻页读取同样会取锁。
 - xyuno-client（已暂停）：`/memories` 读取后会整体覆盖本地该会话的记忆，超过 200 条时只会看到前 200 条；其余调用点（`view?candidates=latest`、`/shares` 只 POST、工单详情读 `messages`）在默认值内不受影响。本次没有修改 xyuno-client。
-- `/api/access` 的前端未改：service-admin 的代理商、应用、SK 三页和 `access-dialog` 的结果对账依赖默认全量，改成服务端分页需要重做这三页的筛选和结果核实，不在本项范围。要用分页的调用方传 `collection`。
+- `/api/access` 的前端：初版未改，2026-12-28 用户要求后已改用分页，见第 6 节。
 - service-connections 的 Client 视图里内嵌的 `certificates`、`diagnostics` 数组未分页：UI 用 id 在整个数组里找当前数据/控制证书，量级受人工操作限制。
 - 工单消息的前端有“加载更早的消息”；候选、记忆、分享、画像在管理端没有调用方，无前端改动。
 - 没有补 `service_connection_assets (kind, created_at DESC, id DESC)` 索引：资产总量是人工操作量级，`LIMIT` 下的排序可以忽略。
@@ -170,3 +170,39 @@ product 迁移 v19（`0019-growing-collection-indexes.sql`）新增四个索引�
 - 用户端工单详情的 GET 也取 `FOR UPDATE` 行锁（Q10），每次翻页同样加锁。
 - `message_candidates` 只在会话删除时级联清理，回溯后被隐藏的候选仍占行，长会话的行数只增不减。
 - 记忆的停用与自动写入没有条数上限，只有启用的记忆受上下文预算约束。
+## 6. service-admin 前端接入 `/api/access` 分页（2026-12-28 用户要求）
+默认无 `collection` 的响应不变（Python 对照与 business-admin 代理不受影响）。前端改用分页后不再读取全量。
+### 6.1 后端补充（`b38e0d71`）
+仍只在带 `collection` 时生效，新增的可选参数与响应字段：
+| 项 | 内容 |
+| --- | --- |
+| `q` | 名称、编号的子串搜索，不区分大小写，`strpos(lower(列), lower($q))`，不是 `LIKE`，`%`、`_`、引号按字面处理。账号搜 `name`、`id`；应用搜 `name`、`id`、`dealer_id`；设备搜 `name`、`id`、`app_id`。去首尾空白，最长 80 个字符 |
+| 筛选 | `disabled=0\|1`（所有集合）、`role=dealer\|superadmin`（只用于 accounts）、`dealer_id`（applications、devices）、`app_id`（只用于 devices）。用于不适用的集合、值非法或超过 256 个字符时 400 `invalid_field` |
+| `ids` | 逗号分隔，最多 100 个，每个 1–256 个字符，空段 400 `invalid_field`。按编号取记录，已删除或不可见的不返回，用于写后核实和名称映射 |
+| `total` | 分页响应新增，是同一代理商范围与同一 `q`、筛选、`ids` 条件下的行数，不受 `cursor` 影响；与页面行来自同一组 `WHERE`（`countAccess` 与 `listApps`、`listDevices`、`listAccounts` 共用条件片段） |
+| 权限 | 代理商范围仍先于筛选：`dealer_id`、`ids` 指向别人的记录只会得到空结果，不是 403 |
+| 错误码 | 仅 `GET /api/access`：`collection`、`limit`、`cursor` 错误返回 400 `invalid_pagination`，筛选错误返回 `invalid_field`，响应为 `{error:{code,message}}`；其余 `/api` 错误仍只有 `message`（Python 对照）。没有 `collection` 时 `q`、`disabled`、`role`、`dealer_id`、`app_id`、`ids` 与其他未知参数一样被忽略（旧行为，例如 `?dealer_id=b` 仍返回全量，`readonly-views-http` 固定了这一点）；`limit`、`cursor` 缺 `collection` 仍是 400 |
+测试 `tests/access-pagination.test.ts`：翻页不重不漏（每页 1、7、13、37、100 与默认 50）、搜索与 total 逐页一致（含 `%`、`_`、引号）、精确筛选与组合、`ids`、代理商隔离、非法参数与错误码、缺 `collection` 时忽略。
+### 6.2 前端（`1567e3b4`、`b9a9636d`）
+| 位置 | 做法 |
+| --- | --- |
+| 代理商、应用、SK 三页 | `module-page.tsx` 的 `cursorPaged`。按 id 游标翻页，每页条数是项目默认 `defaultTablePageSize`（10），可选 10–50，不用后端默认 50。游标链随 `q`、已停用、角色、所属应用和每页条数变化重置；页码选择只列已取得游标的页，总页数来自 `total` |
+| 搜索、筛选 | 搜索框停顿 350 ms 后进服务端，搜索范围收窄为名称与编号（原先是整行 JSON 文本）；列筛选「已停用」「角色」是两值多选，选满等于不筛；所属应用筛选传 `app_id`。改变条件回到第 1 页，总数对应同一条件。排序只对本页（排序按钮的名称标注「本页」），不再冒充全量排序 |
+| 空页回退 | 删除末页最后一行后刷新得到空页时自动回到上一页 |
+| 状态 | 加载、读取失败（保留错误提示，不显示为空）、无匹配与暂无记录分开 |
+| 选择控件 | `access-picker.tsx`：搜索框加下拉，每次最多 50 项，提示总数；当前值不在结果里时按 `ids` 单独读取名称。用于「所属应用」筛选、创建应用的所属账号、创建与编辑 SK 的绑定 APP（仅启用的，并限同一代理商） |
+| 写后核实 | `access-dialog.tsx` 的 `verificationTarget`：权益、停用、配置应用、删除应用、配置 SK、删除 SK 只读被写记录（`ids=<id>&limit=1`）。删除按「响应里有该集合列表且没有此 id」判断，其余按原比较。创建与轮换口令没有可证明的目标，原来也无法证明，现在直接给出原提示，不再请求。结果未知时仍禁止重复提交、禁止关闭，处理见 `FRONTEND_REQUEST_CLIENTS.md` |
+| 工作台 | `workspace.tsx`：代理商、应用、设备的数量与启用数量取 `limit=1` 的 `total`，共 6 次请求；排行对象的名称按编号批量读取（应用、设备各一次，100 个一批，最多前 500 个，其余显示原编号） |
+测试：`src/tests/access-pagination.test.tsx`（翻页带游标、搜索回到第 1 页并按条件计数、条数改变丢弃游标、列筛选在服务端、末页删空回退、无匹配、读取失败、按应用筛选与 id 读取、对话框只读一页、选项失败不能提交、写后核实只读一条）；`workspace-source.test.tsx` 改为分页读取。
+### 6.3 验证
+| 项 | 结果 |
+| --- | --- |
+| service-admin-server `bun run test` | 147 通过 7 失败，与基线同名（Linux flock 两例、ffprobe、Pillow、预览真实 PG、管理 HTTP 上传、`control-http` 的 Python 对照），Python 对照的 `access-read-characterization`、`http-contract`、`access-clients-statement-count`、`readonly-views-http`、`application-sk` 通过 |
+| service-admin-server `bun run check`、`bun run build` | 通过 |
+| xyuno-service-admin `bun run test`、`bun run build` | 24 个文件 113 个测试通过；构建通过 |
+### 6.4 已知影响
+- 页面搜索不再匹配整行的任意字段（例如应用配置里的文字、权益数值），只匹配名称、编号和归属编号。
+- 总数每次翻页都会重新计数（一条 `count(*)`）。
+- 工作台排行名称最多查前 500 个对象，更多时显示编号。
+- 没有做浏览器视觉与键盘验收：只有 jsdom 测试覆盖，页面外观（搜索框与下拉的并排排版）未在真实浏览器检查。
+

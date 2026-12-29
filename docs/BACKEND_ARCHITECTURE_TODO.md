@@ -95,7 +95,8 @@
 - ✅ **PG13**（2026-12-28 用户决定“需要加上”并授权改变响应结构；调查与设计 `25c4e287`，详见 [PG13 设计与结果](PG13_GROWING_COLLECTIONS_20261228.md)；索引 `a7c5257d`，product 迁移 v19） 不分页的增长集合加上限或分页，已有字段与元素结构不变，只新增 `has_more`/`next_cursor` 与可选参数。
   - 工单消息（`d501e5ad`，用户端与管理端详情默认最近 100 条，`message_limit`/`message_cursor`；business-admin 加“加载更早的消息” `dca5dd14`）、会话候选（`0e821b5b`，默认最近 100 条）、记忆（`2ae8500d`，默认 200 条，保存存档仍读全部）、分享（`08a486fc`，默认 100 条，补 `id DESC` 兜底）、画像（`173d7e36`、`4e5a8469`，`/profile` 的 `facts_limit`/`facts_cursor`，默认 200 条；`/profile/facts` 没有 GET）。
   - service-admin：`/api/access` 默认仍全量以保持与 Python 对照一致，传 `collection` 才按 id 分页（`9d84d6d9`）；`/service-connections/certificates` 与 `/diagnostics` 默认最近 100 条（`2d618c79`），Client 视图内嵌的 `certificates`/`diagnostics` 数组未改。
-  - 未做：service-admin 前端没有改用 `/api/access` 分页（三页与结果对账依赖全量）；xyuno-client 未改（`/memories` 超过 200 条会少于全量）。
+  - 已完成（2026-12-28 用户要求）：service-admin 前端已改用 `/api/access` 分页。后端补 `q`、`disabled`、`role`、`dealer_id`、`app_id`、`ids` 与 `total`（`b38e0d71`）；代理商、应用、SK 三页与结果对账（`1567e3b4`）；工作台指标与排行名称（`b9a9636d`）。详见 [PG13 设计与结果](PG13_GROWING_COLLECTIONS_20261228.md) 第 6 节。
+  - 未做：xyuno-client 未改（`/memories` 超过 200 条会少于全量）。
   - 疑似旧问题已记入设计文档第 5 节，包括 `/api/access` 默认无 `ORDER BY`。
 - ✅ **PG14**（2026-12-28 用户决定加 `has_more`，只提示、不加翻页；原有字段与条数不变，查询多取 1 条判断）：
   - service-admin `GET /api/audit` 默认模式（`95ae8c1e`，各来源取 101 条，合并后超过 100 条为 `has_more: true`，返回 `{items, has_more}`）、`GET /api/voices/bindings`（`6eaaa4ab`，`has_more`）、`GET /api/voices`（`e3a52aaa`，删除记录最多 50 条，新增 `deletions_has_more`）、管理员会话列表 `/api/admin-auth/sessions` 与 `/api/admin-users/:id/sessions`（`07b7bf6b`，`has_more`）。Python 对照测试（`audit.test.ts`、`voices.test.ts`）忽略新增字段并注释原因，另行断言其值。
