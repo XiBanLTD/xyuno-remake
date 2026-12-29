@@ -82,6 +82,13 @@ export interface RotationRequest {
     operation_id: string;
 }
 export type EmailKeyRotator = (request: RotationRequest) => ReturnType<EmailProvisioner>;
+/**
+ * What else happens when an account is registered, in the registration's own transaction. The handle names that transaction and
+ * means nothing here; whatever is thrown rolls the registration back, so nobody is registered without their gift or friend binding.
+ */
+export interface RegistrationEffects {
+    registered(handle: unknown, account: { id: string; tenant_id: string; upstream_user_id: string }, friendCode: string | undefined): Promise<void>;
+}
 export interface EmailUnit {
     namespace: string;
     repository: EmailRepository;
@@ -99,6 +106,8 @@ export interface AdminCustomerCreation {
     beta: boolean;
 }
 export interface EmailRepository extends ManagedSkRepository {
+    /** The transaction this repository runs in, to be handed back to `RegistrationEffects` unread. */
+    handle(): unknown;
     loginDevice(accountId: string, keyDigest: string): Promise<LoginDevice | undefined>;
     rotationBinding(accountId: string): Promise<RotationBinding | undefined>;
     rotation(accountId: string, operationId?: string): Promise<RotationIntent | undefined>;

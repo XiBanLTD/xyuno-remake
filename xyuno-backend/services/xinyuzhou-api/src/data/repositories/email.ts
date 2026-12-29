@@ -33,6 +33,7 @@ export class PgEmailRepository implements EmailRepository {
         }
         return pgResult(await drizzle({ client: this.connection }).execute<T>(query));
     }
+    handle() { return this.connection; }
     async skAccount(accountId: string, lock = false) {
         return (await this.run<ManagedSkAccount & Empty>(sql`SELECT a.id,a.tenant_id,a.upstream_user_id,a.product_status,
             e.account_id IS NOT NULL AS has_email,e.allocation_subject FROM accounts a LEFT JOIN email_accounts e ON e.account_id=a.id

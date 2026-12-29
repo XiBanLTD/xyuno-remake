@@ -90,6 +90,7 @@ import type { RuntimeRole } from './role.js';
 import { WorkerLease } from './worker-lease.js';
 import { ClientReportingRuntime } from './client-reporting.js';
 import { createPayments, paymentSetup } from './payments.js';
+import { registrationEffects } from './registration-effects.js';
 import type { PayAccount } from '../business/ports/payments.js';
 export interface BusinessApiOptions {
     modelTarget?: ModelTarget;
@@ -210,10 +211,10 @@ function buildBusinessApi({
     const legacyModerationTemplates = new PgLegacyModerationTemplates(db);
     const emailDb = new Database(withPoolMax(postgres, emailPoolMax), schema);
     rollback.push(() => emailDb.close());
-    const email = createEmail(emailDb, credential, emailAuth ?? {
+    const email = createEmail(emailDb, credential, { ...(emailAuth ?? {
         appId: registrationAppId || '', legalVersion: '', loginOnly: true, publicOrigin: browserSession?.publicOrigin ?? '',
         management, managementTokenFile:process.env.WEBAPP2_MANAGEMENT_TOKEN_FILE,
-    });
+    }), effects: registrationEffects(billing, product) });
     const admission = modelTarget ? runtimeModelAdmission(db, modelTarget, credential) : undefined;
     const registry = new ModelRegistry(db, credential, adminAuthOrigin, admission);
     const gateway = new LingxinInference({ upstream, credential, admission });

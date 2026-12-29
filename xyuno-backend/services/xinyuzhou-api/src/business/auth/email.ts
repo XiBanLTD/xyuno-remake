@@ -1,7 +1,7 @@
 import type { ManagedAccountSk } from './managed-account-sk.js';
 import type { EmailSkRotation } from './email-sk-rotation.js';
 import { emailLockKey, loginEmail } from './email-address.js';
-import type { EmailUnit, EmailRepository, EmailAccount, EmailCredential, EmailPolicy, EmailMailer, EmailProvisioner, VerifyLoginDevice } from '../ports/email.js';
+import type { EmailUnit, EmailRepository, EmailAccount, EmailCredential, EmailPolicy, EmailMailer, EmailProvisioner, VerifyLoginDevice, RegistrationEffects } from '../ports/email.js';
 import { claimXiaohongshu, unavailableAccount } from './beta-account.js';
 import { createHmac, randomInt, randomBytes, randomUUID, timingSafeEqual, scrypt } from 'node:crypto';
 import { BusinessError, fields, requireValue, text } from '../rules.js';
@@ -37,7 +37,7 @@ export async function passwordMatches(value: string, stored = DUMMY) {
 const invalidCode = () => new BusinessError('invalid', 'invalid_code', '验证码无效、已使用或已过期，请重新获取。');
 const limited = (seconds: number, message = '操作过于频繁。') => new BusinessError('rate_limited', 'auth_rate_limited', `${message}请在 ${Math.max(1, Math.ceil(seconds / 60))} 分钟后重试。`, { retry_after: Math.max(1, seconds) });
 export class EmailAuth {
-    constructor(private readonly unit: EmailUnit, private readonly credential: EmailCredential, readonly config: EmailPolicy, private readonly mail: EmailMailer | null, private readonly provision: EmailProvisioner | null, private readonly now: () => number = Date.now, private readonly rotation?: EmailSkRotation, private readonly verifyLoginDevice?: VerifyLoginDevice, private readonly managedSk?: ManagedAccountSk) { }
+    constructor(private readonly unit: EmailUnit, private readonly credential: EmailCredential, readonly config: EmailPolicy, private readonly mail: EmailMailer | null, private readonly provision: EmailProvisioner | null, private readonly now: () => number = Date.now, private readonly rotation?: EmailSkRotation, private readonly verifyLoginDevice?: VerifyLoginDevice, private readonly managedSk?: ManagedAccountSk, private readonly effects?: RegistrationEffects) { }
     key(...parts: unknown[]) { return createHmac('sha256', this.credential.token).update(JSON.stringify(parts)).digest('hex'); }
     capabilities() {
         return { email: true, registration: !this.config.loginOnly, invitation_required: false, registration_identity_required: true, password_reset: false, code_digits: 4,
@@ -111,7 +111,9 @@ export class EmailAuth {
     }
     async register(body: unknown, ip: string) {
         requireValue(!this.config.loginOnly, 'registration_disabled', '此环境仅支持已有账号登录。', 'forbidden');
-        fields(body, ['email', 'code', 'password', 'invitation', 'xiaohongshu_id', 'consent']);
+        fields(body, ['email', 'code', 'password', 'invitation', 'xiaohongshu_id', 'consent', 'friend_code']);
+        requireValue(body.friend_code === undefined || (typeof body.friend_code === 'string' && /^[A-Za-z0-9]{4,64}$/.test(body.friend_code.trim())), 'invalid_friend_code', '好友码无效，请核对后重试。');
+        const friendCode = typeof body.friend_code === 'string' ? body.friend_code.trim().toLowerCase() : undefined;
         const email = normalizeEmail(body.email), password = passwordValue(body.password);
         requireValue(typeof body.code === 'string' && /^\d{4}$/.test(body.code), 'invalid_code', '请输入 4 位数字验证码。');
         requireValue((body.consent as {
@@ -207,6 +209,7 @@ export class EmailAuth {
             await c.consumeChallenge([emailKey]);
             if (invite)
                 await c.consumeInvitation([invite.id, account.id, new Date(now)]);
+            await this.effects?.registered(c.handle(), { id: account.id, tenant_id: allocated.tenant_id, upstream_user_id: allocated.device_id }, friendCode);
             return { value: this.session(saved) };
         });
         if (result.error)

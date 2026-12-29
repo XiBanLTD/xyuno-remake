@@ -157,6 +157,8 @@ export class CommerceService {
             };
         }
         fields(body, []);
+        // Once the daily plan is in force the daily check-in is the only one; its reward day starts at 04:00, not at midnight.
+        requireValue(!(c.billing && await c.billing.dailyPlan()), 'checkin_moved', '每日签到已升级，请使用每日签到。', 'conflict');
         const day = (await c.commerce.currentDay([])).rows[0].day;
         const old = (await c.commerce.findCheckin([account.id, day])).rows[0];
         if (old)
