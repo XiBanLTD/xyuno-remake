@@ -1,5 +1,6 @@
 import { toast } from "sonner";
 import { useClientList } from "@/api/list-read";
+import { readAccessCounts, readAccessNames, type AccessCounts } from "@/api/access";
 import { Checkbox } from '@/components/ui/checkbox'
 import { DatePicker } from "@xinyuzhou/admin-ui/date-picker";
 import { DeferredLoading } from "@xinyuzhou/admin-ui";
@@ -140,11 +141,10 @@ export function Workspace({ dashboard }: { dashboard: boolean }) {
     void Promise.all(
       paths.map(async (key) => {
         try {
-          const result = await platform.request(
-            "/" + key,
-            undefined,
-            abort.signal,
-          );
+          // 代理商、应用、设备只要数量：按分页读取取总数，不读取全部记录。
+          const result = key === "access"
+            ? (await readAccessCounts(platform, abort.signal)) as unknown as RecordValue
+            : await platform.request("/" + key, undefined, abort.signal);
           if (!abort.signal.aborted)
             setData((current) => ({ ...current, [key]: result }));
         } catch (e) {
@@ -165,8 +165,19 @@ export function Workspace({ dashboard }: { dashboard: boolean }) {
     });
     return () => abort.abort();
   }, [platform, refresh, root]);
-  const apps = records(data.access?.applications),
-    devices = records(data.access?.devices);
+  const counts = data.access as unknown as AccessCounts | undefined;
+  // 排行里的对象名称按编号批量读取；读取失败时显示原编号。
+  const [names, setNames] = useState<ReadonlyMap<string, string>>(new Map());
+  const rankingTargets = (summary?.ranking ?? []).map((row) => row.target).join("\n");
+  useEffect(() => {
+    setNames(new Map());
+    if (!platform || !rankingTargets) return;
+    const abort = new AbortController();
+    readAccessNames(platform, rankingTargets.split("\n"), abort.signal)
+      .then((found) => { if (!abort.signal.aborted) setNames(found); })
+      .catch((e) => { if (!abort.signal.aborted) toast.error("读取对象名称失败", { description: (e as Error).message, id: "service-workspace:names" }); });
+    return () => abort.abort();
+  }, [platform, rankingTargets]);
   const licenses = records(data.licenses?.items),
     upstream = records(data.apps?.items);
   const unavailable = (key: string) => {
@@ -182,20 +193,19 @@ export function Workspace({ dashboard }: { dashboard: boolean }) {
     {
       title: "代理商",
       id: "dealers",
-      value: records(data.access?.accounts)?.filter((r) => r.role === "dealer")
-        .length,
+      value: counts?.dealers,
       source: "access",
     },
     {
       title: "平台应用",
       id: "applications",
-      value: apps?.length,
+      value: counts?.applications,
       source: "access",
     },
     {
       title: "设备 SK",
       id: "devices",
-      value: devices?.length,
+      value: counts?.devices,
       source: "access",
     },
     ...(root
@@ -240,14 +250,9 @@ export function Workspace({ dashboard }: { dashboard: boolean }) {
     },
   ];
   const context = [
-    [
-      "启用账号",
-      records(data.access?.accounts)?.filter(
-        (r) => r.role === "dealer" && !r.disabled,
-      ).length,
-    ],
-    ["启用应用", apps?.filter((r) => !r.disabled).length],
-    ["启用设备", devices?.filter((r) => !r.disabled).length],
+    ["启用账号", counts?.dealersEnabled],
+    ["启用应用", counts?.applicationsEnabled],
+    ["启用设备", counts?.devicesEnabled],
     ["当前可用", licenses?.filter((r) => r.biz_status === "available").length],
   ] as const;
   return (
@@ -311,8 +316,7 @@ export function Workspace({ dashboard }: { dashboard: boolean }) {
             ? summary
             : undefined
         }
-        apps={apps}
-        devices={devices}
+        names={names}
         compare={compare}
         loading={auditLoading && !summary}
         error={validation || auditError}

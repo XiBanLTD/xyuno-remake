@@ -25,8 +25,17 @@ it('shows the default application settings directly and identifies simulated ben
   request.mockImplementation(async (path: string) => {
     if (path === '/benchmark') return { available: true, successful: 116, requests: 120, elapsed_seconds: 24,
       source_scope: { source: 'SIMULATED' } }
-    if (path === '/access') return { accounts: [{ id: 'admin-only', plan: null }], applications: [], devices: [] }
+    if (path.startsWith('/access?')) {
+      // 工作台只要数量：每项按服务端分页读取一条取总数。
+      const params = new URL(path, 'http://fixture').searchParams, enabled = params.get('disabled') === '0'
+      const collection = params.get('collection')!
+      if (params.get('ids')) return { [collection]: collection === 'applications' ? [{ id: 'pa001', name: '客服应用' }] : collection === 'devices' ? [{ id: 'dev9', name: '前台设备' }] : [], has_more: false, next_cursor: null, total: 1 }
+      const total = { accounts: enabled ? 2 : 3, applications: enabled ? 4 : 5, devices: enabled ? 6 : 7 }[collection]!
+      return { [collection]: [], has_more: total > 1, next_cursor: null, total }
+    }
     if (path === '/licenses' || path === '/apps') return { items: [] }
+    if (path.startsWith('/audit?') && path.includes('mode=summary')) return { from: '2026-01-01', to: '2026-01-02', as_of: new Date().toISOString(), total: 3, previous_total: null, statuses: [], previous_statuses: [], series: [],
+      ranking: [{ target: 'pa001', count: 2 }, { target: 'dev9', count: 1 }] }
     return { items: [], statuses: [], series: [], ranking: [], total: 0, as_of: new Date().toISOString() }
   })
   try {
@@ -42,6 +51,14 @@ it('shows the default application settings directly and identifies simulated ben
     expect(settings?.textContent).toContain('demo-device')
     expect(settings?.textContent).toContain('demo-variable')
     expect(settings?.querySelector('button, details, [hidden]')).toBeNull()
+    // PG13：不再读取 /access 全量；指标来自带总数的分页读取，排行名称按编号批量读取。
+    const paths = request.mock.calls.map(call => String(call[0]))
+    expect(paths).not.toContain('/access')
+    expect(host.textContent).toContain('启用账号 2 / 3')
+    expect(host.textContent).toContain('启用应用 4 / 5')
+    expect(host.textContent).toContain('启用设备 6 / 7')
+    expect(paths).toContain('/access?collection=applications&limit=100&ids=pa001%2Cdev9')
+    expect(paths).toContain('/access?collection=devices&limit=100&ids=pa001%2Cdev9')
   } finally {
     await act(async () => root.unmount()); host.remove(); invalidateReadSnapshots()
   }

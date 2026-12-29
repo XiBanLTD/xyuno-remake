@@ -15,7 +15,6 @@ import {
   YAxis,
 } from "recharts";
 import { Link, useNavigate } from "@tanstack/react-router";
-import type { RecordValue } from "@/api/client";
 import type { AuditSummary } from "@/api/audit";
 import { statusColor } from "@/components/shared/status-badge";
 import { statuses } from "@/app/modules";
@@ -36,15 +35,14 @@ const metrics = [
 ];
 export function BoardCharts({
   summary,
-  apps,
-  devices,
+  names,
   compare,
   error,
   loading,
 }: {
   summary?: AuditSummary;
-  apps?: RecordValue[];
-  devices?: RecordValue[];
+  /** 排行对象编号到名称；缺少的编号显示原编号。 */
+  names?: ReadonlyMap<string, string>;
   compare: boolean;
   error?: string;
   loading: boolean;
@@ -67,12 +65,6 @@ export function BoardCharts({
     (a, b) =>
       (ascending ? a.count - b.count : b.count - a.count) ||
       a.target.localeCompare(b.target),
-  );
-  const names = new Map(
-    [...(apps ?? []), ...(devices ?? [])].map((item) => [
-      String(item.id),
-      String(item.name || item.id),
-    ]),
   );
   const amount = (key: string, previous = false) =>
     key === "total"
@@ -322,7 +314,7 @@ export function BoardCharts({
                 <div>
                   <span>
                     <small>{String(i + 1).padStart(2, "0")}</small>
-                    {names.get(row.target) || row.target || "未指定对象"}
+                    {names?.get(row.target) || row.target || "未指定对象"}
                   </span>
                   <strong>{row.count.toLocaleString()} 次</strong>
                 </div>
