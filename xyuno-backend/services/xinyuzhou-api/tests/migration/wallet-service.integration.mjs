@@ -71,8 +71,18 @@ test('a quote is frozen into the order and the order settles or releases',async 
  assert.equal((await s.use.finish(a,'p2','failed')).state,'charged','a settled order stays settled');
  const view=await s.use.sources(a);
  assert.equal(view.free_available,'0');
- const ledger=await s.use.ledger(a,{limit:20,cursor:null,category:'consumption',timeline:false});
+ const ledger=await s.use.ledger(a,{limit:20,cursor:null,category:'consumption',direction:'expense'});
  assert.equal(ledger.items.length,1);assert.equal(ledger.items[0].category,'consumption');assert.equal(ledger.items[0].turn.model,'paid-model');
+ assert.deepEqual([ledger.items[0].source_type,ledger.items[0].kind,ledger.items[0].confirmed_delta,ledger.items[0].free_confirmed_delta],['points','chat','-1.5','-3']);
+ assert.equal(ledger.items[0].chat_summary.quoted_points_per_round,'6');
+ assert.equal(ledger.total,1);assert.equal(Object.values(ledger.daily_totals)[0],'-1.5');assert.equal(ledger.holds.length,0);
+ const day=ledger.items[0].business_day;
+ assert.equal(ledger.range.before>day,true);assert.equal(ledger.range.from<=day,true);
+ const income=await s.use.ledger(a,{limit:20,cursor:null,category:'all',direction:'income'});
+ assert.ok(income.items.length>=2&&income.items.every(row=>row.confirmed_delta[0]!=='-'||row.free_confirmed_delta[0]!=='-'));
+ const empty=await s.use.ledger(a,{limit:20,cursor:null,category:'all',direction:'',from:'2020-01-01',before:'2020-01-31'});
+ assert.deepEqual([empty.items.length,empty.total,empty.next_cursor],[0,0,null]);
+ assert.equal(await code(s.use.ledger(a,{limit:20,cursor:null,category:'all',direction:'',from:'2020-02-01',before:'2020-01-31'})),'invalid_field');
  const other=await s.use.admit(a,{kind:'candidate',key:'p3',model:'paid-model',instruction:'shorter',quote:{...quote,purpose_revision:2,max_charge:12*P,general_limit:6*P}});
  assert.equal(other.operation,'rewrite');
  assert.equal((await s.use.finish(a,'p3','failed')).state,'released');
@@ -103,7 +113,7 @@ test('check-in grants a timed general batch once per reward day, tier first',asy
  assert.equal(await code(s.use.checkin(a,s.scope)),'reward_unavailable','nothing before the daily plan');
  await s.use.publishBenefits('boss',benefits(0));
  const first=await s.use.checkin(a,s.scope);
- assert.deepEqual([first.replay,first.points,first.membership_tier],[false,20,null]);
+ assert.deepEqual([first.replay,first.points,first.tier_name],[false,20,null]);
  const again=await s.use.checkin(a,s.scope);
  assert.deepEqual([again.replay,again.points],[true,20]);
  const state=await s.use.checkinState(a,7,s.scope);
@@ -118,7 +128,7 @@ test('check-in grants a timed general batch once per reward day, tier first',asy
  assert.equal((await s.db.query("SELECT amount::int a FROM product_checkins WHERE account_id=$1",[a.id])).rows[0].a,20*P);
  await s.db.query("INSERT INTO product_entitlements(id,account_id,kind,product_id,expires_at) VALUES('e4',$1,'membership','vip',now()+interval '30 days')",[m.id]);
  const tier=await s.use.checkin(m,s.scope);
- assert.deepEqual([tier.points,tier.membership_tier],[50,'月卡']);
+ assert.deepEqual([tier.points,tier.tier_name],[50,'月卡']);
  assert.equal(await code(s.use.dailyTasks(a)),undefined);
  // A sandbox check-in of the same day blocks the daily-plan reward instead of paying twice.
  const c=await s.account('c4');

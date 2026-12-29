@@ -67,13 +67,25 @@ export class PgWalletRepository implements WalletRepository {
         return Number((await this.q<{ n: number }>(`SELECT count(*)::int n FROM billing.chat_turns WHERE account_id=$1 AND free_quota_day=$2::date AND operation IN ('turn','replace','candidate','rewrite')
             AND (state IN ('charged','free') OR (state='reserved' AND deadline>clock_timestamp()))`, [account, day])).rows[0].n);
     }
+    private ledgerFilter = `e.tenant_id=$1 AND e.user_id=$2 AND e.kind NOT IN ('reserve','release')
+        AND billing.reward_day(e.created_at)>=$3::date AND billing.reward_day(e.created_at)<$4::date AND ($5='all' OR ${category}=$5)
+        AND ($6='' OR ($6='income' AND GREATEST(e.amount,e.free_amount,e.timed_amount,e.timed_general_amount)>0)
+          OR ($6='expense' AND LEAST(e.amount,e.free_amount,e.timed_amount,e.timed_general_amount)<0))`;
     async ledger(owner: BillingOwner, query: LedgerQuery): Promise<LedgerRow[]> {
         return (await this.q<{ value: LedgerRow }>(`SELECT jsonb_build_object('id',e.id::text,'kind',e.kind,'category',${category},'reason',e.reason,'amount',e.amount,'free_amount',e.free_amount,
-            'timed_amount',e.timed_amount,'timed_general_amount',e.timed_general_amount,'created_at',e.created_at,
+            'timed_amount',e.timed_amount,'timed_general_amount',e.timed_general_amount,'held_change',e.held_change,'created_at',e.created_at,'business_day',billing.reward_day(e.created_at)::text,
             'turn',CASE WHEN t.action_id IS NULL THEN NULL ELSE jsonb_build_object('action_id',t.action_id,'model',t.model,'operation',t.operation,'price',t.price,'free_price',t.free_price,'state',t.state) END) value
             FROM billing.entries e LEFT JOIN billing.chat_turns t ON t.action_id=e.metadata->>'action_id' AND e.reason='chat_turn'
-            WHERE e.tenant_id=$1 AND e.user_id=$2 AND ($3::bigint IS NULL OR e.id<$3::bigint) AND ($4 OR e.kind NOT IN ('reserve','release'))
-              AND ($5='all' OR ${category}=$5) ORDER BY e.id DESC LIMIT $6`, [...owner, query.cursor, query.timeline, query.category, query.limit])).rows.map(row => row.value);
+            WHERE ${this.ledgerFilter} AND ($7::bigint IS NULL OR e.id<$7::bigint) ORDER BY e.id DESC LIMIT $8`,
+            [...owner, query.from, query.before, query.category, query.direction, query.cursor, query.limit])).rows.map(row => row.value);
+    }
+    async ledgerDays(owner: BillingOwner, query: Omit<LedgerQuery, 'cursor' | 'limit'>) {
+        return (await this.q<Record<string, unknown>>(`SELECT billing.reward_day(e.created_at)::text AS day,count(*)::int AS count,sum(e.amount)::bigint AS amount,sum(e.free_amount)::bigint AS free_amount,
+            sum(e.timed_amount)::bigint AS timed_amount,sum(e.timed_general_amount)::bigint AS timed_general_amount FROM billing.entries e WHERE ${this.ledgerFilter}
+            GROUP BY 1 ORDER BY 1 DESC`, [...owner, query.from, query.before, query.category, query.direction])).rows as unknown as Awaited<ReturnType<WalletRepository['ledgerDays']>>;
+    }
+    async heldOrders(account: string) {
+        return (await this.q<{ value: OrderRow }>("SELECT to_jsonb(o) value FROM billing.chat_turns o WHERE account_id=$1 AND state='reserved' ORDER BY created_at DESC LIMIT 20", [account])).rows.map(row => row.value);
     }
     async timedGrants(owner: BillingOwner, reason: string, limit: number) {
         return (await this.q<Record<string, unknown>>('SELECT metadata,granted::bigint AS granted,expires_at::text,issued_at::text FROM billing.timed_grants WHERE tenant_id=$1 AND user_id=$2 AND reason=$3 ORDER BY issued_at DESC LIMIT $4', [...owner, reason, limit])).rows as unknown as GrantRow[];

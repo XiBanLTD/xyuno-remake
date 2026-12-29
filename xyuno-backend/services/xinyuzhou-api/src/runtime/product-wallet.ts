@@ -2,7 +2,7 @@ import type { PoolClient } from 'pg';
 import type { Database } from '../data/database.js';
 import type { BillingService } from './billing.js';
 import type { ProductContext } from '../api/product/service.js';
-import { fields, requireValue } from '../business/rules.js';
+import { BusinessError, fields, requireValue } from '../business/rules.js';
 import { legacyAsync } from '../api/failures.js';
 import { pagination } from '../business/product/query.js';
 import { productQuery } from '../api/product/query.js';
@@ -25,6 +25,7 @@ export const walletMethods = {
             const view = query.get('view');
             if (view === 'turn_cards') return wallets(this).cards(account, offset(query), { client });
             if (view === 'turn_card_history') return wallets(this).cardHistory(account, { id: String(query.get('card_id') ?? ''), ...offset(query) }, { client });
+            if (view === 'balances') return wallets(this).balances(account, { client });
             if (view === 'reward_progress') {
                 const state = await wallets(this).checkinState(account, 7, { client });
                 return { business_day: state.business_day, checkin_state: state, claimed: String(state.items.find(row => row.day === state.business_day)?.points ?? 0), target: String(state.base_points) };
@@ -37,7 +38,9 @@ export const walletMethods = {
         return run(async () => {
             const category = query.get('category') ?? 'all', view = query.get('view');
             requireValue(categories.includes(category) && (view === null || view === 'timeline'), 'invalid_field', '不支持的流水类别。');
-            return wallets(this).ledger(account, { ...page(query), category, timeline: view === 'timeline' }, { client });
+            const direction = query.get('direction') ?? '';
+            requireValue(['', 'income', 'expense'].includes(direction), 'invalid_field', '不支持的流水方向。');
+            return wallets(this).ledger(account, { ...page(query), category, direction, from: query.get('from') ?? undefined, before: query.get('before') ?? undefined }, { client });
         });
     },
     walletProfile(this: WalletHost, client: Connection, { account }: ProductContext) {
@@ -52,12 +55,11 @@ export const walletMethods = {
     membershipDailyClaims(this: WalletHost, client: Connection, { account, method, body }: ProductContext) {
         return run(async () => {
             const state = await wallets(this).checkinState(account, 1, { client });
-            if (method === 'GET') return { status: state.membership_tier ? 'eligible' : 'ineligible', business_day: state.business_day, daily_plan: state.daily_plan };
+            // A member's daily reward is the check-in itself, so there is nothing else to claim.
+            if (method === 'GET') return { status: 'ineligible' };
             fields(body, ['business_day']);
             requireValue(body.business_day === state.business_day, 'membership_daily_day_changed', '日期已变化，请重新签到。', 'conflict');
-            requireValue(state.membership_tier, 'membership_required', '请通过每日签到领取普通用户权益。', 'conflict');
-            const result = await wallets(this).checkin(account, client);
-            return { business_day: result.day, granted_points: result.replay ? 0 : result.points, points: result.points, replay: result.replay };
+            throw new BusinessError('conflict', 'membership_required', '会员每日权益已并入每日签到，请直接签到。');
         });
     },
     checkinCards(this: WalletHost, client: Connection, { account, query }: ProductContext) {

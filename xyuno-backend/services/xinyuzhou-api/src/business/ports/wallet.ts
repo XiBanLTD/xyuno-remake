@@ -25,8 +25,12 @@ export interface TurnReserve {
     modelRevision: number; purposeRevision: number; price: number; freePrice: number; generalLimit: number;
     quotaDay: string | null; quotaLimit: number | null; ttlSeconds: number; requestId: string;
 }
-export interface LedgerQuery { limit: number; cursor: string | null; category: string; timeline: boolean }
-export type LedgerRow = Record<string, unknown> & { id: string };
+export interface LedgerQuery { limit: number; cursor: string | null; category: string; direction: string; from: string; before: string }
+export interface LedgerRow {
+    id: string; kind: string; category: string; reason: string; amount: number; free_amount: number; timed_amount: number; timed_general_amount: number;
+    held_change: number; created_at: string; business_day: string;
+    turn: { action_id: string; model: string; operation: string; price: number; free_price: number; state: string } | null;
+}
 export interface DueTurn { action_id: string; account_id: string; request_id: string; created_at: string }
 export interface TimedView { as_of: string; available: number; held: number; next_expiry: { expires_at: string; available: number } | null }
 export interface Balances {
@@ -63,6 +67,8 @@ export interface WalletRepository {
     adjustFree(owner: BillingOwner, operation: string, amount: number, reason: string, metadata: Record<string, unknown>): Promise<WalletOutcome>;
     freeUsed(account: string, day: string): Promise<number>;
     ledger(owner: BillingOwner, query: LedgerQuery): Promise<LedgerRow[]>;
+    ledgerDays(owner: BillingOwner, query: Omit<LedgerQuery, 'cursor' | 'limit'>): Promise<{ day: string; count: number; amount: number; free_amount: number; timed_amount: number; timed_general_amount: number }[]>;
+    heldOrders(account: string): Promise<OrderRow[]>;
     timedGrants(owner: BillingOwner, reason: string, limit: number): Promise<GrantRow[]>;
     turns(account: string, limit: number, cursor: string | null): Promise<OrderRow[]>;
 }

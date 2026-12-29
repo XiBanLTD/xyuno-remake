@@ -148,6 +148,15 @@ export class WalletUseCase {
             total_available: points(Number(wallet.available) + Number(general.available)), total_free_available: points(Number(wallet.free_available) + Number(timed.available)),
             daily_free: await this.daily(account, benefits, s), daily_plan: benefits.daily_plan };
     }
+    /** The balances in micro-credits, the shape of the wallet card and the ledger header. Provenance of the permanent general balance is not tracked, so all of it is "history". */
+    async balances(account: WalletAccount, scope?: WalletScope) {
+        const s = this.scope(scope), owner = await this.owner(account, s), wallet = await s.wallet.balances(owner);
+        const text = (n: unknown) => String(Number(n ?? 0)), timed = (t: TimedView) => ({ as_of: t.as_of, available: text(t.available), next_expiry: t.next_expiry ? { available: text(t.next_expiry.available), expires_at: t.next_expiry.expires_at } : null });
+        return { available: text(wallet.available), reserved: text(wallet.held), free_available: text(wallet.free_available), free_reserved: text(wallet.free_held),
+            recharge_available: '0', reward_available: '0', legacy_available: text(wallet.available), recharge_shortfall: '0', refund_review_required: false,
+            timed: timed(wallet.timed_free), timed_general: timed(wallet.timed_general), timed_available: text(wallet.timed_free.available), timed_held: text(wallet.timed_free.held),
+            timed_general_available: text(wallet.timed_general.available), timed_general_held: text(wallet.timed_general.held) };
+    }
     async timedStatus(account: WalletAccount, scope?: WalletScope) {
         const s = this.scope(scope), owner = await this.owner(account, s), wallet = await s.wallet.balances(owner), { benefits } = await this.policies(s);
         const status = (t: TimedView, limit: { limit: number; overflow: string } | undefined) => ({ as_of: t.as_of, available: points(t.available), reserved: points(t.held),
@@ -156,12 +165,30 @@ export class WalletUseCase {
         return { ...status(wallet.timed_free, benefits.daily_plan ? undefined : limits.timed), general: status(wallet.timed_general, limits.timed_general),
             rewards: { sources: benefits.rewards.sources, limits: benefits.daily_plan ? { timed_general: limits.timed_general } : limits } };
     }
-    async ledger(account: WalletAccount, query: { limit: number; cursor: string | null; category: string; timeline: boolean }, scope?: WalletScope) {
-        const s = this.scope(scope), owner = await this.owner(account, s);
-        const rows = await s.wallet.ledger(owner, { ...query, limit: query.limit + 1 });
-        const items = rows.slice(0, query.limit).map(({ amount, free_amount, timed_amount, timed_general_amount, ...row }) => ({ ...row,
-            amount: points(amount), free_amount: points(free_amount), timed_amount: points(timed_amount), timed_general_amount: points(timed_general_amount) }));
-        return { items, has_more: rows.length > query.limit, next_cursor: rows.length > query.limit ? items.at(-1)!.id : null };
+    /**
+     * The timeline of confirmed movements in a window of reward days [from, before), newest first. A hold is not a movement:
+     * reserved turns are listed apart as `holds`. The window defaults to the last 30 reward days.
+     */
+    async ledger(account: WalletAccount, query: { limit: number; cursor: string | null; category: string; direction: string; from?: string; before?: string }, scope?: WalletScope) {
+        const s = this.scope(scope), owner = await this.owner(account, s), { day } = await s.wallet.rewardDay();
+        const shift = (date: string, days: number) => new Date(Date.parse(date + 'T00:00:00Z') + days * dayMs).toISOString().slice(0, 10);
+        const before = query.before ?? shift(day, 1), from = query.from ?? shift(before, -30);
+        requireValue(/^\d{4}-\d{2}-\d{2}$/.test(before) && /^\d{4}-\d{2}-\d{2}$/.test(from) && from < before, 'invalid_field', '明细日期范围无效。');
+        const window = { category: query.category, direction: query.direction, from, before };
+        const rows = await s.wallet.ledger(owner, { ...window, cursor: query.cursor, limit: query.limit + 1 });
+        const days = await s.wallet.ledgerDays(owner, window);
+        const items = rows.slice(0, query.limit).map(row => {
+            const { amount, free_amount, timed_amount, timed_general_amount, held_change, turn, ...rest } = row;
+            const perRound = turn && turn.price > 0 && turn.price % POINT === 0 ? String(turn.price / POINT) : undefined;
+            return { ...rest, source_type: 'points', unit: 'points', state: 'confirmed', quantity: String(amount + free_amount + timed_amount + timed_general_amount),
+                kind: turn ? 'chat' : rest.reason, confirmed_delta: points(amount), free_confirmed_delta: points(free_amount), timed_confirmed_delta: points(timed_amount),
+                timed_general_confirmed_delta: points(timed_general_amount), reserved_delta: points(held_change),
+                ...(turn ? { chat_summary: { quoted_model_label: turn.model, ...(perRound ? { quoted_points_per_round: perRound } : {}) }, turn } : {}) };
+        });
+        const totals = (field: 'amount' | 'free_amount' | 'timed_amount' | 'timed_general_amount') => Object.fromEntries(days.map(d => [d.day, points(d[field])]));
+        const holds = query.cursor ? undefined : (await s.wallet.heldOrders(account.id)).map(o => ({ id: o.action_id, state: 'held', model: o.model, created_at: o.created_at, held: points(o.general_share + o.free_share) }));
+        return { items, total: days.reduce((n, d) => n + d.count, 0), range: { from, before, cutoff: from }, next_cursor: rows.length > query.limit ? items.at(-1)!.id : null,
+            ...(holds ? { holds } : {}), daily_totals: totals('amount'), free_daily_totals: totals('free_amount'), timed_daily_totals: totals('timed_amount'), timed_general_daily_totals: totals('timed_general_amount') };
     }
     async turnOrders(account: WalletAccount, query: { limit: number; cursor: string | null }, scope?: WalletScope) {
         const rows = await this.scope(scope).wallet.turns(account.id, query.limit + 1, query.cursor);
@@ -173,10 +200,12 @@ export class WalletUseCase {
         const { day, resets_at } = await s.wallet.rewardDay();
         const tier = await this.bestTier(account, s, benefits);
         const rows = await s.wallet.timedGrants(owner, 'daily_checkin', limit);
-        return { business_day: day, resets_at, daily_plan: benefits.daily_plan, membership_tier: tier?.name ?? null, base_points: tier ? tier.daily : benefits.daily,
-            items: rows.map(row => ({ day: row.metadata.business_day, points: Number(row.granted) / POINT, expires_at: row.expires_at })),
+        // A member's daily reward replaces the ordinary one, so the policy carries the amount the player will receive; there is no streak or make-up.
+        const base = tier ? tier.daily : benefits.daily;
+        return { business_day: day, resets_at, timezone: 'Asia/Shanghai', daily_plan: benefits.daily_plan, membership_tier: null, tier_name: tier?.name ?? null, base_points: base,
+            items: rows.map(row => ({ day: row.metadata.business_day, kind: 'daily', points: Number(row.granted) / POINT, streak: 1, operation_id: `checkin:${row.metadata.business_day}`, expires_at: row.expires_at })),
             signed_in: await s.facts.checkedIn(account.id, day), daily_free: await this.daily(account, benefits, s),
-            policy: { base_points: tier ? tier.daily : benefits.daily, reset_time: '04:00', timezone: 'Asia/Shanghai', revision: benefits.revision } };
+            policy: { base_points: base, step_points: 0, streak_cap: 1, makeup_days: 0, makeup_cost: null, reset_time: '04:00', revision: benefits.revision } };
     }
     private async bestTier(account: WalletAccount, scope: WalletScope, benefits: BenefitPolicy): Promise<Tier | undefined> {
         return (await this.unlimited(account, scope, benefits)).sort((a, b) => b.daily - a.daily)[0];
@@ -197,7 +226,7 @@ export class WalletUseCase {
             bucket: 'general', limit: limit.limit * POINT, partial: limit.overflow === 'partial', quantum: POINT, revision: benefits.revision }) : { ok: true, granted: 0, replay: false } as WalletOutcome;
         if (!issued.ok) throw failure(issued);
         await scope.facts.recordCheckin(account.id, day, Number(issued.granted ?? 0));
-        return { replay: !!issued.replay, kind: 'daily', day, points: Number(issued.granted ?? 0) / POINT, amount: issued.granted ?? 0, expires_at: issued.expires_at, membership_tier: tier?.name ?? null };
+        return { replay: !!issued.replay, kind: 'daily', day, points: Number(issued.granted ?? 0) / POINT, amount: issued.granted ?? 0, expires_at: issued.expires_at, membership_tier: null, tier_name: tier?.name ?? null };
     }
     async dailyTasks(account: WalletAccount, scope?: WalletScope) {
         const s = this.scope(scope), { benefits } = await this.policies(s);

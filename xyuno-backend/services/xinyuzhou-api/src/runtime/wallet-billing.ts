@@ -32,6 +32,7 @@ export class WalletBilling {
     sweep() { return legacyAsync(() => this.use.sweep()); }
     reconcile() { return legacyAsync(() => this.use.reconcile()); }
     sources(account: WalletAccount, { client }: Client = {}) { return legacyAsync(() => this.use.sources(account, this.scope(client))); }
+    balances(account: WalletAccount, { client }: Client = {}) { return legacyAsync(() => this.use.balances(account, this.scope(client))); }
     timedStatus(account: WalletAccount, { client }: Client = {}) { return legacyAsync(() => this.use.timedStatus(account, this.scope(client))); }
     ledger(account: WalletAccount, query: Args<'ledger'>[1], { client }: Client = {}) { return legacyAsync(() => this.use.ledger(account, query, this.scope(client))); }
     turnOrders(account: WalletAccount, query: Args<'turnOrders'>[1], { client }: Client = {}) { return legacyAsync(() => this.use.turnOrders(account, query, this.scope(client))); }
