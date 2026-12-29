@@ -81,7 +81,7 @@ export interface PaymentChannel {
     create(order: ChannelOrder): Promise<CreateResult>;
     /** A signed page address built locally; nothing is sent. */
     page(order: ChannelOrder, subject: string): { url: string } | undefined;
-    query(order: ChannelOrder): Promise<QueryResult>;
+    lookup(order: ChannelOrder): Promise<QueryResult>;
     close(order: ChannelOrder): Promise<CloseResult>;
     verifyNotification(request: NotificationRequest): VerifiedNotification;
     reply(outcome: 'accepted' | 'rejected', status: number): NotificationReply;

@@ -241,6 +241,25 @@ export class WalletUseCase {
         if (!outcome.ok) throw failure(outcome);
         return { granted: Number(outcome.granted), expires_at: String(outcome.expires_at) };
     }
+    /**
+     * A reward by its configured source. `general` is the permanent wallet, which the caller credits through the ledger; the other three
+     * are granted here: permanent free credit, or a batch ending at the next 04:00 Beijing time within the holding limit.
+     */
+    async grantReward(account: WalletAccount, options: { source: string; operationId: string; points: number; reason: string; metadata?: Record<string, unknown> }, scope?: WalletScope) {
+        const s = this.scope(scope), { benefits } = await this.policies(s), bucket = benefits.rewards.sources[options.source]?.bucket ?? 'general';
+        if (bucket === 'general') return { bucket, granted: undefined };
+        const owner = await this.owner(account, s), amount = options.points * POINT, metadata = options.metadata ?? {};
+        if (bucket === 'free') {
+            const outcome = await s.wallet.adjustFree(owner, options.operationId, amount, options.reason, metadata);
+            if (!outcome.ok) throw failure(outcome);
+            return { bucket, granted: amount };
+        }
+        const limit = bucket === 'timed' ? benefits.rewards.limits.timed : benefits.rewards.limits.timed_general;
+        const outcome = await s.wallet.issueTimed({ owner, operation: options.operationId, amount, reason: options.reason, metadata, bucket: bucket === 'timed' ? 'free' : 'general',
+            limit: limit.limit * POINT, partial: limit.overflow === 'partial', quantum: POINT, revision: benefits.revision });
+        if (!outcome.ok) throw failure(outcome);
+        return { bucket, granted: Number(outcome.granted) };
+    }
     async dailyTasks(account: WalletAccount, scope?: WalletScope) {
         const s = this.scope(scope), { benefits } = await this.policies(s);
         requireValue(benefits.daily_plan, 'reward_unavailable', '每日权益尚未启用。', 'conflict');

@@ -19,43 +19,43 @@ test('WeChat requests are signed, answers are verified, and a bad answer is neve
  await t.test('create, query and close round-trip with a valid request signature',async()=>{
   const created=await channel.create(o);
   assert.equal(created.kind,'code');assert.match(created.codeUrl,/^weixin:\/\/wxpay\/bizpayurl\?pr=/);
-  const q=await channel.query(o);
+  const q=await channel.lookup(o);
   assert.equal(q.kind,'trade');assert.equal(q.observation.state,'unpaid');assert.equal(q.observation.total,600);assert.equal(q.observation.merchant,p.ids.mchid);
   p.pay(o.outTradeNo,{transaction_id:'4200000000000000001'});
-  const paid=(await channel.query(o)).observation;
+  const paid=(await channel.lookup(o)).observation;
   assert.deepEqual([paid.state,paid.transactionId,paid.payerTotal,paid.tradeType],['paid','4200000000000000001',600,'NATIVE']);
   assert.equal(p.badRequests,0,'every request carried a valid merchant signature');
   assert.deepEqual(await channel.close(o),{kind:'rejected',code:'ORDERPAID'});
  });
  await t.test('an absent trade and a closed trade are reported as such',async()=>{
-  assert.deepEqual(await channel.query(order('ffffffffffffffffffffffffffffffff')),{kind:'absent',code:'ORDER_NOT_EXIST'});
+  assert.deepEqual(await channel.lookup(order('ffffffffffffffffffffffffffffffff')),{kind:'absent',code:'ORDER_NOT_EXIST'});
   const c=order('c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1');
   await channel.create(c);
   assert.deepEqual(await channel.close(c),{kind:'closed'});
-  assert.equal((await channel.query(c)).observation.state,'closed');
+  assert.equal((await channel.lookup(c)).observation.state,'closed');
  });
  await t.test('a forged, stale, foreign-key, cut, silent or refused answer proves nothing',async()=>{
   const q=order('d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1');
   p.trades.set(q.outTradeNo,{state:'NOTPAY',total:600});
   for(const [fault,reason] of [['badsig','invalid_signature'],['stale','invalid_signature'],['foreignkey','invalid_signature'],['cut','connection reset'],['down','connect ECONNREFUSED']]){
    p.fault=fault;
-   assert.equal(await unknown(channel.query(q)),reason,fault);
+   assert.equal(await unknown(channel.lookup(q)),reason,fault);
    assert.equal(await unknown(channel.create(q)),reason,fault+' on create');
   }
   p.fault=undefined;
   const fast=p.channel({timeoutMs:30});p.fault='timeout';
-  assert.equal(await unknown(fast.query(q)),'aborted');
+  assert.equal(await unknown(fast.lookup(q)),'aborted');
   p.fault=undefined;
-  assert.equal((await channel.query(q)).kind,'trade');
+  assert.equal((await channel.lookup(q)).kind,'trade');
  });
  await t.test('an answer about another merchant or with impossible amounts is unreadable',async()=>{
   const q=order('e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1');
   p.trades.set(q.outTradeNo,{state:'SUCCESS',total:600,transaction_id:'42',payer_total:700});
-  assert.equal(await unknown(channel.query(q)),'invalid_transaction','payer total above the order total');
+  assert.equal(await unknown(channel.lookup(q)),'invalid_transaction','payer total above the order total');
   p.trades.set(q.outTradeNo,{state:'SUCCESS',total:600,payer_total:600});
-  assert.equal(await unknown(channel.query(q)),'invalid_transaction','paid without a transaction number');
+  assert.equal(await unknown(channel.lookup(q)),'invalid_transaction','paid without a transaction number');
   p.trades.set(q.outTradeNo,{state:'NOTPAY',total:600,extra:{mchid:'1900000099'}});
-  assert.equal(await unknown(channel.query(q)),'invalid_transaction','another merchant');
+  assert.equal(await unknown(channel.lookup(q)),'invalid_transaction','another merchant');
  });
  await t.test('only the verified code url is accepted',async()=>{
   const q=order('f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1f1');
@@ -125,15 +125,15 @@ test('Alipay builds a signed page address locally and verifies signed answers on
   assert.equal(p.calls.length,0,'nothing was sent');
  });
  await t.test('query and close follow the signed node',async()=>{
-  assert.deepEqual(await channel.query(o),{kind:'absent',code:'ACQ.TRADE_NOT_EXIST'});
+  assert.deepEqual(await channel.lookup(o),{kind:'absent',code:'ACQ.TRADE_NOT_EXIST'});
   p.trades.set(number,{state:'WAIT_BUYER_PAY',total:680});
-  const q=(await channel.query(o)).observation;
+  const q=(await channel.lookup(o)).observation;
   assert.deepEqual([q.state,q.total,q.merchant,q.appId,q.payerTotal],['unpaid',680,p.ids.seller,p.ids.appid,undefined]);
   const closed=await channel.close(o);
   assert.equal(closed.kind,'closed');assert.ok(closed.transactionId);
-  assert.equal((await channel.query(o)).observation.ambiguousClose,true,'a closed trade cannot be told from a full refund');
+  assert.equal((await channel.lookup(o)).observation.ambiguousClose,true,'a closed trade cannot be told from a full refund');
   p.trades.get(number).state='TRADE_SUCCESS';p.pay(number,{trade_no:'2026123456'});
-  const paid=(await channel.query(o)).observation;
+  const paid=(await channel.lookup(o)).observation;
   assert.deepEqual([paid.state,paid.transactionId,paid.payerTotal,paid.paymentMark],['paid','2026123456',680,true]);
   assert.deepEqual(await channel.close(o),{kind:'rejected',code:'ACQ.TRADE_STATUS_ERROR'});
   assert.equal(p.badRequests,0);
@@ -141,11 +141,11 @@ test('Alipay builds a signed page address locally and verifies signed answers on
  await t.test('a forged, duplicated, extended, cut or silent answer proves nothing',async()=>{
   for(const [fault,reason] of [['badsig','bad_signature'],['extrakey','bad_signature'],['duplicate','ambiguous'],['cut',undefined],['down','connect ECONNREFUSED']]){
    p.fault=fault;
-   const result=await unknown(channel.query(o));
+   const result=await unknown(channel.lookup(o));
    assert.ok(result!=='resolved'&&(reason===undefined||result===reason),fault+': '+result);
   }
   p.fault='timeout';
-  assert.equal(await unknown(p.channel({timeoutMs:30}).query(o)),'aborted');
+  assert.equal(await unknown(p.channel({timeoutMs:30}).lookup(o)),'aborted');
   p.fault=undefined;
  });
  await t.test('amounts are read as yuan strings into fen',()=>{

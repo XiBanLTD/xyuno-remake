@@ -122,7 +122,7 @@ export function createAlipay(merchant: AlipayMerchant, { transport = fetch, time
                 qr_pay_mode: '4', qrcode_width: 200, time_expire: beijing(order.expiresAt) }, { notify_url: merchant.notifyUrl });
             return { url: gateway + '?' + params };
         },
-        async query(order): Promise<QueryResult> {
+        async lookup(order): Promise<QueryResult> {
             const node = await call('query', order.outTradeNo);
             if (node.code !== '10000') return node.sub_code === 'ACQ.TRADE_NOT_EXIST' ? { kind: 'absent', code: 'ACQ.TRADE_NOT_EXIST' } : { kind: 'failed', code: failureCode(node) };
             return { kind: 'trade', observation: observation(merchant, node, false) };

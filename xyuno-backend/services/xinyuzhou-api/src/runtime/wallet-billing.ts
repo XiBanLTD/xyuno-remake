@@ -39,6 +39,7 @@ export class WalletBilling {
     checkinState(account: WalletAccount, limit: number, { client }: Client = {}) { return legacyAsync(() => this.use.checkinState(account, limit, this.scope(client))); }
     checkin(account: WalletAccount, client: Database | PoolClient) { return legacyAsync(() => this.use.checkin(account, walletScope(client, this.schema))); }
     grantTimedGeneral(account: WalletAccount, options: Args<'grantTimedGeneral'>[1], { client }: Client = {}) { return legacyAsync(() => this.use.grantTimedGeneral(account, options, this.scope(client))); }
+    grantReward(account: WalletAccount, options: Args<'grantReward'>[1], { client }: Client = {}) { return legacyAsync(() => this.use.grantReward(account, options, this.scope(client))); }
     dailyTasks(account: WalletAccount, { client }: Client = {}) { return legacyAsync(() => this.use.dailyTasks(account, this.scope(client))); }
     paidOrders(account: WalletAccount, query: Args<'paidOrders'>[1], { client }: Client = {}) { return legacyAsync(() => this.use.paidOrders(account, query, this.scope(client))); }
     firstRecharge(account: WalletAccount, { client }: Client = {}) { return legacyAsync(() => this.use.firstRecharge(account, this.scope(client))); }

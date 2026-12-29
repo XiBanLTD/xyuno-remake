@@ -167,7 +167,7 @@ export function createWechat(merchant: WechatMerchant, { transport = fetch, time
             return { kind: 'code', codeUrl };
         },
         page: () => undefined,
-        async query(order): Promise<QueryResult> {
+        async lookup(order): Promise<QueryResult> {
             const answer = await request('GET', base + outTradeNo(order) + '?mchid=' + merchant.mchid, undefined);
             if ('error' in answer) return answer.error === 'ORDER_NOT_EXIST' || answer.error === 'RESOURCE_NOT_EXISTS' ? { kind: 'absent', code: answer.error } : { kind: 'failed', code: answer.error };
             try { return { kind: 'trade', observation: transaction(merchant, record('data' in answer ? answer.data : undefined)) }; }
