@@ -1,6 +1,8 @@
 // 起一个隔离的 v1 Client（临时 PostgreSQL、受控上游桩），并模拟网关与浏览器：
 // /webapp2/api/v1/* 去前缀后转给 Client，Cookie 只在 /webapp2/ 下发送，写请求带页面 Origin。
 // 复用 xinyuzhou-api 的 endpointFixture，不连任何外部服务。
+import { createServer } from 'node:http';
+import { once } from 'node:events';
 import { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -74,7 +76,31 @@ export async function startClient(name: string, fixtureOptions: Record<string, u
   /** Business 的运营接口（/admin/v1/product/*），默认以超级管理员身份调用；split 模式下经 Business 进程转发。 */
   const admin = (method: string, path: string, body?: unknown, options: Record<string, unknown> = {}) =>
     fixture!.call(method, '/admin/v1/product/' + path, body, { actor: 'root', ...options });
-  return { fixture, mails, allocations, emailAuth, admin, state };
+  /**
+   * Business → Client 的内部命令通道（决定经它交给 Client 执行）。split 模式下可以让下一条命令在到达 Client 之前丢失：
+   * Business 已保存决定，但 Client 没有执行，工单进入 unknown；对账（reconcile）后才执行。
+   */
+  let commands: { loseNext(): void; pending(): boolean } | undefined;
+  if (split) {
+    const peer = fixture.reviewPeer, clientOrigin = peer.origin;
+    let lose = false;
+    const proxy = createServer(async (req, res) => {
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      if (lose && req.headers['x-case-attempt']) { lose = false; return; }
+      const { host, connection, ...headers } = req.headers;
+      const response = await realFetch(clientOrigin + req.url, { method: req.method, headers: headers as Record<string, string>, body: chunks.length ? Buffer.concat(chunks) : undefined });
+      res.writeHead(response.status, { 'Content-Type': 'application/json' });
+      res.end(Buffer.from(await response.arrayBuffer()));
+    });
+    proxy.listen(0, '127.0.0.1');
+    await once(proxy, 'listening');
+    cleanups.push(() => { proxy.closeAllConnections(); proxy.close(); });
+    peer.origin = 'http://127.0.0.1:' + (proxy.address() as { port: number }).port;
+    peer.timeoutMs = 350;
+    commands = { loseNext() { lose = true; }, pending: () => lose };
+  }
+  return { fixture, mails, allocations, emailAuth, admin, state, commands };
 }
 
 /** 一个浏览器：独立 Cookie 罐，请求按 /webapp2/ 前缀映射到 Client。 */
@@ -157,5 +183,7 @@ export function acting(player: { as: () => Promise<{ business: any }>; browser: 
     return business;
   };
   const call = (method: 'read' | 'write' | 'list') => async (...args: any[]) => (await current())[method](...args);
-  return { read: call('read') as (path: string) => Promise<any>, write: call('write') as (path: string, method: string, body: any, key?: string) => Promise<any>, list: call('list') as (path: string) => Promise<any[]> };
+  /** 以该玩家的身份上传图片（POST /assets）。 */
+  const upload = async (file: File) => (await current()).api.imageUpload(file) as Promise<{ id: string; url: string }>;
+  return { upload, read: call('read') as (path: string) => Promise<any>, write: call('write') as (path: string, method: string, body: any, key?: string) => Promise<any>, list: call('list') as (path: string) => Promise<any[]> };
 }
