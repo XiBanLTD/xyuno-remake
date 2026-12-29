@@ -1,0 +1,18 @@
+<!-- 仅用于作者隔离沙盒：每句陆时台词左侧的小头像，不依赖外链或上传资产。 -->
+<style>
+.xyuno-card .xyuno-prose .xyuno-message[speaker="陆时"] { position: relative; margin-left: 48px; max-width: calc(100% - 60px); }
+.xyuno-message .xyuno-mini-avatar { position: absolute; top: 0; left: -48px; width: 36px; height: 36px; border: 1px solid var(--xyuno-line); border-radius: 50%; background: var(--xyuno-soft); overflow: hidden; pointer-events: none; }
+.xyuno-mini-avatar svg { display: block; width: 100%; height: 100%; }
+</style>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  document.querySelectorAll('.xyuno-message[speaker="陆时"]').forEach(function (line) {
+    var avatar = document.createElement('span');
+    avatar.className = 'xyuno-mini-avatar';
+    avatar.setAttribute('role', 'img');
+    avatar.setAttribute('aria-label', '陆时的小头像');
+    avatar.innerHTML = '<svg viewBox="0 0 64 64" aria-hidden="true"><path fill="#cbd9ef" d="M0 0h64v64H0z"/><path fill="#243b5c" d="M8 64c0-19 10-25 24-25s24 6 24 25"/><path fill="#e3bfa6" d="M26 37h12v12l-6 5-6-5z"/><path fill="#f0d0b7" d="M18 23c0-19 29-19 29 0v9c0 10-8 16-15 16S18 42 18 32z"/><path fill="#243044" d="M16 30V19C16 2 48 3 49 19l-2 15-5-13c-8 3-14 1-18-3l-4 13z"/><path fill="none" stroke="#39465a" stroke-width="2" stroke-linecap="round" d="M23 30h4m10 0h4m-12 9q3 2 6 0"/><path fill="#b9c9de" d="m25 46 7 8-7 6-5-13m19-1-7 8 7 6 5-13"/></svg>';
+    line.prepend(avatar);
+  });
+}, { once: true });
+</script>

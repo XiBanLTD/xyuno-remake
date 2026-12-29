@@ -1,0 +1,212 @@
+<!-- xyuno v3 旧钟表店：仅替换开场卡片输入框。修复唱片层级及失败提示，原填词包其余字段保持不变。 -->
+<div class="poster">
+  <div class="poster-grid"></div>
+
+  <div class="poster-rail">
+    <span>OLD&nbsp;CLOCK&nbsp;SHOP</span>
+  </div>
+
+  <div class="poster-main">
+    <p class="poster-kicker">SINCE 1957 · 雨夜营业</p>
+    <h1 class="poster-title">旧钟表店</h1>
+    <p class="poster-sub">雨夜十一点，这家店还亮着灯。</p>
+    <div class="poster-meta">
+      <span>机械表</span>
+      <span>不接石英</span>
+      <span>不问来处</span>
+    </div>
+  </div>
+
+  <button class="poster-disc" id="disc" type="button" aria-label="播放背景音乐">
+    <span class="disc-ring"></span>
+    <svg class="disc-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path id="disc-path" d="M8 5v14l11-7z" fill="currentColor"></path>
+    </svg>
+  </button>
+
+  <div class="poster-foot">
+    <span class="foot-track" id="track-name">BWV 846 · 平均律</span>
+    <span class="foot-state" id="track-state" role="status" aria-live="polite">点击唱片播放</span>
+    <button class="foot-bad" id="bad-src" type="button">测试坏源</button>
+  </div>
+
+  <audio id="bgm" loop preload="none"
+    src="https://music.163.com/song/media/outer/url?id=1336510679.mp3"></audio>
+</div>
+
+<style>
+.poster {
+  position: relative;
+  margin: 20px auto 6px;
+  padding: 30px 26px 20px;
+  max-width: 480px;
+  border: 1px solid #1647c8;
+  border-radius: 4px;
+  background: #0b1f66;
+  color: #dce8ff;
+  overflow: hidden;
+  isolation: isolate;
+}
+.poster-grid {
+  position: absolute; inset: 0;
+  background-image:
+    linear-gradient(rgba(220, 232, 255, .06) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(220, 232, 255, .06) 1px, transparent 1px);
+  background-size: 28px 28px;
+  pointer-events: none;
+}
+.poster-rail {
+  position: absolute;
+  top: 26px; right: 18px; bottom: 96px;
+  display: flex; align-items: flex-start;
+  font: 900 34px/1 "Helvetica Neue", Arial, sans-serif;
+  letter-spacing: 6px;
+  color: transparent;
+  -webkit-text-stroke: 1px rgba(220, 232, 255, .22);
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  pointer-events: none;
+}
+.poster-main { position: relative; z-index: 2; padding-right: 46px; }
+.poster-kicker {
+  margin: 0 0 12px;
+  font: 500 10px/1.4 ui-monospace, monospace;
+  letter-spacing: .2em; color: #7f9bff;
+}
+.poster-title {
+  margin: 0;
+  font: 500 34px/1.25 "Songti SC", "Noto Serif CJK SC", serif;
+  letter-spacing: .16em; color: #f2f6ff;
+}
+.poster-sub {
+  margin: 12px 0 18px;
+  font: 400 13px/1.8 "Songti SC", serif; color: #b9caf5;
+}
+.poster-meta { display: flex; flex-wrap: wrap; gap: 6px; }
+.poster-meta span {
+  padding: 3px 9px;
+  border: 1px solid rgba(22, 71, 200, .9);
+  border-radius: 2px;
+  background: rgba(22, 71, 200, .22);
+  font: 400 11px/1.6 ui-monospace, monospace;
+  color: #dce8ff;
+}
+.poster-disc {
+  position: absolute;
+  z-index: 3;
+  right: 24px; bottom: 58px;
+  width: 62px; height: 62px;
+  border: 1px solid #1647c8;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 50%, #0b1f66 0 26%, #1647c8 27% 30%, #0b1f66 31% 100%);
+  color: #dce8ff;
+  display: grid; place-items: center;
+  cursor: pointer;
+  transition: transform .3s ease, box-shadow .3s ease;
+}
+.poster-disc:hover { box-shadow: 0 0 0 4px rgba(22, 71, 200, .25); }
+.poster-disc.is-playing { animation: disc-spin 9s linear infinite; }
+.disc-ring {
+  position: absolute; inset: 6px;
+  border: 1px dashed rgba(220, 232, 255, .3);
+  border-radius: 50%;
+  pointer-events: none;
+}
+.disc-icon { width: 16px; height: 16px; }
+@keyframes disc-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+.poster-foot {
+  position: relative; z-index: 2;
+  display: flex; align-items: center; gap: 10px;
+  margin-top: 22px; padding-top: 12px;
+  border-top: 1px solid rgba(22, 71, 200, .55);
+  font: 400 11px/1.5 ui-monospace, monospace;
+  color: #7f9bff;
+}
+.foot-track { color: #dce8ff; }
+.foot-state { margin-left: auto; }
+.foot-bad {
+  border: 1px solid rgba(22, 71, 200, .7);
+  border-radius: 3px;
+  background: transparent;
+  color: #7f9bff;
+  font: 400 10px/1.4 ui-monospace, monospace;
+  padding: 2px 7px;
+  cursor: pointer;
+}
+.foot-bad:hover { color: #dce8ff; border-color: #dce8ff; }
+@media (max-width: 420px) {
+  .poster { padding: 24px 18px 16px; }
+  .poster-title { font-size: 27px; }
+  .poster-rail { font-size: 26px; right: 12px; }
+  .poster-disc { width: 52px; height: 52px; right: 16px; bottom: 66px; }
+}
+</style>
+
+<script>
+(function () {
+  var audio = document.getElementById('bgm');
+  var disc = document.getElementById('disc');
+  var path = document.getElementById('disc-path');
+  var state = document.getElementById('track-state');
+  var bad = document.getElementById('bad-src');
+  if (!audio || !disc || !state) return;
+
+  var GOOD = 'https://music.163.com/song/media/outer/url?id=1336510679.mp3';
+  var BAD = 'https://example.com/this-audio-does-not-exist.mp3';
+  var PLAY = 'M8 5v14l11-7z';
+  var PAUSE = 'M7 5h4v14H7zM13 5h4v14h-4z';
+  var playing = false;
+  var failed = false;
+  var changingSource = false;
+
+  function reset() {
+    playing = false;
+    disc.classList.remove('is-playing');
+    path.setAttribute('d', PLAY);
+    disc.setAttribute('aria-label', '播放背景音乐');
+  }
+
+  disc.addEventListener('click', function () {
+    if (playing) { audio.pause(); return; }
+    failed = false;
+    changingSource = false;
+    state.textContent = '加载中…';
+    audio.play().catch(function (error) {
+      failed = error.name !== 'NotAllowedError';
+      state.textContent = failed ? '音源不可用' : '点击唱片播放';
+      reset();
+    });
+  });
+
+  audio.addEventListener('playing', function () {
+    failed = false;
+    playing = true;
+    disc.classList.add('is-playing');
+    path.setAttribute('d', PAUSE);
+    state.textContent = '正在播放';
+    disc.setAttribute('aria-label', '暂停背景音乐');
+  });
+
+  audio.addEventListener('pause', function () {
+    reset();
+    if (failed || audio.error) state.textContent = '音源不可用';
+    else if (!changingSource) state.textContent = '点击唱片播放';
+  });
+  audio.addEventListener('error', function () {
+    failed = true;
+    reset();
+    state.textContent = '音源不可用';
+  });
+
+  bad.addEventListener('click', function () {
+    changingSource = true;
+    failed = false;
+    audio.pause();
+    audio.src = BAD;
+    state.textContent = '已切到坏源，点唱片验证';
+  });
+})();
+</script>

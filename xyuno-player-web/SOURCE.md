@@ -20,6 +20,7 @@
 | `packages/web-shared/` | 同路径，含字体与 OFL 许可文件 |
 | `packages/contracts/{index.mjs,types.ts,package.json,README.md,runtime/**,lingxin/**}` | 同路径，前端专用副本，不与 `xyuno-backend/packages/xinyuzhou-contracts` 合并 |
 | `tools/web/card-widget-overlays.js`、`card-widget-runtime.js` | 同路径（`PreviewWidgetFrame.vue` 以 `?raw` 引用，设计文档 2.3 未列出，实施时发现） |
+| `tests/fixtures/presentation/{avatar.html,showcase.html,sample-card.md,preview-drafts.mjs}` | `tests/fixtures/v4/`（R1 作品内容校验样例；`preview-drafts.mjs` 只改了 `role-presentation.mjs` 的相对路径） |
 
 ## 未复制
 
