@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validateContent } from '../src/business/works/service.ts';
+import { validateContent, validateCardBudget } from '../src/business/works/service.ts';
 import { frozenItems } from '../src/business/cases/frozen-moderation.ts';
 import { imageIds } from '../src/business/assets/images.ts';
 
@@ -82,4 +82,16 @@ test('moderation covers the new fields and every story line', () => {
   const items = frozenItems({ source: 'publication', snapshot: { kind: 'character', name: '作品', content } } as never);
   const text = items.map(item => item.value).join('\n');
   for (const needle of ['后置A', '简介B', '设定C', '标题D', '简介E', '开场F', '走向G', '.x{}']) assert.ok(text.includes(needle), needle);
+});
+test('status-bar scripts: the authoring gate still rejects them, snapshot revalidation strips them and keeps the rest', () => {
+  const presentation = { version: 2, runtime: 'isolated', before: '<div class="bar"><script>alert(1)</script><b>第三幕</b></div>', after: '<p>体力</p><script>window.x=1</script>', showcase: '<div id="s"></div><script>window.show=1</script>' };
+  // Typed or imported through the API, a script in before/after never reaches storage.
+  rejects(() => validateContent('character', { identity: '馆员', presentation }, '角色'), 'style_placement');
+  // A snapshot stored before the rule is cleaned when it is revalidated (publication, conversation start, cast).
+  const snapshot = validateCardBudget({ kind: 'character', name: '角色', content: { identity: '馆员', presentation } });
+  const result = snapshot.content.presentation as Record<string, string>;
+  assert.equal(result.before, '<div class="bar"><b>第三幕</b></div>');
+  assert.equal(result.after, '<p>体力</p>');
+  assert.match(result.showcase, /<script>window\.show=1<\/script>/);
+  assert.deepEqual(validateCardBudget(structuredClone(snapshot)), snapshot);
 });

@@ -770,6 +770,7 @@ export function renderPresentation(options = {}) {
     const p = inspected.presentation;
     const values = options.values ?? presentationInitialValues(options.variables);
     const render = field => options[field] === false ? '' : runtimeHtml(p[field], {
+      path: `presentation.${field}`, scripts: field === 'showcase',
       nonce: options.nonce, values, character: options.character,
       assetUrls: options.assetUrls, styles: options.styles !== false,
       externalResources: options.externalResources === true,

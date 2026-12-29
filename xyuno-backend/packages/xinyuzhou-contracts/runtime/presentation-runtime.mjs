@@ -111,6 +111,9 @@ export function runtimeHtml(source, options = {}) {
         ? visit(node.childNodes || [], depth + 1) : '';
     }
     if (tag === 'script') {
+      if (!scripts && (path === 'presentation.before' || path === 'presentation.after') &&
+          !diagnostics.some(item => item.code === 'status_script_removed' && item.path === path))
+        diagnostics.push({ level: 'warning', code: 'status_script_removed', path, message: '前后状态栏仅显示静态模板，作者脚本已移除。' });
       if (!scripts || attr(node, 'src')) return '';
       const code = text(node);
       // Known Censy exporter bootstrap only: payload is mounted locally below.
@@ -184,7 +187,7 @@ export function inspectIsolatedPresentation(input) {
       // compileAuthorCss's separate, restricted projection. No content review.
       runtimeCss(value.slice(0, limit), { diagnostics, externalResources: true });
       presentation[field] = value.slice(0, limit);
-    } else presentation[field] = runtimeHtml(value.slice(0, limit), { diagnostics, path: `presentation.${field}`, externalResources: true });
+    } else presentation[field] = runtimeHtml(value.slice(0, limit), { diagnostics, scripts: field === 'showcase', path: `presentation.${field}`, externalResources: true });
     if (presentation[field].length > limit) diagnostics.push({ level: 'error', code: 'presentation_normalized_field_limit', path: `presentation.${field}`, message: `转义后的展示内容超过 ${limit} 个字符，请缩短后保存。` });
   }
   if (total > ISOLATED_TOTAL_LIMIT) diagnostics.push({ level: 'error', code: 'presentation_total_limit', path: 'presentation', message: '展示代码合计不能超过 2 Mi 字符。' });
