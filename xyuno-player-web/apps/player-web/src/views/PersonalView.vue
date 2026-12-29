@@ -5,6 +5,9 @@ import { v1Features } from '../services/v1-availability';
 import ProfileWorks from '../components/ProfileWorks.vue';
 import SandboxWallet from '../components/SandboxWallet.vue';
 import SandboxCheckin from '../components/SandboxCheckin.vue';
+import WalletOverview from '../components/WalletOverview.vue';
+import CheckinJourney from '../components/CheckinJourney.vue';
+import { ensureWalletPlan, walletPlan } from '../services/wallet-plan';
 import RedeemCode from '../components/RedeemCode.vue';
 import UserBadges from '../../../../packages/web-shared/src/UserBadges.vue';
 import { productRequest } from '../../../../packages/web-shared/src/services/product';
@@ -43,6 +46,8 @@ import '../styles/personal.css';
 
 const page = computed(() => app.route.page);
 const profileTab = computed(() => app.route.tab === 'works' || app.route.tab === 'activity' ? app.route.tab : 'wallet');
+// 钱包与签到按运营是否发布选组件，进入个人页时读一次。
+watch(() => [app.key, app.authenticated, app.businessMode, app.route.page, profileTab.value], () => { if (app.route.page === 'profile' && profileTab.value !== 'works') ensureWalletPlan(); }, { immediate: true });
 const profileTabs = [{ id:'works', label:'作品' }, { id:'wallet', label:'钱包' }, { id:'activity', label:'活动' }] as const;
 const profileFailed = ref(false), profileRetry = ref(0);
 type Badge={id:string;name:string;icon:string;color:string;slot:number|null};
@@ -495,9 +500,13 @@ onBeforeUnmount(resetAvatar);
         <button v-for="item in profileTabs" :key="item.id" type="button" :class="{selected:profileTab===item.id}" :aria-pressed="profileTab===item.id"
           @click="navigate({page:'profile',tab:item.id})">{{ item.label }}</button>
       </nav>
-      <SandboxWallet v-if="app.businessMode && profileTab === 'wallet'" :key="app.key" />
+      <template v-if="app.businessMode && profileTab === 'wallet'">
+        <WalletOverview v-if="walletPlan?.billing" :key="app.key" embedded />
+        <SandboxWallet v-else :key="app.key" />
+      </template>
       <section v-else-if="app.businessMode && profileTab === 'activity'" class="stack commerce-profile-activity">
-        <SandboxCheckin :key="app.key" />
+        <CheckinJourney v-if="walletPlan?.daily" :key="'checkin:'+app.key" />
+        <SandboxCheckin v-else :key="app.key" />
         <RedeemCode :key="'redeem:'+app.key" />
         <article v-if="v1Features.inviteReward" class="glass commerce-card activity-links">
           <div class="activity-invitation">

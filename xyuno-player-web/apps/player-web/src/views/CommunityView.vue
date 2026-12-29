@@ -2,6 +2,8 @@
 import ChargingCenter from '../components/ChargingCenter.vue';
 import WalletOverview from '../components/WalletOverview.vue';
 import WalletLedger from '../components/WalletLedger.vue';
+import SandboxWallet from '../components/SandboxWallet.vue';
+import { ensureWalletPlan, walletPlan } from '../services/wallet-plan';
 import BackButton from '../../../../packages/web-shared/src/components/BackButton.vue';
 import { computed, ref, watch } from 'vue';
 import {
@@ -149,6 +151,7 @@ watch(
   },
   { immediate: true },
 );
+watch(() => [app.key, page.value], () => { if (page.value === 'wallet') ensureWalletPlan(); }, { immediate: true });
 </script>
 
 <template>
@@ -165,7 +168,8 @@ watch(
     </header>
 
     <ChargingCenter v-if="page === 'charging' || page === 'chargingOrders'" :key="app.key + page" :history-only="page === 'chargingOrders'" />
-    <WalletOverview v-else-if="page === 'wallet'" :key="app.key" embedded />
+    <WalletOverview v-else-if="page === 'wallet' && walletPlan?.billing" :key="app.key" embedded />
+    <SandboxWallet v-else-if="page === 'wallet'" :key="app.key" />
     <WalletLedger v-else-if="page === 'walletLedger'" :key="app.key" standalone />
     <template v-else-if="notificationPages.includes(page)">
       <p class="muted">{{ descriptions[page] }}</p>

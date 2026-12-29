@@ -6,12 +6,12 @@ let e2e: Awaited<ReturnType<typeof startE2E>>;
 beforeAll(async () => { e2e = await startE2E('player_e2e_deferred'); }, 120_000);
 afterAll(async () => { await e2e?.stop(); });
 const labels: Record<string, string> = {
-  workAnalysis: '作品数据分析', wallet: '钱包', charging: '充电中心', chargingOrders: '充电记录', walletLedger: '电量明细', inviteReward: '邀请奖励',
+  workAnalysis: '作品数据分析', charging: '充电中心', chargingOrders: '充电记录', inviteReward: '邀请奖励',
   // V4 本来就列为 v2 的页面。
   withdrawal: '提现', dressingStore: '装扮商城', moments: '动态', msgAdd: '添加好友', socialChat: '真人会话', youthMode: '青少年模式',
 };
 /** v1 没有对应接口的路径：任何页面都不应请求。 */
-const missing = /\/api\/v1\/(wallet|points|growth|commerce\/(notices|checkins\/makeup)|creator\/(center|works\/[^/]+\/analysis)|badges|chat-turn-cards|support\/(assistant|attachments)|card\/import|social\/events\/read-items)(\/|\?|$)/;
+const missing = /\/api\/v1\/(points\/(packs|memberships|orders|membership-orders|apple-receipts|order-history|first-recharge-record)|growth\/checkin\/makeup|commerce\/(notices|checkins\/makeup)|creator\/(center|works\/[^/]+\/analysis)|badges|support\/(assistant|attachments)|card\/import|social\/events\/read-items)(\/|\?|$)/;
 test('深链进入未开放页面：统一的"暂未开放"，不发 v1 没有的请求', async () => {
   const account = await e2e.createAccount('deferred');
   const { page } = await e2e.signedInPage(account);

@@ -23,6 +23,6 @@ export const v1Features = {
 } as const;
 /**
  * v1 没有对应接口的整页入口（v1023 路由表里标 deferred，深链进入显示"暂未开放"，不发请求）。
- * 按钮级的入口见上面的 v1Features。V4 本来就列为 v2 的页面（动态、好友与真人聊天、青少年模式、装扮商城、提现、活动中心）不在此列。
+ * 钱包与电量明细在批 2 已开放；充电中心与充电记录要等支付（批 3）。按钮级的入口见上面的 v1Features。V4 本来就列为 v2 的页面（动态、好友与真人聊天、青少年模式、装扮商城、提现、活动中心）不在此列。
  */
-export const v1DeferredPages = ['workAnalysis', 'wallet', 'charging', 'chargingOrders', 'walletLedger', 'inviteReward'] as const;
+export const v1DeferredPages = ['workAnalysis', 'charging', 'chargingOrders', 'inviteReward'] as const;

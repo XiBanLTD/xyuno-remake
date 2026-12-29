@@ -28,14 +28,22 @@ describe('签到日期按北京时间', () => {
   });
 });
 describe('V4 钱包接口不再被钱包与签到页请求', () => {
-  test('个人页的钱包与活动页用 v1 的沙箱组件，不再读 /wallet/profile', () => {
+  test('个人页按运营是否发布选组件：发布后用四类余额与每日签到，未发布保持沙箱', () => {
     const personal = source('apps/player-web/src/views/PersonalView.vue');
     expect(personal).not.toContain("productRequest('/wallet/profile')");
-    expect(personal).toContain('<SandboxWallet');
-    expect(personal).toContain('<SandboxCheckin');
-    expect(personal).not.toContain('<WalletOverview');
-    expect(personal).not.toContain('<CheckinJourney');
+    expect(personal).toContain('<WalletOverview v-if="walletPlan?.billing"');
+    expect(personal).toContain('<SandboxWallet v-else');
+    expect(personal).toContain('<CheckinJourney v-if="walletPlan?.daily"');
+    expect(personal).toContain('<SandboxCheckin v-else');
     for (const file of ['SandboxWallet', 'SandboxCheckin']) expect(source(`apps/player-web/src/components/${file}.vue`)).not.toMatch(/\/(wallet|points)\//);
+  });
+  test('余额卡与明细读 /wallet/sources?view=balances，不再读沙箱接口的 sources=1', () => {
+    for (const file of ['WalletOverview', 'WalletLedger']) {
+      const text = source(`apps/player-web/src/components/${file}.vue`);
+      expect(text).toContain('/wallet/sources?view=balances');
+      expect(text).not.toContain('/commerce/wallet?sources=1');
+    }
+    expect(source('apps/player-web/src/services/wallet-plan.ts')).toContain("productRequest('/wallet/sources')");
   });
   test('应用能力读 /api/v1/capabilities（含 business.payments），积分与会员页不再被重定向到充电中心', () => {
     const store = source('packages/web-shared/src/store.ts');

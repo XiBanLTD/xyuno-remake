@@ -42,13 +42,21 @@ describe('整页入口（v1023 路由表）', () => {
     expect(routeAvailable('points', { business: {} })).toBe(false);
     expect(routeAvailable('membership', {})).toBe(false);
   });
-  test('V4 的积分中心组件只在已标 deferred 的页面里渲染，其他页面不引用', () => {
+  test('钱包与电量明细在批 2 开放，充电中心与充电记录仍待支付（批 3）', () => {
+    for (const page of ['wallet', 'walletLedger']) {
+      expect([page, v1023Capability(page).availability, routeAvailable(page, paymentsOn)]).toEqual([page, 'v1', true]);
+      expect(v1DeferredPages).not.toContain(page);
+    }
+    for (const page of ['charging', 'chargingOrders']) expect([page, v1023Capability(page).availability]).toEqual([page, 'deferred']);
+  });
+  test('支付相关的积分中心组件只在整页入口里渲染，且只被页面与个人页引用', () => {
     const wallet = /(ChargingCenter|MembershipCenter|PointsPurchase|WalletOverview|WalletLedger|WalletConsumption|WalletTurnCards|DailyTasks|MembershipDailyReward|CheckinJourney|WalletLegacyHistory|TimedWalletBalance)\.vue/;
     const importers = files.filter(file => !wallet.test(file.path) && new RegExp("import [^\\n]*(" + wallet.source.replace('\\.vue', '') + ")[^\\n]*from").test(file.text));
-    expect(importers.map(file => file.path)).toEqual(['apps/player-web/src/views/CommunityView.vue']);
-    const community = importers[0].text;
+    expect(importers.map(file => file.path).sort()).toEqual(['apps/player-web/src/views/CommunityView.vue', 'apps/player-web/src/views/PersonalView.vue']);
+    const community = importers.find(file => file.path.endsWith('CommunityView.vue'))!.text;
     expect(community).toContain(`<ChargingCenter v-if="page === 'charging' || page === 'chargingOrders'"`);
-    expect(community).toContain(`<WalletOverview v-else-if="page === 'wallet'"`);
+    expect(community).toContain(`<WalletOverview v-else-if="page === 'wallet' && walletPlan?.billing"`);
     expect(community).toContain(`<WalletLedger v-else-if="page === 'walletLedger'"`);
+    expect(importers.find(file => file.path.endsWith('PersonalView.vue'))!.text).not.toMatch(/ChargingCenter|PointsPurchase|MembershipCenter/);
   });
 });

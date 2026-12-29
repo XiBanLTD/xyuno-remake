@@ -41,10 +41,18 @@ describe('玩家端的钱包假设', () => {
     expect(points(20_000_000)).toBe('20');
     expect(points(1_500_000)).toBe('1.5');
   }, 120_000);
-  test('V4 的钱包接口 v1 没有：玩家端不再请求（/wallet/*、/points/*）', async () => {
-    for (const path of ['/wallet/profile', '/wallet/sources', '/wallet/entries', '/points/timed-rewards', '/points/packs', '/growth/checkin']) {
-      expect((await failure(() => as(bob).read(path)))?.status).toBe(404);
+  test('支付相关的 V4 接口 v1 仍没有（批 3）：玩家端不请求 /points/packs、订单与会员订单', async () => {
+    for (const path of ['/points/packs', '/points/memberships', '/points/orders', '/points/membership-orders']) {
+      expect([path, (await failure(() => as(bob).read(path)))?.status]).toEqual([path, 404]);
     }
+  }, 120_000);
+  test('批 2 的钱包视图在运营未发布时：读得到空钱包，签到与每日任务提示未启用', async () => {
+    expect((await as(bob).read('/wallet/sources')).billing_active).toBe(false);
+    expect(await as(bob).read('/wallet/sources?view=balances')).toMatchObject({ available: '0', free_available: '0', timed_general_available: '0', refund_review_required: false });
+    expect((await as(bob).read('/wallet/entries?view=timeline')).items).toEqual([]);
+    expect((await as(bob).read('/chat-turns/quotes')).items).toEqual([]);
+    expect((await failure(() => as(bob).write('/growth/checkin', 'POST', {}, randomUUID())))?.code).toBe('reward_unavailable');
+    expect((await failure(() => as(bob).read('/points/daily-tasks')))?.code).toBe('reward_unavailable');
   }, 120_000);
 });
 describe('商品、下单与沙箱支付', () => {

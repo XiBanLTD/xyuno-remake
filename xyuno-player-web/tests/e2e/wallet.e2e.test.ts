@@ -15,7 +15,8 @@ const watch = (page: Page) => {
     const url = response.url();
     if (url.includes('/webapp2/api/v1/') && response.status() >= 400 && !url.endsWith('/auth/session')) seen.failed.push(`${response.request().method()} ${url.replace(pageOrigin, '').replace(/[0-9a-f-]{20,}/g, ':id')} → ${response.status()}`);
   });
-  page.on('request', request => { if (/\/api\/v1\/(wallet|points)\//.test(request.url())) seen.requested.push(request.url()); });
+  // 个人页读一次 /wallet/sources 判断运营是否发布；未发布时其余的 /wallet、/points 接口不请求。
+  page.on('request', request => { if (/\/api\/v1\/(wallet|points)\//.test(request.url()) && !/\/api\/v1\/wallet\/sources$/.test(request.url())) seen.requested.push(request.url()); });
   page.on('pageerror', error => seen.errors.push(error.message));
   return seen;
 };

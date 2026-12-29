@@ -158,8 +158,8 @@ function mergeLivePanel(s: Session, requestId: string, event: any) {
     if (typeof event.panels?.[side] === 'string') panels[side] = event.panels[side];
   livePanel.value = { requestId, variables, panels, reached };
 }
-type ChatQuote = {purpose_revision?:number;prices?:Record<string,number>;free_prices?:Record<string,number>;model:string;revision:number;max_charge:number;available:boolean;wallet_available?:number;
-  daily_free?:{unlimited:boolean;limit:number;signed_in:boolean;remaining:number|null};short_memory?:{charge_below:number;default_interval:number}};
+type ChatQuote = {rule_version?:2;charge_modes?:Record<string,string>;purpose_revision?:number;prices?:Record<string,number>;free_prices?:Record<string,number>;model:string;revision:number;max_charge:number;available:boolean;wallet_available?:number;
+  wallet_free_available?:number;daily_free?:{unlimited:boolean;limit:number;signed_in:boolean;remaining:number|null};short_memory?:{charge_below:number;default_interval:number}};
 export const chatAvailable = shallowRef<number>();
 export const chatQuotes = reactive(new Map<string,ChatQuote>());
 export const chatBillNotice = reactive({session:'',key:'',message:'',charged:false});
@@ -172,6 +172,24 @@ export function needsModelSwitch(session: Session) {
   // v1 的 /models 只列注册表里的模型，不列平台默认的灵芯路线；默认模型始终可用。
   if (model === LINGXIN_MODEL) return false;
   return !modelStreamingCapabilities.has(model) || chatQuotes.get(model)?.available === false;
+}
+// v1 quotes come from their own read, not from the model rows: the platform default model is not in /models, and
+// nothing is quoted until the operator publishes prices or the daily plan.
+async function loadChatQuotes(client: BusinessWorkspace, ids: string[], request = modelRead) {
+  const owner = identity;
+  try {
+    const query = ids.filter(id => id !== LINGXIN_MODEL).map(id => 'model=' + encodeURIComponent(id)).join('&');
+    const result = await client.read('/chat-turns/quotes' + (query ? '?' + query : ''));
+    if (owner !== identity || client !== businessClient() || request !== modelRead || !Array.isArray(result.items)) return;
+    for (const quote of result.items as ChatQuote[]) {
+      chatQuotes.set(quote.model, quote);
+      if (quote.model === LINGXIN_MODEL || chatAvailable.value === undefined) chatAvailable.value = quote.wallet_available;
+    }
+  } catch { /* Quotes are advisory until a billed turn needs one; the turn then asks to retry. */ }
+}
+// After a turn the balance and the day's FREE count have changed.
+function refreshChatQuotes(client: BusinessWorkspace) {
+  if (chatQuotes.size) void loadChatQuotes(client, [...chatQuotes.keys()]);
 }
 function resetModels() {
   offerConfiguration.value = undefined;
@@ -228,6 +246,7 @@ export async function readChatModels(client: BusinessWorkspace, configuration: s
     if (owner === identity && client === businessClient() && request === modelRead && Array.isArray(result.items)) {
       setModelStreamingCapabilities(result.items);
       offerConfiguration.value = configuration;
+      await loadChatQuotes(client, result.items.map((row: { id?: unknown }) => String(row.id)), request);
     }
     return result;
   } finally {
@@ -253,8 +272,23 @@ export function confirmedQuote(s: Session, candidate = false, prior?: ChatSelect
     notify('会话或模型已变化，本次未发送。请重新确认。');
     return;
   }
-  // v1 has no per-turn quote yet (batch 2), so the selection is sent as is.
-  return selection;
+  // Nothing is quoted while billing is not published: the turn is sent as it is.
+  if (!chatQuotes.size) return selection;
+  const q = offerConfiguration.value === configuration || model === LINGXIN_MODEL ? chatQuotes.get(model) : undefined;
+  if (!q || q.model !== model || q.available !== true || !Number.isSafeInteger(q.revision) || q.revision < 0 || !Number.isSafeInteger(q.max_charge) || q.max_charge < 0 ||
+      !Number.isSafeInteger(q.purpose_revision) || (q.purpose_revision ?? 0) <= 0) {
+    notify(q?.available === false ? '当前模型暂不可用，请切换模型。' : '模型报价尚未就绪，本次未发送。请确认报价后再试。');
+    return;
+  }
+  if (prior) {
+    const previous = prior.chat_quote;
+    if (previous?.model !== q.model || previous?.revision !== q.revision || previous?.max_charge !== q.max_charge || previous?.purpose_revision !== q.purpose_revision) {
+      notify('模型报价已变化，本次未发送。请确认新价格后再试。');
+      return;
+    }
+    return prior;
+  }
+  return { ...selection, chat_quote: { model, revision: q.revision, max_charge: q.max_charge, rule_version: 2, purpose_revision: q.purpose_revision } };
 }
 function setModelStreamingCapabilities(
   rows: Array<{ id?: unknown; stream?: unknown; chat_quote?:ChatQuote }>,
@@ -1792,6 +1826,7 @@ async function runBusinessTask(
     signal?.removeEventListener('abort', abort);
     events?.close();
     if (activeBusinessTask === task) activeBusinessTask = undefined;
+    if (/\/conversations\/[^/]+\/(turns|candidates)$/.test(path)) refreshChatQuotes(client);
   }
 }
 const memoryLoads = new WeakMap<BusinessWorkspace, Map<string, Promise<void>>>();

@@ -92,7 +92,7 @@ async function loadTimedWallet(){
  const owner=app.key;
  timed.value=undefined;
  try{
-  const wallet=await productRequest('/commerce/wallet?sources=1');
+  const wallet=await productRequest('/wallet/sources?view=balances');
   if(mounted&&owner===app.key)timed.value=wallet;
  }catch{
   // The ledger remains readable if current wallet availability cannot be refreshed.

@@ -127,7 +127,7 @@ async function loadWallet(owner:string,request:number){
  loading.value=true;error.value='';
  timedPolicy.value=undefined;
  void productRequest('/points/timed-rewards').then(result=>{if(canApply())timedPolicy.value=result;}).catch(()=>{});
- try{const result=await productRequest('/commerce/wallet?sources=1');if(canApply())wallet.value=result;}
+ try{const result=await productRequest('/wallet/sources?view=balances');if(canApply())wallet.value=result;}
  catch(cause){if(canApply())error.value=operationError(cause,'钱包暂时无法读取，请重试。');}
  finally{if(canApply())loading.value=false;}
 }
@@ -226,7 +226,7 @@ onBeforeUnmount(()=>{active=false;sequence++;});
     退款待补 {{ points(wallet.recharge_shortfall) }} 电量，收费消费暂停。
    </p>
    <p v-if="wallet.refund_review_required" role="status">有一笔历史退款待核对，收费消费暂停。</p>
-   <button v-if="embedded" class="button primary" @click="navigate('charging')">去充电</button>
+   <button v-if="embedded && routeAvailable('charging',app.capabilities)" class="button primary" @click="navigate('charging')">去充电</button>
    <button v-else-if="routeAvailable('points',app.capabilities)" class="button primary" @click="navigate('points')">购买电量</button>
   </article>
   <article v-if="embedded && app.businessMode" class="glass commerce-card stack">

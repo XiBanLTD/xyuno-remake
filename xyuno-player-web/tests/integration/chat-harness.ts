@@ -18,7 +18,7 @@ export const MODEL = 'qwen-plus-direct';
 export const LINGXIN = 'qwen3.7-plus';
 const read = async (req: IncomingMessage) => { let raw = ''; for await (const chunk of req) raw += chunk; return JSON.parse(raw); };
 const json = (res: ServerResponse, value: unknown, status = 200) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(value)); return true; };
-export async function startChatClient(name: string, options: { cardAccepted?: (text: string) => boolean } = {}) {
+export async function startChatClient(name: string, options: { cardAccepted?: (text: string) => boolean; freeModel?: boolean } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'player-chat-'));
   const bindingFile = join(directory, 'bindings.json');
   const previousBindings = process.env.MODEL_PROVIDER_BINDINGS_FILE;
@@ -99,7 +99,8 @@ export async function startChatClient(name: string, options: { cardAccepted?: (t
     id: MODEL, provider_id: registered.id, upstream_model: 'fixture-qwen-plus', context_tokens: 128000, output_tokens: 1024, output_parameter: 'max_tokens',
     allowed_tenants: ['tenant-a'], allowed_configurations: ['test'], enabled: false,
   }, root);
-  await call('POST', '/admin/v1/product/prices', { model: MODEL, mode: 'tokens', revision: 0, enabled: true, input_price: 1000, output_price: 2000, max_charge: 100 }, root);
+  // 批 2：回合原单计费的模型，网关账本不再按模型另收（否则一轮被收两次）。
+  await call('POST', '/admin/v1/product/prices', options.freeModel ? { model: MODEL, mode: 'free', revision: 0, enabled: true } : { model: MODEL, mode: 'tokens', revision: 0, enabled: true, input_price: 1000, output_price: 2000, max_charge: 100 }, root);
   await call('POST', '/admin/v1/product/prices', { model: LINGXIN, mode: 'free', revision: 0, enabled: true }, root);
   await call('PATCH', '/admin/v1/models/' + MODEL, { revision: model.revision, enabled: true }, root);
   const credentialRef = 'fixture-ref-qwen';
