@@ -342,7 +342,7 @@ A2、A3（宿主）、模型卡失败率分档核对（C9，仅核对阈值，�
 
 | # | 风险 | 先验证 |
 | --- | --- | --- |
-| R1 | **作品内容校验差异。** V4 前端用新版 contracts（开场白美化、状态栏、XML 面板等，`origin/main` 21 个提交中多个改了内容结构），v1 服务端用后端 contracts 校验与渲染（`works.preview`、作品写入）。V4 前端生成的内容可能被 v1 拒绝（`invalid_*`）或渲染不一致 | 1-1 后立即：用 `pw` 前端创建 V4 三个内置作品与一张含开场白美化的角色卡，经 v1 `POST /works`、`/works/preview` 写入与渲染，记录被拒字段。若有，列出差异，交用户决定是否同步后端 contracts（属 v1 改动，不在批 1 顺带） | **（2026-12-29 已实测，见第 8 节 8.2：手动创建的角色卡被 v1 拒绝，快速创建卡的 SVG 被改写，需用户决定）**
+| R1 | **作品内容校验差异。** V4 前端用新版 contracts（开场白美化、状态栏、XML 面板等，`origin/main` 21 个提交中多个改了内容结构），v1 服务端用后端 contracts 校验与渲染（`works.preview`、作品写入）。V4 前端生成的内容可能被 v1 拒绝（`invalid_*`）或渲染不一致 | 1-1 后立即：用 `pw` 前端创建 V4 三个内置作品与一张含开场白美化的角色卡，经 v1 `POST /works`、`/works/preview` 写入与渲染，记录被拒字段。若有，列出差异，交用户决定是否同步后端 contracts（属 v1 改动，不在批 1 顺带） | **（2026-12-29 已实测，见第 8 节 8.2：手动创建的角色卡被 v1 拒绝，快速创建卡的 SVG 被改写；用户选（a）后已在 v1 解决，见 8.6）**
 | R2 | `__Secure-` Cookie 在 `http://127.0.0.1` 下的写入与发送 | 1-3 前用 Playwright Chromium 实测；不行则本地改用自签 HTTPS | **（已验证：Chromium 在 `http://127.0.0.1` 下可写入并发送 Secure Cookie，不需要自签 HTTPS，见 8.3）**
 | R3 | `WEBAPP2_PUBLIC_ORIGIN` 只有一个值，若有其他用户页面（如 `xyuno-client/legacy` 联调）依赖旧值会失效 | 批 0 改值前检索仓库对 `WEBAPP2_PUBLIC_ORIGIN` 的使用（`scripts/run-business-admin.sh:222-224`、`deploy/versions/compose.v1.yaml:12`、`scripts/local/business.env.example:14`） |
 | R4 | `fields()` 拒绝未知字段：V4 请求里可能还有本文未列出的 V4 新增字段（如工单 `conversation_id`、钱包 `sources`） | 1-3 至 1-7 各步对每个写接口跑一遍集成用例；凡 400 `invalid_field` 的都补进 3 节表 | **（登录页已发现两项，见 8.3；其余各步继续补）**
@@ -412,7 +412,108 @@ A2、A3（宿主）、模型卡失败率分档核对（C9，仅核对阈值，�
 
 ### 8.5 阻塞与待决
 
-1. **R1 的差异 1、2、3 需要用户决定**（8.2 结论）。决定前 1-4 的"创建角色卡"验收不能通过。
+1. ~~R1 的差异 1、2、3 需要用户决定~~（8.2 结论）。用户 2026-12-29 选（a），已在 v1 解决，见 8.6；1-4 的"创建角色卡"验收不再被它阻塞。
 2. 设计 4.4：协议版本仍是 v1 内置的 `2026-11-01-internal-test-1`，未改。
 3. 设计 3.2 的"评论改 `/catalog/works/:id/comments`""discovery 的 `sort=random&seed=`" 等适配留给 1-4。
+
+### 8.6 R1 解决记录（2026-12-29，用户决定（a）“全部放到 v1”）
+
+范围只限内容校验、清洗与渲染规则；审核、工单、计费、权限、幂等不变。V4 取自 `8c08553`（只读）。
+
+#### 8.6.1 提交
+
+| commit | 内容 | 验证 |
+| --- | --- | --- |
+| `0efc806a` | 字段集：`promptTier`、`storyIntro`、`stories`、`postHistoryInstruction`、`stageEnabled`、`protagonists`；`story-lines` 模块；`stories` 逐条校验；内容审核与素材引用覆盖新字段 | 契约包 9 项，`tests/works-content-rules.test.ts` 8 项 |
+| `0bc812a5` | 展示清洗：SVG 视口属性、状态栏标签、发言人气泡选择器；引入 V4 的 `role-presentation`、`xyuno-author-css` 测试并新增放宽项恶意载荷用例 | V4 两个套件 31 项全部通过，新增 74 项 |
+| `620ae298` | 渲染外壳：气泡标记、低优先级默认样式、容器属性、纯文本开场白；`tests/r1/compare-render.mjs` | 契约包累计 119 项 |
+| `9178f482` | 玩家端集成用例 `tests/integration/works-content.integration.test.ts`（真实 Client） | 集成 17 项（原 11 项加 6 项） |
+
+没有玩家端临时绕行需要去掉：1-3 没有在 `roleContent()` 里裁字段。
+
+#### 8.6.2 字段集与限制（取 V4 的值）
+
+| 字段 | 校验 | 位置 |
+| --- | --- | --- |
+| `promptTier` | `standard` 或 `extended` | `validateCharacterExtras` |
+| `stageEnabled` | 布尔 | 同上 |
+| `postHistoryInstruction` | 文本，不含 `\0`；计入 8000 Token 卡片预算 | 同上，`work-budget.mjs` |
+| `storyIntro` | 字符串，最多 300 字 | 同上（V4 只在 `stories[].intro` 限 300，根字段无限制；这里按 V4 界面的 300 收紧） |
+| `protagonists` | 仅 `cardType: multi`；1 至 10 项，与配角合计不超过 10；每项仅 `name`（非空）、`persona`、`age`（1–999）；首位若与根 `characterName` 相同则预算只算一次 | 同上，`work-budget.mjs` |
+| `stories` | 1 至 5 条；键限 `id title intro opening backgroundImageId outputRules plotRules postHistoryInstruction replyStyle presentation`；`id` 为 `legacy` 或 `story_…` 且唯一；`title` 非空最多 15 字；`intro` 最多 300 字；`opening` 非空；每条与根字段合并后按完整角色卡规则校验（含展示清洗与预算），第一条回填根字段 | `works/service.ts` 的 `validateStoryLines` |
+| `supportingRoles` | 上限 8 改为 9，`description` 可空（V4） | `validateCharacterExtras` |
+
+同时补了两处不补就会绕过的配套：`cases/frozen-moderation.ts` 的审核取材加入 `storyIntro`、`postHistoryInstruction`、`protagonists` 和每条故事线的文本与展示；`assets/images.ts` 的 `imageIds` 加入各故事线的背景图与展示素材，素材授权检查才会覆盖它们。
+
+这些字段在 v1 服务端只做保存与展示的原样往返。推理时拼提示词（`promptTier` 档位、`postHistoryInstruction` 后置指令、多角色名单、故事线选择、舞台开关）v1 没有，`context/planner.ts` 未改，列入批 6。
+
+#### 8.6.3 V4 相对 v1 放宽或不同之处的审阅
+
+| # | V4 的做法 | 结论 | 理由与边界 |
+| --- | --- | --- | --- |
+| 1 | 隔离展示保留 `<svg>` 的 `viewBox`、`preserveAspectRatio`（parse5 把这两个名字规范成驼峰，v1 的小写白名单永远匹配不上） | **采纳** | 只放行 SVG 命名空间下的 `svg` 元素；值经转义输出；其余 svg 属性与事件属性规则不变 |
+| 2 | 前后状态栏接受静态 SVG 形状：`svg g path rect circle ellipse line polyline polygon` | **采纳** | 逐属性值正则：几何属性只许数字与 `-+.,eE%` 和空白；`d` 只许路径命令与数字；`fill`、`stroke` 只许 `#hex` 或字母名（无 `url()`）；`stroke-linecap`、`stroke-linejoin` 枚举；`xmlns` 只许 SVG 命名空间。输出时只发射 SVG 命名空间下的这些形状，`foreignObject`、`use`、`image`、`animate`、`set`、`style`、`script`、`a`、`href`、`transform`、事件属性都不出现 |
+| 3 | 状态栏接受 `message`、`think`、`charname`；`who`、`speaker`、`label` 取前 80 字符 | **采纳** | 属性值只出现在转义后的属性或文本里；沙盒中 `think`、`charname` 内部只留文本，标签、脚本、图片、`iframe` 全部丢弃 |
+| 4 | 状态栏未知 HTML 包装标签解包，给警告 `html_tag_unwrapped`，不再报错 | **采纳** | 阻止清单仍报错：`html head body base link meta title script style iframe frame frameset object embed audio video source form input textarea select button template noscript noembed noframes xmp plaintext math foreignobject`。未知标签本身不输出，属性照常审计，所以 `<custom onclick=…>` 仍被拒。沙盒中 `textarea noscript xmp iframe object embed os state variables` 连同内容丢弃 |
+| 5 | 作者样式允许 `.xyuno-message-bubble[data-who="…"]`，并为 `::before` 头像规则追加只隐藏默认头像的配套规则 | **采纳** | `data-who` 仅在选择器含气泡类时放行，其他位置仍为 `css_selector` 错误；属性值由 css-tree 序列化，引号逃逸只会留在同一个属性值里；配套规则只有 `display:none!important`，不带资源 |
+| 6 | 允许 `-webkit-text-fill-color`、`-webkit-background-clip:text`；透明文字填充没有同块渐变与文字裁切时丢弃（`TEXT_FILL_UNSAFE`） | **采纳** | `-webkit-background-clip` 只许 `text`；防止文字被设为不可见 |
+| 7 | 状态栏作者脚本在保存时移除（`status_script_removed`，V4 的加严） | **未采纳** | v1 沙盒内状态栏脚本保留至今，已保存内容的行为不变；沙盒是不透明源，与 showcase 同权。需要时由用户另决 |
+| 8 | 平台 OS 控件保护：`filterLockedStyles`、`protectOsControls`、`protectInlineStyle`（给作者的 `span` 选择器追加 `:not(.xyuno-os-…)`，删除对 `.xyuno-think` 等锁定类的规则） | **未采纳** | v1 没有 `xyuno-os-*` 平台控件，守卫是空操作；`.xyuno-think` 在 v1 只出现在作者自己的状态栏里，作者改它的样式不越界 |
+| 9 | `@font-face` 同源字体、`@import` 提示、字体素材 ID 映射 | **未采纳** | 依赖 V4 的字体素材管线与 `font-src`；v1 卡片 CSP 为 `font-src 'none'`，且无字体素材存储 |
+| 10 | `xml-panels`、`agent-panels`、`opening-panels`、`status-filler`、`display-compat`、`author-api`（作者岛脚本）、`bodyCode`、`openingHtml`、`xmlDisplayRules` | **未采纳** | V4 的新功能与导入兼容，R1 的 14 个样例不涉及；v1 对这些展示字段仍报 `presentation_field`。需要时作为独立功能引入 |
+| 11 | 开场白格式检查 `OPENING_FORMAT_MESSAGE`、`normalizeOpening`（V4 的加严） | **未采纳** | v1 不拒绝不合规开场白，保持 |
+| 12 | 作者卡片预算 30000 / 35000（`authorUnits`），v1 为 8000 Token | **未改** | 预算影响推理成本，不属于展示清洗；V4 手动创建的长卡在 v1 会得到 `character_card_too_large`，需用户决定 |
+| 13 | `parseProse`、`plainProse`、`openingReference`、`completedReplyProse` 等解析与提示词侧改动 | **未改** | `jobs/service.ts`、`creator-content.mjs`、`planner.ts` 依赖现有解析语义，属批 6 |
+
+#### 8.6.4 R1 重跑（真实 Client，隔离库，14 个样例）
+
+`tests/r1/make-samples.mjs` 生成，逐个 `POST /works`，再 `GET` 与 `PATCH` 读回：
+
+| 样例 | `POST /works` | 说明 |
+| --- | --- | --- |
+| 快速创建 6 张 | 全部保存 | `viewBox` 2→2，`preserveAspectRatio` 1→1，`showcase` 20208→17763（与 V4 清洗结果逐字节相同，不再丢属性）；读回内容再 `PATCH` 内容不变 |
+| 手动创建（`blankRole`） | 保存 | 原为 `unknown_field: promptTier` |
+| 内置剧本 3 个 | 保存 | |
+| V4 夹具 `prose` | 保存 | |
+| V4 夹具 `poster`、`shell`、`avatar` | 400 `style_placement` | V4 自己的 `inspectAuthoringFields` 同样拒绝，按预期，不计差异 |
+
+8.2 中“每次保存都重复 PATCH”的疑问已验证：清洗结果稳定，读回内容再保存无变化。展示模板的保存结果与 V4 `inspectPresentation` 对 10 个展示样例逐字节相同。
+
+#### 8.6.5 渲染外壳比对（`compare-render.mjs`，同一展示模板分别经 v1 与 V4 渲染）
+
+规则集合（逐条按选择器加声明块比较）：快速创建卡 v1 239 条、V4 245 条；V4 夹具 `prose` 113 与 117，`poster` 149 与 155，`shell` 136 与 140，`avatar` 127 与 131。仍有差异的规则与原因：
+
+| 规则 | 差异 | 为什么不采纳 |
+| --- | --- | --- |
+| `html,body`（V4 加 `overflow:hidden`） | v1 无 | 业务端预览用固定高度 iframe（`preview.tsx` 的 `h-[480px]` 等），没有高度回传。V4 的宿主按内容自适应高度，v1 照搬会让超出的内容既裁掉又没有滚动条 |
+| `.xyuno-card{scrollbar-width:none}`、`::-webkit-scrollbar`、`@layer xyuno-scrollbars`（有 showcase 时） | v1 无 | 同上，隐藏滚动条以宿主自适应高度为前提 |
+| `.xyuno-prose[data-xyuno-pure-chat="true"]`、`message:has(>.xyuno-pure-avatar)` | v1 无 | 依赖 V4 纯聊头像标记，v1 的纯聊用 `.xyuno-default-avatar` |
+| 作者 `span`、`*` 选择器后追加的 `:not(:where(.xyuno-os-…))`（快速创建卡 9 条） | v1 无 | v1 没有平台 OS 控件（审阅表第 8 项） |
+
+其余壳样式已一致：状态栏间距与 `flow-root`、正文段落无外边距、气泡与叙述等默认样式降为零优先级（作者样式必胜）、开场与回复的 `white-space` 规则、`scene`/`status` 的块显示、减少动画。配套的标记也已对齐：消息带 `xyuno-message-bubble` 与 `data-who`，叙述与强调带 `xyuno-message-narration`、`xyuno-message-emphasize`，容器带 `xyuno-para` 与 `data-xyuno-message-kind`，纯文本开场白渲染为单个 `<p>`（换行转 `<br>`）。强调仍用 `div`（V4 用行内 `span`，因为 v1 的 `parseProse` 对强调的子节点按块处理，不改解析）。
+
+玩家端不依赖服务端壳：`RolePresentationFrame.vue` 用玩家端自己的 V4 contracts 本地渲染，`/works/preview` 的返回只取 `valid` 与 `diagnostics`。壳规则只影响业务端预览与冻结的 React 用户端。
+
+#### 8.6.6 测试与基线
+
+| 套件 | 结果 |
+| --- | --- |
+| 契约包 `bun run test` | 119 项通过（其中 V4 的 `role-presentation`、`xyuno-author-css` 套件 31 项原样通过，状态栏与气泡放宽项恶意载荷 74 项，渲染外壳 5 项，字段集 9 项） |
+| xinyuzhou-api `bun run test` | 106 项通过 |
+| `tests/works-content-rules.test.ts`（`node --import tsx --test`） | 8 项通过 |
+| `bun run test:endpoints` | 2893 个请求，2891 通过；失败 2 项与基线相同（`auth`：账号详情 404 预期；`core-conversations`：审核决定 409 工单已分配） |
+| `bun run test:all` | 419 项，413 通过；失败 6 项与基线同名 |
+| 两份 `bunx tsc --noEmit`（`tsconfig.json`、`tsconfig.production.json`） | 通过 |
+| xyuno-business-admin `bun run test`、`bun run build` | 164 个文件 1149 项通过；构建通过（与并发的 PG 套件同跑时 `ui.test.tsx` 有过一次超时失败，单跑与独立重跑全部通过） |
+| xyuno-player-web | `typecheck`、`build` 通过；单元 24、集成 17、E2E 3 项通过 |
+| 三个 services `bun install --frozen-lockfile` | 通过，锁文件无变化（未新增依赖） |
+| business-admin-server `bun run test` | 722 项，710 通过，失败 11 项：8 项与基线同名；另 3 项 `M10` 是因为命令带了 `XYUNO_TEST_CASE_ARCHIVE=1`，该套件断言此变量未设置，去掉后单跑 3 项通过 |
+
+#### 8.6.7 遗留
+
+1. 状态栏脚本（审阅表第 7 项）与 8000 Token 预算（第 12 项）需要用户决定。
+2. 推理侧使用新字段（批 6）：`promptTier`、`postHistoryInstruction`、`protagonists` 名单、故事线选择、`stageEnabled`。
+3. V4 的 XML 面板、Agent 状态栏、字体素材、卡片导入显示兼容未引入；含这些字段的 V4 作品在 v1 仍会被拒（`presentation_field`）。
+4. 业务端预览若加上 iframe 自适应高度，可再采纳 `overflow:hidden` 与隐藏滚动条两组规则。
+5. 契约包原先没有测试，现在 `bun run test` 在 `xyuno-backend/packages/xinyuzhou-contracts` 下运行；xinyuzhou-api 的 `test`、`test:endpoints`、`test:all` 没有包含它，需要时单独执行。
 
