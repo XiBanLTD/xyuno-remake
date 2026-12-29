@@ -1,0 +1,355 @@
+# 玩家端接 v1：批 0 与批 1 实施设计（2026-12-29）
+
+依据：[V4 功能差距清单](V4_FEATURES_ON_V1_GAP_20261229.md) 第 6 节批 0、批 1，第 7 节决定 1、2（用户 2026-12-29 已决定）。本文给编码代理按步骤实施，每步一个 commit。本文只做设计，未改代码，未运行 V4。
+
+路径约定：`v2/` 指 V4 仓库 `/Users/markqin/xb-project/xyuno-v2`（只读）；`api/` 指 `xyuno-backend/services/xinyuzhou-api/src/`；`pw/` 指新目录 `xyuno-player-web/`。V4 行号取自本地工作树（`mark` `bc192cd`，下列文件在 `origin/main` 上行号未变的不另注）。
+
+## 1. 结论
+
+1. **V4 玩家端已经有一条"服务端会话"代码路径，接 v1 主要靠删除，不靠重写。** V4 的 `BusinessWorkspace` 把读写发到 `/api/v1` + 资源路径（`v2/packages/web-shared/src/services/business.ts:88-92,128-153`），回合走 `/conversations/:id/turns`、`/tasks/:id`、`/requests/:key` 与 `/api/v1/ws` 子协议 `xinban.business.v1`（同文件 `851-908`；`business-events.ts:40-41`）。这与 v1 Client 的路由一致（`api/api/router.ts:414-432`；`api/api/conversations/socket.ts:52`），因为两边都源自 webapp2。设备层只拦截 `/conversations*`、`/profile*`、`/assist/reply-hints`（`v2/packages/web-shared/src/services/local-chat/device.ts:60-62`），且只在 `/me` 返回 `device_chat` 时启用（`business.ts:340-343`）。v1 的 `/me` 不返回 `device_chat`（`api/` 内无此字段），浏览器里会自动走服务端路径。
+2. **复制基线选 V4 `origin/main` `8c08553`。** 理由见 2.2。
+3. **批 0 不需要改 v1 Client 代码。** 玩家端挂在 `/webapp2/`，由网关层把 `/webapp2/api/v1/*`、`/webapp2/app2-api/health` 去前缀转给 Client，Cookie `Path=/webapp2/`（`api/api/auth/browser-sessions.ts:17`）就与页面路径一致。`WEBAPP2_PUBLIC_ORIGIN` 设为玩家端源。
+4. **网关（I4）静态比对已有结论**：V4 网关相对 v1 所用网关在账务 schema 上只做了追加（免费余额列、`adjust_free`），`billing.adjust` 签名和普通余额语义不变；另加了私密文本推理模式。批 1 不依赖这些变化，批 2 需要处理。见 4.2。
+5. **阻塞与必须先定的点**：协议版本不一致（V4 `2026-11-24-internal-test-2`，v1 `2026-11-01-internal-test-1`，见 4.4）；V4 与 v1 的 contracts 运行时差异大，作品内容可能过不了 v1 服务端校验（见第 7 节 R1）。两者都不阻止开工，但批 1 验收前要有结论。
+
+## 2. 目录与复制范围
+
+### 2.1 目标目录
+
+保留 V4 的相对目录结构，原有 `../../packages/...` 相对引用不用改：
+
+```text
+xyuno-player-web/
+  package.json            新建，bun 管理，只含前端依赖
+  bun.lock                bun install 生成
+  README.md               新建：来源、基线、运行、检查
+  SOURCE.md               新建：来源与许可标注（2.4）
+  apps/player-web/        复制自 v2/apps/player-web（去掉 dist、站点服务）
+  packages/web-shared/    复制自 v2/packages/web-shared
+  packages/contracts/     复制自 v2/packages/contracts（前端专用副本）
+  tests/                  新建：单元、集成、Playwright
+```
+
+`packages/contracts` 不与后端的 `xyuno-backend/packages/xinyuzhou-contracts` 合并。两者差异：后端副本 `runtime/` 43 个文件，V4 有 102 个；同名文件 23 个内容不同，V4 独有 68 个，后端独有 6 个（`diff -rq` 比对 `origin/main`）。批 1 合并会把前端改动带进后端校验，风险见 R1。
+
+### 2.2 复制基线
+
+| 候选 | 玩家相关路径相对分叉点 `18545739` 的变化 | 结论 |
+| --- | --- | --- |
+| `origin/main` `8c08553`（2026-12-27） | `apps/player-web`、`packages/web-shared`、`packages/contracts`、`package.json`、`package-lock.json` 共 51 个文件，+807/−293；含开场白美化、作品标签、停止生成前确认、FREE 上下文、旧浏览器钱包兼容等修复（`git log 18545739..origin/main` 21 个提交，含合并与回退） | **采用** |
+| `mark` `bc192cd`（2026-12-29） | 同范围 8 个文件，+87/−4，全部是 iOS 宿主与 Apple 内购（`GuideNotice.vue`、`MembershipCenter.vue`、`PointsPurchase.vue`、`turn-cards.ts`、`vite.config.ts`、`product.ts`、`package.json`、`package-lock.json`） | 不作基线；批 7 做 A3、E3 时从 `mark` 补这 8 个文件的改动 |
+
+理由：批 1 要的是玩家页面的现有修复，`mark` 多出的部分属批 7。差距清单第 0 节写的"`origin/main` 比 `mark` 多 10 个提交"是不计合并与回退的读数，本文按 `git log` 实数记 21 个。复制命令用 `git -C v2 archive 8c08553 apps/player-web packages/web-shared packages/contracts | tar -x -C xyuno-player-web`，不读 V4 工作树，自然不带 `.git`、`node_modules`、`dist`、`_tmp/`。
+
+### 2.3 复制与排除清单
+
+| 复制 | 说明 |
+| --- | --- |
+| `apps/player-web/{index.html,tsconfig.json,vite.config.ts,.gitignore,.prettierrc.json,.prettierignore}` | `vite.config.ts`、`tsconfig.json` 在 1-1 步改写（见 6.1） |
+| `apps/player-web/src/**` | 12 个视图、69 个组件、46 个服务；1-2 步删除设备层文件 |
+| `apps/player-web/resources/artwork/**`、`covers.sha256` | 内置作品封面，`v2/packages/web-shared/src/catalog.ts:12,36,60` 引用 `/artwork/*/cover.webp`；改放 Vite `public/artwork/` |
+| `apps/player-web/resources/芯宇宙造物手册_写卡指南_第七版增补.html` | 写卡指南静态页，同上放 `public/` |
+| `packages/web-shared/src/**` | 含字体与 OFL 许可文件 |
+| `packages/contracts/{index.mjs,types.ts,package.json,README.md,runtime/**,lingxin/**}` | 1-2 步删除只被设备层引用的 `device-*.mjs` |
+
+| 不复制 | 原因 |
+| --- | --- |
+| `v2/apps/player-web/dist/`、`main.mjs`、`site.mjs` | 构建产物与 V4 节点站点服务（`site.mjs` 按路径分流到 player-server、chat-server、admin-server）；v1 由 Nginx 静态托管 |
+| `v2/apps/player-web/resources/legal.json` | 协议用 v1 `GET /api/v1/legal`（`api/api/legal.ts:7-9`），见 4.4 |
+| `v2/apps/player-web/public/wxpay/` | 微信 JSAPI 收银页，属批 3（E1） |
+| `v2/apps/admin-web/**` | V4 自带运营入口。`App.vue:3` 引入 `../../admin-web/index`，`tsconfig.json` 也包含 `../admin-web/**`；1-1 步删除这些引用与 `ProductAdmin`、`PromptAdmin`、`ControlAdmin`、`ProviderAdmin` 路由（`App.vue:55,82-87,411`） |
+| `v2/apps/player-app/`、`v2/apps/player-ios/` | Android、iOS 宿主，批 7；`vite.config.ts` 里的 `android`、`ios` 构建插件在 1-1 步删除 |
+| `v2/packages/server-runtime/`、`business-core/`、`apps/*-server`、`apps/gateway` | 服务端；`vite.config.ts:1` 只用了 `publicBasePath()`，改为本地常量 |
+| `v2/tests/**`、`tools/**` | V4 的测试依赖 V4 服务端，重写为接 v1 的测试 |
+| 任何 `.env*`、商户证书、密钥、`deploy/**` | 不复制凭据与生产配置 |
+
+1-2 步删除（不迁的设备层与浏览器检测，差距清单第 5 节）：
+
+- `packages/web-shared/src/services/local-chat/`（`device.ts`、`delivery.ts`、`material.ts`、`idle.ts`、`backup-transfer.ts`）与 `apps/player-web/src/services/local-chat/conversation-route.ts`；`business.ts` 中 `device` 字段与 `local()` 分流（`:87-88`）、`exportState` 的 `exportRooms`（`:329`）、`task()` 的本地分支（`:853`）。
+- `apps/player-web/src/services/input-moderation.ts` 及 `ConversationPanel.vue:4,928,1109,1144` 的调用。v1 `/capabilities` 在服务端开启护栏时会返回 `input_moderation: true`（`api/api/router.ts:367-372`），不删就会去调 `/api/v1/moderation/token`。
+- `apps/player-web/src/components/DeviceArchive.vue`、`services/backup-guidance.ts` 与 `.xybackup` 导出入口（批 7 的 J2 导入另做）。
+- `packages/web-shared/src/services/local-test-session.ts` 与 `App.vue:41` 的本地测试会话（`/app2-api/local-test-session` 是 V4 站点服务独有）。
+- `api.ts` 的 SK 直连与独立工作区模式：`Authorization: Bearer` 分支、`/gateway/v1/*` 路径改写（`api.ts:66-67`）、`/app2-api/state` 读写（`api.ts` `state()`/`save()`）、`/api/v1/local-chat*` 超时与候选窗口；`services/chat.ts`（`/gateway/v1/ws`、`/gateway/v1/requests`）。玩家端只用浏览器 Cookie 会话；用户持 SK 时走 `POST /api/v1/auth/exchange` 换 Cookie。
+- `ndjson` 流式读取（`api.ts` 的 `TextDecoderStream` 分支）与 `contracts/runtime/stream-playout.mjs` 的边收边显。v1 回合结果只在 `task.done` 后经 `/requests/:key` 读取（`api/api/conversations/socket.ts:307`），不会有未检测文本到达浏览器。已交付全文的本地展示动效（`reply-reveal.ts`）不涉及未检测内容，保留。
+
+### 2.4 来源与许可
+
+- V4 仓库是本公司仓库（`origin https://github.com/XiBanLTD/xyuno-v2.git`），无根 `LICENSE`。`pw/SOURCE.md` 记录：来源仓库、提交 `8c08553`、复制日期、复制与排除清单、此后改动以 remake 提交为准。
+- 第三方资源随文件保留许可：`packages/web-shared/src/assets/fonts/OFL.txt`、`Inter-OFL.txt`。npm 依赖的许可由锁文件追溯，不另抄。
+- 不加文件头批注，不改原文件中的注释作者信息。
+
+### 2.5 依赖与锁文件
+
+V4 前端依赖写在仓库根 `package.json`，与服务端依赖混在一起（`pg`、`sharp`、`ws`、`ali-oss` 等）。`pw/package.json` 新建，只列前端与 contracts 用到的包，版本写 V4 `origin/main` `package-lock.json`（lockfileVersion 3）的解析值，精确版本，不写 `^`：
+
+| 类别 | 包与版本 |
+| --- | --- |
+| dependencies | `vue` 3.5.43、`@lucide/vue` 1.54.0、`zod` 4.1.12、`qrcode` 1.5.4、`html2canvas` 1.4.1、`parse5` 8.0.1、`css-tree` 3.2.1、`@babel/parser` 7.29.9、`re2js` 2.10.0、`saxes` 6.0.0、`opus-recorder` 8.0.5、`@capacitor/core` 7.6.10 |
+| devDependencies | `vite` 7.3.7、`@vitejs/plugin-vue` 6.0.9、`vue-tsc` 3.3.12、`typescript` 5.9.3、`@types/node` 22.20.5、`@types/qrcode` 1.5.6、`playwright-core` 1.66.1 |
+
+- `@capacitor/core` 被 `player-platform.ts` 与 `turn-cards.ts` 引用，批 1 保留依赖，批 7 宿主再用。
+- `playwright-core` 用 remake 已有版本（`xyuno-business-admin/package.json:57`），不用 V4 的 `playwright` 1.64.0。
+- `@xinyuzhou/contracts` 不作为包依赖，沿用 V4 的相对路径引用。
+- 1-1 步执行 `bun install` 生成 `bun.lock`，再用 `bun pm ls --all` 导出解析版本，与 V4 锁文件逐包比对直接依赖与传递依赖；差异写进该步 commit 说明。V4 的 `package-lock.json` 不复制，因此不存在"删旧锁文件"一步。
+- `opus-recorder` 的 `recorder.min.js`、`encoderWorker.min.js`、`decoderWorker.min.js`（`web-shared/src/services/audio.ts:10,55,258`）在 V4 由站点服务从 `node_modules/opus-recorder/dist` 提供（`v2/packages/server-runtime/http.mjs:337-338,701-709`）。改为构建时复制到 `dist/vendor/`（Vite 插件或 `bun run` 前置脚本），开发时由 Vite 中间件映射同一目录。
+
+### 2.6 构建与本地开发
+
+- 挂载路径固定 `/webapp2/`：`paths.ts` 默认 `BASE_URL` 为 `/webapp2/`（`v2/packages/web-shared/src/paths.ts:2`），`appPath()` 把 `/api/v1/*`、`/app2-api/*` 都加此前缀。与 v1 Cookie `Path=/webapp2/` 一致。
+- `vite.config.ts`：`base` 构建时 `./`、开发时 `/webapp2/`；端口 18083（V4 同值，`v2/apps/player-web/vite.config.ts:35`）。
+- 开发代理（目标为本机 v1 Client，`scripts/run-business-admin.sh` 下默认 `127.0.0.1:18185`，即 `BUSINESS_ADMIN_PORT_BASE+5`，`scripts/run-business-admin.sh:65-67`；目标地址用环境变量 `PLAYER_WEB_CLIENT_ORIGIN` 传入，不写死）：
+
+| 前端请求 | 转发到 Client | 备注 |
+| --- | --- | --- |
+| `/webapp2/api/v1/ws` | `/api/v1/ws` | `ws: true`；不改 `Origin` |
+| `/webapp2/api/v1/social/ws` | `/api/v1/social/ws` | 同上 |
+| `/webapp2/api/v1/**` | `/api/v1/**` | 去掉 `/webapp2` 前缀；不设 `changeOrigin`，保留 `Origin` 给 v1 的同源检查（`api/business/auth/browser-sessions.ts:57`） |
+| `/webapp2/app2-api/health` | `/app2-api/health` | v1 中间件直接应答（`api/api/middleware/http-request.ts:74-77`） |
+| `/local-private-assets/**` | 同路径 | 本地素材签名读取，v1 Nginx 已有同名 location（`deploy/versions/web/v1.conf:23`） |
+
+- `/v1/session-widget` 角色卡挂件需要另一个主机名（`web-shared/src/components/ConversationSessionWidget.vue:30-40`），批 1 不配 `VITE_CARD_WIDGET_ORIGIN`，挂件显示"角色卡挂件暂不可用"。是否提供另列批 6。
+- 脚本：`dev`（vite）、`build`（`vue-tsc --noEmit` 后 `vite build`）、`typecheck`、`test`（`bun test`）、`test:integration`、`test:e2e`。全部用 `bun run`。
+
+## 3. 接口映射
+
+v1 路由以 `api/api/router.ts`、`api/api/resources/controller.ts:8-42`、`api/runtime/product.ts:67-74` 汇总的 `social`、`library`、`commerce`、`operation` 路由表为准。表中"V4 调用"取自 `pw` 前端源码。状态：**直接**＝路径与主要字段一致；**适配**＝v1 有，形状或参数不同，玩家端改；**未开放**＝v1 没有，批 1 隐藏入口或显示未开放，括号内为归属批次。
+
+### 3.1 登录与会话（决定 2：保留 v1 现规则）
+
+| V4 调用 | v1 | 状态 | 处理 |
+| --- | --- | --- | --- |
+| `GET /api/v1/auth/capabilities`、`session`；`POST email-code`、`register`、`login`、`exchange`、`logout`、`appeal` | 同路径（`api/api/router.ts:256-280`；`api/api/auth/email.ts:34-47`；`api/api/auth/browser-sessions.ts:31-43`） | 直接 | 响应 `account_id`、`csrf_token` 与 V4 校验一致（`api/business/auth/browser-sessions.ts:111-113`）；写请求带 `X-CSRF-Token` |
+| `register` 带 `friend_code` | v1 `fields` 不含该字段（`api/business/auth/email.ts:114`） | 适配 | 批 1 不发送 `friend_code`，注册页隐藏好友邀请码；邀请绑定属批 2（B3） |
+| `POST reset-code`、`reset-password` | 无 | 未开放（批 4，B2） | 隐藏"忘记密码" |
+| `POST feedback`（未登录反馈） | 无 | 未开放（批 4，G4） | 隐藏未登录反馈入口 |
+| 401 `session_expired` 后提示重登 | v1 同码；跨浏览器会话并存（`api/business/auth/browser-sessions.ts:100-111`） | 直接 | 不实现 V4 的"另一浏览器登录踢下线"，删除相关提示文案 |
+| `GET /app2-api/legal` | `GET /api/v1/legal`（`api/api/legal.ts:7-9`） | 适配 | 改路径；版本差异见 4.4 |
+| `GET/POST /api/v1/platform/webapp/consent`、`GET platform/capabilities`、`platform/configurations` | 同路径（`api/api/router.ts:293-317`） | 直接 | — |
+| `GET /app2-api/health` | 同路径（`api/api/middleware/http-request.ts:74-77`） | 直接 | — |
+| `GET /api/v1/moderation/token`、`POST /moderation/report` | v1 保留给旧页（`api/api/router.ts:333-338`） | 不调用 | 1-2 步删除 |
+| `POST /api/v1/presence`、`/account/activity`、`/account/deactivation` | 同路径（`api/api/router.ts:284`；`api/api/product/operation-routes.ts:9`） | 直接 | — |
+
+### 3.2 账号资料、作品与创作
+
+| V4 调用 | v1 | 状态 | 处理 |
+| --- | --- | --- | --- |
+| `GET /me?view=directory`、`/me/export`、`/me/drafts?key=`；`PATCH /me/preferences` | 同路径（`api/api/router.ts:362-364`；`controller.ts:8,23`） | 直接 | v1 不返回 `device_chat`、`support_attachments`、`support_conversation_diagnostics`，V4 代码在缺省时走服务端与通用附件路径 |
+| `POST /migration/workspace`（`business.ts:165`） | 同路径（`controller.ts:22`） | 直接 | 显式导入、幂等；空结果不当成功 |
+| `GET/POST /works`、`GET/PATCH/DELETE /works/:id`、`view=directory` | 同路径（`controller.ts:8-14,24-26`） | 直接 | 内容校验差异见 R1 |
+| `POST /works/preview`、`/works/:id/preview` | 同路径（`api/api/router.ts:404-405`） | 直接 | 只读渲染 |
+| `GET/POST /personas`、`/personas/:id` | 同路径 | 直接 | — |
+| `GET/POST /publications`、`/publications/:id`；`/creator/reviews`、`/creator/applications` | 同路径（`controller.ts`；`operation-routes.ts:3-4`） | 直接 | 送审形成 Business 工单（K3） |
+| `POST /assets`、`GET /assets/:id`、`/assets/:id/content` | 同路径（`api/api/router.ts:406-413`） | 直接 | V4 前端限 5 MB 与类型（`api.ts` `imageUpload`）保留 |
+| `GET /catalog/works`、`/catalog/tags`、`/catalog/works/:id/{view,interaction}`、`POST like`、`/authors/:id` | 同路径（`api/api/product/library-routes.ts:8-16`） | 直接 | — |
+| `GET/POST /api/v1/community/works/:id/comments`（`apps/player-web/src/services/discussion.ts:27`） | `GET/POST /catalog/works/:id/comments`（`library-routes.ts:15`） | 适配 | 改路径；回复、点赞（`parent_id`、评论点赞）未开放（批 4，G1） |
+| `/library/{albums,collections,history,likes}`、`/discovery/works`、`POST /discovery/works/:id/copies` | 同路径 | 直接 | — |
+| `POST /api/v1/card/import`（`components/CardImport.vue:54,76`） | 无 | 未开放（新增事项，建议并入批 6） | 隐藏"导入角色卡"；差距清单未列此项，批 1 结束时回填 |
+| `GET /taxonomy?scope=&surface=` | 同路径（`api/api/router.ts:339-344`） | 核对 | 若 V4 页面调用，必须带 `scope`、`surface` |
+| `POST /assist/{polish,character-draft,reply-hints,status-preview}` | 同路径（`api/api/router.ts:417-421`） | 直接 | `reply-hints` 原走设备层，删设备层后发服务端 |
+| `GET /creator/center`、`/creator/works/:id/analysis` | 无 | 未开放（批 5，F2） | 隐藏创作者中心与作品数据分析入口 |
+
+### 3.3 会话与消息（服务端持久）
+
+| V4 调用 | v1 | 状态 | 处理 |
+| --- | --- | --- | --- |
+| `GET/POST /conversations`、`GET/PATCH/DELETE /conversations/:id`、`view=directory` | 同路径（`controller.ts:8,34-36`） | 直接 | 删设备层后由服务端处理 |
+| `GET /conversations/:id/{view,messages,context,work-preview,memories,state,candidates,summaries,saves}` | 同路径（`controller.ts:10,17-18`） | 直接 | `view?candidates=latest`、`messages?limit&before_seq` 已支持（`api/api/conversations/message-query.ts`） |
+| `POST /conversations/:id/{turns,summaries,close,candidates,inner-os}` | 同路径，入队任务（`api/api/router.ts:229,414-416`） | 直接 | 带 `Idempotency-Key` 与 `revision` |
+| `GET /tasks/:id`、`POST /tasks/:id/cancel`、`GET /requests/:key` | 同路径（`api/api/router.ts:422-430`） | 直接 | 结果未知先按原键查（`business.ts:855-907`），不换键 |
+| WS `/api/v1/ws`，`authenticate` 不带 `api_key`、`task.subscribe`、`task.done` | 同协议；无 `api_key` 时按 Cookie 认证并监听吊销（`socket.ts:139-157`） | 直接 | 断开不取消任务 |
+| `POST /conversations/:id/{rollback,saves,candidates/:cid/select,saves/:id/restore}`、`PATCH /state`、`/appearance`、`memories` 增改删 | 同路径（`controller.ts:33-42`） | 直接 | — |
+| `POST /conversations/:id/{read,shares}`、`GET /shares/:id` | 同路径（`api/api/conversations/product.ts:12`） | 直接 | 同键重试返回原链接（C8，验收核对） |
+| `GET/PATCH /profile`、`/profile/settings`、`/profile/facts/:id` | 同路径（`controller.ts:8,30-31`） | 直接 | 原走设备层 |
+| `GET /api/v1/models`、`/capabilities` | 同路径（`api/api/router.ts:365-372`） | 直接 | `input_moderation` 字段仅用于展示，不触发浏览器检测 |
+| 语音：`/voices`、`/voices/registrations`、`/voices/:id/prepare`、`/voices/tts`、`/voices/jobs/:id[/audio|/stream|/cancel]` | 同路径（`api/api/voices/controller.ts`） | 直接 | 音频与 NDJSON 不按 JSON 解析 |
+| `POST /api/v1/local-chat*`、`/backups/preview`、`/local-chat/backup*` | 无 | 删除 | 设备层 |
+| `GET/POST /api/v1/chat-turn-cards`（`services/turn-cards.ts:21`） | 无 | 未开放（批 2，D1/D2） | 会话页不显示电卡选择 |
+| 回合报价确认（C12） | 无 | 未开放（批 2，D1） | 不显示报价确认；停止生成前确认（`origin/main` `8c08553`）保留 |
+| `POST /api/v1/support/assistant` | 无 | 未开放（批 6，C6） | 隐藏客服小助手，保留人工工单入口 |
+
+### 3.4 社群、客服、举报
+
+| V4 调用 | v1 | 状态 | 处理 |
+| --- | --- | --- | --- |
+| `/social/{users,relations,relations/:id,friends/:id/accept,posts,posts/:id,posts/:id/comments,posts/:id/like,comments/:id,threads,threads/:id,threads/:id/messages,threads/:id/read,threads/:id/members,events}`、`POST /social/events/read` | 同路径（`api/api/product/social-routes.ts:3-19`） | 直接 | 事件游标与读回执保留 |
+| `GET /social/inbox?view=summary` | v1 忽略 `view`，返回完整 `threads` 与 `unread`（`api/business/product/social.ts:327-335`） | 适配 | 功能可用，读取更重；摘要视图属批 4（G2） |
+| `POST /social/events/read-items`（`MessageNotifications.vue:67`） | 无 | 适配 | 改为按类别 `POST /social/events/read`；逐条已读属批 4（G2） |
+| WS `/api/v1/social/ws` | 同路径（`deploy/versions/web/v1.conf:32`） | 直接 | — |
+| `GET/POST /support/tickets`、`GET/PATCH /support/tickets/:id`、`POST /support/tickets/:id/messages` | 同路径（`operation-routes.ts:6-8`）；字段 `subject`、`text`、`attachments`（≤6 个 `asset_*`）（`api/business/product/operations.ts:128,158,169-176`） | 适配 | 附件走 `POST /assets` 后传 `asset_*`。V4 `FeedbackFloat.vue:148-162` 在 `support_attachments` 为假时已用通用上传，可直接用；视频、页面快照、`conversation_id` 不发送（批 4，G4） |
+| `POST /support/tickets` 带 `charge_entry_id`、`page`、`viewport`、`diagnostics`（`WalletChargeQuestion.vue:39-47`） | v1 `fields` 不含 | 未开放（批 2，D3） | 隐藏"对这笔消耗有疑问" |
+| `GET/POST /api/v1/support/attachments` | 无 | 未开放（批 4，G4） | 不调用 |
+| `POST /reports`（`target_type`、`target_id`、`reason`） | 同路径与字段（`operations.ts:97`） | 直接 | 形成 Business 举报工单 |
+| `GET /badges`、`POST /badges` | 无 | 未开放（批 4，F3） | 个人页不显示徽章 |
+| `POST /commerce/notices/claim` | 无 | 未开放（批 4，G3） | 通知列表不显示"领取" |
+| `GET/PATCH /safety`（青少年模式） | 同路径（`api/runtime/product.ts:73`） | 直接 | — |
+| `GET /announcements`、`/announcements/:id` | 同路径（`api/api/router.ts:345-348`） | 直接 | — |
+
+### 3.5 沙箱钱包与增长
+
+V4 的玩家端同时有两套钱包页：旧 webapp2 同源的 `ProductHub.vue`（`/commerce/*`、`/growth/*`，`views/ProductHub.vue:364-387,645-657`）和 V4 新增的积分中心（`WalletOverview.vue`、`PointsPurchase.vue`、`MembershipCenter.vue`、`CheckinJourney.vue`、`DailyTasks.vue`、`MembershipDailyReward.vue`，调用 `/points/*`、`/wallet/*`）。批 1 用前者接 v1 沙箱，后者整体未开放。
+
+| V4 调用 | v1 | 状态 | 处理 |
+| --- | --- | --- | --- |
+| `GET /commerce/{catalog,wallet,ledger,memberships,inventory,earnings}`、`GET/POST /commerce/{orders,checkins,withdrawals}`、`POST /commerce/orders/:id/pay-sandbox`、`/refund`、`/commerce/cdk/redeem`、`/commerce/inventory/:id/equip` | 同路径（`api/api/product/commerce-routes.ts:3-15`） | 直接 | 沙箱支付不是实际收款；结果未知保留原订单（`ProductHub.vue:645-664` 已有"继续此订单"） |
+| `GET /growth/invite`、`POST /growth/invite/claim`、`GET /growth/activities`、`POST /growth/activities/:id/{join,claim}` | 同路径（`commerce-routes.ts:16-21`） | 直接 | 不调用 `POST /growth/invite/bind`（差距清单 B3） |
+| `GET /commerce/wallet?sources=1` | v1 忽略未知查询，返回单类余额 | 适配 | 余额分类展示未开放（批 2，D2/D3） |
+| `GET/POST /growth/checkin`、`POST /growth/checkin/makeup`（`CheckinJourney.vue:125-126`；`services/checkin.ts:14`） | `GET/POST /commerce/checkins` | 适配 | 签到改用 ProductHub 的 `/commerce/checkins`；补签未开放（批 2，D2） |
+| `/wallet/{entries,sources,profile}`、`/points/*`（packs、orders、membership-orders、timed-rewards、daily-tasks、checkin-cards、first-recharge-record、apple-receipts、membership-daily-claims） | 无 | 未开放（批 2 D1–D3；批 3 E1/E2/E5；批 7 E3） | 积分中心、充值、会员开通、每日任务入口显示未开放 |
+
+### 3.6 未开放入口的统一处理
+
+V4 已有页面可用性表 `packages/web-shared/src/v1023.ts`（`availability: 'v1' | 'v2' | 'deferred' | 'internal'`，`v1023.ts:10-20`），`App.vue:381` 已按它决定是否显示返回首页按钮。批 1 在此表把 3.1–3.5 中"未开放"的页面标为 `deferred`，写 `reason`（例如"充值功能即将开放"）。导航与按钮按 `deferred` 隐藏；深链进入显示同一个"功能暂未开放"空态，不发请求。页面内的单个按钮（徽章、领取、导入角色卡、小助手、补签）按同一张清单在组件内隐藏。清单放 `pw/apps/player-web/src/services/v1-availability.ts`，由测试逐项断言。
+
+### 3.7 需要 v1 新增接口的事项
+
+批 1 不新增、不修改 v1 接口。以下差异在批 1 用"适配"或"未开放"处理，v1 侧的新增归入后续批次：
+
+| 事项 | 归属 | 原因 |
+| --- | --- | --- |
+| 找回密码、注销后重注册、未登录反馈 | 批 4（B2、G4） | v1 邮箱认证没有这些动作 |
+| 注册时绑定好友码 | 批 2（B3） | 邀请双向奖励规则未实施 |
+| 逐条已读、收件箱摘要视图、评论回复与点赞 | 批 4（G1、G2） | v1 社交表无对应结构 |
+| 角色卡导入 `card/import` | 建议批 6 | 解析与校验在 V4 player-server；需回填差距清单 |
+| 回合报价、电卡、四类余额、积分中心 | 批 2、批 3 | 钱包与支付 |
+| 客服小助手、角色卡挂件主机 | 批 6 | 对话增强 |
+| 创作者中心与作品分析 | 批 5 | 创作者收益 |
+
+## 4. 批 0：v1 侧准备
+
+### 4.1 用户 HTTPS、Cookie Path、API 路径与 `WEBAPP2_PUBLIC_ORIGIN`
+
+**现状**
+
+| 项 | 现状 | 位置 |
+| --- | --- | --- |
+| Cookie | `__Secure-xyuno_session`，`Path=/webapp2/; HttpOnly; Secure; SameSite=Lax`，30 天 | `api/api/auth/browser-sessions.ts:6,17` |
+| 同源检查 | 认证与写请求要求 `Origin` 恰等于 `WEBAPP2_PUBLIC_ORIGIN`，且 `Sec-Fetch-Site` 不是 `cross-site`；未配置时 `publicOrigin` 为空，全部拒绝 | `api/business/auth/browser-sessions.ts:57`；`api/runtime/config.ts:103` |
+| Client 路由 | 只认根路径 `/api/v1/*`、`/app2-api/health`，不认 `/webapp2/` 前缀 | `api/api/router.ts:226,438-450`；`api/api/middleware/http-request.ts:74` |
+| 固定 Docker | `WEBAPP2_PUBLIC_ORIGIN: http://v1.localhost:22801`；Nginx 把根 `/api/v1/` 转给 Client，`/webapp2` 返回 404 | `deploy/versions/compose.v1.yaml:12`；`deploy/versions/web/v1.conf:27-40,54` |
+| 本地脚本 | 未配置时默认 `WEBAPP2_PUBLIC_ORIGIN=http://127.0.0.1:5188` | `scripts/run-business-admin.sh:222-224` |
+| V4 玩家端 | 所有 API 走 `<挂载>/api/v1/*`，挂载默认 `/webapp2/`；邮箱认证要求安全上下文 | `v2/packages/web-shared/src/paths.ts:2-6`；`email-auth.ts:12-13` |
+
+**差距**：浏览器只在 `/webapp2/` 下发送 Cookie，而 Docker 只在根路径暴露 API；`WEBAPP2_PUBLIC_ORIGIN` 只有一个值，现在指向管理端 22801 或 5188。
+
+**做法（只改部署配置与本地脚本，不改 Client 代码与 Cookie）**
+
+1. 玩家端用独立源（独立主机名或端口），静态文件挂在 `/webapp2/`。
+2. 该源的 Nginx server 块：`location = /webapp2/api/v1/ws` 与 `= /webapp2/api/v1/social/ws` 升级 WS 后转 `/api/v1/ws`、`/api/v1/social/ws`；`location ^~ /webapp2/api/v1/` 转 `/api/v1/`（`proxy_pass http://client/api/v1/;` 去前缀）；`location = /webapp2/app2-api/health` 转 `/app2-api/health`；`/local-private-assets/` 照搬 `v1.conf:23`；`/webapp2/` 静态与 SPA 回退；其他路径 404。透传 `Origin`、`Sec-Fetch-Site`、`Cookie`。
+3. `WEBAPP2_PUBLIC_ORIGIN` 设为玩家端源。管理端不使用用户 Cookie 会话（管理凭据与用户 SK 分开），改值不影响管理端登录；`run-business-admin.sh` 的默认值 5188 只供旧联调，玩家端本地开发时显式传 `WEBAPP2_PUBLIC_ORIGIN=http://127.0.0.1:18083`。
+4. HTTPS：正式环境由入口终止 TLS。本地验收两种：`http://127.0.0.1:18083`、`http://v1.localhost:<端口>` 在 Chromium 中属于安全上下文，可写 `Secure` Cookie；另做一次本地自签证书 HTTPS 验收（证书本地生成，不入库，Playwright `ignoreHTTPSErrors`）。
+5. 未采用的方案：把 Cookie Path 改成 `/`。它改了 v1 现有会话边界，而且会让同源的其他页面也带上用户 Cookie。
+
+**批 0 验收**：用户在 HTTPS 下注册或登录、`GET /auth/session` 恢复、带 CSRF 的写入（创建作品）、退出后旧 Cookie 失效、WS 认证与 `task.subscribe`、断开重连后按原 `request_id` 订阅。以上用 Playwright 对真实 v1 Client（隔离库）执行；缺 `Origin` 或跨站写入返回 `origin_not_allowed`。
+
+### 4.2 网关版本与账务 schema（I4）
+
+**比对对象**：remake 的 `apps/gateway/` 只有测试页 `client/`，没有 C++ 源码。v1 所用网关来自原 xyuno 仓库，按根 `AGENTS.md` 的 1212 对照点 `fddef8b7` 取 `apps/gateway`；V4 取 `v2/apps/gateway`。V4 `mark` 与 `origin/main` 的网关目录完全相同（`diff -rq` 无差异），最后一次网关提交是 `6d763dc`（2026-12-18）。原 xyuno 当前 `HEAD` `114ccc0` 相对 `fddef8b7` 在网关上另有 3 个文件 +5/−9。
+
+**方法（可重复）**：`git -C xyuno archive fddef8b7 apps/gateway` 与 `git -C xyuno-v2 archive origin/main apps/gateway` 解到临时目录后 `diff -rq`、`diff -u`；不构建、不运行。需比对的文件：`migrations/001_initial.sql`、`migrations/002_billing.sql`、`src/{server,service,control,upstream}.{cpp,hpp}`、`tests/integration.py`、`README.md`。另比对 Client 自带账务 DDL `xyuno-backend/services/xinyuzhou-api/backend/billing/002_billing.sql` 与网关 `002_billing.sql`。
+
+**结论（静态）**：
+
+| 文件 | 差异行 | 内容 |
+| --- | --- | --- |
+| `migrations/001_initial.sql` | 0 | 相同 |
+| `migrations/002_billing.sql` | 39 | 追加：`billing.wallets` 加 `free_balance`、`free_held`；`billing.entries` 加 `free_amount`、`free_held_change`；`wallet_view` 多返回免费余额；`adjust` 改为调用新增的 `adjust_bucket(…, is_free=false)`，并新增 `adjust_free`。全部是 `ADD COLUMN IF NOT EXISTS` 与 `CREATE OR REPLACE`，`billing.adjust(t,u,op,delta,why,meta)` 签名不变，普通余额的校验、幂等冲突与入账结果不变 |
+| `src/service.cpp` | 93 | 新增私密文本推理（`ephemeral-v1/v2`）：HMAC 指纹、不保存 `user_text`、不可重放、`private_text_status`；不可变策略版本 `immutable_policy`；`external_reserve`、`external_finish` 不再保存用户与助手原文（写空串） |
+| `src/server.cpp` | 56 | 新路径 `/internal/v1/inference/ephemeral`、`…/ephemeral/status`；`X-Xinban-Content-Mode`、`X-Xinban-Expected-Policy-Hash` 头；受 `GATEWAY_ENABLE_EPHEMERAL_TEXT`、`GATEWAY_ENABLE_IMMUTABLE_POLICY` 控制 |
+| `src/control.{cpp,hpp}`、`upstream.cpp`、`service.hpp` | 10、4、2、2 | 配套上面的策略解析 |
+| Client `backend/billing/002_billing.sql` 对 1212 网关 | 4 | 网关的 `task_purpose` 白名单多 `metered_user`、`panel_continuation`，Client 副本没有 |
+
+对批次的影响：
+
+- 批 1：玩家端经 v1 Client 推理，不调用网关私密模式，不依赖上述变化。
+- 批 2（D1、D2）：若 Client 与网关共用 `billing` schema，V4 的追加迁移对现有函数是兼容扩展，但 v1 按 K9 应在 Client 侧新增迁移与函数，不直接套用 V4 网关迁移；`task_purpose` 白名单的不一致要先查清哪一份是运行库的实际定义。
+- 原文不落网关库（`external_*` 写空串）与 v1 的留痕设计相关，交给 [对话留痕方案](V4_CHAT_AUDIT_TRAIL_DESIGN_20261223.md) 决定，不随批 1 处理。
+- 未核实：v1 固定 Docker 的上游 `18081` 实际运行哪一版网关二进制、运行库里 `billing` 函数的真实定义。需运维在运行主机执行 `\df+ billing.*` 与网关 `--version` 或构建提交号，结果补进本节。
+
+### 4.3 V4 数据盘点（运维在 V4 主机执行，本文不执行）
+
+要求：在 V4 库的只读副本上执行；会话开头 `SET default_transaction_read_only = on; SET statement_timeout = '60s';`；只输出计数、总量与分布，不输出邮箱、正文、密钥、订单号；结果存 CSV，带执行时间与库版本。表名按 V4 DDL（差距清单第 3 节），schema 以实际库为准。
+
+| # | 盘点项 | SQL 要求 | 用途 |
+| --- | --- | --- | --- |
+| Q1 | 全库表行数与大小 | `pg_stat_user_tables.n_live_tup`（估算）＋ `pg_total_relation_size`，按大小降序 | J1 工作量与停写窗口估算 |
+| Q2 | 关键表精确行数 | 账号、邮箱身份、作品、发布、人设、社交帖子与评论、私信、事件、工单与消息、商品、订单、钱包、分录、资产，逐表 `count(*)` | J1 |
+| Q3 | 账号分布 | 按租户、状态（正常、停用、注销）、是否内测、最近 30/90 天活跃计数 | 迁移批次划分 |
+| Q4 | 钱包 | 钱包行数；`balance`、`free_balance`、`held`、`free_held` 大于 0 的账户数与合计；`billing.timed_grants`、`timed_allocations` 未到期批次数与合计；`billing.entries` 行数与最早、最晚时间 | D2 余额无损迁移 |
+| Q5 | 在途事项 | 各渠道订单按状态计数（待付、已付未发货、待核）；`wechat_discrepancies`、`payment_disputes` 未结数；`billing` 预留未结数；`creator_revenue_daily` 未结日 | J3 切换前排空 |
+| Q6 | 资产与对象 | `assets` 按 `storage_origin`、`purpose`、`media_*` 分组的数量与字节合计；`media_store`、`media_copy` 行数；`chat_media_assets` 数量 | I1、J1 |
+| Q7 | 外置展示图 | `presentation_changes` 行数；含外置展示图的作品与发布数（判定字段按 `v2/docs/architecture/runtime.md:137-145` 确认） | I2 |
+| Q8 | 创作者 | 有电池包余额的作者数与合计；`creator_revenue_rules` 版本数 | F1 |
+| Q9 | 备份解封 | 保存账号备份密钥记录的表（编码前从 `v2/packages/business-core/auth/backup-envelope.mjs` 确认）行数，及开过设备会话的账号数 | J2（决定 3） |
+| Q10 | 能力开关 | 各租户 `app.capabilities.input_moderation` 及 `V4_CHAT_BILLING`、`V4_DAILY_BENEFITS`、`V4_TEST_COMMERCE` 的取值分布 | 差距清单未核实 6 |
+| Q11 | 库信息 | `version()`、`pg_database_size`、扩展列表 | 迁移工具兼容性 |
+
+### 4.4 协议版本
+
+V4 玩家协议 `2026-11-24-internal-test-2`（`v2/apps/player-web/resources/legal.json`），v1 `2026-11-01-internal-test-1`（`api/business/legal/catalog.ts:3-4`）。v1 要求配置版本等于内置版本（`api/business/legal/service.ts:5-9`），注册同意按此版本记录。批 1 玩家端显示 v1 的协议与版本。V4 用户已同意的是新版本；若要沿用 V4 文本，需把 V4 文档与版本作为 v1 的协议更新单独提交，并由用户确认，不在批 1 顺带改。
+
+## 5. 约束
+
+1. v1 现有接口协议、业务流程、权限、租户隔离、幂等、revision、分页、异步任务和结果未知处理不变；差异一律在玩家端适配或标"未开放"。3.7 之外如发现必须改 v1，停下记录，不在批 1 实施。
+2. v1 Client 仍为多实例共用一个 Client 库、完整 worker 全库唯一（K8）。批 1 的本地验收只起一个 Client 实例和一个 worker；多实例验证在批 7。
+3. 不复制 V4 的凭据、`.env`、商户证书、生产配置、数据库与运行状态；`pw` 中出现的 V4 线上地址（若有）改为相对路径或环境变量。
+4. 玩家端是 Vue 3 + Vite，沿用 V4 玩家端界面设计，不套用管理端的 React + shadcn/ui 与 `docs/ADMIN_UI_GUIDELINES.md`；包管理用 bun。
+5. 浏览器不做输入检测、不收发未检测的生成内容；护栏只在 Client 服务端（K6）。
+6. 不建立嵌套 Git；不部署。
+
+## 6. 批 1 分步
+
+每步一个 commit，只纳入该步文件；每步结束时 `bun run typecheck`、`bun run build`、`bun run test` 通过。集成与 E2E 用隔离库：`scripts/run-business-admin.sh` 起 Client、worker、Business（本地开发库 `xyuno_client_admin_local`），上游用受控桩（该脚本的 `WEBAPP2_UPSTREAM=http://127.0.0.1:19999`）与护栏桩，不连生产。
+
+测试分层：
+
+- **单元**（`bun test`）：适配函数（路径改写、字段裁剪）、`v1-availability` 清单、任务恢复逻辑（mock fetch）。
+- **集成**（`bun test`，对真实本地 Client）：直接调用 `pw` 的 `GatewayApi`/`BusinessWorkspace`，在 Node 环境用 `fetch` 与 Cookie jar 执行登录、读写、任务与 `/requests/:key` 恢复。
+- **E2E**（Playwright，`playwright-core` 1.66.1，复用本机 Chromium，参考 `xyuno-business-admin/scripts/communication.integration.mjs` 与 `package.json:13` 的 `test:communication` 写法）：启动 `pw` 开发服务器（代理到本地 Client），走页面操作。
+
+### 6.1 步骤
+
+| 步 | 内容 | 验收 |
+| --- | --- | --- |
+| 1-1 复制基线并能构建 | 按 2.2、2.3 从 `8c08553` 复制；新建 `package.json`、`bun install`、`bun.lock`；改 `vite.config.ts`（去 `server-runtime` 引用、去 `android`/`ios` 插件、2.6 的代理与 vendor 映射）；`tsconfig.json` 去 `../admin-web/**`；`App.vue` 去运营路由；资源移到 `public/`；写 `README.md`、`SOURCE.md`；根 `.gitignore` 忽略 `xyuno-player-web/node_modules`、`dist` | `bun run build` 通过；依赖版本对照表进 commit 说明；`git ls-files xyuno-player-web` 不含 `.git`、`dist`、`node_modules`、`.env*` |
+| 1-2 去掉设备层与浏览器检测 | 按 2.3 删除列表执行；删除后无引用的 `contracts/runtime/device-*.mjs` 一并删 | `rg "local-chat|moderation/token|moderation/report|/gateway/v1|app2-api/state|local-test-session|ndjson"` 在 `pw/apps`、`pw/packages/web-shared` 无结果；构建通过；单元测试断言 `BusinessWorkspace` 对 `/conversations`、`/profile`、`/assist/reply-hints` 发往 `/api/v1` |
+| 1-3 登录与会话接 v1 | 3.1 各项：认证动作集合裁剪、注册不发 `friend_code`、协议改 `/api/v1/legal`、同意走 `platform/webapp/consent`、去掉"另一浏览器登录"提示；SK 用户经 `auth/exchange` | 集成：注册（本地邮件桩）、登录、`session` 恢复、写入带 CSRF、退出后 401；E2E：登录页到首页，刷新保持登录；同账号两个浏览器上下文同时在线（v1 规则） |
+| 1-4 浏览与作品 | 3.2 各项：发现、目录、作者页、收藏、历史、创作（角色、故事、人设）、上传图片、预览、送审与发布；评论改 `/catalog/works/:id/comments`；隐藏导入角色卡、创作者中心、作品分析 | 集成：作品创建、PATCH 带旧 revision 返回冲突、送审后 Business 出现审核工单、审核决定执行后作品状态变化（回执）；E2E：创建角色卡并送审 |
+| 1-5 会话与消息 | 3.3 各项：建会话、回合、候选、回滚、存档、记忆、分享、总结、语音；去流式；隐藏电卡、报价、小助手 | 见 6.2 的护栏与恢复用例 |
+| 1-6 社群、客服、举报 | 3.4 各项：关注、帖子、评论、私信、通知（按类别已读）、客服工单（文字与 `asset_*` 图片）、举报；隐藏徽章、通知领取、小助手、未登录反馈、钱包疑问工单 | 集成：举报后 Business 出现举报工单，处理决定经内部命令执行后 Client 状态变化；客服工单 Business 回复后玩家端可读并更新已读；E2E：提交带图片的反馈 |
+| 1-7 沙箱钱包 | 3.5：ProductHub 的商品、沙箱下单与支付、签到、兑换码、库存、邀请领取、活动、提现申请；积分中心各页 `deferred` | 集成：同一 `Idempotency-Key` 重放下单只生成一单；`pay-sandbox` 超时后"继续此订单"不重复下单；提现申请形成 Business 工单 |
+| 1-8 未开放入口 | 3.6：`v1023.ts` 标 `deferred`；`v1-availability.ts` 汇总按钮级隐藏；统一空态 | 单元：清单每项有对应页面或组件断言；E2E：逐个深链进入显示"功能暂未开放"，网络面板无对应请求（Playwright 拦截断言） |
+| 1-9 批 1 验收 | 汇总 6.2 的 E2E 与集成用例为 `bun run test:e2e`；验收记录写 `docs/records/player-web-v1-20261229/`（命令、结果、截图路径） | 6.2 全部通过；未通过项如实记录 |
+
+### 6.2 批 1 验收用例（细化差距清单第 6 节）
+
+| 要求 | 用例 | 方式 |
+| --- | --- | --- |
+| 每轮护栏三次检测 | 一轮回合在护栏桩上恰好记录输入、上下文、输出 3 次检测（`api/runtime/inference-moderation.ts:198-228`）；改写后发送、候选、重新生成各验一次；输出被拒时玩家端显示拒绝提示，不显示被拒文本 | 集成（护栏桩计数）＋E2E |
+| 缓冲交付 | 上游桩分段慢速返回时，浏览器在 `task.done` 前收不到任何回复文本（Playwright 监听 WS 帧与 HTTP 响应，断言无 `text.delta` 与部分文本） | E2E |
+| 断网刷新恢复 | 提交回合后立即 `context.setOffline(true)`，再恢复并刷新页面；页面按原 `request_id` 经 `/requests/:key` 取回结果；上游桩只收到 1 次生成请求；任务进行中关闭 WS 不取消任务 | E2E＋上游桩计数 |
+| 结果未知不重发 | 拦截 `POST /turns` 响应使其失败，玩家端改查 `/requests/:key`，不换键重发；404 时提示可稍后查询，不自动新建回合 | 集成 |
+| 送审、举报、客服形成 Business 工单并执行回执 | 送审、举报、客服三类各一条：Business 工作单出现、决定、Client 执行回执、玩家端读到最终状态；决定保存但 Client 未执行时玩家端不显示为已生效 | 集成（Business API）＋E2E（玩家端读回） |
+| 跨账号访问被拒 | 账号 B 读写账号 A 的作品、会话、`/tasks/:id`、`/requests/:key`、工单、私信线程、素材内容，均为 403/404，且不泄露存在性差异以外的信息 | 集成 |
+| 跨租户访问被拒 | 两个租户各一账号，对已发布作品、作者页、社交关系、工单重复上一行；发现页不出现另一租户的作品 | 集成 |
+| 未开放入口不发请求 | 1-8 的清单 | E2E |
+| 选段分享同键重放（C8） | 同一键两次创建返回同一链接；撤回后再用原键不新建 | 集成 |
+
+### 6.3 不在批 1
+
+A2、A3（宿主）、模型卡失败率分档核对（C9，仅核对阈值，可在 1-5 顺带记录结论，不改代码）、批 2–7 的所有新增接口。
+
+## 7. 风险与编码前先验证的点
+
+| # | 风险 | 先验证 |
+| --- | --- | --- |
+| R1 | **作品内容校验差异。** V4 前端用新版 contracts（开场白美化、状态栏、XML 面板等，`origin/main` 21 个提交中多个改了内容结构），v1 服务端用后端 contracts 校验与渲染（`works.preview`、作品写入）。V4 前端生成的内容可能被 v1 拒绝（`invalid_*`）或渲染不一致 | 1-1 后立即：用 `pw` 前端创建 V4 三个内置作品与一张含开场白美化的角色卡，经 v1 `POST /works`、`/works/preview` 写入与渲染，记录被拒字段。若有，列出差异，交用户决定是否同步后端 contracts（属 v1 改动，不在批 1 顺带） |
+| R2 | `__Secure-` Cookie 在 `http://127.0.0.1` 下的写入与发送 | 1-3 前用 Playwright Chromium 实测；不行则本地改用自签 HTTPS |
+| R3 | `WEBAPP2_PUBLIC_ORIGIN` 只有一个值，若有其他用户页面（如 `xyuno-client/legacy` 联调）依赖旧值会失效 | 批 0 改值前检索仓库对 `WEBAPP2_PUBLIC_ORIGIN` 的使用（`scripts/run-business-admin.sh:222-224`、`deploy/versions/compose.v1.yaml:12`、`scripts/local/business.env.example:14`） |
+| R4 | `fields()` 拒绝未知字段：V4 请求里可能还有本文未列出的 V4 新增字段（如工单 `conversation_id`、钱包 `sources`） | 1-3 至 1-7 各步对每个写接口跑一遍集成用例；凡 400 `invalid_field` 的都补进 3 节表 |
+| R5 | V4 页面依赖 `/me` 中 v1 没有的字段（如会员档位、四类余额、`support_*`）而报错或空白 | 1-3 后用 v1 `/me?view=directory` 实际响应跑一遍各页面，记录报错 |
+| R6 | 任务等待时长：v1 缓冲交付后首字延迟变为整段生成加检测时间，V4 的 `TASK_WAIT_TIMEOUT_MS` 与等待文案按流式设计 | 1-5 用上游桩模拟 60 秒以上的生成，确认不误报失败，文案不暗示"正在输出" |
+| R7 | `social/inbox` 无摘要视图，每次读完整线程列表，账号私信多时首页变慢 | 1-6 用 100 个线程的账号测首页耗时，结果写入验收记录 |
+| R8 | 协议版本不一致（4.4） | 批 1 验收前由用户决定是否更新 v1 协议 |
+| R9 | V4 `origin/main` 是否就是线上玩家端版本 | 向运维确认线上构建提交；不同则在 `SOURCE.md` 记录差异 |
+| R10 | 角色卡导入未列入差距清单 | 批 1 结束时回填差距清单第 4 节 |
+| R11 | 本地 Client 端口与 `run-business-admin.sh` 的其他会话共用（另一会话正在改 `scripts/lib/local-service-*`） | 实施时只读该脚本，玩家端开发服务器通过环境变量指向 Client，不改脚本 |

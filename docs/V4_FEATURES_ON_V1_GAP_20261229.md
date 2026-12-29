@@ -242,7 +242,7 @@ V4 运营已有、Business Admin 也有的：账号（含导出、批量停用�
 
 用户 2026-12-29 对本节原稿回复"是的 继续"，即按倾向采纳决定 1、2、4、5 和决定 3 的方式。决定 3 的三个参数仍待定，批 7 开始前再问。
 
-1. **玩家端基线：复制 V4 Vue 代码。已决定（用户 2026-12-29）。** 复制 V4 `apps/player-web` 与 `packages/web-shared` 进 remake 新目录 `xyuno-player-web/`，去掉 `local-chat` 设备层，改接 v1 服务端会话；Android、iOS 宿主在批 7 同样复制。`xyuno-client` 的 React 用户端与 `legacy/` 保持暂停，只作追溯（`xyuno-client/README.md` 顶部、根 `AGENTS.md` 目录说明已同步更新）。未选的方案：（b）以 `xyuno-client/legacy` 为基线补 V4 功能；（c）恢复 `xyuno-client` React。理由：现有用户用的就是 V4 界面；V4 与 legacy 同源，接口形状接近 v1；React 重写工作量最大。复制不改 V4 仓库，也不带 V4 的 `.git`。
+1. **玩家端基线：复制 V4 Vue 代码。已决定（用户 2026-12-29）。** 复制 V4 `apps/player-web` 与 `packages/web-shared` 进 remake 新目录 `xyuno-player-web/`，去掉 `local-chat` 设备层，改接 v1 服务端会话；Android、iOS 宿主在批 7 同样复制。`xyuno-client` 的 React 用户端与 `legacy/` 保持暂停，只作追溯（`xyuno-client/README.md` 顶部、根 `AGENTS.md` 目录说明已同步更新）。未选的方案：（b）以 `xyuno-client/legacy` 为基线补 V4 功能；（c）恢复 `xyuno-client` React。理由：现有用户用的就是 V4 界面；V4 与 legacy 同源，接口形状接近 v1；React 重写工作量最大。复制不改 V4 仓库，也不带 V4 的 `.git`。批 0、批 1 的实施设计见 [玩家端接 v1 设计](PLAYER_WEB_ON_V1_DESIGN_20261229.md)。
 2. **登录会话规则：保留 v1 现规则。已决定（用户 2026-12-29）。** 不采用 V4 的"另一浏览器登录后旧会话立即失效"。v1 同浏览器换发时撤销旧令牌，跨浏览器会话并存（`api/business/auth/browser-sessions.ts:100-111`）。理由：V4 这条规则与聊天存在本机有关，v1 服务端持久后没有这个约束；改动属于登录业务流程变更。B1 不实施。
 3. **迁移方式：一次性停写迁移。方式已决定（用户 2026-12-29），三个参数待定。**
    - 服务端数据一次性停写迁移，不做双写；切换窗口内 V4 停新单、排空恢复任务。
