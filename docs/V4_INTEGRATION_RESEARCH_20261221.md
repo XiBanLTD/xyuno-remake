@@ -74,7 +74,7 @@
 - 问题 3：按 v1 缓冲后交付（选项 A），不做流式边生成边检测。
 - 问题 4：V4 自带运营后台以后逐步下线，运营后台与所有后台管理统一由 Business Admin 承担；本阶段不处理。
 - 问题 5：模型配置改为 Platform 下发。
-- 问题 1：Client 有自己的库，多个 Client（含 V4 节点）共用一个 Client 库；Business Admin 继续只对接一个 Client 来源，不启用多来源。
+- 问题 1：Business Admin 用自己的库，对接多个 Client；多个 Client（含 V4 节点）共用一个 Client 库。与 `docs/CLIENT_SHARED_DATABASE_DESIGN.md` 一致：多个 Client 实例经入口分流、读写同一个 Client 库，Business 看到的是同一份 Client 数据，不需要按节点区分数据来源；V4 节点不再各自独立建库。
 - 问题 2：按问题 4 的决定，V4 的审核、举报、提现、客服改为送 Business Admin 工单，不保留节点自审；V4 独有的支付与创作者收益是否纳入 Business Admin 另行决定。
 
 ## 五、接入链路上的性能差距
