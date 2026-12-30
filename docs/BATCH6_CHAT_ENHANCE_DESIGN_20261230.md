@@ -206,7 +206,7 @@ V4 对"只进上下文不展示"的内容按其判断：记忆块虽然送入后
 
 ## 13. 实施记录（2026-12-30）
 
-> 第二轮（13.7，`1e2036ce`、`ee5e17d9`）补做了 C4、C3、H6，C10 的记忆模板接入推理。下面 13.1–13.6 是第一轮的原始记录，其中“C3、H6、C4 未做”等描述以 13.7 为准更新。
+> 第二轮（13.7，`1e2036ce`、`ee5e17d9`）补做了 C4、C3、H6，C10 的记忆模板接入推理；第三轮（13.8，`bd64f5e6`、`af2c0e3a`、`b50bd069`）补做了 C11、H8 与 C7 的图片部分。下面 13.1–13.6 是第一轮的原始记录，其中“C3、H6、C4、C7、C11、H8 未做”等描述以 13.7、13.8 为准更新；批 6 的总验收表与仍未做的子项见 13.9。
 
 **批 6 部分完成。** 10 项里 C14、C10（含 H9 页面）、C6、C5 做完，R1 遗留的推理侧字段只做了后置指令与多主角名单；C3、H6、C4、C7、C11、H8 没有做。没有做的部分原样列在 13.2，不称为完成。范围缩小的原因是这一批每一项都要穿过任务、护栏、计费和两个前端，剩余项里 C4（分块记忆）与 C7（媒体生成）各自的体量接近前一整批，C3 要改护栏应答的判定路径，C11 要为运营身份造一个受托的执行账号，都不适合在没有余量验证的情况下赶完。
 
@@ -364,3 +364,115 @@ V4 对"只进上下文不展示"的内容按其判断：记忆块虽然送入后
 
 新增用例：集成（真实 Client）`memory-blocks`——整理成块并经检测、块替代原文、回滚后失效、护栏拒绝的段跳过且不重试、三个短期块合并为长期块、定价模型的子单结算与失败释放、余额不足不写块且补足后接续；`guardrail-label-prompts`——无配置请求不变、自带提示或通用提示、去重、关闭与未知标签不追加、保存的步骤请求不含提示。迁移集成：`creator-revenue` 增一项（块任务冻结归属、已结算块与回合一起分成、已释放不计）；`guardrail-label-prompts`（权限、版本、重放、追加式、审计不含原文）。
 
+### 13.8 第三轮实施（2026-12-30）
+
+**C11、H8 做完；C7 做完图片部分，视频与计费没有做（原因在 13.8.4）。** 批 6 的十一项里没有整项未动的了，仍未做的子项集中列在 13.9.2。
+
+#### 13.8.1 提交
+
+| commit | 内容 |
+| --- | --- |
+| `bd64f5e6` | C11 运营提示词测试：`POST /admin/v1/product/prompt-tests`（`prepare`、`send`）与 `GET ?task=`；服务间授权补 `b2c.prompt-tests` |
+| `af2c0e3a` | H8 Business Admin「提示词方案」已发布版本的「测试此版本」对话框 |
+| `b50bd069` | C7 会话内生成图片：迁移 product v33，`POST/GET /conversations/:id/media`、独立工作器、送生成送审 |
+| 本记录所在提交 | 第三轮记录、批 6 总验收表、差距清单批 6 标完成 |
+
+#### 13.8.2 C11、H8 的做法
+
+| 项 | 实现 |
+| --- | --- |
+| 接口 | `prepare`：上传测试角色卡（JSON、PNG、XML，base64），复用 C14 的解析与创作规则校验，返回角色名、内容与导入报告，不保存。`send`（必带 `Idempotency-Key`）：带 `prompt_id`、`version`、模板文本、角色卡、对话记录（至多 40 行）与本轮输入，登记一次测试并返回任务号。`GET /prompt-tests?task=` 读取状态与回复 |
+| 执行身份 | 由 Client 的测试账号执行：账号 SK 放在 `PROMPT_TEST_SK_FILE` 指向的文件里（V4 的 `WEBAPP2_PROMPT_TEST_SK` 同义），每次登记时读取，可轮换。没有配置时 `send` 返回 503 `prompt_test_account_unconfigured`，不登记任务。任务属于测试账号，不属于任何玩家，也不属于发起的运营 |
+| 请求 | 系统消息第一条是模板文本，其后是 `assemble` 组出的角色卡与对话记录（开场白作为第一句助手消息），最后是被测的一句。登记前与执行时用同一个函数 `promptTestMessages`，登记时接受的就是执行时发出的 |
+| 护栏与记账 | 走 `JobsService.step`，输入（被测的一句、其余上下文）与输出三次检测，缓冲交付，被拒的回复不出现在读取结果里。网关记账用途 `system_preview`，没有回合原单、没有钱包分录。登记前先量：模板、角色卡与对话记录合计超过 2000 字时直接返回 400 `text_too_long` 并写明字数 |
+| 权限、租户与审计 | 超级管理员、租户代理商或持 `product.prompt.manage` 的管理员；一个测试只有发起人与超级管理员读得到（别人 404）。审计 `prompt_test.send` 记方案、版本、字数、对话行数，不记模板、角色卡与回复的正文 |
+| H8 页面 | 提示词方案的已发布版本里「测试此版本」：先用方案自己的 `render`（模板模式）取模板文本，再上传角色卡、写本轮输入、发送，每 1.5 秒读取直到结束。解析与发送各带固定请求编号，结果未知（超时、断网）时沿用原编号重试，服务端同编号只登记一次。角色卡不符合创作规则时不能发送并说明原因。关闭保护沿用 `GuardedDialog`：选了文件或写了输入后关闭要确认 |
+
+#### 13.8.3 C7 的做法
+
+| 项 | 实现 |
+| --- | --- |
+| 接口 | `POST /api/v1/conversations/:id/media`（`Idempotency-Key`，`operation` 为 `image.generate` 或 `image.edit`，`prompt` 至多 2000 字，`image.edit` 另带 1 至 3 个自己的素材编号）；`GET /conversations/:id/media` 与 `/media/:jobId`。同键同内容返回原任务，同键不同内容或不同会话 409 |
+| 任务 | 追加迁移 product v33 的表 `conversation_media_jobs`，由独立的小工作器领取（租约 120 秒，并发 4）。没有用 `generation_jobs`：它每个账号同时只运行一个任务，一张慢图会挡住玩家的聊天回合。工作器跟随 worker 与 legacy 角色的生命周期启动、停止，`client` 角色只收请求 |
+| 阶段 | `queued`（提示词过内容安全检查，取参考图地址）→ `generating`（问供应商一次，请求键固定为任务号）→ `saving`（取回成品、私有暂存）→ `submitting`（送生成送审）→ `in_review`。每一步先记录再做下一步，后两步可安全重试（暂存与送审各有固定键，同键返回原结果）；存储或送审暂时不可用时每 30 秒重试，满一天放弃 |
+| 结果未知 | 工作器在 `generating` 期间死掉，任务记为 `unknown`，**不会再次提交**；供应商只在明确回报“未受理”或“已拒绝”时才记为 `failed`，其他异常一律 `unknown`。提示词被护栏拒绝时记为 `failed`，供应商不会被问到。令牌失效时记为 `failed`（`permission_denied`） |
+| 审核前不可见 | 成品用 `AssetService` 的生成暂存上传（与外部生成方同一条路径：账号私有、没有引用授权），再 `GenerationReviews.submit`（来源 `media:<任务号>`、版本 1）。`GET` 任务的返回在审核通过前只有任务号、操作、提示词、状态和时间，没有素材编号、地址与审核编号；`/assets/:id` 读不到该素材，`/me/generated-results` 为空。审核通过后任务显示 `succeeded` 并给出图片编号和短期有效的地址，被驳回显示 `rejected`（`review_rejected`），被取代显示 `cancelled` |
+| 模型 | `executionModel('image', null)`：快照没有 `purposes` 里的 `image`，返回 409 `purpose_unavailable`，所以**在现有快照上图片不可用**；有的话还要求该模型对该配置授予 `image` 能力（`model-admission` 的准入，不绕过）。下发给图片的模型必须是已绑定本地供应商的外部模型，快照准入只留下网关内置路线与已绑定的供应商模型 |
+| 供应商 | 以端口 `VisualProvider`（`generate`、`download`）注入，**默认没有接**：未接时 `POST` 返回 503 `media_generation_unavailable`。网关的图像协议不在本仓库，不照猜测实现；测试用本地桩 |
+| 限制 | 每个账号同时最多 3 个未结束的图片任务（429 `media_busy`），在没有计费的前提下限制花销 |
+
+#### 13.8.4 没做、偏离与待决
+
+没做：
+
+1. **视频**（`video.fromText`、`video.fromImages`、`video.fromVideo`）。生成送审只能让审核员看到图片与音频（`generated_images`、`generated_audio`，Business Admin 的审核证据页只渲染这两类），视频即便生成了也没法合规地展示，也没法让审核员看到再放行。三种操作现在返回 409 `video_unavailable`，不生成也不暂存。要做需要同时改：Client 的 `generation_reviews`（新增视频列与取证触发器）、案卷归档的送审与“有无产出”判断（`business/cases/workflows.ts`、`data/cases/workflows.ts`、Business 库 `0028` 起的函数）、Business Admin 审核证据页的视频播放、MP4 解析（V4 的 `mp4.mjs`）与玩家端播放，是单独一项设计。
+2. **计费**。设计 2.2 与任务约定要求按批 2 用途价格建子单。批 2 的账本只认 `turn`、`replace`、`candidate`、`rewrite`、`summary`、`short`、`long`、`regenerate`（`billing.chat_turns.operation` 的 CHECK 与 `turn_reserve` 的校验），给 `image`、`video` 加用途要重定义账本函数并改 CHECK，设计 1 的不变量明确不做。V4 的媒体任务本身也不计费（`media-jobs.mjs` 没有计费调用）。因此图片任务不建回合原单、不扣玩家电量，创作者归属也随之没有对象。前提保护是：快照不点名 `image` 用途时功能不可用，点名由 Platform 决定；每个账号同时最多 3 个未结束任务。**要在 Platform 开放图片之前决定计费方式。**
+3. **内容溯源登记**（差距清单 C7 写“结果进生成送审与内容溯源”）。现有溯源只登记文本输出（`content_output_assets` 的 `mime_type` 约束为文本），图片没有对应的登记与标识嵌入；没有做。
+4. **玩家端入口**。玩家端没有 V4 的 `ConversationMediaTools` 对应组件（复制基线里没有），本轮没有写 Vue 页面；接口与 `v1Features` 都没有为它开关。
+5. **供应商适配器**（见 13.8.3）与 Platform 的 `purposes` 生产者（`service-admin-server`，另一会话的范围）。
+6. **用量事件**。设计 2.2 写“只写 `product_usage_events`”，客服小助手（C6）实际也没有写，C11 同样没有写；提示词测试由 `product_admin_audit` 记录，客服小助手没有单独记录。
+
+偏离设计文档：
+
+| 项 | 设计 | 实际 | 原因 |
+| --- | --- | --- | --- |
+| C11 记账用途 | 6 节 `operator_test` | 网关用途 `system_preview` | 托管价格函数只接受 `user`、`summary`、`profile`、`system_preview`，V4 的运营测试也用 `system_preview`；`operator_test` 会被账本拒绝 |
+| C11 执行身份 | 运营的受托账号 | 配置的测试账号（`PROMPT_TEST_SK_FILE`） | 任务需要一个真实账号与可重新认证的凭据；运营不是玩家账号。与 V4 做法一致 |
+| C11 `prepare` | 返回测试会话快照摘要 | 返回解析后的角色卡内容，`send` 时带回并再次校验 | 服务端不保存中间状态，登记仍是唯一的写入点 |
+| C7 任务类型 | 10 节：`jobs` 新增 `media_image`、`media_video` | 独立表与工作器，只有图片 | 见 13.8.3 的“任务”一行 |
+| C7 供应商查询 | 提交后每个周期轮询 | 图片是一次同步调用，没有轮询 | 图片只有一次调用；视频的轮询随视频一起没做 |
+| C7 提示词长度 | V4 12000 字 | 2000 字 | 内容安全检查对单段文字的上限（13.3 第 1 项） |
+
+待决：
+
+1. 开放图片前：计费方式（给账本增加用途，或定为免费并另设额度）、供应商适配器与网关协议、Platform 的 `purposes` 与模型 `image` 能力、是否登记内容溯源。
+2. 视频是否做、怎么让审核员看到（见 13.8.4 第 1 项）。
+3. 部署：先迁移 Client 库到 product v33，再启动新版；为 Admin → Client 方向补勾 `b2c.prompt-tests`；Client 配置 `PROMPT_TEST_SK_FILE`（测试账号需在本节点租户内，有聊天权限）。
+4. 提示词测试的 2000 字上限（13.3 第 1 项）让大角色卡几乎都测不了，仍待决定是否分段检测。
+5. 视觉验收：提示词测试对话框没有做浅色、深色、窄屏的逐页截图。
+6. 发现并记录、没有改：C6 客服小助手的网关记账用途目前仍是 `user`（设计 5 节写 `support`），因为托管价格函数不认 `support`，该用途也不扣费，没有实际影响。
+
+### 13.9 批 6 总验收表（2026-12-30）
+
+#### 13.9.1 差距清单第 6 节的验收要求
+
+| 要求 | 结论 | 证据 |
+| --- | --- | --- |
+| 每项生成都经护栏并缓冲交付 | **通过**（图片的成品不经文字检测，而是进生成送审） | 客服小助手、状态栏、记忆块、提示词测试的回复都经 `JobsService.step` 三次检测，被拒文本不出现在响应或页面：`support-assistant`、`agent-panel`、`memory-blocks`、`prompt-tests` 的集成用例。图片的提示词先过输入检测，被拒时不调用供应商：`conversation-media` |
+| 媒体生成结果进生成送审，审核前不可见 | **图片通过，视频没做** | 审核前任务读取没有任何成品信息、素材读取 404、收件箱为空，通过后才有地址，驳回不展示：`conversation-media.integration` 与 `media-jobs.integration` |
+| 记忆整理失败段跳过且不影响主答 | **通过** | `memory-blocks.integration`（第二轮） |
+| 客服小助手同键只登记一次、不扣玩家电量 | **通过** | `support-assistant.integration`、端点用例 |
+| 模型与执行用途全部来自 Platform 下发 | **Client 侧通过，生产者没做** | Client 接受并使用快照的 `purposes`（含 `image`、`prompt_test`），没有本地模型配置；没有该字段时记忆、状态栏、客服、提示词测试用快照里已有的模型，图片不可用。生产者在 `service-admin-server`，另一会话的范围 |
+
+#### 13.9.2 各项最终状态
+
+| 项 | 状态 | 仍未做的子项 |
+| --- | --- | --- |
+| C3、H6 | 完成 | 替换文本（检测结果没有字符位置，13.7.3 第 6 项） |
+| C4 | 部分 | 手动重建、会话级周期覆盖、压力提前整理、玩家端记忆页 |
+| C5 | 部分 | 后台“修复状态栏”接口、截断续写 |
+| C6 | 完成 | — |
+| C7 | 部分 | 视频、计费与创作者归属、内容溯源登记、玩家端入口、供应商适配器 |
+| C10、H9 | 部分 | `role`、`lingxin_lite` 绑定不被推理读取，“重新生成提示词” |
+| C11、H8 | 完成 | 测试对话框的视觉验收 |
+| C14 | 完成（文字字段） | 展示标记、样式、小剧场、外链图片、位置选择 |
+| R1 遗留 | 部分 | 故事线选择、舞台开关、XML 面板、字体素材 |
+| Platform `purposes` 生产者 | 未做 | `service-admin-server` 与 Service Admin 配置页（另一会话） |
+
+#### 13.9.3 第三轮验证与基线
+
+| 项 | 结果 |
+| --- | --- |
+| xinyuzhou-api `bun run test`（指定环境前缀） | 133 通过；`bunx tsc --noEmit` 与 `bunx tsc -p tsconfig.production.json --noEmit` 通过 |
+| xinyuzhou-api `bun run test:tsx` | 123 通过 |
+| `test:all` | 745 项，739 通过，失败 6 项，与基线同名（500 simultaneous business reads、business verification history、customer ordering、pilot tenant、procurement account、review facets）；第二轮为 732 项，新增 `prompt-tests` 6、`media-jobs` 7 |
+| `test:migration` | 714 项，708 通过，失败 6 项，与 `test:all` 的 6 项同名 |
+| `test:endpoints` | 65 项，63 通过；失败 2 项与基线同名（`HTTP core works…`、`authentication HTTP endpoints…`）。新增三条路由（`POST/GET /conversations/:id/media`、`GET /conversations/:id/media/:id`）在 `application-tasks.test.mjs` 有 HTTP 用例（校验、归属、无供应商时 503），清单检查通过；管理端 `prompt-tests` 经 `adminHandle` 在迁移集成用例覆盖 |
+| `test:envelope` | node 与 bun 各 1 项通过 |
+| 契约包 | 158 通过（本轮没有改动契约包） |
+| `xinyuzhou-service-rules` | 6 项通过，类型检查通过 |
+| xyuno-business-admin | `bun run test` 173 个文件、1188 项通过（第二轮 172、1182；新增 `prompt-tests` 6）；`bun run build` 通过 |
+| xyuno-player-web | `typecheck`、`build` 通过；单元 65、集成 167（23 个文件，第二轮 158；新增 `prompt-tests` 4、`conversation-media` 5）、E2E 27（`PLAYER_WEB_E2E_PORT=18183`）全部通过。结束后 18183 没有遗留进程；一次被 120 秒超时打断的前台集成运行留下 9 个临时 PostgreSQL，已逐个核对库内是 `endpoint_player_*` 后停止并删除目录 |
+| 三个服务 `bun install --frozen-lockfile` | `xinyuzhou-api`、`business-admin-server`、`client-server` 均通过，锁文件无改动 |
+
+新增用例：迁移集成 `prompt-tests`（6）、`media-jobs`（7）；真实 Client 集成 `prompt-tests`（4）、`conversation-media`（5）；Business Admin `prompt-tests`（6）；端点用例在 `application-tasks` 内补会话媒体的校验与归属。
