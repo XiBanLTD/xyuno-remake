@@ -22,6 +22,26 @@ function publicSnapshot<T extends Snapshot>(snapshot: T): T {
     clean(copy.content || {});
     return copy;
 }
+const SCALAR = (value: unknown) => value === null || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value)) || (typeof value === 'string' && value.length <= 200 && !value.includes('\0'));
+/**
+ * Where a ticket message was written and a short diagnostic summary the player's page attached. Only short scalars and short lists of
+ * them are kept, so nothing large or nested can ride along; the whole is stored as one small object.
+ */
+export function ticketContext(body: Record<string, unknown>): string | undefined {
+    const context: Record<string, unknown> = {};
+    if (body.page !== undefined) context.page = text(body.page, 'page', 300);
+    if (body.viewport !== undefined) context.viewport = text(body.viewport, 'viewport', 40);
+    if (body.diagnostics !== undefined) {
+        const entries = body.diagnostics && typeof body.diagnostics === 'object' && !Array.isArray(body.diagnostics) ? Object.entries(body.diagnostics) : undefined;
+        requireValue(entries && entries.length <= 30 && entries.every(([key, value]) => /^[A-Za-z0-9_.-]{1,40}$/.test(key)
+            && (SCALAR(value) || (Array.isArray(value) && value.length <= 20 && value.every(SCALAR)))), 'invalid_diagnostics', '诊断信息格式不正确。');
+        context.diagnostics = body.diagnostics;
+    }
+    if (!Object.keys(context).length) return undefined;
+    const encoded = JSON.stringify(context);
+    requireValue(encoded.length <= 3000, 'invalid_diagnostics', '诊断信息过长。');
+    return encoded;
+}
 export class ProductOperations {
     async creatorApplications(scope: OperationsScope, { account, method, body }: OperationRequest) {
         if (method === 'GET')
@@ -125,12 +145,13 @@ export class ProductOperations {
             const { limit, cursor } = pagination(query);
             return page((await scope.repository.tickets([account.id, cursor, limit + 1])).rows, limit);
         }
-        fields(body, ['subject', 'text', 'attachments']);
+        fields(body, ['subject', 'text', 'attachments', 'page', 'viewport', 'diagnostics']);
         text(body.subject, 'subject', 120, true);
         text(body.text, 'text', 4000, true);
+        const context = ticketContext(body);
         const ticket = (await scope.repository.createTicket([id('ticket'), account.id, body.subject])).rows[0];
         const messageId = id('support_msg'), attachments = await this.ticketAttachments(scope, account, messageId, body.attachments);
-        await scope.repository.createTicketMessage([messageId, ticket.id, account.id, body.text, json(attachments)]);
+        await scope.repository.createTicketMessage([messageId, ticket.id, account.id, body.text, json(attachments), context]);
         await scope.repository.archiveTicket(ticket.id);
         await scope.core.event(account.id, 'support_ticket_changed', ticket.id, {});
         return ticket;
@@ -155,16 +176,29 @@ export class ProductOperations {
         };
     }
     async ticketReply(scope: OperationsScope, { account, params, body }: OperationRequest) {
-        fields(body, ['text', 'attachments']);
+        fields(body, ['text', 'attachments', 'page', 'viewport', 'diagnostics']);
         text(body.text, 'text', 4000, true);
+        const context = ticketContext(body);
         const ticket = required(await scope.repository.lockOwnedTicket([params[0], account.id]));
         requireValue(ticket.status !== 'closed', 'ticket_closed', '请先重新打开工单。', 'conflict');
         const messageId = id('support_msg'), attachments = await this.ticketAttachments(scope, account, messageId, body.attachments);
-        const message = (await scope.repository.createTicketReply([messageId, ticket.id, account.id, body.text, json(attachments)])).rows[0];
+        const message = (await scope.repository.createTicketReply([messageId, ticket.id, account.id, body.text, json(attachments), context])).rows[0];
         await scope.repository.reopenTicket([ticket.id]);
         await scope.repository.archiveTicket(ticket.id);
         await scope.core.event(account.id, 'support_ticket_changed', ticket.id, {});
         return message;
+    }
+    /**
+     * One attachment of one message of the player's own ticket. The ticket, the message, the message's attachment list and the support
+     * reference must all agree; any miss is the same answer, so nothing tells a stranger which part was wrong.
+     */
+    async supportAttachment(scope: OperationsScope, { account, params, query }: OperationRequest) {
+        const ticket = query.get('ticket_id'), message = query.get('message_id');
+        requireValue(ticket && message && /^asset_/.test(params[0]), 'not_found', '附件不存在或无权访问。', 'missing');
+        const asset = (await scope.repository.messageAttachment([account.id, ticket, message, params[0]])).rows[0];
+        requireValue(asset, 'not_found', '附件不存在或无权访问。', 'missing');
+        requireValue(scope.works?.assets?.sign, 'assets_unavailable', '图片服务未配置。', 'unavailable');
+        return { id: asset.id, width: asset.width, height: asset.height, url: await scope.works.assets.sign(asset.object_key), expires_at: Math.floor(Date.now() / 1000) + 300 };
     }
     async ticketAttachments(scope: OperationsScope, account: OperationRequest['account'], messageId: string, supplied: unknown = []) {
         requireValue(Array.isArray(supplied) &&

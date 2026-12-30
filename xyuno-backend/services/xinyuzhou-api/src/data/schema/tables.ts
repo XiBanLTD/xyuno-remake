@@ -1191,8 +1191,10 @@ export const productTicketMessages = pgTable("product_ticket_messages", {
   text: text().notNull(),
   created_at: timestamp({ withTimezone: true, mode: 'date' }).notNull().default(sql.raw("now()")),
   attachments: jsonb().$type<string[]>().notNull().default(sql.raw("'[]'::jsonb")),
+  context: jsonb().$type<Record<string, unknown>>(),
 }, t => [
   check("product_ticket_messages_author_role_check", sql.raw("((author_role = ANY (ARRAY['user'::text, 'operator'::text])))")),
+  check("product_ticket_messages_context_check", sql.raw("(((context IS NULL) OR ((jsonb_typeof(context) = 'object'::text) AND (length((context)::text) <= 4000))))")),
   primaryKey({ name: "product_ticket_messages_pkey", columns: [t.id] }),
   foreignKey({ name: "product_ticket_messages_ticket_id_fkey", columns: [t.ticket_id], foreignColumns: [productTickets.id] }).onDelete("cascade"),
   index("product_ticket_messages_ticket").using("btree", sql.raw("ticket_id")),

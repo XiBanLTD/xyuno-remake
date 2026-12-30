@@ -108,8 +108,9 @@ export class PgOperationsRepository implements OperationsRepository {
         ticketId: string,
         accountId: string,
         text: unknown,
-        attachments: string | undefined
-    ]) { return this.query(async orm => orm.insert(tables.productTicketMessages).values({ id: values[0], ticket_id: values[1], author_id: values[2], author_role: sql`'user'`, text: sql`${sql.param(values[3])}`, attachments: sql`${sql.param(values[4])}` }).execute()); }
+        attachments: string | undefined,
+        context?: string | undefined
+    ]) { return this.query(async orm => orm.insert(tables.productTicketMessages).values({ id: values[0], ticket_id: values[1], author_id: values[2], author_role: sql`'user'`, text: sql`${sql.param(values[3])}`, attachments: sql`${sql.param(values[4])}`, context: sql`${sql.param(values[5] ?? null)}::jsonb` }).execute()); }
     lockOwnedTicket(values: [
         id: string,
         accountId: string
@@ -131,13 +132,26 @@ export class PgOperationsRepository implements OperationsRepository {
         ticketId: string,
         id: string
     ]) { return this.query(orm => ticketMessageExists(orm, values)); }
+    messageAttachment(values: [
+        accountId: string,
+        ticketId: string,
+        messageId: string,
+        assetId: string
+    ]) {
+        return this.run<{ id: string; object_key: string; width: number | null; height: number | null }>(statement(`SELECT a.id,a.object_key,a.width,a.height
+      FROM product_tickets t JOIN product_ticket_messages m ON m.ticket_id=t.id
+      JOIN asset_references r ON r.kind='support' AND r.account_id=t.account_id AND r.resource_id=m.id AND r.asset_id=$4
+      JOIN assets a ON a.id=r.asset_id AND a.account_id=t.account_id AND a.status='ready'
+      WHERE t.id=$2 AND t.account_id=$1 AND m.id=$3 AND m.attachments ? $4`, values));
+    }
     createTicketReply(values: [
         id: string,
         ticketId: string,
         accountId: string,
         text: unknown,
-        attachments: string | undefined
-    ]) { return this.query(async orm => rowsResult(await orm.insert(tables.productTicketMessages).values({ id: values[0], ticket_id: values[1], author_id: values[2], author_role: sql`'user'`, text: sql`${sql.param(values[3])}`, attachments: sql`${sql.param(values[4])}` }).returning())); }
+        attachments: string | undefined,
+        context?: string | undefined
+    ]) { return this.query(async orm => rowsResult(await orm.insert(tables.productTicketMessages).values({ id: values[0], ticket_id: values[1], author_id: values[2], author_role: sql`'user'`, text: sql`${sql.param(values[3])}`, attachments: sql`${sql.param(values[4])}`, context: sql`${sql.param(values[5] ?? null)}::jsonb` }).returning())); }
     reopenTicket(values: [
         id: string
     ]) { return this.query(async orm => orm.update(tables.productTickets).set({ status: sql`'open'`, operator_read_at: sql`NULL`, updated_at: sql`now()` }).where(sql`${tables.productTickets.id}=${sql.param(values[0])}`).execute()); }

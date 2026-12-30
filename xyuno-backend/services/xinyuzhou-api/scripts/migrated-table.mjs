@@ -11,6 +11,7 @@ const addedColumns = {
   product_cdk: [column('created_by', 'text'), column('batch_id', 'text'), column('revoked_at', 'timestamp with time zone'), column('revoked_by', 'text')],
   product_tickets: [column('review_attempt_id', 'text')],
   product_comments: [column('parent_id', 'text')],
+  product_ticket_messages: [column('context', 'jsonb')],
   product_reports: [column('target_revision', 'integer'), column('target_review_id', 'text'), column('conclusion', 'text'), column('disposition', 'text')],
 };
 const check = (name, definition) => ({name, kind: 'c', definition, deferrable: false, deferred: false});
@@ -65,6 +66,7 @@ const cdkIndexes = {
 const paymentModeCheck = check('product_orders_payment_mode_v22', "CHECK ((payment_mode = ANY (ARRAY['sandbox'::text, 'wechat'::text, 'alipay'::text])))");
 const addedChecks = {
   email_accounts: [check('email_allocation_pair', 'CHECK (((credential IS NULL) = (allocation_subject IS NULL)))')],
+  product_ticket_messages: [check('product_ticket_messages_context_check', "CHECK (((context IS NULL) OR ((jsonb_typeof(context) = 'object'::text) AND (length((context)::text) <= 4000))))")],
   product_comments: [{name: 'product_comments_parent_id_fkey', kind: 'f', definition: 'FOREIGN KEY (parent_id) REFERENCES product_comments(id)', deferrable: false, deferred: false}],
   product_reports: [
     check('product_reports_conclusion_check', "CHECK ((conclusion = ANY (ARRAY['upheld'::text, 'dismissed'::text])))"),

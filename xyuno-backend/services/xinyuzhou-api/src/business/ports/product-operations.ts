@@ -99,6 +99,8 @@ export interface OperationsScope {
                 publication?: boolean;
                 additionalIds?: string[];
             }): Promise<unknown>;
+            /** A short-lived URL for a stored object the caller has already been authorised to read. */
+            sign?(objectKey: string): Promise<string>;
         };
     };
     billing?: {
@@ -221,7 +223,8 @@ export interface OperationsRepository {
         ticketId: string,
         accountId: string,
         text: unknown,
-        attachments: string | undefined
+        attachments: string | undefined,
+        context?: string | undefined
     ]): Promise<{
         rows: Record<string, unknown>[];
     }>;
@@ -259,9 +262,19 @@ export interface OperationsRepository {
         ticketId: string,
         accountId: string,
         text: unknown,
-        attachments: string | undefined
+        attachments: string | undefined,
+        context?: string | undefined
     ]): Promise<{
         rows: TicketMessage[];
+    }>;
+    /** The ready asset a message of the account's own ticket names and holds a support reference to; nothing else qualifies. */
+    messageAttachment(values: [
+        accountId: string,
+        ticketId: string,
+        messageId: string,
+        assetId: string
+    ]): Promise<{
+        rows: { id: string; object_key: string; width: number | null; height: number | null }[];
     }>;
     reopenTicket(values: [
         id: string

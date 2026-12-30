@@ -22,6 +22,7 @@ interface LegacyHost {
                 publication?: boolean;
                 additionalIds?: string[];
             }): Promise<unknown>;
+            storage?: { sign(key: string): Promise<string> };
         };
     };
     billing?: {
@@ -35,7 +36,7 @@ interface LegacyHost {
 function scope(host: LegacyHost, client: PoolClient): OperationsScope {
     const core = new ProductCore(new PgProductCoreUnitOfWork(host.db), host.events.channel), repository = new PgProductCoreRepository(client);
     const works = host.works, billing = host.billing, assets = works?.assets;
-    return { repository: new PgOperationsRepository(client), core: { event: (accountId,kind,resourceId,payload) => core.event(repository,accountId,kind,resourceId,payload), enforce: (account, options) => core.enforce(account, options, repository), account: id => core.account(repository, id), target: (account, type, id) => core.target(repository, account, type, id as string), verifyPin: (account, pin) => core.verifyPin(repository, account, pin) }, thread: (account, id) => host.thread(client, account, id), works: works ? { publish: (account, body) => works.publish(client, account, body), assets: assets ? { references: (account, kind, id, content, options) => assets.references(client, account, kind, id, content, options) } : undefined } : undefined, billing: billing ? { wallet: account => billing.wallet(account, { client }) } : undefined };
+    return { repository: new PgOperationsRepository(client), core: { event: (accountId,kind,resourceId,payload) => core.event(repository,accountId,kind,resourceId,payload), enforce: (account, options) => core.enforce(account, options, repository), account: id => core.account(repository, id), target: (account, type, id) => core.target(repository, account, type, id as string), verifyPin: (account, pin) => core.verifyPin(repository, account, pin) }, thread: (account, id) => host.thread(client, account, id), works: works ? { publish: (account, body) => works.publish(client, account, body), assets: assets ? { references: (account, kind, id, content, options) => assets.references(client, account, kind, id, content, options), sign: assets.storage?.sign ? key => assets.storage!.sign(key) : undefined } : undefined } : undefined, billing: billing ? { wallet: account => billing.wallet(account, { client }) } : undefined };
 }
 const service = new ProductOperations();
 export const creatorSupportMethods = {
@@ -44,6 +45,7 @@ export const creatorSupportMethods = {
     reports(this: LegacyHost, client: PoolClient, request: OperationRequest) { return legacyAsync(() => service.reports(scope(this, client), request)); },
     tickets(this: LegacyHost, client: PoolClient, request: OperationRequest) { return legacyAsync(() => service.tickets(scope(this, client), request)); },
     ticketDetail(this: LegacyHost, client: PoolClient, request: OperationRequest) { return legacyAsync(() => service.ticketDetail(scope(this, client), request)); },
+    supportAttachment(this: LegacyHost, client: PoolClient, request: OperationRequest) { return legacyAsync(() => service.supportAttachment(scope(this, client), request)); },
     ticketReply(this: LegacyHost, client: PoolClient, request: OperationRequest) { return legacyAsync(() => service.ticketReply(scope(this, client), request)); },
     ticketAttachments(this: LegacyHost, client: PoolClient, account: ProductAccount, messageId: string, supplied?: unknown) { return legacyAsync(() => service.ticketAttachments(scope(this, client), account, messageId, supplied)); },
     submitPublication(this: LegacyHost, client: PoolClient, account: ProductAccount, input: PublicationInput) { return legacyAsync(() => service.submitPublication(scope(this, client), account, input)); },
