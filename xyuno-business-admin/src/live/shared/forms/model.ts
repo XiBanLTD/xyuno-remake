@@ -21,6 +21,8 @@ export type Field = {
   disabled?: boolean;
   maxLength?: number;
   placeholder?: string;
+  /** Shown only while this holds for the current values; a hidden field is not part of the submitted body unless the form builds it in. */
+  visible?: (values: Record<string, string>) => boolean;
 };
 export type FormSpec = {
   title: string;

@@ -24,6 +24,7 @@ export const modules = [
   { id: "reviews", title: "作品审核", group: "内容管理", icon: "file-check" },
   { id: "publications", title: "已发布作品", group: "内容管理", icon: "book-open" },
   { id: "announcements", title: "公告管理", group: "内容管理", icon: "megaphone" },
+  { id: "notices", title: "系统通知", group: "内容管理", icon: "bell" },
   { id: "badges", title: "徽章", group: "内容管理", icon: "gift" },
   { id: "creators", title: "创作者", group: "内容管理", icon: "fountain-pen" },
   { id: "data-statistics", title: "用户数据统计", group: "内容管理", icon: "file-chart" },

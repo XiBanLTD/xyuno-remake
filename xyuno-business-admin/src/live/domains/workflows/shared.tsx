@@ -7,8 +7,8 @@ import { adminRequest, ApiError, str, type Row } from "../../infra/api";
 import { getActiveTarget, getTargetEpoch, useAdminTarget, type AdminTarget } from "../../infra/target";
 import { useAdmin } from "../../auth/session";
 
-export const sourceNames: Record<string, string> = { generation: "生成内容审核", publication: "作品发布审核", creator: "创作者申请", report: "举报处理", support: "客服工单审核", credit_grant: "积分发放申请", payment_review: "支付核对" };
-export const domainNames: Record<string, string> = { review: "内容审核", creator: "创作者申请", report: "举报处理", support: "客服工单审核", credit_grant: "积分发放申请", payment_review: "支付核对" };
+export const sourceNames: Record<string, string> = { generation: "生成内容审核", publication: "作品发布审核", creator: "创作者申请", report: "举报处理", support: "客服工单审核", credit_grant: "积分发放申请", payment_review: "支付核对", notice_grant: "通知发奖" };
+export const domainNames: Record<string, string> = { review: "内容审核", creator: "创作者申请", report: "举报处理", support: "客服工单审核", credit_grant: "积分发放申请", payment_review: "支付核对", notice_grant: "通知发奖" };
 export function sourceMatchesDomain(source: string, domain: string) {
   return !domain || (domain === "review" ? source === "generation" || source === "publication" : source === domain);
 }

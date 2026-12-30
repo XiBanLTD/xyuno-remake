@@ -88,6 +88,7 @@ export function Evidence({ order }: { order: Row }) {
     })}
   </div>;
   if (order.source === "payment_review") return <PaymentReviewEvidence order={order} />;
+  if (order.source === "notice_grant") return <NoticeGrantEvidence order={order} />;
   if (order.source === "credit_grant") return <section className="rounded-lg border p-4">
     <h2 className="mb-3 font-semibold">沙箱积分申请</h2>
     <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm [&_dt]:text-muted-foreground [&_dd]:break-words">
@@ -142,5 +143,22 @@ function PaymentReviewEvidence({ order }: { order: Row }) {
       <dt>渠道交易状态</dt><dd>{str(facts.trade_state) || str(facts.trade_status) || "—"}</dd>
       <dt>订单状态</dt><dd>{str(facts.order_status) || "—"}{facts.delivered === true && "（已发货，原账保留）"}</dd>
       <dt>发现时间</dt><dd>{display(facts.observed_at, "created_at")}</dd>
+    </dl></section>;
+}
+
+const noticeRewards: Record<string, string> = { general: "永久通用电量", timed_general: "限时通用电量", membership: "会员", none: "无奖励" };
+/** What the operator asked to send. Read-only: approving sends exactly this; rejecting sends nothing. */
+function NoticeGrantEvidence({ order }: { order: Row }) {
+  const batch = object(order.evidence), plan = object(object(batch.evidence).plan), facts = object(batch.evidence), reward = str(batch.reward);
+  return <section className="rounded-lg border p-4" aria-label="通知批次">
+    <h2 className="mb-1 font-semibold">待发送的通知</h2>
+    <p className="mb-3 text-xs text-muted-foreground">批准后才会向收件人写入通知，奖励随通知一起领取；驳回则不发送。以下内容只读。</p>
+    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm [&_dt]:text-muted-foreground [&_dd]:break-words">
+      <dt>标题</dt><dd>{str(batch.title)}</dd>
+      <dt>正文</dt><dd className="whitespace-pre-wrap">{str(batch.text)}</dd>
+      <dt>奖励</dt><dd>{noticeRewards[reward] ?? (reward || "—")}{reward === "membership" ? ` · ${str(plan.name)} ${str(plan.days)} 天` : reward === "none" ? "" : ` × ${str(facts.points)}`}</dd>
+      <dt>领取截止</dt><dd>{facts.deadline ? display(facts.deadline, "created_at") : "不限"}</dd>
+      <dt>受众</dt><dd>{facts.audience === "all" ? "该租户全部正常账号" : `指定 ${Array.isArray(facts.ids) ? facts.ids.length : 0} 个账号`}（确认人数 {str(facts.expected)}）</dd>
+      <dt>申请人</dt><dd>{str(order.account_id) || "—"}</dd>
     </dl></section>;
 }

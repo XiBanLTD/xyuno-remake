@@ -4,7 +4,7 @@ export function visibleFields(
   spec: FormSpec,
   v: Record<string, string>,
 ): Field[] {
-  return spec.fields.filter((f) => {
+  return spec.fields.filter((f) => !f.visible || f.visible(v)).filter((f) => {
     if ("kind" in v) {
       if (f.key === "credits") return v.kind === "credits";
       if (f.key === "days") return v.kind === "membership";
