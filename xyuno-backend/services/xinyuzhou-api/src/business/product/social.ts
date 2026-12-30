@@ -3,6 +3,7 @@ import { pagination } from './query.js';
 import { fields, text, requireValue } from '../rules.js';
 import { id, positive, nonnegative, bool, enumValue, page, json } from './values.js';
 import type { SocialScope, SocialUnitOfWork, SocialContext, SocialAccount } from '../ports/product-social.js';
+import { WorkComments } from './work-comments.js';
 function required<T>(row: T | undefined, message: string): T { requireValue(row, 'not_found', message, 'missing'); return row; }
 function sequencePage(query: ProductQuery, maximum = Number.MAX_SAFE_INTEGER) {
     requireValue(!((query.after !== undefined) && (query.before !== undefined)), 'invalid_pagination', 'after与before不能同时使用。');
@@ -19,6 +20,7 @@ function sequencePage(query: ProductQuery, maximum = Number.MAX_SAFE_INTEGER) {
     };
 }
 export class SocialService {
+    private readonly workComments = new WorkComments();
     constructor(private readonly unit: SocialUnitOfWork) { }
     async socialUsers(c: SocialScope, { account, query }: SocialContext) {
         const { limit, cursor } = pagination(query!), q = text(query!.q || '', 'q', 100);
@@ -108,7 +110,10 @@ export class SocialService {
         ]);
         return { id: row.id, deleted: true };
     }
-    async comments(c: SocialScope, { account, operation, body, query }: SocialContext, targetType: string, targetId: string) {
+    async comments(c: SocialScope, context: SocialContext, targetType: string, targetId: string) {
+        if (targetType === 'publication')
+            return context.operation === 'read' ? this.workComments.list(c, context, targetId) : this.workComments.create(c, context, targetId);
+        const { account, operation, body, query } = context;
         const target = await c.core.target(account, targetType, targetId);
         if (operation === 'read') {
             const { limit, cursor } = pagination(query!);
@@ -140,6 +145,12 @@ export class SocialService {
                     account_id: account.id,
                 });
         return row;
+    }
+    workCommentDelete(c: SocialScope, context: SocialContext) {
+        return this.workComments.remove(c, context, context.params[0], context.params[1]);
+    }
+    workCommentLike(c: SocialScope, context: SocialContext) {
+        return this.workComments.like(c, context, context.params[0], context.params[1]);
     }
     postComments(c: SocialScope, context: SocialContext) {
         return this.comments(c, context, 'post', context.params[0]);

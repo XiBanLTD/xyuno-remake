@@ -822,12 +822,16 @@ export const productComments = pgTable("product_comments", {
   mentions: jsonb().$type<string[]>().notNull().default(sql.raw("'[]'::jsonb")),
   status: text().notNull().default(sql.raw("'active'::text")),
   created_at: timestamp({ withTimezone: true, mode: 'date' }).notNull().default(sql.raw("now()")),
+  parent_id: text(),
 }, t => [
   foreignKey({ name: "product_comments_account_id_fkey", columns: [t.account_id], foreignColumns: [accounts.id] }),
+  foreignKey({ name: "product_comments_parent_id_fkey", columns: [t.parent_id], foreignColumns: [t.id] }),
   primaryKey({ name: "product_comments_pkey", columns: [t.id] }),
   check("product_comments_status_check", sql.raw("((status = ANY (ARRAY['active'::text, 'hidden'::text, 'deleted'::text])))")),
   check("product_comments_target_type_check", sql.raw("((target_type = ANY (ARRAY['post'::text, 'publication'::text])))")),
   index("product_comments_target").using("btree", sql.raw("target_type, target_id, id")),
+  index("product_comment_parent").using("btree", sql.raw("parent_id")).where(sql.raw("(parent_id IS NOT NULL)")),
+  index("product_comments_timeline").using("btree", sql.raw("target_type, target_id, created_at DESC, id DESC")),
 ]);
 
 export const productCreators = pgTable("product_creators", {

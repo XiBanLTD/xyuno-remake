@@ -8,5 +8,5 @@ export interface SocialRequest {
     params: string[];
 }
 export function socialInput(request: SocialRequest): SocialContext {
-    return { account: request.account, operation: request.method === 'GET' ? 'read' : request.method === 'PATCH' ? 'update' : 'write', body: request.body, query: request.query === undefined ? undefined : productQuery(request.query), params: request.params };
+    return { account: request.account, method: request.method, operation: request.method === 'GET' ? 'read' : request.method === 'PATCH' ? 'update' : 'write', body: request.body, query: request.query === undefined ? undefined : productQuery(request.query), params: request.params };
 }

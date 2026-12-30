@@ -230,6 +230,7 @@ export class ProductOperations {
         ]);
         await scope.repository.removeReadReceipts([account.id]);
         await scope.repository.removeLikeNotifications([account.id]);
+        await scope.repository.removeCommentLikes([account.id]);
         await scope.repository.cancelOrders([account.id]);
         await scope.repository.closeUnissuedPayments([account.id]);
         await scope.repository.disableCatalog([account.id]);

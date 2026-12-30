@@ -9,6 +9,8 @@ export const socialRoutes = [
     route('GET|POST', /^\/social\/posts\/([^/]+)\/comments$/, 'postComments'),
     route('POST', /^\/social\/posts\/([^/]+)\/like$/, 'postLike'),
     route('DELETE', /^\/social\/comments\/([^/]+)$/, 'commentDelete'),
+    route('DELETE', /^\/catalog\/works\/([^/]+)\/comments\/([^/]+)$/, 'workCommentDelete'),
+    route('POST|DELETE', /^\/catalog\/works\/([^/]+)\/comments\/([^/]+)\/like$/, 'workCommentLike'),
     route('GET|POST', /^\/social\/threads$/, 'threads'),
     route('GET', /^\/social\/inbox$/, 'inbox'),
     route('GET|PATCH', /^\/social\/threads\/([^/]+)$/, 'threadDetail'),

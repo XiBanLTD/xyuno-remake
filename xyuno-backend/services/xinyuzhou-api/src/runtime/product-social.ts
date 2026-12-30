@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import type { Database } from '../data/database.js';
 import { PgSocialRepository } from '../data/repositories/product-social.js';
+import { PgWorkCommentsRepository } from '../data/repositories/work-comments.js';
 import { SocialService } from '../business/product/social.js';
 import type { SocialRepository, SocialScope, SocialUnitOfWork, SocialAccount } from '../business/ports/product-social.js';
 import { socialInput, type SocialRequest } from '../api/product/social-controller.js';
@@ -70,7 +71,7 @@ function repository(connection: Connection): SocialRepository {
     return mapRepository<SocialRepository>(new PgSocialRepository(connection), socialKeys, socialRule);
 }
 function scope(host: SocialHost, connection: Connection): SocialScope {
-    return { social: repository(connection), core: {
+    return { social: repository(connection), workComments: new PgWorkCommentsRepository(connection), core: {
             account: id => socialRule(() => host.core.account(connection, id)),
             allowContact: (first, second) => socialRule(() => host.core.allowContact(connection, first, second as string)),
             event: (accountId, kind, resourceId, payload) => socialRule(() => host.core.event(connection, accountId as string, kind as string, resourceId, payload)),
@@ -90,6 +91,8 @@ export const socialMethods = {
     postDelete(this: SocialHost, connection: Connection, request: SocialRequest) { return legacyAsync(() => service(this).postDelete(scope(this, connection), socialInput(request))); },
     postComments(this: SocialHost, connection: Connection, request: SocialRequest) { return legacyAsync(() => service(this).postComments(scope(this, connection), socialInput(request))); },
     postLike(this: SocialHost, connection: Connection, request: SocialRequest) { return legacyAsync(() => service(this).postLike(scope(this, connection), socialInput(request))); },
+    workCommentDelete(this: SocialHost, connection: Connection, request: SocialRequest) { return legacyAsync(() => service(this).workCommentDelete(scope(this, connection), socialInput(request))); },
+    workCommentLike(this: SocialHost, connection: Connection, request: SocialRequest) { return legacyAsync(() => service(this).workCommentLike(scope(this, connection), socialInput(request))); },
     commentDelete(this: SocialHost, connection: Connection, request: SocialRequest) { return legacyAsync(() => service(this).commentDelete(scope(this, connection), socialInput(request))); },
     threads(this: SocialHost, connection: Connection, request: SocialRequest) { return legacyAsync(() => service(this).threads(scope(this, connection), socialInput(request))); },
     threadDetail(this: SocialHost, connection: Connection, request: SocialRequest) { return legacyAsync(() => service(this).threadDetail(scope(this, connection), socialInput(request))); },

@@ -53,6 +53,7 @@ const increments:Partial<Record<Component,readonly {version:number;file:string}[
   {version:20,file:'migrations/0020-generation-inbox-cursor-index.sql'},
   {version:21,file:'migrations/0021-invite-payouts.sql'},
   {version:22,file:'migrations/0022-payments.sql'},
+  {version:23,file:'migrations/0023-comment-replies-likes.sql'},
  ],
  core:[
   {version:2,file:'migrations/0002-account-contact-phones.sql'},

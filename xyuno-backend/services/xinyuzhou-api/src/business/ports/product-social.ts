@@ -1,4 +1,5 @@
 import type { ProductQuery } from './product-query.js';
+import type { WorkCommentsRepository } from './work-comments.js';
 export type Empty = Record<string, unknown>;
 export interface SocialAccount {
     id: string;
@@ -10,6 +11,8 @@ export interface SocialAccount {
 export interface SocialContext {
     account: SocialAccount;
     operation: 'read' | 'write' | 'update';
+    /** The HTTP method; a like and its removal share a route and differ only here. */
+    method?: string;
     body: unknown;
     query?: ProductQuery;
     params: string[];
@@ -93,6 +96,8 @@ export interface SocialCore {
 }
 export interface SocialScope {
     social: SocialRepository;
+    /** Comments on a published work: replies, likes, visibility (batch 4). */
+    workComments: WorkCommentsRepository;
     core: SocialCore;
 }
 export interface SocialUnitOfWork {

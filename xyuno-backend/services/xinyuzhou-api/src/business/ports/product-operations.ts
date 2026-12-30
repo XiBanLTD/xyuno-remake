@@ -382,6 +382,12 @@ export interface OperationsRepository {
     ]): Promise<{
         rows: Record<string, unknown>[];
     }>;
+    /** Batch 4: the likes this account gave comments; the comments themselves are erased with the account's other content. */
+    removeCommentLikes(values: [
+        accountId: string
+    ]): Promise<{
+        rows: Record<string, unknown>[];
+    }>;
     cancelOrders(values: [
         accountId: string
     ]): Promise<{

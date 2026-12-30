@@ -1,4 +1,5 @@
 import type { TaxonomyTerm } from '../../business/ports/taxonomy.js';
+import { workCommentCount } from './work-comments.js';
 // Bind unvalidated legacy inputs and pre-serialized JSON without a column encoder.
 // Keep undefined as PostgreSQL NULL; typed values below are validated primitives only.
 import * as tables from '../schema/tables.js';
@@ -304,7 +305,7 @@ export class PgLibraryRepository implements M.LibraryRepository {
       COALESCE((SELECT l.like_count FROM product_likes l WHERE l.account_id=$1 AND l.target_type='publication' AND l.target_id=p.id),0) AS own_like_count,
       EXISTS(SELECT 1 FROM product_likes l WHERE l.account_id=$1 AND l.target_type='publication' AND l.target_id=p.id) AS liked,
       (SELECT count(*)::integer FROM product_collections x WHERE x.publication_id=p.id) AS collection_count,
-      (SELECT count(*)::integer FROM product_comments x WHERE x.target_type='publication' AND x.target_id=p.id AND x.status='active') AS comment_count,
+      ${workCommentCount('p.id', '$1')} AS comment_count,
       page.k1::text AS cursor_k1,${keys.length > 1 ? 'page.k2::text' : 'NULL::text'} AS cursor_k2
       FROM page JOIN shared_works p ON p.id=page.id JOIN accounts a ON a.id=p.account_id
       LEFT JOIN publication_push_weights pw ON pw.publication_id=p.id AND (pw.expires_at IS NULL OR pw.expires_at>now())
@@ -332,7 +333,7 @@ export class PgLibraryRepository implements M.LibraryRepository {
       COALESCE((SELECT like_count FROM product_likes WHERE account_id=$1 AND target_type='publication' AND target_id=$2),0) AS own_like_count,
       (SELECT COALESCE(sum(like_count),0)::integer FROM product_likes WHERE target_type='publication' AND target_id=$2) AS likes,
       (SELECT count(*)::integer FROM product_collections WHERE publication_id=$2) AS collections,
-      (SELECT count(*)::integer FROM product_comments WHERE target_type='publication' AND target_id=$2 AND status='active') AS comments,
+      ${workCommentCount('$2', '$1')} AS comments,
       COALESCE((SELECT read_count FROM shared_works WHERE id=$2),0)::integer AS read_count,
       COALESCE((SELECT heat_seed FROM shared_works WHERE id=$2),500)::integer AS heat_seed`, values));
     }

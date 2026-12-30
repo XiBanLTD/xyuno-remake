@@ -10,6 +10,7 @@ const addedColumns = {
   registration_invites: [column('policy_tenant_id', 'text'), column('share_text', 'text', {not_null: true, default: "'欢迎参加内测 🎉'::text"})],
   product_cdk: [column('created_by', 'text'), column('batch_id', 'text'), column('revoked_at', 'timestamp with time zone'), column('revoked_by', 'text')],
   product_tickets: [column('review_attempt_id', 'text')],
+  product_comments: [column('parent_id', 'text')],
   product_reports: [column('target_revision', 'integer'), column('target_review_id', 'text'), column('conclusion', 'text'), column('disposition', 'text')],
 };
 const check = (name, definition) => ({name, kind: 'c', definition, deferrable: false, deferred: false});
@@ -31,6 +32,9 @@ const listingIndexes = {
   product_orders: [addedIndex('product_orders_owner', 'product_orders', 'account_id, id'),
     addedIndex('product_orders_payment_owner', 'product_orders', 'account_id, product_id', " WHERE (payment_mode <> 'sandbox'::text)")],
   product_tickets: [addedIndex('product_tickets_owner', 'product_tickets', 'account_id, id')],
+  // product v23: replies and the newest-first comment page.
+  product_comments: [addedIndex('product_comment_parent', 'product_comments', 'parent_id', ' WHERE (parent_id IS NOT NULL)'),
+    addedIndex('product_comments_timeline', 'product_comments', 'target_type, target_id, created_at DESC, id DESC')],
   product_reports: [addedIndex('product_reports_owner', 'product_reports', 'account_id, id')],
   product_thread_members: [addedIndex('product_thread_members_account', 'product_thread_members', 'account_id')],
   product_invites: [addedIndex('product_invites_inviter', 'product_invites', 'inviter_id')],
@@ -59,6 +63,7 @@ const cdkIndexes = {
 const paymentModeCheck = check('product_orders_payment_mode_v22', "CHECK ((payment_mode = ANY (ARRAY['sandbox'::text, 'wechat'::text, 'alipay'::text])))");
 const addedChecks = {
   email_accounts: [check('email_allocation_pair', 'CHECK (((credential IS NULL) = (allocation_subject IS NULL)))')],
+  product_comments: [{name: 'product_comments_parent_id_fkey', kind: 'f', definition: 'FOREIGN KEY (parent_id) REFERENCES product_comments(id)', deferrable: false, deferred: false}],
   product_reports: [
     check('product_reports_conclusion_check', "CHECK ((conclusion = ANY (ARRAY['upheld'::text, 'dismissed'::text])))"),
     check('product_reports_disposition_check', "CHECK ((disposition = ANY (ARRAY['none'::text, 'hide'::text, 'suspend'::text, 'hide_suspend'::text, 'reject_review'::text])))"),

@@ -8,4 +8,8 @@ export interface ProductQuery {
     after?: string;
     before?: string;
     category?: string;
+    /** Batch 4: a main comment whose replies are listed, one comment to locate, and the inbox summary view. */
+    parent?: string;
+    focus?: string;
+    view?: string;
 }
