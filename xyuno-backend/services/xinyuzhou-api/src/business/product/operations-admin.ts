@@ -332,6 +332,10 @@ export class ProductAdminOperations {
             return c.payments.offers(null);
         }
         if (operation.name === 'badges') return readBadges(c, { actor, tenant, query });
+        if (operation.name === 'notices') {
+            requireValue(c.notices, 'notices_unavailable', '系统通知服务未配置。', 'unavailable');
+            return c.notices.options(actor, tenant, query) as Promise<AdminResult>;
+        }
         if (operation.name === 'tickets') {
             const after = order ? null : ticketCursor(cursor);
             const status = query.statuses != null ? filters.status : text(query.status || '', 'status', 30);
@@ -469,6 +473,17 @@ export class ProductAdminOperations {
             return c.payments.publishOffers(actor, null, body);
         }
         if (operation.name === 'badges') return writeBadge(c, { actor, tenant, body });
+        if (operation.name === 'notices') {
+            requireValue(c.notices, 'notices_unavailable', '系统通知服务未配置。', 'unavailable');
+            return c.notices.send(actor, tenant, body) as Promise<AdminResult>;
+        }
+        if (operation.name === 'notice-batch') {
+            // The decision belongs to a work order: it is the order's command, executed once, against the exact batch.
+            requireValue(c.notices, 'notices_unavailable', '系统通知服务未配置。', 'unavailable');
+            requireValue(expectedCaseAttempt, 'workflow_decision_required', '请在审核工单中提交结论。', 'conflict');
+            requireValue(expectedCaseAttempt === operation.batch, 'case_superseded', '通知批次轮次已变更。', 'conflict');
+            return c.notices.decide(actor, tenant, operation.batch, body) as Promise<AdminResult>;
+        }
         if (operation.name === 'payment-review') {
             // The conclusion belongs to a work order: it is the order's decision, executed once, against the exact held fact.
             requireValue(c.payments, 'payment_unavailable', '支付服务未配置。', 'unavailable');

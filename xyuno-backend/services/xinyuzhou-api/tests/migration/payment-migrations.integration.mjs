@@ -19,7 +19,7 @@ const snapshot=async db=>({
 test('product v22 upgrades a populated v21 schema and an empty one',async t=>{
  const {db}=await cluster(t,'pay_up');
  const versions=componentMigrations('product',db.schema);
- assert.equal(versions.at(-1).version,22);
+ assert.ok(versions.at(-1).version>=22,'v22 is installed with every later version');
  await t.test('a v21 schema with orders keeps every row, and the sandbox flow still works',async()=>{
   await db.transaction(c=>applyMigrations(c,db.schema,versions.slice(0,21)));
   await db.query("INSERT INTO accounts(id,tenant_id,upstream_user_id,display) VALUES('a1','t','up-a1','{}')");

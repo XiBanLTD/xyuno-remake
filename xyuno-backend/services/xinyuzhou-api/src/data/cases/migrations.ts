@@ -53,6 +53,7 @@ const migrationFiles = [
     '0048-audit-revision-link-evidence.sql',
     '0049-audit-user-rollup.sql',
     '0050-payment-review-orders.sql',
+    '0051-notice-grant-orders.sql',
 ];
 migrationFiles.forEach((name, i) => {
     if (Number(/^(\d{4})-/.exec(name)?.[1]) !== i + 1) throw Error(`Business case migration ${name} prefix does not match version ${i + 1}`);

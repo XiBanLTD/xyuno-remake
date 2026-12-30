@@ -1,5 +1,8 @@
 import {modelSignalReaderForDatabase} from './model-signals.js';
 import { PgBadgeRepository } from '../data/repositories/badges.js';
+import { PgNoticeRepository } from '../data/repositories/notices.js';
+import { Notices } from '../business/notices/service.js';
+import { noticeRewards } from './product-notices.js';
 import {activeSnapshot, type ModelTarget} from '../business/model-sync.js';
 import {readAuthorizedModelSnapshot} from '../data/model-sync.js';
 import {createContentProvenance} from './content-provenance.js';
@@ -57,6 +60,7 @@ interface LegacyBilling {
 }
 interface LegacyAdminHost {
     modelTarget?: ModelTarget;
+    events?: { channel: string };
     payments?: import('./payments.js').PaymentRuntime | null;
     db: Database;
     requireBilling(): Promise<LegacyBilling>;
@@ -101,6 +105,7 @@ function scope(host: LegacyAdminHost, client: PoolClient): AdminScope {
             publishOffers: (actor, tenant, body) => run(s => p.service.publishOffers(s, actor.id, tenant, body)) as Promise<AdminResult>,
         }; })() : undefined,
         badges: new PgBadgeRepository(client),
+        notices: new Notices(new PgNoticeRepository(client, host.events?.channel), noticeRewards(async () => await host.requireBilling() as never, client)),
         event: (...args) => ruleAsync(() => host.event(client, ...args)),
         assets: assets ? { storage: assets.storage, references: (...args) => ruleAsync(() => assets.references(client, ...args)) } : undefined,
         related: {

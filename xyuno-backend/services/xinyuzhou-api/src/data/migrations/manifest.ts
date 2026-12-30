@@ -56,6 +56,7 @@ const increments:Partial<Record<Component,readonly {version:number;file:string}[
   {version:23,file:'migrations/0023-comment-replies-likes.sql'},
   {version:24,file:'migrations/0024-event-reads.sql'},
   {version:25,file:'migrations/0025-badges.sql'},
+  {version:26,file:'migrations/0026-notice-batches.sql'},
  ],
  core:[
   {version:2,file:'migrations/0002-account-contact-phones.sql'},

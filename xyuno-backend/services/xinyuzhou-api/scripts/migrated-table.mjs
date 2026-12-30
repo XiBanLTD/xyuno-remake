@@ -47,7 +47,9 @@ const listingIndexes = {
   message_candidates: [addedIndex('message_candidates_page', 'message_candidates', 'conversation_id, created_at, id')],
   conversation_shares: [addedIndex('conversation_shares_page', 'conversation_shares', 'account_id, conversation_id, created_at DESC, id DESC')],
   account_profiles: [addedIndex('account_profiles_owner', 'account_profiles', 'account_id, id')],
-  product_events: [addedIndex('product_events_support_seq', 'product_events', 'seq', " WHERE (kind = ANY (ARRAY['support_ticket_changed'::text, 'support_reply'::text]))")],
+  product_events: [addedIndex('product_events_support_seq', 'product_events', 'seq', " WHERE (kind = ANY (ARRAY['support_ticket_changed'::text, 'support_reply'::text]))"),
+    // product v26: one system notice per batch and account.
+    {name: 'notice_recipient', definition: "CREATE UNIQUE INDEX notice_recipient ON inventory.product_events USING btree (resource_id, account_id) WHERE (kind = 'system_notice'::text)", primary: false, unique: true}],
 };
 const cdkIndexes = {
   product_cdk: [

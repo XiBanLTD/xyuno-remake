@@ -4,6 +4,12 @@ import type { CaseDomain } from '../ports/case-archive.js';
 
 /** Shared by the operator entrance and the Client execution boundary. */
 export function validateCaseDecision(domain:CaseDomain,body:unknown): asserts body is Record<string,unknown> {
+    if(domain==='notice_grant') {
+        fields(body,['conclusion','reason','work_order_revision']);
+        enumValue(body.conclusion,['approved','rejected'],'conclusion');
+        text(body.reason,'reason',2000,body.conclusion==='rejected');
+        return;
+    }
     if(domain==='payment_review') {
         fields(body,['conclusion','reason','work_order_revision']);
         enumValue(body.conclusion,['verified_paid','verified_unpaid','refund_handled','no_action'],'conclusion');

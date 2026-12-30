@@ -57,6 +57,10 @@ const toClient: Group = [
     ['徽章', [
         ['badges', '读取与管理徽章、发放与收回', ['GET', 'POST'], admin('/badges')],
     ]],
+    ['系统通知', [
+        ['notices', '读取发送页、发送系统通知', ['GET', 'POST'], admin('/notices')],
+        ['notice-batches.decision', '批准或驳回带奖励的通知批次', ['POST'], admin('/notice-batches/:id/decision')],
+    ]],
     ['作品审核与发布', [
         ['reviews.list', '读取作品审核列表', ['GET'], admin('/reviews')],
         ['reviews.detail', '读取作品审核详情', ['GET'], admin('/reviews/:id')],

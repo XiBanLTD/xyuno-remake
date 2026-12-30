@@ -9,6 +9,8 @@ const resources = {
     report:['product_reports','target_account_id'],participation:['product_participations','account_id'],
     withdrawal:['product_withdrawals','account_id'], support:['product_tickets','account_id'],
     payment_review:['payment_reviews','account_id'],
+    // The applicant is an operator identity, so no account joins: nothing in this domain is read through the account directory.
+    notice_grant:['notice_batches','account_id'],
 } as const;
 export class PgCaseEnrichment {
     constructor(private readonly db:Database) {}

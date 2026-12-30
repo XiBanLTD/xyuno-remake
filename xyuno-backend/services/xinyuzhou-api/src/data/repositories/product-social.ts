@@ -355,7 +355,9 @@ export class PgSocialRepository implements SocialRepository {
         p4: string,
         p5: number | null
     ], forward: boolean) {
-        return this.run<SocialEvent>(statement(`SELECT seq,kind,resource_id,payload,created_at,${eventRead('$1', 'product_events.seq')} AS read_at
+        return this.run<SocialEvent>(statement(`SELECT seq,kind,resource_id,
+        CASE WHEN kind='system_notice' THEN payload || COALESCE((SELECT jsonb_build_object('claimed_at',c.claimed_at) FROM notice_claims c WHERE c.event_seq=product_events.seq),'{}'::jsonb) ELSE payload END AS payload,
+        created_at,${eventRead('$1', 'product_events.seq')} AS read_at
       FROM product_events WHERE account_id=$1 AND ($2::bigint IS NULL OR seq>$2) AND ($5::bigint IS NULL OR seq<$5) AND ${eventCategory('$4')}
       ORDER BY seq ${forward ? 'ASC' : 'DESC'} LIMIT $3`, values));
     }

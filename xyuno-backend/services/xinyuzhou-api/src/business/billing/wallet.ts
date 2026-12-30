@@ -243,6 +243,14 @@ export class WalletUseCase {
         if (!outcome.ok) throw failure(outcome);
         return { granted: Number(outcome.granted), expires_at: String(outcome.expires_at) };
     }
+    /** Timed general credit granted whole, or refused when it would pass the holding limit (a notice reward is not trimmed). */
+    async grantTimedFull(account: WalletAccount, options: { operationId: string; amount: number; reason: string; metadata?: Record<string, unknown> }, scope?: WalletScope) {
+        const s = this.scope(scope), { benefits } = await this.policies(s), owner = await this.owner(account, s), limit = benefits.rewards.limits.timed_general;
+        const outcome = await s.wallet.issueTimed({ owner, operation: options.operationId, amount: options.amount, reason: options.reason, metadata: options.metadata ?? {}, bucket: 'general',
+            limit: limit.limit * POINT, partial: false, quantum: POINT, revision: benefits.revision });
+        if (!outcome.ok) throw failure(outcome);
+        return { granted: Number(outcome.granted), expires_at: String(outcome.expires_at) };
+    }
     /**
      * A reward by its configured source. `general` is the permanent wallet, which the caller credits through the ledger; the other three
      * are granted here: permanent free credit, or a batch ending at the next 04:00 Beijing time within the holding limit.

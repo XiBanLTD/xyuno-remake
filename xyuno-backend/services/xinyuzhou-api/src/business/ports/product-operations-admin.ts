@@ -160,6 +160,7 @@ export type AdminListedRead = AdminListing & (
     | {name: 'benefits'}
     | {name: 'payment-offers'}
     | {name: 'badges'}
+    | {name: 'notices'}
     | {name: 'tickets'}
     | {name: 'ticket-asset'; ticket: string; asset: string}
     | {name: 'overview'}
@@ -181,6 +182,8 @@ export type AdminWriteOperation =
     | {name: 'payment-review'; review: string}
     | {name: 'payment-offers'}
     | {name: 'badges'}
+    | {name: 'notices'}
+    | {name: 'notice-batch'; batch: string}
     | {name: 'review-decision'; review: string}
     | {name: 'participation-decision'; participation: string}
     | {name: 'earning-settle'; earning: string}
@@ -268,6 +271,8 @@ export interface AdminScope {
     requireBilling(): Promise<AdminBilling>;
     /** Badges (batch 4): the operator's view and commands, on the request's own transaction. */
     badges?: import('./badges.js').BadgeRepository;
+    /** System notices (batch 4): the send page, sending, and the work order's decision on a reward batch. */
+    notices?: import('../notices/service.js').Notices;
     /** Real payments (batch 3): a person's conclusion on a held payment, recorded in the caller's transaction. */
     payments?: {
         conclude(actor: AdminActor, tenant: string | null, id: string, body: unknown): Promise<AdminResult>;

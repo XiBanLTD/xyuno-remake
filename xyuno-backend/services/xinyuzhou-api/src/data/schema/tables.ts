@@ -907,6 +907,7 @@ export const productEvents = pgTable("product_events", {
   primaryKey({ name: "product_events_pkey", columns: [t.seq] }),
   index("product_events_owner").using("btree", sql.raw("account_id, seq")),
   index("product_events_support_seq").using("btree", sql.raw("seq")).where(sql.raw("(kind = ANY (ARRAY['support_ticket_changed'::text, 'support_reply'::text]))")),
+  uniqueIndex("notice_recipient").using("btree", sql.raw("resource_id, account_id")).where(sql.raw("(kind = 'system_notice'::text)")),
 ]);
 
 export const productHistory = pgTable("product_history", {
