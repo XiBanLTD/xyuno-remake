@@ -1,0 +1,123 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { EmailAuth } from '../../src/runtime/legacy-auth.js';
+import { Database } from '../../src/data/database.js';
+import { applyMigrations } from '../../src/data/migrations/runner.js';
+import { componentMigrations } from '../../src/data/migrations/manifest.js';
+import { fixture } from '../helpers/email-fixture.mjs';
+// Batch 4 (B2): a password is reset with a 6-digit code mailed to an account in use; the answer never says who is registered;
+// every send is recorded; the old password and every session of the account end with the reset.
+async function registered(f,email) {
+  await f.auth.code(email, 'ip-reg');
+  const session = await f.auth.register(f.body(email), 'ip-reg');
+  f.advance(61000);
+  return session;
+}
+const NEW = 'brand-new-Password-1';
+test('a reset code goes only to an account in use, under its own key, and the answer is the same for every address', async t => {
+  const f = await fixture(t), email = '310001@qq.com';
+  const session = await registered(f, email);
+  assert.equal(f.deliveries.at(-1).purpose, 'register');
+  assert.equal((await f.auth.capabilities()).password_reset, true);
+  assert.equal((await f.auth.capabilities()).reset_code_digits, 6);
+  const known = await f.auth.resetCode(email, 'ip-a');
+  const mail = f.deliveries.at(-1);
+  assert.deepEqual([mail.email, mail.purpose, /^\d{6}$/.test(mail.code)], [email, 'reset', true]);
+  f.advance(61000);
+  const before = f.deliveries.length;
+  const unknown = await f.auth.resetCode('310999@qq.com', 'ip-a');
+  assert.equal(f.deliveries.length, before, 'an address with no account is mailed nothing');
+  assert.deepEqual(Object.keys(unknown).sort(), Object.keys(known).sort());
+  assert.equal(unknown.message, known.message, 'and is told the same thing');
+  await f.db.query("UPDATE accounts SET product_status='suspended' WHERE id=$1", [session.account_id]);
+  f.advance(61000);
+  await f.auth.resetCode(email, 'ip-a');
+  assert.equal(f.deliveries.length, before, 'a suspended account gets none either');
+  await f.db.query("UPDATE accounts SET product_status='active' WHERE id=$1", [session.account_id]);
+  await t.test('a registration code does not reset, and a reset code does not register', async () => {
+    const other = '310002@qq.com';
+    await f.auth.code(other, 'ip-b');
+    const registrationCode = f.deliveries.at(-1).code;
+    await assert.rejects(f.auth.resetPassword({ email, code: registrationCode, password: NEW }, 'ip-b'), { code: 'invalid_code' }, 'four digits are not a reset code');
+    f.advance(61000);
+    await f.auth.resetCode(email, 'ip-b');
+    const resetMail = f.deliveries.at(-1);
+    assert.equal(resetMail.purpose, 'reset');
+    await assert.rejects(f.auth.register(f.body(other, { code: resetMail.code }), 'ip-b'), { code: 'invalid_code' });
+    assert.equal(f.allocations.size, 1, 'nothing was registered with it');
+  });
+});
+test('the new password works, the old one and every session end, and the code is spent', async t => {
+  const f = await fixture(t), email = '320001@qq.com';
+  const session = await registered(f, email), oldPassword = f.body(email).password;
+  // This fixture is the email component alone; the browser session table belongs to the sessions component.
+  await f.db.query('CREATE TABLE IF NOT EXISTS browser_sessions (digest text PRIMARY KEY,account_id text NOT NULL REFERENCES accounts(id),credential text,created_at timestamptz NOT NULL DEFAULT now(),idle_until timestamptz NOT NULL,expires_at timestamptz NOT NULL)');
+  await f.db.query("INSERT INTO browser_sessions(digest,account_id,credential,idle_until,expires_at) VALUES('d1',$1,NULL,now()+interval '1 day',now()+interval '1 day'),('d2',$1,NULL,now()+interval '1 day',now()+interval '1 day')", [session.account_id]);
+  await f.db.query("INSERT INTO accounts(id,tenant_id,upstream_user_id,display) VALUES('bystander','fixture','dev-b','{}')");
+  await f.db.query("INSERT INTO browser_sessions(digest,account_id,credential,idle_until,expires_at) VALUES('d3','bystander',NULL,now()+interval '1 day',now()+interval '1 day')");
+  await f.auth.resetCode(email, 'ip-a');
+  const code = f.deliveries.at(-1).code;
+  assert.deepEqual(await f.auth.resetPassword({ email: ' 320001@QQ.com ', code, password: NEW }, 'ip-a'), { reset: true });
+  await assert.rejects(f.auth.login({ email, password: oldPassword }, 'ip-c'), { code: 'invalid_credentials' });
+  assert.equal((await f.auth.login({ email, password: NEW }, 'ip-c')).account_id, session.account_id, 'the same account, with its data');
+  assert.deepEqual((await f.db.query('SELECT digest FROM browser_sessions ORDER BY digest')).rows.map(r => r.digest), ['d3'], 'the account’s sessions end, no one else’s');
+  await assert.rejects(f.auth.resetPassword({ email, code, password: 'another-Password-2' }, 'ip-a'), { code: 'invalid_code' }, 'a code is used once');
+  await t.test('a weak password or a malformed request is refused before the code is touched', async () => {
+    f.advance(61000);
+    await f.auth.resetCode(email, 'ip-a');
+    const fresh = f.deliveries.at(-1).code;
+    await assert.rejects(f.auth.resetPassword({ email, code: fresh, password: 'short' }, 'ip-a'), { code: 'invalid_password' });
+    await assert.rejects(f.auth.resetPassword({ email, code: '12', password: NEW }, 'ip-a'), { code: 'invalid_code' });
+    await assert.rejects(f.auth.resetPassword({ email, code: fresh, password: NEW, extra: 1 }, 'ip-a'), { code: 'unknown_field' });
+    assert.deepEqual(await f.auth.resetPassword({ email, code: fresh, password: 'another-Password-2' }, 'ip-a'), { reset: true }, 'the code was still good');
+  });
+});
+test('three wrong codes, expiry and a newer code each end the old one; the cooldown and a failed mail are honest', async t => {
+  const f = await fixture(t), email = '330001@qq.com';
+  await registered(f, email);
+  await f.auth.resetCode(email, 'ip-a');
+  const first = f.deliveries.at(-1).code, wrong = first === '000000' ? '999999' : '000000';
+  await assert.rejects(f.auth.resetCode(email, 'ip-a'), { code: 'auth_rate_limited' }, 'one code a minute');
+  for (let i = 0; i < 3; i++) await assert.rejects(f.auth.resetPassword({ email, code: wrong, password: NEW }, 'ip-a'), { code: 'invalid_code' });
+  await assert.rejects(f.auth.resetPassword({ email, code: first, password: NEW }, 'ip-a'), { code: 'invalid_code' }, 'the right code after three misses is too late');
+  f.advance(61000);
+  await f.auth.resetCode(email, 'ip-a');
+  const second = f.deliveries.at(-1).code;
+  assert.notEqual(second, first);
+  f.advance(300001);
+  await assert.rejects(f.auth.resetPassword({ email, code: second, password: NEW }, 'ip-a'), { code: 'invalid_code' }, 'five minutes is the limit');
+  f.advance(61000);
+  await f.auth.resetCode(email, 'ip-a');
+  const third = f.deliveries.at(-1).code;
+  f.advance(61000);
+  await f.auth.resetCode(email, 'ip-a');
+  await assert.rejects(f.auth.resetPassword({ email, code: third, password: NEW }, 'ip-a'), { code: 'invalid_code' }, 'a newer code replaces the older');
+  f.advance(61000);
+  f.failMail(true);
+  await assert.rejects(f.auth.resetCode(email, 'ip-a'), { code: 'email_unavailable' });
+  f.failMail(false);
+  const attempts = (await f.db.query('SELECT purpose,state,provider_request_id FROM email_delivery_attempts ORDER BY id')).rows;
+  assert.deepEqual(attempts.map(a => [a.purpose, a.state]), [['register', 'accepted'], ['reset', 'accepted'], ['reset', 'accepted'], ['reset', 'accepted'], ['reset', 'accepted'], ['reset', 'failed']]);
+  assert.equal(JSON.stringify(attempts).includes('@qq.com'), false, 'no address is kept');
+  assert.equal((await f.db.query("SELECT count(*)::int n FROM email_delivery_attempts WHERE email_key LIKE '%@%'")).rows[0].n, 0);
+});
+test('a login-only environment has no reset', async t => {
+  const f = await fixture(t);
+  const loginOnly = new EmailAuth(f.db, f.credential, { ...f.config, loginOnly: true });
+  assert.equal(loginOnly.capabilities().password_reset, false);
+  await assert.rejects(loginOnly.resetCode('340001@qq.com', 'ip-a'), { code: 'registration_disabled' });
+  await assert.rejects(loginOnly.resetPassword({ email: '340001@qq.com', code: '123456', password: NEW }, 'ip-a'), { code: 'registration_disabled' });
+});
+test('email v7 adds the attempt table to an existing schema', async t => {
+  const f = await fixture(t);
+  const versions = componentMigrations('email', f.db.schema);
+  const other = new Database(f.db.pool.options, 'email_attempts_old');
+  t.after(() => other.close());
+  await other.migrate();
+  await other.transaction(c => applyMigrations(c, other.schema, versions.slice(0, 6)));
+  await assert.rejects(other.query('SELECT 1 FROM email_delivery_attempts'), /email_delivery_attempts/);
+  await other.transaction(c => applyMigrations(c, other.schema, versions));
+  await other.query("INSERT INTO email_delivery_attempts(email_key,purpose,generation,issued_at,state) VALUES('k','reset','g',now(),'accepted')");
+  await assert.rejects(other.query("INSERT INTO email_delivery_attempts(email_key,purpose,generation,issued_at,state) VALUES('k','other','g',now(),'accepted')"), /purpose/);
+  await other.transaction(c => applyMigrations(c, other.schema, versions));
+});

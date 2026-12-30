@@ -15,6 +15,8 @@ export class EmailController {
     adminHandle(input: InvitationRequest) { return this.invitations.handle(input); }
     code(email: string, ip: string) { return legacyAsync(() => this.service.code(email, ip)); }
     register(body: unknown, ip: string) { return legacyAsync(() => this.service.register(body, ip)); }
+    resetCode(email: string, ip: string) { return legacyAsync(() => this.service.resetCode(email, ip)); }
+    resetPassword(body: unknown, ip: string) { return legacyAsync(() => this.service.resetPassword(body, ip)); }
     login(body: unknown, ip: string, appealOnly = false) { return legacyAsync(() => this.service.login(body, ip, appealOnly)); }
     accountSk(input: InvitationRequest, accountId:string) {
         return legacyAsync(async () => {
@@ -39,6 +41,12 @@ export class EmailController {
                 fields(body, ['email']);
                 return this.service.code(normalizeEmail(body.email), ip);
             }
+            if (url.pathname === '/api/v1/auth/reset-code') {
+                fields(body, ['email']);
+                return this.service.resetCode(normalizeEmail(body.email), ip);
+            }
+            if (url.pathname === '/api/v1/auth/reset-password')
+                return this.service.resetPassword(body, ip);
             if (url.pathname === '/api/v1/auth/register')
                 return this.service.register(body, ip);
             if (url.pathname === '/api/v1/auth/appeal')

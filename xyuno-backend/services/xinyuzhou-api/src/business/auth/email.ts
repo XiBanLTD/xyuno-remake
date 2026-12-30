@@ -12,6 +12,7 @@ const derive = (value: string, salt: string, length: number, options: typeof KDF
 const KDF = { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 const DUMMY = 'scrypt1$' + '00'.repeat(16) + '$' + '00'.repeat(32);
 const CODE_LIFE = 300000, COOLDOWN = 60000, ATTEMPTS = 3;
+const mailRequest = (sent: unknown) => typeof sent === 'object' && sent !== null && 'requestId' in sent && typeof sent.requestId === 'string' ? sent.requestId : undefined;
 export function normalizeEmail(value: unknown) {
     requireValue(typeof value === 'string' && value.length <= 254, 'invalid_email', '请输入正确的 QQ 邮箱。');
     const email = value.trim().toLowerCase();
@@ -40,7 +41,7 @@ export class EmailAuth {
     constructor(private readonly unit: EmailUnit, private readonly credential: EmailCredential, readonly config: EmailPolicy, private readonly mail: EmailMailer | null, private readonly provision: EmailProvisioner | null, private readonly now: () => number = Date.now, private readonly rotation?: EmailSkRotation, private readonly verifyLoginDevice?: VerifyLoginDevice, private readonly managedSk?: ManagedAccountSk, private readonly effects?: RegistrationEffects) { }
     key(...parts: unknown[]) { return createHmac('sha256', this.credential.token).update(JSON.stringify(parts)).digest('hex'); }
     capabilities() {
-        return { email: true, registration: !this.config.loginOnly, invitation_required: false, registration_identity_required: true, password_reset: false, code_digits: 4,
+        return { email: true, registration: !this.config.loginOnly, invitation_required: false, registration_identity_required: true, password_reset: !this.config.loginOnly, code_digits: 4, reset_code_digits: 6,
             cooldown_seconds: COOLDOWN / 1000, code_expires_seconds: CODE_LIFE / 1000, code_attempts: ATTEMPTS };
     }
     async collect() {
@@ -98,16 +99,93 @@ export class EmailAuth {
         if (reservation.error)
             throw reservation.error; // Counters must commit even for denied attempts.
         try {
-            await this.mail!({ email, code });
+            const sent = await this.mail!({ email, code, purpose: 'register' });
             await this.unit.repository.markSent([emailKey, generation, 'sent']);
+            await this.unit.repository.recordAttempt({ emailKey, purpose: 'register', generation, issued: new Date(now), state: 'accepted', requestId: mailRequest(sent) });
         }
         catch {
             await this.unit.repository.markFailed([emailKey, generation]);
+            await this.unit.repository.recordAttempt({ emailKey, purpose: 'register', generation, issued: new Date(now), state: 'failed', error: 'send_failed' });
             throw new BusinessError('unavailable', 'email_unavailable', '验证邮件暂时无法确认发送，请稍后重新获取。', { retry_after: 60 });
         }
         return { accepted: true, retry_after: Math.max(0, Math.ceil((now + COOLDOWN - this.now()) / 1000)),
             expires_in: Math.max(0, Math.ceil((now + CODE_LIFE - this.now()) / 1000)),
             message: '若该邮箱可注册，验证码邮件将会送达，请同时检查垃圾箱。' };
+    }
+    /**
+     * A 6-digit code to reset a password. Only an account in use gets a mail; the answer is the same for every address, so it does not say
+     * which are registered. The code lives under its own key: a registration code never resets a password, and the other way round.
+     */
+    async resetCode(email: string, ip: string) {
+        requireValue(!this.config.loginOnly, 'registration_disabled', '此环境仅支持已有账号登录。', 'forbidden');
+        const now = this.now(), emailKey = this.key('reset-email', email), generation = randomUUID();
+        const code = String(randomInt(0, 1000000)).padStart(6, '0');
+        const reservation = await this.unit.transaction(async (c) => {
+            await this.lock(c, email);
+            const { rows: [previous] } = await c.challengeResend([emailKey]);
+            if (previous && +previous.resend_at > now)
+                return { error: limited(Math.ceil((+previous.resend_at - now) / 1000)) };
+            const error = await this.limits(c, [['reset-send-email', email, 10, 86400], ['send-ip', ip, 20, 3600], ['send-global', '', 200, 86400]], now);
+            if (error)
+                return { error };
+            const { rows: [row] } = await c.findEmail([email]);
+            const deliverable = row ? (await c.accountStatus([row.account_id])).rows[0]?.product_status === 'active' : false;
+            await c.reserveChallenge([emailKey, generation, this.key('reset-code', email, generation, code), new Date(now), new Date(now + CODE_LIFE), new Date(now + COOLDOWN)]);
+            return { deliverable };
+        });
+        if (reservation.error)
+            throw reservation.error; // Counters must commit even for denied attempts.
+        if (reservation.deliverable) {
+            try {
+                const sent = await this.mail!({ email, code, purpose: 'reset' });
+                await this.unit.repository.markSent([emailKey, generation, 'sent']);
+                await this.unit.repository.recordAttempt({ emailKey, purpose: 'reset', generation, issued: new Date(now), state: 'accepted', requestId: mailRequest(sent) });
+            }
+            catch {
+                await this.unit.repository.markFailed([emailKey, generation]);
+                await this.unit.repository.recordAttempt({ emailKey, purpose: 'reset', generation, issued: new Date(now), state: 'failed', error: 'send_failed' });
+                throw new BusinessError('unavailable', 'email_unavailable', '验证邮件暂时无法确认发送，请稍后重新获取。', { retry_after: 60 });
+            }
+        }
+        return { accepted: true, retry_after: Math.max(0, Math.ceil((now + COOLDOWN - this.now()) / 1000)),
+            expires_in: Math.max(0, Math.ceil((now + CODE_LIFE - this.now()) / 1000)),
+            message: '若该邮箱已注册，验证码邮件将会送达，请同时检查垃圾箱。' };
+    }
+    /** A new password for an account in use. The account and its data stay; every browser session of it ends. */
+    async resetPassword(body: unknown, ip: string) {
+        requireValue(!this.config.loginOnly, 'registration_disabled', '此环境仅支持已有账号登录。', 'forbidden');
+        fields(body, ['email', 'code', 'password']);
+        const email = normalizeEmail(body.email), password = passwordValue(body.password);
+        requireValue(typeof body.code === 'string' && /^\d{6}$/.test(body.code), 'invalid_code', '请输入 6 位数字验证码。');
+        const now = this.now();
+        const limit = await this.unit.transaction(c => this.limits(c, [['reset-ip', ip, 30, 900]], now));
+        if (limit)
+            throw limit;
+        const result = await this.unit.transaction(async (c) => {
+            await this.lock(c, email);
+            const throttled = await this.limits(c, [['reset-email', email, 10, 900]], now);
+            if (throttled)
+                return { error: throttled };
+            const emailKey = this.key('reset-email', email);
+            const { rows: [challenge] } = await c.lockChallenge([emailKey]);
+            if (!challenge || challenge.state !== 'sent' || +challenge.expires_at <= now || challenge.attempts >= ATTEMPTS)
+                return { error: invalidCode() };
+            const expected = this.key('reset-code', email, challenge.generation, body.code);
+            if (!timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(challenge.digest, 'hex'))) {
+                await c.recordBadCode([emailKey]);
+                return { error: invalidCode() };
+            }
+            const { rows: [row] } = await c.findEmail([email]);
+            if (!row || (await c.accountStatus([row.account_id])).rows[0]?.product_status !== 'active')
+                return { error: invalidCode() };
+            await c.updatePassword(email, await passwordHash(password));
+            await c.consumeChallenge([emailKey]);
+            await c.revokeSessions(row.account_id);
+            return { value: { reset: true } };
+        });
+        if (result.error)
+            throw result.error;
+        return result.value;
     }
     async register(body: unknown, ip: string) {
         requireValue(!this.config.loginOnly, 'registration_disabled', '此环境仅支持已有账号登录。', 'forbidden');

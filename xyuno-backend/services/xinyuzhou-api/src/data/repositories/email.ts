@@ -148,6 +148,12 @@ export class PgEmailRepository implements EmailRepository {
         emailKey: string,
         generation: string
     ]) { return this.query(async orm => orm.update(tables.emailChallenges).set({ state: sql`'failed'` }).where(sql`${tables.emailChallenges.email_key}=${sql.param(values[0])} AND ${tables.emailChallenges.generation}=${sql.param(values[1])} AND ${tables.emailChallenges.state}='pending'`).execute()); }
+    async recordAttempt(i: { emailKey: string; purpose: 'register' | 'reset'; generation: string; issued: Date; state: 'accepted' | 'failed'; requestId?: string; error?: string }) {
+        await this.run<Empty>(statement('INSERT INTO email_delivery_attempts(email_key,purpose,generation,issued_at,state,provider_request_id,provider_error) VALUES($1,$2,$3,$4,$5,$6,$7)',
+            [i.emailKey, i.purpose, i.generation, i.issued, i.state, i.requestId ?? null, i.error ? i.error.slice(0, 200) : null]));
+    }
+    async updatePassword(email: string, passwordHash: string) { await this.run<Empty>(statement('UPDATE email_accounts SET password_hash=$2 WHERE email=$1', [email, passwordHash])); }
+    async revokeSessions(accountId: string) { await this.run<Empty>(statement('DELETE FROM browser_sessions WHERE account_id=$1', [accountId])); }
     async allocationExists(subject: string) {
         return this.query(async orm => (await orm.select({ id: tables.emailAccounts.account_id }).from(tables.emailAccounts)
             .where(sql`${tables.emailAccounts.allocation_subject}=${subject}`)).length > 0);

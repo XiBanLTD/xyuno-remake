@@ -27,6 +27,7 @@ const increments:Partial<Record<Component,readonly {version:number;file:string}[
   {version:4,file:'migrations/0004-email-sk-rotations.sql'},
   {version:5,file:'migrations/0005-managed-account-sk.sql'},
   {version:6,file:'migrations/0006-client-reporting-email.sql'},
+ {version:7,file:'migrations/0007-email-delivery-attempts.sql'},
  ],
  sessions:[
   {version:2,file:'migrations/0002-local-browser-sessions.sql'},

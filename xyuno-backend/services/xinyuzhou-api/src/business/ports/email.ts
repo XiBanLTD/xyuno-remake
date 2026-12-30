@@ -46,6 +46,8 @@ export interface EmailPolicy {
 export type EmailMailer = (input: {
     email: string;
     code: string;
+    /** What the code is for; the mail says so. A mailer that does not know it sends the registration text. */
+    purpose?: 'register' | 'reset';
 }) => Promise<unknown>;
 export type EmailProvisioner = (subject: string) => Promise<{
     app_id: string;
@@ -173,6 +175,11 @@ export interface EmailRepository extends ManagedSkRepository {
         rows: Empty[];
     }>;
     allocationExists(subject: string): Promise<boolean>;
+    /** One row per send attempt, written after the provider has answered (or failed to). */
+    recordAttempt(input: { emailKey: string; purpose: 'register' | 'reset'; generation: string; issued: Date; state: 'accepted' | 'failed'; requestId?: string; error?: string }): Promise<void>;
+    updatePassword(email: string, passwordHash: string): Promise<void>;
+    /** Every browser session of the account ends; open pages notice on their next check. */
+    revokeSessions(accountId: string): Promise<void>;
     findEmail(values: [
         email: string
     ]): Promise<{

@@ -16,12 +16,13 @@ export function aliyunMailer(config: ProviderConfig, request: typeof fetch = fet
     const access = field('ID'), secret = field('Secret');
     if (!/^LTAI[A-Za-z0-9]+$/.test(access || '') || !secret || secret.length < 20)
         throw new Error('Invalid email AccessKey file');
-    return async ({ email, code }) => {
+    return async ({ email, code, purpose }) => {
+        const reset = purpose === 'reset';
         const params: Record<string, unknown> = { Action: 'SingleSendMail', Version: '2015-11-23', Format: 'JSON', RegionId: 'cn-hangzhou',
             AccessKeyId: access, SignatureMethod: 'HMAC-SHA1', SignatureVersion: '1.0', SignatureNonce: randomUUID(),
             Timestamp: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'), AccountName: config.sender, AddressType: 1,
-            ReplyToAddress: false, ToAddress: email, Subject: '芯宇宙注册验证码', FromAlias: '芯宇宙', ClickTrace: '0',
-            TextBody: `你的芯宇宙注册验证码是：${code}\n\n验证码 5 分钟内有效，只能使用一次。请勿向任何人透露。\n如果不是你本人操作，请忽略此邮件。\n\n芯宇宙` };
+            ReplyToAddress: false, ToAddress: email, Subject: reset ? '芯宇宙找回密码验证码' : '芯宇宙注册验证码', FromAlias: '芯宇宙', ClickTrace: '0',
+            TextBody: `你的芯宇宙${reset ? '找回密码' : '注册'}验证码是：${code}\n\n验证码 5 分钟内有效，只能使用一次。请勿向任何人透露。\n如果不是你本人操作，请忽略此邮件。\n\n芯宇宙` };
         const canonical = Object.keys(params).sort().map(k => percent(k) + '=' + percent(params[k])).join('&');
         const signature = createHmac('sha1', secret + '&').update('POST&%2F&' + percent(canonical)).digest('base64');
         try {
