@@ -47,3 +47,48 @@ export interface CreatorRevenueUnit {
     read: CreatorRevenueRepository;
     transaction<T>(run: (scope: CreatorRevenueRepository) => Promise<T>): Promise<T>;
 }
+/** A rule an operator publishes. Rates are decimal text: they reach the database as numerics. */
+export interface NewRule {
+    enabled: boolean;
+    rate: string;
+    cost: string;
+    factor: string;
+    exchange: number;
+    minimum: number;
+    settle_time: string;
+}
+export interface DayItem extends Record<string, unknown> {
+    author_id: string;
+    author: string | null;
+    publication_id: string;
+    title: string;
+    micros: string;
+    reversed: string;
+}
+/** One day as the operator sees it: per author and work, never per reader. A tenant operator sees only their tenant's authors. */
+export interface DayView {
+    total: number;
+    items: DayItem[];
+    net: string | null;
+    estimated: string | null;
+    valuation: string | null;
+    issued: string | null;
+    settled_at: string | null;
+    day_version: number | null;
+}
+export interface BatchRow extends Record<string, unknown> {
+    day: string;
+    version: number;
+    settled_at: string;
+    unassigned: number | null;
+    issued: string;
+}
+/** What the operator's page needs on top of the settlement itself. */
+export interface CreatorAdminRepository extends CreatorRevenueRepository {
+    latestRuleVersion(): Promise<number>;
+    /** Appends a rule that takes effect tomorrow, Beijing time. */
+    insertRule(rule: NewRule, actor: string): Promise<{ id: string; effective_day: string }>;
+    rules(limit: number): Promise<(RevenueRule & { active: boolean })[]>;
+    dayView(day: string, tenant: string | null, filter: string, offset: number): Promise<DayView>;
+    batches(tenant: string | null, limit: number): Promise<BatchRow[]>;
+}

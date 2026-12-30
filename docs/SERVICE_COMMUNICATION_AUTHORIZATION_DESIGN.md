@@ -257,6 +257,11 @@ Business Admin 打开「系统配置 → 服务间通信 → 授权」时，会�
 | `b2c.notices` | GET / POST | `/internal/v1/business-admin/product/notices` | 读取发送页（受众、会员档位、历史）、发送系统通知；带奖励的通知只登记批次并进工单 |
 | `b2c.notice-batches.decision` | POST | `/internal/v1/business-admin/product/notice-batches/:id/decision` | 工单批准或驳回带奖励的通知批次（批准才写入收件人通知） |
 部署时需要在 Service Admin「服务间通信 → 授权」里为 Admin → Client 方向补勾这两项，否则「系统通知」页与「通知发奖」工单的决定会被节点拒绝。另需为发送通知的运营身份授予 `product.notice.send`（超级管理员默认拥有）；工单流程需在「通知发奖」来源下发布后才会进入审批。
+### 4.4d 创作者分成（批 5 新增，需补授权）
+| id | 方法 | 路径 | 说明 |
+| --- | --- | --- | --- |
+| `b2c.creator-revenue` | GET / POST | `/internal/v1/business-admin/product/creator-revenue` | 读取日结、规则与批次；发布分成规则（超级管理员）；提交补结与冲正申请（进工单） |
+部署时需要在 Service Admin「服务间通信 → 授权」里为 Admin → Client 方向补勾此项，否则「创作者分成」页的读写会被节点拒绝。另需为提交补结与冲正申请的运营身份授予 `product.creator.settle`（超级管理员默认拥有）。
 ### 4.5 作品审核与发布
 
 | 授权编号 | 方法 | 内部路径 | 用途 |

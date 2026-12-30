@@ -4,7 +4,7 @@ import type { PoolClient } from 'pg';
 import { Database, databaseError } from '../database.js';
 import { pgResult } from '../pg-results.js';
 import { billingSchema } from './billing.js';
-import type { CreatorRevenueRepository, CreatorRevenueUnit, Reversal, RevenueRule } from '../../business/ports/creator-revenue.js';
+import type { BatchRow, CreatorAdminRepository, CreatorRevenueUnit, DayView, NewRule, Reversal, RevenueRule } from '../../business/ports/creator-revenue.js';
 const statement = (source: string, values: readonly unknown[] = []) => sql.join(source.split(/(\$\d+)/g).map(part => /^\$\d+$/.test(part) ? sql`${sql.param(values[Number(part.slice(1)) - 1])}` : sql.raw(part)), sql.raw(''));
 type Connection = Database | PoolClient;
 async function run<T extends Record<string, unknown>>(connection: Connection, query: SQL) {
@@ -34,7 +34,7 @@ export const sources = `SELECT e.id, -e.amount AS micros, t.account_id AS reader
       AND e.created_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Shanghai')
       AND e.created_at < (($1::date+1)::timestamp AT TIME ZONE 'Asia/Shanghai')
       AND e.created_at >= (SELECT min(created_at) FROM creator_revenue_rules)`;
-export class PgCreatorRevenueRepository implements CreatorRevenueRepository {
+export class PgCreatorRevenueRepository implements CreatorAdminRepository {
     readonly schema: string;
     constructor(protected readonly connection: Connection, schema: string) { this.schema = billingSchema(schema); }
     protected async rows<T extends Record<string, unknown>>(source: string, values: readonly unknown[] = []) {
@@ -86,6 +86,46 @@ export class PgCreatorRevenueRepository implements CreatorRevenueRepository {
         SELECT e.author_id,e.delta+coalesce(w.packs,0) FROM entries e LEFT JOIN creator_battery_wallets w USING(author_id)
         ON CONFLICT(author_id) DO UPDATE SET packs=excluded.packs RETURNING author_id
       ) SELECT author_id FROM entries`, [day, rule.rate, rule.factor, rule.version, actor, change?.author ?? null, change?.reason ?? null, change?.publication ?? null, reversal])).length;
+    }
+    async latestRuleVersion() { return (await this.rows<{ version: number }>('SELECT max(version)::int AS version FROM creator_revenue_rules'))[0].version; }
+    async insertRule(r: NewRule, actor: string) {
+        return (await this.rows<{ id: string; effective_day: string }>(`INSERT INTO creator_revenue_rules(effective_day,enabled,rate,cost,factor,exchange,minimum,settle_time,actor_id)
+      VALUES(${localDay}+1,$1::boolean,$2::numeric,$3::numeric,$4::numeric,$5::integer,$6::integer,$7::time,$8) RETURNING version::text AS id,effective_day::text AS effective_day`,
+        [r.enabled, r.rate, r.cost, r.factor, r.exchange, r.minimum, r.settle_time, actor]))[0];
+    }
+    async rules(limit: number) {
+        return this.rows<RevenueRule & { active: boolean }>(`SELECT ${ruleColumns},effective_day<=${localDay} AS active FROM creator_revenue_rules ORDER BY version DESC LIMIT $1::integer`, [limit]);
+    }
+    async dayView(day: string, tenant: string | null, filter: string, offset: number) {
+        // A day that is not settled yet is shown from the ledger as it stands; a settled day from its own totals.
+        return (await this.rows<DayView & Record<string, unknown>>(`WITH rule AS (${ruleAt('$1::date')}), facts AS (
+        SELECT author_id,publication_id,sum(micros) micros FROM (${sources}) f
+        WHERE reader<>author_id AND publication_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM creator_revenue_batches WHERE day=$1::date) AND (SELECT enabled FROM rule)
+        GROUP BY author_id,publication_id
+      ), combined AS (
+        SELECT d.author_id,d.publication_id,d.title,d.micros,d.reversed FROM creator_revenue_daily d WHERE d.day=$1::date
+        UNION ALL SELECT f.author_id,p.id,p.name,f.micros,0 FROM facts f JOIN shared_works p ON p.id=f.publication_id AND p.account_id=f.author_id
+      ), scoped AS (
+        SELECT d.*,a.display->>'name' AS author FROM combined d JOIN accounts a ON a.id=d.author_id WHERE ($2::text IS NULL OR a.tenant_id=$2::text)
+      ), authors AS (
+        SELECT author_id,sum(micros-reversed) net FROM scoped GROUP BY author_id
+      ), matches AS (
+        SELECT * FROM scoped WHERE $3::text='' OR strpos(lower(concat_ws(' ',author_id,author,publication_id,title)),lower($3::text))>0
+      )
+      SELECT (SELECT count(*)::int FROM matches) AS total,
+        coalesce((SELECT json_agg(items) FROM (SELECT author_id,author,publication_id,title,micros::text AS micros,reversed::text AS reversed FROM matches ORDER BY author_id,publication_id LIMIT 30 OFFSET $4::integer) items),'[]'::json) AS items,
+        (SELECT sum(net)::text FROM authors) AS net,
+        (SELECT sum(div(net*rate*factor,100000000))::text FROM authors CROSS JOIN rule) AS estimated,
+        (SELECT round(sum(net*rate*cost/100000000),2)::text FROM authors CROSS JOIN rule) AS valuation,
+        (SELECT sum(delta)::text FROM creator_battery_entries e JOIN accounts a ON a.id=e.author_id WHERE day=$1::date AND ($2::text IS NULL OR a.tenant_id=$2::text)) AS issued,
+        (SELECT settled_at::text FROM creator_revenue_batches WHERE day=$1::date) AS settled_at,
+        (SELECT version FROM rule) AS day_version`, [day, tenant, filter, offset]))[0];
+    }
+    async batches(tenant: string | null, limit: number) {
+        return this.rows<BatchRow>(`SELECT b.day::text AS day,b.version,b.settled_at::text AS settled_at,CASE WHEN $1::text IS NULL THEN b.unassigned END AS unassigned,coalesce(sum(e.delta),0)::text AS issued
+      FROM (SELECT * FROM creator_revenue_batches ORDER BY day DESC LIMIT $2::integer) b
+      LEFT JOIN creator_battery_entries e ON e.day=b.day AND ($1::text IS NULL OR EXISTS(SELECT 1 FROM accounts a WHERE a.id=e.author_id AND a.tenant_id=$1::text))
+      GROUP BY b.day,b.version,b.settled_at,b.unassigned ORDER BY b.day DESC`, [tenant, limit]);
     }
     async recordBatch(day: string, version: number, unassigned: number, actor: string) {
         await this.rows(`INSERT INTO creator_revenue_batches(day,version,unassigned,actor_id) VALUES($1::date,$2::integer,$3::integer,$4)

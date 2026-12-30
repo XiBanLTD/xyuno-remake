@@ -75,6 +75,7 @@ import { exportWorkspace } from './workspace.js';
 import { AssetsService } from './assets.js';
 import { businessSockets } from './conversations-live.js';
 import { BillingService } from './billing.js';
+import { createCreatorRevenue } from './creator-revenue.js';
 import { ProductService } from './product.js';
 import { SupportOperatorAuthorization } from '../business/auth/support-operator.js';
 import { PgSupportOperatorStore } from '../data/repositories/support-operator.js';
@@ -191,6 +192,7 @@ function buildBusinessApi({
     const product = new ProductService(db, { modelTarget: role === 'client' ? modelTarget : undefined, taxonomySnapshot: caseArchivePeer ? taxonomySnapshotReader(caseArchivePeer) : undefined, billing, works, background: role === 'legacy',
         sandboxPayments: paymentConfig.newOrders.size === 0 });
     rollback.push(() => product.stopBackground());
+    const creators = createCreatorRevenue(db, billing.schema);
     const payments = createPayments(db, billing, paymentConfig, (account, connection) => product.enforce(account as unknown as Parameters<typeof product.enforce>[0], { kind: 'commerce', client: connection as PoolClient }));
     product.payments = payments;
     const control = new ControlService(db, { onlineMigration: role === 'legacy' });
@@ -308,6 +310,7 @@ function buildBusinessApi({
                     jobs.collectMedia(),
                     billing.reconcile(),
                     billing.wallets.sweep(),
+                    creators.settleNext(),
                     completionRetention.recover(),
                     registry.procurement?.syncDue(),
                     email?.collect(),

@@ -336,6 +336,10 @@ export class ProductAdminOperations {
             requireValue(c.notices, 'notices_unavailable', '系统通知服务未配置。', 'unavailable');
             return c.notices.options(actor, tenant, query) as Promise<AdminResult>;
         }
+        if (operation.name === 'creator-revenue') {
+            requireValue(c.creators, 'creators_unavailable', '创作者分成服务未配置。', 'unavailable');
+            return c.creators.read(actor, tenant, query) as Promise<AdminResult>;
+        }
         if (operation.name === 'tickets') {
             const after = order ? null : ticketCursor(cursor);
             const status = query.statuses != null ? filters.status : text(query.status || '', 'status', 30);
@@ -476,6 +480,10 @@ export class ProductAdminOperations {
         if (operation.name === 'notices') {
             requireValue(c.notices, 'notices_unavailable', '系统通知服务未配置。', 'unavailable');
             return c.notices.send(actor, tenant, body) as Promise<AdminResult>;
+        }
+        if (operation.name === 'creator-revenue') {
+            requireValue(c.creators, 'creators_unavailable', '创作者分成服务未配置。', 'unavailable');
+            return c.creators.write(actor, tenant, body) as Promise<AdminResult>;
         }
         if (operation.name === 'notice-batch') {
             // The decision belongs to a work order: it is the order's command, executed once, against the exact batch.

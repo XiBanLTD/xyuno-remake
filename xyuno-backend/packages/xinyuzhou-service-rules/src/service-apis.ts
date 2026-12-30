@@ -61,6 +61,9 @@ const toClient: Group = [
         ['notices', '读取发送页、发送系统通知', ['GET', 'POST'], admin('/notices')],
         ['notice-batches.decision', '批准或驳回带奖励的通知批次', ['POST'], admin('/notice-batches/:id/decision')],
     ]],
+    ['创作者分成', [
+        ['creator-revenue', '读取日结与规则、发布分成规则、提交补结与冲正申请', ['GET', 'POST'], admin('/creator-revenue')],
+    ]],
     ['作品审核与发布', [
         ['reviews.list', '读取作品审核列表', ['GET'], admin('/reviews')],
         ['reviews.detail', '读取作品审核详情', ['GET'], admin('/reviews/:id')],
