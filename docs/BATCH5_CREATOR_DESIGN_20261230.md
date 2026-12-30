@@ -292,6 +292,6 @@ Client `/api/v1`，登录后，仅 `GET`：
 3. **运维补授权**：在 Service Admin「服务间通信 → 授权」为 Admin → Client 方向补勾 `b2c.creator-revenue`、`b2c.creator-adjustments.decision`；提交冲正申请的运营身份需 `product.creator.settle`；工单流程需在「创作者结算」来源下发布后申请才会进入审批。
 4. **迁移顺序**：先迁移 Client 库（product v28、v29，billing v10），再启动新版 worker，HTTP 角色只检查版本；billing v10 在 `entries` 上建索引持 SHARE 锁，须在无流量或维护窗口执行；Business 案卷库 0052 随 Business 库迁移。
 5. **读者注销**：`creator_turn_sources` 只含账号 ID、请求键、会话 ID、发布 ID，注销后保留（用于未结算日与已入账日的核对），没有任何读取路径。是否需要在注销时清理已结算日的事实，待用户或法务决定。
-6. **记忆类子单**：批 6 的记忆整理会产生带 `parent_action` 的子单，V4 让它们跟随主操作归属；本批 `chat_turns` 里没有这类单，批 6 随入口补归属。
+6. **记忆类子单**：批 6 的记忆整理会产生带 `parent_action` 的子单，V4 让它们跟随主操作归属；本批 `chat_turns` 里没有这类单，批 6 随入口补归属。**已补**：批 6 第二轮（`1e2036ce`）让记忆任务在创建时按同一条链冻结归属，已结算的块与回合一起分成，见[批 6 设计](BATCH6_CHAT_ENHANCE_DESIGN_20261230.md) 13.7.2。
 7. **历史消费**：升级前的聊天消费不分成（没有归属事实）。需要追补时，要先确定可靠的还原来源。
 8. **视觉验收**：「创作者分成」页、工单详情、玩家端创作者中心与数据分析未做浅色、深色、窄屏的逐页截图。
