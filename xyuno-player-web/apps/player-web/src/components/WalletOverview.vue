@@ -9,7 +9,7 @@ import '../styles/commerce.css';
 import {paymentNames,type PaymentChannel} from '../services/payment';
 import {productRequest} from '../../../../packages/web-shared/src/services/product';
 import {showLegacyProfileEntries} from '../services/profile-release';
-import {routeAvailable} from '../../../../packages/web-shared/src/v1023';
+import {merchantPayments,routeAvailable} from '../../../../packages/web-shared/src/v1023';
 import {operationError} from '../../../../packages/web-shared/src/services/error-feedback';
 import {availableMakeupDates,useCheckinRefresh,type CheckinState} from '../services/checkin';
 import {rewardLimit,rewardTerms,useTimedWalletRefresh,type TimedBalances,type TimedRewardStatus} from '../services/timed-wallet';
@@ -226,7 +226,7 @@ onBeforeUnmount(()=>{active=false;sequence++;});
     退款待补 {{ points(wallet.recharge_shortfall) }} 电量，收费消费暂停。
    </p>
    <p v-if="wallet.refund_review_required" role="status">有一笔历史退款待核对，收费消费暂停。</p>
-   <button v-if="embedded && routeAvailable('charging',app.capabilities)" class="button primary" @click="navigate('charging')">去充电</button>
+   <button v-if="embedded && merchantPayments(app.capabilities) && routeAvailable('charging',app.capabilities)" class="button primary" @click="navigate('charging')">去充电</button>
    <button v-else-if="routeAvailable('points',app.capabilities)" class="button primary" @click="navigate('points')">购买电量</button>
   </article>
   <article v-if="embedded && app.businessMode" class="glass commerce-card stack">

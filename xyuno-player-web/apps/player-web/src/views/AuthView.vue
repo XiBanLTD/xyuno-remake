@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-import { Eye, EyeOff, Mail, LockKeyhole, ShieldCheck, Ticket, X } from '@lucide/vue';
+import { Eye, EyeOff, Mail, LockKeyhole, ShieldCheck, Ticket, UsersRound, X } from '@lucide/vue';
 import BackButton from '../../../../packages/web-shared/src/components/BackButton.vue';
 import { app, back, navigate, connect } from '../../../../packages/web-shared/src/store';
 import { emailAuthRequest } from '../../../../packages/web-shared/src/services/email-auth';
@@ -18,7 +18,7 @@ import GuestWelcome from '../components/GuestWelcome.vue';
 import { platformTheme } from '../../../../packages/web-shared/src/services/platform-theme';
 import '../styles/auth.css';
 
-type Field = 'email' | 'code' | 'password' | 'confirm' | 'identity';
+type Field = 'email' | 'code' | 'password' | 'confirm' | 'identity' | 'friend';
 const mode = computed(() => app.route.page);
 // Authentication shares the global palette, including saved custom choices.
 const authTheme = computed(() => platformTheme(app.data.preferences));
@@ -28,7 +28,9 @@ const settingPassword = computed(() => register.value || forgot.value);
 const codeDigits = computed(() => forgot.value ? 6 : 4);
 const resetAvailable = ref(false);
 const title = computed(() => register.value ? '注册' : mode.value === 'forgot' ? '找回密码' : '登录');
-const values = reactive<Record<Field, string>>({ email: '', code: '', password: '', confirm: '', identity: '' });
+const values = reactive<Record<Field, string>>({ email: '', code: '', password: '', confirm: '', identity: '', friend: '' });
+// An invite link (#register?id=friend-<code>) fills the optional friend code; the code can only be given here, at registration.
+watch(() => app.route.id, id => { if (typeof id === 'string' && id.startsWith('friend-')) values.friend = id.slice(7); }, { immediate: true });
 // v1 registration needs one identity: a Xiaohongshu ID or an invitation code, never both.
 const identityMode = ref<'xiaohongshu_id' | 'invitation'>('xiaohongshu_id');
 const appealAvailable = ref(false), appealKey = ref('');
@@ -70,6 +72,7 @@ const fields = computed(() => [
     identityMode.value === 'xiaohongshu_id'
       ? { key: 'identity' as Field, label: '小红书号', placeholder: '请输入小红书号', icon: Ticket, autocomplete: 'off', max: 64 }
       : { key: 'identity' as Field, label: '内测邀请码', placeholder: '请输入内测邀请码', icon: Ticket, autocomplete: 'off', max: 40 },
+    { key: 'friend' as Field, label: '好友邀请码（选填）', placeholder: '没有可留空，注册后不能补填', icon: UsersRound, autocomplete: 'off', max: 64 },
   ] : []),
 ]);
 function error(key: Field) {
@@ -87,6 +90,7 @@ function error(key: Field) {
     if (!value.trim()) return identityMode.value === 'xiaohongshu_id' ? '请填写小红书号，或改用内测邀请码。' : '请填写内测邀请码，或改用小红书号。';
     if (identityMode.value === 'invitation' && !/^[A-Za-z0-9_-]{4,24}$/.test(value.trim())) return '请输入有效的内测邀请码。';
   }
+  if (key === 'friend' && value.trim() && !/^[A-Za-z0-9]{4,64}$/.test(value.trim())) return '好友邀请码格式不正确，没有可留空。';
   return '';
 }
 // One shared feedback location, ordered by the form rather than by event timing.
@@ -155,7 +159,7 @@ async function submit() {
   try {
     const result = await emailAuthRequest<BrowserSession>(action, creating
       ? registrationBody({ email: normalizedEmail.value, password: values.password, code: accountDebug.value ? undefined : values.code,
-          identityMode: identityMode.value, identity: values.identity, legalVersion: legalVersion.value })
+          identityMode: identityMode.value, identity: values.identity, legalVersion: legalVersion.value, friendCode: values.friend })
       : { email: normalizedEmail.value, password: values.password }, requestId);
     authenticated = true;
     if (disposed || epoch !== operation) return;
@@ -346,7 +350,7 @@ onBeforeUnmount(() => {
               <input :id="`auth-${field.key}`" v-model="values[field.key]" :name="field.key" :type="inputType(field.key)"
                 :placeholder="field.placeholder" :autocomplete="field.autocomplete" :maxlength="field.max" :disabled="submitting"
                 :inputmode="field.key === 'code' ? 'numeric' : field.key === 'email' ? 'email' : 'text'"
-                required autocapitalize="off" :spellcheck="false"
+                :required="field.key !== 'friend'" autocapitalize="off" :spellcheck="false"
                 :aria-invalid="firstInvalidField === field.key"
                 :aria-describedby="firstInvalidField === field.key ? 'auth-feedback' : undefined"
                 @input="touched[field.key] = true" @blur="touched[field.key] = true" />

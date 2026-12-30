@@ -75,14 +75,14 @@ export const v1023Routes: Record<string, V1023Capability> = {
   identity: { availability: 'deferred', label: '实名认证' },
   points: { availability: 'v2', label: '积分', reason: '正式商业化暂列 v2。' },
   membership: { availability: 'v2', label: '会员', reason: '正式商业化暂列 v2。' },
-  inviteReward: { availability: 'deferred', label: '邀请奖励', reason: 'v1 的注册没有好友邀请码，邀请绑定在批 2。' },
+  inviteReward: { availability: 'v1', label: '邀请奖励' },
   withdrawal: { availability: 'v2', label: '提现', reason: '正式资金渠道尚未接入。' },
   dressingStore: { availability: 'v2', label: '装扮商城', reason: '商业化暂列 v2。' },
   moments: { availability: 'v2', label: '动态', reason: '朋友圈发布暂列 v2。' },
-  // 积分中心：四类电量余额与电量明细走 v1 的 /wallet/*、/points/*（批 2）；充值与会员订单要等支付接入（批 3）。
+  // 积分中心：四类电量余额与电量明细走 v1 的 /wallet/*、/points/*（批 2）；充值与会员订单走 /points/*（批 3，未配置商户时目录为空）。
   wallet: { availability: 'v1', label: '钱包' },
-  charging: { availability: 'deferred', label: '充电中心', reason: '充值与会员订单在批 3 接入。' },
-  chargingOrders: { availability: 'deferred', label: '充电记录', reason: '充值订单在批 3 接入。' },
+  charging: { availability: 'v1', label: '充电中心' },
+  chargingOrders: { availability: 'v1', label: '充电记录' },
   walletLedger: { availability: 'v1', label: '电量明细' },
   youthMode: { availability: 'v2', label: '青少年模式', reason: '监护能力暂列 v2。' },
 };
@@ -98,8 +98,12 @@ export function isV1023Visible(page: string): boolean {
   return ['v1'].includes(v1023Capability(page).availability);
 }
 
+/** 真实商户已开放（充电中心的目录与订单走 /points/*）；沙箱支付与真实支付不并存。 */
+export const merchantPayments = (capabilities: any): boolean =>
+  capabilities?.business?.payments?.available === true && capabilities.business.payments.mode === 'merchant';
 export function routeAvailable(page: string, capabilities: any): boolean {
-  if (page === 'points' || page === 'membership') return capabilities?.business?.payments?.available === true;
+  // 积分与会员两个整页是沙箱购买页：商户开放后沙箱关闭，改走充电中心。
+  if (page === 'points' || page === 'membership') return capabilities?.business?.payments?.available === true && !merchantPayments(capabilities);
   const deferred = capabilities?.v1023?.deferred_routes;
   return isV1023Visible(page) && (!Array.isArray(deferred) || !deferred.includes(page));
 }

@@ -21,12 +21,17 @@ function stubFetch(body: unknown, status = 200) {
 }
 
 describe('registrationBody', () => {
-  test('带一种身份与协议同意，不含 friend_code', () => {
+  test('带一种身份与协议同意；没有好友码时不含 friend_code', () => {
     const body = registrationBody({ email: 'a@qq.com', password: 'p', code: '1234', identityMode: 'xiaohongshu_id', identity: ' 912345 ', legalVersion: 'v1' });
     expect(body).toEqual({ email: 'a@qq.com', password: 'p', code: '1234', xiaohongshu_id: '912345', consent: { terms: true, privacy: true, adult: true, version: 'v1' } });
     expect(JSON.stringify(registrationBody({ email: 'a', password: 'p', identityMode: 'invitation', identity: 'AB12', legalVersion: 'v1' }))).not.toContain('friend_code');
   });
 
+  test('好友码选填：去空白、转小写后随注册一起提交，空串不提交', () => {
+    const base = { email: 'a@qq.com', password: 'p', identityMode: 'xiaohongshu_id' as const, identity: '912345', legalVersion: 'v1' };
+    expect(registrationBody({ ...base, friendCode: ' AB12cd34ef56 ' })).toMatchObject({ friend_code: 'ab12cd34ef56' });
+    expect(registrationBody({ ...base, friendCode: '  ' })).not.toHaveProperty('friend_code');
+  });
   test('免验证码环境不发送 code，邀请码走 invitation 字段', () => {
     const body = registrationBody({ email: 'a@qq.com', password: 'p', identityMode: 'invitation', identity: 'AB12-CD34', legalVersion: 'v1' });
     expect(body).not.toHaveProperty('code');

@@ -18,11 +18,11 @@ export const v1Features = {
   // v1 没有 /badges 与 /commerce/notices/claim（系统通知发奖），逐条已读（/social/events/read-items）改为按类别已读。
   badges: false,
   noticeClaim: false,
-  // 好友邀请码只能在注册时绑定（v1 的注册没有 friend_code，批 2 的 B3）；邀请页的一键领取（claim all）也不是 v1 的接口形状。
-  inviteReward: false,
+  // 好友邀请：注册时选填好友码（friend_code）、邀请页读 /growth/invite、一键领取 POST /growth/invite/claim {all:true}（批 2 的 B3，批 3 接入玩家端）。
+  inviteReward: true,
 } as const;
 /**
  * v1 没有对应接口的整页入口（v1023 路由表里标 deferred，深链进入显示"暂未开放"，不发请求）。
- * 钱包与电量明细在批 2 已开放；充电中心与充电记录要等支付（批 3）。按钮级的入口见上面的 v1Features。V4 本来就列为 v2 的页面（动态、好友与真人聊天、青少年模式、装扮商城、提现、活动中心）不在此列。
+ * 钱包、电量明细在批 2 开放，充电中心、充电记录与邀请奖励在批 3 开放。按钮级的入口见上面的 v1Features。V4 本来就列为 v2 的页面（动态、好友与真人聊天、青少年模式、装扮商城、提现、活动中心）不在此列。
  */
-export const v1DeferredPages = ['workAnalysis', 'charging', 'chargingOrders', 'inviteReward'] as const;
+export const v1DeferredPages = ['workAnalysis'] as const;

@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { v1DeferredPages, v1Features } from '../../apps/player-web/src/services/v1-availability';
-import { isV1023Visible, routeAvailable, v1023Capability } from '../../packages/web-shared/src/v1023';
+import { isV1023Visible, merchantPayments, routeAvailable, v1023Capability } from '../../packages/web-shared/src/v1023';
 const root = new URL('../../', import.meta.url).pathname;
 const walk = (directory: string): string[] => readdirSync(directory).flatMap(name => {
   const path = join(directory, name);
@@ -14,7 +14,7 @@ describe('按钮级入口（v1Features）', () => {
   test('清单：这些功能在 v1 下全部关闭', () => {
     expect(v1Features).toEqual({
       followFeed: false, importCard: false, creatorCenter: false, workAnalysis: false, rewriteMessage: false, readerCommands: false,
-      sandboxFeedback: false, chargeQuestion: false, supportAssistant: false, badges: false, noticeClaim: false, inviteReward: false,
+      sandboxFeedback: false, chargeQuestion: false, supportAssistant: false, badges: false, noticeClaim: false, inviteReward: true,
     });
   });
   test('每个开关都有对应页面或组件在用，不是死开关', () => {
@@ -36,18 +36,30 @@ describe('整页入口（v1023 路由表）', () => {
       expect([page, routeAvailable(page, paymentsOn)]).toEqual([page, false]);
     }
   });
-  test('v1 的沙箱钱包页：积分与会员在支付可用时开放，否则不开放', () => {
+  test('v1 的沙箱钱包页：积分与会员在沙箱支付可用时开放，商户支付开放后不再开放（沙箱与真实支付不并存）', () => {
     expect(routeAvailable('points', paymentsOn)).toBe(true);
     expect(routeAvailable('membership', paymentsOn)).toBe(true);
     expect(routeAvailable('points', { business: {} })).toBe(false);
     expect(routeAvailable('membership', {})).toBe(false);
+    const merchant = { business: { payments: { available: true, mode: 'merchant' } } };
+    expect([routeAvailable('points', merchant), routeAvailable('membership', merchant)]).toEqual([false, false]);
   });
-  test('钱包与电量明细在批 2 开放，充电中心与充电记录仍待支付（批 3）', () => {
+  test('充电中心的目录只在商户支付开放时读取', () => {
+    expect(merchantPayments({ business: { payments: { available: true, mode: 'merchant' } } })).toBe(true);
+    expect(merchantPayments({ business: { payments: { available: true, mode: 'sandbox' } } })).toBe(false);
+    expect(merchantPayments({ business: { payments: { available: false, mode: 'merchant' } } })).toBe(false);
+    expect(merchantPayments({})).toBe(false);
+  });
+  test('钱包与电量明细在批 2 开放，充电中心、充电记录与邀请奖励在批 3 开放', () => {
     for (const page of ['wallet', 'walletLedger']) {
       expect([page, v1023Capability(page).availability, routeAvailable(page, paymentsOn)]).toEqual([page, 'v1', true]);
       expect(v1DeferredPages).not.toContain(page);
     }
-    for (const page of ['charging', 'chargingOrders']) expect([page, v1023Capability(page).availability]).toEqual([page, 'deferred']);
+    for (const page of ['charging', 'chargingOrders', 'inviteReward']) {
+      expect([page, v1023Capability(page).availability, routeAvailable(page, paymentsOn)]).toEqual([page, 'v1', true]);
+      expect(v1DeferredPages).not.toContain(page);
+    }
+    expect(v1DeferredPages).toEqual(['workAnalysis']);
   });
   test('支付相关的积分中心组件只在整页入口里渲染，且只被页面与个人页引用', () => {
     const wallet = /(ChargingCenter|MembershipCenter|PointsPurchase|WalletOverview|WalletLedger|WalletConsumption|WalletTurnCards|DailyTasks|MembershipDailyReward|CheckinJourney|WalletLegacyHistory|TimedWalletBalance)\.vue/;

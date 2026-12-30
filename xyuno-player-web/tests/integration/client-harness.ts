@@ -145,7 +145,7 @@ export function createBrowser(origin: string) {
 }
 /** 注册一个新账号（各自独立的浏览器与 Cookie 罐）。as() 切回该账号：激活它的浏览器并重新安装会话、启用业务工作区。 */
 let registrations = 0;
-export async function registerPlayer(client: Awaited<ReturnType<typeof startClient>>, label: string, browser = createBrowser(client.fixture.base), tenant = 'tenant-a') {
+export async function registerPlayer(client: Awaited<ReturnType<typeof startClient>>, label: string, browser = createBrowser(client.fixture.base), tenant = 'tenant-a', friendCode?: string) {
   const { emailAuthRequest } = await import('../../packages/web-shared/src/services/email-auth');
   const { GatewayApi } = await import('../../packages/web-shared/src/services/api');
   const { installBrowserSession } = await import('../../packages/web-shared/src/services/browser-session');
@@ -156,7 +156,7 @@ export async function registerPlayer(client: Awaited<ReturnType<typeof startClie
   const code = client.mails.findLast(mail => mail.email === email)!.code;
   client.state.tenant = tenant;
   const session = await emailAuthRequest<any>('register', registrationBody({
-    email, password: 'Player-Web-Password-1', code, identityMode: 'xiaohongshu_id', identity: '9' + String(Date.now()).slice(-9) + registrations, legalVersion: client.emailAuth.legalVersion,
+    email, password: 'Player-Web-Password-1', code, identityMode: 'xiaohongshu_id', identity: '9' + String(Date.now()).slice(-9) + registrations, legalVersion: client.emailAuth.legalVersion, friendCode,
   }));
   client.state.tenant = 'tenant-a';
   const open = async () => {

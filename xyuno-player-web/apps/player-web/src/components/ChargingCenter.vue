@@ -3,7 +3,7 @@ import {formatWalletAmount,walletAmountSchema} from '../services/commerce-contra
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { CreditCard, ReceiptText, Zap } from '@lucide/vue';
 import { app, back, navigate, replaceRoute } from '../../../../packages/web-shared/src/store';
-import { routeAvailable } from '../../../../packages/web-shared/src/v1023';
+import { merchantPayments } from '../../../../packages/web-shared/src/v1023';
 import { productRequest } from '../../../../packages/web-shared/src/services/product';
 import BackButton from '../../../../packages/web-shared/src/components/BackButton.vue';
 import MembershipCenter from './MembershipCenter.vue';
@@ -17,7 +17,7 @@ function openRecords() {
   purchase.value?.rememberSelection();
   navigate('chargingOrders');
 }
-const chargeCatalogAvailable = computed(() => routeAvailable('points', app.capabilities));
+const chargeCatalogAvailable = computed(() => merchantPayments(app.capabilities));
 function selectMembership(show: boolean) {
   if (show !== membership.value) replaceRoute({ page: 'charging', tab: show ? 'membership' : undefined });
 }
@@ -69,13 +69,13 @@ watch(() => [
       <button type="button" :class="{ selected: membership }" :aria-pressed="membership" @click="selectMembership(true)"><CreditCard :size="16" /> 月卡</button>
     </nav>
     <template v-if="membership">
-      <MembershipCenter v-if="routeAvailable('membership', app.capabilities)" :return-order="app.route.id" in-charging @settled="settlementVersion++" />
-      <p v-else class="glass commerce-card">当前没有可售月卡。</p>
+      <MembershipCenter v-if="chargeCatalogAvailable" :return-order="app.route.id" in-charging @settled="settlementVersion++" />
+      <p v-else class="glass commerce-card">支付暂未开放，暂时不能开通月卡。</p>
     </template>
     <template v-else>
       <PointsPurchase v-if="chargeCatalogAvailable" ref="purchase" mode="catalog" @balance="balance = $event" />
       <div v-else class="glass commerce-card stack">
-        <p>当前没有可用的充值渠道。可在记录中查询原订单。</p>
+        <p>支付暂未开放，暂时不能充值。可在记录中查询原订单。</p>
         <button type="button" class="button quiet" @click="navigate('support')">联系我们</button>
       </div>
     </template>

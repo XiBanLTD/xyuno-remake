@@ -1,5 +1,5 @@
 // 批 2 积分中心（浏览器，真实 v1 Client）：运营发布每日权益后，我的 → 钱包是四类电量与每日奖励，活动页签到，
-// 会话发一轮后 FREE 次数减少，电量明细页列出签到；电卡区在没有电卡时给出空态；充电中心仍未开放。
+// 会话发一轮后 FREE 次数减少，电量明细页列出签到；电卡区在没有电卡时给出空态；没有商户时充电中心提示支付暂未开放。
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { Page } from 'playwright-core';
 import { pageOrigin, startE2E } from './harness';
@@ -42,9 +42,9 @@ test('未发布时是沙箱钱包；发布每日权益后是四类电量、每�
   // 电量明细页：列出本次签到。
   await page.goto(pageOrigin + '/webapp2/#walletLedger');
   await page.getByText('+20').first().waitFor({ timeout: 30_000 });
-  // 充电中心要等支付（批 3）：深链是统一的未开放空态。
+  // 没有配置商户（沙箱模式）：充电中心是整页，但目录是"支付暂未开放"，不请求任何订单。
   await page.goto(pageOrigin + '/webapp2/#charging');
-  await page.getByTestId('unavailable-route').getByText('暂未开放').waitFor({ timeout: 30_000 });
+  await page.getByText(/支付暂未开放/).first().waitFor({ timeout: 30_000 });
   expect(failed).toEqual([]);
   expect(errors).toEqual([]);
 }, 240_000);

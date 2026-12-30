@@ -41,10 +41,13 @@ describe('玩家端的钱包假设', () => {
     expect(points(20_000_000)).toBe('20');
     expect(points(1_500_000)).toBe('1.5');
   }, 120_000);
-  test('支付相关的 V4 接口 v1 仍没有（批 3）：玩家端不请求 /points/packs、订单与会员订单', async () => {
-    for (const path of ['/points/packs', '/points/memberships', '/points/orders', '/points/membership-orders']) {
-      expect([path, (await failure(() => as(bob).read(path)))?.status]).toEqual([path, 404]);
-    }
+  test('没有配置商户时（沙箱模式）：真实支付的目录为空、订单列表为空、下单被拒绝，沙箱订单不受影响', async () => {
+    expect(await as(bob).read('/points/packs?client=h5')).toMatchObject({ items: [], first_recharge_used: false, pending_first_orders: [] });
+    expect((await as(bob).read('/points/memberships?client=h5')).items).toEqual([]);
+    for (const path of ['/points/orders?limit=20', '/points/membership-orders?limit=20']) expect((await as(bob).read(path)).items).toEqual([]);
+    const refusal = await failure(() => as(bob).write('/points/orders', 'POST', { sku: 'pack6', expected_revision: 1, payment: { channel: 'wechat', client: 'qr' } }, randomUUID()));
+    expect([refusal?.status, refusal?.code]).toEqual([409, 'offer_changed']);
+    expect((await as(bob).read('/capabilities')).business.payments).toMatchObject({ mode: 'sandbox', real_payment: false });
   }, 120_000);
   test('批 2 的钱包视图在运营未发布时：读得到空钱包，签到与每日任务提示未启用', async () => {
     expect((await as(bob).read('/wallet/sources')).billing_active).toBe(false);
@@ -166,12 +169,13 @@ describe('签到', () => {
   }, 120_000);
 });
 describe('邀请与活动', () => {
-  test('邀请：v1 只提供邀请码、人数与按被邀请人领取；玩家端不调用一键领取（claim all）', async () => {
+  test('邀请：邀请码、人数与按被邀请人领取；邀请页的一键领取（all）在没有可领奖励时返回未领取', async () => {
     const invite = await as(bob).read('/growth/invite?limit=30');
     expect(invite).toMatchObject({ invited_count: 0, inviter_id: null });
     expect(invite.code).toMatch(/^[0-9a-f]{12}$/);
-    // 玩家端邀请页发的是 { all: true }，v1 只认 account_id。
-    expect((await failure(() => as(bob).write('/growth/invite/claim', 'POST', { all: true })))?.code).toBe('unknown_field');
+    expect(invite.pending).toBeUndefined();
+    expect(await as(bob).write('/growth/invite/claim', 'POST', { all: true })).toEqual({ claimed: false, awarded: 0 });
+    expect((await failure(() => as(bob).write('/growth/invite/claim', 'POST', { all: false })))?.code).toBe('invalid_invitation');
   }, 120_000);
   test('活动：没有进行中的活动时列表为空', async () => {
     expect((await as(bob).read('/growth/activities?limit=30')).items).toEqual([]);

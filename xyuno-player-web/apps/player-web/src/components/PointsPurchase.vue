@@ -12,7 +12,7 @@ import CommerceSheet from './CommerceSheet.vue';
 import {PaymentQr,validAlipayPage,type AlipayPage} from '../services/payment-qr';
 import {app,businessClient,currentNavigationEntry,navigate,uid} from '../../../../packages/web-shared/src/store';
 import {clearSessionUi,readSessionUi,writeSessionUi} from '../../../../packages/web-shared/src/services/session-ui';
-import {routeAvailable} from '../../../../packages/web-shared/src/v1023';
+import {merchantPayments} from '../../../../packages/web-shared/src/v1023';
 import {operationError} from '../../../../packages/web-shared/src/services/error-feedback';
 import {productRequest as request} from '../../../../packages/web-shared/src/services/product';
 
@@ -1085,7 +1085,7 @@ onBeforeUnmount(()=>{
   <h2 v-else>点数包</h2>
   <p v-if="catalogLoading" role="status">正在读取点数包…</p>
   <p v-if="catalogError" role="alert">{{ catalogError }}</p>
-  <p v-if="catalogReady && !grid.length && !featured">当前没有可售点数包。</p>
+  <p v-if="catalogReady && !grid.length && !featured">支付暂未开放，暂时没有可购买的电量包。</p>
   <div v-if="mode === 'catalog'" class="product-grid commerce-pack-grid">
    <button v-for="pack in grid" :key="pack.sku" class="glass product-card commerce-pack" :disabled="busy || !catalogReady"
     :aria-pressed="selected?.sku === pack.sku" @click="choose(pack)">
@@ -1288,7 +1288,7 @@ onBeforeUnmount(()=>{
        <p v-if="mode && refundedCash(order)">现金实退 {{ money(refundedCash(order)!) }}</p>
        <p v-if="mode && positive(order.reclaimed_principal_points)">账本已收回本金 {{ points(order.reclaimed_principal_points) }} 电量</p>
        <p v-if="mode && order.refund_accounting_pending">退款本金待核对</p>
-       <button v-if="mode !== 'history' && order.kind === 'membership' && (order.status === 'awaiting_payment' || order.membership_rewards) && routeAvailable('membership',app.capabilities)"
+       <button v-if="mode !== 'history' && order.kind === 'membership' && (order.status === 'awaiting_payment' || order.membership_rewards) && merchantPayments(app.capabilities)"
          type="button" class="button quiet" @click="navigate({page:'charging',tab:'membership',id:order.order_id})">查看原会员订单</button>
        <button v-if="client!=='h5' && order.kind !== 'membership' && order.kind !== 'legacy' && continueOrder(order)" type="button" class="button quiet" :disabled="busy" @click="run(owner => checkout(order,owner))">继续支付原订单</button>
        <button v-if="client!=='h5' && (!android||androidOrder(order)) && order.kind !== 'membership' && order.kind !== 'legacy' && (((order.channel==='alipay'||webPayment(order)) && order.payment_review_pending) || (order.channel!=='test' && order.status==='awaiting_payment'))" type="button" class="button quiet" :disabled="busy" @click="run(() => checkOrder(order))">查询支付结果</button>

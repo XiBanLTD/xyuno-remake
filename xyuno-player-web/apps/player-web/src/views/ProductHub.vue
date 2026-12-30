@@ -32,6 +32,7 @@ import { refreshDecorations } from '../services/decorations';
 import { GatewayApi } from '../../../../packages/web-shared/src/services/api';
 import { randomId } from '../../../../packages/web-shared/src/services/random-id';
 import { ledgerReason } from '../services/v1-wallet';
+import { inviteView } from '../services/v1-invite';
 import '../../../../packages/web-shared/src/styles/product.css';
 
 const page = computed(() => app.route.page);
@@ -384,7 +385,7 @@ async function load() {
       result = results[0];
       if (valid()) earnings.value = results[1];
     } else if (page.value === 'inviteReward')
-      result = await paged('/growth/invite', 'invitations', 'invitations');
+      result = inviteView(await paged('/growth/invite', 'invitations', 'invitations'));
     else if (page.value === 'activityCenter')
       result = await paged('/growth/activities', 'activities');
     else if (page.value === 'creatorApply')
