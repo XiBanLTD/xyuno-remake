@@ -3,9 +3,8 @@ import { beforeAll, describe, expect, test } from 'bun:test';
 import { ApiError } from '../../packages/web-shared/src/services/api';
 import { roleContent } from '../../packages/web-shared/src/services/role-content';
 import { catalogQuery } from '../../apps/player-web/src/services/catalog-query';
-import { adaptCommentPage, deletePath, listPath, listQuery, submitBody } from '../../apps/player-web/src/services/v1-comments';
 import { creatorStatuses } from '../../apps/player-web/src/services/creator-publication';
-import { registerPlayer, startClient } from './client-harness';
+import { acting, registerPlayer, startClient } from './client-harness';
 (globalThis as any).window = { isSecureContext: true, dispatchEvent: () => true, addEventListener() {}, removeEventListener() {} };
 let client: Awaited<ReturnType<typeof startClient>>;
 let author: Awaited<ReturnType<typeof registerPlayer>>;
@@ -158,23 +157,39 @@ describe('作品详情与互动', () => {
     expect('publications' in profile).toBe(false);
     expect((await business.read('/authors/' + author.session.account_id + '?view=card')).publications.items.length).toBeGreaterThan(0);
   }, 120_000);
-  test('评论走 /catalog/works/:id/comments，列表适配为玩家端的评论行，只有本人能删除', async () => {
-    const pubs = (await (await author.as()).business.read('/publications?view=directory')).items;
+  test('评论：回复、点赞、提及、删除，计数与可见范围正确，旧的 id 游标被拒', async () => {
+    // 两个玩家交替操作，用 acting 在换人时重新安装会话。
+    const asReader = acting(reader), asAuthor = acting(author);
+    const pubs = (await asAuthor.read('/publications?view=directory')).items;
     const publication = pubs.find((row: any) => row.visibility === 'public');
-    const asReader = await reader.as();
-    const readerId = asReader.session.account_id;
-    const post = async (text: string) => asReader.business.write(listPath(publication.id).replace('/api/v1', ''), 'POST', submitBody(text));
-    const first = await post('第一条评论');
-    await post('第二条评论');
-    const page = adaptCommentPage(await asReader.business.read(listPath(publication.id).replace('/api/v1', '') + '?' + listQuery()), readerId);
-    expect(page.items.map(item => item.body).sort()).toEqual(['第一条评论', '第二条评论']);
-    expect(page.items.every(item => item.can_delete && item.replies === 0 && item.like_count === 0)).toBe(true);
-    const asAuthor = await author.as();
-    const seenByAuthor = adaptCommentPage(await asAuthor.business.read(listPath(publication.id).replace('/api/v1', '') + '?' + listQuery()), asAuthor.session.account_id);
-    expect(seenByAuthor.items.some(item => item.can_delete)).toBe(false);
-    expect((await failure(() => asAuthor.business.write(deletePath(first.id).replace('/api/v1', ''), 'DELETE', {})))?.status).toBe(404);
-    expect((await (await reader.as()).business.write(deletePath(first.id).replace('/api/v1', ''), 'DELETE', {})).deleted).toBe(true);
-    const rest = adaptCommentPage(await (await reader.as()).business.read(listPath(publication.id).replace('/api/v1', '') + '?' + listQuery()), readerId);
-    expect(rest.items.map(item => item.body)).toEqual(['第二条评论']);
+    const root = '/catalog/works/' + publication.id + '/comments';
+    const first = await asReader.write(root, 'POST', { text: '第一条评论' });
+    const second = await asReader.write(root, 'POST', { text: '第二条评论' });
+    const reply = await asAuthor.write(root, 'POST', { text: '作者回复', parent_id: first.id, mentioned_account_id: reader.session.account_id });
+    expect(reply.parent_id).toBe(first.id);
+    const page = await asReader.read(root + '?sort=new');
+    // 时间倒序，只列主评论；总数含回复。
+    expect(page.items.map((item: any) => item.body)).toEqual(['第二条评论', '第一条评论']);
+    expect(page.total).toBe(3);
+    expect(page.items.find((item: any) => item.id === first.id)).toMatchObject({ replies: 1, can_delete: true, like_count: 0, liked: false });
+    const thread = await asReader.read(root + '?parent=' + first.id);
+    expect(thread.items.map((item: any) => item.id)).toEqual([reply.id]);
+    expect(thread.items[0]).toMatchObject({ mentioned_nickname: expect.any(String), is_author: true, can_delete: false });
+    // 点赞只计一次，取消后回到 0。
+    expect(await asAuthor.write(root + '/' + first.id + '/like', 'POST', {})).toEqual({ liked: true, like_count: 1 });
+    expect(await asAuthor.write(root + '/' + first.id + '/like', 'POST', {})).toEqual({ liked: true, like_count: 1 });
+    expect((await asAuthor.read(root)).items.find((item: any) => item.id === first.id)).toMatchObject({ liked: true, like_count: 1, can_delete: false });
+    expect(await asAuthor.write(root + '/' + first.id + '/like', 'DELETE', {})).toEqual({ liked: false, like_count: 0 });
+    // 旧版按评论 id 的游标不再被接受。
+    expect((await failure(() => asReader.read(root + '?cursor=' + second.id)))?.status).toBe(400);
+    // 他人不能删，本人删主评论后其回复一并不再计数。
+    expect((await failure(() => asAuthor.write(root + '/' + first.id, 'DELETE', {})))?.status).toBe(403);
+    expect((await asReader.write(root + '/' + first.id, 'DELETE', {})).deleted).toBe(true);
+    const rest = await asReader.read(root);
+    expect(rest.items.map((item: any) => item.body)).toEqual(['第二条评论']);
+    expect(rest.total).toBe(1);
+    // 通知：作品作者收到评论，被提及的评论者收到提及，同一提及不重复。
+    const mine = await asReader.read('/social/events?category=comments&limit=30');
+    expect(mine.items.filter((row: any) => row.kind === 'mention')).toHaveLength(1);
   }, 120_000);
 });

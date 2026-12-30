@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { notificationPages, v1EventCategory } from '../services/notification-pages';
-import { v1Features } from '../services/v1-availability';
+import { notificationPages } from '../services/notification-pages';
 import { notices, useDelayedPlaceholder } from '../services/page-snapshots';
 import { refreshMessageUnread, watchSocialPage } from '../services/message-unread';
 import BackButton from '../../../../packages/web-shared/src/components/BackButton.vue';
@@ -65,9 +64,7 @@ async function markLoadedRead() {
   let succeeded = false;
   try {
     const seqs=displayed.map(row=>String(row.seq));
-    // v1 只有按类别的已读游标：已读到本页已显示的最大序号。
-    const through=seqs.reduce((top,value)=>seq(value)>seq(top)?value:top,seqs[0]);
-    await productRequest('/social/events/read','POST',{category:v1EventCategory(props.category),through_seq:through});
+    await productRequest('/social/events/read-items','POST',{category:props.category,seqs});
     if (!current() && app.key === owner) void refreshMessageUnread();
     if (!current()) return;
     for(const row of rows.value) if(seqs.includes(String(row.seq))) row.read_at=true;
@@ -316,7 +313,7 @@ onBeforeUnmount(() => {
           />
         </h2>
         <p :class="{ 'notice-body':row.kind==='system_notice' }">{{ body(row) }}</p>
-        <div v-if="v1Features.noticeClaim && row.kind==='system_notice' && row.payload.label" class="notice-reward">
+        <div v-if="row.kind==='system_notice' && row.payload.label" class="notice-reward">
           <strong>{{row.payload.label}}</strong>
           <small v-if="row.payload.reward==='timed_general'">领取后在下一个北京时间凌晨 4 点到期</small>
           <small v-if="row.payload.reward==='membership'">同档会员顺延，不附送开通电量</small>

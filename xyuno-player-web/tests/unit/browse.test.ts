@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 import { catalogQuery, type CatalogQueryInput } from '../../apps/player-web/src/services/catalog-query';
-import { adaptCommentPage, commentPageSize, deletePath, listPath, listQuery, newestFirst, submitBody } from '../../apps/player-web/src/services/v1-comments';
 import { isV1023Visible } from '../../packages/web-shared/src/v1023';
 const base: CatalogQueryInput = { family: 'discovery', sort: 'recommend', kind: 'role', query: '', category: '全部', topic: '全部分类', filters: {}, filterKeys: ['orientation', 'preference', 'gameplay', 'world', 'recommended'] };
 describe('发现页的目录参数（v1 形状）', () => {
@@ -33,28 +32,6 @@ describe('发现页的目录参数（v1 形状）', () => {
     const params = catalogQuery({ ...base, family: 'home', filters: { orientation: 'BG', recommended: '甜宠' } });
     expect(params.has('orientation')).toBe(false);
     expect(params.has('tags')).toBe(false);
-  });
-});
-describe('评论适配', () => {
-  const row = (id: string, account: string, at: string, text = id) => ({ id, account_id: account, text, created_at: at, status: 'active', author_name: account === 'me' ? '我' : null });
-  test('路径与请求体符合 v1：列表、删除、只发 text', () => {
-    expect(listPath('pub_1')).toBe('/api/v1/catalog/works/pub_1/comments');
-    expect(deletePath('comment_1')).toBe('/api/v1/social/comments/comment_1');
-    expect(submitBody('你好')).toEqual({ text: '你好' });
-    expect(listQuery().toString()).toBe('limit=' + commentPageSize);
-    expect(listQuery('comment_9').toString()).toBe(`limit=${commentPageSize}&cursor=comment_9`);
-  });
-  test('行转换：昵称缺省、状态按已公开处理、没有回复与点赞，只有本人可删除', () => {
-    const page = adaptCommentPage({ items: [row('a', 'me', '2026-12-29T10:00:00Z'), row('b', 'other', '2026-12-29T11:00:00Z')], next_cursor: 'b' }, 'me');
-    expect(page).toMatchObject({ total: 2, has_more: true, next_cursor: 'b' });
-    expect(page.items[0]).toMatchObject({ comment_id: 'a', nickname: '我', body: 'a', status: 'approved', replies: 0, like_count: 0, liked: false, parent_id: null, can_delete: true });
-    expect(page.items[1]).toMatchObject({ nickname: '玩家', can_delete: false });
-    expect(adaptCommentPage({ items: [], next_cursor: null }).has_more).toBe(false);
-    expect(adaptCommentPage({ items: [row('a', 'me', '2026-12-29T10:00:00Z')], next_cursor: null }).items[0].can_delete).toBe(false);
-  });
-  test('已加载的评论按时间倒序显示', () => {
-    const sorted = newestFirst([row('old', 'x', '2026-12-28T00:00:00Z'), row('new', 'x', '2026-12-29T00:00:00Z'), row('mid', 'x', '2026-12-28T12:00:00Z')]);
-    expect(sorted.map(item => item.id)).toEqual(['new', 'mid', 'old']);
   });
 });
 describe('v1 没有的功能入口', () => {

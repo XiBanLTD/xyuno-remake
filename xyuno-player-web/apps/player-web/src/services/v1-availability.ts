@@ -15,9 +15,7 @@ export const v1Features = {
   sandboxFeedback: false,
   chargeQuestion: false,
   supportAssistant: false,
-  // v1 没有 /badges 与 /commerce/notices/claim（系统通知发奖），逐条已读（/social/events/read-items）改为按类别已读。
-  badges: false,
-  noticeClaim: false,
+  // 批 4 已开放，不再有开关：徽章（/badges）、系统通知领奖（/commerce/notices/claim）、逐条已读（/social/events/read-items）、评论回复与点赞、客服附件按消息读取。
   // 好友邀请：注册时选填好友码（friend_code）、邀请页读 /growth/invite、一键领取 POST /growth/invite/claim {all:true}（批 2 的 B3，批 3 接入玩家端）。
   inviteReward: true,
 } as const;

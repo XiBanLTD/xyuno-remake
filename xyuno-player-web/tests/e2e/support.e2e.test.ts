@@ -42,7 +42,7 @@ test('提交带截图的反馈，运营回复并决定后，玩家在我的工�
   expect(response.status()).toBe(200);
   const ticket = await response.json() as { id: string };
   await page.getByText('已提交').first().waitFor();
-  // 附件走通用上传，不调用 v1 没有的 /support/attachments。
+  // 上传走通用的 /assets；/support/attachments 只用于按消息读取（GET），不用于上传。
   expect(requests.some(line => line.includes('/support/attachments'))).toBe(false);
   expect(requests.some(line => line.startsWith('POST') && line.endsWith('/api/v1/assets'))).toBe(true);
   // Business：客服工单、附件。
@@ -61,7 +61,9 @@ test('提交带截图的反馈，运营回复并决定后，玩家在我的工�
   await page.reload();
   await page.getByText('已收到，正在核实。').waitFor({ timeout: 30_000 });
   await page.getByText('审核通过：问题已处理').waitFor();
+  const attachment = page.waitForResponse(item => item.url().includes('/api/v1/support/attachments/') && item.url().includes('message_id='), { timeout: 30_000 });
   await page.getByRole('button', { name: '加载附件' }).first().click();
+  expect([(await attachment).status(), (await attachment).headers()['content-type']]).toEqual([200, 'image/webp']);
   await page.locator('img.support-chat-attachment').first().waitFor({ timeout: 30_000 });
   expect(seen).toEqual([]);
   expect(errors).toEqual([]);

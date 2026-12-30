@@ -1,8 +1,7 @@
-// 1-6 社群 × 真实本地 v1 Client：关注与好友、动态与评论、私信与群聊、互动消息（按类别已读）、玩家端对 v1 分类与未读的适配。
+// 社群 × 真实本地 v1 Client：关注与好友、动态与评论、私信与群聊、互动消息（按类别与逐条已读，批 4）。
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { ApiError } from '../../packages/web-shared/src/services/api';
-import { notificationPages, v1EventCategory } from '../../apps/player-web/src/services/notification-pages';
-import { v1UnreadCounts, v1UnreadProbe } from '../../apps/player-web/src/services/v1-unread';
+import { notificationPages } from '../../apps/player-web/src/services/notification-pages';
 import { acting, registerPlayer, startClient } from './client-harness';
 (globalThis as any).window = { isSecureContext: true, dispatchEvent: () => true, addEventListener() {}, removeEventListener() {} };
 let client: Awaited<ReturnType<typeof startClient>>;
@@ -16,13 +15,8 @@ beforeAll(async () => {
 const failure = async (run: () => Promise<unknown>) => (await run().then(() => undefined, value => value)) as ApiError | undefined;
 const actors = new Map<unknown, ReturnType<typeof acting>>();
 const as = async (player: typeof alice) => actors.get(player) ?? (actors.set(player, acting(player)), actors.get(player)!);
-/** 玩家端读互动消息未读数的方式：收件箱的 likes、system，加上评论与关注各读一条事件。 */
-const unread = async (player: typeof alice) => {
-  const business = await as(player);
-  const inbox = await business.read('/social/inbox?view=summary');
-  const [comments, follows] = await Promise.all(['comments', 'follows'].map(category => business.read(v1UnreadProbe(category))));
-  return v1UnreadCounts(inbox.unread, comments, follows);
-};
+/** 玩家端读互动消息未读数的方式：/social/inbox?view=summary 的 unread。 */
+const unread = async (player: typeof alice) => (await (await as(player)).read('/social/inbox?view=summary')).unread;
 let post: any;
 describe('关注与好友', () => {
   test('关注、取消关注；好友申请由对方接受', async () => {
@@ -41,32 +35,34 @@ describe('关注与好友', () => {
     expect(accepted.status).toBe('accepted');
   }, 120_000);
 });
-describe('互动消息：玩家端的 v1 分类与未读', () => {
-  test('玩家端的"赞""收藏与关注""评论"分类映射到 v1 的 likes、follows、comments', async () => {
-    expect([v1EventCategory('like'), v1EventCategory('collection_follow'), v1EventCategory('comments'), v1EventCategory('system')]).toEqual(['likes', 'follows', 'comments', 'system']);
+describe('互动消息：V4 的类别、未读与逐条已读', () => {
+  test('玩家端的类别名 v1 都认，翻页读取', async () => {
     const b = await as(bob);
-    // 玩家端翻页读取：每个映射后的分类 v1 都认。
     for (const category of ['like', 'collection_follow', 'comments', 'system']) {
       const page = await notificationPages(path => b.read(path.replace('/api/v1', '')), category, undefined, '', () => true);
       expect(page).toBeTruthy();
     }
-    const follows = await notificationPages(path => b.read(path), 'collection_follow', undefined, '', () => true);
+    // 类别按事件类型划分：collection_follow 是收藏与关注，follows 还含好友申请与接受。
+    const collectionFollow = await notificationPages(path => b.read(path), 'collection_follow', undefined, '', () => true);
+    expect(collectionFollow!.items.map((row: any) => row.kind)).toEqual(['follow', 'follow']);
+    const follows = await notificationPages(path => b.read(path), 'follows', undefined, '', () => true);
     expect(follows!.items.map((row: any) => row.kind).sort()).toEqual(['follow', 'follow', 'friend_request']);
-    // V4 的原始分类名 v1 拒绝，说明映射是必须的。
-    expect((await failure(() => b.read('/social/events?category=collection_follow')))?.code).toBe('invalid_field');
   }, 120_000);
-  test('未读数：关注与好友申请计入"收藏与关注"，按类别已读后清零', async () => {
+  test('未读数：收藏与关注、关注与好友申请各按类别计；逐条已读不重复计数，按类别已读清零', async () => {
     const counts = await unread(bob);
     expect(Object.values(counts).every(n => Number.isSafeInteger(n))).toBe(true);
-    expect(counts).toMatchObject({ follows: 3, collection: 3, discussion: 0, like: 0, system: 0 });
+    expect(counts).toMatchObject({ collection_follow: 2, follows: 3, comments: 0, likes: 0, system: 0 });
     const b = await as(bob);
-    const page = await b.read('/social/events?category=follows&limit=30');
-    // 玩家端的"已读"：已读到本页已显示的最大序号（v1 没有逐条已读）。
-    const through = page.items.map((row: any) => row.seq).reduce((top: string, value: string) => BigInt(value) > BigInt(top) ? value : top);
-    await b.write('/social/events/read', 'POST', { category: v1EventCategory('collection_follow'), through_seq: through });
-    expect(await unread(bob)).toMatchObject({ follows: 0, collection: 0 });
-    // 逐条已读的接口 v1 没有，玩家端不再调用。
-    expect((await failure(() => b.write('/social/events/read-items', 'POST', { category: 'follows', seqs: [through] })))?.status).toBe(404);
+    const page = await b.read('/social/events?category=collection_follow&limit=30');
+    expect(page.items.every((row: any) => row.read_at === false)).toBe(true);
+    const [first, ...rest] = page.items.map((row: any) => row.seq);
+    expect(await b.write('/social/events/read-items', 'POST', { category: 'collection_follow', seqs: [first] })).toEqual({ read_count: 1 });
+    expect(await b.write('/social/events/read-items', 'POST', { category: 'collection_follow', seqs: [first] })).toEqual({ read_count: 0 });
+    // 逐条已读按事件计，同一条事件在 follows 类别里也已读。
+    expect(await unread(bob)).toMatchObject({ collection_follow: 1, follows: 2 });
+    const through = rest.reduce((top: string, value: string) => BigInt(value) > BigInt(top) ? value : top);
+    await b.write('/social/events/read', 'POST', { category: 'follows', through_seq: through });
+    expect(await unread(bob)).toMatchObject({ collection_follow: 0, follows: 1 });
   }, 120_000);
 });
 describe('动态与评论', () => {
@@ -81,9 +77,14 @@ describe('动态与评论', () => {
     expect((await b.read('/social/posts/' + post.id + '/comments')).items.map((row: any) => row.id)).toContain(comment.id);
     // 作者的互动消息：评论进 comments，赞进 likes；未读由玩家端的适配函数读出。
     const counts = await unread(alice);
-    expect(counts).toMatchObject({ discussion: 1, like: 1 });
+    expect(counts).toMatchObject({ comments: 1, likes: 1 });
     const likes = await notificationPages(path => a.read(path), 'like', undefined, '', () => true);
     expect(likes!.items.map((row: any) => row.kind)).toEqual(['like']);
+    // 别的账号不能把作者的事件标成已读，也不改变作者的未读数。
+    expect((await b.write('/social/events/read-items', 'POST', { category: 'like', seqs: likes!.items.map((row: any) => row.seq) })).read_count).toBe(0);
+    expect((await unread(alice)).likes).toBe(1);
+    expect(await a.write('/social/events/read-items', 'POST', { category: 'like', seqs: likes!.items.map((row: any) => row.seq) })).toEqual({ read_count: 1 });
+    expect((await unread(alice)).likes).toBe(0);
     expect((await failure(() => (async () => b.write('/social/comments/' + comment.id, 'DELETE', {}))()))).toBeUndefined();
     expect((await failure(() => a.write('/social/posts/' + post.id, 'DELETE', {}))) ).toBeUndefined();
     expect((await a.read('/social/posts')).items.map((row: any) => row.id)).not.toContain(post.id);
@@ -101,13 +102,15 @@ describe('私信与群聊', () => {
     const sent = await a.write('/social/threads/' + thread.id + '/messages', 'POST', { text: '晚上好' });
     expect(sent.text).toBe('晚上好');
     const b = await as(bob);
-    const inbox = await b.read('/social/inbox?view=summary');
+    // 摘要视图不读线程。
+    expect((await b.read('/social/inbox?view=summary')).threads).toBeUndefined();
+    const inbox = await b.read('/social/inbox');
     const row = inbox.threads.items.find((item: any) => item.id === thread.id);
     expect(row.unread_count).toBe(1);
     const messages = await b.read('/social/threads/' + thread.id + '/messages');
     expect(messages.items.map((item: any) => item.text)).toEqual(['晚上好']);
     await b.write('/social/threads/' + thread.id + '/read', 'POST', { through_seq: Math.max(...messages.items.map((item: any) => Number(item.seq))) });
-    expect((await b.read('/social/inbox?view=summary')).threads.items.find((item: any) => item.id === thread.id).unread_count).toBe(0);
+    expect((await b.read('/social/inbox')).threads.items.find((item: any) => item.id === thread.id).unread_count).toBe(0);
   }, 120_000);
   test('群聊：建群、改名、加人、退群；非成员读不到', async () => {
     const a = await as(alice);
@@ -140,7 +143,7 @@ describe('R7：线程多的账号读收件箱', () => {
     }
     const reader = await as(dave);
     const started = performance.now();
-    const inbox = await reader.read('/social/inbox?view=summary');
+    const inbox = await reader.read('/social/inbox');
     const elapsed = performance.now() - started;
     console.log('R7 inbox 100 threads ms=', Math.round(elapsed), 'items=', inbox.threads.items.length, 'next=', Boolean(inbox.threads.next_cursor));
     expect(inbox.threads.items).toHaveLength(30);

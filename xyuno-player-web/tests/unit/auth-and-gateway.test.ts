@@ -41,7 +41,7 @@ describe('registrationBody', () => {
 });
 
 describe('emailAuthRequest', () => {
-  test.each(['reset-code', 'reset-password', 'feedback', 'unknown'])('%s 不是 v1 的认证动作，不发请求', async action => {
+  test.each(['feedback', 'unknown'])('%s 不是 v1 的认证动作，不发请求', async action => {
     const calls = stubFetch({});
     (globalThis as any).window = { isSecureContext: true };
     const error = await emailAuthRequest(action, { email: 'a@qq.com' }).catch(value => value);
@@ -50,6 +50,19 @@ describe('emailAuthRequest', () => {
     expect(calls).toHaveLength(0);
   });
 
+  test('找回密码是 v1 的认证动作：reset-code 要有 retry_after 与 message，reset-password 要有 reset: true', async () => {
+    (globalThis as any).window = { isSecureContext: true };
+    const sent = stubFetch({ accepted: true, retry_after: 60, message: '如果该邮箱已注册，验证码已发送。' });
+    expect(await emailAuthRequest('reset-code', { email: 'a@qq.com' })).toMatchObject({ retry_after: 60 });
+    expect(sent[0].url).toBe('/webapp2/api/v1/auth/reset-code');
+    stubFetch({ accepted: true });
+    expect(await emailAuthRequest('reset-code', { email: 'a@qq.com' }).catch(value => value)).toBeInstanceOf(ApiError);
+    const reset = stubFetch({ reset: true });
+    expect(await emailAuthRequest('reset-password', { email: 'a@qq.com', code: '123456', password: 'p' })).toEqual({ reset: true });
+    expect(reset[0].url).toBe('/webapp2/api/v1/auth/reset-password');
+    stubFetch({ ok: true });
+    expect(await emailAuthRequest('reset-password', { email: 'a@qq.com', code: '123456', password: 'p' }).catch(value => value)).toBeInstanceOf(ApiError);
+  });
   test('路径在 /webapp2/api/v1/auth 下，带 Cookie 凭据，登录响应必须含 account_id 与 csrf_token', async () => {
     const calls = stubFetch({ account_id: 'acct_1', csrf_token: 'csrf' });
     (globalThis as any).window = { isSecureContext: true };

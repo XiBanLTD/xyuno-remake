@@ -823,7 +823,8 @@ async function loadAsset(id:string,message:string) {
   const current=()=>valid() && drawer.value && sequence===detailSequence && selectedTicket.value?.id===ticket;
   if (!ticket || !message || !current()) return;
   try {
-    const url=await attachmentUrl({id,url:'',dedicated:!!businessClient()?.account.support_reader,ticket,message},true);
+    // v1 reads a ticket's attachment through the message that carries it (ticket and message are checked together).
+    const url=await attachmentUrl({id,url:'',dedicated:true,ticket,message},true);
     if (!current()) return release(url);
     const key=message+':'+id;
     release(assetUrls.value[key]);

@@ -3,7 +3,8 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
 import { expect } from 'bun:test';
 import { startClient } from '../integration/client-harness';
-export const port = 18083;
+// 默认 18083；端口被别的开发服务器占用时用 PLAYER_WEB_E2E_PORT 换一个。
+export const port = Number(process.env.PLAYER_WEB_E2E_PORT) || 18083;
 export const pageOrigin = `http://127.0.0.1:${port}`;
 export type Account = { email: string; password: string; id: string };
 export async function startE2E<T extends Awaited<ReturnType<typeof startClient>>>(name: string, start: (name: string) => Promise<T> = (n => startClient(n) as Promise<T>)) {

@@ -50,24 +50,46 @@ describe('认证能力与协议', () => {
   test('capabilities 与 /api/v1/legal 符合玩家端的假设', async () => {
     createBrowser(origin).use();
     const capabilities = await emailAuthRequest<Record<string, unknown>>('capabilities');
-    expect(capabilities).toMatchObject({ email: true, registration: true, registration_identity_required: true, password_reset: false, code_digits: 4 });
+    expect(capabilities).toMatchObject({ email: true, registration: true, registration_identity_required: true, password_reset: true, code_digits: 4, reset_code_digits: 6 });
     const legal = await (await fetch('/webapp2/api/v1/legal')).json() as { version: string; documents: Array<{ id: string; blocks: unknown[] }> };
     expect(legal.version).toBe(client.emailAuth.legalVersion);
     expect(legal.documents.map(item => item.id).sort()).toEqual(['privacy', 'terms']);
     expect((await fetch('/webapp2/app2-api/health').then(response => response.json()) as { business_available: boolean }).business_available).toBe(true);
   });
 
-  test('裁剪后的认证动作：找回密码与未登录反馈不再发请求', async () => {
+  test('裁剪后的认证动作：未登录反馈不再发请求', async () => {
     const browser = createBrowser(origin);
     browser.use();
-    for (const action of ['reset-code', 'reset-password', 'feedback']) {
-      const error = await emailAuthRequest(action, { email: 'x@qq.com' }).catch(value => value);
-      expect(error).toBeInstanceOf(ApiError);
-      expect((error as ApiError).code).toBe('invalid_path');
-    }
+    const error = await emailAuthRequest('feedback', { email: 'x@qq.com' }).catch(value => value);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).code).toBe('invalid_path');
     expect(browser.requests).toHaveLength(0);
   });
-
+  test('找回密码：6 位码，应答不披露邮箱是否注册；重置后旧密码与旧会话失效，新密码可登录，码只能用一次', async () => {
+    const browser = createBrowser(origin);
+    const player = await register(browser, 'reset');
+    const mailsFor = (email: string) => client.mails.filter(mail => mail.email === email);
+    const before = mailsFor(player.email).length;
+    const known = await emailAuthRequest<Record<string, unknown>>('reset-code', { email: player.email });
+    const stranger = await emailAuthRequest<Record<string, unknown>>('reset-code', { email: 'nobody' + Date.now() + '@qq.com' });
+    expect(stranger).toEqual(known);
+    expect(mailsFor(player.email)).toHaveLength(before + 1);
+    const code = mailsFor(player.email).at(-1)!.code;
+    expect(code).toMatch(/^\d{6}$/);
+    const next = 'Player-Web-Password-2';
+    const wrong = await emailAuthRequest('reset-password', { email: player.email, code: code === '000000' ? '111111' : '000000', password: next }).catch(value => value);
+    expect(wrong).toBeInstanceOf(ApiError);
+    expect(await emailAuthRequest('reset-password', { email: player.email, code, password: next })).toEqual({ reset: true });
+    const reused = await emailAuthRequest('reset-password', { email: player.email, code, password: 'Player-Web-Password-3' }).catch(value => value);
+    expect(reused).toBeInstanceOf(ApiError);
+    // 旧会话在重置时被撤销。
+    browser.use();
+    expect(((await emailAuthRequest('session').catch(value => value)) as ApiError).status).toBe(401);
+    const old = await emailAuthRequest('login', { email: player.email, password: player.password }).catch(value => value);
+    expect(old).toBeInstanceOf(ApiError);
+    createBrowser(origin).use();
+    expect((await emailAuthRequest<BrowserSession>('login', { email: player.email, password: next })).account_id).toBe(player.account_id);
+  }, 120_000);
   test('注册必须带一种身份；好友码选填，不认识的好友码整个注册失败，没有好友码时玩家端不发送该字段', async () => {
     const browser = createBrowser(origin);
     browser.use();

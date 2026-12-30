@@ -11,7 +11,7 @@ const labels: Record<string, string> = {
   withdrawal: '提现', dressingStore: '装扮商城', moments: '动态', msgAdd: '添加好友', socialChat: '真人会话', youthMode: '青少年模式',
 };
 /** v1 没有对应接口的路径：任何页面都不应请求。 */
-const missing = /\/api\/v1\/(points\/apple-receipts|growth\/checkin\/makeup|commerce\/(notices|checkins\/makeup)|creator\/(center|works\/[^/]+\/analysis)|badges|support\/(assistant|attachments)|card\/import|social\/events\/read-items)(\/|\?|$)/;
+const missing = /\/api\/v1\/(points\/apple-receipts|growth\/checkin\/makeup|commerce\/checkins\/makeup|creator\/(center|works\/[^/]+\/analysis)|support\/assistant|card\/import)(\/|\?|$)/;
 test('深链进入未开放页面：统一的"暂未开放"，不发 v1 没有的请求', async () => {
   const account = await e2e.createAccount('deferred');
   const { page } = await e2e.signedInPage(account);
@@ -27,7 +27,7 @@ test('深链进入未开放页面：统一的"暂未开放"，不发 v1 没有�
     expect([route, await empty.getByText('暂未开放').count()]).toEqual([route, 1]);
     await empty.getByRole('button', { name: '返回首页' }).waitFor();
   }
-  // 个人页：钱包页没有邀请入口；活动页有邀请入口（批 3 开放），徽章仍没有。
+  // 个人页：钱包页没有邀请入口；活动页有邀请入口（批 3 开放）。
   for (const [tab, invite] of [['wallet', 0], ['activity', 1]] as const) {
     await page.goto(pageOrigin + '/webapp2/#profile?tab=' + tab);
     await page.getByRole('navigation', { name: '我的分段' }).waitFor({ timeout: 30_000 });
@@ -36,7 +36,8 @@ test('深链进入未开放页面：统一的"暂未开放"，不发 v1 没有�
   }
   await page.goto(pageOrigin + '/webapp2/#editProfile');
   await page.waitForTimeout(800);
-  expect(await page.getByText('装配标签').count()).toBe(0);
+  // 徽章自批 4 起开放，编辑资料页有装配入口。
+  expect(await page.getByText('装配标签').count()).toBe(1);
   expect(forbidden).toEqual([]);
   expect(errors).toEqual([]);
 }, 240_000);

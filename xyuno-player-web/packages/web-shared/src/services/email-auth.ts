@@ -9,7 +9,7 @@ import { authFailure, authRequestId } from './auth-diagnostics';
 let insecureHttpAuth = false;
 
 export async function emailAuthRequest<T>(action: string, body?: unknown, requestId = authRequestId()): Promise<T> {
-  if (!['capabilities', 'email-code', 'register', 'login', 'session', 'exchange', 'logout', 'appeal'].includes(action))
+  if (!['capabilities', 'email-code', 'reset-code', 'reset-password', 'register', 'login', 'session', 'exchange', 'logout', 'appeal'].includes(action))
     throw new ApiError('invalid_path', '认证操作不存在。');
   if (body !== undefined && !window.isSecureContext && !insecureHttpAuth)
     throw authFailure(action, 'https', requestId, new ApiError('https_required', '邮箱认证需要 HTTPS 安全连接，请使用安全访问地址。'));
@@ -51,7 +51,8 @@ export async function emailAuthRequest<T>(action: string, body?: unknown, reques
     const valid = object && (session
       ? typeof result.account_id === 'string' && !!result.account_id && typeof result.csrf_token === 'string' && !!result.csrf_token
       : action === 'capabilities' ? typeof result.email === 'boolean'
-      : action === 'email-code' ? Number.isFinite(result.retry_after) && result.retry_after >= 0 && typeof result.message === 'string'
+      : action === 'reset-password' ? result.reset === true
+      : action === 'email-code' || action === 'reset-code' ? Number.isFinite(result.retry_after) && result.retry_after >= 0 && typeof result.message === 'string'
       : result.logged_out === true);
     if (!valid) throw authFailure(action, 'payload', requestId,
       new ApiError('auth_invalid_payload', '认证响应缺少必要信息，结果尚未确认；请将诊断信息反馈给客服。', response.status));

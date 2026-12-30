@@ -121,14 +121,14 @@ async function copyDiagnostic() {
   catch { copiedNotice.value = '请长按或选中提示文字复制'; }
 }
 async function sendCode() {
-  if (accountDebug.value || sending.value || submitting.value || cooldown.value || !available.value) return;
+  if ((!forgot.value && accountDebug.value) || sending.value || submitting.value || cooldown.value || !available.value) return;
   notice.value = '';
   touched.email = true;
   if (error('email')) { form.value?.querySelector<HTMLInputElement>('#auth-email')?.focus(); return; }
   const email = normalizedEmail.value, epoch = operation, key = resendKey.value;
   sending.value = true; notice.value = '';
   try {
-    const result = await emailAuthRequest<{ retry_after: number; message: string }>('email-code', { email });
+    const result = await emailAuthRequest<{ retry_after: number; message: string }>(forgot.value ? 'reset-code' : 'email-code', { email });
     resendAt[key] = Date.now() + result.retry_after * 1000;
     clock.value = Date.now();
     if (!disposed && epoch === operation && email === normalizedEmail.value) await showNotice(result.message);
@@ -152,6 +152,20 @@ async function submit() {
     return;
   }
   if (!consent.value) { form.value?.querySelector<HTMLInputElement>('#auth-consent')?.focus(); return; }
+  if (forgot.value) {
+    const epoch = ++operation;
+    submitting.value = true;
+    try {
+      await emailAuthRequest('reset-password', { email: normalizedEmail.value, code: values.code, password: values.password });
+      if (disposed || epoch !== operation) return;
+      navigate('login');
+      await nextTick();
+      if (!disposed && mode.value === 'login') await showNotice('密码已重置，请使用新密码登录。');
+    } catch (error) {
+      if (!disposed && epoch === operation) await showNotice(error instanceof Error ? error.message : '密码重置失败，请重试。');
+    } finally { submitting.value = false; }
+    return;
+  }
   const epoch = ++operation, creating = register.value;
   const action = creating ? 'register' : 'login', requestId = authRequestId();
   submitting.value = true; notice.value = ''; appealAvailable.value = false;

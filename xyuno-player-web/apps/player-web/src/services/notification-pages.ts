@@ -1,6 +1,4 @@
 import type { ProductRow } from '../../../../packages/web-shared/src/services/product';
-// V4 的互动消息分类与 v1 的事件分类（all、likes、follows、comments、system）不同：赞对应 likes（含收藏），收藏与关注对应 follows。
-export const v1EventCategory = (category: string) => ({ like: 'likes', collection_follow: 'follows' } as Record<string, string>)[category] ?? category;
 
 // V4 returns newest history in ascending order and uses next_cursor for
 // forward reads. Commit only a complete batch, never a partial catch-up.
@@ -11,7 +9,7 @@ export async function notificationPages(
   before: string,
   current: () => boolean,
 ) {
-  const base = '/social/events?category=' + encodeURIComponent(v1EventCategory(category)) + '&limit=30';
+  const base = '/social/events?category=' + encodeURIComponent(category) + '&limit=30';
   const items: ProductRow[] = [];
   while (current()) {
     const suffix = before ? '&before=' + encodeURIComponent(before)

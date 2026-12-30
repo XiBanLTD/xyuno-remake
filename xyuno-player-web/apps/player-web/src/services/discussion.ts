@@ -7,7 +7,6 @@ import {defineComponent,h,nextTick,onBeforeUnmount,onMounted,ref,useId,Teleport}
 import type {PropType} from 'vue';
 
 import {combineAbortSignals} from '../../../../packages/web-shared/src/services/abort-signals';
-import {adaptCommentPage,deletePath,listPath,listQuery,newestFirst,submitBody} from './v1-comments';
 
 type RequestAsset = (path:string, init?:RequestInit)=>Promise<Response>;
 type PublicCommentExcerpt = {comment_id:string;nickname:string;body:string;truncated:boolean};
@@ -17,7 +16,7 @@ type Comment = {
   is_author:boolean;is_creator:boolean;avatar?:string;created_at:string;liked:boolean;like_count:number;comment_id:string;account_id:string;nickname:string;body:string;status:string;replies:number;
   parent_excerpt?:PublicCommentExcerpt|null;parent_id:string|null;mentioned_nickname:string|null;can_delete:boolean;
 };
-type Page = {total:number;has_more?:boolean;items:Comment[];next_cursor:string|null};
+type Page = {total:number;items:Comment[];next_cursor:string|null};
 
 class MissingComment extends Error {}
 
@@ -25,7 +24,7 @@ export const Discussion=defineComponent({
   emits:['count'],
   props:{viewerAccountId:String,focusId:String,work:{type:String,required:true},request:{type:Function as PropType<RequestAsset>,required:true}},
   setup(props,{emit}) {
-    const root=listPath(props.work);
+    const root='/api/v1/catalog/works/'+props.work+'/comments';
     const page=ref<Page>({total:0,items:[],next_cursor:null});
     const threads=ref<Record<string,Page>>({});
     const focused=ref<Comment>();
@@ -80,16 +79,18 @@ export const Discussion=defineComponent({
       try {
         const response=await props.request(path,{...init,signal:request.signal});
         const result=await response.json();
+        if (response.status===404 && path.startsWith(root+'?focus=')) throw new MissingComment('这条评论暂时无法查看。');
         if (!response.ok) throw new Error(result.message??result.error?.message??result.code??'读取讨论失败');
-        // 列表按 v1 的行形状转换；写入与删除的结果原样返回。
-        return (init?.method ?? 'GET')==='GET' ? adaptCommentPage(result,props.viewerAccountId) as T : result;
+        return result;
       } finally {
         request.dispose();
       }
     }
-    // v1 没有排序、回复串和总数：只按游标取一页，已加载的评论在页面里按时间倒序显示。
-    function readPage(_parent?:string,cursor?:string|null) {
-      return call<Page>(root+'?'+listQuery(cursor));
+    function readPage(parent?:string,cursor?:string|null) {
+      const query=new URLSearchParams({sort:sort.value});
+      if (parent) query.set('parent',parent);
+      if (cursor) query.set('cursor',cursor);
+      return call<Page>(root+'?'+query);
     }
     async function resolveTarget(id:string) {
       try {
@@ -134,7 +135,6 @@ export const Discussion=defineComponent({
         if (thread.items.length) expanded[id]=thread;
       }));
       await refreshTargets(result,expanded);
-      result.items=newestFirst(result.items);
       page.value=result;
       threads.value=expanded;
       loaded.value=true;
@@ -145,7 +145,6 @@ export const Discussion=defineComponent({
       const current=parent?threads.value[parent]:page.value;
       const result=await readPage(parent,more?current?.next_cursor:null);
       if (more) result.items=[...new Map([...(current?.items??[]),...result.items].map(item=>[item.comment_id,item])).values()];
-      result.items=newestFirst(result.items);result.total=result.items.length;
       if (parent) {
         if (!more) await refreshTargets(result,{},parent);
         threads.value[parent]=result;
@@ -177,7 +176,7 @@ export const Discussion=defineComponent({
     }
     async function deleteComment(item:Comment) {
       if (!confirm('删除这条评论？')) return;
-      const result=await call<{deleted:boolean}>(deletePath(item.comment_id),{method:'DELETE'});
+      const result=await call<{deleted:boolean}>(root+'/'+item.comment_id,{method:'DELETE'});
       if (result.deleted!==true) throw new Error('未确认删除结果，请刷新评论后查看。');
       removeConfirmed(item);
       await refreshAfterDelete();
@@ -200,7 +199,7 @@ export const Discussion=defineComponent({
         sendingKey.value ||= crypto.randomUUID();
         const parent=reply.value?.parent_id ?? reply.value?.comment_id;
         await call(root,{method:'POST',headers:{'content-type':'application/json','idempotency-key':sendingKey.value},
-          body:JSON.stringify(submitBody(body.value))});
+          body:JSON.stringify({text:body.value,parent_id:parent,mentioned_account_id:mention.value?.account_id})});
         body.value='';reply.value=undefined;mention.value=undefined;sendingKey.value='';
         await refresh(parent);
       });
@@ -233,6 +232,11 @@ export const Discussion=defineComponent({
         item.parent_excerpt?h('blockquote',{class:'work-comment__quote'},[h('small','原评论 · '+item.parent_excerpt.nickname),h('p',item.parent_excerpt.body+(item.parent_excerpt.truncated?'…':''))]):null,
         h('div',{class:'work-comment__meta'},[
           h('time',{datetime:item.created_at,title:new Date(item.created_at).toLocaleString('zh-CN')},commentTime(item.created_at)),
+          item.status==='approved'?h('button',{type:'button',class:['quiet work-discussion__control work-comment__like',{'is-liked':item.liked}],disabled:busy.value,'aria-label':(item.liked?'取消赞':'赞')+' '+item.like_count,onClick:()=>run(async()=>{
+            Object.assign(item,await call(root+'/'+item.comment_id+'/like',{method:item.liked?'DELETE':'POST'}));
+          })},[h(Heart,{size:12,'aria-hidden':'true'}),'赞 ',String(item.like_count)]):null,
+          item.status==='approved'?button('回复',()=>{reply.value=item;mention.value=item;sendingKey.value='';input.value?.focus();}):null,
+          item.status==='approved'?button('提及 '+item.nickname,()=>{mention.value=item;sendingKey.value='';input.value?.focus();}):null,
           item.can_delete?button('删除评论',()=>run(()=>deleteComment(item)),'work-comment__delete'):null,
         ]),
         item.replies>0?button(threads.value[item.comment_id]?'收起回复':'展开 '+item.replies+' 条回复',()=>{
@@ -245,10 +249,17 @@ export const Discussion=defineComponent({
         ]):null,
       ]),
     ]);
-    // v1 不能按 id 定位评论，通知里的 focus 只回到评论区。
-    onMounted(()=>run(async()=>{ await refresh(); }));
+    onMounted(()=>run(async()=>{
+      await refresh();
+      if (!props.focusId) return;
+      const result=await call<Page>(root+'?focus='+encodeURIComponent(props.focusId));
+      focused.value=result.items[0];
+      await nextTick();
+      selectedRow.value?.focus({preventScroll:true});
+      selectedRow.value?.scrollIntoView({block:'center'});
+    }));
     const visibleRoots=(all:boolean)=>all?page.value.items:page.value.items.slice(0,4);
-    const count=()=>loaded.value?h('span',{class:'muted'},deletedPendingRefresh.value?'待刷新':page.value.total+(page.value.has_more?'+':'')+' 条'):null;
+    const count=()=>loaded.value?h('span',{class:'muted'},deletedPendingRefresh.value?'待刷新':page.value.total+' 条'):null;
     const content=(all:boolean)=>[
       all?h('header',{class:'work-discussion-all__heading'},[
         h('button',{type:'button',class:'icon-button','aria-label':'返回角色详情',onClick:()=>void closeAll()},[h(ChevronLeft,{size:20,'aria-hidden':'true'})]),
@@ -277,7 +288,7 @@ export const Discussion=defineComponent({
         ? h('aside',{'aria-label':'通知关联的评论'},[h('ul',[row(focused.value)])]):null,
       h('ul',{class:'work-discussion__list'},visibleRoots(all).map(item=>row(item))),
       deletedPendingRefresh.value?null:all?(page.value.next_cursor?button('更多评论',()=>run(()=>load(undefined,true))):null):
-        page.value.total>4||page.value.next_cursor?h('button',{type:'button',ref:allButton,class:'button quiet work-discussion__all',onClick:()=>void showAll()},'查看全部'+(page.value.has_more?'':' '+page.value.total+' 条')):null,
+        page.value.total>4||page.value.next_cursor?h('button',{type:'button',ref:allButton,class:'button quiet work-discussion__all',onClick:()=>void showAll()},'查看全部 '+page.value.total+' 条'):null,
     ];
     return ()=>h('section',{ref:preview,class:'work-discussion',style:allComments.value?{height:previewHeight.value+'px'}:undefined,'aria-label':'作品讨论'},[
       ...(allComments.value?[]:content(false)),

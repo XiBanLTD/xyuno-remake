@@ -124,6 +124,15 @@ function sessionSummary() {
     lastTask: session.pendingText ? 'pending' : undefined,
   }));
 }
+/** Where the report was written and a short summary of what the page recorded, in the small scalar form the ticket keeps. */
+function ticketContext() {
+  const recent = recentDiagnostics(10);
+  return {
+    page: `${location.pathname}${location.hash}`.slice(0, 300),
+    viewport: `${window.innerWidth}×${window.innerHeight}`.slice(0, 40),
+    diagnostics: { app: 'player-web', recorded: recent.length, codes: recent.map(entry => String(entry.code ?? '').slice(0, 40)).filter(Boolean) },
+  };
+}
 function diagnosticText(conversation?:string) {
   const route = `${location.pathname}${location.hash}`.slice(0, 240);
   const diagnostics = recentDiagnostics(10)
@@ -221,6 +230,7 @@ async function submit() {
       ...(includeConversation ? {conversation_id:conversation} : {}),
       text: body,
       attachments: attachments.map((asset) => asset.id),
+      ...ticketContext(),
     }, uid());
     if (!result?.id) throw new Error('提交回执缺少工单号，请重试。');
     success.value = true;

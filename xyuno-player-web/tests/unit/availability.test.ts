@@ -14,7 +14,7 @@ describe('按钮级入口（v1Features）', () => {
   test('清单：这些功能在 v1 下全部关闭', () => {
     expect(v1Features).toEqual({
       followFeed: false, importCard: false, creatorCenter: false, workAnalysis: false, rewriteMessage: false, readerCommands: false,
-      sandboxFeedback: false, chargeQuestion: false, supportAssistant: false, badges: false, noticeClaim: false, inviteReward: true,
+      sandboxFeedback: false, chargeQuestion: false, supportAssistant: false, inviteReward: true,
     });
   });
   test('每个开关都有对应页面或组件在用，不是死开关', () => {

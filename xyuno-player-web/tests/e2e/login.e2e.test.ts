@@ -6,7 +6,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
 import { startClient } from '../integration/client-harness';
 
-const port = 18083;
+const port = Number(process.env.PLAYER_WEB_E2E_PORT) || 18083;
 const pageOrigin = `http://127.0.0.1:${port}`;
 let dev: ChildProcess | undefined;
 let browser: Browser;
