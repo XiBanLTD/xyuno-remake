@@ -31,6 +31,7 @@ import { PromptTags, TagEditor,type TagOption } from './tag-editor';
 import { newTagDraft, tagDraftError, withPendingTag, type TagDraft } from './tag-model';
 import './prompts.css';
 import { PromptAccessDialog } from './access-dialog';
+import { PromptTestDialog } from './test-dialog';
 
 type Metadata = { name: string; purpose: string; tags: string[]; tag_colors?: Record<string,string>; visibility: 'private' | 'public' };
 type Prompt = Metadata & { id: string; owner_id: string | null; archived: boolean; revision: number; updated_at: string; latest_version: number | null; editable: boolean; content?: PromptContent };
@@ -137,7 +138,7 @@ function PromptWorkspace({ id, client, root, close,startEditing=false }: { start
   const [railCollapsed, setRailCollapsed] = useState(false);
   const [versionTab, setVersionTab] = useState('prompt');
   const [readAccess,setReadAccess] = useState(false);
-  const [copyOpen, setCopyOpen] = useState(false);
+  const [copyOpen, setCopyOpen] = useState(false), [testOpen, setTestOpen] = useState(false);
   const [metadataOpen, setMetadataOpen] = useState(false), [publishOpen, setPublishOpen] = useState(false), [note, setNote] = useState('');
   const [confirm, setConfirm] = useState<'archive' | 'restore' | 'restore-version' | null>(null);
   const [publishRetryAllowed, setPublishRetryAllowed] = useState(false);
@@ -236,7 +237,7 @@ function PromptWorkspace({ id, client, root, close,startEditing=false }: { start
         {tab === 'edit' && <ContentEditor content={content} onChange={setContent} readOnly={readonly} values={values} onValues={setValues} />}
 
       {tab === 'versions' && version && <section className="grid min-w-0 content-start gap-4">
-        <div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="font-medium">v{version.version} · {version.note || '无提交说明'}</h3><p className="mt-1 text-xs text-muted-foreground">只读版本 · {displayChinaTime(version.published_at)}</p></div><Button variant="outline" disabled={readonly || dirty} onClick={() => setConfirm('restore-version')}>基于此版本创建新版本</Button></div>
+        <div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="font-medium">v{version.version} · {version.note || '无提交说明'}</h3><p className="mt-1 text-xs text-muted-foreground">只读版本 · {displayChinaTime(version.published_at)}</p></div><div className="flex flex-wrap gap-2"><Button variant="outline" disabled={locked || dirty} onClick={() => setTestOpen(true)}>测试此版本</Button><Button variant="outline" disabled={readonly || dirty} onClick={() => setConfirm('restore-version')}>基于此版本创建新版本</Button></div></div>
         <Tabs value={versionTab} onValueChange={setVersionTab}><TabsList aria-label="版本详情" className="prompt-tabs">{[['prompt', '提示词'], ['config', '配套配置'], ['diff', '版本差异']].map(([key, title]) => <TabsTrigger key={key} value={key} className="prompt-tab">{title}</TabsTrigger>)}</TabsList>
         <TabsContent value="prompt" forceMount className="data-[state=inactive]:hidden"><PromptPreview key={version.version} content={version.content} values={values} onValues={setValues} published readAccess={root ? ()=>setReadAccess(true) : undefined} busy={busy && activity === '正在导出文件…'} download={(format, mode) => void download(format, mode)} /></TabsContent>
         <TabsContent value="config" forceMount className="data-[state=inactive]:hidden"><div className="grid gap-2"><h4 className="font-medium">此版本配套 JSON</h4><pre tabIndex={0} className="overflow-auto whitespace-pre-wrap rounded-md border bg-muted/40 p-3 text-xs">{version.content.configText}</pre></div></TabsContent>
@@ -246,6 +247,7 @@ function PromptWorkspace({ id, client, root, close,startEditing=false }: { start
       </div>
     </div>
 
+    {testOpen && version && <PromptTestDialog client={client} id={id} name={metadata.name} version={version.version} onClose={() => setTestOpen(false)} />}
     {readAccess && version && <PromptAccessDialog id={id} name={metadata.name} version={version.version} onClose={()=>setReadAccess(false)}/>}
     {copyOpen && <CreatePrompt client={client} root={root} copyId={id} initialName={metadata.name + ' 副本'} close={() => setCopyOpen(false)} created={() => { setCopyOpen(false); setNotice('方案副本已创建。返回列表可进入副本编辑。'); }} />}
     {metadataOpen && <MetadataDialog client={client} initial={metadata} root={root} close={() => setMetadataOpen(false)} apply={next => { setMetadata(next); setMetadataOpen(false); }} />}
