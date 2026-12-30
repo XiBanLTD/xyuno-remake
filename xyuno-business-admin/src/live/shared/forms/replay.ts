@@ -6,7 +6,7 @@ export function supportsReplay(method: string, path: string) {
     case "POST":
       if (resource === "taxonomy") return true;
       if (/^announcements(?:\/[^/]+\/(?:publish|offline))?$/.test(resource)) return true;
-      return /^(catalog|activities|cdk|prices|purpose-prices|benefits|payment-offers|invite-policy(?:\/records)?|registration-invites|dashboard\/push-weights|accounts\/(?:create|batch-suspend))$/.test(resource)
+      return /^(catalog|activities|cdk|prices|purpose-prices|benefits|payment-offers|badges|invite-policy(?:\/records)?|registration-invites|dashboard\/push-weights|accounts\/(?:create|batch-suspend))$/.test(resource)
         || /^(reviews|creators|withdrawals|participations)\/[^/]+\/decision$/.test(resource)
         || /^(publications\/[^/]+\/takedown|cdk\/[^/]+\/revoke|reports\/[^/]+\/resolve|earnings\/[^/]+\/settle)$/.test(resource);
     case "PATCH":

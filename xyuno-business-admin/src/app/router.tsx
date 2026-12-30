@@ -36,6 +36,7 @@ const OperationsPage = page(() => import("@/live/shared/operations/page"), "Oper
 const TaxonomyPage = page(() => import("@/live/domains/content/taxonomy-page"), "TaxonomyPage");
 const PromptsPage = page(() => import("@/live/domains/prompts/page"), "PromptsPage");
 const PromptRecordsPage = page(() => import("@/live/domains/prompts/records"), "PromptRecordsPage");
+const BadgesPage = page(() => import("@/live/domains/content/badges-page"), "BadgesPage");
 const PaymentOffersPage = page(() => import("@/live/domains/commerce/payment-offers-page"), "PaymentOffersPage");
 const BenefitsPage = page(() => import("@/live/domains/commerce/benefits-page"), "BenefitsPage");
 const PurposePricesPage = page(() => import("@/live/domains/billing/purpose-prices-page"), "PurposePricesPage");
@@ -185,6 +186,7 @@ function ModulePage() {
   if (id === "purpose-prices") return <PurposePricesPage />;
   if (id === "benefits") return <BenefitsPage />;
   if (id === "payment-offers") return <PaymentOffersPage />;
+  if (id === "badges") return <BadgesPage />;
   if (id === "billing" && !search.usage_id && (search.view === "wallet" || search.account_id))
     return <BillingWalletPage />;
   if (id === "billing") return <ModelUsagePage key={id} billing />;
