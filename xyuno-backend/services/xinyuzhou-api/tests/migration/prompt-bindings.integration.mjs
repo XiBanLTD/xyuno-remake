@@ -14,11 +14,11 @@ async function setup(t,schema){
  const text=(content,extra={})=>({action:'bind',purpose:'support',revision:0,prompt_id:'prompt_a',version:1,content,checksum:sum(content),...extra});
  return {...f,granted,bind,text,templates:new PromptTemplates(new PgPromptBindingRepository(f.db))};
 }
-test('who may manage bindings: a superadmin always, another operator only with the permission',async t=>{
+test('who may manage bindings: a superadmin, a tenant dealer, or an operator with the permission',async t=>{
  const f=await setup(t,'bindings_access');
  await assert.rejects(f.call('/prompt-bindings'),{code:'permission_denied'});
  await assert.rejects(f.bind(f.text('你好'),f.admin),{code:'permission_denied'});
- await assert.rejects(f.call('/prompt-bindings',{who:f.dealer}),{code:'permission_denied'});
+ assert.deepEqual((await f.call('/prompt-bindings',{who:f.dealer})).items,[],'a tenant dealer manages prompts, so manages their bindings');
  const view=await f.call('/prompt-bindings',{who:f.granted});
  assert.deepEqual(view.items,[]);
  assert.deepEqual(view.purposes,['role','memory_short','memory_long','lingxin_lite','agent','support']);
@@ -31,6 +31,7 @@ test('binding checks the purpose, the checksum, the text and the revision, and a
  assert.equal(await f.count('SELECT count(*) n FROM prompt_binding_history'),1,'the replay wrote nothing');
  await assert.rejects(f.bind(f.text('x',{purpose:'chat'})),{code:'invalid_field'});
  await assert.rejects(f.bind(f.text('x',{checksum:sum('y'),revision:1})),{code:'checksum_mismatch'});
+ {const {checksum,...bare}=f.text('没有校验值也可以',{purpose:'agent',version:3});await f.bind(bare);assert.equal((await f.one("SELECT checksum FROM prompt_bindings WHERE purpose='agent'")).checksum,sum('没有校验值也可以'),'the stored checksum is the text\'s own');await f.bind({action:'unbind',purpose:'agent',revision:1});}
  await assert.rejects(f.bind(f.text('  ',{revision:1})),{code:'invalid_content'});
  await assert.rejects(f.bind(f.text('x'.repeat(100001),{revision:1})),{code:'invalid_content'});
  await assert.rejects(f.bind(f.text('a\0b',{revision:1})),{code:'invalid_content'});
@@ -39,7 +40,7 @@ test('binding checks the purpose, the checksum, the text and the revision, and a
  const view=await f.call('/prompt-bindings',{who:f.root});
  assert.deepEqual(view.items.map(r=>[r.purpose,r.tenant_id,r.version,r.revision,r.length]),[['support','',2,2,7]]);
  assert.equal(JSON.stringify(view).includes('客服模板 v2'),false,'the text itself is not returned to the page');
- assert.deepEqual(view.history.map(h=>[h.action,h.version,h.revision]),[['bind',2,2],['bind',1,1]]);
+ assert.deepEqual(view.history.filter(h=>h.purpose==='support').map(h=>[h.action,h.version,h.revision]),[['bind',2,2],['bind',1,1]]);
  await assert.rejects(f.db.query('UPDATE prompt_binding_history SET actor_id=\'x\''),/append-only/);
  await assert.rejects(f.db.query('DELETE FROM prompt_binding_history'),/append-only/);
 });

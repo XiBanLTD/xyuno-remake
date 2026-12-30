@@ -52,6 +52,7 @@ export const modules = [
   { id: "work-categories", title: "作品分类", group: "内容管理", icon: "folder-tag" },
   { id: "recommended-tags", title: "推荐标签", group: "内容管理", icon: "tag" },
   { id: "prompts", title: "提示词方案", group: "提示词管理", icon: "file-edit" },
+  { id: "prompt-bindings", title: "用途绑定", group: "提示词管理", icon: "network-node" },
   { id: "prompt-exports", title: "导出记录", group: "提示词管理", icon: "download" },
   { id: "prompt-sends", title: "发送记录", group: "提示词管理", icon: "send" },
   { id: "data-access", title: "数据接入", group: "系统配置", icon: "settings" },

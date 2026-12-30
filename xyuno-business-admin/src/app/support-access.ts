@@ -9,7 +9,7 @@ export function supportModules(profile: Row): string[] {
 }
 
 const superadminOnly = new Set(["work-categories", "recommended-tags", "service-connections", "data-access", "benefits", "purpose-prices", "payment-offers"]);
-const promptModules = new Set(["prompts", "prompt-exports", "prompt-sends"]);
+const promptModules = new Set(["prompts", "prompt-bindings", "prompt-exports", "prompt-sends"]);
 // An operator who is not a superadmin sees these pages only with the permission granted to their identity; the server decides all the same.
 const permissionModules: Record<string, string> = { badges: "product.badge.manage", notices: "product.notice.send" };
 

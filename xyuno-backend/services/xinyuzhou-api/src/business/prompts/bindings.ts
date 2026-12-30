@@ -5,9 +5,9 @@ import { bindingPurposes, type BindingPurpose, type PromptBindingRepository } fr
 import type { AdminActor, AdminScope } from '../ports/product-operations-admin.js';
 import { GUARD_TEXT_LIMIT } from '../jobs/support-assistant.js';
 export const promptPermission = 'product.prompt.manage';
-/** A superadmin always may; another operator needs the permission granted to their identity (K10). */
+/** Who manages prompt schemes manages their bindings: a superadmin, a tenant dealer, or an operator granted the permission (K10). */
 export function mayManagePrompts(actor: { role: string; permissions?: unknown; capabilities?: unknown }): boolean {
-    return actor.role === 'superadmin' || [actor.permissions, actor.capabilities].some(grants => Array.isArray(grants) && grants.includes(promptPermission));
+    return actor.role === 'superadmin' || actor.role === 'dealer' || [actor.permissions, actor.capabilities].some(grants => Array.isArray(grants) && grants.includes(promptPermission));
 }
 const sha256 = (value: string) => createHash('sha256').update(value, 'utf8').digest('hex');
 function repository(c: AdminScope) { requireValue(c.promptBindings, 'prompt_bindings_unavailable', '提示词用途绑定服务未配置。', 'unavailable'); return c.promptBindings; }
@@ -48,13 +48,15 @@ export async function writeBinding(c: AdminScope, { actor, tenant, body }: { act
     requireValue(typeof body.version === 'number' && Number.isSafeInteger(body.version) && body.version > 0 && body.version <= 1000000, 'invalid_field', 'version必须为正整数。');
     const content = body.content;
     requireValue(typeof content === 'string' && content.trim().length > 0 && content.length <= 100000 && !content.includes('\0'), 'invalid_content', '模板文本应为 1 至 100000 字符。');
-    requireValue(typeof body.checksum === 'string' && body.checksum === sha256(content as string), 'checksum_mismatch', '模板文本与校验值不一致，请重新读取已发布版本。');
+    // The checksum is optional; when the caller sends one it must match the text it arrived with. The stored value is always the text's own.
+    const checksum = sha256(content as string);
+    requireValue(body.checksum === undefined || body.checksum === checksum, 'checksum_mismatch', '模板文本与校验值不一致，请重新读取已发布版本。');
     // The support template is sent as context to the guardrail, which refuses a single text over 2000 characters.
     requireValue(purpose !== 'support' || (content as string).length <= GUARD_TEXT_LIMIT, 'template_too_long', `客服模板最多 ${GUARD_TEXT_LIMIT} 字符（内容安全检查的单次上限）。`);
     const revision = (current?.revision ?? 0) + 1;
-    await bindings.save({ purpose, tenant: scope, prompt_id: promptId, version: body.version as number, checksum: body.checksum as string, content: content as string, revision, actor: actor.id });
-    await bindings.append({ purpose, tenant: scope, action, prompt_id: promptId, version: body.version as number, checksum: body.checksum as string, revision, actor: actor.id });
-    await audit({ prompt_id: promptId, version: body.version, checksum: body.checksum, characters: (content as string).length, was: current ? { prompt_id: current.prompt_id, version: current.version } : null });
+    await bindings.save({ purpose, tenant: scope, prompt_id: promptId, version: body.version as number, checksum, content: content as string, revision, actor: actor.id });
+    await bindings.append({ purpose, tenant: scope, action, prompt_id: promptId, version: body.version as number, checksum, revision, actor: actor.id });
+    await audit({ prompt_id: promptId, version: body.version, checksum, characters: (content as string).length, was: current ? { prompt_id: current.prompt_id, version: current.version } : null });
     return { purpose, tenant_id: scope, action, revision };
 }
 /** What a task freezes: the text bound for a tenant's purpose, with where it came from. Without a binding the caller's built-in text applies. */

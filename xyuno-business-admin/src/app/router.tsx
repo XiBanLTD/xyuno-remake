@@ -35,6 +35,7 @@ const ExchangeCodesPage = page(() => import("@/live/domains/exchange-codes/page"
 const OperationsPage = page(() => import("@/live/shared/operations/page"), "OperationsPage");
 const TaxonomyPage = page(() => import("@/live/domains/content/taxonomy-page"), "TaxonomyPage");
 const PromptsPage = page(() => import("@/live/domains/prompts/page"), "PromptsPage");
+const PromptBindingsPage = page(() => import("@/live/domains/prompts/bindings-page"), "PromptBindingsPage");
 const PromptRecordsPage = page(() => import("@/live/domains/prompts/records"), "PromptRecordsPage");
 const NoticesPage = page(() => import("@/live/domains/content/notices-page"), "NoticesPage");
 const BadgesPage = page(() => import("@/live/domains/content/badges-page"), "BadgesPage");
@@ -175,6 +176,7 @@ function ModulePage() {
   const search = root.useSearch();
   if (id === "work-categories" || id === "recommended-tags") return <TaxonomyPage key={id} kind={id === "work-categories" ? "category" : "tag"} />;
   if (id === "prompts") return <PromptsPage />;
+  if (id === "prompt-bindings") return <PromptBindingsPage />;
   if (id === "prompt-exports" || id === "prompt-sends") return <PromptRecordsPage key={id} kind={id === "prompt-exports" ? "export" : "send"} />;
   if (id === "service-connections") return <BusinessCommunication />;
   if (id === "data-access") return <DataAccessPage />;
