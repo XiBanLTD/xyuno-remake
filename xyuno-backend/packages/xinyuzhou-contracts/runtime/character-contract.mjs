@@ -196,7 +196,20 @@ export function parseDisplayRules(source) {
   validateCharacterExtras({ displayRules:value.displayRules });
   return value.displayRules;
 }
+// 多主角卡的主角清单（取 V4）：名单第一个是默认角色，其余列出姓名、年龄与人设；配角已并入名单，不再单独列出。
+export function multiCastPrompt(content = {}) {
+  const leads = protagonistFields(content).protagonists;
+  if (content.cardType !== 'multi' || !Array.isArray(leads) || !leads.length) return '';
+  const rest = leads.slice(1);
+  return [
+    '【多角色卡｜主角清单｜平台规则】',
+    '名单第一个角色是默认角色。名单内的所有角色均可参与对白。',
+    ...rest.map((p, i) => `${i + 2}. ${[p.name, p.age, p.persona].filter(value => value !== undefined && value !== '').join('｜')}`),
+    '每条对白必须带 speaker，填写当前实际发言人的名字，取自「角色名称」或上述名单。',
+  ].join('\n');
+}
 export function characterExtensionsPrompt(content = {}, { playerDefault = true, currentPacing = false, pureChat: pureChatOverride } = {}) {
+  content = protagonistFields(content);
   const pureChat = effectivePureChat(content, pureChatOverride === undefined ? undefined : { pureChat: pureChatOverride });
   // Upgrade only known former default constraints in the request, never the
   // saved card or unrelated author rules. A trailing override alone leaves
@@ -213,9 +226,11 @@ export function characterExtensionsPrompt(content = {}, { playerDefault = true, 
     playerDefault && content.player && (content.player.name || content.player.description || (content.player.gender && content.player.gender !== 'unspecified'))
       && `【玩家默认设定】${JSON.stringify(content.player)}`,
     ...(content.supportingRoles || []).map((role) => `【配角：${role.name}】\n${role.age === undefined ? '' : `初始年龄：${role.age} 岁\n`}${role.description}`),
+    multiCastPrompt(content),
     content.plotRules && `【剧情发展规则】\n${content.plotRules}`,
     content.replyStyle && `【回复风格】\n${pacing(content.replyStyle)}`,
     content.outputRules && `【输出规范】\n${pacing(content.outputRules)}`,
+    content.postHistoryInstruction && `【历史后置指令】\n${pacing(content.postHistoryInstruction)}`,
   ].filter(Boolean);
   if (pureChat.enabled) lines.push([
     '【纯聊模式｜平台规则，优先于本卡其他输出风格】',

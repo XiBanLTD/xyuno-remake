@@ -9,3 +9,4 @@ export function validateCharacterExtras<T>(content: T, options?: { castLimit?: n
 export function applyDisplayRules(text?: string, rules?: RoleCard['displayRules']): string;
 export function parseDisplayRules(source: string): NonNullable<RoleCard['displayRules']>;
 export function characterExtensionsPrompt(content?: any, options?: { playerDefault?: boolean; currentPacing?: boolean; pureChat?: unknown }): string;
+export function multiCastPrompt(content?: any): string;

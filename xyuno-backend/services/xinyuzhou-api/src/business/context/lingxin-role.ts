@@ -35,7 +35,7 @@ function settingParts(content: ContextContent, copy: ContextContent): Part[] {
         if (description)
             parts.push({ text: description, set: value => { copied[index].description = value; } });
     });
-    for (const key of ['plotRules', 'replyStyle', 'outputRules'] as const)
+    for (const key of ['plotRules', 'replyStyle', 'outputRules', 'postHistoryInstruction'] as const)
         if (own(content[key]))
             parts.push({ text: own(content[key]), set: value => { copy[key] = value; } });
     return parts;

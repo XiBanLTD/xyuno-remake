@@ -9,7 +9,7 @@ import { contextPolicy } from './policy.js';
 import { lingxinSnapshot } from './lingxin-role.js';
 import { hasPresentation } from '@xinyuzhou/contracts/role-presentation';
 import { plainProse, imageManifest } from '@xinyuzhou/contracts/semantic-prose';
-import { characterNameOf, characterExtensionsPrompt, CHARACTER_REPLY_STYLE } from '@xinyuzhou/contracts/character-contract';
+import { characterNameOf, characterExtensionsPrompt, protagonistFields, CHARACTER_REPLY_STYLE } from '@xinyuzhou/contracts/character-contract';
 import { effectivePureChat, pureChatPrompt } from '@xinyuzhou/contracts/pure-chat';
 import { stripInnerOs } from '@xinyuzhou/contracts/inner-os';
 import { XYUNO_PROSE_CONTRACT, XYUNO_PROSE_CONTRACT_TTS } from '@xinyuzhou/contracts/xyuno-prose-contract';
@@ -42,12 +42,14 @@ export function setting(snapshotInput: unknown, state: StoryState = {}, { semant
     if (kind === 'character') {
         const roleName = characterNameOf(snapshot);
         const pureChat = effectivePureChat(content, pureChatOptions === undefined ? undefined : { pureChat: pureChatOptions });
+        // A multi-character card keeps its leads in `protagonists`; the first lead's persona stands in for the root fields.
+        const lead = protagonistFields(content);
         const fixed = [
             roleName && `当前角色名称：${roleName}`,
             roleName &&
                 '遵循本角色名称和设定，不采用上游默认助手名或用户对其他助手的称呼。',
-            content.identity,
-            content.personality,
+            lead.identity,
+            lead.personality,
             content.scenario,
             characterExtensionsPrompt(content, { playerDefault, currentPacing: presentationOutput, pureChat }),
         ];
