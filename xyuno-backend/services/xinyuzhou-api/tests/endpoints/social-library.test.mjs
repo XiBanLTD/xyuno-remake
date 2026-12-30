@@ -38,6 +38,13 @@ test('every social/library/catalog/author route performs its real HTTP business 
  await request('GET','/social/posts/'+post.id+'/comments',undefined,{actor:'reader',status:404,code:'not_found'});
  const comment=await request('POST','/social/posts/'+post.id+'/comments',{text:'HTTP好友评论',mentions:[alice]},{actor:'bob',verify:r=>{assert.equal(r.target_id,post.id);assert.deepEqual(r.mentions,[alice]);}});
  await request('GET','/social/posts/'+post.id+'/comments',undefined,{actor:'bob',verify:includesId(comment.id)});
+ // G2：逐条已读——只写本人、本类别的事件，重放与他人的请求不改计数。
+ const commentEvents=await request('GET','/social/events?category=comments&limit=30',undefined,{verify:r=>{assert.ok(r.items.length>=1);assert.ok(r.items.every(row=>row.read_at===false));}});
+ const eventSeqs=commentEvents.items.map(row=>row.seq);
+ await request('POST','/social/events/read-items',{category:'comments',seqs:eventSeqs},{actor:'bob',verify:r=>assert.deepEqual(r,{read_count:0})});
+ await request('POST','/social/events/read-items',{category:'comments',seqs:eventSeqs},{verify:r=>assert.deepEqual(r,{read_count:eventSeqs.length})});
+ await request('POST','/social/events/read-items',{category:'comments',seqs:eventSeqs},{verify:r=>assert.deepEqual(r,{read_count:0})});
+ await request('POST','/social/events/read-items',{category:'nope',seqs:eventSeqs},{status:400,code:'invalid_field'});
  await request('POST','/social/posts/'+post.id+'/like',{liked:true},{actor:'bob',verify:r=>{assert.equal(r.count,1);assert.equal(r.liked,true);}});
  await request('POST','/social/posts/'+post.id+'/like',{liked:true},{actor:'bob',verify:r=>assert.equal(r.count,1)});
  await request('DELETE','/social/comments/'+comment.id,{}, {actor:'alice',status:404,code:'not_found'});
@@ -110,6 +117,14 @@ test('every social/library/catalog/author route performs its real HTTP business 
  await request('GET','/library/likes',undefined,{actor:'bob',verify:includesId(publicId)});
  const workComment=await request('POST','/catalog/works/'+publicId+'/comments',{text:'公开作品评论',mentions:[alice]},{actor:'bob',verify:r=>assert.equal(r.target_type,'publication')});
  await request('GET','/catalog/works/'+publicId+'/comments',undefined,{actor:'bob',verify:includesId(workComment.id)});
+ // G1：回复、点赞与删除——点赞只计一次，他人不能删，本人删主评论后列表与计数同时去掉。
+ const workReply=await request('POST','/catalog/works/'+publicId+'/comments',{text:'公开作品回复',parent_id:workComment.id},{actor:'alice',verify:r=>assert.equal(r.parent_id,workComment.id)});
+ await request('POST','/catalog/works/'+publicId+'/comments/'+workComment.id+'/like',{},{actor:'alice',verify:r=>assert.deepEqual(r,{liked:true,like_count:1})});
+ await request('POST','/catalog/works/'+publicId+'/comments/'+workComment.id+'/like',{},{actor:'alice',verify:r=>assert.deepEqual(r,{liked:true,like_count:1})});
+ await request('DELETE','/catalog/works/'+publicId+'/comments/'+workComment.id+'/like',{},{actor:'alice',verify:r=>assert.deepEqual(r,{liked:false,like_count:0})});
+ await request('DELETE','/catalog/works/'+publicId+'/comments/'+workComment.id,{},{actor:'alice',status:403,code:'forbidden'});
+ await request('DELETE','/catalog/works/'+publicId+'/comments/'+workComment.id,{},{actor:'bob',verify:r=>assert.equal(r.deleted,true)});
+ await request('GET','/catalog/works/'+publicId+'/comments',undefined,{actor:'bob',verify:r=>{excludesId(workComment.id)(r);excludesId(workReply.id)(r);}});
  const album=await request('POST','/library/albums',{name:'HTTP收藏夹',description:'测试'},{actor:'bob',key:'library-album-once',verify:r=>assert.equal(r.name,'HTTP收藏夹')});
  await request('POST','/library/albums',{name:'HTTP收藏夹',description:'测试'},{actor:'bob',key:'library-album-once',verify:r=>assert.equal(r.id,album.id)});
  await request('GET','/library/albums',undefined,{actor:'bob',verify:includesId(album.id)});

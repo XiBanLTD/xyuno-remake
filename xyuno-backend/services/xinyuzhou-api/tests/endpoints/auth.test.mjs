@@ -23,7 +23,7 @@ test('authentication HTTP endpoints complete registration, cookie rotation, logo
  }
  const auth=(method,action,body,expect={})=>f.call(method,'/api/v1/auth/'+action,body,{actor:null,route:'/api/v1/auth/'+action,...expect});
  const admin=(method,suffix,body,expect={})=>f.call(method,ROOT+suffix,body,{actor:'root',route:ROOT+(suffix&&suffix[0]!=='?'?'/:id':''),...expect});
- await auth('GET','capabilities',undefined,{verify:r=>{assert.equal(r.email,true);assert.equal(r.registration,true);assert.equal(r.registration_identity_required,true);assert.equal(r.code_digits,4);assert.equal(r.password_reset,false);}});
+ await auth('GET','capabilities',undefined,{verify:r=>{assert.equal(r.email,true);assert.equal(r.registration,true);assert.equal(r.registration_identity_required,true);assert.equal(r.code_digits,4);assert.equal(r.password_reset,true);assert.equal(r.reset_code_digits,6);}});
  await auth('GET','session',undefined,{status:401,code:'session_expired'});
  await admin('GET','',undefined,{actor:null,status:401,code:'unauthorized'});
  await f.db.query(`INSERT INTO product_invite_policies(tenant_id,enabled,updated_by) VALUES

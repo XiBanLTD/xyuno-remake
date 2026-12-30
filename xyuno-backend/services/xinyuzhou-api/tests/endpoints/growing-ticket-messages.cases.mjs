@@ -20,7 +20,7 @@ test('工单详情消息分页：默认上限、翻页不重不漏、同时间�
   assert.equal(result.id,ticket.id);assert.equal(result.subject,'分页');
   assert.deepEqual(result.messages.map(m=>m.id),all.slice(-100));
   assert.equal(result.messages_has_more,true);assert.equal(result.messages_next_cursor,all[151]);
-  assert.deepEqual(Object.keys(result.messages[0]).sort(),['attachments','author_id','author_role','created_at','id','text','ticket_id']);
+  assert.deepEqual(Object.keys(result.messages[0]).sort(),['attachments','author_id','author_role','context','created_at','id','text','ticket_id']);
  });
  await t.test('消息不足一页：全部返回，没有更多',async()=>{
   const result=await call('alice','GET',base+'/'+small.id);
