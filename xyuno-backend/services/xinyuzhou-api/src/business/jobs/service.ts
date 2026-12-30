@@ -17,6 +17,8 @@ import { effectivePureChat, normalizePureChatReply } from '@xinyuzhou/contracts/
 import { prepareInnerOs, executeInnerOs } from './inner-os.js';
 import { DEFAULT_SUPPORT_PROMPT, supportReplyText } from '@xinyuzhou/contracts/support-assistant';
 import { SUPPORT_MODEL, supportHistory, supportRequest } from './support-assistant.js';
+import { updatePanel, usesPanel } from './agent-panel.js';
+import { DEFAULT_PANEL_PROMPT } from '@xinyuzhou/contracts/agent-panel';
 const terminal = (status: string) => ['completed', 'failed', 'cancelled'].includes(status);
 function assistantSnapshot(data: ContextData, innerOs = '') {
     const snapshot = structuredClone(data.variableOutput?.state || data.state || {});
@@ -221,6 +223,8 @@ export class JobsService {
             const snapshot: JobInput = { text: input, conversation: conv, ...(this.modelTarget ? { model_target: this.modelTarget } : {}) };
             if (osTarget)
                 snapshot.target = osTarget;
+            if ((kind === 'turn' || kind === 'candidate') && usesPanel(conv))
+                snapshot.panel_template = this.templates ? await this.templates.resolve('agent', account.tenant_id, DEFAULT_PANEL_PROMPT) : { text: DEFAULT_PANEL_PROMPT, source: 'builtin' };
             if (voice)
                 snapshot.audio_input = requestInput!.audio as string;
             if (body.audio)
@@ -994,6 +998,12 @@ export class JobsService {
                         }
                         : applyVariableOutput(data.conversation, data.state, normalizedReply);
                     answer.text = variableOutput.text;
+                    if (usesPanel(data.conversation)) {
+                        // The status bar of a long card comes from its own step; the answer carried no state marker to apply.
+                        const panel = await updatePanel(this, job, entry, data, variableOutput.text, job.input.audio_input ? answer.transcript ?? '' : job.input.text);
+                        if (panel.error) maintenanceErrors.push({ part: 'panel', code: panel.error });
+                        else if (panel.changed) { variableOutput.state = panel.state as typeof variableOutput.state; variableOutput.changed = true; }
+                    }
                     if (variableOutput.changed) {
                         try {
                             this.algorithms.compressionPlan(this.algorithms.assemble({ ...data, state: variableOutput.state,

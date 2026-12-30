@@ -11,6 +11,7 @@ import { hasPresentation } from '@xinyuzhou/contracts/role-presentation';
 import { plainProse, imageManifest } from '@xinyuzhou/contracts/semantic-prose';
 import { characterNameOf, characterExtensionsPrompt, protagonistFields, CHARACTER_REPLY_STYLE } from '@xinyuzhou/contracts/character-contract';
 import { effectivePureChat, pureChatPrompt } from '@xinyuzhou/contracts/pure-chat';
+import { PANEL_PROTOCOL_LINE, panelEnabled } from '@xinyuzhou/contracts/agent-panel';
 import { stripInnerOs } from '@xinyuzhou/contracts/inner-os';
 import { XYUNO_PROSE_CONTRACT, XYUNO_PROSE_CONTRACT_TTS } from '@xinyuzhou/contracts/xyuno-prose-contract';
 export function setting(snapshotInput: unknown, state: StoryState = {}, { semanticOutput = true, presentationOutput = true, playerDefault = true, pureChat: pureChatOptions }: {
@@ -36,7 +37,9 @@ export function setting(snapshotInput: unknown, state: StoryState = {}, { semant
                     ...(mutable === false ? { mutable: false } : {}),
                     current: state.variables?.[key],
                 }]))),
-            '有变化才在末尾输出一次 <state>{"set":{"key":value}}</state>。仅更新已声明且mutable不为false的变量，遵守类型及范围；无变化不输出。创作者规则中的状态栏 HTML 和 <variables> 是展示资料，不是本协议。输出前自检：JSON 完整后必须写出闭合的 </state>；JSON 不完整时不要输出 <state>。',
+            panelEnabled(content, variables.length)
+                ? PANEL_PROTOCOL_LINE
+                : '有变化才在末尾输出一次 <state>{"set":{"key":value}}</state>。仅更新已声明且mutable不为false的变量，遵守类型及范围；无变化不输出。创作者规则中的状态栏 HTML 和 <variables> 是展示资料，不是本协议。输出前自检：JSON 完整后必须写出闭合的 </state>；JSON 不完整时不要输出 <state>。',
         ].join('\n')
         : '';
     if (kind === 'character') {

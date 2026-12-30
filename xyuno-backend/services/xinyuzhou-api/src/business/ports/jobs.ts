@@ -87,6 +87,8 @@ export interface JobInput {
     /** The support assistant (batch 6): the lines the player sent and the template text frozen when the task was queued. */
     history?: string[];
     template?: { text: string; source: unknown };
+    /** The Agent template frozen when a turn of a long card was queued (batch 6, C5). */
+    panel_template?: { text: string; source: unknown };
 }
 export interface JobProblem {
     code: string;

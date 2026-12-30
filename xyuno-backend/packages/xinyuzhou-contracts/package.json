@@ -32,6 +32,7 @@
     "./beta-account": "./runtime/beta-account.mjs",
     "./model-thinking": "./runtime/model-thinking.mjs",
     "./card-import": "./runtime/card-import.mjs",
-    "./support-assistant": "./runtime/support-assistant.mjs"
+    "./support-assistant": "./runtime/support-assistant.mjs",
+    "./agent-panel": "./runtime/agent-panel.mjs"
   }
 }
