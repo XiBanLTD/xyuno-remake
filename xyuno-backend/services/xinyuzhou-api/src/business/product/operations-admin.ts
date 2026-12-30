@@ -12,6 +12,7 @@ import { validateCaseDecision } from './case-decision-input.js';
 import { readBadges, writeBadge } from '../badges/service.js';
 import { readBindings, writeBinding } from '../prompts/bindings.js';
 import { readLabelPrompts, writeLabelPrompts } from '../guardrail/label-prompts.js';
+import { preparePromptTest, readPromptTest, startPromptTest } from '../prompts/tests.js';
 import { createHash } from 'node:crypto';
 import { ticketMessagePaging, ticketMessages } from './ticket-messages.js';
 import { fields, text, requireValue, BusinessError, methodNotAllowed } from '../rules.js';
@@ -68,7 +69,7 @@ export class ProductAdminOperations {
                 && body.bailian_request_ids.every(value => typeof value === 'string' && value.length > 0 && value.length <= 512 && !value.includes('\0')),
                 'invalid_request_ids', '每次需要 1 到 100 个有效的百炼请求 ID。');
         }
-        const request = { actor, method, path, body, query, tenant, expectedCaseAttempt };
+        const request = { actor, method, path, body, query, tenant, expectedCaseAttempt, requestId };
         return this.unit.transaction(async (c) => {
             if (action.kind === 'audit-links') return { items: await c.repository.securityAuditLinks((body as {bailian_request_ids:string[]}).bailian_request_ids) };
             if (action.kind === 'credit-receipt')
@@ -339,6 +340,7 @@ export class ProductAdminOperations {
         if (operation.name === 'badges') return readBadges(c, { actor, tenant, query });
         if (operation.name === 'prompt-bindings') return readBindings(c, { actor, tenant });
         if (operation.name === 'guardrail-label-prompts') return readLabelPrompts(c, { actor });
+        if (operation.name === 'prompt-tests') return readPromptTest(c, { actor, query });
         if (operation.name === 'notices') {
             requireValue(c.notices, 'notices_unavailable', '系统通知服务未配置。', 'unavailable');
             return c.notices.options(actor, tenant, query) as Promise<AdminResult>;
@@ -486,6 +488,12 @@ export class ProductAdminOperations {
         if (operation.name === 'badges') return writeBadge(c, { actor, tenant, body });
         if (operation.name === 'prompt-bindings') return writeBinding(c, { actor, tenant, body });
         if (operation.name === 'guardrail-label-prompts') return writeLabelPrompts(c, { actor, body });
+        if (operation.name === 'prompt-tests') {
+            requireValue(body && typeof body === 'object' && !Array.isArray(body), 'invalid_request', '请求内容必须是 JSON 对象。');
+            const action = (body as Record<string, unknown>).action;
+            requireValue(action === 'prepare' || action === 'send', 'invalid_field', 'action 只能是 prepare 或 send。');
+            return (action === 'prepare' ? preparePromptTest(actor, body as Record<string, unknown>) : startPromptTest(c, { actor, tenant, body: body as Record<string, unknown>, requestId: request.requestId })) as Promise<AdminResult>;
+        }
         if (operation.name === 'notices') {
             requireValue(c.notices, 'notices_unavailable', '系统通知服务未配置。', 'unavailable');
             return c.notices.send(actor, tenant, body) as Promise<AdminResult>;

@@ -164,6 +164,7 @@ export type AdminListedRead = AdminListing & (
     | {name: 'creator-revenue'}
     | {name: 'prompt-bindings'}
     | {name: 'guardrail-label-prompts'}
+    | {name: 'prompt-tests'}
     | {name: 'tickets'}
     | {name: 'ticket-asset'; ticket: string; asset: string}
     | {name: 'overview'}
@@ -189,6 +190,7 @@ export type AdminWriteOperation =
     | {name: 'creator-revenue'}
     | {name: 'prompt-bindings'}
     | {name: 'guardrail-label-prompts'}
+    | {name: 'prompt-tests'}
     | {name: 'notice-batch'; batch: string}
     | {name: 'creator-adjustment'; adjustment: string}
     | {name: 'review-decision'; review: string}
@@ -234,6 +236,8 @@ export interface AdminReadRequest {
 }
 export interface AdminWriteRequest {
     expectedCaseAttempt?: string;
+    /** The caller's idempotency key, for the writes that register work under it. */
+    requestId?: unknown;
     actor: AdminActor;
     path: string;
     body: unknown;
@@ -280,6 +284,8 @@ export interface AdminScope {
     badges?: import('./badges.js').BadgeRepository;
     promptBindings?: import('./prompt-bindings.js').PromptBindingRepository;
     labelPrompts?: import('./guardrail-label-prompts.js').LabelPromptRepository;
+    /** Operator prompt tests (batch 6, C11): the test account's task and its read. */
+    promptTests?: import('./prompt-tests.js').PromptTestScope;
     /** System notices (batch 4): the send page, sending, and the work order's decision on a reward batch. */
     notices?: import('../notices/service.js').Notices;
     /** Creator revenue (batch 5): the rules, the days and their totals, and the requests that correct a day. */

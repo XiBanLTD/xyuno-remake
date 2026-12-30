@@ -25,6 +25,6 @@ export async function owned(scope: JobsScope, account: JobAccount | null, table:
 export function publicTask(row: Job) {
     const statuses: Record<string, string> = { pending: 'queued', running: 'running', unknown: 'unknown', completed: 'completed', failed: 'failed', cancelled: 'cancelled', expired: 'expired' };
     const state = statuses[row.status] || 'unknown';
-    const action = !row.kind ? null : row.kind === 'support' ? 'support.assistant' : ['polish', 'character-draft', 'reply-hints', 'status-preview'].includes(row.kind) ? `assist.${row.kind}` : `conversation.${row.kind}`;
+    const action = !row.kind ? null : row.kind === 'support' ? 'support.assistant' : row.kind === 'prompt_test' ? 'prompt.test' : ['polish', 'character-draft', 'reply-hints', 'status-preview'].includes(row.kind) ? `assist.${row.kind}` : `conversation.${row.kind}`;
     return { id: row.id, task_id: row.id, conversation_id: row.conversation_id, status: row.status, task_status: state, action: row.action || action, phase: row.phase || null, action_id: row.action_id || null, request_id: row.request_id, result: row.result, error: row.error, next_poll_ms: state === 'queued' ? 2000 : state === 'running' ? 1000 : null };
 }

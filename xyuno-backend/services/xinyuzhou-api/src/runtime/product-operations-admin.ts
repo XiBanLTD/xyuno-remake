@@ -2,6 +2,8 @@ import {modelSignalReaderForDatabase} from './model-signals.js';
 import { PgBadgeRepository } from '../data/repositories/badges.js';
 import { PgPromptBindingRepository } from '../data/repositories/prompt-bindings.js';
 import { PgLabelPromptRepository } from '../data/repositories/guardrail-label-prompts.js';
+import { PgPromptTestRepository } from '../data/repositories/prompt-tests.js';
+import type { PromptTestHost } from '../business/ports/prompt-tests.js';
 import { PgNoticeRepository } from '../data/repositories/notices.js';
 import { Notices } from '../business/notices/service.js';
 import { noticeRewards } from './product-notices.js';
@@ -63,6 +65,7 @@ interface LegacyBilling {
     }): Promise<Record<string,unknown>>;
 }
 interface LegacyAdminHost {
+    promptTest?: PromptTestHost;
     modelTarget?: ModelTarget;
     events?: { channel: string };
     billing?: { schema: string } | null;
@@ -112,6 +115,7 @@ function scope(host: LegacyAdminHost, client: PoolClient): AdminScope {
         badges: new PgBadgeRepository(client),
         promptBindings: new PgPromptBindingRepository(client),
         labelPrompts: new PgLabelPromptRepository(client),
+        promptTests: host.promptTest ? { host: host.promptTest, jobs: new PgPromptTestRepository(client) } : undefined,
         notices: new Notices(new PgNoticeRepository(client, host.events?.channel), noticeRewards(async () => await host.requireBilling() as never, client)),
         creators: host.billing ? new CreatorSettlement(new PgCreatorRevenueRepository(client, host.billing.schema)) : undefined,
         event: (...args) => ruleAsync(() => host.event(client, ...args)),

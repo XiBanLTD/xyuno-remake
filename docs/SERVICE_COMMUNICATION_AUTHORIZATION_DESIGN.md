@@ -273,6 +273,11 @@ Business Admin 打开「系统配置 → 服务间通信 → 授权」时，会�
 | --- | --- | --- | --- |
 | `b2c.guardrail-label-prompts` | GET / POST | `/internal/v1/business-admin/product/guardrail-label-prompts` | 读取输入风控提示（通用提示、各标签的提示与处理开关）；保存新的一版（带 `revision`，旧版本不改动） |
 部署时需要在 Service Admin「服务间通信 → 授权」里为 Admin → Client 方向补勾这一项，否则「安全审计 → 接入设置」里的输入风控提示会被节点拒绝。只有超级管理员可以读写。
+### 4.4g 提示词测试（批 6 新增，需补授权）
+| id | 方法 | 路径 | 说明 |
+| --- | --- | --- | --- |
+| `b2c.prompt-tests` | GET / POST | `/internal/v1/business-admin/product/prompt-tests` | GET 按任务号读取测试状态与回复；POST 的 `action` 为 `prepare`（解析测试用角色卡，不保存）或 `send`（带 `Idempotency-Key`，登记一次测试，由 Client 的测试账号执行） |
+部署时需要在 Service Admin「服务间通信 → 授权」里为 Admin → Client 方向补勾这一项，否则「提示词方案」里的测试会被节点拒绝。测试需 `product.prompt.manage`（超级管理员、租户代理商默认可用）。Client 需配置 `PROMPT_TEST_SK_FILE`（测试账号 SK 所在文件），未配置时 `send` 返回 503 `prompt_test_account_unconfigured`。
 ### 4.5 作品审核与发布
 
 | 授权编号 | 方法 | 内部路径 | 用途 |

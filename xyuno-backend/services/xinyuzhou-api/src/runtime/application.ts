@@ -11,6 +11,7 @@ import { PromptTemplates } from '../business/prompts/bindings.js';
 import { PgPromptBindingRepository } from '../data/repositories/prompt-bindings.js';
 import { PgLabelPromptRepository } from '../data/repositories/guardrail-label-prompts.js';
 import { executionModel } from '../business/inference/model-admission.js';
+import { promptTestHost } from './prompt-test.js';
 import type {ModelTarget} from '../business/model-sync.js';
 import {createContentProvenance,createCompletionRetention} from './content-provenance.js';
 import { taxonomyReader, taxonomySnapshotReader } from '../infrastructure/taxonomy/http.js';
@@ -249,6 +250,8 @@ function buildBusinessApi({
         executionModel: admission ? (purpose, fallback) => executionModel(admission, purpose, fallback) : undefined,
         maxRunning,
     });
+    // Operator prompt tests run as tasks of a configured test account; the admin API queues them, a worker runs them.
+    product.promptTest = promptTestHost({ identity, credential, modelTarget, executionModel: admission ? (purpose, fallback) => executionModel(admission, purpose, fallback) : undefined });
     const archive = role === 'client' ? new ClientCaseDelivery(db,caseArchivePeer,caseDelivery) : undefined;
     const reporting = role === 'worker' && clientIngestEnabled && caseArchivePeer ? new ClientReportingRuntime(db, caseArchivePeer, clientReportingNodeId) : undefined;
 

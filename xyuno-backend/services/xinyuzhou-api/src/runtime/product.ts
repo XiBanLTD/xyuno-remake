@@ -63,6 +63,8 @@ export class ProductService {
     readonly core: LegacyProductCore;
     /** Real payments (batch 3). Set by the composition root once the runtime exists; absent in tests that do not use them. */
     payments?: PaymentRuntime | null;
+    /** Where operator prompt tests run (batch 6, C11); set by the composition root, absent in tests that do not use it. */
+    promptTest?: import('../business/ports/prompt-tests.js').PromptTestHost;
     dashboardSampler?: ReturnType<typeof setInterval>;
     private sampling: Promise<unknown> = Promise.resolve();
     readonly routes: ProductRoute[];

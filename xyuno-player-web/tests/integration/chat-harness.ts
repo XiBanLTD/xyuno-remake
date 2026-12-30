@@ -11,7 +11,7 @@ import { ModerationService } from '../../../xyuno-backend/services/xinyuzhou-api
 import { synchronizeModels } from '../../../xyuno-backend/services/xinyuzhou-api/src/business/model-sync.js';
 import { snapshotStore } from '../../../xyuno-backend/services/xinyuzhou-api/src/data/model-sync.js';
 import { startClient } from './client-harness';
-export type ProviderCall = { body: any; at: number };
+export type ProviderCall = { body: any; at: number; headers?: IncomingMessage['headers'] };
 export type GuardCheck = { operation_id: string; request_id: string; direction: 'input' | 'output'; input_attribution: string; text: string };
 export const MODEL = 'qwen-plus-direct';
 /** 平台默认模型（V4 叫 bluecatfree）：经网关的灵芯路线，不走供应商注册表。 */
@@ -69,7 +69,7 @@ export async function startChatClient(name: string, options: { cardAccepted?: (t
       }
       if (req.url === '/internal/v1/inference') {
         const body = await read(req);
-        provider.calls.push({ body, at: Date.now() });
+        provider.calls.push({ body, at: Date.now(), headers: req.headers });
         const n = provider.calls.length;
         if (provider.gate) { provider.gate.entered(); await provider.gate.release; }
         const text = await provider.reply(n);

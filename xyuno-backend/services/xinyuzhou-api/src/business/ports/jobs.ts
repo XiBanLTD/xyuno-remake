@@ -89,6 +89,10 @@ export interface JobInput {
     template?: { text: string; source: unknown };
     /** The Agent template frozen when a turn of a long card was queued (batch 6, C5). */
     panel_template?: { text: string; source: unknown };
+    /** An operator's prompt test (batch 6, C11): who started it, the card and dialogue under test, and the template text frozen when it was queued. */
+    prompt_test?: { actor_id: string; tenant: string; prompt_id: string; version: number };
+    character?: { name: string; content: WorkContent };
+    test_history?: { role: 'user' | 'assistant'; content: string }[];
     /** One block of memory to write (batch 6, C4): the range, what it read when it was planned, and the template frozen then. */
     memory?: { kind: 'short' | 'long'; from_seq: number; through_seq: number; source_hash: string; interval: number; source_block_ids?: string[]; template: { text: string; source: unknown } };
 }

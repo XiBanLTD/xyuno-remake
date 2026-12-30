@@ -17,6 +17,7 @@ import { effectivePureChat, normalizePureChatReply } from '@xinyuzhou/contracts/
 import { prepareInnerOs, executeInnerOs } from './inner-os.js';
 import { DEFAULT_SUPPORT_PROMPT, supportReplyText } from '@xinyuzhou/contracts/support-assistant';
 import { SUPPORT_MODEL, supportHistory, supportRequest } from './support-assistant.js';
+import { executePromptTest } from './prompt-test.js';
 import { updatePanel, usesPanel } from './agent-panel.js';
 import { DEFAULT_PANEL_PROMPT } from '@xinyuzhou/contracts/agent-panel';
 import { applyBlocks, executeMemory, planMemory } from './memory.js';
@@ -553,7 +554,8 @@ export class JobsService {
                 parentRequestId: job.request_id,
                 conversationId: job.conversation_id ?? undefined,
                 roleCardVersion: job.input.conversation.work_snapshot ? caseEvidenceDigest(job.input.conversation.work_snapshot) : undefined,
-                billingPurpose: /profile/i.test(name) ? 'profile' : /summary|compress/i.test(name) || ['summary', 'close'].includes(job.kind) ? 'summary' : 'user',
+                // An operator's prompt test is the managed ledger's `system_preview` purpose: held for nothing, never a player's charge.
+                billingPurpose: job.kind === 'prompt_test' ? 'system_preview' : /profile/i.test(name) ? 'profile' : /summary|compress/i.test(name) || ['summary', 'close'].includes(job.kind) ? 'summary' : 'user',
                 configuration: job.input.conversation.configuration_id,
                 signal: timeoutMs ? AbortSignal.any([entry.controller.signal, AbortSignal.timeout(timeoutMs)]) : entry.controller.signal,
                 onEvent: name === 'answer'
@@ -903,6 +905,10 @@ export class JobsService {
                 result.text = supportReplyText(result.text);
                 requireValue(result.text, 'empty_response', '模型没有返回有效正文。', 'upstream');
                 await this.unit.jobs.completeAssist([job.id, this.owner, JSON.stringify(result)]);
+                return;
+            }
+            if (!job.conversation_id && job.kind === 'prompt_test') {
+                await executePromptTest(this, job, entry, budget);
                 return;
             }
             if (!job.conversation_id) {
