@@ -203,3 +203,86 @@ V4 对"只进上下文不展示"的内容按其判断：记忆块虽然送入后
 每步的验证：xinyuzhou-api `bun run test`（带指定环境前缀）、两份 `bunx tsc --noEmit`、本步的 `tests/*.test.ts` 与 `tests/endpoints` 新路由用例；涉及合约的步骤跑契约包 `bun run test`；涉及管理端的步骤跑 `xyuno-business-admin` 的 `bun run test`、`bun run build`；涉及玩家端的步骤跑 typecheck、build、单元、集成、E2E（`PLAYER_WEB_E2E_PORT=18183`）。最后 `test:all`（基线失败 6）、`test:migration`、`test:endpoints`（基线失败 2）、`test:envelope`，三个服务 `bun install --frozen-lockfile`。
 
 规模说明：本批 10 项的体量超过前几批，若某项在实施中被证明范围过大，先完成其余项，在第 13 节记录剩余部分与已完成部分的边界，不把未做的称为完成。
+
+## 13. 实施记录（2026-12-30）
+
+**批 6 部分完成。** 10 项里 C14、C10（含 H9 页面）、C6、C5 做完，R1 遗留的推理侧字段只做了后置指令与多主角名单；C3、H6、C4、C7、C11、H8 没有做。没有做的部分原样列在 13.2，不称为完成。范围缩小的原因是这一批每一项都要穿过任务、护栏、计费和两个前端，剩余项里 C4（分块记忆）与 C7（媒体生成）各自的体量接近前一整批，C3 要改护栏应答的判定路径，C11 要为运营身份造一个受托的执行账号，都不适合在没有余量验证的情况下赶完。
+
+### 13.1 提交
+
+| 步 | commit | 内容 |
+| --- | --- | --- |
+| 6-0 | `20dc27d5` | 本设计 |
+| 6-1 | `2ccf1fa9` | C14 角色卡导入：`POST /card/import`（JSON 体，base64 文件），契约包 `card-import` 解析 JSON、PNG、XML；玩家端打开 `importCard` |
+| 6-2 | `79f57ef8` | R1 遗留：后置指令与多主角名单进角色卡文本 |
+| 6-3 | `a7da47ab` | C10 提示词用途绑定：迁移 product v30，管理端 `GET/POST /admin/v1/product/prompt-bindings`，服务间授权 `b2c.prompt-bindings` |
+| 6-4 | `3626152f` | C6 客服小助手；Client 接受快照的可选 `purposes` 并按用途选执行模型；玩家端接入 |
+| 6-5 | `36738a61` | C5 Agent 状态栏：长卡的独立状态栏步骤 |
+| 6-6 | `43bef2cb` | H9 Business Admin「用途绑定」页（提示词管理分组） |
+| 6-7 | 本记录所在提交 | 验收记录与差距清单 |
+
+### 13.2 各项结论
+
+| 项 | 结论 | 做了什么、没做什么 |
+| --- | --- | --- |
+| C14 | **完成（文字字段）** | 解析 `chara_card_v2/v3` JSON、PNG（`tEXt`、`iTXt` 的 `chara`、`ccv3`，含压缩）、`mufy-character` XML；PNG 无卡数据返回 `PNG_WITHOUT_CARD_DATA`；Lumeow 多主角卡映射为 `protagonists`；备选开场白成为故事线（至多 5 条，其余记入 `dropped`）。试运行（`dry_run: true`）只解析与按创作规则校验，不建作品，也不要幂等键，校验失败时 `report.validation` 带原因（例如 `character_card_too_large`）；保存走与 `POST /works` 同一套校验，同键重放返回同一个作品。**不导入**：展示用 HTML、CSS、小剧场、状态栏面板、外链图片、世界书、正则脚本，都只记入报告警告。V4 的 XML 面板、`lumeow-import-rules` 的对白改写、字体素材、`card-resource` 的图片抓取、位置选择（`placementOptions` 恒为空）没有移植，因为 v1 没有对应的展示层 |
+| R1 遗留 | **部分** | 做了：`postHistoryInstruction`（并入角色卡文本的「历史后置指令」，也是灵芯截取的最后一个字段）、`protagonists` 名单（`multiCastPrompt`，第一个角色为默认角色，配角并入名单）。`promptTier` 现在只决定是否启用 C5 的状态栏步骤。**没做**：`stories` 与 `storyIntro` 在会话里的选择（`POST /conversations` 仍不接受故事线，会话用第一条）；`stageEnabled`（V4 的舞台描写标签在 v1 的正文协议里不存在，字段保存、不影响推理）；XML 面板、字体素材、导入显示兼容 |
+| C10 | **部分** | 绑定表、管理端读写、租户覆盖平台、任务冻结文本都做了；Client 目前只消费 `support`（C6）与 `agent`（C5）两个用途。`role`、`memory_short`、`memory_long`、`lingxin_lite` 可以绑定、保存和审计，但推理还不读它们（C4 与角色模板接入未做）。V4 的"重新生成提示词"没做 |
+| H9 | **完成（页面）** | 新页「用途绑定」，不是设计里的页内区块。绑定需要已发布版本的模板文本，页面让运营粘贴文本并填方案编号与版本号，**没有做"选择方案与版本后自动取文本"**，原因见 13.3 第 3 项 |
+| C6 | **完成** | 见 13.3；同键只登记一次、不建回合原单、钱包与账本分录数不变，已用真实 Client 与浏览器证明 |
+| C5 | **部分** | 每轮最多一次独立生成，结果不是可用的 JSON 对象时补写一次；失败、被护栏拒绝、校验不过都不影响主答，状态不变并记入 `maintenance_errors`。**没做**：后台"修复状态栏"接口（`POST /conversations/:id/panel/repair`）与对应的不扣电用途；截断续写没有单独处理（上游回复不完整时按现有规则报错，步骤被跳过） |
+| C11、H8 | **未做** | 运营提示词测试需要为运营身份造一个受托的玩家账号来执行任务，并且要在管理端新增测试对话框；没有做 |
+| C4 | **未做** | 分块记忆（表、周期、收费线、失败段跳过、缺段补记、子单与批 5 的创作者归属）没有做。批 5 14.5 第 6 项（记忆类子单的创作者归属）随之仍然待办 |
+| C3、H6 | **未做** | 按标签注入系统提示、替换文本与拦截开关没有做 |
+| C7 | **未做** | 聊天内图片与视频生成没有做。即使做了，现有快照没有 `purposes`，图片与视频用途会返回 `purpose_unavailable`（2.1 节） |
+
+### 13.3 设计之外的发现与偏离
+
+1. **内容安全检查对单段文字有 2000 字的硬上限。** `moderatedInference` 对任何一段文字（当前用户内容、全部上下文拼成的一段、输出）超过 2000 个字符直接按 `text_too_long` 拒绝，不分段。客服小助手因此把历史截到 2000 字以内（最旧的行先丢），客服模板最多 2000 字（绑定时就拒绝，`template_too_long`）。这条限制是 v1 现有的，对正式聊天同样成立（上下文超过 2000 字的回合同样会被拒），本批没有改，只记录；它也决定了 C4 的整理段、C5 的状态栏请求都不能超过 2000 字，超过时按"失败段跳过"处理。
+2. **后置指令的位置。** 设计写"移到历史之后的独立 system 消息"。实际放在角色卡文本里的"历史后置指令"小节，没有改消息布局。原因：`assemble`、`requestFits` 与压缩计划都假设"一条系统消息加历史加本轮输入"，插入一条消息会改变预算与压缩的计量，风险大于收益；V4 灵芯路线也是把它并入角色提示词。
+3. **绑定页的文本来自粘贴。** `product/prompts/:id/versions/:v/render` 能渲染模板文本，但管理端表单的 `body` 是同步函数，不能先发一次渲染请求再提交；服务端为此把校验值改成可选（带了就必须一致，库里存的始终是文本自己的 sha256）。若要做成选择方案与版本，需要扩展表单规格支持异步准备，属管理端共享组件的改动，没有顺带做。
+4. **绑定权限。** 与提示词方案一致：超级管理员、租户代理商（`dealer`）或持 `product.prompt.manage` 的管理员；平台级绑定仅超级管理员，其他身份只能改本租户。设计 4.2 写的是"超级管理员或持权限"，把代理商加进来是为了与「提示词方案」页的可见规则一致。
+5. **Platform `purposes`。** Client 接受并校验可选字段（用途集合、模型必须在同一快照内、不得重复），`executionModel(admission, purpose, fallback)` 取快照点名的模型，否则用 `fallback`。当前生产者没有这个字段，所以客服小助手用 `qwen3.7-plus`、状态栏用会话模型，二者都已在快照里。生产者（`service-admin-server/src/business/model-distribution.ts`）与 Service Admin 配置页属另一会话的范围，没有改。
+6. **状态栏不单独计价。** 设计 2.2 已写明：不新增 `agent_panel` 价格行，状态栏的请求随主答原单，不额外扣费。
+7. **客服小助手的输出检测有两次。** 生成时一次，读取已完成任务时按任务键再审一次结果（批 1 8.9.3 的口径），所以输出方向的检测是 2 次而不是 1 次。
+8. **测试搭建。** `startClient({ business: true })` 的账号与模型快照的租户不一致，护栏按 `guardrail.configuration_unconfirmed` 拒绝；因此小助手的浏览器用例单独用聊天夹具，不与带 Business 的客服工单用例放一起。`tests/procurement-attribution.test.ts` 在与 E2E 并行时出现过一次 15 秒超时，单跑与整套重跑都通过。
+
+### 13.4 验收表（差距清单第 6 节批 6）
+
+| 要求 | 结论 | 证据 |
+| --- | --- | --- |
+| 每项生成都经护栏并缓冲交付 | **已做的项通过，C4、C7、C3 未做** | 客服小助手与状态栏都经 `JobsService.step`，输入（当前内容、上下文）与输出检测齐全，回复在任务完成前不可见；被拒的文本不进入响应或页面。`support-assistant.integration`（含被拒用例）、`support-assistant.e2e`、`agent-panel.integration`（被拒用例） |
+| 媒体生成结果进生成送审，审核前不可见 | **未做** | C7 未做 |
+| 记忆整理失败段跳过且不影响主答 | **未做（同类行为已在状态栏步骤上证明）** | C4 未做。状态栏步骤的失败、被拒、不可用结果都不影响主答、状态不变：`agent-panel.integration` |
+| 客服小助手同键只登记一次、不扣玩家电量 | **通过** | 同键重放返回同一任务、模型一次、不同内容同键 409；任务前后钱包账本分录数与回合原单数不变：`support-assistant.integration`、端点用例、`support-assistant.e2e`（POST 一次） |
+| 模型与执行用途来自 Platform 下发 | **部分** | Client 接受并使用快照里的 `purposes`，没有该字段时用现有快照里的模型；没有本地模型配置。生产者未改：`model-purposes.test.ts` |
+
+### 13.5 待决与遗留
+
+1. **未做的项**：C3、H6、C4（含 H5 联动、批 5 的子单归属）、C7、C11、H8；C10 的角色与记忆模板接入推理；C5 的修复接口；R1 的故事线选择、XML 面板、字体素材。
+2. **Platform 下发 `purposes`**：生产者与 Service Admin 配置页（另一会话的范围）。
+3. **内容安全检查的 2000 字上限**是 v1 现有行为，是否需要分段检测由用户决定；它影响所有长上下文生成。
+4. **部署补授权**：Service Admin「服务间通信 → 授权」为 Admin → Client 方向补勾 `b2c.prompt-bindings`；绑定需 `product.prompt.manage`。
+5. **迁移顺序**：product v30 新增两张表与一个触发器函数，没有改已有表，先迁移 Client 库再启动新版。
+6. **管理端绑定页**用粘贴文本，见 13.3 第 3 项。
+7. **视觉验收**：「用途绑定」页没有做浅色、深色、窄屏的逐页截图；玩家端小助手页与角色卡导入对话框只有浏览器用例，没有逐页截图。
+
+### 13.6 验证与基线
+
+| 项 | 结果 |
+| --- | --- |
+| 契约包 `bun run test` | 147 通过（批 5 为 132 以上；新增 `card-import` 9、`support-assistant` 3、`agent-panel` 3） |
+| xinyuzhou-api `bun run test`（指定环境前缀） | 133 通过；两份 `bunx tsc --noEmit` 通过 |
+| xinyuzhou-api `node --import tsx --test tests/*.test.ts` | 100 通过（新增 `card-import` 3、`context-work-fields` 5、`model-purposes` 4；`procurement-attribution` 在并行负载下出现过一次超时，单跑与整套重跑通过） |
+| `test:all` | 729 项，723 通过，失败 6 项，与基线同名（500 simultaneous business reads、business verification history、customer ordering、pilot tenant、procurement account、review facets）；批 5 为 725 项，新增 `prompt-bindings` 4 |
+| `test:migration` | 698 项，692 通过，失败同上 6 项 |
+| `test:endpoints` | 2939 个请求，2937 通过；失败 2 项与基线同名（`HTTP core works, personas, conversations and durable task lifecycle`、`authentication HTTP endpoints complete registration…`）；新增三条路由（`/card/import`、`/support/assistant`）在 `application-tasks.test.mjs` 有 HTTP 用例，清单检查通过；管理端 `prompt-bindings` 经 `adminHandle` 在迁移集成用例里覆盖 |
+| `test:envelope` | node 与 bun 各 1 项通过 |
+| `xinyuzhou-service-rules` | 6 项通过，类型检查通过 |
+| xyuno-business-admin | `bun run test` 171 个文件、1178 项通过（批 5 为 170、1175）；`bun run build` 通过 |
+| xyuno-player-web | `typecheck`、`build` 通过；单元 65、集成 150（19 个文件）、E2E 27（`PLAYER_WEB_E2E_PORT=18183`）全部通过 |
+| 三个服务 `bun install --frozen-lockfile` | `xinyuzhou-api`、`business-admin-server`、`client-server` 均通过，锁文件无改动 |
+
+新增用例：`card-import.integration`（6，真实 Client）、`support-assistant.integration`（4）、`agent-panel.integration`（7）、`support-assistant.e2e`（2）、`prompt-bindings.integration.mjs`（4）、Business Admin `prompt-bindings.test.tsx`（3）、玩家端 `support-assistant.test.ts`（5）。E2E 里原"客服页没有小助手"的用例按小助手开放改写。
+
+测试环境备注：一次被 120 秒超时打断的 E2E 会留下占着 18183 端口的开发服务器与临时 PostgreSQL，之后的整套 E2E 因此全部超时；停掉遗留进程（`pg_ctl stop`、结束该 vite）并删除临时库后重跑全部通过。
