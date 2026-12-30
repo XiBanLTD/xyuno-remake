@@ -268,6 +268,11 @@ Business Admin 打开「系统配置 → 服务间通信 → 授权」时，会�
 | --- | --- | --- | --- |
 | `b2c.prompt-bindings` | GET / POST | `/internal/v1/business-admin/product/prompt-bindings` | 读取用途绑定与最近变更；把用途（角色、记忆、灵芯精简、Agent、客服模板）绑定到已发布提示词版本的文本，或解绑 |
 部署时需要在 Service Admin「服务间通信 → 授权」里为 Admin → Client 方向补勾这一项，否则「提示词方案」页的用途绑定会被节点拒绝。绑定需 `product.prompt.manage`（超级管理员默认拥有）；平台级绑定仅超级管理员。
+### 4.4f 输入风控提示（批 6 新增，需补授权）
+| id | 方法 | 路径 | 说明 |
+| --- | --- | --- | --- |
+| `b2c.guardrail-label-prompts` | GET / POST | `/internal/v1/business-admin/product/guardrail-label-prompts` | 读取输入风控提示（通用提示、各标签的提示与处理开关）；保存新的一版（带 `revision`，旧版本不改动） |
+部署时需要在 Service Admin「服务间通信 → 授权」里为 Admin → Client 方向补勾这一项，否则「安全审计 → 接入设置」里的输入风控提示会被节点拒绝。只有超级管理员可以读写。
 ### 4.5 作品审核与发布
 
 | 授权编号 | 方法 | 内部路径 | 用途 |

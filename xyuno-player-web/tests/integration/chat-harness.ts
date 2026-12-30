@@ -37,9 +37,11 @@ export async function startChatClient(name: string, options: { cardAccepted?: (t
   // 护栏桩：与 Client 的 /internal/v1/inference-moderation 同协议，复用 Client 自己的 ModerationService。
   const checks: GuardCheck[] = [];
   const rejected = new Set<string>();
+  /** 检测结果里带的标签：按被检文本给出（只有测试能设）。 */
+  const labelled = new Map<string, string[]>();
   const moderationService = new ModerationService(
     [{ ref: 'test', mode: 'enforce', version: 'player-chat-1' }],
-    { check: async (input: any) => ({ suggestion: rejected.has(input.text) ? 'block' : 'pass', request_id: input.operation_id, labels: [], risk_level: 'R0' }) } as any,
+    { check: async (input: any) => ({ suggestion: rejected.has(input.text) ? 'block' : 'pass', request_id: input.operation_id, labels: labelled.get(input.text) ?? [], risk_level: 'R0' }) } as any,
     { save: async () => {} } as any,
   );
   // 被护栏拦截或检测不可用时，Client 另向同一个 peer 回报审计（204）。
@@ -137,5 +139,5 @@ export async function startChatClient(name: string, options: { cardAccepted?: (t
   }
   /** 护栏的检查按 operation_id 去重（同一结果在回放时会被再审一次，属同一次检测）。 */
   const operations = (from = 0) => [...new Map(checks.slice(from).map(item => [item.operation_id, item])).values()];
-  return { ...client, provider, checks, audits, operations, rejected, fund, model: MODEL, ledgerRows: async () => (await db.query(`SELECT * FROM ${db.schema}_billing.executions ORDER BY request_id`)).rows };
+  return { ...client, provider, checks, audits, operations, rejected, labelled, fund, model: MODEL, ledgerRows: async () => (await db.query(`SELECT * FROM ${db.schema}_billing.executions ORDER BY request_id`)).rows };
 }

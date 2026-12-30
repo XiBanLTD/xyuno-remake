@@ -163,6 +163,7 @@ export type AdminListedRead = AdminListing & (
     | {name: 'notices'}
     | {name: 'creator-revenue'}
     | {name: 'prompt-bindings'}
+    | {name: 'guardrail-label-prompts'}
     | {name: 'tickets'}
     | {name: 'ticket-asset'; ticket: string; asset: string}
     | {name: 'overview'}
@@ -187,6 +188,7 @@ export type AdminWriteOperation =
     | {name: 'notices'}
     | {name: 'creator-revenue'}
     | {name: 'prompt-bindings'}
+    | {name: 'guardrail-label-prompts'}
     | {name: 'notice-batch'; batch: string}
     | {name: 'creator-adjustment'; adjustment: string}
     | {name: 'review-decision'; review: string}
@@ -277,6 +279,7 @@ export interface AdminScope {
     /** Badges (batch 4): the operator's view and commands, on the request's own transaction. */
     badges?: import('./badges.js').BadgeRepository;
     promptBindings?: import('./prompt-bindings.js').PromptBindingRepository;
+    labelPrompts?: import('./guardrail-label-prompts.js').LabelPromptRepository;
     /** System notices (batch 4): the send page, sending, and the work order's decision on a reward batch. */
     notices?: import('../notices/service.js').Notices;
     /** Creator revenue (batch 5): the rules, the days and their totals, and the requests that correct a day. */

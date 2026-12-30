@@ -9,6 +9,7 @@ import { moderatedInference, type ModerationConnectConfig } from './inference-mo
 import { runtimeModelAdmission, admittedInference } from './model-admission.js';
 import { PromptTemplates } from '../business/prompts/bindings.js';
 import { PgPromptBindingRepository } from '../data/repositories/prompt-bindings.js';
+import { PgLabelPromptRepository } from '../data/repositories/guardrail-label-prompts.js';
 import { executionModel } from '../business/inference/model-admission.js';
 import type {ModelTarget} from '../business/model-sync.js';
 import {createContentProvenance,createCompletionRetention} from './content-provenance.js';
@@ -229,7 +230,7 @@ function buildBusinessApi({
         ? new ModerationUnavailableDelivery(db, inferenceModerationPeer)
         : undefined;
     const moderatedExecutor = admission ? moderatedInference(pricedInference(rawExecutor, db, modelTarget!, admission, registry), admission, inferenceModerationPeer, role === 'worker' ? 'worker' : 'direct',
-        moderationDelivery?.outbox.record.bind(moderationDelivery.outbox), inferenceModerationConnect) : rawExecutor;
+        moderationDelivery?.outbox.record.bind(moderationDelivery.outbox), inferenceModerationConnect, () => new PgLabelPromptRepository(db).current()) : rawExecutor;
     const executor = admission ? admittedInference(moderatedExecutor, admission, registry, async (account, configuration, signal) => (await gateway.json('/internal/v1/execution-policy', account, {configuration, signal})).configuration_id) : rawExecutor;
     const conversations = new ConversationsService(db, { scope: works.scope.bind(works), publicGet: works.publicGet.bind(works), assets: assetPorts }, executor);
     const jobs = new JobsService({

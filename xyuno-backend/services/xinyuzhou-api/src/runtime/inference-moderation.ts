@@ -5,6 +5,7 @@ import type { CasePeer } from "../infrastructure/case-delivery/http.js";
 import { BusinessError } from "../business/rules.js";
 import type { ModerationInput } from "../business/moderation/service.js";
 import type { ModerationObservedInput } from "../business/ports/moderation.js";
+import { promptForLabels, validLabel, type LabelPrompts } from "@xinyuzhou/contracts/guardrail-prompts";
 
 export const moderatedModelVersions = new WeakMap<object, number>();
 
@@ -48,6 +49,14 @@ function connectFailure(error: unknown) {
   return [failure?.code, cause?.code, cause?.cause?.code].some((code) => typeof code === "string" && requestNotDelivered.includes(code));
 }
 
+/** The request with one more line of rules at the end of its system prompt (or a system prompt of its own when it has none). */
+function withPrompt<T extends {messages?: Array<{role: string; content: unknown}>}>(request: T, prompt: string): T {
+  const messages = request.messages ?? [];
+  const note = "\n【输入风控提示】\n" + prompt;
+  return {...request, messages: messages[0]?.role === "system"
+    ? [{...messages[0], content: String(messages[0].content) + note}, ...messages.slice(1)]
+    : [{role: "system", content: note.trim()}, ...messages]};
+}
 type Request = {
   model?: string;
   messages?: Array<{ role: string; content: unknown }>;
@@ -61,6 +70,8 @@ export function moderatedInference(
   channel: "direct" | "worker" | "conversation" = "direct",
   recordUnavailable?: (event: ModerationObservedInput) => Promise<void>,
   connect?: ModerationConnectConfig,
+  /** The operator's prompts for the labels a passing input check names (batch 6, C3); without it nothing is added. */
+  labelPrompts?: () => Promise<LabelPrompts>,
 ): RuntimeInference {
   const denied = () =>
     new BusinessError(
@@ -155,6 +166,7 @@ export function moderatedInference(
           blocked_by_risk?: boolean;
           operation_id?: string;
           direction?: string;
+          labels?: unknown;
         };
       } | null;
       try {
@@ -205,7 +217,7 @@ export function moderatedInference(
         await unavailable();
         throw denied();
       }
-      if (recordOnly && clientFailure) return;
+      if (recordOnly && clientFailure) return [];
       if (reply.data.allowed === false && reply.data.blocked_by_risk === true && recordUnavailable) {
         try {
           await recordUnavailable({...identity, failure_reason: "moderation_blocked", occurred_at: new Date().toISOString()});
@@ -217,6 +229,7 @@ export function moderatedInference(
           (policyVersion !== undefined && reply.data.policy_version !== policyVersion))
         throw denied();
       policyVersion = reply.data.policy_version;
+      return Array.isArray(reply.data.labels) ? reply.data.labels.filter(validLabel).slice(0, 200) : [];
     };
     return {check, version: model.version};
   }
@@ -242,12 +255,9 @@ export function moderatedInference(
       const currentUser = request.messages.findLastIndex(
         (message) => message.role === "user",
       );
-      if (currentUser >= 0)
-        await check(
-          "input",
-          request.messages[currentUser].content,
-          "current_user",
-        );
+      const hit = currentUser >= 0
+        ? await check("input", request.messages[currentUser].content, "current_user")
+        : [];
       const context = request.messages
         .filter((_message, index) => index !== currentUser)
         .map((message) => String(message.content))
@@ -265,7 +275,11 @@ export function moderatedInference(
           : undefined,
       };
       if (version !== undefined) moderatedModelVersions.set(sourceOptions, version);
-      const result = await source.generate(account, value, sourceOptions).catch(async (error: unknown) => {
+      // The operator's prompts for the labels the player's input named go into this request's system prompt. The stored request and the
+      // checked context are the ones without them: they are the operator's own words, and a replay builds the same request.
+      const prompt = labelPrompts && hit.length ? promptForLabels(await labelPrompts(), hit) : "";
+      const sent = prompt ? withPrompt(request, prompt) : value;
+      const result = await source.generate(account, sent, sourceOptions).catch(async (error: unknown) => {
         if (error instanceof BusinessError && ["upstream_empty_response", "empty_response"].includes(error.code ?? ""))
           // Retain the established optional-summary fallback after recording the missing output.
           await check("output", "", "model_output", false, true).catch(() => {});

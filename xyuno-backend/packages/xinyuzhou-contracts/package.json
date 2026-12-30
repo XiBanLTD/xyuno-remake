@@ -34,6 +34,7 @@
     "./card-import": "./runtime/card-import.mjs",
     "./support-assistant": "./runtime/support-assistant.mjs",
     "./agent-panel": "./runtime/agent-panel.mjs",
-    "./memory-blocks": "./runtime/memory-blocks.mjs"
+    "./memory-blocks": "./runtime/memory-blocks.mjs",
+    "./guardrail-prompts": "./runtime/guardrail-prompts.mjs"
   }
 }

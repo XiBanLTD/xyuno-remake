@@ -303,6 +303,9 @@ export class ModerationService {
       allowed,
       operation_id: input.operation_id,
       direction: input.direction,
+      // The labels the detector named in the player's own passing input (batch 6, C3): the node adds the operator's prompts for them.
+      // Only this detection says so; nothing the client sends reaches here. A replay of the same operation reports none.
+      ...(allowed && !off && input.direction === "input" && input.input_attribution === "current_user" && result.labels.length ? {labels: result.labels} : {}),
     };
   }
 }

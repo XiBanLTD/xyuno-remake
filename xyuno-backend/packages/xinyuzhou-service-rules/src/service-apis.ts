@@ -68,6 +68,9 @@ const toClient: Group = [
     ['提示词用途绑定', [
         ['prompt-bindings', '读取用途绑定与最近变更、绑定或解绑已发布提示词版本', ['GET', 'POST'], admin('/prompt-bindings')],
     ]],
+    ['输入风控提示', [
+        ['guardrail-label-prompts', '读取输入风控提示、保存新的一版（通用提示、标签提示与处理开关）', ['GET', 'POST'], admin('/guardrail-label-prompts')],
+    ]],
     ['作品审核与发布', [
         ['reviews.list', '读取作品审核列表', ['GET'], admin('/reviews')],
         ['reviews.detail', '读取作品审核详情', ['GET'], admin('/reviews/:id')],

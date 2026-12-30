@@ -1,6 +1,7 @@
 import {modelSignalReaderForDatabase} from './model-signals.js';
 import { PgBadgeRepository } from '../data/repositories/badges.js';
 import { PgPromptBindingRepository } from '../data/repositories/prompt-bindings.js';
+import { PgLabelPromptRepository } from '../data/repositories/guardrail-label-prompts.js';
 import { PgNoticeRepository } from '../data/repositories/notices.js';
 import { Notices } from '../business/notices/service.js';
 import { noticeRewards } from './product-notices.js';
@@ -110,6 +111,7 @@ function scope(host: LegacyAdminHost, client: PoolClient): AdminScope {
         }; })() : undefined,
         badges: new PgBadgeRepository(client),
         promptBindings: new PgPromptBindingRepository(client),
+        labelPrompts: new PgLabelPromptRepository(client),
         notices: new Notices(new PgNoticeRepository(client, host.events?.channel), noticeRewards(async () => await host.requireBilling() as never, client)),
         creators: host.billing ? new CreatorSettlement(new PgCreatorRevenueRepository(client, host.billing.schema)) : undefined,
         event: (...args) => ruleAsync(() => host.event(client, ...args)),

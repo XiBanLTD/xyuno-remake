@@ -11,7 +11,7 @@ export function adminQuery(query: URLSearchParams): AdminQuery { const result: R
 export function adminSearch(query: AdminQuery): URLSearchParams { const result = new URLSearchParams(); for (const [key, value] of Object.entries(query))
     if (value !== null)
         result.set(key, value); return result; }
-const readPaths = /^\/(?:(overview|reviews|publications|creators|reports|tickets|withdrawals|activities|catalog|accounts|participations|earnings|prices|purpose-prices|benefits|payment-offers|badges|notices|creator-revenue|prompt-bindings|billing|invite-policy|dashboard)(\/[^/]+){0,2}|data-statistics\/(overview|users|trends)|model-usage(?:\/summary)?|tickets\/[^/]+\/assets\/[^/]+)$/;
+const readPaths = /^\/(?:(overview|reviews|publications|creators|reports|tickets|withdrawals|activities|catalog|accounts|participations|earnings|prices|purpose-prices|benefits|payment-offers|badges|notices|creator-revenue|prompt-bindings|guardrail-label-prompts|billing|invite-policy|dashboard)(\/[^/]+){0,2}|data-statistics\/(overview|users|trends)|model-usage(?:\/summary)?|tickets\/[^/]+\/assets\/[^/]+)$/;
 const cdkRead = /^\/cdk(?:\/export|\/[^/]+\/claims)?$/, cdkRevoke = /^\/cdk\/[^/]+\/revoke$/;
 const creditOrderPath = /^\/internal\/v1\/credit-grant-orders\/(?:execute|receipt)$/;
 /**
@@ -25,7 +25,7 @@ const writeMethods: readonly { path: RegExp; methods: readonly string[] }[] = [
     { path: /^\/(?:catalog|activities)\/[^/]+$/, methods: ['PATCH'] },
     { path: /^\/(?:prices|purpose-prices|benefits|payment-offers|invite-policy|invite-policy\/records)$/, methods: ['POST'] },
     { path: /^\/payment-reviews\/[^/]+\/conclusion$/, methods: ['POST'] },
-    { path: /^\/(?:badges|notices|creator-revenue|prompt-bindings)$/, methods: ['POST'] },
+    { path: /^\/(?:badges|notices|creator-revenue|prompt-bindings|guardrail-label-prompts)$/, methods: ['POST'] },
     { path: /^\/notice-batches\/[^/]+\/decision$/, methods: ['POST'] },
     { path: /^\/creator-adjustments\/[^/]+\/decision$/, methods: ['POST'] },
     { path: /^\/dashboard\/push-weights$/, methods: ['POST'] },

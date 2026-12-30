@@ -1,3 +1,4 @@
+import { LabelPromptsPanel } from "./domains/security/label-prompts-panel";
 import { AuditRuntimeMonitor } from "./domains/security-audit/monitor";
 import { AuditMetricsDashboard, AuditPeriodControl } from "./domains/security-audit/metrics";
 import { AuditResponseOperations } from "./domains/security-audit/operations";
@@ -506,6 +507,7 @@ export function AuditSettingsPage() {
     </div>
     <ListPanel label="同步任务"><div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-sm font-semibold">同步任务</h2><Button size="sm" disabled={!canAct || busy || state.status === "running"} onClick={() => { { setAction("sync"); setMessage(""); } }}>同步一批历史结果</Button></div><DataTable tableLabel="同步任务" columns={tasks.visibleColumns} sizing={tasks.sizing} columnEditor={tasks.editor} rows={taskRows} rowKey={row => str(row.id)} rowOffset={undefined} showRowNumber={false} empty={data ? <p className="py-6 text-sm text-muted-foreground">尚无同步任务</p> : <span />} /></ListPanel>
     <AuditGuardrailSettings />
+    {target.version === "v1" && profile?.role === "superadmin" && <LabelPromptsPanel />}
     {message && !action && <p role="status" className="rounded-lg border bg-muted/20 px-4 py-3 text-sm">{message}</p>}
 
     {editing && data && <SettingsDialog demo={demo} data={data} close={() => setEditing(false)} saved={() => { setEditing(false); setMessage("同步设置已保存"); read.refresh(); refreshLocal(); }} />}
