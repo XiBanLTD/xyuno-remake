@@ -31,6 +31,7 @@ test('invitations bound under the daily plan pay both sides by claim and never t
   assert.deepEqual([snapshot.delivery,snapshot.bind_reward,snapshot.invitee_reward,snapshot.conversation_reward],['claim_timed',3*P,3*P,5*P]);
   assert.equal((await call('inv','GET','/growth/invite')).pending.claimable_amount,String(3*P));
   assert.equal((await call('one','GET','/growth/invite')).pending.claimable_amount,String(3*P));
+  assert.deepEqual([(await call('one','GET','/growth/invite')).pending.registration_pending,(await call('inv','GET','/growth/invite')).pending.registration_pending],[String(3*P),'0'],'only the invited side is owed a registration reward');
   const inviter=await call('inv','POST','/growth/invite/claim',{all:true});
   assert.deepEqual([inviter.claimed,inviter.awarded,inviter.remaining],[true,3*P,'0']);
   assert.ok(inviter.expires_at);

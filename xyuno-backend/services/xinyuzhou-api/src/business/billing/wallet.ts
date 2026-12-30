@@ -150,7 +150,9 @@ export class WalletUseCase {
             timed_general_available: points(general.available), timed_general_held: points(general.held),
             total_available: points(Number(wallet.available) + Number(general.available)), total_free_available: points(Number(wallet.free_available) + Number(timed.available)),
             daily_free: await this.daily(account, benefits, s), daily_plan: benefits.daily_plan,
-            billing_active: this.active(await s.wallet.latestPurposePrices() ?? defaultPurposePolicy(), benefits) };
+            billing_active: this.active(await s.wallet.latestPurposePrices() ?? defaultPurposePolicy(), benefits),
+            // No refund debt is tracked, as in the balances view: the recharge page reads it before it orders.
+            recharge_shortfall: '0' };
     }
     /** The balances in micro-credits, the shape of the wallet card and the ledger header. Provenance of the permanent general balance is not tracked, so all of it is "history". */
     async balances(account: WalletAccount, scope?: WalletScope) {

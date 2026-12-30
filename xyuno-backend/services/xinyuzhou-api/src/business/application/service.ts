@@ -183,7 +183,6 @@ export class ApplicationService {
                     'modelManage',
                     'points',
                     'membership',
-                    'inviteReward',
                     'withdrawal',
                     'dressingStore',
                     'moments',

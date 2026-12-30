@@ -269,7 +269,8 @@ export class CommerceService {
         const inviteRows = (await c.commerce.invitees([account.id, cursor, limit + 1])).rows;
         const outstanding = c.billing ? (await c.commerce.inviteOutstanding([account.id, account.tenant_id!])).rows : [];
         return {
-            ...(outstanding.length ? { pending: { claimable_amount: String(outstanding.reduce((sum, row) => sum + BigInt(row.remaining), 0n)), claimable_count: outstanding.length } } : {}),
+            ...(outstanding.length ? { pending: { claimable_amount: String(outstanding.reduce((sum, row) => sum + BigInt(row.remaining), 0n)), claimable_count: outstanding.length,
+                registration_pending: String(outstanding.filter(row => row.stage === 'registration').reduce((sum, row) => sum + BigInt(row.remaining), 0n)) } } : {}),
             code: inviteCode(account.id),
             inviter_id: invitation?.inviter_id || null,
             bound_at: invitation?.bound_at || null,

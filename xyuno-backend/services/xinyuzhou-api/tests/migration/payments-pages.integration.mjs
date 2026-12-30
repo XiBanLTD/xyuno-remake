@@ -43,6 +43,12 @@ test('the catalog follows the page that asks, the history is a window, and the a
   assert.deepEqual([held.body.first_recharge_used,held.body.first_recharge.offer,held.body.pending_first_orders.map(o=>o.order_id)],[false,undefined,[f.order]]);
   assert.deepEqual(held.body.display.find(i=>i.sku==='pack6').channels,[]);
  });
+ await t.test('the pages read what the runtime reports',async()=>{
+  assert.equal((await call('/wallet/sources')).body.recharge_shortfall,'0');
+  const capabilities=await call('/capabilities');
+  assert.equal(capabilities.body.v1023.deferred_routes.includes('inviteReward'),false);
+  assert.deepEqual([capabilities.body.business.payments.mode,capabilities.body.business.payments.real_payment],['merchant',true]);
+ });
  await t.test('the history is one window, newest first; the record names the first order',async()=>{
   const now=await call('/points/order-history?limit=20');
   assert.deepEqual([now.status,now.body.window,now.body.earlier_window,now.body.total,now.body.items.map(o=>o.order_id),now.body.next_cursor],[200,'0',null,1,[f.order],null]);
