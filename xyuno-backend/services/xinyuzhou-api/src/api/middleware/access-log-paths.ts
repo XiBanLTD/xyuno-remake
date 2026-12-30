@@ -314,6 +314,8 @@ const publicPaths = [
   '/api/v1/conversations/:id/view',
   '/api/v1/conversations/:id/work-preview',
   '/api/v1/creator/applications',
+  '/api/v1/creator/center',
+  '/api/v1/creator/works/:id/analysis',
   '/api/v1/creator/reviews',
   '/api/v1/discovery/works',
   '/api/v1/discovery/works/:id',
