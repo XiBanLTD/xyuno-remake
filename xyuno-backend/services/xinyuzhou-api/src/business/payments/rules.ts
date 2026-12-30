@@ -25,6 +25,11 @@ export function snapshotOf(offer: Offer, firstEligible: boolean, opening?: { poi
         : { ...common, days: offer.days!, ...(opening && opening.points > 0 ? { opening_points: opening.points, opening_source: opening.source } : {}) };
     return { id: offer.sku, tenant_id: offer.tenant_id, name: offer.name, kind: offer.kind, price: 0, config };
 }
+/** A month card's gifts in the shape the player's membership page reads. The daily gift is the check-in, claimed once a day for the term. */
+export function rewardPolicy(tier: { id: string; opening: number; daily: number }, days: number, sources: Record<string, { bucket: string }>) {
+    const asset = (points: number, bucket: string) => ({ bucket, points, asset: 'reward' as const, scope: 'wallet_reward' as const, expiry_days: null, refund: 'keep' as const });
+    return { version: 1 as const, opening: asset(tier.opening, sources[`${tier.id}:opening`]?.bucket ?? 'general'), daily: asset(tier.daily, 'timed_general'), renewal: 'each_payment' as const, daily_limit: days + 1 };
+}
 export const paymentTitle = (snapshot: OfferSnapshot) => snapshot.config.first_recharge && snapshot.config.bonus_points
     ? `${snapshot.config.base_points}电量充值（本档首赠仅限首笔到账）` : snapshot.name;
 /** Points granted when the order is delivered. A first gift only goes to the first paid order of the pack. */

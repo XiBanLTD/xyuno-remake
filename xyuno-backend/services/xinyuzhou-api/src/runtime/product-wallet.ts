@@ -7,8 +7,10 @@ import { legacyAsync } from '../api/failures.js';
 import { pagination } from '../business/product/query.js';
 import { productQuery } from '../api/product/query.js';
 import { PgPlayerFacts } from '../data/repositories/wallet.js';
+import type { PaymentRuntime } from './payments.js';
+import { windowQuery } from './product-payments.js';
 type Connection = Database | PoolClient;
-interface WalletHost { billing?: BillingService | null }
+interface WalletHost { billing?: BillingService | null; payments?: PaymentRuntime | null }
 const categories = ['all', 'consumption', 'recharge', 'reward', 'refund', 'expiry', 'other'];
 const wallets = (host: WalletHost) => { requireValue(host.billing, 'billing_unavailable', '账本服务未配置。', 'unavailable'); return host.billing.wallets; };
 const page = (query: URLSearchParams) => { const { limit, cursor } = pagination(productQuery(query)); return { limit, cursor: cursor || null }; };
@@ -65,8 +67,15 @@ export const walletMethods = {
     checkinCards(this: WalletHost, client: Connection, { account, query }: ProductContext) {
         return run(async () => ({ items: (await wallets(this).cards(account, offset(query), { client })).items.filter((card: Record<string, unknown>) => card.activity) }));
     },
-    orderHistory(this: WalletHost, client: Connection, { account, query }: ProductContext) { return run(() => wallets(this).paidOrders(account, page(query), { client })); },
-    firstRecharge(this: WalletHost, client: Connection, { account }: ProductContext) { return run(() => wallets(this).firstRecharge(account, { client })); },
+    // With the payment runtime the history is the player's real orders, by window; a host without it keeps the sandbox list.
+    orderHistory(this: WalletHost, client: Connection, { account, query }: ProductContext) {
+        const p = this.payments;
+        return run((): Promise<unknown> => p ? p.service.window(p.unit.scopeFor(client), account.id, windowQuery(query)) : wallets(this).paidOrders(account, page(query), { client }));
+    },
+    firstRecharge(this: WalletHost, client: Connection, { account, query }: ProductContext) {
+        const p = this.payments;
+        return run(async () => ({ ...await wallets(this).firstRecharge(account, { client }), ...(p ? await p.service.firstRecord(p.unit.scopeFor(client), account.id, query.get('sku')) : {}) }));
+    },
     growthCheckin(this: WalletHost, client: Connection, { account, method, query, body }: ProductContext) {
         return run(async () => {
             if (method === 'GET') return wallets(this).checkinState(account, Math.min(Number(query.get('limit') || 7), 31), { client });

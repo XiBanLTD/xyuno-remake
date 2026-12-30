@@ -4,7 +4,7 @@ import { enumValue } from '../product/values.js';
 import type { NotificationRejected } from './channel.js';
 import type { ChannelName, ChannelOrder, PaymentChannel, RefundSignal, TradeObservation, VerifiedNotification } from './channel.js';
 import type { Attempt, Evidence, Locked, PayAccount, PaymentRepository, PaymentScope, PaymentUnit, ReviewKind } from '../ports/payments.js';
-import { POLL_SECONDS, consistent, evaluate, evidenceOf, grantOf, paymentTitle, projectOrder, quoteOf, sameOffer, snapshotOf, validateOffers } from './rules.js';
+import { POLL_SECONDS, consistent, rewardPolicy, evaluate, evidenceOf, grantOf, paymentTitle, projectOrder, quoteOf, sameOffer, snapshotOf, validateOffers } from './rules.js';
 import { BusinessError } from '../rules.js';
 import type { Verdict } from './rules.js';
 const POINT = 1_000_000;
@@ -29,10 +29,16 @@ export class PaymentService {
     stop() { this.stopping = true; return Promise.allSettled([...this.running]); }
 
     // ── catalog and order creation ────────────────────────────────────────────────────────────────────────
-    async catalog(scope: PaymentScope, account: PayAccount, membership: boolean) {
+    /**
+     * What the player may buy. Alipay is the desktop page only, so without `desktop` it is not offered at all. An order that may have been
+     * paid, or is waiting on a person, is returned whole and keeps its product out of the sellable list until it is settled.
+     */
+    async catalog(scope: PaymentScope, account: PayAccount, membership: boolean, options: { desktop?: boolean; web?: boolean } = {}) {
+        const { desktop = true, web = false } = options;
         const offers = (await scope.payments.offers(account.tenant_id)).filter(o => o.enabled && o.kind === (membership ? 'membership' : 'credits'));
-        const channels = [...this.channels.keys()].filter(c => this.open(c));
-        const items = [];
+        const channels = [...this.channels.keys()].filter(c => this.open(c) && (c !== 'alipay' || desktop));
+        const benefits = membership ? await scope.ledger.benefits() : undefined;
+        const items: Array<Record<string, unknown> & { sku: string; first_recharge?: boolean }> = [], held = new Map<string, ReturnType<typeof projectOrder>>();
         let firstUsed = false;
         for (const offer of offers) {
             const orders = await scope.payments.history(account.id, offer.sku);
@@ -41,21 +47,54 @@ export class PaymentService {
             const quote = quoteOf(offer, !used);
             const offered = offer.channels.filter(c => channels.includes(c));
             const pending = orders.find(h => !h.ordinary_pending && (h.status === 'pending' || !!h.review));
+            if (pending) held.set(offer.sku, await this.read(scope, account.id, pending.id));
+            const tier = benefits?.tiers.find(t => t.id === offer.sku);
             items.push({ sku: offer.sku, name: offer.name, kind: offer.kind, revision: quote.revision, amount_minor: offer.amount_minor, currency: 'CNY', channel: 'merchant',
-                ...(offer.kind === 'credits' ? { points: quote.points, bonus_points: quote.bonus_points, first_recharge: quote.first_recharge } : { days: offer.days, duration_days: offer.days }),
-                channels: offered, qr_channels: offered, qr_only_channels: offered, ...(pending ? { pending_order: pending.id, pending_payment: true } : {}) });
+                ...(offer.kind === 'credits' ? { points: quote.points, bonus_points: quote.bonus_points, first_recharge: quote.first_recharge, ...(offer.regular_bonus_points ? { regular_bonus_points: offer.regular_bonus_points } : {}) }
+                    : { days: offer.days, duration_days: offer.days, purchase_allowed: true, term_mode: 'sku_renewal', ...(tier?.unlimited ? { free_unlimited: true } : {}),
+                        ...(tier ? { reward_policy: rewardPolicy(tier, offer.days!, benefits!.sources) } : {}) }),
+                channels: offered, qr_channels: offered, qr_only_channels: offered, ...(offered.includes('alipay') ? { alipay_page: true } : {}),
+                ...(pending ? { pending_order: pending.id, pending_payment: true } : {}) });
         }
-        const firstOffer = items.find(i => 'first_recharge' in i && i.first_recharge);
-        return { items: items.filter(i => i !== firstOffer), first_recharge_used: !firstOffer && firstUsed,
-            first_recharge: { offer: firstOffer, pending_order: items.find(i => 'pending_order' in i) }, pending_first_orders: items.filter(i => 'pending_order' in i),
-            large_payment: { threshold_minor: null, revision: 1 } };
+        if (membership) return { items, ...await this.membershipState(scope, account, benefits!) };
+        const pendingOrders = [...held.values()];
+        const firstOffer = items.find(i => i.first_recharge && !held.has(i.sku));
+        // A held first-gift order, or a held order of a pack that carries a first gift, takes the pack out of the sellable list.
+        const lockedFirst = (i: { sku: string }) => held.has(i.sku) && (offers.find(o => o.sku === i.sku)!.first_bonus_points > 0 || held.get(i.sku)!.first_recharge);
+        return {
+            ...(web && pendingOrders.length ? { display: items.map(i => held.has(i.sku) ? { ...i, channels: [], qr_channels: [], qr_only_channels: [] } : i) } : {}),
+            daily_plan: (await scope.ledger.benefits()).daily_plan,
+            items: items.filter(i => i !== firstOffer && !lockedFirst(i)), first_recharge_used: !firstOffer && !pendingOrders.some(o => o.first_recharge) && firstUsed,
+            first_recharge: { offer: firstOffer, pending_order: pendingOrders.find(o => o.first_recharge) ?? pendingOrders[0] }, pending_first_orders: pendingOrders,
+            large_payment: { threshold_minor: null, revision: 1 },
+        };
     }
-    async createOrder(scope: PaymentScope, account: PayAccount, body: unknown, membership: boolean) {
+    /** The terms the account holds now: one per month-card sku, renewals continuing the same term. */
+    private async membershipState(scope: PaymentScope, account: PayAccount, benefits: Awaited<ReturnType<PaymentScope['ledger']['benefits']>>) {
+        const terms = await scope.payments.activeMemberships(account.id);
+        const latest = terms[0];
+        return {
+            ordinary: { opening: benefits.opening, daily: benefits.daily, ...(benefits.daily_plan ? { free_rounds: benefits.free_rounds } : {}) }, daily_plan: benefits.daily_plan,
+            active_tiers: terms.map(t => ({ sku: t.sku, name: benefits.tiers.find(x => x.id === t.sku)?.name ?? t.sku, starts_at: t.starts_at, expires_at: t.expires_at, daily_points: benefits.tiers.find(x => x.id === t.sku)?.daily ?? 0 })),
+            membership_mode: 'by_sku', current_sku: latest?.sku, valid_until: latest?.expires_at ?? null, warning_at: latest ? new Date(+new Date(latest.expires_at) - 48 * 3600_000).toISOString() : null,
+        };
+    }
+    /** The history page: one six-month window at a time, newest first, with the pointer to the window before it. */
+    async window(scope: PaymentScope, accountId: string, query: { window: number; paid: boolean; limit: number; offset: number }) {
+        const { items, total, from, through, earlier } = await scope.payments.orderWindow(accountId, query);
+        return { from, through, total, window: String(query.window), earlier_window: earlier ? String(query.window + 1) : null,
+            items: items.slice(0, query.limit).map(projectOrder), next_cursor: items.length > query.limit ? String(query.offset + query.limit) : null };
+    }
+    async firstRecord(scope: PaymentScope, accountId: string, sku: string | null) {
+        const row = await scope.payments.firstRechargeOrder(accountId, sku);
+        return { order: row ? projectOrder(row) : undefined };
+    }
+    async createOrder(scope: PaymentScope, account: PayAccount, body: unknown, membership: boolean, options: { desktop?: boolean } = {}) {
         fields(body, ['sku', 'expected_revision', 'payment']);
         text(body.sku, 'sku', 120, true);
         fields(body.payment, ['channel', 'client']);
         const channel = enumValue(body.payment.channel, ['wechat', 'alipay'] as const, 'channel');
-        requireValue(this.open(channel) && body.payment.client === 'qr', 'offer_changed', '支付方式已变化，请重新选择。', 'conflict');
+        requireValue(this.open(channel) && body.payment.client === 'qr' && (channel !== 'alipay' || options.desktop !== false), 'offer_changed', '支付方式已变化，请重新选择。', 'conflict');
         const p = scope.payments, locked = await p.lockActiveAccount(account.id);
         requireValue(locked, 'account_unavailable', '账号当前不可下单。', 'conflict');
         const offer = await p.offer(locked.tenant_id, body.sku as string);

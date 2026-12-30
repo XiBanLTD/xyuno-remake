@@ -13,6 +13,10 @@ export function paymentLedger(billing: BillingService, connection: Connection): 
             const tier = (await billing.wallets.benefitPolicies({ client: connection })).benefits.tiers.find(t => t.id === sku);
             return tier && tier.opening > 0 ? { points: tier.opening, source: `${sku}:opening` } : undefined;
         },
+        async benefits() {
+            const { benefits } = await billing.wallets.benefitPolicies({ client: connection });
+            return { daily_plan: benefits.daily_plan, opening: benefits.opening, daily: benefits.daily, free_rounds: benefits.free_rounds, tiers: benefits.tiers, sources: benefits.rewards.sources };
+        },
         async reward(a, o) {
             const plan = await billing.wallets.grantReward(account(a), o, { client: connection });
             if (plan.bucket === 'general') await billing.credit(account(a), { operationId: o.operationId, amount: o.points * POINT, reason: o.reason, metadata: o.metadata, client: connection });

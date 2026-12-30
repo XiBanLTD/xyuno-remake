@@ -21,6 +21,8 @@ const digest = `sha256(convert_to(jsonb_build_array(o.id,o.product_id,o.snapshot
 const orderColumns = `o.id,o.account_id,o.product_id,o.status,o.payment_mode,o.snapshot,o.created_at::text AS created_at,o.paid_at::text AS paid_at,o.refunded_at::text AS refunded_at`;
 const offerColumns = `o.tenant_id,o.sku,o.revision,o.kind,o.name,o.amount_minor,o.base_points,o.first_bonus_points,o.regular_bonus_points,o.days,o.channels,o.enabled,o.updated_by,o.created_at::text AS created_at`;
 const currentOffer = `o.revision=(SELECT max(x.revision) FROM payment_offers x WHERE x.tenant_id=o.tenant_id AND x.sku=o.sku)`;
+/** The player's "paid" list: delivered, unrefunded, nothing held. `$n` is the boolean that switches it on. */
+const paidOnly = (_on: boolean, parameter: string) => `(NOT ${parameter}::boolean OR (o.status='paid' AND o.refunded_at IS NULL AND a.review IS NULL AND r.delivered_at IS NOT NULL))`;
 const reviewColumns = `id,account_id,order_id,peer_order_id,kind,channel,evidence,status,conclusion,reason,reviewed_by,created_at::text AS created_at,decided_at::text AS decided_at`;
 /** An order that may have been paid or is waiting on a person stops the account's deactivation; an untouched one does not. */
 export const unsettledPaymentSql = `SELECT 1 FROM product_orders o JOIN payment_attempts a ON a.order_id=o.id
@@ -172,6 +174,28 @@ export class PgPaymentRepository implements PaymentRepository {
             AND (NOT $3::boolean OR (o.status='paid' AND o.refunded_at IS NULL AND a.review IS NULL AND r.delivered_at IS NOT NULL))
             ORDER BY o.created_at DESC,o.id DESC LIMIT $4 OFFSET $5`, [accountId, query.kind, query.paid, query.limit + 1, query.offset])).rows;
         return { total: Number(rows[0]?.total ?? 0), items: rows.map(row => this.shape(row)) };
+    }
+    async orderWindow(accountId: string, query: { window: number; paid: boolean; limit: number; offset: number }) {
+        const range = (await this.one<{ from: string; through: string }>(`SELECT ((clock_timestamp() AT TIME ZONE 'Asia/Shanghai')::date+1-($1::int+1)*interval '6 months')::date::text AS "from",
+            ((clock_timestamp() AT TIME ZONE 'Asia/Shanghai')::date-$1::int*interval '6 months')::date::text AS through`, [query.window]))!;
+        const rows = (await this.q<Record<string, unknown>>(`${this.view.replace('SELECT o.id', 'SELECT count(*) OVER()::int AS total,o.id')}
+            WHERE o.account_id=$1 AND o.payment_mode<>'sandbox' AND ${paidOnly(query.paid, '$2')}
+            AND (o.created_at AT TIME ZONE 'Asia/Shanghai')::date BETWEEN $3::date AND $4::date
+            ORDER BY o.created_at DESC,o.id DESC LIMIT $5 OFFSET $6`, [accountId, query.paid, range.from, range.through, query.limit + 1, query.offset])).rows;
+        const earlier = (await this.q(`SELECT 1 FROM product_orders o LEFT JOIN payment_attempts a ON a.order_id=o.id LEFT JOIN payment_receipts r ON r.order_id=o.id
+            WHERE o.account_id=$1 AND o.payment_mode<>'sandbox' AND ${paidOnly(query.paid, '$2')} AND (o.created_at AT TIME ZONE 'Asia/Shanghai')::date<$3::date LIMIT 1`, [accountId, query.paid, range.from])).rowCount! > 0;
+        return { ...range, total: Number(rows[0]?.total ?? 0), earlier, items: rows.map(row => this.shape(row)) };
+    }
+    async firstRechargeOrder(accountId: string, sku: string | null) {
+        const row = await this.one<Record<string, unknown>>(`${this.view} WHERE o.account_id=$1 AND ($2::text IS NULL OR o.product_id=$2) AND o.payment_mode<>'sandbox'
+            AND o.snapshot->'config'->>'first_recharge'='true' AND (o.status<>'cancelled' OR a.review IS NOT NULL)
+            AND NOT EXISTS(SELECT 1 FROM ${this.billing}.entries e WHERE e.tenant_id=u.tenant_id AND e.user_id=u.upstream_user_id AND e.operation_id='adjust:order:'||o.id AND e.metadata->>'first_recharge'='false')
+            ORDER BY (o.status='pending' OR a.review IS NOT NULL) DESC,o.created_at,o.id LIMIT 1`, [accountId, sku]);
+        return row && this.shape(row);
+    }
+    async activeMemberships(accountId: string) {
+        return (await this.q<Record<string, unknown>>(`SELECT product_id AS sku,min(starts_at)::text AS starts_at,max(expires_at)::text AS expires_at FROM product_entitlements
+            WHERE account_id=$1 AND kind='membership' AND revoked=false AND expires_at>clock_timestamp() GROUP BY product_id ORDER BY max(expires_at) DESC,product_id`, [accountId])).rows as unknown as Array<{ sku: string; starts_at: string; expires_at: string }>;
     }
     async reviews(accountId: string) { return (await this.q<Record<string, unknown>>(`SELECT ${reviewColumns} FROM payment_reviews WHERE account_id=$1 ORDER BY created_at DESC,id`, [accountId])).rows as unknown as ReviewRow[]; }
     async review(id: string) { return this.one<ReviewRow>(`SELECT ${reviewColumns} FROM payment_reviews WHERE id=$1`, [id]); }

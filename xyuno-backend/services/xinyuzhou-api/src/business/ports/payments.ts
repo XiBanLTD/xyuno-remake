@@ -93,6 +93,12 @@ export interface PaymentRepository {
     due(channel: ChannelName, merchant: string, limit: number): Promise<string[]>;
     order(accountId: string, orderId: string): Promise<OrderRowView | undefined>;
     orders(accountId: string, query: { kind: string | null; paid: boolean; limit: number; offset: number }): Promise<{ total: number; items: OrderRowView[] }>;
+    /** One six-month window of the player's own history, by Beijing calendar date, newest first. */
+    orderWindow(accountId: string, query: { window: number; paid: boolean; limit: number; offset: number }): Promise<{ from: string; through: string; total: number; earlier: boolean; items: OrderRowView[] }>;
+    /** The order that used the account's first-recharge gift: held ones first, then the oldest whose credit really carried it. */
+    firstRechargeOrder(accountId: string, sku: string | null): Promise<OrderRowView | undefined>;
+    /** Membership terms that have not ended, latest end first. */
+    activeMemberships(accountId: string): Promise<Array<{ sku: string; starts_at: string; expires_at: string }>>;
     reviews(accountId: string): Promise<ReviewRow[]>;
     review(id: string): Promise<ReviewRow | undefined>;
     concludeReview(id: string, input: { conclusion: Conclusion; reason: string; reviewedBy: string }): Promise<boolean>;
@@ -105,6 +111,8 @@ export interface PaymentLedger {
     opening(sku: string): Promise<{ points: number; source: string } | undefined>;
     /** A reward by its configured source. Returns the points actually granted; the grant is keyed and replays. */
     reward(account: PayAccount, input: { source: string; operationId: string; points: number; reason: string; metadata: Record<string, unknown> }): Promise<{ points: number }>;
+    /** The published benefit plan, as far as the membership catalog shows it. */
+    benefits(): Promise<{ daily_plan: boolean; opening: number; daily: number; free_rounds: number; tiers: Array<{ id: string; name: string; opening: number; daily: number; unlimited: boolean }>; sources: Record<string, { bucket: string }> }>;
 }
 export interface PaymentAccess { enforce(account: PayAccount): Promise<void> }
 export interface PaymentScope { payments: PaymentRepository; ledger: PaymentLedger; access: PaymentAccess }
