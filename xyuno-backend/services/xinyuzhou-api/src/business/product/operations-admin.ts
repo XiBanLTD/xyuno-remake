@@ -10,6 +10,7 @@ import { measureContent, PageContentSizes, MeasuredSizePage, needsAssetMeasureme
 import type { WorkContent } from '../ports/works.js';
 import { validateCaseDecision } from './case-decision-input.js';
 import { readBadges, writeBadge } from '../badges/service.js';
+import { readBindings, writeBinding } from '../prompts/bindings.js';
 import { createHash } from 'node:crypto';
 import { ticketMessagePaging, ticketMessages } from './ticket-messages.js';
 import { fields, text, requireValue, BusinessError, methodNotAllowed } from '../rules.js';
@@ -335,6 +336,7 @@ export class ProductAdminOperations {
             return c.payments.offers(null);
         }
         if (operation.name === 'badges') return readBadges(c, { actor, tenant, query });
+        if (operation.name === 'prompt-bindings') return readBindings(c, { actor, tenant });
         if (operation.name === 'notices') {
             requireValue(c.notices, 'notices_unavailable', '系统通知服务未配置。', 'unavailable');
             return c.notices.options(actor, tenant, query) as Promise<AdminResult>;
@@ -480,6 +482,7 @@ export class ProductAdminOperations {
             return c.payments.publishOffers(actor, null, body);
         }
         if (operation.name === 'badges') return writeBadge(c, { actor, tenant, body });
+        if (operation.name === 'prompt-bindings') return writeBinding(c, { actor, tenant, body });
         if (operation.name === 'notices') {
             requireValue(c.notices, 'notices_unavailable', '系统通知服务未配置。', 'unavailable');
             return c.notices.send(actor, tenant, body) as Promise<AdminResult>;

@@ -62,6 +62,7 @@ const increments:Partial<Record<Component,readonly {version:number;file:string}[
   {version:27,file:'migrations/0027-ticket-context.sql'},
   {version:28,file:'migrations/0028-creator-revenue.sql'},
   {version:29,file:'migrations/0029-creator-adjustments.sql'},
+  {version:30,file:'migrations/0030-prompt-bindings.sql'},
  ],
  core:[
   {version:2,file:'migrations/0002-account-contact-phones.sql'},

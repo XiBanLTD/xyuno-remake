@@ -65,6 +65,9 @@ const toClient: Group = [
         ['creator-revenue', '读取日结与规则、发布分成规则、提交补结与冲正申请', ['GET', 'POST'], admin('/creator-revenue')],
         ['creator-adjustments.decision', '批准或驳回补结与冲正申请', ['POST'], admin('/creator-adjustments/:id/decision')],
     ]],
+    ['提示词用途绑定', [
+        ['prompt-bindings', '读取用途绑定与最近变更、绑定或解绑已发布提示词版本', ['GET', 'POST'], admin('/prompt-bindings')],
+    ]],
     ['作品审核与发布', [
         ['reviews.list', '读取作品审核列表', ['GET'], admin('/reviews')],
         ['reviews.detail', '读取作品审核详情', ['GET'], admin('/reviews/:id')],

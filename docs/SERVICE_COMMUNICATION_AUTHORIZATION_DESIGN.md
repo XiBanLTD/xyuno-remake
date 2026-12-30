@@ -263,6 +263,11 @@ Business Admin 打开「系统配置 → 服务间通信 → 授权」时，会�
 | `b2c.creator-revenue` | GET / POST | `/internal/v1/business-admin/product/creator-revenue` | 读取日结、规则与批次；发布分成规则（超级管理员）；提交补结与冲正申请（进工单） |
 | `b2c.creator-adjustments.decision` | POST | `/internal/v1/business-admin/product/creator-adjustments/:id/decision` | 工单批准或驳回补结与冲正申请（批准才结算该日并写入差额） |
 部署时需要在 Service Admin「服务间通信 → 授权」里为 Admin → Client 方向补勾这两项，否则「创作者分成」页的读写与「创作者结算」工单的决定会被节点拒绝。工单流程需在「创作者结算」来源下发布后才会进入审批。另需为提交补结与冲正申请的运营身份授予 `product.creator.settle`（超级管理员默认拥有）。
+### 4.4e 提示词用途绑定（批 6 新增，需补授权）
+| id | 方法 | 路径 | 说明 |
+| --- | --- | --- | --- |
+| `b2c.prompt-bindings` | GET / POST | `/internal/v1/business-admin/product/prompt-bindings` | 读取用途绑定与最近变更；把用途（角色、记忆、灵芯精简、Agent、客服模板）绑定到已发布提示词版本的文本，或解绑 |
+部署时需要在 Service Admin「服务间通信 → 授权」里为 Admin → Client 方向补勾这一项，否则「提示词方案」页的用途绑定会被节点拒绝。绑定需 `product.prompt.manage`（超级管理员默认拥有）；平台级绑定仅超级管理员。
 ### 4.5 作品审核与发布
 
 | 授权编号 | 方法 | 内部路径 | 用途 |
