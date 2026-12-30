@@ -43,6 +43,7 @@ export const modules = [
   { id: "activities", title: "推广活动", group: "商品与活动", icon: "megaphone" },
   { id: "participations", title: "参与审核", group: "商品与活动", icon: "clipboard-check" },
   { id: "earnings", title: "收益结算", group: "财务管理", icon: "coins" },
+  { id: "creator-revenue", title: "创作者分成", group: "财务管理", icon: "coins" },
   { id: "withdrawals", title: "沙箱提现", group: "财务管理", icon: "wallet" },
   { id: "system-models", title: "系统模型", group: "用量与计费", icon: "bar-chart" },
   { id: "purpose-prices", title: "用途价格", group: "用量与计费", icon: "coins" },

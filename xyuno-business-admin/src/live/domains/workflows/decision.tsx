@@ -16,7 +16,7 @@ import { orderChecks } from "./checklist";
 export type Operation = "claim" | "assign" | "decide" | "reconcile";
 const operationNames: Record<Operation, string> = { claim: "领取工单", assign: "转派工单", decide: "提交审核决定", reconcile: "核实执行结果" };
 export function OrderAction({ order, operation, initialConclusion = "", close, saved }: { order: Row; operation: Operation; initialConclusion?: string; close: () => void; saved: () => void }) {
-  const config = object(order.config), isReport = order.domain === "report", isPayment = order.domain === "payment_review", isNotice = order.domain === "notice_grant", evidence = object(order.evidence);
+  const config = object(order.config), isReport = order.domain === "report", isPayment = order.domain === "payment_review", isNotice = order.domain === "notice_grant", isSettlement = order.domain === "creator_settlement", evidence = object(order.evidence);
   const targetType = str(evidence.target_type);
   const choices = strings(config.actions).filter(value => {
     if (value.includes("suspend") && !order.can_suspend) return false;
@@ -110,8 +110,10 @@ export function OrderAction({ order, operation, initialConclusion = "", close, s
           {isPayment && <p>仅记录人工结论与说明，不退款、不扣回，也不改变订单与账务。</p>}
           {isNotice && conclusion === "approved" && <p>批准后向租户 {str(order.tenant_id)} 的 {str(object(evidence.evidence).expected)} 个正常账号发送通知，收件人在截止前可领取奖励；人数变化时批准会被拒绝，需要驳回后重新申请。</p>}
           {isNotice && conclusion === "rejected" && <p>驳回后不发送通知，收件人不会收到任何消息。</p>}
-          {!support && !isPayment && !isNotice && conclusion === "approved" && <p>{order.source === "credit_grant" ? "向账号 " + str(order.account_id) + " 发放 " + credits(evidence.amount_microcredits) + " 沙箱积分" : publish ? "发布作品 " + str(evidence.work_id || order.case_id) : order.source === "creator" ? "授予账号 " + str(order.account_id) + " 创作者资格" : "向用户 " + str(order.account_id) + " 发放本轮生成结果"}。</p>}
-          {!support && !isPayment && !isNotice && conclusion === "rejected" && <p>{order.source === "credit_grant" ? "驳回积分申请，本次不入账" : order.source === "creator" ? "驳回本轮创作者申请" : "驳回本轮内容"}，并记录原因。</p>}{conclusion === "dismissed" && <p>记录举报不成立并结束处理。</p>}
+          {isSettlement && conclusion === "approved" && <p>批准后立即执行：整日重算{str(evidence.kind) === "reverse" ? "并按冲正额调整该作品当日分成" : ""}，只把差额写入作者的电池包，不退款、不扣回读者电量。申请已过期（该日记录已被其他操作改动）时批准会被拒绝，需要驳回后重新申请。</p>}
+          {isSettlement && conclusion === "rejected" && <p>驳回后不执行，任何作者的账目都不变。</p>}
+          {!support && !isPayment && !isNotice && !isSettlement && conclusion === "approved" && <p>{order.source === "credit_grant" ? "向账号 " + str(order.account_id) + " 发放 " + credits(evidence.amount_microcredits) + " 沙箱积分" : publish ? "发布作品 " + str(evidence.work_id || order.case_id) : order.source === "creator" ? "授予账号 " + str(order.account_id) + " 创作者资格" : "向用户 " + str(order.account_id) + " 发放本轮生成结果"}。</p>}
+          {!support && !isPayment && !isNotice && !isSettlement && conclusion === "rejected" && <p>{order.source === "credit_grant" ? "驳回积分申请，本次不入账" : order.source === "creator" ? "驳回本轮创作者申请" : "驳回本轮内容"}，并记录原因。</p>}{conclusion === "dismissed" && <p>记录举报不成立并结束处理。</p>}
           {reportAction && <p>{actionNames[reportAction]}{reportAction !== "none" && reportAction !== "suspend" && " · 对象 " + str(evidence.target_id)}{target && " · 账号 " + target}</p>}</section>}
       </fieldset>
     </form>{awaiting && <p role="status" className="text-sm">审核决定已保存，执行结果待核实。{str(awaiting.error)}</p>}

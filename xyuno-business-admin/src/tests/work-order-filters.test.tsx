@@ -79,8 +79,8 @@ test.each([['creator', LegacyCreatorOrders], ['report', LegacyReportOrders]] as 
 test('v1 retains all domains and review sources without v0 routing', async () => {
   selectAdminTarget(adminTargets[1]);
   await act(async () => root.render(<WorkOrdersPage />));
-  expect(values(typeSelect())).toEqual(['', 'review', 'creator', 'report', 'support', 'credit_grant', 'payment_review', 'notice_grant']);
-  expect(values(sourceSelect())).toEqual(['', 'generation', 'publication', 'creator', 'report', 'support', 'credit_grant', 'payment_review', 'notice_grant']);
+  expect(values(typeSelect())).toEqual(['', 'review', 'creator', 'report', 'support', 'credit_grant', 'payment_review', 'notice_grant', 'creator_settlement']);
+  expect(values(sourceSelect())).toEqual(['', 'generation', 'publication', 'creator', 'report', 'support', 'credit_grant', 'payment_review', 'notice_grant', 'creator_settlement']);
   await choose(typeSelect(), 'review');
   expect(values(sourceSelect())).toEqual(['', 'generation', 'publication']);
   await choose(sourceSelect(), 'generation');

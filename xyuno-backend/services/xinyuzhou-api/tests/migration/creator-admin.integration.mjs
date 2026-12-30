@@ -24,6 +24,8 @@ test('the operator reads a day per author and work, with the rules and the lates
   assert.deepEqual([page.net,page.estimated],[String(1500*P),'22'],'what would be posted if it were settled now');
   assert.deepEqual([page.can_configure,page.can_reconcile],[true,true]);
   assert.equal(page.items[0].author,'玩家a1');
+  assert.deepEqual(page.items.map(i=>i.tenant_id),['tenant','other'],'the tenant of each author, for addressing a request');
+  assert.deepEqual(page.tenants,[{id:'other',total:2},{id:'tenant',total:4}],'a superadmin can name the tenant whose reviewers decide a request');
   assert.ok(!JSON.stringify(page).includes('r1')&&!JSON.stringify(page).includes('or1'),'no reader appears');
  });
  await t.test('the default day is yesterday, and a tenant operator sees only the authors of their tenant',async()=>{
@@ -31,6 +33,7 @@ test('the operator reads a day per author and work, with the rules and the lates
   const own=await f.call('/creator-revenue',{who:f.admin,query:'day='+f.day});
   assert.deepEqual(own.items.map(i=>i.author_id),['a1']);
   assert.deepEqual([own.can_configure,own.can_reconcile,own.net],[false,false,String(1000*P)]);
+  assert.deepEqual(own.tenants,[],'a tenant operator is bound to theirs');
   const other=await f.call('/creator-revenue',{who:f.other,query:'day='+f.day});
   assert.deepEqual(other.items.map(i=>i.author_id),['o1']);
   await assert.rejects(f.call('/creator-revenue',{who:f.admin,query:'tenant_id=other'}),{code:'permission_denied'});

@@ -88,6 +88,7 @@ export class PgCreatorRevenueRepository implements CreatorAdminRepository {
         ON CONFLICT(author_id) DO UPDATE SET packs=excluded.packs RETURNING author_id
       ) SELECT author_id FROM entries`, [day, rule.rate, rule.factor, rule.version, actor, change?.author ?? null, change?.reason ?? null, change?.publication ?? null, reversal])).length;
     }
+    tenants() { return this.rows<{ id: string; total: number }>("SELECT tenant_id AS id,count(*)::int AS total FROM accounts WHERE product_status='active' GROUP BY tenant_id ORDER BY tenant_id"); }
     async latestRuleVersion() { return (await this.rows<{ version: number }>('SELECT max(version)::int AS version FROM creator_revenue_rules'))[0].version; }
     async insertRule(r: NewRule, actor: string) {
         return (await this.rows<{ id: string; effective_day: string }>(`INSERT INTO creator_revenue_rules(effective_day,enabled,rate,cost,factor,exchange,minimum,settle_time,actor_id)
@@ -107,14 +108,14 @@ export class PgCreatorRevenueRepository implements CreatorAdminRepository {
         SELECT d.author_id,d.publication_id,d.title,d.micros,d.reversed FROM creator_revenue_daily d WHERE d.day=$1::date
         UNION ALL SELECT f.author_id,p.id,p.name,f.micros,0 FROM facts f JOIN shared_works p ON p.id=f.publication_id AND p.account_id=f.author_id
       ), scoped AS (
-        SELECT d.*,a.display->>'name' AS author FROM combined d JOIN accounts a ON a.id=d.author_id WHERE ($2::text IS NULL OR a.tenant_id=$2::text)
+        SELECT d.*,a.display->>'name' AS author,a.tenant_id FROM combined d JOIN accounts a ON a.id=d.author_id WHERE ($2::text IS NULL OR a.tenant_id=$2::text)
       ), authors AS (
         SELECT author_id,sum(micros-reversed) net FROM scoped GROUP BY author_id
       ), matches AS (
         SELECT * FROM scoped WHERE $3::text='' OR strpos(lower(concat_ws(' ',author_id,author,publication_id,title)),lower($3::text))>0
       )
       SELECT (SELECT count(*)::int FROM matches) AS total,
-        coalesce((SELECT json_agg(items) FROM (SELECT author_id,author,publication_id,title,micros::text AS micros,reversed::text AS reversed FROM matches ORDER BY author_id,publication_id LIMIT 30 OFFSET $4::integer) items),'[]'::json) AS items,
+        coalesce((SELECT json_agg(items) FROM (SELECT author_id,author,tenant_id,publication_id,title,micros::text AS micros,reversed::text AS reversed FROM matches ORDER BY author_id,publication_id LIMIT 30 OFFSET $4::integer) items),'[]'::json) AS items,
         (SELECT sum(net)::text FROM authors) AS net,
         (SELECT sum(div(net*rate*factor,100000000))::text FROM authors CROSS JOIN rule) AS estimated,
         (SELECT round(sum(net*rate*cost/100000000),2)::text FROM authors CROSS JOIN rule) AS valuation,

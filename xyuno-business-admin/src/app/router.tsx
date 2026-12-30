@@ -40,6 +40,7 @@ const NoticesPage = page(() => import("@/live/domains/content/notices-page"), "N
 const BadgesPage = page(() => import("@/live/domains/content/badges-page"), "BadgesPage");
 const PaymentOffersPage = page(() => import("@/live/domains/commerce/payment-offers-page"), "PaymentOffersPage");
 const BenefitsPage = page(() => import("@/live/domains/commerce/benefits-page"), "BenefitsPage");
+const CreatorRevenuePage = page(() => import("@/live/domains/commerce/creator-revenue-page"), "CreatorRevenuePage");
 const PurposePricesPage = page(() => import("@/live/domains/billing/purpose-prices-page"), "PurposePricesPage");
 const InvitePolicyPage = page(() => import("@/live/domains/invitations/invite-policy-page"), "InvitePolicyPage");
 const WorkflowPage = page(() => import("@/live/domains/workflows/editor"), "WorkflowPage");
@@ -186,6 +187,7 @@ function ModulePage() {
   if (id === "system-models") return <ModelUsagePage key={id} />;
   if (id === "purpose-prices") return <PurposePricesPage />;
   if (id === "benefits") return <BenefitsPage />;
+  if (id === "creator-revenue") return <CreatorRevenuePage />;
   if (id === "payment-offers") return <PaymentOffersPage />;
   if (id === "badges") return <BadgesPage />;
   if (id === "notices") return <NoticesPage />;

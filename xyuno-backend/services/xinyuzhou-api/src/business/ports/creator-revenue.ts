@@ -60,6 +60,7 @@ export interface NewRule {
 export interface DayItem extends Record<string, unknown> {
     author_id: string;
     author: string | null;
+    tenant_id: string;
     publication_id: string;
     title: string;
     micros: string;
@@ -127,6 +128,8 @@ export interface CreatorAdminRepository extends CreatorRevenueRepository {
     lockAdjustment(id: string): Promise<AdjustmentRow | undefined>;
     decideAdjustment(id: string, status: 'approved' | 'rejected', reason: string, reviewer: string, result: Record<string, unknown> | null): Promise<void>;
     adjustments(tenant: string | null, limit: number): Promise<AdjustmentRow[]>;
+    /** Tenants with active accounts: whom a request can be addressed to. */
+    tenants(): Promise<{ id: string; total: number }[]>;
     latestRuleVersion(): Promise<number>;
     /** Appends a rule that takes effect tomorrow, Beijing time. */
     insertRule(rule: NewRule, actor: string): Promise<{ id: string; effective_day: string }>;

@@ -18,6 +18,9 @@ export function defaultChecks(source: string): Check[] {
   ] : source === "credit_grant" ? [
     ["account", "核对目标账号", "核对租户、账号和申请人。"],
     ["amount", "核对积分和原因", "确认本次申请的积分数量和发放理由。"],
+  ] : source === "creator_settlement" ? [
+    ["request", "核对申请内容", "核对结算日、作者、作品与冲正前后金额，确认原因合理。"],
+    ["effect", "确认影响", "批准后整日重算并写入差额，只改作者的电池包，不退款、不扣回读者电量。"],
   ] : source === "notice_grant" ? [
     ["content", "核对通知内容", "阅读标题与正文，确认没有不当信息。"],
     ["reward", "核对奖励与受众", "确认奖励类型、数量、截止时间与受众人数合理，奖励在批准后才可领取。"],

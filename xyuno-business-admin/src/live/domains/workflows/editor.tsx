@@ -19,7 +19,7 @@ import { CheckEditor, defaultChecks, readChecks } from "./checklist";
 
 const workflowPath = "product/workflows";
 const reportActions = ["none", "hide", "suspend", "hide_suspend", "reject_review"];
-const approvalActions: Record<string, string> = { generation: "release", publication: "publish", creator: "approve", report: "hide", support: "resolve", credit_grant: "grant_credit", payment_review: "record_conclusion", notice_grant: "send_notice" };
+const approvalActions: Record<string, string> = { generation: "release", publication: "publish", creator: "approve", report: "hide", support: "resolve", credit_grant: "grant_credit", payment_review: "record_conclusion", notice_grant: "send_notice", creator_settlement: "apply_settlement" };
 const initialActions = (source: string) => [approvalActions[source]];
 function toggle(values: string[], value: string) {
   return values.includes(value) ? values.filter(v => v !== value) : [...values, value];
@@ -54,7 +54,7 @@ function Editor({ item, actor, tenantDefault, preferredSource, allowedSources, a
       e.preventDefault();
       if (!config.name || !tenant.trim() || checks.some(c => !c.title.trim()) || !slaValid) return;
       const path = item ? workflowPath + "/" + encodeURIComponent(str(item.id)) + "/draft" : workflowPath;
-      command.submit(path, item ? { revision: item.revision, config } : { ...(source === "credit_grant" || explicitTenant ? {tenant_id:tenant} : {}), domain: ["report", "creator", "support", "credit_grant", "payment_review", "notice_grant"].includes(source) ? source : "review", source, config });
+      command.submit(path, item ? { revision: item.revision, config } : { ...(source === "credit_grant" || explicitTenant ? {tenant_id:tenant} : {}), domain: ["report", "creator", "support", "credit_grant", "payment_review", "notice_grant", "creator_settlement"].includes(source) ? source : "review", source, config });
     }}>
       <fieldset disabled={command.locked} className="grid gap-4 text-sm">
         <label className="admin-form-field"><span className="font-medium">来源业务</span><span className="admin-form-control grid gap-1.5"><SelectControl className={selectClass} disabled={!!item || preferredSource === "credit_grant" || allowedSources?.length === 1} value={source} onValueChange={e => changeSource(e)}>

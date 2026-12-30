@@ -3,6 +3,7 @@ export const actionNames: Record<string, string> = {
   suspend: "停用账号", hide_suspend: "下架内容并停用账号", reject_review: "驳回待审作品",
   record_conclusion: "记录人工结论（不退款、不扣回、不改订单）",
   send_notice: "向收件人发送通知，奖励可在截止前领取",
+  apply_settlement: "整日重算创作者分成并写入差额（不退款、不扣回读者电量）",
 };
 export const conclusionNames: Record<string, string> = {
   approved: "审核通过", rejected: "审核驳回", upheld: "举报成立", dismissed: "举报不成立",

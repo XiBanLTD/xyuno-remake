@@ -31,7 +31,7 @@ export class CreatorSettlement {
         const filter = text(query.q || '', '搜索', 120);
         const view = await this.repository.dayView(day, scope, filter, (page - 1) * 30);
         return { ...view, day, page, tenant_id: scope, rules: await this.repository.rules(20), batches: await this.repository.batches(scope, 30),
-            adjustments: await this.repository.adjustments(scope, 20), can_configure: actor.role === 'superadmin', can_reconcile: maySettle(actor) };
+            adjustments: await this.repository.adjustments(scope, 20), tenants: scope ? [] : await this.repository.tenants(), can_configure: actor.role === 'superadmin', can_reconcile: maySettle(actor) };
     }
     /** One admin write: a rule is published at once; a correction is only recorded, for a work order to approve. */
     async write(actor: AdminActor, tenant: string | null, body: unknown, audit: Audit) {
