@@ -8,7 +8,7 @@ import sharp from 'sharp';
 import {endpointFixture} from '../helpers/endpoint-fixture.mjs';
 import {voiceUpstream} from './fixtures/voices.mjs';
 export const endpointManifest=[
- ['POST','/api/v1/assets','assets'],['GET','/api/v1/assets/:id','assets'],['GET','/api/v1/assets/:id/content','assets'],['DELETE','/api/v1/assets/:id','assets'],
+ ['POST','/api/v1/assets','assets'],['GET','/api/v1/assets/:id','assets'],['GET','/api/v1/assets/:id/content','assets'],['DELETE','/api/v1/assets/:id','assets'],['GET','/api/v1/support/attachments/:id','assets'],
  ['GET','/admin/v1/providers','models'],['POST','/admin/v1/providers','models'],['PATCH','/admin/v1/providers/:id','models'],['GET','/admin/v1/models','models'],['POST','/admin/v1/models','models'],['PATCH','/admin/v1/models/:id','models'],
  ['GET','/api/v1/voices','voices'],['GET','/api/v1/voices/capabilities','voices'],['POST','/api/v1/voices/registrations','voices'],['GET','/api/v1/voices/jobs/:id','voices'],['GET','/api/v1/voices/registrations/:id','voices'],['POST','/api/v1/voices/jobs/:id/cancel','voices'],['GET','/api/v1/voices/jobs/:id/audio','voices'],['GET','/api/v1/voices/jobs/:id/stream','voices'],['GET','/api/v1/voices/:id/binding','voices'],['POST','/api/v1/voices/:id/binding','voices'],['DELETE','/api/v1/voices/:id/binding','voices'],['POST','/api/v1/voices/:id/prepare','voices'],['POST','/api/v1/voices/:id/preview','voices'],['DELETE','/api/v1/voices/:id','voices'],['POST','/api/v1/voices/tts','voices'],
 ].map(([method,path,domain])=>({method,path,domain}));
@@ -50,6 +50,30 @@ test('assets HTTP: upload, replay, authorized binary read, release and limits',a
  await f.call('POST','/api/v1/assets',{data},{actor:'bob',status:413,code:'asset_quota'});
 });
 
+test('support attachment bytes: read by ticket and message, owner only',async t=>{
+ const f=await endpointFixture(t,'support_attachment_bytes');
+ const data=(await sharp({create:{width:4,height:3,channels:4,background:'#336699'}}).png().toBuffer()).toString('base64');
+ const asset=await f.call('POST','/api/v1/assets',{data});
+ const ticket=await f.call('POST','/api/v1/support/tickets',{subject:'带截图',text:'见图',attachments:[asset.id]});
+ const plain=await f.call('POST','/api/v1/support/tickets',{subject:'没有图',text:'纯文字'});
+ const message=(await f.call('GET','/api/v1/support/tickets/'+ticket.id)).messages[0].id;
+ const plainMessage=(await f.call('GET','/api/v1/support/tickets/'+plain.id)).messages[0].id;
+ const path=(ticketId,messageId)=>'/api/v1/support/attachments/'+asset.id+'?'+new URLSearchParams({...(ticketId?{ticket_id:ticketId}:{}),...(messageId?{message_id:messageId}:{}),content:'1'});
+ const route='/api/v1/support/attachments/:id';
+ await rawCase(f,path(ticket.id,message),route,['owner reads the bytes by ticket and message','content-type','WebP binary'],async response=>{
+  const bytes=Buffer.from(await response.arrayBuffer());assert.match(response.headers.get('content-type'),/image\/webp/);assert.equal(bytes.toString('ascii',0,4),'RIFF');assert.equal(bytes.toString('ascii',8,12),'WEBP');return {bytes:bytes.length};
+ });
+ // 工单、消息、附件三者要一致：消息号不对、消息属于另一张工单、缺参数，都不给字节。
+ await f.call('GET',path(ticket.id,'support_msg_missing'),undefined,{route,status:404});
+ await f.call('GET',path(plain.id,message),undefined,{route,status:404});
+ await f.call('GET',path(ticket.id,plainMessage),undefined,{route,status:404});
+ await f.call('GET',path(ticket.id),undefined,{route,status:404});
+ await f.call('GET',path(undefined,message),undefined,{route,status:404});
+ // 别的账号即使拿到正确的工单号与消息号也读不到。
+ await f.call('GET',path(ticket.id,message),undefined,{actor:'bob',route,status:404});
+ // 带 content 之外的查询仍走原来的签名地址读法，不返回字节。
+ await f.call('GET',path(ticket.id,message).replace('&content=1',''),undefined,{route,verify:r=>{assert.equal(r.id,asset.id);assert.equal(typeof r.url,'string');}});
+});
 test('model registry HTTP: administrator admission, provider secrecy, ACL arrays and revisions',async t=>{
  const f=await endpointFixture(t,'models_endpoints');
  await f.call('GET','/admin/v1/providers',undefined,{actor:'dealer',status:403,code:'permission_denied'});

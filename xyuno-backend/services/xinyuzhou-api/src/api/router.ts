@@ -386,6 +386,14 @@ export function createApiRouter(dependencies: ApiDependencies, dispatchAdmin = c
                 when(({ url }) => !url.pathname.startsWith('/api/v1/'), () => { throw new BusinessError(404, 'not_found', '业务接口不存在。'); }),
                 when(({ method, path }) => method === 'GET' && path === '/me/generated-results', ({ account, url }) =>
                     dependencies.generationInbox(account.id, productQuery(url.searchParams))),
+                // The bytes of a support attachment. The product service decides whether this ticket, message and asset belong together;
+                // only then is the stored image read, with the owner's own read check as before.
+                when(({ method, path, url }) => method === 'GET' && /^\/support\/attachments\/[^/]+$/.test(path) && url.searchParams.get('content') === '1', async ({ account, path, url, body, req }) => {
+                    const id = path.split('/')[3], plain = new URL(url);
+                    plain.searchParams.delete('content');
+                    await product.handle({ account, method: 'GET', path: url.pathname, url: plain, body, requestId: req.headers['idempotency-key'] });
+                    return assets.content(account, id);
+                }),
                 // Checkout and sync talk to a payment channel, so they cannot run inside the product dispatch's one transaction.
                 when(({ method, path }) => method === 'POST' && paymentActionPath.test(path), ({ account, path, body }) => {
                     fields(body, []);
