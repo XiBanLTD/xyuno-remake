@@ -38,6 +38,7 @@ const fields: Record<CaseDomain,string[]> = {
     report:['id','account_id','target_type','target_id','target_account_id','reason','status','resolution','reviewed_by','created_at'],
     participation:['id','activity_id','account_id','primary_claimed','secondary_claimed','created_at','review_status','evidence','review_reason','reviewed_by'],
     withdrawal:['id','account_id','amount','status','mode','reason','reviewed_by','created_at'],
+    creator_settlement:['id','tenant_id','account_id','kind','day','author_id','publication_id','evidence','status','conclusion','reason','reviewed_by','result','created_at','decided_at'],
     notice_grant:['id','tenant_id','account_id','title','text','reward','evidence','status','conclusion','reason','reviewed_by','sent_count','created_at','decided_at'],
     payment_review:['id','account_id','order_id','peer_order_id','kind','channel','evidence','status','conclusion','reason','reviewed_by','created_at','decided_at'],
 };
@@ -48,6 +49,7 @@ const immutable: Record<CaseDomain,string[]> = {
     participation:['evidence','activity_id'],withdrawal:['amount','mode'],
     payment_review:['evidence','order_id','peer_order_id','kind','channel'],
     notice_grant:['title','text','reward','evidence','tenant_id'],
+    creator_settlement:['kind','day','author_id','publication_id','evidence','tenant_id'],
 };
 
 function project(item:ArchivedCase, live:LiveCaseFields, list:boolean, page?:PageContentSizes) {
@@ -159,7 +161,7 @@ export class CaseService {
         }),next_cursor:rows.length>limit?items[limit-1].attempt_id:null};
     }
     async read(domain:CaseDomain,id:string|undefined,request:CaseRequest) {
-        const scope=tenant(request.actor), resource={review:'reviews',creator:'creators',report:'reports',participation:'participations',withdrawal:'withdrawals',support:'tickets',payment_review:'payment-reviews',notice_grant:'notice-batches'}[domain];
+        const scope=tenant(request.actor), resource={review:'reviews',creator:'creators',report:'reports',participation:'participations',withdrawal:'withdrawals',support:'tickets',payment_review:'payment-reviews',notice_grant:'notice-batches',creator_settlement:'creator-adjustments'}[domain];
         const filters=operationFilters(resource,request.query);
         const cursor=filters.cursor;
         const order = !id && resource ? readListSort(resource,request.query.sort,cursor,operationSortFields[resource]) : undefined;

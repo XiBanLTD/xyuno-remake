@@ -261,7 +261,8 @@ Business Admin 打开「系统配置 → 服务间通信 → 授权」时，会�
 | id | 方法 | 路径 | 说明 |
 | --- | --- | --- | --- |
 | `b2c.creator-revenue` | GET / POST | `/internal/v1/business-admin/product/creator-revenue` | 读取日结、规则与批次；发布分成规则（超级管理员）；提交补结与冲正申请（进工单） |
-部署时需要在 Service Admin「服务间通信 → 授权」里为 Admin → Client 方向补勾此项，否则「创作者分成」页的读写会被节点拒绝。另需为提交补结与冲正申请的运营身份授予 `product.creator.settle`（超级管理员默认拥有）。
+| `b2c.creator-adjustments.decision` | POST | `/internal/v1/business-admin/product/creator-adjustments/:id/decision` | 工单批准或驳回补结与冲正申请（批准才结算该日并写入差额） |
+部署时需要在 Service Admin「服务间通信 → 授权」里为 Admin → Client 方向补勾这两项，否则「创作者分成」页的读写与「创作者结算」工单的决定会被节点拒绝。工单流程需在「创作者结算」来源下发布后才会进入审批。另需为提交补结与冲正申请的运营身份授予 `product.creator.settle`（超级管理员默认拥有）。
 ### 4.5 作品审核与发布
 
 | 授权编号 | 方法 | 内部路径 | 用途 |

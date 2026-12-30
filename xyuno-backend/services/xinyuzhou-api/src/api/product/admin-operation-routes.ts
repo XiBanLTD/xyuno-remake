@@ -73,6 +73,7 @@ const writeOperations = [
     when<Request>(first('badges'), () => ({ name: 'badges' })),
     when<Request>(({ parts }) => parts[0] === 'notices' && parts.length === 1, () => ({ name: 'notices' })),
     when<Request>(({ parts }) => parts[0] === 'creator-revenue' && parts.length === 1, () => ({ name: 'creator-revenue' })),
+    when<Request>(({ parts }) => parts[0] === 'creator-adjustments' && parts[2] === 'decision', ({ parts }) => ({ name: 'creator-adjustment', adjustment: parts[1] })),
     when<Request>(({ parts }) => parts[0] === 'notice-batches' && parts[2] === 'decision', ({ parts }) => ({ name: 'notice-batch', batch: parts[1] })),
     when<Request>(({ parts }) => parts[0] === 'payment-reviews' && parts[2] === 'conclusion', ({ parts }) => ({ name: 'payment-review', review: parts[1] })),
     when<Request>(first('reviews'), ({ parts }) => ({ name: 'review-decision', review: parts[1] })),

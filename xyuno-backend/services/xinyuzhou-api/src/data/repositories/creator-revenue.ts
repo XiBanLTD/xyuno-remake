@@ -4,7 +4,7 @@ import type { PoolClient } from 'pg';
 import { Database, databaseError } from '../database.js';
 import { pgResult } from '../pg-results.js';
 import { billingSchema } from './billing.js';
-import type { BatchRow, CreatorAdminRepository, CreatorRevenueUnit, DayView, NewRule, Reversal, RevenueRule } from '../../business/ports/creator-revenue.js';
+import type { AdjustmentKind, AdjustmentRow, BatchRow, CreatorAdminRepository, DayWork, CreatorRevenueUnit, DayView, NewRule, Reversal, RevenueRule } from '../../business/ports/creator-revenue.js';
 const statement = (source: string, values: readonly unknown[] = []) => sql.join(source.split(/(\$\d+)/g).map(part => /^\$\d+$/.test(part) ? sql`${sql.param(values[Number(part.slice(1)) - 1])}` : sql.raw(part)), sql.raw(''));
 type Connection = Database | PoolClient;
 async function run<T extends Record<string, unknown>>(connection: Connection, query: SQL) {
@@ -34,6 +34,7 @@ export const sources = `SELECT e.id, -e.amount AS micros, t.account_id AS reader
       AND e.created_at >= ($1::date::timestamp AT TIME ZONE 'Asia/Shanghai')
       AND e.created_at < (($1::date+1)::timestamp AT TIME ZONE 'Asia/Shanghai')
       AND e.created_at >= (SELECT min(created_at) FROM creator_revenue_rules)`;
+const adjustmentColumns = 'id,tenant_id,account_id,kind,day::text AS day,author_id,publication_id,evidence,status,conclusion,reason,reviewed_by,result,created_at::text AS created_at,decided_at::text AS decided_at';
 export class PgCreatorRevenueRepository implements CreatorAdminRepository {
     readonly schema: string;
     constructor(protected readonly connection: Connection, schema: string) { this.schema = billingSchema(schema); }
@@ -126,6 +127,26 @@ export class PgCreatorRevenueRepository implements CreatorAdminRepository {
       FROM (SELECT * FROM creator_revenue_batches ORDER BY day DESC LIMIT $2::integer) b
       LEFT JOIN creator_battery_entries e ON e.day=b.day AND ($1::text IS NULL OR EXISTS(SELECT 1 FROM accounts a WHERE a.id=e.author_id AND a.tenant_id=$1::text))
       GROUP BY b.day,b.version,b.settled_at,b.unassigned ORDER BY b.day DESC`, [tenant, limit]);
+    }
+    async dayWork(day: string, author: string, publication: string) {
+        return (await this.rows<DayWork>(`SELECT d.title,d.micros::text AS micros,d.reversed::text AS reversed,a.display->>'name' AS author_name,a.tenant_id
+      FROM creator_revenue_daily d JOIN accounts a ON a.id=d.author_id WHERE d.day=$1::date AND d.author_id=$2 AND d.publication_id=$3 FOR SHARE OF d`, [day, author, publication]))[0];
+    }
+    async tenantExists(tenant: string) { return (await this.rows('SELECT 1 FROM accounts WHERE tenant_id=$1 LIMIT 1', [tenant])).length > 0; }
+    async hasOpenAdjustment(kind: AdjustmentKind, day: string, author: string | null, publication: string | null) {
+        return (await this.rows(`SELECT 1 FROM creator_adjustments WHERE status='pending' AND kind=$1 AND day=$2::date AND coalesce(author_id,'')=coalesce($3::text,'') AND coalesce(publication_id,'')=coalesce($4::text,'')`,
+            [kind, day, author, publication])).length > 0;
+    }
+    async insertAdjustment(r: Parameters<CreatorAdminRepository['insertAdjustment']>[0]) {
+        await this.rows(`INSERT INTO creator_adjustments(id,tenant_id,account_id,kind,day,author_id,publication_id,evidence,status) VALUES($1,$2,$3,$4,$5::date,$6,$7,$8::jsonb,'pending')`,
+            [r.id, r.tenant_id, r.account_id, r.kind, r.day, r.author_id, r.publication_id, JSON.stringify(r.evidence)]);
+    }
+    async lockAdjustment(id: string) { return (await this.rows<AdjustmentRow>(`SELECT ${adjustmentColumns} FROM creator_adjustments WHERE id=$1 FOR UPDATE`, [id]))[0]; }
+    async decideAdjustment(id: string, status: 'approved' | 'rejected', reason: string, reviewer: string, result: Record<string, unknown> | null) {
+        await this.rows(`UPDATE creator_adjustments SET status=$2,conclusion=$2,reason=$3,reviewed_by=$4,result=$5::jsonb,decided_at=clock_timestamp() WHERE id=$1`, [id, status, reason, reviewer, result === null ? null : JSON.stringify(result)]);
+    }
+    adjustments(tenant: string | null, limit: number) {
+        return this.rows<AdjustmentRow>(`SELECT ${adjustmentColumns} FROM creator_adjustments WHERE ($1::text IS NULL OR tenant_id=$1::text) ORDER BY created_at DESC,id LIMIT $2::integer`, [tenant, limit]);
     }
     async recordBatch(day: string, version: number, unassigned: number, actor: string) {
         await this.rows(`INSERT INTO creator_revenue_batches(day,version,unassigned,actor_id) VALUES($1::date,$2::integer,$3::integer,$4)

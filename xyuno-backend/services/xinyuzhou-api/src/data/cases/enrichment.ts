@@ -11,6 +11,8 @@ const resources = {
     payment_review:['payment_reviews','account_id'],
     // The applicant is an operator identity, so no account joins: nothing in this domain is read through the account directory.
     notice_grant:['notice_batches','account_id'],
+    // Same: the applicant is an operator identity.
+    creator_settlement:['creator_adjustments','account_id'],
 } as const;
 export class PgCaseEnrichment {
     constructor(private readonly db:Database) {}

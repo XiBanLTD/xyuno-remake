@@ -189,6 +189,8 @@ const publicPaths = [
   '/admin/v1/product/badges',
   '/admin/v1/product/notices',
   '/admin/v1/product/notice-batches/:id/decision',
+  '/admin/v1/product/creator-revenue',
+  '/admin/v1/product/creator-adjustments/:id/decision',
   '/admin/v1/product/benefits',
   '/admin/v1/product/publications',
   '/admin/v1/product/publications/:id',

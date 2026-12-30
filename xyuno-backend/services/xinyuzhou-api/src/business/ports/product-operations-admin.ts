@@ -186,6 +186,7 @@ export type AdminWriteOperation =
     | {name: 'notices'}
     | {name: 'creator-revenue'}
     | {name: 'notice-batch'; batch: string}
+    | {name: 'creator-adjustment'; adjustment: string}
     | {name: 'review-decision'; review: string}
     | {name: 'participation-decision'; participation: string}
     | {name: 'earning-settle'; earning: string}

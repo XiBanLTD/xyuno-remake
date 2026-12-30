@@ -27,6 +27,7 @@ const writeMethods: readonly { path: RegExp; methods: readonly string[] }[] = [
     { path: /^\/payment-reviews\/[^/]+\/conclusion$/, methods: ['POST'] },
     { path: /^\/(?:badges|notices|creator-revenue)$/, methods: ['POST'] },
     { path: /^\/notice-batches\/[^/]+\/decision$/, methods: ['POST'] },
+    { path: /^\/creator-adjustments\/[^/]+\/decision$/, methods: ['POST'] },
     { path: /^\/dashboard\/push-weights$/, methods: ['POST'] },
     { path: /^\/dashboard\/settings$/, methods: ['PATCH'] },
     { path: /^\/publications\/[^/]+\/takedown$/, methods: ['POST'] },

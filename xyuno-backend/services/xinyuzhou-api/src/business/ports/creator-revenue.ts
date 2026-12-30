@@ -83,8 +83,50 @@ export interface BatchRow extends Record<string, unknown> {
     unassigned: number | null;
     issued: string;
 }
+export type AdjustmentKind = 'retry' | 'reverse';
+/** What a request froze when it was made; approving it carries out exactly this. */
+export interface AdjustmentEvidence {
+    reason: string;
+    previous?: string;
+    target?: string;
+    title?: string;
+    author_name?: string | null;
+    micros?: string;
+}
+export interface AdjustmentRow extends Record<string, unknown> {
+    id: string;
+    tenant_id: string;
+    account_id: string;
+    kind: AdjustmentKind;
+    day: string;
+    author_id: string | null;
+    publication_id: string | null;
+    evidence: AdjustmentEvidence;
+    status: 'pending' | 'approved' | 'rejected';
+    conclusion: 'approved' | 'rejected' | null;
+    reason: string;
+    reviewed_by: string | null;
+    result: Record<string, unknown> | null;
+    created_at: string;
+    decided_at: string | null;
+}
+/** One author's work on one day, as the daily account has it. */
+export interface DayWork extends Record<string, unknown> {
+    title: string;
+    micros: string;
+    reversed: string;
+    author_name: string | null;
+    tenant_id: string;
+}
 /** What the operator's page needs on top of the settlement itself. */
 export interface CreatorAdminRepository extends CreatorRevenueRepository {
+    dayWork(day: string, author: string, publication: string): Promise<DayWork | undefined>;
+    tenantExists(tenant: string): Promise<boolean>;
+    hasOpenAdjustment(kind: AdjustmentKind, day: string, author: string | null, publication: string | null): Promise<boolean>;
+    insertAdjustment(row: Pick<AdjustmentRow, 'id' | 'tenant_id' | 'account_id' | 'kind' | 'day' | 'author_id' | 'publication_id' | 'evidence'>): Promise<void>;
+    lockAdjustment(id: string): Promise<AdjustmentRow | undefined>;
+    decideAdjustment(id: string, status: 'approved' | 'rejected', reason: string, reviewer: string, result: Record<string, unknown> | null): Promise<void>;
+    adjustments(tenant: string | null, limit: number): Promise<AdjustmentRow[]>;
     latestRuleVersion(): Promise<number>;
     /** Appends a rule that takes effect tomorrow, Beijing time. */
     insertRule(rule: NewRule, actor: string): Promise<{ id: string; effective_day: string }>;

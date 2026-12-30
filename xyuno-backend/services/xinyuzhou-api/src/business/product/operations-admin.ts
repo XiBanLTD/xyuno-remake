@@ -19,6 +19,9 @@ import { validateCardBudget } from '../works/service.js';
 import { imageIds } from '../assets/images.js';
 import { adminResourceKinds, type AdminBillingAccount, type AdminActor, type AdminResource, type AdminOwned, type AdminScope, type AdminAsset, type AdminPreview, type AdminResult, type AdminHandleRequest, type AdminReadRequest, type AdminWriteRequest, type AdminUnitOfWork } from '../ports/product-operations-admin.js';
 function required<T>(value: T | undefined): T { requireValue(value, 'not_found', '内容不存在或无权访问。', 'missing'); return value; }
+/** The detail record of a creator revenue request or decision, written with the request's own audit. */
+const creatorAudit = (c: AdminScope, actor: AdminActor) => (action: string, resource: string, details: Record<string, unknown>, at: string | null) =>
+    c.repository.auditDetailed([id('op'), actor.id, at ?? '*', action, resource, JSON.stringify({ actor_id: actor.id, ...details })]);
 export function operator(actor: AdminActor) {
     requireValue(actor &&
         ['superadmin', 'admin', 'dealer'].includes(actor.role) &&
@@ -483,7 +486,14 @@ export class ProductAdminOperations {
         }
         if (operation.name === 'creator-revenue') {
             requireValue(c.creators, 'creators_unavailable', '创作者分成服务未配置。', 'unavailable');
-            return c.creators.write(actor, tenant, body) as Promise<AdminResult>;
+            return c.creators.write(actor, tenant, body, creatorAudit(c, actor)) as Promise<AdminResult>;
+        }
+        if (operation.name === 'creator-adjustment') {
+            // The decision belongs to a work order: it is the order's command, executed once, against the exact request.
+            requireValue(c.creators, 'creators_unavailable', '创作者分成服务未配置。', 'unavailable');
+            requireValue(expectedCaseAttempt, 'workflow_decision_required', '请在审核工单中提交结论。', 'conflict');
+            requireValue(expectedCaseAttempt === operation.adjustment, 'case_superseded', '补结与冲正申请轮次已变更。', 'conflict');
+            return c.creators.decide(actor, tenant, operation.adjustment, body, creatorAudit(c, actor)) as Promise<AdminResult>;
         }
         if (operation.name === 'notice-batch') {
             // The decision belongs to a work order: it is the order's command, executed once, against the exact batch.

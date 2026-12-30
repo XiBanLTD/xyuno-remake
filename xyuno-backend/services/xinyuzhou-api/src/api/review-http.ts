@@ -77,7 +77,7 @@ export function delegatedActor(encoded: string | undefined, path: string): Actor
     return delegate(actor, path);
 }
 
-export const caseDecisionPath = /^\/admin\/v1\/product\/(?:(?:reviews|creators|participations|withdrawals|tickets)\/[^/]+\/decision|reports\/[^/]+\/resolve|payment-reviews\/[^/]+\/conclusion|notice-batches\/[^/]+\/decision)\/?$/;
+export const caseDecisionPath = /^\/admin\/v1\/product\/(?:(?:reviews|creators|participations|withdrawals|tickets)\/[^/]+\/decision|reports\/[^/]+\/resolve|payment-reviews\/[^/]+\/conclusion|notice-batches\/[^/]+\/decision|creator-adjustments\/[^/]+\/decision)\/?$/;
 
 const creditPrefix = '/internal/v1/credit-grant-orders/';
 type CreditMode = 'execute'|'receipt';

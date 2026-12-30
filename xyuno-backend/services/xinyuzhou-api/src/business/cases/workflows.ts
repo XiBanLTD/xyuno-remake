@@ -29,7 +29,7 @@ const parseDay=(value:string,field:string)=>{
 const sum=(items:number[])=>items.reduce((a,b)=>a+b,0);
 export type ReviewerDirectory=(tenant:string,ids:string[],source?:string)=>Promise<void>;
 export interface Dispatch {execute:(order:WorkOrder)=>Promise<unknown>;lookup:(order:WorkOrder)=>Promise<{found:false}|{found:true;result:unknown}>;definite:(error:unknown)=>boolean;message:(error:unknown)=>string}
-const actions={creator:['approve'],publication:['publish'],generation:['release'],report:['none','hide','suspend','hide_suspend','reject_review'],support:['resolve'],credit_grant:['grant_credit'],payment_review:['record_conclusion'],notice_grant:['send_notice']};
+const actions={creator:['approve'],publication:['publish'],generation:['release'],report:['none','hide','suspend','hide_suspend','reject_review'],support:['resolve'],credit_grant:['grant_credit'],payment_review:['record_conclusion'],notice_grant:['send_notice'],creator_settlement:['apply_settlement']};
 const scope=(a:Principal)=>{
     if(a.role==='superadmin') return null;
     requireValue(a.tenant_id && ['dealer','admin'].includes(a.role),'tenant_required','审核人员缺少租户范围。','forbidden');
@@ -80,6 +80,18 @@ function commandFor(order:WorkOrder,a:Principal,b:JsonObject){
         requireValue(b.action===undefined||b.action===action,'invalid_action','动作与审核结论不匹配。');
         requireValue(action==='reject'||order.config!.actions.includes(action),'invalid_action','流程未启用发送通知。');
         const path='/admin/v1/product/notice-batches/'+encodeURIComponent(order.case_id)+'/decision';
+        const command:WorkCommand={actor:{id:a.id,role:a.role,tenant_id:a.tenant_id},path,key:'work-order:'+order.id,
+            body:{conclusion,reason,work_order_revision:order.revision+1}};
+        return {conclusion,action,reason,command,operation:caseCommandOperation(command.actor,command.key,'POST',path,command.body)};
+    }
+    if(order.domain==='creator_settlement'){
+        // A correction of a creator's day is carried out only when a person approves it; rejecting it drops the request without touching any account.
+        const conclusion=enumValue(b.conclusion,['approved','rejected'],'conclusion');
+        const action=conclusion==='approved'?'apply_settlement':'reject';
+        const reason=text(b.reason??'','reason',2000,conclusion==='rejected').trim();
+        requireValue(b.action===undefined||b.action===action,'invalid_action','动作与审核结论不匹配。');
+        requireValue(action==='reject'||order.config!.actions.includes(action),'invalid_action','流程未启用执行结算。');
+        const path='/admin/v1/product/creator-adjustments/'+encodeURIComponent(order.case_id)+'/decision';
         const command:WorkCommand={actor:{id:a.id,role:a.role,tenant_id:a.tenant_id},path,key:'work-order:'+order.id,
             body:{conclusion,reason,work_order_revision:order.revision+1}};
         return {conclusion,action,reason,command,operation:caseCommandOperation(command.actor,command.key,'POST',path,command.body)};
@@ -136,7 +148,7 @@ export class WorkflowService {
     constructor(private readonly store:WorkflowStore,private readonly enrich:EnrichCases){}
     /** Read-only review outcome for Client; Client still receives decisions through the order's command. */
     async caseResult(domain:string,caseId:string,attemptId?:string,tenantId?:string){
-        requireValue(['review','creator','report','support','credit_grant','payment_review','notice_grant'].includes(domain),'invalid_domain','案卷类型无效。');
+        requireValue(['review','creator','report','support','credit_grant','payment_review','notice_grant','creator_settlement'].includes(domain),'invalid_domain','案卷类型无效。');
         const id=text(caseId,'case_id',512,true),attempt=attemptId===undefined?null:text(attemptId,'attempt_id',512,true);
         const tenant=tenantId===undefined?null:text(tenantId,'tenant_id',160,true);
         const row=await this.store.caseResult(domain,id,attempt,tenant);
@@ -201,11 +213,11 @@ export class WorkflowService {
         const cursor=r.query.cursor || '';
         const order=readListSort('work-orders',r.query.sort,cursor,operationSortFields['work-orders']);
         const {limit}=pagination(order ? {limit:r.query.limit} : r.query);
-        const domain=enumValue(r.query.domain||'',['','review','creator','report','support','credit_grant','payment_review','notice_grant'],'domain');
+        const domain=enumValue(r.query.domain||'',['','review','creator','report','support','credit_grant','payment_review','notice_grant','creator_settlement'],'domain');
         const queue=enumValue(r.query.queue||'',['','team','available','mine','exception','completed','unassigned','handled','reviewed','focused','priority','await_detection','due_soon','overdue'],'queue');
         const activityDate=r.query.activity_date||'';
         if(activityDate) parseDay(activityDate,'activity_date');
-        const source=enumValue(r.query.source||'',['','publication','generation','creator','report','support','credit_grant','payment_review','notice_grant'],'source');
+        const source=enumValue(r.query.source||'',['','publication','generation','creator','report','support','credit_grant','payment_review','notice_grant','creator_settlement'],'source');
         const states = selected(r.query.states ?? 'all',['unconfigured','available','assigned','executing','unknown','failed','completed','superseded','insufficient'],'states');
         const conclusions = selected(r.query.conclusions ?? 'all',['undecided','approved','rejected','upheld','dismissed'],'conclusions');
         const tenant=scope(r.actor), requestedTenant=text(r.query.tenant_id || '', 'tenant_id', 160);
@@ -253,10 +265,10 @@ export class WorkflowService {
     }
     /** Queue totals for the list's current filters; validation mirrors orders() without sort, paging or queue. */
     async counts(r:WorkflowRequest) {
-        const domain=enumValue(r.query.domain||'',['','review','creator','report','support','credit_grant','payment_review','notice_grant'],'domain');
+        const domain=enumValue(r.query.domain||'',['','review','creator','report','support','credit_grant','payment_review','notice_grant','creator_settlement'],'domain');
         const activityDate=r.query.activity_date||'';
         if(activityDate) parseDay(activityDate,'activity_date');
-        const source=enumValue(r.query.source||'',['','publication','generation','creator','report','support','credit_grant','payment_review','notice_grant'],'source');
+        const source=enumValue(r.query.source||'',['','publication','generation','creator','report','support','credit_grant','payment_review','notice_grant','creator_settlement'],'source');
         const states = selected(r.query.states ?? 'all',['unconfigured','available','assigned','executing','unknown','failed','completed','superseded','insufficient'],'states');
         const conclusions = selected(r.query.conclusions ?? 'all',['undecided','approved','rejected','upheld','dismissed'],'conclusions');
         const tenant=scope(r.actor), requestedTenant=text(r.query.tenant_id || '', 'tenant_id', 160);
@@ -313,7 +325,7 @@ export class WorkflowService {
     }
     async summary(a:Principal) {
         const rows=await this.store.summary(scope(a),manage(a)?null:a.id,a.id);
-        const empty=()=>({publication:0,generation:0,creator:0,report:0,support:0,credit_grant:0,payment_review:0,notice_grant:0});
+        const empty=()=>({publication:0,generation:0,creator:0,report:0,support:0,credit_grant:0,payment_review:0,notice_grant:0,creator_settlement:0});
         const team=empty(),mine=empty();
         let available=0,unassigned=0,exception=0;
         for(const row of rows){
@@ -331,7 +343,7 @@ export class WorkflowService {
         const span=(parseDay(to,'to').getTime()-parseDay(from,'from').getTime())/86400000;
         requireValue(span>=0 && span<=30,'invalid_range','日期范围须为 1 至 31 天。');
         requireValue(to<=today,'invalid_range','结束日期不能晚于今天。');
-        const source=enumValue(r.query.source||'',['','publication','generation','creator','report','support','credit_grant','payment_review','notice_grant'],'source');
+        const source=enumValue(r.query.source||'',['','publication','generation','creator','report','support','credit_grant','payment_review','notice_grant','creator_settlement'],'source');
         return {tenant:own??(r.query.tenant||null),window:{from,to},source};
     }
     async workload(r:WorkloadRequest) {
@@ -413,9 +425,9 @@ export class WorkflowService {
                 fields(b,['tenant_id','domain','source','config']);
                 const target=b.tenant_id===undefined ? tenant ?? await tx.configuredTenant() : text(b.tenant_id,'tenant_id',160,true).trim();
                 requireValue(target,'workflow_scope_required','无法确定新流程的归属。请使用有明确归属的管理账号创建流程。');
-                const domain=enumValue(b.domain,['review','creator','report','support','credit_grant','payment_review','notice_grant'] as const,'domain');
+                const domain=enumValue(b.domain,['review','creator','report','support','credit_grant','payment_review','notice_grant','creator_settlement'] as const,'domain');
                 requireValue(tenant===null||tenant===target,'permission_denied','无法为其他租户配置流程。','forbidden');
-                const source=enumValue(b.source,domain==='report'?['report'] as const:domain==='creator'?['creator'] as const:domain==='support'?['support'] as const:domain==='credit_grant'?['credit_grant'] as const:domain==='payment_review'?['payment_review'] as const:domain==='notice_grant'?['notice_grant'] as const:['publication','generation'] as const,'source');
+                const source=enumValue(b.source,domain==='report'?['report'] as const:domain==='creator'?['creator'] as const:domain==='support'?['support'] as const:domain==='credit_grant'?['credit_grant'] as const:domain==='payment_review'?['payment_review'] as const:domain==='notice_grant'?['notice_grant'] as const:domain==='creator_settlement'?['creator_settlement'] as const:['publication','generation'] as const,'source');
                 const next=randomUUID();
                 requireValue(await tx.create(next,target,domain,source,config(b.config,source)),'workflow_exists','该租户与来源已有流程。','conflict');
                 return next;

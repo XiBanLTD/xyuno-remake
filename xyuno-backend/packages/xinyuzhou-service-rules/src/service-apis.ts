@@ -63,6 +63,7 @@ const toClient: Group = [
     ]],
     ['创作者分成', [
         ['creator-revenue', '读取日结与规则、发布分成规则、提交补结与冲正申请', ['GET', 'POST'], admin('/creator-revenue')],
+        ['creator-adjustments.decision', '批准或驳回补结与冲正申请', ['POST'], admin('/creator-adjustments/:id/decision')],
     ]],
     ['作品审核与发布', [
         ['reviews.list', '读取作品审核列表', ['GET'], admin('/reviews')],

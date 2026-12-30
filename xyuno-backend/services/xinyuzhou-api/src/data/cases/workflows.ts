@@ -13,6 +13,7 @@ const titleColumn=`left(CASE o.source
         WHEN 'credit_grant' THEN coalesce(nullif(f.evidence->>'account_name',''),f.account_id)
         WHEN 'support' THEN f.evidence->>'subject'
         WHEN 'notice_grant' THEN f.evidence->>'title'
+        WHEN 'creator_settlement' THEN CASE f.evidence->>'kind' WHEN 'reverse' THEN '冲正 '||coalesce(nullif(f.evidence#>>'{evidence,title}',''),f.evidence->>'publication_id') ELSE '补结 '||(f.evidence->>'day') END
         WHEN 'payment_review' THEN coalesce(nullif(f.evidence#>>'{evidence,out_trade_no}',''),f.evidence->>'order_id')
         WHEN 'creator' THEN f.evidence->>'statement'
         WHEN 'publication' THEN coalesce(nullif(f.evidence#>>'{snapshot,name}',''),f.evidence->>'name')
