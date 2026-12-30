@@ -172,6 +172,8 @@ export interface OperationsRepository {
     ]): Promise<{
         rows: Record<string, unknown>[];
     }>;
+    /** Whether the account is an approved creator: the player's studio shows the creator center, not the application, when it is. */
+    creatorApproved(values: [accountId: string]): Promise<{ rows: { approved: boolean }[] }>;
     creatorReviewDirectory(values: [accountId: string, cursor: string, limit: number]): Promise<{ rows: ({ id: string } & Record<string, unknown>)[] }>;
     creatorReviews(values: [
         accountId: string,

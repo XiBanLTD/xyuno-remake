@@ -99,7 +99,7 @@ export class ProductOperations {
     async creatorReviews(scope: OperationsScope, { account, method, body, query }: OperationRequest) {
         if (method === 'GET') {
             const { limit, cursor } = pagination(query);
-            if (query.get('view') === 'directory') return page((await scope.repository.creatorReviewDirectory([account.id, cursor, limit + 1])).rows, limit);
+            if (query.get('view') === 'directory') return { ...page((await scope.repository.creatorReviewDirectory([account.id, cursor, limit + 1])).rows, limit), creator_approved: (await scope.repository.creatorApproved([account.id])).rows[0].approved };
             return page((await scope.repository.creatorReviews([account.id, cursor, limit + 1])).rows, limit);
         }
         fields(body, ['work_id', 'visibility']);

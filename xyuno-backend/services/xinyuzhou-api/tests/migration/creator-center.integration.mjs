@@ -147,3 +147,13 @@ test('a work\'s analysis: visits, messages and conversations by Beijing day, cou
   assert.deepEqual(leaks(await analysis('a1','pub1','?days=30')),[]);
  });
 });
+test('the studio\'s review directory says whether the player is an approved creator, and keeps what it always returned',async t=>{
+ const f=await stack(t,'center_flag');
+ const directory=who=>f.play(who,'/creator/reviews?view=directory');
+ assert.deepEqual(await directory('a1'),{items:[],next_cursor:null,creator_approved:true});
+ assert.equal((await directory('a2')).creator_approved,false,'an application that waits is not approval');
+ assert.equal((await directory('r1')).creator_approved,false,'nor is not having applied');
+ await f.db.query("UPDATE product_creators SET status='rejected' WHERE account_id='a1'");
+ assert.equal((await directory('a1')).creator_approved,false);
+ assert.deepEqual(Object.keys(await f.play('a1','/creator/reviews')).sort(),['items','next_cursor'],'the plain list is unchanged');
+});
