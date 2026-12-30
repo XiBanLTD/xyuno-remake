@@ -302,6 +302,7 @@ const publicPaths = [
   '/api/v1/conversations/:id/inner-os',
   '/api/v1/conversations/:id/memories',
   '/api/v1/conversations/:id/memories/:id',
+  '/api/v1/conversations/:id/memory',
   '/api/v1/conversations/:id/messages',
   '/api/v1/conversations/:id/read',
   '/api/v1/conversations/:id/rollback',

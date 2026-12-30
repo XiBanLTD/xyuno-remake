@@ -91,6 +91,11 @@ export const manifest = [
   },
   {
     "method": "GET",
+    "path": "/api/v1/conversations/:id/memory",
+    "domain": "core-conversations"
+  },
+  {
+    "method": "GET",
     "path": "/api/v1/conversations/:id/view",
     "domain": "core-conversations"
   },

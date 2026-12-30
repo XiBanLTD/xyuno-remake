@@ -23,6 +23,8 @@ export class WalletBilling {
         admit: (account: WalletAccount, request: Args<'admit'>[1]) => this.use.admit(account, request),
         finish: (account: { id: string }, key: string, outcome: 'completed' | 'failed' | 'cancelled') => this.use.finish(account, key, outcome),
         release: (account: { id: string }, key: string, why: string) => this.use.release(account, key, why),
+        admitMemory: (account: WalletAccount, request: Args<'admitMemory'>[1]) => this.use.admitMemory(account, request),
+        memorySettings: () => this.use.memorySettings(),
     };
     quotes(account: WalletAccount, models: string[], { client }: Client = {}) { return legacyAsync(() => this.use.quotes(account, models, this.scope(client))); }
     admit(account: WalletAccount, request: Args<'admit'>[1], { client }: Client = {}) { return legacyAsync(() => this.use.admit(account, request, this.scope(client))); }

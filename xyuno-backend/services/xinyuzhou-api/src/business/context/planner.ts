@@ -100,7 +100,7 @@ export function setting(snapshotInput: unknown, state: StoryState = {}, { semant
         .filter(Boolean)
         .join('\n');
 }
-export function assemble({ conversation: conversationInput, memories: memoryInput = [], profile: profileInputRows = [], summary = null, messages = [], state: stateInput = {}, input = '', applicationCharacters = 0, measure = (value) => value.length, unit = 'utf16', contextBudget = 12000, promptBudget = 10000, inputBudget = 2900, profileInput, semanticOutput = true, forSummary = false, }: AssembleInput): AssembledContext {
+export function assemble({ conversation: conversationInput, memories: memoryInput = [], blocks: blockInput = [], profile: profileInputRows = [], summary = null, messages = [], state: stateInput = {}, input = '', applicationCharacters = 0, measure = (value) => value.length, unit = 'utf16', contextBudget = 12000, promptBudget = 10000, inputBudget = 2900, profileInput, semanticOutput = true, forSummary = false, }: AssembleInput): AssembledContext {
     const conversation = conversationInput as ContextConversation;
     const memories = memoryInput as {
         enabled?: boolean;
@@ -134,6 +134,7 @@ export function assemble({ conversation: conversationInput, memories: memoryInpu
     const data: {
         persona?: Record<string, unknown>;
         conversation_memories?: string[];
+        memory_blocks?: string[];
         story_state?: StoryState;
         user_profile?: {
             category: string;
@@ -150,6 +151,8 @@ export function assemble({ conversation: conversationInput, memories: memoryInpu
                     .map((x) => x.text),
             }
             : {}),
+        // Blocks of tidied history (batch 6, C4) stand in for the messages they cover; they are fixed context, chosen to fit an allowance by the caller.
+        ...(blockInput.length ? { memory_blocks: blockInput } : {}),
         ...(Object.keys(contextState).length ? { story_state: contextState } : {}),
     };
     const systemText = () => [
@@ -226,7 +229,7 @@ export function assemble({ conversation: conversationInput, memories: memoryInpu
         profile: profileRows.length
             ? measure(JSON.stringify({ user_profile: profileRows }))
             : 0,
-        memory: measure(JSON.stringify(data.conversation_memories || [])),
+        memory: measure(JSON.stringify(data.conversation_memories || [])) + (data.memory_blocks ? measure(JSON.stringify(data.memory_blocks)) : 0),
         summary: measure(summary?.text || ''),
         recent: effective.reduce((n, m) => n + measure(m.content), 0),
         input: measure(input),

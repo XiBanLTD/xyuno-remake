@@ -89,7 +89,22 @@ export interface JobInput {
     template?: { text: string; source: unknown };
     /** The Agent template frozen when a turn of a long card was queued (batch 6, C5). */
     panel_template?: { text: string; source: unknown };
+    /** One block of memory to write (batch 6, C4): the range, what it read when it was planned, and the template frozen then. */
+    memory?: { kind: 'short' | 'long'; from_seq: number; through_seq: number; source_hash: string; interval: number; source_block_ids?: string[]; template: { text: string; source: unknown } };
 }
+/** A stored block of conversation memory; `current` says whether its range still reads as it did when the block was made. */
+export interface MemoryBlockRow extends Record<string, unknown> {
+    id: string;
+    kind: 'short' | 'long';
+    from_seq: number;
+    through_seq: number;
+    status: 'ok' | 'skipped';
+    text: string;
+    skip_reason: string;
+    created_at: string;
+    current: boolean;
+}
+export interface MemoryMessageRow extends Record<string, unknown> { id: string; seq: number; role: string; content: string }
 export interface JobProblem {
     code: string;
     message: string;
@@ -171,6 +186,8 @@ export interface ContextData {
     inputBudget: number;
     profileInput: string;
     memories: Record<string, unknown>[];
+    /** Memory blocks that stand in for the messages they cover (batch 6, C4). */
+    blocks?: string[];
     profile: Record<string, unknown>[];
     messages: Message[];
     state: State;
@@ -235,6 +252,10 @@ export interface JobsUnitOfWork extends JobsScope {
 }
 /** The order of one billed turn (batch 2). Absent, or answering null while billing is not published, means the turn is not billed. */
 export interface TurnBilling {
+    /** The order of one block of memory, or null when it costs nothing (billing not published, no price for the use, or a free interval). A refusal throws. */
+    admitMemory?(account: JobAccount, request: { key: string; model: string; operation: 'short' | 'long' | 'regenerate'; interval: number }): Promise<{ action_id: string; state: string } | null>;
+    /** The interval and the charge line of short memory, as the operator published them. */
+    memorySettings?(): Promise<{ charge_below: number; default_interval: number }>;
     admit(account: JobAccount, request: { kind: 'turn' | 'candidate'; key: string; model: string; instruction?: string; quote?: unknown }): Promise<{ action_id: string; model: string; state: string; replay: boolean } | null>;
     finish(account: { id: string }, key: string, outcome: 'completed' | 'failed' | 'cancelled'): Promise<unknown>;
     release(account: { id: string }, key: string, why: string): Promise<unknown>;
@@ -244,6 +265,8 @@ export interface JobTemplates { resolve(purpose: 'support' | 'agent' | 'memory_s
 export interface JobsOptions {
     turnBilling?: TurnBilling;
     templates?: JobTemplates;
+    /** Tidied history (batch 6, C4) is kept and used: only where the schema has its table, so the composition root turns it on. */
+    memoryBlocks?: boolean;
     /** The model Platform names for a non-chat use, else `fallback` (batch 6). */
     executionModel?: (purpose: string, fallback: string | null) => Promise<string | null>;
     modelTarget?: JobModelTarget;
@@ -548,6 +571,64 @@ export interface JobsRepository {
         jobId: unknown,
         owner: unknown,
         encodedResult: string | null | undefined
+    ]): Promise<{
+        rows: Empty[];
+    }>;
+    memoryBlocks(values: [
+        conversationId: unknown
+    ]): Promise<{
+        rows: MemoryBlockRow[];
+    }>;
+    /** Active messages after `afterSeq`, oldest first, role and number only. */
+    memoryCandidates(values: [
+        conversationId: unknown,
+        afterSeq: unknown
+    ]): Promise<{
+        rows: { seq: number; role: string }[];
+    }>;
+    memoryRange(values: [
+        conversationId: unknown,
+        fromSeq: unknown,
+        throughSeq: unknown
+    ]): Promise<{
+        rows: MemoryMessageRow[];
+    }>;
+    memoryBlockTexts(values: [
+        conversationId: unknown,
+        ids: unknown
+    ]): Promise<{
+        rows: MemoryBlockRow[];
+    }>;
+    pendingMemory(values: [
+        conversationId: unknown
+    ]): Promise<{
+        rows: { id: string }[];
+    }>;
+    insertMemoryBlock(values: [
+        id: string,
+        conversationId: string,
+        accountId: string,
+        kind: string,
+        fromSeq: number,
+        throughSeq: number,
+        sourceHash: string,
+        text: string,
+        status: string,
+        skipReason: string,
+        taskId: string,
+        actionId: string
+    ]): Promise<{
+        rows: { id: string }[];
+    }>;
+    scheduleMemory(values: [
+        jobId: string,
+        accountId: string,
+        conversationId: string,
+        requestId: string,
+        fingerprint: string,
+        encodedInput: string,
+        sourceRevision: number,
+        credential: string | null
     ]): Promise<{
         rows: Empty[];
     }>;

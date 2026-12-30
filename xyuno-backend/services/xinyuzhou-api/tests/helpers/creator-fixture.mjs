@@ -25,11 +25,11 @@ export async function creatorFixture(t,schema){
   return request;
  };
  // A charged turn in the ledger, settled at a given Beijing day and time.
- const charge=async(reader,request,micros,day,time='10:00',{state='charged',reason='chat_turn',column='amount'}={})=>{
+ const charge=async(reader,request,micros,day,time='10:00',{state='charged',reason='chat_turn',column='amount',operation='turn'}={})=>{
   const user='dev-'+reader,action='turn:'+reader+':'+request;
   await f.db.query(`INSERT INTO ${f.billing.schema}.wallets(tenant_id,user_id) VALUES('tenant',$1) ON CONFLICT DO NOTHING`,[user]);
   await f.db.query(`INSERT INTO ${f.billing.schema}.chat_turns(action_id,account_id,tenant_id,user_id,intent,operation,model,price,general_share,state,request_id,deadline,decided_at)
-   VALUES($1,$2,'tenant',$3,'i','turn','m',$4,$4,$5,$6,now()+interval '1 hour',now())`,[action,reader,user,micros,state,request]);
+   VALUES($1,$2,'tenant',$3,'i',$7,'m',$4,$4,$5,$6,now()+interval '1 hour',now())`,[action,reader,user,micros,state,request,operation]);
   await f.db.query(`INSERT INTO ${f.billing.schema}.entries(tenant_id,user_id,operation_id,kind,amount,timed_general_amount,reason,metadata,created_at)
    VALUES('tenant',$1,'chat:end:'||$2::text,'settle',$3,$4,$5,jsonb_build_object('action_id',$2::text),(($6::date+$7::time)::timestamp AT TIME ZONE 'Asia/Shanghai'))`,
    [user,action,column==='amount'?-micros:0,column==='timed'?-micros:0,reason,day,time]);

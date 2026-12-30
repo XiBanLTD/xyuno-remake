@@ -248,3 +248,23 @@ test('product v28 and billing v10 upgrade a populated schema without touching ex
  assert.equal((await other.query('SELECT count(*)::int n FROM creator_revenue_rules')).rows[0].n,1,'running them again changes nothing');
  assert.equal(billing.at(-1).version,10);
 });
+test('a block of memory follows the work its conversation came from: its task is frozen to the author, and its own charge is shared like the turn\'s',async t=>{
+ const f=await setup(t,'creator_memory');
+ const day=await f.ago(2);
+ await f.rule(await f.ago(8));
+ const c1=await f.copy('r1','w1','pub1'),own=await f.copy('a1','w2','pub1');
+ await f.db.query("INSERT INTO personal_works(id,account_id,kind,name,content) VALUES('plain','r1','character','自制','{}')");
+ await f.db.query("INSERT INTO conversations(id,account_id,work_id,title,kind,work_snapshot) VALUES('c-plain','r1','plain','会话','character','{}')");
+ const turn=await f.task('r1',c1),short=await f.task('r1',c1,{kind:'memory',status:'pending'});
+ await f.task('a1',own,{kind:'memory'});await f.task('r1','c-plain',{kind:'memory'});
+ assert.deepEqual((await f.sources()).map(s=>[s.request_id,s.kind,s.publication_id,s.author_id,s.completed_at!==null]),
+  [[turn,'turn','pub1','a1',false],[short,'memory','pub1','a1',false]],'the author\'s own copy and a conversation with no source leave nothing, as for turns');
+ await f.db.query("UPDATE generation_jobs SET status='completed' WHERE request_id=$1",[short]);
+ assert.equal((await f.sources())[1].completed_at!==null,true,'completion is noted for a block too');
+ await f.charge('r1',turn,1000*P,day);
+ await f.charge('r1',short,200*P,day,'11:00',{operation:'short'});
+ const long=await f.task('r1',c1,{kind:'memory'});
+ await f.charge('r1',long,50*P,day,'12:00',{operation:'long',state:'released'});
+ assert.deepEqual(await f.settleDay(day),{id:day,postings:1,unassigned:0});
+ assert.equal((await f.db.query('SELECT micros::text FROM creator_revenue_daily WHERE day=$1::date',[day])).rows[0].micros,String(1200*P),'the settled block counts with the turn; the released one does not');
+});

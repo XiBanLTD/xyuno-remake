@@ -244,6 +244,7 @@ function buildBusinessApi({
         control: { require: (account, capability, configuration) => control.require(account as JobAccount, capability, configuration) },
         turnBilling: billing.wallets.turns,
         templates: new PromptTemplates(new PgPromptBindingRepository(db)),
+        memoryBlocks: true,
         executionModel: admission ? (purpose, fallback) => executionModel(admission, purpose, fallback) : undefined,
         maxRunning,
     });

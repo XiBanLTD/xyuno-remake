@@ -9,6 +9,8 @@ export interface ContextMessage {
 export interface AssembleInput {
     conversation: unknown;
     memories?: unknown[];
+    /** Texts of memory blocks that stand in for the messages they cover (batch 6, C4). */
+    blocks?: string[];
     profile?: unknown[];
     summary?: {
         text: string;

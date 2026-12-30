@@ -104,6 +104,26 @@ export class WalletUseCase {
         if (!outcome.ok) throw failure(outcome, quote);
         return { ...summary(outcome.order!), replay: !!outcome.replay };
     }
+    /**
+     * The order of one block of memory (batch 6, C4), made when its task runs; its key is the task's, so a retry finds the same order.
+     * Null when nothing is charged: billing is not published, the use has no price for the model, or a short block comes from an interval
+     * at or above the charge line. The general balance is never used to cover a free-priced block, as nobody confirmed it. A refusal throws.
+     */
+    async admitMemory(account: WalletAccount, request: { key: string; model: string; operation: 'short' | 'long' | 'regenerate'; interval: number }, scope?: WalletScope) {
+        const s = this.scope(scope), { prices, benefits } = await this.policies(s);
+        if (!this.active(prices, benefits)) return null;
+        if (request.operation === 'short' && request.interval >= prices.settings.short_memory.charge_below) return null;
+        const rate = this.rate(prices, request.model, request.operation);
+        if (!rate || rate.price === 0) return null;
+        const gateway = await s.wallet.modelPrice(request.model);
+        requireValue(!gateway || !gateway.enabled || gateway.mode === 'free', 'price_conflict', '该模型同时配置了模型售价与用途价格，请联系运营处理。', 'conflict');
+        const outcome = await s.wallet.reserve({ owner: await this.owner(account, s), account: account.id, action: actionId(account.id, request.key), requestId: request.key,
+            operation: request.operation, model: request.model, modelRevision: prices.revision, purposeRevision: prices.revision, price: rate.price, freePrice: rate.free,
+            generalLimit: 0, intent: digest({ kind: 'memory', model: request.model, operation: request.operation }), quotaDay: null, quotaLimit: null, ttlSeconds });
+        if (!outcome.ok) throw failure(outcome);
+        return { ...summary(outcome.order!), replay: !!outcome.replay };
+    }
+    async memorySettings(scope?: WalletScope) { return (await this.policies(scope)).prices.settings.short_memory; }
     private readQuote(value: unknown) {
         if (value === undefined || value === null) return undefined;
         fields(value, ['model', 'revision', 'purpose_revision', 'max_charge', 'rule_version', 'general_limit']);

@@ -58,6 +58,9 @@ export class ResourceService {
                 case 'conversation-summaries':
                     owned(await scope.findConversation(account, id));
                     return (await scope.summary(id)) || { text: '', covered_through_seq: 0, revision: 0 };
+                case 'conversation-memory':
+                    owned(await scope.findConversation(account, id));
+                    return { items: await scope.memoryBlocks(id) };
                 case 'conversation-saves':
                     owned(await scope.findConversation(account, id));
                     return scope.conversationSaves(account, id);

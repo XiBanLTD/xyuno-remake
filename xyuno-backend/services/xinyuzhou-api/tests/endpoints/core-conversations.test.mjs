@@ -61,7 +61,7 @@ test('HTTP core works, personas, conversations and durable task lifecycle',{time
  await call('GET','/api/v1/conversations',undefined,{verify:r=>assert.ok(r.items.some(x=>x.id===conv.id))});
  conv=await fresh();
  await cc('PATCH','',{revision:conv.revision,title:'会话新标题'},{verify:r=>assert.equal(r.title,'会话新标题')});
- const childChecks={view:r=>assert.equal(r.conversation.id,conv.id),'work-preview':r=>assert.ok(r.fingerprint),messages:r=>assert.equal(r.items[0].content,'开场白'),memories:r=>assert.deepEqual(r.items,[]),state:r=>assert.equal(r.data.variables.trust,1),candidates:r=>assert.deepEqual(r.items,[]),summaries:r=>assert.equal(r.covered_through_seq,0),saves:r=>assert.equal(r.total,0),context:r=>assert.equal(r.history_messages,1)};
+ const childChecks={view:r=>assert.equal(r.conversation.id,conv.id),'work-preview':r=>assert.ok(r.fingerprint),messages:r=>assert.equal(r.items[0].content,'开场白'),memories:r=>assert.deepEqual(r.items,[]),state:r=>assert.equal(r.data.variables.trust,1),candidates:r=>assert.deepEqual(r.items,[]),summaries:r=>assert.equal(r.covered_through_seq,0),memory:r=>assert.deepEqual(r.items,[]),saves:r=>assert.equal(r.total,0),context:r=>assert.equal(r.history_messages,1)};
  for(const [child,verify] of Object.entries(childChecks))await cc('GET','/'+child,undefined,{verify});
  await cc('GET','',undefined,{actor:'bob',status:404,code:'not_found'});
  await cc('PATCH','/appearance',{revision:0,update_notice:{disabled:false,dismissed:''}},{verify:r=>assert.equal(r.appearance_revision,1)});

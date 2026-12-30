@@ -41,6 +41,7 @@ interface LegacyOptions {
     control?: JobsOptions['control'];
     turnBilling?: JobsOptions['turnBilling'];
     templates?: JobsOptions['templates'];
+    memoryBlocks?: JobsOptions['memoryBlocks'];
     executionModel?: JobsOptions['executionModel'];
     pollMs?: number;
     idleMs?: number;
@@ -89,6 +90,13 @@ const jobsKeys: Record<keyof JobsRepository, true> = {
     renewLease: true,
     refreshAutomaticInput: true,
     completeAssist: true,
+    memoryBlocks: true,
+    memoryCandidates: true,
+    memoryRange: true,
+    memoryBlockTexts: true,
+    pendingMemory: true,
+    insertMemoryBlock: true,
+    scheduleMemory: true,
     lockJob: true,
     saveSummary: true,
     advanceDiscardedWatermark: true,
@@ -155,7 +163,7 @@ function compose(options: LegacyOptions, signals: DurableSignals): JobsOptions {
             return await jobAsync(() => mutation(options.db, account, key, request, (connection: PoolClient) => run(bind(options, connection)))) as T;
         },
     };
-    return { turnBilling: options.turnBilling, templates: options.templates, executionModel: options.executionModel, modelTarget: options.modelTarget, provenance:contentProvenanceConfig(), unit, algorithms, signals, executionEnabled: options.executionEnabled, pollMs: options.pollMs, idleMs: options.idleMs, maxRunning: options.maxRunning,
+    return { turnBilling: options.turnBilling, templates: options.templates, memoryBlocks: options.memoryBlocks, executionModel: options.executionModel, modelTarget: options.modelTarget, provenance:contentProvenanceConfig(), unit, algorithms, signals, executionEnabled: options.executionEnabled, pollMs: options.pollMs, idleMs: options.idleMs, maxRunning: options.maxRunning,
         credential: { seal: value => options.credential!.seal(value), open: value => options.credential!.open(value) },
         identity: { authenticateCredential: credential => jobAsync(() => options.identity!.authenticate({ headers: { authorization: `Bearer ${credential}` } })) },
         inference: {

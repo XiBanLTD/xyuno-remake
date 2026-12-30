@@ -46,6 +46,7 @@ export interface ResourceScope {
     directoryList(kind: 'works' | 'conversations' | 'publications', accountId: string, cursor: string, limit: number, workKind: string | null): Promise<({ id: string } & Record<string, unknown>)[]>;
     publications(accountId: string, cursor: string, limit: number): Promise<Publication[]>;
     summary(conversationId: string): Promise<unknown | undefined>;
+    memoryBlocks(conversationId: string): Promise<Record<string, unknown>[]>;
     diagnostics(account: ResourceAccount, conversation: Conversation): Promise<unknown>;
     workList(account: ResourceAccount, paging: {
         limit: number;

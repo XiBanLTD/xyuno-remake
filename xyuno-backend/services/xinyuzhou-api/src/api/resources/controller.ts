@@ -6,7 +6,7 @@ import { select, unmatched, when, type Route } from '../route-table.js';
 interface ReadRequest { path: string; parts: string[] }
 interface WriteRequest extends ReadRequest { method: string }
 const readLists: Record<string, string> = { '/me/drafts': 'drafts', '/works': 'work-list', '/publications': 'publication-list', '/discovery/works': 'discovery', '/personas': 'persona-list', '/profile': 'profile', '/conversations': 'conversation-list' };
-const readChildren = ['view', 'work-preview', 'messages', 'memories', 'state', 'candidates', 'summaries', 'saves', 'context'];
+const readChildren = ['view', 'work-preview', 'messages', 'memories', 'state', 'candidates', 'summaries', 'memory', 'saves', 'context'];
 const readTable: Route<ReadRequest>[] = [
     when(({ path }) => Boolean(readLists[path]), ({ path }) => readLists[path]),
     when(({ parts }) => parts[0] === 'discovery' && parts[1] === 'works' && parts.length === 3, () => 'public-work'),

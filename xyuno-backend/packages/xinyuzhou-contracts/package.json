@@ -33,6 +33,7 @@
     "./model-thinking": "./runtime/model-thinking.mjs",
     "./card-import": "./runtime/card-import.mjs",
     "./support-assistant": "./runtime/support-assistant.mjs",
-    "./agent-panel": "./runtime/agent-panel.mjs"
+    "./agent-panel": "./runtime/agent-panel.mjs",
+    "./memory-blocks": "./runtime/memory-blocks.mjs"
   }
 }

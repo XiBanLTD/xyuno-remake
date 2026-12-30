@@ -8,7 +8,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import type { PoolClient } from 'pg';
 import { Database, databaseError } from '../database.js';
 import { pgResult } from '../pg-results.js';
-import type { JobsRepository, Job, Message, State, Summary, Step, ModelResult, ModelRequest, JobResult, JobProblem, Empty, JobConversation } from '../../business/ports/jobs.js';
+import type { JobsRepository, Job, Message, State, Summary, Step, ModelResult, ModelRequest, JobResult, JobProblem, Empty, JobConversation, MemoryBlockRow, MemoryMessageRow } from '../../business/ports/jobs.js';
 const statement = (source: string, values: readonly unknown[]): SQL => sql.join(source.split(/(\$\d+)/g).map(part => /^\$\d+$/.test(part) ? sql `${sql.param(values[Number(part.slice(1)) - 1])}` : sql.raw(part)), sql.raw(''));
 export class PgJobsRepository implements JobsRepository {
     constructor(private readonly connection: Database | PoolClient) { }
@@ -239,6 +239,56 @@ export class PgJobsRepository implements JobsRepository {
         encodedResult: string | null | undefined
     ]) {
         return this.query(async orm => orm.update(tables.generationJobs).set({ status: sql`'completed'`, result: sql`${sql.param(values[2])}`, error: sql`NULL`, credential: sql`NULL`, lease_owner: sql`NULL`, lease_until: sql`NULL`, updated_at: sql`now()` }).where(sql`${tables.generationJobs.id}=${sql.param(values[0])} AND ${tables.generationJobs.status}='running' AND ${tables.generationJobs.lease_owner}=${sql.param(values[1])}`).execute());
+    }
+    /** Every block of the conversation; `current` compares the active messages of its range with the fingerprint taken when it was made (see `rangeHash`). */
+    memoryBlocks(values: [
+        conversationId: unknown
+    ]) {
+        return this.run<MemoryBlockRow>(statement(`SELECT b.id,b.kind,b.from_seq,b.through_seq,b.status,b.text,b.skip_reason,b.created_at::text AS created_at,
+          b.source_hash=coalesce((SELECT md5(string_agg(m.id||':'||md5(m.content),',' ORDER BY m.seq)) FROM messages m
+            WHERE m.conversation_id=b.conversation_id AND m.active AND m.seq BETWEEN b.from_seq AND b.through_seq),'') AS current
+          FROM conversation_memory_blocks b WHERE b.conversation_id=$1 ORDER BY b.from_seq,b.kind`, values));
+    }
+    memoryCandidates(values: [
+        conversationId: unknown,
+        afterSeq: unknown
+    ]) {
+        return this.run<{ seq: number; role: string }>(statement(`SELECT seq,role FROM messages WHERE conversation_id=$1 AND active AND seq>$2 ORDER BY seq LIMIT 4000`, values));
+    }
+    memoryRange(values: [
+        conversationId: unknown,
+        fromSeq: unknown,
+        throughSeq: unknown
+    ]) {
+        return this.run<MemoryMessageRow>(statement(`SELECT id,seq,role,content FROM messages WHERE conversation_id=$1 AND active AND seq BETWEEN $2 AND $3 ORDER BY seq`, values));
+    }
+    memoryBlockTexts(values: [
+        conversationId: unknown,
+        ids: unknown
+    ]) {
+        return this.run<MemoryBlockRow>(statement(`SELECT b.id,b.kind,b.from_seq,b.through_seq,b.status,b.text,b.skip_reason,b.created_at::text AS created_at,
+          b.source_hash=coalesce((SELECT md5(string_agg(m.id||':'||md5(m.content),',' ORDER BY m.seq)) FROM messages m
+            WHERE m.conversation_id=b.conversation_id AND m.active AND m.seq BETWEEN b.from_seq AND b.through_seq),'') AS current
+          FROM conversation_memory_blocks b WHERE b.conversation_id=$1 AND b.id=ANY($2::text[]) ORDER BY b.from_seq`, values));
+    }
+    pendingMemory(values: [
+        conversationId: unknown
+    ]) {
+        return this.run<{ id: string }>(statement(`SELECT id FROM generation_jobs WHERE conversation_id=$1 AND kind='memory' AND status IN ('pending','running') LIMIT 1`, values));
+    }
+    insertMemoryBlock(values: [
+        id: string, conversationId: string, accountId: string, kind: string, fromSeq: number, throughSeq: number,
+        sourceHash: string, text: string, status: string, skipReason: string, taskId: string, actionId: string
+    ]) {
+        return this.run<{ id: string }>(statement(`INSERT INTO conversation_memory_blocks(id,conversation_id,account_id,kind,from_seq,through_seq,source_hash,text,status,skip_reason,task_id,action_id)
+          VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT(conversation_id,kind,from_seq) DO NOTHING RETURNING id`, values));
+    }
+    scheduleMemory(values: [
+        jobId: string, accountId: string, conversationId: string, requestId: string, fingerprint: string, encodedInput: string,
+        sourceRevision: number, credential: string | null
+    ]) {
+        return this.run<Empty>(statement(`INSERT INTO generation_jobs(id,account_id,conversation_id,request_id,kind,fingerprint,input,source_revision,status,credential)
+          VALUES($1,$2,$3,$4,'memory',$5,$6::jsonb,$7,'pending',$8) ON CONFLICT(account_id,request_id) DO NOTHING`, values));
     }
     lockJob(values: [
         jobId: unknown

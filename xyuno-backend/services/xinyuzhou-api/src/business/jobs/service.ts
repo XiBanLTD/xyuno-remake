@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { owned, id, publicTask, problem } from './support.js';
 import {generationProvenance,type ProducerConfig} from '../content-provenance/record.js';
-import type { JobsOptions, JobsUnitOfWork, JobsScope, JobAccount, Job, RunningEntry, ModelRequest, ModelResult, StepOptions, Budget, ContextData, Summary, JobResult, ProfileFact, JobInput, Message, State, JobProblem } from '../ports/jobs.js';
+import type { JobsOptions, JobsUnitOfWork, JobsScope, JobAccount, JobConversation, Job, RunningEntry, ModelRequest, ModelResult, StepOptions, Budget, ContextData, Summary, JobResult, ProfileFact, JobInput, Message, State, JobProblem } from '../ports/jobs.js';
 import { BusinessError, fields, text, requireValue, revision, } from '../rules.js';
 import { fingerprint } from '../idempotency/mutation.js';
 import { semanticAssetIds, filterSemanticImages, parseProse } from '@xinyuzhou/contracts/semantic-prose';
@@ -19,6 +19,8 @@ import { DEFAULT_SUPPORT_PROMPT, supportReplyText } from '@xinyuzhou/contracts/s
 import { SUPPORT_MODEL, supportHistory, supportRequest } from './support-assistant.js';
 import { updatePanel, usesPanel } from './agent-panel.js';
 import { DEFAULT_PANEL_PROMPT } from '@xinyuzhou/contracts/agent-panel';
+import { applyBlocks, executeMemory, planMemory } from './memory.js';
+const DEFAULT_MEMORY_INTERVAL = 15;
 const terminal = (status: string) => ['completed', 'failed', 'cancelled'].includes(status);
 function assistantSnapshot(data: ContextData, innerOs = '') {
     const snapshot = structuredClone(data.variableOutput?.state || data.state || {});
@@ -41,6 +43,7 @@ export class JobsService {
     readonly turnBilling: JobsOptions['turnBilling'];
     readonly templates: JobsOptions['templates'];
     readonly executionModel: JobsOptions['executionModel'];
+    readonly memoryBlocks: boolean;
     readonly pollMs: number;
     readonly idleMs: number;
     readonly maxRunning: number;
@@ -51,7 +54,7 @@ export class JobsService {
     timer: ReturnType<typeof setInterval> | null;
     scanning: Promise<void> | null;
     readonly changes: EventEmitter;
-    constructor({ turnBilling, templates, executionModel, modelTarget, provenance, signals, algorithms, unit, identity, inference, credential, product, control, pollMs = 300, idleMs = 120000, maxRunning = 16, executionEnabled = true }: JobsOptions) {
+    constructor({ turnBilling, templates, memoryBlocks = false, executionModel, modelTarget, provenance, signals, algorithms, unit, identity, inference, credential, product, control, pollMs = 300, idleMs = 120000, maxRunning = 16, executionEnabled = true }: JobsOptions) {
         this.modelTarget = modelTarget;
         this.provenance=provenance??{producer_name:'',content_producer:'',algorithm_name:''};
         this.executionEnabled = executionEnabled;
@@ -66,6 +69,7 @@ export class JobsService {
         this.turnBilling = turnBilling;
         this.templates = templates;
         this.executionModel = executionModel;
+        this.memoryBlocks = memoryBlocks;
         this.pollMs = pollMs;
         this.idleMs = idleMs;
         this.maxRunning = maxRunning;
@@ -289,6 +293,30 @@ export class JobsService {
         // Return current state on replay, not the stale original 'pending' response.
         return this.get(account, result.id);
     }
+    /** After a turn is delivered: queue the next block of memory, if one is due. A failure is logged, not raised: the turn is done, and the next turn plans again. */
+    private async queueMemory(job: Job, account: JobAccount, conversation: JobConversation, revision: number, covered: number, interval: number) {
+        try {
+            await this.unit.transaction(c => planMemory(this, c, job, account, conversation, revision, covered, interval));
+            this.kick();
+        }
+        catch (caught) {
+            console.warn(JSON.stringify({ event: 'memory.plan_failed', task_id: job.id, code: problem(caught).code ?? 'memory_plan_failed' }));
+        }
+    }
+    /** After a block was written: queue the next one if it is due. Same rules as after a turn; the conversation is read as it is now. */
+    async continueMemory(job: Job, account: JobAccount, interval: number) {
+        try {
+            await this.unit.transaction(async (c) => {
+                const conv = await owned(c, account, 'conversations', job.conversation_id);
+                const covered = (await c.jobs.summary([conv.id])).rows[0]?.covered_through_seq ?? 0;
+                await planMemory(this, c, job, account, conv, conv.revision, covered, interval);
+            });
+            this.kick();
+        }
+        catch (caught) {
+            console.warn(JSON.stringify({ event: 'memory.plan_failed', task_id: job.id, code: problem(caught).code ?? 'memory_plan_failed' }));
+        }
+    }
     /** Decides the order of a turn whose task reached a final state. A failure here is left to the sweep. */
     private async finishTurn(accountId: string, requestId: unknown, status: string) {
         if (!this.turnBilling || typeof requestId !== 'string' || !terminal(status)) return;
@@ -444,6 +472,9 @@ export class JobsService {
                 state: this.algorithms.inferenceState((await c.jobs.conversationState([conversation.id])).rows[0]),
                 summary,
             };
+            // Tidied history (batch 6, C4): blocks stand in for the messages they cover, as far as the window allows.
+            if (this.memoryBlocks)
+                applyBlocks(this, data, (await c.jobs.memoryBlocks([conversation.id])).rows, before, budget);
             if (job.kind === 'candidate') {
                 const anchor = (await c.jobs.anchorState([conversation.id, job.input.anchor!.id])).rows[0];
                 // A candidate is evaluated from the state immediately before the
@@ -950,6 +981,10 @@ export class JobsService {
                 await executeInnerOs(this, job, entry, budget);
                 return;
             }
+            if (job.kind === 'memory') {
+                await executeMemory(this, job, entry);
+                return;
+            }
             const originalData = await this.context(job, entry.account, budget);
             const data = job.kind === 'close' && job.input.automatic
                 ? this.algorithms.automaticSummaryContext(originalData) : originalData;
@@ -1059,6 +1094,8 @@ export class JobsService {
                     maintenanceErrors.push({ part: 'profile', code: e.code });
                 }
             const eagerSummary = job.kind === 'turn' && this.algorithms.shouldSummarizeAfterTurn(data, budget, answer);
+            const memoryInterval = this.memoryBlocks && job.kind === 'turn' ? (await this.turnBilling?.memorySettings?.())?.default_interval ?? DEFAULT_MEMORY_INTERVAL : 0;
+            let committed: number | undefined;
             entry.stage = 'commit_result';
             await this.unit.transaction(async (c) => {
                 const current = (await c.jobs.lockJob([job.id])).rows[0];
@@ -1169,6 +1206,7 @@ export class JobsService {
                     result.profile_updated = settings.extraction_enabled;
                 }
                 await c.jobs.completeJob([job.id, JSON.stringify(result)]);
+                committed = result.revision;
                 if (job.kind === 'turn') {
                     // Eager maintenance only summarizes. Profile extraction retains its
                     // idle delay so it cannot extend the next foreground turn's wait.
@@ -1197,6 +1235,8 @@ export class JobsService {
                     }
                 }
             });
+            if (committed !== undefined && this.memoryBlocks && job.kind === 'turn')
+                await this.queueMemory(job, entry.account!, data.conversation, committed, summary?.covered_through_seq ?? 0, memoryInterval);
         }
         catch (caught) {
             let e = problem(caught);
@@ -1284,7 +1324,7 @@ export class JobsService {
                 const current = (await this.unit.jobs.jobOutcome([job.id])).rows[0];
                 if (current) {
                     await this.syncAction(job.id, current.status, current.result, current.error);
-                    if (job.kind === 'turn' || job.kind === 'candidate') await this.finishTurn(job.account_id, job.request_id, current.status);
+                    if (job.kind === 'turn' || job.kind === 'candidate' || job.kind === 'memory') await this.finishTurn(job.account_id, job.request_id, current.status);
                 }
             }
             catch { /* Audit can be rebuilt from the durable generation job. */ }

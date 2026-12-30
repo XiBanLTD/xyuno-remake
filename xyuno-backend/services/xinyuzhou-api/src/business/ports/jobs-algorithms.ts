@@ -9,6 +9,7 @@ export interface ContextMessage {
 export interface JobsAssemblyInput {
     conversation: JobConversation;
     memories?: unknown[];
+    blocks?: string[];
     profile?: unknown[];
     summary?: {
         text: string;

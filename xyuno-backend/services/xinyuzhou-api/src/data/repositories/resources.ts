@@ -25,6 +25,13 @@ export class PgResourcesRepository implements DiagnosticsRepository {
         });
     }
     summary(id: string) { return withOrm(this.connection, async orm => (await orm.select().from(conversationSummaries).where(eq(conversationSummaries.conversation_id, id)))[0]); }
+    /** The blocks of tidied history of a conversation, oldest first; `stale` marks one whose range of messages has changed since (it is no longer used). */
+    memoryBlocks(id: string) {
+        return withOrm(this.connection, async orm => (await orm.execute<Record<string, unknown>>(sql`SELECT b.id,b.kind,b.from_seq,b.through_seq,b.status,b.text,b.skip_reason,b.created_at,
+            b.source_hash<>coalesce((SELECT md5(string_agg(m.id||':'||md5(m.content),',' ORDER BY m.seq)) FROM messages m
+              WHERE m.conversation_id=b.conversation_id AND m.active AND m.seq BETWEEN b.from_seq AND b.through_seq),'') AS stale
+            FROM conversation_memory_blocks b WHERE b.conversation_id=${id} ORDER BY b.from_seq,b.kind LIMIT 500`)).rows);
+    }
     memories(id: string) { return withOrm(this.connection, async orm => orm.select().from(conversationMemories).where(and(eq(conversationMemories.conversation_id, id), eq(conversationMemories.enabled, true)))); }
     profile(accountId: string) { return withOrm(this.connection, async orm => orm.select().from(accountProfiles).where(and(eq(accountProfiles.account_id, accountId), eq(accountProfiles.status, 'confirmed')))); }
     state(id: string) { return withOrm(this.connection, async orm => (await orm.select({ data: conversationStates.data, invalidated: conversationStates.invalidated }).from(conversationStates).where(eq(conversationStates.conversation_id, id)))[0]); }
