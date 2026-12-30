@@ -22,16 +22,16 @@ interface EmailConfig extends EmailPolicy {
     managementTokenFile?: string;
     management?: string;
     sender?: string;
-    effects?: RegistrationEffects;
 }
-export function createEmail(db: Database, credential: EmailCredential, config: EmailConfig) {
+// `config` is kept by reference: the server fills in its public origin once it is listening.
+export function createEmail(db: Database, credential: EmailCredential, config: EmailConfig, effects?: RegistrationEffects) {
     const unit = new PgEmailUnit(db), mail = config.loginOnly ? null : config.mailer || aliyunMailer(config), provision = config.loginOnly ? null : config.provision || platformProvisioner(config);
     const keyRotator = config.rotateSk || (config.managementTokenFile && config.management ? platformKeyRotator(config) : null);
     const rotation = new EmailSkRotation(unit, credential, config.appId, keyRotator);
     const verifyLoginDevice = config.verifyLoginDevice || (config.managementTokenFile && config.management ? platformLoginVerifier(config) : undefined);
     const platform=config.accountSkPlatform || (config.management && config.managementTokenFile ? accountSkPlatform(config.management,config.managementTokenFile) : null);
     const managedSk=platform?new ManagedAccountSk(unit,credential,platform):undefined;
-    const service = new EmailAuth(unit, credential, config, mail, provision, config.now || Date.now, rotation, verifyLoginDevice,managedSk,config.effects);
+    const service = new EmailAuth(unit, credential, config, mail, provision, config.now || Date.now, rotation, verifyLoginDevice,managedSk,effects);
     const invitations = new InvitationsController(new InvitationsService(new PgInvitationsUnit(db), config.appId));
     return Object.assign(new EmailController(service, config, () => unit.migrate(), invitations,managedSk), { db });
 }
