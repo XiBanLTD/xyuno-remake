@@ -101,6 +101,8 @@ import type { RuntimeRole } from './role.js';
 import { WorkerLease } from './worker-lease.js';
 import { ClientReportingRuntime } from './client-reporting.js';
 import { createPayments, paymentSetup } from './payments.js';
+import { createApple, unavailableNotify } from './apple.js';
+import { BusinessError } from '../business/rules.js';
 import { registrationEffects } from './registration-effects.js';
 import type { PayAccount } from '../business/ports/payments.js';
 export interface BusinessApiOptions {
@@ -208,6 +210,9 @@ function buildBusinessApi({
     const creators = createCreatorRevenue(db, billing.schema);
     const payments = createPayments(db, billing, paymentConfig, (account, connection) => product.enforce(account as unknown as Parameters<typeof product.enforce>[0], { kind: 'commerce', client: connection as PoolClient }));
     product.payments = payments;
+    // Apple in-app purchase exists only when the environment configures it; without it no order can be made and the notification path answers 503.
+    const apple = createApple(db, billing, process.env, (account, connection) => product.enforce(account as unknown as Parameters<typeof product.enforce>[0], { kind: 'commerce', client: connection as PoolClient }));
+    product.apple = apple ?? null;
     const control = new ControlService(db, { onlineMigration: role === 'legacy' });
     works.product = {
         // These facade result types describe selected columns; SELECT * preserves
@@ -278,6 +283,7 @@ function buildBusinessApi({
         clearInterval(assetTimer);
         clearInterval(likeTimer);
         void payments.recovery.stop();
+        void apple?.service.stop();
         void product.stopBackground();
         void close().catch(() => { });
     }) : undefined;
@@ -423,7 +429,12 @@ function buildBusinessApi({
                 return parseLegacyModerationTemplates(row?.template, row?.revision ?? 0);
             })),
         },
-        payments: { action: (account, id, action) => generationHttpResult(() => action === 'checkout' ? payments.service.checkout(account as unknown as PayAccount, id) : payments.service.sync(account as unknown as PayAccount, id)) },
+        payments: { action: (account, id, action) => generationHttpResult(async () => {
+            // An App Store order has no merchant to ask: its purchase is submitted, not queried.
+            if (apple && await apple.unit.transaction(s => s.apple.ownerOf(id))) throw new BusinessError('conflict', 'payment_unavailable', 'App Store 订单请提交交易凭证核对。');
+            return action === 'checkout' ? payments.service.checkout(account as unknown as PayAccount, id) : payments.service.sync(account as unknown as PayAccount, id);
+        }) },
+        apple: apple && { submit: (account, id, body) => generationHttpResult(() => apple.service.submit(account as unknown as PayAccount, id, body)) },
         announcements: (account, id, query) => generationHttpResult(() => announcements.forClient(account.tenant_id!, id, new Map(query))),
         generationInbox:(account,query)=>generationHttpResult(()=>generation.inbox(account,query)),
         exportAccount: id => exportWorkspace(db, id),
@@ -440,6 +451,7 @@ function buildBusinessApi({
     function stopWork() {
         readiness = 'closing';
         void payments.recovery.stop();
+        void apple?.service.stop();
         reporting?.stop();
         jobs.executionEnabled = false;
         jobs.stopped = true;
@@ -463,6 +475,7 @@ function buildBusinessApi({
                 try { await operation(); } catch (error) { failures.push(error); }
             };
             await release(() => payments.recovery.stop());
+            await release(async () => { await apple?.service.stop(); });
             await release(async () => reporting?.close());
             await release(async () => archive?.close());
             await release(async () => moderationDelivery?.close());
@@ -477,7 +490,7 @@ function buildBusinessApi({
         })();
     }
     return {
-        paymentNotify: payments.notify,
+        paymentNotify: new Map([...payments.notify, ...(apple?.notify ?? unavailableNotify)]),
         payments,
         observeCaseExposure:(path:string,result:unknown)=>archive?.observeExposure(path,result),
         db,

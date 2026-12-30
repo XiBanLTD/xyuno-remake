@@ -43,7 +43,7 @@ test('only the worker that owns the lease runs recovery; HTTP roles and a refuse
  for(const app of clients)assert.equal(app.payments.recovery.running,false,'an HTTP role never starts recovery');
  assert.equal(clients[0].product.merchantPayments,true,'the channel is configured');
  assert.equal(clients[0].product.sandboxPayments,false,'opening real orders closes the sandbox');
- assert.equal(clients[0].paymentNotify.size,1,'and the notification endpoint exists');
+ assert.deepEqual([...clients[0].paymentNotify.keys()].filter(path=>!path.includes('/apple/')),['/api/v1/payments/wechat/notify'],'and the notification endpoint exists');
  const first=make('worker');await first.ready;
  assert.equal(first.payments.recovery.running,true,'the lease holder runs recovery');
  const second=make('worker');
@@ -65,6 +65,6 @@ test('without merchant files there is no channel, no new order and the sandbox s
  const options={postgres:pg.config,schema:'pay_none',upstream:'http://127.0.0.1:1',credentialFile,assetStorage:null};
  const migration=createBusinessApi({...options,role:'migration'});apps.push(migration);await migration.ready;await migration.close();
  const client=createBusinessApi({...options,role:'client'});apps.push(client);await client.ready;
- assert.deepEqual([client.payments.setup.channels.length,client.payments.setup.processing,client.product.sandboxPayments,client.product.merchantPayments,client.paymentNotify.size],[0,false,true,false,0]);
+ assert.deepEqual([client.payments.setup.channels.length,client.payments.setup.processing,client.product.sandboxPayments,client.product.merchantPayments,[...client.paymentNotify.keys()].filter(path=>!path.includes('/apple/')).length],[0,false,true,false,0]);
  assert.deepEqual(await client.product.capabilities().payments,{mode:'sandbox',available:true,real_payment:false,real_withdrawal:false});
 });

@@ -30,7 +30,8 @@ test('product v22 upgrades a populated v21 schema and an empty one',async t=>{
   assert.deepEqual(await snapshot(db),before);
   await db.query(`INSERT INTO product_orders(id,account_id,product_id,snapshot) VALUES('order_sand','a1','p1','{}')`);
   await db.query(`INSERT INTO product_orders(id,account_id,product_id,snapshot,payment_mode) VALUES('o_w','a1','p1','{}','wechat'),('o_a','a1','p1','{}','alipay')`);
-  await assert.rejects(db.query(`INSERT INTO product_orders(id,account_id,product_id,snapshot,payment_mode) VALUES('o_x','a1','p1','{}','apple')`),/payment_mode/);
+  await assert.rejects(db.query(`INSERT INTO product_orders(id,account_id,product_id,snapshot,payment_mode) VALUES('o_x','a1','p1','{}','bank')`),/payment_mode/,'no other mode is accepted');
+  await db.query(`INSERT INTO product_orders(id,account_id,product_id,snapshot,payment_mode) VALUES('o_i','a1','p1','{}','apple')`);
   await db.transaction(c=>applyMigrations(c,db.schema,versions));
   assert.equal((await db.query("SELECT count(*)::int n FROM __xyuno_migrations WHERE component='product'")).rows[0].n,versions.length);
  });

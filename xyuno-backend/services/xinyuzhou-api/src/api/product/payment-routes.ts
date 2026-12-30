@@ -7,4 +7,6 @@ export const paymentRoutes = [
     route('GET|POST', /^\/points\/membership-orders$/, 'paymentMembershipOrders'),
     route('GET', /^\/points\/(?:orders|membership-orders)\/([^/]+)$/, 'paymentOrder'),
 ];
+/** The StoreKit transaction of an App Store order; like checkout and sync it cannot run inside the product dispatch's one transaction. */
+export const appleReceiptPath = /^\/points\/apple-receipts\/([^/]+)$/;
 export const paymentActionPath = /^\/points\/(?:orders|membership-orders)\/([^/]+)\/(checkout|sync)$/;

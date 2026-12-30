@@ -1,0 +1,80 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { runtimeFixture } from '../helpers/runtime-fixture.mjs';
+import { appleChain, appleFiles, transaction, APPLE_BUNDLE } from '../helpers/apple-fixtures.mjs';
+// Batch 7 (E3): the whole path through the real runtime and HTTP server. Nothing leaves the process: Apple's host is refused.
+const P = 1_000_000;
+const withEnv = (t, values) => {
+  const saved = { ...process.env }; Object.assign(process.env, values);
+  t.after(() => { for (const key of Object.keys(values)) key in saved ? process.env[key] = saved[key] : delete process.env[key]; });
+};
+test('without an Apple configuration there is no channel: the notification path answers 503 and no Apple order can be made', { timeout: 60000 }, async t => {
+  const f = await runtimeFixture(t, { role: 'legacy', tokens: ['alice'] });
+  const json = async response => ({ status: response.status, body: await response.json().catch(() => null) });
+  const call = (path, options) => f.request('/api/v1' + path, options).then(json);
+  await call('/me');
+  const note = await fetch(f.base + '/api/v1/payments/apple/notify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"signedPayload":"a.b.c"}' });
+  assert.equal(note.status, 503);
+  assert.equal((await call('/points/orders', { method: 'POST', body: { sku: 'pack6', expected_revision: 1, payment: { channel: 'apple', client: 'ios' } } })).body.error.code, 'payment_unavailable');
+  assert.equal((await call('/points/apple-receipts/order_' + 'a'.repeat(32), { method: 'POST', body: { receipt: 'x.y.z' } })).body.error.code, 'payment_unavailable');
+  const packs = await call('/points/packs?client=ios');
+  assert.equal(packs.status, 200, 'an iOS caller without Apple sees the merchant catalog as before');
+});
+test('an iOS player buys a pack through the API; the purchase is verified, delivered once, and the notification is a replay', { timeout: 90000 }, async t => {
+  const chain = appleChain(), files = appleFiles(chain), refused = [], saved = globalThis.fetch;
+  t.after(files.remove);
+  globalThis.fetch = (url, init) => { if (new URL(String(url)).hostname === '127.0.0.1') return saved(url, init); refused.push(String(url)); return Promise.reject(new Error('no external network in tests')); };
+  t.after(() => { globalThis.fetch = saved; });
+  withEnv(t, { APPLE_PROCESSING: '1', APPLE_NEW_ORDERS: '1', APPLE_BUNDLE_ID: APPLE_BUNDLE, APPLE_ENVIRONMENT: 'Sandbox', APPLE_ISSUER_ID: randomUUID(), APPLE_KEY_ID: 'ABCDE12345', APPLE_PRIVATE_KEY_FILE: files.key, APPLE_ROOT_CERT_FILE: files.root });
+  const f = await runtimeFixture(t, { role: 'legacy', tokens: ['alice', 'bob'] });
+  const json = async response => ({ status: response.status, body: await response.json().catch(() => null) });
+  const call = (path, options) => f.request('/api/v1' + path, options).then(json);
+  await call('/me'); await call('/me', { user: 'bob' });
+  await f.db.query("INSERT INTO payment_offers(tenant_id,sku,revision,kind,name,amount_minor,base_points,first_bonus_points,regular_bonus_points,channels,updated_by) VALUES('*','pack6',1,'credits','6电量',600,6,2,1,'{}','boss')");
+  await f.db.query("INSERT INTO apple_offers(tenant_id,sku,revision,apple_product_id,updated_by) VALUES('*','pack6',1,'com.example.points.6','boss')");
+  const body = { sku: 'pack6', expected_revision: 1, payment: { channel: 'apple', client: 'ios' } };
+  let order, product;
+  await t.test('the iOS catalog lists the App Store product and an order is made once per key', async () => {
+    const packs = await call('/points/packs?client=ios');
+    assert.deepEqual(packs.body.items.map(i => [i.sku, i.channels, i.apple_product_id]), [['pack6', ['apple'], 'com.example.points.6']]);
+    assert.deepEqual((await call('/points/packs?client=h5')).body.items ?? [], [], 'the merchant catalog is unchanged: no WeChat or Alipay offer here');
+    const created = await call('/points/orders', { method: 'POST', body, headers: { 'Idempotency-Key': 'apple-order-0001' } });
+    assert.equal(created.status, 200);
+    order = created.body.apple_order;
+    assert.equal((await call('/points/orders', { method: 'POST', body, headers: { 'Idempotency-Key': 'apple-order-0001' } })).body.apple_order, order);
+    assert.equal((await call('/points/orders', { method: 'POST', body: { ...body, expected_revision: 2 }, headers: { 'Idempotency-Key': 'apple-order-0001' } })).body.error.code, 'idempotency_conflict');
+    const read = await call('/points/orders/' + order);
+    assert.deepEqual([read.status, read.body.kind, read.body.product, read.body.channel], [200, 'storekit', 'com.example.points.6', 'apple']);
+    product = read.body.product;
+    assert.equal((await call('/points/orders/' + order, { user: 'bob' })).status, 404);
+    assert.equal((await call('/points/orders/' + order + '/sync', { method: 'POST', body: {} })).status, 409, 'an App Store order has no merchant to ask');
+  });
+  await t.test('the receipt pays the order, and only a verified one is believed', async () => {
+    const post = (who, receipt) => call('/points/apple-receipts/' + order, { method: 'POST', user: who, body: { receipt } });
+    assert.equal((await post('alice', 'a.b.c')).body.error.code, 'invalid_signature');
+    assert.equal((await post('bob', chain.jws(transaction(order, { productId: product })))).status, 404);
+    assert.equal((await call('/points/apple-receipts/' + order, { method: 'POST', body: { receipt: 'x', extra: 1 } })).status, 400);
+    const receipt = chain.jws(transaction(order, { productId: product }));
+    const paid = await post('alice', receipt);
+    assert.deepEqual([paid.status, paid.body.status, paid.body.kind], [200, 'paid', 'points']);
+    assert.deepEqual((await post('alice', receipt)).body.status, 'paid');
+    assert.equal(Number((await call('/commerce/wallet')).body.balance), 8 * P);
+    const done = await call('/points/orders/' + order);
+    assert.deepEqual([done.body.status, done.body.channel, done.body.payment_review_pending], ['paid', 'apple', false]);
+  });
+  await t.test('Apple\'s notification of the same transaction changes nothing, and a refund is held', async () => {
+    const row = (await f.db.query('SELECT transaction_id FROM apple_orders WHERE order_id=$1', [order])).rows[0];
+    const info = { ...transaction(order, { productId: product, transactionId: row.transaction_id }) };
+    const notice = payload => chain.jws({ notificationType: payload.type, notificationUUID: randomUUID(), signedDate: Date.now(), data: { environment: 'Sandbox', bundleId: APPLE_BUNDLE, signedTransactionInfo: chain.jws(payload.tx) } });
+    const post = payload => fetch(f.base + '/api/v1/payments/apple/notify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ signedPayload: notice(payload) }) }).then(r => r.status);
+    assert.equal(await post({ type: 'ONE_TIME_CHARGE', tx: info }), 200);
+    assert.equal(Number((await call('/commerce/wallet')).body.balance), 8 * P, 'no second credit');
+    assert.equal(await post({ type: 'REFUND', tx: { ...info, revocationDate: Date.now(), revocationReason: 0 } }), 200);
+    assert.equal(Number((await call('/commerce/wallet')).body.balance), 8 * P, 'nothing is taken back');
+    const review = (await f.db.query("SELECT kind,channel FROM payment_reviews WHERE order_id=$1", [order])).rows;
+    assert.deepEqual(review, [{ kind: 'refund_signal', channel: 'apple' }]);
+    assert.equal((await call('/points/orders/' + order)).body.payment_review_pending, true);
+  });
+  assert.deepEqual(refused, [], 'nothing left the process');
+});

@@ -5,7 +5,7 @@ import { publicLegal } from './legal.js';
 import { defaultWebappLegalVersion } from '../business/legal/service.js';
 import { mayGrantAccountCredit } from '../business/product/account-credit-grant.js';
 import { productQuery } from './product/query.js';
-import { paymentActionPath } from './product/payment-routes.js';
+import { paymentActionPath, appleReceiptPath } from './product/payment-routes.js';
 import type { ProductQuery } from '../business/ports/product-query.js';
 import { ownsHttpPath } from './route-policy.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -108,6 +108,7 @@ export interface ApiDependencies {
         get(account: ApplicationAccount, conversation: string, id: string): Promise<unknown>;
     };
     payments?: { action(account: ApplicationAccount, orderId: string, action: 'checkout' | 'sync'): Promise<unknown> };
+    apple?: { submit(account: ApplicationAccount, orderId: string, body: unknown): Promise<unknown> };
     announcements(account: ApplicationAccount, id: string | undefined, query: URLSearchParams): Promise<unknown>;
     moderation?: { enabled: boolean; token(account: ApplicationAccount): Promise<unknown>; report(body: unknown): Promise<unknown> };
     taxonomy?(query: URLSearchParams): Promise<unknown>;
@@ -409,6 +410,11 @@ export function createApiRouter(dependencies: ApiDependencies, dispatchAdmin = c
                     requireValue(dependencies.payments, 'payment_unavailable', '支付服务未配置。', 503);
                     const [, id, action] = paymentActionPath.exec(path)!;
                     return dependencies.payments.action(account, id, action as 'checkout' | 'sync');
+                }),
+                // The StoreKit transaction of an App Store order. It is checked and recorded in its own transaction, so a held order stays held when the answer is an error.
+                when(({ method, path }) => method === 'POST' && appleReceiptPath.test(path), ({ account, path, body }) => {
+                    requireValue(dependencies.apple, 'payment_unavailable', '支付服务未配置。', 503);
+                    return dependencies.apple.submit(account, appleReceiptPath.exec(path)![1], body);
                 }),
                 when(() => true, declining(({ account, method, path, url, body, req }: AccountContext) =>
                     product.handle({ account, method, path, url, body, requestId: req.headers['idempotency-key'] }))),

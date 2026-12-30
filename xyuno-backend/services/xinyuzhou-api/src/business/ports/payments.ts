@@ -18,10 +18,12 @@ export interface OfferSnapshot {
         v: 'merchant'; revision: number; amount_minor: number; currency: 'CNY'; channels: ChannelName[];
         base_points?: number; first_bonus_points?: number; regular_bonus_points?: number; bonus_points?: number; points?: number; first_recharge?: boolean;
         days?: number; opening_points?: number; opening_source?: string;
+        /** Apple orders only: the App Store product frozen with the order. `channels` is empty for them. */
+        apple_product_id?: string;
     };
 }
 export interface PayOrder {
-    id: string; account_id: string; product_id: string; status: OrderStatus; payment_mode: 'sandbox' | 'wechat' | 'alipay';
+    id: string; account_id: string; product_id: string; status: OrderStatus; payment_mode: 'sandbox' | 'wechat' | 'alipay' | 'apple';
     snapshot: OfferSnapshot; created_at: string; paid_at: string | null; refunded_at: string | null;
 }
 export interface Attempt {

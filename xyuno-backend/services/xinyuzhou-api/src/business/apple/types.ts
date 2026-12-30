@@ -1,5 +1,6 @@
 /** What the Apple channel needs from its configuration. The infrastructure reads it from the environment and the files it names. */
-export type AppleEnvironment = 'Sandbox' | 'Production';
+import type { AppleEnvironment } from '../ports/apple.js';
+export type { AppleEnvironment };
 export interface AppleConfig {
     readonly bundleId: string;
     readonly environment: AppleEnvironment;

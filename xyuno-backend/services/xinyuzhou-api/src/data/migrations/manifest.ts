@@ -66,6 +66,7 @@ const increments:Partial<Record<Component,readonly {version:number;file:string}[
   {version:31,file:'migrations/0031-memory-blocks.sql'},
   {version:32,file:'migrations/0032-guardrail-label-prompts.sql'},
   {version:33,file:'migrations/0033-conversation-media.sql'},
+  {version:34,file:'migrations/0034-apple-iap.sql'},
  ],
  core:[
   {version:2,file:'migrations/0002-account-contact-phones.sql'},

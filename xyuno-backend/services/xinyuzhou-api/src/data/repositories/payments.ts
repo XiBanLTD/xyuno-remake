@@ -5,9 +5,9 @@ import { Database, databaseError } from '../database.js';
 import { pgResult } from '../pg-results.js';
 import { billingSchema } from './billing.js';
 import type { Attempt, ChannelName, HistoryOrder, Locked, Offer, OrderRowView, PayAccount, PayOrder, PaymentRepository, PaymentScope, PaymentUnit, Receipt, ReviewRow } from '../../business/ports/payments.js';
-const statement = (source: string, values: readonly unknown[] = []) => sql.join(source.split(/(\$\d+)/g).map(part => /^\$\d+$/.test(part) ? sql`${sql.param(values[Number(part.slice(1)) - 1])}` : sql.raw(part)), sql.raw(''));
+export const statement = (source: string, values: readonly unknown[] = []) => sql.join(source.split(/(\$\d+)/g).map(part => /^\$\d+$/.test(part) ? sql`${sql.param(values[Number(part.slice(1)) - 1])}` : sql.raw(part)), sql.raw(''));
 type Connection = Database | PoolClient;
-async function run<T extends Record<string, unknown>>(connection: Connection, query: SQL) {
+export async function run<T extends Record<string, unknown>>(connection: Connection, query: SQL) {
     if (connection instanceof Database) {
         const client = await connection.connect();
         try { return pgResult(await drizzle({ client }).execute<T>(query)); }
@@ -204,7 +204,7 @@ export class PgPaymentRepository implements PaymentRepository {
     }
     async unsettled(accountId: string) { return (await this.q(unsettledPaymentSql, [accountId])).rows.length > 0; }
 }
-type ScopeFactory = (connection: Connection) => Omit<PaymentScope, 'payments'>;
+export type ScopeFactory = (connection: Connection) => Omit<PaymentScope, 'payments'>;
 export class PgPaymentUnit implements PaymentUnit {
     constructor(private readonly db: Database, private readonly billing: string, private readonly rest: ScopeFactory) { }
     private scope(connection: Connection): PaymentScope { return { payments: new PgPaymentRepository(connection, this.billing), ...this.rest(connection) }; }

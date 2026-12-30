@@ -63,7 +63,7 @@ const cdkIndexes = {
   ],
 };
 // product v22: real payment modes widen the original sandbox-only check.
-const paymentModeCheck = check('product_orders_payment_mode_v22', "CHECK ((payment_mode = ANY (ARRAY['sandbox'::text, 'wechat'::text, 'alipay'::text])))");
+const paymentModeCheck = check('product_orders_payment_mode_v34', "CHECK ((payment_mode = ANY (ARRAY['sandbox'::text, 'wechat'::text, 'alipay'::text, 'apple'::text])))");
 const addedChecks = {
   email_accounts: [check('email_allocation_pair', 'CHECK (((credential IS NULL) = (allocation_subject IS NULL)))')],
   product_ticket_messages: [check('product_ticket_messages_context_check', "CHECK (((context IS NULL) OR ((jsonb_typeof(context) = 'object'::text) AND (length((context)::text) <= 4000))))")],

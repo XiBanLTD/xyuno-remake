@@ -63,6 +63,8 @@ export class ProductService {
     readonly core: LegacyProductCore;
     /** Real payments (batch 3). Set by the composition root once the runtime exists; absent in tests that do not use them. */
     payments?: PaymentRuntime | null;
+    /** Apple in-app purchase (batch 7). Absent unless the environment configures it. */
+    apple?: import('./apple.js').AppleRuntime | null;
     /** Where operator prompt tests run (batch 6, C11); set by the composition root, absent in tests that do not use it. */
     promptTest?: import('../business/ports/prompt-tests.js').PromptTestHost;
     dashboardSampler?: ReturnType<typeof setInterval>;
