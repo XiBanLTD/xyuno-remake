@@ -68,7 +68,7 @@ describe('认证能力与协议', () => {
     expect(browser.requests).toHaveLength(0);
   });
 
-  test('注册必须带一种身份，玩家端不发送 friend_code', async () => {
+  test('注册必须带一种身份；好友码选填，不认识的好友码整个注册失败，没有好友码时玩家端不发送该字段', async () => {
     const browser = createBrowser(origin);
     browser.use();
     const email = `identity${Date.now()}@qq.com`;
@@ -77,8 +77,10 @@ describe('认证能力与协议', () => {
     const base = { email, password: 'Player-Web-Password-1', code, consent: { terms: true, privacy: true, adult: true, version: client.emailAuth.legalVersion } };
     const missing = await emailAuthRequest('register', base).catch(value => value);
     expect((missing as ApiError).code).toBe('registration_identity_required');
-    const legacy = await emailAuthRequest('register', { ...base, xiaohongshu_id: '912345678', friend_code: 'abcdef123456' }).catch(value => value);
-    expect((legacy as ApiError).code).toBe('unknown_field');
+    const stranger = await emailAuthRequest('register', { ...base, xiaohongshu_id: '912345678', friend_code: 'abcdef123456' }).catch(value => value);
+    expect((stranger as ApiError).code).toBe('invalid_friend_code');
+    const malformed = await emailAuthRequest('register', { ...base, xiaohongshu_id: '912345678', friend_code: '!!' }).catch(value => value);
+    expect((malformed as ApiError).code).toBe('invalid_friend_code');
     expect(Object.keys(registrationBody({ email, password: 'x', code, identityMode: 'invitation', identity: ' AB12-CD34 ', legalVersion: 'v' }))).not.toContain('friend_code');
   });
 });

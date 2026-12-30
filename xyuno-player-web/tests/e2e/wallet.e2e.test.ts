@@ -57,11 +57,11 @@ test('钱包：余额、沙箱购买、明细与订单、兑换码、签到', as
   await page.goto(pageOrigin + '/webapp2/#profile?tab=wallet');
   await page.reload();
   await page.locator('.wallet-amount strong').filter({ hasText: '24' }).waitFor({ timeout: 30_000 });
-  // 邀请入口在 v1 关闭，不读邀请接口。
+  // 邀请入口在批 3 开放：活动页给出去邀请好友的入口（邀请页本身见 payments.e2e）。
   await page.goto(pageOrigin + '/webapp2/#profile?tab=activity');
   await page.reload();
   await page.getByText('今日已签到').first().waitFor({ timeout: 30_000 });
-  expect(await page.getByText('邀请好友').count()).toBe(0);
+  expect(await page.getByText('邀请好友').count()).toBe(1);
   expect(seen.requested).toEqual([]);
   expect(seen.failed).toEqual([]);
   expect(seen.errors).toEqual([]);
