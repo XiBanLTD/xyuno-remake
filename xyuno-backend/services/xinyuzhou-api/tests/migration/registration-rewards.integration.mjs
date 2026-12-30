@@ -16,7 +16,7 @@ async function stack(t,{failBenefits=false}={}){
  const product=new ProductService(f.db,{billing,background:false});
  t.after(async()=>{await product.stopBackground();});
  const effects=registrationEffects(failBenefits?{...billing,wallets:{benefitPolicies:async()=>{throw new Error('billing unavailable');}}}:billing,product);
- const auth=new EmailAuth(f.db,f.credential,{...f.config,effects});
+ const auth=new EmailAuth(f.db,f.credential,f.config,effects);
  const register=async email=>{await auth.code(email,'ip-'+email);f.advance(61000);return email;};
  const signUp=async(email,extra={})=>{await auth.code(email,'ip-'+email);const body=f.body(email,extra);const session=await auth.register(body,'ip-'+email);f.advance(61000);return {session,body};};
  const account=async email=>(await f.db.query('SELECT a.id,a.tenant_id,a.upstream_user_id FROM accounts a JOIN email_accounts e ON e.account_id=a.id WHERE e.email=$1',[email])).rows[0];
