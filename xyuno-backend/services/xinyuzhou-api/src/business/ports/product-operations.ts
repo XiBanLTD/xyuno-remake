@@ -383,6 +383,11 @@ export interface OperationsRepository {
         rows: Record<string, unknown>[];
     }>;
     /** Batch 4: the likes this account gave comments; the comments themselves are erased with the account's other content. */
+    removeBadgeGrants(values: [
+        accountId: string
+    ]): Promise<{
+        rows: Record<string, unknown>[];
+    }>;
     removeCommentLikes(values: [
         accountId: string
     ]): Promise<{

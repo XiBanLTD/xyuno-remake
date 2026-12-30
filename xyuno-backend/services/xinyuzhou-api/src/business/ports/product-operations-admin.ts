@@ -159,6 +159,7 @@ export type AdminListedRead = AdminListing & (
     | {name: 'purpose-prices'}
     | {name: 'benefits'}
     | {name: 'payment-offers'}
+    | {name: 'badges'}
     | {name: 'tickets'}
     | {name: 'ticket-asset'; ticket: string; asset: string}
     | {name: 'overview'}
@@ -179,6 +180,7 @@ export type AdminWriteOperation =
     | {name: 'benefits'}
     | {name: 'payment-review'; review: string}
     | {name: 'payment-offers'}
+    | {name: 'badges'}
     | {name: 'review-decision'; review: string}
     | {name: 'participation-decision'; participation: string}
     | {name: 'earning-settle'; earning: string}
@@ -264,6 +266,8 @@ export interface AdminScope {
     modelSignals?: () => Promise<Map<string, ModelSignalDetails> | null>;
     repository: AdminOperationsRepository;
     requireBilling(): Promise<AdminBilling>;
+    /** Badges (batch 4): the operator's view and commands, on the request's own transaction. */
+    badges?: import('./badges.js').BadgeRepository;
     /** Real payments (batch 3): a person's conclusion on a held payment, recorded in the caller's transaction. */
     payments?: {
         conclude(actor: AdminActor, tenant: string | null, id: string, body: unknown): Promise<AdminResult>;

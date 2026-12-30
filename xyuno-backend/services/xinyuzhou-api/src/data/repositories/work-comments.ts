@@ -46,6 +46,8 @@ export class PgWorkCommentsRepository implements WorkCommentsRepository {
       to_char(x.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cursor_at,x.nickname,x.avatar,
       x.account_id=$3 AS is_author,x.account_id=$2 AS can_delete,
       EXISTS(SELECT 1 FROM product_creators cr WHERE cr.account_id=x.account_id AND cr.status='approved') AS is_creator,
+      (SELECT coalesce(json_agg(json_build_object('id',b.id,'name',b.name,'color',b.color,'icon',b.icon) ORDER BY g.slot),'[]'::json)
+        FROM product_badge_grants g JOIN product_badges b ON b.id=g.badge_id WHERE g.account_id=x.account_id AND g.slot IS NOT NULL) AS badges,
       (SELECT count(*)::int FROM visible v WHERE v.parent_id=x.id) AS replies,
       (SELECT count(*)::int FROM product_comment_likes l WHERE l.comment_id=x.id) AS like_count,
       EXISTS(SELECT 1 FROM product_comment_likes l WHERE l.comment_id=x.id AND l.account_id=$2) AS liked,

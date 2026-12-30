@@ -17,6 +17,8 @@ export interface WorkCommentRow extends Record<string, unknown> {
     is_author: boolean;
     can_delete: boolean;
     is_creator: boolean;
+    /** The badges the author wears, in worn order. */
+    badges: { id: string; name: string; color: string; icon: string }[];
     replies: number;
     like_count: number;
     liked: boolean;

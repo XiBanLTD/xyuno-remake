@@ -18,6 +18,8 @@ import { socialMethods } from './product-social.js';
 import { libraryMethods } from './product-library.js';
 import { commerceMethods } from './product-commerce.js';
 import { walletMethods } from './product-wallet.js';
+import { badgeMethods } from './product-badges.js';
+import { badgeRoutes } from '../api/product/badge-routes.js';
 import { paymentMethods } from './product-payments.js';
 import type { PaymentRuntime } from './payments.js';
 import { paymentRoutes } from '../api/product/payment-routes.js';
@@ -32,7 +34,7 @@ import { requireValue } from '../api/errors.js';
 const operationMethods = { ...creatorSupportMethods, ...adminOperationMethods };
 type Connection = Database | PoolClient;
 const route = (methods: string, pattern: RegExp, method: string) => ({ methods: methods.split('|'), pattern, method });
-type Mixins = typeof socialMethods & typeof libraryMethods & typeof commerceMethods & typeof operationMethods & typeof walletMethods & typeof paymentMethods;
+type Mixins = typeof socialMethods & typeof libraryMethods & typeof commerceMethods & typeof operationMethods & typeof walletMethods & typeof paymentMethods & typeof badgeMethods;
 type BoundMixins = {
     [K in keyof Mixins]: OmitThisParameter<Mixins[K]>;
 };
@@ -76,6 +78,7 @@ export class ProductService {
             ...libraryRoutes,
             ...commerceRoutes,
             ...walletRoutes,
+            ...badgeRoutes,
             ...paymentRoutes,
             ...operationRoutes,
             route('GET', /^\/product\/capabilities$/, 'capabilities'),
@@ -159,6 +162,6 @@ export class ProductService {
     }
     async verifyPin(c: Connection, account: ProductAccount, supplied: unknown) { return this.core.verifyPin(c, account, supplied); }
 }
-Object.assign(ProductService.prototype, socialMethods, libraryMethods, commerceMethods, operationMethods, walletMethods, paymentMethods);
+Object.assign(ProductService.prototype, socialMethods, libraryMethods, commerceMethods, operationMethods, walletMethods, paymentMethods, badgeMethods);
 // Standalone migration entry point for the application startup sequence.
 export const migrateProduct = (db: Database) => new ProductService(db, { background: false }).migrate();

@@ -54,6 +54,9 @@ const toClient: Group = [
         ['payment-offers', '读取与发布支付商品', ['GET', 'POST'], admin('/payment-offers')],
         ['payment-reviews.conclusion', '记录支付核对结论', ['POST'], admin('/payment-reviews/:id/conclusion')],
     ]],
+    ['徽章', [
+        ['badges', '读取与管理徽章、发放与收回', ['GET', 'POST'], admin('/badges')],
+    ]],
     ['作品审核与发布', [
         ['reviews.list', '读取作品审核列表', ['GET'], admin('/reviews')],
         ['reviews.detail', '读取作品审核详情', ['GET'], admin('/reviews/:id')],

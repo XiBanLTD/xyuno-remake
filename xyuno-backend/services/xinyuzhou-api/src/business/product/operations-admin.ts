@@ -9,6 +9,7 @@ import { billingDay, readStatistics } from './data-statistics.js';
 import { measureContent, PageContentSizes, MeasuredSizePage, needsAssetMeasurement, type SizeSource } from './content-size.js';
 import type { WorkContent } from '../ports/works.js';
 import { validateCaseDecision } from './case-decision-input.js';
+import { readBadges, writeBadge } from '../badges/service.js';
 import { createHash } from 'node:crypto';
 import { ticketMessagePaging, ticketMessages } from './ticket-messages.js';
 import { fields, text, requireValue, BusinessError, methodNotAllowed } from '../rules.js';
@@ -330,6 +331,7 @@ export class ProductAdminOperations {
             requireValue(c.payments, 'payment_unavailable', '支付服务未配置。', 'unavailable');
             return c.payments.offers(null);
         }
+        if (operation.name === 'badges') return readBadges(c, { actor, tenant, query });
         if (operation.name === 'tickets') {
             const after = order ? null : ticketCursor(cursor);
             const status = query.statuses != null ? filters.status : text(query.status || '', 'status', 30);
@@ -466,6 +468,7 @@ export class ProductAdminOperations {
             requireValue(c.payments, 'payment_unavailable', '支付服务未配置。', 'unavailable');
             return c.payments.publishOffers(actor, null, body);
         }
+        if (operation.name === 'badges') return writeBadge(c, { actor, tenant, body });
         if (operation.name === 'payment-review') {
             // The conclusion belongs to a work order: it is the order's decision, executed once, against the exact held fact.
             requireValue(c.payments, 'payment_unavailable', '支付服务未配置。', 'unavailable');

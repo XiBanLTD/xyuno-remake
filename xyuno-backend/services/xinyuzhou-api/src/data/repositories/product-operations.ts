@@ -213,6 +213,9 @@ export class PgOperationsRepository implements OperationsRepository {
     removeLikeNotifications(values: [
         accountId: string
     ]) { return this.query(async orm => orm.delete(tables.productLikeNotifications).where(sql`${tables.productLikeNotifications.account_id}=${sql.param(values[0])} OR ${tables.productLikeNotifications.recipient_id}=${sql.param(values[0])}`).execute()); }
+    removeBadgeGrants(values: [
+        accountId: string
+    ]) { return this.run<Record<string, unknown>>(statement('DELETE FROM product_badge_grants WHERE account_id=$1', values)); }
     removeCommentLikes(values: [
         accountId: string
     ]) { return this.run<Record<string, unknown>>(statement('DELETE FROM product_comment_likes WHERE account_id=$1', values)); }

@@ -1,4 +1,5 @@
 import {modelSignalReaderForDatabase} from './model-signals.js';
+import { PgBadgeRepository } from '../data/repositories/badges.js';
 import {activeSnapshot, type ModelTarget} from '../business/model-sync.js';
 import {readAuthorizedModelSnapshot} from '../data/model-sync.js';
 import {createContentProvenance} from './content-provenance.js';
@@ -99,6 +100,7 @@ function scope(host: LegacyAdminHost, client: PoolClient): AdminScope {
             offers: tenant => run(s => p.service.offers(s, tenant)) as Promise<AdminResult>,
             publishOffers: (actor, tenant, body) => run(s => p.service.publishOffers(s, actor.id, tenant, body)) as Promise<AdminResult>,
         }; })() : undefined,
+        badges: new PgBadgeRepository(client),
         event: (...args) => ruleAsync(() => host.event(client, ...args)),
         assets: assets ? { storage: assets.storage, references: (...args) => ruleAsync(() => assets.references(client, ...args)) } : undefined,
         related: {
