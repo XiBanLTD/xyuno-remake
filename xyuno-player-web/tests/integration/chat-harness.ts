@@ -18,7 +18,7 @@ export const MODEL = 'qwen-plus-direct';
 export const LINGXIN = 'qwen3.7-plus';
 const read = async (req: IncomingMessage) => { let raw = ''; for await (const chunk of req) raw += chunk; return JSON.parse(raw); };
 const json = (res: ServerResponse, value: unknown, status = 200) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(value)); return true; };
-export async function startChatClient(name: string, options: { cardAccepted?: (text: string) => boolean; freeModel?: boolean } = {}) {
+export async function startChatClient(name: string, options: { cardAccepted?: (text: string) => boolean; freeModel?: boolean; imageModel?: boolean; visual?: unknown } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'player-chat-'));
   const bindingFile = join(directory, 'bindings.json');
   const previousBindings = process.env.MODEL_PROVIDER_BINDINGS_FILE;
@@ -55,6 +55,7 @@ export async function startChatClient(name: string, options: { cardAccepted?: (t
   await new Promise<void>(resolve => moderation.listen(0, '127.0.0.1', resolve));
   cleanups.push(() => new Promise(resolve => { moderation.close(() => resolve(undefined)); moderation.closeAllConnections(); }));
   const client = await startClient(name, {
+    ...(options.visual ? { visual: options.visual } : {}),
     inferenceModerationPeer: { origin: `http://127.0.0.1:${(moderation.address() as any).port}`, token: 'fixture-moderation-token-123456789012345', timeoutMs: 2000 },
     useRuntimeInference: true,
     modelSync: { target: { tenant_id: 'tenant-a', node_id: 'player' }, start: () => async () => {} },
@@ -119,9 +120,11 @@ export async function startChatClient(name: string, options: { cardAccepted?: (t
     pricing_ref: `price:${LINGXIN}:1`, guardrail_policy_ref: 'test',
     permissions: [{ configuration_ids: ['test'], capabilities: ['text'] }],
   }];
+  // 图片用途（批 6 的 C7）：下发给图片的是已绑定本地供应商的外部模型（快照准入只留下网关内置路线与已绑定的供应商模型），所以沿用 MODEL，另授 image 能力。
+  if (options.imageModel) published[0].permissions = [{ configuration_ids: ['test'], capabilities: ['text', 'image'] }];
   const target = { tenant_id: 'tenant-a', node_id: 'player' };
   const store = await snapshotStore(db.pool, db.schema, target);
-  const payload = JSON.stringify({ ...target, sequence: '1', models: published });
+  const payload = JSON.stringify({ ...target, sequence: '1', models: published, ...(options.imageModel ? { purposes: [{ purpose: 'image', model: MODEL }] } : {}) });
   const event = { event_id: randomUUID(), sequence: '1', digest: createHash('sha256').update(payload).digest('hex'), emergency: false };
   // 模型准入的租约最长 30 秒：隔一段时间用同一版快照续一次，与 Client 里的同步循环等价。
   const renew = () => synchronizeModels(target, {

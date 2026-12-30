@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {once} from 'node:events';
 import WebSocket from 'ws';
 import {endpointFixture} from '../helpers/endpoint-fixture.mjs';
-export const manifest=[{method:'POST',path:'/v1/chat/completions',domain:'application'},...['polish','character-draft','reply-hints','status-preview'].map(kind=>({method:'POST',path:'/api/v1/assist/'+kind,domain:'application'})),{method:'GET',path:'/api/v1/tasks/:id',domain:'tasks'},{method:'POST',path:'/api/v1/tasks/:id/cancel',domain:'tasks'},{method:'GET',path:'/api/v1/requests/:requestId',domain:'tasks'},{method:'GET',path:'/api/v1/ws',domain:'websocket'},{method:'PATCH',path:'/api/v1/profile/facts/:id',domain:'profile'},{method:'DELETE',path:'/api/v1/profile/facts/:id',domain:'profile'},{method:'POST',path:'/api/v1/card/import',domain:'works'},{method:'POST',path:'/api/v1/support/assistant',domain:'application'}];
+export const manifest=[{method:'POST',path:'/v1/chat/completions',domain:'application'},...['polish','character-draft','reply-hints','status-preview'].map(kind=>({method:'POST',path:'/api/v1/assist/'+kind,domain:'application'})),{method:'GET',path:'/api/v1/tasks/:id',domain:'tasks'},{method:'POST',path:'/api/v1/tasks/:id/cancel',domain:'tasks'},{method:'GET',path:'/api/v1/requests/:requestId',domain:'tasks'},{method:'GET',path:'/api/v1/ws',domain:'websocket'},{method:'PATCH',path:'/api/v1/profile/facts/:id',domain:'profile'},{method:'DELETE',path:'/api/v1/profile/facts/:id',domain:'profile'},{method:'POST',path:'/api/v1/card/import',domain:'works'},{method:'POST',path:'/api/v1/support/assistant',domain:'application'},{method:'POST',path:'/api/v1/conversations/:id/media',domain:'application'},{method:'GET',path:'/api/v1/conversations/:id/media',domain:'application'},{method:'GET',path:'/api/v1/conversations/:id/media/:id',domain:'application'}];
 export const uncovered=[];
 const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 async function socketPeer(url){const socket=new WebSocket(url,'xinban.business.v1'),frames=[],listeners=new Set();socket.on('message',raw=>{frames.push(JSON.parse(raw.toString()));for(const notify of listeners)notify();});socket.on('error',()=>{});await once(socket,'open');return{socket,send:value=>socket.send(JSON.stringify(value)),wait(predicate){return new Promise((resolve,reject)=>{const check=()=>{const index=frames.findIndex(predicate);if(index<0)return;clearTimeout(timer);listeners.delete(check);resolve(frames.splice(index,1)[0]);};const timer=setTimeout(()=>{listeners.delete(check);reject(Error('WS frame timeout '+JSON.stringify(frames)));},5000);listeners.add(check);check();});},async close(){if(socket.readyState===WebSocket.CLOSED)return;const done=once(socket,'close');socket.close();await done;}};}
@@ -35,6 +35,16 @@ test('HTTP application assists complete with structured results, cancel real run
   await f.call('POST','/api/v1/support/assistant',{history:[]},{status:400,code:'invalid_request',route:'/api/v1/support/assistant'});
   await f.call('POST','/api/v1/support/assistant',{history},{actor:'reader',status:403,code:'permission_denied',route:'/api/v1/support/assistant'});
   await f.call('GET','/api/v1/tasks/'+submitted.id,undefined,{actor:'bob',status:404,route:'/api/v1/tasks/:id'});}
+ // Images made in a conversation: validation and ownership over HTTP. The provider-backed flow (staging, review, nothing shown before approval)
+ // is covered with a stub provider on a real Client in the player-web integration tests; this fixture has no provider and no image model.
+ {const media='/api/v1/conversations/'+conversation.id+'/media',route='/api/v1/conversations/:id/media';
+  await f.call('POST',media,{operation:'video.fromText',prompt:'一段视频'},{status:409,code:'video_unavailable',route});
+  await f.call('POST',media,{operation:'image.generate',prompt:''},{status:400,code:'invalid_field',route});
+  await f.call('POST',media,{operation:'image.generate',prompt:'一只猫'},{status:503,code:'media_generation_unavailable',route});
+  await f.call('POST',media,{operation:'image.generate',prompt:'一只猫'},{actor:'reader',status:403,code:'permission_denied',route});
+  await f.call('GET',media,undefined,{status:200,route,verify:r=>assert.deepEqual(r.items,[])});
+  await f.call('GET',media+'/media_none',undefined,{status:404,code:'not_found',route:route+'/:id'});
+  await f.call('GET',media,undefined,{actor:'bob',status:200,route,verify:r=>assert.deepEqual(r.items,[])});}
  // Card import: the dry run parses only and has no idempotency record; a saved import is an idempotent work creation owned by the caller.
  const cardFile=Buffer.from(JSON.stringify({spec:'chara_card_v2',data:{name:'导入的角色',description:'港口的守灯人',first_mes:'欢迎登岛'}})).toString('base64');
  const cardPreview=await f.call('POST','/api/v1/card/import',{name:'card.json',data:cardFile,dry_run:true},{status:200,route:'/api/v1/card/import',verify:r=>{assert.equal(r.work.name,'导入的角色');assert.equal(r.report.validation.valid,true);}});

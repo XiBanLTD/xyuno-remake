@@ -12,6 +12,9 @@ import { PgPromptBindingRepository } from '../data/repositories/prompt-bindings.
 import { PgLabelPromptRepository } from '../data/repositories/guardrail-label-prompts.js';
 import { executionModel } from '../business/inference/model-admission.js';
 import { promptTestHost } from './prompt-test.js';
+import { createMediaJobs } from './media-jobs.js';
+import type { VisualProvider } from '../business/ports/media-jobs.js';
+import { jobHttpAsync } from '../api/jobs/errors.js';
 import type {ModelTarget} from '../business/model-sync.js';
 import {createContentProvenance,createCompletionRetention} from './content-provenance.js';
 import { taxonomyReader, taxonomySnapshotReader } from '../infrastructure/taxonomy/http.js';
@@ -36,6 +39,8 @@ import type { JobAccount, Budget, ModelResult } from '../business/ports/jobs.js'
 import type { BrowserAccount } from '../business/ports/browser-sessions.js';
 type RuntimeAccount = ApplicationAccount & JobAccount & BrowserAccount;
 export interface RuntimeInference {
+    /** Runs the guardrail's input check over one text a player wrote for a model that does not chat (batch 6, C7); throws when it is not allowed or cannot be confirmed. */
+    moderate?(account: {id: string; credential?: string} | null, request: {model: string}, text: string, options: {requestId: string; configuration: string; signal: AbortSignal; conversationId?: string}): Promise<void>;
     review?(account: {id: string; credential?: string} | null, request: unknown, options: {requestId: string; configuration: string; signal: AbortSignal; conversationId?: string; messageId?: string; roleCardVersion?: string}, result: ModelResult): Promise<void>;
     budget(account: {
         id: string;
@@ -99,6 +104,8 @@ import { createPayments, paymentSetup } from './payments.js';
 import { registrationEffects } from './registration-effects.js';
 import type { PayAccount } from '../business/ports/payments.js';
 export interface BusinessApiOptions {
+    /** The image provider for images made in a conversation (batch 6, C7); none by default. */
+    visual?: VisualProvider;
     modelTarget?: ModelTarget;
     caseArchivePeer?:CasePeer;
     caseDelivery?:{batch:number;concurrency:number};
@@ -167,6 +174,7 @@ function buildBusinessApi({
     clientReportingNodeId,
     role = 'legacy',
     modelTarget,
+    visual,
 }: BusinessApiOptions, rollback: Rollback) {
     if (role === 'worker' && workerMode === 'ingest-only' && clientIngestEnabled && !caseArchivePeer) throw new Error('ingest-only worker requires a Business peer');
     const maxRunning = Number(process.env.XINYUZHOU_JOB_CONCURRENCY || 16);
@@ -250,6 +258,8 @@ function buildBusinessApi({
         executionModel: admission ? (purpose, fallback) => executionModel(admission, purpose, fallback) : undefined,
         maxRunning,
     });
+    // Images made in a conversation run on their own small worker: one slow image must not hold a player's chat turn (jobs run one task per account).
+    const media = createMediaJobs({ db, admission, executor, assets, generation, identity, credential, product: product as never, visual });
     // Operator prompt tests run as tasks of a configured test account; the admin API queues them, a worker runs them.
     product.promptTest = promptTestHost({ identity, credential, modelTarget, executionModel: admission ? (purpose, fallback) => executionModel(admission, purpose, fallback) : undefined });
     const archive = role === 'client' ? new ClientCaseDelivery(db,caseArchivePeer,caseDelivery) : undefined;
@@ -310,6 +320,7 @@ function buildBusinessApi({
         if (role === 'legacy' || role === 'worker' && workerMode === 'full') {
         stopDashboardRefresh = startDashboardRefresh(db);
         jobs.start();
+        media.start();
         // Recovery of unsettled payments belongs to the one worker that holds the lease (or to the single legacy process).
         payments.recovery.start();
         assetTimer = setInterval(() => {
@@ -401,6 +412,7 @@ function buildBusinessApi({
         voices: { stream: voices.stream.bind(voices), handle: input => voices.handle(input as Parameters<typeof voices.handle>[0]) },
         works,
         assets,
+        media: { create: (account, conversation, body, key) => jobHttpAsync(() => media.create(account as RuntimeAccount, conversation, body, key)), list: (account, conversation) => jobHttpAsync(() => media.list(account as RuntimeAccount, conversation)), get: (account, conversation, id) => jobHttpAsync(() => media.get(account as RuntimeAccount, conversation, id)) },
         jobs: { assist: (account, kind, body, key) => jobs.assist(account as RuntimeAccount, kind, body, key), support: (account, body, key) => jobs.support(account as RuntimeAccount, body, key), cancel: (account, id, key) => jobs.cancel(account as RuntimeAccount, id, key), get: (account, id) => jobs.get(account as RuntimeAccount, id) },
         taxonomy: query => generationHttpResult(() => taxonomyReader(caseArchivePeer)(query)),
         moderation: {
@@ -454,6 +466,7 @@ function buildBusinessApi({
             await release(async () => reporting?.close());
             await release(async () => archive?.close());
             await release(async () => moderationDelivery?.close());
+            await release(() => media.stop());
             await release(() => jobs.close());
             await release(() => product.events.close());
             await release(() => sessions.close());

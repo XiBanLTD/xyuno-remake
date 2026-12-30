@@ -101,6 +101,12 @@ export interface ApiDependencies {
         cancel(account: ApplicationAccount, id: string, key: unknown): Promise<unknown>;
         get(account: ApplicationAccount, id: string): Promise<unknown>;
     };
+    /** Images made inside a conversation (batch 6, C7). */
+    media: {
+        create(account: ApplicationAccount, conversation: string, body: unknown, key: unknown): Promise<unknown>;
+        list(account: ApplicationAccount, conversation: string): Promise<unknown>;
+        get(account: ApplicationAccount, conversation: string, id: string): Promise<unknown>;
+    };
     payments?: { action(account: ApplicationAccount, orderId: string, action: 'checkout' | 'sync'): Promise<unknown> };
     announcements(account: ApplicationAccount, id: string | undefined, query: URLSearchParams): Promise<unknown>;
     moderation?: { enabled: boolean; token(account: ApplicationAccount): Promise<unknown>; report(body: unknown): Promise<unknown> };
@@ -430,6 +436,15 @@ export function createApiRouter(dependencies: ApiDependencies, dispatchAdmin = c
                     await control.require(account, 'api.chat.completions', '');
                     return jobs.support(account, body, req.headers['idempotency-key']);
                 }),
+                // An image made in a conversation: registered once per key, shown only after generation review approves it.
+                when(({ parts, method }) => parts[0] === 'conversations' && parts[2] === 'media' && (method === 'POST' ? parts.length === 3 : method === 'GET' && (parts.length === 3 || parts.length === 4)),
+                    async ({ account, parts, body, req, method }) => {
+                        if (method === 'POST') {
+                            await control.require(account, 'api.chat.completions', '');
+                            return dependencies.media.create(account, parts[1], body, req.headers['idempotency-key']);
+                        }
+                        return parts.length === 3 ? dependencies.media.list(account, parts[1]) : dependencies.media.get(account, parts[1], parts[3]);
+                    }),
                 when(({ path, method }) => path === '/assets' && method === 'POST', ({ account, body, req }) =>
                     assets.upload(account, req.headers['idempotency-key'], body)),
                 when(({ parts, method }) => parts[0] === 'assets' && parts.length === 2 && method === 'GET', ({ account, parts }) =>

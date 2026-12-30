@@ -35,6 +35,7 @@ export function admittedInference(source: import('./application.js').RuntimeInfe
         } else await registry.resolve(account, model, configuration);
     }
     return {
+        moderate: source.moderate,
         review: source.review ? (account, request, options, result) => inferenceAsync(async () => {
             if (effectiveConfiguration && account) options = {...options,configuration:await effectiveConfiguration(account,options.configuration,options.signal)};
             await check(account, (request as {model?:string}).model ?? gatewayModelRoute.id, options.configuration);

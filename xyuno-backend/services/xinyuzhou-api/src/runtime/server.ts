@@ -39,6 +39,8 @@ export interface ServerOptions {
     inference?: BusinessOptions['inference'];
     frozenModeration?: Parameters<typeof createBusinessAdmin>[6];
     assetStorage?: BusinessOptions['assetStorage'];
+    /** The image provider for images made in a conversation (batch 6, C7). */
+    visual?: BusinessOptions['visual'];
 }
 const IDLE_IN_TRANSACTION_OPTION = '-c idle_in_transaction_session_timeout=30000';
 /**
@@ -90,7 +92,7 @@ export function createXinyuzhouServer(options: ServerOptions = {}) {
                 caseDelivery: config.caseDeliveryBatch!==undefined&&config.caseDeliveryConcurrency!==undefined?{batch:config.caseDeliveryBatch,concurrency:config.caseDeliveryConcurrency}:undefined, postgres: config.postgres, upstream: config.upstream,
                 schema: options.schema || process.env.XINYUZHOU_SCHEMA || 'webapp2',
                 credentialFile: config.credentialFile, management: config.management, adminAuthOrigin: config.adminAuthOrigin, emailAuth: config.emailAuth, registrationAppId: config.registrationAppId,
-                browserSession: config.browserSession, inference: options.inference,
+                browserSession: config.browserSession, inference: options.inference, visual: options.visual,
                 readLegacy: legacy.read ? async hash => legacy.read!(hash) : undefined, legacyAbsent: legacy.absent,
                 assetStorage: options.assetStorage === undefined ? assetStorageFromConfig({ allowLegacyFiles: false }) : options.assetStorage,
             });

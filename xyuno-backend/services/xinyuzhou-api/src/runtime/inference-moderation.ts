@@ -236,6 +236,10 @@ export function moderatedInference(
   return {
     budget: (...args) => source.budget(...args),
     cancel: (...args) => source.cancel(...args),
+    moderate: async (account, request, text, options) => {
+      const {check} = await checker(account, request, options);
+      await check("input", text, "current_user");
+    },
     review: async (account, value, options, result) => {
       const {check} = await checker(account, value as Request, options);
       await check("output", result.text, "model_output", Boolean(result.transcript || result.audio || result.audio_url));
