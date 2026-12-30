@@ -102,6 +102,10 @@ export function migratedTable(table) {
   if (table.name === 'accounts') triggers.push({name:'client_reporting_accounts', definition:'CREATE TRIGGER client_reporting_accounts AFTER INSERT OR UPDATE ON inventory.accounts FOR EACH ROW EXECUTE FUNCTION client_reporting_invalidate()'});
   if (table.name === 'email_accounts') triggers.push({name:'client_reporting_email', definition:'CREATE TRIGGER client_reporting_email AFTER INSERT OR DELETE OR UPDATE ON inventory.email_accounts FOR EACH ROW EXECUTE FUNCTION client_reporting_invalidate()'});
   if (table.name === 'assets') triggers.push({name:'register_ready_content_asset', definition:'CREATE TRIGGER register_ready_content_asset AFTER INSERT OR UPDATE OF status, account_id ON inventory.assets FOR EACH ROW EXECUTE FUNCTION register_ready_content_asset()'});
+  // product v28: the author of a billed turn is frozen when its task is created (batch 5).
+  if (table.name === 'generation_jobs') triggers.push(
+    {name:'creator_turn_done', definition:"CREATE TRIGGER creator_turn_done AFTER UPDATE OF status ON inventory.generation_jobs FOR EACH ROW WHEN (((new.status = 'completed'::text) AND (old.status IS DISTINCT FROM 'completed'::text) AND (new.kind = ANY (ARRAY['turn'::text, 'candidate'::text])))) EXECUTE FUNCTION creator_turn_done()"},
+    {name:'creator_turn_source', definition:"CREATE TRIGGER creator_turn_source AFTER INSERT ON inventory.generation_jobs FOR EACH ROW WHEN (((new.kind = ANY (ARRAY['turn'::text, 'candidate'::text])) AND (new.conversation_id IS NOT NULL))) EXECUTE FUNCTION creator_turn_source()"});
   if (table.name === 'provider_executions') indexes.push({name:'provider_executions_supplier_request',definition:'CREATE INDEX provider_executions_supplier_request ON inventory.provider_executions USING btree (supplier_request_id) WHERE (supplier_request_id IS NOT NULL)',primary:false,unique:false});
   const domain = archiveDomains[table.name];
   if (domain) {
