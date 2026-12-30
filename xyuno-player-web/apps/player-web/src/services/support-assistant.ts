@@ -35,18 +35,20 @@ function unavailable(message: string): never {
   throw Object.assign(new Error(message), { lookupUnavailable: true });
 }
 
+/**
+ * v1 runs the assistant as a durable task: POST registers it once per key and answers with the task, and the same key reads it back
+ * from `/requests/:key`. `waiting` marks a task that is still being worked on; it is not an end and not an unknown result.
+ */
 export async function assistantReply(response: Response, lookup: boolean): Promise<string> {
   const data = await response.json().catch(() => null);
   if (!response.ok) {
     const code = data?.error?.code;
     if (lookup) {
-      if (code === 'support_origin_unverified')
-        unavailable('原请求缺少应用或配置记录，无法可靠取回回复。');
-      if (code === 'request_not_found' || code === 'support_request_not_found')
+      if (code === 'not_found' || code === 'request_not_found')
         unavailable('暂未查到原请求，请稍后再查询。');
       if ([404, 405, 501].includes(response.status))
         unavailable('当前服务暂不支持查询，未重新发送问题。');
-      if ([401, 403].includes(response.status) || code === 'configuration_not_allowed')
+      if ([401, 403].includes(response.status))
         unavailable('当前登录或权限无法查询原请求。');
       throw new Error('暂时无法查询原请求，请稍后再试。');
     }
@@ -57,15 +59,26 @@ export async function assistantReply(response: Response, lookup: boolean): Promi
       ended(data?.error?.message || '小助手暂时无法回复。');
     throw new Error('未能确认本次回复，请查询原请求结果。');
   }
-  if (lookup) {
-    if (['failed', 'cancelled', 'expired'].includes(data?.status))
-      ended('本次请求已结束，未取得回复。');
-    if (['running', 'queued'].includes(data?.status))
-      throw new Error('小助手仍在处理，请稍后查询结果。');
-    if (data?.status !== 'completed') unavailable('原请求结果尚未确认，请稍后查询。');
-  }
-  const reply = supportReplyText(data?.reply);
+  const state = data?.task_status || data?.status;
+  if (['failed', 'cancelled', 'expired'].includes(state))
+    ended(data?.error?.message || '本次请求已结束，未取得回复。');
+  if (['queued', 'pending', 'running', 'awaiting_upstream'].includes(state))
+    throw Object.assign(new Error('小助手仍在处理，请稍后查询结果。'), { waiting: true });
+  if (state !== 'completed') unavailable('原请求结果尚未确认，请稍后查询。');
+  const reply = supportReplyText(data?.result?.text);
   if (reply) return reply;
-  if (lookup || typeof data?.reply === 'string') ended('原请求已完成，但没有可取回的回复正文。');
-  throw new Error('未收到完整回复，请查询原请求结果。');
+  ended('原请求已完成，但没有可取回的回复正文。');
+}
+/** Reads the task again until it is no longer waiting; the caller's signal ends the wait without ending the task. */
+export async function awaitAssistantReply(read: () => Promise<Response>, signal: AbortSignal, pause = 1000): Promise<string> {
+  for (;;) {
+    try { return await assistantReply(await read(), true); }
+    catch (error) {
+      if (!(error as { waiting?: boolean }).waiting) throw error;
+    }
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(resolve, pause);
+      signal.addEventListener('abort', () => { clearTimeout(timer); reject(signal.reason); }, { once: true });
+    });
+  }
 }

@@ -3,6 +3,8 @@ import { BusinessError } from '../rules.js';
 
 export type AdmissionSnapshot = {
     tenant_id: string;
+    /** The model each non-chat use runs on, when Platform names one (batch 6). */
+    purposes?: Array<{ purpose: string; model: string }>;
     models: Array<{
         id: string;
         guardrail_policy_ref?: string;
@@ -43,3 +45,12 @@ export class ModelAdmission {
 }
 
 export const gatewayModelRoute = {id: 'qwen3.7-plus', provider_id: 'lingxin', upstream_model: 'qwen3.7-plus'};
+/**
+ * The model for a non-chat use (memory, status bar, support, prompt test, media). Platform's snapshot names it when it carries `purposes`;
+ * otherwise `fallback` applies, which callers set to a model already in the snapshot. Nothing here reads local configuration.
+ */
+export async function executionModel(admission: Pick<ModelAdmission, 'current'>, purpose: string, fallback: string | null): Promise<string | null> {
+    const snapshot = await admission.current();
+    const named = snapshot?.purposes?.find(row => row.purpose === purpose)?.model;
+    return named && snapshot!.models.some(model => model.id === named) ? named : fallback;
+}

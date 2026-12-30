@@ -7,6 +7,9 @@ import { modelSignalReaderForDatabase } from './model-signals.js';
 import { pricedInference } from './inference-pricing.js';
 import { moderatedInference, type ModerationConnectConfig } from './inference-moderation.js';
 import { runtimeModelAdmission, admittedInference } from './model-admission.js';
+import { PromptTemplates } from '../business/prompts/bindings.js';
+import { PgPromptBindingRepository } from '../data/repositories/prompt-bindings.js';
+import { executionModel } from '../business/inference/model-admission.js';
 import type {ModelTarget} from '../business/model-sync.js';
 import {createContentProvenance,createCompletionRetention} from './content-provenance.js';
 import { taxonomyReader, taxonomySnapshotReader } from '../infrastructure/taxonomy/http.js';
@@ -240,6 +243,8 @@ function buildBusinessApi({
         product,
         control: { require: (account, capability, configuration) => control.require(account as JobAccount, capability, configuration) },
         turnBilling: billing.wallets.turns,
+        templates: new PromptTemplates(new PgPromptBindingRepository(db)),
+        executionModel: admission ? (purpose, fallback) => executionModel(admission, purpose, fallback) : undefined,
         maxRunning,
     });
     const archive = role === 'client' ? new ClientCaseDelivery(db,caseArchivePeer,caseDelivery) : undefined;
@@ -391,7 +396,7 @@ function buildBusinessApi({
         voices: { stream: voices.stream.bind(voices), handle: input => voices.handle(input as Parameters<typeof voices.handle>[0]) },
         works,
         assets,
-        jobs: { assist: (account, kind, body, key) => jobs.assist(account as RuntimeAccount, kind, body, key), cancel: (account, id, key) => jobs.cancel(account as RuntimeAccount, id, key), get: (account, id) => jobs.get(account as RuntimeAccount, id) },
+        jobs: { assist: (account, kind, body, key) => jobs.assist(account as RuntimeAccount, kind, body, key), support: (account, body, key) => jobs.support(account as RuntimeAccount, body, key), cancel: (account, id, key) => jobs.cancel(account as RuntimeAccount, id, key), get: (account, id) => jobs.get(account as RuntimeAccount, id) },
         taxonomy: query => generationHttpResult(() => taxonomyReader(caseArchivePeer)(query)),
         moderation: {
             enabled: legacyModerationToken.enabled,

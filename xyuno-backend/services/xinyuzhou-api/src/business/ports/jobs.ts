@@ -84,6 +84,9 @@ export interface JobInput {
     automatic?: boolean;
     summary_triggered?: boolean;
     creator_mode?: string;
+    /** The support assistant (batch 6): the lines the player sent and the template text frozen when the task was queued. */
+    history?: string[];
+    template?: { text: string; source: unknown };
 }
 export interface JobProblem {
     code: string;
@@ -234,8 +237,13 @@ export interface TurnBilling {
     finish(account: { id: string }, key: string, outcome: 'completed' | 'failed' | 'cancelled'): Promise<unknown>;
     release(account: { id: string }, key: string, why: string): Promise<unknown>;
 }
+/** The text bound to a purpose for a tenant, or the built-in text (batch 6). */
+export interface JobTemplates { resolve(purpose: 'support' | 'agent' | 'memory_short' | 'memory_long' | 'role' | 'lingxin_lite', tenant: string, builtin: string): Promise<{ text: string; source: unknown }> }
 export interface JobsOptions {
     turnBilling?: TurnBilling;
+    templates?: JobTemplates;
+    /** The model Platform names for a non-chat use, else `fallback` (batch 6). */
+    executionModel?: (purpose: string, fallback: string | null) => Promise<string | null>;
     modelTarget?: JobModelTarget;
     provenance?: import('../content-provenance/record.js').ProducerConfig;
     signals?: { watch(key: string, wake: () => void): () => void; publish(key: string): Promise<void>; close(): Promise<void> };

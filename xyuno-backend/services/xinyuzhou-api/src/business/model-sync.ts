@@ -5,6 +5,8 @@ import type {AppliedRelease, FailureCode, ModelPeer, ModelTarget, ReleaseNotice,
 export type {AppliedRelease, ModelPeer, ModelTarget, ReleaseNotice, SnapshotStore} from './ports/model-sync.js';
 
 export class ModelDigestConflict extends Error {}
+/** Batch 6: the uses a snapshot may name an execution model for (the player's own chat model is chosen by the player). */
+export const executionPurposes = ['summary', 'short', 'long', 'regenerate', 'agent_panel', 'agent_panel_repair', 'support', 'prompt_test', 'image', 'video'] as const;
 
 function text(value: unknown) {
     return typeof value === 'string' && value.length <= 200 && value.trim().length > 0;
@@ -24,7 +26,9 @@ export function validate(payload: string, event: ReleaseNotice, target: ModelTar
         throw Error('Snapshot checksum mismatch');
     }
     const snapshot: unknown = JSON.parse(payload);
-    record(snapshot, 'tenant_id node_id sequence models');
+    // `purposes` is optional (batch 6): which model runs each non-chat use. A snapshot without it stays valid.
+    const named = !!snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot) && Object.hasOwn(snapshot, 'purposes');
+    record(snapshot, 'tenant_id node_id sequence models' + (named ? ' purposes' : ''));
     if (snapshot.tenant_id !== target.tenant_id || snapshot.node_id !== target.node_id
         || snapshot.sequence !== event.sequence || !Array.isArray(snapshot.models)) {
         throw Error('Invalid snapshot target');
@@ -59,6 +63,18 @@ export function validate(payload: string, event: ReleaseNotice, target: ModelTar
             if (!list(grant.configuration_ids) || !list(grant.capabilities) || !grant.capabilities.length) {
                 throw Error('Invalid model grants');
             }
+        }
+    }
+    if (named) {
+        const purposes = (snapshot as {purposes: unknown}).purposes;
+        const seen = new Set<string>();
+        if (!Array.isArray(purposes) || purposes.length > executionPurposes.length) throw Error('Invalid execution purposes');
+        for (const row of purposes) {
+            record(row, 'purpose model');
+            if (!(executionPurposes as readonly string[]).includes(row.purpose as string) || seen.has(row.purpose as string) || typeof row.model !== 'string' || !ids.has(row.model)) {
+                throw Error('Invalid execution purpose');
+            }
+            seen.add(row.purpose as string);
         }
     }
     return snapshot;

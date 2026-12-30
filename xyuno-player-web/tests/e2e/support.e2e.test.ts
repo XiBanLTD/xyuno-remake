@@ -68,27 +68,22 @@ test('提交带截图的反馈，运营回复并决定后，玩家在我的工�
   expect(seen).toEqual([]);
   expect(errors).toEqual([]);
 }, 240_000);
-test('在线客服页没有小助手：提示整理为工单，不请求 /support/assistant', async () => {
+test('小助手不可用时仍可把问题和截图整理为工单提交', async () => {
   const account = await e2e.createAccount('human');
   const { page } = await e2e.signedInPage(account);
-  const assistant: string[] = [];
-  page.on('request', request => { if (request.url().includes('/support/assistant')) assistant.push(request.url()); });
   await page.goto(pageOrigin + '/webapp2/#supportChat');
-  await page.getByRole('heading', { name: '客服与反馈' }).waitFor({ timeout: 30_000 });
-  await page.getByRole('button', { name: '我要反馈一个问题' }).click();
-  await page.getByText('描述这个问题').waitFor();
+  await page.getByRole('heading', { name: '小助手' }).waitFor({ timeout: 30_000 });
   // 聊天里添加图片：走通用上传 POST /assets，缩略图用 /assets/:id/content 读取。
   const uploaded = page.waitForResponse(response => response.url().endsWith('/api/v1/assets') && response.request().method() === 'POST', { timeout: 30_000 });
   await page.locator('input.support-chat-file').setInputFiles({ name: 'avatar.png', mimeType: 'image/png', buffer: png });
   const asset = await (await uploaded).json() as { id: string };
   await page.locator('.support-chat-thumbnails img').first().waitFor({ timeout: 30_000 });
-  await page.getByLabel('描述问题').fill('登录后头像不显示');
-  await page.getByLabel('描述问题').press('Enter');
+  await page.getByLabel('问小助手').fill('登录后头像不显示');
+  await page.getByLabel('问小助手').press('Enter');
   await page.getByRole('button', { name: '整理为工单' }).click();
   const created = page.waitForResponse(response => response.url().endsWith('/api/v1/support/tickets') && response.request().method() === 'POST', { timeout: 30_000 });
   await page.getByRole('button', { name: '确认提交' }).click();
   const response = await created;
   expect(response.status()).toBe(200);
   expect(response.request().postDataJSON()).toEqual({ subject: '登录后头像不显示', text: expect.stringContaining('登录后头像不显示'), attachments: [asset.id] });
-  expect(assistant).toEqual([]);
 }, 240_000);

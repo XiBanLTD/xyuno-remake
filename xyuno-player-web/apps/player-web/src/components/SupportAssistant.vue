@@ -42,7 +42,7 @@ import Icon from '../../../../packages/web-shared/src/components/Icon.vue';
 import Prose from '../../../../packages/web-shared/src/components/Prose.vue';
 import { playerFetch } from '../../../../packages/web-shared/src/services/player-platform';
 import { appPath } from '../../../../packages/web-shared/src/paths';
-import { assistantReply, supportHistory } from '../services/support-assistant';
+import { assistantReply, awaitAssistantReply, supportHistory } from '../services/support-assistant';
 import { supportReplyText } from '../../../../packages/contracts/runtime/support-reply.mjs';
 import '../../../../packages/web-shared/src/styles/conversation-composer.css';
 import '../styles/support-chat.css';
@@ -163,7 +163,7 @@ async function scrollLatest(force = false) {
       behavior: 'instant',
     });
 }
-// v1 没有 /support/assistant：没有小助手时只保留人工工单，对话区用来整理问题与截图，再整理为工单提交。
+// 小助手关闭时只保留人工工单，对话区用来整理问题与截图，再整理为工单提交。
 const human = !v1Features.supportAssistant;
 const feedbackPrompt = '我要反馈一个问题';
 const prompts = [
@@ -199,21 +199,33 @@ async function assistantTurn(message: Message, lookup: boolean): Promise<string>
   // The synchronous storage watcher records the key before submitting. A page
   // closed from this point on may only look up the same request.
   message.submitted = true;
+  const signal = AbortSignal.any([activeRequest.signal, AbortSignal.timeout(lookup ? 20000 : 195000)]);
+  // The key reads the same task back: a lookup is one read; a submission registers the task once, then reads it until it ends.
+  const read = () => playerFetch(appPath('/api/v1/requests/' + encodeURIComponent(message.id)), { method: 'GET', headers, cache: 'no-store', credentials: 'same-origin', signal });
+  if (lookup) {
+    const found = await read();
+    if (usesBrowserSession(identity)) browserSessionHeaders(identity);
+    return assistantReply(found, true);
+  }
   const response = await playerFetch(appPath('/api/v1/support/assistant'), {
-    method: lookup ? 'GET' : 'POST',
+    method: 'POST',
     headers: {
       ...headers,
-      ...(!lookup ? { 'Content-Type': 'application/json' } : {}),
+      'Content-Type': 'application/json',
       'Idempotency-Key': message.id,
       ...(configuration ? { 'X-Xinban-Configuration': configuration } : {}),
     },
     body,
     cache: 'no-store',
     credentials: 'same-origin',
-    signal: AbortSignal.any([activeRequest.signal, AbortSignal.timeout(lookup ? 20000 : 195000)]),
+    signal,
   });
   if (usesBrowserSession(identity)) browserSessionHeaders(identity);
-  return assistantReply(response, lookup);
+  try { return await assistantReply(response, false); }
+  catch (error) {
+    if (!(error as { waiting?: boolean }).waiting) throw error;
+  }
+  return awaitAssistantReply(read, signal);
 }
 async function deliver(message: Message) {
   if (sending.value || replying.value || message.terminal) return;

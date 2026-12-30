@@ -97,6 +97,7 @@ export interface ApiDependencies {
     };
     jobs: {
         assist(account: ApplicationAccount, kind: string, body: unknown, key: unknown): Promise<unknown>;
+        support(account: ApplicationAccount, body: unknown, key: unknown): Promise<unknown>;
         cancel(account: ApplicationAccount, id: string, key: unknown): Promise<unknown>;
         get(account: ApplicationAccount, id: string): Promise<unknown>;
     };
@@ -424,6 +425,11 @@ export function createApiRouter(dependencies: ApiDependencies, dispatchAdmin = c
                     works.preview(account, body, parts.length === 3 ? parts[1] : undefined)),
                 // A card import dry run only parses the upload and reports; it creates nothing and has no idempotency record.
                 when(({ cardPreview }) => cardPreview, ({ body }) => previewCardImport(body)),
+                // The support assistant is a durable task registered once per key; it never touches the player's wallet.
+                when(({ path, method }) => path === '/support/assistant' && method === 'POST', async ({ account, body, req }) => {
+                    await control.require(account, 'api.chat.completions', '');
+                    return jobs.support(account, body, req.headers['idempotency-key']);
+                }),
                 when(({ path, method }) => path === '/assets' && method === 'POST', ({ account, body, req }) =>
                     assets.upload(account, req.headers['idempotency-key'], body)),
                 when(({ parts, method }) => parts[0] === 'assets' && parts.length === 2 && method === 'GET', ({ account, parts }) =>

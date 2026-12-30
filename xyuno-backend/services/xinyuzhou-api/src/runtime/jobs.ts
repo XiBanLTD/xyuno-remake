@@ -40,6 +40,8 @@ interface LegacyOptions {
     product?: JobsOptions['product'];
     control?: JobsOptions['control'];
     turnBilling?: JobsOptions['turnBilling'];
+    templates?: JobsOptions['templates'];
+    executionModel?: JobsOptions['executionModel'];
     pollMs?: number;
     idleMs?: number;
     maxRunning?: number;
@@ -153,7 +155,7 @@ function compose(options: LegacyOptions, signals: DurableSignals): JobsOptions {
             return await jobAsync(() => mutation(options.db, account, key, request, (connection: PoolClient) => run(bind(options, connection)))) as T;
         },
     };
-    return { turnBilling: options.turnBilling, modelTarget: options.modelTarget, provenance:contentProvenanceConfig(), unit, algorithms, signals, executionEnabled: options.executionEnabled, pollMs: options.pollMs, idleMs: options.idleMs, maxRunning: options.maxRunning,
+    return { turnBilling: options.turnBilling, templates: options.templates, executionModel: options.executionModel, modelTarget: options.modelTarget, provenance:contentProvenanceConfig(), unit, algorithms, signals, executionEnabled: options.executionEnabled, pollMs: options.pollMs, idleMs: options.idleMs, maxRunning: options.maxRunning,
         credential: { seal: value => options.credential!.seal(value), open: value => options.credential!.open(value) },
         identity: { authenticateCredential: credential => jobAsync(() => options.identity!.authenticate({ headers: { authorization: `Bearer ${credential}` } })) },
         inference: {

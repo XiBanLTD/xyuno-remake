@@ -14,7 +14,7 @@ describe('按钮级入口（v1Features）', () => {
   test('清单：开关取值（关闭的是 v1 仍没有的功能，importCard 自批 6 起开放）', () => {
     expect(v1Features).toEqual({
       followFeed: false, importCard: true, rewriteMessage: false, readerCommands: false,
-      sandboxFeedback: false, chargeQuestion: false, supportAssistant: false, inviteReward: true,
+      sandboxFeedback: false, chargeQuestion: false, supportAssistant: true, inviteReward: true,
     });
   });
   test('每个开关都有对应页面或组件在用，不是死开关', () => {

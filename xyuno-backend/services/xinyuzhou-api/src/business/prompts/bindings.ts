@@ -3,6 +3,7 @@ import { fields, requireValue, text } from '../rules.js';
 import { enumValue, id as newId, nonnegative } from '../product/values.js';
 import { bindingPurposes, type BindingPurpose, type PromptBindingRepository } from '../ports/prompt-bindings.js';
 import type { AdminActor, AdminScope } from '../ports/product-operations-admin.js';
+import { GUARD_TEXT_LIMIT } from '../jobs/support-assistant.js';
 export const promptPermission = 'product.prompt.manage';
 /** A superadmin always may; another operator needs the permission granted to their identity (K10). */
 export function mayManagePrompts(actor: { role: string; permissions?: unknown; capabilities?: unknown }): boolean {
@@ -48,6 +49,8 @@ export async function writeBinding(c: AdminScope, { actor, tenant, body }: { act
     const content = body.content;
     requireValue(typeof content === 'string' && content.trim().length > 0 && content.length <= 100000 && !content.includes('\0'), 'invalid_content', '模板文本应为 1 至 100000 字符。');
     requireValue(typeof body.checksum === 'string' && body.checksum === sha256(content as string), 'checksum_mismatch', '模板文本与校验值不一致，请重新读取已发布版本。');
+    // The support template is sent as context to the guardrail, which refuses a single text over 2000 characters.
+    requireValue(purpose !== 'support' || (content as string).length <= GUARD_TEXT_LIMIT, 'template_too_long', `客服模板最多 ${GUARD_TEXT_LIMIT} 字符（内容安全检查的单次上限）。`);
     const revision = (current?.revision ?? 0) + 1;
     await bindings.save({ purpose, tenant: scope, prompt_id: promptId, version: body.version as number, checksum: body.checksum as string, content: content as string, revision, actor: actor.id });
     await bindings.append({ purpose, tenant: scope, action, prompt_id: promptId, version: body.version as number, checksum: body.checksum as string, revision, actor: actor.id });

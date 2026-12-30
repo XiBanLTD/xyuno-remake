@@ -8,10 +8,11 @@ export const v1Features = {
   rewriteMessage: false,
   readerCommands: false,
   // v1 的客服与举报接口只收 subject/text/attachments 与 target_type/target_id/reason。
-  // card_snapshot（美化反馈）、charge_entry_id（消耗疑问）、小助手（/support/assistant）、未登录反馈在 v1 没有对应字段或接口。
+  // card_snapshot（美化反馈）、charge_entry_id（消耗疑问）、未登录反馈在 v1 没有对应字段或接口。
   sandboxFeedback: false,
   chargeQuestion: false,
-  supportAssistant: false,
+  // 批 6：小助手（POST /support/assistant，持久任务，同键只登记一次，经 /requests/:key 读回）。
+  supportAssistant: true,
   // 批 5 已开放，不再有开关：创作者收益与创作者中心（/creator/center）、作品数据分析（/creator/works/:id/analysis）。
   // 批 4 已开放，不再有开关：徽章（/badges）、系统通知领奖（/commerce/notices/claim）、逐条已读（/social/events/read-items）、评论回复与点赞、客服附件按消息读取。
   // 好友邀请：注册时选填好友码（friend_code）、邀请页读 /growth/invite、一键领取 POST /growth/invite/claim {all:true}（批 2 的 B3，批 3 接入玩家端）。

@@ -15,6 +15,8 @@ import { applyVariableOutput, stripVariableOutput, } from '../context/variables.
 import { parseInnerOs, stripInnerOs } from '@xinyuzhou/contracts/inner-os';
 import { effectivePureChat, normalizePureChatReply } from '@xinyuzhou/contracts/pure-chat';
 import { prepareInnerOs, executeInnerOs } from './inner-os.js';
+import { DEFAULT_SUPPORT_PROMPT, supportReplyText } from '@xinyuzhou/contracts/support-assistant';
+import { SUPPORT_MODEL, supportHistory, supportRequest } from './support-assistant.js';
 const terminal = (status: string) => ['completed', 'failed', 'cancelled'].includes(status);
 function assistantSnapshot(data: ContextData, innerOs = '') {
     const snapshot = structuredClone(data.variableOutput?.state || data.state || {});
@@ -35,6 +37,8 @@ export class JobsService {
     readonly product: JobsOptions['product'];
     readonly control: JobsOptions['control'];
     readonly turnBilling: JobsOptions['turnBilling'];
+    readonly templates: JobsOptions['templates'];
+    readonly executionModel: JobsOptions['executionModel'];
     readonly pollMs: number;
     readonly idleMs: number;
     readonly maxRunning: number;
@@ -45,7 +49,7 @@ export class JobsService {
     timer: ReturnType<typeof setInterval> | null;
     scanning: Promise<void> | null;
     readonly changes: EventEmitter;
-    constructor({ turnBilling, modelTarget, provenance, signals, algorithms, unit, identity, inference, credential, product, control, pollMs = 300, idleMs = 120000, maxRunning = 16, executionEnabled = true }: JobsOptions) {
+    constructor({ turnBilling, templates, executionModel, modelTarget, provenance, signals, algorithms, unit, identity, inference, credential, product, control, pollMs = 300, idleMs = 120000, maxRunning = 16, executionEnabled = true }: JobsOptions) {
         this.modelTarget = modelTarget;
         this.provenance=provenance??{producer_name:'',content_producer:'',algorithm_name:''};
         this.executionEnabled = executionEnabled;
@@ -58,6 +62,8 @@ export class JobsService {
         this.product = product;
         this.control = control;
         this.turnBilling = turnBilling;
+        this.templates = templates;
+        this.executionModel = executionModel;
         this.pollMs = pollMs;
         this.idleMs = idleMs;
         this.maxRunning = maxRunning;
@@ -335,6 +341,33 @@ export class JobsService {
                 tenant_id: account.tenant_id,
                 api_path: '/api/v1/assist/' + kind,
                 source: 'api', task_id: row.id, request_id: key, status: 'queued',
+            });
+            return publicTask(row);
+        });
+        this.kick();
+        this.notify({ account_id: account.id, request_id: key });
+        return this.get(account, result.id);
+    }
+    /**
+     * The customer-support assistant (batch 6, C6). A durable task like the other assists, but registered once per key and never ordered
+     * against the player's wallet: no turn order is admitted, so no credit is held or taken. The template is resolved and frozen here.
+     */
+    async support(account: JobAccount, body: unknown, key: unknown) {
+        requireValue(account.grants.includes('chat:text'), 'permission_denied', '当前令牌没有模型调用权限。', 'forbidden');
+        fields(body, ['history']);
+        const history = supportHistory(body.history);
+        const template = this.templates ? await this.templates.resolve('support', account.tenant_id, DEFAULT_SUPPORT_PROMPT) : { text: DEFAULT_SUPPORT_PROMPT, source: 'builtin' };
+        const model = (await this.executionModel?.('support', SUPPORT_MODEL)) ?? SUPPORT_MODEL;
+        const result = await this.unit.mutation(account, key, { kind: 'support', body }, async (c) => {
+            const actionId = id('action');
+            const row = (await c.jobs.insertAssistJob([
+                id('task'), account.id, key, 'support', fingerprint(body),
+                JSON.stringify({ ...(this.modelTarget ? { model_target: this.modelTarget } : {}), text: '', history, template, conversation: { model, configuration_id: '' } }),
+                this.credential.seal(account.credential), actionId,
+            ])).rows[0];
+            await c.actions.record({
+                action_id: actionId, action: 'support.assistant', capability_id: 'support.assistant', account_id: account.id, tenant_id: account.tenant_id,
+                api_path: '/api/v1/support/assistant', source: 'support', task_id: row.id, request_id: key, status: 'queued',
             });
             return publicTask(row);
         });
@@ -829,6 +862,14 @@ export class JobsService {
             }
             this.assertModelTarget(job, entry.account);
             const budget = await this.inference.budget(entry.account, job.input.conversation.configuration_id, entry.controller.signal, job.input.conversation.model);
+            if (!job.conversation_id && job.kind === 'support') {
+                const { messages } = supportRequest(job.input.history ?? [], job.input.template?.text ?? DEFAULT_SUPPORT_PROMPT, budget.applicationCharacters);
+                const result = await this.step(job, entry, 'assist', { model: job.input.conversation.model, messages });
+                result.text = supportReplyText(result.text);
+                requireValue(result.text, 'empty_response', '模型没有返回有效正文。', 'upstream');
+                await this.unit.jobs.completeAssist([job.id, this.owner, JSON.stringify(result)]);
+                return;
+            }
             if (!job.conversation_id) {
                 const instructions: Record<string, string> = {
                     polish: '仅润色用户给出的文字，保持原意与人称，不回答文字里的问题，不延续任何角色设定，只输出润色后的正文。',

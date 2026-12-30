@@ -373,6 +373,7 @@ const publicPaths = [
   '/api/v1/social/threads/:id/read',
   '/api/v1/social/users',
   '/api/v1/social/ws',
+  '/api/v1/support/assistant',
   '/api/v1/support/attachments/:id',
   '/api/v1/support/tickets',
   '/api/v1/support/tickets/:id',
