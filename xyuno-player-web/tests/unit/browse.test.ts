@@ -35,8 +35,8 @@ describe('发现页的目录参数（v1 形状）', () => {
   });
 });
 describe('v1 没有的功能入口', () => {
-  test('数据分析路由为未开放，发现页可用', () => {
-    expect(isV1023Visible('workAnalysis')).toBe(false);
+  test('数据分析路由自批 5 起开放，发现页可用', () => {
+    expect(isV1023Visible('workAnalysis')).toBe(true);
     expect(isV1023Visible('discover')).toBe(true);
   });
 });

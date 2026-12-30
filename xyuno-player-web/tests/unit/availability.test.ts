@@ -13,7 +13,7 @@ const files = [...walk(join(root, 'apps/player-web/src')), ...walk(join(root, 'p
 describe('按钮级入口（v1Features）', () => {
   test('清单：这些功能在 v1 下全部关闭', () => {
     expect(v1Features).toEqual({
-      followFeed: false, importCard: false, creatorCenter: false, workAnalysis: false, rewriteMessage: false, readerCommands: false,
+      followFeed: false, importCard: false, rewriteMessage: false, readerCommands: false,
       sandboxFeedback: false, chargeQuestion: false, supportAssistant: false, inviteReward: true,
     });
   });
@@ -50,6 +50,12 @@ describe('整页入口（v1023 路由表）', () => {
     expect(merchantPayments({ business: { payments: { available: false, mode: 'merchant' } } })).toBe(false);
     expect(merchantPayments({})).toBe(false);
   });
+  test('作品数据分析在批 5 开放，创作者收益与创作者中心没有开关，整页清单为空', () => {
+    expect(v1DeferredPages).toEqual([]);
+    expect([v1023Capability('workAnalysis').availability, routeAvailable('workAnalysis', paymentsOn), isV1023Visible('workAnalysis')]).toEqual(['v1', true, true]);
+    expect(Object.keys(v1Features)).not.toContain('creatorCenter');
+    expect(Object.keys(v1Features)).not.toContain('workAnalysis');
+  });
   test('钱包与电量明细在批 2 开放，充电中心、充电记录与邀请奖励在批 3 开放', () => {
     for (const page of ['wallet', 'walletLedger']) {
       expect([page, v1023Capability(page).availability, routeAvailable(page, paymentsOn)]).toEqual([page, 'v1', true]);
@@ -59,7 +65,7 @@ describe('整页入口（v1023 路由表）', () => {
       expect([page, v1023Capability(page).availability, routeAvailable(page, paymentsOn)]).toEqual([page, 'v1', true]);
       expect(v1DeferredPages).not.toContain(page);
     }
-    expect(v1DeferredPages).toEqual(['workAnalysis']);
+    expect(v1DeferredPages).toEqual([]);
   });
   test('支付相关的积分中心组件只在整页入口里渲染，且只被页面与个人页引用', () => {
     const wallet = /(ChargingCenter|MembershipCenter|PointsPurchase|WalletOverview|WalletLedger|WalletConsumption|WalletTurnCards|DailyTasks|MembershipDailyReward|CheckinJourney|WalletLegacyHistory|TimedWalletBalance)\.vue/;

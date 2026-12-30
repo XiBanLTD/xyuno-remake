@@ -1856,7 +1856,7 @@ async function discardDraft(key: string) {
               type="button"
               @click="editRole(card)"
             ><EditIcon v-if="roleStatusFilter==='approved'" :size="14" aria-hidden="true"/>编辑</button>
-            <button v-if="v1Features.workAnalysis && roleStatusFilter === 'approved' && publishedIds.has(card.id)"
+            <button v-if="roleStatusFilter === 'approved' && publishedIds.has(card.id)"
               class="button chip quiet" type="button"
               @click="navigate({page:'workAnalysis',id:publishedIds.get(card.id)})"
             ><ChartLine :size="14" aria-hidden="true"/>数据分析</button>

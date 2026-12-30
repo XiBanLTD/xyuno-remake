@@ -31,7 +31,7 @@ export const v1023Routes: Record<string, V1023Capability> = {
   cardDetail: { availability: 'v1', label: '角色详情' },
   authorProfile: { availability: 'v1', label: '作者主页' },
   myCreation: { availability: 'v1', label: '创作' },
-  workAnalysis: { availability: 'deferred', label: '作品数据分析', reason: 'v1 暂无作品数据分析接口。' },
+  workAnalysis: { availability: 'v1', label: '作品数据分析' },
   createSelect: { availability: 'v1', label: '创建方式' },
   createSimple: { availability: 'v1', label: '简易创建' },
   createAI: { availability: 'v1', label: '随便聊聊' },

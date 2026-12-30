@@ -6,12 +6,11 @@ let e2e: Awaited<ReturnType<typeof startE2E>>;
 beforeAll(async () => { e2e = await startE2E('player_e2e_deferred'); }, 120_000);
 afterAll(async () => { await e2e?.stop(); });
 const labels: Record<string, string> = {
-  workAnalysis: '作品数据分析',
   // V4 本来就列为 v2 的页面。
   withdrawal: '提现', dressingStore: '装扮商城', moments: '动态', msgAdd: '添加好友', socialChat: '真人会话', youthMode: '青少年模式',
 };
 /** v1 没有对应接口的路径：任何页面都不应请求。 */
-const missing = /\/api\/v1\/(points\/apple-receipts|growth\/checkin\/makeup|commerce\/checkins\/makeup|creator\/(center|works\/[^/]+\/analysis)|support\/assistant|card\/import)(\/|\?|$)/;
+const missing = /\/api\/v1\/(points\/apple-receipts|growth\/checkin\/makeup|commerce\/checkins\/makeup|support\/assistant|card\/import)(\/|\?|$)/;
 test('深链进入未开放页面：统一的"暂未开放"，不发 v1 没有的请求', async () => {
   const account = await e2e.createAccount('deferred');
   const { page } = await e2e.signedInPage(account);
@@ -21,7 +20,7 @@ test('深链进入未开放页面：统一的"暂未开放"，不发 v1 没有�
   page.on('request', request => { if (missing.test(request.url())) forbidden.push(request.method() + ' ' + request.url().replace(pageOrigin, '')); });
   for (const page_ of v1DeferredPages) expect(Object.keys(labels)).toContain(page_);
   for (const [route, label] of Object.entries(labels)) {
-    await page.goto(pageOrigin + '/webapp2/#' + route + (route === 'workAnalysis' ? '?id=publication-x' : ''));
+    await page.goto(pageOrigin + '/webapp2/#' + route);
     const empty = page.getByTestId('unavailable-route');
     await empty.getByRole('heading', { name: label, exact: true }).waitFor({ timeout: 30_000 });
     expect([route, await empty.getByText('暂未开放').count()]).toEqual([route, 1]);
