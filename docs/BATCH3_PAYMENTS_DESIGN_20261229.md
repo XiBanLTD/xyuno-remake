@@ -312,3 +312,84 @@ Business Admin 新增页面「支付商品」（商品与活动分组），读�
 | 3-9 | 验收记录与差距清单 |
 
 实施记录、验收表、偏离与待决在本文后续章节追加。
+
+## 17. 实施记录（2026-12-30）
+
+### 17.1 提交
+
+| 步 | commit | 内容 |
+| --- | --- | --- |
+| 3-0 | `aaf1680a` | 本设计 |
+| 3-1 | `c467b2b2`、`feff3ea3` | product v22 迁移与迁移测试；ORM 表映射对齐 |
+| 3-2 | `378249ef` | 微信与支付宝渠道适配器、商户文件加载、离线平台桩 |
+| 3-3 | `61f6be7e` | 订单、收款、发货、查证、待核事实与结论业务层；发货事务内含**会员开通赠电**（冻结值、操作号 `reward:membership-opening:<order_id>`） |
+| 3-4 | `2a026d68` | 通知入口、玩家端订单与收银接口、唯一 worker 的恢复任务、注销在支付未结时暂停 |
+| 3-5 | `2c392c3e` | Business 工单域「支付核对」（`business/0050`）、结论命令、服务间授权 `b2c.payment-reviews.conclusion` |
+| 3-6 | `f7954777`、`a06ea2e1`、`c0fb3e0f` | 支付商品发布接口与授权 `b2c.payment-offers`；Business Admin「支付核对」展示与「支付商品」页 |
+| 3-7 | `0541274b` | 注册赠电、注册时绑定好友码、启用每日权益后下线沙箱签到 |
+| 3-7b | `3aa7a3ef`、`164fe11e` | 修复 3-7 引入的回归：邮箱认证配置被复制，服务启动后补写的公开来源不再生效（玩家端集成测试首次暴露），改为按引用传入、注册副作用另作参数；同步改注册赠电用例 |
+| 3-8a | `6bc8bac9` | 目录与历史对齐玩家页：支付宝只给电脑网页、未结原单整单返回（`pending_first_orders`、`display`）、月卡状态（`active_tiers`、`current_sku`、`reward_policy`）、六个月窗口历史 `GET /points/order-history`、首充记录 `GET /points/first-recharge-record` |
+| 3-8b | `75330f26` | 玩家端读取的字段：`/wallet/sources` 带 `recharge_shortfall`、`/growth/invite` 的 `pending` 带 `registration_pending`、`/capabilities` 不再把 `inviteReward` 列为未开放 |
+| 3-8c | `a03857ef` | 玩家端：充电中心、充电记录、月卡、邀请奖励页打开；注册页选填好友码；邀请页适配 v1 的字段；集成 20 项、E2E 5 项 |
+| 3-8d | `963a1814` | 玩家端两条旧断言（注册不发 `friend_code`、活动页无邀请入口）改为批 3 的行为 |
+| 3-9 | 本记录所在提交 | 验收记录与差距清单 |
+
+### 17.2 与设计的偏离与说明
+
+| 项 | 设计 | 实际 | 原因 |
+| --- | --- | --- | --- |
+| Apple 内购（E3） | 渠道在批 7，本批只提供入口 | **未做渠道**：没有 StoreKit 交易验证、Apple 订单与发货。入口 `PaymentReviews.open` 与证据白名单已有测试（`payments-offers.integration.mjs` 的 `apple_sandbox_unlisted`）；玩家端不请求 `/points/apple-receipts` | 设计第 1 节与差距清单批 7（A3、E3）一致，随 iOS 宿主；离线 JWS 样例与临时证书链留到批 7 |
+| 会员开通赠电的触发点 | 3-7 | 实际在 3-3 的发货事务里完成，3-7 只做注册赠电与好友码 | 与发货同事务，保证只入账一次 |
+| 支付宝的电脑页判断 | 沿用 V4 | 服务端只认显式请求（`client=h5` 且 `alipay_page=1` 各出现一次）；**没有** V4 的 `sec-ch-ua-mobile` 与 User-Agent 判断，玩家端自己按桌面条件发该参数 | 产品请求上下文没有请求头；手机页拿不到支付宝渠道，因而不会下出手机无法完成的单。是否补服务端 UA 判断见待决 |
+| 同档普通待付单 | 多笔普通待付，不挡再次购买 | 同设计。玩家端「首充原单待支付」卡片只在过期但可能已付、待核、查证重试中的单出现，刚下单的普通待付单不占位 | 设计第 6 节 |
+| 沙箱的积分与会员整页 | 未规定 | 商户支付开放（`mode=merchant`）后 `routeAvailable('points'|'membership')` 为否，购买入口只剩充电中心；沙箱模式下充电中心提示「支付暂未开放」，沙箱页照旧 | 真实支付与沙箱不并存（设计第 5 节） |
+| 历史接口 | 批 2 的 `order-history` 读真实订单 | 有支付运行时的宿主（线上与全部玩家端集成）返回 V4 的窗口形状（`window`、`earlier_window`、`from`、`through`、`total`），只含真实支付订单；没有支付运行时的宿主保留批 2 的沙箱形状；`first-recharge-record` 在批 2 的 `item` 之外加 `order` | 批 2 的服务函数与它们的测试不动 |
+| 月卡目录 | 按 V4 返回 | `reward_policy` 由权益策略生成：开通赠电取 `<sku>:opening` 来源的桶，日领固定 `timed_general`（每日签到），`daily_limit = 天数 + 1`；没有 V4 的 `benefits`（会员标识）与 `daily_claim` | v1 的权益策略没有这些字段 |
+| 邀请页 | 打开 | 页面按 V4 字段读；v1 的 `/growth/invite` 把待领合计放在 `pending`，被邀请行没有 `status`，由 `services/v1-invite.ts` 转成页面的形状；`pending.registration_pending` 是服务端新增字段 | 不改 B3 的既有字段，只加字段 |
+| 好友码的浏览器提交路径 | 注册页带好友码 | E2E 只验证邀请链接把好友码预填进选填栏；带好友码的注册由集成测试（`registrationBody` 加真实 Client）覆盖，没有用浏览器走完注册表单 | 注册表单要求逐份阅读协议，E2E 只在登录路径上做了这一步 |
+| 视觉验收 | 浏览器检查 | 玩家端 E2E 在浏览器中走完整流程，失败时看过截图；没有逐页的浅色、深色与窄屏截图；管理端两个页面同批 2，只有 jsdom 测试与构建 | 本轮不做视觉评审 |
+| 真实商户联调 | 另行授权 | **未做**。全程离线平台桩，密钥临时生成，测试里除本机与两个桩外的主机一律拒绝并断言为空 | 设计第 0 节 |
+
+### 17.3 验收表（差距清单第 6 节批 3）
+
+| # | 要求 | 结论 | 证据 |
+| --- | --- | --- | --- |
+| 1 | 验签失败 | 通过：微信错签名、过期时间戳、陌生公钥 ID、篡改体、错标签、错密钥；支付宝错密钥、非 RSA2、重复字段、坏编码都在读订单之前拒绝，不写任何行；HTTP 层 401／400／`failure`；玩家端伪造签名的通知 401 且订单不变 | `payment-channels.test.mjs`、`payments-http.integration.mjs`、`payments-alipay.integration.mjs`（不同签名类型与密钥）、玩家端 `payments.integration` |
+| 2 | 重放 | 通过：同一通知再来仍应答成功，不重发货、不重置发货次数（通知号复用于另一订单转待核的分支有实现，没有单独用例） | `payments-wechat`（首单）、`payments-alipay`、玩家端 `payments.integration`（微信、月卡、支付宝） |
+| 3 | 错额 | 通过：金额、币种、商户、应用不符转待核 `discrepancy`，不收款不发货，返回 409；订单对玩家仍是待支付且 `payment_review_pending=true`，同档不能再下单 | `payments-wechat`、`payments-alipay`、玩家端 `payments.integration`、E2E 微信 |
+| 4 | 超时 | 通过：出站超时保留原单与原号，按原号查证，到期前"交易不存在"只退避，不释放原号 | `payments-wechat`（超时）、`payments-alipay`（超时与交易不存在） |
+| 5 | 断流 | 通过：被切断的应答按退避重试，不转待核；伪造、被扩展、重复键的应答不被采信 | `payments-wechat`、`payments-alipay`、`payment-channels.test.mjs`；玩家端渠道不可达时同步返回待支付、失败计数增加、付款码与原单保留（集成与 E2E） |
+| 6 | 进程中断 | 通过：出站后丢弃进程，新实例在持租约者失效后按原号查证并发货一次；收款已提交而发货失败时，之后的恢复完成发货且账本只一条 | `payments-wechat`（丢失应答与死进程、发货与收款分事务） |
+| 7 | 两单争抢同一交易号 | 通过：第二个收款被唯一约束拒绝，双方转待核并互记，已发货一方的原账不动；支付宝同 | `payments-wechat`、`payments-alipay`、`payment-migrations.integration.mjs`（唯一约束） |
+| 8 | 收款与发货幂等 | 通过：收款与发货两个事务；发货 12 个并发只一个成功、账本一条；通知重放 6 次仍一条；首充赠电只一次，复购修订加 `2^52` 且只送普赠；月卡延长与开通赠电只一次 | `payments-wechat`（发货）、`payments-offers.integration.mjs`、玩家端 `payments.integration` |
+| 9 | 注销在支付未结时暂停 | 通过：未结时 409 `payment_pending`；从未出站的单随注销取消并关闭渠道行；已完成的不阻止；经真实 HTTP 运行时验证 | `payments-wechat`（`unsettled payments`）、`payments-runtime.integration.mjs` |
+| 10 | 恢复任务只在唯一 worker | 通过：单飞扫描、启动即扫、停机后不再启动；只有持租约的完整 worker 运行，HTTP 角色与被拒的第二个 worker 不运行；没有商户文件时没有渠道、没有新订单且沙箱保持开放 | `payments-recovery.integration.mjs` |
+| 11 | 支付核对只读证据加人工结论 | 通过：四类待核事实，证据白名单且不可改，同单同类只一条；结论四选一、说明必填、重放与冲突、他人不能代签；结论不改订单、渠道行与账本；Business 案卷进入工单、决定回到 Client；页面只读展示证据 | `payments-offers.integration.mjs`（`review facts`）、`payment-migrations`、`split/payment-review-workflow.integration.mjs`、Business Admin `payment-review-orders.test.tsx` |
+| 12 | 赠电与好友码只入账一次 | 通过：注册赠电与账号同一事务、重放不重发、失败整体回滚；好友码无效整个注册失败；会员开通赠电随发货只一次，重复发货不重发；邀请奖励一键领取双方各一次，重复领取不再入账（玩家端经真实 Client 与注册、领取全流程） | `registration-rewards.integration.mjs`、`payments-offers.integration.mjs`、`invite-rewards.integration.mjs`、玩家端 `payments.integration`（邀请与领取）、E2E 邀请与月卡 |
+| 13 | 玩家端充电中心与订单页 | 通过：选档、立即充电、微信扫码（付款码、倒计时、我已支付）、支付宝电脑网页（付款码地址通过 `validAlipayPage`）、轮询与手动查询、结果未知时保留原单、支付成功回执、充电记录（窗口、已到账）、月卡购买；目录随页面不同；沙箱与真实支付不并存 | E2E `payments.e2e.test.ts` 5 项、集成 `payments.integration.test.ts` 20 项 |
+| 14 | 没有真实网络 | 通过：测试里除本机与微信、支付宝两个桩之外的主机一律拒绝，断言为空；玩家端 E2E 中浏览器对支付宝页面的请求被拦截，其余外部请求记录为空 | `payments-runtime`、`payments-pages`、玩家端集成与 E2E 的"没有外部请求" |
+| 15 | 现有账本函数与批 2 行为不变 | 通过：未改任何账本 SQL 与批 2 服务函数；批 2 的 `wallet-service`、`wallet-routes`、`invite-rewards`、`wallet-migrations` 用例不改而通过；只新增 `recharge_shortfall`、`pending.registration_pending` 两个字段 | 见 17.4 |
+
+### 17.4 验证与基线
+
+| 项 | 结果 |
+| --- | --- |
+| xinyuzhou-api `bun run test`（指定环境前缀） | 133 通过 |
+| 两份 `bunx tsc --noEmit` | 通过 |
+| `test:all` | 614 项，608 通过，失败 6 项，与基线同名（500 simultaneous business reads、business verification history、customer ordering、pilot tenant、procurement account、review facets） |
+| `test:migration` | 583 项，577 通过，失败 6 项，同上 |
+| `test:endpoints` | 2895 个请求，2893 通过；失败 2 项（`HTTP core works, personas, conversations and durable task lifecycle`、`authentication HTTP endpoints complete registration…`），与基线同 |
+| `test:envelope` | node 与 bun 各 1 项通过 |
+| xyuno-business-admin | `bun run test` 167 个文件、1161 项通过；`bun run build` 通过 |
+| xyuno-player-web | `typecheck`、`build` 通过；单元 62、集成 122（含本批新增 20）、E2E 24（含本批新增 5）全部通过 |
+| 三个服务 `bun install --frozen-lockfile` | `xinyuzhou-api`、`business-admin-server`、`client-server` 均通过，锁文件无改动 |
+
+### 17.5 待决与已知事项
+
+1. **真实商户联调**：需要用户提供商户号、应用、证书与回调域名并批准一次沙箱或小额实单；通知路径 `POST /api/v1/payments/{wechat,alipay}/notify` 要进 Nginx 白名单并精确匹配（`deploy/` 未改，只在运行手册记录）。
+2. **服务间授权**：部署时在 Service Admin「服务间通信 → 授权」为 Admin → Client 方向补勾 `b2c.payment-offers` 与 `b2c.payment-reviews.conclusion`，否则「支付商品」页与支付核对决定被节点拒绝（已写入授权设计的目录表）。
+3. **Apple 内购与 iOS、Android 宿主**：批 7。
+4. **支付宝电脑页的服务端 User-Agent 判断**：是否补做待用户决定（见 17.2）。
+5. **新通知号对已发货交易**：同一通知（相同通知号）重放返回 204；若渠道以**新通知号**为同一已发货交易再发，当前返回 409，渠道会按自己的节奏重试。微信的重发沿用同一通知号，因此不影响现状；联调时留意，不在本批改动。
+6. **微信 JSAPI、支付宝手机网站与当面付、发货后的主动退款发现与扣回**：设计第 1 节已列为不做。
+7. **视觉验收**：玩家端与管理端新页面未做浅色、深色、窄屏的逐页截图。
