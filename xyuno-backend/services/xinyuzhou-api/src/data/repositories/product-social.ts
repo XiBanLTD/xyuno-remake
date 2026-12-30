@@ -12,10 +12,17 @@ import { Database, databaseError } from '../database.js';
 import { pgResult } from '../pg-results.js';
 import type { SocialRepository, User, Relation, Post, Comment, LikeBatch, Thread, ThreadMessage, SocialEvent, Empty } from '../../business/ports/product-social.js';
 const statement = (source: string, values: readonly unknown[]): SQL => sql.join(source.split(/(\$\d+)/g).map(part => /^\$\d+$/.test(part) ? sql `${sql.param(values[Number(part.slice(1)) - 1])}` : sql.raw(part)), sql.raw(''));
-const eventCategory = (parameter: string) => `(${parameter}='all' OR (${parameter}='likes' AND kind IN ('like','collection'))
+// The categories of the notification pages. An event of a kind not listed anywhere falls under `system`.
+const eventCategory = (parameter: string) => `(${parameter}='all' OR (${parameter}='likes' AND kind IN ('like','collection','comment_like'))
+  OR (${parameter}='like' AND kind IN ('like','comment_like'))
+  OR (${parameter}='collection' AND kind='collection')
+  OR (${parameter}='collection_follow' AND kind IN ('collection','follow'))
   OR (${parameter}='follows' AND kind IN ('follow','friend_request','friend_accepted'))
   OR (${parameter}='comments' AND kind IN ('comment','mention'))
-  OR (${parameter}='system' AND kind NOT IN ('like','collection','follow','friend_request','friend_accepted','comment','mention','message')))`;
+  OR (${parameter}='system' AND kind NOT IN ('like','collection','comment_like','follow','friend_request','friend_accepted','comment','mention','message')))`;
+// Read means: under a receipt of the event's category, or marked one by one.
+const eventRead = (account: string, event: string) => `(EXISTS(SELECT 1 FROM product_event_reads i WHERE i.account_id=${account} AND i.seq=${event})
+  OR EXISTS(SELECT 1 FROM product_event_receipts r WHERE r.account_id=${account} AND r.through_seq>=${event} AND ${eventCategory('r.category')}))`;
 export class PgSocialRepository implements SocialRepository {
     constructor(private readonly connection: Database | PoolClient) { }
     private query<T>(run: (orm: NodePgDatabase) => Promise<T>): Promise<T> { return withOrm(this.connection, run); }
@@ -333,11 +340,12 @@ export class PgSocialRepository implements SocialRepository {
         return this.run<{
             category: string;
             unread_count: number;
-        }>(statement(`SELECT categories.category,count(e.seq)::integer AS unread_count
-      FROM (VALUES ('likes'),('system')) categories(category)
+            event_cursor: string;
+        }>(statement(`SELECT categories.category,count(e.seq)::integer AS unread_count,
+        (SELECT COALESCE(max(seq),0)::text FROM product_events WHERE account_id=$1) AS event_cursor
+      FROM (VALUES ('likes'),('like'),('collection'),('collection_follow'),('system'),('comments'),('follows')) categories(category)
       LEFT JOIN product_events e ON e.account_id=$1 AND ${eventCategory('categories.category')}
-        AND NOT EXISTS(SELECT 1 FROM product_event_receipts r WHERE r.account_id=$1 AND r.through_seq>=e.seq
-          AND ${eventCategory('r.category')})
+        AND NOT ${eventRead('$1', 'e.seq')}
       GROUP BY categories.category`, values));
     }
     events(values: [
@@ -346,7 +354,11 @@ export class PgSocialRepository implements SocialRepository {
         p3: number,
         p4: string,
         p5: number | null
-    ], forward: boolean) { return this.query(async orm=> { const t=tables.productEvents; return rowsResult(await orm.select({seq:t.seq,kind:t.kind,resource_id:t.resource_id,payload:t.payload,created_at:t.created_at}).from(t).where(sql`${t.account_id}=${sql.param(values[0])} AND (${sql.param(values[1])}::bigint IS NULL OR ${t.seq}>${sql.param(values[1])}) AND (${sql.param(values[4])}::bigint IS NULL OR ${t.seq}<${sql.param(values[4])}) AND ${statement(eventCategory('$4'),values)}`).orderBy(forward?asc(t.seq):desc(t.seq)).limit(values[2])); }); }
+    ], forward: boolean) {
+        return this.run<SocialEvent>(statement(`SELECT seq,kind,resource_id,payload,created_at,${eventRead('$1', 'product_events.seq')} AS read_at
+      FROM product_events WHERE account_id=$1 AND ($2::bigint IS NULL OR seq>$2) AND ($5::bigint IS NULL OR seq<$5) AND ${eventCategory('$4')}
+      ORDER BY seq ${forward ? 'ASC' : 'DESC'} LIMIT $3`, values));
+    }
     receipt(values: [
         p1: string,
         p2: string
@@ -361,8 +373,7 @@ export class PgSocialRepository implements SocialRepository {
         return this.run<{
             n: number;
         }>(statement(`SELECT count(*)::integer AS n FROM product_events WHERE account_id=$1 AND seq>$2
-      AND ${eventCategory('$3')} AND NOT EXISTS(SELECT 1 FROM product_event_receipts r WHERE r.account_id=$1 AND r.through_seq>=product_events.seq
-        AND ${eventCategory('r.category')})`, values));
+      AND ${eventCategory('$3')} AND NOT ${eventRead('$1', 'product_events.seq')}`, values));
     }
     maxEvent(values: [
         p1: string,
@@ -374,5 +385,16 @@ export class PgSocialRepository implements SocialRepository {
         p3: string
     ]) {
         return this.query(async orm => rowsResult(await orm.insert(tables.productEventReceipts).values({ account_id: values[0], through_seq: sql`${sql.param(values[1])}`, category: values[2] }).onConflictDoUpdate({ target: [tables.productEventReceipts.account_id,tables.productEventReceipts.category], set: { through_seq: sql`GREATEST(product_event_receipts.through_seq,${sql.param(values[1])})` } }).returning({ through_seq: tables.productEventReceipts.through_seq, category: tables.productEventReceipts.category })));
+    }
+    markItemsRead(values: [
+        p1: string,
+        p2: number[],
+        p3: string
+    ]) {
+        return this.run<{
+            seq: string;
+        }>(statement(`INSERT INTO product_event_reads(account_id,seq)
+      SELECT account_id,seq FROM product_events WHERE account_id=$1 AND seq=ANY($2::bigint[]) AND ${eventCategory('$3')}
+      ON CONFLICT DO NOTHING RETURNING seq`, [values[0], `{${values[1].join(',')}}`, values[2]]));
     }
 }

@@ -29,5 +29,6 @@ export class LegacyProductCore {
         body: unknown;
     }) { return legacyAsync(async () => legacyPinOutcome(await this.service.safety(new PgProductCoreRepository(client), account, method === 'GET', body))); }
     verifyPin(client: Database | PoolClient, account: ProductAccount, supplied: unknown) { return legacyAsync(async () => legacyPinOutcome(await this.service.verifyPin(new PgProductCoreRepository(client), account, supplied))); }
+    eventCursor(client: Database | PoolClient, account: ProductAccount) { return new PgProductCoreRepository(client).eventCursor(account.id); }
     heartbeatPresence(client: Database | PoolClient, account: ProductAccount, active: boolean) { return new PgProductCoreRepository(client).heartbeatPresence(account.id, account.tenant_id || null, active); }
 }

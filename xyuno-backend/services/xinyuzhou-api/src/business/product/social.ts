@@ -19,6 +19,10 @@ function sequencePage(query: ProductQuery, maximum = Number.MAX_SAFE_INTEGER) {
             : null,
     };
 }
+const eventCategories = ['all', 'likes', 'like', 'collection', 'collection_follow', 'follows', 'comments', 'system'] as const;
+// A receipt is a watermark over a whole category; the combined `collection_follow` view only exists for reading.
+const receiptCategories = ['all', 'likes', 'like', 'collection', 'follows', 'comments', 'system'] as const;
+const itemCategories = ['like', 'collection', 'collection_follow', 'comments', 'follows', 'system'] as const;
 export class SocialService {
     private readonly workComments = new WorkComments();
     constructor(private readonly unit: SocialUnitOfWork) { }
@@ -338,16 +342,19 @@ export class SocialService {
     async inbox(c: SocialScope, context: SocialContext) {
         const { account } = context;
         await this.flushLikeNotifications(c, account.id);
-        const threads = await this.threads(c, context);
+        const summary = context.query?.view === 'summary';
+        requireValue(context.query?.view === undefined || summary, 'invalid_field', '不支持的收件箱视图。');
+        const threads = summary ? undefined : await this.threads(c, context);
         // Keep the same category/receipt semantics as the notification pages,
-        // including the cross-category "all" read watermark.
+        // including the cross-category "all" read watermark and the one-by-one marks.
         const { rows } = await c.social.inboxUnread([account.id]);
-        return { threads, unread: Object.fromEntries(rows.map(row => [row.category, row.unread_count])) };
+        const unread = Object.fromEntries(rows.map(row => [row.category, row.unread_count]));
+        return summary ? { unread, event_cursor: rows[0].event_cursor } : { threads, unread };
     }
     async socialEvents(c: SocialScope, { account, query }: SocialContext) {
         await this.flushLikeNotifications(c, account.id);
         const { after, before, forward, limit } = sequencePage(query!);
-        const category = enumValue(query!.category || 'all', ['all', 'likes', 'follows', 'comments', 'system'], 'category');
+        const category = enumValue(query!.category || 'all', eventCategories, 'category');
         const rows = (await c.social.events([account.id, after, limit + 1, category, before], forward)).rows;
         const through = (await c.social.receipt([account.id, category])).rows[0]?.through_seq || '0';
         const items = rows.slice(0, limit);
@@ -367,9 +374,17 @@ export class SocialService {
     async eventRead(c: SocialScope, { account, body }: SocialContext) {
         fields(body, ['through_seq', 'category']);
         nonnegative(Number(body.through_seq), 'through_seq');
-        const category = enumValue(body.category || 'all', ['all', 'likes', 'follows', 'comments', 'system'], 'category');
+        const category = enumValue(body.category || 'all', receiptCategories, 'category');
         const max = (await c.social.maxEvent([account.id, category])).rows[0].seq;
         requireValue(BigInt(body.through_seq as string | number | bigint | boolean) <= BigInt(max), 'invalid_cursor', '已读位置超出通知范围。');
         return (await c.social.markEventsRead([account.id, body.through_seq, category])).rows[0];
+    }
+    /** Marks 1 to 100 of the account's own notifications read; one that is already marked is not counted again. */
+    async readItems(c: SocialScope, { account, body }: SocialContext) {
+        fields(body, ['seqs', 'category']);
+        const category = enumValue(body.category, itemCategories, 'category');
+        requireValue(Array.isArray(body.seqs) && body.seqs.length > 0 && body.seqs.length <= 100, 'invalid_items', '请选择 1 至 100 条通知。');
+        const seqs = [...new Set((body.seqs as unknown[]).map(value => positive(Number(value), 'seq', Number.MAX_SAFE_INTEGER)))];
+        return { read_count: (await c.social.markItemsRead([account.id, seqs, category])).rows.length };
     }
 }

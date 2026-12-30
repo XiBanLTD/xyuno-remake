@@ -38,7 +38,7 @@ export class ProductController {
         if (!heartbeat && !selected)
             return undefined;
         const context: ProductContext = { account, method, path, body, requestId, params: selected ? selected.pattern.exec(path)!.slice(1) : [], query: url?.searchParams || new URL('http://local' + path).searchParams };
-        const request: ProductDispatchRequest = { account, heartbeat, read: method === 'GET', directRead: ['catalogWorks', 'catalogTags', 'catalogStatus', 'threads', 'workInteraction'].includes(selected?.method || ''), snapshot: selected?.method === 'workView', library: path.startsWith('/library/'), accessKind: path.startsWith('/support/') ? 'support' : method !== 'GET' && /^\/(social|commerce|growth)\//.test(path) ? path.startsWith('/social/') ? 'social' : 'commerce' : 'read', requestId, fingerprint: { method, path, body } };
+        const request: ProductDispatchRequest = { account, heartbeat, eventHint: heartbeat && body.active === true && context.query.get('social_hint') === '1' && !!account.grants?.includes('history:read'), read: method === 'GET', directRead: ['catalogWorks', 'catalogTags', 'catalogStatus', 'threads', 'workInteraction'].includes(selected?.method || ''), snapshot: selected?.method === 'workView', library: path.startsWith('/library/'), accessKind: path.startsWith('/support/') ? 'support' : method !== 'GET' && /^\/(social|commerce|growth)\//.test(path) ? path.startsWith('/social/') ? 'social' : 'commerce' : 'read', requestId, fingerprint: { method, path, body } };
         const feature = heartbeat ? null : featureForPath(path, method), started = performance.now();
         let failure: unknown;
         try {

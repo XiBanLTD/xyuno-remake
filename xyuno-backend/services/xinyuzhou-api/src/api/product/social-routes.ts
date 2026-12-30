@@ -19,4 +19,5 @@ export const socialRoutes = [
     route('PATCH', /^\/social\/threads\/([^/]+)\/members$/, 'threadMembers'),
     route('GET', /^\/social\/events$/, 'socialEvents'),
     route('POST', /^\/social\/events\/read$/, 'eventRead'),
+    route('POST', /^\/social\/events\/read-items$/, 'readItems'),
 ];

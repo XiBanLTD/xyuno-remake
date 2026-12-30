@@ -66,6 +66,7 @@ const socialKeys: Record<keyof SocialRepository, true> = {
     eventUnread: true,
     maxEvent: true,
     markEventsRead: true,
+    markItemsRead: true,
 };
 function repository(connection: Connection): SocialRepository {
     return mapRepository<SocialRepository>(new PgSocialRepository(connection), socialKeys, socialRule);
@@ -101,6 +102,7 @@ export const socialMethods = {
     threadMembers(this: SocialHost, connection: Connection, request: SocialRequest) { return legacyAsync(() => service(this).threadMembers(scope(this, connection), socialInput(request))); },
     inbox(this: SocialHost, connection: Connection, request: SocialRequest) { return legacyAsync(() => service(this).inbox(scope(this, connection), socialInput(request))); },
     socialEvents(this: SocialHost, connection: Connection, request: SocialRequest) { return legacyAsync(() => service(this).socialEvents(scope(this, connection), socialInput(request))); },
+    readItems(this: SocialHost, connection: Connection, request: SocialRequest) { return legacyAsync(() => service(this).readItems(scope(this, connection), socialInput(request))); },
     eventRead(this: SocialHost, connection: Connection, request: SocialRequest) { return legacyAsync(() => service(this).eventRead(scope(this, connection), socialInput(request))); },
     comments(this: SocialHost, connection: Connection, request: SocialRequest, targetType: string, targetId: string) { return legacyAsync(() => service(this).comments(scope(this, connection), socialInput(request), targetType, targetId)); },
     like(this: SocialHost, connection: Connection, request: SocialRequest, targetType: string, targetId: string) { return legacyAsync(() => service(this).like(scope(this, connection), socialInput(request), targetType, targetId)); },

@@ -78,6 +78,8 @@ export interface SocialEvent extends Record<string, unknown> {
     resource_id: string;
     payload: unknown;
     created_at: Date;
+    /** Under a category receipt or marked read one by one. */
+    read_at?: boolean;
 }
 export interface SocialCore {
     account(id: unknown): Promise<unknown>;
@@ -419,6 +421,7 @@ export interface SocialRepository {
         rows: {
             category: string;
             unread_count: number;
+            event_cursor: string;
         }[];
     }>;
     events(values: [
@@ -463,6 +466,16 @@ export interface SocialRepository {
         rows: {
             through_seq: string;
             category: string;
+        }[];
+    }>;
+    /** Marks the account's own events of the category read one by one; returns the rows it newly wrote. */
+    markItemsRead(values: [
+        p1: string,
+        p2: number[],
+        p3: string
+    ]): Promise<{
+        rows: {
+            seq: string;
         }[];
     }>;
 }

@@ -75,6 +75,7 @@ export class PgProductCoreRepository implements ProductCoreRepository {
             GROUP BY GROUPING SETS ((tenant_id), ())
             HAVING GROUPING(tenant_id)=1 OR nullif(tenant_id,'') IS NOT NULL`);
     }
+    async eventCursor(accountId: string) { return withOrm(this.connection,async orm=>(await orm.select({seq:sql<string>`COALESCE(max(${productEvents.seq}),0)::text`}).from(productEvents).where(eq(productEvents.account_id,accountId)))[0].seq); }
     async heartbeatPresence(accountId: string, tenant: string | null, active: boolean) { await withOrm(this.connection,orm=>orm.insert(dashboardPresence).values({presence_id:'account:'+accountId,account_id:accountId,tenant_id:tenant,kind:'login',active_session:active,last_seen_at:sql`now()`}).onConflictDoUpdate({target:dashboardPresence.presence_id,set:{tenant_id:tenant,active_session:active,last_seen_at:sql`now()`}})); }
 }
 export class PgProductCoreUnitOfWork implements ProductCoreUnitOfWork {

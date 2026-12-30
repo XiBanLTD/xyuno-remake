@@ -1,6 +1,8 @@
 export interface ProductAccount {
     id: string;
     tenant_id?: string;
+    /** Credential grants of the signed-in session, when the caller supplies them. */
+    grants?: readonly string[];
 }
 export interface ProductSafety {
     active: boolean;
@@ -64,6 +66,8 @@ export interface ProductCoreRepository {
     saveSafety(accountId: string, age: unknown, youth: unknown, pinHash: string | null): Promise<SafetyRow>;
     samplePresence(): Promise<void>;
     heartbeatPresence(accountId: string, tenant: string | null, active: boolean): Promise<void>;
+    /** The newest event sequence of the account as decimal text, "0" when it has none. */
+    eventCursor(accountId: string): Promise<string>;
 }
 export interface ProductCoreUnitOfWork {
     readonly repository: ProductCoreRepository;

@@ -89,6 +89,7 @@ export class ProductService {
                     invoke: async (safety) => { context.safety = safety; const method = Reflect.get(this, selected) as (client: Connection, context: ProductContext) => Promise<unknown>; return method.call(this, connection, context); },
                     activity: () => recordActivity(connection as PoolClient, context.account, context.body),
                     presence: () => this.core.heartbeatPresence(connection, context.account, context.body.active === true),
+                    eventCursor: () => this.core.eventCursor(connection, context.account),
                 });
                 return new ProductDispatch(new PgProductDispatchUnit(this.db, scope)).execute(request);
             } });
