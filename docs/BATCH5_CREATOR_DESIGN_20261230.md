@@ -219,3 +219,79 @@ Client `/api/v1`，登录后，仅 `GET`：
 | 5-7 | 验收记录与差距清单 |
 
 实施记录、验收表、偏离与待决在本文后续章节追加。
+
+## 14. 实施记录（2026-12-30）
+
+### 14.1 提交
+
+| 步 | commit | 内容 |
+| --- | --- | --- |
+| 5-0 | `550d2604` | 本设计 |
+| 5-1 | `9e8e5cc2` | product v28、billing v10；作者归属触发器、日结（业务层、仓储）与 `creator-revenue.integration.mjs`（F1） |
+| 5-2 | `8a8bfbc9` | 日结接入唯一 worker 的每分钟批处理；管理端读取日结与规则、超级管理员发布规则；服务间授权 `b2c.creator-revenue`（F1、H7） |
+| 5-3 | `a1554420` | product v29、Business 0052；补结与冲正申请、工单域「创作者结算」、决定路由；服务间授权 `b2c.creator-adjustments.decision`（H7） |
+| 5-4 | `fb359444` | 创作者中心与单作品分析接口、隐私扫描、端点用例（F2） |
+| 5-5 | `3d32dbcd` | Business Admin「创作者分成」页与工单域「创作者结算」；读取补 `tenants` 与每项作者所在租户（H7） |
+| 5-6a | `08249161` | `/creator/reviews?view=directory` 补 `creator_approved`，玩家端据此显示创作者中心入口（F2） |
+| 5-6b | `05c4be92` | 玩家端打开创作者收益、创作者中心、作品数据分析入口（F2） |
+| 5-7 | 本记录所在提交 | 验收记录与差距清单 |
+
+### 14.2 与设计的偏离与说明
+
+| 项 | 设计 | 实际 | 原因与影响 |
+| --- | --- | --- | --- |
+| 电池包入账 | 第 1 节写"入电池包"，任务要求"入账复用批 2 账本函数" | 电池包是创作者自己的账（`creator_battery_*`），**没有调用任何账本写函数，也没有新增账本函数**；批 2 账本只被读取（`billing.entries`、`billing.chat_turns`） | V4 的电池包"独立记账，未开放领取、兑换或提现"。把电池包记进电量账本等于新增一条凭空造电量的路径，与"批 1–4 账本行为不变"冲突。电池包的用途见 14.5 第 1 项 |
+| billing v10 | 2.1 写"账本侧不加索引" | 加了 `0010-creator-charge-day.sql`：`entries (created_at) WHERE kind='settle' AND reason='chat_turn' AND amount<0`，只是索引，没有函数、列、行的变化 | 日结与创作者中心按北京时间读一天的聊天扣费，没有该索引是全表扫描。建索引持 SHARE 锁（阻塞写入、不阻塞读取），与 `entries_user_page` 同样须在无流量或维护窗口迁移 |
+| `generation_jobs` 触发器 | 设计 3 | 触发器建在核心表 `generation_jobs` 上，`scripts/migrated-table.mjs` 的期望目录同步列入两个触发器（否则 `versioned-migrations` 的目录比对失败） | 任务创建与回合计费代码一行未改，归属在同一条 INSERT 里冻结 |
+| 种子规则 | 关闭 | 同；效果是升级后不发放，运营发布第一版规则后**次日**才开始分成 | V4 种子是启用的；v1 遵守"未发布配置时不生效" |
+| 「收益结算」页 | 差距清单写"「收益结算」扩展" | 新增独立页「创作者分成」，菜单紧随「收益结算」 | 「收益结算」是订单分账的只读代理页，与聊天分成没有共同的数据与操作，不改旧页 |
+| 补结的权限 | 第 6 节"超级管理员或持 `product.creator.settle`" | 冲正：超级管理员，或持该权限的租户运营（只能处理本租户作者）；**补结整日只限超级管理员** | 补结重算所有作者的当日账，不属于任何一个租户 |
+| `creator_approved` | 第 11 节写"沿用现有返回" | v1 的 `/creator/reviews` 没有这个字段（批 1 起「申请创作者」按钮对已通过的创作者也显示），5-6a 在目录视图补了它，只增不减 | 没有它玩家端看不到创作者中心入口 |
+| 管理端读取 | 第 7 节 | 额外返回 `tenants`（超级管理员）与每项 `tenant_id`、最近 20 条申请 `adjustments` | 申请要指定审批工单所属租户，冲正的租户必须是作者所在租户 |
+| 未归属数 | 第 3 节 | 只统计"有作者归属但发布已删除或改归他人"的扣费；与作者本人或没有发布来源的扣费都不进日结，也不计入未归属 | V4 用左连接，把所有没有归属的扣费都算作未归属，在 v1 里（绝大多数会话不是从发布作品来的）这个数没有意义 |
+| 历史消费 | 未写 | 升级前创建的任务没有归属事实，不补算；日结只计规则创建之后的账本行 | 归属在任务创建时才冻结，升级前的作者无法可靠还原 |
+| 玩家端整页清单 | `v1DeferredPages` | 清单现在为空数组；单元测试、E2E 深链断言相应改为"作品数据分析已开放" | 批 5 打开了最后一个整页入口 |
+| 视觉验收 | 浏览器检查 | **未做**。「创作者分成」页与工单详情只有 jsdom 测试和构建；玩家端创作者中心与数据分析有一条浏览器用例，没有浅色、深色、窄屏的逐页截图 | 本轮不做视觉评审 |
+
+### 14.3 验收表（差距清单第 6 节批 5）
+
+| # | 要求 | 结论 | 证据 |
+| --- | --- | --- | --- |
+| 1 | 日结只计已结读者实扣 | 通过：只读 `kind='settle'`、`reason='chat_turn'`、`amount<0` 且原单 `state='charged'` 的永久通用扣款；限时通用、免费、释放、退款类分录都不计；北京时间 23:59:59 与次日 00:00:00 归不同日；真实走批 2 的 `turn_reserve`、`turn_settle` 产生的分录能被读到，`turn_release` 的不计 | `creator-revenue.integration.mjs`（日结、真实账本两项） |
+| 2 | 排除作者本人 | 通过：归属在任务创建时冻结，作者读自己作品的副本、副本无来源发布、来源已不存在都不写事实；结算时再按 `reader<>author` 过滤；候选算扣费、不算"发送" | 同上（归属一项）、`creator-center.integration.mjs` |
+| 3 | 同日重复执行不重复入账 | 通过：整日重算、与已入账求和做差；同一天再跑分录不增、电池包不变；10 个并发结算同一天只写一条；两个调度器同时跑只有一个有事可做；迟到流水补入为 `supplement` 差额；规则关闭的日只写批次 | 同上（重复一项）、`creator-admin.integration.mjs`（调度器一项） |
+| 4 | 补结与冲正经工单 | 通过：申请只写 `creator_adjustments`（`pending`）不动任何账；案卷进入 Business 建工单；直接调决定路由返回 409；批准在工单自己的事务里整日重算并入差额，驳回只记录；决定重放返回原结果、换结论被拒；`previous` 过期时整步失败、申请保持待定；同一对象只允许一张待审批申请；跨租户、无权限被拒 | `creator-settlement.integration.mjs`、`creator-settlement-workflow.integration.mjs`、Business Admin `creator-revenue.test.tsx` |
+| 5 | 创作者中心与单作品分析不返回读者身份或正文 | 通过：响应字段是固定集合，用例对整个 JSON 递归扫描读者账号、会话标识、请求键与作品简介；他人作品、私有作品、未审核作品的分析都是同一个 404；未通过审核的账号读不到中心；玩家端集成与浏览器用例同样扫描 | `creator-center.integration.mjs`、玩家端 `creator.integration.test.ts`、`creator.e2e.test.ts` |
+| 6 | 迁移只追加 | 通过：product v28、v29、billing v10、Business 0052 只追加；v27 灌数据后升级，行、任务、案卷域输出不变，旧任务不补写事实，重复执行不变；规则与分录表拒绝改与删 | `creator-revenue.integration.mjs` 末项、`creator-settlement.integration.mjs` 末项；批 2 的 `wallet-migrations` 定义哈希与批 4 的 `notices` 回归通过 |
+| 7 | 批 1–4 与现有账本行为不变 | 通过：账本函数定义哈希不变（`wallet-migrations`），`test:all`、`test:endpoints` 的失败名与基线相同；`capture_case_archive` 对原有案卷域输出不变，通知发奖工单用例通过 | 见 14.4 |
+| 8 | 服务间授权目录 | 通过：`b2c.creator-revenue`、`b2c.creator-adjustments.decision` 登记在 `packages/xinyuzhou-service-rules/src/service-apis.ts`，授权设计文档 4.4d 有目录行与补授权说明；管理页读写与工单决定经 Business 转发的路径由 `creator-admin`、`creator-settlement-workflow` 走通 | `service-apis.ts`、`SERVICE_COMMUNICATION_AUTHORIZATION_DESIGN.md` |
+| 9 | 唯一 worker | 通过：日结放在每分钟批处理里，该批处理只在 `legacy` 或持租约的完整 `worker` 进程运行；失败只记录异常名，下一分钟重试，批次与分录同事务 | `creator-admin.integration.mjs`（调度器一项）、`runtime/application.ts` |
+| 10 | 玩家端入口 | 通过：创作者收益、创作者中心、作品数据分析三处入口打开，`creatorCenter`、`workAnalysis` 开关去掉，整页路由开放 | 玩家端单元 60、集成 133、E2E 25 |
+
+### 14.4 验证与基线
+
+| 项 | 结果 |
+| --- | --- |
+| xinyuzhou-api `bun run test`（指定环境前缀） | 133 通过 |
+| 两份 `bunx tsc --noEmit`（`tsconfig.json`、`tsconfig.production.json`） | 通过 |
+| `test:all` | 725 项，719 通过，失败 6 项，与基线同名（500 simultaneous business reads、business verification history、customer ordering、pilot tenant、procurement account、review facets） |
+| `test:migration` | 694 项，688 通过，失败 6 项，同上（批 4 为 637 项） |
+| `test:endpoints` | 2926 个请求，2924 通过；失败 2 项（`HTTP core works, personas, conversations and durable task lifecycle`、`authentication HTTP endpoints complete registration…`），与基线同名；新增两条创作者路由在 `operations-commerce.test.mjs` 有 HTTP 用例，路由清单检查通过 |
+| `test:envelope` | node 与 bun 各 1 项通过 |
+| service-rules 包 `bun run test`、`check` | 6 项通过，类型检查通过 |
+| xyuno-business-admin | `bun run test` 170 个文件、1175 项通过（批 4 为 169、1168）；`bun run build` 通过 |
+| xyuno-player-web | `typecheck`、`build` 通过；单元 60、集成 133（16 个文件）、E2E 25（12 个文件，`PLAYER_WEB_E2E_PORT=18183`）全部通过 |
+| 三个服务 `bun install --frozen-lockfile` | `xinyuzhou-api`、`business-admin-server`、`client-server` 均通过，锁文件无改动 |
+
+新增的后端用例：`creator-revenue`（10 项）、`creator-admin`（3 项）、`creator-settlement`（4 项）、`creator-center`（3 项）与 `split/creator-settlement-workflow`（1 项，含 6 个子项）。测试数据全部用北京时间的相对日期，只有创作者中心的年范围一项在年初 40 天内跳过比较，其余不依赖运行日期。
+
+### 14.5 待决与已知事项
+
+1. **电池包的用途**：V4 与本批都没有领取、兑换或提现。要把电池包换成电量或现金，需要用户决定换算与审批，再单独设计（会写账本，须走批 2 的函数并带幂等键）。
+2. **上线规则**：种子规则关闭。何时启用、比例与系数（V4 默认 15%、0.1、次日 14:00）由超级管理员在「创作者分成」页发布，次日生效。
+3. **运维补授权**：在 Service Admin「服务间通信 → 授权」为 Admin → Client 方向补勾 `b2c.creator-revenue`、`b2c.creator-adjustments.decision`；提交冲正申请的运营身份需 `product.creator.settle`；工单流程需在「创作者结算」来源下发布后申请才会进入审批。
+4. **迁移顺序**：先迁移 Client 库（product v28、v29，billing v10），再启动新版 worker，HTTP 角色只检查版本；billing v10 在 `entries` 上建索引持 SHARE 锁，须在无流量或维护窗口执行；Business 案卷库 0052 随 Business 库迁移。
+5. **读者注销**：`creator_turn_sources` 只含账号 ID、请求键、会话 ID、发布 ID，注销后保留（用于未结算日与已入账日的核对），没有任何读取路径。是否需要在注销时清理已结算日的事实，待用户或法务决定。
+6. **记忆类子单**：批 6 的记忆整理会产生带 `parent_action` 的子单，V4 让它们跟随主操作归属；本批 `chat_turns` 里没有这类单，批 6 随入口补归属。
+7. **历史消费**：升级前的聊天消费不分成（没有归属事实）。需要追补时，要先确定可靠的还原来源。
+8. **视觉验收**：「创作者分成」页、工单详情、玩家端创作者中心与数据分析未做浅色、深色、窄屏的逐页截图。
