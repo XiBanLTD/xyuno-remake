@@ -20,6 +20,7 @@ const writeTable: Route<WriteRequest>[] = [
     when(({ path, method }) => path === '/migration/workspace' && method === 'POST', () => 'workspace-import'),
     when(({ path, method }) => path === '/me/preferences' && method === 'PATCH', () => 'preferences-update'),
     when(({ path, method }) => path === '/works' && method === 'POST', () => 'work-create'),
+    when(({ path, method }) => path === '/card/import' && method === 'POST', () => 'card-import'),
     when(({ parts, method }) => parts[0] === 'works' && parts.length === 2 && method === 'PATCH', () => 'work-update'),
     when(({ parts, method }) => parts[0] === 'works' && parts.length === 2 && method === 'DELETE', () => 'work-delete'),
     when(({ path, method }) => path === '/publications' && method === 'POST', () => 'publication-create'),

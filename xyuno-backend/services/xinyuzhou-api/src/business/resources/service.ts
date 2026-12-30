@@ -1,6 +1,7 @@
 import { directoryPreferences, selectedDrafts } from '../accounts/workspace-directory.js';
 import { fields, requireValue, BusinessError } from '../rules.js';
 import { page, boundedPaging } from '../pagination.js';
+import { prepareCardImport } from '../works/card-import.js';
 import { candidateBounds, memoryBounds } from '../conversations/page-bounds.js';
 import { factBounds } from '../accounts/page-bounds.js';
 import type { ResourceUnit, ResourceAccount, ResourceQuery, ResourceCommand } from '../ports/resources.js';
@@ -94,6 +95,14 @@ export class ResourceService {
                 case 'work-create':
                     await scope.requireCapability(account, 'work.create', (body as Record<string, unknown>).configuration_id || '', account.applicationId || '');
                     return scope.createWork(account, body);
+                case 'card-import': {
+                    // The dry run never reaches here (it has no idempotency record); a saved import is an ordinary work creation.
+                    const { dryRun, card } = prepareCardImport(body);
+                    requireValue(!dryRun, 'invalid_field', '试运行不保存，请使用预览请求。');
+                    await scope.requireCapability(account, 'work.create', '', account.applicationId || '');
+                    const work = await scope.createWork(account, { kind: card.work.kind, name: card.work.name, content: card.work.content }) as { id: string };
+                    return { work_id: work.id, report: card.report };
+                }
                 case 'work-update': return scope.updateWork(account, id, body);
                 case 'work-delete': return scope.removeWork(account, id, body);
                 case 'publication-create': return scope.publish(account, body);

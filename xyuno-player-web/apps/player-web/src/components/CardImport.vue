@@ -23,6 +23,12 @@ function finish() {
 }
 let timer: ReturnType<typeof setTimeout> | undefined;
 let previous: File | undefined, key = '';
+async function fileBase64(file: File) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = '';
+  for (let at = 0; at < bytes.length; at += 0x8000) binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  return btoa(binary);
+}
 onBeforeUnmount(() => clearTimeout(timer));
 function open() {
   saved.value = undefined;
@@ -46,13 +52,18 @@ async function upload(file:File, count = 1, preview = false) {
   previous = file;
   busy.value = true; error.value = ''; slow.value = false;
   timer = setTimeout(() => { slow.value = true; },8000);
-  const data = new FormData();
-  data.set('file',file); data.set('dryRun','false');
+  // v1 takes the file as base64 inside a JSON body (the connection has no multipart path).
+  const data: Record<string,unknown> = {name:file.name, data:await fileBase64(file)};
   try {
     if (preview) {
-      data.set('dryRun','true');
-      const preview = await client.api.request('/api/v1/card/import','POST',data);
+      const preview = await client.api.request('/api/v1/card/import','POST',{...data,dry_run:true});
       if (client !== businessClient()) return;
+      // A card that cannot be saved is explained before anything is created.
+      if (preview.report?.validation?.valid === false) {
+        error.value = preview.report.validation.code === 'character_card_too_large'
+          ? '这张卡的内容超出了单张卡能装下的量，请删减后再导入。' : preview.report.validation.message;
+        return;
+      }
       const warnings: ImportWarning[] = preview.report?.warnings || [];
       regexWarnings.value = warnings.filter(item => item.code === 'UNSUPPORTED_PANEL_REGEX').map(item => item.detail);
       const notes = new Map<string,ImportWarning>();
@@ -70,9 +81,7 @@ async function upload(file:File, count = 1, preview = false) {
         placements.value = Object.fromEntries(fragments.value.map(block=>[block.id,'body']));
       }
       if (fragments.value.length) return;
-      data.set('dryRun','false');
     }
-    if (fragments.value.length) data.set('placements',JSON.stringify(placements.value));
     const result = await client.api.request('/api/v1/card/import','POST',data,key);
     if (client !== businessClient()) return;
     const path = '/works/'+encodeURIComponent(result.work_id);
@@ -178,7 +187,7 @@ async function upload(file:File, count = 1, preview = false) {
     </div>
     <button v-else type="button" class="import-drop" @click="input?.click()" @dragover.prevent @drop.prevent="select($event.dataTransfer?.files)">
       <span class="import-upload"><Upload :size="20" aria-hidden="true"/></span>
-      <span>选择或拖入 JSON / PNG / XML 文件</span><small>JSON ≤ 5 MB · PNG ≤ 20 MB</small>
+      <span>选择或拖入 JSON / PNG / XML 文件</span><small>JSON ≤ 5 MB · PNG、XML ≤ 10 MB</small>
     </button>
     <aside class="import-notice"><TriangleAlert :size="16" aria-hidden="true"/><p>只可导入你自己拥有权利的角色卡。用他人设定公开上架是不被允许的；若要把导入作品公开，需要先完成创作者本人认证，认证信息会对所有用户展示。</p></aside>
     <details v-if="errorDetail"><summary>查看详情（1）</summary><p>{{ errorDetail }}</p></details>

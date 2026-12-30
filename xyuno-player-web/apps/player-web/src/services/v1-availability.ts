@@ -2,8 +2,8 @@
 export const v1Features = {
   // v1 的 GET /catalog/works 不认 following=1，会把全站作品当作"关注"返回。
   followFeed: false,
-  // v1 没有 POST /card/import（角色卡 JSON/PNG/XML 导入）。
-  importCard: false,
+  // 批 6：v1 有 POST /card/import（JSON 体、base64 文件，试运行加保存）。只导入文字字段，展示标记、样式、小剧场与外链图片不导入。
+  importCard: true,
   // v1 的回合接口没有 replace_message_id（改写已发出的玩家消息）与 input.prompt_hint（指令助手）；回溯后重发可达到同样效果。
   rewriteMessage: false,
   readerCommands: false,

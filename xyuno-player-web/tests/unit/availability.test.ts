@@ -11,9 +11,9 @@ const walk = (directory: string): string[] => readdirSync(directory).flatMap(nam
 });
 const files = [...walk(join(root, 'apps/player-web/src')), ...walk(join(root, 'packages/web-shared/src'))].map(path => ({ path: relative(root, path), text: readFileSync(path, 'utf8') }));
 describe('按钮级入口（v1Features）', () => {
-  test('清单：这些功能在 v1 下全部关闭', () => {
+  test('清单：开关取值（关闭的是 v1 仍没有的功能，importCard 自批 6 起开放）', () => {
     expect(v1Features).toEqual({
-      followFeed: false, importCard: false, rewriteMessage: false, readerCommands: false,
+      followFeed: false, importCard: true, rewriteMessage: false, readerCommands: false,
       sandboxFeedback: false, chargeQuestion: false, supportAssistant: false, inviteReward: true,
     });
   });

@@ -1,4 +1,5 @@
 import { taxonomyQuery } from './taxonomy.js';
+import { previewCardImport } from './works/validation.js';
 import { clientAddress } from './auth/client-address.js';
 import { publicLegal } from './legal.js';
 import { defaultWebappLegalVersion } from '../business/legal/service.js';
@@ -224,6 +225,7 @@ interface AccountContext extends RequestContext {
     path: string;
     parts: string[];
     presentationPreview: boolean;
+    cardPreview: boolean;
 }
 const isAuthPath = ({ url }: RequestContext) => url.pathname.startsWith('/api/v1/auth/');
 const voiceStreamPath = /^\/voices\/jobs\/([^/]+)\/stream$/;
@@ -376,8 +378,8 @@ export function createApiRouter(dependencies: ApiDependencies, dispatchAdmin = c
         },
         {
             name: 'granted',
-            gate: ({ method, presentationPreview, local, account }) => {
-                const required = method === 'GET' || presentationPreview ? 'history:read' : 'history:write';
+            gate: ({ method, presentationPreview, cardPreview, local, account }) => {
+                const required = method === 'GET' || presentationPreview || cardPreview ? 'history:read' : 'history:write';
                 requireValue(local || account.grants.includes(required), 'permission_denied', '当前令牌没有此操作权限。', 403);
             },
             routes: [
@@ -420,6 +422,8 @@ export function createApiRouter(dependencies: ApiDependencies, dispatchAdmin = c
                 // idempotency record, task, conversation or model invocation is created.
                 when(({ presentationPreview }) => presentationPreview, ({ account, body, parts }) =>
                     works.preview(account, body, parts.length === 3 ? parts[1] : undefined)),
+                // A card import dry run only parses the upload and reports; it creates nothing and has no idempotency record.
+                when(({ cardPreview }) => cardPreview, ({ body }) => previewCardImport(body)),
                 when(({ path, method }) => path === '/assets' && method === 'POST', ({ account, body, req }) =>
                     assets.upload(account, req.headers['idempotency-key'], body)),
                 when(({ parts, method }) => parts[0] === 'assets' && parts.length === 2 && method === 'GET', ({ account, parts }) =>
@@ -463,6 +467,7 @@ export function createApiRouter(dependencies: ApiDependencies, dispatchAdmin = c
             req, url, body, res, method, account, path, parts,
             local: account.identityKind === 'local',
             inputModeration: Boolean(dependencies.moderation?.enabled && account.grants.includes('chat:text')),
+            cardPreview: method === 'POST' && path === '/card/import' && !!body && typeof body === 'object' && (body as Record<string, unknown>).dry_run === true,
             presentationPreview: method === 'POST' && parts[0] === 'works' &&
                 ((parts.length === 2 && parts[1] === 'preview') || (parts.length === 3 && parts[2] === 'preview')),
         });

@@ -297,6 +297,7 @@ const publicPaths = [
   '/api/v1/conversations/:id/candidates',
   '/api/v1/conversations/:id/candidates/:id/select',
   '/api/v1/conversations/:id/close',
+  '/api/v1/card/import',
   '/api/v1/conversations/:id/context',
   '/api/v1/conversations/:id/inner-os',
   '/api/v1/conversations/:id/memories',
